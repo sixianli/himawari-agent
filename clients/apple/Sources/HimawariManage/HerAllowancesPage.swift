@@ -11,9 +11,7 @@ struct HerAllowancesPage: View {
     var body: some View {
         SettingsPage(title: M.allowancesTitle) {
             Section {
-                if memory.allowances.isEmpty {
-                    EmptyState(title: M.allowancesEmptyTitle, systemImage: "checkmark.shield", detail: M.allowancesEmpty)
-                }
+                if memory.allowances.isEmpty { nothingListed }
                 ForEach(memory.allowances) { allowance in
                     AllowanceRow(allowance: allowance) { revoke(allowance) }
                 }
@@ -30,8 +28,21 @@ struct HerAllowancesPage: View {
                 Text(M.allowancesFoot).foregroundStyle(Color.hmMuted)
             }
         }
+        .task { if case .failed = memory.phase { await memory.load() } }
+        .refreshable { await memory.load() }
         .alert(M.revokeFailed, isPresented: $failed) {}
         .alert(M.allowanceDaysFailed, isPresented: $daysFailed) {}
+    }
+
+    @ViewBuilder private var nothingListed: some View {
+        switch memory.phase {
+        case .loading:
+            ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+        case .failed:
+            LoadFailedState(title: M.allowancesLoadFailed) { await memory.load() }
+        case .loaded:
+            EmptyState(title: M.allowancesEmptyTitle, systemImage: "checkmark.shield", detail: M.allowancesEmpty)
+        }
     }
 
     private func setDays(_ days: Int) {

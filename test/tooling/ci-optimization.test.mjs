@@ -1,12 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
-  BUILD_SHARE,
-  DRAFT_SKIP_CONDITION,
+  jobCondition,
   REQUIRED_GATE_COMMAND,
+  REQUIRED_NAME,
+  REQUIRED_UNLESS_DRAFT,
 } from "../../scripts/ci/check-policy.mjs";
 import { githubExpression } from "../../scripts/ci/contracts.mjs";
 import { gateLock } from "../../scripts/ci/install-gate-dependencies.mjs";
@@ -36,42 +38,26 @@ describe("CI 最小依赖安装", () => {
     expect(() => gateLock(value)).toThrow("GATE_DEPENDENCY_MISSING");
   });
 });
-it("完整 CI 只用 GitHub 缓存把构建包传给测试作业、只装最小汇总依赖，并保留全部检查", () => {
+it("CI 只从 GitHub 缓存取下载好的东西、只装最小汇总依赖，作业之间不传构建包", () => {
   const workflow = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
-  expect(workflow.on.push).toBeUndefined();
-  expect(workflow.on.workflow_call).toBeDefined();
-  expect(Object.keys(workflow.jobs)).toHaveLength(7);
+  expect(Object.keys(workflow.on).sort()).toEqual(["pull_request", "workflow_dispatch"]);
   expect(
     workflow.jobs.required.steps.some((s) => s.run?.includes("install-gate-dependencies.mjs")),
   ).toBe(true);
   expect(
     workflow.jobs.required.steps.some((s) => s.run?.includes("install-dependencies.mjs")),
   ).toBe(false);
-  const runId = githubExpression("github.run_id");
-  const attempt = githubExpression("github.run_attempt");
   for (const job of Object.values(workflow.jobs))
     for (const step of job.steps.filter(usesGitHubCache)) {
-      expect(step.uses).toMatch(/^actions\/cache\/(?:save|restore)@[0-9a-f]{40}$/u);
-      if (step.with.key.startsWith("ci-share-")) {
-        expect(step.with.path).toBe(
-          `${githubExpression("runner.temp")}/ci-share/${runId}/${BUILD_SHARE}`,
-        );
-        expect(step.with.key).toBe(`ci-share-${runId}-${BUILD_SHARE}-${attempt}`);
-        expect(step.with["restore-keys"]).toBe(
-          step.uses.startsWith("actions/cache/restore@")
-            ? `ci-share-${runId}-${BUILD_SHARE}-`
-            : undefined,
-        );
-      } else {
-        expect(step.uses.startsWith("actions/cache/restore@")).toBe(true);
-        expect(downloadCaches[step.with.key.split("-v1-")[0]]).toBe(step.with.path);
-      }
+      expect(step.uses).toMatch(/^actions\/cache\/restore@[0-9a-f]{40}$/u);
+      expect(downloadCaches[step.with.key.split("-v1-")[0]]).toBe(step.with.path);
     }
 });
 
 const downloadCaches = {
   "ci-tools": "~/.cache/himawari-ci/downloads",
   "ci-deps": "~/.cache/himawari-ci/npm\n~/.cache/himawari-ci/native\n.ci-output/browsers\n",
+  "ci-apt": "~/.cache/himawari-ci/apt",
   "embedding-model": ".ci-output/embedding-state",
 };
 
@@ -79,35 +65,33 @@ describe("依赖、工具和浏览器的下载缓存", () => {
   const ci = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
   const warm = parse(readFileSync(".github/workflows/ci-cache.yml", "utf8"));
   const restores = (job) =>
-    job.steps.filter(
-      (step) =>
-        step.uses?.startsWith("actions/cache/restore@") && !step.with.key.startsWith("ci-share-"),
-    );
+    job.steps.filter((step) => step.uses?.startsWith("actions/cache/restore@"));
   const cacheKind = (step) => step.with.key.split("-v1-")[0];
 
-  it("PR 上的作业只读不写：装工具的作业都先取工具缓存，装依赖的作业再取依赖缓存", () => {
+  it("PR 上的作业只读不写：装工具的作业都先取工具缓存，装依赖的作业再取依赖缓存，装 Ubuntu 软件包的作业再取软件包缓存", () => {
     for (const [id, job] of Object.entries(ci.jobs)) {
       const runs = job.steps.map((step) => step.run ?? "");
       const kinds = restores(job).map(cacheKind);
       const installsTools = runs.some((run) => run.includes("install-tools.mjs"));
       const installsDependencies = runs.some((run) => run.includes("install-dependencies.mjs"));
+      const installsPackages = runs.some((run) =>
+        run.includes(
+          'prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"',
+        ),
+      );
+      expect(installsPackages, id).toBe(runs.some((run) => run.includes("prepare-hosted.sh")));
       const buildsEmbeddingModel = runs.some((run) => run.includes("ensure-model.sh"));
       expect([id, kinds]).toEqual([
         id,
         [
           ...(installsTools ? ["ci-tools"] : []),
           ...(installsDependencies ? ["ci-deps"] : []),
+          ...(installsPackages ? ["ci-apt"] : []),
           ...(buildsEmbeddingModel ? ["embedding-model"] : []),
         ],
       ]);
       const firstInstall = runs.findIndex((run) => run.includes("install-tools.mjs"));
       for (const step of restores(job)) expect(job.steps.indexOf(step)).toBeLessThan(firstInstall);
-      expect(
-        job.steps.filter(
-          (step) =>
-            step.uses?.startsWith("actions/cache/save@") && !step.with.key.startsWith("ci-share-"),
-        ),
-      ).toEqual([]);
     }
   });
 
@@ -126,10 +110,19 @@ describe("依赖、工具和浏览器的下载缓存", () => {
     const saves = warm.jobs.warm.steps.filter((step) =>
       step.uses?.startsWith("actions/cache/save@"),
     );
-    expect(saves.map(cacheKind).sort()).toEqual(["ci-deps", "ci-tools", "embedding-model"]);
+    expect(saves.map(cacheKind).sort()).toEqual([
+      "ci-apt",
+      "ci-deps",
+      "ci-tools",
+      "embedding-model",
+    ]);
     for (const save of saves.filter((step) => cacheKind(step) !== "embedding-model")) {
       expect(save.with.path).toBe(downloadCaches[cacheKind(save)]);
-      expect(save.with.key).toMatch(/hashFiles\([^)]*'ci\/toolchain-lock\.json'[^)]*\)/u);
+      expect(save.with.key).toMatch(
+        cacheKind(save) === "ci-apt"
+          ? /hashFiles\('scripts\/ci\/prepare-hosted\.sh', 'scripts\/ci\/saved-packages\.sh'\)/u
+          : /hashFiles\([^)]*'ci\/toolchain-lock\.json'[^)]*\)/u,
+      );
       expect(save.with.key.endsWith(githubExpression("steps.week.outputs.week"))).toBe(true);
       for (const job of Object.values(ci.jobs))
         for (const restore of restores(job).filter((step) => cacheKind(step) === cacheKind(save))) {
@@ -217,25 +210,13 @@ it("[I-93] 没有哪个工作流的作业调用另一个工作流，所以不会
   ).toEqual(["main.yml/full"]);
 });
 
-it("[I-261222-lc80] 结果作为作业输出交给汇总作业，不经过会被清掉的缓存；缓存里只有构建包，只给测试作业取", () => {
+it("[I-261222-lc80] 结果作为作业输出交给汇总作业，不经过会被清掉的缓存", () => {
   const workflow = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
-  const shared = Object.fromEntries(
-    Object.entries(workflow.jobs).map(([id, job]) => [
-      id,
-      job.steps
-        .filter((step) => usesGitHubCache(step) && step.with.key.startsWith("ci-share-"))
-        .map((step) => step.uses.split("@")[0]),
-    ]),
-  );
-  expect(shared).toEqual({
-    policy: [],
-    static: [],
-    build: ["actions/cache/save"],
-    tests: ["actions/cache/restore"],
-    tooling: [],
-    security: [],
-    required: [],
-  });
+  expect(
+    workflow.jobs.required.steps
+      .filter(usesGitHubCache)
+      .map(({ with: { key } }) => key.split("-v1-")[0]),
+  ).toEqual(["ci-tools"]);
   const gate = workflow.jobs.required.steps.filter((step) => step.env?.CI_NEEDS);
   expect(gate.map((step) => step.run)).toEqual([REQUIRED_GATE_COMMAND]);
   for (const job of Object.values(workflow.jobs)) {
@@ -248,29 +229,51 @@ it("[I-261222-lc80] 结果作为作业输出交给汇总作业，不经过会被
 describe("草稿和被取消的运行不占 runner", () => {
   const workflow = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
   const entry = workflow.jobs.required.steps[0];
-  const runEntry = (env) =>
-    spawnSync("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", entry.run], {
-      encoding: "utf8",
-      env: { PATH: process.env.PATH, ...env },
-    });
-  it("汇总作业第一步就判草稿和被取消的运行失败，排在检出和装工具之前", () => {
+  const runEntry = (env) => {
+    const directory = mkdtempSync(path.join(tmpdir(), "ci-entry-"));
+    const output = path.join(directory, "output");
+    writeFileSync(output, "");
+    const { status, stdout } = spawnSync(
+      "bash",
+      ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", entry.run],
+      { encoding: "utf8", env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, ...env } },
+    );
+    const written = readFileSync(output, "utf8");
+    rmSync(directory, { recursive: true });
+    return { status, stdout, output: written };
+  };
+  it("汇总作业第一步就认出草稿、判被取消的运行失败，排在检出和装工具之前", () => {
     expect(entry.id).toBe("entry");
     expect(entry.uses).toBeUndefined();
     expect(workflow.on.pull_request.types).not.toContain("edited");
-    for (const [id, job] of Object.entries(workflow.jobs))
-      if (id !== "required") expect(job.if).toBe(githubExpression(DRAFT_SKIP_CONDITION));
+    const policy = JSON.parse(readFileSync("ci/policy.json", "utf8"));
+    for (const check of policy.checks.filter(({ id }) => id !== "required")) {
+      const condition = jobCondition(policy, check);
+      expect(condition).toContain("github.event.pull_request.draft != true");
+      expect(workflow.jobs[check.id].if).toBe(githubExpression(condition));
+    }
   });
   it.each([
-    [{ CI_DRAFT: "true", CI_CANCELLED: "false" }, 1, "CI_DRAFT_UNVERIFIED"],
-    [{ CI_DRAFT: "false", CI_CANCELLED: "true" }, 1, "CI_UPSTREAM_CANCELLED"],
-    [{ CI_DRAFT: "", CI_CANCELLED: "false" }, 1, "CI_DRAFT_UNVERIFIED"],
-    [{ CI_DRAFT: "false", CI_CANCELLED: "" }, 1, "CI_UPSTREAM_CANCELLED"],
-    [{ CI_DRAFT: "false", CI_CANCELLED: "false" }, 0, ""],
-  ])("入口检查 %j 退出 %i", (env, status, marker) => {
+    [{ CI_DRAFT: "true", CI_CANCELLED: "false" }, 0, "CI_DRAFT_SKIPPED", "draft=true\n"],
+    [{ CI_DRAFT: "true", CI_CANCELLED: "true" }, 0, "CI_DRAFT_SKIPPED", "draft=true\n"],
+    [{ CI_DRAFT: "false", CI_CANCELLED: "true" }, 1, "CI_UPSTREAM_CANCELLED", ""],
+    [{ CI_DRAFT: "", CI_CANCELLED: "false" }, 1, "CI_DRAFT_UNKNOWN", ""],
+    [{ CI_DRAFT: "false", CI_CANCELLED: "" }, 1, "CI_UPSTREAM_CANCELLED", ""],
+    [{ CI_DRAFT: "false", CI_CANCELLED: "false" }, 0, "", ""],
+  ])("入口检查 %j 退出 %i", (env, status, marker, output) => {
     const result = runEntry(env);
     expect(result.status).toBe(status);
+    expect(result.output).toBe(output);
     if (marker) expect(result.stdout).toContain(marker);
     else expect(result.stdout).toBe("");
+  });
+  it("草稿那一轮不红；汇总作业的名字是写死的，跳过时 GitHub 也认得出它是哪一项", () => {
+    const { name, steps } = workflow.jobs.required;
+    expect(name).toBe(REQUIRED_NAME);
+    expect(name).toBe("ci/required");
+    expect(steps.slice(1).map((step) => step.if)).toEqual(
+      steps.slice(1).map(() => REQUIRED_UNLESS_DRAFT),
+    );
   });
 });
 

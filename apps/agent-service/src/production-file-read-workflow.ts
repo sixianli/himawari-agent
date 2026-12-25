@@ -55,10 +55,14 @@ export type CodingBinding =
   | (Omit<FileReadBinding, "grant"> & { readonly grant: null });
 export interface ProductionFileReadServices {
   binding(call: RuntimeToolInvocation): Promise<CodingBinding | undefined>;
+  directoryGrant(
+    granted: Pick<HostDirectoryGrant, "id" | "hostId">,
+  ): Promise<{ readonly revision: number; readonly grant: HostDirectoryGrant } | undefined>;
   authorize(
     intent: GovernedActionIntent,
     signal?: AbortSignal,
     display?: () => Promise<ApprovalDisplayInput>,
+    tellFirst?: () => boolean,
   ): Promise<PermissionDecision>;
   commitDispatch(permission: PermissionDecision, dispatchRef: string): Promise<void>;
   readonly approvalDisplay?: ApprovalDisplayBuilder;
@@ -70,6 +74,7 @@ export interface ProductionFileReadServices {
   readonly fileChanges?: ProductionFileChanges;
   readonly hostWeb?: ProductionHostWeb;
   readonly webMemory?: WebToolMemory;
+  keptFile?(nameEnds: string): Promise<string | null>;
   externalTag?(): Promise<ExternalRedactionOptions["tag"]>;
 }
 export type WorkflowAuthority = {
@@ -90,12 +95,16 @@ export interface FileReadExecutionContext {
     | undefined
   >;
   readonly signal?: AbortSignal;
+  readonly tellFirst?: () => boolean;
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
   readonly now: () => string;
   readonly authorityFence: () => number;
   readonly workerInstanceId: () => string;
+  movedToBackground?(): boolean;
+  answerNow?(): boolean;
   assertActive(): Promise<void>;
+  assertAuthority?(): Promise<void>;
   load(key: string): Promise<unknown | undefined>;
   save(key: string, value: unknown): Promise<{ readonly ref: string; readonly value: unknown }>;
   saveCopy?(key: string, bytes: Uint8Array, contentType: string): Promise<{ readonly ref: string }>;
@@ -289,9 +298,7 @@ export class ProductionFileReadWorkflow {
         tool: "read",
         arguments: call.arguments,
       });
-      return display
-        ? this.services.authorize(action, ctx.signal, display)
-        : this.services.authorize(action, ctx.signal);
+      return this.services.authorize(action, ctx.signal, display, ctx.tellFirst);
     };
     const intent = (
       operation: string,

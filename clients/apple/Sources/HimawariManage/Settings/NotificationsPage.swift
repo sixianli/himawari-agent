@@ -31,7 +31,8 @@ struct NotificationsPage: View {
                         SettingsRow(
                             icon: nil,
                             title: M.quietAtNight,
-                            switchState: Binding(get: { shown.enabled }, set: { value in change { $0.enabled = value } }))
+                            isOn: shown.enabled,
+                            change: { value in change { $0.enabled = value } })
                         if shown.enabled {
                             ClockRow(title: M.quietFrom, time: start) { value in change { $0.start = value } }
                             ClockRow(title: M.quietTo, time: end) { value in change { $0.end = value } }

@@ -1,13 +1,9 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { RuntimeRequest } from "@himawari-agent/application";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import type { RuntimeHistoryReference, RuntimeRequest } from "@himawari-agent/application";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -16,15 +12,45 @@ import type {
   CacheKeepaliveSnapshot,
   CacheWarmInput,
   CacheWarmOutcome,
+  IdleCompactionInput,
+  IdleCompactionOutcome,
 } from "@himawari-agent/runtime-pi";
-import { afterEach, describe, expect, it } from "vitest";
-import { ProductionCacheKeepalive } from "../src/production-cache-keepalive.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  type IdleCompactionObservation,
+  ProductionCacheKeepalive,
+  type ProductionCacheKeepaliveOptions,
+} from "../src/production-cache-keepalive.js";
 
 const OWNER = "owner-cache-keepalive" as RuntimeRequest["ownerId"];
 const AGENT = "agent-cache-keepalive" as RuntimeRequest["agentId"];
 const MAIN = "thread-main";
 const SENT = "2026-12-17T00:00:00.000Z";
 const cleanups: (() => Promise<void>)[] = [];
+
+let templateRoot: string;
+
+beforeAll(async () => {
+  templateRoot = await mkdtemp(path.join(tmpdir(), "himawari-cache-keepalive-template-"));
+  const database = await openMigratedDatabase(path.join(templateRoot, "product.sqlite"));
+  database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
+  database
+    .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+    .run(AGENT, OWNER);
+  for (const thread of [MAIN, "thread-other"])
+    database
+      .prepare(
+        `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
+         VALUES (?, ?, ?, 0, 'open', ?, ?)`,
+      )
+      .run(thread, OWNER, AGENT, SENT, SENT);
+  database.pragma("wal_checkpoint(TRUNCATE)");
+  database.close();
+});
+
+afterAll(async () => {
+  await rm(templateRoot, { recursive: true });
+});
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -61,22 +87,24 @@ function snapshot(overrides: Partial<CacheKeepaliveSnapshot> = {}): CacheKeepali
   };
 }
 
-async function fixture(outcomes: CacheWarmOutcome[]) {
+const HISTORY = [{ role: "user", content: "明天要带伞吗" }];
+const COMPACTED = [{ role: "compactionSummary", summary: "聊过天气。" }];
+const HEAD: RuntimeHistoryReference = {
+  runId: "run-latest" as RuntimeRequest["runId"],
+  segmentId: "segment-latest",
+  length: 1,
+  dataClassification: "private",
+};
+
+interface IdleSteps {
+  readonly compact?: (input: IdleCompactionInput) => Promise<IdleCompactionOutcome>;
+  readonly cache?: () => Promise<CacheKeepaliveSnapshot | undefined>;
+  readonly mainModel?: ProductionCacheKeepaliveOptions["mainModel"];
+}
+
+async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-cache-keepalive-"));
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
-  database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
-  database
-    .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
-    .run(AGENT, OWNER);
-  for (const thread of [MAIN, "thread-other"])
-    database
-      .prepare(
-        `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
-         VALUES (?, ?, ?, 0, 'open', ?, ?)`,
-      )
-      .run(thread, OWNER, AGENT, SENT, SENT);
-  database.close();
+  await copyFile(path.join(templateRoot, "product.sqlite"), path.join(stateRoot, "product.sqlite"));
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   cleanups.push(async () => {
     await repository.close();
@@ -87,6 +115,9 @@ async function fixture(outcomes: CacheWarmOutcome[]) {
   const timers: { run: () => Promise<void>; delayMs: number; cancelled: boolean }[] = [];
   const warms: CacheWarmInput[] = [];
   const failures: unknown[] = [];
+  const compactions: IdleCompactionInput[] = [];
+  const saved: { base: RuntimeHistoryReference; messages: readonly unknown[] }[] = [];
+  const observed: IdleCompactionObservation[] = [];
   const store = repository.cacheKeepalive();
   const create = () =>
     new ProductionCacheKeepalive({
@@ -124,6 +155,19 @@ async function fixture(outcomes: CacheWarmOutcome[]) {
         if (outcome === undefined) throw new Error("unexpected warm-up");
         return outcome;
       },
+      idleCompaction: {
+        history: async () => ({ messages: HISTORY, coveredRunIds: [], reference: HEAD }),
+        compact: async (input) => {
+          compactions.push(input);
+          return idle.compact ? idle.compact(input) : { outcome: "not_needed" };
+        },
+        save: async (base, messages) => {
+          saved.push({ base, messages });
+        },
+        cache: async () => idle.cache?.(),
+        onOutcome: (observation) => observed.push(observation),
+      },
+      ...(idle.mainModel ? { mainModel: idle.mainModel } : {}),
       onFailure: (error) => failures.push(error),
       setTimer: (run, delayMs) => {
         const timer = { run, delayMs, cancelled: false };
@@ -151,7 +195,19 @@ async function fixture(outcomes: CacheWarmOutcome[]) {
     clock.now = at;
     await next.run();
   };
-  return { create, store, warms, failures, request, due, fire, clock };
+  return {
+    create,
+    store,
+    warms,
+    failures,
+    request,
+    due,
+    fire,
+    clock,
+    compactions,
+    saved,
+    observed,
+  };
 }
 
 const scope = { ownerId: OWNER, agentId: AGENT };
@@ -189,6 +245,30 @@ describe("[ADR-0339-D3] keeping the main thread's cache warm between turns", () 
     expect(await store.active(scope)).toEqual([]);
     expect(due()).toEqual([]);
     expect(failures).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("[I-261216-3h52] tells the next turn the cache stays warm until one retention after the last replay", async () => {
+    const { create, request, fire } = await fixture([{ outcome: "warmed", costMicros: 400 }]);
+    const keepalive = create();
+    await keepalive.start();
+    await keepalive.remember(request(MAIN), snapshot());
+    expect(await keepalive.keptWarmUntil(request(MAIN))).toBe(Date.parse(minutesAfter(SENT, 60)));
+    await fire(minutesAfter(SENT, 54));
+    expect(await keepalive.keptWarmUntil(request(MAIN))).toBe(Date.parse(minutesAfter(SENT, 114)));
+    await keepalive.stop();
+  });
+
+  it("REVERSE: says nothing is kept warm once the keepalive stopped, or for a thread it never kept", async () => {
+    const { create, request, fire } = await fixture([
+      { outcome: "stop", reason: "not_read_from_cache", costMicros: 700 },
+    ]);
+    const keepalive = create();
+    await keepalive.start();
+    await keepalive.remember(request(MAIN), snapshot());
+    expect(await keepalive.keptWarmUntil(request("thread-other"))).toBeUndefined();
+    await fire(minutesAfter(SENT, 54));
+    expect(await keepalive.keptWarmUntil(request(MAIN))).toBeUndefined();
     await keepalive.stop();
   });
 
@@ -249,6 +329,264 @@ describe("[ADR-0339-D3] keeping the main thread's cache warm between turns", () 
     await keepalive.remember(request("thread-other"), snapshot());
     expect((await store.active(scope)).map(({ threadId }) => threadId)).toEqual(["thread-other"]);
     expect(due()).toHaveLength(1);
+    await keepalive.stop();
+  });
+});
+
+describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
+  const smaller = () =>
+    snapshot({
+      promptTokens: 70_000,
+      sentAt: minutesAfter(SENT, 55),
+      nextAt: minutesAfter(SENT, 109),
+    });
+
+  it("compacts instead of the first warm-up, saves the shorter history and keeps that one warm", async () => {
+    const f = await fixture([{ outcome: "warmed", costMicros: 7 }], {
+      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+      cache: async () => smaller(),
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(f.compactions).toHaveLength(1);
+    expect(f.compactions[0]).toMatchObject({
+      threadId: MAIN,
+      history: HISTORY,
+      promptTokens: 160_000,
+      request: replayed,
+    });
+    expect(f.warms).toEqual([]);
+    expect(f.saved).toEqual([{ base: HEAD, messages: COMPACTED }]);
+    expect(f.observed).toMatchObject([
+      { outcome: "compacted", promptTokens: 160_000, promptTokensAfter: 70_000 },
+    ]);
+    expect(await f.store.active(scope)).toMatchObject([
+      { promptTokens: 70_000, warmCount: 0, nextAt: minutesAfter(SENT, 109) },
+    ]);
+    expect(f.due()).toHaveLength(1);
+    expect(f.failures).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("REVERSE: a conversation that does not need it is only warmed, and is not asked again", async () => {
+    const warmed = { outcome: "warmed", costMicros: 7 } as const;
+    const f = await fixture([warmed, warmed]);
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot());
+    await f.fire(minutesAfter(SENT, 54));
+    await f.fire(minutesAfter(SENT, 108));
+    expect(f.compactions).toHaveLength(1);
+    expect(f.warms).toHaveLength(2);
+    expect(f.saved).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("gives up the moment a new turn starts and leaves the history as it was", async () => {
+    let started: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const f = await fixture([], {
+      compact: (input) =>
+        new Promise((resolve) => {
+          input.signal?.addEventListener("abort", () => resolve({ outcome: "abandoned" }));
+          started();
+        }),
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    const firing = f.fire(minutesAfter(SENT, 54));
+    await running;
+    const ended = keepalive.turnStarted(f.request(MAIN));
+    await firing;
+    ended();
+    expect(f.saved).toEqual([]);
+    expect(f.warms).toEqual([]);
+    expect(f.observed).toMatchObject([{ outcome: "abandoned" }]);
+    expect(f.failures).toEqual([]);
+    await keepalive.stop();
+  });
+
+  describe("on a model that never says how long it keeps its cache", () => {
+    const unstated = (overrides: Partial<CacheKeepaliveSnapshot> = {}) =>
+      snapshot({
+        modelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+        model: "opencode-go/deepseek-v4.1-flash",
+        promptTokens: 230_000,
+        rewriteCostMicros: 0,
+        request: { ...replayed, keepWarm: false },
+        ...overrides,
+      });
+    const compacts: IdleSteps = {
+      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+      cache: async () => {
+        throw new Error("paid to cache a conversation nobody can keep warm");
+      },
+    };
+
+    it("compacts after 54 quiet minutes, saves the shorter history and pays for nothing else", async () => {
+      const f = await fixture([], compacts);
+      const keepalive = f.create();
+      await keepalive.start();
+      await keepalive.remember(f.request(MAIN), unstated());
+      expect(f.due().map(({ delayMs }) => delayMs)).toEqual([3_240_000]);
+      await f.fire(minutesAfter(SENT, 54));
+      expect(f.compactions).toMatchObject([{ threadId: MAIN, promptTokens: 230_000 }]);
+      expect(f.saved).toEqual([{ base: HEAD, messages: COMPACTED }]);
+      expect(f.observed).toMatchObject([{ outcome: "compacted", promptTokens: 230_000 }]);
+      expect(f.warms).toEqual([]);
+      expect(f.failures).toEqual([]);
+      expect(await f.store.active(scope)).toEqual([]);
+      expect(f.due()).toEqual([]);
+      await keepalive.stop();
+    });
+
+    it("still compacts when a release kept the service down past the hour", async () => {
+      const f = await fixture([], compacts);
+      const before = f.create();
+      await before.remember(f.request(MAIN), unstated());
+      await before.stop();
+      const after = f.create();
+      await after.start();
+      await f.fire(minutesAfter(SENT, 90));
+      expect(f.saved).toHaveLength(1);
+      await after.stop();
+    });
+
+    it("counts the quiet time again from a message that arrived in the 53rd minute", async () => {
+      const f = await fixture([], compacts);
+      const keepalive = f.create();
+      await keepalive.start();
+      await keepalive.remember(f.request(MAIN), unstated());
+      f.clock.now = minutesAfter(SENT, 53);
+      await keepalive.remember(
+        f.request(MAIN),
+        unstated({ sentAt: minutesAfter(SENT, 53), nextAt: minutesAfter(SENT, 107) }),
+      );
+      expect(f.due().map(({ delayMs }) => delayMs)).toEqual([3_240_000]);
+      expect(f.compactions).toEqual([]);
+      await keepalive.stop();
+    });
+
+    it.each([
+      ["does not need it", { outcome: "not_needed" } as const],
+      ["could not be summarized", { outcome: "failed", reason: "summary_empty" } as const],
+    ])(
+      "REVERSE: a conversation that %s is left as it was and never warmed",
+      async (_name, outcome) => {
+        const f = await fixture([], { compact: async () => outcome });
+        const keepalive = f.create();
+        await keepalive.start();
+        await keepalive.remember(f.request(MAIN), unstated());
+        await f.fire(minutesAfter(SENT, 54));
+        expect(f.saved).toEqual([]);
+        expect(f.warms).toEqual([]);
+        expect(f.failures).toEqual([]);
+        expect(f.due()).toEqual([]);
+        await keepalive.stop();
+      },
+    );
+
+    it("REVERSE: neither compacts nor warms while a turn is still running", async () => {
+      const f = await fixture([], compacts);
+      const keepalive = f.create();
+      await keepalive.start();
+      await keepalive.remember(f.request(MAIN), unstated());
+      keepalive.turnStarted(f.request(MAIN));
+      await f.fire(minutesAfter(SENT, 54));
+      expect(f.compactions).toEqual([]);
+      expect(f.warms).toEqual([]);
+      expect(f.failures).toEqual([]);
+      await keepalive.stop();
+    });
+  });
+
+  it("REVERSE: does not compact while a turn is still running", async () => {
+    const f = await fixture([{ outcome: "warmed", costMicros: 7 }]);
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    keepalive.turnStarted(f.request(MAIN));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(f.compactions).toEqual([]);
+    expect(f.warms).toHaveLength(1);
+    await keepalive.stop();
+  });
+
+  it("still warms the old conversation when the summary fails", async () => {
+    const f = await fixture([{ outcome: "warmed", costMicros: 7 }], {
+      compact: async () => ({ outcome: "failed", reason: "summary_empty" }),
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(f.saved).toEqual([]);
+    expect(f.warms).toHaveLength(1);
+    expect(f.observed).toMatchObject([{ outcome: "failed", reason: "summary_empty" }]);
+    await keepalive.stop();
+  });
+
+  it("stops replaying the old conversation when the shorter one could not be cached", async () => {
+    const f = await fixture([], {
+      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(f.saved).toHaveLength(1);
+    expect(await f.store.active(scope)).toEqual([]);
+    expect(f.warms).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("[ADR-0396-D4] when the automatic model changes after compacting, the old model's cache is not paid for again", async () => {
+    const asked: string[] = [];
+    const cached: string[] = [];
+    const f = await fixture([], {
+      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+      cache: async () => {
+        cached.push("cache");
+        return smaller();
+      },
+      mainModel: {
+        consider: async () => {
+          asked.push("consider");
+        },
+        afterCompaction: async (compactedOn) => {
+          asked.push(compactedOn);
+          return true;
+        },
+      },
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(asked).toEqual(["consider", "magpie:claude-2/claude-sonnet-5-5"]);
+    expect(f.saved).toHaveLength(1);
+    expect(cached).toEqual([]);
+    expect(await f.store.active(scope)).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("[ADR-0396-D4] says the history is cached while a turn runs or the last request is still kept, and not after", async () => {
+    const f = await fixture([]);
+    const keepalive = f.create();
+    expect(await keepalive.historyStillCached()).toBe(false);
+    const ended = keepalive.turnStarted(f.request(MAIN));
+    expect(await keepalive.historyStillCached()).toBe(true);
+    ended();
+    await keepalive.remember(f.request(MAIN), snapshot());
+    f.clock.now = minutesAfter(SENT, 59);
+    expect(await keepalive.historyStillCached()).toBe(true);
+    f.clock.now = minutesAfter(SENT, 60);
+    expect(await keepalive.historyStillCached()).toBe(false);
     await keepalive.stop();
   });
 });

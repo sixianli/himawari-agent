@@ -17,6 +17,7 @@ public final class MemoryStore {
     public private(set) var allowanceDays: Int?
 
     @ObservationIgnored private let gateway: ManageGateway
+    @ObservationIgnored private var unsaved: [String: (original: String, edited: String)] = [:]
 
     public init(gateway: ManageGateway) {
         self.gateway = gateway
@@ -34,10 +35,14 @@ public final class MemoryStore {
             allowanceDays = book.allowanceDays
             phase = .loaded
         } catch let ManageGatewayError.rejected(_, code, _) {
-            phase = .failed(code)
+            refreshFailed(code)
         } catch {
-            phase = .failed(nil)
+            refreshFailed(nil)
         }
+    }
+
+    private func refreshFailed(_ code: String?) {
+        if phase != .loaded { phase = .failed(code) }
     }
 
     public func search(_ query: String) async throws -> [MemorySearchHit] {
@@ -66,6 +71,19 @@ public final class MemoryStore {
 
     public func provenance(_ item: MemoryItem) -> MemoryProvenance {
         MemoryOrganizer.provenance(item, imports: overview?.imports ?? [])
+    }
+
+    public func unsavedText(of item: MemoryItem) -> String? {
+        guard let kept = unsaved[item.memoryId], kept.original == item.text else { return nil }
+        return kept.edited
+    }
+
+    public func keepUnsaved(_ edited: String, of item: MemoryItem) {
+        unsaved[item.memoryId] = edited == item.text ? nil : (item.text, edited)
+    }
+
+    public func forgetUnsaved(_ item: MemoryItem) {
+        unsaved[item.memoryId] = nil
     }
 
     public func correct(_ item: MemoryItem, text: String, reason: String) async throws {

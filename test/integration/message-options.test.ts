@@ -25,18 +25,20 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
+import { ProductionAbilities } from "../../apps/agent-service/src/production-abilities.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import {
   OfferOptionsInputError,
   optionActionNeedsPresence,
   ProductionMessageOptions,
 } from "../../apps/agent-service/src/production-message-options.ts";
+import { ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-options");
@@ -117,6 +119,30 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
   const lease = () => ({ leaseId: LEASE_ID, fencingToken: 1 });
   const registry = productionToolActionRegistry(extraRows);
   let mainId: string | undefined;
+  const owed = new ProductionOwed({
+    ownerId: OWNER_ID,
+    agentId: AGENT_ID,
+    store: repository.owed(),
+    abilities: new ProductionAbilities({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      store: repository.owed(),
+      sources: [
+        {
+          name: "tools",
+          read: async () => [
+            { key: "tool:rule_create", label: "工具 rule_create", definition: "v1" },
+          ],
+        },
+      ],
+      clock: { now },
+    }),
+    payloads,
+    protector,
+    clock: { now },
+    timeZone: fixedTimeZone(timeZone),
+    mainThread: { read: async () => mainId },
+  });
   const options = new ProductionMessageOptions({
     timeZone: fixedTimeZone(timeZone),
     ownerId: OWNER_ID,
@@ -130,6 +156,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     protector,
     clock: { now },
     mainThread: { read: async () => mainId },
+    owed: () => owed,
   });
   let sequence = 0;
   const externalContent = new ContextExternalContent({
@@ -338,7 +365,27 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
       },
       tool,
     );
+  const owe = async (runId: ReturnType<typeof createRunId>) => {
+    const said = query<{ id: string }>(
+      "SELECT id FROM thread_messages WHERE run_id = ? AND role = 'owner'",
+      runId,
+    )[0]?.id;
+    const recorded = await owed.run({
+      runId,
+      toolCallId: "call-owe",
+      capabilityRef: "owner.owed.record",
+      capabilityHandleRef: null,
+      arguments: {
+        what: "立一条规则",
+        missing: "立规则",
+        progress: "写好了规则的话",
+        owner_messages: [said],
+      },
+    } as never);
+    return (recorded.value as { recorded: string }).recorded;
+  };
   return {
+    owe,
     chose,
     recordOutcome,
     board: (threadId: string = main) => options.proposalBoard(threadId),
@@ -501,6 +548,19 @@ describe("options under her messages", () => {
     expect((await f.detail()).every((item) => item["chosenFrom"] === null)).toBe(true);
   });
 
+  it("[OPTIONS-9] sends a plain option once when the phone lost the answer and tapped again with the same key", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("新 iPhone 什么时候发售");
+    const offered = await f.offer(run, [{ label: "查哪家最便宜" }]);
+    await f.answer(run, "9 月 19 日发售。");
+    const message = await f.agentMessage(run);
+    const tap = () => f.choose(message.messageId, offered.setId, "o1", "device-option-same");
+    expect((await tap()).kind).toBe("result");
+    expect((await tap()).kind).toBe("result");
+    expect((await f.detail()).filter((item) => item["chosenFrom"] !== null)).toHaveLength(1);
+    expect(f.query("SELECT 1 FROM runs WHERE id LIKE 'run:option:%'")).toHaveLength(1);
+  });
+
   it("[OPTIONS-3] labels an action from its real arguments, runs it once for two taps, and lets exactly those arguments through", async () => {
     const f = await fixture();
     const run = await f.ownerSays("工作日晚上别推送了");
@@ -609,6 +669,31 @@ describe("options under her messages", () => {
     const late = await f.choose(message.messageId, offered.setId, "o1");
     expect(late.kind).toBe("conflict");
     expect(f.query("SELECT 1 FROM runs WHERE id LIKE 'run:option:%'")).toEqual([]);
+  });
+
+  it("[ADR-0377] a button for an owed thing still works after the owner talked about something else, as the owner's words instead of a prior yes to the action", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("帮我立条规则");
+    const item = await f.owe(run);
+    const offered = await f.offer(run, [
+      {
+        label: "x",
+        action: { tool: "rule_create", arguments: { text: "周末不推送" } },
+        owed: { item, because: "tool:rule_create" },
+      },
+      { label: "y", action: { tool: "rule_create", arguments: { text: "晚上不推送" } } },
+    ]);
+    await f.answer(run, "现在能办了，还要吗？");
+    await f.ownerSays("算了，换个话题");
+    const message = await f.agentMessage(run);
+    expect(message.options?.items.map(({ state }) => state)).toEqual(["open", "stale", "open"]);
+    const late = await f.choose(message.messageId, offered.setId, "o1");
+    expect(late.kind).not.toBe("conflict");
+    const [chosen] = f.query<{ id: string }>("SELECT id FROM runs WHERE id LIKE 'run:option:%'");
+    expect(await f.chose(chosen?.id ?? "", { text: "周末不推送" })).toBe(false);
+    expect(f.query("SELECT status FROM owed_things")).toEqual([{ status: "doing" }]);
+    const again = await f.agentMessage(run);
+    expect(again.options?.items[0]?.["state"]).toBe("stale");
   });
 
   it("[OPTIONS-6] refuses options that name a read-only or unknown tool", async () => {

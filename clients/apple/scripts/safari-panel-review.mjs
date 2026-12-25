@@ -91,7 +91,7 @@ export function scenes(words) {
       open: { phase: "editing" },
       page: null,
       tab: page,
-      hand: finished(words, "outcome.delivered", { done: true }),
+      hand: finished(words, "outcome.answered", { done: true }),
     },
     "22-gaps-2i-safari-unreadable": {
       open: { phase: "editing" },

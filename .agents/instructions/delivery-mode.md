@@ -18,14 +18,14 @@
 <a id="merging"></a>
 ### 合并
 
-- PR 标成准备合并后立刻加 `merge-queue` 标签，不等 CI 变绿：队列自己等 `ci/required`、`apple/iphone`（判定不用跑而跳过算通过）和 `eval-integrity` 在最新提交上都过了，再在最新 `main` 上重测后合并；不直接合并（事故 I-261207-9kyl）。要等人先看的 PR 加 `hold`、不加 `merge-queue`。改 CI 文件的 PR 也进队列，候选在最新 `main` 上跑完整 CI，改 `.github/workflows/` 下文件的也一样（队列推候选用 App 的令牌，App 已有 Workflows 读写权限，事故 I-261209-hcoc）。改了合并队列脚本（`scripts/ci/merge-queue.mjs`）、策略和必需检查的定义（`ci/policy.json`、`ci/policy.schema.json`、`scripts/ci/check-policy.mjs`、`scripts/ci/required.mjs`）的 PR 也进队列，但队列只给它单独一个候选（前面的先成批、它自己一个、后面的再成批）。不要直接合并：规则集“main 只许合并队列更新”（2026-12-18 Andy 把原来的“分支必须最新”换成只许队列的 App 改 `main`）会拒绝其他人的合并；队列自己坏了时找 Andy。
+- PR 标成准备合并后立刻加 `merge-queue` 标签，不等 CI 变绿：队列自己等 `ci/required`、`apple/iphone`（判定不用跑而跳过算通过）和 `eval-integrity` 在最新提交上都过了，再在最新 `main` 上重测后合并；不直接合并（事故 I-261207-9kyl）。要等人先看的 PR 加 `hold`、不加 `merge-queue`。改 CI 文件的 PR 也进队列，候选在最新 `main` 上重测，改 `.github/workflows/` 下文件的也一样（队列推候选用 App 的令牌，App 已有 Workflows 读写权限，事故 I-261209-hcoc）。改了合并队列脚本（`scripts/ci/merge-queue.mjs`）、策略和必需检查的定义（`ci/policy.json`、`ci/policy.schema.json`、`scripts/ci/check-policy.mjs`、`scripts/ci/required.mjs`）的 PR 也进队列，但队列只给它单独一个候选（前面的先成批、它自己一个、后面的再成批）。不要直接合并：规则集“main 只许合并队列更新”（2026-12-18 Andy 把原来的“分支必须最新”换成只许队列的 App 改 `main`）会拒绝其他人的合并；队列自己坏了时找 Andy。
 - CI 不绿不合并。因本 PR 的改动变红就先查先修；查清与本 PR 无关的（GitHub 故障、别处时好时坏的测试），先找到或推动修复，再重跑到绿。只是 PR 说明或认领类检查红了，用 “Re-run failed jobs”；测试本身红了用 “Re-run all jobs”。
 - 被移出队列（`merge-queue-failed`，评论里写了原因）的，修好后重新加标签。`main` 变红时，引起它的 PR 的线程优先修。
 
 <a id="production"></a>
 ### 上线和生产机
 
-- 合进 `main` 就自动上线（`.github/workflows/deploy-production.yml`）：`main` 最新提交的内容和一个通过完整 CI 的合并队列候选一模一样时马上开始，没有重复确认和固定等待；对不上就以 `DEPLOY_UNTESTED` 失败，先查它是怎么进 `main` 的。手动上线或指定起点用这个工作流的手动触发。上线包只用 `scripts/delivery-mode/make-packet.py prepare` 生成，不复制、不手改；要改上线做的事，改模板或实例文件。脚本拒绝时照它打印的原因处理。
+- 合进 `main` 就自动上线（`.github/workflows/deploy-production.yml`）：`main` 最新提交的内容和一个通过 CI 的合并队列候选一模一样时马上开始，没有重复确认和固定等待；对不上就以 `DEPLOY_UNTESTED` 失败，先查它是怎么进 `main` 的。手动上线或指定起点用这个工作流的手动触发。上线包只用 `scripts/delivery-mode/make-packet.py prepare` 生成，不复制、不手改；要改上线做的事，改模板或实例文件。脚本拒绝时照它打印的原因处理。
 - Andy 要求退回时运行 `bash scripts/delivery-mode/rollback.sh <同一个上线包目录>`；恢复点之后写入的数据会丢。
 - 登录生产机只为上线、回滚和诊断。破坏性步骤（停服务、改配置、删数据）之前先核对证据、先备份；出故障先恢复服务再调查；系统命令写绝对路径；绝不打印、复制出服务器或提交任何生产机密，绝不以生产账号跑测试，事后告诉 Andy 运行了什么。
 
@@ -34,21 +34,21 @@
 
 两种模式都适用。
 
-1. PR 一律先开成草稿，开发和本地检查都在草稿上做，每个提交照常立即推送；草稿上 CI 不跑，`ci/required` 以 `CI_DRAFT_UNVERIFIED` 失败，不用管。
+1. PR 一律先开成草稿，开发和本地检查都在草稿上做，每个提交照常立即推送；草稿上 CI 不跑，检查全部显示跳过。
 2. 改动做完、本地基本检查都过、预计不再推新提交时，才标成准备合并；不为“先看看 CI 怎么说”提前标。
 3. 标了之后还要改的，在本地一轮改完、跑过相关检查再一次推送（每推一次，正在跑的整套 CI 都会被取消重来）。
 4. 一轮改不完的，先转回草稿，做完再标。
 
 <a id="full-ci-on-demand"></a>
-## 按需跑完整 CI
+## 按需跑集成测试
 
-PR 推送上的 CI 不跑三片集成测试（`tests / integration-1` 到 `-3`），只有合并队列的候选和 `main` 跑（[ADR 0353](../../docs/adr/0353-integration-tests-run-in-queue-candidates-not-on-every-pull-request-push.md)）；PR 上的 `ci/required` 摘要会写明哪几片留给了候选。拿不准集成测试能不能过时（例如改了 Agent 循环、会话或数据库），或者 PR 因集成测试被移出队列、修好后想先确认，可以在标成准备合并前，在自己的分支上手动跑一次完整 CI：
+PR 推送上的 CI 不跑集成测试（`tests / integration-1` 到 `-6`），只有合并队列的候选跑（[ADR 0353](../../docs/adr/0353-integration-tests-run-in-queue-candidates-not-on-every-pull-request-push.md)）。拿不准集成测试能不能过时（例如改了 Agent 循环、会话或数据库），或者 PR 因集成测试被移出队列、修好后想先确认，可以在标成准备合并前，在自己的分支上手动跑一次：
 
 ```bash
 gh api -X POST repos/sixianli/himawari-agent/actions/workflows/ci.yml/dispatches -f ref=<分支名> -f "inputs[base_sha]=$(git rev-parse origin/main)"
 ```
 
-这次运行和候选一样跑全部作业，结果挂在分支最新提交上。它多占三台机器约 20 分钟，不要每次推送都跑。
+它跑候选那几样（静态检查、单元测试、六片集成测试），不顶替 PR 自己的检查。多占八台机器，不要每次推送都跑。
 
 <a id="back-to-full"></a>
 <a id="switching-back-to-full-mode"></a>

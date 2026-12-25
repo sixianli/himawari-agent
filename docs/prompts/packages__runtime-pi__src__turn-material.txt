@@ -2,7 +2,21 @@
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
 == chat.turn.material-now-empty ==
-用途：一种常驻资料（用户的要求、近期安排等）这一轮已经没有了：说明之前附上的那份作废
+用途：一种常驻资料（用户的要求、近期安排、运行环境说明的一个小节等）这一轮已经没有了：说明之前附上的那份作废
 位置：last-user-message　输出：free-text
 ----
 （这一项现在已经没有内容，之前附上的那份已作废）
+
+== runtime.recalled-conversations-cleared.placeholder ==
+用途：清理较早的工具结果时，旧轮自动找回的以前对话原话一起换成这一行：写明当时找回了哪几段，按对话编号和序号用 conversation_open 再打开（ADR 0361 决定 4）
+位置：last-user-message　输出：free-text
+运行时填入：turns（下面用 ⟦名字⟧ 标出）
+----
+[这一轮自动找回的以前对话原话已从上下文清理，当时找回的是：⟦turns⟧。需要原话时用 conversation_open 传对话编号和序号再打开]
+
+== runtime.recalled-lines-already-attached.note ==
+用途：自动找回的以前对话里，有几句前面几轮已经附过、还留在上下文里时，用这一行代替原话：写明在同一个对话的哪一段里（ADR 0361 决定 1）
+位置：last-user-message　输出：free-text
+运行时填入：sequence（下面用 ⟦名字⟧ 标出）
+----
+[这里的原话前面已经附过，在同一对话编号的“序号 ⟦sequence⟧”那段，不再重复]

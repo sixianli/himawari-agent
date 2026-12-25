@@ -5,6 +5,7 @@ import { connect, type Socket } from "node:net";
 import { isPublicEgressAddress } from "./public-egress-address.ts";
 
 const PROXY_CHALLENGE = 'Basic realm="himawari-egress"';
+export const NETWORK_EGRESS_CLIENT_LIMIT = 1024;
 
 const hopHeaders = new Set([
   "connection",
@@ -45,6 +46,7 @@ export async function openNetworkEgress(
   const token = listen.token;
   const expectedAuth = Buffer.from(`Basic ${Buffer.from(`job:${token}`).toString("base64")}`);
   const sockets = new Set<Socket>();
+  const quietestFirst = new Set<Socket>();
   let stopped = false;
   let deniedTargets = 0;
   let deniedAddresses = 0;
@@ -59,6 +61,18 @@ export async function openNetworkEgress(
     socket.once("close", () => sockets.delete(socket));
     if (stopped) socket.destroy();
     return socket;
+  }
+  function admit(client: Socket) {
+    const [quietest] = quietestFirst;
+    if (quietest && quietestFirst.size >= NETWORK_EGRESS_CLIENT_LIMIT) {
+      quietestFirst.delete(quietest);
+      quietest.destroy();
+    }
+    quietestFirst.add(track(client));
+    client.once("close", () => quietestFirst.delete(client));
+  }
+  function active(client: Socket) {
+    if (quietestFirst.delete(client)) quietestFirst.add(client);
   }
   async function resolve(host: string, port: number, client: Socket) {
     if (stopped || client.destroyed) throw new Error("stopped");
@@ -82,6 +96,7 @@ export async function openNetworkEgress(
   const server = createServer(
     { maxHeaderSize: 16384, requestTimeout: 10000, headersTimeout: 10000 },
     (req, res) => {
+      active(req.socket);
       if (!authenticated(req)) {
         res.writeHead(407, { "Proxy-Authenticate": PROXY_CHALLENGE });
         res.end();
@@ -130,13 +145,7 @@ export async function openNetworkEgress(
       });
     },
   );
-  server.on("connection", (socket) => {
-    if (sockets.size >= 128) {
-      socket.destroy();
-      return;
-    }
-    track(socket);
-  });
+  server.on("connection", admit);
   server.on("connect", (req, clientStream, head) => {
     const client = clientStream as Socket;
     if (!authenticated(req)) {
@@ -172,6 +181,8 @@ export async function openNetworkEgress(
         if (head.length) upstream.write(head);
         client.pipe(upstream);
         upstream.pipe(client);
+        client.on("data", () => active(client));
+        upstream.on("data", () => active(client));
       });
     })().catch(() =>
       client.end(

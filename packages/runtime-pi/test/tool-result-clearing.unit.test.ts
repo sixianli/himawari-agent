@@ -1,10 +1,17 @@
+import { CONVERSATION_RECALL_TURN, renderPrompt } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import {
-  clearedToolResultIds,
-  clearToolResults,
+  applyContextClearing,
+  CLEARED_IN_HISTORY,
+  clearedContextKeys,
+  clearOldContext,
+  contextClearing,
   recallToolResult,
+  recordContextClearing,
+  sentContextTokens,
   type ToolResultClearingSettings,
 } from "../src/tool-result-clearing.js";
+import { materialToAttach, sentMaterial } from "../src/turn-material.js";
 
 const settings: ToolResultClearingSettings = {
   triggerTokens: 100_000,
@@ -85,8 +92,10 @@ function turn(
   ];
 }
 
-function sent(messages: readonly { role: string }[]) {
-  return clearToolResults(messages, settings) ?? messages;
+function sent(messages: readonly { role: string }[], lines = settings) {
+  const decided = contextClearing(messages, lines);
+  recordContextClearing(messages, messages, decided.newlyCleared, clock);
+  return applyContextClearing(messages, decided.cleared) ?? messages;
 }
 
 describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or the compaction line is reached", () => {
@@ -106,7 +115,7 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       const previous = requests[index - 1];
       if (previous) expect(request.slice(0, previous.length)).toEqual(previous);
     }
-    expect(clearedToolResultIds(messages, settings).size).toBe(0);
+    expect(clearedContextKeys(messages, settings).size).toBe(0);
   });
 
   it("REVERSE: clears the older results at the start of a turn once the one-hour cache has expired", () => {
@@ -114,7 +123,7 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
       user("一个多小时后再问", clock + 61 * MINUTE),
     ];
-    expect([...clearedToolResultIds(messages, settings)]).toEqual(["old-0", "old-1"]);
+    expect([...clearedContextKeys(messages, settings)]).toEqual(["old-0", "old-1"]);
   });
 
   it("REVERSE: a five-minute cache counts as expired after five minutes, not before", () => {
@@ -122,12 +131,12 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000], { oneHour: 0, written: 900 }),
       user("四分钟后", clock + 4 * MINUTE),
     ];
-    expect(clearedToolResultIds(fresh, settings).size).toBe(0);
+    expect(clearedContextKeys(fresh, settings).size).toBe(0);
     const messages = [
       ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000], { oneHour: 0, written: 900 }),
       user("六分钟后", clock + 6 * MINUTE),
     ];
-    expect([...clearedToolResultIds(messages, settings)]).toEqual(["old-0"]);
+    expect([...clearedContextKeys(messages, settings)]).toEqual(["old-0"]);
   });
 
   it("REVERSE: clears at the start of a turn sent to another model", () => {
@@ -138,15 +147,15 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       }),
       user("换了模型", clock + MINUTE),
     ];
-    expect([...clearedToolResultIds(messages, settings)]).toEqual(["old-0", "old-1"]);
+    expect([...clearedContextKeys(messages, settings)]).toEqual(["old-0", "old-1"]);
   });
 
-  it("leaves history alone at the start of a turn when the model never said how long it keeps its cache", () => {
-    const messages = [
-      ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000]),
-      user("一天以后", clock + 24 * 60 * MINUTE),
-    ];
-    expect(clearedToolResultIds(messages, settings).size).toBe(0);
+  it("[ADR-0387-D2] treats a cache whose lifetime the model never states as gone after an hour, not before", () => {
+    const unstated = () => turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000]);
+    const soon = [...unstated(), user("五十九分钟后", clock + 59 * MINUTE)];
+    expect(clearedContextKeys(soon, settings).size).toBe(0);
+    const later = [...unstated(), user("六十一分钟后", clock + 61 * MINUTE)];
+    expect([...clearedContextKeys(later, settings)]).toEqual(["old-0", "old-1"]);
   });
 
   it("REVERSE: stays put below the clearing line even when the cache expired", () => {
@@ -154,7 +163,7 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       ...turn("old", 60_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
       user("两小时后", clock + 120 * MINUTE),
     ];
-    expect(clearedToolResultIds(messages, settings).size).toBe(0);
+    expect(clearedContextKeys(messages, settings).size).toBe(0);
   });
 
   it("at the compaction line clears oldest first down to the clearing line, this turn's results last", () => {
@@ -162,11 +171,38 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       ...turn("old", 60_000, [10_000, 10_000], { oneHour: 2_000 }),
       user("接着做", clock + MINUTE),
       assistant(140_000, { oneHour: 1_000, written: 1_000 }),
-      result("now-0", 20_000),
-      assistant(20_000, { oneHour: 1_000, written: 1_000 }),
-      result("now-1", 30_000),
+      result("now-0", 5_000),
+      assistant(145_000, { oneHour: 1_000, written: 1_000 }),
+      result("now-1", 20_000),
     ];
-    expect([...clearedToolResultIds(messages, settings)]).toEqual(["old-0", "old-1", "now-0"]);
+    expect([...clearedContextKeys(messages, settings)]).toEqual(["old-0", "old-1", "now-0"]);
+  });
+
+  it("REVERSE: never clears a result the model has not read yet, even past the compaction line with nothing older to clear", () => {
+    const messages = [
+      user("今天推特上有什么新闻"),
+      assistant(128_282, { oneHour: 1_000, written: 1_000 }),
+      result("search-0", 11_000, "web_search"),
+      result("search-1", 15_000, "web_search"),
+    ];
+    expect(clearedContextKeys(messages, settings).size).toBe(0);
+    const read = [
+      ...messages,
+      assistant(154_000, { oneHour: 1_000, written: 1_000 }),
+      result("page-0", 2_000),
+    ];
+    expect([...clearedContextKeys(read, settings)]).toEqual(["search-0", "search-1"]);
+    expect(sent(read).at(-1)).toEqual(read.at(-1));
+  });
+
+  it("measures the context at the size it was sent, and adds up the messages when nothing was measured yet", () => {
+    const messages = [
+      user("主动性"),
+      assistant(90_307, { oneHour: 1_000, written: 1_000 }),
+      result("settings", 20_000, "settings_list"),
+    ];
+    expect(sentContextTokens(messages, settings, 44_500)).toBe(111_307);
+    expect(sentContextTokens([result("only", 5_000)], settings, 40_000)).toBe(45_000);
   });
 
   it("REVERSE: never clears a tool that asks to keep its results", () => {
@@ -177,7 +213,7 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       }),
       user("过期后", clock + 61 * MINUTE),
     ];
-    expect(clearedToolResultIds(messages, settings).size).toBe(0);
+    expect(clearedContextKeys(messages, settings).size).toBe(0);
   });
 
   it("REVERSE: never clears a result that names a password, since later copies of the value are masked only because of it", () => {
@@ -190,7 +226,7 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       ...first,
       content: [{ type: "text", text: `${page(4_000)}\n密码：Qz7mWx42Lp` }],
     };
-    expect([...clearedToolResultIds(messages, settings)]).toEqual(["old-1"]);
+    expect([...clearedContextKeys(messages, settings)]).toEqual(["old-1"]);
   });
 
   it("gives the same answer for an earlier request after more messages are appended", () => {
@@ -198,7 +234,7 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
       user("过期后", clock + 61 * MINUTE),
     ];
-    const cleared = clearToolResults(first, settings);
+    const cleared = sent(first);
     const later = [
       ...first,
       assistant(60_000, { oneHour: 1_000, written: 1_000 }),
@@ -206,8 +242,61 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       assistant(61_000, { stopReason: "stop", oneHour: 0 }),
       user("再看看", clock + 2 * MINUTE),
     ];
-    const again = clearToolResults(later, settings);
-    expect(again?.slice(0, first.length)).toEqual(cleared);
+    const again = sent(later);
+    expect(again.slice(0, first.length)).toEqual(cleared);
+  });
+
+  it("[I-261216-3h52] keeps what an earlier request cleared after a release moves the lines, so the next request still continues it", () => {
+    const messages: { role: string; timestamp?: unknown }[] = [
+      ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
+      user("一个多小时后", clock + 61 * MINUTE),
+    ];
+    const before = sent(messages);
+    expect(before.filter((message) => CLEARED_IN_HISTORY in message)).toHaveLength(2);
+    messages.push(
+      assistant(103_000, { stopReason: "stop", oneHour: 1_000, written: 1_000 }),
+      user("两分钟后", clock + 2 * MINUTE),
+    );
+    const after = sent(messages, {
+      ...settings,
+      triggerTokens: 200_000,
+      compactionTokens: 300_000,
+    });
+    expect(after.slice(0, before.length)).toEqual(before);
+  });
+
+  it("[I-261216-3h52] leaves history alone at the start of a turn the keepalive kept warm, however long since the last real call", () => {
+    const messages = [
+      ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
+      user("一小时十九分后", clock + 79 * MINUTE),
+    ];
+    expect(
+      clearedContextKeys(messages, { ...settings, cacheKeptWarmUntil: clock + 35 * MINUTE }).size,
+    ).toBe(0);
+  });
+
+  it("REVERSE: clears at the start of a turn once the time the keepalive kept the cache until has passed", () => {
+    const messages = [
+      ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
+      user("一小时十九分后", clock + 79 * MINUTE),
+    ];
+    expect([
+      ...clearedContextKeys(messages, { ...settings, cacheKeptWarmUntil: clock - MINUTE }),
+    ]).toEqual(["old-0", "old-1"]);
+  });
+
+  it("REVERSE: a keepalive that kept the cache warm does not stop clearing at the start of a turn sent to another model", () => {
+    const messages = [
+      ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
+      user("换模型以后", clock + MINUTE),
+    ];
+    expect([
+      ...clearedContextKeys(messages, {
+        ...settings,
+        model: { provider: "magpie", id: "deepseek" },
+        cacheKeptWarmUntil: clock + 35 * MINUTE,
+      }),
+    ]).toEqual(["old-0", "old-1"]);
   });
 
   it("does not trust token counts measured before a compaction", () => {
@@ -219,7 +308,7 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       timestamp: ++clock,
     };
     expect(
-      clearedToolResultIds([summary, ...kept.map((m) => ({ ...m, timestamp: 0 }))], settings).size,
+      clearedContextKeys([summary, ...kept.map((m) => ({ ...m, timestamp: 0 }))], settings).size,
     ).toBe(0);
   });
 
@@ -246,12 +335,185 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
       user("过期后", clock + 61 * MINUTE),
     ];
-    expect(() => clearToolResults(messages, settings)).not.toThrow();
-    expect([...clearedToolResultIds(messages, settings)]).toEqual(["odd-0", "old-0", "old-1"]);
+    expect(() => clearOldContext(messages, settings)).not.toThrow();
+    expect([...clearedContextKeys(messages, settings)]).toEqual(["odd-0", "old-0", "old-1"]);
   });
 
   it("returns nothing to change when nothing is cleared", () => {
-    expect(clearToolResults(turn("old", 10, [4_000]), settings)).toBeUndefined();
+    expect(clearOldContext(turn("old", 10, [4_000]), settings)).toBeUndefined();
+  });
+});
+
+const TIME_ZONE = "Asia/Tokyo";
+
+const recall = (name: string, tokens: number, extra = "") => ({
+  authority: "non-authoritative" as const,
+  kind: "conversation-recall" as const,
+  ref: "conversation-recall",
+  content: [
+    "以前对话里相关的原话：",
+    ...[1, 2].map(
+      (part) =>
+        `${renderPrompt(CONVERSATION_RECALL_TURN, {
+          day: `2026-12-0${part}`,
+          conversationId: `thread-${name}-${part}`,
+          sequence: String(part * 7),
+        })}\n用户：[随口一句]\n你：${name}原话${page(tokens / 2)}${extra}`,
+    ),
+  ].join("\n\n"),
+  dataClassification: "private" as const,
+});
+
+const rules = {
+  authority: "non-authoritative" as const,
+  kind: "owner-rules" as const,
+  ref: "owner-rules:agent",
+  content: "用户的要求：早点睡",
+  dataClassification: "private" as const,
+};
+
+const asked = (blocks: readonly Parameters<typeof sentMaterial>[0][], at = ++clock) => ({
+  ...user("", at),
+  content: [
+    {
+      type: "text",
+      text: [
+        "<himawari-context>",
+        ...blocks.map((block) => sentMaterial(block, TIME_ZONE)),
+        "</himawari-context>",
+        "",
+        "<owner-message>",
+        "接着说",
+        "</owner-message>",
+      ].join("\n"),
+    },
+  ],
+});
+
+const answered = (input: number) =>
+  assistant(input, { stopReason: "stop", oneHour: 1_000, written: 1_000 });
+
+const shownText = (message: unknown) =>
+  ((message as { content: { text: string }[] }).content[0]?.text ?? "") as string;
+
+describe("[ADR-0361-D4] old recalled conversations shrink together with old tool results", () => {
+  it("turns an older recall into a note naming every conversation once the cache has expired, and leaves the rest of that message alone", () => {
+    const messages = [
+      asked([recall("甲", 12_000), rules]),
+      answered(110_000),
+      asked([recall("乙", 12_000)], clock + 61 * MINUTE),
+    ];
+    const view = sent(messages);
+    const first = shownText(view[0]);
+    expect(first).not.toContain("甲原话");
+    expect(first).toContain("2026-12-01 对话编号 thread-甲-1 序号 7");
+    expect(first).toContain("2026-12-02 对话编号 thread-甲-2 序号 14");
+    expect(first).toContain("conversation_open");
+    expect(first).toContain("用户的要求：早点睡");
+    expect(first).toContain("<owner-message>\n接着说\n</owner-message>");
+    expect(first.length).toBeLessThan(700);
+    expect(view.slice(1)).toEqual(messages.slice(1));
+  });
+
+  it("REVERSE: never clears an older recall while the cache is alive and the compaction line is not reached", () => {
+    const messages = [
+      asked([recall("甲", 12_000)]),
+      answered(110_000),
+      asked([recall("乙", 12_000)], clock + 10 * MINUTE),
+    ];
+    expect(clearOldContext(messages, settings)).toBeUndefined();
+  });
+
+  it("REVERSE: keeps the most recent recall even past the compaction line, so a later turn that finds the same one can rely on it", () => {
+    const same = recall("甲", 12_000);
+    const messages = [
+      asked([same]),
+      answered(110_000),
+      asked([], clock + 61 * MINUTE),
+      assistant(115_000, { oneHour: 1_000, written: 1_000 }),
+      result("now-0", 30_000),
+      assistant(145_000, { oneHour: 1_000, written: 1_000 }),
+      result("now-1", 10_000),
+    ];
+    expect(materialToAttach([same], messages.slice(0, 2), TIME_ZONE)).toEqual([]);
+    expect([...clearedContextKeys(messages, settings)]).toEqual(["now-0"]);
+    expect(shownText(sent(messages)[0])).toContain("甲原话");
+  });
+
+  it("points at an older recall that is still there, and then keeps that one when older context is cleared", () => {
+    const history = [
+      asked([recall("甲", 12_000)]),
+      answered(50_000),
+      asked([recall("乙", 12_000)]),
+      answered(110_000),
+    ];
+    const [again = ""] = materialToAttach([recall("甲", 12_000)], history, TIME_ZONE);
+    expect(again).not.toContain("甲原话");
+    const next = {
+      ...user("", clock + 61 * MINUTE),
+      content: [
+        {
+          type: "text",
+          text: `<himawari-context>\n${again}\n</himawari-context>\n\n<owner-message>\n再说一次\n</owner-message>`,
+        },
+      ],
+    };
+    const view = sent([...history, next]);
+    expect(shownText(view[0])).toContain("甲原话");
+    expect(shownText(view[2])).not.toContain("乙原话");
+    expect(shownText(view[4])).toContain("thread-甲-1");
+  });
+
+  it("REVERSE: attaches the passage whole again once the older recall has been cleared", () => {
+    const messages = [
+      asked([recall("甲", 12_000)]),
+      answered(110_000),
+      asked([recall("乙", 12_000)], clock + 61 * MINUTE),
+    ];
+    expect(shownText(sent(messages)[0])).not.toContain("甲原话");
+    const [again = ""] = materialToAttach([recall("甲", 12_000)], messages, TIME_ZONE);
+    expect(again).toContain("甲原话");
+  });
+
+  it("at the compaction line clears recalls and results in the order they came, down to the clearing line", () => {
+    const messages = [
+      asked([recall("甲", 30_000)]),
+      assistant(60_000, { oneHour: 1_000, written: 1_000 }),
+      result("old-0", 30_000),
+      answered(90_000),
+      asked([recall("乙", 12_000)]),
+      assistant(145_000, { oneHour: 1_000, written: 1_000 }),
+      result("now-0", 10_000),
+    ];
+    expect([...clearedContextKeys(messages, settings)]).toEqual([
+      "recalled-conversations:0",
+      "old-0",
+    ]);
+  });
+
+  it("gives the same answer for an earlier request after more messages are appended", () => {
+    const first = [
+      asked([recall("甲", 12_000)]),
+      answered(110_000),
+      asked([recall("乙", 12_000)], clock + 61 * MINUTE),
+    ];
+    const cleared = sent(first);
+    const later = [...first, answered(100_500), asked([recall("丙", 12_000)], clock + 2 * MINUTE)];
+    const again = sent(later);
+    expect(shownText(cleared[0])).not.toContain("甲原话");
+    expect(again.slice(0, first.length)).toEqual(cleared);
+  });
+
+  it("REVERSE: keeps a recall that names a password or whose conversations can not be named", () => {
+    const unnamed = { ...recall("甲", 0), content: `以前聊过：${page(12_000)}` };
+    for (const kept of [recall("甲", 12_000, "\n密码：Qz7mWx42Lp"), unnamed]) {
+      const messages = [
+        asked([kept]),
+        answered(110_000),
+        asked([recall("乙", 12_000)], clock + 61 * MINUTE),
+      ];
+      expect(clearOldContext(messages, settings)).toBeUndefined();
+    }
   });
 });
 

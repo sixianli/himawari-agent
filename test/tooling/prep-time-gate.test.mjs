@@ -1,0 +1,247 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+const ROOT = path.resolve(import.meta.dirname, "../..");
+const GATE = path.join(ROOT, "scripts/operations/prep-time-gate.mjs");
+const registered = JSON.parse(readFileSync(path.join(ROOT, "ci/prep-time-targets.json"), "utf8"));
+const targets = { ...registered, countRoundsFrom: "2026-01-01T00:00:00Z" };
+const [owner, background] = targets.groups;
+const directories = [];
+
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
+
+const HOUR_MS = 3_600_000;
+const rounds = (prefix, prep, { count = targets.minimumRounds, hoursAgo = 1 } = {}) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `${prefix}${index}`,
+    status: "completed",
+    created_at: new Date(Date.now() - hoursAgo * HOUR_MS).toISOString(),
+    request_ms: prep,
+  }));
+const spoken = (
+  first,
+  { count = targets.minimumRounds, tools = 1, before = 0, answer = 9000 } = {},
+) =>
+  rounds("run:", owner.medianMs, { count }).map((round) => ({
+    ...round,
+    first_text_ms: first,
+    tools,
+    tools_before_text: before,
+    answer_ms: answer,
+  }));
+
+function gate(phases, judged = targets) {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "prep-time-gate-"));
+  directories.push(directory);
+  const log = path.join(directory, "ops.log");
+  writeFileSync(
+    log,
+    [
+      "OPS_FROM main",
+      ...phases.map((phase) => `OPS_TIMELINE_PHASE ${JSON.stringify(phase)}`),
+      "OPS_DONE run-timeline",
+    ].join("\n"),
+  );
+  const limits = path.join(directory, "targets.json");
+  writeFileSync(limits, JSON.stringify(judged));
+  const child = spawnSync(process.execPath, [GATE, log, limits], { encoding: "utf8" });
+  return { status: child.status, output: child.stdout + child.stderr };
+}
+
+describe("回答前准备时间的生产门槛", () => {
+  it("两类轮次都在上限以内时通过", () => {
+    const result = gate([
+      ...rounds("run:", owner.medianMs),
+      ...rounds("run:inbox:", background.medianMs),
+    ]);
+    expect(result.output).toContain(`PREP_TIME_OK ${owner.name}`);
+    expect(result.output).toContain(`PREP_TIME_OK ${background.name}`);
+    expect(result.status).toBe(0);
+  });
+
+  it("只有后台轮变慢时红，而且说清是哪一类", () => {
+    const result = gate([
+      ...rounds("run:", owner.medianMs),
+      ...rounds("run:inbox:", background.medianMs + 1),
+    ]);
+    expect(result.output).toContain(`PREP_TIME_OK ${owner.name}`);
+    expect(result.output).toContain(`PREP_TIME_SLOW ${background.name}`);
+    expect(result.status).toBe(1);
+  });
+
+  it("中位没变、最慢的一成变慢时也红", () => {
+    const slow = Math.ceil(targets.minimumRounds * 0.2);
+    const result = gate([
+      ...rounds("run:", owner.medianMs, { count: targets.minimumRounds }),
+      ...rounds("run:late", owner.p90Ms * 2, { count: slow }),
+    ]);
+    expect(result.output).toContain(`PREP_TIME_SLOW ${owner.name}：中位 ${owner.medianMs} 毫秒`);
+    expect(result.status).toBe(1);
+  });
+
+  it("时间窗以外的慢轮不算，轮数不够时明说不判", () => {
+    const result = gate([
+      ...rounds("run:", owner.medianMs * 10, { hoursAgo: targets.windowHours + 1 }),
+      ...rounds("run:inbox:", background.medianMs * 10, { count: targets.minimumRounds - 1 }),
+    ]);
+    expect(result.output).toContain(`PREP_TIME_TOO_FEW ${owner.name}：只有 0 轮`);
+    expect(result.output).toContain(`PREP_TIME_TOO_FEW ${background.name}`);
+    expect(result.status).toBe(0);
+  });
+
+  it("上限生效以前的慢轮不算，免得刚上线就被旧数据判红", () => {
+    const result = gate(rounds("run:", owner.medianMs * 10, { hoursAgo: 5 }), {
+      ...targets,
+      countRoundsFrom: new Date(Date.now() - 4 * HOUR_MS).toISOString(),
+    });
+    expect(result.output).toContain(`PREP_TIME_TOO_FEW ${owner.name}：只有 0 轮`);
+    expect(result.status).toBe(0);
+  });
+
+  it("没写上限从哪一刻生效时报错，不当成通过", () => {
+    const result = gate(rounds("run:", owner.medianMs), {
+      ...targets,
+      countRoundsFrom: undefined,
+    });
+    expect(result.output).toContain("PREP_TIME_COUNT_ROUNDS_FROM_INVALID");
+    expect(result.status).not.toBe(0);
+  });
+
+  const recovered = (count, options) =>
+    rounds("run:", owner.medianMs, options).map((round, index) =>
+      index === 0 ? { ...round, conversation_recoveries: count } : round,
+    );
+
+  it("[ADR-0405] 前一天有一轮的对话读不回、退了一轮，就红，说清是哪一轮；不受别的上限何时生效影响", () => {
+    const result = gate(recovered(1), {
+      ...targets,
+      countRoundsFrom: new Date(Date.now() + HOUR_MS).toISOString(),
+    });
+    expect(result.output).toContain("CONVERSATION_STEPPED_BACK run:0");
+    expect(result.output).toContain("I-261223-y4bh");
+    expect(result.status).toBe(1);
+  });
+
+  it("[ADR-0405] REVERSE：没有退过、或者是更早以前退的，都不红", () => {
+    for (const phases of [
+      recovered(0),
+      recovered(1, { hoursAgo: targets.conversationWindowHours + 1 }),
+    ]) {
+      const result = gate(phases);
+      expect(result.output).toContain("CONVERSATION_OK");
+      expect(result.output).not.toContain("CONVERSATION_STEPPED_BACK");
+      expect(result.status).toBe(0);
+    }
+  });
+
+  it("没写往回看多久时报错，不当成没有退过", () => {
+    const result = gate(recovered(0), { ...targets, conversationWindowHours: undefined });
+    expect(result.output).toContain("CONVERSATION_WINDOW_INVALID");
+    expect(result.status).not.toBe(0);
+  });
+
+  it("读不到任何一轮的分段耗时时红，不当成没有变慢", () => {
+    const result = gate([]);
+    expect(result.output).toContain("PREP_TIME_NO_PHASES");
+    expect(result.status).not.toBe(0);
+  });
+
+  it("要先查东西的回答里，先开口的不到九成就红", () => {
+    const silent = Math.ceil(targets.minimumRounds * 0.2);
+    const result = gate([
+      ...spoken(targets.firstWords.medianMs),
+      ...spoken(targets.firstWords.medianMs, { count: silent, before: 1 }),
+    ]);
+    expect(result.output).toContain("FIRST_WORDS_SILENT");
+    expect(result.status).toBe(1);
+  });
+
+  it("第一个字太晚时红，都在上限以内时通过", () => {
+    const late = gate(spoken(targets.firstWords.medianMs + 1));
+    expect(late.output).toContain("FIRST_WORDS_SLOW");
+    expect(late.status).toBe(1);
+    const onTime = gate(spoken(targets.firstWords.medianMs));
+    expect(onTime.output).toContain("FIRST_WORDS_OK");
+    expect(onTime.status).toBe(0);
+  });
+
+  it("REVERSE：不用工具的回答不算进先开口的比例，后台来的事不算第一个字", () => {
+    const result = gate([
+      ...spoken(targets.firstWords.medianMs, { tools: 0 }),
+      ...spoken(targets.firstWords.medianMs * 9).map((round) => ({
+        ...round,
+        id: round.id.replace("run:", "run:inbox:"),
+      })),
+    ]);
+    expect(result.output).toContain("FIRST_WORDS_OK");
+    expect(result.output).toContain("先开口：只有 0 轮");
+    expect(result.status).toBe(0);
+  });
+
+  const queued = (
+    waited_ms,
+    { hoursAgo = 1, prep = owner.medianMs, waited_for = "run:job" } = {},
+  ) =>
+    rounds("run:", waited_ms + prep, { hoursAgo }).map((round, index) =>
+      index === 0 ? { ...round, waited_ms, waited_for } : { ...round, request_ms: prep },
+    );
+
+  it("[I-261223-ow8q] 12-23 那样因为旧任务等了 222.8 秒的一轮，一轮就红，说清哪一轮、在等谁、等了多久", () => {
+    const result = gate(queued(222_800));
+    expect(result.output).toContain("WAITED_TOO_LONG run:0");
+    expect(result.output).toContain("别的活 run:job 多等了 222800 毫秒（用户发的消息上限 8000）");
+    expect(result.output).toContain("I-261223-ow8q");
+    expect(result.output).toContain(`PREP_TIME_OK ${owner.name}：中位 ${owner.medianMs} 毫秒`);
+    expect(result.status).toBe(1);
+  });
+
+  it("REVERSE：等得不超过上限、没在等别的活、或者上限生效以前的，都不算等过头", () => {
+    for (const phases of [
+      queued(owner.waitedForOthersMs),
+      queued(222_800, { waited_for: null, prep: 0 }).map((round) => ({ ...round, request_ms: 1 })),
+      queued(222_800, { hoursAgo: targets.windowHours + 1 }),
+      queued(background.waitedForOthersMs).map((round) => ({
+        ...round,
+        id: round.id.replace("run:", "run:inbox:"),
+      })),
+    ]) {
+      const result = gate(phases);
+      expect(result.output).toContain("WAITED_OK");
+      expect(result.status).toBe(0);
+    }
+  });
+
+  it("没写等多久算过头时报错，不当成通过", () => {
+    const result = gate(rounds("run:", owner.medianMs), {
+      ...targets,
+      groups: [{ ...owner, waitedForOthersMs: undefined }],
+    });
+    expect(result.output).toContain("PREP_TIME_WAITED_LIMIT_INVALID");
+    expect(result.status).not.toBe(0);
+  });
+
+  it("真正的答案另外报，不拿第一句话充数", () => {
+    const result = gate(spoken(targets.firstWords.medianMs, { answer: 12_345 }));
+    expect(result.output).toContain("ANSWER_START 要用工具的回答：中位 12345 毫秒");
+  });
+
+  it("每天的工作流用只读的 run-timeline 取数，再交给这道门槛", () => {
+    const workflow = parse(
+      readFileSync(path.join(ROOT, ".github/workflows/prep-time.yml"), "utf8"),
+    );
+    const commands = workflow.jobs["prep-time"].steps.map((step) => step.run ?? "");
+    const read = commands.findIndex((run) => run.includes('"ops run-timeline" > ops.log'));
+    const judged = commands.findIndex((run) =>
+      run.includes("node scripts/operations/prep-time-gate.mjs ops.log"),
+    );
+    expect(read).toBeGreaterThan(-1);
+    expect(judged).toBeGreaterThan(read);
+  });
+});

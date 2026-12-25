@@ -6,7 +6,7 @@ import { digestFile } from "./artifact-files.mjs";
 import { resolvePolicySource, validateVitestProjects } from "./check-policy.mjs";
 import { outputPath, verifyContext } from "./context.mjs";
 import { parseArguments, repositoryRoot } from "./contracts.mjs";
-import { execute, sumCounts, vitestCounts } from "./execute.mjs";
+import { execute, slowestCases, sumCounts, vitestCounts } from "./execute.mjs";
 import {
   oomKillCount,
   readKernelLog,
@@ -15,9 +15,7 @@ import {
   startSignalTrace,
   traceError,
 } from "./kernel-evidence.mjs";
-import { artifactPlatformKey } from "./platforms.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
-import { zeroCounts } from "./test-scope.mjs";
 import { shardFiles } from "./test-shards.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
 import {
@@ -35,7 +33,6 @@ export async function runTests({
   output,
   context,
   projects: selection,
-  related = new Map(),
   shard,
   durations,
   remainingBudgetMs,
@@ -51,16 +48,22 @@ export async function runTests({
   if (!Number.isFinite(budgetMs) || budgetMs <= 0) throw new Error("CI_TEST_CHECK_TIMEOUT");
   const config = await import(pathToFileURL(path.join(root, "vitest.workspace.ts")).href);
   validateVitestProjects(policy, config.default);
-  const verified = await verifyArtifact({ archive: artifact, root, context });
-  const archive = path.join(destination, path.basename(artifact));
-  await copyFile(artifact, archive);
-  if ((await digestFile(archive)) !== verified.sha256)
-    throw new Error("CI_TEST_ARTIFACT_COPY_CHANGED");
+  if (!selection?.length || selection.some((id) => !check.projects.includes(id)))
+    throw new Error("CI_TEST_PROJECT_SELECTION_INVALID");
+  if (selection.includes("integration") && !artifact) throw new Error("CI_ARTIFACT_REQUIRED");
+  const verified = artifact && (await verifyArtifact({ archive: artifact, root, context }));
+  const archive = artifact && path.join(destination, path.basename(artifact));
+  if (artifact) {
+    await copyFile(artifact, archive);
+    if ((await digestFile(archive)) !== verified.sha256)
+      throw new Error("CI_TEST_ARTIFACT_COPY_CHANGED");
+  }
   const contextPath = path.join(destination, "context.json");
   await writeFile(contextPath, `${JSON.stringify(context)}\n`);
   const projects = [];
-  const reports = [{ path: archive, kind: "artifact" }];
+  const reports = [];
   const outcomes = [];
+  const slowest = [];
   const listFiles = (args) => [
     ...new Set(
       execFileSync("git", ["ls-files", ...args, "-z"], { cwd: root, encoding: "utf8" })
@@ -71,8 +74,6 @@ export async function runTests({
   const trackedFiles = listFiles(
     shard ? ["--cached"] : ["--cached", "--others", "--exclude-standard"],
   );
-  if (!selection?.length || selection.some((id) => !check.projects.includes(id)))
-    throw new Error("CI_TEST_PROJECT_SELECTION_INVALID");
   if (
     shard !== undefined &&
     !(
@@ -87,7 +88,7 @@ export async function runTests({
     throw new Error("CI_TEST_SHARD_INVALID");
   for (const id of selection) {
     const expected = policy.testProjects.find((project) => project.id === id);
-    const candidates = (related.get(id) ?? trackedFiles)
+    const candidates = trackedFiles
       .filter(
         (filename) =>
           expected.include.some((glob) => path.matchesGlob(filename, glob)) &&
@@ -99,11 +100,8 @@ export async function runTests({
       process.stdout.write(
         `${split.mode === "fallback" ? "CI_TEST_SHARD_FALLBACK" : "CI_TEST_SHARD_MEASURED"} ${id} share=${shard.index}/${shard.count} files=${split.files.length}/${candidates.length}\n`,
       );
-    const selected = shard ? split.files : related.get(id);
-    if (selected?.length === 0) {
-      projects.push({ id, counts: zeroCounts() });
-      continue;
-    }
+    const selected = split?.files;
+    if (selected?.length === 0) throw new Error(`CI_TEST_SHARD_EMPTY:${id}`);
     const remaining = budgetMs - (performance.now() - started);
     if (remaining <= 0) throw new Error(`CI_TEST_CHECK_TIMEOUT:${id}`);
     const json = path.join(destination, `${id}.json`);
@@ -143,8 +141,10 @@ export async function runTests({
           ...process.env,
           NODE_PATH: "",
           NODE_OPTIONS: "",
-          HIMAWARI_TEST_ARTIFACT: archive,
-          HIMAWARI_TEST_CONTEXT: contextPath,
+          ...(archive && {
+            HIMAWARI_TEST_ARTIFACT: archive,
+            HIMAWARI_TEST_CONTEXT: contextPath,
+          }),
           HIMAWARI_VITEST_EXIT_TRACE: exits,
         },
       },
@@ -202,7 +202,7 @@ export async function runTests({
     }
     if (outcome.exitCode === 0 && (counts.failed || counts.skipped))
       throw new Error(`CI_TEST_EXIT_CONTRADICTION:${id}`);
-    const expectedFiles = shard ? selected : candidates;
+    const expectedFiles = selected ?? candidates;
     const actualFiles = report.testResults
       .map((file) => path.relative(root, file.name).split(path.sep).join("/"))
       .sort();
@@ -217,6 +217,7 @@ export async function runTests({
         throw new Error(`CI_TEST_UNEXPECTED_FILE:${relative}`);
     }
     projects.push({ id, counts });
+    slowest.push(...slowestCases(report).map((slow) => ({ project: id, ...slow })));
     reports.push(
       { path: json, kind: "json" },
       { path: junit, kind: "junit" },
@@ -224,8 +225,9 @@ export async function runTests({
     );
   }
   if (
-    (await digestFile(archive)) !== verified.sha256 ||
-    (await digestFile(artifact)) !== verified.sha256
+    archive &&
+    ((await digestFile(archive)) !== verified.sha256 ||
+      (await digestFile(artifact)) !== verified.sha256)
   )
     throw new Error("CI_TEST_ARCHIVE_CHANGED");
   const counts = sumCounts(projects);
@@ -234,18 +236,14 @@ export async function runTests({
   const summary = path.join(destination, "tests.json");
   await writeFile(
     summary,
-    `${JSON.stringify({ status: exitCode ? "failed" : "passed", counts, projects, outcomes, archiveSha256: verified.sha256 }, null, 2)}\n`,
+    `${JSON.stringify({ status: exitCode ? "failed" : "passed", counts, projects, outcomes, archiveSha256: verified?.sha256 ?? null }, null, 2)}\n`,
   );
   reports.push({ path: summary, kind: "json" });
   return {
     counts,
     projects,
+    slowestCases: slowest,
     reports,
-    artifact: {
-      path: archive,
-      sha256: verified.sha256,
-      platform: artifactPlatformKey(verified.manifest.platform.os, verified.manifest.platform.arch),
-    },
     exitCode,
   };
 }

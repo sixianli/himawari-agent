@@ -6,6 +6,7 @@ import {
 } from "@himawari-agent/platform-node";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
+import { clearEarlierThanTheLastBranch, replayRandomRounds } from "../fixtures/history-rounds.ts";
 
 const ownerId = createOwnerId("history-owner"),
   agentId = createAgentId("history-agent");
@@ -239,6 +240,26 @@ describe("protected runtime history", () => {
     ).toEqual(next);
   });
 
+  it("[I-261223-y4bh] reads back a history whose oldest message changed after two earlier rounds branched later", async () => {
+    const f = fixture();
+    await clearEarlierThanTheLastBranch(
+      () => new RuntimeHistoryService(f.dependencies),
+      [createRunId("history-odd"), createRunId("history-even")],
+    );
+  });
+
+  it("[I-261223-y4bh] reads back every round of random appends, clearings and compactions", async () => {
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const f = fixture();
+      await replayRandomRounds(
+        () => new RuntimeHistoryService(f.dependencies),
+        [createRunId("history-odd"), createRunId("history-even")],
+        seed,
+        12,
+      );
+    }
+  });
+
   it("starts a new segment after compaction and leaves the earlier history readable", async () => {
     const f = fixture();
     const runId = createRunId("history-run");
@@ -256,5 +277,41 @@ describe("protected runtime history", () => {
     expect(f.written.payloads - payloads).toBe(1);
     expect((await f.service.load(after, "private")).messages).toEqual(compacted);
     expect((await f.service.load(before, "private")).messages).toEqual(messages);
+  });
+
+  it("reads the saved history once for a round that needs it both to look up earlier talk and to build the request", async () => {
+    const f = fixture();
+    const reference = await f.service.save({
+      runId: createRunId("history-run"),
+      dataClassification: "private",
+      messages,
+    });
+    let reads = 0;
+    let broken = false;
+    const service = new RuntimeHistoryService({
+      ...f.dependencies,
+      payloads: {
+        get: async (ref) => {
+          reads += 1;
+          if (broken) throw new Error("PAYLOAD_READ_FAILED");
+          return f.dependencies.payloads.get(ref);
+        },
+      },
+    });
+    const next = createRunId("history-run-next");
+    const other = createRunId("history-run-other");
+    expect((await service.prepare(next, reference, "private")).messages).toEqual(messages);
+    expect(reads).toBe(messages.length);
+    expect((await service.loadPrepared(next, reference, "private")).messages).toEqual(messages);
+    expect(reads).toBe(messages.length);
+    expect((await service.loadPrepared(next, reference, "private")).messages).toEqual(messages);
+    expect((await service.loadPrepared(other, reference, "private")).messages).toEqual(messages);
+    expect(reads).toBe(messages.length * 3);
+    broken = true;
+    await expect(service.prepare(next, reference, "private")).rejects.toThrow(
+      "PAYLOAD_READ_FAILED",
+    );
+    broken = false;
+    expect((await service.loadPrepared(next, reference, "private")).messages).toEqual(messages);
   });
 });

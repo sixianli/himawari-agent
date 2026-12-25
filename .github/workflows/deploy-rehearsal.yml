@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: deploy-rehearsal-${{ github.event.pull_request.number || github.ref }}
+  group: deploy-rehearsal-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
   cancel-in-progress: true
 defaults:
   run:
@@ -29,7 +29,8 @@ defaults:
 jobs:
   scope:
     name: deploy-rehearsal/scope
-    runs-on: ubuntu-24.04
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     outputs:
       run: ${{ steps.scope.outputs.run }}
@@ -42,7 +43,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.22.3
-      - name: 按路径表决定这次要不要演练、要不要先重放真实失败
+      - name: PR 上只有改了演练本身才跑（先重放真实失败再演练）；改了上线流程的由合并队列在候选上演练一次
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -59,7 +60,7 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.replay == '1' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 300
+    timeout-minutes: 45
     env:
       HIMAWARI_REHEARSAL_MODEL_CACHE: /tmp/rehearsal-model-cache
       REHEARSAL_LOGS: /tmp/rehearsal-logs
@@ -137,9 +138,9 @@ jobs:
   rehearse:
     name: deploy-rehearsal/old-to-new
     needs: [scope, replay]
-    if: ${{ always() && needs.scope.result == 'success' && needs.scope.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 300
+    timeout-minutes: 30
     env:
       HIMAWARI_REHEARSAL_MODEL_CACHE: /tmp/rehearsal-model-cache
       REHEARSAL_LOGS: /tmp/rehearsal-logs
@@ -191,7 +192,7 @@ jobs:
           sudo chmod -R a+rX "$HIMAWARI_REHEARSAL_MODEL_CACHE" 2>/dev/null || true
           exit "$code"
       - name: 缓存里没有时存下本机向量模型（只有 main 上的演练存，不让每个 PR 各存一份）
-        if: ${{ always() && github.event_name != 'pull_request' && steps.embedding-model.outputs.cache-hit != 'true' }}
+        if: ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.embedding-model.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ env.HIMAWARI_REHEARSAL_MODEL_CACHE }}

@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -141,6 +142,35 @@ function holdLock(base, { detached, lock = path.join(base, "deploy.lock") }) {
     },
   });
   return { child, pid };
+}
+
+function openManyFiles({ processes, filesEach }) {
+  const ready = path.join(temporary(), "ready");
+  const script = [
+    "import os, sys, time",
+    "files = [os.open('/dev/null', os.O_RDONLY) for _ in range(int(sys.argv[2]))]",
+    "for _ in range(int(sys.argv[1]) - 1):",
+    "    if os.fork() == 0:",
+    "        break",
+    "else:",
+    "    open(sys.argv[3], 'w').close()",
+    "time.sleep(120)",
+  ].join("\n");
+  const child = spawn(
+    "python3",
+    ["-I", "-c", script, String(processes), String(filesEach), ready],
+    { stdio: "ignore", detached: true },
+  );
+  directories.push({
+    kill: () => {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {}
+    },
+  });
+  const until = Date.now() + 10000;
+  while (Date.now() < until && !existsSync(ready)) spawnSync("sleep", ["0.1"]);
+  expect(existsSync(ready)).toBe(true);
 }
 
 function alive(pid) {
@@ -312,6 +342,30 @@ describe("himawari-deploy-entry", () => {
     const child = runEntry(`deploy ${main} - 1`, repo);
     expect(child.status).toBe(0);
     expect(child.stdout).not.toContain("BUILDER_ORPHAN_CLEARED");
+  });
+
+  it("[I-261222-zgib] goes on within seconds while other programs keep tens of thousands of files open", () => {
+    const holderBase = temporary();
+    const builderLock = path.join(holderBase, "builder.lock");
+    const { repo, main } = source({ builderLock });
+    openManyFiles({ processes: 60, filesEach: 500 });
+    const { pid } = holdLock(holderBase, { detached: true, lock: builderLock });
+    const started = Date.now();
+    const child = runEntry(`deploy ${main} - 1`, repo);
+    expect(Date.now() - started).toBeLessThan(15000);
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(`DEPLOY_ENTRY_BUILDER_ORPHAN_CLEARED pids=${pid}`);
+    expect(child.stdout).toContain(`STUB commit=${main}`);
+  });
+
+  it("[I-261222-zgib] says when it has fetched main and when the commit is checked out", () => {
+    const { repo, main } = source();
+    const child = runEntry(`deploy ${main} - 1`, repo);
+    expect(child.stdout).toMatch(
+      new RegExp(
+        `DEPLOY_ENTRY_FETCHED main=${main}\\nDEPLOY_ENTRY_CHECKED_OUT ${main}\\n[^]*STUB commit=${main}`,
+      ),
+    );
   });
 
   it("[I-120] hands ci-deploy.sh no shadow or rehearsal switches", () => {

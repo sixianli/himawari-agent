@@ -1,20 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { parseDocument } from "yaml";
 import { validateCacheSaves } from "./cache-saves.mjs";
 import {
-  activeMembers,
-  armChecks,
   armRunnerLabel,
   fileSha256,
-  gateRunnerLabel,
   githubExpression,
   hostedRunnerLabels,
-  legacyArmChecks,
-  legacyRunnerLabels,
   linuxRunnerLabel,
   macRunnerLabel,
   membersForEvent,
@@ -25,48 +20,46 @@ import {
   sha256,
   validateRecord,
 } from "./contracts.mjs";
-import { coverageProjects, inCoverageScope } from "./coverage-model.mjs";
+import { inCoverageScope } from "./coverage-model.mjs";
+import { validateDraftRounds, validateReplacedRounds } from "./draft-rounds.mjs";
+import { PIECE_MINUTES } from "./iphone-suite.mjs";
+import { limitWaitMinutes, validateJobBudgets } from "./job-budgets.mjs";
+import { validateJobPackages } from "./job-packages.mjs";
+import { NIGHTLY_RUN_TITLE } from "./main-green.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
-import { integrationWorkerLimits, testWorkerCount } from "./test-concurrency.mjs";
+import { testWorkerCount } from "./test-concurrency.mjs";
 
 const sorted = (values) => [...values].sort();
 const sameSet = (left, right) => JSON.stringify(sorted(left)) === JSON.stringify(sorted(right));
 export const DRAFT_SKIP_CONDITION =
   "github.event_name != 'pull_request' || github.event.pull_request.draft != true";
+export const PULL_REQUEST_ONLY_CONDITION =
+  "github.event_name == 'pull_request' && github.event.pull_request.draft != true";
+export function jobCondition(policy, check) {
+  return policy.events.every((event) => membersForEvent(check, event).length > 0)
+    ? DRAFT_SKIP_CONDITION
+    : PULL_REQUEST_ONLY_CONDITION;
+}
 export const REQUIRED_DRAFT =
   "github.event_name == 'pull_request' && github.event.pull_request.draft == true";
+export const REQUIRED_NAME = "ci/required";
+export const REQUIRED_CONDITION = githubExpression(`!cancelled() && (${DRAFT_SKIP_CONDITION})`);
 export const REQUIRED_CANCELLED = "contains(needs.*.result, 'cancelled')";
 export const REQUIRED_ENTRY_SCRIPT = [
-  'if [ "$CI_DRAFT" != false ]; then echo "CI_DRAFT_UNVERIFIED 草稿 PR 不跑 CI，标成准备合并后才跑完整检查"; exit 1; fi',
+  'if [ "$CI_DRAFT" = true ]; then echo "CI_DRAFT_SKIPPED 草稿 PR 不跑检查，标成准备合并后才跑"; echo "draft=true" >> "$GITHUB_OUTPUT"; exit 0; fi',
+  'if [ "$CI_DRAFT" != false ]; then echo "CI_DRAFT_UNKNOWN 看不出这一轮是不是草稿，不能算通过"; exit 1; fi',
   'if [ "$CI_CANCELLED" != false ]; then echo "CI_UPSTREAM_CANCELLED 上游作业被取消，这一轮不算数"; exit 1; fi',
   "",
 ].join("\n");
-export const REQUIRED_AFTER_ENTRY = githubExpression(
-  "always() && steps.entry.outcome == 'success'",
-);
-export const SHARE_ROOT_COMMAND =
-  'mkdir -p "$RUNNER_TEMP/ci-share" && echo "HIMAWARI_CI_SHARE=$RUNNER_TEMP/ci-share" >> "$GITHUB_ENV"';
-const runShareId = githubExpression("github.run_id");
-export const sharePath = (name) =>
-  `${githubExpression("runner.temp")}/ci-share/${runShareId}/${name}`;
-export const shareCachePrefix = (name) => `ci-share-${runShareId}-${name}-`;
-export const shareCacheKey = (name) =>
-  `${shareCachePrefix(name)}${githubExpression("github.run_attempt")}`;
+export const REQUIRED_UNLESS_DRAFT = githubExpression("steps.entry.outputs.draft != 'true'");
 const actionRepository = (uses) => uses.split("@")[0].split("/").slice(0, 2).join("/");
 const isCacheAction = (step, kind) =>
   typeof step.uses === "string" && step.uses.startsWith(`actions/cache/${kind}@`);
-export const BUILD_SHARE = "build-linux-x64";
-const restoresBuild = (step) =>
-  isCacheAction(step, "restore") &&
-  step.with?.path === sharePath(BUILD_SHARE) &&
-  step.with?.key === shareCacheKey(BUILD_SHARE) &&
-  step.with?.["restore-keys"] === shareCachePrefix(BUILD_SHARE);
 export const REPORT_AFTER_PUBLISH = githubExpression(
   "always() && steps.publish.outcome == 'success'",
 );
 export const REPORT_COMMAND =
   '.ci-output/tools/bin/node scripts/ci/member-report.mjs --from .ci-output/public/reports --output-key "$CI_MATRIX"';
-export const BUILD_SHARE_COMMAND = `.ci-output/tools/bin/node scripts/ci/run-share.mjs put --name ${BUILD_SHARE} --from .ci-output/public/reports --output-key archive`;
 export const REQUIRED_GATE_COMMAND =
   '.ci-output/tools/bin/node scripts/ci/required.mjs --output .ci-output/gate --base "$CI_BASE"';
 const assert = (condition, message) => {
@@ -74,450 +67,19 @@ const assert = (condition, message) => {
 };
 const unique = (values, label) =>
   assert(new Set(values).size === values.length, `Duplicate ${label}`);
-const legacyJobIds = [
-  "policy",
-  "static",
-  "build",
-  "browser",
-  "tests",
-  "tooling",
-  "security",
-  "required",
-];
-const jobIds = legacyJobIds.filter((id) => id !== "browser");
-const retiredBrowserEngines = ["chromium", "firefox", "webkit"];
-const coverageArmChecks = ["policy", "static", "security"];
-const coverageJobIds = ["policy", "static", "build", "browser", "coverage", "security", "required"];
-const mainProjects = ["unit", "contracts", "integration", "e2e", "pi-compat", "tooling"];
+const jobIds = ["static", "build", "tests", "tooling", "security", "required"];
+const projectEvents = {
+  unit: ["pull_request", "workflow_dispatch"],
+  contracts: ["pull_request", "workflow_dispatch"],
+  integration: ["workflow_dispatch"],
+  "pi-compat": ["pull_request", "workflow_dispatch"],
+  tooling: ["pull_request"],
+};
 export const chromiumInstall =
   ".ci-output/tools/bin/node node_modules/playwright/cli.js install chromium";
-const chromiumChecks = ["static", "tests", "tooling"];
+const chromiumChecks = ["build", "tests", "tooling"];
 
-export function timeoutMinutesFor(checkId) {
-  if (checkId === "required") return 15;
-  return ["build", "test", "node-floor", "browser"].includes(checkId) ? 90 : 60;
-}
-
-export const requiredWaitsForAppleMinutes = 120;
-
-export function acceptedTimeoutMinutesFor(checkId) {
-  return checkId === "required" ? requiredWaitsForAppleMinutes : timeoutMinutesFor(checkId);
-}
-
-export function upgradeRequiredWaitsForApple(policy) {
-  const required = policy?.checks?.find((check) => check.id === "required");
-  if (required?.timeoutMinutes !== timeoutMinutesFor("required")) return policy;
-  const upgraded = structuredClone(policy);
-  upgraded.checks.find((check) => check.id === "required").timeoutMinutes =
-    requiredWaitsForAppleMinutes;
-  return upgraded;
-}
-
-function hostedTimeoutMinutesFor(checkId) {
-  if (checkId === "required") return 5;
-  return ["build", "test", "node-floor", "browser"].includes(checkId) ? 30 : 15;
-}
-
-export function upgradeHostedRunnerPolicy(policy) {
-  const checks = policy?.checks ?? [];
-  const members = checks.flatMap((check) => check.members ?? []);
-  const hosted =
-    members.length > 0 &&
-    checks.every((check) => check.timeoutMinutes === hostedTimeoutMinutesFor(check.id)) &&
-    members.every(
-      (member) =>
-        !Object.hasOwn(member, "paused") &&
-        member.runner === (member.key === "macos-arm64" ? "macos-15" : "ubuntu-24.04"),
-    );
-  if (!hosted) return policy;
-  const upgraded = structuredClone(policy);
-  for (const check of upgraded.checks) check.timeoutMinutes = timeoutMinutesFor(check.id);
-  for (const check of upgraded.checks)
-    for (const member of check.members)
-      if (member.key === "macos-arm64") member.paused = true;
-      else member.runner = legacyRunnerLabels.linux;
-  return upgraded;
-}
-
-export function upgradeRunnerLabel(policy) {
-  const checks = policy?.checks ?? [];
-  const members = checks.flatMap((check) => check.members ?? []);
-  const hermes =
-    members.length > 0 &&
-    checks.every((check) => check.timeoutMinutes === timeoutMinutesFor(check.id)) &&
-    members.every((member) =>
-      member.key === "macos-arm64"
-        ? member.runner === "macos-15" && member.paused === true
-        : member.runner === "hermes-home" && !Object.hasOwn(member, "paused"),
-    );
-  if (!hermes) return policy;
-  const upgraded = structuredClone(policy);
-  for (const check of upgraded.checks)
-    for (const member of check.members)
-      if (member.key !== "macos-arm64") member.runner = legacyRunnerLabels.linux;
-  return upgraded;
-}
-
-const canonicalJson = (value) =>
-  JSON.stringify(value, (_key, entry) =>
-    entry && typeof entry === "object" && !Array.isArray(entry)
-      ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b)))
-      : entry,
-  );
-
-const retiredTestChecks = [
-  {
-    id: "test",
-    needs: ["policy", "build"],
-    timeoutMinutes: 90,
-    members: [
-      {
-        key: "linux-x64",
-        runner: legacyRunnerLabels.linux,
-        os: "linux",
-        arch: "x64",
-        node: "22.22.3",
-      },
-      {
-        key: "macos-arm64",
-        runner: "macos-15",
-        os: "darwin",
-        arch: "arm64",
-        node: "22.22.3",
-        paused: true,
-      },
-    ],
-    projects: ["unit", "contracts", "integration", "e2e", "pi-compat"],
-    outputs: ["json", "junit", "artifact"],
-  },
-  {
-    id: "node-floor",
-    needs: ["policy"],
-    timeoutMinutes: 90,
-    members: [
-      {
-        key: "default",
-        runner: legacyRunnerLabels.linux,
-        os: "linux",
-        arch: "x64",
-        node: "22.19.0",
-      },
-    ],
-    projects: ["unit", "contracts", "integration", "e2e", "pi-compat"],
-    outputs: ["json", "junit"],
-  },
-];
-
-const ciVpsDefaultMember = {
-  key: "default",
-  runner: legacyRunnerLabels.linux,
-  os: "linux",
-  arch: "x64",
-  node: "22.22.3",
-};
-
-export const integrationShardCount = 3;
-
-export const integrationEvents = Object.freeze(["push", "workflow_dispatch"]);
-
-export const testsMembers = [
-  ...Array.from({ length: integrationShardCount }, (_v, position) => ({
-    key: `integration-${position + 1}`,
-    events: [...integrationEvents],
-    projects: ["integration"],
-    shard: { index: position + 1, count: integrationShardCount },
-  })),
-  { key: "others", projects: ["unit", "contracts", "e2e", "pi-compat"] },
-].map((member) => ({ ...ciVpsDefaultMember, ...member }));
-
-export function upgradeThreeIntegrationShards(policy) {
-  const tests = policy?.checks?.find((check) => check.id === "tests");
-  const shards = tests?.members?.filter((member) => member.shard);
-  if (
-    !shards ||
-    canonicalJson(tests.members.map((member) => member.key)) !==
-      canonicalJson(["integration-1", "integration-2", "others"]) ||
-    !shards.every(
-      (member, position) => member.shard.index === position + 1 && member.shard.count === 2,
-    )
-  )
-    return policy;
-  const upgraded = structuredClone(policy);
-  const members = upgraded.checks.find((check) => check.id === "tests").members;
-  const template = members.find((member) => member.key === "integration-2");
-  const others = members.filter((member) => !member.shard);
-  upgraded.checks.find((check) => check.id === "tests").members = [
-    ...Array.from({ length: integrationShardCount }, (_v, position) => ({
-      ...structuredClone(template),
-      key: `integration-${position + 1}`,
-      shard: { index: position + 1, count: integrationShardCount },
-    })),
-    ...others,
-  ];
-  return upgraded;
-}
-
-const runsIntegration = (member) => member.projects?.includes("integration") === true;
-
-export function upgradeIntegrationInCandidates(policy) {
-  const tests = policy?.checks?.find((check) => check.id === "tests");
-  if (
-    !Array.isArray(policy?.events) ||
-    !tests?.members?.some(runsIntegration) ||
-    policy.checks.some((check) => check.members?.some((member) => member.events !== undefined))
-  )
-    return policy;
-  const upgraded = structuredClone(policy);
-  for (const member of upgraded.checks.find((check) => check.id === "tests").members)
-    if (runsIntegration(member)) member.events = [...integrationEvents];
-  return upgraded;
-}
-
-export function upgradeSplitTests(policy) {
-  const tests = policy?.checks?.find((check) => check.id === "tests");
-  if (!tests || canonicalJson(tests.members) !== canonicalJson([ciVpsDefaultMember])) return policy;
-  const upgraded = structuredClone(policy);
-  upgraded.checks.find((check) => check.id === "tests").members = structuredClone(testsMembers);
-  return upgraded;
-}
-
-const retiredShapeChecks = [
-  ...retiredTestChecks,
-  {
-    id: "coverage",
-    needs: ["policy", "build"],
-    timeoutMinutes: 60,
-    members: [ciVpsDefaultMember],
-    projects: ["unit", "contracts", "tooling", "integration"],
-    outputs: ["json", "lcov", "artifact"],
-  },
-  {
-    id: "required",
-    needs: ["policy", "static", "build", "test", "node-floor", "browser", "coverage", "security"],
-    timeoutMinutes: 15,
-    members: [ciVpsDefaultMember],
-    projects: [],
-    outputs: [],
-  },
-];
-
-export function upgradeRetiredTestChecks(policy) {
-  const checks = policy?.checks ?? [];
-  const retiredIds = retiredTestChecks.map((check) => check.id);
-  const retired =
-    sameSet(
-      checks.map((check) => check.id),
-      [...coverageJobIds, ...retiredIds],
-    ) &&
-    retiredShapeChecks.every(
-      (expected) =>
-        canonicalJson(checks.find((check) => check.id === expected.id)) === canonicalJson(expected),
-    );
-  if (!retired) return policy;
-  const upgraded = structuredClone(policy);
-  upgraded.checks = upgraded.checks.filter((check) => !retiredIds.includes(check.id));
-  for (const check of upgraded.checks) {
-    check.needs = check.needs.filter((id) => !retiredIds.includes(id));
-    if (check.id === "coverage") check.projects = [...check.projects, "e2e", "pi-compat"];
-  }
-  return upgraded;
-}
-
-export function upgradeCoverageCollection(policy) {
-  const collection = policy?.checks?.find((check) => check.id === "coverage");
-  if (!collection || !sameSet(collection.projects ?? [], ["unit", "contracts", "tooling"]))
-    return policy;
-  const upgraded = structuredClone(policy);
-  Object.assign(
-    upgraded.checks.find((check) => check.id === "coverage"),
-    {
-      projects: [...coverageProjects, "e2e", "pi-compat"],
-      needs: ["policy", "build"],
-      outputs: [...new Set([...collection.outputs, "artifact"])],
-    },
-  );
-  return upgraded;
-}
-
-export function upgradeCoverageToTests(policy) {
-  const checks = policy?.checks ?? [];
-  const find = (id) => checks.find((check) => check.id === id);
-  const coverage = find("coverage");
-  const accepted =
-    sameSet(
-      checks.map((check) => check.id),
-      coverageJobIds,
-    ) &&
-    [[], ["tooling"]].some((projects) => sameSet(find("policy").projects ?? [], projects)) &&
-    sameSet(
-      find("required").needs ?? [],
-      coverageJobIds.filter((id) => id !== "required"),
-    ) &&
-    sameSet(coverage.needs ?? [], ["policy", "build"]) &&
-    sameSet(coverage.projects ?? [], mainProjects) &&
-    sameSet(coverage.outputs ?? [], ["json", "lcov", "artifact"]) &&
-    coverage.timeoutMinutes === timeoutMinutesFor("coverage") &&
-    canonicalJson(coverage.members) === canonicalJson([ciVpsDefaultMember]);
-  if (!accepted) return policy;
-  const upgraded = structuredClone(policy);
-  upgraded.checks = upgraded.checks.flatMap((check) => {
-    if (check.id === "policy") return [{ ...check, projects: [] }];
-    if (check.id === "required")
-      return [{ ...check, needs: legacyJobIds.filter((id) => id !== "required") }];
-    if (check.id !== "coverage") return [check];
-    return [
-      {
-        ...check,
-        id: "tests",
-        projects: mainProjects.filter((id) => id !== "tooling"),
-        outputs: ["json", "artifact"],
-      },
-      {
-        id: "tooling",
-        needs: ["policy"],
-        timeoutMinutes: timeoutMinutesFor("tooling"),
-        members: [
-          {
-            ...ciVpsDefaultMember,
-            runner: legacyRunnerLabels.arm,
-            alternateArch: "arm64",
-          },
-        ],
-        projects: ["tooling"],
-        outputs: ["json"],
-      },
-    ];
-  });
-  return upgraded;
-}
-
-const runnerLabelFor = (checkId) =>
-  checkId === "required"
-    ? gateRunnerLabel
-    : armChecks.includes(checkId)
-      ? armRunnerLabel
-      : linuxRunnerLabel;
-
-export function upgradeArmRunnerPolicy(policy) {
-  const checks = policy?.checks ?? [];
-  const onSharedRunner = (id) => {
-    const members = checks.find((check) => check.id === id)?.members;
-    return (
-      members?.length === 1 &&
-      members[0].runner === legacyRunnerLabels.linux &&
-      members[0].os === "linux" &&
-      members[0].arch === "x64" &&
-      [undefined, "arm64"].includes(members[0].alternateArch)
-    );
-  };
-  if (
-    !sameSet(
-      checks.map((check) => check.id),
-      coverageJobIds,
-    ) ||
-    !coverageArmChecks.every(onSharedRunner)
-  )
-    return policy;
-  const upgraded = structuredClone(policy);
-  for (const check of upgraded.checks)
-    if (coverageArmChecks.includes(check.id))
-      Object.assign(check.members[0], {
-        runner: legacyRunnerLabels.arm,
-        alternateArch: "arm64",
-      });
-  return upgraded;
-}
-
-export function upgradeGateRunnerPolicy(policy) {
-  const checks = policy?.checks ?? [];
-  const required = checks.find((check) => check.id === "required");
-  const sharedRunner =
-    sameSet(
-      checks.map((check) => check.id),
-      coverageJobIds,
-    ) &&
-    required.members?.length === 1 &&
-    required.members[0].runner === legacyRunnerLabels.linux;
-  if (!sharedRunner) return policy;
-  const upgraded = structuredClone(policy);
-  upgraded.checks.find((check) => check.id === "required").members[0].runner =
-    legacyRunnerLabels.gate;
-  return upgraded;
-}
-
-export function upgradeRetiredBrowserCheck(policy) {
-  const checks = policy?.checks ?? [];
-  const browser = checks.find((check) => check.id === "browser");
-  const required = checks.find((check) => check.id === "required");
-  const retired =
-    browser &&
-    required &&
-    sameSet(
-      checks.map((check) => check.id),
-      legacyJobIds,
-    ) &&
-    sameSet(browser.needs ?? [], ["build"]) &&
-    sameSet(
-      (browser.members ?? []).map((member) => member.key),
-      retiredBrowserEngines,
-    ) &&
-    (browser.members ?? []).every((member) => member.browser === member.key) &&
-    sameSet(
-      required.needs ?? [],
-      legacyJobIds.filter((id) => id !== "required"),
-    );
-  if (!retired) return policy;
-  const upgraded = structuredClone(policy);
-  upgraded.checks = upgraded.checks.filter((check) => check.id !== "browser");
-  for (const check of upgraded.checks) check.needs = check.needs.filter((id) => id !== "browser");
-  return upgraded;
-}
-
-export function upgradeSelfHostedRunners(policy) {
-  const hosted = {
-    [legacyRunnerLabels.linux]: linuxRunnerLabel,
-    [legacyRunnerLabels.gate]: gateRunnerLabel,
-    [legacyRunnerLabels.arm]: armRunnerLabel,
-  };
-  const members = (policy?.checks ?? []).flatMap((check) => check.members ?? []);
-  const legacyMac = (member) =>
-    member.key === "macos-arm64" && member.runner === "macos-15" && member.paused === true;
-  const selfHosted =
-    members.length > 0 &&
-    members.every((member) => legacyMac(member) || Object.hasOwn(hosted, member.runner));
-  if (!selfHosted) return policy;
-  const upgraded = structuredClone(policy);
-  for (const check of upgraded.checks)
-    for (const member of check.members) {
-      if (legacyMac(member)) {
-        member.runner = macRunnerLabel;
-        continue;
-      }
-      member.runner = hosted[member.runner];
-      const leftArm =
-        member.runner === armRunnerLabel &&
-        legacyArmChecks.includes(check.id) &&
-        !armChecks.includes(check.id);
-      if (leftArm) {
-        member.runner = linuxRunnerLabel;
-        delete member.alternateArch;
-      }
-    }
-  return upgraded;
-}
-
-export function upgradeArtifactRetention(policy) {
-  const retention = policy?.retentionDays;
-  const accepted =
-    retention &&
-    Object.keys(retention).length === 2 &&
-    retention.reports === 30 &&
-    retention.diagnostics === 7;
-  if (!accepted) return policy;
-  return { ...policy, retentionDays: { reports: 1, diagnostics: 1 } };
-}
-
-export function validatePolicy(policy, { allowLegacyIntegration = false } = {}) {
+export function validatePolicy(policy) {
   validateRecord("CheckPolicy", policy);
   unique(policy.events, "event");
   unique(
@@ -529,7 +91,7 @@ export function validatePolicy(policy, { allowLegacyIntegration = false } = {}) 
       policy.checks.map((check) => check.id),
       jobIds,
     ),
-    "Policy must declare exactly seven required jobs",
+    `Policy must declare exactly these jobs: ${jobIds.join(", ")}`,
   );
   unique(
     policy.testProjects.map((project) => project.id),
@@ -538,9 +100,9 @@ export function validatePolicy(policy, { allowLegacyIntegration = false } = {}) 
   assert(
     sameSet(
       policy.testProjects.map((project) => project.id),
-      mainProjects,
+      Object.keys(projectEvents),
     ),
-    "Policy must declare five main projects and tooling",
+    `Policy must declare exactly these test projects: ${Object.keys(projectEvents).join(", ")}`,
   );
   unique(
     policy.registeredTests.map((test) => test.path),
@@ -561,9 +123,7 @@ export function validatePolicy(policy, { allowLegacyIntegration = false } = {}) 
     unique(project.include, "project include");
     unique(project.exclude, "project exclude");
     assert(
-      project.id !== "integration" ||
-        (project.fileParallelism === true && project.workerLimits) ||
-        (allowLegacyIntegration && project.fileParallelism === false && !project.workerLimits),
+      project.id !== "integration" || (project.fileParallelism === true && project.workerLimits),
       "Integration files require a bounded parallel worker budget",
     );
     assert(
@@ -576,110 +136,87 @@ export function validatePolicy(policy, { allowLegacyIntegration = false } = {}) 
         `Unregistered project exclusion: ${excluded}`,
       );
   }
-  const graph = new Map(policy.checks.map((check) => [check.id, check.needs]));
-  const visit = (id, ancestors) => {
-    assert(graph.has(id), `Unknown job dependency: ${id}`);
-    assert(!ancestors.has(id), `Dependency cycle: ${id}`);
-    for (const parent of graph.get(id)) visit(parent, new Set([...ancestors, id]));
-  };
-  const expectedNeeds = {
-    policy: [],
-    static: ["policy"],
-    build: ["policy"],
-    tests: ["policy", "build"],
-    tooling: ["policy"],
-    security: ["policy"],
-    required: jobIds.filter((id) => id !== "required"),
-  };
   for (const check of policy.checks) {
     unique(check.needs, `${check.id} dependency`);
     unique(
       check.members.map((member) => member.key),
       `${check.id} matrix member`,
     );
-    unique(check.projects, `${check.id} project`);
     unique(check.outputs, `${check.id} output`);
-    assert(sameSet(check.needs, expectedNeeds[check.id]), `Unexpected policy DAG: ${check.id}`);
+    const others = policy.checks.filter(({ id }) => id !== "required").map(({ id }) => id);
     assert(
-      check.timeoutMinutes === acceptedTimeoutMinutesFor(check.id),
-      `Unexpected timeout: ${check.id}`,
+      sameSet(check.needs, check.id === "required" ? others : []),
+      `CHECKS_START_AT_ONCE ${check.id}: every check starts without waiting for another job, because each wait queues for a runner again; only required waits, for all of them`,
     );
-    const requiredProjects =
-      check.id === "tests"
-        ? mainProjects.filter((id) => id !== "tooling")
-        : check.id === "tooling"
-          ? ["tooling"]
-          : [];
-    assert(sameSet(check.projects, requiredProjects), `Incomplete project selection: ${check.id}`);
-    const requiredKeys =
-      check.id === "build"
-        ? ["linux-x64", "macos-arm64"]
-        : check.id === "tests"
-          ? testsMembers.map((member) => member.key)
-          : ["default"];
-    assert(
-      sameSet(
-        check.members.map((member) => member.key),
-        requiredKeys,
-      ),
-      `Incomplete matrix: ${check.id}`,
-    );
-    validateMemberProjects(check);
-    assert(activeMembers(check).length > 0, `Every member is paused: ${check.id}`);
     for (const member of check.members) {
-      const mac = member.key === "macos-arm64";
-      const arm = armChecks.includes(check.id);
+      const arm = member.runner === armRunnerLabel;
       assert(
-        member.os === (mac ? "darwin" : "linux") &&
-          member.arch === (mac ? "arm64" : "x64") &&
+        member.os === "linux" &&
+          member.arch === "x64" &&
           member.alternateArch === (arm ? "arm64" : undefined) &&
-          member.runner === (mac ? macRunnerLabel : runnerLabelFor(check.id)),
+          [linuxRunnerLabel, armRunnerLabel].includes(member.runner),
         `Incorrect platform: ${check.id}/${member.key}`,
       );
-      assert(mac || member.paused === undefined, `Only macOS members may pause: ${check.id}`);
-      assert(member.browser === undefined, `Incorrect browser identity: ${check.id}`);
-      assert(
-        check.id === "tests" && runsIntegration(member)
-          ? sameSet(member.events ?? policy.events, integrationEvents)
-          : member.events === undefined,
-        `INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY ${check.id}/${member.key}: integration members run on ${integrationEvents.join(", ")} and never on pull_request; every other member runs on every event (ADR 0353)`,
-      );
     }
-    visit(check.id, new Set());
+    assert(
+      membersForEvent(check, "pull_request").length > 0,
+      `Every check runs on pull requests before the queue: ${check.id}`,
+    );
   }
+  for (const id of ["static", "required"])
+    for (const event of policy.events)
+      assert(
+        membersForEvent(
+          policy.checks.find((check) => check.id === id),
+          event,
+        ).length > 0,
+        `COMBINED_CHANGES_STAY_CHECKED ${id} must also run on ${event}: two pull requests that pass alone can still collide once merged`,
+      );
+  validateProjectRuns(policy);
   return policy;
 }
 
-function validateMemberProjects(check) {
-  const split = check.members.some((member) => member.projects || member.shard);
-  if (check.id !== "tests" || !split) {
-    assert(!split, `Only tests members may split projects: ${check.id}`);
-    return;
-  }
-  for (const member of check.members) {
-    assert(member.projects, `Split tests member names no projects: ${member.key}`);
-    unique(member.projects, `${member.key} project`);
-    assert(
-      member.projects.every((id) => check.projects.includes(id)),
-      `Split tests member runs a project outside tests: ${member.key}`,
+export const memberProjects = (check, member) => member.projects ?? check.projects;
+
+function validateProjectRuns(policy) {
+  for (const event of policy.events) {
+    const running = policy.checks.flatMap((check) =>
+      membersForEvent(check, event).map((member) => ({ check, member })),
     );
-    assert(
-      !member.shard || member.projects.length === 1,
-      `Sharded tests member must run exactly one project: ${member.key}`,
-    );
-  }
-  for (const id of check.projects) {
-    const owners = check.members.filter((member) => member.projects.includes(id));
-    const shards = owners.map((member) => member.shard);
-    const whole = owners.length === 1 && shards[0] === undefined;
-    const sharded =
-      owners.length > 1 &&
-      shards.every((shard) => shard?.count === owners.length) &&
-      sameSet(
-        shards.map((shard) => String(shard.index)),
-        owners.map((_member, index) => String(index + 1)),
+    for (const { check, member } of running) {
+      const projects = memberProjects(check, member);
+      unique(projects, `${check.id}/${member.key} project`);
+      assert(
+        projects.every((id) => check.projects.includes(id)),
+        `Member runs a project outside its check: ${check.id}/${member.key}`,
       );
-    assert(whole || sharded, `Tests project must run exactly once across members: ${id}`);
+      assert(
+        !member.shard || projects.length === 1,
+        `Sharded member must run exactly one project: ${check.id}/${member.key}`,
+      );
+    }
+    for (const [id, events] of Object.entries(projectEvents)) {
+      const owners = running.filter(({ check, member }) =>
+        memberProjects(check, member).includes(id),
+      );
+      if (!events.includes(event)) {
+        assert(
+          owners.length === 0,
+          `TEST_PROJECT_RUNS_ON_THE_WRONG_EVENT ${id} must not run on ${event}: it runs on ${events.join(", ")} (ADR 0353, ADR 0373)`,
+        );
+        continue;
+      }
+      const shards = owners.map(({ member }) => member.shard);
+      const whole = owners.length === 1 && shards[0] === undefined;
+      const sharded =
+        owners.length > 1 &&
+        shards.every((shard) => shard?.count === owners.length) &&
+        sameSet(
+          shards.map((shard) => String(shard.index)),
+          owners.map((_owner, index) => String(index + 1)),
+        );
+      assert(whole || sharded, `Test project must run exactly once on ${event}: ${id}`);
+    }
   }
 }
 
@@ -713,13 +250,7 @@ export function validateWorkflow(policy, source, toolchain) {
     workflow.on && typeof workflow.on === "object" && !Array.isArray(workflow.on),
     "Workflow events must be explicit mappings",
   );
-  assert(
-    sameSet(
-      Object.keys(workflow.on),
-      policy.events.map((event) => (event === "push" ? "workflow_call" : event)),
-    ),
-    "Unexpected workflow events",
-  );
+  assert(sameSet(Object.keys(workflow.on), policy.events), "Unexpected workflow events");
   for (const event of Object.values(workflow.on))
     assert(
       !event || (!Object.hasOwn(event, "paths") && !Object.hasOwn(event, "paths-ignore")),
@@ -734,11 +265,6 @@ export function validateWorkflow(policy, source, toolchain) {
     ]),
     "PR activity types are incomplete",
   );
-  assert(
-    workflow.on.workflow_call?.inputs?.base_sha?.type === "string" &&
-      workflow.on.push === undefined,
-    "Main must call the reusable full workflow",
-  );
   requireReadPermissions(workflow.permissions, "Workflow", true);
   assert(
     workflow.concurrency && typeof workflow.concurrency.group === "string",
@@ -748,14 +274,13 @@ export function validateWorkflow(policy, source, toolchain) {
     "github.workflow",
     "github.event_name",
     "github.event.pull_request.number || github.ref",
-    "github.event_name == 'push' && github.run_id || ''",
     "github.event.pull_request.draft == true && 'draft' || 'ready'",
   ]
     .map(githubExpression)
     .join("-");
   assert(
     workflow.concurrency.group === concurrencyGroup,
-    "Concurrency must identify the actual workflow, event, PR/ref, and give push runs their own group",
+    "Concurrency must identify the actual workflow, event and PR/ref, and keep draft rounds apart",
   );
   assert(
     workflow.concurrency["cancel-in-progress"] ===
@@ -781,7 +306,7 @@ export function validateWorkflow(policy, source, toolchain) {
       `Incorrect workflow DAG: ${check.id}`,
     );
     assert(
-      job["timeout-minutes"] === check.timeoutMinutes,
+      job["timeout-minutes"] === check.timeoutMinutes + limitWaitMinutes(job),
       `Incorrect workflow timeout: ${check.id}`,
     );
     assert(
@@ -795,13 +320,13 @@ export function validateWorkflow(policy, source, toolchain) {
     if (job.permissions) requireReadPermissions(job.permissions, check.id);
     if (check.id === "required")
       assert(
-        job.name === "ci/required" && ["always()", githubExpression("always()")].includes(job.if),
-        "required must use always() and ci/required",
+        job.name === REQUIRED_NAME && job.if === REQUIRED_CONDITION,
+        "required must use !cancelled(), skip draft rounds, and always be called ci/required in plain text: GitHub only reads the latest round of a commit and never evaluates the name of a skipped job, so a draft round that arrives late would hide the real result behind an unreadable name and the merge is refused (I-261211-8fk6); the merge queue itself never takes a skipped ci/required as passed; and always() keeps a round that a newer push replaced waiting for a machine while the newer one queues behind it",
       );
     else
       assert(
-        job.if === githubExpression(DRAFT_SKIP_CONDITION),
-        `Every check job must skip draft pull requests and nothing else: ${check.id}`,
+        job.if === githubExpression(jobCondition(policy, check)),
+        `Every check job must skip draft pull requests and the events none of its members runs on, and nothing else: ${check.id}`,
       );
     if (check.members.length > 1) {
       assert(
@@ -811,7 +336,7 @@ export function validateWorkflow(policy, source, toolchain) {
       assert(job.strategy?.["fail-fast"] === false, `Matrix fail-fast must be false: ${check.id}`);
       const matrix = job.strategy?.matrix;
       const pullRequestMembers = membersForEvent(check, "pull_request");
-      if (pullRequestMembers.length === activeMembers(check).length) {
+      if (pullRequestMembers.length === check.members.length) {
         assert(
           matrix && sameSet(Object.keys(matrix), ["include"]) && Array.isArray(matrix.include),
           `Matrix must use literal include: ${check.id}`,
@@ -821,7 +346,7 @@ export function validateWorkflow(policy, source, toolchain) {
             Object.fromEntries(Object.entries(member).sort(([a], [b]) => a.localeCompare(b))),
           );
         assert(
-          sameSet(matrix.include.map(canonical), activeMembers(check).map(canonical)),
+          sameSet(matrix.include.map(canonical), check.members.map(canonical)),
           `Matrix members differ: ${check.id}`,
         );
       } else
@@ -829,7 +354,7 @@ export function validateWorkflow(policy, source, toolchain) {
           matrix &&
             sameSet(Object.keys(matrix), ["include"]) &&
             matrix.include === eventMatrixInclude(check),
-          `INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY ${check.id}: the matrix must start ${pullRequestMembers.map((member) => member.key).join(", ")} on pull_request and every active member on other events, written exactly as ${eventMatrixInclude(check)} (ADR 0353)`,
+          `INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY ${check.id}: the matrix must start ${pullRequestMembers.map((member) => member.key).join(", ")} on pull_request and the workflow_dispatch members in queue candidates, written exactly as ${eventMatrixInclude(check)} (ADR 0353)`,
         );
     } else
       assert(
@@ -877,18 +402,9 @@ export function validateWorkflow(policy, source, toolchain) {
         `Chromium must install unconditionally before the checks run: ${check.id}`,
       );
     }
-    const carriesBuild = ["build", "tests"].includes(check.id);
-    const shareRoots = job.steps.filter((step) => step.run === SHARE_ROOT_COMMAND);
     assert(
-      carriesBuild
-        ? shareRoots.length === 1 && shareRoots[0].if === undefined && !shareRoots[0].env
-        : shareRoots.length === 0,
-      `Only build and tests hand over the build, each pointing its share at this runner's temporary directory exactly once: ${check.id}`,
-    );
-    const saves = job.steps.filter((step) => isCacheAction(step, "save"));
-    assert(
-      saves.length === (check.id === "build" ? 1 : 0),
-      `REPORTS_NEVER_TRAVEL_THROUGH_THE_CACHE GitHub evicts the oldest cache entries at 10 GB while ci/required may still wait for a runner; only the build archive is cached for this run: ${check.id}`,
+      !job.steps.some((step) => isCacheAction(step, "save")),
+      `REPORTS_NEVER_TRAVEL_THROUGH_THE_CACHE GitHub evicts the oldest cache entries at 10 GB while ci/required may still wait for a runner: ${check.id}`,
     );
     if (check.id === "required") {
       const [entry] = job.steps;
@@ -899,20 +415,17 @@ export function validateWorkflow(policy, source, toolchain) {
           entry.env?.CI_DRAFT === githubExpression(REQUIRED_DRAFT) &&
           entry.env?.CI_CANCELLED === githubExpression(REQUIRED_CANCELLED) &&
           entry.run === REQUIRED_ENTRY_SCRIPT,
-        "Required must first fail draft and cancelled runs before installing anything",
+        "Required must first settle draft rounds without a red mark and fail cancelled runs, before installing anything",
       );
       assert(
-        job.steps
-          .slice(1)
-          .every((step) => step.if === undefined || step.if === REQUIRED_AFTER_ENTRY),
-        "Required runs nothing after a failed entry check",
+        job.steps.slice(1).every((step) => step.if === REQUIRED_UNLESS_DRAFT),
+        "Required runs nothing after a failed entry check, and nothing at all on a draft round",
       );
       assert(
         job.steps.some(
           (step) =>
             step.run === REQUIRED_GATE_COMMAND &&
-            step.env?.CI_NEEDS === githubExpression("toJSON(needs)") &&
-            step.if === undefined,
+            step.env?.CI_NEEDS === githubExpression("toJSON(needs)"),
         ),
         "Required must print its gate into the ci/required log, where main reads it",
       );
@@ -935,62 +448,13 @@ export function validateWorkflow(policy, source, toolchain) {
             `.ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "${check.id}/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports`,
         `Job must write its diagnostics into the job summary exactly once: ${check.id}`,
       );
-      const members = activeMembers(check)
-        .map((member) => member.key)
-        .sort();
+      const members = check.members.map((member) => member.key).sort();
       assert(
-        sameSet(
-          Object.keys(job.outputs ?? {}),
-          check.id === "build" ? [...members, "archive"] : members,
-        ) &&
+        sameSet(Object.keys(job.outputs ?? {}), members) &&
           members.every(
             (member) => job.outputs[member] === githubExpression(`steps.report.outputs.${member}`),
           ),
         `Job must expose one result per matrix member: ${check.id}`,
-      );
-    }
-    if (check.id === "build") {
-      const puts = job.steps.filter((step) => step.run?.includes("scripts/ci/run-share.mjs put"));
-      assert(
-        puts.length === 1 &&
-          puts[0].id === "share" &&
-          puts[0].if === undefined &&
-          puts[0].run === BUILD_SHARE_COMMAND &&
-          job.outputs.archive === githubExpression("steps.share.outputs.archive"),
-        "Build must publish its archive with a digest exactly once, only after it succeeded",
-      );
-      const [save] = saves;
-      assert(
-        job.steps.indexOf(save) > job.steps.indexOf(puts[0]) &&
-          save.if === undefined &&
-          save.with?.path === sharePath(BUILD_SHARE) &&
-          save.with?.key === shareCacheKey(BUILD_SHARE),
-        "Build must save its archive to this run's cache after publishing it",
-      );
-    }
-    if (check.id === "tests") {
-      const fetches = job.steps.filter((step) =>
-        step.run?.includes("scripts/ci/run-share.mjs get"),
-      );
-      const fetchIndex = job.steps.indexOf(fetches[0]);
-      assert(
-        job.steps
-          .slice(0, fetchIndex)
-          .some(
-            (step) =>
-              restoresBuild(step) &&
-              step.if === undefined &&
-              step.with?.["fail-on-cache-miss"] === true,
-          ),
-        `${check.id} must restore this attempt's Linux build from the run cache before taking it`,
-      );
-      assert(
-        fetches.length === 1 &&
-          fetches[0].if === undefined &&
-          fetches[0].env?.CI_BUILD_DIGEST === githubExpression("needs.build.outputs.archive") &&
-          fetches[0].run ===
-            `.ci-output/tools/bin/node scripts/ci/run-share.mjs get --name ${BUILD_SHARE} --digest "$CI_BUILD_DIGEST" --to .ci-output/input`,
-        `${check.id} must take this attempt's Linux build from the runner share by digest`,
       );
     }
     if (check.id === "tests") {
@@ -999,8 +463,8 @@ export function validateWorkflow(policy, source, toolchain) {
         executions.length === 1 &&
           executions[0].if === undefined &&
           executions[0].run ===
-            '.ci-output/tools/bin/node scripts/ci/run.mjs --check tests --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check --baseline-candidate initial-only --input .ci-output/input/result.json',
-        "Tests must use the shared runner with the initial-only baseline candidate option",
+            '.ci-output/tools/bin/node scripts/ci/run.mjs --check tests --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check',
+        "Tests must use the shared runner, which builds what the integration tests need on the same machine",
       );
     }
   }
@@ -1021,7 +485,7 @@ const matrixEntry = (member) =>
 export function eventMatrixInclude(check) {
   const list = (members) => JSON.stringify(members.map(matrixEntry));
   return githubExpression(
-    `fromJSON(github.event_name == 'pull_request' && '${list(membersForEvent(check, "pull_request"))}' || '${list(activeMembers(check))}')`,
+    `fromJSON(github.event_name == 'pull_request' && '${list(membersForEvent(check, "pull_request"))}' || '${list(membersForEvent(check, "workflow_dispatch"))}')`,
   );
 }
 
@@ -1057,13 +521,18 @@ export function validateHostedRunners(workflows) {
   }
 }
 
+const skipsPullRequests = (job) => String(job?.if).includes("github.event_name != 'pull_request'");
+const onlyForPullRequests = (job) =>
+  String(job?.if).includes("github.event_name == 'pull_request' && ");
+
+const TWO_MACS_AT_NIGHT = githubExpression("inputs.nightly && 2 || 1");
+
 export function validateAppleMacSlots(text) {
   const jobs = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs ?? {};
-  const mac = Object.entries(jobs).filter(([, job]) => job["runs-on"] === macRunnerLabel);
+  const everyMac = Object.entries(jobs).filter(([, job]) => job["runs-on"] === macRunnerLabel);
+  const onPullRequest = everyMac.filter(([, job]) => !skipsPullRequests(job));
+  const mac = everyMac.filter(([, job]) => !onlyForPullRequests(job));
   const macIds = new Set(mac.map(([id]) => id));
-  const onPullRequest = mac.filter(
-    ([, job]) => !String(job.if).includes("github.event_name != 'pull_request'"),
-  );
   assert(
     onPullRequest.length <= 1 && onPullRequest.every(([, job]) => job.strategy === undefined),
     `APPLE_MAC_SLOTS a pull request starts ${onPullRequest.length} Mac jobs; it may use one`,
@@ -1085,8 +554,9 @@ export function validateAppleMacSlots(text) {
       `APPLE_MAC_SLOTS ${id} starts ${followers.length} Mac jobs at once`,
     );
     assert(
-      job.strategy?.matrix === undefined || job.strategy["max-parallel"] === 1,
-      `APPLE_MAC_SLOTS ${id} runs its matrix in parallel; set max-parallel: 1`,
+      job.strategy?.matrix === undefined ||
+        [1, TWO_MACS_AT_NIGHT].includes(job.strategy["max-parallel"]),
+      `APPLE_MAC_SLOTS ${id} runs its matrix in parallel in the daytime; set max-parallel: 1 or ${TWO_MACS_AT_NIGHT}`,
     );
     assert(
       needs.length === 0 || String(job.if).includes("!cancelled()"),
@@ -1095,65 +565,65 @@ export function validateAppleMacSlots(text) {
   }
 }
 
+export const pullRequestMacMinutes = 30;
+
 export function validateAppleStepBudgets(text) {
   const jobs = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs ?? {};
   const onPullRequest = Object.entries(jobs).filter(
-    ([, job]) =>
-      job["runs-on"] === macRunnerLabel &&
-      !String(job.if).includes("github.event_name != 'pull_request'"),
+    ([, job]) => job["runs-on"] === macRunnerLabel && !skipsPullRequests(job),
   );
   for (const [id, job] of onPullRequest) {
     const limit = job["timeout-minutes"];
     assert(
-      Number.isInteger(limit) && limit > 0,
-      `APPLE_STEP_BUDGET ${id} has no timeout-minutes of its own`,
+      Number.isInteger(limit) && limit > 0 && limit <= pullRequestMacMinutes,
+      `APPLE_STEP_BUDGET ${id} may hold a Mac for ${limit ?? "any number of"} minutes on a pull request; it must stop within ${pullRequestMacMinutes} (ADR 0373). Move slow tests to .github/workflows/main-iphone.yml instead of raising it`,
     );
-    let total = 0;
     for (const step of job.steps ?? []) {
       const minutes = step["timeout-minutes"];
       assert(
-        Number.isInteger(minutes) && minutes > 0,
-        `APPLE_STEP_BUDGET ${id} step "${step.name ?? step.uses}" has no timeout-minutes; give it the longest it may take`,
+        Number.isInteger(minutes) && minutes > 0 && minutes < limit,
+        `APPLE_STEP_BUDGET ${id} step "${step.name ?? step.uses}" needs its own timeout-minutes below the job's ${limit}; give it the longest it may take`,
       );
-      total += minutes;
     }
+    const wrapUp = (job.steps ?? [])
+      .map((step) => /TESTS_UNTIL=\$\(\(\$\(date \+%s\) \+ (\d+) \* 60\)\)/u.exec(String(step.run)))
+      .find(Boolean);
     assert(
-      total <= limit,
-      `APPLE_STEP_BUDGET ${id} steps may take ${total} minutes but the job stops at ${limit}; raise the job's timeout-minutes to at least ${total} or make a step shorter`,
+      wrapUp && Number(wrapUp[1]) < limit,
+      `APPLE_STEP_BUDGET ${id} must stop its tests (TESTS_UNTIL) before GitHub cancels the job at ${limit} minutes, so tests that did not fit are left for main instead of turning the pull request red`,
     );
   }
 }
 
-export const e2eStepName = "起真后端，在同一台模拟器上跑端到端测试（真登录、真发消息、真审批）";
 export const e2eBudgetShare = 0.85;
 
-export function e2eWorstMinutes(measured, testCount) {
-  const secondsPerTest = Math.max(
-    ...measured.runs.map((run) => ((run.stepMinutes - measured.fixedMinutes) * 60) / run.tests),
-  );
-  return {
-    secondsPerTest,
-    minutes: measured.fixedMinutes + (testCount * secondsPerTest) / 60,
-  };
+const secondsPerTest = (measured) =>
+  measured.runs
+    .map((run) => ((run.stepMinutes - measured.fixedMinutes) * 60) / run.tests)
+    .sort((one, other) => one - other);
+
+export function slowestMachine(measured) {
+  const all = secondsPerTest(measured);
+  return all.at(-1) / all[Math.floor(all.length / 2)];
 }
 
-export function validateAppleE2eBudget(workflowText, swiftText, measured) {
+export function validateAppleE2eBudget(workflowText, measured, pieceMinutes = PIECE_MINUTES) {
   const jobs = parseDocument(workflowText, { uniqueKeys: true }).toJS()?.jobs ?? {};
-  const step = (jobs.iphone?.steps ?? []).find((entry) => entry.name === e2eStepName);
-  assert(step, `APPLE_E2E_BUDGET apple.yml has no step named "${e2eStepName}"`);
-  const limit = step["timeout-minutes"];
-  const testCount = (swiftText.match(/^ {4}func test\w+\(/gmu) ?? []).length;
-  assert(testCount > 0, "APPLE_E2E_BUDGET found no end-to-end test cases");
-  for (const run of measured.runs)
-    if (run.stoppedAt !== undefined)
-      assert(
-        limit > run.stoppedAt,
-        `APPLE_E2E_BUDGET the end-to-end step is limited to ${limit} minutes, but run ${run.run} attempt ${run.attempt} was stopped by a ${run.stoppedAt}-minute limit`,
-      );
-  const worst = e2eWorstMinutes(measured, testCount);
+  const limits = Object.values(jobs)
+    .flatMap((job) => job.steps ?? [])
+    .map((step) => /iphone-suite\.mjs .*--minutes (\d+)/u.exec(String(step.run))?.[1])
+    .filter(Boolean)
+    .map(Number);
   assert(
-    worst.minutes <= limit * e2eBudgetShare,
-    `APPLE_E2E_BUDGET ${testCount} end-to-end cases on the slowest runner measured so far (${Math.round(worst.secondsPerTest)} s per case, ${measured.fixedMinutes} min fixed) need ${Math.ceil(worst.minutes)} minutes, more than ${Math.round(e2eBudgetShare * 100)}% of the step's ${limit}-minute limit; measure again and raise timeout-minutes in .github/workflows/apple.yml with the new numbers in test/tooling/fixtures/apple-e2e-step-minutes.json, or split the cases into parallel jobs, before adding more`,
+    limits.length > 0,
+    "APPLE_E2E_BUDGET main-iphone.yml runs iphone-suite.mjs without --minutes",
+  );
+  const limit = Math.min(...limits);
+  const slowdown = slowestMachine(measured);
+  const minutes = measured.fixedMinutes + pieceMinutes * slowdown;
+  assert(
+    minutes <= limit * e2eBudgetShare,
+    `APPLE_E2E_BUDGET a ${pieceMinutes}-minute piece takes ${Math.ceil(minutes)} minutes on the slowest machine measured so far (${slowdown.toFixed(1)} times the usual one, ${measured.fixedMinutes} min fixed), more than ${Math.round(e2eBudgetShare * 100)}% of the step's ${limit}-minute limit; cut smaller pieces (PIECE_MINUTES in scripts/ci/iphone-suite.mjs) or raise --minutes in .github/workflows/main-iphone.yml`,
   );
 }
 
@@ -1180,7 +650,30 @@ export function validateManualMacRunsSupersede(workflows) {
         (cancel === true || String(cancel).includes("github.event_name == 'workflow_dispatch'")),
       `MANUAL_MAC_RUN_SUPERSEDE ${file}: a manual run on a branch must cancel the older run of the same branch (concurrency group by github.ref, cancel-in-progress)`,
     );
+    const ownGroupOnMain = githubExpression(
+      "github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || ''",
+    );
+    const group = String(workflow.concurrency.group);
+    assert(
+      !group.replace(ownGroupOnMain, "").includes("github.run_id"),
+      `MANUAL_MAC_RUN_SUPERSEDE ${file}: github.run_id in the concurrency group keeps the older run of a branch alive; only main may have it, written as ${ownGroupOnMain}`,
+    );
+    assert(
+      group.includes(ownGroupOnMain) || String(cancel).includes("github.ref != 'refs/heads/main'"),
+      `MANUAL_MAC_RUN_CANCELS_MAIN ${file}: every thread starts its runs of main on the same ref, so a newer one must not cancel an older one there (I-261224-u4be); add ${ownGroupOnMain} to the concurrency group`,
+    );
   }
+}
+
+function validateStartsOnTime(workflow, accepted) {
+  assert(
+    (accepted ?? []).includes("nightly"),
+    "NIGHTLY_ON_TIME the production timer must be able to start this workflow at night: GitHub's cron runs 3 to 6 hours late and then holds a Mac all morning (I-261205-eiit)",
+  );
+  assert(
+    String(workflow["run-name"]).includes(`'${NIGHTLY_RUN_TITLE}'`),
+    `NIGHTLY_ON_TIME run-name must be "${NIGHTLY_RUN_TITLE}" for the timer's runs, so the scripts can tell them from runs started by hand`,
+  );
 }
 
 export function validateMacReleaseNightly(text) {
@@ -1191,13 +684,14 @@ export function validateMacReleaseNightly(text) {
   );
   assert(
     (workflow.on?.schedule ?? []).some((entry) => entry.cron === "0 18 * * *"),
-    'MAC_RELEASE_NIGHTLY the Mac release builds nightly at 03:00 JST (cron "0 18 * * *")',
+    'MAC_RELEASE_NIGHTLY the Mac release builds nightly; GitHub\'s own cron "0 18 * * *" stays as the fallback',
   );
+  validateStartsOnTime(workflow, workflow.on?.workflow_dispatch?.inputs?.mode?.options);
   const publish = String(workflow.jobs?.publish?.if);
   assert(
     publish.includes(
-      "github.event.schedule == '0 18 * * *' && needs.changes.outputs.client == 'true'",
-    ) && publish.includes("github.event_name == 'workflow_dispatch'"),
+      "(inputs.mode == 'nightly' || github.event.schedule == '0 18 * * *') && needs.changes.outputs.client == 'true'",
+    ) && publish.includes("inputs.mode == 'build'"),
     "MAC_RELEASE_NIGHTLY publish runs on the nightly tick only when the client changed, or by hand",
   );
   assert(
@@ -1211,8 +705,9 @@ export function validateAppleAuditSchedule(text) {
   const crons = (workflow.on?.schedule ?? []).map((entry) => entry.cron);
   assert(
     crons.includes("0 18 * * *"),
-    'APPLE_AUDIT_SCHEDULE the accessibility audit runs nightly at 03:00 JST (cron "0 18 * * *")',
+    'APPLE_AUDIT_SCHEDULE the accessibility audit runs nightly; GitHub\'s own cron "0 18 * * *" stays as the fallback',
   );
+  validateStartsOnTime(workflow, Object.keys(workflow.on?.workflow_dispatch?.inputs ?? {}));
   for (const id of ["iphone-accessibility-build", "iphone-accessibility", "scroll"]) {
     const condition = String(workflow.jobs?.[id]?.if);
     assert(
@@ -1221,61 +716,53 @@ export function validateAppleAuditSchedule(text) {
     );
   }
   assert(
-    String(workflow.jobs?.changes?.steps?.at(-1)?.env?.BASE).includes(
-      "github.event_name == 'schedule' && '--since-audit'",
+    (workflow.jobs?.changes?.steps ?? []).some((step) =>
+      /^\s*schedule \| nightly\) node scripts\/ci\/apple-scope\.mjs --since-audit "\$GITHUB_SHA"/mu.test(
+        String(step.run),
+      ),
     ),
     "APPLE_AUDIT_SCHEDULE the nightly run must skip when nothing changed since the last audit (--since-audit)",
   );
   assert(
-    String(workflow.jobs?.claim?.if).includes("github.event_name == 'schedule'"),
+    String(workflow.jobs?.claim?.if).includes(
+      "(github.event_name == 'schedule' || inputs.nightly)",
+    ),
     "APPLE_AUDIT_SCHEDULE a failed nightly audit must be claimed",
   );
 }
 
-export function validateAppleIphoneDaily(text) {
-  const workflow = parseDocument(text, { uniqueKeys: true }).toJS() ?? {};
-  assert(
-    workflow.on?.push === undefined,
-    "APPLE_IPHONE_DAILY the iPhone checks run once a day, not on every push to main (ADR 0336)",
-  );
-  const iphone = String(workflow.jobs?.iphone?.if);
-  assert(
-    (workflow.on?.schedule ?? []).length > 0 &&
-      !iphone.includes("github.event_name != 'schedule'") &&
-      !iphone.includes("github.event_name == 'pull_request'"),
-    "APPLE_IPHONE_DAILY apple/iphone must run on the daily schedule (ADR 0336)",
-  );
-  assert(
-    String(workflow.jobs?.changes?.steps?.at(-1)?.run).includes(
-      'apple-scope.mjs --since-green "$GITHUB_SHA"',
-    ),
-    "APPLE_IPHONE_DAILY the daily iPhone run must count changes since its last green daily run (--since-green)",
-  );
-  assert(
-    String(workflow.jobs?.claim?.if).includes("github.event_name == 'schedule'") &&
-      / apple apple\/iphone /u.test(String(workflow.jobs?.claim?.steps?.at(-1)?.run)),
-    "APPLE_IPHONE_DAILY a failed daily apple/iphone must be claimed",
-  );
-}
+const wholeSuiteWork = /AccessibilityAuditTests|scroll-bench\.sh|\be2e\.sh|-only-testing:/u;
 
-export const applePrStopsAfterRed =
-  "(github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled())";
-
-const appleSimulatorWork = /xcodebuild|scroll-bench\.sh|e2e\.sh|wait-host-settled\.sh/u;
-
-export function validateApplePrStopsAfterFirstRed(text) {
-  const steps = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs?.iphone?.steps ?? [];
-  const heavy = steps.filter(
-    (step) => appleSimulatorWork.test(String(step.run)) && !/^xcodebuild -version/u.test(step.run),
+export function validateApplePullRequestPath(appleText, mainSuiteText) {
+  const apple = parseDocument(appleText, { uniqueKeys: true }).toJS() ?? {};
+  const suite = parseDocument(mainSuiteText, { uniqueKeys: true }).toJS() ?? {};
+  assert(
+    apple.on?.push === undefined,
+    "APPLE_PULL_REQUEST_PATH apple.yml must not run on pushes to main; main-iphone.yml tests merged code (ADR 0373)",
   );
-  assert(heavy.length > 0, "APPLE_PR_STOPS_AFTER_FIRST_RED apple/iphone has no simulator steps");
-  for (const step of heavy) {
-    const rest = String(step.if ?? "").replace(applePrStopsAfterRed, "");
+  const iphone = apple.jobs?.iphone;
+  assert(
+    onlyForPullRequests(iphone),
+    "APPLE_PULL_REQUEST_PATH apple/iphone is the check in front of a merge and runs only on pull requests (ADR 0373)",
+  );
+  for (const step of iphone.steps ?? []) {
     assert(
-      !/\b(always|cancelled|failure)\(\)/u.test(rest),
-      `APPLE_PR_STOPS_AFTER_FIRST_RED apple/iphone step "${step.name}" still runs on a pull request after an earlier step failed; start its if with ${applePrStopsAfterRed} (ADR 0354)`,
+      !wholeSuiteWork.test(String(step.run)),
+      `APPLE_PULL_REQUEST_PATH apple/iphone step "${step.name}" runs part of the whole iPhone suite before the merge; before a merge only the tests a pull request adds or changes run, through iphone-suite.mjs --units (ADR 0373)`,
+    );
+    assert(
+      !/\b(?:always|cancelled)\(\)/u.test(String(step.if ?? "")) &&
+        (!/\bfailure\(\)/u.test(String(step.if ?? "")) || step.uses !== undefined),
+      `APPLE_PULL_REQUEST_PATH apple/iphone step "${step.name}" still runs after an earlier step failed; only uploads may (ADR 0373)`,
     );
   }
+  assert(
+    (suite.on?.push?.branches ?? []).includes("main") &&
+      Object.values(suite.jobs ?? {}).some((job) =>
+        (job.steps ?? []).some((step) => /iphone-suite\.mjs/u.test(String(step.run))),
+      ),
+    "APPLE_PULL_REQUEST_PATH nothing runs the whole iPhone suite: pull requests skip it, so main-iphone.yml must run it on every push to main (ADR 0373)",
+  );
 }
 
 export function inspectTestSource(source, filename) {
@@ -1567,13 +1054,10 @@ export function inspectTestSource(source, filename) {
         if (target && /(?:^|\/)src\/.*\.[cm]?[jt]sx?$/u.test(target))
           recordHygiene("production-source-read", node);
       }
-      const callback = node.arguments.at(-1);
-      if (
-        names.length &&
-        node.arguments.length >= 2 &&
-        callback &&
-        (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))
-      ) {
+      const callback = node.arguments.findLast(
+        (argument) => ts.isArrowFunction(argument) || ts.isFunctionExpression(argument),
+      );
+      if (names.length && node.arguments.length >= 2 && callback) {
         declarations += 1;
         if (
           ["describe", "suite"].some((name) => names.includes(name)) &&
@@ -1839,6 +1323,14 @@ export function validateTestHygiene({
   return { ...evaluation, summary };
 }
 
+export function withoutRetiredE2eProject(policy) {
+  if (!policy?.testProjects?.some((project) => project.id === "e2e")) return policy;
+  return {
+    ...policy,
+    testProjects: policy.testProjects.filter((project) => project.id !== "e2e"),
+  };
+}
+
 export function resolvePolicySource({
   root = repositoryRoot,
   base = "HEAD",
@@ -1867,51 +1359,14 @@ export function resolvePolicySource({
     hasPolicy === hasCoverage,
     "Damaged accepted policy: exactly one of policy and coverage exists at base",
   );
-  const bytes = hasPolicy
-    ? git(["show", `${baseSha}:${policyPath}`])
-    : readFileSync(path.join(root, policyPath), "utf8");
-  const policy = validatePolicy(
-    upgradeIntegrationInCandidates(
-      upgradeThreeIntegrationShards(
-        upgradeRequiredWaitsForApple(
-          upgradeRetiredBrowserCheck(
-            upgradeSelfHostedRunners(
-              upgradeSplitTests(
-                upgradeCoverageToTests(
-                  upgradeCoverageCollection(
-                    upgradeArmRunnerPolicy(
-                      upgradeGateRunnerPolicy(
-                        upgradeRetiredTestChecks(
-                          upgradeArtifactRetention(
-                            upgradeRunnerLabel(upgradeHostedRunnerPolicy(JSON.parse(bytes))),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-    {
-      allowLegacyIntegration: true,
-    },
-  );
-  const integration = policy.testProjects.find((project) => project.id === "integration");
-  if (!integration.fileParallelism && !integration.workerLimits) {
-    integration.fileParallelism = true;
-    integration.workerLimits = { ...integrationWorkerLimits };
-  } else if (
-    integration.workerLimits &&
-    integration.workerLimits.maximum === 4 &&
-    integration.workerLimits.cpusPerWorker === 2 &&
-    integration.workerLimits.memoryMiBPerWorker === 2048
-  ) {
-    integration.workerLimits = { ...integrationWorkerLimits };
-  }
+  const proposedBytes = readFileSync(path.join(root, policyPath), "utf8");
+  const bytes = hasPolicy ? git(["show", `${baseSha}:${policyPath}`]) : proposedBytes;
+  const { events, checks } = JSON.parse(proposedBytes);
+  const policy = validatePolicy({
+    ...withoutRetiredE2eProject(JSON.parse(bytes)),
+    events,
+    checks,
+  });
   const coverage = hasCoverage ? JSON.parse(git(["show", `${baseSha}:${coveragePath}`])) : null;
   assert(
     !hasCoverage || (coverage && typeof coverage === "object" && !Array.isArray(coverage)),
@@ -2057,6 +1512,16 @@ export function baseTrackedFiles(root, baseSha) {
 }
 
 export const VITEST_EXIT_TRACE = "scripts/ci/vitest-exit-trace.mjs";
+export const VITEST_MIGRATION_BUDGET = "scripts/ci/vitest-migration-budget.mjs";
+const migrationBudgetProjects = new Set([
+  "unit",
+  "contracts",
+  "e2e",
+  "pi-compat",
+  "admin-cli",
+  "node-services",
+  "workspace-scaffolds",
+]);
 
 export function validateVitestProjects(policy, config) {
   validatePolicy(policy);
@@ -2082,8 +1547,15 @@ export function validateVitestProjects(policy, config) {
     assert(
       !test.testNamePattern &&
         !test.only &&
-        (test.setupFiles ?? []).every((file) => file === VITEST_EXIT_TRACE),
+        (test.setupFiles ?? []).every((file) =>
+          [VITEST_EXIT_TRACE, VITEST_MIGRATION_BUDGET].includes(file),
+        ),
       `Unexpected test selection or setup: ${test.name}`,
+    );
+    assert(
+      (test.setupFiles ?? []).includes(VITEST_MIGRATION_BUDGET) ===
+        migrationBudgetProjects.has(test.name),
+      `TEST_MIGRATION_BUDGET_NOT_ENFORCED Vitest project must load ${VITEST_MIGRATION_BUDGET} exactly when its tests keep the 5 second limit: ${test.name}`,
     );
     projects.set(test.name, test);
   }
@@ -2156,14 +1628,13 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   const appleWorkflow = readFileSync(path.join(workflowDirectory, "apple.yml"), "utf8");
   validateAppleMacSlots(appleWorkflow);
   validateAppleStepBudgets(appleWorkflow);
+  const mainSuiteWorkflow = readFileSync(path.join(workflowDirectory, "main-iphone.yml"), "utf8");
   validateAppleE2eBudget(
-    appleWorkflow,
-    readFileSync(path.join(root, "clients/apple/App/UITests/EndToEndTests.swift"), "utf8"),
+    mainSuiteWorkflow,
     readJson(path.join(root, "test/tooling/fixtures/apple-e2e-step-minutes.json")),
   );
   validateAppleAuditSchedule(appleWorkflow);
-  validateAppleIphoneDaily(appleWorkflow);
-  validateApplePrStopsAfterFirstRed(appleWorkflow);
+  validateApplePullRequestPath(appleWorkflow, mainSuiteWorkflow);
   validateMacReleaseNightly(readFileSync(path.join(workflowDirectory, "mac-release.yml"), "utf8"));
   const workflows = Object.fromEntries(
     readdirSync(workflowDirectory)
@@ -2173,7 +1644,14 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   );
   validateHostedRunners(workflows);
   validateManualMacRunsSupersede(workflows);
+  validateJobPackages(workflows, (file) => {
+    const absolute = path.join(root, file);
+    return existsSync(absolute) ? readFileSync(absolute, "utf8") : undefined;
+  });
   validateCacheSaves(workflows);
+  validateDraftRounds(workflows);
+  validateReplacedRounds(workflows);
+  validateJobBudgets(workflows, readJson(path.join(root, "ci/speed-budgets.json")).preMergeMinutes);
 }
 
 export async function validateTestsAgainstPolicy({ root, source, proposed }) {

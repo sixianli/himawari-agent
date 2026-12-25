@@ -1,8 +1,6 @@
-import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   EMBEDDING_PROFILES,
   embeddingIdentity,
@@ -11,19 +9,16 @@ import {
   type ProductConfiguration,
   type ProductMemoryRecord,
 } from "@himawari-agent/application";
-import {
-  LOCAL_ONNX_MANIFEST_SCHEMA,
-  loadOnnxRuntimeModel,
-  localOnnxArtifactDirectory,
-  parseProductConfiguration,
-} from "@himawari-agent/platform-node";
+import { loadOnnxRuntimeModel, parseProductConfiguration } from "@himawari-agent/platform-node";
 import { inMemoryMemoryIndex, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createProductionMemoryCompositionFromConfiguration } from "../src/production-memory-composition.js";
+import {
+  createProductionLocalEmbeddingRuntime,
+  createProductionMemoryCompositionFromConfiguration,
+} from "../src/production-memory-composition.js";
 import { embeddingAdmissionDescriptor } from "../src/production-run-memory.js";
+import { embeddingLoaderFor, installLocalEmbeddingModel } from "./local-embedding.fixture.js";
 
-const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const FIXTURE = path.join(repositoryRoot, "test/fixtures/local-onnx-embedding");
 const MODEL = JINA_V5_SMALL_INT8_PROFILE.model;
 
 let stateRoot: string;
@@ -36,30 +31,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   await rm(stateRoot, { recursive: true, force: true });
 });
-
-const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
-
-async function installFixture(): Promise<string> {
-  const staging = path.join(stateRoot, "staging");
-  await mkdir(staging, { recursive: true });
-  const files: Record<string, string> = {};
-  for (const name of ["model.onnx", "tokenizer.json", "tokenizer_config.json"]) {
-    await copyFile(path.join(FIXTURE, name), path.join(staging, name));
-    files[name] = sha256(await readFile(path.join(staging, name)));
-  }
-  const manifest = `${JSON.stringify({
-    schema: LOCAL_ONNX_MANIFEST_SCHEMA,
-    model: MODEL,
-    dimensions: 1024,
-    files,
-  })}\n`;
-  await writeFile(path.join(staging, "manifest.json"), manifest);
-  const artifactSha256 = sha256(manifest);
-  const directory = localOnnxArtifactDirectory(stateRoot, MODEL, artifactSha256);
-  await mkdir(path.dirname(directory), { recursive: true });
-  await rename(staging, directory);
-  return artifactSha256;
-}
 
 function configuration(
   embedding: Record<string, unknown>,
@@ -81,7 +52,7 @@ function configuration(
         {
           ref: "model-primary",
           role: "primary",
-          provider: "vercel-ai-gateway",
+          provider: "magpie",
           model: "deepseek/deepseek-v4.1-flash",
           version: "catalog-2026-10-06",
           priority: 1,
@@ -93,9 +64,9 @@ function configuration(
           cost: { input: 0.3, output: 2.4, cacheRead: 0.3, cacheWrite: 0.3 },
           contextWindow: 1_048_576,
           maxTokens: 32768,
-          providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
+          baseUrl: "http://127.0.0.1:3425/v1",
           disclosure: "external_remote",
-          secretRef: "vercel-ai-gateway-api-key",
+          secretRef: "magpie-api-key",
         },
         {
           ref: "model-embedding",
@@ -114,7 +85,7 @@ function configuration(
       repositoryAllowlistRefs: [],
       secretReferences: [
         {
-          ref: "vercel-ai-gateway-api-key",
+          ref: "magpie-api-key",
           version: "v1",
           purpose: "model-provider-auth",
           scope: "model",
@@ -136,21 +107,6 @@ const localEmbedding = (artifactSha256: string) => ({
   secretRef: null,
   artifactSha256,
 });
-
-const gatewayEmbedding = {
-  provider: "vercel-ai-gateway",
-  model: "alibaba/qwen3-embedding-8b",
-  cost: { input: 0.01, output: 0, cacheRead: 0, cacheWrite: 0 },
-  dimensions: 4096,
-  disclosure: "external_remote",
-  secretRef: "vercel-ai-gateway-api-key",
-};
-
-const secretSource = {
-  kind: "macos-keychain" as const,
-  productionSuitable: true,
-  resolve: async () => "fixture-provider-value",
-};
 
 function memory(config: ProductConfiguration, id: string): ProductMemoryRecord {
   return {
@@ -178,18 +134,17 @@ describe("local ONNX memory embedding", () => {
       throw new Error("NETWORK_CUT_OFF");
     });
     vi.stubGlobal("fetch", network);
-    const artifactSha256 = await installFixture();
+    const artifactSha256 = await installLocalEmbeddingModel(stateRoot);
     const config = configuration(localEmbedding(artifactSha256), 0.01);
     const seen: string[] = [];
     const composition = await createProductionMemoryCompositionFromConfiguration({
       egress: testModelEgress(),
       configuration: config,
-      secretSource,
       index: inMemoryMemoryIndex(),
       onVectorFailure: (error) => {
         throw error;
       },
-      localLoader: async (input) => {
+      localRuntime: createProductionLocalEmbeddingRuntime(config, async (input) => {
         const model = await loadOnnxRuntimeModel(input);
         return {
           ...model,
@@ -198,14 +153,14 @@ describe("local ONNX memory embedding", () => {
             return model.tokenize(text);
           },
         };
-      },
+      }),
     });
     composition.bindEmbeddingBoundary((_request, send) => send(), 1000);
     expect(composition.identity).toBe(
       embeddingIdentity(config.modelDescriptors.find(({ role }) => role === "embedding") as never),
     );
-    await composition.localRuntime?.start();
-    expect(composition.localRuntime?.state).toBe("ready");
+    await composition.localRuntime.start();
+    expect(composition.localRuntime.state).toBe("ready");
     await composition.projection.upsert({
       memory: memory(config, "memory-card"),
       content: "主人的网银密码：Qz7mWx42Lp",
@@ -225,47 +180,20 @@ describe("local ONNX memory embedding", () => {
     await composition.close();
   });
 
-  it("[P3-1] REVERSE: the network embedding model finds nothing by vector under the same cut-off", async () => {
-    const failures: unknown[] = [];
-    const config = configuration(gatewayEmbedding, 0.01);
-    const composition = await createProductionMemoryCompositionFromConfiguration({
-      egress: testModelEgress(),
-      configuration: config,
-      secretSource,
-      index: inMemoryMemoryIndex(),
-      fetch: async () => {
-        throw new Error("NETWORK_CUT_OFF");
-      },
-      onVectorFailure: (error) => failures.push(error),
-    });
-    composition.bindEmbeddingBoundary((_request, send) => send(), 1000);
-    expect(composition.localRuntime).toBeNull();
-    await expect(
-      composition.projection.upsert({
-        memory: memory(config, "memory-card"),
-        content: "主人的网银密码：Qz7mWx42Lp",
-      }),
-    ).rejects.toThrow("NETWORK_CUT_OFF");
-    const hits = await composition.projection.search({
-      ownerId: config.ownerId,
-      agentId: config.agentId,
-      query: "晚饭推荐",
-      limit: 3,
-    });
-    expect(hits).toEqual([]);
-    expect(failures).toHaveLength(1);
-  });
-
   it("[P3-2] a search cancelled while embedding leaves no retrieval-degrade record, a real failure still does", async () => {
     const failures: unknown[] = [];
-    const config = configuration(gatewayEmbedding, 0.01);
+    const config = configuration(localEmbedding(await installLocalEmbeddingModel(stateRoot)), 0.01);
     const composition = await createProductionMemoryCompositionFromConfiguration({
       egress: testModelEgress(),
       configuration: config,
-      secretSource,
       index: inMemoryMemoryIndex(),
       onVectorFailure: (error) => failures.push(error),
+      localRuntime: createProductionLocalEmbeddingRuntime(
+        config,
+        embeddingLoaderFor(() => []),
+      ),
     });
+    await composition.localRuntime.start();
     let cancelled = true;
     composition.bindEmbeddingBoundary(
       () => {
@@ -289,20 +217,19 @@ describe("local ONNX memory embedding", () => {
   });
 
   async function restartedOnSameIndex(loaded: () => Promise<void>) {
-    const artifactSha256 = await installFixture();
+    const artifactSha256 = await installLocalEmbeddingModel(stateRoot);
     const config = configuration(localEmbedding(artifactSha256), 0.01);
     const index = inMemoryMemoryIndex();
     const before = await createProductionMemoryCompositionFromConfiguration({
       egress: testModelEgress(),
       configuration: config,
-      secretSource,
       index,
       onVectorFailure: (error) => {
         throw error;
       },
     });
     before.bindEmbeddingBoundary((_request, send) => send(), 1000);
-    await before.localRuntime?.start();
+    await before.localRuntime.start();
     await before.projection.upsert({
       memory: memory(config, "memory-card"),
       content: "主人的网银密码：Qz7mWx42Lp",
@@ -316,18 +243,17 @@ describe("local ONNX memory embedding", () => {
     const after = await createProductionMemoryCompositionFromConfiguration({
       egress: testModelEgress(),
       configuration: config,
-      secretSource,
       index,
       onVectorFailure: (error) => failures.push(error),
-      localLoader: async (input) => {
+      localRuntime: createProductionLocalEmbeddingRuntime(config, async (input) => {
         await gate;
         await loaded();
         return loadOnnxRuntimeModel(input);
-      },
+      }),
     });
     after.bindEmbeddingBoundary((_request, send) => send(), 1000);
-    const starting = after.localRuntime?.start();
-    expect(after.localRuntime?.state).toBe("loading");
+    const starting = after.localRuntime.start();
+    expect(after.localRuntime.state).toBe("loading");
     const searching = after.projection.search({
       ownerId: config.ownerId,
       agentId: config.agentId,
@@ -343,7 +269,7 @@ describe("local ONNX memory embedding", () => {
 
   it("[I-261213-lj31] a search that arrives right after a restart, while the local model is loading, waits for it and finds by vector", async () => {
     const { after, hits, failures } = await restartedOnSameIndex(async () => {});
-    expect(after.localRuntime?.state).toBe("ready");
+    expect(after.localRuntime.state).toBe("ready");
     expect(hits.map(({ productMemoryId }) => productMemoryId)).toEqual(["memory-card"]);
     expect(failures).toEqual([]);
     await after.close();
@@ -353,27 +279,26 @@ describe("local ONNX memory embedding", () => {
     const { after, hits, failures } = await restartedOnSameIndex(async () => {
       throw new Error("EMBEDDING_ARTIFACT_DIGEST_MISMATCH");
     });
-    expect(after.localRuntime?.state).toBe("failed");
+    expect(after.localRuntime.state).toBe("failed");
     expect(hits).toEqual([]);
     expect(failures).toEqual([expect.objectContaining({ message: "EMBEDDING_LOCAL_NOT_READY" })]);
     await after.close();
   });
 
   it("[P3-1] falls back to keyword search when the local model was never started", async () => {
-    const artifactSha256 = await installFixture();
+    const artifactSha256 = await installLocalEmbeddingModel(stateRoot);
     const config = configuration(localEmbedding(artifactSha256));
     const failures: unknown[] = [];
     const composition = await createProductionMemoryCompositionFromConfiguration({
       egress: testModelEgress(),
       configuration: config,
-      secretSource,
       index: inMemoryMemoryIndex(),
       onVectorFailure: (error) => failures.push(error),
     });
     composition.bindEmbeddingBoundary(() => {
       throw new Error("BOUNDARY_MUST_NOT_RUN");
     }, 1000);
-    expect(composition.localRuntime?.state).toBe("idle");
+    expect(composition.localRuntime.state).toBe("idle");
     expect(composition.projection.minimumSimilarity).toBe(
       JINA_V5_SMALL_INT8_PROFILE.chatMinimumSimilarity,
     );
@@ -389,20 +314,14 @@ describe("local ONNX memory embedding", () => {
 
   it("[P3-1] every embedding profile passes configuration, composition and admission alike", async () => {
     for (const profile of EMBEDDING_PROFILES) {
-      const local = profile.provider === "local-onnx";
-      const config = configuration(
-        local
-          ? {
-              ...localEmbedding("c".repeat(64)),
-              model: profile.model,
-              dimensions: profile.dimensions[0],
-            }
-          : gatewayEmbedding,
-      );
+      const config = configuration({
+        ...localEmbedding("c".repeat(64)),
+        model: profile.model,
+        dimensions: profile.dimensions[0],
+      });
       const composition = await createProductionMemoryCompositionFromConfiguration({
         egress: testModelEgress(),
         configuration: config,
-        secretSource,
         index: inMemoryMemoryIndex(),
         onVectorFailure: () => {},
       });

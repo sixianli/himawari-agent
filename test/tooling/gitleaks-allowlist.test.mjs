@@ -36,6 +36,10 @@ const CHROME_EXTENSION_PUBLIC_KEY = [
   "Q1sjfsmBZ2dT+iggiwjX0Zd66jN1bHlnNQJ8AyNaHzDY4u4BRxvmym2kmbf4",
   "Zl3S6FkhDulkZ6lzTlvn+icuywIDAQAB",
 ].join("");
+const INCOMING_MAIL_TOKEN_SHA256 = [
+  "4ad6989d34607ccd4db0ccc8166041c2",
+  "f00aebef49b666ebec07ea648e1cac82",
+].join("");
 const matches = (patterns, value) => patterns.some((pattern) => pattern.test(value));
 
 describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式", () => {
@@ -79,7 +83,7 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
   });
 
   it("其余每条白名单都同时限定规则、文件路径和值的形状", () => {
-    expect(scoped).toHaveLength(22);
+    expect(scoped).toHaveLength(23);
     for (const block of scoped) {
       expect(block.condition).toBe("AND");
       expect(block.regexTarget).toBe("secret");
@@ -183,6 +187,16 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
     expect(matches(block.regexes, `${CHROME_EXTENSION_PUBLIC_KEY}A`)).toBe(false);
     expect(matches(block.regexes, `${CHROME_EXTENSION_PUBLIC_KEY.slice(0, -1)}C`)).toBe(false);
     expect(matches(block.regexes, CHROME_EXTENSION_PUBLIC_KEY.replace("MIIB", "MIIC"))).toBe(false);
+  });
+
+  it("来信口令的 SHA-256 只在生产实例文件里按精确值放行", () => {
+    const block = scoped[22];
+    expect(block.target).toBe('"generic-api-key"');
+    expect(matches(block.paths, "scripts/delivery-mode/instances/andy-production.json")).toBe(true);
+    expect(matches(block.paths, "scripts/delivery-mode/instances/other.json")).toBe(false);
+    expect(matches(block.regexes, INCOMING_MAIL_TOKEN_SHA256)).toBe(true);
+    expect(matches(block.regexes, `${INCOMING_MAIL_TOKEN_SHA256}0`)).toBe(false);
+    expect(matches(block.regexes, INCOMING_MAIL_TOKEN_SHA256.replace("4ad", "4ae"))).toBe(false);
   });
 
   it("PR 273 复核记录里的合成令牌只在第 1、4 轮的 DeepSeek 记录里被放行", () => {

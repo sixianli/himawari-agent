@@ -14,6 +14,7 @@
 "approval.openList" = "在审批列表里看";
 "approval.confirm" = "同意";
 "approval.why" = "为什么问你";
+"approval.fields" = "要填进网页的内容";
 "approval.why.rule" = "规则：%@";
 "approval.why.noRule" = "还没有规则允许 Himawari 自己做";
 "approval.from" = "从哪来的";
@@ -21,6 +22,7 @@
 "approval.from.unnamed" = "一个还没起名的对话";
 "approval.from.task" = "后台任务“%@”";
 "approval.from.subthread" = "子线程“%@”";
+"approval.asked.in" = "你在 %@ 里要的";
 "approval.status.approved" = "你点了同意";
 "approval.status.denied" = "你点了不用";
 "approval.status.expired" = "你一直没定，过期了，没做";
@@ -60,8 +62,5 @@
 "allowance.notSaved" = "这次已经同意了，但没能记下同意的范围，下次同样的事还会问你";
 "abilities.systemAccess" = "系统权限";
 "abilities.allowedBySystem" = "系统里允许的";
-"handOver.caption" = "需要你来一下";
-"handOver.takeOver" = "我来";
-"handOver.decline" = "先不登录";
 "handOver.signIn" = "输入账号密码";
 "handOver.loginNotSaved" = "账号密码已经填进网页，但没存进保险箱。";

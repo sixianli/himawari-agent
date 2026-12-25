@@ -16,9 +16,10 @@ struct AnswerStyle: Hashable, Sendable {
     var dark = false
     var muted = false
     var displayScale: CGFloat = 2
+    var face: ChatFontChoice = .system
 
     var keyText: String {
-        "\(width)|\(bodyScale)|\(smallScale)|\(captionScale)|\(dark)|\(muted)|\(displayScale)"
+        "\(width)|\(bodyScale)|\(smallScale)|\(captionScale)|\(dark)|\(muted)|\(displayScale)|\(face.stored)"
     }
 }
 
@@ -191,13 +192,13 @@ private struct AnswerFonts {
     let smallLine: CGFloat
     let captionLine: CGFloat
 
-    init(_ style: AnswerStyle) {
+    init(_ style: AnswerStyle, script: ChatScript) {
         let type = DesignTokens.TypeScale.self
         let bodySize = type.answer.size * style.bodyScale
         let smallSize = type.secondary.size * style.smallScale
         let captionSize = type.caption.size * style.captionScale
-        body = AnswerFont.make(size: bodySize, semibold: false)
-        bold = AnswerFont.make(size: bodySize, semibold: true)
+        body = ChatFont.make(size: bodySize, semibold: false, choice: style.face, script: script)
+        bold = ChatFont.make(size: bodySize, semibold: true, choice: style.face, script: script)
         italic = CTFontCreateCopyWithSymbolicTraits(body, 0, nil, .traitItalic, .traitItalic) ?? body
         boldItalic = CTFontCreateCopyWithSymbolicTraits(bold, 0, nil, .traitItalic, .traitItalic) ?? bold
         inlineCode = Self.monospaced(bodySize)
@@ -239,7 +240,7 @@ enum AnswerLayoutEngine {
 
     static func make(_ text: String, streaming: Bool, style: AnswerStyle) -> AnswerLayout {
         let palette = AnswerPalette(dark: style.dark)
-        let fonts = AnswerFonts(style)
+        let fonts = AnswerFonts(style, script: ChatScript.of(text))
         let chat = DesignTokens.Chat.self
         let width = max(style.width, 1)
         let blocks = AnswerMarkdown.blocks(text, streaming: streaming)
@@ -398,7 +399,7 @@ enum AnswerLayoutEngine {
         var attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
-            NSAttributedString.Key(kCTLanguageAttributeName as String): AnswerFont.fullWidthPunctuationTypesetting,
+            NSAttributedString.Key(kCTLanguageAttributeName as String): ChatFont.fullWidthPunctuationTypesetting,
         ]
         if tracking != 0 {
             attributes[NSAttributedString.Key(kCTKernAttributeName as String)] = tracking

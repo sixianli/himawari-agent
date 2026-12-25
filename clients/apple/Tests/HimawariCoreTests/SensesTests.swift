@@ -24,18 +24,6 @@ import Testing
         "clipboard.item": PerceptionTypeRule(sense: "reading", text: "required", evidence: [
             "sourceApp": PerceptionFieldRule(kind: "string", maximum: 128, optional: true),
         ]),
-        "health.sample": PerceptionTypeRule(sense: "body", text: "none", evidence: [
-            "subtype": PerceptionFieldRule(kind: "enum", maximum: nil, optional: nil),
-            "value": PerceptionFieldRule(kind: "number", maximum: nil, optional: nil),
-            "unit": PerceptionFieldRule(kind: "string", maximum: 16, optional: nil),
-            "startMs": PerceptionFieldRule(kind: "integer", maximum: nil, optional: true),
-            "endMs": PerceptionFieldRule(kind: "integer", maximum: nil, optional: true),
-        ]),
-        "health.day": PerceptionTypeRule(sense: "body", text: "none", evidence: [
-            "asleepMinutes": PerceptionFieldRule(kind: "integer", maximum: nil, optional: true),
-            "steps": PerceptionFieldRule(kind: "integer", maximum: nil, optional: true),
-            "restingHeartRate": PerceptionFieldRule(kind: "integer", maximum: nil, optional: true),
-        ]),
         "photo.asset": PerceptionTypeRule(sense: "vision", text: "optional", evidence: [
             "assetId": PerceptionFieldRule(kind: "string", maximum: 128, optional: nil),
         ]),
@@ -290,21 +278,21 @@ import Testing
         let visit = try SenseRecordBuilder.record(SenseObservations.visit(latitude: 34.7, longitude: 135.5, accuracyMeters: nil, arrivedAt: moment, departedAt: nil, placeName: nil), types: Self.types, textLimit: 8)
         let morning = try SenseRecordBuilder.record(SenseObservations.clipboard(text: "a", sourceApp: nil, at: moment), types: Self.types, textLimit: 8)
         let later = try SenseRecordBuilder.record(SenseObservations.clipboard(text: "b", sourceApp: nil, at: moment.addingTimeInterval(3600)), types: Self.types, textLimit: 8)
-        let health = try SenseRecordBuilder.record(SenseObservations.healthDay(HealthDaySummary(noon: moment.addingTimeInterval(-86_400), steps: 8000))!, types: Self.types, textLimit: 8)
-        for record in [visit, morning, later, health] { try await queue.add(record) }
+        let region = try SenseRecordBuilder.record(SenseObservations.region(id: "home", entered: true, latitude: nil, longitude: nil, at: moment.addingTimeInterval(-86_400)), types: Self.types, textLimit: 8)
+        for record in [visit, morning, later, region] { try await queue.add(record) }
         try await queue.add(TrackPointUpload(at: moment, latitude: 34.7, longitude: 135.5, accuracyMeters: nil, speedMetersPerSecond: nil))
-        let through = HandoverPlanner.timestamp(moment.addingTimeInterval(60))
+        let through = PerceptionRecordUpload.timestamp(moment.addingTimeInterval(60))
         func scope(_ revision: Int, _ kind: String, device: Any = NSNull(), day: Any = NSNull(), types: [String] = [], ids: [String] = [], track: Bool = false) -> [String: Any] {
             ["revision": revision, "kind": kind, "deviceId": device, "day": day, "types": types, "recordIds": ids, "includesTrack": track, "through": through]
         }
         exchange.enqueue(json(["revision": 2, "latest": 3, "scopes": [
-            scope(1, "types", device: "dev_other", types: ["health.day"]),
+            scope(1, "types", device: "dev_other", types: ["location.region"]),
             scope(2, "records", ids: [visit.id]),
         ]]))
         exchange.enqueue(json(["revision": 3, "latest": 3, "scopes": [scope(3, "day", day: "2027-01-15", track: true)]]))
         let sync = PerceptionDeletionSync(store: store, source: deviceAPI, queue: queue, thisDevice: "dev_this", timeZone: TimeZone(identifier: "UTC")!)
         #expect(await sync.sync() == 3)
-        #expect(await queue.pendingRecords.map(\.id).sorted() == [later.id, health.id].sorted())
+        #expect(await queue.pendingRecords.map(\.id).sorted() == [later.id, region.id].sorted())
         #expect(await queue.pendingPoints.isEmpty)
         #expect(exchange.requests.map { $0.url?.query } == ["after=0", "after=2"])
         #expect(exchange.requests.allSatisfy { $0.httpMethod == "GET" && $0.url?.path == "/api/device/v1/perception/deletions" })
@@ -319,12 +307,13 @@ import Testing
 
     @Test func healthSnapshotsCarryTheRoundsThatUsedHealthAndToleranceForOnesWithoutAMessage() throws {
         let data = Data("""
-        {"days":[],"shownDays":30,"latestDay":null,"sleepMissingDays":30,"uses":[
+        {"fallback":{"switchedOn":true,"asOf":null,"keptDays":30},"generatedAt":"2026-12-12T01:00:00.000Z","uses":[
          {"runId":"run-a","threadId":"thread-main","messageId":"m-1","words":"我最近睡得怎么样","usedAt":"2026-12-12T01:00:00.000Z"},
          {"runId":"run-b","threadId":"thread-main","messageId":null,"words":null,"usedAt":"2026-12-11T01:00:00.000Z"}
         ]}
         """.utf8)
         let snapshot = try JSONDecoder().decode(HealthOverviewSnapshot.self, from: data)
+        #expect(snapshot.fallback == HealthFallbackView(switchedOn: true, asOf: nil, keptDays: 30))
         #expect(snapshot.uses.map(\.id) == ["run-a", "run-b"])
         #expect(snapshot.uses[0].words == "我最近睡得怎么样")
         #expect(snapshot.uses[1].messageId == nil)

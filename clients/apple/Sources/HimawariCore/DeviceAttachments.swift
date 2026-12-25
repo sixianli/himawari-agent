@@ -1,21 +1,18 @@
 import Foundation
 
 extension DeviceAPI {
-    public func uploadImage(requestId: String, dataURL: String) async throws -> String {
-        struct Body: Encodable {
-            let requestId: String
-            let content: String
-            let `as` = "image"
-        }
-        struct Reply: Decodable { let ref: String }
-        let body = try JSONEncoder().encode(Body(requestId: requestId, content: dataURL))
-        let data = try await http.send(DeviceRequest(method: "POST", path: "attachments", body: body))
-        let ref = try decode(Reply.self, data).ref
-        guard !ref.isEmpty, !ref.contains(where: { $0.isWhitespace || "\"<>".contains($0) }) else {
-            throw DeviceAPIError.invalidResponse
-        }
-        return ref
+    public func uploadImage(
+        _ data: Data,
+        name: String,
+        requestId: String,
+        threadId: String,
+        progress: @Sendable (ChatFileStage) -> Void = { _ in }
+    ) async throws -> ChatFileUploaded {
+        let digest = Hashing.sha256(data).prefix(Self.imageDigestBytes).map { String(format: "%02x", $0) }.joined()
+        return try await uploadFile(ChatFileInMemory(data), name: name, requestId: "\(requestId)-image-\(digest)", threadId: threadId, asImage: true, progress: progress)
     }
+
+    static let imageDigestBytes = 8
 
     public static func attachmentRequestId(_ requestId: String, index: Int) -> String {
         "\(requestId)-\(index)"

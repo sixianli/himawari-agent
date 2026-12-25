@@ -14,17 +14,15 @@ export {
 } from "./platforms.mjs";
 
 export const linuxRunnerLabel = "ubuntu-24.04";
-export const gateRunnerLabel = "ubuntu-24.04";
 export const armRunnerLabel = "ubuntu-24.04-arm";
 export const macRunnerLabel = "macos-26";
-export const hostedRunnerLabels = Object.freeze([linuxRunnerLabel, armRunnerLabel, macRunnerLabel]);
-export const legacyRunnerLabels = Object.freeze({
-  linux: "ci-vps",
-  gate: "ci-vps-gate",
-  arm: "ci-arm",
-});
-export const armChecks = Object.freeze(["policy", "tooling", "security"]);
-export const legacyArmChecks = Object.freeze(["policy", "static", "tooling", "security"]);
+export const nextXcodeRunnerLabel = "xcode-27";
+export const hostedRunnerLabels = Object.freeze([
+  linuxRunnerLabel,
+  armRunnerLabel,
+  macRunnerLabel,
+  nextXcodeRunnerLabel,
+]);
 export const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 export const identityFields = [
   "repository",
@@ -79,12 +77,8 @@ export function contextIdentity(context) {
   return Object.fromEntries(identityFields.map((key) => [key, context[key]]));
 }
 
-export function activeMembers(check) {
-  return check.members.filter((member) => member.paused !== true);
-}
-
 export function membersForEvent(check, event) {
-  return activeMembers(check).filter(
+  return check.members.filter(
     (member) => member.events === undefined || member.events.includes(event),
   );
 }
@@ -110,9 +104,7 @@ export function expectedMembers(policy, event) {
 export function deferredMembers(policy, event) {
   if (!policy?.events?.includes(event)) throw new Error(`CI_EVENT_UNSUPPORTED ${event}`);
   return reportingMembers(policy, (check) =>
-    activeMembers(check).filter(
-      (member) => member.events !== undefined && !member.events.includes(event),
-    ),
+    check.members.filter((member) => !membersForEvent(check, event).includes(member)),
   );
 }
 

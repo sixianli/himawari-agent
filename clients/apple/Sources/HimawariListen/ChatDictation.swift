@@ -5,10 +5,6 @@ import HimawariChat
 import HimawariCore
 import HimawariListenEngine
 
-public enum ChatDictationError: Error {
-    case microphoneDenied
-}
-
 @MainActor
 public final class ChatDictation: ChatVoiceInput {
     private var capture: AudioCapture?
@@ -18,38 +14,62 @@ public final class ChatDictation: ChatVoiceInput {
     private var pending = ""
     private var onText: (@MainActor (String) -> Void)?
     private var generation = 0
+    private var recentLevels: [Double] = []
 
     public init() {}
 
     private var current: String { settled + pending }
 
+    public func levels() -> [Double] { recentLevels }
+
     public func start(onText: @escaping @MainActor (String) -> Void) async throws {
         await cancel()
         generation += 1
         let started = generation
-        guard await AVAudioApplication.requestRecordPermission() else { throw ChatDictationError.microphoneDenied }
+        guard await AVAudioApplication.requestRecordPermission() else { throw ChatVoiceProblem.microphoneDenied }
         settled = ""
         pending = ""
         self.onText = onText
         let capture = AudioCapture()
-        try capture.configureSession()
-        let locale = Locale(identifier: Locale.preferredLanguages.first ?? "zh-Hans")
-        let pipeline = try await SpeechPipeline.make(preferred: locale, sensitivity: .medium, engine: .dictation)
-        guard started == generation else {
-            capture.stop(deactivate: true)
-            return
-        }
-        try await pipeline.start { [weak self] piece in
-            await self?.receive(piece, generation: started)
-        }
-        try capture.start()
-        self.capture = capture
-        self.pipeline = pipeline
-        feeding = Task {
-            for await captured in capture.buffers {
-                pipeline.feed(captured.buffer)
+        var made: SpeechPipeline?
+        do {
+            try capture.configureSession()
+            let locale = Locale(identifier: Locale.preferredLanguages.first ?? "zh-Hans")
+            let pipeline = try await SpeechPipeline.make(preferred: locale, sensitivity: .medium, engine: .dictation)
+            made = pipeline
+            guard started == generation else {
+                capture.stop(deactivate: true)
+                return
             }
+            try await pipeline.start { [weak self] piece in
+                await self?.receive(piece, generation: started)
+            }
+            guard started == generation else {
+                capture.stop(deactivate: true)
+                await pipeline.cancel()
+                return
+            }
+            try capture.start()
+            self.capture = capture
+            self.pipeline = pipeline
+            feeding = Task { [weak self] in
+                for await captured in capture.buffers {
+                    pipeline.feed(captured.buffer)
+                    self?.measure(captured.buffer)
+                }
+            }
+        } catch {
+            capture.stop(deactivate: true)
+            await made?.cancel()
+            guard started == generation else { return }
+            await cancel()
+            throw error
         }
+    }
+
+    private func measure(_ buffer: AVAudioPCMBuffer) {
+        guard let decibels = AudioCapture.dbfs(buffer) else { return }
+        recentLevels = VoiceLevel.lastFour(recentLevels + [VoiceLevel.share(decibels: decibels)])
     }
 
     private func receive(_ piece: TranscriptPiece, generation started: Int) {
@@ -89,6 +109,7 @@ public final class ChatDictation: ChatVoiceInput {
         feeding?.cancel()
         feeding = nil
         pipeline = nil
+        recentLevels = []
     }
 }
 #endif

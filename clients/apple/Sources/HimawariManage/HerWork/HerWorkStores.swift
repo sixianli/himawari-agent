@@ -97,6 +97,12 @@ public final class OwnerFilesStore {
     public var filter: OwnerFileFilter = .all
     public var search = ""
 
+    private struct Query: Equatable {
+        let filter: OwnerFileFilter
+        let search: String
+    }
+
+    @ObservationIgnored private var shown: Query?
     @ObservationIgnored private var nextCursor: String?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private let read: (OwnerFileFilter, String, String?) async throws -> OwnerFilePage
@@ -175,20 +181,32 @@ public final class OwnerFilesStore {
     public func load() async {
         generation += 1
         let mine = generation
+        let wanted = Query(filter: filter, search: search.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let shown, shown.filter != wanted.filter { forget() }
+        if phase == .failed { phase = .loading }
         do {
-            let page = try await read(filter, search, nil)
+            let page = try await read(wanted.filter, wanted.search, nil)
             guard mine == generation else { return }
             files = page.files
             nextCursor = page.nextCursor
+            shown = wanted
             phase = .loaded
         } catch {
             guard mine == generation else { return }
             if unsupported(error) {
                 phase = .unsupported
-            } else if phase != .loaded {
+            } else if shown != wanted {
+                forget()
                 phase = .failed
             }
         }
+    }
+
+    private func forget() {
+        files = []
+        nextCursor = nil
+        shown = nil
+        phase = .loading
     }
 
     public func loadMore() async {

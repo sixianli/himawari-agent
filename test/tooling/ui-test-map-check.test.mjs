@@ -7,6 +7,7 @@ import {
   ciTestRuns,
   demoScenes,
   runByCi,
+  schemeRunsUiTests,
   uiTestMethods,
 } from "../../clients/apple/scripts/check-ui-test-map.mjs";
 
@@ -146,6 +147,47 @@ describe("iPhone feature to UI test map", () => {
     });
     expect(runByCi("HimawariUITests/EndToEndTests/testSending", found)).toBe(true);
     expect(runByCi(scrollTest, found)).toBe(false);
+  });
+
+  it("counts the whole suite only where a workflow runs it on merged main, not the few tests a pull request runs", () => {
+    const suite = (trigger, extra = "") => [
+      {
+        file: "suite.yml",
+        source: `on:\n  ${trigger}\njobs:\n  parts:\n    steps:\n      - run: node scripts/ci/iphone-suite.mjs --units "$UNITS"${extra}\n`,
+      },
+    ];
+    const found = (workflows) =>
+      ciTestRuns({ workflows, readScript: () => undefined, wholeSuite: [scrollTest] });
+    expect(runByCi(scrollTest, found(suite("push: { branches: [main] }")))).toBe(true);
+    expect(runByCi(audit.test, found(suite("push: { branches: [main] }")))).toBe(false);
+    expect(runByCi(scrollTest, found(suite("pull_request: {}")))).toBe(false);
+    expect(
+      runByCi(
+        scrollTest,
+        found(suite("push: { branches: [main] }", ' --pull-request-until "$TESTS_UNTIL"')),
+      ),
+    ).toBe(false);
+  });
+
+  it("does not take a run of the Mac scheme's unit tests for a run of the iPhone UI tests", () => {
+    const testable = (target) =>
+      `<TestableReference\n skipped = "NO">\n<BuildableReference\n BlueprintName = "${target}">\n</BuildableReference>\n</TestableReference>`;
+    expect(schemeRunsUiTests(testable("HimawariUITests"))).toBe(true);
+    expect(schemeRunsUiTests(testable("HimawariCoreTests"))).toBe(false);
+    const found = (scheme) =>
+      ciTestRuns({
+        workflows: [
+          {
+            file: "apple.yml",
+            source:
+              "jobs:\n  mac:\n    steps:\n      - run: xcodebuild test -scheme HimawariMac -quiet\n",
+          },
+        ],
+        readScript: () => undefined,
+        readScheme: () => scheme,
+      });
+    expect(runByCi(scrollTest, found(testable("HimawariCoreTests")))).toBe(false);
+    expect(runByCi(scrollTest, found(testable("HimawariUITests")))).toBe(true);
   });
 
   it("ignores builds that do not run tests and selectors it cannot resolve", () => {

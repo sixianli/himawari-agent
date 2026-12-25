@@ -4,13 +4,17 @@ import type {
   PayloadStorePort,
   SubthreadStorePort,
   ThreadRepositoryPort,
+  UntitledRoundRecord,
 } from "@himawari-agent/application";
 import {
   type RecordedClassification,
   sameClassification,
   storedClassification,
 } from "@himawari-agent/application/runtime-port";
-import type { EgressPlaceholderKind } from "@himawari-agent/sensitive-capture";
+import {
+  type EgressPlaceholderKind,
+  mayAnswerPasswordLabel,
+} from "@himawari-agent/sensitive-capture";
 import type {
   MemoryBackgroundWork,
   MemoryWorkBacklog,
@@ -69,6 +73,22 @@ export class ProductionRoundTitles implements MemoryBackgroundWork<"round-titles
     };
   }
 
+  async #summarize(
+    request: MemoryWorkRequest,
+    threadId: NonNullable<MemoryWorkRequest["threadId"]>,
+    round: Pick<UntitledRoundRecord, "runId" | "classification">,
+    text: string,
+  ): Promise<string> {
+    const prompt = threadTitlePrompt(text);
+    const tag = await this.#options.externalTag();
+    const generated = await this.#options.generate(
+      { ...request, threadId, dataClassification: storedClassification(round.classification) },
+      prompt,
+      { threadId, roundRunId: round.runId, dataClassification: round.classification },
+    );
+    return titleOrOpening(() => titleFromModel(generated, prompt, tag), text);
+  }
+
   async run(request: MemoryWorkRequest): Promise<void> {
     const { ownerId, agentId } = request;
     const threadId = await this.#options.threads.readMain(ownerId, agentId);
@@ -100,14 +120,9 @@ export class ProductionRoundTitles implements MemoryBackgroundWork<"round-titles
           continue;
         }
         await this.#options.assertActive();
-        const prompt = threadTitlePrompt(text);
-        const tag = await this.#options.externalTag();
-        const generated = await this.#options.generate(
-          { ...request, threadId, dataClassification: storedClassification(round.classification) },
-          prompt,
-          { threadId, roundRunId: round.runId, dataClassification: round.classification },
-        );
-        const title = titleOrOpening(() => titleFromModel(generated, prompt, tag), text);
+        const title = mayAnswerPasswordLabel(text)
+          ? openingWords(text)
+          : await this.#summarize(request, threadId, round, text);
         await this.#options.assertActive();
         const ref = `round-title:${round.runId}`;
         if (!(await this.#options.payloads.get(ref as never)))

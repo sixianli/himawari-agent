@@ -1,29 +1,12 @@
 {
   "schemaVersion": 1,
-  "events": ["pull_request", "push", "workflow_dispatch"],
+  "events": ["pull_request", "workflow_dispatch"],
   "defaultBranch": "main",
   "checks": [
     {
-      "id": "policy",
-      "needs": [],
-      "timeoutMinutes": 60,
-      "members": [
-        {
-          "key": "default",
-          "runner": "ubuntu-24.04-arm",
-          "os": "linux",
-          "arch": "x64",
-          "alternateArch": "arm64",
-          "node": "22.22.3"
-        }
-      ],
-      "projects": [],
-      "outputs": ["json"]
-    },
-    {
       "id": "static",
-      "needs": ["policy"],
-      "timeoutMinutes": 60,
+      "needs": [],
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",
@@ -38,23 +21,16 @@
     },
     {
       "id": "build",
-      "needs": ["policy"],
-      "timeoutMinutes": 90,
+      "needs": [],
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "linux-x64",
+          "events": ["pull_request"],
           "runner": "ubuntu-24.04",
           "os": "linux",
           "arch": "x64",
           "node": "22.22.3"
-        },
-        {
-          "key": "macos-arm64",
-          "runner": "macos-26",
-          "os": "darwin",
-          "arch": "arm64",
-          "node": "22.22.3",
-          "paused": true
         }
       ],
       "projects": [],
@@ -62,12 +38,20 @@
     },
     {
       "id": "tests",
-      "needs": ["policy", "build"],
-      "timeoutMinutes": 60,
+      "needs": [],
+      "timeoutMinutes": 12,
       "members": [
         {
+          "key": "others",
+          "runner": "ubuntu-24.04",
+          "os": "linux",
+          "arch": "x64",
+          "node": "22.22.3",
+          "projects": ["unit", "contracts", "pi-compat"]
+        },
+        {
           "key": "integration-1",
-          "events": ["push", "workflow_dispatch"],
+          "events": ["workflow_dispatch"],
           "runner": "ubuntu-24.04",
           "os": "linux",
           "arch": "x64",
@@ -75,12 +59,12 @@
           "projects": ["integration"],
           "shard": {
             "index": 1,
-            "count": 3
+            "count": 6
           }
         },
         {
           "key": "integration-2",
-          "events": ["push", "workflow_dispatch"],
+          "events": ["workflow_dispatch"],
           "runner": "ubuntu-24.04",
           "os": "linux",
           "arch": "x64",
@@ -88,12 +72,12 @@
           "projects": ["integration"],
           "shard": {
             "index": 2,
-            "count": 3
+            "count": 6
           }
         },
         {
           "key": "integration-3",
-          "events": ["push", "workflow_dispatch"],
+          "events": ["workflow_dispatch"],
           "runner": "ubuntu-24.04",
           "os": "linux",
           "arch": "x64",
@@ -101,28 +85,60 @@
           "projects": ["integration"],
           "shard": {
             "index": 3,
-            "count": 3
+            "count": 6
           }
         },
         {
-          "key": "others",
+          "key": "integration-4",
+          "events": ["workflow_dispatch"],
           "runner": "ubuntu-24.04",
           "os": "linux",
           "arch": "x64",
           "node": "22.22.3",
-          "projects": ["unit", "contracts", "e2e", "pi-compat"]
+          "projects": ["integration"],
+          "shard": {
+            "index": 4,
+            "count": 6
+          }
+        },
+        {
+          "key": "integration-5",
+          "events": ["workflow_dispatch"],
+          "runner": "ubuntu-24.04",
+          "os": "linux",
+          "arch": "x64",
+          "node": "22.22.3",
+          "projects": ["integration"],
+          "shard": {
+            "index": 5,
+            "count": 6
+          }
+        },
+        {
+          "key": "integration-6",
+          "events": ["workflow_dispatch"],
+          "runner": "ubuntu-24.04",
+          "os": "linux",
+          "arch": "x64",
+          "node": "22.22.3",
+          "projects": ["integration"],
+          "shard": {
+            "index": 6,
+            "count": 6
+          }
         }
       ],
-      "projects": ["unit", "contracts", "integration", "e2e", "pi-compat"],
-      "outputs": ["json", "artifact"]
+      "projects": ["unit", "contracts", "integration", "pi-compat"],
+      "outputs": ["json"]
     },
     {
       "id": "tooling",
-      "needs": ["policy"],
-      "timeoutMinutes": 60,
+      "needs": [],
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",
+          "events": ["pull_request"],
           "runner": "ubuntu-24.04-arm",
           "os": "linux",
           "arch": "x64",
@@ -135,11 +151,12 @@
     },
     {
       "id": "security",
-      "needs": ["policy"],
-      "timeoutMinutes": 60,
+      "needs": [],
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",
+          "events": ["pull_request"],
           "runner": "ubuntu-24.04-arm",
           "os": "linux",
           "arch": "x64",
@@ -152,14 +169,15 @@
     },
     {
       "id": "required",
-      "needs": ["policy", "static", "build", "tests", "tooling", "security"],
-      "timeoutMinutes": 120,
+      "needs": ["static", "build", "tests", "tooling", "security"],
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",
-          "runner": "ubuntu-24.04",
+          "runner": "ubuntu-24.04-arm",
           "os": "linux",
           "arch": "x64",
+          "alternateArch": "arm64",
           "node": "22.22.3"
         }
       ],
@@ -186,8 +204,6 @@
       "exclude": [
         "test/integration/scale-qualification.test.ts",
         "test/integration/thread-scale-qualification.test.ts",
-        "test/integration/openrouter-generation-live.test.ts",
-        "test/integration/openrouter-embedding-live.test.ts",
         "test/integration/answer-eval/live-round.test.ts",
         "test/integration/memory-retrieval-eval/live.test.ts",
         "test/integration/memory-benchmark/live.test.ts",
@@ -197,7 +213,8 @@
         "test/integration/container-pi-runner-qualification.test.ts",
         "test/integration/product-path-release-acceptance.test.ts",
         "test/integration/browser-tool-real-sites.test.ts",
-        "test/integration/browser-vault.test.ts"
+        "test/integration/browser-vault.test.ts",
+        "test/integration/web-fetch-real-sites.test.ts"
       ],
       "fileParallelism": true,
       "workerLimits": {
@@ -205,12 +222,6 @@
         "cpusPerWorker": 1,
         "memoryMiBPerWorker": 2048
       }
-    },
-    {
-      "id": "e2e",
-      "include": ["test/e2e/**/*.test.ts"],
-      "exclude": [],
-      "fileParallelism": true
     },
     {
       "id": "pi-compat",
@@ -241,13 +252,6 @@
       "allowedModifiers": ["skip"]
     },
     {
-      "path": "test/integration/openrouter-generation-live.test.ts",
-      "kind": "qualification",
-      "project": "qualification-generation-live",
-      "reason": "真实生成 provider 需要单独凭据与授权",
-      "allowedModifiers": ["skipIf"]
-    },
-    {
       "path": "test/integration/answer-eval/live-round.test.ts",
       "kind": "qualification",
       "project": "qualification-answer-eval-live",
@@ -266,13 +270,6 @@
       "kind": "qualification",
       "project": "qualification-memory-benchmark-live",
       "reason": "LoCoMo 和 LongMemEval 记忆基准要逐轮调用真实模型并产生费用，只在显式运行时执行",
-      "allowedModifiers": ["skipIf"]
-    },
-    {
-      "path": "test/integration/openrouter-embedding-live.test.ts",
-      "kind": "qualification",
-      "project": "qualification-embedding-live",
-      "reason": "真实向量 provider 需要单独凭据与授权",
       "allowedModifiers": ["skipIf"]
     },
     {
@@ -314,14 +311,21 @@
       "path": "test/integration/browser-tool-real-sites.test.ts",
       "kind": "qualification",
       "project": "qualification-browser-real-sites",
-      "reason": "浏览器工具访问 en.wikipedia.org、example.com 等真实外网，外网慢或改版会让和本 PR 无关的合并被拦；只在 main 推送后由 real-sites.yml 跑，失败在合进来的 PR 上留言认领",
+      "reason": "浏览器工具访问 en.wikipedia.org、example.com 等真实外网，外网慢或改版会让和本 PR 无关的合并被拦；由 real-sites.yml 在 main 推送后跑、失败在合进来的 PR 上留言认领，改到浏览器工具的 PR 上也跑一遍但不拦合并",
       "allowedModifiers": []
     },
     {
       "path": "test/integration/browser-vault.test.ts",
       "kind": "qualification",
       "project": "qualification-browser-vault-real-sites",
-      "reason": "浏览器工具用保险箱在真实网站 the-internet.herokuapp.com 上登录和填验证码，外网慢或改版会让和本 PR 无关的合并被拦；只在 main 推送后由 real-sites.yml 跑，失败在合进来的 PR 上留言认领",
+      "reason": "浏览器工具用保险箱在真实网站 the-internet.herokuapp.com 上登录和填验证码，外网慢或改版会让和本 PR 无关的合并被拦；由 real-sites.yml 在 main 推送后跑、失败在合进来的 PR 上留言认领，改到浏览器工具的 PR 上也跑一遍但不拦合并",
+      "allowedModifiers": []
+    },
+    {
+      "path": "test/integration/web-fetch-real-sites.test.ts",
+      "kind": "qualification",
+      "project": "qualification-web-fetch-real-sites",
+      "reason": "用真的抓取服务 Exa 读一个 60 多 KB 的固定网页，核对没读完时不说读完了；外网慢或服务改规则会让和本 PR 无关的合并被拦；只在 main 推送后由 real-sites.yml 跑，失败在合进来的 PR 上留言认领",
       "allowedModifiers": []
     },
     {

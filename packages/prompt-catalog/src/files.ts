@@ -128,3 +128,18 @@ export const ATTACHED_FILE_NOT_PLACED = templatePrompt({
     text("），文件没能放进去，这一轮读不到它的内容。照实告诉用户，请用户稍后重新发送。"),
   ],
 });
+
+export const MAIL_FILE_NOT_PLACED = templatePrompt({
+  id: "files.mail.not-placed",
+  purpose: "Himawari 自己邮箱里一封信的附件没能放进电脑，照实告诉模型这次读不到、可以稍后再读",
+  usedBy: ["apps/agent-service/src/own-mail-files.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("这个附件（"),
+    slot("size"),
+    text("）收到了，但没能放进你的电脑（"),
+    slot("reason"),
+    text("），这次读不到它的内容。过一会儿再用 mail_read 读这封信就会重新放。"),
+  ],
+});

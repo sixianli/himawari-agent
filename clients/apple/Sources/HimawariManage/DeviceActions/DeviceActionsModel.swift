@@ -31,7 +31,7 @@ public final class DeviceActionsModel {
     @ObservationIgnored private let confirm: DeviceKeySigner?
     @ObservationIgnored private let store: LocalStore?
     @ObservationIgnored private var sources: [String: DevicePermission] = [:]
-    @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var runner: DeviceActionRunner?
 
     static let recentWindow: TimeInterval = 24 * 3600
 
@@ -40,6 +40,7 @@ public final class DeviceActionsModel {
         self.executor = executor
         self.confirm = confirm
         self.store = store
+        runner = DeviceActionRunner(executor: executor) { [weak self] in await self?.refresh() }
     }
 
     init(pending: [PendingApproval], handled: [PendingApproval], recent: [DeviceActionView], policy: DevicePolicyView?, permissions: [PermissionState], sourceNames: [String: String] = [:], allowanceDays: Int? = nil) {
@@ -63,12 +64,7 @@ public final class DeviceActionsModel {
     }
 
     public func deviceActionsChanged() {
-        guard let executor else { return }
-        running?.cancel()
-        running = Task { [weak self] in
-            await executor.run()
-            await self?.refresh()
-        }
+        runner?.signal()
     }
 
     public func refresh() async {
@@ -77,7 +73,7 @@ public final class DeviceActionsModel {
         do {
             pending = try await api.approvals(status: .pending)
             approvalsAvailable = true
-        } catch DeviceAPIError.server(let status, _, _, _) where status == 404 || status == 503 {
+        } catch DeviceAPIError.server(let status, _, _) where status == 404 || status == 503 {
             approvalsAvailable = false
         } catch {}
         if let views = try? await api.actionViews(finishedSince: api.http.correctedNow.addingTimeInterval(-Self.recentWindow)) {
@@ -147,10 +143,17 @@ public final class DeviceActionsModel {
         await refresh()
     }
 
-    public func handBack(runId: String) async {
+    public func handBack(_ opening: BrowserLiveOpening) async {
         await refresh()
-        guard let approval = pending.first(where: { $0.intent.runId == runId && $0.display?.handOver != nil }) else { return }
+        guard let approval = Self.handOver(for: opening, in: pending) else { return }
         await respond(approval, approved: true)
+    }
+
+    static func handOver(for opening: BrowserLiveOpening, in pending: [PendingApproval]) -> PendingApproval? {
+        let left = pending.filter { $0.display?.handOver != nil }
+        if let card = opening.card { return left.first { $0.id == card } }
+        guard let runId = opening.runId else { return nil }
+        return left.first { $0.intent.runId == runId && $0.display?.handOver?.browser == opening.browser }
     }
 
     public func signIn(_ approval: PendingApproval, values: [BrowserSignInField: String]) async -> BrowserSignInOutcome? {

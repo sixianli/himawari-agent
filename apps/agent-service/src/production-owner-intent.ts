@@ -2,18 +2,31 @@ import type {
   AuditLedgerPort,
   AuthorityFence,
   ClockPort,
+  JudgmentPort,
   PayloadProtectorPort,
   PayloadStorePort,
   ProductConfiguration,
   RunExecutionSource,
+  RunExecutionSourcePort,
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import { isModelVisible } from "@himawari-agent/application";
+import {
+  ATTACHMENT_CONTENT_TYPE,
+  expandAttachmentTags,
+  isModelVisible,
+  OutboundContentJudgment,
+  OwnerIntentJudgment,
+  SubmissionJudgment,
+} from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { type HostProviderSecretSource, OwnerIntentDecision } from "@himawari-agent/platform-node";
+import type { BrowserSubmissionCheck } from "./browser-submission.js";
+import {
+  OutboundContentGate,
+  type OutboundContentGateOptions,
+  type OutboundContext,
+} from "./outbound-content-gate.js";
 import { OwnerIntentGate } from "./owner-intent-gate.js";
 import { looksLikeCredential } from "./production-memory-classification.js";
-import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
 
 const RECENT_OWNER_MESSAGES = 6;
 const MAXIMUM_WORDS_CHARACTERS = 2000;
@@ -22,25 +35,29 @@ const MAXIMUM_WORDS_BYTES = 20_000;
 
 export interface ProductionOwnerIntentOptions {
   readonly configuration: ProductConfiguration;
-  readonly secretSource: HostProviderSecretSource;
+  readonly judge: JudgmentPort | undefined;
+  readonly now: () => string;
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
   readonly audit: AuditLedgerPort;
   readonly authority: () => AuthorityFence;
   readonly clock: ClockPort;
-  readonly threads: Pick<ThreadRepositoryPort, "listMessages" | "readCommittedMessagesByIds"> &
-    Partial<Pick<ThreadRepositoryPort, "readFoldedOwnerMessages">>;
+  readonly threads: Pick<
+    ThreadRepositoryPort,
+    "listMessages" | "readCommittedMessagesByIds" | "readRunOwnerMessages"
+  >;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
-  readonly fetch?: typeof globalThis.fetch;
-  readonly baseUrl?: string;
 }
 
 export interface OwnerWordsDependencies {
   readonly ownerId: ProductConfiguration["ownerId"];
   readonly agentId: ProductConfiguration["agentId"];
-  readonly threads: Pick<ThreadRepositoryPort, "listMessages" | "readCommittedMessagesByIds"> &
-    Partial<Pick<ThreadRepositoryPort, "readFoldedOwnerMessages">>;
+  readonly threads: Pick<
+    ThreadRepositoryPort,
+    "listMessages" | "readCommittedMessagesByIds" | "readRunOwnerMessages"
+  >;
   readonly readText: (ref: string) => Promise<string | undefined>;
+  readonly readFile?: (ref: string) => Promise<string | undefined>;
 }
 
 const sendable = (classification: string) => isModelVisible(classification);
@@ -49,7 +66,7 @@ function wireBytes(text: string): number {
   return Buffer.byteLength(JSON.stringify(text), "utf8") - 2;
 }
 
-function withinBytes(text: string, limit: number): string {
+export function withinBytes(text: string, limit: number): string {
   let bytes = 0;
   let kept = "";
   for (const character of text) {
@@ -60,61 +77,117 @@ function withinBytes(text: string, limit: number): string {
   return kept;
 }
 
-export async function collectOwnerWords(
-  dependencies: OwnerWordsDependencies,
+type StartingMessage = Awaited<
+  ReturnType<OwnerWordsDependencies["threads"]["readCommittedMessagesByIds"]>
+>[number];
+
+export async function startingMessage(
+  { ownerId, agentId, threads }: OwnerWordsDependencies,
   source: RunExecutionSource,
-): Promise<readonly string[]> {
-  const { ownerId, agentId, threads, readText } = dependencies;
-  if (source.sourceType !== "user_message" || !source.threadId) return [];
+): Promise<StartingMessage | undefined> {
+  if (source.sourceType !== "user_message" || !source.threadId || source.chatApp) return undefined;
   const [current] = await threads.readCommittedMessagesByIds({
     ownerId,
     agentId,
     threadId: source.threadId,
     messageIds: [source.sourceId as never],
   });
-  if (
-    !current ||
-    current.role !== "owner" ||
-    current.internal === true ||
-    current.contentRef !== source.payloadRef
-  )
-    return [];
-  const foldedIds = (
-    (await threads.readFoldedOwnerMessages?.({ ownerId, agentId, runId: source.runId })) ?? []
-  ).map(({ messageId }) => messageId);
-  const folded =
-    foldedIds.length === 0
-      ? []
-      : await threads.readCommittedMessagesByIds({
-          ownerId,
-          agentId,
-          threadId: source.threadId,
-          messageIds: foldedIds,
-        });
-  const lastSequence = Math.max(current.sequence, ...folded.map(({ sequence }) => sequence));
+  return current?.role === "owner" && current.contentRef === source.payloadRef
+    ? current
+    : undefined;
+}
+
+export async function collectOwnerWords(
+  dependencies: OwnerWordsDependencies,
+  source: RunExecutionSource,
+): Promise<readonly string[]> {
+  const current = await startingMessage(dependencies, source);
+  return wordsForJudge(await ownerMessagesUpTo(dependencies, source, current, 0));
+}
+
+export async function readOutboundContext(
+  dependencies: OwnerWordsDependencies,
+  source: RunExecutionSource,
+): Promise<OutboundContext> {
+  const current = await startingMessage(dependencies, source);
+  const assigned = current
+    ? current.internal === true && !source.retryOf
+    : source.sourceType === "schedule";
+  const task = assigned
+    ? (await dependencies.readText(source.payloadRef).catch(() => undefined))?.trim()
+    : undefined;
+  const messages = await ownerMessagesUpTo(dependencies, source, current, current?.sequence ?? 0);
+  const readFile = async (ref: string) =>
+    (await dependencies.readFile?.(ref).catch(() => undefined)) ?? null;
+  const given = await Promise.all(
+    messages.map(async (text) => (await expandAttachmentTags(text, readFile)).text),
+  );
+  return {
+    ownerWords: wordsForJudge(messages),
+    given,
+    task: task ? withinBytes(task.slice(0, MAXIMUM_WORDS_CHARACTERS), MAXIMUM_WORDS_BYTES) : null,
+  };
+}
+
+async function ownerMessagesUpTo(
+  dependencies: OwnerWordsDependencies,
+  source: RunExecutionSource,
+  current: StartingMessage | undefined,
+  assignedAt: number,
+): Promise<readonly string[]> {
+  const { ownerId, agentId, threads, readText } = dependencies;
+  const { threadId } = source;
+  if (!threadId || (source.sourceType === "user_message" && !current)) return [];
+  const said = (
+    await threads.readRunOwnerMessages({ ownerId, agentId, runId: source.runId })
+  ).filter(({ came }) => came !== "asked" || current !== undefined);
+  if (said.length === 0 && assignedAt === 0) return [];
+  const heard = await threads.readCommittedMessagesByIds({
+    ownerId,
+    agentId,
+    threadId,
+    messageIds: said.map(({ messageId }) => messageId),
+  });
+  const passedOn = new Set<string>(
+    said.flatMap(({ messageId, came }) => (came === "passed_on" ? [messageId] : [])),
+  );
+  const lastSequence = Math.max(
+    assignedAt,
+    ...heard.filter(({ id }) => !passedOn.has(id)).map(({ sequence }) => sequence),
+  );
   const window = await threads.listMessages(
     ownerId,
     agentId,
-    source.threadId,
-    Math.max(0, lastSequence - WINDOW_MESSAGES - folded.length),
-    WINDOW_MESSAGES + folded.length + 1,
+    threadId,
+    Math.max(0, lastSequence - WINDOW_MESSAGES - said.length),
+    WINDOW_MESSAGES + said.length + 1,
   );
-  const messages = window
+  const messages = [
+    ...window.filter(({ sequence }) => sequence <= lastSequence),
+    ...heard.filter(({ id }) => passedOn.has(id)),
+  ]
     .filter(
       (message) =>
         message.role === "owner" &&
         message.status === "committed" &&
-        message.sequence <= lastSequence &&
+        message.fromChatApp === undefined &&
         sendable(message.dataClassification),
     )
     .toSorted((left, right) => left.sequence - right.sequence)
     .slice(-RECENT_OWNER_MESSAGES);
+  const texts = await Promise.all(
+    messages.map(async ({ contentRef }) =>
+      (await readText(contentRef).catch(() => undefined))?.trim(),
+    ),
+  );
+  return texts.filter((text): text is string => !!text && !looksLikeCredential(text));
+}
+
+function wordsForJudge(messages: readonly string[]): readonly string[] {
   const words: string[] = [];
   let remainingBytes = MAXIMUM_WORDS_BYTES;
-  for (const message of messages.toReversed()) {
+  for (const text of messages.toReversed()) {
     if (remainingBytes <= 0) break;
-    const text = (await readText(message.contentRef).catch(() => undefined))?.trim();
-    if (!text || looksLikeCredential(text)) continue;
     const kept = withinBytes(text.slice(0, MAXIMUM_WORDS_CHARACTERS), remainingBytes);
     remainingBytes -= wireBytes(kept);
     words.unshift(kept);
@@ -122,56 +195,81 @@ export async function collectOwnerWords(
   return words;
 }
 
+export function ownerWordsDependencies(
+  options: Pick<
+    ProductionOwnerIntentOptions,
+    "configuration" | "threads" | "payloads" | "protector"
+  >,
+): OwnerWordsDependencies {
+  const { ownerId, agentId } = options.configuration;
+  const readAs = (contentType: string) => async (ref: string) => {
+    const payload = await options.payloads.get(ref);
+    if (!payload || payload.contentType !== contentType) return undefined;
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      await options.protector.unprotect({ ownerId, agentId, payload }),
+    );
+  };
+  return {
+    ownerId,
+    agentId,
+    threads: options.threads,
+    readText: readAs("text/plain"),
+    readFile: readAs(ATTACHMENT_CONTENT_TYPE),
+  };
+}
+
+export function productionOutboundContentGate(
+  options: Omit<ProductionOwnerIntentOptions, "state" | "audit" | "authority" | "clock" | "now"> & {
+    readonly source: RunExecutionSourcePort;
+    readonly readLocale: OutboundContentGateOptions["readLocale"];
+  },
+): OutboundContentGate {
+  const { judge } = options;
+  const settings = judge?.settings("outboundContent");
+  const words = ownerWordsDependencies(options);
+  return new OutboundContentGate({
+    ...(judge && settings
+      ? {
+          judge: {
+            check: new OutboundContentJudgment(judge),
+            minConfidence: settings.minConfidence,
+          },
+        }
+      : {}),
+    context: async (runId) => {
+      const source = await options.source.read(runId);
+      return source ? readOutboundContext(words, source) : { ownerWords: [], task: null };
+    },
+    readLocale: options.readLocale,
+  });
+}
+
+export function productionSubmissionCheck(
+  judge: JudgmentPort | undefined,
+): BrowserSubmissionCheck | undefined {
+  const settings = judge?.settings("browserSubmission");
+  if (!judge || !settings) return undefined;
+  return { check: new SubmissionJudgment(judge), minConfidence: settings.minConfidence };
+}
+
 export function productionOwnerIntentGate(
   options: ProductionOwnerIntentOptions,
 ): OwnerIntentGate | undefined {
-  const { configuration } = options;
-  const settings = configuration.runPolicy?.ownerIntentCheck;
-  if (!settings?.enabled) return undefined;
-  const secret = resolveConfiguredSecretRequirement(configuration, settings.secretRef);
-  if (!secret) throw new Error("OWNER_INTENT_SECRET_REQUIRED");
-  if (!options.secretSource.productionSuitable)
-    throw new TypeError("OWNER_INTENT_UNSAFE_SECRET_SOURCE");
-  let apiKey: Promise<string> | undefined;
-  const { ownerId, agentId } = configuration;
-  const ownerWords = (source: RunExecutionSource) =>
-    collectOwnerWords(
-      {
-        ownerId,
-        agentId,
-        threads: options.threads,
-        readText: async (ref) => {
-          const payload = await options.payloads.get(ref);
-          if (!payload || payload.contentType !== "text/plain") return undefined;
-          return new TextDecoder("utf-8", { fatal: true }).decode(
-            await options.protector.unprotect({ ownerId, agentId, payload }),
-          );
-        },
-      },
-      source,
-    );
+  const { configuration, judge } = options;
+  const intent = judge?.settings("ownerIntent");
+  const effect = judge?.settings("outsideEffect");
+  if (!judge || !intent || !effect) return undefined;
+  const words = ownerWordsDependencies(options);
   return new OwnerIntentGate({
     configuration,
-    settings,
-    check: new OwnerIntentDecision({
-      model: settings.model,
-      apiKey: () => {
-        apiKey ??= options.secretSource.resolve(secret.secretRef, secret.secretVersion).then(
-          (value) => {
-            if (value.trim().length === 0) throw new Error("OWNER_INTENT_SECRET_EMPTY");
-            return value;
-          },
-          (error: unknown) => {
-            apiKey = undefined;
-            throw error;
-          },
-        );
-        return apiKey;
-      },
-      ...(options.fetch ? { fetch: options.fetch } : {}),
-      ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
-    }),
-    ownerWords,
+    settings: {
+      modelRef: intent.modelRef,
+      minConfidence: intent.minConfidence,
+      outsideEffectMinConfidence: effect.minConfidence,
+    },
+    check: new OwnerIntentJudgment(judge),
+    now: options.now,
+    ownerWords: (source) => collectOwnerWords(words, source),
     state: options.state,
     audit: options.audit,
     authority: options.authority,

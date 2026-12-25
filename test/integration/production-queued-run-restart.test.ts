@@ -23,6 +23,7 @@ import { expect, it, vi } from "vitest";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.ts";
+import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { productionSandboxScope } from "../fixtures/production-sandbox-scope.ts";
 import {
@@ -278,6 +279,7 @@ it.each([{ coding: false, scenario: "resume" }])(
       });
       const fileRead = {
         binding: async () => f.fileBinding,
+        directoryGrant: async () => f.fileBinding,
         commitDispatch: async () => undefined,
         issue: async (input: Parameters<typeof handles.issue>[0]) => {
           issueCount++;
@@ -332,6 +334,7 @@ it.each([{ coding: false, scenario: "resume" }])(
       };
       const tools = new ProductionRuntimeTools({
         timeZone: fixedTimeZone("UTC"),
+        outboundContent: outboundContentGate(),
         ...(coding
           ? {
               coding: {
@@ -494,7 +497,6 @@ it.each([{ coding: false, scenario: "resume" }])(
         runId,
         executionLeaseId: f.call.context.executionLease.executionLeaseId,
         expectedLeaseRevision: f.call.context.executionLease.expectedLeaseRevision,
-        at: T1,
       });
       const input = await first.input.create({
         lease: originalLease,
@@ -755,7 +757,6 @@ it.each([{ coding: false, scenario: "resume" }])(
           runId,
           executionLeaseId: input.executionLease.executionLeaseId,
           expectedLeaseRevision: input.executionLease.expectedLeaseRevision,
-          at: T1,
         }),
       ).rejects.toThrow();
       if (scenario === "revoked") {

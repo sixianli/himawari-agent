@@ -58,7 +58,6 @@ struct MessageOptionsView: View {
             do {
                 try await choose(item)
             } catch {
-                Haptics.shared.report(.taskFailed)
                 sending = nil
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { answered = false }
             }

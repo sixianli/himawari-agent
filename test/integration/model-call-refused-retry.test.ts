@@ -21,11 +21,10 @@ import {
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { ConfiguredPiModelBindingPort, PiAgentRuntimeAdapter } from "@himawari-agent/runtime-pi";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -66,8 +65,11 @@ type FirstReply = "refused" | "rate-limited" | "cut-off-after-output";
 
 async function gateway(first: FirstReply) {
   let requests = 0;
+  const bodies: string[] = [];
   const server = createServer(async (incoming, response) => {
-    for await (const _chunk of incoming);
+    let body = "";
+    for await (const chunk of incoming) body += String(chunk);
+    bodies.push(body);
     requests += 1;
     if (requests === 1 && first === "refused") {
       response.writeHead(403, { "content-type": "application/json" });
@@ -98,15 +100,14 @@ async function gateway(first: FirstReply) {
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return { baseUrl: `http://127.0.0.1:${port}/v1`, requests: () => requests };
+  return { baseUrl: `http://127.0.0.1:${port}/v1`, requests: () => requests, bodies };
 }
 
 async function productState() {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-refused-call-"));
   directories.push(directory);
   const databasePath = path.join(directory, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -163,7 +164,7 @@ async function productState() {
   return { repository, databasePath };
 }
 
-async function turnWithOneRetry(first: FirstReply) {
+async function turnWithOneRetry(first: FirstReply, knownRetry = false) {
   const server = await gateway(first);
   const { repository, databasePath } = await productState();
   try {
@@ -273,19 +274,23 @@ async function turnWithOneRetry(first: FirstReply) {
       dataClassification: "private",
       executionLease,
     } as unknown as RuntimeRequest;
-    const attempt = async () => {
+    const attempt = async (retry: Partial<RuntimeRequest> = {}) => {
       watches.push(watchModelCharge(admission));
       const events: RuntimeEvent[] = [];
-      for await (const event of adapter.run(request)) events.push(event);
+      for await (const event of adapter.run({ ...request, ...retry })) events.push(event);
       return events.find(
         (event) =>
           event.type === "runtime.completed" ||
           event.type === "runtime.failed" ||
           event.type === "runtime.cancelled",
-      )?.type;
+      );
     };
-    const firstTerminal = await attempt();
-    const secondTerminal = await attempt();
+    const failed = await attempt();
+    const firstTerminal = failed?.type;
+    const modelCallsBefore = failed?.type === "runtime.failed" ? failed.modelCalls : undefined;
+    const secondTerminal = (
+      await attempt(knownRetry && modelCallsBefore !== undefined ? { modelCallsBefore } : {})
+    )?.type;
     const budget = await repository
       .modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE)
       .read({ parent: { kind: "run", runId: RUN_ID }, limit: 10 });
@@ -308,6 +313,7 @@ async function turnWithOneRetry(first: FirstReply) {
       firstTerminal,
       secondTerminal,
       requests: server.requests(),
+      sameBytes: server.bodies.every((body) => body === server.bodies[0]),
       charged: watches.map((watch) => watch.charged()),
       calls,
       accountStatus: budget?.account.status,
@@ -343,15 +349,40 @@ describe("a model call the gateway refused before answering", () => {
     ]);
   });
 
-  it("still holds back a retry when the provider had started answering, since it may have charged", async () => {
+  it("[ADR-0405] sends the same bytes once more when the line dropped mid-answer, books the dropped call and leaves the run resumable", async () => {
+    const outcome = await turnWithOneRetry("cut-off-after-output", true);
+    expect(outcome.firstTerminal).toBe("runtime.failed");
+    expect(outcome.secondTerminal).toBe("runtime.completed");
+    expect(outcome.requests).toBe(2);
+    expect(outcome.sameBytes).toBe(true);
+    expect(outcome.calls).toEqual([
+      {
+        slot: "agent-stream:1",
+        sequence: 1,
+        status: "settled",
+        cost: expect.any(Number),
+        refused: null,
+      },
+      { slot: "agent-stream:2", sequence: 1, status: "settled", cost: 15, refused: null },
+    ]);
+    expect((outcome.calls[0] as { readonly cost: number }).cost).toBeGreaterThan(0);
+    expect(outcome.accountStatus).toBe("active");
+  });
+
+  it("still holds back a resend nobody marked as a retry when the provider had started answering, since it may have charged", async () => {
     const outcome = await turnWithOneRetry("cut-off-after-output");
     expect(outcome.firstTerminal).toBe("runtime.failed");
     expect(outcome.secondTerminal).toBe("runtime.failed");
     expect(outcome.requests).toBe(1);
     expect(outcome.charged).toEqual([true, false]);
     expect(outcome.calls).toEqual([
-      { slot: "agent-stream:1", sequence: 1, status: "unknown", cost: null, refused: null },
+      {
+        slot: "agent-stream:1",
+        sequence: 1,
+        status: "settled",
+        cost: expect.any(Number),
+        refused: null,
+      },
     ]);
-    expect(outcome.accountStatus).toBe("reconcile_required");
   });
 });

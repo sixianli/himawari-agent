@@ -1,10 +1,14 @@
 import {
+  ApplicationPortError,
   INBOX_LOOP_DEFAULTS,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type ProductConfiguration,
 } from "@himawari-agent/application";
-import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import {
+  SqlitePersistenceError,
+  type SqliteProductStateRepository,
+} from "@himawari-agent/persistence-sqlite";
 import { type InboxScope, ProductionInbox } from "./production-inbox.js";
 import { type InboxDelivery, InboxLoop, ProductionInboxWorker } from "./production-inbox-worker.js";
 import type { ModelOutageBreaker, RetryBackoffSettings } from "./retry-backoff.js";
@@ -16,6 +20,40 @@ export function inboxRetrySettings(configuration: ProductConfiguration): RetryBa
     longestRetryMs:
       (policy.longestRetryMinutes ?? INBOX_LOOP_DEFAULTS.longestRetryMinutes) * 60_000,
   });
+}
+
+export interface MakeWayAfter {
+  readonly ownerWaitMs: number;
+  readonly reminderWaitMs: number;
+  readonly eventWaitMs: number;
+}
+
+export function makeWayAfter(configuration: ProductConfiguration): MakeWayAfter {
+  const policy = configuration.runPolicy?.inbox ?? {};
+  return Object.freeze({
+    ownerWaitMs: (policy.ownerWaitSeconds ?? INBOX_LOOP_DEFAULTS.ownerWaitSeconds) * 1000,
+    reminderWaitMs: (policy.reminderWaitSeconds ?? INBOX_LOOP_DEFAULTS.reminderWaitSeconds) * 1000,
+    eventWaitMs: (policy.eventWaitSeconds ?? INBOX_LOOP_DEFAULTS.eventWaitSeconds) * 1000,
+  });
+}
+
+export function inboxApprovalWaitMs(configuration: ProductConfiguration): number {
+  return (
+    (configuration.runPolicy?.inbox?.runTimeoutMinutes ?? INBOX_LOOP_DEFAULTS.runTimeoutMinutes) *
+    60_000
+  );
+}
+
+function failureFacts(error: unknown): Record<string, string> {
+  const name = error instanceof Error ? error.name : "unknown";
+  if (!(error instanceof ApplicationPortError || error instanceof SqlitePersistenceError))
+    return { error: name };
+  const { sqliteCode, workerCode, operation } = error.details;
+  return {
+    error: name,
+    code: sqliteCode ?? workerCode ?? error.code,
+    ...(operation === undefined ? {} : { operation }),
+  };
 }
 
 export function productionInbox(options: {
@@ -38,10 +76,13 @@ export function productionInbox(options: {
   const store = options.repository.inbox();
   const {
     idleSeconds,
-    runTimeoutMinutes,
+    runTimeoutMinutes: _runTimeoutMinutes,
     eventsPerRun,
     firstRetrySeconds: _firstRetrySeconds,
     longestRetryMinutes: _longestRetryMinutes,
+    ownerWaitSeconds: _ownerWaitSeconds,
+    reminderWaitSeconds: _reminderWaitSeconds,
+    eventWaitSeconds: _eventWaitSeconds,
     ...limits
   } = policy;
   const retry = inboxRetrySettings(configuration);
@@ -63,7 +104,6 @@ export function productionInbox(options: {
     protector,
     clock,
     delivery: options.delivery,
-    runTimeoutMs: (runTimeoutMinutes ?? INBOX_LOOP_DEFAULTS.runTimeoutMinutes) * 60_000,
     ...(eventsPerRun === undefined ? {} : { eventsPerRun }),
     ...(limits.maxAttempts === undefined ? {} : { maxAttempts: limits.maxAttempts }),
     retry: () => retry,
@@ -72,7 +112,7 @@ export function productionInbox(options: {
       diagnostic({
         event: "inbox.failed",
         entryId,
-        error: error instanceof Error ? error.name : "unknown",
+        ...failureFacts(error),
       }),
   });
   const loop = new InboxLoop({
@@ -81,7 +121,7 @@ export function productionInbox(options: {
     onFailure: (error) =>
       diagnostic({
         event: "inbox.loop_failed",
-        error: error instanceof Error ? error.name : "unknown",
+        ...failureFacts(error),
       }),
   });
   inbox.onQueued(() => loop.wake());

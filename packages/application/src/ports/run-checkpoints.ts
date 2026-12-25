@@ -1,6 +1,6 @@
-import type { RunId } from "@himawari-agent/domain";
+import type { ProductAuthorityFence, RunId } from "@himawari-agent/domain";
 import type { PayloadRef, TraceEventId } from "./common.js";
-import type { RuntimeApprovalWait, RuntimeSuccessfulOutput } from "./intelligence.js";
+import type { RuntimeApprovalWait, RuntimeEvent, RuntimeSuccessfulOutput } from "./intelligence.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 
 export type RunCheckpointPhase =
@@ -23,6 +23,7 @@ export interface RunCheckpoint {
     readonly suspendedAt?: string;
     readonly resumedAt?: string;
     readonly pausedMs?: number;
+    readonly authority?: ProductAuthorityFence;
   };
   readonly handoverPause?: RunHandoverPause;
   readonly phase: RunCheckpointPhase;
@@ -41,11 +42,7 @@ export interface RunHandoverPause {
   readonly toolCallId: string;
   readonly traceEventId: TraceEventId;
   readonly pausedAt: string;
-  readonly authority: {
-    readonly deploymentId: string;
-    readonly authorityEpoch: number;
-    readonly fencingToken: number;
-  };
+  readonly authority: ProductAuthorityFence;
 }
 
 export function activeHandoverPause(
@@ -60,10 +57,40 @@ export function activeHandoverPause(
     : undefined;
 }
 
+export type RunStopKind = Extract<RuntimeEvent, { readonly continuationRef: PayloadRef }>["type"];
+
+export interface RunStop {
+  readonly kind: RunStopKind;
+  readonly continuationRef: PayloadRef;
+  readonly authority: ProductAuthorityFence | null;
+}
+
+export const RUN_STOPS: {
+  readonly [Kind in RunStopKind]: (checkpoint: RunCheckpoint) => Omit<RunStop, "kind"> | undefined;
+} = {
+  "runtime.handover_paused": (checkpoint) => activeHandoverPause(checkpoint),
+  "runtime.suspended": ({ phase, terminalStatus, suspension }) =>
+    suspension &&
+    terminalStatus === null &&
+    (phase === "awaiting_approval" || phase === "runtime_running")
+      ? { continuationRef: suspension.continuationRef, authority: suspension.authority ?? null }
+      : undefined,
+};
+
+export function latestRunStop(checkpoint: RunCheckpoint | undefined): RunStop | undefined {
+  if (!checkpoint) return undefined;
+  for (const kind of Object.keys(RUN_STOPS) as RunStopKind[]) {
+    const stop = RUN_STOPS[kind](checkpoint);
+    if (stop) return { kind, continuationRef: stop.continuationRef, authority: stop.authority };
+  }
+  return undefined;
+}
+
 export interface StoredRunCheckpoint {
   readonly queuedToolBatch?: import("./sandbox-execution-journal.js").SandboxQueuedToolBatch;
   readonly runId: RunId;
   readonly revision: number;
+  readonly savedAt?: string;
   readonly checkpoint: RunCheckpoint;
 }
 
@@ -96,4 +123,16 @@ export function pausedDeadline(
   if (deadlineAt === undefined || !Number.isFinite(Date.parse(deadlineAt))) return deadlineAt;
   const paused = approvalPauseMs(checkpoint, now);
   return paused === 0 ? deadlineAt : new Date(Date.parse(deadlineAt) + paused).toISOString();
+}
+
+export function recoveryDeadline(
+  round: { readonly startedAt: string; readonly deadlineAt: string },
+  stored: Pick<StoredRunCheckpoint, "checkpoint" | "savedAt">,
+  now: string,
+): string {
+  const firstRoundEnds = pausedDeadline(round.deadlineAt, stored.checkpoint, now) as string;
+  if (stored.savedAt === undefined) return firstRoundEnds;
+  const roundMs = Date.parse(round.deadlineAt) - Date.parse(round.startedAt);
+  const lastStepEnds = new Date(Date.parse(stored.savedAt) + roundMs).toISOString();
+  return lastStepEnds > firstRoundEnds ? lastStepEnds : firstRoundEnds;
 }

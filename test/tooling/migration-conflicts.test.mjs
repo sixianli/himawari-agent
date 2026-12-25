@@ -3,12 +3,18 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { changedExistingFiles } from "../../scripts/check-migration-conflicts.mjs";
+import {
+  changedExistingFiles,
+  loadEntries,
+  loadMeta,
+  releaseSourcesMentioning,
+} from "../../scripts/check-migration-conflicts.mjs";
 import { describe, expect, it } from "vitest";
 import {
   analyzeMigrations,
   checkAgainstApplied,
   compareOrders,
+  olderReleaseProblems,
   replayAll,
 } from "../../scripts/migration-conflicts/analyze.mjs";
 import { nextMigrationId, validName } from "../../scripts/new-migration.mjs";
@@ -536,5 +542,145 @@ describe("existing migration files stay as they were", () => {
     } finally {
       rmSync(repository, { recursive: true, force: true });
     }
+  });
+});
+
+describe("[I-261129-45rf] the release being replaced keeps working on the migrated database", () => {
+  const nobody = () => [];
+  const codes = (problems) => problems.map((problem) => problem.split(" ")[0]);
+  const change = (sql) => entry("20261222000001", "change", sql);
+  const problemsOf = (sql, retires, sourcesMentioning = nobody) =>
+    olderReleaseProblems({
+      base,
+      added: [change(sql)],
+      meta: { 20261222000001: { alters: ["ledger"], ...(retires ? { retires } : {}) } },
+      sourcesMentioning,
+    });
+
+  it("accepts changes that only add", () => {
+    expect(
+      problemsOf("ALTER TABLE ledger ADD COLUMN note TEXT; CREATE TABLE extra (id INTEGER);"),
+    ).toEqual([]);
+  });
+
+  it("refuses the real migration that dropped a table and a column in one go, and says how to split it", () => {
+    const { legacy, stamped } = loadEntries();
+    const position = stamped.findIndex(
+      ({ name }) => name === "drop_sensitive_topic_and_memory_approvals",
+    );
+    const added = stamped.slice(position, position + 1);
+    const real = { base: [...legacy, ...stamped.slice(0, position)], added };
+    const problems = olderReleaseProblems({
+      ...real,
+      meta: loadMeta(added),
+      sourcesMentioning: nobody,
+    });
+    expect(codes(problems)).toEqual(["OLDER_RELEASE_SHUT_OUT", "OLDER_RELEASE_SHUT_OUT"]);
+    expect(problems.join("\n")).toContain("table memory_approval_requests is gone");
+    expect(problems.join("\n")).toContain("column memory_records.sensitive_topic is gone");
+    expect(problems[0]).toContain("two PRs");
+    const retires = ["memory_approval_requests", "memory_records.sensitive_topic"];
+    expect(
+      olderReleaseProblems({
+        ...real,
+        meta: { [added[0].id]: { retires } },
+        sourcesMentioning: nobody,
+      }),
+    ).toEqual([]);
+  });
+
+  it("refuses to retire what main still uses", () => {
+    const names = [];
+    const problems = problemsOf("DROP TABLE kinds;", ["kinds"], (asked) => {
+      names.push(...asked);
+      return [{ name: "apps/x/src/kinds.ts", text: "SELECT kind FROM kinds" }];
+    });
+    expect(names).toEqual(["kinds"]);
+    expect(codes(problems)).toEqual(["RETIRED_STILL_USED"]);
+    expect(problems[0]).toContain("apps/x/src/kinds.ts");
+  });
+
+  it("asks for the column or the unique key itself, not only for its table", () => {
+    const sources = (text) => () => [{ name: "a.ts", text }];
+    const drop = "ALTER TABLE ledger DROP COLUMN note;";
+    const noted = {
+      base: [entry("0001", "start", `${base[0].sql} ALTER TABLE ledger ADD COLUMN note TEXT;`)],
+      added: [change(drop)],
+      meta: { 20261222000001: { retires: ["ledger.note"] } },
+    };
+    expect(
+      olderReleaseProblems({ ...noted, sourcesMentioning: sources("SELECT id FROM ledger") }),
+    ).toEqual([]);
+    expect(
+      codes(
+        olderReleaseProblems({ ...noted, sourcesMentioning: sources("SELECT note FROM ledger") }),
+      ),
+    ).toEqual(["RETIRED_STILL_USED"]);
+    const keyed = {
+      base: [
+        entry(
+          "0001",
+          "start",
+          "CREATE TABLE ledger (id INTEGER PRIMARY KEY, kind TEXT, day TEXT); CREATE UNIQUE INDEX one ON ledger (kind, day);",
+        ),
+      ],
+      added: [change("DROP INDEX one;")],
+      meta: { 20261222000001: { retires: ["ledger(day,kind)"] } },
+    };
+    expect(
+      olderReleaseProblems({
+        ...keyed,
+        sourcesMentioning: sources("INSERT INTO ledger (kind, day) VALUES (?, ?)"),
+      }),
+    ).toEqual([]);
+    expect(
+      codes(
+        olderReleaseProblems({
+          ...keyed,
+          sourcesMentioning: sources("INSERT INTO ledger ... ON CONFLICT(kind, day) DO NOTHING"),
+        }),
+      ),
+    ).toEqual(["RETIRED_STILL_USED"]);
+  });
+
+  it("refuses names that are malformed or that stay", () => {
+    expect(codes(problemsOf("DROP TABLE kinds;", ["Kinds;"]))).toEqual(["RETIRED_NAME_INVALID"]);
+    expect(codes(problemsOf("CREATE TABLE extra (id INTEGER);", ["kinds", "never_there"]))).toEqual(
+      ["RETIRED_BUT_KEPT", "RETIRED_BUT_KEPT"],
+    );
+  });
+
+  it("does not mistake the list of applied migrations or the table registry for a use", () => {
+    const text = 'name: "kinds"';
+    for (const file of [
+      "src/migration-engine.ts",
+      "src/migrations/0001_kinds.sql",
+      "src/schema-catalog.ts",
+      "dist/schema-catalog.js",
+    ])
+      expect(
+        problemsOf("DROP TABLE kinds;", ["kinds"], () => [
+          { name: `packages/persistence-sqlite/${file}`, text },
+        ]),
+      ).toEqual([]);
+    expect(
+      codes(
+        problemsOf("DROP TABLE kinds;", ["kinds"], () => [
+          { name: "packages/persistence-sqlite/src/schema-catalog.ts", text },
+          { name: "packages/persistence-sqlite/src/data-export.ts", text: "SELECT * FROM kinds" },
+        ]),
+      ),
+    ).toEqual(["RETIRED_STILL_USED"]);
+  });
+
+  it("reads the sources of a release from its commit", () => {
+    const found = releaseSourcesMentioning("HEAD", ["memory_records.id"]);
+    expect(found.length).toBeGreaterThan(0);
+    for (const { name, text } of found) {
+      expect(name).toMatch(/^(apps|packages)\/[^/]+\/src\//u);
+      expect(text).toContain("memory_records");
+    }
+    expect(releaseSourcesMentioning("HEAD", ["no_such_table_anywhere"])).toEqual([]);
+    expect(releaseSourcesMentioning("HEAD", [])).toEqual([]);
   });
 });

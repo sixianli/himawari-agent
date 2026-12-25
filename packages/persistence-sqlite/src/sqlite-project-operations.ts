@@ -1,0 +1,512 @@
+import type {
+  EndedProjectRun,
+  LeftOnlineComputer,
+  ProjectLineRecord,
+  ProjectOrderRecord,
+  ProjectRecord,
+  ProjectStorePort,
+  ProjectVersionRecord,
+} from "@himawari-agent/application";
+import { PUBLISHES_NOTHING_REQUIREMENT_ID } from "@himawari-agent/application/acceptance";
+import type Database from "better-sqlite3";
+import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
+
+type Input<Method extends keyof ProjectStorePort> = Parameters<ProjectStorePort[Method]>[0];
+type Scope = Input<"list">;
+
+const lineColumns = `line.thread_id AS threadId, line.project_id AS projectId,
+  project.name AS projectName, project.kind, line.computer, line.requirements_ref AS requirementsRef,
+  line.checks_thread_id AS checksThreadId, line.reminders,
+  line.repairs_main AS repairsMain, line.after_thread_id AS afterThreadId,
+  line.created_at AS createdAt`;
+const versionColumns = `number, commit_id AS "commit", check_id AS checkId,
+  line_thread_id AS lineThreadId, title_ref AS titleRef, back_to AS backTo,
+  created_at AS createdAt`;
+
+const ENDED_RUNS_LIMIT = 100;
+
+type LineRow = Omit<ProjectLineRecord, "repairsMain"> & { readonly repairsMain: number };
+const lineRecord = (row: LineRow): ProjectLineRecord =>
+  Object.freeze({ ...row, repairsMain: row.repairsMain === 1 });
+
+export const PROJECT_LINE_RUN_SQL = `EXISTS (
+  SELECT 1 FROM project_lines project_line
+  WHERE project_line.thread_id = r.thread_id AND project_line.owner_id = r.owner_id
+    AND project_line.agent_id = r.agent_id
+)`;
+
+function text(value: unknown, maximum: number): value is string {
+  return typeof value === "string" && value.length >= 1 && value.length <= maximum;
+}
+
+function validTime(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
+}
+
+export class SqliteProjectOperations {
+  private readonly database: Database.Database;
+  private readonly fail: SqliteApplicationFailure;
+  private readonly assertDiskHeadroom: () => void;
+
+  constructor(
+    database: Database.Database,
+    fail: SqliteApplicationFailure,
+    assertDiskHeadroom: () => void,
+  ) {
+    this.database = database;
+    this.fail = fail;
+    this.assertDiskHeadroom = assertDiskHeadroom;
+  }
+
+  execute(operation: string, payload: unknown): unknown {
+    switch (operation) {
+      case "project.placeOrder":
+        return this.placeOrder(payload as Input<"placeOrder">);
+      case "project.read":
+        return this.read(payload as Input<"read">);
+      case "project.list":
+        return this.list(payload as Scope);
+      case "project.setRequirements":
+        return this.setRequirements(payload as Input<"setRequirements">);
+      case "project.setReminders":
+        return this.setReminders(payload as Input<"setReminders">);
+      case "project.addVersion":
+        return this.addVersion(payload as Input<"addVersion">);
+      case "project.openLine":
+        return this.openLine(payload as Input<"openLine">);
+      case "project.openOnline":
+        return this.openOnline(payload as Input<"openOnline">);
+      case "project.setComputer":
+        return this.setComputer(payload as Input<"setComputer">);
+      case "project.listLeftOnline":
+        return this.listLeftOnline(payload as Scope);
+      case "project.closeOnline":
+        return this.closeOnline(payload as Input<"closeOnline">);
+      case "project.readLine":
+        return this.readLine(payload as Input<"readLine">);
+      case "project.readBudget":
+        return this.readBudget(payload as Input<"readBudget">);
+      case "project.resumeLine":
+        return this.resumeLine(payload as Input<"resumeLine">);
+      case "project.listEndedRuns":
+        return this.listEndedRuns(payload as Input<"listEndedRuns">);
+      case "project.markReported":
+        return this.markReported(payload as Input<"markReported">);
+      default:
+        return this.fail("PORT_INVALID_OPERATION", `Unknown project operation ${operation}`);
+    }
+  }
+
+  private placeOrder(input: Input<"placeOrder">): ProjectRecord {
+    if (
+      !text(input.projectId, 200) ||
+      !text(input.projectName, 128) ||
+      !text(input.orderKey, 256) ||
+      !text(input.contentRef, 256) ||
+      !Number.isSafeInteger(input.budgetMicros) ||
+      input.budgetMicros <= 0 ||
+      !validTime(input.now)
+    )
+      this.fail("PORT_INVALID_OPERATION", "Project order is invalid");
+    this.assertDiskHeadroom();
+    return this.database.transaction(() => {
+      const { ownerId, agentId, projectName: name } = input;
+      const before = this.read({ ownerId, agentId, name });
+      const spentBefore = input.raisesBudgetOnly
+        ? (before?.order?.spentBeforeMicros ?? 0)
+        : (before?.spentMicros ?? 0);
+      this.database
+        .prepare(
+          `INSERT INTO projects (id, owner_id, agent_id, name, created_at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (owner_id, agent_id, name) DO NOTHING`,
+        )
+        .run(input.projectId, input.ownerId, input.agentId, input.projectName, input.now);
+      this.database
+        .prepare(
+          `INSERT INTO project_orders (
+             project_id, number, order_key, content_ref, budget_micros, spent_before_micros,
+             agreed_at
+           )
+           SELECT project.id, 1 + (
+             SELECT COUNT(*) FROM project_orders placed WHERE placed.project_id = project.id
+           ), ?, ?, ?, ?, ? FROM projects project
+           WHERE project.owner_id = ? AND project.agent_id = ? AND project.name = ?
+           ON CONFLICT (order_key) DO NOTHING`,
+        )
+        .run(
+          input.orderKey,
+          input.contentRef,
+          input.budgetMicros,
+          spentBefore,
+          input.now,
+          input.ownerId,
+          input.agentId,
+          input.projectName,
+        );
+      return this.read({ ownerId, agentId, name }) ?? this.fail("PORT_CONFLICT", "PROJECT_MISSING");
+    })();
+  }
+
+  private read(input: Input<"read">): ProjectRecord | undefined {
+    const [column, value] =
+      "name" in input ? (["name", input.name] as const) : (["id", input.projectId] as const);
+    const row = this.database
+      .prepare(
+        `SELECT id, name, created_at AS createdAt FROM projects
+         WHERE owner_id = ? AND agent_id = ? AND kind = 'project' AND ${column} = ?`,
+      )
+      .get(input.ownerId, input.agentId, value) as
+      | Pick<ProjectRecord, "id" | "name" | "createdAt">
+      | undefined;
+    if (!row) return undefined;
+    const order = this.database
+      .prepare(
+        `SELECT number, content_ref AS contentRef, budget_micros AS budgetMicros,
+           spent_before_micros AS spentBeforeMicros, agreed_at AS agreedAt
+         FROM project_orders WHERE project_id = ? ORDER BY number DESC LIMIT 1`,
+      )
+      .get(row.id) as ProjectOrderRecord | undefined;
+    const lines = this.database
+      .prepare(
+        `SELECT ${lineColumns} FROM project_lines line
+         JOIN projects project ON project.id = line.project_id
+         WHERE line.project_id = ? ORDER BY line.created_at, line.thread_id`,
+      )
+      .all(row.id)
+      .map((line) => lineRecord(line as LineRow));
+    const versions = this.database
+      .prepare(
+        `SELECT ${versionColumns} FROM project_versions WHERE project_id = ? ORDER BY number`,
+      )
+      .all(row.id) as ProjectVersionRecord[];
+    const spentMicros = this.spentOn({ ...input, projectId: row.id });
+    return Object.freeze({ ...row, order: order ?? null, lines, versions, spentMicros });
+  }
+
+  private list(input: Scope): readonly ProjectRecord[] {
+    const ids = this.database
+      .prepare(
+        `SELECT id FROM projects WHERE owner_id = ? AND agent_id = ? AND kind = 'project'
+         ORDER BY created_at DESC, id`,
+      )
+      .pluck()
+      .all(input.ownerId, input.agentId) as string[];
+    return ids.map(
+      (projectId) =>
+        this.read({ ...input, projectId }) ?? this.fail("PORT_CONFLICT", "PROJECT_MISSING"),
+    );
+  }
+
+  private openLine(input: Input<"openLine">): ProjectLineRecord {
+    if (
+      !text(input.threadId, 256) ||
+      !text(input.projectId, 200) ||
+      (input.requirementsRef !== null && !text(input.requirementsRef, 256)) ||
+      (input.checksThreadId !== null && !text(input.checksThreadId, 256)) ||
+      !validTime(input.now)
+    )
+      this.fail("PORT_INVALID_OPERATION", "Project line is invalid");
+    this.assertDiskHeadroom();
+    return this.database.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO project_lines (
+             thread_id, project_id, owner_id, agent_id, requirements_ref, checks_thread_id,
+             repairs_main, after_thread_id, created_at
+           )
+           SELECT ?, id, owner_id, agent_id, ?, ?, ?, ?, ? FROM projects
+           WHERE owner_id = ? AND agent_id = ? AND id = ?
+           ON CONFLICT (thread_id) DO NOTHING`,
+        )
+        .run(
+          input.threadId,
+          input.requirementsRef,
+          input.checksThreadId,
+          Number(input.repairsMain ?? false),
+          input.afterThreadId ?? null,
+          input.now,
+          input.ownerId,
+          input.agentId,
+          input.projectId,
+        );
+      const line = this.readLine(input);
+      if (line?.projectId !== input.projectId)
+        return this.fail("PORT_CONFLICT", "PROJECT_LINE_REUSED");
+      return line;
+    })();
+  }
+
+  private openOnline(input: Input<"openOnline">): ProjectLineRecord {
+    const projectId = `online:${input.threadId}`;
+    if (!text(input.threadId, 128) || !text(projectId, 128) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Online computer is invalid");
+    return this.database.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO projects (id, owner_id, agent_id, name, kind, created_at)
+           VALUES (?, ?, ?, ?, 'online', ?) ON CONFLICT (id) DO NOTHING`,
+        )
+        .run(projectId, input.ownerId, input.agentId, projectId, input.now);
+      return this.openLine({
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        threadId: input.threadId,
+        projectId,
+        requirementsRef: input.jobRef,
+        checksThreadId: null,
+        now: input.now,
+      });
+    })();
+  }
+
+  private setComputer(input: Input<"setComputer">): void {
+    if (!text(input.computer, 256)) this.fail("PORT_INVALID_OPERATION", "Project line is invalid");
+    this.database
+      .prepare(
+        `UPDATE project_lines SET computer = ?
+         WHERE owner_id = ? AND agent_id = ? AND thread_id = ?`,
+      )
+      .run(input.computer, input.ownerId, input.agentId, input.threadId);
+  }
+
+  private listLeftOnline(input: Scope): readonly LeftOnlineComputer[] {
+    return this.database
+      .prepare(
+        `SELECT project.id AS projectId, line.thread_id AS threadId,
+           line.requirements_ref AS jobRef
+         FROM projects project
+         JOIN project_lines line ON line.project_id = project.id
+         LEFT JOIN subthreads thread ON thread.thread_id = line.thread_id
+         WHERE project.owner_id = ? AND project.agent_id = ? AND project.kind = 'online'
+           AND project.closed_at IS NULL
+           AND coalesce(thread.status, 'open') <> 'open'
+           AND NOT EXISTS (
+             SELECT 1 FROM runs r
+             WHERE r.owner_id = line.owner_id AND r.agent_id = line.agent_id
+               AND r.thread_id = line.thread_id
+               AND r.status NOT IN ('completed', 'failed', 'cancelled')
+           )
+         ORDER BY project.created_at, project.id LIMIT ?`,
+      )
+      .all(input.ownerId, input.agentId, ENDED_RUNS_LIMIT) as LeftOnlineComputer[];
+  }
+
+  private closeOnline(input: Input<"closeOnline">): void {
+    if (!text(input.projectId, 200) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Online computer is invalid");
+    this.database
+      .prepare(
+        `UPDATE projects SET closed_at = ?
+         WHERE owner_id = ? AND agent_id = ? AND id = ? AND kind = 'online' AND closed_at IS NULL`,
+      )
+      .run(input.now, input.ownerId, input.agentId, input.projectId);
+  }
+
+  private setRequirements(input: Input<"setRequirements">): void {
+    if (!text(input.requirementsRef, 256))
+      this.fail("PORT_INVALID_OPERATION", "Project line is invalid");
+    this.database
+      .prepare(
+        `UPDATE project_lines SET requirements_ref = ?
+         WHERE owner_id = ? AND agent_id = ? AND thread_id = ?`,
+      )
+      .run(input.requirementsRef, input.ownerId, input.agentId, input.threadId);
+  }
+
+  private setReminders(input: Input<"setReminders">): void {
+    if (!Number.isSafeInteger(input.reminders) || input.reminders < 0)
+      this.fail("PORT_INVALID_OPERATION", "Project line is invalid");
+    this.database
+      .prepare(
+        `UPDATE project_lines SET reminders = ?
+         WHERE owner_id = ? AND agent_id = ? AND thread_id = ?`,
+      )
+      .run(input.reminders, input.ownerId, input.agentId, input.threadId);
+  }
+
+  private addVersion(input: Input<"addVersion">): ProjectVersionRecord {
+    if (
+      !text(input.commit, 64) ||
+      !text(input.checkId, 256) ||
+      !text(input.titleRef, 256) ||
+      !validTime(input.now)
+    )
+      this.fail("PORT_INVALID_OPERATION", "Project version is invalid");
+    this.assertDiskHeadroom();
+    return this.database.transaction(() => {
+      const latest = () =>
+        this.database
+          .prepare(
+            `SELECT ${versionColumns} FROM project_versions
+             WHERE project_id = ? ORDER BY number DESC LIMIT 1`,
+          )
+          .get(input.projectId) as ProjectVersionRecord | undefined;
+      const before = latest();
+      if (before?.commit === input.commit) return before;
+      const saved = this.database
+        .prepare(
+          `SELECT ${versionColumns} FROM project_versions
+           WHERE project_id = ? AND commit_id = ? AND check_id = ? AND back_to IS ?`,
+        )
+        .get(input.projectId, input.commit, input.checkId, input.backTo) as
+        | ProjectVersionRecord
+        | undefined;
+      if (saved) return saved;
+      const passed = this.database
+        .prepare(
+          `SELECT 1 FROM acceptance_checks checked
+           WHERE checked.id = @checkId AND checked.owner_id = @ownerId
+             AND checked.agent_id = @agentId AND checked.status = 'finished'
+             AND NOT EXISTS (
+               SELECT 1 FROM acceptance_requirements requirement
+               LEFT JOIN acceptance_results result ON result.check_id = requirement.check_id
+                 AND result.requirement_id = requirement.requirement_id
+               WHERE requirement.check_id = checked.id AND result.outcome IS NOT 'met'
+                 AND requirement.requirement_id <> @advisory
+             )
+             AND (checked.version = @commit OR EXISTS (
+               SELECT 1 FROM project_versions back
+               WHERE back.project_id = @projectId AND back.number = @backTo
+                 AND back.check_id = checked.id
+             ))`,
+        )
+        .get({
+          checkId: input.checkId,
+          ownerId: input.ownerId,
+          agentId: input.agentId,
+          commit: input.commit,
+          projectId: input.projectId,
+          backTo: input.backTo,
+          advisory: PUBLISHES_NOTHING_REQUIREMENT_ID,
+        });
+      if (!passed) return this.fail("PORT_CONFLICT", "PROJECT_VERSION_NOT_ACCEPTED");
+      this.database
+        .prepare(
+          `INSERT INTO project_versions (
+             project_id, number, commit_id, check_id, line_thread_id, title_ref, back_to,
+             created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.projectId,
+          (before?.number ?? 0) + 1,
+          input.commit,
+          input.checkId,
+          input.lineThreadId,
+          input.titleRef,
+          input.backTo,
+          input.now,
+        );
+      return latest() ?? this.fail("PORT_CONFLICT", "PROJECT_VERSION_MISSING");
+    })();
+  }
+
+  private readLine(input: Input<"readLine">): ProjectLineRecord | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT ${lineColumns} FROM project_lines line
+         JOIN projects project ON project.id = line.project_id
+         WHERE line.owner_id = ? AND line.agent_id = ? AND line.thread_id = ?`,
+      )
+      .get(input.ownerId, input.agentId, input.threadId) as LineRow | undefined;
+    return row && lineRecord(row);
+  }
+
+  private readBudget(
+    input: Input<"readBudget">,
+  ): { readonly capMicros: number; readonly spentMicros: number } | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT line.project_id AS projectId,
+           placed.spent_before_micros + placed.budget_micros AS capMicros
+         FROM project_lines line JOIN project_orders placed ON placed.project_id = line.project_id
+         WHERE line.owner_id = @ownerId AND line.agent_id = @agentId AND line.thread_id = @threadId
+         ORDER BY placed.number DESC LIMIT 1`,
+      )
+      .get(input) as { readonly projectId: string; readonly capMicros: number } | undefined;
+    return (
+      row && {
+        capMicros: row.capMicros,
+        spentMicros: this.spentOn({ ...input, projectId: row.projectId }),
+      }
+    );
+  }
+
+  private spentOn(input: Scope & { readonly projectId: string }): number {
+    return this.database
+      .prepare(
+        `SELECT coalesce(sum(account.spent_cost_micros + account.reserved_cost_micros), 0)
+         FROM model_budget_accounts account
+         JOIN runs run ON run.owner_id = account.owner_id AND run.agent_id = account.agent_id
+           AND run.id = coalesce(account.run_id, account.title_run_id)
+         JOIN project_lines line ON line.thread_id = run.thread_id
+         WHERE account.owner_id = ? AND account.agent_id = ? AND line.project_id = ?
+           AND account.parent_kind IN ('run', 'thread-title')`,
+      )
+      .pluck()
+      .get(input.ownerId, input.agentId, input.projectId) as number;
+  }
+
+  private resumeLine(input: Input<"resumeLine">): void {
+    if (!validTime(input.now)) this.fail("PORT_INVALID_OPERATION", "Project line is invalid");
+    this.database
+      .prepare(
+        `UPDATE subthreads SET status = 'open', updated_at = ?
+         WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
+           AND status IN ('returned', 'stopped')
+           AND EXISTS (SELECT 1 FROM project_lines line WHERE line.thread_id = subthreads.thread_id)`,
+      )
+      .run(input.now, input.ownerId, input.agentId, input.threadId);
+  }
+
+  private listEndedRuns(input: Input<"listEndedRuns">): readonly EndedProjectRun[] {
+    const lines = this.database
+      .prepare(
+        `SELECT line.thread_id AS threadId, r.id AS runId, r.status FROM project_lines line
+         JOIN projects project ON project.id = line.project_id AND project.kind = ?
+         JOIN runs r ON r.id = (
+           SELECT latest.id FROM runs latest
+           WHERE latest.owner_id = line.owner_id AND latest.agent_id = line.agent_id
+             AND latest.thread_id = line.thread_id
+           ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1
+         )
+         WHERE line.owner_id = ? AND line.agent_id = ?
+           AND r.status IN ('completed', 'failed', 'cancelled')
+           AND line.reported_run_id IS NOT r.id
+         ORDER BY r.updated_at, r.id LIMIT ?`,
+      )
+      .all(input.kind, input.ownerId, input.agentId, ENDED_RUNS_LIMIT) as Omit<
+      EndedProjectRun,
+      "failuresInARow"
+    >[];
+    const failures = this.database.prepare(
+      `SELECT COUNT(*) AS count FROM runs failed
+       WHERE failed.owner_id = ? AND failed.agent_id = ? AND failed.thread_id = ?
+         AND failed.status = 'failed'
+         AND NOT EXISTS (
+           SELECT 1 FROM runs better
+           WHERE better.owner_id = failed.owner_id AND better.agent_id = failed.agent_id
+             AND better.thread_id = failed.thread_id AND better.status <> 'failed'
+             AND (better.created_at, better.id) > (failed.created_at, failed.id)
+         )`,
+    );
+    return lines.map((line) => {
+      const { count } = failures.get(input.ownerId, input.agentId, line.threadId) as {
+        count: number;
+      };
+      return Object.freeze({ ...line, failuresInARow: count });
+    });
+  }
+
+  private markReported(input: Input<"markReported">): void {
+    if (!text(input.runId, 256)) this.fail("PORT_INVALID_OPERATION", "Project line is invalid");
+    this.database
+      .prepare(
+        `UPDATE project_lines SET reported_run_id = ?
+         WHERE owner_id = ? AND agent_id = ? AND thread_id = ?`,
+      )
+      .run(input.runId, input.ownerId, input.agentId, input.threadId);
+  }
+}

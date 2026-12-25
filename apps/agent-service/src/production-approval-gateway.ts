@@ -37,6 +37,10 @@ import {
   type ProductionDataExportControl,
 } from "./production-data-export.js";
 import {
+  PRODUCTION_DECISION_EMAIL_OPERATIONS,
+  type ProductionDecisionEmail,
+} from "./production-decision-email.js";
+import {
   PRODUCTION_DEVELOPER_OPERATIONS,
   type ProductionDeveloperControl,
 } from "./production-developer-control.js";
@@ -54,6 +58,10 @@ import {
   type ProductionLoginDevicesControl,
 } from "./production-login-devices-control.js";
 import {
+  PRODUCTION_MAILBOX_OPERATIONS,
+  type ProductionMailboxControl,
+} from "./production-mailbox-control.js";
+import {
   PRODUCTION_MCP_CONNECTION_OPERATIONS,
   type ProductionMcpConnectionsControl,
 } from "./production-mcp-connections-control.js";
@@ -65,10 +73,6 @@ import {
   PRODUCTION_MEMORY_SEARCH_OPERATIONS,
   type ProductionMemorySearch,
 } from "./production-memory-search.js";
-import {
-  PRODUCTION_OBSERVATION_OPERATIONS,
-  type ProductionObservation,
-} from "./production-observation.js";
 import {
   PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
   type ProductionOwnerPreferencesControl,
@@ -94,6 +98,10 @@ import {
   PRODUCTION_SERVER_STATUS_OPERATIONS,
   type ProductionServerStatusControl,
 } from "./production-server-status-control.js";
+import {
+  PRODUCTION_SKILL_OPERATIONS,
+  type ProductionSkillControl,
+} from "./production-skill-control.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
   type ProductionSpokenDecisions,
@@ -141,7 +149,7 @@ export function createProductionApprovalGateway(options: {
   readonly memoryControl?: ProductionMemoryControl;
   readonly webPushControl?: ProductionWebPushControl;
   readonly proactiveControl?: Pick<ProductionProactive, "query" | "execute">;
-  readonly observationControl?: Pick<ProductionObservation, "query" | "execute">;
+  readonly decisionEmailControl?: Pick<ProductionDecisionEmail, "query">;
   readonly ownerPreferencesControl?: ProductionOwnerPreferencesControl;
   readonly quietHoursControl?: ProductionQuietHoursControl;
   readonly sensitiveInterceptionsControl?: ProductionSensitiveInterceptionsControl;
@@ -159,10 +167,13 @@ export function createProductionApprovalGateway(options: {
   readonly mcpConnectionsControl?: ProductionMcpConnectionsControl;
   readonly perceptionControl?: Pick<ProductionPerceptionControl, "query" | "execute">;
   readonly timerControl?: Pick<ProductionTimerControl, "query" | "execute">;
+  readonly mailboxControl?: Pick<ProductionMailboxControl, "query" | "execute">;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
+  readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
   readonly spokenControl?: Pick<ProductionSpokenDecisions, "query" | "execute">;
   readonly onApprovalResolved?: (approval: ApprovalRequest) => Promise<void>;
   readonly approvalOrigin?: (threadId: string) => Promise<ApprovalDisplayOrigin | null>;
+  readonly approvalChatApp?: (runId: string) => Promise<string | null>;
 }) {
   const { ownerId, agentId } = options.configuration;
   const { repository, clock } = options;
@@ -184,6 +195,7 @@ export function createProductionApprovalGateway(options: {
     ownerId,
     agentId,
     ...(options.approvalOrigin ? { approvalOrigin: options.approvalOrigin } : {}),
+    ...(options.approvalChatApp ? { approvalChatApp: options.approvalChatApp } : {}),
     authorization,
     capabilities,
     clock,
@@ -208,10 +220,8 @@ export function createProductionApprovalGateway(options: {
                       ? options.memoryControl.query(query)
                       : query.type.startsWith("push.") && options.webPushControl
                         ? options.webPushControl.query(query)
-                        : (query.type === "proactive.weekly.read" ||
-                              query.type === "decision.email.read") &&
-                            options.observationControl
-                          ? options.observationControl.query(query)
+                        : query.type === "decision.email.read" && options.decisionEmailControl
+                          ? options.decisionEmailControl.query(query)
                           : query.type.startsWith("proactive.") && options.proactiveControl
                             ? options.proactiveControl.query(query)
                             : query.type.startsWith("quiet_hours.") && options.quietHoursControl
@@ -242,10 +252,19 @@ export function createProductionApprovalGateway(options: {
                                               : query.type.startsWith("timers.") &&
                                                   options.timerControl
                                                 ? options.timerControl.query(query)
-                                                : query.type.startsWith("actions.") &&
-                                                    options.actionControl
-                                                  ? options.actionControl.query(query)
-                                                  : searchAuthorization.query(query),
+                                                : query.type.startsWith("mailbox.") &&
+                                                    options.mailboxControl
+                                                  ? options.mailboxControl.query(query)
+                                                  : query.type.startsWith("actions.") &&
+                                                      options.actionControl
+                                                    ? options.actionControl.query(
+                                                        query,
+                                                        context?.authentication,
+                                                      )
+                                                    : query.type.startsWith("skills.") &&
+                                                        options.skillControl
+                                                      ? options.skillControl.query(query)
+                                                      : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -353,18 +372,8 @@ export function createProductionApprovalGateway(options: {
           });
         if (command.type.startsWith("mcp.") && options.mcpConnectionsControl)
           return options.mcpConnectionsControl.execute({ authentication, command });
-        if (
-          (command.type.startsWith("push.") || command.type === "presence.heartbeat") &&
-          options.webPushControl
-        )
+        if (command.type.startsWith("push.") && options.webPushControl)
           return options.webPushControl.execute(command);
-        if (command.type === "proactive.observation.start" && options.observationControl) {
-          await options.recentAuthentication.assertRecentAuthentication({
-            authentication,
-            expectedAuthenticationRef: command.payload.recentAuthenticationRef,
-          });
-          return options.observationControl.execute(command);
-        }
         if (command.type.startsWith("proactive.") && options.proactiveControl)
           return options.proactiveControl.execute(command);
         if (command.type.startsWith("quiet_hours.") && options.quietHoursControl)
@@ -386,8 +395,12 @@ export function createProductionApprovalGateway(options: {
           return options.spokenControl.execute(command);
         if (command.type.startsWith("timers.") && options.timerControl)
           return options.timerControl.execute(command);
+        if (command.type.startsWith("mailbox.") && options.mailboxControl)
+          return options.mailboxControl.execute(command);
         if (command.type.startsWith("actions.") && options.actionControl)
           return options.actionControl.execute(command, authentication);
+        if (command.type.startsWith("skills.") && options.skillControl)
+          return options.skillControl.execute(command);
         if (command.type.startsWith("app.") && options.appReportControl)
           return options.appReportControl.execute(command);
         return searchAuthorization.set(command, options.executionAuthority());
@@ -416,7 +429,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.memoryControl ? PRODUCTION_MEMORY_OPERATIONS : []),
       ...(options.webPushControl ? PRODUCTION_WEB_PUSH_OPERATIONS : []),
       ...(options.proactiveControl ? PRODUCTION_PROACTIVE_OPERATIONS : []),
-      ...(options.observationControl ? PRODUCTION_OBSERVATION_OPERATIONS : []),
+      ...(options.decisionEmailControl ? PRODUCTION_DECISION_EMAIL_OPERATIONS : []),
       ...(options.ownerPreferencesControl ? PRODUCTION_OWNER_PREFERENCE_OPERATIONS : []),
       ...(options.quietHoursControl ? PRODUCTION_QUIET_HOURS_OPERATIONS : []),
       ...(options.sensitiveInterceptionsControl
@@ -437,7 +450,9 @@ export function createProductionApprovalGateway(options: {
       ...(options.mcpConnectionsControl ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),
       ...(options.perceptionControl ? PRODUCTION_PERCEPTION_OPERATIONS : []),
       ...(options.timerControl ? PRODUCTION_TIMER_OPERATIONS : []),
+      ...(options.mailboxControl ? PRODUCTION_MAILBOX_OPERATIONS : []),
       ...(options.actionControl ? PRODUCTION_ACTION_OPERATIONS : []),
+      ...(options.skillControl ? PRODUCTION_SKILL_OPERATIONS : []),
       ...(options.spokenControl ? PRODUCTION_SPOKEN_DECISION_OPERATIONS : []),
     ],
     reads,

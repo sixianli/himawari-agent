@@ -1,0 +1,330 @@
+import Foundation
+import HimawariCore
+
+struct JobRow: Equatable {
+    let messageId: String
+    let runId: String
+    let line: ProcessLine
+    var step: ProcessStep?
+    var stoppedAt: String?
+    var hasSteps = false
+    var refusal: RunFailure.Refusal?
+    var resultId: String?
+}
+
+enum ChatRow: Identifiable, Equatable {
+    case message(ThreadMessage)
+    case job(JobRow)
+    case streaming(runId: String)
+    case queued(OutboxItem)
+    case sent(OutgoingMessage)
+    case awaiting(messageId: String)
+    case approvals(runId: String, under: String)
+    case browser(runId: String, browser: BrowserProfile)
+
+    static let lone = BubblePlacement(timeAbove: nil, gapAbove: .newSpeaker)
+
+    static func id(ofMessage messageId: String) -> String {
+        "message:\(messageId)"
+    }
+
+    static func id(ofJob messageId: String) -> String {
+        "job:\(messageId)"
+    }
+
+    static func id(ofStreaming runId: String) -> String {
+        "streaming:\(runId)"
+    }
+
+    static func isStreaming(_ id: String) -> Bool {
+        id.hasPrefix(Self.id(ofStreaming: ""))
+    }
+
+    var messageId: String? {
+        if case let .message(message) = self { message.messageId } else { nil }
+    }
+
+    static func answeredOptions(in rows: [ChatRow]) -> Set<String> {
+        var answered: Set<String> = []
+        var ownerSpokeLater = false
+        for row in rows.reversed() {
+            switch row {
+            case let .message(message) where message.role == .owner:
+                ownerSpokeLater = true
+            case .sent, .queued:
+                ownerSpokeLater = true
+            case let .message(message) where message.role == .agent:
+                guard let options = message.options else { continue }
+                if ownerSpokeLater || options.items.contains(where: { !$0.isOpen }) {
+                    answered.insert(message.messageId)
+                }
+            default:
+                continue
+            }
+        }
+        return answered
+    }
+
+    var id: String {
+        switch self {
+        case let .message(message): Self.id(ofMessage: message.messageId)
+        case let .job(job): Self.id(ofJob: job.messageId)
+        case let .streaming(runId): Self.id(ofStreaming: runId)
+        case let .queued(item): Self.id(ofMessage: item.message.listedId)
+        case let .sent(message): Self.id(ofMessage: message.listedId)
+        case let .awaiting(messageId): Self.id(ofJob: messageId)
+        case let .approvals(runId, _): "approvals:\(runId)"
+        case let .browser(runId, _): "browser:\(runId)"
+        }
+    }
+
+    var entry: BubbleEntry {
+        switch self {
+        case let .message(message):
+            let speaker: BubbleSpeaker = switch message.role {
+            case .agent: .her
+            case .owner: .owner
+            case .system: .other
+            }
+            return BubbleEntry(id: id, speaker: speaker, at: BubbleDates.date(message.committedAt))
+        case .job, .awaiting, .browser:
+            return .step(id: id)
+        case let .approvals(_, above):
+            return .card(id: id, ofStep: above)
+        case .streaming:
+            return BubbleEntry(id: id, speaker: .her, at: nil)
+        case let .queued(item):
+            return BubbleEntry(id: id, speaker: .owner, at: item.message.createdAt)
+        case let .sent(message):
+            return BubbleEntry(id: id, speaker: .owner, at: message.createdAt)
+        }
+    }
+}
+
+struct ChatRowModel: Equatable {
+    let row: ChatRow
+    let text: String?
+    let quote: BubbleQuote?
+    var placement: BubblePlacement
+    let herWidth: CGFloat
+    let ownerWidth: CGFloat
+    let flashing: Bool
+    let online: Bool
+    let hasSteps: Bool
+    var optionsAnswered = false
+    var selecting = false
+    var substitution: ModelSubstitution? = nil
+}
+
+struct BubbleQuote: Equatable {
+    let targetId: String?
+    let fromAgent: Bool
+    let line: String
+    var labeled = true
+
+    static func missing() -> BubbleQuote {
+        BubbleQuote(targetId: nil, fromAgent: false, line: L.text("chat.reply.missing"))
+    }
+
+    var label: String? {
+        guard labeled, targetId != nil else { return nil }
+        return L.text(fromAgent ? "chat.reply.toAgent" : "chat.reply.toOwner")
+    }
+}
+
+enum BubbleDates {
+    private static let parsed = TextMemo<Date?>(limit: 4000)
+
+    static func date(_ committedAt: String) -> Date? {
+        parsed.value(for: committedAt) { text in
+            (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+                ?? (try? Date(text, strategy: Date.ISO8601FormatStyle()))
+        }
+    }
+}
+
+struct ChatRowPage: Equatable {
+    let rows: [ChatRow]
+    let hidesOlder: Bool
+}
+
+struct ChatRowLook: Equatable {
+    var herWidth: CGFloat
+    var ownerWidth: CGFloat
+    var flashing: String?
+    var selecting: String?
+}
+
+struct ApprovalCards: Equatable {
+    var pending: Set<String> = []
+    var shown = true
+}
+
+private struct BrowserSpot {
+    let position: Int
+    let underItsStep: Bool
+    let row: ChatRow
+}
+
+extension ChatStore {
+    func isEmptyChat(_ threadId: String) -> Bool {
+        transcriptIndex(in: threadId).entries.isEmpty && queuedMessages(in: threadId).isEmpty && !showsStreaming(in: threadId)
+    }
+
+    func rowPage(in threadId: String, approvals: ApprovalCards, closedBrowsers: Set<String> = [], limit: Int) -> ChatRowPage {
+        let rows = newestRows(in: threadId, approvals: approvals, closedBrowsers: closedBrowsers) { $0.count > limit }
+        return ChatRowPage(rows: rows.prefix(limit).reversed(), hidesOlder: rows.count > limit)
+    }
+
+    func rowsFromEnd(ofMessage messageId: String, in threadId: String, approvals: ApprovalCards, closedBrowsers: Set<String> = []) -> Int? {
+        let wanted = ChatRow.id(ofMessage: messageId)
+        let rows = newestRows(in: threadId, approvals: approvals, closedBrowsers: closedBrowsers) { $0.last?.id == wanted }
+        return rows.lastIndex { $0.id == wanted }.map { $0 + 1 }
+    }
+
+    private func newestRows(in threadId: String, approvals: ApprovalCards, closedBrowsers: Set<String>, until enough: ([ChatRow]) -> Bool) -> [ChatRow] {
+        let index = transcriptIndex(in: threadId)
+        let cards = approvalPlaces(for: approvals, in: threadId, index: index)
+        let browser = browserSpot(closed: closedBrowsers, in: threadId, index: index)
+        var shown = Set<String>()
+        let sent = acceptedMessages(in: threadId).filter { index.message($0.listedId) == nil && shown.insert($0.listedId).inserted }
+        let queued = queuedMessages(in: threadId).filter { index.message($0.message.listedId) == nil && shown.insert($0.message.listedId).inserted }
+
+        var rows = queued.reversed().map(ChatRow.queued)
+        rows += streamingRows(in: threadId).reversed().map(ChatRow.streaming)
+        for message in sent.reversed() {
+            rows.append(.awaiting(messageId: message.listedId))
+            rows.append(.sent(message))
+        }
+        for position in index.entries.indices.reversed() {
+            if enough(rows) { break }
+            let row: ChatRow? = switch index.entries[position] {
+            case let .message(message): .message(message)
+            case let .process(round): jobRow(round, in: threadId).map(ChatRow.job)
+            }
+            guard let row else { continue }
+            rows += (cards[position] ?? []).reversed().map { .approvals(runId: $0, under: row.id) }
+            if let browser, browser.position == position, browser.underItsStep { rows.append(browser.row) }
+            rows.append(row)
+            if let browser, browser.position == position, !browser.underItsStep { rows.append(browser.row) }
+        }
+        return rows
+    }
+
+    func rowModels(of rows: [ChatRow], in threadId: String, look: ChatRowLook) -> [ChatRowModel] {
+        let placed = BubbleLayout.place(rows.map(\.entry))
+        let answered = ChatRow.answeredOptions(in: rows)
+        let quotes = transcriptIndex(in: threadId).quotes
+        return rows.map { row in
+            var text: String?
+            var quote: BubbleQuote?
+            var hasSteps = false
+            var online = true
+            var substitution: ModelSubstitution?
+            switch row {
+            case let .message(message):
+                text = texts[message.contentRef]
+                hasSteps = finishedSteps(of: message, in: threadId) != nil
+                if message.role == .agent { substitution = message.runId.flatMap { modelSubstitution(for: $0) } }
+                if message.role == .owner, message.chosenFrom == nil { quote = self.quote(inside: text, in: threadId) }
+                if message.role == .agent { quote = quotes[message.messageId].flatMap { self.quote(ofQuestion: $0, in: threadId) } }
+            case let .queued(item):
+                quote = self.quote(inside: item.message.text, in: threadId)
+                online = connection == .online
+            case let .sent(message):
+                quote = self.quote(inside: message.text, in: threadId)
+            case let .streaming(runId):
+                quote = self.quote(ofAnswerBy: runId, in: threadId)
+            case .job, .awaiting, .approvals, .browser:
+                break
+            }
+            let messageId = row.messageId
+            return ChatRowModel(
+                row: row,
+                text: text,
+                quote: quote,
+                placement: placed[row.id] ?? ChatRow.lone,
+                herWidth: look.herWidth,
+                ownerWidth: look.ownerWidth,
+                flashing: messageId != nil && messageId == look.flashing,
+                online: online,
+                hasSteps: hasSteps,
+                optionsAnswered: messageId.map(answered.contains) ?? false,
+                selecting: messageId != nil && messageId == look.selecting,
+                substitution: substitution
+            )
+        }
+    }
+
+    func finishedSteps(of message: ThreadMessage, in threadId: String) -> [ProcessStep]? {
+        guard message.role == .agent, let runId = message.runId, run(runId, in: threadId)?.status == "completed" else { return nil }
+        let steps = steps(ofRun: runId)
+        return steps.isEmpty ? nil : steps
+    }
+
+    func quote(of message: ThreadMessage) -> BubbleQuote {
+        BubbleQuote(
+            targetId: message.messageId,
+            fromAgent: message.role == .agent,
+            line: MessageReply.quoteLine(texts[message.contentRef] ?? "")
+        )
+    }
+
+    private func quote(inside raw: String?, in threadId: String) -> BubbleQuote? {
+        guard let raw, let target = MessageReply.split(raw).replyTo else { return nil }
+        guard let original = message(target, in: threadId), original.role != .system, texts[original.contentRef] != nil else { return .missing() }
+        return quote(of: original)
+    }
+
+    private func quote(ofQuestion messageId: String, in threadId: String) -> BubbleQuote? {
+        guard let question = message(messageId, in: threadId), let raw = texts[question.contentRef] else { return nil }
+        return BubbleQuote(targetId: messageId, fromAgent: false, line: MessageReply.quoteLine(raw), labeled: false)
+    }
+
+    private func quote(ofAnswerBy runId: String, in threadId: String) -> BubbleQuote? {
+        guard let question = run(runId, in: threadId)?.progress?.forMessageId else { return nil }
+        let index = transcriptIndex(in: threadId)
+        let newest = acceptedMessages(in: threadId).last { index.message($0.listedId) == nil }?.listedId ?? index.latestQuestion
+        return question == newest ? nil : quote(ofQuestion: question, in: threadId)
+    }
+
+    private func jobRow(_ round: TranscriptLayout.Round, in threadId: String) -> JobRow? {
+        guard let told = run(round.runId, in: threadId)?.progress?.line else { return nil }
+        let line = startedAgain[round.runId].map { ProcessLine.working(.init(activity: .preparing, startedAt: $0)) } ?? told
+        if line.isAnswering, !offlineShown, streamingVisibleRuns[threadId]?.contains(round.runId) == true { return nil }
+        if line == .done, hasOpenMatter(for: round.messageId) { return nil }
+        let steps = steps(ofRun: round.runId)
+        return JobRow(
+            messageId: round.messageId,
+            runId: round.runId,
+            line: line,
+            step: line.isUnderWay ? steps.last.flatMap { $0.isUnderWay ? $0 : nil } : nil,
+            stoppedAt: line == .stopped ? steps.stoppedInBrowser?.said : nil,
+            hasSteps: !steps.isEmpty,
+            refusal: line.isFailed ? refusal(ofRun: round.runId, in: threadId) : nil,
+            resultId: round.resultId
+        )
+    }
+
+    private func browserSpot(closed: Set<String>, in threadId: String, index: TranscriptIndex) -> BrowserSpot? {
+        guard let use = latestBrowserUse(in: threadId), !closed.contains(use.runId) else { return nil }
+        let row = ChatRow.browser(runId: use.runId, browser: use.browser)
+        for (position, entry) in index.entries.enumerated() {
+            if case let .process(round) = entry, round.runId == use.runId, let job = jobRow(round, in: threadId), job.line != .done {
+                return BrowserSpot(position: position, underItsStep: true, row: row)
+            }
+        }
+        let answer = index.entries.firstIndex { if case let .message(message) = $0 { message.role == .agent && message.runId == use.runId } else { false } }
+        return answer.map { BrowserSpot(position: $0, underItsStep: false, row: row) }
+    }
+
+    private func approvalPlaces(for approvals: ApprovalCards, in threadId: String, index: TranscriptIndex) -> [Int: [String]] {
+        guard approvals.shown else { return [:] }
+        var places: [Int: [String]] = [:]
+        for run in details[threadId]?.runs ?? [] where run.progress?.line == .waiting || approvals.pending.contains(run.runId) {
+            guard let position = index.placeForApproval(of: run) else { continue }
+            places[position, default: []].append(run.runId)
+        }
+        return places
+    }
+}

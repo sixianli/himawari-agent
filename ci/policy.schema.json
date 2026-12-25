@@ -17,9 +17,9 @@
     "events": {
       "type": "array",
       "items": {
-        "enum": ["pull_request", "push", "workflow_dispatch"]
+        "enum": ["pull_request", "workflow_dispatch"]
       },
-      "minItems": 3
+      "minItems": 2
     },
     "defaultBranch": {
       "type": "string",
@@ -61,21 +61,18 @@
                   "minLength": 1
                 },
                 "runner": {
-                  "enum": ["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26"]
-                },
-                "paused": {
-                  "const": true
+                  "enum": ["ubuntu-24.04", "ubuntu-24.04-arm"]
                 },
                 "events": {
                   "type": "array",
                   "items": {
-                    "enum": ["pull_request", "push", "workflow_dispatch"]
+                    "enum": ["pull_request", "workflow_dispatch"]
                   },
                   "minItems": 1,
                   "uniqueItems": true
                 },
                 "os": {
-                  "enum": ["linux", "darwin"]
+                  "const": "linux"
                 },
                 "arch": {
                   "enum": ["x64", "arm64"]
@@ -86,9 +83,6 @@
                 "node": {
                   "type": "string",
                   "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
-                },
-                "browser": {
-                  "enum": ["chromium", "firefox", "webkit"]
                 },
                 "projects": {
                   "type": "array",
@@ -135,7 +129,7 @@
           }
         }
       },
-      "minItems": 7
+      "minItems": 6
     },
     "testProjects": {
       "type": "array",
@@ -179,7 +173,7 @@
           }
         }
       },
-      "minItems": 6
+      "minItems": 5
     },
     "registeredTests": {
       "type": "array",

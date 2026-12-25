@@ -85,7 +85,7 @@ export function readS0State(database, expected, ignoredColumns = {}) {
   const migrationIds = (hasIdColumn ? database.prepare("SELECT sequence,migration_id AS id FROM schema_migration_ledger ORDER BY sequence").all() : ledger).map(ledgerMigrationId);
   const migrationDigests = ledger.map((row) => row.digest);
   const migrationNames = ledger.map((row) => row.name);
-  assert(Number.isSafeInteger(current) && current > 0 && minimumWriter === current, "__PKT_LABEL_UPPER___DB_SCHEMA_UNSUPPORTED");
+  assert(Number.isSafeInteger(current) && current > 0 && Number.isSafeInteger(minimumWriter) && minimumWriter > 0 && minimumWriter <= current, "__PKT_LABEL_UPPER___DB_SCHEMA_UNSUPPORTED");
   assert(ledger.length === current && ledger.every((row, index) => row.sequence === index + 1), "__PKT_LABEL_UPPER___DB_LEDGER_INVALID");
   const deployment = one(database, "SELECT id,status,authority_epoch,fencing_token FROM deployments WHERE id=? AND owner_id=? AND agent_id=?", [expected.deploymentId, expected.ownerId, expected.agentId]);
   assert.equal(deployment.status, "active", "__PKT_LABEL_UPPER___DB_DEPLOYMENT_NOT_ACTIVE");

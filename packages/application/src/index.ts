@@ -8,6 +8,7 @@ export {
   type ExecutionLiveToolProgress,
 } from "./services/execution-live-feed.js";
 export * from "./services/index.js";
+export { roundProgress } from "./services/round-progress.js";
 export { type RunLogTool, runLogTool } from "./services/run-log-tool.js";
 export * from "./services/sandbox-startup-recovery.js";
 export { readThreadExecutionEnvironment } from "./services/thread-execution-environment.js";
@@ -18,3 +19,10 @@ export {
   type ThreadExecutionObservation,
   ThreadExecutionProjection,
 } from "./services/thread-execution-projection.js";
+export {
+  OWN_COMPUTER_PLACE,
+  OWNER_MAC_PLACE,
+  type ToolPlace,
+  type ToolPlaceMark,
+  toolPlaceRecorder,
+} from "./services/tool-place.js";

@@ -17,52 +17,75 @@ public final class HandoverSheetModel {
     public var request = ""
     public private(set) var phase: HandoverSheetPhase
     public let entry: HandoverEntry
-    public let content: HandoverContent?
-    public let sourceApp: String?
+    public let contents: [HandoverContent]
+    public let count: Int
+    public let limit: Int?
+    let phrases: [String]
 
     @ObservationIgnored private let desk: HandoverDesk?
     @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored private let locale: AnswerLocale
     @ObservationIgnored public var closeDelay: Duration = HandoverSheetPhase.closeDelay
     @ObservationIgnored public var onClose: () -> Void = {}
     @ObservationIgnored public var onOpen: (URL) -> Void = { _ in }
 
     public init(
         entry: HandoverEntry,
-        content: HandoverContent?,
-        sourceApp: String?,
+        contents: [HandoverContent],
+        count: Int,
+        limit: Int?,
         desk: HandoverDesk?,
-        now: @escaping () -> Date = Date.init,
-        locale: AnswerLocale = AnswerLocale.matching(preferredLanguages: Locale.preferredLanguages)
+        now: @escaping () -> Date = Date.init
     ) {
         self.entry = entry
-        self.content = content
-        self.sourceApp = sourceApp
+        self.contents = contents
+        self.count = count
+        self.limit = limit
         self.desk = desk
+        self.phrases = desk?.phrases(for: contents) ?? []
         self.now = now
-        self.locale = locale
         if desk == nil { phase = .unpaired }
-        else if content == nil { phase = .unreadable }
+        else if contents.isEmpty { phase = .unreadable }
         else { phase = .editing }
     }
 
-    init(demo entry: HandoverEntry, content: HandoverContent?, request: String, phase: HandoverSheetPhase) {
+    init(demo entry: HandoverEntry, contents: [HandoverContent], count: Int? = nil, limit: Int? = nil, phrases: [String] = [], request: String, phase: HandoverSheetPhase) {
         self.entry = entry
-        self.content = content
-        self.sourceApp = nil
+        self.contents = contents
+        self.count = count ?? contents.count
+        self.limit = limit
         self.desk = nil
+        self.phrases = phrases
         self.now = Date.init
-        self.locale = .chinese
         self.request = request
         self.phase = phase
     }
 
+    public var tooMany: Bool {
+        limit.map { count > $0 } ?? false
+    }
+
+    public var canSend: Bool {
+        phase == .editing && !tooMany
+    }
+
+    var offeredPhrases: [String] {
+        phase == .editing && request.allSatisfy(\.isWhitespace) ? phrases : []
+    }
+
+    func reuse(_ phrase: String) {
+        request = phrase
+    }
+
     public func submit() {
-        guard phase == .editing, let desk, let content else { return }
+        guard canSend, let desk else { return }
         phase = .sending
-        let handover = Handover(entry: entry, content: content, request: request, sourceApp: sourceApp, createdAt: now(), answerLocale: locale)
+        let handover = Handover(entry: entry, contents: contents, request: request, createdAt: now())
         Task {
             let outcome = await desk.hand(handover)
+            if outcome == .delivered {
+                onClose()
+                return
+            }
             phase = .finished(outcome)
             if phase.closesItself {
                 try? await Task.sleep(for: closeDelay)
@@ -75,58 +98,9 @@ public final class HandoverSheetModel {
         if let url = phase.followUpURL(entry) { onOpen(url) } else { onClose() }
     }
 
-    var cardTitle: String {
-        switch content {
-        case let .page(url, title, _), let .link(url, title):
-            return title.flatMap { $0.isEmpty ? nil : $0 } ?? URL(string: url)?.host ?? url
-        case let .text(text):
-            return text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
-        case let .image(_, _, name):
-            return name ?? L.text("sheet.image")
-        case nil:
-            return ""
-        }
-    }
-
-    var cardSubtitle: String? {
-        switch content {
-        case .page:
-            return content?.pageSubtitle(fullText: L.text("sheet.fullPage"), outcome: phase.outcome, paired: phase != .unpaired)
-        case .link:
-            return content?.host
-        case .text:
-            return sourceApp ?? L.text("sheet.text")
-        case .image:
-            return sourceApp ?? L.text("sheet.image")
-        case nil:
-            return nil
-        }
-    }
-
-    var cardIcon: IconName {
-        switch content {
-        case .image: .photo
-        case .text: .fileText
-        default: .world
-        }
-    }
-
-    var note: String {
-        switch content {
-        case .page, .link: L.text("sheet.note.page")
-        default: L.text("sheet.note.other")
-        }
-    }
-
-    var outcomeLine: String? { phase.line }
-
-    var followUpTitle: String? { phase.followUpTitle }
-
-    var isDone: Bool { phase.isDone }
-
-    var sentRequest: String? {
-        let trimmed = request.trimmingCharacters(in: .whitespacesAndNewlines)
-        return isDone && !trimmed.isEmpty ? trimmed : nil
+    var line: String? {
+        if tooMany, let limit { return L.format("sheet.tooMany", limit, count) }
+        return phase.line
     }
 }
 
@@ -140,7 +114,7 @@ extension HandoverSheetPhase {
         case .unreadable: return L.text("outcome.unreadable")
         case let .finished(outcome):
             switch outcome {
-            case let .delivered(answered): return L.text(answered ? "outcome.answered" : "outcome.delivered")
+            case .delivered: return nil
             case .queued: return L.text("outcome.queued")
             case let .entryOff(entry): return L.text(entry == .share ? "outcome.off.share" : "outcome.off.safari")
             case .deviceRemoved: return L.text("outcome.removed")
@@ -176,11 +150,6 @@ extension HandoverSheetPhase {
         if case .finished(.delivered) = self { return true }
         return false
     }
-
-    var outcome: HandoverOutcome? {
-        if case let .finished(outcome) = self { return outcome }
-        return nil
-    }
 }
 
 public struct HandoverSheet: View {
@@ -192,58 +161,185 @@ public struct HandoverSheet: View {
     }
 
     public var body: some View {
-        VStack(spacing: DesignTokens.Handover.sheetGap) {
-            header
-            if model.content != nil {
-                card
-                if model.phase == .editing || model.phase == .sending {
-                    field
-                } else if let sent = model.sentRequest {
-                    Text(sent)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Handover.sheetGap) {
+                    if let line = model.line {
+                        Text(line)
+                            .hmType(DesignTokens.TypeScale.body)
+                            .foregroundStyle(Color.hmMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("handover.line")
+                    }
+                    if let title = model.phase.followUpTitle {
+                        Button(title, action: model.followUp)
+                            .prominentButton()
+                    }
+                    if !model.contents.isEmpty {
+                        HandoverPreview(contents: model.contents)
+                        TextField(text: $model.request, prompt: Text(L.text("compose.placeholder")), axis: .vertical) {
+                            Text(L.text("compose.placeholder"))
+                        }
                         .hmType(DesignTokens.TypeScale.bubble)
-                        .foregroundStyle(Color.hmMuted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(EdgeInsets(top: DesignTokens.Handover.fieldPaddingVertical, leading: DesignTokens.Handover.fieldPaddingHorizontal, bottom: DesignTokens.Handover.fieldPaddingVertical, trailing: DesignTokens.Handover.fieldPaddingHorizontal))
-                        .background(Color.hmFill, in: RoundedRectangle(cornerRadius: DesignTokens.Handover.fieldRadius, style: .continuous))
-                        .accessibilityIdentifier("handover.sent")
+                        .lineLimit(1...8)
+                        .focused($typing)
+                        .disabled(model.phase != .editing)
+                        .accessibilityIdentifier("handover.request")
+                        if !model.offeredPhrases.isEmpty {
+                            HandoverPhraseRow(phrases: model.offeredPhrases, reuse: model.reuse)
+                        }
+                    }
                 }
-                Text(model.note)
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, DesignTokens.Handover.noteInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(EdgeInsets(top: DesignTokens.Size.sheetPaddingTop, leading: DesignTokens.Size.sheetPaddingHorizontal, bottom: DesignTokens.Size.sheetPaddingBottom, trailing: DesignTokens.Size.sheetPaddingHorizontal))
             }
-            footer
+            .scrollDismissesKeyboard(.never)
+            .navigationTitle(L.text("compose.title"))
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .cancel, action: model.onClose) {
+                        Label(L.text("compose.cancel"), systemImage: "xmark")
+                    }
+                    .accessibilityIdentifier("handover.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if model.phase == .sending {
+                        ProgressView()
+                            .accessibilityLabel(Text(L.text("compose.sending")))
+                            .accessibilityIdentifier("handover.sending")
+                    } else {
+                        Button(role: .confirm, action: model.submit) {
+                            Label(L.text("compose.send"), systemImage: "arrow.up")
+                        }
+                        .disabled(!model.canSend)
+                        .accessibilityIdentifier("handover.send")
+                    }
+                }
+            }
         }
-        .padding(EdgeInsets(top: DesignTokens.Size.sheetPaddingTop, leading: DesignTokens.Size.sheetPaddingHorizontal, bottom: DesignTokens.Size.sheetPaddingBottom, trailing: DesignTokens.Size.sheetPaddingHorizontal))
-        .background(Color.hmBackground, in: UnevenRoundedRectangle(topLeadingRadius: DesignTokens.Radius.sheetTop, topTrailingRadius: DesignTokens.Radius.sheetTop, style: .continuous))
+        .task {
+            if model.phase == .editing { typing = true }
+        }
+    }
+}
+
+struct HandoverPhraseRow: View {
+    let phrases: [String]
+    let reuse: @MainActor (String) -> Void
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Handover.previewGap) {
+            Text(L.text("compose.said"))
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(Color.hmMuted)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("handover.said")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: DesignTokens.Handover.previewGap) {
+                    ForEach(phrases, id: \.self) { phrase in
+                        NoWiderThan(width: width) {
+                            Button { reuse(phrase) } label: {
+                                Text(phrase)
+                                    .hmType(DesignTokens.TypeScale.body)
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.large)
+                            .tint(Color.hmText)
+                            .accessibilityIdentifier("handover.phrase")
+                        }
+                    }
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        }
+    }
+}
+
+struct NoWiderThan: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let natural = view.sizeThatFits(.unspecified)
+        guard width > 0, natural.width > width else { return natural }
+        return view.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 
-    private var header: some View {
-        ZStack {
-            Text(L.text("sheet.title"))
-                .hmType(DesignTokens.TypeScale.sheetTitle)
-                .foregroundStyle(Color.hmText)
-            HStack {
-                SystemCloseButton(action: model.onClose)
-                    .buttonStyle(.glass)
-                Spacer()
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+struct HandoverPreview: View {
+    let contents: [HandoverContent]
+
+    var body: some View {
+        if contents.count == 1, let only = contents.first, case .image = only {
+            HandoverPicture(content: only, height: DesignTokens.Handover.previewHeight)
+        } else if contents.allSatisfy({ if case .image = $0 { true } else { false } }) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: DesignTokens.Handover.previewGap) {
+                    ForEach(Array(contents.enumerated()), id: \.offset) { _, content in
+                        HandoverPicture(content: content, height: DesignTokens.Handover.previewStripHeight)
+                    }
+                }
+            }
+        } else {
+            ForEach(Array(contents.enumerated()), id: \.offset) { _, content in
+                HandoverCard(content: content)
             }
         }
     }
+}
 
-    private var card: some View {
+struct HandoverPicture: View {
+    let content: HandoverContent
+    let height: CGFloat
+
+    var body: some View {
+        if case let .image(data, _, _) = content, let image = Self.image(data) {
+            image
+                .resizable()
+                .scaledToFit()
+                .frame(maxHeight: height)
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Handover.previewRadius, style: .continuous))
+                .accessibilityLabel(Text(L.text("sheet.image")))
+                .accessibilityIdentifier("handover.picture")
+        } else {
+            HandoverCard(content: content)
+        }
+    }
+
+    static func image(_ data: Data) -> Image? {
+        #if canImport(UIKit)
+        UIImage(data: data).map(Image.init(uiImage:))
+        #elseif canImport(AppKit)
+        NSImage(data: data).map(Image.init(nsImage:))
+        #else
+        nil
+        #endif
+    }
+}
+
+struct HandoverCard: View {
+    let content: HandoverContent
+
+    var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap - 2) {
-            Icon(model.cardIcon, size: DesignTokens.IconSize.listRow)
+            Icon(icon, size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmMuted)
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.cardTitle)
+                Text(title)
                     .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                if let subtitle = model.cardSubtitle {
+                    .lineLimit(2)
+                if let subtitle {
                     Text(subtitle)
                         .hmType(DesignTokens.TypeScale.caption)
                         .foregroundStyle(Color.hmMuted)
@@ -253,66 +349,33 @@ public struct HandoverSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .himawariCard(padding: EdgeInsets(top: DesignTokens.Handover.cardPaddingVertical, leading: DesignTokens.Handover.cardPaddingHorizontal, bottom: DesignTokens.Handover.cardPaddingVertical, trailing: DesignTokens.Handover.cardPaddingHorizontal))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("handover.card")
     }
 
-    private var field: some View {
-        TextField(text: $model.request, prompt: Text(L.text("sheet.placeholder")).foregroundStyle(Color.hmMuted), axis: .vertical) {
-            Text(L.text("sheet.placeholder"))
-        }
-        .hmType(DesignTokens.TypeScale.bubble)
-        .foregroundStyle(Color.hmText)
-        .lineLimit(3...8)
-        .accessibilityIdentifier("handover.request")
-        .focused($typing)
-        .disabled(model.phase != .editing)
-        .padding(EdgeInsets(top: DesignTokens.Handover.fieldPaddingVertical, leading: DesignTokens.Handover.fieldPaddingHorizontal, bottom: DesignTokens.Handover.fieldPaddingVertical, trailing: DesignTokens.Handover.fieldPaddingHorizontal))
-        .frame(minHeight: DesignTokens.Handover.fieldMinHeight, alignment: .topLeading)
-        .background(Color.hmFill, in: RoundedRectangle(cornerRadius: DesignTokens.Handover.fieldRadius, style: .continuous))
-    }
-
-    @ViewBuilder
-    private var footer: some View {
-        switch model.phase {
-        case .editing, .sending:
-            Button(action: model.submit) {
-                Text(L.text(model.phase == .sending ? "sheet.sending" : "sheet.send"))
-            }
-            .prominentButton()
-            .controlSize(.large)
-            .buttonSizing(.flexible)
-            .disabled(model.phase == .sending)
-        default:
-            VStack(spacing: DesignTokens.Handover.outcomeGap) {
-                HStack(spacing: DesignTokens.Size.composerGap + 2) {
-                    if model.isDone {
-                        Icon(.check, size: DesignTokens.Handover.doneIcon).foregroundStyle(Color.hmText)
-                    }
-                    Text(model.outcomeLine ?? "")
-                        .hmType(DesignTokens.TypeScale.body)
-                        .foregroundStyle(Color.hmText)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.pillBig)
-                if let title = model.followUpTitle {
-                    Button(action: model.followUp) { Text(title) }
-                        .prominentButton()
-                        .controlSize(.large)
-                        .buttonSizing(.flexible)
-                }
-            }
+    private var title: String {
+        switch content {
+        case let .page(url, title, _), let .link(url, title):
+            return title.flatMap { $0.isEmpty ? nil : $0 } ?? URL(string: url)?.host ?? url
+        case let .text(text):
+            return text
+        case let .image(_, _, name):
+            return name ?? L.text("sheet.image")
         }
     }
-}
 
-struct HandoverSheetScene: View {
-    let model: HandoverSheetModel
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            HandoverSheet(model: model)
+    private var subtitle: String? {
+        switch content {
+        case let .page(url, _, _), let .link(url, _): url
+        case .text, .image: nil
         }
-        .ignoresSafeArea(.container, edges: .bottom)
+    }
+
+    private var icon: IconName {
+        switch content {
+        case .image: .photo
+        case .text: .fileText
+        default: .world
+        }
     }
 }

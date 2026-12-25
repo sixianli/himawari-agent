@@ -1,97 +1,22 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createConnection } from "node:net";
+import { browserAt, pause, refOf, TEST_OWNER } from "./browser-walk/browser-at.mjs";
 
-const [planPath] = process.argv.slice(2);
-const plan = JSON.parse(readFileSync(planPath, "utf8"));
-const { socketPath, ownerId, docker, browser, sites } = plan;
-const session = randomBytes(16).toString("hex");
-const STEP_MS = browser.navigationTimeoutMs * 2 + browser.actionTimeoutMs * 4;
-const LIVE_WAIT_MS = browser.navigationTimeoutMs;
+const [limitsPath, sitesPath, socketPath, docker] = process.argv.slice(2);
+const sites = JSON.parse(readFileSync(sitesPath, "utf8"));
+const { exec, step, watchOnceOpen } = browserAt({
+  socketPath,
+  ownerId: TEST_OWNER,
+  browser: JSON.parse(readFileSync(limitsPath, "utf8")),
+  session: randomBytes(16).toString("hex"),
+});
 const STOP_AFTER_MS = 2_000;
+const FINGER_MOVES = 15;
+const FINGER_MOVE_MS = 16;
+const FINGER_RESTS_MS = 500;
+const FINGER_PUSHES = 3;
 const PICTURE_LINE = 6_000;
-
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function exec(request, { stopAfterMs } = {}) {
-  const started = Date.now();
-  return new Promise((resolve, reject) => {
-    const socket = createConnection(socketPath);
-    const chunks = [];
-    const finish = (answer) => {
-      clearTimeout(timer);
-      socket.destroy();
-      resolve({ ...answer, ms: Date.now() - started });
-    };
-    const timer = setTimeout(
-      () => finish(stopAfterMs ? { stopped: true } : { failure: "NO_ANSWER" }),
-      stopAfterMs ?? STEP_MS + 30_000,
-    );
-    socket.once("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    socket.on("data", (chunk) => {
-      chunks.push(chunk);
-      if (!chunk.includes(10)) return;
-      const reply = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      if (!reply.ok) return finish({ failure: reply.error.code, detail: reply.error.detail });
-      const text = Buffer.from(reply.result.stdout, "base64").toString("utf8");
-      try {
-        const answer = JSON.parse(text);
-        finish(
-          answer.ok ? answer : { failure: answer.error.code, detail: answer.error.detail ?? null },
-        );
-      } catch {
-        finish({ failure: "UNREADABLE" });
-      }
-    });
-    socket.once("connect", () =>
-      socket.write(
-        `${JSON.stringify({
-          method: "exec",
-          params: {
-            ownerId,
-            argv: ["himawari-browser"],
-            stdin: Buffer.from(
-              JSON.stringify({
-                profile: "public",
-                session,
-                timeoutMs: STEP_MS,
-                navigationTimeoutMs: browser.navigationTimeoutMs,
-                actionTimeoutMs: browser.actionTimeoutMs,
-                settleMs: browser.settleMs,
-                maxTextChars: browser.maxTextChars,
-                maxDownloadBytes: browser.maxOutputBytes,
-                stepImageQuality: browser.stepImageQuality,
-                ...request,
-              }),
-            ).toString("base64"),
-            allowedDomains: ["*"],
-            computer: "browser",
-            deadlineAt: new Date(Date.now() + STEP_MS).toISOString(),
-            maxOutputBytes: browser.maxOutputBytes,
-          },
-        })}\n`,
-      ),
-    );
-  });
-}
-
-async function step(request) {
-  const answer = await exec(request);
-  if (answer.failure)
-    throw new Error(`${request.action} ${answer.failure} ${String(answer.detail ?? "")}`.trim());
-  if (answer.unfinished) throw new Error(`${request.action} unfinished ${answer.unfinished}`);
-  return answer;
-}
-
-function refOf(answer, pattern) {
-  for (const match of String(answer.text ?? "").matchAll(/\[((?:f\d+)?e\d+) ([a-z]+) "([^"]*)"/gu))
-    if (new RegExp(pattern, "iu").test(`${match[2]} ${match[3]}`)) return match[1];
-  throw new Error(`page ${answer.page?.url} has no ${pattern}`);
-}
 
 function expectPage(answer, { url, text }) {
   if (url && !new RegExp(url, "iu").test(answer.page?.url ?? ""))
@@ -99,80 +24,6 @@ function expectPage(answer, { url, text }) {
   if (text && !new RegExp(text, "iu").test(answer.text ?? ""))
     throw new Error(`page ${answer.page?.url} does not say ${text}`);
   return answer;
-}
-
-function watch() {
-  const socket = createConnection(socketPath);
-  const view = { ready: false, frames: 0, url: null, ended: null, control: null, spot: null };
-  const changed = new Set();
-  let buffer = "";
-  socket.on("error", () => undefined);
-  socket.on("close", () => {
-    view.ended ??= "closed";
-    for (const look of changed) look();
-  });
-  socket.on("data", (chunk) => {
-    buffer += chunk.toString("utf8");
-    for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
-      const message = JSON.parse(buffer.slice(0, end));
-      buffer = buffer.slice(end + 1);
-      if (message.type === "ready") view.ready = true;
-      if (message.type === "end") view.ended = message.reason;
-      if (message.type === "control") view.control = message.mode;
-      if (message.type === "spot") view.spot = message.box;
-      if (message.type === "frame") {
-        view.frames += 1;
-        view.url = message.url ?? null;
-        socket.write(`${JSON.stringify({ type: "ack" })}\n`);
-      }
-      for (const look of changed) look();
-    }
-  });
-  socket.once("connect", () =>
-    socket.write(
-      `${JSON.stringify({ method: "live", params: { ownerId, profile: "public", session, maxWidth: 390, maxHeight: 844, quality: browser.stepImageQuality, controlLimitMs: 600_000, controlWarnMs: 60_000 } })}\n`,
-    ),
-  );
-  return {
-    view,
-    send: (message) => socket.write(`${JSON.stringify(message)}\n`),
-    drop: () => socket.destroy(),
-    until(what, check) {
-      return new Promise((resolve, reject) => {
-        const done = (settle, value) => {
-          clearTimeout(timer);
-          changed.delete(look);
-          settle(value);
-        };
-        const look = () => {
-          if (check(view)) done(resolve);
-          else if (view.ended !== null)
-            done(reject, new Error(`live view ended ${view.ended} before ${what}`));
-        };
-        const timer = setTimeout(
-          () => done(reject, new Error(`live view never showed ${what}: ${JSON.stringify(view)}`)),
-          LIVE_WAIT_MS,
-        );
-        changed.add(look);
-        look();
-      });
-    },
-  };
-}
-
-async function watchOnceOpen() {
-  const deadline = Date.now() + LIVE_WAIT_MS;
-  for (;;) {
-    const live = watch();
-    try {
-      await live.until("a picture", (view) => view.ready && view.frames > 0);
-      return live;
-    } catch (error) {
-      live.drop();
-      if (Date.now() > deadline) throw error;
-      await pause(500);
-    }
-  }
 }
 
 function run(program, args) {
@@ -183,7 +34,7 @@ function run(program, args) {
 
 async function putBrowserToSleep() {
   const owner = createHash("sha256")
-    .update(`himawari-computer:${ownerId}`)
+    .update(`himawari-computer:${TEST_OWNER}`)
     .digest("hex")
     .slice(0, 24);
   const label = `label=io.himawari.computer=${owner}-browser`;
@@ -192,6 +43,44 @@ async function putBrowserToSleep() {
   if (containers.length !== 1)
     throw new Error(`the test user has ${containers.length} running browsers`);
   await run(docker, ["stop", "--time", "10", containers[0]]);
+}
+
+async function byHand(ref, act) {
+  const live = await watchOnceOpen();
+  try {
+    live.send({ type: "control", mode: "takeover", asks: true, ...(ref ? { spot: ref } : {}) });
+    await live.until("the takeover", (view) => view.control === "takeover" && (!ref || view.spot));
+    await act(live, live.view.spot);
+    await pause(FINGER_RESTS_MS);
+    live.send({ type: "control", mode: "view" });
+    await live.until("the browser handed back", (view) => view.control === "view");
+  } finally {
+    live.drop();
+  }
+  return step({ action: "read" });
+}
+
+const middleOf = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
+
+async function drag(live, from, to) {
+  live.send({ type: "press", phase: "down", ...from });
+  for (let move = 1; move <= FINGER_MOVES; move += 1) {
+    await pause(FINGER_MOVE_MS);
+    const share = move / FINGER_MOVES;
+    live.send({
+      type: "press",
+      phase: "move",
+      x: from.x + (to.x - from.x) * share,
+      y: from.y + (to.y - from.y) * share,
+    });
+  }
+  live.send({ type: "press", phase: "up", ...to });
+}
+
+function numberIn(answer, pattern) {
+  const found = new RegExp(pattern, "u").exec(answer.text ?? "");
+  if (!found) throw new Error(`page ${answer.page?.url} shows no ${pattern}`);
+  return Number(found[1]);
 }
 
 const errands = {
@@ -252,10 +141,10 @@ const errands = {
   },
   async look_up_a_train() {
     let last = await step({ action: "open", url: sites.train.url });
-    for (const [at, [field, text]] of sites.train.fields.entries())
+    for (const [at, [field, text, which]] of sites.train.fields.entries())
       last = await step({
         action: "type",
-        ref: refOf(last, field),
+        ref: refOf(last, field, which),
         text,
         submit: at === sites.train.fields.length - 1,
       });
@@ -289,6 +178,37 @@ const errands = {
       live.drop();
     }
     return expectPage(await step({ action: "read" }), sites.signIn.done);
+  },
+  async drag_a_small_slider_by_hand() {
+    const { url, handle, value, across, least } = sites.slider;
+    const page = await step({ action: "open", url });
+    const before = numberIn(page, value);
+    const after = await byHand(refOf(page, handle), (live, spot) => {
+      const from = middleOf(spot);
+      return drag(live, from, { ...from, x: from.x + across });
+    });
+    const moved = numberIn(after, value) - before;
+    if (moved < least) throw new Error(`the slider moved ${moved}, expected at least ${least}`);
+    return after;
+  },
+  async tick_a_small_box_by_hand() {
+    const page = await step({ action: "open", url: sites.tick.url });
+    const after = await byHand(refOf(page, sites.tick.box), async (live, spot) =>
+      live.send({ type: "tap", ...middleOf(spot) }),
+    );
+    return expectPage(after, { text: sites.tick.ticked });
+  },
+  async push_a_long_page_up_by_hand() {
+    const page = await step({ action: "open", url: sites.long.url });
+    const after = await byHand(null, async (live) => {
+      for (let push = 0; push < FINGER_PUSHES; push += 1) {
+        await drag(live, { x: 0.5, y: 0.8 }, { x: 0.5, y: 0.2 });
+        await pause(FINGER_RESTS_MS);
+      }
+    });
+    if (after.text.length <= page.text.length)
+      throw new Error("pushing the page up brought nothing more to read");
+    return after;
   },
   async stop_a_stuck_page_then_open_another() {
     const stopped = await exec(

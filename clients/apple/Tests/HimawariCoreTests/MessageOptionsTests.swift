@@ -35,7 +35,6 @@ import Testing
         """)
         let options = try #require(message.options)
         #expect(options.items.map(\.launch) == ["connect_gmail", nil, nil])
-        #expect(options.choiceKey(threadId: "t", messageId: "m1", item: options.items[0]) == nil)
     }
 
     @Test func anActionOptionNeedsFaceIDOnlyWhenTheServerSaysSoAndOlderServersStaySafe() throws {
@@ -83,7 +82,7 @@ import Testing
         #expect(throws: DecodingError.self) { try decode(#"{"messageId":"m1","options":{"setId":"s1","items":[]}}"#) }
     }
 
-    @Test func anActionOptionKeepsOneKeySoARetryRunsItOnce() throws {
+    @Test func everyOptionKeepsOneKeySoTappingAgainAfterALostAnswerSendsItOnce() throws {
         let message = try decode("""
         {\(base),"options":{"setId":"s1","items":[
           {"optionId":"o1","label":"回复 田中：周四 15:00 可以","reason":null,"action":{"tool":"mail.reply","summary":"给田中回邮件"},"state":"open"},
@@ -91,11 +90,13 @@ import Testing
           {"optionId":"dismiss","label":"不用了","reason":null,"action":null,"state":"open"}]}}
         """)
         let options = try #require(message.options)
-        let first = try #require(options.choiceKey(threadId: "t1", messageId: "m1", item: options.items[0]))
+        let first = options.choiceKey(threadId: "t1", messageId: "m1", item: options.items[0])
         #expect(options.choiceKey(threadId: "t1", messageId: "m1", item: options.items[0]) == first)
         #expect(options.choiceKey(threadId: "t1", messageId: "m1", item: options.items[1]) != first)
         #expect(options.choiceKey(threadId: "t2", messageId: "m1", item: options.items[0]) != first)
-        #expect(options.choiceKey(threadId: "t1", messageId: "m1", item: options.items[2]) == nil)
+        let plain = options.choiceKey(threadId: "t1", messageId: "m1", item: options.items[2])
+        #expect(options.choiceKey(threadId: "t1", messageId: "m1", item: options.items[2]) == plain)
+        #expect(plain != first)
         #expect(first.count <= 128)
         #expect(first.range(of: #"^[A-Za-z0-9][A-Za-z0-9._:-]*$"#, options: .regularExpression) != nil)
     }

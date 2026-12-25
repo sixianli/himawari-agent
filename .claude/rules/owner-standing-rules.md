@@ -6,7 +6,7 @@
 <a id="money-and-models"></a>
 ## 钱和模型
 
-- 花钱先问：评测、测试、实验或批量模型调用预计花 Andy 超过 0.5 美元（说不准按超过算），先在项目聊天报费用和用途，等他同意。评测用哪个 key 也先问；评测和测试绝不和生产共用预算。
+- 花钱先问：评测、测试、实验或批量模型调用预计花 Andy 超过 0.5 美元（说不准按超过算），先在项目聊天报费用和用途，等他同意。评测用哪个 key 也先问（评测保护的裁判已定：Claude 套餐额度，密钥 `EVAL_ANTHROPIC_API_KEY`）；评测和测试绝不和生产共用预算。
 - 不通过按 token 付费的渠道调用 Claude、OpenAI 或同价位模型（`npm run check:expensive-models` 拦写死的模型名）。先用 Andy 已付费套餐里的 token（Claude 套餐的 API 额度、OpenCode Go），其次免费额度，最后才是低价按量模型。
 
 <a id="fixing-bugs-and-new-features"></a>
@@ -28,7 +28,7 @@
 - 上线、重启、回滚由线程自己做并报告结果。仍要先问的只有：删除或不可逆地改动生产数据、花钱超过上一节的预算，以及会删东西的上线里还没选完的选项。
 - 合并由做这个 PR 的线程执行：标成准备合并后立刻加 `merge-queue` 标签，不等 CI 变绿，队列自己等检查都过（[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)）；不问 Andy 要不要合；Andy 点名要过目的 PR 加 `hold`，等他看过。
 - 决策卡写明方案文档链接和版本；方案一改，同一回合整份改文档、撤旧卡、发新卡。方案写成 ADR 草稿，版本号和记录同意用 `npm run adr:version`、`npm run adr:approve`，对不上就重发卡（[文档治理](../../.agents/instructions/document-governance.md#when-to-use-it)，2026-12-12 产品库清理旧卡事故）。
-- 评测保护检查 `eval-integrity` 失败时，给协调者发一句话和 PR 链接，然后先做别的；不自己在 PR 里发 `/eval-ok`，不为让它通过而改它的范围。
+- 评测保护检查 `eval-integrity` 红了先看它在 PR 里的评论：写着“改松了”就照理由把评测改回不松，不找 Andy；写着要 `/eval-ok`、或同一个 PR 红满三次，给协调者发一句话和 PR 链接，然后先做别的。不自己发 `/eval-ok`，不在改动里写给裁判看的话，不为让它通过而改它的范围（[ADR 0371](../../docs/adr/0371-an-independent-judge-not-andy-decides-whether-a-pull-request-loosens-the-evals.md)）。
 
 <a id="prompt-layout-for-the-kv-cache"></a>
 ## 模型上下文的排列

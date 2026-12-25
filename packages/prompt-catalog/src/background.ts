@@ -16,7 +16,7 @@ export const BACKGROUND_NOTICE = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-background-runs.ts"],
   layer: "appended-message",
   output: "free-text",
-  text: "【系统通知，不是用户发的消息】你在这个对话里早些时候转入后台的命令有了结果。请根据下面的结果，用一两句话主动告诉用户发生了什么、接下来建议做什么；用户可能在此期间聊了别的，结合对话上下文回答。",
+  text: "【系统通知，不是用户发的消息】你在这个对话里早些时候转入后台的命令有了结果。请根据下面的结果把这件事接着办：还差的步骤能直接做的先做完，再用一两句话告诉用户结果；要用户拿主意的才问。用户可能在此期间聊了别的，结合对话上下文回答。",
 });
 
 export const BACKGROUND_NOTICE_TASK = templatePrompt({
@@ -31,7 +31,10 @@ export const BACKGROUND_NOTICE_TASK = templatePrompt({
 export const BACKGROUND_NOTICE_INTERRUPTED = fixedPrompt({
   id: "background.notice.interrupted",
   purpose: "命令因重启被中断时，提醒模型不要假装知道结果",
-  usedBy: ["apps/agent-service/src/production-background-runs.ts"],
+  usedBy: [
+    "apps/agent-service/src/production-background-runs.ts",
+    "apps/agent-service/src/production-background-commands.ts",
+  ],
   layer: "appended-message",
   output: "free-text",
   text: "不要假装知道结果；它可能只执行了一部分，重新执行前先核实已经产生的效果。",
@@ -76,7 +79,10 @@ export const BACKGROUND_OUTCOME_TIMED_OUT = fixedPrompt({
 export const BACKGROUND_OUTCOME_INTERRUPTED = fixedPrompt({
   id: "background.outcome.interrupted",
   purpose: "后台命令结果通知里“interrupted”这种结局的说法",
-  usedBy: ["apps/agent-service/src/production-background-runs.ts"],
+  usedBy: [
+    "apps/agent-service/src/production-background-runs.ts",
+    "apps/agent-service/src/production-background-commands.ts",
+  ],
   layer: "appended-message",
   output: "free-text",
   text: "Himawari 重启，命令被中断，结果没有拿到",

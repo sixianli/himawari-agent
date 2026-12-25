@@ -25,7 +25,7 @@ struct BrowserSignInSheet: View {
 
     var body: some View {
         SettingsPage(systemBar: false) {
-            SheetHeader(title: M.browserSignInTitle(signIn.host), leading: .close, action: close)
+            SheetHeader(title: M.browserSignInTitle(signIn.host), action: close)
             VaultNote(M.browserSignInPrivacy)
             SettingsGroup(label: nil) {
                 if signIn.fields.contains(.username) {
@@ -110,11 +110,13 @@ extension M {
     static func browserSignInRefused(_ code: String) -> String {
         switch code {
         case "VAULT_PAGE_CHANGED":
-            text("页面变了，没有填。关掉这里点“我来”自己登录。", ja: "ページが変わったので入力していません。閉じて「代わる」から自分でログインしてください。", en: "The page changed, so nothing was filled. Close this and tap “I'll do it” to sign in yourself.")
+            text("页面变了，没有填。关掉这里点“我来操作”自己登录。", ja: "ページが変わったので入力していません。閉じて「自分で操作」から自分でログインしてください。", en: "The page changed, so nothing was filled. Close this and tap “Take over” to sign in yourself.")
+        case "BROWSER_SIGN_IN_FORM_CHANGED":
+            text("登录页和当时不一样了，没有填。关掉这里点“我来操作”自己登录。", ja: "ログインページが前と変わっているので入力していません。閉じて「自分で操作」からログインしてください。", en: "The sign-in page is different now, so nothing was filled. Close this and tap “Take over” to sign in yourself.")
         case "BROWSER_SIGN_IN_NOT_PENDING":
             text("这张卡已经不在等登录了，没有填。", ja: "このカードはもうログインを待っていないので、入力していません。", en: "This card is no longer waiting for a sign-in, so nothing was filled.")
         default:
-            text("这个页面填不进去，没有填。关掉这里点“我来”自己登录。", ja: "このページには入力できませんでした。閉じて「代わる」から自分でログインしてください。", en: "This page couldn't be filled. Close this and tap “I'll do it” to sign in yourself.")
+            text("这个页面填不进去，没有填。关掉这里点“我来操作”自己登录。", ja: "このページには入力できませんでした。閉じて「自分で操作」から自分でログインしてください。", en: "This page couldn't be filled. Close this and tap “Take over” to sign in yourself.")
         }
     }
 }

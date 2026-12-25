@@ -1,3 +1,5 @@
+import { get as httpGet, type IncomingMessage } from "node:http";
+import { connect as connectSocket, type Socket } from "node:net";
 import {
   AgentGatewayService,
   type AgentGatewayV2Port,
@@ -26,12 +28,12 @@ import type {
   ThreadSnapshot,
   TraceQuery,
 } from "@himawari-agent/gateway-contracts";
-import { get as httpGet, type IncomingMessage } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserThreadFiles } from "../src/browser-thread-files.js";
 import {
   buildHttpGatewayServer,
   HTTP_GATEWAY_ERROR_CODES,
+  type HttpGatewayClosedConnections,
   type HttpGatewayServerOptions,
   type HttpGatewaySlowRequest,
 } from "../src/http-gateway-server.js";
@@ -195,6 +197,7 @@ function createFixture(
     | "heartbeatMilliseconds"
     | "files"
     | "onSlowRequest"
+    | "onClosed"
   > = {},
 ) {
   const access = new AccessPolicy();
@@ -414,6 +417,126 @@ describe("HTTP Gateway contract and security boundary", () => {
     );
   });
 
+  it("[ADR 0351] refuses new connections at once and still answers the request in hand when the service leaves", async () => {
+    const { app } = fixture();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let arrived = () => {};
+    const inHand = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    app.get("/health/slow", async () => {
+      arrived();
+      await held;
+      return { answered: true };
+    });
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const request = (path: string) =>
+      new Promise<number>((resolve, reject) => {
+        const sent = httpGet({ host: "127.0.0.1", port: address.port, path }, (response) => {
+          response.resume();
+          response.once("end", () => resolve(response.statusCode ?? 0));
+        });
+        sent.once("error", reject);
+      });
+    const first = request("/health/slow");
+    await inHand;
+    const closed = app.close();
+    await expect
+      .poll(() => request("/health/ready").catch((error: NodeJS.ErrnoException) => error.code), {
+        timeout: 1_000,
+        interval: 5,
+      })
+      .toBe("ECONNREFUSED");
+    answer();
+    expect(await first).toBe(200);
+    await closed;
+  });
+
+  it("[I-261223-a0mi] cuts a connection that nobody ends, whatever protocol it was upgraded to", async () => {
+    const { app } = fixture();
+    app.server.on("upgrade", (_request, socket) => {
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: held\r\n\r\n",
+      );
+    });
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const held = await new Promise<Socket>((resolve, reject) => {
+      const sent = httpGet({
+        host: "127.0.0.1",
+        port: address.port,
+        path: "/",
+        headers: { connection: "Upgrade", upgrade: "held" },
+      });
+      sent.once("upgrade", (_response, socket) => resolve(socket));
+      sent.once("error", reject);
+    });
+    const cut = new Promise<void>((resolve) => held.once("close", () => resolve()));
+    held.on("error", () => undefined);
+    await app.close();
+    await cut;
+  });
+
+  it("[I-261223-a0mi] waits only for requests it still has to answer, not for connections that merely stay open", async () => {
+    const reports: HttpGatewayClosedConnections[] = [];
+    const { app } = createFixture(undefined, undefined, {
+      onClosed: (closed) => reports.push(closed),
+    });
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    app.get("/health/half-sent", (_request, reply) => {
+      reply.hijack();
+      reply.raw.writeHead(200, { "content-length": "4", connection: "keep-alive" });
+      reply.raw.write("ha");
+      void held.then(() => reply.raw.end("lf"));
+    });
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const open = async () => {
+      const socket = connectSocket(address.port, "127.0.0.1");
+      await new Promise<void>((resolve, reject) => {
+        socket.once("connect", () => resolve());
+        socket.once("error", reject);
+      });
+      return socket;
+    };
+    const neverUsed = await open();
+    neverUsed.resume();
+    const halfAnswered = await open();
+    let received = "";
+    halfAnswered.setEncoding("utf8");
+    halfAnswered.on("data", (chunk: string) => {
+      received += chunk;
+    });
+    halfAnswered.write("GET /health/half-sent HTTP/1.1\r\nhost: agent.example.test\r\n\r\n");
+    await expect.poll(() => received).toMatch(/ha$/u);
+    const closed = app.close();
+    await new Promise<void>((resolve) => neverUsed.once("close", () => resolve()));
+    expect(halfAnswered.destroyed).toBe(false);
+    answer();
+    await closed;
+    expect(reports).toEqual([
+      {
+        connections: 2,
+        requests: 1,
+        webSockets: 0,
+        chromeSockets: 0,
+        waitedMs: expect.any(Number),
+        cut: 0,
+      },
+    ]);
+    expect(received).toMatch(/half$/u);
+  });
+
   it("[FD-2] reads a delivered file's bytes, media type and name for its owner only", async () => {
     const artifacts: ThreadArtifact[] = [
       ["file-html-1", "game/index.html", "web", "text/html", 1],
@@ -448,6 +571,7 @@ describe("HTTP Gateway contract and security boundary", () => {
       get: async ({ id }) => artifacts.find((artifact) => artifact.id === id) ?? null,
       versions: async ({ path }) => artifacts.filter((artifact) => artifact.path === path),
       list: async () => ({ items: artifacts, nextCursor: null }),
+      handedBack: async () => [],
       markDeleted: async () => {
         throw new Error("unused");
       },

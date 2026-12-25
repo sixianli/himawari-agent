@@ -10,7 +10,7 @@ struct FileVersionsPage: View {
     @State private var failed = false
 
     var body: some View {
-        List {
+        GroupedPage(file.name) {
             if let versions {
                 Section {
                     ForEach(Array(versions.enumerated()), id: \.element.fileId) { index, version in
@@ -40,10 +40,6 @@ struct FileVersionsPage: View {
                 }
             }
         }
-        .navigationTitle(file.name)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text(file.name)

@@ -19,11 +19,10 @@ import {
   gatewayV2MessageSchema,
 } from "@himawari-agent/gateway-contracts";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { BrowserThreadFiles } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 import { classifiedThreadTitleReader } from "../../apps/agent-service/src/classified-thread-title.ts";
@@ -71,11 +70,74 @@ describe("[FD-1] thread artifact storage", () => {
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
+  it("[ADR-0376] finds what online computers made below the subthread that reported, once, and never a project's files", async () => {
+    const { repository } = await open();
+    const database = openQualifiedDatabase(
+      path.join(directories.at(-1) as string, "product.sqlite"),
+    );
+    database.pragma("foreign_keys = OFF");
+    const minute = (value: number) => `2026-10-28T05:${String(value).padStart(2, "0")}:00.000Z`;
+    for (const [thread, parent] of [
+      ["helper", "thread-1"],
+      ["online", "helper"],
+      ["project", "helper"],
+    ] as const)
+      database
+        .prepare(
+          `INSERT INTO subthreads (thread_id, owner_id, agent_id, parent_thread_id, matter, open_key,
+             opened_by_run_id, brief_ref, result_ref, classification, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'm', ?, 'run-1', 'brief', NULL, 'private', 'returned', ?, ?)`,
+        )
+        .run(thread, OWNER_ID, AGENT_ID, parent, thread, T0, T0);
+    for (const kind of ["online", "project"]) {
+      database
+        .prepare(
+          `INSERT INTO projects (id, owner_id, agent_id, name, kind, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(`p-${kind}`, OWNER_ID, AGENT_ID, kind, kind, T0);
+      database
+        .prepare(
+          `INSERT INTO project_lines (thread_id, owner_id, agent_id, project_id, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(kind, OWNER_ID, AGENT_ID, `p-${kind}`, T0);
+    }
+    for (const [id, subthread, run, at] of [
+      ["to-helper", "online", "run-helper", 10],
+      ["first", "helper", "run-1", 20],
+      ["second", "helper", "run-2", 40],
+    ] as const)
+      database
+        .prepare(
+          `INSERT INTO inbox_events (id, owner_id, agent_id, source_kind, source_ref, source_version,
+             external_content, from_owner, priority, subthread_id, status, run_id, created_at, updated_at)
+           VALUES (?, ?, ?, 'subthread_result', ?, '1', 0, 0, 5, ?, 'done', ?, ?, ?)`,
+        )
+        .run(id, OWNER_ID, AGENT_ID, `result:${id}`, subthread, run, minute(at), minute(at));
+    database.close();
+    const store = repository.threadArtifacts();
+    for (const [id, threadId, at] of [
+      ["early", "online", 5],
+      ["late", "online", 30],
+      ["code", "project", 5],
+      ["not-yet", "online", 50],
+    ] as const)
+      await store.register({
+        ...scope,
+        artifact: artifact(id, { threadId, path: `${id}.csv`, createdAt: minute(at) }),
+      });
+    const found = await store.handedBack({ ...scope, runIds: ["run-1", "run-2", "run-3"] });
+    expect(found.map(({ toRunId, artifact: made }) => [toRunId, made.id])).toEqual([
+      ["run-1", "early"],
+      ["run-2", "late"],
+    ]);
+  });
+
   async function open(titleRefs: Readonly<Record<string, string>> = {}) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-thread-artifacts-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

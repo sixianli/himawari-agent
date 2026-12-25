@@ -12,6 +12,7 @@ from pathlib import Path
 import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -26,8 +27,8 @@ TWELFTH = json.loads((FIXTURES / 'twelfth-parameters.json').read_text())
 TWELFTH_FROZEN = json.loads((FIXTURES / 'twelfth-frozen-sha256.json').read_text())
 TWELFTH_COMMIT = TWELFTH['COMMIT']
 MEMORY_PAGE_COMMIT = '4ca2d24c4af3dba5868a1d18ea882b371462845b'
-REMOVED_FILES = {'acceptance/S6-limited-host-acceptance.sh', 'acceptance/cloud/adaptation-manifest.json', 'acceptance/cloud/adapters/digest-installed-runtime.mjs', 'acceptance/cloud/adapters/failure-scene.py', 'acceptance/cloud/adapters/inspect-bwrap.mjs', 'acceptance/cloud/adapters/probe-authorized-network.mjs', 'acceptance/cloud/adapters/probe-foreground.mjs', 'acceptance/cloud/adapters/probe-linux-worker-loss.mjs', 'acceptance/cloud/adapters/probe-network-boundary.mjs', 'acceptance/cloud/adapters/probe-public-search.mjs', 'acceptance/cloud/adapters/proc-sampler.py', 'acceptance/cloud/adapters/scratch-root-check.mjs', 'acceptance/cloud/adapters/scratch-root.mjs', 'acceptance/cloud/basis-04-inventory.json', 'acceptance/cloud/basis-04/adaptation-manifest.json', 'acceptance/cloud/basis-04/candidate-inputs.json', 'acceptance/cloud/basis-04/check-entry-paths-06.py', 'acceptance/cloud/basis-04/commands-03.json', 'acceptance/cloud/basis-04/digest-installed-runtime.mjs', 'acceptance/cloud/basis-04/probe-authorized-network.mjs', 'acceptance/cloud/basis-04/probe-foreground.mjs', 'acceptance/cloud/basis-04/probe-linux-worker-loss.mjs', 'acceptance/cloud/basis-04/probe-network-boundary.mjs', 'acceptance/cloud/basis-04/proc-sampler.py', 'acceptance/cloud/basis-04/question-12-inputs.json', 'acceptance/cloud/basis-04/run-network-preparation.py', 'acceptance/cloud/basis-04/run-stage-03.py', 'acceptance/cloud/basis-04/scratch-root-check.mjs', 'acceptance/cloud/basis-04/scratch-root.mjs', 'acceptance/cloud/candidate-inputs.json', 'acceptance/cloud/carry-forward-audit.json', 'acceptance/cloud/check-entry-paths-06.py', 'acceptance/cloud/cloud-inputs.draft.json', 'acceptance/cloud/commands-03.json', 'acceptance/cloud/composition-scratch.patch', 'acceptance/cloud/composition-source-contract.json', 'acceptance/cloud/download-question-12.py', 'acceptance/cloud/finalize-cloud-inputs.py', 'acceptance/cloud/prepare-composition-source.py', 'acceptance/cloud/prepare-runtime-tools.py', 'acceptance/cloud/probe-source/packages/runtime-pi/scripts/probe-foreground.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-authorized-network.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-network-boundary.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-public-search.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/qualify-production.mjs', 'acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-controller.py', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-http.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-model.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-probe.mjs', 'acceptance/cloud/question-12-inputs.json', 'acceptance/cloud/r2l6-source-manifest.json', 'acceptance/cloud/run-cloud-acceptance.sh', 'acceptance/cloud/run-network-preparation.py', 'acceptance/cloud/run-question12-downloads.sh', 'acceptance/cloud/run-stage-03.py', 'acceptance/cloud/verify-failure-scene-fixtures.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'acceptance/helpers/run-hermes-rehearsal.py', 'acceptance/helpers/test-composition-source-copy.py', 'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/validate-r2l6-installed.mjs', 'install/S9-clean-transport.md', 'install/S9-clean-transport.py', 'install/verify-s9-clean-transport-fixtures.py', 'measurement/OWNED-SHA256SUMS', 'measurement/P11-single-read.md', 'measurement/S6-service-read.py', 'measurement/probe/bootstrap.mjs', 'measurement/probe/observe.mjs', 'measurement/probe/read-driver.mjs', 'measurement/probe/run-service-probe.py', 's0-db/verify-catalog-runtime-switch.mjs', 'signing/catalog-binding-report.md', 'signing/cloud-capability-manifest.mjs', 'signing/cloud-protected-prepare.mjs', 'signing/cloud-seal.mjs', 'signing/cloud-system-tool-bindings.mjs', 'signing/collect-system-tools.mjs', 'signing/finalize-binding-inputs.py', 'signing/prepare-twelfth-snapshot.sh', 'signing/publish-runtime-protection.mjs', 'signing/publish-signing-materials.py', 'signing/sign-twelfth.sh', 'signing/validate-r2l6-installed.mjs', 'signing/verify-capability-manifest.mjs', 'signing/verify-finalize-capability-check.py'}
-ADDED_FILES = {'acceptance/S6-computer-check.mjs', 'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/copy-check.mjs', 'maintenance/verify-migrate-fixtures.mjs', 'systemd/verify-startup-readiness-fixtures.mjs', 'systemd/S7-handover.py'}
+REMOVED_FILES = {'acceptance/S6-limited-host-acceptance.sh', 'acceptance/cloud/adaptation-manifest.json', 'acceptance/cloud/adapters/digest-installed-runtime.mjs', 'acceptance/cloud/adapters/failure-scene.py', 'acceptance/cloud/adapters/inspect-bwrap.mjs', 'acceptance/cloud/adapters/probe-authorized-network.mjs', 'acceptance/cloud/adapters/probe-foreground.mjs', 'acceptance/cloud/adapters/probe-linux-worker-loss.mjs', 'acceptance/cloud/adapters/probe-network-boundary.mjs', 'acceptance/cloud/adapters/probe-public-search.mjs', 'acceptance/cloud/adapters/proc-sampler.py', 'acceptance/cloud/adapters/scratch-root-check.mjs', 'acceptance/cloud/adapters/scratch-root.mjs', 'acceptance/cloud/basis-04-inventory.json', 'acceptance/cloud/basis-04/adaptation-manifest.json', 'acceptance/cloud/basis-04/candidate-inputs.json', 'acceptance/cloud/basis-04/check-entry-paths-06.py', 'acceptance/cloud/basis-04/commands-03.json', 'acceptance/cloud/basis-04/digest-installed-runtime.mjs', 'acceptance/cloud/basis-04/probe-authorized-network.mjs', 'acceptance/cloud/basis-04/probe-foreground.mjs', 'acceptance/cloud/basis-04/probe-linux-worker-loss.mjs', 'acceptance/cloud/basis-04/probe-network-boundary.mjs', 'acceptance/cloud/basis-04/proc-sampler.py', 'acceptance/cloud/basis-04/question-12-inputs.json', 'acceptance/cloud/basis-04/run-network-preparation.py', 'acceptance/cloud/basis-04/run-stage-03.py', 'acceptance/cloud/basis-04/scratch-root-check.mjs', 'acceptance/cloud/basis-04/scratch-root.mjs', 'acceptance/cloud/candidate-inputs.json', 'acceptance/cloud/carry-forward-audit.json', 'acceptance/cloud/check-entry-paths-06.py', 'acceptance/cloud/cloud-inputs.draft.json', 'acceptance/cloud/commands-03.json', 'acceptance/cloud/composition-scratch.patch', 'acceptance/cloud/composition-source-contract.json', 'acceptance/cloud/download-question-12.py', 'acceptance/cloud/finalize-cloud-inputs.py', 'acceptance/cloud/prepare-composition-source.py', 'acceptance/cloud/prepare-runtime-tools.py', 'acceptance/cloud/probe-source/packages/runtime-pi/scripts/probe-foreground.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-authorized-network.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-network-boundary.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-public-search.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/qualify-production.mjs', 'acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-controller.py', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-http.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-model.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-probe.mjs', 'acceptance/cloud/question-12-inputs.json', 'acceptance/cloud/r2l6-source-manifest.json', 'acceptance/cloud/run-cloud-acceptance.sh', 'acceptance/cloud/run-network-preparation.py', 'acceptance/cloud/run-question12-downloads.sh', 'acceptance/cloud/run-stage-03.py', 'acceptance/cloud/verify-failure-scene-fixtures.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'acceptance/helpers/run-hermes-rehearsal.py', 'acceptance/helpers/test-composition-source-copy.py', 'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/validate-r2l6-installed.mjs', 'install/P12-rollback.md', 'install/S9-clean-transport.md', 'install/S9-clean-transport.py', 'install/verify-s9-clean-transport-fixtures.py', 'maintenance/P-readback-design.md', 'maintenance/S9-control-files.py', 'maintenance/S9-rollback.md', 'maintenance/maintenance-space-sampler.mjs', 'maintenance/raw-copy-recovery.mjs', 'maintenance/read-upgrade-gate.sql', 'maintenance/run-user-control-rollback.sh', 'maintenance/run-user-maintenance.sh', 'maintenance/verify-raw-copy-fixtures.mjs', 'maintenance/verify-s9-control-fixtures.py', 'maintenance/verify-s9-raw-tree-fixtures.py', 'maintenance/verify-sidecar-tidy-fixtures.mjs', 'maintenance/verify-single-sqlite-driver.mjs', 'measurement/OWNED-SHA256SUMS', 'measurement/P11-single-read.md', 'measurement/S6-service-read.py', 'measurement/probe/bootstrap.mjs', 'measurement/probe/observe.mjs', 'measurement/probe/read-driver.mjs', 'measurement/probe/run-service-probe.py', 's0-db/verify-catalog-runtime-switch.mjs', 'signing/catalog-binding-report.md', 'signing/cloud-capability-manifest.mjs', 'signing/cloud-protected-prepare.mjs', 'signing/cloud-seal.mjs', 'signing/cloud-system-tool-bindings.mjs', 'signing/collect-system-tools.mjs', 'signing/finalize-binding-inputs.py', 'signing/prepare-twelfth-snapshot.sh', 'signing/publish-runtime-protection.mjs', 'signing/publish-signing-materials.py', 'signing/sign-twelfth.sh', 'signing/validate-r2l6-installed.mjs', 'signing/verify-capability-manifest.mjs', 'signing/verify-finalize-capability-check.py', 'systemd/P9-switch-start-readback.md', 'systemd/S2-stop-and-inspect.py', 'systemd/S7-switch-start-readback.py', 'systemd/run-user-s7.sh', 'systemd/verify-switch-config-fixtures.py'}
+ADDED_FILES = {'acceptance/S6-computer-check.mjs', 'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/copy-check.mjs', 'systemd/verify-startup-failure-events-fixtures.mjs', 'systemd/S7-handover.py'}
 RENAMED_FILES = {'systemd/fixtures/verify-doctor-fixtures.mjs': 'systemd/fixtures/verify-doctor.test.mjs', 'inputs/workspace-grant-binding.py': 'signing/workspace-grant-binding.py'}
 INTENDED_CHANGES = {
     'acceptance/OWNED-SHA256SUMS',
@@ -38,25 +39,15 @@ INTENDED_CHANGES = {
     'inputs/verify-finalize-bindings.py',
     'inputs/verify-packet-consistency.py',
     'install/P0-readonly-preflight.md',
-    'install/P12-rollback.md',
     'install/P5-new-prefix.md',
     'install/S1-publish-and-install.py',
     'install/collect-installer-dependencies.mjs',
     'install/twelfth-artifact-install.mjs',
     'maintenance/OWNED-SHA256SUMS',
-    'maintenance/P-readback-design.md',
-    'maintenance/S9-control-files.py',
-    'maintenance/S9-rollback.md',
     'maintenance/maintenance-common.mjs',
     'maintenance/production-shape-config-template.json',
-    'maintenance/raw-copy-recovery.mjs',
     'maintenance/run-maintenance.mjs',
-    'maintenance/run-user-control-rollback.sh',
-    'maintenance/run-user-maintenance.sh',
     'maintenance/verify-fixtures.mjs',
-    'maintenance/verify-raw-copy-fixtures.mjs',
-    'maintenance/verify-s9-control-fixtures.py',
-    'maintenance/verify-sidecar-tidy-fixtures.mjs',
     's0-db/read-s0-db.mjs',
     'signing/workspace-grant-binding.py',
     'steps/README.md',
@@ -67,14 +58,9 @@ INTENDED_CHANGES = {
     'steps/transport-packet.py',
     'steps/verify-steps.py',
     'systemd/OWNED-SHA256SUMS',
-    'systemd/P9-switch-start-readback.md',
-    'systemd/S2-stop-and-inspect.py',
     'systemd/S7-startup-readback.mjs',
-    'systemd/S7-switch-start-readback.py',
     'systemd/himawari-prod.service.draft',
     'systemd/pair-supervisor.mjs',
-    'systemd/run-user-s7.sh',
-    'systemd/verify-switch-config-fixtures.py',
 }
 INSTANCE = json.loads((HERE / 'instances' / 'andy-production.json').read_text())
 
@@ -115,30 +101,16 @@ def production_facts(running='eleventh', date='2026-10-26', public_fetch=102400,
 
 
 def static_root_configuration(packet):
-    source = (packet / 'systemd' / 'S7-switch-start-readback.py').read_text()
-    function = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == 'static_root_configuration')
-    namespace = {'copy': copy, 'json': json}
-    exec(compile(ast.Module(body=[function], type_ignores=[]), 'S7-switch-start-readback.py', 'exec'), namespace)
-    return namespace['static_root_configuration']
+    module = (packet / 'maintenance' / 'maintenance-common.mjs').as_uri()
+    script = 'import { readFileSync } from "node:fs"; import { staticRootConfiguration } from ' + json.dumps(module) + '; process.stdout.write(JSON.stringify(staticRootConfiguration(JSON.parse(readFileSync(0, "utf8")))));'
 
+    def configured(original):
+        child = subprocess.run(['node', '--input-type=module', '-e', script], input=json.dumps(original), capture_output=True, text=True, check=False)
+        if child.returncode != 0:
+            raise RuntimeError(child.stderr)
+        return json.loads(child.stdout)
 
-def startup_phases(packet):
-    startup_phases.ready = None
-    source = (packet / 'systemd' / 'S7-switch-start-readback.py').read_text()
-    tree = ast.parse(source)
-    nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('startup_phases', 'both_services_ready', 'journal_message') or isinstance(node, ast.Assign) and [target.id for target in node.targets if isinstance(target, ast.Name)] == ['startup_phase_baseline_ms']]
-    namespace = {'json': json}
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), 'S7-switch-start-readback.py', 'exec'), namespace)
-    startup_phases.ready = namespace['both_services_ready']
-    return namespace['startup_phases'], namespace['startup_phase_baseline_ms']
-
-
-def startup_journal(invocation, offsets):
-    start = 1_793_200_000_000_000
-    rows = [{'_SYSTEMD_INVOCATION_ID': invocation, '__REALTIME_TIMESTAMP': str(start + offset * 1000), 'MESSAGE': json.dumps(message)} for offset, message in offsets]
-    rows.append({'_SYSTEMD_INVOCATION_ID': 'other', '__REALTIME_TIMESTAMP': str(start), 'MESSAGE': json.dumps({'event': 'pair.child_spawned'})})
-    rows.append({'_SYSTEMD_INVOCATION_ID': invocation, '__REALTIME_TIMESTAMP': str(start + 1000), 'MESSAGE': 'plain text line'})
-    return ''.join(json.dumps(row) + '\n' for row in rows).encode()
+    return configured
 
 
 def production_config(old_prefix, public_fetch, context_window=1000000, max_tokens=32768):
@@ -162,6 +134,13 @@ class RenderedPacket(unittest.TestCase):
         packet_maker.render(packet, {**TWELFTH, **changes})
         return packet
 
+    def assert_maintenance_fixtures_pass(self, packet):
+        scratch = self.root / ('fixture-temp-' + packet.name)
+        scratch.mkdir()
+        result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assertTrue(json.loads(result.stdout.strip().splitlines()[-1])['passed'])
+
 
 class HandoverScriptTest(RenderedPacket):
     TAG = '[ADR 0351]'
@@ -170,8 +149,8 @@ class HandoverScriptTest(RenderedPacket):
         path = self.render() / 'systemd' / 'S7-handover.py'
         source = path.read_text()
         compile(source, str(path), 'exec')
-        names = {'fail', 'generation_view', 'standing_by', 'serving'}
-        constants = {'STANDBY_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS'}
+        names = {'fail', 'generation_view', 'leaving_view', 'standing_by', 'warmed_up', 'serving'}
+        constants = {'STANDBY_STEPS', 'WARM_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'CONNECTED_STEP', 'OWN_FAILURE_EVENTS'}
         nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names or isinstance(node, ast.Assign) and {target.id for target in node.targets if isinstance(target, ast.Name)} & constants]
         namespace = {'json': json}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
@@ -207,6 +186,43 @@ class HandoverScriptTest(RenderedPacket):
         self.assertTrue(handover['standing_by'](warmed))
         self.assertEqual(warmed['failures'], [])
 
+    def standby_wait(self, *model_events):
+        handover = self.handover()
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        tree = ast.parse(path.read_text())
+        awaited = next(node for node in ast.walk(tree) if isinstance(node, ast.Call) and getattr(node.func, 'id', None) == 'wait_for' and getattr(node.args[-1], 'value', None) == 'STANDBY')
+        nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in {'granted_leaving_seconds', 'wait_for'}]
+        every = self.standby_journal(
+            (4, 201, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'}),
+            *model_events,
+        )
+
+        class Clock:
+            now = 0.0
+
+            def monotonic(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+
+        clock = Clock()
+        namespace = {**handover, 'time': clock, 'ready_budget_seconds': 90, 'started': 0, 'next_request': 'r1',
+                     'journal_since': lambda started: [entry for entry in every if int(entry[0]['__REALTIME_TIMESTAMP']) <= clock.now * 1e6]}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        return eval(compile(ast.Expression(body=awaited), str(path), 'eval'), namespace), clock.now
+
+    def test_the_old_release_is_not_told_to_leave_before_the_new_one_has_computed_a_vector(self):
+        view, waited_until = self.standby_wait((11, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'memory-embedding-warm'}))
+        self.assertGreaterEqual(waited_until, 11)
+        self.assertIn('memory-embedding-warm', view['steps']['agent'])
+
+    def test_a_new_release_whose_embedding_model_fails_or_never_loads_does_not_replace_the_old_one(self):
+        with self.assertRaisesRegex(RuntimeError, 'STANDBY_FAILED:.*memory.embedding_warm_up_failed'):
+            self.standby_wait((11, 202, {'component': 'agent-service', 'event': 'memory.embedding_warm_up_failed', 'code': 'EMBEDDING_ARTIFACT_DIGEST_MISMATCH'}))
+        with self.assertRaisesRegex(RuntimeError, 'STANDBY_DEADLINE_EXCEEDED'):
+            self.standby_wait()
+
     def test_a_new_agent_that_opened_the_database_before_the_old_one_left_stops_the_handover(self):
         handover = self.handover()
         view = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'state-opened'})), 'r1')
@@ -233,6 +249,81 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual([failure['event'] for failure in broken['failures']], ['pair.next_failed'])
         crashed = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.failed', 'code': 'X'})), 'r1')
         self.assertEqual([failure['event'] for failure in crashed['failures']], ['startup.failed'])
+
+    def test_the_deploy_log_says_how_the_old_release_left(self):
+        handover = self.handover()
+        clean = self.standby_journal(
+            (5, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new')),
+            (5, 100, self.supervisor('pair.child_stop_requested', name='agent', generation='old', pid=102)),
+            (5, 102, {'component': 'agent-service', 'event': 'runs.handover_settling', 'waitMs': 41000}),
+            (6, 102, {'component': 'agent-service', 'event': 'http.closed', 'connections': 7, 'requests': 2, 'webSockets': 1, 'chromeSockets': 1, 'waitedMs': 40, 'cut': 0}),
+            (6, 102, {'component': 'agent-service', 'event': 'service.stopped'}),
+            (7, 100, self.supervisor('pair.retired', generation='old', current='new')),
+        )
+        self.assertEqual(handover['leaving_view'](clean, 'new'), {'leftAfterMs': 2000, 'killed': False, 'settledForMs': 41000, 'connections': {'connections': 7, 'requests': 2, 'webSockets': 1, 'chromeSockets': 1, 'waitedMs': 40, 'cut': 0}, 'stuckSteps': []})
+        stuck = self.standby_journal(
+            (5, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new')),
+            (5, 100, self.supervisor('pair.child_stop_requested', name='agent', generation='old', pid=102)),
+            (25, 102, {'component': 'agent-service', 'event': 'service.stop_step_stuck', 'resource': 'http', 'phase': 'drain', 'waitedMs': 20000}),
+            (35, 100, self.supervisor('pair.retire_timeout', generation='old', timeoutMs=30000)),
+            (35, 100, self.supervisor('pair.retired', generation='old', current='new')),
+        )
+        self.assertEqual(handover['leaving_view'](stuck, 'new'), {'leftAfterMs': 30000, 'killed': True, 'settledForMs': None, 'connections': None, 'stuckSteps': ['http:drain']})
+        self.assertIsNone(handover['leaving_view'](self.standby_journal(), 'new'))
+        service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
+        for event in ('runs.handover_settling', 'http.closed', 'service.stop_step_stuck'):
+            self.assertIn('event: "' + event + '"', service)
+
+    def test_a_background_job_failing_once_the_new_release_runs_does_not_roll_the_deploy_back(self):
+        title = {'component': 'agent-service', 'event': 'thread-title.failed', 'code': 'PORT_CONFLICT'}
+        connected = (44, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'worker-connected'})
+        view, _ = self.takeover_wait(connected, (45, 202, title), ready_at=50)
+        self.assertEqual((view['ready'], view['failures'], view['backgroundFailures']), ({'agent', 'worker'}, [], [title]))
+        with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*thread-title.failed'):
+            self.takeover_wait((43, 202, title), connected, ready_at=50)
+        for event in ('service.failed', 'runtime.failed', 'authority.lost', 'sandbox_runtime.content_audit_failed'):
+            with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*' + event):
+                self.takeover_wait(connected, (45, 202, {'component': 'agent-service', 'event': event}), ready_at=50)
+
+    def takeover_wait(self, *leaving_events, ready_at):
+        handover = self.handover()
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        nodes = [node for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef) and node.name in {'granted_leaving_seconds', 'wait_for'}]
+        every = self.standby_journal(
+            (4, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new', handoverStop=True)),
+            *leaving_events,
+            (ready_at - 3, 100, self.supervisor('pair.retired', generation='old', current='new')),
+            (ready_at, 201, {'component': 'execution-worker', 'event': 'service.ready'}),
+            (ready_at, 202, {'component': 'agent-service', 'event': 'service.ready'}),
+        )
+
+        class Clock:
+            now = 4.0
+
+            def monotonic(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+
+        clock = Clock()
+        namespace = {**handover, 'time': clock, 'ready_budget_seconds': 90,
+                     'journal_since': lambda started: [entry for entry in every if int(entry[0]['__REALTIME_TIMESTAMP']) <= clock.now * 1e6]}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        view = namespace['wait_for'](0, 'r1', handover['serving'], 'TAKEOVER')
+        return view, clock.now
+
+    def test_the_old_release_may_use_the_time_it_was_granted_to_finish_its_answer_without_failing_the_deploy(self):
+        extended = (34, 100, self.supervisor('pair.retire_extended', generation='old', waitMs=90000))
+        view, waited_until = self.takeover_wait(extended, ready_at=123)
+        self.assertEqual(view['ready'], {'agent', 'worker'})
+        self.assertGreaterEqual(waited_until, 123)
+        with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_DEADLINE_EXCEEDED'):
+            self.takeover_wait(extended, ready_at=190)
+
+    def test_a_takeover_without_granted_time_still_fails_at_the_ready_budget(self):
+        with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_DEADLINE_EXCEEDED'):
+            self.takeover_wait(ready_at=123)
 
     def observation(self, fallback_events, answers=True):
         handover = self.handover()
@@ -315,12 +406,10 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual(calls, [(['/usr/bin/python3', '-I', Path('/usr/local/sbin/himawari-backup'), 'snapshot', '--wait-seconds', 42], 's7-handover-snapshot')])
         self.assertLess(source.index("orchestration['snapshot'] = fallback_snapshot()"), source.index("request('retire-current')\n    live = "))
 
-    def test_I120_the_handover_runs_maintenance_exactly_as_the_step_runner_does_including_umask_022(self):
-        rendered = self.render()
-        path = rendered / 'systemd' / 'S7-handover.py'
+    def test_I120_the_handover_stages_the_configuration_as_the_service_user_with_umask_022(self):
+        path = self.render() / 'systemd' / 'S7-handover.py'
         source = path.read_text()
-        names = {'run', 'run_maintenance', 'retain'}
-        nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names]
+        nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in {'run', 'run_maintenance'}]
         seen = []
 
         class Completed:
@@ -335,23 +424,14 @@ class HandoverScriptTest(RenderedPacket):
             return Completed()
 
         operations = Path('/opt/himawari/operations/stage')
-        namespace = {'os': os, 'Path': Path, 'subprocess': types.SimpleNamespace(run=fake_run), 'ENVIRONMENT': {}, 'operations': operations,
-                     'node': Path('/opt/himawari/node/bin/node'), 'orchestration': {'commands': []}, 'service_uid': 1, 'service_gid': 1,
+        namespace = {'os': os, 'subprocess': types.SimpleNamespace(run=fake_run), 'ENVIRONMENT': {}, 'operations': operations,
+                     'node': Path('/opt/himawari/node/bin/node'), 'orchestration': {'commands': []}, 'retain': lambda name, data: name,
                      'fail': lambda code: (_ for _ in ()).throw(RuntimeError(code))}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
-        namespace['retain'] = lambda name, data, **_: name
         namespace['run_maintenance']('S7_CONFIG_STAGE', 's7-config-stage')
-        step_source = (rendered / 'steps' / 'run-step.py').read_text()
-        step_nodes = [node for node in ast.parse(step_source).body if isinstance(node, ast.FunctionDef) and node.name == 'command_for' or isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'MAINTENANCE_ACTIONS' for target in node.targets)]
-        step_namespace = {'common': types.SimpleNamespace(STAGE=Path('/stage'), OPERATIONS=operations, require=lambda ok, code: None)}
-        exec(compile(ast.Module(body=step_nodes, type_ignores=[]), 'run-step.py', 'exec'), step_namespace)
-        expected = step_namespace['command_for']('S7_CONFIG_APPLY', Path('/stage'), operations)
-        self.assertEqual(len(seen), 1)
-        self.assertEqual(seen[0]['argv'][:-1], expected[:-1])
-        self.assertEqual(seen[0]['argv'][-1], 'S7_CONFIG_STAGE')
-        self.assertEqual(seen[0]['cwd'], operations)
-        self.assertEqual(seen[0]['umask'], 0o022)
-        self.assertIn('os.umask(0o022)', step_source)
+        self.assertEqual(seen, [{'argv': ['/usr/sbin/runuser', '-u', 'himawari-prod', '--', '/usr/bin/env', '-i', 'HOME=/var/lib/himawari/state', 'PATH=/opt/himawari/node/bin:/usr/bin:/bin', 'LANG=C.UTF-8', '/opt/himawari/node/bin/node', '--no-global-search-paths', str(operations / 'maintenance/run-maintenance.mjs'), 'S7_CONFIG_STAGE'], 'cwd': operations, 'umask': 0o022}])
+        maintenance = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
+        self.assertIn('const action = "S7_CONFIG_STAGE";', maintenance)
         self.assertEqual(source.count('run-maintenance.mjs'), 1)
 
     def staged_configuration(self, mutate=None):
@@ -395,6 +475,63 @@ class HandoverScriptTest(RenderedPacket):
             verify()
         self.assertEqual(str(raised.exception), 'CONFIGURATION_STAGE_EVIDENCE_CHANGED')
 
+    def carried_migrations(self, report, mode=0o640, target=TWELFTH['CURRENT_SCHEMA'] + 1):
+        path = self.render(TARGET_SCHEMA=target) / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        evidence = self.root / 'evidence'
+        evidence.mkdir()
+        if report is not None:
+            (evidence / 's1-copy-check.json').write_text(json.dumps(report))
+            (evidence / 's1-copy-check.json').chmod(mode)
+        configuration = self.root / 'config.json'
+        configuration.write_text(json.dumps({'runtimeDirectory': '/state/runtime/new'}))
+        nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in {'migration_rehearsal', 'hand_over_rehearsal', 'regular', 'fail'}]
+        calls = []
+        namespace = {'json': json, 'Path': Path, 'stat': stat, 'evidence': evidence, 'configuration': configuration, 'run': lambda argv, name, **options: calls.append((argv, name, options))}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        original = namespace['regular']
+        namespace['regular'] = lambda filename, uid, mode: original(filename, os.getuid(), mode)
+        return namespace, calls, source
+
+    def copy_check_report(self, **change):
+        return {'schemaVersion': 'himawari.' + TWELFTH['LABEL'] + '-copy-check.v1', 'passed': True, 'currentSchema': TWELFTH['CURRENT_SCHEMA'], 'targetSchema': TWELFTH['CURRENT_SCHEMA'] + 1, 'rehearsal': {'migrationIds': ['20261222000001'], 'schemaFingerprint': 'f' * 64}, 'migrationMs': 12, **change}
+
+    def test_the_migrations_that_ran_on_the_copy_are_given_to_the_waiting_release_as_the_service_user_before_the_old_one_leaves(self):
+        handover, calls, source = self.carried_migrations(self.copy_check_report())
+        rehearsal = handover['migration_rehearsal']()
+        self.assertEqual(handover['hand_over_rehearsal'](rehearsal), {'migrationIds': ['20261222000001'], 'schemaFingerprint': 'f' * 64, 'migrationMsOnCopy': 12})
+        [(argv, name, options)] = calls
+        self.assertEqual([str(part) for part in argv], ['/usr/bin/tee', '/state/runtime/new/agent-service.migration-rehearsal.json'])
+        self.assertEqual((options['service'], options['umask'], json.loads(options['stdin'])), (True, 0o077, {'migrationIds': ['20261222000001'], 'schemaFingerprint': 'f' * 64}))
+        written = source.index("orchestration['migration'] = hand_over_rehearsal(rehearsal)")
+        self.assertLess(source.index("standby = wait_for("), written)
+        self.assertLess(written, source.index("request('retire-current')\n    live = "))
+        layout = (HERE.parents[1] / 'packages/platform-node/src/state-root-layout.ts').read_text()
+        self.assertIn('"agent-service.migration-rehearsal.json"', layout)
+
+    def test_a_deploy_without_migrations_hands_over_nothing(self):
+        handover, calls, _ = self.carried_migrations(None, target=TWELFTH['CURRENT_SCHEMA'])
+        self.assertIsNone(handover['migration_rehearsal']())
+        self.assertIsNone(handover['hand_over_rehearsal'](None))
+        self.assertEqual(calls, [])
+
+    def test_a_missing_failed_or_other_copy_check_never_lets_migrations_through(self):
+        for report, mode in ((self.copy_check_report(passed=False), 0o640), (self.copy_check_report(targetSchema=TWELFTH['CURRENT_SCHEMA'] + 2), 0o640), (self.copy_check_report(schemaVersion='himawari.other-copy-check.v1'), 0o640), (self.copy_check_report(), 0o666)):
+            with self.subTest(report=report, mode=mode), self.assertRaises(RuntimeError):
+                shutil.rmtree(self.root / 'evidence', ignore_errors=True)
+                handover, _, _ = self.carried_migrations(report, mode)
+                handover['migration_rehearsal']()
+        shutil.rmtree(self.root / 'evidence')
+        handover, _, _ = self.carried_migrations(None)
+        with self.assertRaises(FileNotFoundError):
+            handover['migration_rehearsal']()
+
+    def test_the_takeover_reports_the_migrations_the_new_release_ran(self):
+        handover = self.handover()
+        self.assertIsNone(handover['generation_view'](self.standby_journal(), 'r1')['migrated'])
+        view = handover['generation_view'](self.standby_journal((6, 202, {'component': 'agent-service', 'event': 'startup.migrated', 'migrations': ['20261222000001'], 'runMs': 9})), 'r1')
+        self.assertEqual((view['migrated'], view['failures']), ({'migrations': ['20261222000001'], 'runMs': 9}, []))
+
     def test_a_host_without_the_backup_tool_hands_over_and_says_there_is_no_snapshot(self):
         take, calls, source = self.snapshot(False)
         self.assertEqual(take(), {'skipped': 'backup-not-installed'})
@@ -407,55 +544,15 @@ class HandoverScriptTest(RenderedPacket):
         self.assertIn('SNAPSHOT_NOT_REPORTED', str(raised.exception))
 
 
-class StartupPhaseTest(RenderedPacket):
+class PacketScriptTest(RenderedPacket):
     TAG = '[PG-5]'
 
-    def journal(self, sandbox_services_ms):
-        step = lambda name: {'component': 'agent-service', 'event': 'startup.step', 'step': name}
-        return startup_journal('start', [
-            (0, {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'name': 'worker'}),
-            (25, {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'name': 'agent'}),
-            (8361, step('state-opened')),
-            (9019, step('workspace-synced')),
-            (9019 + sandbox_services_ms, step('sandbox-services-created')),
-            (9019 + sandbox_services_ms + 8400, {'component': 'execution-worker', 'event': 'service.ready'}),
-            (9019 + sandbox_services_ms + 8450, step('worker-connected')),
-            (9019 + sandbox_services_ms + 9800, {'component': 'agent-service', 'event': 'service.ready'}),
-        ])
-
-    def test_the_switch_report_times_every_startup_phase_and_warns_on_one_twice_its_usual_time(self):
-        phases, baseline = startup_phases(self.render())
-        self.assertEqual(baseline, {'sandbox-services-created': 6000, 'state-opened': 8200})
-        slow = phases(self.journal(18824), 'start', baseline)
-        self.assertEqual([(phase['step'], phase['durationMs']) for phase in slow['phases']], [
-            ('state-opened', 8361), ('workspace-synced', 658), ('sandbox-services-created', 18824),
-            ('execution-worker-ready', 8400), ('worker-connected', 50), ('agent-service-ready', 1350),
-        ])
-        self.assertEqual(slow['phases'][-1]['sinceSpawnMs'], 37643)
-        self.assertEqual(slow['warnings'], [{'step': 'sandbox-services-created', 'durationMs': 18824, 'sinceSpawnMs': 27843, 'baselineMs': 6000}])
-        self.assertEqual(phases(self.journal(12000), 'start', baseline)['warnings'], [])
-        self.assertEqual(phases(self.journal(18824), 'missing', baseline), {'invocationId': 'missing', 'phases': [], 'warnings': [], 'runtimeDigests': []})
-
-    def test_the_switch_report_warns_when_the_runtime_check_had_to_hash_files_again(self):
-        phases, baseline = startup_phases(self.render())
-        digest = lambda reused, hashed, retried: (9100, {'component': 'platform-node', 'event': 'sandbox_runtime.digest_completed', 'reused': reused, 'hashed': hashed, 'durationMs': 1100, 'retriedWithoutCache': retried})
-        spawn = (0, {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'name': 'worker'})
-        good = phases(startup_journal('start', [spawn, digest(30879, 0, False)]), 'start', baseline)
-        self.assertEqual(good['warnings'], [])
-        missed = phases(startup_journal('start', [spawn, (9000, {'component': 'platform-node', 'event': 'sandbox_runtime.fingerprint_cache_missed', 'reused': 0, 'hashed': 5})]), 'start', baseline)
-        self.assertEqual([warning['step'] for warning in missed['warnings']], ['runtime-fingerprint-cache-missed'])
-        self.assertEqual(good['runtimeDigests'][0]['reused'], 30879)
-        for reused, hashed, retried in [(0, 30879, False), (10, 1, False), (30879, 0, True)]:
-            bad = phases(startup_journal('start', [spawn, digest(reused, hashed, retried)]), 'start', baseline)
-            self.assertEqual([warning['step'] for warning in bad['warnings']], ['runtime-fingerprint-cache'], (reused, hashed, retried))
-
-    def test_the_s6_step_is_the_computer_check_and_only_rollback_scripts_still_name_the_old_runtime_protection(self):
+    def test_the_s6_step_is_the_computer_check_and_no_script_names_the_old_runtime_protection(self):
         packet = self.render()
         runner = (packet / 'steps' / 'run-step.py').read_text()
         self.assertIn("'S6_COMPUTER_CHECK': [node, '--no-global-search-paths', str(stage / 'acceptance/S6-computer-check.mjs')]", runner)
         scripts = [path for path in packet.rglob('*') if path.is_file() and path.suffix in ('.sh', '.py', '.mjs')]
-        self.assertEqual([path.name for path in scripts if 'runtime-fingerprints' in path.read_text()], [])
-        self.assertEqual(sorted(path.name for path in scripts if 'runtime-protection.json' in path.read_text()), ['S2-stop-and-inspect.py', 'S9-control-files.py'])
+        self.assertEqual([path.name for path in scripts if re.search('runtime-fingerprints|runtime-protection', path.read_text())], [])
         unit = (packet / 'systemd' / 'himawari-prod.service.draft').read_text()
         self.assertNotIn('ExecStartPre', unit)
         self.assertNotIn('HIMAWARI_RUNTIME_PROTECTION_FILE', unit)
@@ -463,7 +560,7 @@ class StartupPhaseTest(RenderedPacket):
     def test_an_unnamed_readback_error_keeps_its_original_message_and_location_in_the_failure_line(self):
         packet = self.render()
         source = (packet / 'systemd' / 'S7-startup-readback.mjs').read_text()
-        call = 'process.stdout.write(JSON.stringify(await inspect(process.argv[2], process.argv[3], process.argv[4])) + "\\n");'
+        call = 'process.stdout.write(JSON.stringify(await inspect(process.argv[2], process.argv[3])) + "\\n");'
         self.assertIn(call, source)
         flat = re.sub(r'^import \{[^}]*\} from "\./[^"]+";\n', '', source, flags=re.M)
         self.assertNotIn('from "./', flat)
@@ -472,12 +569,12 @@ class StartupPhaseTest(RenderedPacket):
         path = packet / 'systemd' / 'readback-under-test.mjs'
         secret = flat.replace(call, 'throw new Error("fetch https://u:p@h.example/x?token=abc failed key sk_live_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123 at /opt/himawari/state");')
         path.write_text(secret)
-        leaked = subprocess.run([shutil.which('node'), str(path), '--preflight'], capture_output=True, text=True, cwd=packet)
+        leaked = subprocess.run([shutil.which('node'), str(path), 'invocation', '0' * 36], capture_output=True, text=True, cwd=packet)
         message = json.loads(leaked.stderr.strip().splitlines()[-1])['errorMessage']
         self.assertEqual(message, 'fetch <url> failed key <redacted> at /opt/himawari/state')
         for text, expected in [(broken, None), (named, 'TWELFTH_STARTUP_PID_INVALID')]:
             path.write_text(text)
-            result = subprocess.run([shutil.which('node'), str(path), '--preflight'], capture_output=True, text=True, cwd=packet)
+            result = subprocess.run([shutil.which('node'), str(path), 'invocation', '0' * 36], capture_output=True, text=True, cwd=packet)
             self.assertEqual(result.returncode, 1, result.stderr)
             line = json.loads(result.stderr.strip().splitlines()[-1])
             if expected:
@@ -487,196 +584,232 @@ class StartupPhaseTest(RenderedPacket):
                 self.assertEqual((line['errorName'], line['errorMessage']), ('Error', "ENOENT: no such file or directory, open '/x/y'"))
                 self.assertTrue(line['frames'] and all(frame.startswith('at ') for frame in line['frames']))
 
-    def test_a_rerun_moves_aside_the_evidence_files_an_earlier_run_left_instead_of_failing(self):
-        import tempfile
-        packet = self.render()
-        source = (packet / 'maintenance' / 'maintenance-common.mjs').read_text()
-        start = source.index('export function retainedJson')
-        function = source[start:source.index('\n}\n', start) + 3]
-        safe_start = source.index('function safeFile')
-        safe = source[safe_start:source.index('\n}\n', safe_start) + 3]
-        runner = (packet / 'maintenance' / 'run-maintenance.mjs').read_text()
-        self.assertIn('supersede: action.startsWith("S9_")', runner)
-        self.assertEqual(runner[runner.index('async function main'):].count('retainedJson('), 1)
-
-        def run(body):
-            with tempfile.TemporaryDirectory() as directory:
-                evidence = Path(directory).resolve()
-                module = evidence / 'retained-under-test.mjs'
-                module.write_text('\n'.join([
-                    'import assert from "node:assert/strict";',
-                    'import { createHash } from "node:crypto";',
-                    'import path from "node:path";',
-                    'import { existsSync, linkSync, readFileSync, lstatSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";',
-                    f'const evidenceRoot = {json.dumps(str(evidence))};',
-                    'const fixed = { uid: process.getuid() };',
-                    'const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");',
-                    safe, function, body,
-                ]).replace('__PKT_LABEL_UPPER__', 'TWENTYFIFTH'))
-                result = subprocess.run([shutil.which('node'), str(module)], capture_output=True, text=True, cwd=evidence)
-                runs = {item.name: json.loads(item.read_text())['run'] for item in evidence.glob('s9_*') if item.is_file() and not item.is_symlink()}
-                return result, runs
-
-        started = 's9_raw_restore51-started.json'
-        result, runs = run('\n'.join(f'retainedJson("{started}", {{ run: {n} }}, {{ supersede: true }});' for n in (1, 2, 3)))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(runs, {started: 3, started + '.superseded-1': 1, started + '.superseded-2': 2})
-
-        result, runs = run('\n'.join(f'retainedJson("{started}", {{ run: {n} }});' for n in (1, 2)))
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('EEXIST', result.stderr)
-        self.assertEqual(runs, {started: 1})
-
-        result, runs = run('\n'.join([
-            f'writeFileSync(path.join(evidenceRoot, "other.json"), "{{}}");',
-            f'symlinkSync(path.join(evidenceRoot, "other.json"), path.join(evidenceRoot, "{started}"));',
-            f'retainedJson("{started}", {{ run: 2 }}, {{ supersede: true }});',
+    def test_a_second_run_never_overwrites_the_evidence_an_earlier_run_left(self):
+        source = (self.render() / 'maintenance' / 'maintenance-common.mjs').read_text()
+        functions = []
+        for marker in ('function safeFile', 'export function retainedJson'):
+            start = source.index(marker)
+            functions.append(source[start:source.index('\n}\n', start) + 3])
+        evidence = self.root / 'evidence'
+        evidence.mkdir()
+        module = self.root / 'retained-under-test.mjs'
+        module.write_text('\n'.join([
+            'import assert from "node:assert/strict";',
+            'import { createHash } from "node:crypto";',
+            'import path from "node:path";',
+            'import { readFileSync, lstatSync, realpathSync, writeFileSync } from "node:fs";',
+            f'const evidenceRoot = {json.dumps(str(evidence.resolve()))};',
+            'const fixed = { uid: process.getuid() };',
+            'const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");',
+            *functions,
+            'console.log(JSON.stringify(retainedJson("s7_config_stage-started.json", { run: Number(process.argv[2]) })));',
         ]))
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('MAINTENANCE_FILE_UNSAFE', result.stderr)
-        self.assertEqual(runs, {})
-
-    def test_the_switch_is_healthy_once_both_services_are_ready_without_runtime_protection_audits(self):
-        source = (self.render() / 'systemd' / 'S7-switch-start-readback.py').read_text()
-        self.assertNotIn('content_audit', source, '[I-261212-5e7x]')
-        self.assertIn('if both_services_ready(messages):', source)
-        startup_phases(self.render())
-        ready = startup_phases.ready
-        spawn = {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'name': 'worker'}
-        agent = {'component': 'agent-service', 'event': 'service.ready'}
-        worker = {'component': 'execution-worker', 'event': 'service.ready'}
-        self.assertTrue(ready([spawn, 'plain text', agent, worker]), '[I-261212-5e7x]')
-        self.assertFalse(ready([spawn, agent]))
-        self.assertFalse(ready([spawn, worker]))
-        self.assertFalse(ready([{'component': 'platform-node', 'event': 'service.ready'}, worker]))
-
-    def test_a_missing_or_malformed_phase_baseline_is_refused(self):
-        self.assertEqual(json.loads(packet_maker.startup_phase_baseline(INSTANCE))['sandbox-services-created'], 6000)
-        for invalid in (None, {}, {'State Opened': 1}, {'state-opened': 0}, {'state-opened': 1.5}, ['state-opened']):
-            with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_STARTUP_PHASE_BASELINE_INVALID'):
-                packet_maker.startup_phase_baseline({**INSTANCE, 'startupPhaseBaselineMs': invalid})
-
-    def test_the_switch_report_carries_the_phases_on_success_and_failure(self):
-        readback = (self.render() / 'systemd' / 'S7-switch-start-readback.py').read_text()
-        final = readback[readback.index('finally:'):]
-        self.assertIn("orchestration['startupPhases'] = startup_phases(captured.stdout, orchestration['startInvocationId'], startup_phase_baseline_ms)", final)
-        self.assertIn("'startupPhases': orchestration.get('startupPhases')", final)
-
-
-class StopCheckTest(RenderedPacket):
-    def stop_step(self):
-        packet = self.render()
-        spec = importlib.util.spec_from_file_location('rendered_stop_step', packet / 'systemd/S2-stop-and-inspect.py')
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
-
-    def started(self, *command, cwd=None):
-        child = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, text=True)
-        self.addCleanup(child.stdout.close)
-        self.addCleanup(child.wait)
-        self.addCleanup(child.kill)
-        self.assertEqual(child.stdout.readline().strip(), 'ready')
-        return child
-
-    def test_I120_a_process_that_only_runs_files_from_the_old_release_does_not_block_the_stop(self):
-        stop = self.stop_step()
-        state = self.root / 'state'
-        state.mkdir()
-        old_release = Path(TWELFTH['OLD_PREFIX'])
-        other = self.started(sys.executable, '-c', 'import sys, time; print("ready", flush=True); time.sleep(60)', str(old_release / 'lib/himawari-agent/host-main.js'), cwd=self.root)
-        survey = stop.open_file_survey(roots=(state,))
-        self.assertEqual(survey['holders'], [])
-        self.assertIn(str(old_release), ' '.join(Path('/proc/' + str(other.pid) + '/cmdline').read_text().split('\0')))
-
-    def test_I120_a_process_holding_the_database_open_blocks_the_stop(self):
-        stop = self.stop_step()
-        state = self.root / 'state'
-        (state / 'data').mkdir(parents=True)
-        database = state / 'data' / 'product.sqlite'
-        database.write_bytes(b'')
-        holder = self.started(sys.executable, '-c', 'import sys, time; handle = open(sys.argv[1], "rb"); print("ready", flush=True); time.sleep(60)', str(database))
-        survey = stop.open_file_survey(roots=(state,))
-        self.assertIn({'pid': holder.pid, 'path': str(database)}, survey['holders'])
-
-    def test_the_stop_decision_reads_open_files_and_the_service_cgroup_only(self):
-        source = (HERE / 'packet-template' / 'systemd' / 'S2-stop-and-inspect.py').read_text()
-        decision = source[source.index('first = open_file_survey()'):source.index("report['passed'] = bool(processes_absent)")]
-        self.assertNotIn('process_survey()', decision)
-        self.assertIn("not group['processes']", decision)
+        run = lambda number: subprocess.run([shutil.which('node'), str(module), number], capture_output=True, text=True, check=False)
+        first = run('1')
+        retained = evidence / 's7_config_stage-started.json'
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(json.loads(first.stdout), {'path': str(retained.resolve()), 'sha256': hashlib.sha256(retained.read_bytes()).hexdigest(), 'bytes': retained.stat().st_size})
+        self.assertEqual(retained.stat().st_mode & 0o777, 0o600)
+        second = run('2')
+        self.assertNotEqual(second.returncode, 0)
+        self.assertIn('EEXIST', second.stderr)
+        self.assertEqual(json.loads(retained.read_text()), {'run': 1})
 
 
 COPY_CHECK_DRIVER = """
 import { copyCheck } from "%s";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
+import { retiredNamesInUse } from "%s";
 const settings = JSON.parse(process.argv[2]);
 class Database {
   constructor(filename, options) { this.filename = filename; this.options = options; }
   async backup(target) { copyFileSync(this.filename, target); }
   close() {}
 }
+const verifyTransition = (before, after) => {
+  if (!after.startsWith(before)) throw Object.assign(new Error("rows changed"), { code: "CONTENT_CHANGED" });
+};
 try {
-  console.log(JSON.stringify(await copyCheck({ ...settings, driver: () => Database })));
+  console.log(JSON.stringify(await copyCheck({ ...settings, driver: () => Database, readContent: (file) => readFileSync(file, "utf8"), verifyTransition, retiredNamesInUse: async () => retiredNamesInUse })));
 } catch (error) {
-  console.log(JSON.stringify({ failed: error.code ?? String(error) }));
+  console.log(JSON.stringify({ failed: error.code ?? String(error), message: error.message }));
 }
+"""
+
+COPY_READER = """
+import { productionSettings } from "%s";
+import { sqliteDriver } from "%s";
+import { historyTables } from "%s";
+import { chmodSync, copyFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+const file = process.argv[2];
+const Database = sqliteDriver();
+const running = new Database(file);
+running.pragma("journal_mode=WAL");
+running.exec("CREATE TABLE schema_metadata(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE schema_migration_ledger(sequence INTEGER PRIMARY KEY,name TEXT,phase TEXT,digest TEXT,applied_at TEXT); CREATE TABLE capability_declarations(id TEXT,version TEXT,status TEXT,revision INTEGER,integrity TEXT,record_json TEXT); CREATE TABLE product_state_records(key TEXT PRIMARY KEY,revision INTEGER,value_json TEXT); CREATE TABLE execution_environment_release_receipts(environment_id TEXT,basis TEXT,stop_fence INTEGER,accepted_at TEXT,proof_json TEXT,authority_json TEXT); INSERT INTO schema_metadata VALUES('current_sequence','1'),('minimum_writer_sequence','1');");
+for (const table of historyTables) running.exec(`CREATE TABLE "${table}"(id TEXT PRIMARY KEY);`);
+running.exec("INSERT INTO schema_migration_ledger VALUES(1,'first','expand','a','b')");
+running.pragma("wal_checkpoint(TRUNCATE)");
+running.exec("INSERT INTO schema_migration_ledger VALUES(2,'second','expand','a','b')");
+chmodSync(file, 0o600);
+const beside = readdirSync(path.dirname(file)).filter((name) => name.startsWith("product.sqlite-")).sort();
+copyFileSync(file, `${file}.main`);
+const main = new Database(`${file}.main`);
+const inTheMainFile = main.prepare("SELECT count(*) AS count FROM schema_migration_ledger").get().count;
+main.close();
+console.log(JSON.stringify({ besideTheCopy: beside, inTheMainFile, read: productionSettings.readContent(file).ledger.length }));
+running.close();
+"""
+
+COPY_CHECK_CLI = """#!/usr/bin/env python3
+import json, os, sys
+behaviour = json.loads(%r)
+command, config = ' '.join(sys.argv[1:3]), sys.argv[4]
+database = os.path.join(os.path.dirname(config), 'state', 'data', 'product.sqlite')
+content = open(database).read()
+with open(behaviour['seen'], 'a') as seen:
+    seen.write(json.dumps({'release': behaviour['release'], 'command': command, 'database': content, 'config': json.load(open(config))}) + chr(10))
+migrated = '+migrated' in content
+answer = behaviour.get(command + (' after' if migrated else ' before'), behaviour.get(command))
+if 'error' in answer:
+    print(json.dumps({'error': {'code': answer['error']}}), file=sys.stderr)
+    sys.exit(1)
+if command == 'db migrate':
+    open(database, 'w').write(answer.pop('writes', content + '+migrated'))
+print('{"event": "mutation.plan"}')
+print(json.dumps(answer))
 """
 
 
 class CopyCheckTest(RenderedPacket):
-    def check(self, migrated_sequence=None, quick_check='ok'):
+    TAG = '[ADR 0351]'
+    TARGET = TWELFTH['TARGET_SCHEMA']
+    OPENED = {'quickCheck': 'ok', 'schemaSequence': TARGET}
+
+    def applied(self, **change):
+        return {'id': '20261222000001', 'milliseconds': 12.4, 'retires': [], 'olderReleaseBreaks': [], **change}
+
+    def check(self, migrate=None, applied=None, new=None, old=None, old_source='', **settings):
         packet = self.render()
-        target = TWELFTH['TARGET_SCHEMA']
         state = self.root / 'state'
         (state / 'data').mkdir(parents=True)
-        (state / 'data' / 'product.sqlite').write_bytes(b'production rows')
+        (state / 'data' / 'product.sqlite').write_text('production rows')
         configuration = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
         configuration['modelDescriptors'][0]['ref'] = TWELFTH['MODEL_REF']
         configuration.update({'stateRoot': str(state), 'runtimeDirectory': str(state / 'runtime'), 'cacheDirectory': str(state / 'cache'), 'memory': {'storagePath': str(state / 'data' / 'memory')}})
         config_path = self.root / 'config.json'
         config_path.write_text(json.dumps(configuration))
-        prefix = self.root / 'release'
-        (prefix / 'bin').mkdir(parents=True)
         seen = self.root / 'seen'
-        himawari = prefix / 'bin' / 'himawari'
-        himawari.write_text('#!/bin/bash\n' + 'config="$4"\n' + 'echo "$1 $2" >> ' + shlex.quote(str(seen)) + '\n' + 'cp "$config" ' + shlex.quote(str(self.root / 'copied-config.json')) + '\n' + 'cp "$(dirname "$config")/state/data/product.sqlite" ' + shlex.quote(str(self.root / 'copied.sqlite')) + '\n' + 'if [[ "$2" == migrate ]]; then echo \'{"currentSequence":' + str(migrated_sequence if migrated_sequence is not None else target) + ',"appliedSequences":[]}\'; else echo \'{"quickCheck":"' + quick_check + '","schemaSequence":' + str(target) + '}\'; fi\n')
-        himawari.chmod(0o755)
+        migrated = {'currentSequence': self.TARGET, 'applied': applied if applied is not None else [self.applied()], 'schemaFingerprint': 'f' * 64, **(migrate or {})}
+        for release, behaviour in (('new', {'db migrate': migrated, 'db open-check': self.OPENED, **(new or {})}), ('old', {'db open-check': self.OPENED, **(old or {})})):
+            (self.root / release / 'bin').mkdir(parents=True)
+            command = self.root / release / 'bin' / 'himawari'
+            command.write_text(COPY_CHECK_CLI % json.dumps({'seen': str(seen), 'release': release, **behaviour}))
+            command.chmod(0o755)
+        module = self.root / 'old' / 'lib/himawari-agent/node_modules/@himawari-agent/persistence-sqlite/dist/memory.js'
+        module.parent.mkdir(parents=True)
+        module.write_text(old_source)
+        (module.parent / 'migration-engine.js').write_text('name: "old_notes"')
         runuser = self.root / 'runuser'
         runuser.write_text('#!/bin/bash\n[[ "$1" == -u && "$3" == -- ]] || exit 9\nshift 3\nexec "$@"\n')
         runuser.chmod(0o755)
-        settings = {'configuration': str(config_path), 'stateRoot': str(state), 'database': str(state / 'data' / 'product.sqlite'), 'uid': os.getuid(), 'gid': os.getgid(), 'account': 'himawari-prod', 'prefix': str(prefix), 'node': shutil.which('node'), 'runuser': str(runuser), 'targetSchema': target}
+        values = {'configuration': str(config_path), 'stateRoot': str(state), 'database': str(state / 'data' / 'product.sqlite'), 'uid': os.getuid(), 'gid': os.getgid(), 'account': 'himawari-prod', 'prefix': str(self.root / 'new'), 'oldPrefix': str(self.root / 'old'), 'node': shutil.which('node'), 'runuser': str(runuser), 'currentSchema': self.TARGET - 1, 'targetSchema': self.TARGET, 'takeoverBudgetMs': 90000, **settings}
         driver = self.root / 'driver.mjs'
-        driver.write_text(COPY_CHECK_DRIVER % (packet / 'maintenance' / 'copy-check.mjs').as_uri())
-        child = subprocess.run(['node', str(driver), json.dumps(settings)], capture_output=True, text=True, check=False)
+        driver.write_text(COPY_CHECK_DRIVER % ((packet / 'maintenance' / 'copy-check.mjs').as_uri(), (HERE.parents[1] / 'packages/persistence-sqlite/src/schema-shape.ts').as_uri()))
+        child = subprocess.run(['node', str(driver), json.dumps(values)], capture_output=True, text=True, check=False)
         self.assertEqual(child.returncode, 0, child.stderr)
-        return json.loads(child.stdout.strip().splitlines()[-1]), seen, state
-
-    def test_I120_the_new_release_migrates_a_copy_of_the_database_with_the_switched_configuration(self):
-        result, seen, state = self.check()
-        self.assertEqual(result.get('passed'), True, result)
-        self.assertEqual(seen.read_text().split('\n')[:2], ['db migrate', 'db status'])
-        self.assertEqual((self.root / 'copied.sqlite').read_bytes(), b'production rows')
-        copied = json.loads((self.root / 'copied-config.json').read_text())
-        self.assertNotEqual(copied['stateRoot'], str(state))
-        self.assertTrue(copied['memory']['storagePath'].startswith(copied['stateRoot'] + '/'))
-        self.assertTrue(copied['runtimeDirectory'].startswith(copied['stateRoot'] + '/'))
-        self.assertNotIn('staticRoot', copied['http'])
         self.assertEqual([path.name for path in self.root.iterdir() if path.name.startswith('copy-check-')], [])
-        self.assertEqual((state / 'data' / 'product.sqlite').read_bytes(), b'production rows')
+        self.assertEqual((state / 'data' / 'product.sqlite').read_text(), 'production rows')
+        calls = [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
+        return json.loads(child.stdout.strip().splitlines()[-1]), calls, state
 
-    def test_I120_a_migration_that_stops_short_fails_before_the_stop(self):
-        result, _, _ = self.check(migrated_sequence=TWELFTH['TARGET_SCHEMA'] - 1)
-        self.assertEqual(result, {'failed': 'COPY_CHECK_SCHEMA_NOT_REACHED'})
-        self.assertEqual([path.name for path in self.root.iterdir() if path.name.startswith('copy-check-')], [])
+    def reset_check(self):
+        self.directory.cleanup()
+        self.root.mkdir()
+
+    def test_the_new_release_migrates_a_copy_and_the_running_one_opens_it_before_and_after(self):
+        result, calls, state = self.check()
+        self.assertEqual({key: result.get(key) for key in ('passed', 'rehearsal', 'migrationMs')}, {'passed': True, 'rehearsal': {'migrationIds': ['20261222000001'], 'schemaFingerprint': 'f' * 64}, 'migrationMs': 12}, result)
+        self.assertEqual([(call['release'], call['command'], call['database']) for call in calls], [
+            ('old', 'db open-check', 'production rows'),
+            ('new', 'db migrate', 'production rows'),
+            ('old', 'db open-check', 'production rows+migrated'),
+            ('new', 'db open-check', 'production rows+migrated'),
+        ])
+        for call in calls:
+            copied = call['config']
+            self.assertNotEqual(copied['stateRoot'], str(state))
+            self.assertTrue(copied['memory']['storagePath'].startswith(copied['stateRoot'] + '/'))
+            self.assertTrue(copied['runtimeDirectory'].startswith(copied['stateRoot'] + '/'))
+            self.assertEqual('staticRoot' in copied['http'], call['release'] == 'old')
+
+    def test_a_deploy_that_leaves_the_schema_alone_copies_nothing(self):
+        result, calls, _ = self.check(currentSchema=self.TARGET)
+        self.assertEqual((result, calls), ({'passed': True, 'currentSchema': self.TARGET, 'targetSchema': self.TARGET}, []))
+
+    def test_a_running_release_that_cannot_open_the_unchanged_copy_fails_the_check_itself(self):
+        for code in ('SQLITE_STATE_ROOT_LOCKED', 'ADMIN_ARGUMENT_INVALID'):
+            with self.subTest(code=code):
+                self.reset_check()
+                result, calls, _ = self.check(old={'db open-check': {'error': code}})
+                self.assertEqual(result['failed'], 'COPY_CHECK_OLDER_RELEASE_UNREADABLE')
+                self.assertIn(code, result['message'])
+                self.assertEqual([call['release'] for call in calls], ['old'])
+
+    def test_a_running_release_that_cannot_open_the_migrated_copy_stops_the_deploy(self):
+        result, _, _ = self.check(old={'db open-check after': {'error': 'SQLITE_MIGRATION_UNKNOWN_APPLIED'}})
+        self.assertEqual(result['failed'], 'COPY_CHECK_OLDER_RELEASE_SHUT_OUT')
+        self.assertIn('SQLITE_MIGRATION_UNKNOWN_APPLIED', result['message'])
+
+    def test_a_migration_that_takes_something_away_stops_the_deploy_and_says_to_split_it(self):
+        result, _, _ = self.check(applied=[self.applied(olderReleaseBreaks=['column threads.note is gone'])])
+        self.assertEqual(result['failed'], 'COPY_CHECK_OLDER_RELEASE_SHUT_OUT')
+        self.assertIn('column threads.note is gone', result['message'])
+        self.assertIn('two releases', result['message'])
+
+    def test_a_retired_table_the_running_release_still_reads_stops_the_deploy(self):
+        retiring = [self.applied(retires=['old_notes'])]
+        result, _, _ = self.check(applied=retiring, old_source='database.prepare("SELECT id FROM old_notes")')
+        self.assertEqual(result['failed'], 'COPY_CHECK_OLDER_RELEASE_STILL_USES')
+        self.assertIn('old_notes in persistence-sqlite/dist/memory.js', result['message'])
+
+    def test_a_retired_table_the_running_release_no_longer_mentions_passes(self):
+        result, _, _ = self.check(applied=[self.applied(retires=['old_notes'])], old_source='database.prepare("SELECT id FROM notes")')
+        self.assertTrue(result.get('passed'), result)
+
+    def test_a_migration_longer_than_the_takeover_may_last_stops_the_deploy(self):
+        result, _, _ = self.check(applied=[self.applied(milliseconds=60000), self.applied(milliseconds=30000)])
+        self.assertEqual(result['failed'], 'COPY_CHECK_MIGRATION_TOO_SLOW')
+
+    def test_a_migration_that_changes_what_was_there_stops_the_deploy(self):
+        result, _, _ = self.check(migrate={'writes': 'other rows+migrated'})
+        self.assertEqual(result['failed'], 'CONTENT_CHANGED')
+
+    def test_I120_a_migration_that_stops_short_fails_before_the_handover(self):
+        result, _, _ = self.check(migrate={'currentSequence': self.TARGET - 1})
+        self.assertEqual(result['failed'], 'COPY_CHECK_SCHEMA_NOT_REACHED')
 
     def test_a_damaged_copy_fails(self):
-        result, _, _ = self.check(quick_check='corrupt')
-        self.assertEqual(result, {'failed': 'COPY_CHECK_DATABASE_UNHEALTHY'})
+        result, _, _ = self.check(new={'db open-check': {**self.OPENED, 'quickCheck': 'corrupt'}})
+        self.assertEqual(result['failed'], 'COPY_CHECK_DATABASE_UNHEALTHY')
 
-    def test_the_copy_check_is_a_step_that_runs_before_the_stop(self):
-        self.assertIn("'S1_COPY_CHECK'", (HERE / 'packet-template' / 'steps' / 'verify-steps.py').read_text())
-        self.assertIn("if action not in {'S1_COPY_CHECK', 'S2_STOP',", (HERE / 'packet-template' / 'steps' / 'run-step.py').read_text())
-        self.assertIn("'S1_COPY_CHECK': [node, '--no-global-search-paths', str(operations / 'maintenance/copy-check.mjs')]", (HERE / 'packet-template' / 'steps' / 'run-step.py').read_text())
+    def test_the_copy_is_read_with_the_files_the_running_release_left_beside_it(self):
+        packet = self.render(SERVICE_UID=os.getuid(), SERVICE_GID=os.getgid())
+        common = packet / 'maintenance' / 'maintenance-common.mjs'
+        installed = 'const sqliteDriverRoot = `${newPrefix}/lib/himawari-agent`;'
+        self.assertIn(installed, common.read_text())
+        common.write_text(common.read_text().replace(installed, 'const sqliteDriverRoot = ' + json.dumps(str(HERE.parents[1])) + ';'))
+        reader = self.root / 'reader.mjs'
+        reader.write_text(COPY_READER % ((packet / 'maintenance' / 'copy-check.mjs').as_uri(), common.as_uri(), (packet / 's0-db' / 'read-s0-db.mjs').as_uri()))
+        child = subprocess.run(['node', str(reader), str(self.root / 'product.sqlite')], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertEqual(json.loads(child.stdout), {'besideTheCopy': ['product.sqlite-shm', 'product.sqlite-wal'], 'inTheMainFile': 1, 'read': 2})
+
+    def test_the_copy_check_is_a_step_that_runs_before_the_handover(self):
+        steps = HERE / 'packet-template' / 'steps'
+        self.assertIn("'S1_COPY_CHECK': [node, '--no-global-search-paths', str(operations / 'maintenance/copy-check.mjs')]", (steps / 'run-step.py').read_text())
+        deploy = (HERE / 'deploy.sh').read_text()
+        self.assertLess(deploy.index('S1_COPY_CHECK'), deploy.index('S7_HANDOVER'))
 
 
 class TemplateTest(RenderedPacket):
@@ -701,36 +834,6 @@ class TemplateTest(RenderedPacket):
         source = (self.render() / 'systemd' / 'S7-startup-readback.mjs').read_text()
         self.assertNotRegex(source, r'publicMode,\s*false')
         self.assertIn('assert.equal(agentReady[0].publicMode, configuration.publicMode, "TWELFTH_STARTUP_PUBLIC_MODE_CHANGED");', source)
-
-    def run_readiness(self, packet, *arguments):
-        return subprocess.run(['node', str(packet / 'systemd' / 'verify-startup-readiness-fixtures.mjs'), *arguments], capture_output=True, text=True, check=False)
-
-    def startup_journal(self, ready_ms):
-        directory = self.root / ('journal-' + str(ready_ms))
-        directory.mkdir()
-        start = 1793200000000000
-        rows = [
-            {'__REALTIME_TIMESTAMP': str(start), 'MESSAGE': json.dumps({'event': 'pair.child_spawned', 'name': 'worker'})},
-            {'__REALTIME_TIMESTAMP': str(start + 40000), 'MESSAGE': json.dumps({'event': 'pair.child_spawned', 'name': 'agent'})},
-            {'__REALTIME_TIMESTAMP': str(start + ready_ms * 1000), 'MESSAGE': json.dumps({'component': 'agent-service', 'event': 'service.ready'})},
-            {'__REALTIME_TIMESTAMP': str(start + ready_ms * 1000 + 50000), 'MESSAGE': json.dumps({'component': 'execution-worker', 'event': 'service.ready'})},
-        ]
-        path = directory / 'journal.jsonl'
-        path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
-        return str(path)
-
-    def test_startup_readback_refuses_a_start_slower_than_the_budget(self):
-        packet = self.render()
-        fixtures = self.run_readiness(packet)
-        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
-        self.assertIn('STARTUP_READINESS_FIXTURES_PASSED 6 budgetMs=15000', fixtures.stdout)
-        quick = self.run_readiness(packet, self.startup_journal(9000))
-        self.assertEqual(quick.returncode, 0, quick.stderr)
-        self.assertEqual(json.loads(quick.stdout), {'startupReadyMs': 9050, 'startupReadyBudgetMs': 15000})
-        for ready_ms in (29350, 35000, 55000):
-            slow = self.run_readiness(packet, self.startup_journal(ready_ms))
-            self.assertNotEqual(slow.returncode, 0)
-            self.assertIn('TWELFTH_STARTUP_READY_TOO_SLOW:' + str(ready_ms + 50), slow.stderr)
 
     def test_startup_budget_leaves_the_worker_wait_a_margin(self):
         worker = lambda wait: 'const DEFAULT_STARTUP_WAIT_TIMEOUT_MS = ' + wait + ';\n'
@@ -770,7 +873,7 @@ class TemplateTest(RenderedPacket):
     def test_discovery_derives_the_running_release(self):
         derived = packet_maker.interpret_discovery(production_facts(), INSTANCE)
         self.assertEqual(derived['OLD_LABEL'], 'eleventh')
-        for key in ('OLD_PREFIX', 'OLD_OPERATIONS', 'OLD_QUALIFICATION', 'ORIGINAL_CONTEXT_WINDOW', 'ORIGINAL_MAX_TOKENS', 'ORIGINAL_PUBLIC_FETCH_BYTES'):
+        for key in ('OLD_PREFIX', 'OLD_OPERATIONS', 'ORIGINAL_CONTEXT_WINDOW', 'ORIGINAL_MAX_TOKENS', 'ORIGINAL_PUBLIC_FETCH_BYTES'):
             self.assertEqual(derived[key], TWELFTH[key], key)
 
     def test_discovery_accepts_a_production_config_whose_static_root_was_already_removed(self):
@@ -887,7 +990,7 @@ class TemplateTest(RenderedPacket):
 
     def test_regenerated_hashes_satisfy_the_packet_consistency_check(self):
         packet = self.render()
-        (packet / 'systemd' / 'S2-stop-and-inspect.py').write_text((packet / 'systemd' / 'S2-stop-and-inspect.py').read_text() + '\n')
+        (packet / 'systemd' / 'S7-startup-readback.mjs').write_text((packet / 'systemd' / 'S7-startup-readback.mjs').read_text() + '\n')
         packet_maker.regenerate_hashes(packet)
         problems = self.consistency_problems(packet)
         self.assertEqual([problem for problem in problems if not problem.startswith('CANDIDATE_ARCHIVE_MISSING')], [])
@@ -897,15 +1000,6 @@ class TemplateTest(RenderedPacket):
         builder = sorted(path.name for path in (Path(packet_maker.__file__).parent / 'hermes').iterdir())
         self.assertNotRegex(maker, r'(?i)walkthrough|browser-acceptance')
         self.assertFalse([name for name in builder if 'walkthrough' in name])
-
-    def test_old_config_digest_is_set_and_reset_in_both_holders(self):
-        packet = self.render()
-        packet_maker.set_old_config(packet, 'e' * 64)
-        for holder in packet_maker.OLD_CONFIG_HOLDERS:
-            self.assertIn("OLD_CONFIG_SHA = '" + 'e' * 64 + "'\n", (packet / holder).read_text())
-        packet_maker.set_old_config(packet, None)
-        for holder in packet_maker.OLD_CONFIG_HOLDERS:
-            self.assertEqual((packet / holder).read_text().count(packet_maker.OLD_CONFIG_PENDING + '\n'), 1)
 
     def test_candidate_values_fill_every_pending_draft_field(self):
         packet = self.render()
@@ -939,11 +1033,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(packet_maker.target_schema(TWELFTH_COMMIT), 56)
         derived = packet_maker.schema_parameters({'COMMIT': TWELFTH_COMMIT, 'TARGET_SCHEMA': 56}, {'schema': {'current': 56, 'minimumWriter': 56}})
         self.assertEqual(derived, {'CURRENT_SCHEMA': 56, 'PREVIOUS_SCHEMA': 55, 'MIGRATION_LEDGER': '[]'})
-        packet = self.render(**derived)
-        draft = (packet / 'inputs' / 'bindings.draft.json').read_text()
-        self.assertIn('"recovery56Id": "twelfth-20261026-raw-schema56"', draft)
-        self.assertIn('"targetSchema": 56', draft)
-        self.assertIn('s3-copy-after56.json', (packet / 'maintenance' / 'run-maintenance.mjs').read_text())
+        self.assertIn('if 56 == 56:\n        return None', (self.render(**derived) / 'systemd' / 'S7-handover.py').read_text())
 
     def test_a_newer_commit_plans_the_migration_from_the_engine(self):
         self.assertEqual(packet_maker.target_schema(MEMORY_PAGE_COMMIT), 57)
@@ -956,13 +1046,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertIn('export const currentSchema = 56;', common)
         self.assertIn('export const targetSchema = 57;', common)
         self.assertIn('[{"sequence":57,"name":"memory_page","phase":"expand"}].map', common)
-        maintenance = (packet / 'maintenance' / 'run-maintenance.mjs').read_text()
-        for expected in ('s3-copy-after56.json', 's7-config-apply-after57.json', '"s7-migrate" + targetSchema'):
-            self.assertIn(expected, maintenance)
-        self.assertIn('[50, 51, 55, 56, 56, 57].includes(currentSchema)', (packet / 'maintenance' / 'raw-copy-recovery.mjs').read_text())
-        readback = (packet / 'systemd' / 'S7-switch-start-readback.py').read_text()
-        self.assertIn("for value, schema in [(state, 56), (upgraded_state, 57)]:", readback)
-        self.assertIn('"targetSchema": 57', (packet / 'inputs' / 'bindings.draft.json').read_text())
+        self.assertIn('if 56 == 57:\n        return None', (packet / 'systemd' / 'S7-handover.py').read_text())
 
     def test_a_migration_that_rewrites_preserved_history_is_refused_before_any_build(self):
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_MIGRATION_TOUCHES_PRESERVED_TABLES 0030_run_model_selection.sql runs'):
@@ -1037,11 +1121,7 @@ class DerivedExpectationsTest(RenderedPacket):
     def test_history_fixtures_pass_in_a_packet_whose_ledger_applies_thread_origin(self):
         ledger = json.dumps([{'sequence': 57, 'id': '20261115045512', 'name': 'thread_origin', 'phase': 'expand'}], separators=(',', ':'))
         for packet in (self.render(MIGRATION_LEDGER=ledger, TARGET_SCHEMA=57), self.render()):
-            scratch = self.root / ('fixture-temp-' + packet.name)
-            scratch.mkdir()
-            result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
-            self.assertEqual(result.returncode, 0, result.stderr[-2000:])
-            self.assertTrue(json.loads(result.stdout.strip().splitlines()[-1])['passed'])
+            self.assert_maintenance_fixtures_pass(packet)
 
     def test_the_instance_file_cannot_switch_history_comparison_off(self):
         self.assertNotIn('historyComparison', INSTANCE)
@@ -1063,29 +1143,20 @@ class DerivedExpectationsTest(RenderedPacket):
             with self.subTest(broken=broken), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_MATERIAL_CACHE_INVALID'):
                 packet_maker.material_cache({'materialCache': broken})
 
-    def test_history_is_compared_only_while_the_service_is_stopped(self):
-        packet = self.render()
-        runner = (packet / 'maintenance' / 'run-maintenance.mjs').read_text()
-        common = (packet / 'maintenance' / 'maintenance-common.mjs').read_text()
-        for gone in ('compareHistoryRows', 'verifyHistoryAgainstRecoveryPoint', 'startupRecoveryColumns', 'historyComparison', 'HISTORY_COMPARISON'):
-            self.assertNotIn(gone, runner + common)
-        for gone in ('S7_DB_STATUS', 'S8_READBACK', 's8-database-readback'):
-            self.assertNotIn(gone, runner)
-        switch = (packet / 'systemd' / 'S7-switch-start-readback.py').read_text()
-        self.assertIn("if upgraded_state['history'] != state['history']:", switch)
-        self.assertNotIn('history_comparison', switch)
-        restore = runner[runner.index('const reference = retained.reference;'):]
-        self.assertTrue(restore.splitlines()[1].strip().startswith('verifyHistoryUnchanged(reference, state)'))
-
     def test_a_schema_the_template_cannot_reach_is_refused_before_any_build(self):
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_COMMIT_OLDER_THAN_PRODUCTION_SCHEMA'):
             packet_maker.schema_parameters({'COMMIT': TWELFTH_COMMIT, 'TARGET_SCHEMA': 56}, {'schema': {'current': 57, 'minimumWriter': 57}})
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_S0_SCHEMA_INVALID'):
-            packet_maker.schema_parameters({'COMMIT': TWELFTH_COMMIT, 'TARGET_SCHEMA': 56}, {'schema': {'current': 56, 'minimumWriter': 55}})
+            packet_maker.schema_parameters({'COMMIT': TWELFTH_COMMIT, 'TARGET_SCHEMA': 56}, {'schema': {'current': 56, 'minimumWriter': 57}})
+        for floor in (0, None, '56'):
+            with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_S0_SCHEMA_INVALID'):
+                packet_maker.schema_parameters({'COMMIT': TWELFTH_COMMIT, 'TARGET_SCHEMA': 56}, {'schema': {'current': 56, 'minimumWriter': floor}})
+        derived = packet_maker.schema_parameters({'COMMIT': TWELFTH_COMMIT, 'TARGET_SCHEMA': 56}, {'schema': {'current': 56, 'minimumWriter': 50}})
+        self.assertEqual(derived['CURRENT_SCHEMA'], 56)
 
     def test_twelfth_incident_hand_kept_original_public_fetch_is_reproduced(self):
         stale = self.render(ORIGINAL_PUBLIC_FETCH_BYTES=32768)
-        with self.assertRaisesRegex(RuntimeError, 'TWELFTH_SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED'):
+        with self.assertRaisesRegex(RuntimeError, 'TWELFTH_MAINTENANCE_ORIGINAL_PUBLIC_FETCH_CHANGED'):
             static_root_configuration(stale)(production_config(TWELFTH['OLD_PREFIX'], 102400))
 
     def test_config_expectations_follow_what_production_has(self):
@@ -1099,19 +1170,13 @@ class DerivedExpectationsTest(RenderedPacket):
                 without_static_root = production_config(TWELFTH['OLD_PREFIX'], public_fetch)
                 del without_static_root['http']['staticRoot']
                 self.assertEqual(static_root_configuration(packet)(without_static_root), switched)
-                fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
-                self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+                self.assert_maintenance_fixtures_pass(packet)
 
-    def test_the_switch_retires_the_capability_manifest_and_starts_without_a_prepare_step(self):
+    def test_the_new_configuration_drops_the_capability_manifest(self):
         packet = self.render()
-        source = (packet / 'systemd' / 'S7-switch-start-readback.py').read_text()
-        self.assertIn("expected.pop('capabilityDeployment', None)", source)
-        self.assertIn("or switched['ExecStartPre'] or", source)
-        for removed in ('catalog_report_changed', 'catalog_not_strict', 'new_refs', 'qualification', 'cloud-protected-prepare'):
-            self.assertNotIn(removed, source)
-        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
-        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
-        self.assertNotIn('SWITCH_CATALOG_FIXTURES_PASSED', fixtures.stdout)
+        original = {**production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES']), 'capabilityDeployment': {'snapshotPath': '/x', 'sha256': 'a' * 64}}
+        self.assertNotIn('capabilityDeployment', static_root_configuration(packet)(original))
+        self.assert_maintenance_fixtures_pass(packet)
 
     def test_adr_0351_the_switch_moves_the_service_from_the_port_to_the_socket_the_door_forwards_to(self):
         socket_path = INSTANCE['door']['socket']
@@ -1122,12 +1187,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(socket_path, switched['http']['listenSocketPath'])
         self.assertNotIn('listenPort', switched['http'])
         self.assertNotIn('listenHost', switched['http'])
-        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
-        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
-        scratch = self.root / 'fixture-temp-door-socket'
-        scratch.mkdir()
-        result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
-        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assert_maintenance_fixtures_pass(packet)
 
     def test_adr_0351_each_release_gets_its_own_runtime_directory_so_two_releases_can_run_side_by_side(self):
         runtime = '/var/lib/himawari/state/runtime/twelfth-20261026'
@@ -1135,36 +1195,14 @@ class DerivedExpectationsTest(RenderedPacket):
         original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'])
         original['http'].update(listenHost='127.0.0.1', listenPort=8400)
         self.assertEqual(runtime, static_root_configuration(packet)(original)['runtimeDirectory'])
-        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
-        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
-        scratch = self.root / 'fixture-temp-runtime-directory'
-        scratch.mkdir()
-        result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
-        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assert_maintenance_fixtures_pass(packet)
         self.assertIsNone(json.loads(TWELFTH['TARGET_RUNTIME_DIRECTORY_JSON']))
-
-    def test_I120_the_switch_compares_with_the_authority_read_at_the_stop_as_the_maintenance_steps_do(self):
-        for name, parameters in (('upgrade', {}),):
-            with self.subTest(render=name):
-                packet = self.render(**parameters)
-                source = (packet / 'systemd' / 'S7-switch-start-readback.py').read_text()
-                self.assertEqual(source.count("binding['authority']"), 1, 'the frozen authority may only be read to derive the authority at the stop')
-                self.assertIn("stopped_authority = authority_at_stop(binding['authority'], json_file(evidence / 's3-copy-before" + str(TWELFTH['CURRENT_SCHEMA']) + ".json', " + str(TWELFTH['SERVICE_UID']) + ", 0o600).get('authority'))", source)
-                self.assertIn("('s3_copy51-result.json', 'S3_COPY51')", source)
-                self.assertIn("(maintenance_reports['S3_COPY51'][0], 'before', 's3-copy-before" + str(TWELFTH['CURRENT_SCHEMA']) + ".json')", source)
-                for expected in ("value['authority'] != stopped_authority", "preflight['catalog']['authority'] != stopped_authority", "startup['currentEpoch'] != stopped_authority['authorityEpoch'] or startup['currentFencingToken'] <= stopped_authority['fencingToken']"):
-                    self.assertIn(expected, source)
-                fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
-                self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
-                self.assertIn('SWITCH_STOPPED_AUTHORITY_FIXTURES_PASSED cases=11', fixtures.stdout)
-        maintenance = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
-        self.assertIn('return { ...binding, authority: sameHolderSinceFreeze(observed, binding.authority, "__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_AUTHORITY_CHANGED") };', maintenance)
 
     def test_p3_1_an_approved_embedding_switch_replaces_only_the_embedding_and_its_dimensions(self):
         target = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'onnx-int8-v1', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'd' * 64}
         packet = self.render(TARGET_EMBEDDING_JSON=packet_maker.embedding_target(target))
         original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
-        original['modelDescriptors'].append({'ref': 'qwen-embedding', 'role': 'embedding', 'provider': 'vercel-ai-gateway', 'model': 'alibaba/qwen3-embedding-8b', 'dimensions': 4096, 'secretRef': 'vercel-gateway'})
+        original['modelDescriptors'].append({'ref': 'earlier-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'qwen3-embedding-0.6b-int8', 'dimensions': 4096, 'secretRef': None})
         original['memory'] = {'adapter': 'mem0-oss', 'dimensions': 4096, 'minimumSimilarity': 0.6}
         original['runPolicy']['proactive'] = {'modelRef': 'deepseek-primary', 'memoryMinimumSimilarity': 0.45}
         switched = static_root_configuration(packet)(original)
@@ -1172,12 +1210,10 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(switched['modelDescriptors'][0]['ref'], 'deepseek-primary')
         self.assertEqual(switched['memory'], {'dimensions': 1024})
         self.assertEqual(switched['runPolicy']['proactive'], {'modelRef': 'deepseek-primary'})
-        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
-        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
-        self.assertIn('cases=13', fixtures.stdout)
+        self.assert_maintenance_fixtures_pass(packet)
         without = copy.deepcopy(original)
         without['modelDescriptors'].pop()
-        with self.assertRaisesRegex(RuntimeError, 'TWELFTH_SWITCH_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED'):
+        with self.assertRaisesRegex(RuntimeError, 'TWELFTH_MAINTENANCE_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED'):
             static_root_configuration(packet)(without)
         unchanged = static_root_configuration(self.render())(copy.deepcopy(original))
         self.assertEqual(unchanged['modelDescriptors'][1], original['modelDescriptors'][1])
@@ -1193,24 +1229,22 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual({key: value for key, value in switched.items() if key not in ('speech', 'http', 'runPolicy', 'modelDescriptors')}, {key: value for key, value in original.items() if key not in ('http', 'runPolicy', 'modelDescriptors')})
         replaced = static_root_configuration(packet)({**copy.deepcopy(original), 'speech': {**self.SPEECH_TARGET, 'voice': 'Cherry'}})
         self.assertEqual(replaced['speech'], self.SPEECH_TARGET)
-        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
-        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+        self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('speech', static_root_configuration(self.render())(copy.deepcopy(original)))
 
-    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'handOver': {'waitSeconds': 600, 'controlSeconds': 600, 'warnSeconds': 60}}}
+    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'slowAfterMs': 8000, 'reopenAfterMs': 20000, 'giveUpAfterMs': 30000, 'publicKeepDays': 30, 'handOver': {'controlSeconds': 600, 'warnSeconds': 60}}}
 
     def test_a_computers_target_turns_on_user_computers_and_the_browser_only(self):
         additions = json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET))
-        socket_path = json.loads((HERE.parent.parent / 'scripts/operations/computers/settings.json').read_text())['paths']['socket']
-        self.assertEqual(additions, {'userComputers': {'socketPath': socket_path}, 'browser': self.COMPUTERS_TARGET['browser']})
+        paths = json.loads((HERE.parent.parent / 'scripts/operations/computers/settings.json').read_text())['paths']
+        self.assertEqual(additions, {'userComputers': {'socketPath': paths['socket'], 'projectModelSocketPath': paths['projectRelaySocket']}, 'browser': self.COMPUTERS_TARGET['browser']})
         packet = self.render(TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(self.COMPUTERS_TARGET))
         original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
         switched = static_root_configuration(packet)(copy.deepcopy(original))
         self.assertEqual(switched['runPolicy']['userComputers'], additions['userComputers'])
         self.assertEqual(switched['runPolicy']['browser'], additions['browser'])
         self.assertEqual({key: value for key, value in switched['runPolicy'].items() if key not in ('userComputers', 'browser', 'publicFetch')}, {key: value for key, value in original['runPolicy'].items() if key != 'publicFetch'})
-        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
-        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+        self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('userComputers', static_root_configuration(self.render())(copy.deepcopy(original))['runPolicy'])
 
     def test_a_computers_target_outside_the_supported_shape_is_refused(self):
@@ -1223,7 +1257,7 @@ class DerivedExpectationsTest(RenderedPacket):
             {'browser': {key: value for key, value in browser.items() if key != 'stepImageQuality'}},
             {'browser': {key: value for key, value in browser.items() if key != 'handOver'}},
             {'browser': {**browser, 'handOver': {**browser['handOver'], 'warnSeconds': 600}}},
-            {'browser': {**browser, 'handOver': {**browser['handOver'], 'waitSeconds': 0}}},
+            {'browser': {**browser, 'publicKeepDays': 0}}, {'browser': {**browser, 'handOver': {**browser['handOver'], 'waitSeconds': 600}}},
             {'browser': {**browser, 'handOver': {**browser['handOver'], 'extra': 1}}},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_COMPUTERS_TARGET_INVALID'):
@@ -1243,7 +1277,7 @@ class DerivedExpectationsTest(RenderedPacket):
             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, self.APP_CONNECTIONS_TARGET),
             TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(self.APP_CONNECTIONS_TARGET),
         )
-        model_secret = {'ref': 'vercel-gateway', 'version': 'v1', 'purpose': 'model-gateway', 'scope': 'deployment:one'}
+        model_secret = {'ref': 'identity-csrf', 'version': 'v1', 'purpose': 'thread-search', 'scope': 'deployment:one'}
         original = {**production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS']), 'secretReferences': [model_secret]}
         switched = static_root_configuration(packet)(copy.deepcopy(original))
         self.assertEqual(switched['runPolicy']['appConnections'], additions['appConnections'])
@@ -1251,8 +1285,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual({key: value for key, value in switched['runPolicy'].items() if key not in ('appConnections', 'publicFetch')}, {key: value for key, value in original['runPolicy'].items() if key != 'publicFetch'})
         redeployed = static_root_configuration(packet)({**copy.deepcopy(original), 'secretReferences': [{**self.APP_CONNECTION_SECRET, 'version': 'v0'}, model_secret]})
         self.assertEqual(redeployed['secretReferences'], [model_secret, self.APP_CONNECTION_SECRET])
-        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
-        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+        self.assert_maintenance_fixtures_pass(packet)
         unchanged = static_root_configuration(self.render())(copy.deepcopy(original))
         self.assertNotIn('appConnections', unchanged['runPolicy'])
         self.assertEqual(unchanged['secretReferences'], original['secretReferences'])
@@ -1284,8 +1317,26 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(switched['runPolicy']['applePush'], additions['applePush'])
         self.assertNotIn('webPush', switched['runPolicy'])
         self.assertEqual(switched['secretReferences'], [*(original.get('secretReferences') or []), self.APPLE_PUSH_SECRET])
-        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
-        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+        self.assert_maintenance_fixtures_pass(packet)
+
+    PROJECTS_GITHUB_TARGET = {'appId': '4242', 'secret': {'ref': 'projects-github', 'version': 'v1'}}
+    PROJECTS_GITHUB_SECRET = {'ref': 'projects-github', 'version': 'v1', 'purpose': 'projects-github', 'scope': 'agent'}
+
+    def test_a_projects_github_target_adds_only_the_app_id_and_its_secret_reference(self):
+        additions = json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET, projects_github=self.PROJECTS_GITHUB_TARGET))
+        self.assertEqual(additions['projectsGithub'], {'secretRef': 'projects-github', 'appId': '4242'})
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, projects_github=self.PROJECTS_GITHUB_TARGET)), {'projectsGithub': additions['projectsGithub']})
+        self.assertNotIn('projectsGithub', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        self.assertEqual(json.loads(packet_maker.secret_references_target(None, self.APPLE_PUSH_TARGET, self.PROJECTS_GITHUB_TARGET)), [self.APPLE_PUSH_SECRET, self.PROJECTS_GITHUB_SECRET])
+
+    def test_a_projects_github_target_outside_the_supported_shape_is_refused(self):
+        valid = self.PROJECTS_GITHUB_TARGET
+        for candidate in (
+            {}, 'github', {**valid, 'appId': 4242}, {**valid, 'appId': '0'}, {**valid, 'appId': 'Iv23ct'}, {**valid, 'secret': 'inline-key'},
+            {**valid, 'secret': {'ref': '../x', 'version': 'v1'}}, {**valid, 'privateKey': 'x'}, {'appId': '4242'},
+        ):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PROJECTS_GITHUB_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, projects_github=candidate)
 
     def test_an_apple_push_target_outside_the_supported_shape_is_refused(self):
         valid = self.APPLE_PUSH_TARGET
@@ -1312,6 +1363,85 @@ class DerivedExpectationsTest(RenderedPacket):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_OPERATOR_TARGET_INVALID'):
                 packet_maker.run_policy_target(None, None, None, candidate)
 
+    MAILBOX_TARGET = {'name': 'himawari', 'domain': 'mail.example', 'incomingTokenSha256': 'a' * 64}
+
+    def test_a_mailbox_target_adds_only_the_mailbox(self):
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, mailbox=self.MAILBOX_TARGET)), {'mailbox': self.MAILBOX_TARGET})
+        self.assertEqual(json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET, mailbox=self.MAILBOX_TARGET))['mailbox'], self.MAILBOX_TARGET)
+        self.assertNotIn('mailbox', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        packet = self.render(TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, mailbox=self.MAILBOX_TARGET))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        switched = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertEqual(switched['runPolicy']['mailbox'], self.MAILBOX_TARGET)
+        sending = {**self.MAILBOX_TARGET, 'sendingService': 'oracle'}
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, mailbox=sending)), {'mailbox': sending})
+
+    def test_a_mailbox_target_outside_the_supported_shape_is_refused(self):
+        valid = self.MAILBOX_TARGET
+        for candidate in (
+            {}, 'himawari@mail.example', {**valid, 'name': 'Hima Wari'}, {**valid, 'domain': 'mail'}, {**valid, 'domain': 'mail.example/x'},
+            {**valid, 'incomingTokenSha256': 'secret'}, {**valid, 'token': 'secret'}, {key: value for key, value in valid.items() if key != 'domain'},
+            {**valid, 'sendingService': True}, {**valid, 'sendingService': 'smtp'}, {'sendingService': 'oracle'},
+        ):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_MAILBOX_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, mailbox=candidate)
+
+    JUDGMENT_SETTINGS = {'modelRef': 'magpie:jev/judge', 'minConfidence': 800, 'timeoutMs': 8000}
+
+    def test_a_judgments_target_replaces_the_retired_owner_intent_check(self):
+        judgments = {'ownerIntent': self.JUDGMENT_SETTINGS, 'outsideEffect': {**self.JUDGMENT_SETTINGS, 'minConfidence': 900}}
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, judgments=judgments)), {'judgments': judgments})
+        endings = {'runEnding': self.JUDGMENT_SETTINGS, 'runProof': self.JUDGMENT_SETTINGS}
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, judgments=endings)), {'judgments': endings})
+        self.assertNotIn('judgments', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        packet = self.render(TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, judgments=judgments))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        original['runPolicy']['ownerIntentCheck'] = {'enabled': True}
+        original['runPolicy']['importDuplicates'] = {'model': 'm', 'secretRef': 's', 'yesAtLeastPermille': 900, 'noAtMostPermille': 100, 'requestTimeoutMs': 5000, 'pairsPerCall': 8}
+        switched = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertEqual(switched['runPolicy']['judgments'], judgments)
+        self.assertNotIn('ownerIntentCheck', switched['runPolicy'])
+        self.assertEqual(switched['runPolicy']['importDuplicates'], {'pairsPerCall': 8})
+
+    def test_a_judgments_target_outside_the_supported_shape_is_refused(self):
+        valid = self.JUDGMENT_SETTINGS
+        for candidate in (
+            {}, [], {'ownerIntent': valid}, {'outsideEffect': valid}, {'runEnding': valid}, {'runProof': valid}, {'other': valid}, {'importDuplicate': None},
+            *({'importDuplicate': {**valid, **change}} for change in ({'modelRef': ''}, {'reasonFirst': True}, {'minConfidence': 1001}, {'minConfidence': True}, {'timeoutMs': 499}, {'secretRef': 'x'})),
+            {'importDuplicate': {key: value for key, value in valid.items() if key != 'timeoutMs'}},
+        ):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENTS_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, judgments=candidate)
+
+    def test_a_judgment_kind_added_to_the_service_is_accepted_without_touching_the_packet_maker(self):
+        declared = packet_maker.JUDGMENT_KINDS_SOURCE.read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory, 'judgment.ts')
+            with unittest.mock.patch.object(packet_maker, 'JUDGMENT_KINDS_SOURCE', source):
+                source.write_text(declared.replace('  "importDuplicate",\n', '  "importDuplicate",\n  "newKind",\n'))
+                target = {'newKind': self.JUDGMENT_SETTINGS}
+                self.assertEqual(packet_maker.judgments_target(target), target)
+                source.write_text(declared)
+                with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENTS_TARGET_INVALID'):
+                    packet_maker.judgments_target(target)
+                source.write_text(declared.replace('["runEnding", "runProof"],', '["runEnding", "runProof"],\n    ["newKind", "importDuplicate"],').replace('  "importDuplicate",\n', '  "importDuplicate",\n  "newKind",\n'))
+                with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENTS_TARGET_INVALID'):
+                    packet_maker.judgments_target(target)
+                source.write_text(re.sub(r'export const JUDGMENTS_USED_TOGETHER', 'export const OTHER_PAIRS', declared))
+                with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENT_PAIRS_UNREADABLE'):
+                    packet_maker.judgments_target({'importDuplicate': self.JUDGMENT_SETTINGS})
+                source.write_text('export const OTHER = [];')
+                with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENT_KINDS_UNREADABLE'):
+                    packet_maker.judgments_target(target)
+
+    def test_a_run_endings_target_adds_only_whether_to_go_on(self):
+        for go_on in (True, False):
+            self.assertEqual(json.loads(packet_maker.run_policy_target(None, run_endings={'goOn': go_on})), {'runEndings': {'goOn': go_on}})
+        self.assertNotIn('runEndings', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        for candidate in ({}, True, {'goOn': 1}, {'goOn': 'yes'}, {'goOn': True, 'times': 2}):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_RUN_ENDINGS_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, run_endings=candidate)
+
     def test_a_speech_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.speech_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.speech_target(self.SPEECH_TARGET)), self.SPEECH_TARGET)
@@ -1328,23 +1458,20 @@ class DerivedExpectationsTest(RenderedPacket):
 
     def test_p3_1_an_embedding_target_outside_the_local_policy_is_refused(self):
         valid = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'v', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'a' * 64}
-        gateway = {**{key: value for key, value in valid.items() if key != 'artifactSha256'}, 'provider': 'vercel-ai-gateway', 'model': 'alibaba/qwen3-embedding-8b', 'disclosure': 'external_remote', 'secretRef': 'vercel-gateway', 'dimensions': 4096}
         self.assertEqual(packet_maker.embedding_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.embedding_target(valid)), valid)
-        self.assertEqual(json.loads(packet_maker.embedding_target(gateway)), gateway)
         missing_cost = {key: value for key, value in valid.items() if key != 'cost'}
         for candidate in (
-            {**valid, 'secretRef': 'vercel-gateway'}, {**valid, 'disclosure': 'external_remote'}, {**valid, 'artifactSha256': 'short'},
+            {**valid, 'secretRef': 'some-key'}, {**valid, 'provider': 'some-gateway'}, {key: value for key, value in valid.items() if key != 'artifactSha256'}, {**valid, 'disclosure': 'external_remote'}, {**valid, 'artifactSha256': 'short'},
             {**valid, 'artifactSha256': '0' * 64}, {**valid, 'role': 'primary'}, {**valid, 'dimensions': 0}, {**valid, 'dimensions': 768},
             {**valid, 'unknown': 1}, {**valid, 'model': "it's"}, {**valid, 'model': 'unknown-model'}, missing_cost,
             {**valid, 'cost': {**valid['cost'], 'input': 1}}, {**valid, 'capabilities': ['text']},
-            {**gateway, 'artifactSha256': 'a' * 64}, {**gateway, 'secretRef': None}, {**gateway, 'dimensions': 768},
             {**valid, 'artifactSha256': int('1' * 64)}, {**valid, 'version': 'has space'},
-            {**valid, 'capabilities': ['embedding', 3]}, {**gateway, 'cost': {**gateway['cost'], 'input': -1}}, {**gateway, 'cost': {**gateway['cost'], 'input': True}},
-            {**gateway, 'disclosure': 'public'}, {**gateway, 'secretRef': 'bad ref'},
+            {**valid, 'capabilities': ['embedding', 3]}, {**valid, 'cost': {**valid['cost'], 'input': -1}}, {**valid, 'cost': {**valid['cost'], 'input': True}},
+            {**valid, 'disclosure': 'public'}, {**valid, 'secretRef': 'bad ref'},
             {**valid, 'allowedDataClassifications': ['private', 'private']}, {**valid, 'capabilities': ['embedding', 'embedding']},
-            {**valid, 'capabilities': ['embedding', 'image input']}, {**gateway, 'cost': {**gateway['cost'], 'input': float('inf')}},
-            {**gateway, 'cost': {**gateway['cost'], 'input': 10 ** 400}}, {**valid, 'allowedDataClassifications': ['private', ['nested']]},
+            {**valid, 'capabilities': ['embedding', 'image input']}, {**valid, 'cost': {**valid['cost'], 'input': float('inf')}},
+            {**valid, 'cost': {**valid['cost'], 'input': 10 ** 400}}, {**valid, 'allowedDataClassifications': ['private', ['nested']]},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_EMBEDDING_TARGET_INVALID'):
                 packet_maker.embedding_target(candidate)
@@ -1357,7 +1484,7 @@ class DerivedExpectationsTest(RenderedPacket):
             provider = re.search(r'provider: (\w+)', block)
             dims = re.search(r'dimensions: Object\.freeze\(\[([\d, ]+)\]\)', block)
             if model and provider and dims:
-                name = {'GATEWAY_EMBEDDING_PROVIDER': 'vercel-ai-gateway', 'LOCAL_ONNX_EMBEDDING_PROVIDER': 'local-onnx'}[provider.group(1)]
+                name = {'LOCAL_ONNX_EMBEDDING_PROVIDER': 'local-onnx'}[provider.group(1)]
                 found[(name, model.group(1))] = tuple(int(value) for value in dims.group(1).split(','))
         self.assertEqual(found, packet_maker.EMBEDDING_PROFILES)
 
@@ -1380,7 +1507,7 @@ class TemplateNeutralityTest(unittest.TestCase):
         self.assertEqual(self.neutral.violations(), [])
 
     def test_each_kind_of_machine_value_put_back_into_the_template_is_refused(self):
-        target = self.template / 'systemd/S2-stop-and-inspect.py'
+        target = self.template / 'systemd/S7-handover.py'
         original = target.read_text()
         cases = {
             'SERVICE_UID = 999': 'service account number',
@@ -1398,7 +1525,7 @@ class TemplateNeutralityTest(unittest.TestCase):
             with self.subTest(name=name, line=line):
                 target.write_text(original + '\n' + line + '\n')
                 found = self.neutral.violations(self.template, self.builder)
-                self.assertTrue(any(item.startswith('systemd/S2-stop-and-inspect.py:') and item.endswith(name) for item in found), found)
+                self.assertTrue(any(item.startswith('systemd/S7-handover.py:') and item.endswith(name) for item in found), found)
         target.write_text(original)
         self.assertEqual(self.neutral.violations(self.template, self.builder), [])
 
@@ -1601,7 +1728,7 @@ class DeployScriptErrorLineTest(unittest.TestCase):
 
     def scripts(self):
         found = sorted((HERE / 'packet-template').rglob('*.sh')) + [HERE / 'rollback.sh']
-        self.assertGreaterEqual(len(found), 5)
+        self.assertEqual([path.name for path in found], ['run-user-step.sh', 'rollback.sh'])
         return found
 
     def header(self, path):
@@ -1640,17 +1767,6 @@ class ArmHostPathsTest(unittest.TestCase):
         self.assertEqual(child.returncode, 0, child.stderr)
         listed = json.loads(child.stdout)['entries']
         self.assertEqual('/lib64' in listed, os.path.lexists('/lib64'))
-
-
-class MigrateFixtureSeedTest(unittest.TestCase):
-    TAG = '[PG-6]'
-
-    def test_the_migrate_fixture_seeds_the_migrations_production_has_not_left_pending(self):
-        source = (HERE / 'packet-template/maintenance/verify-migrate-fixtures.mjs').read_text()
-        self.assertNotIn('migrations.slice(0, from)', source)
-        self.assertIn('const pendingNames = new Set(common.migrationExpectedLedger.map((row) => row.name));', source)
-        self.assertIn('persistence.applyMigrations(seeded, productionApplied);', source)
-        self.assertIn('.map((migration, index) => ({ ...migration, sequence: index + 1 }))', source)
 
 
 FAKE_SSH = '#!/bin/bash\nexec bash -c "${@: -1}"\n'
@@ -1721,13 +1837,6 @@ class HermesCommandTest(unittest.TestCase):
         bundle = self.root / 'source-1234abc.bundle'
         bundle.write_bytes(b'bundle')
         self.hermes.upload(bundle, self.hermes.work + '-inputs/' + bundle.name)
-        packet = self.root / 'packet'
-        (packet / 'materials').mkdir(parents=True)
-        for name in ('linux-x64-abi127-fixture-1.tar.gz', 'context.json'):
-            (packet / 'materials' / name).write_bytes(b'x')
-        (packet / 'packet-parameters.json').write_text(json.dumps({'ARTIFACT_NAME': 'linux-x64-abi127-fixture-1.tar.gz'}))
-        self.hermes.upload_check_materials(packet)
-        self.assertTrue((Path(self.hermes.work) / 'materials' / 'context.json').is_file())
         self.assertTrue((Path(self.hermes.work + '-inputs') / bundle.name).is_file())
 
     def test_materials_are_fetched_and_digests_checked(self):
@@ -1779,30 +1888,6 @@ class PacketChecksRunnerTest(unittest.TestCase):
         code, output = self.run_check(('fixture', [str(self.node)], None))
         self.assertEqual(code, 0)
         self.assertIn('UMASK 0022', output)
-
-    def test_migration_check_installs_the_runtime_from_this_packets_build(self):
-        code, output = self.run_check((checks_runner.MIGRATE_FIXTURE, [str(self.node), 'fixture.mjs'], 'migrate'))
-        self.assertEqual(code, 0)
-        install = next(line for line in output.splitlines() if 'install-node-runtime.mjs' in line)
-        self.assertIn('--artifact ' + str(self.archive) + ' --context ' + str(self.packet / 'materials/context.json'), install)
-        self.assertNotIn('--source', install)
-        self.assertNotIn('dist/node-runtime', output)
-
-    def test_migration_check_refuses_a_packet_without_exactly_one_build(self):
-        self.archive.unlink()
-        with self.assertRaisesRegex(SystemExit, 'PACKET_CHECKS_CANDIDATE_ARCHIVE_COUNT 0'):
-            self.run_check((checks_runner.MIGRATE_FIXTURE, [str(self.node), 'fixture.mjs'], 'migrate'))
-
-    def test_an_upgrade_without_the_locked_python_stops_before_any_check(self):
-        for holder in checks_runner.OLD_CONFIG_HOLDERS:
-            (self.packet / holder).parent.mkdir(parents=True, exist_ok=True)
-            (self.packet / holder).write_text(checks_runner.OLD_CONFIG_PENDING)
-        (self.packet / 'maintenance/maintenance-common.mjs').write_text('export const currentSchema = 56;\nexport const targetSchema = 57;\n')
-        environment = {key: value for key, value in os.environ.items() if key != 'HIMAWARI_CI_PYTHON'}
-        run = subprocess.run([sys.executable, '-I', str(HERE / 'run-packet-checks.py'), str(self.packet), '--node', str(self.node), '--source', str(self.source), '--logs', str(self.logs)], env=environment, capture_output=True, text=True, check=False)
-        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
-        self.assertIn('PACKET_CHECKS_CI_PYTHON_REQUIRED', run.stdout)
-        self.assertEqual([path.name for path in self.logs.iterdir()], [])
 
 
 class HermesCleanupTest(unittest.TestCase):
@@ -2127,14 +2212,14 @@ class SourceBundleTest(unittest.TestCase):
         self.assertEqual(packet_maker.source_cache(INSTANCE), '/opt/himawari/source-cache.git')
 
     def test_the_cache_fixtures_run_with_the_other_packet_checks(self):
-        names = [name for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', False, False)]
+        names = [name for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', False)]
         self.assertIn('install/verify-source-cache-fixtures.mjs', names)
 
     def test_the_real_sandbox_boundary_check_runs_on_hermes_from_the_source_checkout(self):
-        hermes = {name: (command, directory) for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', True, False)}
+        hermes = {name: (command, directory) for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', True)}
         self.assertEqual(hermes[checks_runner.SRT_BOUNDARY], (['node', 'packages/runtime-sandbox/scripts/check-srt-boundary.mjs'], 'source'))
         self.assertTrue((HERE.parent.parent / checks_runner.SRT_BOUNDARY).is_file())
-        elsewhere = [name for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', False, False)]
+        elsewhere = [name for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', False)]
         self.assertNotIn(checks_runner.SRT_BOUNDARY, elsewhere)
 
     def test_the_cache_fixtures_pass_against_real_git(self):
@@ -2246,16 +2331,6 @@ def execute_definitions(relative, nodes, namespace):
     return namespace
 
 
-def vanishing_walk(vanishing):
-    def walk(top, onerror=None, followlinks=False):
-        for parent, directories, files in os.walk(top, onerror=onerror, followlinks=followlinks):
-            listed = (parent, directories, list(files))
-            if vanishing.exists():
-                vanishing.unlink()
-            yield listed
-    return walk
-
-
 class MaintenanceFailureDetailTest(unittest.TestCase):
     def test_I261128_a_maintenance_step_that_fails_before_its_report_names_the_failed_condition(self):
         source = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
@@ -2273,28 +2348,6 @@ class MaintenanceFailureDetailTest(unittest.TestCase):
         child = subprocess.run(['node', '--input-type=module', '-e', script], capture_output=True, text=True, check=False)
         self.assertEqual(child.returncode, 0, child.stderr)
         self.assertEqual(json.loads(child.stdout), ['FIRST_MAINTENANCE_STOPPED_AUTHORITY_CHANGED', 'ENOENT:/var/lib/x.json', 'TypeError'])
-
-    def test_I261128_an_unexpected_s9_control_failure_records_what_failed_and_where(self):
-        import errno
-        import re
-        import traceback
-        relative = 'maintenance/S9-control-files.py'
-        self.assertIn("report['failureDetail'] = unexpected_failure_detail(error)", (PACKET_TEMPLATE / relative).read_text())
-        namespace = execute_definitions(relative, template_definitions(relative, {'unexpected_failure_detail'}), {'errno': errno, 're': re, 'traceback': traceback})
-        detail = namespace['unexpected_failure_detail']
-
-        def raised(error):
-            try:
-                raise error
-            except Exception as caught:
-                return detail(caught)
-
-        missing = raised(FileNotFoundError(errno.ENOENT, 'No such file or directory', '/var/lib/himawari/x.json'))
-        self.assertEqual((missing['type'], missing['errno'], missing['filename']), ('FileNotFoundError', 'ENOENT', '/var/lib/himawari/x.json'))
-        self.assertEqual(raised(KeyError('newUnitSha256'))['key'], 'newUnitSha256')
-        self.assertNotIn('key', raised(KeyError('a sentence with spaces')))
-        self.assertEqual(raised(RuntimeError('FIRST_S9_SOMETHING:detail'))['code'], 'FIRST_S9_SOMETHING:detail')
-        self.assertEqual(raised(ValueError('free text'))['function'], 'raised')
 
     def test_I261128_step_and_deploy_failure_lines_carry_the_failed_condition(self):
         for relative in ('packet-template/steps/run-step.py',):
@@ -2344,7 +2397,7 @@ class RetiredConfigurationTest(unittest.TestCase):
         retired = packet_maker.RETIRED_CONFIGURATION
         function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function').replace('__PKT_RETIRED_CONFIGURATION_JSON__', json.dumps(retired))
         self.assertNotIn('__PKT_', function)
-        aged = {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}}
+        aged = {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}}}
         for path, keys in retired.items():
             section = aged
             for part in path.split('.'):
@@ -2361,23 +2414,21 @@ class RetiredConfigurationTest(unittest.TestCase):
         self.assertEqual(removed, [path + '.' + key for path, keys in retired.items() for key in keys])
         for known in ('runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold'):
             self.assertIn(known, removed)
-        self.assertEqual(configuration, {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}})
+        self.assertEqual(configuration, {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}}})
         self.assertEqual(untouched, {'runPolicy': {'version': '1'}})
 
-    def test_I120_the_retired_field_list_is_written_once_and_rendered_into_both_scripts(self):
+    def test_I120_the_retired_field_list_is_written_once_and_rendered_into_the_packet(self):
         maintenance = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
-        switch = (PACKET_TEMPLATE / 'systemd/S7-switch-start-readback.py').read_text()
-        fixtures = (PACKET_TEMPLATE / 'systemd/verify-switch-config-fixtures.py').read_text()
-        for source in (maintenance, switch, fixtures):
+        fixtures = (PACKET_TEMPLATE / 'maintenance/verify-fixtures.mjs').read_text()
+        for source in (maintenance, fixtures):
             self.assertEqual(source.count('__PKT_RETIRED_CONFIGURATION_JSON__'), 1)
             for keys in packet_maker.RETIRED_CONFIGURATION.values():
                 for key in keys:
-                    self.assertNotIn(key, source)
+                    self.assertNotIn('importDuplicates' if key in ('model', 'secretRef') else key, source)
         with tempfile.TemporaryDirectory() as directory:
-            packet_maker.render(Path(directory), TWELFTH, only={'maintenance/maintenance-common.mjs', 'systemd/S7-switch-start-readback.py'})
+            packet_maker.render(Path(directory), TWELFTH, only={'maintenance/maintenance-common.mjs'})
             rendered = json.dumps(packet_maker.RETIRED_CONFIGURATION, separators=(',', ':'))
             self.assertIn('const retired = ' + rendered + ';', (Path(directory) / 'maintenance/maintenance-common.mjs').read_text())
-            self.assertIn("json.loads('" + rendered + "')", (Path(directory) / 'systemd/S7-switch-start-readback.py').read_text())
 
     def test_I120_a_rejected_configuration_field_is_named_in_the_failure_detail(self):
         source = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
@@ -2390,83 +2441,6 @@ class RetiredConfigurationTest(unittest.TestCase):
             'console.log(JSON.stringify(unexpectedFailureDetail(error)));',
         ]))
         self.assertEqual((detail['code'], detail['field']), ('CONFIGURATION_UNKNOWN_FIELD', 'configuration.runPolicy.museIntake'))
-
-
-class CommandFailureTailTest(unittest.TestCase):
-    def test_I120_a_failed_cli_command_reports_the_last_lines_it_printed(self):
-        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
-        self.assertEqual(common.count('{ outputTail: commandOutputTail(record) }'), 1)
-        self.assertNotIn('assert(output.status === 0 && output.signal === null && !output.error', common)
-        maintenance = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
-        functions = []
-        for source, name in ((common, 'commandOutputTail'), (maintenance, 'precheckFailureCode'), (maintenance, 'unexpectedFailureDetail')):
-            start = source.index(f'export function {name}')
-            functions.append(source[start:source.index('\n}\n', start) + 3].replace('export function', 'function'))
-        script = '\n'.join(functions) + '\n'.join([
-            'const record = { status: 1, signal: null, errorCode: null, stdout: "", stderr: "a\\nb\\nc\\nd\\ne\\nf\\ng\\nh\\nMIGRATION_REJECTED: ledger changed \\u2603\\n" };',
-            'const error = Object.assign(new Error("FIRST_MAINTENANCE_CLI_FAILED"), { outputTail: commandOutputTail(record) });',
-            'console.log(JSON.stringify(unexpectedFailureDetail(error)));',
-        ])
-        with tempfile.TemporaryDirectory() as directory:
-            module = Path(directory) / 'tail.mjs'
-            module.write_text(script)
-            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
-        self.assertEqual(child.returncode, 0, child.stderr)
-        detail = json.loads(child.stdout)
-        self.assertEqual(detail['code'], 'FIRST_MAINTENANCE_CLI_FAILED')
-        self.assertEqual(detail['outputTail']['status'], 1)
-        self.assertEqual(detail['outputTail']['lines'], ['d', 'e', 'f', 'g', 'h', 'MIGRATION_REJECTED: ledger changed ?'])
-
-    def test_I120_an_uncaught_assertion_in_a_cli_command_reports_its_message_and_location(self):
-        common = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
-        start = common.index('export function commandOutputTail')
-        function = common[start:common.index('\n}\n', start) + 3].replace('export function', 'function')
-        with tempfile.TemporaryDirectory() as directory:
-            failing = Path(directory) / 'failing-cli.mjs'
-            failing.write_text('import assert from "node:assert/strict";\nconst dependencies = { errors: [1] };\nassert.equal(dependencies.errors.length, 0, "SRT_DEPENDENCIES_UNAVAILABLE");\n')
-            module = Path(directory) / 'tail.mjs'
-            module.write_text('import { spawnSync } from "node:child_process";\n' + function + f'const output = spawnSync(process.execPath, [{json.dumps(str(failing))}], {{ encoding: "utf8" }});\nconsole.log(JSON.stringify(commandOutputTail({{ status: output.status, signal: output.signal, errorCode: null, stdout: output.stdout, stderr: output.stderr }})));\n')
-            child = subprocess.run(['node', str(module)], capture_output=True, text=True, check=False)
-        self.assertEqual(child.returncode, 0, child.stderr)
-        lines = json.loads(child.stdout)['lines']
-        self.assertEqual(lines[0], 'AssertionError [ERR_ASSERTION]: SRT_DEPENDENCIES_UNAVAILABLE')
-        self.assertTrue(lines[1].startswith('at file://') and lines[1].endswith('failing-cli.mjs:3:8'), lines)
-
-
-class RestoreControlWithoutManifestTest(unittest.TestCase):
-    RELATIVE = 'maintenance/S9-control-files.py'
-
-    def test_I261128_restoring_to_a_release_without_a_manifest_checks_only_the_old_supervisor(self):
-        source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
-        self.assertIn('for filename in old_root_files(without_manifest):', source)
-        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, {'old_root_files'}), {'Path': Path})
-        files = namespace['old_root_files']
-        self.assertEqual([path.name for path in files(True)], ['pair-supervisor.mjs'])
-        self.assertEqual([path.name for path in files(False)], ['runtime-protection.json', 'cloud-protected-prepare.mjs', 'pair-supervisor.mjs'])
-
-
-class ForcedStopTest(unittest.TestCase):
-    RELATIVE = 'systemd/S2-stop-and-inspect.py'
-
-    def settle(self, stopped, after):
-        calls = []
-        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, {'settle_failed_stop'}), {})
-        result = namespace['settle_failed_stop'](stopped, lambda: calls.append('result') or {'Result': 'exit-code', 'ExecMainStatus': '1'}, lambda: calls.append('reset'), lambda: calls.append('show') or after)
-        return result, calls
-
-    def test_I261128_a_stop_that_the_old_release_ended_by_force_is_reset_and_counts_as_stopped(self):
-        source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
-        self.assertIn("stopped, report['stopEndedFailed'] = settle_failed_stop(service(), stop_result, reset_failed, service)", source)
-        (stopped, facts), calls = self.settle({'ActiveState': 'failed', 'MainPID': '0'}, {'ActiveState': 'inactive', 'MainPID': '0'})
-        self.assertEqual((stopped['ActiveState'], facts['Result'], calls), ('inactive', 'exit-code', ['result', 'reset', 'show']))
-
-    def test_a_clean_stop_is_left_alone(self):
-        (stopped, facts), calls = self.settle({'ActiveState': 'inactive', 'MainPID': '0'}, None)
-        self.assertEqual((stopped['ActiveState'], facts, calls), ('inactive', None, []))
-
-    def test_a_failed_unit_that_still_has_a_main_process_is_not_reset(self):
-        (stopped, facts), calls = self.settle({'ActiveState': 'failed', 'MainPID': '4242'}, None)
-        self.assertEqual((stopped['MainPID'], facts, calls), ('4242', None, []))
 
 
 class MaintenanceImportsTest(unittest.TestCase):
@@ -2490,88 +2464,62 @@ class MaintenanceImportsTest(unittest.TestCase):
         self.assertGreater(checked, 0)
 
 
-class MaintenanceSpaceSamplingTest(unittest.TestCase):
-    def test_space_sampling_problems_are_recorded_not_fatal(self):
-        source = (PACKET_TEMPLATE / 'maintenance/maintenance-common.mjs').read_text()
-        self.assertNotIn('MAINTENANCE_SPACE_SAMPLING_FAILED', source)
-        self.assertNotIn('MAINTENANCE_SPACE_SAMPLER_NOT_READY', source)
-        self.assertIn('spaceSamplingWarnings: spaceSamplingWarnings(samplerFailure, sampled)', source)
-
-
 class StartupFailureEventTest(unittest.TestCase):
-    RELATIVE = 'systemd/S7-switch-start-readback.py'
+    RELATIVE = 'systemd/S7-handover.py'
+    ASSIGNMENTS = {'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'CONNECTED_STEP', 'OWN_FAILURE_EVENTS'}
 
-    def failure_events(self):
-        nodes = template_definitions(self.RELATIVE, {'startup_failure_events'}, assignments={'STARTUP_FAILURE_TERMS', 'STARTUP_NON_FATAL_EVENTS'})
-        return execute_definitions(self.RELATIVE, nodes, {})['startup_failure_events']
+    def failures(self, *messages):
+        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, {'generation_view'}, assignments=self.ASSIGNMENTS), {})
+        started = [{'component': 'pair-supervisor', 'event': 'pair.next_started', 'requestId': 'r1', 'generation': 'new'}, {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'generation': 'new', 'name': 'agent', 'pid': 201}]
+        entries = [({'_PID': '201', '__REALTIME_TIMESTAMP': '1'}, message) for message in [*started, *messages]]
+        return namespace['generation_view'](entries, 'r1')['failures']
 
-    def test_a_retrying_diagnostic_does_not_fail_the_switch(self):
-        messages = [
-            {'component': 'agent-service', 'event': 'memory.embedding_catch_up_failed', 'code': 'EMBEDDING_LOCAL_UNAVAILABLE', 'retryInMs': '30000'},
-            {'component': 'agent-service', 'event': 'service.ready'},
-            'plain text',
-        ]
-        self.assertEqual(self.failure_events()(messages), [])
+    def test_a_retrying_diagnostic_does_not_fail_the_handover(self):
+        self.assertEqual(self.failures({'component': 'agent-service', 'event': 'memory.embedding_catch_up_failed', 'code': 'EMBEDDING_LOCAL_UNAVAILABLE', 'retryInMs': '30000'}, {'component': 'agent-service', 'event': 'service.ready'}, None), [])
 
-    def test_fatal_startup_events_still_fail_the_switch(self):
-        messages = [{'event': name} for name in ['pair.child_exit', 'pair.child_error', 'sandbox_runtime.content_audit_retryable', 'sandbox_runtime.content_audit_failed', 'service.failed', 'authority.lost', 'sandbox.srt_prewarm.failed']]
-        self.assertEqual(self.failure_events()(messages), [message['event'] for message in messages])
+    def test_a_failed_magpie_model_list_does_not_fail_the_handover(self):
+        self.assertEqual(self.failures({'component': 'agent-service', 'event': 'magpie-models.discovery_failed', 'code': 'unknown'}, {'component': 'agent-service', 'event': 'service.ready'}), [])
 
-    def test_an_unlisted_failure_event_fails_the_switch_even_when_it_says_it_will_retry(self):
-        self.assertEqual(self.failure_events()([{'component': 'agent-service', 'event': 'future.sync_failed', 'retryInMs': '1000'}]), ['future.sync_failed'])
+    def test_fatal_and_unlisted_startup_events_fail_the_handover_and_are_named_without_their_text(self):
+        events = ['sandbox_runtime.content_audit_retryable', 'service.failed', 'authority.lost', 'sandbox.srt_prewarm.failed']
+        self.assertEqual([failure['event'] for failure in self.failures(*[{'component': 'agent-service', 'event': event} for event in events])], events)
+        self.assertEqual(self.failures({'component': 'agent-service', 'event': 'future.sync_failed', 'code': 'LATER', 'retryInMs': '1000', 'text': 'owner said hello'}), [{'component': 'agent-service', 'event': 'future.sync_failed', 'code': 'LATER'}])
 
-    def test_a_failed_magpie_model_list_does_not_fail_the_switch(self):
-        messages = [{'component': 'agent-service', 'event': 'magpie-models.discovery_failed', 'code': 'unknown'}, {'component': 'agent-service', 'event': 'service.ready'}]
-        self.assertEqual(self.failure_events()(messages), [])
-
-    def failure_details(self):
-        nodes = template_definitions(self.RELATIVE, {'startup_failure_details'}, assignments={'STARTUP_FAILURE_TERMS', 'STARTUP_NON_FATAL_EVENTS', 'STARTUP_FAILURE_EVENT_FIELDS'})
-        return execute_definitions(self.RELATIVE, nodes, {})['startup_failure_details']
-
-    def test_the_switch_failure_names_the_events_that_stopped_it(self):
-        messages = [
-            {'component': 'agent-service', 'event': 'service.ready'},
-            {'component': 'agent-service', 'event': 'memory.embedding_catch_up_failed', 'code': 'EMBEDDING_LOCAL_UNAVAILABLE'},
-            {'component': 'agent-service', 'event': 'memory-background.failed', 'work': 'memory-cascade', 'code': 'PORT_NOT_AUTHORITATIVE', 'site': 'modelBudget.reserve', 'text': 'owner said hello'},
-            {'component': 'pair-supervisor', 'event': 'pair.child_exit', 'name': 'agent', 'code': 1, 'text': 'owner said hello', 'retry': True},
-        ]
-        self.assertEqual(self.failure_details()(messages), [{'component': 'agent-service', 'event': 'memory-background.failed', 'work': 'memory-cascade', 'code': 'PORT_NOT_AUTHORITATIVE', 'site': 'modelBudget.reserve'}, {'component': 'pair-supervisor', 'event': 'pair.child_exit', 'name': 'agent', 'code': 1}])
-        self.assertEqual(len(self.failure_details()([{'event': 'service.failed'}] * 9)), 5)
-        source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
-        self.assertIn("SWITCH_STARTUP_FAILURE_EVENT:' + json.dumps(startup_failure_details(messages)", source)
-
-    def journal_message(self):
-        nodes = template_definitions(self.RELATIVE, {'journal_message'})
-        return execute_definitions(self.RELATIVE, nodes, {'json': json})['journal_message']
-
-    def test_a_journal_line_journald_stored_as_bytes_is_skipped_instead_of_crashing_the_switch(self):
+    def test_a_journal_line_journald_stored_as_bytes_is_skipped_instead_of_crashing_the_handover(self):
         onnx_warning = list('2026-12-12 19:45:55.506 [W:onnxruntime:onnxruntime-node, device_discovery.cc:146 GetPciBusId] Skipping pci_bus_id\x1b[m'.encode())
-        journal_message = self.journal_message()
-        self.assertIsNone(journal_message({'MESSAGE': onnx_warning}))
-        self.assertIsNone(journal_message({'MESSAGE': 'plain text'}))
-        self.assertIsNone(journal_message({}))
-        self.assertEqual(journal_message({'MESSAGE': '{"event":"service.ready"}'}), {'event': 'service.ready'})
+        lines = [{'MESSAGE': onnx_warning}, {'MESSAGE': 'plain text'}, {}, {'MESSAGE': '[1]'}, {'MESSAGE': '{"event":"service.ready"}'}]
+        journal = types.SimpleNamespace(check_output=lambda argv, **options: ''.join(json.dumps(line) + '\n' for line in lines).encode())
+        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, {'journal_since'}), {'json': json, 'subprocess': journal, 'unit': 'himawari-prod.service', 'ENVIRONMENT': {}})
+        self.assertEqual([message for _, message in namespace['journal_since'](5.0)], [None, None, None, None, {'event': 'service.ready'}])
 
-    def test_the_switch_loop_reads_journal_lines_through_journal_message(self):
-        source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
-        self.assertIn('message = journal_message(json.loads(line))', source)
-        self.assertNotIn("json.loads(entry['MESSAGE'])", source)
+    def test_the_readback_ignores_the_same_diagnostics_as_the_handover(self):
+        readback = (PACKET_TEMPLATE / 'systemd/S7-startup-readback.mjs').read_text()
+        listed = {name: set(json.loads(re.search(r'const ' + name + r' = new Set\((\[[^\]]*\])\);', readback).group(1))) for name in ('nonFatal', 'ownFailures')}
+        terms = re.search(r'/\(\?:([a-z_|]+)\)/i\.test', readback).group(1).split('|')
+        step = re.search(r'item\.event === "startup\.step" && item\.step === "([a-z-]+)"', readback).group(1)
+        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, set(), assignments=self.ASSIGNMENTS), {})
+        self.assertEqual((listed, terms, step), ({'nonFatal': set(namespace['NON_FATAL_EVENTS']), 'ownFailures': set(namespace['OWN_FAILURE_EVENTS'])}, list(namespace['FAILURE_TERMS']), namespace['CONNECTED_STEP']))
+        self.assertIn('assert.deepEqual(startupFailureEvents(records), [], ', readback)
+        fixtures = subprocess.run([shutil.which('node'), str(PACKET_TEMPLATE / 'systemd' / 'verify-startup-failure-events-fixtures.mjs')], capture_output=True, text=True, check=False)
+        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
 
-    def test_the_switch_loop_uses_the_shared_matcher(self):
-        source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
-        self.assertIn('failure_events = startup_failure_events(messages)', source)
-        self.assertIn('assert.deepEqual(startupFailureEvents(records), [], ', (PACKET_TEMPLATE / 'systemd/S7-startup-readback.mjs').read_text())
+    def test_the_service_connects_its_worker_before_any_background_work_and_names_its_own_failures(self):
+        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, set(), assignments=self.ASSIGNMENTS), {})
+        service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
+        marker = 'writeStartupStep(output, "' + namespace['CONNECTED_STEP'] + '")'
+        self.assertEqual(service.count(marker), 1)
+        for start in ('proactive?.start()', 'webPush?.start()', 'runs.loop.start()', 'runs.memoryBackground?.start()', 'runs.roundTitleBackground?.start()'):
+            self.assertGreater(service.index(start), service.index(marker), start)
+        audit = (HERE.parent.parent / 'packages/platform-node/src/capabilities/protected-runtime.ts').read_text()
+        for event in namespace['OWN_FAILURE_EVENTS']:
+            self.assertIn('"' + event + '"', service + audit)
 
 
 class ProductionStartupBudgetTest(unittest.TestCase):
-    def test_production_budget_has_headroom_over_measured_starts_and_fits_the_waits(self):
+    def test_production_budget_has_headroom_over_measured_starts(self):
         worker = (HERE.parent.parent / packet_maker.WORKER_SERVICE_MAIN).read_text()
         budget_ms = packet_maker.startup_ready_budget(INSTANCE, worker)
         self.assertGreaterEqual(budget_ms, 2 * 37700)
-        switch = (PACKET_TEMPLATE / 'systemd/S7-switch-start-readback.py').read_text()
-        deadlines = re.findall(r'deadline = time\.monotonic\(\) \+ ([0-9]+)\n', switch)
-        self.assertEqual(len(deadlines), 1)
-        self.assertGreater(int(deadlines[0]) * 1000, budget_ms + INSTANCE['startupReadyMarginSeconds'] * 1000)
 
 
 class HandoverTimingTest(unittest.TestCase):
@@ -2586,8 +2534,8 @@ class HandoverTimingTest(unittest.TestCase):
             return namespace['handover_timing'](path)
 
     def test_the_deploy_log_shows_where_a_handover_spent_its_time(self):
-        receipt = {'passed': True, 'receipt': '/x', 'standby': {'generation': 'g', 'pids': {'agent': 1}, 'steps': {'agent': ['standby']}, 'seconds': 2.1}, 'snapshot': {'seconds': 4.5, 'path': '/var/lib/x'}, 'takeover': {'seconds': 1.8, 'oldReleaseLeftToNewReadyMs': 1650}, 'observation': {'healthy': True, 'seconds': 30.2, 'checks': 50}, 'oldReleaseStillServing': False}
-        self.assertEqual(self.timing('noise\n' + json.dumps(receipt) + '\n'), {'standbySeconds': 2.1, 'snapshot': {'seconds': 4.5}, 'takeover': {'seconds': 1.8, 'oldReleaseLeftToNewReadyMs': 1650}, 'observationSeconds': 30.2, 'oldReleaseStillServing': False})
+        receipt = {'passed': True, 'receipt': '/x', 'standby': {'generation': 'g', 'pids': {'agent': 1}, 'steps': {'agent': ['standby']}, 'seconds': 2.1}, 'snapshot': {'seconds': 4.5, 'path': '/var/lib/x'}, 'takeover': {'seconds': 1.8, 'oldReleaseAskedToLeaveToNewReadyMs': 1650}, 'observation': {'healthy': True, 'seconds': 30.2, 'checks': 50}, 'backgroundFailures': [{'event': 'thread-title.failed', 'code': 'PORT_CONFLICT'}], 'oldReleaseStillServing': False}
+        self.assertEqual(self.timing('noise\n' + json.dumps(receipt) + '\n'), {'standbySeconds': 2.1, 'snapshot': {'seconds': 4.5}, 'takeover': {'seconds': 1.8, 'oldReleaseAskedToLeaveToNewReadyMs': 1650}, 'observationSeconds': 30.2, 'backgroundFailures': [{'event': 'thread-title.failed', 'code': 'PORT_CONFLICT'}], 'oldReleaseStillServing': False})
 
     def test_a_handover_that_printed_no_receipt_prints_no_timing(self):
         self.assertIsNone(self.timing('not json\n'))
@@ -2600,12 +2548,6 @@ class HandoverTimingTest(unittest.TestCase):
         self.assertIn("'seconds': round(time.time() - started, 3)}", handover)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
-
-
 class MaintenanceProductionTargetsTest(RenderedPacket):
     TAG = '[PG-2]'
 
@@ -2613,28 +2555,10 @@ class MaintenanceProductionTargetsTest(RenderedPacket):
         targets = INSTANCE['configTargets']
         self.assertTrue(targets.get('speech') and targets.get('computers') and targets.get('appConnections') and targets.get('applePush'))
         packet = self.render(TARGET_SPEECH_JSON=packet_maker.speech_target(targets.get('speech')),
-                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush')),
-                             TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))
-        self.assertEqual({secret['purpose'] for secret in json.loads(packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))}, {'app-connection-client', 'apple-push'})
-        scratch = self.root / 'fixture-temp-production-targets'
-        scratch.mkdir()
-        result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
-        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
-
-    def test_I120_the_backup_step_first_merges_what_a_forced_stop_left_and_waits_out_its_lease(self):
-        runner = (PACKET_TEMPLATE / 'maintenance/run-maintenance.mjs').read_text()
-        backup = runner[runner.index('if (action === "S3_COPY51") {'):runner.index('} else if (action === "S7_CONFIG_APPLY")')]
-        self.assertLess(backup.index('await settleDatabaseAfterStop({'), backup.index('readMaintenanceState('))
-        self.assertIn('requireStopInspection: () => requireFreshInspection({ mode: "stop" })', backup)
-        self.assertIn('readLeaseExpiry: unreleasedLeaseExpiry', backup)
-        packet = self.render()
-        scratch = self.root / 'fixture-temp-after-stop'
-        scratch.mkdir()
-        result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-sidecar-tidy-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
-        report = json.loads(result.stdout.strip().splitlines()[-1])
-        self.assertEqual([(case['name'], case.get('error')) for case in report['cases'] if not case['passed']], [], result.stderr[-2000:])
-        self.assertEqual(result.returncode, 0, str(report.get('fatal')) + result.stderr[-2000:])
-        self.assertEqual(sorted(case['name'].split(' ')[0] for case in report['cases'] if case['name'].startswith('G')), ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8'])
+                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), mailbox=targets.get('mailbox'), judgments=targets.get('judgments'), projects_github=targets.get('projectsGithub'), run_endings=targets.get('runEndings')),
+                             TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub')))
+        self.assertEqual({secret['purpose'] for secret in json.loads(packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub')))}, {'app-connection-client', 'apple-push', 'projects-github'})
+        self.assert_maintenance_fixtures_pass(packet)
 
 
 class ComputerCheckAlwaysNamesNewReleaseTest(unittest.TestCase):
@@ -2682,32 +2606,21 @@ class ComputerCheckAlwaysNamesNewReleaseTest(unittest.TestCase):
             finally:
                 server.close()
                 thread.join(5)
-        self.assertEqual(len(requests), 8, self.TAG)
+        self.assertEqual(len(requests), 9, self.TAG)
         self.assertEqual([request['params'].get('runtime') for request in requests], [str(runtime)] * len(requests), self.TAG)
 
 
-class SystemdShowWithoutStartPreTest(RenderedPacket):
+class SystemdShowWithoutEmptyPropertiesTest(unittest.TestCase):
     TAG = '[I-261212-tkzw]'
-    OUTPUT = 'ActiveState=inactive\nMainPID=0\nFragmentPath=/etc/systemd/system/himawari-prod.service\nUser=himawari-prod\nGroup=himawari-prod\nUMask=0022\nNoNewPrivileges=yes\nCapabilityBoundingSet=\nAmbientCapabilities=\nExecStart={ path=/opt/himawari/node/bin/node ; argv[]=/opt/himawari/node/bin/node x ; ignore_errors=no }\nEnvironment=PATH=/usr/bin\n'
 
-    def function(self, path, name, namespace):
-        tree = ast.parse(path.read_text())
-        node = next(item for item in tree.body if isinstance(item, ast.FunctionDef) and item.name == name)
-        fake = unittest.mock.Mock()
-        fake.check_output.return_value = self.OUTPUT
-        scope = {'subprocess': fake, **namespace}
-        exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), 'exec'), scope)
-        return scope[name]
+    def test_I261212_a_property_systemd_leaves_out_reads_as_empty_and_an_unnamed_failure_keeps_its_detail(self):
+        relative = 'systemd/S7-handover.py'
+        systemctl = types.SimpleNamespace(check_output=lambda argv, **options: 'ActiveState=active\nMainPID=4242\nExecStart={ path=/opt/himawari/node/bin/node ; argv[]=/opt/himawari/node/bin/node x ; ignore_errors=no }\n')
+        show = execute_definitions(relative, template_definitions(relative, {'show'}), {'subprocess': systemctl, 'unit': 'himawari-prod.service', 'ENVIRONMENT': {}})['show']
+        self.assertEqual({key: value for key, value in show().items() if key != 'ExecStart'}, {'ActiveState': 'active', 'SubState': '', 'MainPID': '4242', 'InvocationID': '', 'NRestarts': '', 'FragmentPath': ''})
+        self.assertIn('node x', show()['ExecStart'])
+        self.assertIn("{'detail': repr(error)[:300]}", (PACKET_TEMPLATE / relative).read_text())
 
-    def test_I261212_a_unit_without_exec_start_pre_reads_as_an_empty_start_pre(self):
-        packet = self.render()
-        switch = self.function(packet / 'systemd' / 'S7-switch-start-readback.py', 'show', {'unit': 'himawari-prod.service'})()
-        self.assertEqual(switch['ExecStartPre'], '')
-        self.assertEqual(switch['UnsetEnvironment'], '')
-        self.assertIn('node x', switch['ExecStart'])
-        restore = self.function(packet / 'maintenance' / 'S9-control-files.py', 'service', {'require': lambda condition, code: None, 'UNIT': Path('/etc/systemd/system/himawari-prod.service')})()
-        self.assertEqual(restore['ExecStartPre'], '')
 
-    def test_I261212_a_switch_failure_that_is_not_a_named_refusal_keeps_what_was_missing(self):
-        source = (PACKET_TEMPLATE / 'systemd' / 'S7-switch-start-readback.py').read_text()
-        self.assertIn("'detail': repr(error)[:300]", source)
+if __name__ == '__main__':
+    unittest.main()

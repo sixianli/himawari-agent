@@ -1,0 +1,482 @@
+import type { ActionLedgerEntry, OwedStatus } from "@himawari-agent/application";
+import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
+import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
+import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
+import { MAIL_SEND_CAPABILITY_REF } from "./production-mail-send.js";
+import type { MemoryWriteAction } from "./production-memory-write.js";
+import {
+  MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_SAVE_CAPABILITY_REF,
+  MEMORY_UPDATE_CAPABILITY_REF,
+} from "./production-memory-write.js";
+import {
+  OWED_RECORD_CAPABILITY_REF,
+  OWED_UPDATE_CAPABILITY_REF,
+  type OwedState,
+} from "./production-owed.js";
+import {
+  RULE_SET_CAPABILITY_REF,
+  RULE_UNDO_CAPABILITY_REF,
+  ruleKeyFor,
+} from "./production-owner-rules.js";
+import { DEVICE_ACTION_CAPABILITY_REF } from "./production-perception-tools.js";
+import { PHONE_CALL_PLACE_CAPABILITY_REF } from "./production-phone-call-tool.js";
+import {
+  REMINDER_CANCEL_CAPABILITY_REF,
+  REMINDER_SET_CAPABILITY_REF,
+} from "./production-reminder-writer.js";
+import {
+  SETTINGS_CHANGE_CAPABILITY_REF,
+  SETTINGS_UNDO_CAPABILITY_REF,
+} from "./production-settings-tools.js";
+import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
+import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
+import { PROJECT_MERGE_CAPABILITY_REF } from "./project-merge-entry.js";
+
+export type Wording = Readonly<{ zh: string; en: string; ja: string }>;
+
+export interface ActionFact {
+  readonly label: Wording;
+  readonly value: Wording | null;
+  readonly at: string | null;
+}
+
+export interface ActionOpen {
+  readonly screen: "timer";
+  readonly id: string;
+}
+
+export interface ActionThing {
+  readonly text: Wording;
+  readonly before: Wording | null;
+  readonly facts: readonly ActionFact[];
+  readonly live: boolean | null;
+  readonly open: ActionOpen | null;
+}
+
+export type ActionThingReader = (
+  entry: ActionLedgerEntry,
+  output: () => Promise<unknown>,
+) => Promise<ActionThing | undefined>;
+
+const same = (text: string): Wording => ({ zh: text, en: text, ja: text });
+
+const SCHEDULED = `${SUBTHREAD_CAPABILITY_PREFIX}scheduled_task_create`;
+const CONDITION_CREATE = `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_create`;
+const CONDITION_UPDATE = `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_update`;
+const CONDITION_CANCEL = `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_cancel`;
+
+export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
+  [MEMORY_SAVE_CAPABILITY_REF, { zh: "新记忆", en: "New memory", ja: "新しい記憶" }],
+  [MEMORY_UPDATE_CAPABILITY_REF, { zh: "改了的记忆", en: "Changed memory", ja: "変更した記憶" }],
+  [
+    MEMORY_FORGET_CAPABILITY_REF,
+    { zh: "作废的记忆", en: "Forgotten memory", ja: "無効にした記憶" },
+  ],
+  [REMINDER_SET_CAPABILITY_REF, { zh: "提醒", en: "Reminder", ja: "リマインダー" }],
+  [
+    REMINDER_CANCEL_CAPABILITY_REF,
+    { zh: "取消的提醒", en: "Canceled reminder", ja: "取り消したリマインダー" },
+  ],
+  [RULE_SET_CAPABILITY_REF, { zh: "规则", en: "Rule", ja: "ルール" }],
+  [RULE_UNDO_CAPABILITY_REF, { zh: "撤销的规则", en: "Removed rule", ja: "取り消したルール" }],
+  [SCHEDULED, { zh: "定时任务", en: "Scheduled task", ja: "定期タスク" }],
+  [CONDITION_CREATE, { zh: "条件任务", en: "Conditional task", ja: "条件付きタスク" }],
+  [
+    CONDITION_UPDATE,
+    { zh: "改了的条件任务", en: "Changed conditional task", ja: "変更した条件付きタスク" },
+  ],
+  [
+    CONDITION_CANCEL,
+    { zh: "停掉的条件任务", en: "Stopped conditional task", ja: "止めた条件付きタスク" },
+  ],
+  [DEVICE_ACTION_CAPABILITY_REF, { zh: "设备操作", en: "Device action", ja: "デバイス操作" }],
+  [APP_ACTION_CAPABILITY_REF, { zh: "应用操作", en: "App action", ja: "アプリ操作" }],
+  [SETTINGS_CHANGE_CAPABILITY_REF, { zh: "改了的设置", en: "Changed setting", ja: "変更した設定" }],
+  [
+    SETTINGS_UNDO_CAPABILITY_REF,
+    { zh: "改回的设置", en: "Restored setting", ja: "元に戻した設定" },
+  ],
+  [
+    OWED_RECORD_CAPABILITY_REF,
+    { zh: "欠着的事", en: "Still owed to you", ja: "まだできていないこと" },
+  ],
+  [
+    OWED_UPDATE_CAPABILITY_REF,
+    {
+      zh: "改了的欠着的事",
+      en: "Changed owed item",
+      ja: "変更した「まだできていないこと」",
+    },
+  ],
+  [MAIL_SEND_CAPABILITY_REF, { zh: "发出的邮件", en: "Sent email", ja: "送信したメール" }],
+  [PHONE_CALL_PLACE_CAPABILITY_REF, { zh: "打的电话", en: "Phone call", ja: "かけた電話" }],
+  [BROWSER_CAPABILITY_REF, { zh: "网页操作", en: "Web action", ja: "Web 操作" }],
+  [SKILL_WRITE_CAPABILITY_REF, { zh: "技能", en: "Skill", ja: "スキル" }],
+  [FILE_CHANGE_CAPABILITY_REF, { zh: "文件", en: "File", ja: "ファイル" }],
+  [PROJECT_MERGE_CAPABILITY_REF, { zh: "合进去的改动", en: "Merged change", ja: "取り込んだ変更" }],
+]);
+
+export const ACTION_REMOVES_THING: ReadonlySet<string> = new Set([
+  MEMORY_FORGET_CAPABILITY_REF,
+  REMINDER_CANCEL_CAPABILITY_REF,
+  RULE_UNDO_CAPABILITY_REF,
+  CONDITION_CANCEL,
+]);
+
+const FACT = {
+  remindAt: { zh: "提醒时间", en: "Reminds you", ja: "通知日時" },
+  dueAt: { zh: "事情时间", en: "Happens", ja: "予定日時" },
+  repeat: { zh: "重复", en: "Repeats", ja: "繰り返し" },
+  yearly: { zh: "每年", en: "Every year", ja: "毎年" },
+  schedule: { zh: "什么时候跑", en: "Runs", ja: "実行" },
+  next: { zh: "下次", en: "Next", ja: "次回" },
+  condition: { zh: "等什么", en: "Waits for", ja: "条件" },
+  action: { zh: "到时做什么", en: "Then", ja: "そのとき" },
+  until: { zh: "等到", en: "Until", ja: "期限" },
+  before: { zh: "原来", en: "Before", ja: "変更前" },
+  after: { zh: "改成", en: "Now", ja: "変更後" },
+  usedWhen: { zh: "什么时候用", en: "Used for", ja: "使う場面" },
+  version: { zh: "版本", en: "Version", ja: "バージョン" },
+  bundled: { zh: "自带的那份", en: "The built-in one", ja: "標準のもの" },
+  state: { zh: "状态", en: "Status", ja: "状態" },
+  switchedOff: { zh: "已停用", en: "Turned off", ja: "オフ" },
+  on: { zh: "开", en: "On", ja: "オン" },
+  off: { zh: "关", en: "Off", ja: "オフ" },
+  missing: { zh: "差", en: "Missing", ja: "足りないもの" },
+  progress: { zh: "做到哪了", en: "Got as far as", ja: "進み具合" },
+  why: { zh: "为什么", en: "Why", ja: "理由" },
+} as const satisfies Record<string, Wording>;
+
+const OWED_STATUS: Readonly<Record<OwedStatus, Wording>> = {
+  owed: { zh: "欠着", en: "Still owed", ja: "まだできていません" },
+  asked: { zh: "能办了", en: "Ready", ja: "できるようになりました" },
+  doing: { zh: "在办", en: "In progress", ja: "対応中" },
+  done: { zh: "办成了", en: "Done", ja: "できました" },
+  dropped: { zh: "不要了", en: "Dropped", ja: "不要" },
+  outdated: { zh: "过时了", en: "Out of date", ja: "時期を過ぎました" },
+};
+
+function field(output: unknown, name: string): unknown {
+  return output !== null && typeof output === "object" && !Array.isArray(output)
+    ? (output as Record<string, unknown>)[name]
+    : undefined;
+}
+
+function memoryNumber(output: unknown): number | undefined {
+  const number = field(output, "number");
+  return typeof number === "number" && Number.isSafeInteger(number) && number > 0
+    ? number
+    : undefined;
+}
+
+function settingValue(value: unknown): Wording {
+  if (value === true) return FACT.on;
+  if (value === false) return FACT.off;
+  if (typeof value === "string" || typeof value === "number") return same(String(value));
+  return same(JSON.stringify(value) ?? "");
+}
+
+function settingFacts(values: Readonly<Record<string, unknown>>, label: Wording): ActionFact[] {
+  const keys = Object.keys(values);
+  return keys.map((key) => {
+    const value = settingValue(values[key]);
+    return {
+      label,
+      value:
+        keys.length === 1
+          ? value
+          : { zh: `${key}：${value.zh}`, en: `${key}: ${value.en}`, ja: `${key}：${value.ja}` },
+      at: null,
+    };
+  });
+}
+
+export function actionThingReaders(options: {
+  readonly memory?: {
+    describe(
+      action: MemoryWriteAction,
+      key: string,
+      number: number | undefined,
+    ): Promise<{ readonly text: string; readonly before: string | null } | undefined>;
+  };
+  readonly reminders?: {
+    describeAction(reminderId: string): Promise<
+      | {
+          readonly text: string;
+          readonly dueAt: string;
+          readonly remindAt: string;
+          readonly repeat: "none" | "yearly";
+          readonly live: boolean;
+        }
+      | undefined
+    >;
+  };
+  readonly rules?: {
+    describeAction(input: {
+      readonly key?: string;
+      readonly ruleId?: string;
+    }): Promise<{ readonly text: string; readonly live: boolean } | undefined>;
+  };
+  readonly tasks?: {
+    describeScheduled(
+      runId: string,
+      toolCallId: string,
+    ): Promise<
+      | {
+          readonly id: string;
+          readonly title: string | null;
+          readonly task: string;
+          readonly schedule: string;
+          readonly nextAt: string | null;
+          readonly live: boolean;
+        }
+      | undefined
+    >;
+    readonly conditions: {
+      describeAction(input: {
+        readonly action: "create" | "update" | "cancel";
+        readonly runId: string;
+        readonly toolCallId: string;
+        readonly task?: string;
+      }): Promise<
+        | {
+            readonly id: string;
+            readonly title: string;
+            readonly condition: string;
+            readonly action: string;
+            readonly expiresAt: string | null;
+            readonly before: string | null;
+            readonly live: boolean;
+          }
+        | undefined
+      >;
+    };
+  };
+  readonly skills?: {
+    describeAction(output: unknown): Promise<
+      | {
+          readonly title: string;
+          readonly description: string;
+          readonly version: number | null;
+          readonly enabled: boolean;
+          readonly live: boolean;
+        }
+      | undefined
+    >;
+  };
+  readonly settings?: {
+    describeRecorded(input: { readonly runId: string; readonly toolCallId: string }): Promise<
+      | {
+          readonly name: Wording;
+          readonly values: Readonly<Record<string, unknown>>;
+          readonly before: Readonly<Record<string, unknown>>;
+        }
+      | undefined
+    >;
+  };
+  readonly owed?: {
+    describeAction(input: { readonly runId: string; readonly toolCallId: string }): Promise<
+      | {
+          readonly now: OwedState;
+          readonly before: OwedState | null;
+        }
+      | undefined
+    >;
+  };
+}): ReadonlyMap<string, ActionThingReader> {
+  const readers = new Map<string, ActionThingReader>();
+  const { memory, reminders, rules, tasks, settings, skills, owed } = options;
+  if (memory) {
+    const remembered =
+      (action: MemoryWriteAction): ActionThingReader =>
+      async (entry, output) => {
+        const number = action === "save" ? undefined : memoryNumber(await output());
+        if (action !== "save" && number === undefined) return undefined;
+        const found = await memory.describe(action, `${entry.runId}:${entry.toolCallId}`, number);
+        return found
+          ? {
+              text: same(found.text),
+              before: found.before === null ? null : same(found.before),
+              facts: [],
+              live: null,
+              open: null,
+            }
+          : undefined;
+      };
+    readers.set(MEMORY_SAVE_CAPABILITY_REF, remembered("save"));
+    readers.set(MEMORY_UPDATE_CAPABILITY_REF, remembered("update"));
+    readers.set(MEMORY_FORGET_CAPABILITY_REF, remembered("forget"));
+  }
+  if (reminders) {
+    const reminder: ActionThingReader = async (_entry, output) => {
+      const reminderId = field(await output(), "reminderId");
+      if (typeof reminderId !== "string") return undefined;
+      const found = await reminders.describeAction(reminderId);
+      if (!found) return undefined;
+      const facts: ActionFact[] = [{ label: FACT.remindAt, value: null, at: found.remindAt }];
+      if (found.remindAt !== found.dueAt)
+        facts.push({ label: FACT.dueAt, value: null, at: found.dueAt });
+      if (found.repeat === "yearly")
+        facts.push({ label: FACT.repeat, value: FACT.yearly, at: null });
+      return {
+        text: same(found.text),
+        before: null,
+        facts,
+        live: found.live,
+        open: { screen: "timer", id: reminderId },
+      };
+    };
+    readers.set(REMINDER_SET_CAPABILITY_REF, reminder);
+    readers.set(REMINDER_CANCEL_CAPABILITY_REF, reminder);
+  }
+  if (rules) {
+    const rule =
+      (
+        lookup: (
+          entry: ActionLedgerEntry,
+          output: unknown,
+        ) => {
+          readonly key?: string;
+          readonly ruleId?: string;
+        },
+      ): ActionThingReader =>
+      async (entry, output) => {
+        const found = await rules.describeAction(lookup(entry, await output()));
+        return found
+          ? { text: same(found.text), before: null, facts: [], live: found.live, open: null }
+          : undefined;
+      };
+    readers.set(
+      RULE_SET_CAPABILITY_REF,
+      rule((entry) => ({ key: ruleKeyFor(entry.runId, entry.toolCallId) })),
+    );
+    readers.set(
+      RULE_UNDO_CAPABILITY_REF,
+      rule((_entry, output) => {
+        const ruleId = field(field(output, "undone"), "ruleId");
+        return typeof ruleId === "string" ? { ruleId } : {};
+      }),
+    );
+  }
+  if (tasks) {
+    readers.set(SCHEDULED, async (entry) => {
+      const found = await tasks.describeScheduled(entry.runId, entry.toolCallId);
+      if (!found || found.task.length === 0) return undefined;
+      const facts: ActionFact[] = [{ label: FACT.schedule, value: same(found.schedule), at: null }];
+      if (found.nextAt !== null) facts.push({ label: FACT.next, value: null, at: found.nextAt });
+      return {
+        text: same(found.title ? `${found.title}\n${found.task}` : found.task),
+        before: null,
+        facts,
+        live: found.live,
+        open: { screen: "timer", id: found.id },
+      };
+    });
+    const condition =
+      (action: "create" | "update" | "cancel"): ActionThingReader =>
+      async (entry, output) => {
+        const task = action === "cancel" ? field(await output(), "task") : undefined;
+        const found = await tasks.conditions.describeAction({
+          action,
+          runId: entry.runId,
+          toolCallId: entry.toolCallId,
+          ...(typeof task === "string" ? { task } : {}),
+        });
+        if (!found) return undefined;
+        const facts: ActionFact[] = [
+          { label: FACT.condition, value: same(found.condition), at: null },
+          { label: FACT.action, value: same(found.action), at: null },
+        ];
+        if (found.expiresAt !== null)
+          facts.push({ label: FACT.until, value: null, at: found.expiresAt });
+        return {
+          text: same(found.title),
+          before: found.before === null ? null : same(found.before),
+          facts,
+          live: found.live,
+          open: { screen: "timer", id: found.id },
+        };
+      };
+    readers.set(CONDITION_CREATE, condition("create"));
+    readers.set(CONDITION_UPDATE, condition("update"));
+    readers.set(CONDITION_CANCEL, condition("cancel"));
+  }
+  if (owed) {
+    const thing: ActionThingReader = async (entry) => {
+      const found = await owed.describeAction({
+        runId: entry.runId,
+        toolCallId: entry.toolCallId,
+      });
+      if (!found) return undefined;
+      const { now, before } = found;
+      const facts: ActionFact[] = [];
+      if (before && before.status !== now.status)
+        facts.push(
+          { label: FACT.before, value: OWED_STATUS[before.status], at: null },
+          { label: FACT.after, value: OWED_STATUS[now.status], at: null },
+        );
+      if (now.note !== null && now.note !== before?.note)
+        facts.push({ label: FACT.why, value: same(now.note), at: null });
+      facts.push(
+        { label: FACT.missing, value: same(now.missing), at: null },
+        { label: FACT.progress, value: same(now.progress), at: null },
+      );
+      return {
+        text: same(now.what),
+        before: before && before.what !== now.what ? same(before.what) : null,
+        facts,
+        live: null,
+        open: null,
+      };
+    };
+    readers.set(OWED_RECORD_CAPABILITY_REF, thing);
+    readers.set(OWED_UPDATE_CAPABILITY_REF, thing);
+  }
+  if (settings) {
+    const setting: ActionThingReader = async (entry) => {
+      const found = await settings.describeRecorded({
+        runId: entry.runId,
+        toolCallId: entry.toolCallId,
+      });
+      if (!found) return undefined;
+      return {
+        text: found.name,
+        before: null,
+        facts: [
+          ...settingFacts(found.before, FACT.before),
+          ...settingFacts(found.values, FACT.after),
+        ],
+        live: null,
+        open: null,
+      };
+    };
+    readers.set(SETTINGS_CHANGE_CAPABILITY_REF, setting);
+    readers.set(SETTINGS_UNDO_CAPABILITY_REF, setting);
+  }
+  if (skills)
+    readers.set(SKILL_WRITE_CAPABILITY_REF, async (_entry, output) => {
+      const found = await skills.describeAction(await output());
+      if (!found) return undefined;
+      const { version } = found;
+      return {
+        text: same(found.title),
+        before: null,
+        facts: [
+          { label: FACT.usedWhen, value: same(found.description), at: null },
+          {
+            label: FACT.version,
+            value:
+              version === null
+                ? FACT.bundled
+                : { zh: `第 ${version} 版`, en: String(version), ja: `第 ${version} 版` },
+            at: null,
+          },
+          ...(found.enabled ? [] : [{ label: FACT.state, value: FACT.switchedOff, at: null }]),
+        ],
+        live: found.live,
+        open: null,
+      };
+    });
+  return readers;
+}

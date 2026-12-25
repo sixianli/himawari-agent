@@ -16,11 +16,11 @@ public struct DeviceCredentials: Sendable {
 }
 
 public enum DeviceAPIError: Error, Sendable, Equatable {
-    case server(status: Int, code: String?, pairingCodeTtlSeconds: Int? = nil, reason: String? = nil)
+    case server(status: Int, code: String?, reason: String? = nil)
     case invalidResponse
 
     public var code: String? {
-        if case let .server(_, code, _, _) = self { return code }
+        if case let .server(_, code, _) = self { return code }
         return nil
     }
 
@@ -38,6 +38,7 @@ public struct DeviceRequest: Sendable {
     public let nonce: String?
     public let confirmSigner: DeviceKeySigner?
     public let confirmReason: String?
+    public let idleTimeout: TimeInterval?
 
     public init(
         method: String,
@@ -48,7 +49,8 @@ public struct DeviceRequest: Sendable {
         extraHeaders: [String: String] = [:],
         nonce: String? = nil,
         confirmSigner: DeviceKeySigner? = nil,
-        confirmReason: String? = nil
+        confirmReason: String? = nil,
+        idleTimeout: TimeInterval? = nil
     ) {
         self.method = method
         self.path = path
@@ -59,6 +61,7 @@ public struct DeviceRequest: Sendable {
         self.nonce = nonce
         self.confirmSigner = confirmSigner
         self.confirmReason = confirmReason
+        self.idleTimeout = idleTimeout
     }
 }
 
@@ -215,6 +218,7 @@ public final class DeviceHTTPClient: @unchecked Sendable {
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = target.method
         urlRequest.httpBody = target.body
+        if let idleTimeout = request.idleTimeout { urlRequest.timeoutInterval = idleTimeout }
         for (name, value) in headers { urlRequest.setValue(value, forHTTPHeaderField: name) }
         for (name, value) in request.extraHeaders { urlRequest.setValue(value, forHTTPHeaderField: name) }
         return urlRequest
@@ -250,7 +254,6 @@ public final class DeviceHTTPClient: @unchecked Sendable {
             let reasonCode: String?
             let reason: String?
             let serverTime: String?
-            let pairingCodeTtlSeconds: Int?
         }
         let error: Inner
     }
@@ -263,7 +266,7 @@ public final class DeviceHTTPClient: @unchecked Sendable {
         if (200..<300).contains(response.status) { return response.body }
         let body = (try? JSONDecoder().decode(ErrorBody.self, from: response.body))?.error
         let code = body?.code ?? (try? JSONDecoder().decode(BareErrorBody.self, from: response.body))?.code
-        throw DeviceAPIError.server(status: response.status, code: code, pairingCodeTtlSeconds: body?.pairingCodeTtlSeconds, reason: body?.reason ?? body?.reasonCode)
+        throw DeviceAPIError.server(status: response.status, code: code, reason: body?.reason ?? body?.reasonCode)
     }
 
     static func serverTime(_ body: Data) -> Date? {

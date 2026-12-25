@@ -166,6 +166,7 @@ beforeEach(() => {
     path.join(originalRoot, "ci/quality-policy.json"),
     path.join(state.root, "ci/quality-policy.json"),
   );
+  copyFileSync(path.join(originalRoot, "ci/policy.json"), path.join(state.root, "ci/policy.json"));
   const policy = JSON.parse(readFileSync(path.join(state.root, "ci/quality-policy.json")));
   state.version = `v${policy.nodeObservation.version}\n`;
   write(path.join(state.root, "tools/installation.json"), { fixture: true });
@@ -457,6 +458,10 @@ describe("periodic quality policy and evidence", () => {
 });
 
 describe("local shared-runner boundary", () => {
+  const testMembers = () =>
+    JSON.parse(readFileSync(path.join(originalRoot, "ci/policy.json"), "utf8"))
+      .checks.find(({ id }) => id === "tests")
+      .members.map(({ key }) => key);
   it("[ADR-0267] package.json 里调 local.mjs 的每个 --check 都是策略里现有的检查，npm test 跑 tests，test:tooling 跑 tooling", () => {
     const scripts = JSON.parse(
       readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
@@ -485,28 +490,24 @@ describe("local shared-runner boundary", () => {
     await withHost("linux", "arm64", async () => {
       const summary = await runLocal({ check: "build", output: ".ci-output/local-arm64-build" });
       expect(summary.platform).toBe("linux-arm64");
-      expect(
-        state.calls.filter((entry) => entry.name === "check").map((entry) => entry.checkId),
-      ).toEqual(["build"]);
+      const checks = state.calls.filter((entry) => entry.name === "check");
+      expect(checks.map((entry) => entry.checkId)).toEqual(["build"]);
+      expect(checks[0].coreChangeTests).toBeUndefined();
     });
   });
   it("runs the full local graph with one build artifact and explicit hosted/production limitations", async () => {
     const summary = await runLocal();
     const calls = state.calls.filter((entry) => entry.name === "check");
     expect(calls.map((entry) => entry.checkId)).toEqual([
-      "policy",
       "static",
       "build",
-      "tests",
-      "tests",
-      "tests",
-      "tests",
+      ...testMembers().map(() => "tests"),
       "tooling",
       "security",
     ]);
     expect(
       calls.filter((entry) => entry.checkId === "tests").map((entry) => entry.matrixKey),
-    ).toEqual(["integration-1", "integration-2", "integration-3", "others"]);
+    ).toEqual(testMembers());
     const consumers = calls.filter((entry) => entry.checkId === "tests");
     expect(new Set(consumers.map((entry) => entry.artifact)).size).toBe(1);
     expect(consumers[0].artifact).toContain("runtime.tar.gz");
@@ -553,13 +554,13 @@ describe("local shared-runner boundary", () => {
     );
   });
   it("selects individual checks and reuses a supplied archive without rebuilding", async () => {
-    for (const check of ["policy", "static", "build", "tests", "tooling", "security"]) {
+    for (const check of ["static", "build", "tests", "tooling", "security"]) {
       state.calls = [];
       expect((await runLocal({ check, output: `.ci-output/local-${check}` })).status).toBe(
         "local_passed",
       );
       expect(state.calls.map((entry) => entry.checkId)).toEqual(
-        check === "tests" ? ["build", "tests", "tests", "tests", "tests"] : [check],
+        check === "tests" ? ["build", ...testMembers().map(() => "tests")] : [check],
       );
     }
     state.calls = [];
@@ -568,7 +569,7 @@ describe("local shared-runner boundary", () => {
       artifact: "/fixture/existing.tar.gz",
       output: ".ci-output/local-coverage-artifact",
     });
-    expect(state.calls.map((entry) => entry.checkId)).toEqual(["tests", "tests", "tests", "tests"]);
+    expect(state.calls.map((entry) => entry.checkId)).toEqual(testMembers().map(() => "tests"));
     expect(state.calls.every((entry) => entry.artifact === "/fixture/existing.tar.gz")).toBe(true);
   });
   it("does not run artifact consumers after failed build and preserves failed check outcomes", async () => {
@@ -577,7 +578,6 @@ describe("local shared-runner boundary", () => {
     expect(failedBuild.status).toBe("failed");
     expect(state.calls.some((entry) => entry.checkId === "tests")).toBe(false);
     expect(state.calls.map((entry) => entry.checkId)).toEqual([
-      "policy",
       "static",
       "build",
       "tooling",
@@ -594,8 +594,7 @@ describe("local shared-runner boundary", () => {
   });
   it("requires tools, local scope, valid context and a fresh output directory", async () => {
     await expect(runLocal({ check: "required" })).rejects.toThrow("UNSUPPORTED");
-    await expect(runLocal({ check: "test" })).rejects.toThrow("UNSUPPORTED");
-    await expect(runLocal({ check: "node-floor" })).rejects.toThrow("UNSUPPORTED");
+    await expect(runLocal({ check: "policy" })).rejects.toThrow("UNSUPPORTED");
     await expect(runLocal({ toolsDirectory: path.join(state.root, "missing") })).rejects.toThrow(
       "TOOLS_REQUIRED",
     );
@@ -605,7 +604,7 @@ describe("local shared-runner boundary", () => {
     await expect(
       runLocal({ context: { ...identity(), testedSha: "0".repeat(40) } }),
     ).rejects.toThrow("CONTEXT_MISMATCH");
-    await runLocal({ check: "policy", context: identity() });
+    await runLocal({ check: "static", context: identity() });
     expect(state.contexts.some((entry) => entry.verified)).toBe(true);
     await expect(runLocal()).rejects.toThrow("OUTPUT_EXISTS");
     expect(

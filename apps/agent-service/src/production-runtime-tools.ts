@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { posix } from "node:path";
 import type { OwnerTimeZoneReader, RunArtifactKey } from "@himawari-agent/application";
 import {
   ACTION_WITHDRAWN_ERROR_CODE,
@@ -6,6 +7,7 @@ import {
   type ActionLedgerStorePort,
   APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+  APPROVAL_WAIT_DEFAULT_MS,
   ApplicationPortError,
   approvalBodyPreview,
   type CapabilityExecutionHandleStorePort,
@@ -25,27 +27,33 @@ import {
   type IdGeneratorPort,
   localizeUtcInstants,
   MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+  type OutgoingContent,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type PermissionDecision,
   PORT_ERROR_CODES,
   type ProductConfiguration,
   RECOVERY_SETTLE_WAIT_MS,
+  RESULTS_NOT_TOLD,
   type RunPayloadArtifactPort,
   type RuntimeBackgroundCommandNotice,
   type RuntimeRequest,
   type RuntimeSteerNote,
+  type RuntimeStepEnd,
   type RuntimeToolDescriptor,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   type RuntimeToolPort,
   type RuntimeToolSettledResult,
+  type RuntimeWebHistory,
   runArtifactKey,
+  runCarriedAuthorities,
   runtimeToolAuthorizationResult,
   type SandboxExecutionPreparationPort,
   storedRunArtifactKey,
   type ToolActionRegistry,
   type ToolActionRow,
+  type ToolPlaceMark,
   WEB_FETCH_MAXIMUM_OFFSET,
   type WorkerDelegationAdmissionServiceOptions,
   WorkerDelegationService,
@@ -75,6 +83,13 @@ import {
   TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
+  TOOL_RESULT_ONLINE_BRIEF_RETURNED,
+  TOOL_RESULT_ONLINE_REJECTED,
+  TOOL_RESULT_OWED_NOT_OFFERED,
+  TOOL_RESULT_OWED_REJECTED,
+  TOOL_RESULT_OUTBOUND_CONTENT_RETURNED,
+  TOOL_RESULT_OUTBOUND_SECRET,
+  TOOL_RESULT_PHONE_CALL_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
   TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
@@ -85,6 +100,7 @@ import {
   TOOL_RESULT_RULE_REJECTED,
   TOOL_RESULT_SETTINGS_REJECTED,
   TOOL_RESULT_SKILL_INVALID,
+  TOOL_RESULT_SKILL_WRITE_INVALID,
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
   TOOL_RESULT_VAULT_UNAVAILABLE,
@@ -93,6 +109,7 @@ import {
   TOOL_WEB_FETCH_OFFSET,
   TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
+import { takeActionReason, withActionReason } from "./action-reason.js";
 import {
   type ContextExternalContent,
   ExternalContentMarkNotWrittenError,
@@ -100,7 +117,9 @@ import {
   RECALLED_EXTERNAL_CONVERSATION_ORIGIN,
   RECALLED_EXTERNAL_RECORD_ORIGIN,
 } from "./context-external-content.js";
+import type { OutboundContentGate, OutboundVerdict } from "./outbound-content-gate.js";
 import {
+  CARD_WANTED_REASON,
   OWNER_WITHDREW_REASON,
   type OwnerScopeAuthorization,
   type OwnerScopeIntentExtras,
@@ -115,21 +134,27 @@ import {
 } from "./production-app-tools.js";
 import {
   type BackgroundCommandLimits,
+  type BackgroundCommandReceipt,
   ProductionBackgroundCommands,
 } from "./production-background-commands.js";
 import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
 import {
+  BROWSER_CARD_STEP,
   BROWSER_SITE_TARGET,
+  type BrowserStep,
   BrowserToolError,
-  browserHandOverOutcome,
   browserToolDescriptors,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
+import { formatFileSize } from "./production-chat-files.js";
 import {
   executeProductionCodingRequest,
   fileVersionConflictResult,
+  resumeProductionComputerCommand,
 } from "./production-coding-workflow.js";
 import {
+  OWNER_TELL_CAPABILITY_REF,
+  ownerTellDescriptor,
   RUNTIME_CONTEXT_EXECUTOR,
   toolResultRecallDescriptor,
   toolSearchDescriptor,
@@ -186,6 +211,14 @@ import {
   missedRecordDescriptor,
   type ProductionMissedRecords,
 } from "./production-missed-records.js";
+import { OwedInputError, owedToolDescriptors, type ProductionOwed } from "./production-owed.js";
+import {
+  ONLINE_TOOL,
+  type OnlineConsent,
+  onlineErrorCode,
+  onlineToolDescriptor,
+  type ProductionOnlineWork,
+} from "./production-online-work.js";
 import {
   OwnerRuleError,
   ownerRuleToolDescriptors,
@@ -199,6 +232,20 @@ import {
   perceptionReadUnavailable,
   perceptionToolDescriptors,
 } from "./production-perception-tools.js";
+import {
+  PHONE_CALL_PLACE_CAPABILITY_REF,
+  type PhoneCallAccess,
+  PhoneCallInputError,
+  type ProductionPhoneCallTool,
+  phoneCallPlaceDescriptor,
+  phoneCallStopDescriptor,
+} from "./production-phone-call-tool.js";
+import {
+  type ProductionProjectWork,
+  type ProjectApproval,
+  projectToolDescriptor,
+  projectToolRejection,
+} from "./production-project-work.js";
 import {
   ProposalInputError,
   RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
@@ -237,6 +284,12 @@ import {
   settingsToolDescriptors,
 } from "./production-settings-tools.js";
 import {
+  type ProductionSkillWriter,
+  type SkillWriteApproval,
+  SkillWriteError,
+  skillWriteDescriptor,
+} from "./production-skill-writer.js";
+import {
   type ProductionSkillTools,
   SkillToolError,
   skillToolDescriptors,
@@ -260,10 +313,15 @@ import {
   threadTaskDescriptors,
 } from "./production-thread-tasks.js";
 import {
+  browserCardRow,
   browserHandOverRow,
+  browserStepRow,
+  onlineFilesRow,
+  onlineSubmitRow,
   productionToolActionRegistry,
-  publicBrowserRow,
+  WEB_SEND_CAPABILITY_REF,
 } from "./production-tool-actions.js";
+import type { ProductionTrials } from "./production-trials.js";
 import {
   type ProductionVaultTools,
   VaultToolInputError,
@@ -294,14 +352,21 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-memory-write": { prefix: "memory-write", reasonCode: "MEMORY_WRITE_OWNER_SCOPE" },
   "owner-message": { prefix: "tell-owner", reasonCode: "TELL_OWNER_OWNER_SCOPE" },
   "owner-review": { prefix: "review", reasonCode: "REVIEW_OWNER_SCOPE" },
+  "owner-owed": { prefix: "owed", reasonCode: "OWED_OWNER_SCOPE" },
   "owner-mail": { prefix: "mail-read", reasonCode: "MAIL_READ_OWNER_SCOPE" },
   "owner-options": { prefix: "offer-options", reasonCode: "OFFER_OPTIONS_OWNER_SCOPE" },
   "owner-subthread": { prefix: "subthread", reasonCode: "SUBTHREAD_OWNER_SCOPE" },
+  "owner-project": { prefix: "project", reasonCode: "PROJECT_OWNER_SCOPE" },
+  "owner-online-computer": {
+    prefix: "online-computer",
+    reasonCode: "ONLINE_COMPUTER_OWNER_SCOPE",
+  },
   "owner-plan": { prefix: "thread-task", reasonCode: "THREAD_TASK_OWNER_SCOPE" },
   "owner-rule": { prefix: "owner-rule", reasonCode: "OWNER_RULE_OWNER_SCOPE" },
   "owner-perception": { prefix: "perception", reasonCode: "PERCEPTION_OWNER_SCOPE" },
   "owner-vault": { prefix: "vault", reasonCode: "VAULT_OWNER_SCOPE" },
   "himawari-skill": { prefix: "skill", reasonCode: "SKILL_READ" },
+  "owner-skill": { prefix: "skill-write", reasonCode: "SKILL_WRITE_OWNER_SCOPE" },
   "conversation-context": { prefix: "context-recall", reasonCode: "CONTEXT_RECALL_RUNTIME" },
 });
 const PERCEPTION_EXTERNAL_ORIGIN = "perception_read";
@@ -352,6 +417,16 @@ function ledgerOutcome(
   return { state: "done", errorCode: null };
 }
 
+class TellFirst {
+  #acted = false;
+
+  readonly required = () => !this.#acted;
+
+  acted(): void {
+    this.#acted = true;
+  }
+}
+
 class OwnerScopeStop extends Error {
   readonly result: RuntimeToolExecutionResult;
   constructor(result: RuntimeToolExecutionResult) {
@@ -359,6 +434,36 @@ class OwnerScopeStop extends Error {
     this.result = result;
   }
 }
+interface OutboundCheckRecord {
+  readonly toolCallId: string;
+  readonly verdict: OutboundVerdict;
+}
+
+function outboundRefusal(
+  verdict: "carries" | "secret",
+  kind: OutgoingContent["kind"],
+): RuntimeToolSettledResult {
+  const [errorCode, note] =
+    verdict === "secret"
+      ? ["OUTBOUND_SECRET_NOT_SENT", TOOL_RESULT_OUTBOUND_SECRET.text]
+      : [
+          "OUTBOUND_CONTENT_RETURNED",
+          (kind === "task_brief"
+            ? TOOL_RESULT_ONLINE_BRIEF_RETURNED
+            : TOOL_RESULT_OUTBOUND_CONTENT_RETURNED
+          ).text,
+        ];
+  return {
+    dispatchState: "not_sent",
+    outcome: "failed",
+    resultRef: null,
+    errorCode,
+    externalActionId: null,
+    modelContent: JSON.stringify({ error: errorCode, note }),
+    refused: true,
+  };
+}
+
 const EVENT_POLL_MS = 50;
 const AUTHORITY_STOP_WAIT_MS = 30_000;
 const unknownResult = (): RuntimeToolSettledResult => ({
@@ -409,7 +514,7 @@ function executionIdentity(
   invocation: RuntimeToolInvocation,
   originalAuthority?: { deploymentId: string; authorityEpoch: number; fencingToken: number },
 ) {
-  const { executionDeadlineAt: _deadline, ...stable } = invocation;
+  const { executionDeadlineAt: _deadline, toolBatchRef: _batch, ...stable } = invocation;
   if (!invocation.context) return stable;
   const { executionLease, continuationRef: _continuation, ...context } = invocation.context;
   return {
@@ -458,13 +563,17 @@ async function nextWithAuthority<T>(
   }
 }
 
+function appCallTargets(access: AppCallAccess) {
+  return [
+    { type: "app", ref: access.app },
+    { type: "app-tool", ref: access.tool },
+  ];
+}
+
 function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtras {
   return {
     ...(step === undefined ? {} : { step }),
-    targets: [
-      { type: "app", ref: access.app },
-      { type: "app-tool", ref: access.tool },
-    ],
+    targets: appCallTargets(access),
     display: async () => ({
       displayTitle: `${access.title} · ${access.tool}`,
       bodyPreview: appCallPreview(access),
@@ -486,6 +595,7 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
     targets: rows.map(({ step }) => ({ type: "app-code-call", ref: step })),
     covers: rows.map(({ step, access }) => ({
       step,
+      targets: appCallTargets(access),
       title: `${access.title} · ${access.tool}`,
       preview: appCallPreview(access),
     })),
@@ -508,6 +618,7 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
 function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
   const { mail } = access;
   return {
+    ...(access.onlyToOwner ? { disclosure: "same_owner" as const } : {}),
     targets: [
       { type: "mail-account", ref: access.account },
       ...[...mail.to, ...mail.cc].map((ref) => ({ type: "mail-recipient", ref })),
@@ -519,6 +630,120 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
         MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
       origin: null,
+    }),
+  };
+}
+
+function phoneCallApproval(access: PhoneCallAccess): OwnerScopeIntentExtras {
+  return {
+    targets: [{ type: "phone-number", ref: access.number }],
+    askUntil: access.askUntil,
+    display: async () => ({
+      displayTitle: `打电话给${access.shop}`,
+      bodyPreview: approvalBodyPreview(
+        access.preview,
+        MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+      ),
+      origin: null,
+    }),
+  };
+}
+
+function skillApproval(approval: SkillWriteApproval): OwnerScopeIntentExtras {
+  const { name, title, body, askFor } = approval;
+  return {
+    ...(askFor === null ? {} : { step: `skill:${askFor}`, alwaysAsk: true as const }),
+    targets: [{ type: "skill", ref: name }],
+    display: async () => ({
+      displayTitle: title,
+      bodyPreview:
+        body === null
+          ? null
+          : approvalBodyPreview(
+              body,
+              askFor === null
+                ? APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS
+                : MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+            ),
+      origin: null,
+    }),
+  };
+}
+
+function projectApproval(approval: ProjectApproval, askUntil: string): OwnerScopeIntentExtras {
+  return {
+    targets: [{ type: "project", ref: approval.project }],
+    askUntil,
+    display: async () => ({
+      displayTitle: approval.title,
+      bodyPreview: approvalBodyPreview(
+        approval.body,
+        MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+      ),
+      origin: null,
+    }),
+  };
+}
+
+function onlineApproval({ objective, files, submission }: OnlineConsent): OwnerScopeIntentExtras {
+  const sites = [...new Set([...(files?.sites ?? []), ...(submission?.sites ?? [])])];
+  const title = submission
+    ? "发布到网上？"
+    : files?.files.length === 1
+      ? `把“${posix.basename(files.files[0]?.path ?? "")}”放进能上网的电脑？`
+      : `把这 ${files?.files.length ?? 0} 个文件放进能上网的电脑？`;
+  const shown = (value: string) =>
+    approvalBodyPreview(value, MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS) ?? "";
+  const rows = [
+    ...(submission
+      ? [
+          { label: "发到", value: submission.sites.join("、") },
+          { label: "谁能看", value: submission.seenBy },
+          { label: "内容", value: submission.what },
+        ]
+      : []),
+    ...(files
+      ? [
+          ...(submission || files.files.length > 1
+            ? [
+                {
+                  label: "放进去的文件",
+                  value: files.files
+                    .map(({ path, sizeBytes }) => `${path}（${formatFileSize(sizeBytes)}）`)
+                    .join("、"),
+                },
+              ]
+            : []),
+          { label: "拿去做什么", value: objective },
+          { label: "只能连", value: sites.join("、") },
+          { label: "做完以后", value: "电脑和里面的文件一起删掉" },
+        ]
+      : []),
+  ].map(({ label, value }) => ({ label, value: shown(value) }));
+  return {
+    targets: sites.map((ref) => ({ type: "web-site", ref })),
+    ...(submission
+      ? { alwaysAsk: true }
+      : {
+          intentParameters: {
+            action: "put the user's own files on a computer that can go online",
+            files: files?.files.map(({ path }) => path) ?? [],
+            can_only_reach: sites,
+            for: objective,
+          },
+        }),
+    display: async () => ({
+      displayTitle: title,
+      bodyPreview: rows.map(({ label, value }) => `${label}：${value}`).join("\n"),
+      origin: null,
+      card: {
+        rows,
+        warnings: [],
+        fields: [],
+        ...(submission
+          ? { confirm: "发布", decline: "先不发" }
+          : { confirm: "放进去", decline: "不要" }),
+      },
     }),
   };
 }
@@ -674,7 +899,8 @@ export type ProductionRuntimeSandbox = Omit<SandboxAdmission, "prepare"> & {
 
 export interface ProductionRuntimeToolsOptions {
   readonly timeZone: OwnerTimeZoneReader;
-  readonly steering?: Pick<ProductionOwnerSteering, "subscribe">;
+  readonly steering?: Pick<ProductionOwnerSteering, "subscribe" | "follow"> &
+    Partial<Pick<ProductionOwnerSteering, "carriedNotes">>;
   readonly completeSandboxToolResult?: (
     input: { runId: string; invocationId: string },
     delivery: SandboxToolDelivery,
@@ -697,14 +923,21 @@ export interface ProductionRuntimeToolsOptions {
     readonly limits: MemoryWriteLimits;
   };
   readonly tellOwner?: Pick<ProductionTellOwner, "run">;
+  readonly quietRun?: (runId: string) => boolean;
+  readonly talkOnlyRun?: (runId: string) => boolean;
   readonly reviews?: {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
   };
+  readonly owed?: Pick<ProductionOwed, "run">;
   readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation" | "canOpenSubthreads">;
+  readonly projects?: Pick<ProductionProjectWork, "run">;
+  readonly online?: Pick<ProductionOnlineWork, "run">;
+  readonly approvalWaitMs?: number;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
   readonly mailSend?: Pick<ProductionMailSend, "run">;
+  readonly phoneCalls?: Pick<ProductionPhoneCallTool, "place" | "stop">;
   readonly messageOptions?: Pick<
     ProductionMessageOptions,
     "offer" | "offerLaunch" | "recordProposalOutcome"
@@ -714,17 +947,23 @@ export interface ProductionRuntimeToolsOptions {
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly apps?: Pick<ProductionAppTools, "run">;
   readonly browser?: Pick<ProductionBrowserTools, "run">;
+  readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
+  readonly workspaceFiles?: Pick<ProductionBrowserFiles, "read">;
   readonly browserFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
+  readonly markToolPlace?: (mark: ToolPlaceMark) => Promise<void>;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
+  readonly skillWriter?: Pick<ProductionSkillWriter, "run">;
+  readonly trials?: Pick<ProductionTrials, "of" | "recordAction">;
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
   readonly toolActions?: ToolActionRegistry;
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
-  readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize">;
+  readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize"> &
+    Partial<Pick<OwnerScopeAuthorization, "coveredByAllowance">>;
   readonly ledger?: Pick<ActionLedgerStorePort, "settle">;
   readonly externalContent?: Pick<
     ContextExternalContent,
-    "mark" | "read" | "readThread" | "markWorkspace" | "readWorkspace"
+    "mark" | "read" | "readThread" | "markWorkspace" | "readWorkspace" | "originsOfRuns"
   >;
   readonly taskHandle?: (handle: GovernedCapabilityExecutionHandle) => Promise<boolean>;
   readonly fileRead?: ProductionFileReadServices;
@@ -739,6 +978,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly peer: () => ExecutionAdmissionPeerBinding;
   readonly authority: () => CapabilityInvocationAuthority;
   readonly assertRunActive: (runId: RuntimeRequest["runId"]) => Promise<void>;
+  readonly assertAuthority?: () => Promise<void>;
   readonly results: Pick<CapabilityInvocationResultPort, "lookupOutput">;
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get">;
@@ -751,6 +991,18 @@ export interface ProductionRuntimeToolsOptions {
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
 }
+
+interface SavedBackgroundCommand {
+  readonly invocation: RuntimeToolInvocation;
+  readonly command: BackgroundCommandReceipt;
+}
+
+const NO_ONE_WAITING: RuntimeStepEnd = Object.freeze({
+  take: async () => [],
+  answering: () => undefined,
+  tidying: () => undefined,
+  close: () => undefined,
+});
 
 export class ProductionRuntimeTools implements RuntimeToolPort {
   readonly #options: ProductionRuntimeToolsOptions;
@@ -783,11 +1035,62 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     return this.#options.steering?.subscribe(runId, listener) ?? (() => undefined);
   }
 
+  async carriedNotes(runId: RuntimeRequest["runId"]): Promise<readonly RuntimeSteerNote[]> {
+    return (await this.#options.steering?.carriedNotes?.(runId)) ?? [];
+  }
+
+  followStepEnds(runId: RuntimeRequest["runId"]): RuntimeStepEnd {
+    return this.#options.steering?.follow(runId) ?? NO_ONE_WAITING;
+  }
+
   subscribeBackground(
     runId: RuntimeRequest["runId"],
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
   ): () => void {
     return this.#background?.subscribe(runId, listener) ?? (() => undefined);
+  }
+
+  backgroundTaskRefs(runId: RuntimeRequest["runId"]): readonly string[] {
+    return this.#background?.held(runId).map(({ taskRef }) => taskRef) ?? [];
+  }
+
+  async resumeBackground(
+    runId: RuntimeRequest["runId"],
+    taskRefs: readonly string[],
+  ): Promise<void> {
+    const background = this.#background;
+    if (!background) return;
+    for (const taskRef of taskRefs) {
+      if (background.tracks(taskRef)) continue;
+      const saved = await this.#options.artifacts.lookup({
+        runId,
+        purpose: "trace",
+        operationKey: runArtifactKey("runtime-background-invocation", taskRef),
+      });
+      if (!saved) continue;
+      const { invocation, command } = (await this.#readJson(
+        saved.payloadRef,
+      )) as SavedBackgroundCommand;
+      background.resume(
+        {
+          taskRef,
+          invocation,
+          ...(command.commandRef ? { commandRef: command.commandRef } : {}),
+          startedAt: Date.parse(command.startedAt),
+          deadlineAt: Date.parse(command.deadlineAt),
+        },
+        async (signal) => {
+          const services = this.#options.fileRead;
+          if (!services) return undefined;
+          const key = digest([invocation.runId, invocation.toolCallId]);
+          return resumeProductionComputerCommand(
+            invocation,
+            services,
+            this.#toolContext(invocation, key, signal),
+          );
+        },
+      );
+    }
   }
 
   get background(): ProductionBackgroundCommands | undefined {
@@ -822,6 +1125,17 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   ): Promise<readonly RuntimeToolDescriptor[]> {
     await this.#options.assertRunActive(runId);
     if (new Set(refs).size !== refs.length) reject();
+    return this.#describe(runId, refs);
+  }
+
+  mainConversationTools(): Promise<readonly RuntimeToolDescriptor[]> {
+    return this.#describe(null, []);
+  }
+
+  async #describe(
+    runId: RuntimeRequest["runId"] | null,
+    refs: readonly string[],
+  ): Promise<readonly RuntimeToolDescriptor[]> {
     const descriptors: RuntimeToolDescriptor[] =
       this.#options.fileReadEnabled === false
         ? []
@@ -854,6 +1168,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.publicSearch)
       descriptors.push({
         name: "web_search",
+        showsWebPages: true,
         ...(this.#options.fileRead?.hostWeb ? { executionMode: "parallel" as const } : {}),
         capabilityRef: `${this.#options.publicSearch.capabilityRef}.web_search`,
         capabilityHandleRef: null,
@@ -871,6 +1186,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.publicFetch)
       descriptors.push({
         name: "web_fetch",
+        showsWebPages: true,
         ...(this.#options.fileRead?.hostWeb ? { executionMode: "parallel" as const } : {}),
         capabilityRef: `${this.#options.publicFetch.capabilityRef}.web_fetch`,
         capabilityHandleRef: null,
@@ -891,8 +1207,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         },
       });
     const tasks: string[] = [];
-    for (const ref of refs) {
-      const handle = await this.#handle(runId, ref);
+    for (const ref of runId === null ? [] : refs) {
+      const handle = await this.#handle(runId as RuntimeRequest["runId"], ref);
       if (this.#options.taskHandle && (await this.#options.taskHandle(handle))) tasks.push(ref);
       descriptors.push({
         capabilityRef: handle.capabilityRef,
@@ -947,23 +1263,33 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.reminders) descriptors.push(...reminderToolDescriptors());
     if (this.#options.memoryWrite)
       descriptors.push(...memoryWriteToolDescriptors(this.#options.memoryWrite.limits));
-    const conversation = this.#options.subthreads
-      ? await this.#options.subthreads.conversation(runId)
-      : undefined;
-    const kind = conversation?.kind;
+    const conversation =
+      runId !== null && this.#options.subthreads
+        ? await this.#options.subthreads.conversation(runId)
+        : undefined;
+    const kind = runId === null ? "main" : conversation?.kind;
     if (this.#options.tellOwner && kind !== "subthread") descriptors.push(tellOwnerDescriptor());
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
     if (this.#options.mailSend) descriptors.push(mailSendDescriptor());
+    if (this.#options.phoneCalls && kind !== "subthread")
+      descriptors.push(phoneCallPlaceDescriptor(), phoneCallStopDescriptor());
     if (this.#options.messageOptions && kind !== "subthread")
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
     if (this.#options.subthreads && kind === "main")
       descriptors.push(...mainSubthreadDescriptors());
+    if (this.#options.projects && kind === "main") descriptors.push(projectToolDescriptor());
+    if (this.#options.online && kind === "main") descriptors.push(onlineToolDescriptor());
     if (this.#options.reviews && kind === "main")
       descriptors.push(reviewScheduleDescriptor(), missedRecordDescriptor());
+    if (this.#options.owed && kind === "main") descriptors.push(...owedToolDescriptors());
+    if (this.#options.skillWriter && kind !== "subthread") descriptors.push(skillWriteDescriptor());
     if (this.#options.subthreads && kind === "subthread") {
       descriptors.push(...subthreadSideDescriptors());
       if (conversation && (await this.#options.subthreads.canOpenSubthreads(conversation.threadId)))
-        descriptors.push(...childSubthreadDescriptors());
+        descriptors.push(
+          ...childSubthreadDescriptors(),
+          ...(this.#options.online ? [onlineToolDescriptor()] : []),
+        );
     }
     if (this.#options.threadTasks && (kind === "main" || kind === "subthread"))
       descriptors.push(...threadTaskDescriptors());
@@ -974,22 +1300,31 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.browser) descriptors.push(...browserToolDescriptors());
     if (this.#options.settings) descriptors.push(...settingsToolDescriptors());
     if (this.#options.skills) descriptors.push(...skillToolDescriptors());
-    this.#exposed.set(runId, new Set(refs));
-    const readOnly = (await this.#options.readOnlyRun?.(runId)) === true;
+    if (runId !== null) this.#exposed.set(runId, new Set(refs));
+    const readOnly = runId !== null && (await this.#options.readOnlyRun?.(runId)) === true;
     const offered = this.#registry.offer(descriptors, { readOnly });
     const conversations = [
       ...(this.#options.conversations ? conversationToolDescriptors() : []),
       ...(this.#options.memoryOpen ? [memoryOpenDescriptor()] : []),
     ];
-    return withToolGuidelines(
-      offered.length === 0 && conversations.length === 0
-        ? offered
-        : this.#registry.offer(
-            [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
-            {
-              readOnly,
-            },
-          ),
+    return withActionReason(
+      this.#registry,
+      withToolGuidelines(
+        offered.length === 0 && conversations.length === 0
+          ? offered
+          : this.#registry.offer(
+              [
+                ...offered,
+                toolResultRecallDescriptor(),
+                toolSearchDescriptor(),
+                ...(readOnly || kind === "subthread" ? [] : [ownerTellDescriptor()]),
+                ...conversations,
+              ],
+              {
+                readOnly,
+              },
+            ),
+      ),
     );
   }
 
@@ -1047,11 +1382,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return;
     }
     const { runId } = invocation;
-    if (workspace.writes)
+    const draftOnly = (await this.#options.trials?.of(runId)) !== undefined;
+    if (workspace.writes && !draftOnly)
       for (const origin of originsOf(await marker.read(runId)))
         await marker.markWorkspace(workspace.grantId, runId, origin);
     if (workspace.command && this.#commandReachesNetwork()) {
-      await marker.markWorkspace(workspace.grantId, runId, "bash");
+      if (!draftOnly) await marker.markWorkspace(workspace.grantId, runId, "bash");
       await marker.mark(runId, "bash");
     }
     if (workspace.readsResult)
@@ -1096,6 +1432,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         gate: OwnerScopeGate,
         gateFor?: (row: ToolActionRow) => OwnerScopeGate,
         signal?: AbortSignal,
+        tellFirst?: TellFirst,
+        webHistory?: RuntimeWebHistory,
       ) => Promise<RuntimeToolExecutionResult>)
     | undefined {
     if (row.executor !== "owner_scoped") return undefined;
@@ -1113,15 +1451,30 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#tellOwner(invocation, gate);
     if (row.targetType === "owner-review" && this.#options.reviews)
       return (invocation, gate) => this.#review(invocation, gate);
+    if (row.targetType === "owner-owed" && this.#options.owed)
+      return (invocation, gate) => this.#owed(invocation, gate);
     if (row.targetType === "owner-mail" && this.#options.mailRead)
       return (invocation, gate) => this.#mailRead(invocation, gate);
     if (row.targetType === "owner-mail-send" && this.#options.mailSend)
       return (invocation, gate) => this.#mailSend(invocation, gate);
+    if (row.targetType === "owner-phone-call" && this.#options.phoneCalls)
+      return (invocation, gate) => this.#phoneCall(invocation, gate);
     if (row.targetType === "owner-subthread" && this.#options.subthreads)
       return (invocation, gate, gateFor) => {
         const derived = subthreadLedgerRow(invocation, row);
         return this.#subthread(invocation, gateFor && derived !== row ? gateFor(derived) : gate);
       };
+    if (row.targetType === "owner-project" && this.#options.projects)
+      return (invocation, gate) => this.#project(invocation, gate);
+    if (row.targetType === "owner-online-computer" && this.#options.online)
+      return (invocation, gate, gateFor, signal, tellFirst) =>
+        this.#online(
+          invocation,
+          gate,
+          { files: gateFor?.(onlineFilesRow(row)), submission: gateFor?.(onlineSubmitRow(row)) },
+          signal,
+          tellFirst,
+        );
     if (row.targetType === "owner-plan" && this.#options.threadTasks)
       return (invocation, gate) => this.#threadTask(invocation, gate);
     if (row.targetType === "owner-options" && this.#options.messageOptions)
@@ -1136,18 +1489,22 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-vault" && this.#options.vault)
       return (invocation, gate) => this.#vault(invocation, gate);
     if (row.targetType === "owner-app" && this.#options.apps)
-      return (invocation, gate) => this.#app(invocation, gate);
+      return (invocation, gate) => this.#app(invocation, row, gate);
     if (row.targetType === "owner-browser" && this.#options.browser)
-      return (invocation, gate, gateFor, signal) =>
+      return (invocation, _gate, gateFor, signal, tellFirst, webHistory) =>
         this.#browser(
           invocation,
-          gate,
+          (step) => gateFor?.(browserStepRow(row, step)),
           gateFor?.(browserHandOverRow(row)),
-          gateFor?.(publicBrowserRow(row)),
+          (isPublic) => gateFor?.(browserCardRow(row, isPublic)),
           signal,
+          tellFirst,
+          webHistory,
         );
     if (row.targetType === "owner-settings" && this.#options.settings)
       return (invocation, _gate, gateFor) => this.#settings(invocation, row, gateFor);
+    if (row.targetType === "owner-skill" && this.#options.skillWriter)
+      return (invocation, gate) => this.#skillWrite(invocation, gate);
     if (row.targetType === "himawari-skill" && this.#options.skills)
       return (invocation, gate) => this.#skill(invocation, gate);
     return undefined;
@@ -1156,10 +1513,16 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     invocation: RuntimeToolInvocation,
     row: ToolActionRow,
     signal: AbortSignal | undefined,
+    tellFirst: TellFirst | undefined,
   ): OwnerScopeGate {
     if (row.authorization !== "owner_scope") return undefined;
     const ownerScope = this.#options.ownerScope;
     return async (extras) => {
+      const trial = await this.#options.trials?.of(invocation.runId);
+      if (trial)
+        return row.ownThreadOnly || this.#background?.manages(invocation)
+          ? undefined
+          : this.#options.trials?.recordAction(trial, invocation, row, extras);
       if (!ownerScope) reject();
       let permission: PermissionDecision;
       try {
@@ -1178,7 +1541,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             );
           },
           signal,
-          extras,
+          tellFirst ? { ...extras, tellFirst: tellFirst.required } : extras,
         );
       } catch (error) {
         await this.#options.assertRunActive(invocation.runId);
@@ -1204,7 +1567,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           alternativesAllowed: false,
         };
       }
-      if (permission.decision === "ALLOW") return undefined;
+      if (permission.decision === "ALLOW") {
+        tellFirst?.acted();
+        return undefined;
+      }
       const result = runtimeToolAuthorizationResult(permission);
       return result.outcome === "failed" ? { ...result, dispatchState: "not_sent" } : result;
     };
@@ -1244,6 +1610,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
   async #app(
     invocation: RuntimeToolInvocation,
+    row: ToolActionRow,
     gate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const apps = this.#options.apps;
@@ -1264,6 +1631,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   throw new AppToolError(ACTION_WITHDRAWN_ERROR_CODE, stopped.modelContent);
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
+              coveredByAllowance: async (access, step) =>
+                (await this.#options.ownerScope?.coveredByAllowance?.(invocation, row, {
+                  step,
+                  targets: appCallTargets(access),
+                })) ?? false,
               authorizeBatch: async (batch, rows) => {
                 if (!gate) reject();
                 const stopped = await gate(appBatchApproval(batch, rows));
@@ -1296,10 +1668,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
   async #browser(
     invocation: RuntimeToolInvocation,
-    gate: OwnerScopeGate,
+    gateForStep: (step: BrowserStep | undefined) => OwnerScopeGate,
     handOverGate: OwnerScopeGate,
-    publicGate: OwnerScopeGate,
+    cardGate: (isPublic: boolean) => OwnerScopeGate,
     signal?: AbortSignal,
+    tellFirst?: TellFirst,
+    webHistory?: RuntimeWebHistory,
   ): Promise<RuntimeToolExecutionResult> {
     const browser = this.#options.browser;
     return this.#ownerScoped(
@@ -1309,25 +1683,64 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       browser
         ? async (call) =>
             browser.run(call, {
-              authorizeSites: async (sites, display, publicStep) => {
-                const chosen = publicStep ? publicGate : gate;
+              sendOut: (outgoing) =>
+                this.#sendOut(call, outgoing, { webHistory }, signal, tellFirst),
+              refuseSecrets: async (outgoing) => {
+                if (this.#options.outboundContent.carriesSecret(outgoing))
+                  throw new OwnerScopeStop(outboundRefusal("secret", outgoing.kind));
+              },
+              approveCard: async (site, isPublic, display) => {
+                const chosen = cardGate(isPublic);
+                if (!chosen) reject();
+                const stopped = await chosen({
+                  alwaysAsk: true,
+                  step: BROWSER_CARD_STEP,
+                  targets: [{ type: BROWSER_SITE_TARGET, ref: site }],
+                  display,
+                });
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              authorizeSites: async (sites, display, step) => {
+                const chosen = gateForStep(step);
                 if (!chosen) reject();
                 const stopped = await chosen({
                   targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
                   display,
-                  ...(publicStep ? { intentParameters: publicStep.parameters } : {}),
+                  ...(step ? { intentParameters: step.parameters } : {}),
                 });
+                if (stopped?.errorCode === CARD_WANTED_REASON) return "card_wanted";
                 if (stopped) throw new OwnerScopeStop(stopped);
+                return undefined;
               },
-              handOver: async (handOver, display) => {
+              leaveForOwner: async (handOver, display) => {
                 if (!handOverGate) reject();
                 const stopped = await handOverGate({ display, handOver });
-                const outcome = browserHandOverOutcome(stopped && (stopped.errorCode ?? ""));
-                if (!outcome) throw new OwnerScopeStop(stopped as RuntimeToolExecutionResult);
-                return outcome;
+                if (
+                  stopped &&
+                  stopped.outcome !== "awaiting_approval" &&
+                  stopped.errorCode !== "approval_denied"
+                )
+                  throw new OwnerScopeStop(stopped);
+              },
+              tellBeforeOwnerWait: () => {
+                if (tellFirst)
+                  throw new OwnerScopeStop(
+                    runtimeToolAuthorizationResult({
+                      decision: "DENY",
+                      reasonCode: RESULTS_NOT_TOLD,
+                      alternativesAllowed: true,
+                    }),
+                  );
               },
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, BROWSER_EXTERNAL_ORIGIN);
+              },
+              markPlace: async (place) => {
+                await this.#options.markToolPlace?.({
+                  runId: call.runId,
+                  toolCallId: call.toolCallId,
+                  place,
+                });
               },
               saveDownload: async (download) => {
                 const key = digest([call.runId, call.toolCallId]);
@@ -1457,6 +1870,37 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         error instanceof SkillToolError
           ? { errorCode: error.code, note: error.note }
           : { errorCode: "SKILL_INPUT_INVALID", note: TOOL_RESULT_SKILL_INVALID.text },
+    );
+  }
+  async #skillWrite(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const writer = this.#options.skillWriter;
+    return this.#ownerScoped(
+      invocation,
+      "skill-write",
+      undefined,
+      writer
+        ? async (call) => ({
+            value: await writer.run(call, {
+              externalOrigins: async (runIds, mainThreadId) => {
+                const content = this.#options.externalContent;
+                if (!content) reject();
+                return content.originsOfRuns(runIds as (typeof call.runId)[], mainThreadId);
+              },
+              authorize: async (approval) => {
+                if (!gate) reject();
+                const stopped = await gate(skillApproval(approval));
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+            }),
+          })
+        : undefined,
+      (error) =>
+        error instanceof SkillWriteError
+          ? { errorCode: error.code, note: error.note }
+          : { errorCode: "SKILL_WRITE_FAILED", note: TOOL_RESULT_SKILL_WRITE_INVALID.text },
     );
   }
   async #vault(
@@ -1609,7 +2053,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       tellOwner ? async (call) => ({ value: await tellOwner.run(call) }) : undefined,
       (error) => ({
         errorCode: error instanceof TellOwnerInputError ? error.code : "TELL_OWNER_UNAVAILABLE",
-        note: TOOL_RESULT_TELL_OWNER_REJECTED.text,
+        note:
+          error instanceof TellOwnerInputError && error.code === "TELL_OWNER_OWED_NOT_OFFERED"
+            ? TOOL_RESULT_OWED_NOT_OFFERED.text
+            : TOOL_RESULT_TELL_OWNER_REJECTED.text,
       }),
     );
   }
@@ -1637,6 +2084,22 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       }),
     );
   }
+  async #owed(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const owed = this.#options.owed;
+    return this.#ownerScoped(
+      invocation,
+      "owed",
+      gate,
+      owed ? (call) => owed.run(call) : undefined,
+      (error) => ({
+        errorCode: error instanceof OwedInputError ? error.code : "OWED_UNAVAILABLE",
+        note: TOOL_RESULT_OWED_REJECTED.text,
+      }),
+    );
+  }
   async #subthread(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1650,6 +2113,82 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       (error) => ({
         errorCode: error instanceof SubthreadToolError ? error.code : "SUBTHREAD_UNAVAILABLE",
         note: TOOL_RESULT_SUBTHREAD_REJECTED.text,
+      }),
+    );
+  }
+  async #project(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const projects = this.#options.projects;
+    return this.#ownerScoped(
+      invocation,
+      "project",
+      undefined,
+      projects
+        ? (call) =>
+            projects.run(call, {
+              authorize: async (approval) => {
+                if (!gate) reject();
+                const { clock, approvalWaitMs = APPROVAL_WAIT_DEFAULT_MS } = this.#options;
+                const stopped = await gate(
+                  approval &&
+                    projectApproval(
+                      approval,
+                      new Date(Date.parse(clock.now()) + approvalWaitMs).toISOString(),
+                    ),
+                );
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+            })
+        : undefined,
+      projectToolRejection,
+    );
+  }
+  async #online(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+    asking: { readonly files: OwnerScopeGate; readonly submission: OwnerScopeGate },
+    signal: AbortSignal | undefined,
+    tellFirst: TellFirst | undefined,
+  ): Promise<RuntimeToolExecutionResult> {
+    const online = this.#options.online;
+    return this.#ownerScoped(
+      invocation,
+      "online",
+      undefined,
+      online
+        ? (call) =>
+            online.run(call, {
+              sendOut: async (content, earlier) => {
+                await this.#sendOut(
+                  call,
+                  { kind: "task_brief", to: ONLINE_TOOL, content },
+                  { earlier },
+                  signal,
+                  tellFirst,
+                );
+              },
+              authorize: async (consent) => {
+                const chosen = consent
+                  ? consent.submission
+                    ? asking.submission
+                    : asking.files
+                  : gate;
+                if (!chosen) reject();
+                const stopped = await chosen(consent && onlineApproval(consent));
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              readFile: async (file) => {
+                if (!this.#options.workspaceFiles)
+                  throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+                return this.#options.workspaceFiles.read(call, file);
+              },
+            })
+        : undefined,
+      (error) => ({
+        errorCode: error instanceof BrowserFileError ? error.code : onlineErrorCode(error),
+        note: TOOL_RESULT_ONLINE_REJECTED.text,
       }),
     );
   }
@@ -1720,6 +2259,36 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       }),
     );
   }
+  async #phoneCall(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const phoneCalls = this.#options.phoneCalls;
+    const places = invocation.capabilityRef === PHONE_CALL_PLACE_CAPABILITY_REF;
+    return this.#ownerScoped(
+      invocation,
+      "phone",
+      places ? undefined : gate,
+      phoneCalls
+        ? async (call) => ({
+            value: places
+              ? await phoneCalls.place(call, {
+                  authorize: async (access) => {
+                    if (!gate) reject();
+                    const stopped = await gate(phoneCallApproval(access));
+                    if (stopped) throw new OwnerScopeStop(stopped);
+                  },
+                })
+              : await phoneCalls.stop(call),
+            contentClassification: "private",
+          })
+        : undefined,
+      (error) => ({
+        errorCode: error instanceof PhoneCallInputError ? error.code : "PHONE_CALL_UNAVAILABLE",
+        note: TOOL_RESULT_PHONE_CALL_REJECTED.text,
+      }),
+    );
+  }
   async #offerOptions(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1732,7 +2301,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       messageOptions ? async (call) => ({ value: await messageOptions.offer(call) }) : undefined,
       (error) => ({
         errorCode:
-          error instanceof OfferOptionsInputError || error instanceof ProposalInputError
+          error instanceof OfferOptionsInputError ||
+          error instanceof ProposalInputError ||
+          error instanceof OwedInputError
             ? error.code
             : "OFFER_OPTIONS_UNAVAILABLE",
         note: TOOL_RESULT_OFFER_OPTIONS_REJECTED.text,
@@ -1769,16 +2340,21 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "perception"
       | "tell"
       | "review"
+      | "owed"
       | "mail"
+      | "phone"
       | "options"
       | "subthread"
+      | "project"
+      | "online"
       | "plan"
       | "vault"
       | "app"
       | "browser"
       | "memory-write"
       | "settings"
-      | "skill",
+      | "skill"
+      | "skill-write",
     gate: OwnerScopeGate,
     run:
       | ((call: RuntimeToolInvocation) => Promise<{
@@ -1816,16 +2392,21 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "perception"
       | "tell"
       | "review"
+      | "owed"
       | "mail"
+      | "phone"
       | "options"
       | "subthread"
+      | "project"
+      | "online"
       | "plan"
       | "vault"
       | "app"
       | "browser"
       | "memory-write"
       | "settings"
-      | "skill",
+      | "skill"
+      | "skill-write",
     gate: OwnerScopeGate,
     run: (call: RuntimeToolInvocation) => Promise<{
       readonly value: unknown;
@@ -1836,16 +2417,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
   ): Promise<RuntimeToolExecutionResult> {
     const key = digest([invocation.runId, invocation.toolCallId]);
-    const fingerprint = digest(executionIdentity(invocation));
-    const claimed = await this.#writeJson(invocation, runArtifactKey("runtime-tool-intent", key), {
-      fingerprint,
-      [marker]: true,
-    });
-    const intent = (await this.#readJson(claimed.ref)) as {
-      fingerprint?: string;
-    } & Partial<Record<typeof marker, boolean>>;
-    if (intent.fingerprint !== fingerprint || intent[marker] !== true)
-      throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
+    await this.#claimCall(invocation, marker);
     const resultKey = runArtifactKey("runtime-tool-result", key);
     const previous = await this.#options.artifacts.lookup({
       runId: invocation.runId,
@@ -1908,6 +2480,44 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     await this.#settleCall(invocation, marker, settled);
     return settled;
   }
+  async #claimCall(invocation: RuntimeToolInvocation, marker: string): Promise<void> {
+    const operationKey = runArtifactKey(
+      "runtime-tool-intent",
+      digest([invocation.runId, invocation.toolCallId]),
+    );
+    const claimed = await this.#options.artifacts.lookup({
+      runId: invocation.runId,
+      purpose: "trace",
+      operationKey,
+    });
+    const ref =
+      claimed?.payloadRef ??
+      (
+        await this.#writeJson(invocation, operationKey, {
+          fingerprint: digest(executionIdentity(invocation)),
+          [marker]: true,
+        })
+      ).ref;
+    const intent = (await this.#readJson(ref)) as Record<string, unknown>;
+    if (intent[marker] !== true || !(await this.#isSameCall(invocation, intent["fingerprint"])))
+      throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
+  }
+  async #isSameCall(invocation: RuntimeToolInvocation, fingerprint: unknown): Promise<boolean> {
+    if (fingerprint === digest(executionIdentity(invocation))) return true;
+    return (await this.#carriedAuthorities(invocation.runId)).some(
+      (authority) => fingerprint === digest(executionIdentity(invocation, authority)),
+    );
+  }
+  #carriedAuthorities(runId: RuntimeToolInvocation["runId"]) {
+    return runCarriedAuthorities(runId, this.#options.authority().product, async (operationKey) => {
+      const carried = await this.#options.artifacts.lookup({
+        runId,
+        purpose: "trace",
+        operationKey,
+      });
+      return carried ? this.#readJson(carried.payloadRef) : undefined;
+    });
+  }
   async #stopped(
     invocation: RuntimeToolInvocation,
     marker: string,
@@ -1960,7 +2570,16 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
 
   async preflight(value: RuntimeToolInvocation) {
-    const invocation = await this.#taskStart(value);
+    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
+    if (
+      this.#options.talkOnlyRun?.(invocation.runId) &&
+      this.#builtinRow(invocation)?.executor !== RUNTIME_CONTEXT_EXECUTOR
+    )
+      return {
+        allowed: false,
+        permissionDecisionRef: `talk-only:${digest([invocation.runId, invocation.toolCallId])}`,
+        reasonCode: "TALK_ONLY_RUN",
+      };
     if (this.#isTaskManagement(invocation)) {
       await this.#options.assertRunActive(invocation.runId);
       return {
@@ -1974,6 +2593,15 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const row = this.#builtinRow(invocation);
     if (row) {
       await this.#options.assertRunActive(invocation.runId);
+      if (
+        row.capabilityRef === OWNER_TELL_CAPABILITY_REF &&
+        this.#options.quietRun?.(invocation.runId)
+      )
+        return {
+          allowed: false,
+          permissionDecisionRef: `owner-tell:${digest([invocation.runId, invocation.toolCallId])}`,
+          reasonCode: "OWNER_TELL_QUIET_RUN",
+        };
       const legacy = BUILTIN_PREFLIGHT[row.targetType] ?? {
         prefix: "owner-scope",
         reasonCode: "OWNER_SCOPE",
@@ -2309,8 +2937,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     options: NonNullable<Parameters<RuntimeToolPort["execute"]>[1]>,
   ): Promise<RuntimeToolExecutionResult> {
     const signal = options.signal;
+    const tellFirst =
+      options.tellFirst && !this.#options.quietRun?.(value.runId) ? new TellFirst() : undefined;
     signal?.throwIfAborted();
-    const invocation = await this.#taskStart(value);
+    const held = await this.#heldInTrial(value);
+    if (held) return held;
+    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     signal?.throwIfAborted();
     try {
       await this.#markExternalContent(invocation);
@@ -2354,7 +2986,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       const taskRow = this.#registry.forCapability(invocation.capabilityRef);
       if (taskRow?.authorization === "owner_scope") {
         if (!this.#exposed.has(invocation.runId)) reject();
-        const stopped = await this.#ownerScopeGate(invocation, taskRow, signal)?.();
+        const stopped = await this.#ownerScopeGate(invocation, taskRow, signal, tellFirst)?.();
         if (stopped) return stopped;
       }
       if (this.#background?.manages(invocation)) {
@@ -2365,22 +2997,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         );
       }
       if (!this.#exposed.has(invocation.runId) || !this.#options.managedTasks) reject();
-      const key = digest([invocation.runId, invocation.toolCallId]);
-      const fingerprint = digest(executionIdentity(invocation));
-      const claimed = await this.#writeJson(
-        invocation,
-        runArtifactKey("runtime-tool-intent", key),
-        {
-          fingerprint,
-          management: true,
-        },
-      );
-      const intent = (await this.#readJson(claimed.ref)) as {
-        fingerprint?: string;
-        management?: boolean;
-      };
-      if (intent.fingerprint !== fingerprint || intent.management !== true)
-        throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
+      await this.#claimCall(invocation, "management");
       return this.#options.managedTasks.execute(invocation);
     }
     const row = this.#builtinRow(invocation);
@@ -2389,9 +3006,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       if (!run) reject();
       return run(
         invocation,
-        this.#ownerScopeGate(invocation, row, signal),
-        (tierRow) => this.#ownerScopeGate(invocation, tierRow, signal),
+        this.#ownerScopeGate(invocation, row, signal, tellFirst),
+        (tierRow) => this.#ownerScopeGate(invocation, tierRow, signal, tellFirst),
         signal,
+        tellFirst,
+        options.webHistory,
       );
     }
     if (this.#background && this.#codingTool(invocation) === "bash") {
@@ -2400,15 +3019,150 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return this.#background.run(
         command,
         signal,
-        (combined) => this.#executeCanonical(command, combined),
-        (value) =>
-          this.#writeJson(command, runArtifactKey("runtime-background-command", key), value),
+        (combined) => this.#executeCanonical(command, combined, tellFirst),
+        async (value) => {
+          await this.#writeJson(
+            command,
+            runArtifactKey("runtime-background-invocation", value.taskRef),
+            { invocation: command, command: value } satisfies SavedBackgroundCommand,
+          );
+          return this.#writeJson(command, runArtifactKey("runtime-background-command", key), value);
+        },
         (text) =>
           this.#writeText(command, runArtifactKey("runtime-background-command-label", key), text),
         async () => (await this.#queuedPhase(command, key, "bash"))?.status === "queued",
       );
     }
-    return this.#executeCanonical(invocation, signal);
+    if (this.#codingTool(invocation) === "web_fetch") {
+      const stopped = await this.#webAddressStop(invocation, options.webHistory, signal, tellFirst);
+      if (stopped) return stopped;
+    }
+    return this.#executeCanonical(invocation, signal, tellFirst);
+  }
+
+  async #webAddressStop(
+    invocation: RuntimeToolInvocation,
+    webHistory: RuntimeWebHistory | undefined,
+    signal: AbortSignal | undefined,
+    tellFirst: TellFirst | undefined,
+  ): Promise<RuntimeToolExecutionResult | undefined> {
+    await this.#options.assertRunActive(invocation.runId);
+    if (!this.#exposed.has(invocation.runId)) reject();
+    const url = invocation.arguments["url"];
+    if (typeof url !== "string" || !URL.canParse(url)) return undefined;
+    try {
+      await this.#sendOut(
+        invocation,
+        { kind: "web_address", to: new URL(url).hostname, content: url },
+        { webHistory },
+        signal,
+        tellFirst,
+      );
+      return undefined;
+    } catch (error) {
+      if (error instanceof OwnerScopeStop) return error.result;
+      throw error;
+    }
+  }
+
+  async #sendOut(
+    invocation: RuntimeToolInvocation,
+    outgoing: OutgoingContent,
+    before: {
+      readonly webHistory?: RuntimeWebHistory | undefined;
+      readonly earlier?: readonly string[];
+    },
+    signal: AbortSignal | undefined,
+    tellFirst: TellFirst | undefined,
+  ): Promise<{ readonly approved: boolean }> {
+    const gate = this.#options.outboundContent;
+    const key = runArtifactKey(
+      "outbound-content-check",
+      digest([invocation.runId, outgoing.kind, outgoing.to, outgoing.content]),
+    );
+    const checked =
+      (await this.#outboundCheck(invocation, key)) ??
+      (await this.#recordOutboundCheck(
+        invocation,
+        key,
+        await gate.judge({
+          runId: invocation.runId,
+          outgoing,
+          ...(before.webHistory ? { webHistory: before.webHistory } : {}),
+          ...(before.earlier ? { earlier: before.earlier } : {}),
+          ...(signal ? { signal } : {}),
+        }),
+      ));
+    if (checked.verdict === "clear") return { approved: false };
+    if (checked.verdict === "secret" || checked.toolCallId === invocation.toolCallId)
+      throw new OwnerScopeStop(outboundRefusal(checked.verdict, outgoing.kind));
+    const row = this.#registry.forCapability(WEB_SEND_CAPABILITY_REF);
+    const ask = row
+      ? this.#ownerScopeGate(
+          { ...invocation, capabilityRef: WEB_SEND_CAPABILITY_REF },
+          row,
+          signal,
+          tellFirst,
+        )
+      : undefined;
+    if (!ask) reject();
+    const stopped = await ask({
+      alwaysAsk: true,
+      step: `outbound:${outgoing.kind}`,
+      targets: [{ type: "web-site", ref: outgoing.to }],
+      display: () => gate.display(outgoing),
+    });
+    if (stopped) throw new OwnerScopeStop(stopped);
+    return { approved: true };
+  }
+
+  async #outboundCheck(
+    invocation: RuntimeToolInvocation,
+    operationKey: RunArtifactKey,
+  ): Promise<OutboundCheckRecord | undefined> {
+    const saved = await this.#options.artifacts.lookup({
+      runId: invocation.runId,
+      purpose: "trace",
+      operationKey,
+    });
+    return saved
+      ? ((await this.#readJson(saved.payloadRef)) as unknown as OutboundCheckRecord)
+      : undefined;
+  }
+
+  async #recordOutboundCheck(
+    invocation: RuntimeToolInvocation,
+    key: RunArtifactKey,
+    verdict: OutboundVerdict,
+  ): Promise<OutboundCheckRecord> {
+    const record: OutboundCheckRecord = { toolCallId: invocation.toolCallId, verdict };
+    try {
+      await this.#writeJson(invocation, key, record);
+    } catch (error) {
+      const earlier = await this.#outboundCheck(invocation, key);
+      if (!earlier) throw error;
+      return earlier.verdict === verdict ? record : earlier;
+    }
+    return (await this.#outboundCheck(invocation, key)) ?? record;
+  }
+
+  async #heldInTrial(
+    invocation: RuntimeToolInvocation,
+  ): Promise<RuntimeToolExecutionResult | undefined> {
+    const trials = this.#options.trials;
+    const trial = await trials?.of(invocation.runId);
+    if (!trials || !trial) return undefined;
+    const named = this.#codingTool(invocation);
+    const row = named
+      ? this.#registry.forTool(named)
+      : this.#registry.forCapability(invocation.capabilityRef);
+    const governed =
+      row !== undefined &&
+      invocation.capabilityHandleRef === null &&
+      invocation.capabilityRef !== "execution.task.start";
+    if (governed) return undefined;
+    await this.#options.assertRunActive(invocation.runId);
+    return trials.recordAction(trial, invocation, row);
   }
 
   async #commandDeadline(
@@ -2443,6 +3197,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   #executeCanonical(
     invocation: RuntimeToolInvocation,
     signal?: AbortSignal,
+    tellFirst?: TellFirst,
   ): Promise<RuntimeToolExecutionResult> {
     const key = digest([invocation.runId, invocation.toolCallId]);
     const fingerprint = digest(executionIdentity(invocation));
@@ -2457,7 +3212,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     }
     const result =
       invocation.capabilityHandleRef === null && this.#options.fileRead
-        ? this.#executeRequest(invocation, key, signal)
+        ? this.#executeRequest(invocation, key, signal, tellFirst)
         : this.#execute(invocation, key, fingerprint, false, undefined, signal);
     this.#inFlight.set(key, { fingerprint: attemptFingerprint, result });
     void result.finally(() => this.#inFlight.delete(key)).catch(() => undefined);
@@ -2472,7 +3227,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     });
   }
 
-  async #executeRequest(invocation: RuntimeToolInvocation, key: string, signal?: AbortSignal) {
+  async #executeRequest(
+    invocation: RuntimeToolInvocation,
+    key: string,
+    signal?: AbortSignal,
+    tellFirst?: TellFirst,
+  ) {
     if (!this.#exposed.has(invocation.runId) || !this.#options.fileRead) reject();
     const coding = this.#codingTool(invocation);
     if (coding)
@@ -2480,11 +3240,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         invocation,
         coding,
         this.#options.fileRead,
-        this.#workflowContext(invocation, key, signal),
+        this.#workflowContext(invocation, key, signal, tellFirst),
       );
     return new ProductionFileReadWorkflow(this.#options.fileRead).execute(
       invocation,
-      this.#workflowContext(invocation, key, signal),
+      this.#workflowContext(invocation, key, signal, tellFirst),
     );
   }
 
@@ -2492,17 +3252,35 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     invocation: RuntimeToolInvocation,
     key: string,
     signal?: AbortSignal,
+    tellFirst?: TellFirst,
   ): FileReadExecutionContext {
     if (!this.#exposed.has(invocation.runId) || !this.#options.fileRead) reject();
+    return this.#toolContext(invocation, key, signal, tellFirst);
+  }
+
+  #toolContext(
+    invocation: RuntimeToolInvocation,
+    key: string,
+    signal?: AbortSignal,
+    tellFirst?: TellFirst,
+  ): FileReadExecutionContext {
+    const assertAuthority = this.#options.assertAuthority;
     const operationKey = (suffix: string) =>
       runArtifactKey("runtime-file-read", `${key}:${suffix}`);
     return {
       ...(signal ? { signal } : {}),
+      ...(tellFirst ? { tellFirst: tellFirst.required } : {}),
       ownerId: this.#options.ownerId,
       agentId: this.#options.agentId,
       now: () => this.#options.clock.now(),
       authorityFence: () => this.#options.authority().product.fencingToken,
       canResumeAuthority: async (previous) => {
+        if (
+          (await this.#carriedAuthorities(invocation.runId)).some(
+            (authority) => digest(authority) === digest(previous),
+          )
+        )
+          return true;
         const codingTool = this.#codingTool(invocation);
         const phases = codingTool ? [codingTool] : ["inspect", "read"];
         for (const phase of phases) {
@@ -2551,11 +3329,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         return result?.outcome === "succeeded" ? result : undefined;
       },
       workerInstanceId: () => this.#options.peer().workerInstanceId,
+      movedToBackground: () => this.#background?.movedToBackground(invocation) ?? false,
+      answerNow: () => this.#background?.answerNow(invocation) ?? true,
       assertActive: async () => {
         signal?.throwIfAborted();
         await this.#options.assertRunActive(invocation.runId);
         signal?.throwIfAborted();
       },
+      ...(assertAuthority ? { assertAuthority } : {}),
       load: async (suffix) => {
         const record = await this.#options.artifacts.lookup({
           runId: invocation.runId,
@@ -2810,7 +3591,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         runId: invocation.runId,
         invocationId: `runtime-tool:${key}`,
       });
-      if (intent.fingerprint !== fingerprint) {
+      if (!(await this.#isSameCall(invocation, intent.fingerprint))) {
         const original =
           queued && queued.bindingRevision > 0
             ? executionV2MessageSchema.parse(intent.request)

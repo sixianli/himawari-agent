@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { chmod, copyFile, lstat, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -21,11 +21,10 @@ import {
 } from "@himawari-agent/application";
 import { DEVICE_LIMIT_KEYS, gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
@@ -34,10 +33,11 @@ import {
 } from "@himawari-agent/platform-node";
 import {
   buildDeviceTestRequest,
+  createReferenceAdapterSet,
   generateDeviceTestKeyPair,
   SoftwarePasskey,
 } from "@himawari-agent/testing";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
@@ -55,6 +55,7 @@ import {
   ProductionMcpRead,
   type ProductionMcpReadOptions,
 } from "../src/production-mcp-read.js";
+import { ProductionOwnMailbox } from "../src/production-own-mailbox.js";
 import {
   type ProductionDeviceClient,
   signInProductionDevice,
@@ -79,35 +80,13 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-let migratedTemplate: Promise<string> | undefined;
-
-async function buildMigratedTemplate(): Promise<string> {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-production-http-template-"));
-  const databasePath = path.join(directory, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    applyMigrations(database, await loadBundledMigrations());
-    database.pragma("wal_checkpoint(TRUNCATE)");
-  } finally {
-    database.close();
-  }
-  return databasePath;
-}
-
-afterAll(async () => {
-  if (migratedTemplate)
-    await rm(path.dirname(await migratedTemplate), { recursive: true, force: true });
-});
-
 async function fixture() {
   const root = await mkdtemp(path.join(tmpdir(), "himawari-production-http-"));
   roots.push(root);
   const stateRoot = path.join(root, "state");
   const layout = await initializeStateRoot(stateRoot);
   const databasePath = path.join(layout.data, "product.sqlite");
-  migratedTemplate ??= buildMigratedTemplate();
-  await copyFile(await migratedTemplate, databasePath);
-  const database = openQualifiedDatabase(databasePath);
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -515,6 +494,90 @@ describe("production HTTP composition", () => {
         const environmentNotInstalled = await threadQuery("thread.execution_environment", {});
         expect(environmentNotInstalled.statusCode).not.toBe(200);
         expect(environmentNotInstalled.body).not.toContain("programs");
+      } finally {
+        await composition.close();
+        await repository.close();
+      }
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
+
+  it(
+    "[ADR 0355] lands what the share extension sends in the main thread and opens no other thread",
+    async () => {
+      const paths = await fixture();
+      const config = configuration(paths);
+      const configAuthority = authority(config);
+      const repository = await SqliteProductStateRepository.open({
+        stateRoot: paths.stateRoot,
+        databasePath: paths.databasePath,
+        minimumFreeBytes: 0,
+        now: () => NOW.toISOString(),
+      });
+      const acceptedCommandPaths: string[] = [];
+      const composition = await createProductionHttpComposition({
+        ownerTimeZone: await ownerTimeZone(repository, config),
+        configuration: config,
+        repository,
+        authority: () => configAuthority,
+        secretSources: secretSources(),
+        now: () => new Date(NOW),
+        onCommandAccepted: (path) => acceptedCommandPaths.push(path),
+      });
+      try {
+        const device = await signInProductionDevice({
+          app: composition.app,
+          origin: ORIGIN,
+          stateRoot: paths.stateRoot,
+          scope: deviceScope,
+          now: () => NOW,
+        });
+        const query = (type: string, payload: Record<string, unknown>) =>
+          device.gateway({
+            gateway: "thread-v3",
+            type,
+            messageId: `device-${randomUUID().replaceAll("-", "")}`,
+            payload,
+          });
+        const located = await query("thread.main", {});
+        expect(located.statusCode, located.body).toBe(200);
+        const main = located.json() as {
+          type: string;
+          payload: { thread: { threadId: string; revision: number } };
+        };
+        expect(main.type).toBe("thread.main_snapshot");
+        const shared = await device.request("POST", "/api/device/v1/messages", {
+          messageId: "share-extension-message-0001",
+          threadId: main.payload.thread.threadId,
+          expectedRevision: main.payload.thread.revision,
+          text: "这是什么",
+        });
+        expect(shared.statusCode, shared.body).toBe(200);
+        expect(shared.json()).toMatchObject({
+          type: "thread.command_result",
+          payload: { replayed: false },
+        });
+        expect(acceptedCommandPaths).toContain("/api/device/v1/messages");
+        expect(acceptedCommandPaths).not.toContain("/api/device/v1/threads");
+        const listed = await device.request("GET", "/api/device/v1/threads");
+        expect(listed.statusCode, listed.body).toBe(200);
+        const threads = (
+          listed.json() as {
+            payload: { threads: { threadId: string; messageWatermark: number }[] };
+          }
+        ).payload.threads;
+        expect(threads.map((thread) => thread.threadId)).toEqual([main.payload.thread.threadId]);
+        expect(threads[0]?.messageWatermark).toBe(1);
+        const again = await query("thread.main", {});
+        expect((again.json() as typeof main).payload.thread.threadId).toBe(
+          main.payload.thread.threadId,
+        );
+        const detail = await query("thread.detail", {
+          threadId: main.payload.thread.threadId,
+          afterSequence: 0,
+          limit: 10,
+        });
+        expect(detail.json()).toMatchObject({ payload: { runs: [{ status: "accepted" }] } });
       } finally {
         await composition.close();
         await repository.close();
@@ -1207,6 +1270,11 @@ describe("production HTTP composition", () => {
     }
   });
 
+  async function preparedMailbox<T extends { readonly mailbox: ProductionOwnMailbox }>(own: T) {
+    await own.mailbox.prepare();
+    return own;
+  }
+
   async function developerFixture() {
     const paths = await fixture();
     const withOperator = (operator: boolean | undefined) =>
@@ -1221,7 +1289,12 @@ describe("production HTTP composition", () => {
         },
         NOW.toISOString(),
       );
-    const start = async (config: ProductConfiguration) => {
+    const start = async (
+      config: ProductConfiguration,
+      ownMailbox?: (
+        repository: SqliteProductStateRepository,
+      ) => NonNullable<Parameters<typeof createProductionHttpComposition>[0]["ownMailbox"]>,
+    ) => {
       const repository = await SqliteProductStateRepository.open({
         stateRoot: paths.stateRoot,
         databasePath: paths.databasePath,
@@ -1229,6 +1302,7 @@ describe("production HTTP composition", () => {
         now: () => NOW.toISOString(),
       });
       const composition = await createProductionHttpComposition({
+        ...(ownMailbox ? { ownMailbox: await preparedMailbox(ownMailbox(repository)) } : {}),
         ownerTimeZone: await ownerTimeZone(repository, config),
         configuration: config,
         repository,
@@ -1255,6 +1329,58 @@ describe("production HTTP composition", () => {
   }
 
   it(
+    "[ADR-0382] takes a mail for Himawari through the real server and tells the inbox, and refuses it without the token",
+    async () => {
+      const { paths, withOperator, start } = await developerFixture();
+      const token = "mail-token";
+      const running = await start(withOperator(undefined), (repository) => ({
+        mailbox: new ProductionOwnMailbox({
+          scope: { ownerId: OWNER_ID as never, agentId: AGENT_ID as never },
+          address: { name: "himawari", domain: "mail.example" },
+          store: repository.ownMailbox(),
+          payloads: repository.payloadStore(OWNER_ID as never, AGENT_ID as never),
+          protector: createReferenceAdapterSet().payloadProtector,
+          clock: { now: () => NOW.toISOString() },
+          newId: randomUUID,
+          randomName: randomUUID,
+          timeZone: fixedTimeZone("Asia/Tokyo"),
+          ownerAddresses: async () => [],
+        }),
+        incomingTokenSha256: createHash("sha256").update(token).digest("hex"),
+      }));
+      try {
+        const deliver = (authorization: string) =>
+          running.composition.app.inject({
+            method: "POST",
+            url: "/api/mail/v1/incoming",
+            headers: {
+              host: new URL(ORIGIN).host,
+              authorization,
+              "content-type": "message/rfc822",
+              "x-himawari-mail-to": "himawari@mail.example",
+            },
+            payload: "From: shop@salon.example\r\nSubject: booking\r\n\r\nSee you at 3",
+          });
+        expect((await deliver("Bearer wrong")).statusCode).toBe(401);
+        const accepted = await deliver(`Bearer ${token}`);
+        expect(accepted.statusCode, accepted.body).toBe(202);
+        const stored = openQualifiedDatabase(paths.databasePath);
+        try {
+          expect(stored.prepare("SELECT source_kind FROM inbox_events").all()).toEqual([
+            { source_kind: "own_mail" },
+          ]);
+        } finally {
+          stored.close();
+        }
+      } finally {
+        await running.composition.close();
+        await running.repository.close();
+      }
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
+
+  it(
     "[ADR-0327] answers developer screens on an operator instance",
     async () => {
       const { withOperator, start, signIn } = await developerFixture();
@@ -1275,13 +1401,12 @@ describe("production HTTP composition", () => {
           to: NOW.getTime(),
         });
         expect(snapshot.payload.title).toBe("开发者");
-        const first = snapshot.payload.blocks[0];
-        expect(first?.kind === "card" ? first.rows.map((row) => row.title) : []).toEqual([
-          "App",
-          "服务器",
-          "模型服务",
-          "记忆整理",
-        ]);
+        expect(snapshot.payload.blocks[0]).toEqual({
+          kind: "verdict",
+          judgement: "unsure",
+          title: "还看不出来：这 7 天一轮都没有",
+          detail: null,
+        });
         const reversed = await screen(operatorSession, {
           from: NOW.getTime(),
           to: NOW.getTime() - 1,

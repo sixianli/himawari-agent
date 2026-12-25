@@ -1,36 +1,26 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   applyMigrations,
   createVerifiedMigrationSnapshot,
   loadBundledMigrations,
   type MigrationDefinition,
-  openQualifiedDatabase,
   readMigrationLedger,
   SQLITE_MIGRATION_ERROR_CODES,
   type SqliteDatabase,
   SqliteMigrationError,
 } from "../src/index.ts";
+import { databaseBuiltOnce } from "./support/database-built-once.ts";
 
-const directories: string[] = [];
 const T0 = "2026-12-15T00:00:00.000Z";
 const OWNER = "owner-cache-tiers";
 const AGENT = "agent-cache-tiers";
 const DROPS_CHILDREN_FIRST =
-  "DROP TABLE model_request_parts;\nDROP TABLE model_request_shapes;\nDROP TABLE model_usage_observations;\n";
+  "DROP TABLE model_request_tool_loading;\nDROP TABLE model_request_parts;\nDROP TABLE model_request_shapes;\nDROP TABLE model_usage_observations;\n";
 
-afterEach(async () => {
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
-});
-
-async function beforeCacheTiers() {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-cache-tiers-"));
-  directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+const openBeforeCacheTiers = databaseBuiltOnce("cache-tiers", async ({ database }) => {
   const migrations = await loadBundledMigrations();
   const index = migrations.findIndex(({ id }) => id === "20261216150344");
   expect(index).toBeGreaterThan(0);
@@ -60,11 +50,16 @@ async function beforeCacheTiers() {
        VALUES (?, ?, 'run-1', 'call-1', ?, '[]')`,
     )
     .run(OWNER, AGENT, T0);
+  return { migrations, index };
+});
+
+async function beforeCacheTiers() {
+  const { database, directory, built } = await openBeforeCacheTiers();
   const snapshot = await createVerifiedMigrationSnapshot(
     database,
     path.join(directory, "snapshot.sqlite"),
   );
-  return { database, migrations, index, snapshot };
+  return { database, snapshot, ...built };
 }
 
 function kept(database: SqliteDatabase) {

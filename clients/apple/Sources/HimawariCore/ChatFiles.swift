@@ -94,9 +94,22 @@ public enum ChatFileSize {
     public static func text(_ bytes: Int) -> String {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .binary
-        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.allowedUnits = [.useBytes, .useKB, .useMB, .useGB]
+        formatter.allowsNonnumericFormatting = false
         return formatter.string(fromByteCount: Int64(bytes))
     }
+
+    public static func pair(_ part: Int, of whole: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .binary
+        formatter.allowedUnits = whole < megabyte ? .useKB : .useMB
+        formatter.allowsNonnumericFormatting = false
+        let size = formatter.string(fromByteCount: Int64(whole))
+        formatter.includesUnit = false
+        return "\(formatter.string(fromByteCount: Int64(part))) / \(size)"
+    }
+
+    private static let megabyte = 1024 * 1024
 }
 
 public struct ChatFileShelf: Sendable {
@@ -141,6 +154,22 @@ public struct ChatFileShelf: Sendable {
         return ChatFileOnDisk(path: target.path, count: data.count)
     }
 
+    public func found(_ attachment: ChatAttachment) -> ChatAttachment {
+        switch attachment.content {
+        case let .file(file):
+            ChatAttachment(id: attachment.id, name: attachment.name, content: .file(moved(file, id: attachment.id)), originalBytes: attachment.originalBytes)
+        case let .image(data, mimeType, original?):
+            ChatAttachment(id: attachment.id, name: attachment.name, content: .image(data: data, mimeType: mimeType, original: moved(original, id: attachment.id)), originalBytes: attachment.originalBytes)
+        case .image, .place:
+            attachment
+        }
+    }
+
+    private func moved(_ file: ChatFileOnDisk, id: String) -> ChatFileOnDisk {
+        let here = directory.appendingPathComponent(Self.folderName(id), isDirectory: true).appendingPathComponent(URL(fileURLWithPath: file.path).lastPathComponent)
+        return FileManager.default.fileExists(atPath: here.path) ? ChatFileOnDisk(path: here.path, count: file.count) : file
+    }
+
     public func prune(keeping ids: Set<String>) {
         let wanted = Set(ids.map(Self.folderName))
         let fresh = Self.keptThisLaunch.withLock { $0 }
@@ -159,7 +188,30 @@ public struct ChatFileShelf: Sendable {
 
 }
 
+struct UploadPace {
+    static let firstPieceBytes = 128 * 1024
+    static let quick: Duration = .seconds(2)
+    static let slow: Duration = .seconds(8)
+
+    let limit: Int
+    private(set) var pieceBytes: Int
+
+    init(limit: Int) {
+        self.limit = limit
+        pieceBytes = min(limit, Self.firstPieceBytes)
+    }
+
+    mutating func sent(in elapsed: Duration) {
+        if elapsed < Self.quick {
+            pieceBytes = min(limit, pieceBytes * 2)
+        } else if elapsed > Self.slow {
+            pieceBytes = max(min(limit, Self.firstPieceBytes), pieceBytes / 2)
+        }
+    }
+}
+
 extension DeviceAPI {
+    static let chunkIdleTimeout: TimeInterval = 20
     static let fileHashPieceBytes = 4 * 1024 * 1024
     static let fileUploadRounds = 3
 
@@ -169,29 +221,36 @@ extension DeviceAPI {
         let chunkBytes: Int
     }
 
-    func beginFile(requestId: String, threadId: String, name: String, bytes: Int, sha256: String) async throws -> FileBegun {
+    func beginFile(requestId: String, threadId: String, name: String, bytes: Int, sha256: String, asImage: Bool = false) async throws -> FileBegun {
         struct Body: Encodable {
             let requestId: String
             let threadId: String
             let name: String
             let bytes: Int
             let sha256: String
+            let `as`: String?
         }
-        let body = try JSONEncoder().encode(Body(requestId: requestId, threadId: threadId, name: name, bytes: bytes, sha256: sha256))
+        let body = try JSONEncoder().encode(Body(requestId: requestId, threadId: threadId, name: name, bytes: bytes, sha256: sha256, as: asImage ? "image" : nil))
         let begun = try decode(FileBegun.self, try await http.send(DeviceRequest(method: "POST", path: "files/begin", body: body)))
         guard begun.chunkBytes > 0, (0...bytes).contains(begun.received) else { throw DeviceAPIError.invalidResponse }
         return begun
     }
 
-    func sendFileChunk(uploadId: String, offset: Int, data: Data) async throws -> Int {
+    static func fileChunkBody(uploadId: String, offset: Int, data: Data) throws -> Data {
         struct Body: Encodable {
             let uploadId: String
             let offset: Int
             let data: String
         }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        return try encoder.encode(Body(uploadId: uploadId, offset: offset, data: data.base64EncodedString()))
+    }
+
+    func sendFileChunk(uploadId: String, offset: Int, data: Data) async throws -> Int {
         struct Reply: Decodable { let received: Int }
-        let body = try JSONEncoder().encode(Body(uploadId: uploadId, offset: offset, data: data.base64EncodedString()))
-        return try decode(Reply.self, try await http.send(DeviceRequest(method: "POST", path: "files/chunk", body: body))).received
+        let body = try Self.fileChunkBody(uploadId: uploadId, offset: offset, data: data)
+        return try decode(Reply.self, try await http.send(DeviceRequest(method: "POST", path: "files/chunk", body: body, idleTimeout: Self.chunkIdleTimeout))).received
     }
 
     func completeFile(uploadId: String) async throws -> ChatFileUploaded {
@@ -209,25 +268,29 @@ extension DeviceAPI {
         name: String,
         requestId: String,
         threadId: String,
+        asImage: Bool = false,
         progress: @Sendable (ChatFileStage) -> Void = { _ in }
     ) async throws -> ChatFileUploaded {
         let total = source.count
         let digest = try Hashing.sha256Hex(source, pieceBytes: Self.fileHashPieceBytes)
         for _ in 0..<Self.fileUploadRounds {
             try Task.checkCancellation()
-            let begun = try await beginFile(requestId: requestId, threadId: threadId, name: MessageAttachments.cleanName(name), bytes: total, sha256: digest)
+            let begun = try await beginFile(requestId: requestId, threadId: threadId, name: MessageAttachments.cleanName(name), bytes: total, sha256: digest, asImage: asImage)
             var received = begun.received
+            var pace = UploadPace(limit: begun.chunkBytes)
             progress(.uploading(received: received, total: total))
             var restart = false
             while received < total {
                 try Task.checkCancellation()
-                let piece = try source.read(offset: received, length: min(begun.chunkBytes, total - received))
+                let piece = try source.read(offset: received, length: min(pace.pieceBytes, total - received))
                 guard !piece.isEmpty else { throw ChatFileError.sourceChanged }
                 do {
+                    let started = ContinuousClock.now
                     let next = try await sendFileChunk(uploadId: begun.uploadId, offset: received, data: piece)
+                    pace.sent(in: started.duration(to: .now))
                     guard next > received, next <= total else { throw DeviceAPIError.invalidResponse }
                     received = next
-                } catch let DeviceAPIError.server(status, code, _, _) where status == 409 && code == Self.fileOffsetCode {
+                } catch let DeviceAPIError.server(status, code, _) where status == 409 && code == Self.fileOffsetCode {
                     restart = true
                     break
                 }
@@ -239,7 +302,7 @@ extension DeviceAPI {
                 let done = try await completeFile(uploadId: begun.uploadId)
                 progress(.done(total: total, placed: done.placed))
                 return done
-            } catch let DeviceAPIError.server(status, code, _, _) where Self.fileRetryCodes.contains(code ?? "") && (status == 409 || status == 422) {
+            } catch let DeviceAPIError.server(status, code, _) where Self.fileRetryCodes.contains(code ?? "") && (status == 409 || status == 422) {
                 continue
             }
         }

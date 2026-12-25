@@ -369,8 +369,9 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | `GET config`                              | 心跳间隔、每种感官的开关和保留期、转文字走哪条路、各项上限                                   |
 | `GET usage`                               | 每个上限的用量（小组件和用量页用）                                                           |
 | `GET threads`、`GET threads/{id}`         | 主对话的内容（原生聊天界面和离线缓存用）                                                   |
-| `GET data-export/archive?exportId=…` | 下载已做好的导出包（只读；导出包只能由已过面容的 `data.export.start` 产生）          |
+| `GET data-export/archive?exportId=…&offset=…&length=…` | 分段下载已做好的导出包（只读；导出包只能由已过面容的 `data.export.start` 产生；不写 `offset`、`length` 就是整包） |
 | `GET files/content/{fileId}`      | 下载主人自己的文件内容（只读，只认路径里的文件编号，不接受查询参数）                   |
+| `GET files/sent/{ref}`            | 下载主人在聊天里发出的文件原件（只读，只认 `payload:chat-file:` 加 64 位十六进制的原件编号，不接受查询参数；ADR 0358） |
 | `POST threads`                            | 新建一个对话；请求里带一个请求编号，同一个编号重发不会建出第二个。只有一个主对话以后 App 不调它（ADR 0285 决定第 1 条） |
 | `GET threads/{id}/execution-stream`       | 一个对话正在跑的那一轮的过程事件（过程行用）                                                 |
 | `GET threads/{id}/runs/{runId}/execution` | 读一次运行的每一步（“它做了什么”面板用）                                                     |
@@ -473,7 +474,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | ---- | ---------------------------------------------------------------------------------------------------------------------------- |
 | 听   | `speech.utterance`（一句话的转写）                                                                                           |
 | 位置 | `location.visit`（到访）、`location.region`（进出登记地点）                                                                  |
-| 身体 | `health.day`（每天一条摘要：睡眠、步数、静息心率）、`health.sample`（一次锻炼一条）                                          |
+| 身体 | 不存成感知记录：用设备动作 `health.read` 当场读，服务器只留读不到手机时用的备用（[ADR 0380](../../adr/0380-health-is-read-from-the-phone-when-needed-and-the-server-keeps-only-a-fallback.md)） |
 | 眼   | `photo.asset`、`photo.screenshot`、`camera.capture`、`share.item`、`screen.text`（手机或 Mac 屏幕认出的字）                  |
 | 读   | `web.page`、`message.text`（短信和 iMessage）、`clipboard.item`                                                              |
 | 周围 | `context.now_playing`、`context.connectivity`、`context.power`、`context.focus`、`context.app`（Mac 前台 App）、`home.state` |
@@ -804,7 +805,8 @@ Mac 的动作只在 `device_policies` 允许的范围内（见[设备身份和�
 | -------------------------------------------- | ------------------------------------------------------------------------------------ |
 | 原声                                         | 不保留。设备上转的不上传；传到服务器转的，转完即删                                   |
 | 图片、屏幕画面                               | 理解完即删，只留认出的文字、描述和设备相册里的编号                                   |
-| 转写文字、到访、健康、网页和短信的文字       | 一直保留，直到主人删                                                                 |
+| 转写文字、到访、网页和短信的文字             | 一直保留，直到主人删                                                                 |
+| 健康                                         | 手机上读到的不另存；服务器只留最近 30 天、每天每种一个数，可以一键删                 |
 | 轨迹点                                       | 90 天，之后只留到访记录                                                              |
 | 周围情境（歌、蓝牙、电量、前台 App）         | 30 天                                                                                |
 | 声纹                                         | 一直保留，直到主人删；只用于认人；数据分级“受限”，不进数据导出，不发给任何模型服务方 |
@@ -970,7 +972,7 @@ Mac 的动作只在 `device_policies` 允许的范围内（见[设备身份和�
 | 在场信号 `lastInputAt`、`serverTime`、Mac 在场窗口 `MAC_PRESENCE_WINDOW_SECONDS` | Mac 报 `lastInputAt`，服务器回 `serverTime`；送达时机设置已按 ADR 0285 删除，Mac 在场窗口改为 `apps/agent-service/src/mac-placement.ts` 里的固定值 | `POST presence`、放置通知时选 Mac | `lastInputAt` 必须是毫秒精度 ISO 时间，服务器夹在当前时间以内，只有 Mac 能调；Mac 在场窗口固定 300 秒；Mac 事件里的标题不超过 256 字节、正文不超过 2048 字节，超出的按字符截断并以 `…` 结尾（产生端 `production-web-push.ts` 的 `clip`） | `test/integration/device-notifications.test.ts`、`test/tooling/mac-presence-window.test.ts` |
 | 条目自己带的送达轻重（时效性、普通、安静）和按钮列表                             | 推送服务                                                | 推送服务、通知按钮、手表                                                                                             | 推送层不按种类分支；不认识的轻重按“普通”处理并上报                                                                                        | `test/integration/push-channels.test.ts`（反向：安静的条目不带声音、不算进角标）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 选项和同意卡片的种类和动作名                                                           | 收件箱方案的消息层                                              | iPhone 主对话、通知                                                                                 | 客户端不认种类：没见过的种类和动作名照通用样子显示，点了把绑定原样发回                                                                    | 客户端单元测试（反向：给一个没见过的种类和动作名，照常显示、点击发回绑定）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| 导出编号 `exportId`（查询参数）、文件编号 `fileId`（路径段，形如 `thread-artifact:<uuid>`，冒号可写成 `%3A`） | 导出任务、文件登记处（服务器） | `GET data-export/archive`、`GET files/content/{fileId}` | 导出编号恰好一个且符合 `DATA_EXPORT_ID_PATTERN`，多余或缺参数 400；文件路由不接受查询参数；不存在、过期、不是本人的 404；路径白名单按原始路径认，文件编号只放行字母数字、`._:-` 和 `%3A` | `test/integration/device-download.test.ts`（反向：未签名、重放、未知、格式错、多余参数、吊销） |
+| 导出编号 `exportId`（查询参数）、文件编号 `fileId`（路径段，形如 `thread-artifact:<uuid>`，冒号可写成 `%3A`） | 导出任务、文件登记处（服务器） | `GET data-export/archive`、`GET files/content/{fileId}` | 导出编号恰好一个且符合 `DATA_EXPORT_ID_PATTERN`，`offset`、`length` 是包大小以内的整数，多余、重复或缺参数 400；文件路由不接受查询参数；不存在、过期、不是本人的 404；路径白名单按原始路径认，文件编号只放行字母数字、`._:-` 和 `%3A` | `test/integration/device-download.test.ts`（反向：未签名、重放、未知、格式错、多余参数、吊销） |
 
 [返回阅读导航](#contents)
 
@@ -1058,6 +1060,9 @@ Mac 的动作只在 `device_policies` 允许的范围内（见[设备身份和�
 | 抽取调用失败或超时                                 | 这一段标“待重试”，按现有后台任务的退避重试；连续失败后放弃并写决策记录 | “删掉感知记录”页里这段标“没处理完”和原因                     |
 | 碰到了感知模型费的保险上限（正常用不会碰到）       | 停止调模型，记录照常入库；通知主人，写明有几段没处理                   | 一条通知；“用量和上限”页和小组件标“今天已停”，可以当场把上限调高 |
 | 设备动作回报丢了                                   | 记“结果未知”，不重做，下次读回核实                                     | 工具结果和对话里如实写“不确定做没做，已核实为……”         |
+| 设备没连着，而这次读取是 Himawari 自己想看的（回顾、外来事件） | 不发通知，设备在有效期内自己连上才读                               | 看不到任何打扰                                           |
+| 设备刚断线几秒                                     | 先等它连回来（`actionReconnectSeconds`），连上就照常等结果             | 回答接着出                                               |
+| 设备在线但没赶上这一轮                             | 读取类的结果到了以后送回问的那个对话；没下发到的读取可再下发一次       | 先说在等设备回结果，结果到了接着回答                     |
 | 设备动作送不到（设备不在线）                       | 发一条通知请主人点开；过期作废                                         | 通知；过期后对话里写“没送到”                             |
 | 通知按钮凭据无效                                   | 拒绝                                                                   | “这条已经失效，请打开 App 看最新的”                      |
 | 苹果推送令牌失效                                   | 停用这个令牌；提醒改走另一台设备或网页推送                             | 无感                                                     |

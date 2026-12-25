@@ -179,9 +179,7 @@ describe("内核证据：谁杀了测试子进程", () => {
       ...workflow.matchAll(/echo "(HIMAWARI_[A-Z_]+)=[^"]*" >> "\$GITHUB_ENV"/gu),
     ].map((match) => match[1]);
     expect(written).toContain(signalTraceVariable);
-    const readByOtherSteps = ["HIMAWARI_CI_SHARE"];
-    for (const name of written.filter((entry) => !readByOtherSteps.includes(entry)))
-      expect(passedThroughEnvironment).toContain(name);
+    for (const name of written) expect(passedThroughEnvironment).toContain(name);
   });
 
   it("按死掉的进程号从信号记录里挑出发信号的是谁", () => {

@@ -26,6 +26,7 @@ export const STATE_ROOT_ERROR_CODES = Object.freeze({
   AUTHORITY_WRITE_FAILED: "STATE_ROOT_AUTHORITY_WRITE_FAILED",
   BOOT_BINDING_INVALID: "STATE_ROOT_BOOT_BINDING_INVALID",
   BOOT_BINDING_WRITE_FAILED: "STATE_ROOT_BOOT_BINDING_WRITE_FAILED",
+  MIGRATION_REHEARSAL_INVALID: "STATE_ROOT_MIGRATION_REHEARSAL_INVALID",
 } as const);
 
 export type StateRootErrorCode =
@@ -125,6 +126,43 @@ export function agentServiceHandoverStopMarker(layout: Pick<StateRootLayout, "ru
 
 export function agentServiceStopPlan(layout: Pick<StateRootLayout, "runtime">): string {
   return path.join(layout.runtime, "agent-service.stop-plan.json");
+}
+
+export function agentServiceMigrationRehearsal(layout: Pick<StateRootLayout, "runtime">): string {
+  return path.join(layout.runtime, "agent-service.migration-rehearsal.json");
+}
+
+export async function readMigrationRehearsal(
+  layout: Pick<StateRootLayout, "runtime">,
+): Promise<
+  { readonly migrationIds: readonly string[]; readonly schemaFingerprint: string } | undefined
+> {
+  const file = agentServiceMigrationRehearsal(layout);
+  const invalid = () =>
+    new StateRootLifecycleError(
+      STATE_ROOT_ERROR_CODES.MIGRATION_REHEARSAL_INVALID,
+      "The record of the rehearsed migrations is unsafe or unreadable",
+    );
+  const info = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (!info) return undefined;
+  if (!info.isFile() || (info.mode & 0o077) !== 0) throw invalid();
+  let value: { readonly migrationIds?: unknown; readonly schemaFingerprint?: unknown } | null;
+  try {
+    value = JSON.parse(await readFile(file, "utf8"));
+  } catch {
+    throw invalid();
+  }
+  const { migrationIds, schemaFingerprint } = value ?? {};
+  if (
+    !Array.isArray(migrationIds) ||
+    !migrationIds.every((id) => typeof id === "string") ||
+    typeof schemaFingerprint !== "string"
+  )
+    throw invalid();
+  return Object.freeze({ migrationIds: Object.freeze([...migrationIds]), schemaFingerprint });
 }
 
 export function isRuntimePartition(stateRoot: string, runtimeDirectory: string): boolean {

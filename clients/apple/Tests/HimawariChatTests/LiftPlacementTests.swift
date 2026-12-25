@@ -47,4 +47,29 @@ struct LiftPlacementTests {
         #expect(LiftPlacement.menuLeft(bubble: hers, trailing: false, menuWidth: 250, room: room, margin: 16) == hersLeft)
         #expect(LiftPlacement.menuLeft(bubble: narrow, trailing: false, menuWidth: 250, room: room, margin: 16) == pushedLeft)
     }
+
+    @Test func theLiftedMessageStartsExactlyWhereItWasOnScreen() {
+        let low = CGRect(x: 186, y: 760, width: 200, height: 60)
+        let moved = LiftPlacement.place(bubble: low, pressedY: 20, menuHeight: menu, room: room, gap: 12, margin: 16)
+        #expect(moved.startTop(of: low) == low.minY)
+        let tall = CGRect(x: 16, y: -900, width: 360, height: 2400)
+        let scrolled = LiftPlacement.place(bubble: tall, pressedY: 1200, menuHeight: menu, room: room, gap: 12, margin: 16)
+        #expect(scrolled.startTop(of: tall) == tall.minY + scrolled.scrollStart)
+    }
+
+    @Test func aPressedMessageShrinksByTheSameFewPointsHoweverLongItIs() {
+        let short = CGSize(width: 200, height: 60)
+        let tall = CGSize(width: 360, height: 2400)
+        #expect(abs(short.width - short.width * LiftPress.scale(of: short, shrink: 8) - 8) < 0.001)
+        #expect(abs(tall.height - tall.height * LiftPress.scale(of: tall, shrink: 8) - 8) < 0.001)
+        #expect(LiftPress.scale(of: .zero, shrink: 8) == 1)
+    }
+
+    @Test func aFingerInTheMarginNextToAMessageIsNotOnIt() {
+        let bubble = CGRect(x: 16, y: 300, width: 370, height: 200)
+        #expect(LiftPress.isBeside(bubble, CGPoint(x: 394, y: 400)))
+        #expect(LiftPress.isBeside(bubble, CGPoint(x: 8, y: 400)))
+        #expect(!LiftPress.isBeside(bubble, CGPoint(x: 380, y: 400)))
+        #expect(!LiftPress.isBeside(bubble, CGPoint(x: 20, y: 304)))
+    }
 }

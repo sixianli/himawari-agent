@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
 import BetterSqlite3 from "better-sqlite3";
+import {
+  isRetiredName,
+  olderReleaseBreaks,
+  readSchemaShape,
+  retiredButStillThere,
+  retiredNamesInUse,
+} from "../../packages/persistence-sqlite/src/schema-shape.ts";
 
 const FORBIDDEN = [
   { pattern: /\battach\b/i, label: "ATTACH" },
@@ -314,6 +321,41 @@ export function analyzeMigrations({ base, added, meta = {}, sequential = false }
     fresh.close();
   } catch (error) {
     problems.push(`FULL_REPLAY_FAILS ${error.message}`);
+  }
+  return problems;
+}
+
+export function olderReleaseProblems({ base, added, meta = {}, sourcesMentioning }) {
+  const problems = [];
+  const database = cloneFrom(base);
+  try {
+    for (const entry of [...added].sort((left, right) => (left.id < right.id ? -1 : 1))) {
+      const declaration = `${entry.id}_${entry.name}.meta.json`;
+      const retires = meta[entry.id]?.retires ?? [];
+      if (!Array.isArray(retires) || !retires.every(isRetiredName)) {
+        problems.push(
+          `RETIRED_NAME_INVALID ${declaration} must list table, table.column or table(column,column) under retires`,
+        );
+        continue;
+      }
+      const before = readSchemaShape(database);
+      database.exec(entry.sql);
+      const after = readSchemaShape(database);
+      for (const change of olderReleaseBreaks(before, after, retires))
+        problems.push(
+          `OLDER_RELEASE_SHUT_OUT ${entry.file}: ${change}. A deploy hands over between two releases on one database, so the release being replaced must keep working on the new schema. Ship it in two PRs: first add the new shape and stop using the old one, then drop the old one in a later PR and list it under retires in ${declaration}`,
+        );
+      for (const name of retiredButStillThere(before, after, retires))
+        problems.push(
+          `RETIRED_BUT_KEPT ${declaration} lists ${name} under retires but the migration does not drop it`,
+        );
+      for (const { retired, source } of retiredNamesInUse(retires, sourcesMentioning(retires)))
+        problems.push(
+          `RETIRED_STILL_USED ${declaration} retires ${retired} but main still mentions it in ${source}; merge and deploy the change that stops using it first`,
+        );
+    }
+  } finally {
+    database.close();
   }
   return problems;
 }

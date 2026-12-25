@@ -10,6 +10,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -31,7 +32,19 @@ const item = (sourceKey: string, expiresAt = "2026-10-26T18:00:00.000Z"): WebPus
   expiresAt,
 });
 
-describe("[WP-2] web push storage", () => {
+const seed = <T>(
+  stateRoot: string,
+  run: (database: ReturnType<typeof openQualifiedDatabase>) => T,
+): T => {
+  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+  try {
+    return run(database);
+  } finally {
+    database.close();
+  }
+};
+
+describe("[WP-2] push outbox storage", () => {
   useSqliteContractExecution("direct");
   const directories: string[] = [];
   afterEach(async () => {
@@ -41,8 +54,7 @@ describe("[WP-2] web push storage", () => {
   async function open() {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-web-push-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -56,67 +68,17 @@ describe("[WP-2] web push storage", () => {
     return { stateRoot, repository, store: repository.webPush() };
   }
 
-  const subscription = (id: string, endpoint: string, locale: "zh-CN" | "en" | "ja" = "zh-CN") => ({
-    ...scope,
-    id,
-    endpoint,
-    p256dh: `key-${id}`,
-    auth: `auth-${id}`,
-    locale,
-    deviceLabel: `device ${id}`,
-    now: T0,
-  });
-
-  it("[WP-2] keeps one subscription per endpoint and reactivates a paused device on resubscribe", async () => {
-    const { repository, store } = await open();
-    try {
-      await store.saveSubscription(subscription("s1", "https://push.example/a"));
-      await store.markSubscription({
-        ...scope,
-        subscriptionId: "s1",
-        state: "paused",
-        failureCode: "WEB_PUSH_HTTP_403",
-        deliveredAt: null,
-        now: T1,
-      });
-      const again = await store.saveSubscription({
-        ...subscription("s9", "https://push.example/a", "ja"),
-        now: T2,
-      });
-      expect(again).toMatchObject({
-        id: "s1",
-        locale: "ja",
-        state: "active",
-        failureCode: null,
-        p256dh: "key-s9",
-        createdAt: T0,
-        updatedAt: T2,
-      });
-      expect(await store.listSubscriptions(scope)).toHaveLength(1);
-      await expect(
-        store.saveSubscription(subscription("s2", "http://push.example/b")),
-      ).rejects.toThrow();
-      expect(await store.removeSubscription({ ...scope, subscriptionId: "s1" })).toBe(true);
-      expect(await store.listSubscriptions(scope)).toEqual([]);
-    } finally {
-      await repository.close();
-    }
-  });
-
-  it("[WP-2] keeps one set of kinds per account: all on by default, shared by every device, saved once", async () => {
+  it("[WP-2] keeps one set of kinds per account: all on by default, each kind switched on its own", async () => {
     const { repository, store } = await open();
     try {
       expect(await store.readKinds(scope)).toEqual(["reminder", "approval", "run"]);
-      await store.saveSubscription(subscription("s1", "https://push.example/a"));
-      await store.saveSubscription(subscription("s2", "https://push.example/b"));
-      expect(
-        await store.writeKinds({ ...scope, kinds: ["reminder", "approval"], now: T1 }),
-      ).toEqual(["reminder", "approval"]);
-      await store.saveSubscription(subscription("s3", "https://push.example/c"));
-      await store.saveSubscription(subscription("s1", "https://push.example/a"));
+      expect(await store.setKind({ ...scope, kind: "run", enabled: false, now: T1 })).toEqual([
+        "reminder",
+        "approval",
+      ]);
       expect(await store.readKinds(scope)).toEqual(["reminder", "approval"]);
       await expect(
-        store.writeKinds({ ...scope, kinds: ["nope" as "run"], now: T1 }),
+        store.setKind({ ...scope, kind: "nope" as "run", enabled: true, now: T1 }),
       ).rejects.toThrow();
       expect(await store.setKind({ ...scope, kind: "run", enabled: true, now: T2 })).toEqual([
         "reminder",
@@ -127,7 +89,6 @@ describe("[WP-2] web push storage", () => {
         "reminder",
         "run",
       ]);
-      expect(await store.writeKinds({ ...scope, kinds: [], now: T2 })).toEqual([]);
     } finally {
       await repository.close();
     }
@@ -166,11 +127,9 @@ describe("[WP-2] web push storage", () => {
     database.close();
   });
 
-  it("[WP-2] enqueues each source once, advances the cursor with it and lists due pairs per device", async () => {
+  it("[WP-2] enqueues each source once and advances the cursor with it", async () => {
     const { repository, store } = await open();
     try {
-      await store.saveSubscription(subscription("s1", "https://push.example/a"));
-      await store.saveSubscription(subscription("s2", "https://push.example/b"));
       expect(await store.readCursor({ ...scope, source: "finished-runs" })).toBeNull();
       expect(
         await store.enqueue({
@@ -189,138 +148,50 @@ describe("[WP-2] web push storage", () => {
         }),
       ).toBe(0);
       expect(await store.readCursor({ ...scope, source: "finished-runs" })).toBe("c-11");
-      const due = await store.listDue({ ...scope, now: T1, limit: 50 });
-      expect(due.map(({ item, subscription }) => `${item.sourceKey}@${subscription.id}`)).toEqual([
-        "reminder:r1:x@s1",
-        "reminder:r1:x@s2",
-        "reminder:r2:x@s1",
-        "reminder:r2:x@s2",
-      ]);
-      expect(due[0]?.attempt).toBeNull();
+      expect(
+        (await store.listRecent({ ...scope, since: T0, limit: 50 })).map(
+          ({ sourceKey }) => sourceKey,
+        ),
+      ).toEqual(["reminder:r1:x", "reminder:r2:x"]);
     } finally {
       await repository.close();
     }
   });
 
-  it("[WP-2] never reopens a finished attempt, waits for a retry time and survives a restart", async () => {
-    const { stateRoot, repository, store } = await open();
-    await store.saveSubscription(subscription("s1", "https://push.example/a"));
-    await store.enqueue({
-      ...scope,
-      items: [item("approval:a1"), item("run:r1:completed")],
-      cursor: null,
-      now: T0,
-    });
-    const base = { ...scope, subscriptionId: "s1", lastCode: null, tag: "tag-base", now: T1 };
-    expect(
-      await store.recordAttempt({
-        ...base,
-        sourceKey: "approval:a1",
-        status: "sent",
-        attempts: 1,
-        nextAttemptAt: null,
-      }),
-    ).toBe(true);
-    expect(
-      await store.recordAttempt({
-        ...base,
-        sourceKey: "approval:a1",
-        status: "pending",
-        attempts: 2,
-        nextAttemptAt: T1,
-      }),
-    ).toBe(false);
-    await store.recordAttempt({
-      ...base,
-      sourceKey: "run:r1:completed",
-      status: "pending",
-      attempts: 1,
-      nextAttemptAt: T2,
-      lastCode: "WEB_PUSH_HTTP_503",
-    });
-    expect(await store.listDue({ ...scope, now: T1, limit: 50 })).toEqual([]);
-    expect(
-      await store.recordAttempt({
-        ...base,
-        sourceKey: "missing",
-        status: "sent",
-        attempts: 1,
-        nextAttemptAt: null,
-      }),
-    ).toBe(false);
-    await repository.close();
-
-    const reopened = await SqliteProductStateRepository.open({
-      stateRoot,
-      minimumFreeBytes: 0,
-      now: () => T2,
-    });
-    try {
-      const due = await reopened.webPush().listDue({ ...scope, now: T2, limit: 50 });
-      expect(due).toHaveLength(1);
-      expect(due[0]).toMatchObject({
-        item: { sourceKey: "run:r1:completed" },
-        attempt: { status: "pending", attempts: 1, lastCode: "WEB_PUSH_HTTP_503" },
-      });
-    } finally {
-      await reopened.close();
-    }
-  });
-
-  it("[WP-2] skips paused devices and prunes expired items with their attempts", async () => {
+  it("[WP-2] prunes expired items with their attempts", async () => {
     const { stateRoot, repository, store } = await open();
     try {
-      await store.saveSubscription(subscription("s1", "https://push.example/a"));
-      await store.saveSubscription(subscription("s2", "https://push.example/b"));
-      await store.markSubscription({
-        ...scope,
-        subscriptionId: "s2",
-        state: "paused",
-        failureCode: "WEB_PUSH_HTTP_403",
-        deliveredAt: null,
-        now: T1,
-      });
       await store.enqueue({
         ...scope,
         items: [item("reminder:old:x", T0), item("reminder:new:x")],
         cursor: null,
         now: T0,
       });
-      await store.recordAttempt({
-        ...scope,
-        sourceKey: "reminder:old:x",
-        subscriptionId: "s1",
-        status: "expired",
-        attempts: 0,
-        nextAttemptAt: null,
-        lastCode: null,
-        tag: "tag-old",
-        now: T1,
-      });
-      const due = await store.listDue({ ...scope, now: T1, limit: 50 });
-      expect(due.map(({ item, subscription }) => `${item.sourceKey}@${subscription.id}`)).toEqual([
-        "reminder:new:x@s1",
-      ]);
+      seed(stateRoot, (database) =>
+        database
+          .prepare(
+            `INSERT INTO web_push_attempts (
+              owner_id, agent_id, source_key, channel, push_type, subscription_id, status,
+              attempts, next_attempt_at, last_code, updated_at
+            ) VALUES (?, ?, 'reminder:old:x', 'apns', 'alert', 'apn_one', 'expired', 0, NULL, NULL, ?)`,
+          )
+          .run(OWNER_ID, AGENT_ID, T1),
+      );
       expect(await store.prune({ ...scope, expiredBefore: T1, limit: 200 })).toBe(1);
-      const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-      try {
+      seed(stateRoot, (database) => {
         expect(database.prepare("SELECT count(*) FROM web_push_attempts").pluck().get()).toBe(0);
         expect(database.prepare("SELECT source_key FROM web_push_outbox").pluck().all()).toEqual([
           "reminder:new:x",
         ]);
-      } finally {
-        database.close();
-      }
+      });
     } finally {
       await repository.close();
     }
   });
 
-  it("[WP-11] keeps one feedback row per delivered notification, first reaction wins, and outlives the outbox", async () => {
+  it("[WP-11] keeps the delivery record of a sent notification after the outbox row is pruned", async () => {
     const { stateRoot, repository, store } = await open();
     try {
-      await store.saveSubscription(subscription("s1", "https://push.example/a"));
-      await store.saveSubscription(subscription("s2", "https://push.example/b"));
       await store.enqueue({
         ...scope,
         items: [
@@ -331,78 +202,49 @@ describe("[WP-2] web push storage", () => {
         cursor: null,
         now: T0,
       });
-      const attempt = (
-        sourceKey: string,
-        subscriptionId: string,
-        status: "sent" | "suppressed" | "failed",
-        tag: string,
-      ) =>
-        store.recordAttempt({
-          ...scope,
-          sourceKey,
-          subscriptionId,
-          status,
-          attempts: status === "suppressed" ? 0 : 1,
-          nextAttemptAt: null,
-          lastCode: null,
-          tag,
-          now: T0,
-        });
-      await attempt("reminder:r1:x", "s1", "sent", "tag-r1");
-      await attempt("reminder:r1:x", "s2", "sent", "tag-r1");
-      await attempt("run:r9:completed", "s1", "sent", "tag-r9");
-      await attempt("run:r9:completed", "s1", "sent", "tag-r9");
-      await attempt("approval:a2", "s1", "suppressed", "tag-a2");
-      await attempt("approval:a2", "s2", "failed", "tag-a2");
+      const delivered = (sourceKey: string, tag: string, devices: number) =>
+        seed(stateRoot, (database) =>
+          database
+            .prepare(
+              `INSERT INTO web_push_feedback (
+                owner_id, agent_id, source_key, tag, kind, source_ref, thread_id, channel,
+                first_sent_at, devices, opened_at, dismissed_at, updated_at
+              ) SELECT owner_id, agent_id, source_key, ?, kind, source_ref, thread_id, 'apns',
+                  ?, ?, NULL, NULL, ?
+                FROM web_push_outbox WHERE owner_id = ? AND agent_id = ? AND source_key = ?`,
+            )
+            .run(tag, T0, devices, T0, OWNER_ID, AGENT_ID, sourceKey),
+        );
+      delivered("reminder:r1:x", "tag-r1", 2);
+      delivered("run:r9:completed", "tag-r9", 1);
 
-      expect(
-        await store.recordReactions({
-          ...scope,
-          reactions: [
-            { tag: "tag-r1", reaction: "opened", occurredAt: T1 },
-            { tag: "tag-r1", reaction: "opened", occurredAt: T2 },
-            { tag: "tag-r9", reaction: "dismissed", occurredAt: "2026-10-26T11:00:00.000Z" },
-            { tag: "tag-r9", reaction: "opened", occurredAt: "2026-10-27T00:00:00.000Z" },
-            { tag: "tag-a2", reaction: "opened", occurredAt: T1 },
-            { tag: "unknown", reaction: "opened", occurredAt: T1 },
-          ],
-          now: T2,
-        }),
-      ).toBe(3);
       expect(await store.prune({ ...scope, expiredBefore: T2, limit: 200 })).toBe(3);
-      expect(await store.listFeedback({ ...scope, sentFrom: T0, limit: 50 })).toEqual([
-        {
-          sourceKey: "reminder:r1:x",
-          tag: "tag-r1",
-          kind: "reminder",
-          sourceRef: "reminder:r1:x",
-          threadId: null,
-          channel: "web_push",
-          firstSentAt: T0,
-          devices: 2,
-          openedAt: T1,
-          dismissedAt: null,
-        },
-        {
-          sourceKey: "run:r9:completed",
-          tag: "tag-r9",
-          kind: "run",
-          sourceRef: "run:r9:completed",
-          threadId: "thread-9",
-          channel: "web_push",
-          firstSentAt: T0,
-          devices: 1,
-          openedAt: T2,
-          dismissedAt: T0,
-        },
-      ]);
-      expect(await store.listFeedback({ ...scope, sentFrom: T1, limit: 50 })).toEqual([]);
-      const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-      try {
+      seed(stateRoot, (database) => {
         expect(database.prepare("SELECT count(*) FROM web_push_outbox").pluck().get()).toBe(0);
-      } finally {
-        database.close();
-      }
+        expect(
+          database
+            .prepare(
+              `SELECT source_key AS sourceKey, kind, thread_id AS threadId, first_sent_at AS sentAt,
+                 devices FROM web_push_feedback ORDER BY source_key`,
+            )
+            .all(),
+        ).toEqual([
+          {
+            sourceKey: "reminder:r1:x",
+            kind: "reminder",
+            threadId: null,
+            sentAt: T0,
+            devices: 2,
+          },
+          {
+            sourceKey: "run:r9:completed",
+            kind: "run",
+            threadId: "thread-9",
+            sentAt: T0,
+            devices: 1,
+          },
+        ]);
+      });
     } finally {
       await repository.close();
     }

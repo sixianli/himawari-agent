@@ -20,7 +20,7 @@ const state = vi.hoisted(() => ({
   failSecurity: false,
   testReportFailure: "",
   empty: false,
-  emptyShard: false,
+  testedArtifact: undefined,
   pipelineExitCode: 0,
   writtenCandidateFailure: false,
   failCleanup: false,
@@ -201,13 +201,12 @@ vi.mock("../../scripts/ci/verify-artifact.mjs", () => ({
   },
 }));
 vi.mock("../../scripts/ci/test.mjs", () => ({
-  runTests: async ({ output, artifact, projects, related, shard }) => {
-    state.related = related;
+  runTests: async ({ output, artifact, projects, shard }) => {
+    state.testedArtifact = artifact;
     state.shard = shard;
     const report = path.join(output, "tests.json");
     write(report, { status: "passed" });
     return {
-      artifact: { path: artifact },
       exitCode: state.pipelineExitCode,
       counts: {
         files: projects.length,
@@ -218,9 +217,13 @@ vi.mock("../../scripts/ci/test.mjs", () => ({
       },
       projects: projects.map((id) => ({
         id,
-        counts: state.emptyShard
-          ? { files: 0, executed: 0, passed: 0, failed: 0, skipped: 0 }
-          : counts(),
+        counts: counts(),
+      })),
+      slowestCases: projects.map((project) => ({
+        project,
+        milliseconds: 4000,
+        file: `${project}.test.ts`,
+        title: "slow",
       })),
       reports: [{ path: report, kind: "json" }],
     };
@@ -272,7 +275,9 @@ vi.mock("../../scripts/ci/check-security.mjs", () => ({
 import { createContext } from "../../scripts/ci/context.mjs";
 import { repositoryRoot, sha256 } from "../../scripts/ci/contracts.mjs";
 import { startHostLoad } from "../../scripts/ci/host-load.mjs";
-import { runCheck } from "../../scripts/ci/run.mjs";
+import { runCheck, slowestCaseLines } from "../../scripts/ci/run.mjs";
+
+const matrixKey = process.platform === "darwin" ? "macos-arm64" : "linux-x64";
 
 let context;
 beforeEach(() => {
@@ -286,7 +291,7 @@ beforeEach(() => {
   state.failSecurity = false;
   state.testReportFailure = "";
   state.empty = false;
-  state.emptyShard = false;
+  state.testedArtifact = undefined;
   state.pipelineExitCode = 0;
   state.writtenCandidateFailure = false;
   state.failCleanup = false;
@@ -333,7 +338,7 @@ describe("共享runner的调度、来源和失败传播", () => {
   it("passes an explicit test root and its temporary directory to child processes", async () => {
     vi.stubEnv("HIMAWARI_TEST_TEMP_ROOT", state.root);
     try {
-      const result = await run("policy");
+      const result = await run("static");
       expect(result.status).toBe("passed");
       const childEnvironment = state.calls[0].env;
       const childTemporaryDirectory = execFileSync(
@@ -392,119 +397,63 @@ describe("共享runner的调度、来源和失败传播", () => {
       }
     },
   );
-  it("[ADR-0267] tooling 先核对测试登记再跑 tooling 测试，不跑工作流的 policy 检查", async () => {
+  it("[ADR-0373] tooling 作业只跑工具测试，登记和工作流的核对只在 static 里做一次", async () => {
     const result = await run("tooling");
     expect(result.status).toBe("passed");
     expect(result.projects.map((entry) => entry.id)).toEqual(["tooling"]);
-    expect(state.calls.map((entry) => entry.name)).toEqual(["policy-tests", "vitest-tooling"]);
-    expect(state.calls[0].args).toContain("tests");
+    expect(state.calls.map((entry) => entry.name)).toEqual(["vitest-tooling"]);
   });
-  it("[ADR-0267] tests 不带 --coverage measure 时只跑测试，不量覆盖率", async () => {
-    const result = await run("tests", { coverage: undefined });
+  it("[ADR-0373] tests/others 只跑自己那几个项目，不需要构建包，也不量覆盖率", async () => {
+    const result = await run("tests", { coverage: undefined, artifact: undefined });
     expect(result.status).toBe("passed");
-    expect(state.calls.map(({ name }) => name)).toEqual([]);
-    expect(result.projects.map(({ id }) => id)).toEqual(["unit", "contracts", "e2e", "pi-compat"]);
+    expect(state.calls).toEqual([]);
+    expect(result.projects.map(({ id }) => id)).toEqual(["unit", "contracts", "pi-compat"]);
+    expect(state.testedArtifact).toBeUndefined();
     expect(state.shard).toBeUndefined();
-    expect(result.reports.some((entry) => entry.path.includes("coverage-final.json"))).toBe(false);
+    expect(result.artifacts).toEqual([]);
     const declared = JSON.parse(readFileSync("ci/policy.json", "utf8")).checks.find(
       (check) => check.id === "tests",
     ).outputs;
     for (const kind of declared)
       expect([kind, result.reports.some((entry) => entry.kind === kind)]).toEqual([kind, true]);
+    const details = JSON.parse(
+      readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
+    );
+    expect(slowestCaseLines(details)[0]).toBe("CI_TEST_SLOWEST unit 4000ms unit.test.ts::slow");
   });
-  it("[ADR-0268] PR 上 tooling 没有相关测试时不启动 vitest，结果记下相关范围和零计数", async () => {
-    const result = await run("tooling", {
-      planScope: () => ({ related: new Map([["tooling", []]]), reason: "related" }),
-    });
-    expect(
-      JSON.parse(readFileSync(path.join(state.root, ".ci-output/tooling/details.json"), "utf8")),
-    ).toMatchObject({ failures: [] });
+  it("[ADR-0373] 一片集成测试在自己机器上打包再测，不等别的作业的构建包", async () => {
+    const options = { coverage: undefined, artifact: undefined, matrixKey: "integration-2" };
+    const result = await run("tests", options);
     expect(result.status).toBe("passed");
-    expect(state.calls.map(({ name }) => name)).toEqual(["policy-tests"]);
-    expect(result.relatedProjects).toEqual(["tooling"]);
-    expect(result.projects).toEqual([
-      { id: "tooling", counts: { files: 0, executed: 0, passed: 0, failed: 0, skipped: 0 } },
-    ]);
-  });
-  it("[ADR-0268] tooling 只把相关测试文件交给 vitest；不是相关范围时不带文件", async () => {
-    await run("tooling", {
-      planScope: () => ({
-        related: new Map([["tooling", ["test/tooling/example.test.mjs"]]]),
-        reason: "related",
-      }),
-    });
-    const vitestArgs = () => state.calls.find(({ name }) => name === "vitest-tooling").args;
-    expect(vitestArgs().at(-1)).toBe("test/tooling/example.test.mjs");
-    state.calls.length = 0;
-    const full = await run("tooling", {
-      output: ".ci-output/tooling-full",
-      planScope: () => ({ related: new Map(), reason: "full-event" }),
-    });
-    expect(vitestArgs().at(-1)).toMatch(/^--outputFile\.junit=/);
-    expect(full.relatedProjects).toBeUndefined();
-  });
-  it("[ADR-0268] tests 不量覆盖率时把相关范围交给 runTests，量覆盖率时不选范围", async () => {
-    const asked = [];
-    const planScope = ({ projects }) => {
-      asked.push(projects);
-      return { related: new Map([["integration", []]]), reason: "related" };
-    };
-    const plain = await run("tests", {
-      coverage: undefined,
-      matrixKey: "integration-2",
-      planScope,
-    });
-    expect(asked).toEqual([["integration"]]);
-    expect([...state.related]).toEqual([["integration", []]]);
-    expect(state.shard).toEqual({ index: 2, count: 3 });
-    expect(plain.relatedProjects).toEqual(["integration"]);
-    await run("tests", {
-      output: ".ci-output/tests-measure",
-      matrixKey: "integration-2",
-      planScope,
-    });
-    expect(asked).toHaveLength(1);
-    expect(state.related.size).toBe(0);
-    expect(state.shard).toBeUndefined();
+    expect(result.projects.map(({ id }) => id)).toEqual(["integration"]);
+    const policy = JSON.parse(readFileSync("ci/policy.json", "utf8"));
+    expect(state.shard).toEqual(
+      policy.checks
+        .find(({ id }) => id === "tests")
+        .members.find(({ key }) => key === "integration-2").shard,
+    );
+    const built = path.join(state.root, ".ci-output/tests/build/runtime.tar.gz");
+    expect(state.testedArtifact).toBe(built);
+    expect(state.verified.map(({ archive }) => archive)).toEqual([built]);
+    expect(state.verified[0].context).toEqual(context);
+    expect(result.artifacts).toEqual([]);
+    state.pipelineExitCode = 3;
+    const broken = await run("tests", { ...options, output: ".ci-output/broken-build" });
+    expect(broken).toMatchObject({ status: "failed", exitCode: 3, projects: [] });
   });
   it.each([
-    ["policy", "measure"],
+    ["static", "measure"],
     ["tests", "always"],
   ])("[ADR-0267] 拒绝%s的覆盖率选项%s，不启动命令", async (checkId, coverage) => {
     await expect(run(checkId, { coverage })).rejects.toThrow("CI_COVERAGE_OPTION_INVALID");
     expect(state.calls).toEqual([]);
   });
-  it("[ADR-0275] 全量运行里一份分到零个文件时失败，相关范围下分到零个文件时通过", async () => {
-    state.emptyShard = true;
-    const full = await run("tests", {
-      coverage: undefined,
-      matrixKey: "integration-2",
-      planScope: () => ({ related: new Map(), reason: "full-event" }),
-    });
-    expect(full.status).not.toBe("passed");
-    expect(
-      JSON.parse(readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"))
-        .failures,
-    ).toContain("CI_INCOMPLETE_EXECUTION");
-    const related = await run("tests", {
-      coverage: undefined,
-      matrixKey: "integration-2",
-      output: ".ci-output/tests-related",
-      planScope: () => ({ related: new Map([["integration", []]]), reason: "related" }),
-    });
-    expect(related.status).toBe("passed");
-  });
-  it("tests 在缺少构建归档时拒绝启动", async () => {
-    await expect(run("tests", { artifact: undefined })).rejects.toThrow("CI_ARTIFACT_REQUIRED");
-    expect(state.calls).toEqual([]);
-  });
-
   it("rejects scheduled quality before creating or executing a required CI check", async () => {
-    await expect(run("policy", { context: { ...context, event: "schedule" } })).rejects.toThrow(
+    await expect(run("static", { context: { ...context, event: "schedule" } })).rejects.toThrow(
       "CI_EVENT_UNSUPPORTED",
     );
     expect(state.calls).toEqual([]);
-    expect(existsSync(path.join(state.root, ".ci-output/policy"))).toBe(false);
+    expect(existsSync(path.join(state.root, ".ci-output/static"))).toBe(false);
   });
   it("rejects hosted build and tests on linux-arm64 before creating output or executing anything", async () => {
     await withHost("linux", "arm64", async () => {
@@ -525,28 +474,16 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(state.calls).toEqual([]);
     expect(state.verified[0].context).toEqual(context);
   });
-  it("tests 量覆盖率时使用已核验的归档和同次 context，记录消费摘要", async () => {
+  it("tests 量覆盖率时使用已核验的归档和同次 context", async () => {
     const result = await run("tests");
     expect(result.status).toBe("passed");
     const collection = state.calls.find(({ name }) => name === "coverage");
-    expect(collection.env.HIMAWARI_TEST_ARTIFACT).toBe(
-      path.join(state.root, ".ci-output/tests/runtime.tar.gz"),
-    );
+    expect(collection.env.HIMAWARI_TEST_ARTIFACT).toBe(path.join(state.root, "runtime.tar.gz"));
+    expect(state.verified.map(({ archive }) => archive)).toEqual([
+      path.join(state.root, "runtime.tar.gz"),
+    ]);
     expect(JSON.parse(readFileSync(collection.env.HIMAWARI_TEST_CONTEXT, "utf8"))).toEqual(context);
-    expect(result.artifacts[0]).toMatchObject({
-      role: "consumed",
-      sha256: sha256("artifact fixture"),
-    });
     expect(collection.args).toContain("integration");
-  });
-  it("policy只校验固定合同，不跑测试；子进程不继承凭据", async () => {
-    const result = await run("policy");
-    expect(result.status).toBe("passed");
-    expect(result.projects).toEqual([]);
-    expect(state.calls.map((entry) => entry.name)).toEqual(["policy", "toolchain"]);
-    expect(state.calls[0].args).toContain(context.baseSha);
-    expect(state.calls[0].env).not.toHaveProperty("OPENAI_API_KEY");
-    expect(state.calls[0].env.HOME).toContain(".ci-output");
   });
   it.each(["failed", "passed", "missing", "malformed"])(
     "tooling 保留失败进程的退出码与有效测试计数：%s",
@@ -575,22 +512,22 @@ describe("共享runner的调度、来源和失败传播", () => {
     },
   );
   it.each(["failed", "passed", "missing", "malformed"])(
-    "覆盖率进程失败时保留实际测试计数与退出码，e2e 和 pi-compat 照常执行：%s",
+    "覆盖率进程失败时保留实际测试计数与退出码，pi-compat 照常执行：%s",
     async (report) => {
       state.testReportFailure = report;
       const result = await run("tests");
       expect(result).toMatchObject({ status: "failed", exitCode: 7 });
       expect(result.counts).toEqual(
         report === "failed"
-          ? { files: 5, executed: 8, passed: 5, failed: 3, skipped: 0 }
+          ? { files: 4, executed: 7, passed: 4, failed: 3, skipped: 0 }
           : report === "passed"
-            ? { files: 5, executed: 5, passed: 5, failed: 0, skipped: 0 }
-            : { files: 2, executed: 2, passed: 2, failed: 0, skipped: 0 },
+            ? { files: 4, executed: 4, passed: 4, failed: 0, skipped: 0 }
+            : { files: 1, executed: 1, passed: 1, failed: 0, skipped: 0 },
       );
       expect(result.projects.map(({ id }) => id)).toEqual(
         ["failed", "passed"].includes(report)
-          ? ["unit", "contracts", "integration", "e2e", "pi-compat"]
-          : ["e2e", "pi-compat"],
+          ? ["unit", "contracts", "integration", "pi-compat"]
+          : ["pi-compat"],
       );
       expect(state.calls.map(({ name }) => name)).toEqual(["coverage-snapshot", "coverage"]);
       const details = JSON.parse(
@@ -605,7 +542,7 @@ describe("共享runner的调度、来源和失败传播", () => {
         ).toBe(true);
     },
   );
-  it("覆盖率通过而 e2e、pi-compat 进程非零时记为测试失败并保留它的退出码", async () => {
+  it("覆盖率通过而 pi-compat 进程非零时记为测试失败并保留它的退出码", async () => {
     state.pipelineExitCode = 3;
     const result = await run("tests");
     expect(result).toMatchObject({ status: "failed", exitCode: 3 });
@@ -613,15 +550,14 @@ describe("共享runner的调度、来源和失败传播", () => {
       "unit",
       "contracts",
       "integration",
-      "e2e",
       "pi-compat",
     ]);
     const details = JSON.parse(
       readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
     );
-    expect(details.failures).toContain("CI_TEST_INCOMPLETE:e2e,pi-compat");
+    expect(details.failures).toContain("CI_TEST_INCOMPLETE:pi-compat");
   });
-  it("只有覆盖率比较失败而 e2e、pi-compat 进程非零时保留 e2e、pi-compat 的退出码", async () => {
+  it("只有覆盖率比较失败而 pi-compat 进程非零时保留 pi-compat 的退出码", async () => {
     const released = () => ({ promise: Promise.resolve(), resolve: () => {} });
     state.parallel = {
       started: false,
@@ -637,10 +573,10 @@ describe("共享runner的调度、来源和失败传播", () => {
       readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
     );
     expect(details.failures).toEqual(
-      expect.arrayContaining(["CI_COMPARISON_FIXTURE_FAILED", "CI_TEST_INCOMPLETE:e2e,pi-compat"]),
+      expect.arrayContaining(["CI_COMPARISON_FIXTURE_FAILED", "CI_TEST_INCOMPLETE:pi-compat"]),
     );
   });
-  it("覆盖率进程和 e2e、pi-compat 都失败时保留覆盖率进程的退出码", async () => {
+  it("覆盖率进程和 pi-compat 都失败时保留覆盖率进程的退出码", async () => {
     state.testReportFailure = "failed";
     state.pipelineExitCode = 3;
     const result = await run("tests");
@@ -649,31 +585,51 @@ describe("共享runner的调度、来源和失败传播", () => {
       readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
     );
     expect(details.failures).toEqual(
-      expect.arrayContaining(["CI_COMMAND_FAILED:coverage", "CI_TEST_INCOMPLETE:e2e,pi-compat"]),
+      expect.arrayContaining(["CI_COMMAND_FAILED:coverage", "CI_TEST_INCOMPLETE:pi-compat"]),
     );
   });
-  it("static调用原有检查和actionlint，不执行报告中的shell", async () => {
-    const result = await run("static");
-    expect(result.status).toBe("passed");
-    expect(result.counts.executed).toBe(3);
-    expect(state.calls.find((entry) => entry.name === "actionlint").args).toContain(
-      ".github/workflows/quality.yml",
-    );
+  it("static 先核对政策和工具锁，再跑原有检查和 actionlint；子进程不继承凭据", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "fixture-do-not-inherit");
+    try {
+      const result = await run("static");
+      expect(result.status).toBe("passed");
+      expect(result.projects).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(state.calls.map(({ name }) => name)).toEqual([
+      "policy",
+      "toolchain",
+      "check",
+      "actionlint",
+      "diff",
+    ]);
+    const [policy, , check, actionlint] = state.calls;
+    expect(check.args.slice(1)).toEqual([
+      "run",
+      "check",
+      "--",
+      "--except",
+      "check:core-change-tests",
+    ]);
+    expect(policy.args).toEqual(["scripts/ci/check-policy.mjs", "--base", context.baseSha]);
+    expect(policy.env).not.toHaveProperty("OPENAI_API_KEY");
+    expect(policy.env.HOME).toContain(".ci-output");
+    expect(actionlint.args).toContain(".github/workflows/quality.yml");
   });
   it("任一命令非零使检查失败，并保留原始退出码和日志", async () => {
     state.fail = "toolchain";
-    const result = await run("policy");
+    const result = await run("static");
     expect(result).toMatchObject({ status: "failed", exitCode: 7 });
     expect(state.calls.map((entry) => entry.name)).toEqual(["policy", "toolchain"]);
     expect(result.reports.some((entry) => entry.path === "toolchain.log")).toBe(true);
-    expect(readFileSync(path.join(state.root, ".ci-output/policy/details.json"), "utf8")).toContain(
+    expect(readFileSync(path.join(state.root, ".ci-output/static/details.json"), "utf8")).toContain(
       "CI_COMMAND_FAILED:toolchain",
     );
   });
   it("构建和清理双失败保留脱敏子原因与暂停报告", async () => {
     state.failBuildAndCleanup = true;
-    const platform = process.platform === "darwin" ? "macos-arm64" : "linux-x64";
-    const result = await run("build", { matrixKey: platform });
+    const result = await run("build", { matrixKey });
     expect(result.status).toBe("infrastructure_failed");
     const details = JSON.parse(
       readFileSync(path.join(state.root, ".ci-output/build/details.json"), "utf8"),
@@ -688,16 +644,6 @@ describe("共享runner的调度、来源和失败传播", () => {
       outcome: "passed",
     });
   });
-  it("同一归档的build、tests分别记录produced/consumed身份", async () => {
-    const platform = process.platform === "darwin" ? "macos-arm64" : "linux-x64";
-    const build = await run("build", { matrixKey: platform });
-    const artifact = path.join(state.root, ".ci-output/build", build.artifacts[0].path);
-    const consumer = await run("tests", { matrixKey: "others", artifact });
-    expect([build, consumer].map((result) => result.status)).toEqual(["passed", "passed"]);
-    expect(consumer.artifacts[0].sha256).toBe(build.artifacts[0].sha256);
-    expect(build.artifacts[0].role).toBe("produced");
-    expect(consumer.artifacts[0].role).toBe("consumed");
-  });
   it("coverage先绑定源码快照，四个project合并后再判定覆盖率", async () => {
     const result = await run("tests");
     expect(result.status).toBe("passed");
@@ -705,7 +651,6 @@ describe("共享runner的调度、来源和失败传播", () => {
       "unit",
       "contracts",
       "integration",
-      "e2e",
       "pi-compat",
     ]);
     expect(state.calls.map((entry) => entry.name)).toEqual([
@@ -851,7 +796,7 @@ describe("共享runner的调度、来源和失败传播", () => {
   it.each([
     ["tests", "always"],
     ["tests", true],
-    ["policy", "initial-only"],
+    ["static", "initial-only"],
   ])("拒绝%s的非法候选模式%s，不启动命令", async (checkId, baselineCandidate) => {
     await expect(run(checkId, { baselineCandidate })).rejects.toThrow(
       "CI_INITIAL_BASELINE_CANDIDATE_OPTION_INVALID",
@@ -859,10 +804,47 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(state.calls).toEqual([]);
     expect(existsSync(path.join(state.root, ".ci-output", checkId))).toBe(false);
   });
+  it("PR 的 build 作业打完包后跑 static 略过的那一步，它红了 build 就红", async () => {
+    const coreChangeTests = "run";
+    expect(await run("build", { matrixKey, coreChangeTests })).toMatchObject({ status: "passed" });
+    expect(state.calls.map(({ name, args }) => [name, args.slice(1)])).toEqual([
+      ["core-change-tests", ["run", "check:core-change-tests"]],
+    ]);
+    state.fail = "core-change-tests";
+    expect(
+      await run("build", { matrixKey, coreChangeTests, output: ".ci-output/build-red" }),
+    ).toMatchObject({ status: "failed", exitCode: 7 });
+  });
+  it("[I-261204-84b4] 上线出包用的 build 只编译打包，一条检查命令都不跑（运行 51535958192）", async () => {
+    state.fail = "core-change-tests";
+    expect(await run("build", { matrixKey })).toMatchObject({ status: "passed" });
+    expect(state.calls).toEqual([]);
+  });
+  it.each([
+    ["static", "run"],
+    ["build", "always"],
+    ["build", true],
+  ])("撤回测试的开关只认 build 的 run：%s %s 不启动命令", async (checkId, coreChangeTests) => {
+    await expect(run(checkId, { coreChangeTests })).rejects.toThrow(
+      "CI_CORE_CHANGE_TESTS_OPTION_INVALID",
+    );
+    expect(state.calls).toEqual([]);
+  });
+  it("打包失败时仍跑完撤回测试，两边的失败一次都看得到", async () => {
+    state.failBuildAndCleanup = true;
+    state.fail = "core-change-tests";
+    expect((await run("build", { matrixKey, coreChangeTests: "run" })).status).not.toBe("passed");
+    const details = JSON.parse(
+      readFileSync(path.join(state.root, ".ci-output/build/details.json"), "utf8"),
+    );
+    expect(details.failures).toEqual(
+      expect.arrayContaining(["primary build failure", "CI_COMMAND_FAILED:core-change-tests"]),
+    );
+  });
   it("子执行器报告用例通过但进程非零时仍失败并保留报告", async () => {
     state.pipelineExitCode = 7;
     const result = await run("build", {
-      matrixKey: process.platform === "darwin" ? "macos-arm64" : "linux-x64",
+      matrixKey,
     });
     expect(result).toMatchObject({ status: "failed", exitCode: 7 });
     expect(result.counts.failed).toBe(0);
@@ -891,18 +873,22 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(
       (
         await run("build", {
-          matrixKey: process.platform === "darwin" ? "macos-arm64" : "linux-x64",
+          matrixKey,
         })
       ).status,
     ).not.toBe("passed");
   });
-  it("托管平台身份错误直接拒绝，退役的 node-floor 和 test 检查不再受理", async () => {
-    const other = process.platform === "darwin" ? "linux-x64" : "macos-arm64";
-    const wrong = await run("build", { matrixKey: other, hosted: true });
-    expect(wrong.status).toBe("infrastructure_failed");
-    expect(state.calls).toEqual([]);
-    await expect(run("node-floor")).rejects.toThrow("CI_CHECK_UNSUPPORTED:node-floor");
-    await expect(run("test")).rejects.toThrow("CI_CHECK_UNSUPPORTED:test");
+  it("托管机器的平台和成员写的对不上就失败；不在政策里的平台和检查直接拒绝", async () => {
+    await withHost("linux", "arm64", async () => {
+      const wrong = await run("static", { hosted: true });
+      expect(wrong.status).toBe("infrastructure_failed");
+      expect(state.calls).toEqual([]);
+    });
+    await expect(run("build", { matrixKey: "macos-arm64", hosted: true })).rejects.toThrow(
+      "CI_MATRIX_UNSUPPORTED",
+    );
+    for (const retired of ["policy", "test"])
+      await expect(run(retired)).rejects.toThrow(`CI_CHECK_UNSUPPORTED:${retired}`);
   });
 });
 

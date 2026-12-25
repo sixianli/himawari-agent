@@ -1,0 +1,272 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { Server as SocketServer } from "node:net";
+import path from "node:path";
+import { Transform } from "node:stream";
+import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { browserAt, pause } from "../../scripts/operations/browser-walk/browser-at.mjs";
+import { type Visit, verdict, walker } from "../../scripts/operations/browser-walk/walk.mjs";
+import { CALL_MS, ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
+import { walkOnTheHost } from "../fixtures/browser-walk-host.ts";
+import { serveThisComputer } from "../fixtures/computers-socket.ts";
+
+const ACTION_TIMEOUT_MS = 3_000;
+const LIMITS = {
+  maxOutputBytes: 8_388_608,
+  maxTextChars: 20_000,
+  stepImageQuality: 30,
+  navigationTimeoutMs: 15_000,
+  actionTimeoutMs: ACTION_TIMEOUT_MS,
+  settleMs: 300,
+  slowAfterMs: 5_000,
+  reopenAfterMs: 2_000,
+  giveUpAfterMs: 4_000,
+};
+const WORDS = "words ".repeat(200);
+const PAGES: Readonly<Record<string, string>> = {
+  "search.invalid": `<title>s</title><input aria-label="Search"><p>${WORDS}</p>`,
+  "links.invalid": `<title>l</title><a href="http://search.invalid/">elsewhere</a><p>${WORDS}</p>`,
+  "poster.invalid": `<title>p</title><p>${WORDS}</p>`,
+  "covered.invalid": `<title>c</title><input aria-label="Search"><p>${WORDS}</p><div style="position:fixed;inset:0;background:#8888">sign in first</div>`,
+  "banner.invalid": `<meta name="viewport" content="width=device-width"><title>b</title><div style="height:560px"></div><input aria-label="Search"><p style="height:1500px">${WORDS}</p><div style="position:fixed;left:0;right:0;bottom:0;height:65%;background:#8888">may we use cookies</div>`,
+  "slow.invalid": `<title>h</title><a href="http://late.invalid/">elsewhere</a><p>${WORDS}</p>`,
+  "white.invalid": "<title>w</title><body></body>",
+};
+
+let directory = "";
+let computer: ComputerOnThisMachine;
+let pages: Server;
+let computers: SocketServer;
+let tapsAreLost = false;
+const down = new Set(["down.invalid"]);
+
+function losingTaps(stream: NodeJS.ReadWriteStream): NodeJS.ReadWriteStream {
+  if (!tapsAreLost) return stream;
+  return stream.pipe(
+    new Transform({
+      transform(chunk, _encoding, done) {
+        const kept = String(chunk)
+          .split("\n")
+          .filter((line) => !line.includes('"type":"tap"'));
+        done(null, kept.join("\n"));
+      },
+    }),
+  );
+}
+
+function newWalk() {
+  return walker({
+    browser: browserAt({
+      socketPath: path.join(directory, "computers.sock"),
+      ownerId: "ops-probe-a",
+      browser: LIMITS,
+      session: "a".repeat(32),
+    }),
+    limits: LIMITS,
+    control: async (url: string) => !down.has(new URL(url).hostname),
+  });
+}
+
+async function visits(...hosts: string[]) {
+  const walk = newWalk();
+  const seen: Visit[] = [];
+  try {
+    for (const host of hosts) seen.push(await walk.visit(`http://${host}/`));
+  } finally {
+    walk.leave();
+  }
+  return seen;
+}
+
+const onTheHost = (options: {
+  readonly uses: readonly string[];
+  readonly journal?: string;
+  readonly arguments?: readonly string[];
+  readonly walkWithinMs?: number;
+}) =>
+  walkOnTheHost({
+    ...options,
+    directory,
+    config: { runPolicy: { browser: LIMITS } },
+    popularList: `http://127.0.0.1:${new URL(computer.pageProxy ?? "").port}/list`,
+    uses: options.uses.map((host) => ({
+      steps: [{ action: "open", url: `http://${host}/private?token=1` }],
+      endedAt: null,
+    })),
+  });
+
+beforeAll(async () => {
+  directory = await mkdtemp(path.join(testTemporaryRoot(), "browser-walk-"));
+  computer = new ComputerOnThisMachine(path.join(directory, "home"), await freePort());
+  pages = createServer(async (request, response) => {
+    if (!request.headers["proxy-authorization"]) {
+      response.writeHead(407, { "proxy-authenticate": 'Basic realm="egress"' });
+      response.end();
+      return;
+    }
+    const { hostname } = new URL(request.url ?? "/", "http://other.invalid");
+    if (/^(?:silent\d?|down)\.invalid$/u.test(hostname)) return;
+    if (hostname === "late.invalid") await pause(ACTION_TIMEOUT_MS + 1_000);
+    response.writeHead(hostname === "refuses.invalid" ? 403 : 200, {
+      "content-type": "text/html; charset=utf-8",
+    });
+    response.end(`<!doctype html>${PAGES[hostname] ?? "<p>no entry</p>".repeat(20)}`);
+  });
+  await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
+  const address = pages.address();
+  computer.pageProxy = `http://job:secret@127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+  computers = await serveThisComputer(computer, path.join(directory, "computers.sock"), losingTaps);
+}, CALL_MS);
+
+afterAll(async () => {
+  await computer?.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+  await new Promise<void>((resolve) => (computers ? computers.close(() => resolve()) : resolve()));
+  pages?.closeAllConnections();
+  await new Promise<void>((resolve) => (pages ? pages.close(() => resolve()) : resolve()));
+  if (directory) await rm(directory, { recursive: true, force: true });
+}, CALL_MS);
+
+describe("the walk that uses the browser the way the phone does", () => {
+  it(
+    "[ADR-0392] passes sites whose picture arrives and answers a touch, and a site that says no",
+    async () => {
+      const seen = await visits(
+        "search.invalid",
+        "links.invalid",
+        "poster.invalid",
+        "covered.invalid",
+        "refuses.invalid",
+      );
+      expect(seen.map(({ ok, phase, touch }) => ({ ok, phase, touch }))).toEqual([
+        { ok: true, phase: "shown", touch: "typed" },
+        { ok: true, phase: "shown", touch: "moved" },
+        { ok: true, phase: "shown", touch: "untried" },
+        { ok: true, phase: "shown", touch: "untried" },
+        { ok: true, phase: "refused", touch: undefined },
+      ]);
+      for (const { heardMs, settledMs, pictureMs } of seen) {
+        const order = [heardMs, settledMs, pictureMs].map(Number);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+      }
+      expect(verdict(seen)).toMatchObject({ failed: 0, broken: false, goBack: false });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0392][reverse] fails a blank page and a silent one the machine itself can reach, and forgives one nobody can",
+    async () => {
+      const [good, white, silent, away] = await visits(
+        "search.invalid",
+        "white.invalid",
+        "silent.invalid",
+        "down.invalid",
+      );
+      expect(good?.ok).toBe(true);
+      expect(white).toMatchObject({ ok: false, phase: "shown", empty: true });
+      expect(silent).toMatchObject({ ok: false, phase: "unanswered" });
+      expect(away).toMatchObject({ ok: true, phase: "unanswered", siteDown: true });
+      expect(verdict([good, white, silent, away])).toMatchObject({ failed: 2, broken: false });
+      expect(verdict([white, silent, away])).toMatchObject({ broken: true, goBack: true });
+      expect(verdict([good, { ...(white as Visit), passedBefore: true }])).toMatchObject({
+        regressed: 1,
+        goBack: true,
+      });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261224-ugnp] does not say a touch was lost when Himawari's own click took longer than the owner was given",
+    async () => {
+      tapsAreLost = true;
+      const [slow] = await visits("slow.invalid").finally(() => {
+        tapsAreLost = false;
+      });
+      expect(slow).toMatchObject({ ok: true, phase: "shown", touch: "untried" });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261224-ugnp] brings the field it asks the owner to touch out from under a banner",
+    async () => {
+      const [banner] = await visits("banner.invalid");
+      expect(banner).toMatchObject({ ok: true, phase: "shown", touch: "typed" });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0392][reverse] fails when the owner's touches never arrive though Himawari's do",
+    async () => {
+      tapsAreLost = true;
+      const seen = await visits("search.invalid", "links.invalid").finally(() => {
+        tapsAreLost = false;
+      });
+      expect(seen.map(({ ok, touch }) => ({ ok, touch }))).toEqual([
+        { ok: false, touch: "none" },
+        { ok: false, touch: "none" },
+      ]);
+      expect(verdict(seen)).toMatchObject({ broken: true, goBack: true });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0392] walks the sites the owner used, keeps their names out of the log, and fails on trouble he met himself",
+    async () => {
+      const trouble = '{"event":"browser.trouble","kind":"slow","ms":9000}';
+      const { status, output } = await onTheHost({
+        uses: ["search.invalid", "links.invalid", "search.invalid"],
+        journal: `${trouble}\n${trouble}\n{"event":"web.read_failed","kind":"other"}`,
+        arguments: ["--own-use"],
+      });
+      expect(output).toMatch(/^OPS_WALK used-1 PASS /mu);
+      expect(output).toMatch(/^OPS_WALK used-2 PASS /mu);
+      expect(output).toMatch(/^OPS_WALK_POPULAR_UNAVAILABLE /mu);
+      expect(output).toMatch(
+        /^OPS_WALK_RESULT \{"sites":2,"failed":0,"regressed":0,"broken":false/mu,
+      );
+      expect(output).toMatch(/^OPS_OWN_USE since=\S+ slow=2 $/mu);
+      expect(output).toMatch(/^OPS_SEALED_KEY \S+$/mu);
+      expect(output).not.toMatch(/search\.invalid|links\.invalid|token/u);
+      expect(status, output).toBe(1);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0392][reverse] says go back when a site that passed before stops passing, asking the same questions again",
+    async () => {
+      expect((await onTheHost({ uses: ["search.invalid", "links.invalid"] })).status).toBe(0);
+      tapsAreLost = true;
+      const worse = await onTheHost({ uses: ["search.invalid"] }).finally(() => {
+        tapsAreLost = false;
+      });
+      expect(worse.output).toMatch(/"regressed":1,.*"goBack":true/u);
+      expect(worse.status).toBe(3);
+      const again = await onTheHost({ uses: [], arguments: ["--same-questions"] });
+      expect(again.output).toMatch(/^OPS_WALK used-1 PASS /mu);
+      expect(again.status).toBe(0);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261224-ugnp] stops when its time is up, judges the sites it got to, and goes back only when it got to none",
+    async () => {
+      const uses = ["search.invalid", "silent1.invalid", "silent2.invalid", "silent3.invalid"];
+      const some = await onTheHost({ uses, walkWithinMs: 11_000 });
+      expect(some.output).toMatch(/^OPS_WALK used-1 PASS /mu);
+      expect(some.output).toMatch(/^OPS_WALK_TIME_UP \{"ms":11000,"unasked":[1-3]\}$/mu);
+      expect(some.output).toMatch(/^OPS_SEALED_KEY \S+$/mu);
+      expect(some.status, some.output).toBe(1);
+      const none = await onTheHost({ uses, walkWithinMs: 1 });
+      expect(none.output).toMatch(/^OPS_WALK_TIME_UP \{"ms":1,"unasked":4\}$/mu);
+      expect(none.status, none.output).toBe(3);
+    },
+    CALL_MS,
+  );
+});

@@ -8,28 +8,39 @@ import {
   CHAT_CONTEXT_MATERIAL_MARKER,
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_OWNER_RULES_MARKER,
+  CONVERSATION_RECALL_LINE_DAY,
+  CONVERSATION_RECALL_TURN,
   type PromptEntry,
+  RECALLED_CONVERSATIONS_CLEARED,
+  RECALLED_LINES_ALREADY_ATTACHED,
+  renderPrompt,
 } from "@himawari-agent/prompt-catalog";
+import { clearedBefore } from "./cleared-in-history.js";
 import { CONTEXT_MARKER_PREFIXES, contextBlockMarker } from "./runtime-environment-block.js";
 
 type ContextBlock = RuntimeProjection["contextBlocks"][number];
 
 const CONTEXT_OPEN = "<himawari-context>\n";
 const CONTEXT_CLOSE = "\n</himawari-context>\n";
+type TemplatePrompt = Pick<PromptEntry, "id" | "segments">;
+
+const RECALLED_KIND: ContextBlock["kind"] = "conversation-recall";
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function textOf(item: unknown): string | undefined {
+  return record(item) && item["type"] === "text" && typeof item["text"] === "string"
+    ? item["text"]
+    : undefined;
 }
 
 function userTexts(message: Record<string, unknown>): string[] {
   const content = message["content"];
   if (typeof content === "string") return [content];
   if (!Array.isArray(content)) return [];
-  return content.flatMap((item) =>
-    record(item) && item["type"] === "text" && typeof item["text"] === "string"
-      ? [item["text"]]
-      : [],
-  );
+  return content.flatMap((item) => textOf(item) ?? []);
 }
 
 function generationStart(messages: readonly unknown[]): number {
@@ -71,7 +82,7 @@ function identityOf(sent: string): string {
   return end < 0 ? sent : sent.slice(0, end);
 }
 
-function markerTexts(entry: Pick<PromptEntry, "id" | "segments">): readonly [string, string] {
+function markerTexts(entry: TemplatePrompt): readonly [string, string] {
   const texts = entry.segments.flatMap((segment) =>
     segment.kind === "text" ? [segment.text] : [],
   );
@@ -131,5 +142,194 @@ export function materialToAttach(
     const notice = `${identity}\n${CHAT_MATERIAL_NOW_EMPTY.text}`;
     return last === notice ? [] : [notice];
   });
-  return [...sent.filter((text) => attached.get(identityOf(text)) !== text), ...emptied];
+  const fresh = sent
+    .filter((text) => attached.get(identityOf(text)) !== text)
+    .map((text) =>
+      kindOf(identityOf(text)) === RECALLED_KIND ? onlyNewRecalledLines(text, messages) : text,
+    );
+  return [...fresh, ...emptied];
+}
+
+function slotsIn(
+  line: string,
+  prompt: TemplatePrompt,
+): Readonly<Record<string, string>> | undefined {
+  const values: Record<string, string> = {};
+  let from = 0;
+  let open: string | undefined;
+  for (const segment of prompt.segments) {
+    if (segment.kind === "slot") {
+      open = segment.name;
+      continue;
+    }
+    const at = open === undefined ? from : line.indexOf(segment.text, from + 1);
+    if (at < 0 || !line.startsWith(segment.text, at)) return undefined;
+    if (open !== undefined) values[open] = line.slice(from, at);
+    open = undefined;
+    from = at + segment.text.length;
+  }
+  return from === line.length ? values : undefined;
+}
+
+interface RecalledTurn {
+  readonly head: string;
+  readonly conversationId: string;
+  readonly sequence: string;
+  readonly lines: readonly string[];
+}
+
+function recalledTurns(block: string): {
+  readonly before: readonly string[];
+  readonly turns: readonly RecalledTurn[];
+} {
+  const before: string[] = [];
+  const turns: (RecalledTurn & { readonly lines: string[] })[] = [];
+  for (const line of block.split("\n")) {
+    const { conversationId, sequence } = slotsIn(line, CONVERSATION_RECALL_TURN) ?? {};
+    if (conversationId !== undefined && sequence !== undefined)
+      turns.push({ head: line, conversationId, sequence, lines: [] });
+    else (turns.at(-1)?.lines ?? before).push(line);
+  }
+  return { before, turns };
+}
+
+function turnKey(conversationId: string, sequence: string): string {
+  return `${conversationId}\u0000${sequence}`;
+}
+
+function pointedSequence(line: string): string | undefined {
+  return slotsIn(line, RECALLED_LINES_ALREADY_ATTACHED)?.["sequence"];
+}
+
+function withoutOwnDay(line: string): string {
+  const [before, after] = markerTexts(CONVERSATION_RECALL_LINE_DAY);
+  if (!line.startsWith(before)) return line;
+  const end = line.indexOf(after, before.length);
+  return end < 0 ? line : line.slice(end + after.length);
+}
+
+function recallBlocks(message: unknown): string[] {
+  if (!record(message) || message["role"] !== "user") return [];
+  return userTexts(message).flatMap((text) =>
+    blocksIn(contextSegment(text) ?? "").filter(
+      (sent) => kindOf(identityOf(sent)) === RECALLED_KIND,
+    ),
+  );
+}
+
+function longestAttachedRun(
+  lines: readonly string[],
+  from: number,
+  attached: readonly RecalledTurn[],
+): { readonly length: number; readonly sequence: string } | undefined {
+  let best: { readonly length: number; readonly sequence: string } | undefined;
+  for (const { lines: source, sequence } of attached) {
+    for (let start = 0; start < source.length; start++) {
+      let length = 0;
+      while (
+        from + length < lines.length &&
+        start + length < source.length &&
+        source[start + length] === lines[from + length]
+      )
+        length++;
+      if (length > (best?.length ?? 0)) best = { length, sequence };
+    }
+  }
+  return best;
+}
+
+function onlyNewRecalledLines(sent: string, messages: readonly unknown[]): string {
+  const attached = new Map<string, RecalledTurn[]>();
+  for (const message of messages.slice(generationStart(messages))) {
+    if (clearedBefore(message)) continue;
+    for (const block of recallBlocks(message))
+      for (const turn of recalledTurns(block).turns) {
+        const known = attached.get(turn.conversationId) ?? [];
+        known.push({ ...turn, lines: turn.lines.map(withoutOwnDay) });
+        attached.set(turn.conversationId, known);
+      }
+  }
+  const { before, turns } = recalledTurns(sent);
+  const kept = turns.flatMap((turn) => {
+    const known = attached.get(turn.conversationId) ?? [];
+    const compared = turn.lines.map(withoutOwnDay);
+    const lines: string[] = [];
+    for (let at = 0; at < turn.lines.length; ) {
+      const run = longestAttachedRun(compared, at, known);
+      const note = run
+        ? renderPrompt(RECALLED_LINES_ALREADY_ATTACHED, { sequence: run.sequence })
+        : "";
+      const repeated = run ? turn.lines.slice(at, at + run.length).join("\n") : "";
+      if (run && note.length < repeated.length) {
+        lines.push(note);
+        at += run.length;
+      } else {
+        lines.push(turn.lines[at] ?? "");
+        at++;
+      }
+    }
+    return [turn.head, ...lines];
+  });
+  return [...before, ...kept].join("\n");
+}
+
+export interface RecalledConversations {
+  readonly sent: string;
+  readonly note: string;
+  readonly turns: readonly string[];
+  readonly pointsAt: readonly string[];
+}
+
+function recalledIn(text: string): RecalledConversations | undefined {
+  const segment = contextSegment(text);
+  if (segment === undefined) return undefined;
+  for (const sent of blocksIn(segment)) {
+    const identity = identityOf(sent);
+    if (kindOf(identity) !== RECALLED_KIND) continue;
+    const { turns } = recalledTurns(sent);
+    if (turns.length === 0) return undefined;
+    const heads = turns.map(({ head }) => head.slice(1, -1)).join("；");
+    return {
+      sent,
+      note: `${identity}\n${renderPrompt(RECALLED_CONVERSATIONS_CLEARED, { turns: heads })}`,
+      turns: turns.map(({ conversationId, sequence }) => turnKey(conversationId, sequence)),
+      pointsAt: turns.flatMap(({ conversationId, lines }) =>
+        lines.flatMap((line) => {
+          const sequence = pointedSequence(line);
+          return sequence === undefined ? [] : [turnKey(conversationId, sequence)];
+        }),
+      ),
+    };
+  }
+  return undefined;
+}
+
+export function recalledConversations(message: unknown): RecalledConversations | undefined {
+  if (!record(message) || message["role"] !== "user") return undefined;
+  for (const text of userTexts(message)) {
+    const recalled = recalledIn(text);
+    if (recalled) return recalled;
+  }
+  return undefined;
+}
+
+function withRecallNote(text: string): string {
+  const recalled = recalledIn(text);
+  if (!recalled) return text;
+  const at = text.indexOf(recalled.sent);
+  return `${text.slice(0, at)}${recalled.note}${text.slice(at + recalled.sent.length)}`;
+}
+
+export function clearRecalledConversations<T>(message: T): T {
+  if (!record(message)) return message;
+  const content = message["content"];
+  if (typeof content === "string") return { ...message, content: withRecallNote(content) };
+  if (!Array.isArray(content)) return message;
+  return {
+    ...message,
+    content: content.map((item) => {
+      const text = textOf(item);
+      return text === undefined ? item : { ...item, text: withRecallNote(text) };
+    }),
+  };
 }

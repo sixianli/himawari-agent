@@ -15,7 +15,15 @@ interface ManifestRow {
   readonly reason: string;
 }
 
-const SYSTEM_LAYER_SLOTS = new Set(["capabilityRef", "operation", "skills"]);
+const SYSTEM_LAYER_SLOTS = new Set([
+  "capabilityRef",
+  "operation",
+  "skills",
+  "skillName",
+  "skillVersion",
+  "skillDescription",
+  "skillCount",
+]);
 
 const VOLATILE_TEXT = [/\b20\d{2}-\d{2}-\d{2}\b/u, /\bT\d{2}:\d{2}/u, /\b[0-9a-f]{32,}\b/u];
 
@@ -317,6 +325,17 @@ describe("[PROMPT-CATALOG] every prompt sent to a model lives in the catalog", (
     expect(manifestProblems(entries(), readManifest())).toEqual([]);
   });
 
+  it("counts every entry in the catalog version and trusts the wording of every entry", () => {
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      entries()
+        .map(({ id }) => id)
+        .sort(),
+    );
+    expect([...catalog.trustedPromptTexts(entries())].sort()).toEqual(
+      [...catalog.TRUSTED_PROMPT_TEXTS].sort(),
+    );
+  });
+
   it("allows only listed slots and no dates, times or hashes in system prompts and tool definitions", () => {
     expect(volatileProblems(entries())).toEqual([]);
   });
@@ -469,6 +488,32 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
     );
   });
 
+  it("[ADR-0391] lists every word said about a shared post in the catalog and trusts its fixed text", () => {
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      expect.arrayContaining([
+        "site-post.notice",
+        "site-post.no-text",
+        "site-post.text-cut",
+        "site-post.refused",
+        "site-post.unreachable",
+        "site-post.keep",
+        "site-post.kept",
+      ]),
+    );
+    const fixed = [
+      catalog.SITE_POST_NOTICE,
+      catalog.SITE_POST_NO_TEXT,
+      catalog.SITE_POST_TEXT_CUT,
+      catalog.SITE_POST_REFUSED,
+      catalog.SITE_POST_UNREACHABLE,
+      catalog.SITE_POST_KEEP,
+      catalog.SITE_POST_KEPT,
+    ];
+    const texts = catalog.trustedPromptTexts(fixed);
+    expect(texts.length).toBeGreaterThanOrEqual(fixed.length);
+    expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(expect.arrayContaining([...texts]));
+  });
+
   it("[ADR-0341] tells the model that one reminder holds one matter, timed by that matter's own time", () => {
     expect(catalog.TOOL_REMINDER_SET.text).toContain(
       "一条提醒只管一件事：几件不相干的事各设一条，不合进一条，即使时间挨着。",
@@ -476,5 +521,13 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
     expect(catalog.TOOL_REMINDER_SET.text).toContain(
       "due 写这件事自己的时间（截止的事写截止时间）",
     );
+  });
+
+  it("[ADR-0341] explains every created_by value of condition_task_create in its own description", () => {
+    const text = catalog.TOOL_CREATE_CONDITION_TASK.text;
+    expect(text).not.toContain("意思和 scheduled_task_create 一样");
+    expect(text).toContain("owner 是用户亲口说的");
+    expect(text).toContain("agreed 是你提议过、用户同意了的");
+    expect(text).toContain("self 是你自己想到、用户没开口要的");
   });
 });

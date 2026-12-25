@@ -941,6 +941,7 @@ export class SqliteGovernedDeletionAdapter {
         database.prepare("DELETE FROM memory_episodes WHERE thread_id = ?").run(objectId);
         this.#detachThreadTasks(database, objectId);
         payloadRefs.push(...this.#removeDeviceActions(database, runIds));
+        payloadRefs.push(...this.#removeOwedThings(database, objectId));
         database.prepare("DELETE FROM runs WHERE thread_id = ?").run(objectId);
         if (triggerIds.length > 0) {
           database
@@ -1137,14 +1138,6 @@ export class SqliteGovernedDeletionAdapter {
         "SELECT summary_ref FROM thread_checkpoint_jobs WHERE thread_id = ? AND summary_ref IS NOT NULL",
         [threadId],
       ),
-      ...this.#values(database, "SELECT content_ref FROM thread_summaries WHERE thread_id = ?", [
-        threadId,
-      ]),
-      ...this.#values(
-        database,
-        "SELECT content_ref FROM thread_derivative_candidates WHERE generation_id IN (SELECT id FROM memory_generations WHERE thread_id = ?) AND content_ref IS NOT NULL",
-        [threadId],
-      ),
       ...this.#values(
         database,
         "SELECT output_ref FROM memory_generations WHERE thread_id = ? AND output_ref IS NOT NULL",
@@ -1156,6 +1149,11 @@ export class SqliteGovernedDeletionAdapter {
         [threadId],
       ),
       ...this.#values(database, "SELECT brief_ref FROM subthreads WHERE thread_id = ?", [threadId]),
+      ...this.#values(
+        database,
+        "SELECT basis_ref FROM subthreads WHERE thread_id = ? AND basis_ref IS NOT NULL",
+        [threadId],
+      ),
       ...this.#values(
         database,
         "SELECT result_ref FROM subthreads WHERE thread_id = ? AND result_ref IS NOT NULL",
@@ -1257,6 +1255,26 @@ export class SqliteGovernedDeletionAdapter {
         : null;
       update.run(row.revision + 1, record ? JSON.stringify(record) : null, row.id);
     }
+  }
+
+  #removeOwedThings(
+    database: InstanceType<typeof BetterSqlite3>,
+    threadId: string,
+  ): readonly string[] {
+    const ids = this.#values(
+      database,
+      `SELECT r.owed_id FROM owed_requests r JOIN thread_messages m ON m.id = r.message_id
+      GROUP BY r.owed_id HAVING SUM(m.thread_id <> ?) = 0`,
+      [threadId],
+    );
+    if (ids.length === 0) return [];
+    const refs = this.#values(
+      database,
+      `SELECT content_ref FROM owed_changes WHERE owed_id IN (${placeholders(ids)})`,
+      [...ids],
+    );
+    database.prepare(`DELETE FROM owed_things WHERE id IN (${placeholders(ids)})`).run(...ids);
+    return unique(refs);
   }
 
   #removeDeviceActions(

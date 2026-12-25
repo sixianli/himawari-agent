@@ -9,6 +9,7 @@ struct WritingFileCard: View {
     @State private var viewing = false
     @Environment(\.writtenSoFar) private var writtenSoFar
     @Environment(\.listClock) private var listClock
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button {
@@ -21,7 +22,7 @@ struct WritingFileCard: View {
                         Text(name)
                             .font(.body)
                             .foregroundStyle(Color.hmText)
-                            .lineLimit(1)
+                            .lineLimit(growsWithText ? nil : 1)
                         meta
                     }
                     Spacer(minLength: 0)
@@ -30,7 +31,7 @@ struct WritingFileCard: View {
             }
             .padding(.horizontal, DesignTokens.ProcessRow.fileCardPaddingX)
             .padding(.vertical, DesignTokens.ProcessRow.fileCardPaddingY)
-            .frame(maxWidth: DesignTokens.ProcessRow.fileCardWidth, alignment: .leading)
+            .frame(maxWidth: growsWithText ? .infinity : DesignTokens.ProcessRow.fileCardWidth, alignment: .leading)
             .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
             .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
         }
@@ -47,13 +48,15 @@ struct WritingFileCard: View {
         }
     }
 
+    private var growsWithText: Bool { typeSize.isAccessibilitySize }
+
     private var meta: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             Text(WritingFileCard.meta(writtenBytes: step.writtenBytes, since: since, now: listClock ?? context.date))
                 .font(.subheadline)
                 .monospacedDigit()
                 .foregroundStyle(Color.hmMuted)
-                .lineLimit(1)
+                .lineLimit(growsWithText ? nil : 1)
         }
     }
 
@@ -73,7 +76,7 @@ struct WritingBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.hmFill)
                 if !reduceMotion, !stillFrames {
-                    TimelineView(.animation) { context in
+                    TimelineView(.looping) { context in
                         let width = geometry.size.width * 0.35
                         Capsule()
                             .fill(Color.hmMuted)

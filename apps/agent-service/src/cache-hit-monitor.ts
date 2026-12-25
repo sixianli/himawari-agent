@@ -19,6 +19,12 @@ export function monitorFollowUpCacheHits(
   report: (hit: LowFollowUpCacheHit) => void,
 ): ModelUsageStorePort {
   return Object.freeze<ModelUsageStorePort>({
+    ...(store.toolUsageStats ? { toolUsageStats: store.toolUsageStats.bind(store) } : {}),
+    ...(store.toolsCalledSinceEarlierCompaction
+      ? {
+          toolsCalledSinceEarlierCompaction: store.toolsCalledSinceEarlierCompaction.bind(store),
+        }
+      : {}),
     ...(store.isFollowUpTurn
       ? { isFollowUpTurn: (input) => store.isFollowUpTurn?.(input) as Promise<boolean> }
       : {}),

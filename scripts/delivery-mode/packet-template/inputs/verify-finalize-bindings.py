@@ -26,7 +26,6 @@ bundle_name = 'source-' + fixture_head[:7] + '.bundle'
 identity = {'ownerId': 'owner:first-production', 'agentId': 'agent:first-production', 'deploymentId': 'himawari-prod-deployment', 'hostId': 'himawari-prod-host'}
 workspace_plan = {'decisionRef': 'G90', 'routeKey': 'coding', 'grantId': 'directory:himawari-prod-workspace-20261015', 'canonicalPath': '/var/lib/himawari/workspace', 'subdirectories': ['files', 'repos']}
 old_config_sha = '621bfd1aa7fd763f76ff771be4f8681a42ddcc71bbf37bd28a63b97c436434a2'
-anchor_holders = ['systemd/S2-stop-and-inspect.py', 'maintenance/S9-control-files.py']
 history_tables = ['runs', 'threads', 'thread_gateway_events', 'run_coordination_checkpoints', 'model_budget_accounts', 'model_budget_allocations', 'model_invocation_identities', 'run_payload_artifacts', 'capability_invocation_receipts', 'sandbox_execution_records', 'sandbox_release_receipts', 'sandbox_reservation_release_receipts']
 authority = {'authorityEpoch': 7, 'fencingToken': 9, 'ownerId': identity['ownerId'], 'agentId': identity['agentId'], 'deploymentId': identity['deploymentId'], 'status': 'active'}
 grant = {'routeKey': 'coding', 'grantId': workspace_plan['grantId'], 'capabilityRef': 'himawari.pi-coding', 'capabilityVersion': '1.0.0', 'revision': 1, 'stateRevision': 1, 'hostId': identity['hostId'], 'canonicalRootId': '1:2', 'displayPath': workspace_plan['canonicalPath'], 'device': '1', 'inode': '2', 'pathPolicy': 'same_filesystem_no_links', 'mountPolicy': 'fixed_device', 'expiresAt': '9999-01-01T00:00:00.000Z', 'revokedAt': None, 'readAllowed': True, 'hostMatchesRoute': True, 'rootMatchesSnapshot': True, 'currentlyUsable': True, 'metadataSha256': digest(b'fixture:grant')}
@@ -52,11 +51,6 @@ def fixture(root):
     (root / 'install').mkdir()
     (root / 'systemd').mkdir()
     shutil.copyfile(packet / 'systemd/himawari-prod.service.draft', root / 'systemd/himawari-prod.service.draft')
-    (root / 'maintenance').mkdir()
-    for name in anchor_holders:
-        holder = (packet / name).read_text()
-        assert holder.count("OLD_CONFIG_SHA = 'PENDING:s0.service.configurationSha256'\n") == 1
-        (root / name).write_text(holder.replace("OLD_CONFIG_SHA = 'PENDING:s0.service.configurationSha256'\n", "OLD_CONFIG_SHA = '" + old_config_sha + "'\n"))
     script = source.read_text()
     assert len(re.findall(r"^head = '[^']*'\n", script, re.M)) == 1
     (root / 'inputs/finalize-bindings.py').write_text(re.sub(r"^head = '[^']*'\n", "head = '" + fixture_head + "'\n", script, flags=re.M))
@@ -67,8 +61,6 @@ def fixture(root):
     current['installationInputs'].update({'sourceBundlePath': 'materials/' + bundle_name, 'sourceModeProofRecordCount': 1, 'sourceModeCounts': {'0644': 1}, 'sourceModeProofDigestBeforeAndAfter': digest(b'fixture mode proof')})
     current['approvals'].update({'qualificationRule': 'fixture:host-acceptance-decision', 'executionMethod': 'fixture:execution-method-decision'})
     current.pop('revision', None)
-    current['maintenance'].pop('recovery49Id', None)
-    current['maintenance'].update(recovery_contract)
     files = []
     for name in [bundle_name, 'candidate.tar.gz', 'context.json', '__PKT_PYTHON_ARCHIVE_NAME__', 'node-modules.tar.gz', 'node-modules.json', 'npm-ls.json', 'source-build-inputs.json']:
         data = json.dumps({'testedSha': current['d1Commit'], 'headSha': current['d1Commit'], 'baseSha': current['d1Commit']}).encode() if name == 'context.json' else ('fictitious material ' + name).encode()
@@ -138,7 +130,6 @@ def frozen(root, report):
         data = (root / entry['path']).read_bytes()
         assert entry['bytes'] == len(data) and entry['sha256'] == digest(data)
 
-recovery_contract = {'recoveryMethod': 'stopped-raw-copy-v1', 'recovery__PKT_CURRENT_SCHEMA__Id': '__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema__PKT_CURRENT_SCHEMA__'}
 reviewed_ref = 'round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed'
 
 def existing_publication(root, publication):
@@ -161,21 +152,15 @@ for publication in ['inputs/bindings.json', 'freeze-manifest.json']:
         except Exception as error:
             results.append({'name': 'refuses to overwrite existing ' + publication, 'passed': False, 'error': str(error)})
 
-def frozen_recovery(root, report):
+def frozen_binding(root, report):
     frozen(root, report)
     current = json.loads((root / 'inputs/bindings.json').read_text())
     assert 'revision' not in current
-    assert {key: current['maintenance'][key] for key in recovery_contract} == recovery_contract
-    assert not any(key in current['maintenance'] for key in ('recovery49Id', 'recovery50Id', 'backup49Id', 'backup50Id', 'retainedStepBindingSha256'))
 
-test('freezes the single Schema __PKT_CURRENT_SCHEMA__ raw-copy recovery contract without revision ancestry', args=['--freeze-reviewed-packet', reviewed_ref], verify=frozen_recovery)
+test('freezes the reviewed packet without revision ancestry', args=['--freeze-reviewed-packet', reviewed_ref], verify=frozen_binding)
 test('rejects unapproved package ref', args=['--freeze-reviewed-packet', 'round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/unreviewed'], rejected=True)
 test('rejects the third deployment package ref', args=['--freeze-reviewed-packet', 'round2/G66/third-20261012/reviewed-02'], rejected=True)
 test('rejects leftover G69 revision ancestry', edit('inputs/bindings.draft.json', lambda current: current.__setitem__('revision', {'number': 2})), args=['--freeze-reviewed-packet', reviewed_ref], rejected=True)
-for field, value in [('recoveryMethod', 'cli-backup'), ('recovery50Id', '__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema50'), ('recovery__PKT_CURRENT_SCHEMA__Id', '__PKT_LABEL__-__PKT_DATE_COMPACT__-schema__PKT_CURRENT_SCHEMA__'), ('recovery55Id', '__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema55'), ('recovery49Id', '__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema49'), ('backup49Id', '__PKT_LABEL__-__PKT_DATE_COMPACT__-schema49'), ('backup50Id', '__PKT_LABEL__-__PKT_DATE_COMPACT__-schema50')]:
-    test('rejects changed raw-copy contract ' + field, edit('inputs/bindings.draft.json', lambda current, key=field, item=value: current['maintenance'].__setitem__(key, item)), args=['--freeze-reviewed-packet', reviewed_ref], rejected=True)
-test('rejects missing recovery__PKT_CURRENT_SCHEMA__Id', edit('inputs/bindings.draft.json', lambda current: current['maintenance'].pop('recovery__PKT_CURRENT_SCHEMA__Id')), rejected=True)
-test('rejects a leftover retained step binding', edit('inputs/bindings.draft.json', lambda current: current['maintenance'].__setitem__('retainedStepBindingSha256', {'S3_COPY51': '0' * 64})), rejected=True)
 
 def edit_s0(operation):
     return edit('inputs/s0-db-readback.json', operation)
@@ -195,11 +180,7 @@ for field, value in [('grantId', 'different:old'), ('displayPath', '/different-r
 test('rejects a configuration change left in the draft', edit_draft(lambda current: current.__setitem__('configurationChange', {'coding': {'grantId': workspace_plan['grantId']}})), rejected=True)
 for field in ['qualificationRule', 'executionMethod']:
     test('rejects pending host acceptance decision ' + field, edit_draft(lambda current, key=field: current['approvals'].__setitem__(key, 'PENDING:user.decision')), rejected=True)
-test('rejects S0 configuration digest different from the S2 and S9 anchors', edit_s0(lambda value: value['service'].__setitem__('configurationSha256', '0' * 64)), rejected=True)
 test('rejects a malformed S0 configuration digest', edit_s0(lambda value: value['service'].__setitem__('configurationSha256', 'wrong')), rejected=True)
-for holder in anchor_holders:
-    test('rejects an unfilled old configuration anchor in ' + holder, mutate=lambda root, name=holder: (root / name).write_text((packet / name).read_text()), rejected=True)
-    test('rejects a second old configuration anchor in ' + holder, mutate=lambda root, name=holder: (root / name).write_text((root / name).read_text() + "OLD_CONFIG_SHA = '" + old_config_sha + "'\n"), rejected=True)
 test('rejects S0 unit digest that is malformed', edit_s0(lambda value: value['service'].__setitem__('unitFragmentSha256', 'wrong')), rejected=True)
 test('rejects S0 pair supervisor path change', edit_s0(lambda value: value['service'].__setitem__('pairSupervisor', '/opt/himawari/operations/second-20261009/pair-supervisor.mjs')), rejected=True)
 def edit_workspace(operation):
@@ -234,7 +215,7 @@ def unit_bound(root, report):
     frozen(root, report)
     current = json.loads((root / 'inputs/bindings.json').read_text())
     assert current['service']['newUnitSha256'] == digest((root / 'systemd/himawari-prod.service.draft').read_bytes())
-test('freeze binds the frozen new unit SHA for S2 inspect-only, S7 and S9', args=['--freeze-reviewed-packet', reviewed_ref], verify=unit_bound)
+test('freeze binds the frozen new unit SHA', args=['--freeze-reviewed-packet', reviewed_ref], verify=unit_bound)
 test('rejects a draft new unit SHA that differs from the frozen unit', edit('inputs/bindings.draft.json', lambda current: current['service'].__setitem__('newUnitSha256', '0' * 64)), rejected=True)
 test('rejects a new unit that still holds a placeholder', mutate=lambda root: (root / 'systemd/himawari-prod.service.draft').write_text('ExecStart=REPLACE_ME\n'), rejected=True)
 test('rejects a missing new unit', mutate=lambda root: (root / 'systemd/himawari-prod.service.draft').unlink(), rejected=True)
@@ -264,7 +245,9 @@ test('rejects authority belonging to another owner', edit('inputs/s0-db-readback
 test('rejects inactive authority', edit('inputs/s0-db-readback.json', lambda value: value['authority'].__setitem__('status', 'retired')), rejected=True)
 test('rejects extra authority field', edit('inputs/s0-db-readback.json', lambda value: value['authority'].__setitem__('extra', 'fixture:extra')), rejected=True)
 for field in s0['schema']:
-    test('rejects changed schema ' + field, edit('inputs/s0-db-readback.json', lambda value, key=field: value['schema'].__setitem__(key, 49)), rejected=True)
+    test('rejects changed schema ' + field, edit('inputs/s0-db-readback.json', lambda value, key=field: value['schema'].__setitem__(key, 1000000)), rejected=True)
+test('accepts a database that an older release may still write', edit('inputs/s0-db-readback.json', lambda value: value['schema'].__setitem__('minimumWriter', __PKT_PREVIOUS_SCHEMA__)))
+test('rejects a missing writer floor', edit('inputs/s0-db-readback.json', lambda value: value['schema'].pop('minimumWriter')), rejected=True)
 for value in [-1, '3', 3.5, True, None]:
     test('rejects malformed old historical gate count ' + repr(value), edit('inputs/s0-db-readback.json', lambda data, item=value: data['gate'].__setitem__('oldReservedCount', item)), rejected=True)
 test('rejects absent old historical gate count', edit('inputs/s0-db-readback.json', lambda value: value['gate'].pop('oldReservedCount')), rejected=True)

@@ -10,6 +10,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case timers
     case passwords
     case noMoreAsking
+    case doneActions
     case about
     case developer
 
@@ -21,6 +22,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
         case .timers: .timers
         case .passwords: .passwords
         case .noMoreAsking: .noMoreAsking
+        case .doneActions: .doneActions
         case .about: .about
         case .developer: .developer
         }
@@ -42,8 +44,11 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
 public final class HerWorkspace {
     let settings: SettingsStore
     let memory: MemoryStore
+    let skills: SkillsStore
     let quietHours: QuietHoursStore
     let timers: TimersStore
+    let doneActions: DoneActionsStore
+    let files: OwnerFilesStore
     let personal: PersonalStore
     let serverStatus: ServerStatusStore
     let developer: DeveloperStore
@@ -59,9 +64,12 @@ public final class HerWorkspace {
         server = api.http.currentCredentials?.origin.absoluteString
         settings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
         memory = MemoryStore(gateway: gateway)
+        skills = SkillsStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
-        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
+        doneActions = DoneActionsStore(gateway: gateway)
+        files = OwnerFilesStore(gateway: gateway, api: api)
+        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() })
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
     }
@@ -69,12 +77,20 @@ public final class HerWorkspace {
     public func load() async {
         async let settingsLoaded: Void = settings.load()
         async let memoryLoaded: Void = memory.load()
+        async let skillsLoaded: Void = skills.load()
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
         async let personalLoaded: Void = personal.load()
         async let developerLoaded: Void = developer.load()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
+    }
+
+    public func rereadSettings() async {
+        async let personalRead: Void = personal.load()
+        async let quietRead: Void = quietHours.load()
+        async let devicesRead: Void = settings.reread()
+        _ = await (personalRead, quietRead, devicesRead)
     }
 
     public func isAvailable(_ section: HerSection, actions: DeviceActionsModel?) -> Bool {
@@ -83,6 +99,7 @@ public final class HerWorkspace {
         case .approvals: actions != nil
         case .notifications: quietHours.hours != nil
         case .timers: timers.phase != .unsupported
+        case .doneActions: doneActions.phase != .unsupported
         case .passwords: vaultCount != .unsupported && Self.vaultBuilt
         case .developer: developer.confirmed
         }
@@ -99,7 +116,7 @@ public final class HerWorkspace {
     private func countVault() async -> HerVaultCount {
         do {
             return .items(try await api.vaultSnapshot().items.count)
-        } catch DeviceAPIError.server(let status, _, _, _) where status == 404 {
+        } catch DeviceAPIError.server(let status, _, _) where status == 404 {
             return .unsupported
         } catch {
             return .unknown
@@ -120,7 +137,8 @@ public struct HerSectionView: View {
     private let removedThisDevice: () -> Void
     private let unsentMessages: () -> Int?
     private let messageOpener: DeveloperMessageOpener?
-    @State private var path: [HerPage.Page] = []
+    private let memoryOpening: MemoryRootView.Opening?
+    @State private var path: [HerPage.Page]
 
     public init(
         section: HerSection,
@@ -130,8 +148,18 @@ public struct HerSectionView: View {
         openChat: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
-        messageOpener: DeveloperMessageOpener? = nil
+        messageOpener: DeveloperMessageOpener? = nil,
+        opensMemoryBatch: [String]? = nil,
+        opensModels: Bool = false,
+        opensSkill: String? = nil
     ) {
+        let opened: [HerPage.Page] =
+            if opensMemoryBatch != nil { [.memory] }
+            else if opensModels { [.model] }
+            else if let opensSkill { [.skills, .skill(opensSkill)] }
+            else { [] }
+        _path = State(initialValue: opened)
+        memoryOpening = opensMemoryBatch.map { .batch($0) }
         self.section = section
         self.workspace = workspace
         self.actions = actions
@@ -159,26 +187,30 @@ public struct HerSectionView: View {
         case .approvals:
             if let actions {
                 ApprovalsView(model: actions, openThread: { _ in openChat() }, close: openChat)
+                    .environment(\.heldFileStore, workspace.files)
             }
         case .personalization:
-            PersonalizationPage(personal: workspace.personal)
+            PersonalizationPage(personal: workspace.personal, skills: workspace.skills)
         case .notifications:
             NotificationsPage(store: workspace.quietHours, back: openChat)
         case .timers:
-            TimersPage(store: workspace.timers, back: openChat)
+            TimersPage(store: workspace.timers)
         case .passwords:
             #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
             VaultRootView(api: workspace.api, confirmKey: workspace.confirmKey, close: openChat)
             #endif
         case .noMoreAsking:
             HerAllowancesPage(memory: workspace.memory, back: openChat)
+        case .doneActions:
+            DoneActionsPage(store: workspace.doneActions, files: workspace.files)
         case .about:
             AboutPage(server: workspace.server, status: workspace.serverStatus, showsChangelog: true, back: openChat)
         case .developer:
             DeveloperPage(
                 store: workspace.developer,
                 showsStatus: true,
-                messageOpener: messageOpener)
+                messageOpener: messageOpener,
+                push: { path.append(.developerScreen($0)) })
         }
     }
 
@@ -186,35 +218,54 @@ public struct HerSectionView: View {
     private func destination(_ page: HerPage.Page) -> some View {
         switch page {
         case .name:
-            NamePage(store: workspace.personal) { path.removeLast() }
+            NamePage(store: workspace.personal) { path.leave(page) }
         case .model:
-            ModelPage(store: workspace.personal) { path.removeLast() }
+            ModelPage(store: workspace.personal)
+        case .refusedModels:
+            RefusedModelsPage(store: workspace.personal)
+        case .refusedModel(let ref):
+            RefusedModelPage(store: workspace.personal, modelRef: ref)
+        case .modelJobs:
+            ModelJobsPage(store: workspace.personal)
+        case .modelJob(let job):
+            ModelJobPage(store: workspace.personal, job: job)
         case .appearance:
             AppearancePage()
         case .bubbleColor:
             BubbleColorPage()
+        case .chatText:
+            ChatTextPage()
         case .memory:
             MemoryRootView(
                 store: workspace.memory,
+                opening: memoryOpening,
                 rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
+            SkillPages(store: workspace.skills, page: page, talk: talk) { path.leave(page) }
         case .timers:
-            TimersPage(store: workspace.timers) { path.removeLast() }
+            TimersPage(store: workspace.timers)
         case .notifications:
-            NotificationsPage(store: workspace.quietHours) { path.removeLast() }
+            NotificationsPage(store: workspace.quietHours) { path.leave(page) }
         case .timer(let id):
-            TimerDetailPage(store: workspace.timers, timerId: id) { path.removeLast() }
+            TimerDetailPage(store: workspace.timers, timerId: id) { path.leave(page) }
+        case .doneAction(let id):
+            DoneActionPage(store: workspace.doneActions, entryId: id)
+        case .doneActionBatch(let runId):
+            DoneActionBatchPage(store: workspace.doneActions, runId: runId)
+        case .doneActionFile(let id):
+            DoneActionFilePage(store: workspace.doneActions, files: workspace.files, entryId: id)
         case .device(let id):
-            DevicePage(store: workspace.settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.removeLast() }
+            DevicePage(store: workspace.settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.leave(page) }
         case .serverStatus:
-            ServerStatusPage(store: workspace.serverStatus, opensMemoryBackground: true) { path.removeLast() }
+            ServerStatusPage(store: workspace.serverStatus, opensMemoryBackground: true) { path.leave(page) }
         case .memoryBackground:
-            MemoryBackgroundPage(store: workspace.serverStatus) { path.removeLast() }
+            MemoryBackgroundPage(store: workspace.serverStatus) { path.leave(page) }
         case .changelog:
             ChangelogPage()
         case .developerScreen(let route):
-            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener)
+            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener) { path.append(.developerScreen($0)) }
         default:
             EmptyView()
         }

@@ -1,45 +1,75 @@
+import Charts
 import HimawariCore
 import HimawariDesign
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#endif
 
 struct HealthDetailView: View {
     let model: SensesModel
-    let back: () -> Void
-    @State private var confirming = false
-    @Environment(\.openURL) private var openURL
+    @State private var endIsVisible = false
     @Environment(\.scenePhase) private var scenePhase
 
     private let item = SenseItem.health
 
+    private struct ReadNeed: Equatable {
+        let active: Bool
+        let on: Bool
+    }
+
+    private struct EarlierNeed: Equatable {
+        let visible: Bool
+        let loaded: Int
+        let busy: Bool
+    }
+
     var body: some View {
-        SenseSheet(title: item.name, back: back) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.Senses.listGap) {
-                    switchCard
-                    if collecting, let missing = overview?.sleepMissingDays { missingSleep(missing) }
-                    if collecting || !(overview?.days.isEmpty ?? true) { knownSection }
-                    if let overview, collecting || !overview.uses.isEmpty { usedSection(overview.uses) }
-                    keepSection
-                    if model.canDelete { deleteLink }
+        GroupedPage(item.name) {
+            Section { switchRow }
+            if collecting {
+                Section {
+                    today
+                } header: {
+                    SenseListHeader(text: L.text("health.today"))
                 }
-                .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
+                earlier
             }
-            .scrollIndicators(.hidden)
-            .refreshable { await model.loadHealth() }
+            if let fallback = overview?.fallback, collecting || fallback.asOf != nil {
+                Section {
+                    NavigationLink {
+                        HealthFallbackPage(model: model)
+                    } label: {
+                        HealthRow(title: L.text("health.copy"), value: copyState(fallback))
+                    }
+                    .accessibilityIdentifier("health.copy")
+                } header: {
+                    SenseListHeader(text: L.text("health.whenUnreadable"))
+                }
+            }
+            if let overview, collecting || !overview.uses.isEmpty {
+                Section {
+                    used(overview.uses)
+                } header: {
+                    SenseListHeader(text: L.text("health.used"))
+                }
+            }
         }
-        .task(id: scenePhase == .active) {
+        .refreshable { await reload() }
+        .task(id: ReadNeed(active: scenePhase == .active, on: collecting)) {
             guard scenePhase == .active else { return }
+            await model.readHealthOnPhone()
             await model.keepHealthLoaded()
         }
-        .confirmationDialog(L.text("health.deleteTitle"), isPresented: $confirming, titleVisibility: .visible) {
-            Button(L.text("detail.delete"), role: .destructive) { Task { await model.deleteAll(item) } }
-            Button(L.text("detail.cancel"), role: .cancel) {}
-        } message: {
-            Text(L.text("health.deleteBody"))
+        .task(id: earlierNeed) {
+            guard earlierNeed.visible, !earlierNeed.busy else { return }
+            await model.readEarlierHealthOnPhone()
         }
+    }
+
+    private var earlierNeed: EarlierNeed {
+        EarlierNeed(visible: endIsVisible, loaded: reading?.days.count ?? 0, busy: model.healthOnPhone.busy)
+    }
+
+    private func reload() async {
+        if collecting { await model.readHealthOnPhone() } else { await model.loadHealth() }
     }
 
     private var collecting: Bool {
@@ -52,8 +82,12 @@ struct HealthDetailView: View {
         return nil
     }
 
-    private var switchCard: some View {
-        Toggle(isOn: Binding(get: { collecting }, set: { on in Task { await model.setSwitch(item, on: on) } })) {
+    private var reading: HealthPhoneReading? { model.healthOnPhone.reading }
+
+    private var switchRow: some View {
+        ServerSwitch(isOn: collecting) { on in
+            await model.setSwitch(item, on: on)
+        } label: {
             VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
                 Text(item.text("headline"))
                     .hmType(DesignTokens.TypeScale.body)
@@ -66,211 +100,277 @@ struct HealthDetailView: View {
             }
         }
         .disabled(model.working == item)
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-        .himawariCard(padding: EdgeInsets(top: 0, leading: DesignTokens.Size.cardPaddingX, bottom: 0, trailing: DesignTokens.Size.cardPaddingX))
     }
 
     private var caption: String? {
-        if model.state(item) == .serverPaused { return L.text("state.paused") }
-        guard collecting, let latest = overview?.latestDay else { return nil }
-        return L.format("health.latestRead", HealthText.day(latest))
+        guard collecting else { return nil }
+        if let problem = model.healthOnPhone.problem {
+            return L.text(problem == .locked ? "health.readLocked" : "health.readFailed")
+        }
+        return reading.map { L.format("health.readAt", HealthText.moment($0.readAt)) }
     }
 
-    private func missingSleep(_ days: Int) -> some View {
-        GroupedSection {
-            VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
-                Text(L.format("health.sleepMissing", days))
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                Text(L.text("health.sleepMissingDetail"))
+    @ViewBuilder
+    private var today: some View {
+        if let today = reading?.days.first {
+            if today.entries.isEmpty {
+                PerceptionDeletionStatusRow(text: L.text("health.nothingToday"))
+            }
+            ForEach(today.entries) { entry in
+                NavigationLink {
+                    HealthKindPage(model: model, kind: entry.kind)
+                } label: {
+                    HealthRow(title: HealthText.name(entry.kind), detail: HealthText.when(entry), value: HealthText.value(entry))
+                }
+                .accessibilityIdentifier("health.kind.\(entry.kind)")
+            }
+        } else if model.healthOnPhone.problem != nil {
+            PerceptionDeletionStatusRow(text: L.text("health.readAgain"))
+        } else {
+            loading
+        }
+    }
+
+    @ViewBuilder
+    private var earlier: some View {
+        if let reading {
+            let days = reading.days.dropFirst().filter { !$0.entries.isEmpty }
+            if !days.isEmpty || reading.hasEarlier {
+                Section {
+                    ForEach(days) { day in
+                        NavigationLink {
+                            HealthDayPage(day: day)
+                        } label: {
+                            HealthRow(title: HealthText.day(day.day), detail: HealthText.summary(day))
+                        }
+                        .accessibilityIdentifier("health.day")
+                    }
+                    if reading.hasEarlier {
+                        loading
+                            .onAppear { endIsVisible = true }
+                            .onDisappear { endIsVisible = false }
+                    }
+                } header: {
+                    SenseListHeader(text: L.text("health.before"))
+                }
+            }
+        }
+    }
+
+    private func copyState(_ fallback: HealthFallbackView) -> String {
+        guard let asOf = fallback.asOf.flatMap({ HealthText.moment($0) }) else { return L.text("health.copyNone") }
+        return L.format(collecting ? "health.copyAsOf" : "health.copyStopped", asOf)
+    }
+
+    @ViewBuilder
+    private func used(_ uses: [PerceptionUseView]) -> some View {
+        if uses.isEmpty {
+            PerceptionDeletionStatusRow(text: L.text("health.usedNone"))
+        }
+        ForEach(uses) { use in
+            if let open = model.roundOpener?(use) {
+                Button(action: open) { usedLabel(use) }
+                    .accessibilityIdentifier("health.used")
+            } else {
+                usedLabel(use)
+                    .accessibilityIdentifier("health.used")
+            }
+        }
+    }
+
+    private func usedLabel(_ use: PerceptionUseView) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
+            Text(use.words.map { L.format("health.usedQuote", $0) } ?? L.text("health.usedNoWords"))
+                .hmType(DesignTokens.TypeScale.body)
+                .foregroundStyle(use.words == nil ? Color.hmMuted : Color.hmText)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            if let at = HealthText.moment(use.usedAt) {
+                Text(at)
                     .hmType(DesignTokens.TypeScale.caption)
                     .foregroundStyle(Color.hmMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight, alignment: .leading)
-            RowSeparator()
-            Button(action: openSystemSettings) {
-                Text(L.text("health.openSettings"))
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight, alignment: .leading)
             }
         }
-    }
-
-    @ViewBuilder
-    private var knownSection: some View {
-        GroupedSection(Text(L.text("health.known"))) {
-            switch model.health {
-            case .failed:
-                note(L.text("detail.loadFailed"))
-            case let .loaded(overview) where overview.days.isEmpty:
-                note(L.text("detail.nothingYet"))
-            case let .loaded(overview):
-                ForEach(Array(overview.days.enumerated()), id: \.element.id) { index, day in
-                    if index > 0 { RowSeparator() }
-                    NavigationLink {
-                        HealthDayPage(day: day)
-                    } label: {
-                        SenseValueRow(title: HealthText.line(day), value: "", showsChevron: true)
-                    }
-                    .buttonStyle(.pressable)
-                }
-            case .loading, nil:
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight)
-            }
-        }
-    }
-
-    private func usedSection(_ uses: [PerceptionUseView]) -> some View {
-        GroupedSection(Text(L.text("health.used"))) {
-            if uses.isEmpty {
-                note(L.text("health.usedNone"))
-            } else {
-                ForEach(Array(uses.enumerated()), id: \.element.id) { index, use in
-                    if index > 0 { RowSeparator() }
-                    usedRow(use)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func usedRow(_ use: PerceptionUseView) -> some View {
-        if let open = model.roundOpener?(use) {
-            Button(action: open) { usedLabel(use, opens: true) }
-                .buttonStyle(.pressable)
-                .accessibilityIdentifier("health.used")
-        } else {
-            usedLabel(use, opens: false)
-                .accessibilityIdentifier("health.used")
-        }
-    }
-
-    private func usedLabel(_ use: PerceptionUseView, opens: Bool) -> some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
-            VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
-                Text(use.words.map { L.format("health.usedQuote", $0) } ?? L.text("health.usedNoWords"))
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(use.words == nil ? Color.hmMuted : Color.hmText)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                if let at = HealthText.moment(use.usedAt) {
-                    Text(at)
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if opens {
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                    .foregroundStyle(Color.hmMuted)
-            }
-        }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    private var keepSection: some View {
-        GroupedSection(Text(L.text("detail.keepSection"))) {
-            SenseValueRow(title: L.text("health.summaryRow"), value: L.text("intro.keepUntilDeleted"), showsChevron: false)
+    private var loading: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity)
+    }
+}
+
+struct HealthRow: View {
+    let title: String
+    var detail: String?
+    var value: String?
+
+    var body: some View {
+        LabeledContent {
+            if let value {
+                Text(value)
+                    .hmType(DesignTokens.TypeScale.secondary)
+                    .foregroundStyle(Color.hmMuted)
+                    .multilineTextAlignment(.trailing)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
+                Text(title)
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(Color.hmText)
+                if let detail {
+                    Text(detail)
+                        .hmType(DesignTokens.TypeScale.caption)
+                        .foregroundStyle(Color.hmMuted)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct HealthKindPage: View {
+    let model: SensesModel
+    let kind: String
+
+    private var days: [HealthDay] { model.healthOnPhone.reading?.days ?? [] }
+    private var latest: HealthEntry? { days.lazy.compactMap { $0.entry(kind) }.first }
+    private var week: HealthWeek { HealthWeek(kind: kind, days: days) }
+
+    var body: some View {
+        GroupedPage(HealthText.name(kind)) {
+            Section {
+                if let latest { headline(latest) }
+                if week.drawable {
+                    HealthWeekChart(week: week)
+                        .listRowSeparator(.hidden)
+                        .padding(.vertical, DesignTokens.Senses.actionGap)
+                }
+            } footer: {
+                if week.drawable {
+                    Text(week.unit.isEmpty ? L.text("health.week") : L.format("health.weekUnit", week.unit)).foregroundStyle(Color.hmMuted)
+                }
+            }
+            if !week.drawable {
+                Section {
+                    ForEach(week.bars.reversed().filter { $0.text != nil }) { bar in
+                        HealthRow(title: HealthText.day(bar.day), value: bar.text)
+                    }
+                } header: {
+                    SenseListHeader(text: L.text("health.week"))
+                }
+            }
         }
     }
 
-    private var deleteLink: some View {
-        Button(role: .destructive) { confirming = true } label: {
-            Text(L.text("health.deleteAll"))
-                .hmType(DesignTokens.TypeScale.body)
-                .foregroundStyle(Color.hmDanger)
-                .frame(minHeight: DesignTokens.Size.minTapTarget)
-                .padding(.horizontal, DesignTokens.Senses.footnotePaddingX)
+    private func headline(_ entry: HealthEntry) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
+            Text(HealthText.value(entry))
+                .hmType(DesignTokens.TypeScale.senseTitle)
+                .foregroundStyle(Color.hmText)
+            if let when = HealthText.when(entry) {
+                Text(when)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+            }
         }
-        .disabled(model.working == item)
+        .listRowSeparator(.hidden)
+        .accessibilityElement(children: .combine)
     }
+}
 
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .hmType(DesignTokens.TypeScale.secondary)
-            .foregroundStyle(Color.hmMuted)
-            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight, alignment: .leading)
-    }
+struct HealthWeekChart: View {
+    let week: HealthWeek
+    @ScaledMetric(relativeTo: .caption) private var height = DesignTokens.Size.barChartHeight
 
-    private func openSystemSettings() {
-        #if canImport(UIKit)
-        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-        #endif
+    var body: some View {
+        Chart(week.bars) { bar in
+            BarMark(x: .value("day", bar.day), y: .value("value", bar.value ?? 0))
+                .foregroundStyle(bar.day == week.bars.last?.day ? DesignTokens.Colors.chartMaterials.color : Color.hmSwitchOff)
+                .cornerRadius(DesignTokens.Size.barRadius)
+                .annotation(position: .top) {
+                    if let text = bar.text {
+                        Text(text)
+                            .hmType(DesignTokens.TypeScale.caption)
+                            .foregroundStyle(Color.hmMuted)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                    }
+                }
+                .accessibilityLabel(HealthText.day(bar.day))
+                .accessibilityValue(bar.text.map { "\($0) \(week.unit)" } ?? L.text("health.nothingRead"))
+        }
+        .chartXScale(domain: week.bars.map(\.day))
+        .chartYAxis(.hidden)
+        .chartXAxis {
+            AxisMarks { value in
+                AxisValueLabel {
+                    if let day = value.as(String.self) {
+                        Text(day == week.bars.last?.day ? L.text("health.todayShort") : HealthText.weekday(day))
+                            .hmType(DesignTokens.TypeScale.caption)
+                            .foregroundStyle(Color.hmMuted)
+                    }
+                }
+            }
+        }
+        .frame(height: max(height, DesignTokens.Size.barChartHeight))
+        .accessibilityIdentifier("health.week")
     }
 }
 
 struct HealthDayPage: View {
-    let day: HealthDayView
-    @Environment(\.dismiss) private var dismiss
+    let day: HealthDay
 
     var body: some View {
-        SenseSheet(title: HealthText.day(day.day), back: { dismiss() }) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.Senses.listGap) {
-                    if day.asleepMinutes != nil {
-                        GroupedSection(Text(L.text("health.sleep"))) {
-                            rows([
-                                (L.text("health.bedAt"), day.bedAt.flatMap(HealthText.time)),
-                                (L.text("health.wakeAt"), day.wakeAt.flatMap(HealthText.time)),
-                                (L.text("health.asleep"), day.asleepMinutes.map { SenseLines.duration(Double($0) * 60) }),
-                            ])
-                        }
-                    }
-                    if day.steps != nil || day.restingHeartRate != nil {
-                        GroupedSection(Text(L.text("health.activity"))) {
-                            rows([
-                                (L.text("health.steps"), day.steps.map { $0.formatted() }),
-                                (L.text("health.resting"), day.restingHeartRate.map { L.format("health.restingValue", $0.formatted()) }),
-                            ])
-                        }
-                    }
-                    if !day.workouts.isEmpty {
-                        GroupedSection(Text(L.text("health.workouts"))) {
-                            rows(day.workouts.map { workout in
-                                (workout.startAt.flatMap(HealthText.time) ?? L.text("health.workouts"), SenseLines.duration(workout.minutes * 60))
-                            })
-                        }
-                    }
+        GroupedPage(HealthText.day(day.day)) {
+            Section {
+                ForEach(day.entries) { entry in
+                    HealthRow(title: HealthText.name(entry.kind), value: HealthText.value(entry))
                 }
-                .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
             }
-            .scrollIndicators(.hidden)
-        }
-    }
-
-    @ViewBuilder
-    private func rows(_ pairs: [(String, String?)]) -> some View {
-        let shown = pairs.compactMap { title, value in value.map { (title, $0) } }
-        ForEach(Array(shown.enumerated()), id: \.offset) { index, pair in
-            if index > 0 { RowSeparator() }
-            SenseValueRow(title: pair.0, value: pair.1, showsChevron: false)
         }
     }
 }
 
-enum HealthText {
-    static func day(_ day: String) -> String {
-        guard let date = PerceptionTime.noon(day) else { return day }
-        return date.formatted(.dateTime.month().day().weekday())
+struct HealthFallbackPage: View {
+    let model: SensesModel
+    @State private var confirming = false
+    @Environment(\.dismiss) private var dismiss
+
+    private var fallback: HealthFallbackView? {
+        if case let .loaded(overview) = model.health { return overview.fallback }
+        return nil
     }
 
-    static func moment(_ value: String) -> String? {
-        PerceptionTime.parse(value).map { $0.formatted(.dateTime.month().day().hour().minute()) }
-    }
-
-    static func time(_ value: String) -> String? {
-        PerceptionTime.parse(value).map(SenseLines.time)
-    }
-
-    static func line(_ day: HealthDayView) -> String {
-        var parts = [Self.day(day.day)]
-        if let asleep = day.asleepMinutes { parts.append(L.format("health.lineSleep", SenseLines.duration(Double(asleep) * 60))) }
-        if let steps = day.steps { parts.append(L.format("health.lineSteps", steps.formatted())) }
-        return parts.joined(separator: " · ")
+    var body: some View {
+        GroupedPage(L.text("health.copy")) {
+            if let fallback {
+                Section {
+                    HealthRow(title: L.text("health.copyAsOfRow"), value: fallback.asOf.flatMap { HealthText.moment($0) } ?? L.text("health.copyNone"))
+                    HealthRow(title: L.text("health.copyKeep"), value: L.format("health.copyKeepDays", fallback.keptDays))
+                    HealthRow(title: L.text("health.copyWhat"), value: L.text("health.copyWhatValue"))
+                } footer: {
+                    if fallback.asOf == nil { Text(L.text("health.copyNote")).foregroundStyle(Color.hmMuted) }
+                }
+                if fallback.asOf != nil {
+                    Section {
+                        Button(L.text("health.copyDelete"), role: .destructive) { confirming = true }
+                            .foregroundStyle(Color.hmDanger)
+                            .disabled(model.working == .health)
+                            .accessibilityIdentifier("health.copyDelete")
+                    } footer: {
+                        Text(L.text("health.copyNote")).foregroundStyle(Color.hmMuted)
+                    }
+                }
+            }
+        }
+        .confirmationDialog(L.text("health.copyDeleteTitle"), isPresented: $confirming, titleVisibility: .visible) {
+            Button(L.text("detail.delete"), role: .destructive) { Task { if await model.deleteHealthFallback() { dismiss() } } }
+            Button(L.text("detail.cancel"), role: .cancel) {}
+        } message: {
+            Text(L.text("health.copyNote"))
+        }
     }
 }

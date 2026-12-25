@@ -3,15 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ApplicationPortError, type MemoryCaptureBacklogPort } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SqliteExecutionContext } from "../../packages/persistence-sqlite/src/sqlite-execution-context.ts";
 import { SqliteDurableOperations } from "../../packages/persistence-sqlite/src/sqlite-durable-operations.ts";
+import { SqliteExecutionContext } from "../../packages/persistence-sqlite/src/sqlite-execution-context.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-scope");
@@ -31,8 +27,7 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function prepare(timeoutMs?: number) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-transaction-scope-"));
   roots.push(stateRoot);
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -242,8 +237,7 @@ describe("[P3-5] transaction scope when SQLite rolls the transaction back by its
   it("refuses every later operation without running it, and refuses to commit", async () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-transaction-abort-"));
     roots.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

@@ -28,7 +28,7 @@ import { AGENT_ID, OWNER_ID, RUN_ID } from "../fixtures/sqlite-capability-invoca
 installBrowserToolHarness();
 
 const SITE = "https://unreachable-site.invalid/";
-const PUBLIC_ROOT = () => path.join(home, ".himawari/browser/public");
+const KEPT_PROFILE = () => path.join(home, ".himawari/browser/public-kept");
 
 function sessionOf(threadId: string): string {
   return createHash("sha256").update(threadId).digest("hex").slice(0, 32);
@@ -121,6 +121,7 @@ describe("browser tool in the owner's own computer", () => {
   it(
     "hands the screenshot to a model that can see images and only a note to one that cannot",
     async () => {
+      await openPublicly(call("call:shot-open", { action: "open", url: SITE }));
       const seen = await use(
         call("call:shot-image", { action: "screenshot" }, "model-with-images"),
       );
@@ -183,26 +184,31 @@ describe("browser tool in the owner's own computer", () => {
   });
 
   it(
-    "[ADR-0350] opens a site in the no-login public browser without asking the owner, lets it reach every public site, and keeps each task's browser apart",
+    "[ADR-0350] opens a site in the no-login public browser without asking the owner, lets it reach every public site, and keeps what it holds when the computer turns off",
     async () => {
       await externalContent.mark(createRunId(RUN_ID), "browser_page");
       const before = computer.calls.length;
+      const opened = () =>
+        computer.calls
+          .slice(before)
+          .filter(({ stdin }) => JSON.parse(new TextDecoder().decode(stdin)).action === "open");
       const first = await openPublicly(call("call:public-open", { action: "open", url: SITE }));
       const other = await openPublicly(
         inThread(call("call:public-other", { action: "open", url: SITE }), "thread-other-task"),
       );
       expect(await pendingCount()).toBe(0);
-      expect(computer.calls.length).toBe(before + 2);
-      expect(computer.calls.at(-2)?.allowedDomains).toEqual([ANY_PUBLIC_SITE]);
+      expect(opened().map(({ allowedDomains }) => allowedDomains)).toEqual([
+        [ANY_PUBLIC_SITE],
+        [ANY_PUBLIC_SITE],
+      ]);
       expect(first).toMatchObject({
         profile: "public",
         session: sessionOf("thread-capability-invocation"),
       });
       expect(other).toMatchObject({ profile: "public", session: sessionOf("thread-other-task") });
-      expect(existsSync(path.join(PUBLIC_ROOT(), first.session))).toBe(true);
-      expect(existsSync(path.join(PUBLIC_ROOT(), other.session))).toBe(true);
+      expect(existsSync(KEPT_PROFILE())).toBe(true);
       await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
-      expect(existsSync(PUBLIC_ROOT())).toBe(false);
+      expect(existsSync(KEPT_PROFILE())).toBe(true);
     },
     CALL_MS * 2,
   );
@@ -238,12 +244,15 @@ describe("browser tool in the owner's own computer", () => {
     expect(JSON.stringify(descriptor)).toContain("owner 是云端电脑里专给用户用的浏览器");
   });
 
-  it("[ADR-0350] tells the model the public browser opens every public site, asks only for steps the user did not ask for, and hands a captcha over instead of passing it", () => {
+  it("[ADR-0383] tells the model the public browser opens every public site, asks with one full card only before steps with consequences, and hands a captcha over instead of passing it", () => {
     const descriptor = browserToolDescriptors().find(({ name }) => name === "browser");
     const text = descriptor && "description" in descriptor ? descriptor.description : "";
     const whole = JSON.stringify(descriptor);
     expect(text).toContain("能打开所有公网网站");
-    expect(text).toContain("用户明说要做的直接做");
+    expect(text).toContain("没有后果的（搜索、翻页、选日期、关弹窗、播放）直接做");
+    expect(text).toContain("用户点一次同意，就把 entries 填好、按 ref 指的按钮提交，中间不再问");
+    expect(text).toContain("最后付款、单独注册账号、单独接受服务条款由用户自己做");
+    expect(text).toContain("一张表有好几格时用 fill 一次填完");
     expect(text).not.toContain("点按钮、输入、按键时系统会先请用户同意");
     expect(text).toContain("公开浏览器碰到验证码");
     expect(text).toContain("web_search");
@@ -258,5 +267,27 @@ describe("browser tool in the owner's own computer", () => {
     );
     expect(whole).toContain("hand_over 也可以填：要用户处理的那一块");
     expect(whole).toContain("用户手机上的画面会先放大到那里");
+  });
+
+  it("[I-261222-2kpb] tells the model the owner can watch and drive the browser on the phone, so it asks the owner to take over instead of saying the page is out of reach", () => {
+    const whole = JSON.stringify(browserToolDescriptors());
+    expect(whole).toContain("用户想自己看、自己点这个浏览器里的网页时");
+    expect(whole).toContain("用户能在手机上的 Himawari 里看到它的实时画面");
+    expect(whole).toContain("不要说用户看不到或点不了");
+    expect(whole).toContain("前面对话里你说过用户看不到、点不了的，以这里为准");
+    expect(whole).toContain("替用户操作时，不要请用户接手");
+  });
+
+  it("[I-261222-2kpb] tells the model the phone shows the browser even when a page would not open", () => {
+    const whole = JSON.stringify(browserToolDescriptors());
+    expect(whole).toContain("用户在手机上的 Himawari 里都能看到实时画面");
+    expect(whole).toContain("包括网页没打开、打开失败时，不要说用户在手机上看不到它");
+  });
+
+  it("[I-261224-aqrx] tells the model to hand over at once when a page asks for a person in the middle of an errand", () => {
+    const whole = JSON.stringify(browserToolDescriptors());
+    expect(whole).toMatch(/不要请用户接手。做到一半网页跳出人机验证.*是例外：当场就用 hand_over/u);
+    expect(whole).toContain("不要先在对话里问要不要接手");
+    expect(whole).toContain("前面的对话或摘要写着改用别的办法的，也以这里为准");
   });
 });

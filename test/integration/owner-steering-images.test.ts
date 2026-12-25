@@ -1,5 +1,11 @@
 import type { RuntimeSteerNote } from "@himawari-agent/application";
-import { createAgentId, createMessageId, createOwnerId, createRunId } from "@himawari-agent/domain";
+import {
+  createAgentId,
+  createMessageId,
+  createOwnerId,
+  createRunId,
+  createThreadId,
+} from "@himawari-agent/domain";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -69,22 +75,31 @@ async function steerWith(content: string, extra: Extra[]) {
   const steering = new ProductionOwnerSteering({
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
+    threads: { readCommittedMessagesByIds: async () => [] },
     payloads: fixture.adapters.payload,
     protector: fixture.protector,
+    skills: {
+      readNamedSkill: async ({ name }) =>
+        name === "expense-report" ? { text: "日期写成 2026/12/22。", files: [] } : undefined,
+    },
   });
   steering.subscribe(RUN_ID, (note) => {
     notes.push(note);
     return true;
   });
-  await steering.deliver(RUN_ID, [
-    {
-      runId: createRunId("run-folded"),
-      messageId: createMessageId("message-folded"),
-      contentRef: "payload-follow-up" as never,
-      dataClassification: "private" as const,
-      position: 1,
-    },
-  ]);
+  await steering.deliver({
+    threadId: createThreadId("thread-steering-images"),
+    runId: RUN_ID,
+    folded: [
+      {
+        runId: createRunId("run-folded"),
+        messageId: createMessageId("message-folded"),
+        contentRef: "payload-follow-up" as never,
+        dataClassification: "private" as const,
+        position: 1,
+      },
+    ],
+  });
   return notes;
 }
 
@@ -107,6 +122,17 @@ describe("owner follow-up sent while a run is in progress", () => {
     );
     expect(notes[0]?.images).toBeUndefined();
     expect(notes[0]?.modelContent).toContain('<file name="笔记.txt">\n会议纪要内容\n</file>');
+  });
+
+  it("[ADR-0368] attaches the skill the owner named in a follow-up", async () => {
+    const [named] = await steerWith(
+      '<skill name="expense-report" title="做报销表"/>\n再做一份上个月的',
+      [],
+    );
+    expect(named?.modelContent).toContain("日期写成 2026/12/22。\n</skill>\n\n再做一份上个月的");
+    const [gone] = await steerWith('<skill name="gone" title="旧技能"/>\n再做一份', []);
+    expect(gone?.modelContent).not.toContain("2026/12/22");
+    expect(gone?.modelContent).toContain("现在用不了");
   });
 
   it("does not hand over an image when the referenced payload is not an image", async () => {

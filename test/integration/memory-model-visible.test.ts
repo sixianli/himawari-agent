@@ -21,6 +21,7 @@ import {
   createRunId,
   createSessionId,
   createThreadId,
+  type ProductThread,
 } from "@himawari-agent/domain";
 import { ConfiguredPiModelBindingPort, PiAgentRuntimeAdapter } from "@himawari-agent/runtime-pi";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
@@ -158,14 +159,15 @@ async function formedRun(
     ...(runtimeHistory
       ? {
           threads: {
-            readContextSnapshot: async () =>
-              ({
-                thread: { id: THREAD_ID },
-                messages: [],
-                runStates: [],
-                runtimeHistory,
-                sourceWatermark: 0,
-              }) as unknown as ThreadContextSnapshot,
+            readContextSnapshot: async (): Promise<ThreadContextSnapshot> => ({
+              thread: { id: THREAD_ID } as ProductThread,
+              messages: [],
+              runStates: [],
+              runtimeHistory,
+              sourceWatermark: 0,
+              setAsides: [],
+              lateResults: [],
+            }),
           },
         }
       : {}),
@@ -198,7 +200,11 @@ async function formedRun(
   const projection = new ContextProjectionService({
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    threads: { readCommittedMessagesByIds: async () => [] },
+    threads: {
+      readCommittedMessagesByIds: async () => [],
+      readFoldedOwnerMessages: async () => [],
+      readRuntimeHistoryBefore: async () => undefined,
+    },
     checkpoints: { read: async () => undefined },
     payloads: adapters.payload,
     artifacts: adapters.runPayloadArtifacts,
@@ -544,7 +550,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     expect(projected.contentClassification).toBe("private");
   });
 
-  it("leaves out the saved runtime history when a failed turn is retried from the thread messages", async () => {
+  it("leaves out the refused runtime history when no earlier round is there to step back to", async () => {
     const first = createRunId("run-fallback-turn-1");
     const run = await formedRun(first, []);
     const reference = await run.projection.captureHistory({
@@ -571,7 +577,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     expect(normal.nativeHistory).toBeDefined();
     const retried = await next.projection.resolveProjection({
       ...next.request,
-      historyFallback: "thread_messages",
+      historyFallback: "previous_round",
     });
     expect(retried.nativeHistory).toBeUndefined();
     expect(JSON.stringify(retried)).not.toContain(HEALTH);

@@ -1,18 +1,16 @@
-# 第十二次变更的逐步执行入口
+# 逐步执行入口
 
-本目录是第十二次生产变更（`__PKT_LABEL__-__PKT_DATE_COMPACT__`）每一步的统一入口。它沿用前几次在生产上用过的逐步执行检查，只把路径、批准参数和步骤换成第十二次的流程。这次变更要做的事见包的 [README.md](../README.md)：把代码换到候选提交 `__PKT_COMMIT8__`，数据库结构版本（Schema，数据库表结构的编号）保持 56、没有迁移；`S7_CONFIG_APPLY` 把配置里的 `http.staticRoot`（网页静态文件目录）改到第十二次的版本目录，并把主模型窗口改成 1000000、输出长度改成 32768、六个预算额度都改成 1000000000000000；在服务停着时用能力升级命令把 `himawari.pi-coding`、`himawari.public-search`、`himawari.public-fetch` 三个能力都只换运行程序，更新到第十二次快照。工作目录 `/var/lib/himawari/workspace` 和它的授权 `directory:himawari-prod-workspace-20261015` 保持不变。
-
-目前包还没有冻结（没有冻结清单 `freeze-manifest.json`），本目录的代码存在不代表已经在生产上执行；整个包要等冻结后，由 Andy 按用户决定 G180 运行。按 G180 的快速模式（`DELIVERY_MODE=fast`，ADR 0073），第十二次不在 Hermes（用户的另一台 Linux 服务器）上跑 L2–L4 测试，也不做整包演练。
+本目录是生产变更 `__PKT_LABEL__-__PKT_DATE_COMPACT__` 每一步的统一入口：把代码换到提交 `__PKT_COMMIT8__`，由 `scripts/delivery-mode/make-packet.py` 从模板生成。工作目录 `/var/lib/himawari/workspace` 和它的授权 `directory:himawari-prod-workspace-20261015` 保持不变。包冻结（写出冻结清单 `freeze-manifest.json`）之后才能执行。
 
 导航：[用户入口](#用户入口) · [每步的检查](#每步的检查) · [S1 传输与安装](#s1-传输与安装) · [动作表](#动作表) · [包自带检查](#包自带检查)
 
 ## 用户入口
 
-整套自动流程由 Andy 在 Mac 的仓库根目录运行 `bash scripts/delivery-mode/deploy.sh <操作包目录>`，它依次运行下面各步，遇到第一个失败就停，并打印 `DEPLOY_STOPPED_AT <步骤名> exit=<退出码>`：
+整套自动流程由 `bash scripts/delivery-mode/deploy.sh <操作包目录>` 运行，它依次运行下面各步，遇到第一个失败就停，并打印 `DEPLOY_STOPPED_AT <步骤名> exit=<退出码>`：
 
-`S1_TRANSPORT` → `S1_INSTALL` → `S6_COMPUTER_CHECK` → `S1_COPY_CHECK` → `S2_STOP` → `S3_COPY51` → `S7_CONFIG_APPLY` → `S7_SWITCH_START`
+`S1_TRANSPORT` → `S1_INSTALL` → `S6_COMPUTER_CHECK` → `S1_COPY_CHECK` → `S7_HANDOVER`
 
-电脑检查在停服前做，旧版本照常服务；停服后只剩备份（`S3_COPY51`）、换配置和迁移（`S7_CONFIG_APPLY`）、切换启动并检查健康（`S7_SWITCH_START`）三步。原先停服后的服务环境读一次（S6_READ）、数据库状态（S7_DB_STATUS）和启动后读回（S8_READBACK）已删掉，前两步的读取并进 `S7_CONFIG_APPLY`；2026-12-12 删沙箱编程路线时，沙箱验收、签名、运行目录保护和能力升级（S6_ACCEPTANCE、S6_PUBLISH_MATERIALS、S6_FINALIZE_BINDINGS、S6_SIGN、S6_RUNTIME_PROTECTION、S7_CATALOG_UPGRADE）也一起删掉。
+前四步旧版本照常服务，`S7_HANDOVER` 让新版本先热身待命、再从旧版本手里接过来，全程不停服（[ADR 0351](../../../../docs/adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md)）。没有别的换版本的路：交接条件不满足就不上线，旧版本继续服务。
 
 需要单独运行一步时（例如某一步被拒绝后重试），在仓库根目录逐步运行，每次一个动作：
 
@@ -24,7 +22,7 @@ bash <操作包目录>/steps/run-user-step.sh <动作>
 
 每次运行在 `.ci-output/production/__PKT_DATE__-__PKT_LABEL__-change-execution-01/` 留下完整终端输出（`<动作>.<时间>.console.txt`）和回执（`<动作>.<时间>.json`，记录命令、退出码、本地冻结 SHA 和入口 SHA）。包装原样返回远端退出码；非零就停下，不运行下一步。
 
-[返回导航](#第十二次变更的逐步执行入口)
+[返回导航](#逐步执行入口)
 
 ## 每步的检查
 
@@ -34,11 +32,10 @@ S1 之后的动作都由 [run-step.py](run-step.py) 在服务器上以 root 执�
 - 运输目录 `/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__/packet` 的冻结清单 SHA 与参数相同，清单内每个文件字节不变，批准引用是 `round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed`。
 - 操作目录 `/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__` 里由 S1 发布的每个文件仍与冻结包一致。
 - S1 报告 `s1-result.json` 存在且 passed。
-- 除 `S1_COPY_CHECK`、`S2_STOP` 和 `S6_COMPUTER_CHECK` 外，服务必须是 inactive（systemd 报告的“未运行”状态）、MainPID 0（主进程号为 0，即没有主进程）。
 
-每次执行在证据根 `/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence` 独占写入 `step-<动作>-<时间>-started.json`、标准输出、标准错误和 `-result.json`。共用的文件检查函数在 [packet-common.py](packet-common.py)。维护类动作（`S3_COPY51`、`S7_CONFIG_APPLY`、`S9_SIDECAR_TIDY`、`S9_RAW_RESTORE51`）以生产账号 `himawari-prod` 运行 `maintenance/run-maintenance.mjs`。
+每次执行在证据根 `/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence` 独占写入 `step-<动作>-<时间>-started.json`、标准输出、标准错误和 `-result.json`。共用的文件检查函数在 [packet-common.py](packet-common.py)。
 
-[返回导航](#第十二次变更的逐步执行入口)
+[返回导航](#逐步执行入口)
 
 ## S1 传输与安装
 
@@ -51,39 +48,30 @@ S1 之后的动作都由 [run-step.py](run-step.py) 在服务器上以 root 执�
 - 写完后重新读回整个目录，确认与清单完全一致；
 - 在父目录留下 `transport-<时间>-started.json` 和 `-result.json`。失败时保留不完整目录供检查，不自动删除。
 
-`S1_INSTALL` 核对上传目录的冻结清单和 S1 脚本 SHA 后，运行 [S1 发布并安装](../install/S1-publish-and-install.py)。S1 把冻结包复制到运输目录，发布操作目录（包括本目录 `steps/`），建立证据根，并安装新版本到 `/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__`。第十一次的版本目录 `/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__` 保留用于回退。它不改当前配置、数据库或 unit，服务仍在运行。
+`S1_INSTALL` 核对上传目录的冻结清单和 S1 脚本 SHA 后，运行 [S1 发布并安装](../install/S1-publish-and-install.py)。S1 把冻结包复制到运输目录，发布操作目录（包括本目录 `steps/`），建立证据根，并安装新版本到 `/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__`。正在运行的版本目录 `__PKT_OLD_PREFIX__` 保留用于回退。它不改当前配置、数据库或 unit，服务仍在运行。
 
-第十二次的 S1 还没有在生产上执行过，包内也没有为第十二次准备“冻结后修订包”的工具。如果冻结并执行 S1 之后发现包要修改，先停下报告，由用户决定怎么处理，不套用其他次变更的修订工具。
-
-[返回导航](#第十二次变更的逐步执行入口)
+[返回导航](#逐步执行入口)
 
 ## 动作表
 
-表里的动作除 `S2_INSPECT` 和各个 `S9_*` 外都在 `deploy.sh` 里，顺序见[用户入口](#用户入口)；`S1_COPY_CHECK` 在停服前核对数据副本能被新版本读通，`S2_INSPECT` 和各个 `S9_*` 只在需要时单独运行。
+表里的动作都在 `deploy.sh` 里，顺序见[用户入口](#用户入口)。
 
 | 动作 | 效果 |
 | --- | --- |
 | `S1_TRANSPORT` | 传输整个冻结包到独占上传目录并读回。 |
 | `S1_INSTALL` | 发布运输目录、操作目录和证据根，安装新版本。 |
-| `S2_STOP` | 保存原配置、unit（systemd 系统服务定义文件）、快照和启动证明，停止第十一次部署的服务，确认没有残留的服务进程。 |
-| `S3_COPY51` | 以生产账号持锁原样复制 Schema 56 数据库和加密 Payload（加密保存的对话内容文件），作为唯一恢复点 `__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema56`；证据是 `s3-copy-before56.json` 和 `s3-copy-after56.json`。 |
+| `S1_COPY_CHECK` | 旧版本照常服务时，在数据库副本上跑这次的迁移，核对内容没变、新版本能打开，并核对正在服务的旧版本能继续用迁移后的库；没有迁移就跳过。见 [copy-check.mjs](../maintenance/copy-check.mjs)，结果是 `s1-copy-check.json`。 |
+| `S7_HANDOVER` | 新版本热身待命，再从旧版本手里接过数据库并开始服务，见 [S7-handover.py](../systemd/S7-handover.py)。配置由它调用 [run-maintenance.mjs](../maintenance/run-maintenance.mjs) 的 `S7_CONFIG_STAGE` 换好。退出码：0 换好了；11 没换，旧版本还在服务；12 新版本不健康，已交回旧版本；1 换到一半出错，由 `rollback.sh` 换回旧版本。 |
 | `S6_COMPUTER_CHECK` | 以 root 运行 [S6-computer-check.mjs](../acceptance/S6-computer-check.mjs)：经正在运行的每人一台电脑服务，用两台检查专用的电脑核对能跑命令、跑在 gVisor 里、文件在两次调用之间保留、两台电脑互相看不到文件、没给可访问网站时上不了网，再把新版本目录挂进电脑，用新版本的编程工具程序写读一个文件。合并前 `.github/workflows/user-computer.yml` 在真 Docker 和 gVisor 上跑同一个脚本。 |
-| `S7_CONFIG_APPLY` | 服务停着时：要求 `S3_COPY51` 已通过、当前配置等于原配置；先用新版本的维护程序读一次数据库（Schema 56、没有未结束的 Run，存为 `s7-preswitch-state.json`）和升级前的授权（`s7-preupgrade-authorization.json`），再在 `/etc/himawari/config.json.next`（权限 0600）写出只去掉了 `http.staticRoot` 的新配置，先用新版本的配置解析器检查（静态目录是新值、文件和解析结果里都没有 `budgets`），通过后改名替换，再读回核对；数据库不升级，换配置后再读一次，要求 Schema 56、历史表与换配置前完全一样（`s7-config-apply-after56.json`）。见 [S7 说明](../systemd/P9-switch-start-readback.md)。 |
-| `S7_SWITCH_START` | 核对 S6 和 `S7_CONFIG_APPLY` 的报告后，切换 unit 并启动；要求配置只比原配置改了 `S7_CONFIG_APPLY` 的那些字段，并去掉了旧配置里的 `capabilityDeployment`；新 unit 没有启动前准备步骤。 |
-| `S2_INSPECT` | 只检查服务和进程是否都已停止，不停服、不删锁。S9 恢复控制文件前会自动调用。 |
-| `S9_SIDECAR_TIDY` | 仅在需要回退且数据库旁边留有 `-wal`/`-shm`（SQLite 的预写日志和共享内存文件）时，在 S9 回滚前以生产账号整理这两个附属文件；不删文件、不改数据，见 [附属文件整理](../maintenance/S9-rollback.md#附属文件整理)。 |
-| `S9_RAW_RESTORE51` | 仅在 Andy 具体批准后：先把当前数据（Schema 56）另存一份，再放回 S3 原样数据，见 [S9 恢复](../maintenance/S9-rollback.md)。 |
-| `S9_RAW_CONTROL51` | 仅在数据库恢复成功后：恢复第十一次部署的配置、unit、快照和启动证明，删除 `S7_CONFIG_APPLY` 或准备脚本中断时留下的 `.next` 临时文件；工作目录和授权不动。 |
-| `S9_TRANSPORT_PREFLIGHT`、`S9_TRANSPORT_APPLY` | 部署成功后清理临时传输材料，先预检再执行。 |
 
-不在表里的动作（例如第六次的 `S3_COPY50`、`S7_MIGRATE51`、`S9_RAW_RESTORE50`、`S9_RAW_CONTROL50`，以及更早几次的 `S5_*`、`S4_*`）都会被拒绝，错误码 `__PKT_LABEL_UPPER___STEP_ACTION_INVALID`（维护类动作在 `run-maintenance.mjs` 里被拒绝时打印 `__PKT_LABEL_UPPER___MAINTENANCE_ARGUMENT_INVALID`）。
+不在表里的动作都会被拒绝，错误码 `__PKT_LABEL_UPPER___STEP_ACTION_INVALID`。
 
-[返回导航](#第十二次变更的逐步执行入口)
+[返回导航](#逐步执行入口)
 
 ## 包自带检查
 
 [verify-steps.py](verify-steps.py) 是一个固定样例检查，不是整包演练。它要求在主机名为 `__PKT_BUILDER_HOSTNAME__` 的 Hermes 上用普通账号运行，参数是 10 字节的私有临时目录。它用一个假的 `ssh` 程序记录命令和标准输入，不连网络，检查：动作映射、拒绝未批准动作、退出码保留、远端 SHA 检查内容、S1 传输流内容，以及接收端对改字节、多成员、缺成员、重复成员、路径越界、错误冻结 SHA、目标已存在、父目录权限不安全的拒绝；还检查本地冻结核对只忽略包根目录下的 `run-logs/`，其他位置的 `run-logs/` 或多出的文件仍被拒绝；依赖缓存一组：存入缓存、从缓存补上声明的成员并照旧整体核对、没声明或没冻结的缺成员被拒绝、改过或是符号链接的缓存条目被删掉并失败、权限不对或是目录的条目被下次整包传输替换、超上限时修剪、缓存目录不安全或建不起来时整包传输照常、接收端核对缓存指令、本地一侧读包参数里的 `MATERIAL_CACHE_JSON` 并把命中的成员留在流外。
 
-这个检查不运行任何一个生产步骤，所以 `S7_CONFIG_APPLY` 和能力升级，第一次完整运行就在生产上。
+这个检查不运行任何一个生产步骤。整套流程在 `.github/workflows/deploy-rehearsal.yml` 里用真 systemd、真数据库从旧版本换到新版本演练。
 
-[返回导航](#第十二次变更的逐步执行入口)
+[返回导航](#逐步执行入口)

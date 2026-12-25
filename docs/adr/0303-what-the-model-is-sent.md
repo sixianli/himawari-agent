@@ -41,7 +41,7 @@ KV 缓存指模型服务方对重复出现的请求开头做的缓存：开头�
 
 ### 系统提示以 Himawari 的身份开头
 
-- 每轮系统提示最前面是产品代码固定的身份说明（`apps/agent-service/src/production-run-policy.ts`），之后才是配置里的系统指令，不用 Pi 默认的“编程助手”开头。Pi 适配层用 `systemPromptOverride` 传入，自己带上工具简介和用法。
+- 每轮系统提示最前面是产品代码固定的身份说明（`apps/agent-service/src/production-run-policy.ts`），之后是提示词目录包里的固定段（原来配置里的系统指令已按 [ADR 0321](0321-prompt-changes-reach-the-main-thread-and-get-evaluated.md) 第 5 条搬进目录包），不用 Pi 默认的“编程助手”开头。Pi 适配层用 `systemPromptOverride` 传入，自己带上工具简介和用法。
 - 身份说明里不写主人的名字，统一称“主人”；名字来自记忆。
 
 <a id="append-only"></a>
@@ -49,7 +49,7 @@ KV 缓存指模型服务方对重复出现的请求开头做的缓存：开头�
 ### 只追加，会变的放最后
 
 - 已发给模型的内容不得改动、重排、删除，只能在末尾追加。原生历史存实际发出去的那条用户消息，资料块照留。
-- 系统提示和工具定义里没有会变的值。本轮时间、记忆、工作目录、可用命令等全部放在最后一条用户消息的 `<himawari-context>` 里；运行环境说明（`runtime-environment` 块）只在压缩后第一次或内容变了时发。
+- 系统提示和工具定义里没有会变的值。本轮时间、记忆、工作目录、可用命令等全部放在最后一条用户消息的 `<himawari-context>` 里；运行环境说明（`runtime-environment` 块）在对话第一轮和压缩后第一次整份发，之后只发有变化的小节（ADR 0387 决定 5）。
 - 告诉模型新情况用追加消息，例如工具循环停止时追加一条固定的 `himawari.tool-loop.stopped` 消息。
 - 阻断检查 `npm run check:prompt-prefix` 用真实 Pi 适配器和真实出口遮盖跑多轮对话，核对每轮请求的开头不变。生产上后续轮次缓存命中率低于 50% 时写日志 `cache.follow_up_low_hit`。
 

@@ -16,10 +16,12 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     case listeningStarted
     case listeningStopped
     case copied
+    case textSizeStep
+    case textSizeStandard
 
     public var source: HapticSource {
         switch self {
-        case .messageSent, .sheetSettled, .messageLifted, .stopPressed, .faceIDSucceeded, .faceIDFailed, .pairingSucceeded, .copied:
+        case .messageSent, .sheetSettled, .messageLifted, .stopPressed, .faceIDSucceeded, .faceIDFailed, .pairingSucceeded, .copied, .textSizeStep, .textSizeStandard:
             .owner
         case .approvalNeeded, .approvalNeededWeighty, .longTaskFinished, .taskFailed, .heardName, .listeningStarted, .listeningStopped:
             .himawari
@@ -29,7 +31,8 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     public var pattern: HapticPattern {
         switch self {
         case .messageSent, .listeningStopped: .impactLight
-        case .listeningStarted, .messageLifted: .impactMedium
+        case .listeningStarted, .messageLifted, .textSizeStandard: .impactMedium
+        case .textSizeStep: .selection
         case .sheetSettled, .heardName: .impactSoft
         case .stopPressed: .impactRigid
         case .faceIDSucceeded, .longTaskFinished, .copied: .success
@@ -60,6 +63,7 @@ public enum HapticSource: Sendable {
 }
 
 public enum HapticPattern: String, Sendable {
+    case selection
     case impactLight
     case impactMedium
     case impactSoft

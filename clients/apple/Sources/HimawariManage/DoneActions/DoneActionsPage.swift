@@ -9,7 +9,7 @@ struct DoneActionsPage: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        SettingsPage(title: M.doneActionsTitle, iconRows: false) {
+        SettingsPage(title: M.doneActionsTitle) {
             ForEach(store.groups(now: now())) { group in
                 SettingsGroup(label: group.entries.first.map { SystemDate.day($0.createdAt, now: now()) }) {
                     ForEach(group.rows) { item in
@@ -62,9 +62,9 @@ struct DoneActionsPage: View {
                 .hmType(SL.rowValue)
                 .foregroundStyle(Color.hmText)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(M.doneActionTime(entry.createdAt) + " · " + M.doneActionState(entry))
+            Text(M.doneActionTime(entry.createdAt) + (M.doneActionListStatus(entry).map { " · " + $0 } ?? ""))
                 .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(DoneActionTone.color(entry))
+                .foregroundStyle(Color.hmMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -108,16 +108,6 @@ struct DoneActionsPage: View {
             .accessibilityIdentifier("done-actions-hold")
         } header: {
             Text(M.doneActionsHoldGroup).foregroundStyle(Color.hmMuted)
-        }
-    }
-}
-
-enum DoneActionTone {
-    static func color(_ entry: DoneAction) -> Color {
-        switch entry.undo {
-        case .available, .attempt, .withdrawable: Color.hmLink
-        case .changed, .gone, .failed: Color.hmDanger
-        default: Color.hmMuted
         }
     }
 }

@@ -156,14 +156,6 @@ function optionalInstant(value: unknown, name: string): string | null {
   return value === null || value === undefined ? null : instant(value, name);
 }
 
-function isAfter(value: string, boundary: string): boolean {
-  const parsedValue = Date.parse(value);
-  const parsedBoundary = Date.parse(boundary);
-  return (
-    Number.isFinite(parsedValue) && Number.isFinite(parsedBoundary) && parsedValue > parsedBoundary
-  );
-}
-
 function classification(value: unknown, name: string): StoredClassification {
   const result = text(value, name, 16);
   if (!isDataClassification(result))
@@ -318,6 +310,7 @@ function parseSettlement(input: Record<string, unknown>): ModelInvocationIdentit
   return {
     ...parseTransition(input),
     actualCostMicros: safeInteger(input["actualCostMicros"], "actualCostMicros"),
+    pricing: pricing(input["pricing"], "pricing"),
   };
 }
 
@@ -360,6 +353,15 @@ function budgetOperationKey(invocationId: string): string {
   return `model-invocation:${invocationId}`;
 }
 
+function rowPricing(row: IdentityRow): ModelInvocationPricing {
+  return Object.freeze({
+    input: row.pricingInput,
+    output: row.pricingOutput,
+    cacheRead: row.pricingCacheRead,
+    cacheWrite: row.pricingCacheWrite,
+  });
+}
+
 function samePricing(left: IdentityRow, right: ModelInvocationPricing): boolean {
   return (
     left.pricingInput === right.input &&
@@ -393,8 +395,9 @@ function sameFrozenSemantics(row: IdentityRow, input: ParsedBeginInput): boolean
     sameClassification(row.dataClassification, input.dataClassification) &&
     row.source === input.source &&
     row.ordinal === input.ordinal &&
-    samePricing(row, input.pricing) &&
-    row.pricingFingerprint === pricingFingerprint(input.pricing) &&
+    (row.status === "settled" ||
+      (samePricing(row, input.pricing) &&
+        row.pricingFingerprint === pricingFingerprint(input.pricing))) &&
     row.estimatedCostMicros === input.estimatedCostMicros &&
     row.budgetAccountId === `${input.budgetAccount}:${input.runId}`
   );
@@ -470,7 +473,7 @@ export class SqliteModelInvocationOperations {
     input: ParsedBeginInput,
   ): ModelInvocationIdentityBeginResult {
     this.assertBeginScope(scope, input);
-    this.assertHeldExecutionLease(scope, input.runId, input.executionLease, input.reservedAt);
+    this.assertHeldExecutionLease(scope, input.runId, input.executionLease);
     const latest = this.readLatest(scope, input.runId, input.logicalSlot);
     if (latest && !sameFrozenSemantics(latest, input)) {
       return {
@@ -593,7 +596,7 @@ export class SqliteModelInvocationOperations {
     scope: SqliteModelBudgetScope,
     input: ModelInvocationIdentityStartedInput,
   ): ModelInvocationIdentity {
-    this.assertHeldExecutionLease(scope, input.runId, input.executionLease, input.at);
+    this.assertHeldExecutionLease(scope, input.runId, input.executionLease);
     const row = this.requireRow(scope, input.runId, input.invocationId, input.budgetOperationKey);
     this.assertExecutionLease(row, input.executionLease);
     if (row.status === "started") return this.toIdentity(row);
@@ -634,7 +637,7 @@ export class SqliteModelInvocationOperations {
     scope: SqliteModelBudgetScope,
     input: ModelInvocationIdentityTransitionInput,
   ): ModelInvocationIdentity {
-    this.assertCurrentAuthority(scope, input.at);
+    this.assertCurrentAuthority(scope);
     const row = this.requireRow(scope, input.runId, input.invocationId, input.budgetOperationKey);
     this.assertExecutionLease(row, input.executionLease);
     if (row.status === "released") return this.toIdentity(row);
@@ -671,7 +674,7 @@ export class SqliteModelInvocationOperations {
     scope: SqliteModelBudgetScope,
     input: ModelInvocationIdentitySettlementInput,
   ): ModelInvocationIdentity {
-    this.assertCurrentAuthority(scope, input.at);
+    this.assertCurrentAuthority(scope);
     const row = this.requireRow(scope, input.runId, input.invocationId, input.budgetOperationKey);
     this.assertExecutionLease(row, input.executionLease);
     if (row.status !== "started" && row.status !== "unknown" && row.status !== "settled") {
@@ -687,13 +690,20 @@ export class SqliteModelInvocationOperations {
     this.database
       .prepare(
         `UPDATE model_invocation_identities
-         SET status = 'settled', actual_cost_micros = ?, settled_at = ?, reason_code = NULL
+         SET status = 'settled', actual_cost_micros = ?, settled_at = ?, reason_code = NULL,
+             pricing_input = ?, pricing_output = ?, pricing_cache_read = ?,
+             pricing_cache_write = ?, pricing_fingerprint = ?
          WHERE owner_id = ? AND agent_id = ? AND run_id = ? AND invocation_id = ?
            AND status IN ('started', 'unknown')`,
       )
       .run(
         input.actualCostMicros,
         input.at,
+        input.pricing.input,
+        input.pricing.output,
+        input.pricing.cacheRead,
+        input.pricing.cacheWrite,
+        pricingFingerprint(input.pricing),
         scope.ownerId,
         scope.agentId,
         input.runId,
@@ -716,14 +726,18 @@ export class SqliteModelInvocationOperations {
     scope: SqliteModelBudgetScope,
     input: ModelInvocationIdentityRejectedInput,
   ): ModelInvocationIdentity {
-    this.assertCurrentAuthority(scope, input.at);
+    this.assertCurrentAuthority(scope);
     const row = this.requireRow(scope, input.runId, input.invocationId, input.budgetOperationKey);
     this.assertExecutionLease(row, input.executionLease);
     if (row.status === "settled" && this.rejected(scope, row)) return this.toIdentity(row);
     if (row.status !== "started") {
       return this.fail("PORT_CONFLICT", "Only a started model invocation can be rejected");
     }
-    const settled = this.settleWithinTransaction(scope, { ...input, actualCostMicros: 0 });
+    const settled = this.settleWithinTransaction(scope, {
+      ...input,
+      actualCostMicros: 0,
+      pricing: rowPricing(row),
+    });
     this.database
       .prepare(
         `INSERT INTO model_invocation_rejections (
@@ -761,7 +775,7 @@ export class SqliteModelInvocationOperations {
     scope: SqliteModelBudgetScope,
     input: ModelInvocationIdentityUnknownInput,
   ): ModelInvocationIdentity {
-    this.assertCurrentAuthority(scope, input.at);
+    this.assertCurrentAuthority(scope);
     const row = this.requireRow(scope, input.runId, input.invocationId, input.budgetOperationKey);
     this.assertExecutionLease(row, input.executionLease);
     if (row.status === "unknown") {
@@ -815,7 +829,7 @@ export class SqliteModelInvocationOperations {
         "PORT_INVALID_OPERATION",
         "Orphaned model invocation takeover requires an active SQLite transaction",
       );
-    this.assertCurrentAuthority(scope, at);
+    this.assertCurrentAuthority(scope);
     const rows = this.database
       .prepare(
         `SELECT * FROM model_invocation_identities
@@ -890,7 +904,6 @@ export class SqliteModelInvocationOperations {
     scope: SqliteModelBudgetScope,
     runId: ModelInvocationIdentity["runId"],
     claim: RunExecutionLeaseClaim,
-    at: string,
   ): void {
     const guard = new SqliteRunDispatchOperations(
       this.database,
@@ -907,7 +920,6 @@ export class SqliteModelInvocationOperations {
       runId,
       expectedLeaseRevision: claim.expectedLeaseRevision,
       executionLeaseId: claim.executionLeaseId,
-      at,
     });
     const run = this.database
       .prepare("SELECT status FROM runs WHERE id = ? AND owner_id = ? AND agent_id = ?")
@@ -917,11 +929,11 @@ export class SqliteModelInvocationOperations {
     }
   }
 
-  private assertCurrentAuthority(scope: SqliteModelBudgetScope, at: string): void {
+  private assertCurrentAuthority(scope: SqliteModelBudgetScope): void {
     const value = this.database
       .prepare(
         `SELECT l.deployment_id AS deploymentId, l.authority_epoch AS authorityEpoch,
-          l.fencing_token AS fencingToken, l.expires_at AS expiresAt, l.released_at AS releasedAt,
+          l.fencing_token AS fencingToken, l.released_at AS releasedAt,
           d.status, d.authority_epoch AS deploymentEpoch,
           d.fencing_token AS deploymentToken
          FROM authority_leases l
@@ -939,12 +951,10 @@ export class SqliteModelInvocationOperations {
     const fencingToken = safeInteger(row["fencingToken"], "fencingToken", 1);
     const deploymentEpoch = safeInteger(row["deploymentEpoch"], "deploymentEpoch", 1);
     const deploymentToken = safeInteger(row["deploymentToken"], "deploymentToken", 1);
-    const expiresAt = instant(row["expiresAt"], "expiresAt");
     const releasedAt = row["releasedAt"];
     if (
       row["status"] !== "active" ||
       releasedAt !== null ||
-      !isAfter(expiresAt, at) ||
       deploymentId !== scope.authority.deploymentId ||
       authorityEpoch !== scope.authority.authorityEpoch ||
       authorityEpoch !== deploymentEpoch ||
@@ -952,7 +962,7 @@ export class SqliteModelInvocationOperations {
       fencingToken !== scope.authorityLease.fencingToken ||
       deploymentToken !== scope.authority.fencingToken
     ) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Current product authority is stale or expired");
+      this.fail("PORT_NOT_AUTHORITATIVE", "Current product authority is stale");
     }
   }
 

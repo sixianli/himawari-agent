@@ -201,6 +201,7 @@ function query(type: GatewayV2Query["type"], messageId: string, payload: unknown
 async function fixture(
   options: {
     readonly bodyPreview?: string;
+    readonly approvalChatApp?: (runId: string) => Promise<string | null>;
     readonly approvalOrigin?: (
       threadId: string,
     ) => Promise<{ readonly threadId: string; readonly threadTitle: string | null } | null>;
@@ -327,6 +328,7 @@ async function fixture(
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     ...(options.approvalOrigin ? { approvalOrigin: options.approvalOrigin } : {}),
+    ...(options.approvalChatApp ? { approvalChatApp: options.approvalChatApp } : {}),
   });
   return {
     clock,
@@ -437,6 +439,13 @@ describe("S4 Task 11 governance Control Center boundary", () => {
         bodyPreview: approvalBodyPreview("rm -rf build\ncd ..\u001b[0m\u0000", 300),
         askedBecause: { kind: "no_rule_allows" },
         origin: { threadId: "thread-1", threadTitle: "周五去大阪" },
+        card: {
+          rows: [{ label: "发到", value: "example-pages.com" }],
+          warnings: [],
+          fields: [],
+          confirm: "发布",
+          decline: "先不发",
+        },
       },
     } as typeof setup.approval);
     const shown = await setup.reads.query(
@@ -449,6 +458,13 @@ describe("S4 Task 11 governance Control Center boundary", () => {
           bodyPreview: "rm -rf build\ncd ..\uFFFD[0m\uFFFD",
           askedBecause: { kind: "no_rule_allows", ruleId: null, ruleText: null },
           origin: { threadId: "thread-1", threadTitle: "周五去大阪" },
+          card: {
+            rows: [{ label: "发到", value: "example-pages.com" }],
+            warnings: [],
+            fields: [],
+            confirm: "发布",
+            decline: "先不发",
+          },
         },
       },
     });
@@ -464,6 +480,7 @@ describe("S4 Task 11 governance Control Center boundary", () => {
         threadId === "thread-governance-ui"
           ? { threadId: "main", threadTitle: "和她的对话", task: "找牙医", subthread: "查价格" }
           : null,
+      approvalChatApp: async (runId) => (runId === RUN_ID ? "LINE" : null),
     });
     const frozen = { threadId: "thread-governance-ui", threadTitle: "查航班" };
     const create = async (id: string, threadId: string) => {
@@ -496,6 +513,7 @@ describe("S4 Task 11 governance Control Center boundary", () => {
             threadTitle: "和她的对话",
             task: "找牙医",
             subthread: "查价格",
+            chatApp: "LINE",
           },
         },
       },

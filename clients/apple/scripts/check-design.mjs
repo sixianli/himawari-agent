@@ -30,6 +30,15 @@ export const TEXT_CONTRAST = {
   minimum: 4.5,
   foregrounds: ["text", "muted", "danger", "success"],
   backgrounds: ["bg", "surface"],
+  systemBackgrounds: {
+    light: { systemGroupedBackground: "#f2f2f7", secondarySystemGroupedBackground: "#ffffff" },
+    dark: {
+      systemGroupedBackground: "#000000",
+      secondarySystemGroupedBackground: "#1c1c1e",
+      systemGroupedBackgroundInSheet: "#1c1c1e",
+      secondarySystemGroupedBackgroundInSheet: "#2c2c2e",
+    },
+  },
   pairs: [
     ["onText", "text"],
     ["text", "diffAddedWord"],
@@ -38,6 +47,13 @@ export const TEXT_CONTRAST = {
     ["danger", "diffRemovedLine"],
   ],
 };
+
+const BUTTON_STYLE_FILE = "Sources/HimawariDesign/ProminentButton.swift";
+export const DISABLED_BUTTON_FILL = {
+  light: "rgba(120, 120, 128, 0.16)",
+  dark: "rgba(120, 120, 128, 0.32)",
+};
+export const DISABLED_LABEL_OPACITY = 0.76;
 
 const WEB_RULES = [
   {
@@ -114,6 +130,10 @@ const RULES = [
     pattern: /\b(?:foregroundStyle|foregroundColor)\(\s*\.(?:secondary|tertiary|quaternary)\b/u,
   },
   {
+    code: "chart-height-ignores-text-size",
+    pattern: /\.frame\(height:\s*(?:DesignTokens\.Size|DeveloperLayout)\.\w*[cC]hartHeight\b/u,
+  },
+  {
     code: "system-secondary-description",
     pattern: /\bdescription:\s*Text\((?!.*\.foregroundStyle\()/u,
   },
@@ -122,8 +142,12 @@ const RULES = [
     pattern: /\bSection\((?!\s*(?:\)|\w+:))/u,
   },
   {
-    code: "chart-height-ignores-text-size",
-    pattern: /\.frame\(height:\s*DesignTokens\.Size\.\w*[cC]hartHeight\b/u,
+    code: "pill-height-ignores-text-size",
+    pattern: /\.frame\([^)]*\bheight:\s*DesignTokens\.[\w.]*PillHeight\b/u,
+  },
+  {
+    code: "menu-row-opens-only-on-its-words",
+    pattern: /(?<![.\w])Menu\((?!\s*\))/u,
   },
   {
     code: "fixed-font",
@@ -132,6 +156,10 @@ const RULES = [
   {
     code: "screen-height-lock",
     pattern: /\.containerRelativeFrame\(\s*(?:\.vertical|\[[^\]]*\.vertical)/u,
+  },
+  {
+    code: "blind-pop",
+    pattern: /\bpath\.(?:removeLast|popLast)\(/u,
   },
   {
     code: "number-literal",
@@ -246,7 +274,7 @@ export const FONT_DIRECTORIES = ["Sources", "App"];
 const CUSTOM_FONT =
   /(?:Font)?\.custom\([^)]*\b(?:size|fixedSize):|\b(?:UIFont|NSFont)\(\s*name:|\bCTFontCreateWithName\b/u;
 const SERIF_FONT = /design:\s*\.serif\b|\.withDesign\(\s*\.serif\s*\)/u;
-export const SERIF_ALLOWED = ["Sources/HimawariChat/AnswerFont.swift"];
+export const SERIF_ALLOWED = ["Sources/HimawariDesign/ChatFont.swift"];
 
 const PRONOUN_DIRECTORIES = ["Sources", "App"];
 const PRONOUN_FILE = /\.(?:swift|strings|plist)$/u;
@@ -379,6 +407,261 @@ export function findDrillInViolations(source, file) {
   return violations;
 }
 
+export const PAGE_SKELETON_DIRECTORIES = [
+  "Sources/HimawariManage",
+  "Sources/HimawariSenses",
+  "Sources/HimawariChat",
+];
+const CHAT_PAGE_FILE = /(?:Pages?|TasksView|BackgroundWorkView|ProcessRowView)\.swift$/u;
+const OWN_PAGE_LAYOUT =
+  /\bList\s*(?:\([^)]*\)\s*)?\{|\bForm\s*\{|\bScrollView\s*(?:\(\s*(?!\.horizontal\s*[,)])[^)]*\)\s*)?\{|\.listStyle\(|\bhimawariCard\b|\bGroupedSection\b|\.hmRaised\(|\bdefaultMinListRowHeight\b|\browMinHeight\b|\bhimawariScreenBackground\b/u;
+
+export function findPageSkeletonViolations(source, file) {
+  if (file.includes("HimawariChat/") && !CHAT_PAGE_FILE.test(file)) return [];
+  const violations = [];
+  source.split("\n").forEach((line, index) => {
+    if (OWN_PAGE_LAYOUT.test(line))
+      violations.push({ file, line: index + 1, code: "page-skeleton", text: line.trim() });
+  });
+  return violations;
+}
+
+const SWALLOWED_FAILURE = /\btry\?\s+await\b/u;
+const CLOSES_THE_PAGE = /^\s*(?:close|back|done|dismiss|deleted)\(\)/u;
+
+export function findSwallowedFailures(source, file) {
+  const lines = source.split("\n");
+  return lines.flatMap((line, index) =>
+    SWALLOWED_FAILURE.test(line) && CLOSES_THE_PAGE.test(lines[index + 1] ?? "")
+      ? [{ file, line: index + 1, code: "closes-on-failure", text: line.trim() }]
+      : [],
+  );
+}
+
+export const MAIN_THREAD_DIRECTORIES = [
+  "Sources/HimawariChat",
+  "Sources/HimawariShell",
+  "Sources/HimawariManage",
+  "Sources/HimawariSenses",
+  "Sources/HimawariDesign",
+];
+const READS_A_WHOLE_FILE =
+  /\bData\(contentsOf:|\.jpegData\(|\.pngData\(|\bImageDownsampling\.jpeg\(|\bapplicationSupport\(\)\.keep\(|\bData\(base64Encoded:/u;
+const LEAVES_THE_MAIN_THREAD = /@concurrent\b|\bTask\.detached\b/u;
+
+export function findMainThreadReads(source, file) {
+  if (source.startsWith("#if DEBUG\n")) return [];
+  const violations = [];
+  const scopes = [];
+  let header = "";
+  source.split("\n").forEach((line, index) => {
+    header += ` ${line}`;
+    const inside = scopes.some(Boolean) || LEAVES_THE_MAIN_THREAD.test(header);
+    if (READS_A_WHOLE_FILE.test(line) && !inside)
+      violations.push({ file, line: index + 1, code: "main-thread-read", text: line.trim() });
+    for (const character of line.replaceAll(/"(?:\\.|[^"\\])*"/gu, '""')) {
+      if (character === "{") {
+        scopes.push(LEAVES_THE_MAIN_THREAD.test(header));
+        header = "";
+      } else if (character === "}") {
+        scopes.pop();
+        header = "";
+      }
+    }
+  });
+  return violations;
+}
+
+export const SWITCH_DIRECTORIES = ["Sources/HimawariManage", "Sources/HimawariSenses"];
+const HAND_WRITTEN_SWITCH = /\bToggle\([^{]*\bisOn:\s*Binding\(/u;
+
+export function findForgetfulSwitches(source, file) {
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      HAND_WRITTEN_SWITCH.test(line)
+        ? [{ file, line: index + 1, code: "switch-forgets-tap", text: line.trim() }]
+        : [],
+    );
+}
+
+const COPIES = /\bUIPasteboard\.general\.string\s*=(?!=)|\bSystemCopy\.write\(/u;
+const SAYS_COPIED = /copied/iu;
+const LINES_AFTER_A_COPY = 8;
+
+export function findSilentCopies(source, file) {
+  const lines = source.split("\n");
+  return lines.flatMap((line, index) => {
+    if (!COPIES.test(line)) return [];
+    const after = lines.slice(index, index + LINES_AFTER_A_COPY + 1);
+    return after.some((next) => SAYS_COPIED.test(next))
+      ? []
+      : [{ file, line: index + 1, code: "silent-copy", text: line.trim() }];
+  });
+}
+
+const CHAT_SHELL_DIRECTORIES = ["Sources/HimawariShell", "Sources/HimawariMacUI"];
+const CHAT_ASSEMBLY = "Sources/HimawariShell/RootView.swift";
+const BUILDS_A_CHAT = /\bChatView\(/u;
+const DEBUG_ONLY = /^#if DEBUG\b/u;
+
+export function findChatAssembledElsewhere(source, file) {
+  if (file === CHAT_ASSEMBLY || DEBUG_ONLY.test(source)) return [];
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      BUILDS_A_CHAT.test(line)
+        ? [{ file, line: index + 1, code: "chat-assembled-elsewhere", text: line.trim() }]
+        : [],
+    );
+}
+
+const COPY_BOTH_PLATFORMS = "Sources/HimawariDesign/SystemCopy.swift";
+const WRITES_THE_PASTEBOARD =
+  /\bUIPasteboard\.general\.(?:string|items|url|image)\s*=(?!=)|\bNSPasteboard\.general\.(?:clearContents|setString|writeObjects)\(/u;
+
+export function findPasteboardWrites(source, file) {
+  if (file === COPY_BOTH_PLATFORMS) return [];
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      WRITES_THE_PASTEBOARD.test(line)
+        ? [{ file, line: index + 1, code: "copies-by-hand", text: line.trim() }]
+        : [],
+    );
+}
+
+const ONLY_A_BUZZ = /\.report\(\.taskFailed\)/u;
+const SAYS_WHAT_FAILED = /problem|failure|failed|alert|notice/iu;
+const LINES_AROUND_A_BUZZ = 4;
+
+export function findWordlessFailures(source, file) {
+  const lines = source.split("\n");
+  return lines.flatMap((line, index) => {
+    if (!ONLY_A_BUZZ.test(line)) return [];
+    const around = lines.slice(Math.max(0, index - LINES_AROUND_A_BUZZ), index);
+    around.push(...lines.slice(index + 1, index + 1 + LINES_AROUND_A_BUZZ));
+    return around.some((near) => SAYS_WHAT_FAILED.test(near))
+      ? []
+      : [{ file, line: index + 1, code: "only-a-buzz", text: line.trim() }];
+  });
+}
+
+const RESTARTED_TASK = /\.task\(id:/u;
+const SLEEPS_ON = /^\s*try\? await Task\.sleep\(/u;
+const NOTICES_THE_RESTART = /Task\.isCancelled/u;
+
+export function findCutShortTimers(source, file) {
+  const lines = source.split("\n");
+  const indent = (line) => line.length - line.trimStart().length;
+  return lines.flatMap((line, index) => {
+    if (!SLEEPS_ON.test(line) || NOTICES_THE_RESTART.test(lines[index + 1] ?? "")) return [];
+    const opener = lines
+      .slice(0, index)
+      .findLast((above) => above.trim() && indent(above) < indent(line));
+    return RESTARTED_TASK.test(opener ?? "")
+      ? [{ file, line: index + 1, code: "cut-short-timer", text: line.trim() }]
+      : [];
+  });
+}
+
+const UNCAPPED_LOOP =
+  /\bTimelineView\(\s*\.animation\s*\)|\.animation\(\s*(?:paused:|minimumInterval:\s*nil\b)/u;
+
+export function findUncappedLoops(source, file) {
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      UNCAPPED_LOOP.test(line)
+        ? [{ file, line: index + 1, code: "uncapped-loop", text: line.trim() }]
+        : [],
+    );
+}
+
+const KEEPS_EVERY_PICTURE =
+  /\bvar\s+\w*(?:image|photo|picture|thumbnail)\w*\s*(?::\s*\[\w+:\s*(?:Data|UIImage|NSImage|CGImage|Image)\]|=\s*\[\w+:\s*(?:Data|UIImage|NSImage|CGImage|Image)\]\()/iu;
+
+export function findEndlessPictures(source, file) {
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      KEEPS_EVERY_PICTURE.test(line)
+        ? [{ file, line: index + 1, code: "keeps-every-picture", text: line.trim() }]
+        : [],
+    );
+}
+
+const SELF_SIZED_TILE = /\bFileTypeTile\(/u;
+const SQUEEZED = /\.frame\(\s*(?:width|height):/u;
+
+export function findSqueezedTiles(source, file) {
+  const lines = source.split("\n");
+  return lines.flatMap((line, index) =>
+    SELF_SIZED_TILE.test(line) && SQUEEZED.test(modifierChain(lines, index))
+      ? [{ file, line: index + 1, code: "squeezed-tile", text: line.trim() }]
+      : [],
+  );
+}
+
+export const PROJECT_FILE = "App/Himawari.xcodeproj/project.pbxproj";
+const APP_ICON_SETTING = /ASSETCATALOG_COMPILER_APPICON_NAME = /u;
+const ACCENT_SETTING = /ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;/u;
+
+export function findAppsWithoutAccent(project) {
+  return project
+    .split("isa = XCBuildConfiguration;")
+    .slice(1)
+    .map((rest) => rest.split("\n\t\t};")[0])
+    .filter((settings) => APP_ICON_SETTING.test(settings) && !ACCENT_SETTING.test(settings))
+    .map((settings) => ({
+      file: PROJECT_FILE,
+      line: 0,
+      code: "app-without-accent",
+      text: settings.match(/PRODUCT_NAME = ([^;]+);/u)?.[1] ?? "app target",
+    }));
+}
+
+export const CHAT_DIRECTORY = "Sources/HimawariChat";
+const CHAT_LIST_FILES = new Set(["ChatTranscript.swift", "ChatRows.swift"]);
+const DRAWS_ROWS = /\.(?:rowPage|rowModels)\(/u;
+const CLOSURE_ABOVE_THE_LIST = /\.environment\(\\\.\w+,\s*(?:\{|\w+(?:\([^)]*\))?\s*\{)/u;
+const CHAT_LIST = /\bChatTranscript\(/u;
+const HOLDS_THE_LIST = /\b(?:ChatTranscript|TranscriptCollection)\(/u;
+
+export function findChatListRebuilds(source, file) {
+  if (CHAT_LIST_FILES.has(path.basename(file))) return [];
+  const lines = source.split("\n");
+  const holdsTheList = HOLDS_THE_LIST.test(source);
+  return lines.flatMap((line, index) => {
+    const alwaysRebuilt = CHAT_LIST.test(line) && !/\.equatable\(\)/u.test(lines[index + 1] ?? "");
+    const closureAbove = holdsTheList && CLOSURE_ABOVE_THE_LIST.test(line);
+    return DRAWS_ROWS.test(line) || alwaysRebuilt || closureAbove
+      ? [{ file, line: index + 1, code: "chat-list-rebuilt", text: line.trim() }]
+      : [];
+  });
+}
+
+export const EMPTY_STATE_DIRECTORIES = ["Sources/HimawariManage", "Sources/HimawariSenses"];
+const EMPTY_STATE = /\bEmptyState(?:View)?\(/u;
+
+function showsLoadingAndFailure(source) {
+  return (
+    /\bphase\b/u.test(source) ||
+    (/\bProgressView\(\)/u.test(source) && /\belse if \w*[fF]ail\w*\s*\{/u.test(source))
+  );
+}
+
+export function findEmptyStateViolations(source, file) {
+  if (showsLoadingAndFailure(source)) return [];
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      EMPTY_STATE.test(line)
+        ? [{ file, line: index + 1, code: "empty-before-loaded", text: line.trim() }]
+        : [],
+    );
+}
+
 function helpers(lines, taken) {
   const names = new Set([...taken.join("\n").matchAll(/\b([A-Z]\w+)\s*[({]/gu)].map((m) => m[1]));
   return lines.flatMap((line, index) => {
@@ -504,7 +787,60 @@ export function findContrastProblems(tokens, rule = TEXT_CONTRAST) {
       const ratio = contrastRatio(solid(fg), solid(bg));
       if (ratio < rule.minimum) problems.push({ appearance, fg, bg, ratio });
     }
+    for (const [bg, value] of Object.entries(rule.systemBackgrounds?.[appearance] ?? {})) {
+      const page = parseColor(value).slice(0, 3);
+      for (const fg of rule.foregrounds) {
+        if (palette[fg] === undefined) continue;
+        const ratio = contrastRatio(over(parseColor(palette[fg]), page), page);
+        if (ratio < rule.minimum) problems.push({ appearance, fg, bg, ratio });
+      }
+    }
   }
+  return problems;
+}
+
+export function findDisabledLabelProblems(source, tokens, rule = TEXT_CONTRAST) {
+  const problems = [];
+  source.split("\n").forEach((line, index) => {
+    if (/(?:^\s*|\)\.)foregroundStyle\(\s*(?:Color)?\.\w+\s*\)/u.test(line))
+      problems.push({
+        file: BUTTON_STYLE_FILE,
+        line: index + 1,
+        code: "label-ignores-disabled",
+        text: line.trim(),
+      });
+    const disabled = line.match(/\bisEnabled\s*\?[^:]+:\s*Color\.hm([A-Z]\w*)/u)?.[1];
+    if (!disabled) return;
+    const name = disabled[0].toLowerCase() + disabled.slice(1);
+    for (const [appearance, fill] of Object.entries(DISABLED_BUTTON_FILL)) {
+      const palette = tokens.color[appearance];
+      const base = parseColor(palette.bg).slice(0, 3);
+      const pages = {
+        ...Object.fromEntries(rule.backgrounds.map((bg) => [bg, palette[bg]])),
+        ...rule.systemBackgrounds[appearance],
+      };
+      for (const [page, value] of Object.entries(pages)) {
+        const button = over(parseColor(fill), over(parseColor(value), base));
+        const [red, green, blue, alpha = 1] = parseColor(palette[name]);
+        const label = over([red, green, blue, alpha * DISABLED_LABEL_OPACITY], button);
+        const ratio = contrastRatio(label, button);
+        if (ratio < rule.minimum)
+          problems.push({
+            file: BUTTON_STYLE_FILE,
+            line: index + 1,
+            code: "disabled-label-contrast",
+            text: `${appearance} ${name} on a disabled button over ${page} ${ratio.toFixed(2)}:1 < ${rule.minimum}:1`,
+          });
+      }
+    }
+  });
+  if (!/\bisEnabled\s*\?/u.test(source))
+    problems.push({
+      file: BUTTON_STYLE_FILE,
+      line: 0,
+      code: "label-ignores-disabled",
+      text: "no label color for the disabled state",
+    });
   return problems;
 }
 
@@ -561,7 +897,44 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
   const problems = [];
   for (const directory of PAGE_DIRECTORIES) {
     for (const file of swiftFiles(path.join(root, directory))) {
-      problems.push(...findViolations(readFileSync(file, "utf8"), path.relative(root, file)));
+      const source = readFileSync(file, "utf8");
+      const relative = path.relative(root, file);
+      problems.push(...findViolations(source, relative));
+      problems.push(...findSwallowedFailures(source, relative));
+      problems.push(...findWordlessFailures(source, relative));
+      problems.push(...findEndlessPictures(source, relative));
+      problems.push(...findCutShortTimers(source, relative));
+    }
+  }
+  for (const directory of MAIN_THREAD_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      const source = readFileSync(file, "utf8");
+      const relative = path.relative(root, file);
+      problems.push(...findMainThreadReads(source, relative));
+      problems.push(...findUncappedLoops(source, relative));
+      if (relative !== COPY_BOTH_PLATFORMS) problems.push(...findSilentCopies(source, relative));
+    }
+  }
+  for (const file of swiftFiles(path.join(root, CHAT_DIRECTORY))) {
+    problems.push(...findChatListRebuilds(readFileSync(file, "utf8"), path.relative(root, file)));
+  }
+  for (const directory of CHAT_SHELL_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(
+        ...findChatAssembledElsewhere(readFileSync(file, "utf8"), path.relative(root, file)),
+      );
+    }
+  }
+  for (const directory of [...MAIN_THREAD_DIRECTORIES, "Sources/HimawariMacUI"]) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(...findPasteboardWrites(readFileSync(file, "utf8"), path.relative(root, file)));
+    }
+  }
+  for (const directory of SWITCH_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(
+        ...findForgetfulSwitches(readFileSync(file, "utf8"), path.relative(root, file)),
+      );
     }
   }
   for (const directory of FONT_DIRECTORIES) {
@@ -574,6 +947,7 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
       const source = readFileSync(file, "utf8");
       const relative = path.relative(root, file);
       problems.push(...findThemeViolations(source, relative));
+      problems.push(...findSqueezedTiles(source, relative));
       problems.push(...findStructureViolations(source, relative));
     }
   }
@@ -581,6 +955,20 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
     for (const file of swiftFiles(path.join(root, directory))) {
       problems.push(
         ...findDrillInViolations(readFileSync(file, "utf8"), path.relative(root, file)),
+      );
+    }
+  }
+  for (const directory of PAGE_SKELETON_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(
+        ...findPageSkeletonViolations(readFileSync(file, "utf8"), path.relative(root, file)),
+      );
+    }
+  }
+  for (const directory of EMPTY_STATE_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(
+        ...findEmptyStateViolations(readFileSync(file, "utf8"), path.relative(root, file)),
       );
     }
   }
@@ -600,6 +988,8 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
   const baseline = existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile, "utf8")) : [];
   const swiftProblems = applyBaseline(problems.splice(0), baseline);
   problems.push(...swiftProblems);
+  const project = path.join(root, PROJECT_FILE);
+  if (existsSync(project)) problems.push(...findAppsWithoutAccent(readFileSync(project, "utf8")));
   const tokens = path.join(repo, TOKENS_SOURCE);
   const output = path.join(root, TOKENS_OUTPUT);
   let tokensChecked = false;
@@ -612,6 +1002,14 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
         code: low.missing ? "contrast-token-missing" : "text-contrast",
         text: `${low.appearance} ${low.fg} on ${low.bg} ${low.ratio.toFixed(2)}:1 < ${TEXT_CONTRAST.minimum}:1`,
       });
+    const buttons = path.join(root, BUTTON_STYLE_FILE);
+    if (existsSync(buttons))
+      problems.push(
+        ...findDisabledLabelProblems(
+          readFileSync(buttons, "utf8"),
+          JSON.parse(readFileSync(tokens, "utf8")),
+        ),
+      );
     const expected = generate(JSON.parse(readFileSync(tokens, "utf8")));
     const actual = existsSync(output) ? readFileSync(output, "utf8") : "";
     if (expected !== actual)
@@ -641,7 +1039,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) with .foregroundStyle(Color.hmDanger) for delete on a page (system red is only 3.57:1 on white), and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
+      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) with .foregroundStyle(Color.hmDanger) for delete on a page (system red is only 3.57:1 on white), and set no .tint at the app root (the accent comes from AccentColor.colorset); app-without-accent: every app target sets ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor, without it filled buttons turn the system blue; no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; label-ignores-disabled, disabled-label-contrast: the system swaps the fill of a disabled button for a grey one (secondarySystemFill), so a label color in ProminentButton.swift must change with isEnabled and still reach 4.5:1 on that grey (I-261223-2jsi); prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; menu-row-opens-only-on-its-words: Menu("words") in a list row opens only where the words are, so write Button(title) { choosing = true } with .confirmationDialog, or give the Menu a label that fills the row; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; page-skeleton: every page under the main screen (ADR 0385) is GroupedPage(title) { Section { ... } } from HimawariDesign, which owns the list style, page color, row height and spacing, so do not write List, Form, ScrollView, .listStyle, a card or a minimum row height in the page; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file, shrinking a picture or decoding one from base64 freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile; switch-forgets-tap: ServerSwitch(isOn:change:) shows what was tapped until the server answers and goes back when it failed, a Toggle with its own Binding jumps back first; chat-assembled-elsewhere: iPhone and Mac share one chat page, MainChat in RootView.swift, so what is added there works on both; a second ChatView(...) in a shell misses it and the owner cannot approve or take over (I-261130-verc), so use MainChat with its own MainChatDoors; copies-by-hand: SystemCopy.write(text) copies on both iPhone and Mac, a pasteboard write behind #if os(iOS) said Copied on the Mac and copied nothing; silent-copy: say that it was copied (toast, copied label or Haptics .copied); only-a-buzz: a failure that only vibrates looks like nothing happened, say why next to .taskFailed; cut-short-timer: doing it again restarts .task(id:), and the old round wakes up at once and hides what the new round just showed, so guard !Task.isCancelled right after the sleep; uncapped-loop: on a 120 Hz iPhone a bare .animation redraws twice as often as before, use TimelineView(.looping) or give a minimumInterval; keeps-every-picture: a dictionary of pictures grows until the system kills the app, keep them in ImageMemory; squeezed-tile: FileTypeTile keeps its own size, so a smaller .frame only makes it spill over what is around it, draw Icon(FileType.icon(forName:)) where a small one is needed; chat-list-rebuilt: the page around the chat list redraws on every key, so rows are built only inside ChatTranscript, which is followed by .equatable(), and closures the rows need go in through TranscriptDoors, because a new closure in .environment above the list redraws every bubble; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
     );
     process.exit(1);
   }

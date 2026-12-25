@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { OwnerTimeZoneReader } from "@himawari-agent/application";
+import type { OwnerTimeZoneReader, RunEndingWait } from "@himawari-agent/application";
 import {
   ownerLocalTimestamp,
   type RunBackgroundHold,
@@ -22,6 +22,8 @@ import {
   BACKGROUND_HANDOFF_QUEUED,
   BACKGROUND_HANDOFF_STARTED,
   BACKGROUND_HANDOFF_TASK,
+  BACKGROUND_NOTICE_INTERRUPTED,
+  BACKGROUND_OUTCOME_INTERRUPTED,
   BACKGROUND_RESULT_UNKNOWN,
   BACKGROUND_STOP_REQUESTED,
   BACKGROUND_STOP_RUN_ENDED,
@@ -88,13 +90,33 @@ interface BackgroundCommand {
   readonly controller: AbortController;
   readonly settled: Promise<void>;
   state: CommandState;
-  stopReason: "requested" | "run_ended" | null;
+  stopReason: "requested" | "run_ended" | "interrupted" | "left" | null;
   result: RuntimeToolExecutionResult | null;
   endedAt: number | null;
   delivered: boolean;
 }
 
-type Receipt = (value: unknown) => Promise<{ readonly ref: string }>;
+export interface BackgroundCommandReceipt {
+  readonly taskRef: string;
+  readonly command: string;
+  readonly startedAt: string;
+  readonly deadlineAt: string;
+  readonly commandRef?: string;
+}
+
+export interface ResumedBackgroundCommand {
+  readonly taskRef: string;
+  readonly invocation: RuntimeToolInvocation;
+  readonly commandRef?: string;
+  readonly startedAt: number;
+  readonly deadlineAt: number;
+}
+
+interface CommandAnswer {
+  goesTo: "undecided" | "waiting_model" | "background";
+}
+
+type Receipt<Value = unknown> = (value: Value) => Promise<{ readonly ref: string }>;
 
 export class ProductionBackgroundCommands {
   readonly #limits: BackgroundCommandLimits;
@@ -103,6 +125,7 @@ export class ProductionBackgroundCommands {
   readonly #commands = new Map<string, BackgroundCommand>();
   readonly #listeners = new Map<string, (notice: RuntimeBackgroundCommandNotice) => boolean>();
   readonly #settledWaiters = new Map<string, Set<() => void>>();
+  readonly #answers = new Map<string, CommandAnswer>();
 
   constructor(options: {
     readonly limits: BackgroundCommandLimits;
@@ -129,7 +152,7 @@ export class ProductionBackgroundCommands {
     invocation: RuntimeToolInvocation,
     signal: AbortSignal | undefined,
     execute: (signal: AbortSignal) => Promise<RuntimeToolExecutionResult>,
-    receipt: Receipt,
+    receipt: Receipt<BackgroundCommandReceipt>,
     label?: (command: string) => Promise<{ readonly ref: string }>,
     queued?: () => Promise<boolean>,
   ): Promise<RuntimeToolExecutionResult> {
@@ -138,7 +161,10 @@ export class ProductionBackgroundCommands {
     if (signal?.aborted) controller.abort(signal.reason);
     else signal?.addEventListener("abort", forward, { once: true });
     const startedAt = Date.parse(this.#now());
-    const result = execute(controller.signal);
+    const taskRef = backgroundCommandRef(invocation.runId, invocation.toolCallId);
+    const answer: CommandAnswer = { goesTo: "undecided" };
+    this.#answers.set(taskRef, answer);
+    const result = execute(controller.signal).finally(() => this.#answers.delete(taskRef));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const early = await Promise.race([
       result.then((value) => ({ value })),
@@ -146,13 +172,13 @@ export class ProductionBackgroundCommands {
         timer = setTimeout(() => resolve(undefined), this.#limits.waitMs);
       }),
     ]).finally(() => clearTimeout(timer));
-    if (early || signal?.aborted) {
+    if (early || signal?.aborted || answer.goesTo === "waiting_model") {
       signal?.removeEventListener("abort", forward);
       return early ? early.value : result;
     }
+    answer.goesTo = "background";
     signal?.removeEventListener("abort", forward);
     const waiting = (await queued?.()) === true;
-    const taskRef = backgroundCommandRef(invocation.runId, invocation.toolCallId);
     const deadlineAt = Math.min(
       startedAt + this.#limits.maximumMs,
       invocation.executionDeadlineAt === undefined
@@ -164,32 +190,17 @@ export class ProductionBackgroundCommands {
     const commandRef = label
       ? (await label(command.slice(0, COMMAND_PREVIEW_CHARACTERS))).ref
       : undefined;
-    const task: BackgroundCommand = {
-      taskRef,
-      runId: invocation.runId,
-      threadId: invocation.context?.threadId ?? null,
-      dataClassification: invocation.dataClassification,
-      command,
-      commandRef,
-      startedAt,
-      deadlineAt,
+    this.#track(
+      { taskRef, invocation, ...(commandRef ? { commandRef } : {}), startedAt, deadlineAt },
       controller,
-      settled: result.then(
-        (value) => this.#finish(task, value),
-        () => this.#finish(task, null),
-      ),
-      state: "running",
-      stopReason: null,
-      result: null,
-      endedAt: null,
-      delivered: false,
-    };
-    this.#commands.set(taskRef, task);
+      result,
+    );
     const saved = await receipt({
       taskRef,
       command,
       startedAt: new Date(startedAt).toISOString(),
       deadlineAt: new Date(deadlineAt).toISOString(),
+      ...(commandRef ? { commandRef } : {}),
     });
     return {
       outcome: "succeeded",
@@ -211,6 +222,74 @@ export class ProductionBackgroundCommands {
         }),
       ].join("\n"),
     };
+  }
+
+  resume(
+    command: ResumedBackgroundCommand,
+    follow: (signal: AbortSignal) => Promise<RuntimeToolExecutionResult | undefined>,
+  ): void {
+    if (this.#commands.has(command.taskRef)) return;
+    const controller = new AbortController();
+    this.#answers.set(command.taskRef, { goesTo: "background" });
+    const task = this.#track(
+      command,
+      controller,
+      Promise.resolve()
+        .then(() => follow(controller.signal))
+        .catch(() => undefined)
+        .then((result) => {
+          if (result && result.outcome !== "result_unknown") return result;
+          task.stopReason ??= "interrupted";
+          return null;
+        })
+        .finally(() => this.#answers.delete(command.taskRef)),
+    );
+  }
+
+  #track(
+    command: ResumedBackgroundCommand,
+    controller: AbortController,
+    result: Promise<RuntimeToolExecutionResult | null>,
+  ): BackgroundCommand {
+    const { invocation, commandRef } = command;
+    const task: BackgroundCommand = {
+      taskRef: command.taskRef,
+      runId: invocation.runId,
+      threadId: invocation.context?.threadId ?? null,
+      dataClassification: invocation.dataClassification,
+      command:
+        typeof invocation.arguments["command"] === "string" ? invocation.arguments["command"] : "",
+      commandRef,
+      startedAt: command.startedAt,
+      deadlineAt: command.deadlineAt,
+      controller,
+      settled: result.then(
+        (value) => this.#finish(task, value),
+        () => this.#finish(task, null),
+      ),
+      state: "running",
+      stopReason: null,
+      result: null,
+      endedAt: null,
+      delivered: false,
+    };
+    this.#commands.set(task.taskRef, task);
+    return task;
+  }
+
+  tracks(taskRef: string): boolean {
+    return this.#commands.has(taskRef);
+  }
+
+  movedToBackground({ runId, toolCallId }: RuntimeToolInvocation): boolean {
+    return this.#answers.get(backgroundCommandRef(runId, toolCallId))?.goesTo === "background";
+  }
+
+  answerNow({ runId, toolCallId }: RuntimeToolInvocation): boolean {
+    const answer = this.#answers.get(backgroundCommandRef(runId, toolCallId));
+    if (answer?.goesTo === "background") return false;
+    if (answer) answer.goesTo = "waiting_model";
+    return true;
   }
 
   manages(invocation: RuntimeToolInvocation): boolean {
@@ -246,7 +325,7 @@ export class ProductionBackgroundCommands {
     )
       return refused(
         "BACKGROUND_COMMAND_NOT_FOUND",
-        "找不到这个后台命令。只能管理这个对话里转入后台的命令；服务重启后，之前的后台命令都已停止。",
+        "找不到这个后台命令。只能管理这个对话里转入后台的命令。",
       );
     if (action === "cancel" && task.state === "running") {
       task.stopReason = "requested";
@@ -270,6 +349,12 @@ export class ProductionBackgroundCommands {
     for (const task of this.#commands.values())
       if (task.runId === runId && task.state === "running") count++;
     return count;
+  }
+
+  waitingFor(threadId: string): readonly RunEndingWait[] {
+    return [...this.#commands.values()]
+      .filter((task) => task.threadId === threadId && task.state === "running")
+      .map(({ command }) => ({ kind: "command", title: command }));
   }
 
   held(runId: string): readonly RunBackgroundHold[] {
@@ -356,7 +441,18 @@ export class ProductionBackgroundCommands {
     this.#listeners.delete(runId);
   }
 
+  leaveRun(runId: string): void {
+    for (const task of [...this.#commands.values()])
+      if (task.runId === runId) {
+        task.stopReason = "left";
+        this.#commands.delete(task.taskRef);
+      }
+    this.#listeners.delete(runId);
+    this.#wake(runId);
+  }
+
   #finish(task: BackgroundCommand, result: RuntimeToolExecutionResult | null) {
+    if (task.stopReason === "left") return;
     task.result = result;
     task.endedAt = Date.parse(this.#now());
     task.state = task.stopReason ? "stopped" : "finished";
@@ -365,10 +461,14 @@ export class ProductionBackgroundCommands {
       task.delivered =
         listener?.({ taskRef: task.taskRef, modelContent: this.#notice(task) }) ?? false;
     }
-    const waiters = this.#settledWaiters.get(task.runId);
-    this.#settledWaiters.delete(task.runId);
-    for (const wake of waiters ?? []) wake();
+    this.#wake(task.runId);
     this.#prune();
+  }
+
+  #wake(runId: string) {
+    const waiters = this.#settledWaiters.get(runId);
+    this.#settledWaiters.delete(runId);
+    for (const wake of waiters ?? []) wake();
   }
 
   #prune() {
@@ -377,7 +477,19 @@ export class ProductionBackgroundCommands {
       this.#commands.delete(task.taskRef);
   }
 
+  #interruptedNotice(task: BackgroundCommand): string {
+    return [
+      renderPrompt(BACKGROUND_DONE_TITLE, { taskRef: task.taskRef }),
+      renderPrompt(BACKGROUND_DONE_COMMAND, {
+        command: task.command.slice(0, COMMAND_PREVIEW_CHARACTERS),
+      }),
+      renderPrompt(BACKGROUND_DONE_RESULT, { outcome: BACKGROUND_OUTCOME_INTERRUPTED.text }),
+      BACKGROUND_NOTICE_INTERRUPTED.text,
+    ].join("\n");
+  }
+
   #notice(task: BackgroundCommand): string {
+    if (task.stopReason === "interrupted") return this.#interruptedNotice(task);
     const content = task.result?.modelContent ?? "";
     const shown = content.slice(0, NOTICE_OUTPUT_CHARACTERS);
     return [
@@ -469,6 +581,7 @@ function outputTail(content: string): string {
 }
 
 function backgroundOutcome(task: BackgroundCommand): RunBackgroundOutcome {
+  if (task.stopReason === "interrupted") return "interrupted";
   if (task.stopReason !== null) return "stopped";
   const result = task.result;
   if (result?.outcome === "succeeded") return "completed";
@@ -479,6 +592,7 @@ function backgroundOutcome(task: BackgroundCommand): RunBackgroundOutcome {
 function outcomeText(task: BackgroundCommand): string {
   if (task.stopReason === "requested") return BACKGROUND_STOP_REQUESTED.text;
   if (task.stopReason === "run_ended") return BACKGROUND_STOP_RUN_ENDED.text;
+  if (task.stopReason === "interrupted") return BACKGROUND_OUTCOME_INTERRUPTED.text;
   const result = task.result;
   if (!result || result.outcome === "result_unknown")
     return renderPrompt(BACKGROUND_RESULT_UNKNOWN, {

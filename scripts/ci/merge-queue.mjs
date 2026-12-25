@@ -3,6 +3,13 @@ import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { pathTableFile, rehearsalScope } from "./deploy-rehearsal-scope.mjs";
+import {
+  generatedCommitMessage,
+  generatedCommitSubject,
+  generatedFromLogs,
+  loadGenerators,
+} from "./generated-files.mjs";
 
 export const queueLabel = "merge-queue";
 export const failedLabel = "merge-queue-failed";
@@ -11,6 +18,8 @@ export const candidatePrefix = "mq/";
 export const queueGateFiles = [
   ".github/workflows/merge-queue.yml",
   "scripts/ci/merge-queue.mjs",
+  "scripts/ci/generated-files.mjs",
+  "ci/generated-files.json",
   "ci/policy.json",
   "ci/policy.schema.json",
   "scripts/ci/check-policy.mjs",
@@ -24,12 +33,12 @@ export const requiredJobName = "ci/required";
 export const integrationJobPrefix = "tests / integration-";
 
 export function candidateFailure(run, failed) {
-  const lines = [`它和当前 main 合在一起后完整 CI 没过：${run.url}`];
+  const lines = [`它和当前 main 合在一起后 CI 没过：${run.url}`];
   if (failed.length > 0)
     lines.push(`没过的作业：${failed.map((job) => `\`${job.name}\`（${job.url}）`).join("、")}`);
   if (failed.some((job) => job.name.startsWith(integrationJobPrefix)))
     lines.push(
-      "集成测试只在合并队列候选上跑、PR 推送不跑（ADR 0353），所以这是这个 PR 第一次跑集成测试，日志在上面的作业链接里。修好后可以先在分支上手动跑一次完整 CI（三片集成测试都会跑）再重新排队，做法见 `.agents/instructions/delivery-mode.md` 的“按需跑完整 CI”。",
+      "集成测试只在合并队列候选上跑、PR 推送不跑（ADR 0353），所以这是这个 PR 第一次跑集成测试，日志在上面的作业链接里。修好后可以先在分支上手动跑一次候选那套检查（含全部集成测试）再重新排队，做法见 `.agents/instructions/delivery-mode.md` 的“按需跑集成测试”。",
     );
   return lines.join("\n");
 }
@@ -37,28 +46,74 @@ export const holdLabel = "hold";
 export const nudgeMarker = "<!-- merge-queue-nudge -->";
 export const blockedMarker = (head) => `<!-- merge-queue-blocked:${head} -->`;
 export const requiredContexts = [
-  { name: requiredJobName, kind: "check", passOnSkipped: false, workflow: "ci.yml" },
-  { name: "apple/iphone", kind: "check", passOnSkipped: true, workflow: "apple.yml" },
+  {
+    name: requiredJobName,
+    kind: "check",
+    passOnSkipped: false,
+    workflow: "ci.yml",
+    entryJob: "tooling",
+  },
+  {
+    name: "apple/iphone",
+    kind: "check",
+    passOnSkipped: true,
+    workflow: "apple.yml",
+    entryJob: "apple/changes",
+  },
   { name: "eval-integrity", kind: "status", passOnSkipped: false },
   {
     name: "deploy-rehearsal/old-to-new",
     kind: "check",
     passOnSkipped: true,
-    decidedBy: "deploy-rehearsal/scope",
+    optional: true,
     workflow: "deploy-rehearsal.yml",
+    entryJob: "deploy-rehearsal/scope",
   },
 ];
 export const undecidedLimit = 3;
+export const regenerationLimit = 3;
+
+const runOf = (check) => Number(/\/actions\/runs\/(\d+)\//u.exec(check.details_url ?? "")?.[1]);
+
+export function draftRounds(checks) {
+  const entryJobs = new Set(requiredContexts.map(({ entryJob }) => entryJob));
+  return new Set(
+    checks
+      .filter((check) => entryJobs.has(check.name) && check.conclusion === "skipped")
+      .map(runOf),
+  );
+}
+
+const newestOf = (list, key) => list.reduce((a, b) => (key(b) > key(a) ? b : a));
+
+export function hidingRound(checks, name, rounds) {
+  if (rounds.length === 0) return null;
+  const newest = newestOf(rounds, (round) => round.check_suite_id);
+  if (newest.status !== "completed") return null;
+  const seen = checks.filter((check) => check.name === name && runOf(check) === newest.id);
+  if (seen.length === 0) return newest;
+  const { conclusion } = newestOf(seen, (check) => check.id);
+  return ["success", "skipped", "neutral"].includes(conclusion) ? null : newest;
+}
 
 export function supersededByNewerRun(check, run) {
   if (!run || run.status === "completed") return false;
-  const fromThisRun = String(check.details_url ?? "").includes(`/actions/runs/${run.id}/`);
   return !(
-    fromThisRun &&
+    runOf(check) === run.id &&
     Date.parse(check.completed_at) >= Date.parse(run.run_started_at ?? run.created_at)
   );
 }
-const workflowFile = "ci.yml";
+const candidateRounds = [
+  { workflow: "ci.yml", judge: requiredJobName, inputs: (base) => ({ base_sha: base }) },
+  {
+    workflow: "deploy-rehearsal.yml",
+    judge: "deploy-rehearsal/old-to-new",
+    inputs: (base) => ({ old: base }),
+    onlyWhenDeployChanges: true,
+  },
+];
+const roundsOf = ({ rehearse = false }) =>
+  candidateRounds.filter(({ onlyWhenDeployChanges }) => rehearse || !onlyWhenDeployChanges);
 const shaPattern = /^[a-f0-9]{40}$/u;
 const botIdentity = {
   GIT_AUTHOR_NAME: "himawari-merge-queue",
@@ -103,6 +158,7 @@ export function validateState(value) {
         isSha(candidate.base) &&
         typeof candidate.createdAt === "string" &&
         typeof candidate.fromGroup === "boolean" &&
+        ["boolean", "undefined"].includes(typeof candidate.rehearse) &&
         (candidate.runId === null || isPositive(candidate.runId)) &&
         Array.isArray(candidate.prs) &&
         candidate.prs.length > 0 &&
@@ -128,13 +184,13 @@ const GIT_RETRY_WAITS_MS = [5000, 10000, 20000];
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 export function createRepo({ cwd, remote = "origin", env = process.env, sleep = sleepSync }) {
-  const run = (args, { allowFail = false, input, dir = cwd } = {}) => {
+  const run = (args, { allowFail = false, input, dir = cwd, variables = {} } = {}) => {
     const once = () =>
       spawnSync("git", args, {
         cwd: dir,
         encoding: "utf8",
         input,
-        env: { ...env, ...botIdentity, GIT_TERMINAL_PROMPT: "0" },
+        env: { ...env, ...botIdentity, ...variables, GIT_TERMINAL_PROMPT: "0" },
         maxBuffer: 64 * 1024 * 1024,
       });
     let result = once();
@@ -152,55 +208,85 @@ export function createRepo({ cwd, remote = "origin", env = process.env, sleep = 
     run(["fetch", "--quiet", "--no-tags", remote, `+${source}:${target}`]);
     return run(["rev-parse", target]);
   };
+  const mergeAsGithub = (ours, theirs) => {
+    const base = run(["merge-base", ours, theirs]);
+    const options = ["--write-tree", "--name-only", "--no-messages", "-z", `--merge-base=${base}`];
+    const attempt = run(["merge-tree", ...options, ours, theirs], { allowFail: true });
+    if (attempt.status !== 0 && attempt.status !== 1)
+      throw new Error(
+        `MQ_GIT_FAILED git merge-tree ${String(attempt.stderr).trim().slice(0, 400)}`,
+      );
+    const [tree, ...files] = attempt.stdout.split("\0").filter(Boolean);
+    return attempt.status === 0 ? { tree } : { conflicts: [...new Set(files)] };
+  };
+  const changedFiles = (base, head) =>
+    run(["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`])
+      .split("\0")
+      .filter(Boolean);
   return {
     fetchMain: () => fetchRef("refs/heads/main", "refs/mq/main"),
     fetchPull: (number) => fetchRef(`refs/pull/${number}/head`, `refs/mq/pull/${number}`),
     deliveryMode: () => run(["show", "refs/mq/main:DELIVERY_MODE"]).trim(),
-    changedFiles: (base, head) =>
-      run(["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`])
-        .split("\0")
-        .filter(Boolean),
+    changedFiles,
+    changesDeploy: (base, head) =>
+      rehearsalScope(
+        changedFiles(base, head),
+        JSON.parse(run(["show", `${base}:${pathTableFile}`])),
+      ).run,
     mergeBase: (a, b) => run(["merge-base", a, b]),
     tree: (commit) => run(["rev-parse", `${commit}^{tree}`]),
     parents: (commit) => run(["show", "-s", "--format=%P", commit]).split(" ").filter(Boolean),
+    mergeAsGithub,
     buildCandidate(base, prs) {
-      const dir = mkdtempSync(path.join(tmpdir(), "mq-candidate-"));
-      try {
-        run(["worktree", "add", "--quiet", "--detach", dir, base]);
-        const merged = [];
-        const conflicts = [];
-        for (const pr of prs) {
-          const attempt = run(
-            [
-              "merge",
-              "--no-ff",
-              "--no-edit",
-              "-m",
-              `merge-queue: #${pr.number} ${pr.head}`,
-              pr.head,
-            ],
-            { allowFail: true, dir },
-          );
-          if (attempt.status !== 0) {
-            run(["merge", "--abort"], { allowFail: true, dir });
-            run(["reset", "--hard", "--quiet", "HEAD"], { dir });
-            conflicts.push(pr.number);
-            continue;
-          }
-          const sha = run(["rev-parse", "HEAD"], { dir });
-          merged.push({
-            number: pr.number,
-            head: pr.head,
-            tree: run(["rev-parse", "HEAD^{tree}"], { dir }),
-            sha,
-          });
+      let sha = base;
+      const merged = [];
+      const conflicts = [];
+      for (const pr of prs) {
+        const attempt = mergeAsGithub(sha, pr.head);
+        if (attempt.conflicts) {
+          conflicts.push({ number: pr.number, files: attempt.conflicts });
+          continue;
         }
-        return { sha: run(["rev-parse", "HEAD"], { dir }), merged, conflicts };
+        const { tree } = attempt;
+        const message = `merge-queue: #${pr.number} ${pr.head}`;
+        sha = run(["commit-tree", tree, "-p", sha, "-p", pr.head, "-m", message]);
+        merged.push({ number: pr.number, head: pr.head, tree, sha });
+      }
+      return { sha, merged, conflicts };
+    },
+    fetchCandidate: (branch) => fetchRef(`refs/heads/${branch}`, "refs/mq/candidate"),
+    timesRegenerated: (base, head) =>
+      run(["log", "--format=%s", `${base}..${head}`])
+        .split("\n")
+        .filter((subject) => subject === generatedCommitSubject).length,
+    commitFiles(tested, files, parents, message) {
+      const dir = mkdtempSync(path.join(tmpdir(), "mq-generated-"));
+      const variables = { GIT_INDEX_FILE: path.join(dir, "index") };
+      try {
+        run(["read-tree", tested], { variables });
+        for (const [file, content] of files) {
+          const change =
+            content === null
+              ? ["--force-remove", "--", file]
+              : [
+                  "--add",
+                  "--cacheinfo",
+                  `100644,${run(["hash-object", "-w", "--stdin"], { input: content })},${file}`,
+                ];
+          run(["update-index", ...change], { variables });
+        }
+        const tree = run(["write-tree"], { variables });
+        if (tree === run(["rev-parse", `${tested}^{tree}`])) return null;
+        return run(["commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent])], {
+          input: message,
+        });
       } finally {
-        run(["worktree", "remove", "--force", dir], { allowFail: true });
         rmSync(dir, { recursive: true, force: true });
       }
     },
+    pushToPull: (sha, ref) =>
+      run(["push", "--quiet", remote, `${sha}:refs/heads/${ref}`], { allowFail: true }).status ===
+      0,
     candidateBranches: () =>
       run(["ls-remote", "--heads", remote, `refs/heads/${candidatePrefix}*`])
         .split("\n")
@@ -296,6 +382,17 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
     }
   };
   const get = (route) => retrying(async () => (await call("GET", route)).data);
+  const text = (route) =>
+    retrying(async () => {
+      const response = await request(`https://api.github.com/repos/${repository}${route}`, {
+        headers: { Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
+      });
+      if (!response.ok)
+        throw Object.assign(new Error(`MQ_GITHUB_${response.status} GET ${route}`), {
+          status: response.status,
+        });
+      return response.text();
+    });
   const send = (method, route, body, options) => retrying(() => call(method, route, body, options));
   return {
     repository,
@@ -321,8 +418,9 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       const data = await get(`/commits/${sha}/check-runs?per_page=100`);
       const combined = await get(`/commits/${sha}/status?per_page=100`);
       const runs = (data.check_runs ?? []).filter((run) => run.head_sha === sha);
+      const drafts = draftRounds(runs);
       const deciding = new Map();
-      const states = requiredContexts.map(({ name, kind, passOnSkipped, decidedBy }) => {
+      const states = requiredContexts.map(({ name, kind, passOnSkipped, optional, entryJob }) => {
         if (kind === "status") {
           const status = (combined.statuses ?? []).find((entry) => entry.context === name);
           if (!status) return { name, state: "missing" };
@@ -333,16 +431,17 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
             url: status.target_url,
           };
         }
-        const named = runs.filter((run) => run.name === name);
-        if (named.length === 0 && decidedBy && !runs.some((run) => run.name === decidedBy))
-          return { name, state: "success", note: `no ${decidedBy} run on this commit` };
-        if (named.length === 0) return { name, state: decidedBy ? "pending" : "missing" };
-        const newest = (list) => list.reduce((a, b) => (b.id > a.id ? b : a));
+        const named = runs.filter((run) => run.name === name && !drafts.has(runOf(run)));
+        if (named.length === 0 && optional && !runs.some((run) => run.name === entryJob))
+          return { name, state: "success", note: `no ${entryJob} run on this commit` };
+        if (named.length === 0) return { name, state: optional ? "pending" : "missing" };
         const decided = named.filter(
           (run) => run.status === "completed" && !["skipped", "cancelled"].includes(run.conclusion),
         );
-        const last = newest(named);
-        const latest = last.conclusion === "skipped" && decided.length > 0 ? newest(decided) : last;
+        const byId = (run) => run.id;
+        const last = newestOf(named, byId);
+        const latest =
+          last.conclusion === "skipped" && decided.length > 0 ? newestOf(decided, byId) : last;
         if (latest.status !== "completed") return { name, state: "pending", url: latest.html_url };
         const passed =
           latest.conclusion === "success" || (passOnSkipped && latest.conclusion === "skipped");
@@ -356,12 +455,18 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       );
       return states.map((entry, index) => {
         const check = deciding.get(entry.name);
-        const file = `.github/workflows/${requiredContexts[index].workflow}`;
-        const newest = started
-          .filter((run) => run.path === file && run.head_sha === sha)
-          .reduce((a, b) => (a && a.id > b.id ? a : b), null);
-        return check && supersededByNewerRun(check, newest)
-          ? { name: entry.name, state: "pending", url: newest.html_url }
+        if (!check) return entry;
+        const { workflow } = requiredContexts[index];
+        const rounds = started.filter(
+          (run) => run.path === `.github/workflows/${workflow}` && run.head_sha === sha,
+        );
+        const real = rounds.filter((run) => !drafts.has(run.id));
+        const newest = real.length > 0 ? newestOf(real, (run) => run.id) : null;
+        if (supersededByNewerRun(check, newest))
+          return { name: entry.name, state: "pending", url: newest.html_url };
+        const hiding = entry.state === "success" && hidingRound(runs, entry.name, rounds);
+        return hiding
+          ? { name: entry.name, state: "failure", url: hiding.html_url, hidden: true }
           : entry;
       });
     },
@@ -382,22 +487,19 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       }
       return false;
     },
-    async dispatch(branch, baseSha) {
-      await send("POST", `/actions/workflows/${workflowFile}/dispatches`, {
-        ref: branch,
-        inputs: { base_sha: baseSha },
-      });
+    async dispatch(branch, workflow, inputs) {
+      await send("POST", `/actions/workflows/${workflow}/dispatches`, { ref: branch, inputs });
     },
-    async findRun(branch, sha) {
+    async findRun(branch, sha, workflow) {
       const data = await get(
-        `/actions/workflows/${workflowFile}/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&per_page=20`,
+        `/actions/workflows/${workflow}/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&per_page=20`,
       );
       const runs = (data.workflow_runs ?? []).filter(
         (run) =>
           run.head_branch === branch &&
           run.head_sha === sha &&
           run.event === "workflow_dispatch" &&
-          run.path === `.github/workflows/${workflowFile}` &&
+          run.path === `.github/workflows/${workflow}` &&
           run.repository?.full_name === repository,
       );
       if (runs.length === 0) return null;
@@ -410,9 +512,9 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         url: run.html_url,
       };
     },
-    async requiredJobConclusion(run) {
+    async jobConclusion(run, name) {
       const data = await get(`/actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`);
-      const jobs = (data.jobs ?? []).filter((job) => job.name === requiredJobName);
+      const jobs = (data.jobs ?? []).filter((job) => job.name === name);
       return jobs.length === 1 && jobs[0].status === "completed" ? jobs[0].conclusion : null;
     },
     async failedJobs(run) {
@@ -420,6 +522,14 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       return (data.jobs ?? [])
         .filter((job) => job.conclusion === "failure" && job.name !== requiredJobName)
         .map((job) => ({ name: job.name, url: job.html_url }));
+    },
+    async failedLogs(run) {
+      const data = await get(`/actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`);
+      return Promise.all(
+        (data.jobs ?? [])
+          .filter((job) => job.conclusion === "failure" && job.name !== requiredJobName)
+          .map((job) => text(`/actions/jobs/${job.id}/logs`)),
+      );
     },
     async refusalEvidence(number, head) {
       const pull = await get(`/pulls/${number}`);
@@ -504,12 +614,23 @@ function livePrProblem(pr, repository, head) {
   return null;
 }
 
+const describeConflict = (files) =>
+  `和它有冲突的文件：${files.slice(0, 10).join("、")}${files.length > 10 ? ` 等 ${files.length} 个` : ""}。请把最新 main 合进来、解决冲突后再加标签。本机合并看不出冲突也要合这一次：两边有几个共同起点时，GitHub 只从其中一个算，本机的 git 会把几个都算上；合过最新 main 就只剩一个，两边算出来一样`;
+
 export function blockingChecks(states) {
   return states.filter((entry) => entry.state !== "success");
 }
 
 export const describeChecks = (states) =>
   states.map((entry) => `${entry.name}=${entry.state}`).join(",");
+
+const withHiddenRound = (entry) =>
+  entry.hidden
+    ? {
+        ...entry,
+        url: `${entry.url}；真正那一轮已经过了，但 GitHub 只认同一个提交上最晚建的那一轮，而那一轮里这一项是红的，或者根本没有，多半是草稿那一轮。放进候选跑完也会被 GitHub 拒绝合并，在这个提交上重跑或手动触发都没有用。合一次最新 main 再推，换一个提交就好`,
+      }
+    : entry;
 
 export function describeRefusal({ status, message }, evidence) {
   const lines = [`GitHub 回的原话（HTTP ${status}）：${message || "（没有内容）"}`];
@@ -539,6 +660,7 @@ export async function processQueue({
   repo,
   runTag,
   resume = false,
+  generators = loadGenerators(),
   now = () => Date.now(),
   log = () => {},
 }) {
@@ -546,6 +668,7 @@ export async function processQueue({
   const original = JSON.stringify(loaded.state);
   let state = loaded.state;
   const at = () => new Date(now()).toISOString();
+  const handedBack = new Set();
 
   const eject = async (number, reason) => {
     log(`MQ_EJECT #${number} ${reason.split("\n")[0]}`);
@@ -572,18 +695,26 @@ export async function processQueue({
     state = { ...state, undecided };
     if (undecided >= undecidedLimit)
       stop(
-        `候选的完整 CI 连续 ${undecided} 次没有给出成功或失败的结论（最近一次：${reason}），像是 CI 本身出了问题`,
+        `候选的 CI 连续 ${undecided} 次没有给出成功或失败的结论（最近一次：${reason}），像是 CI 本身出了问题`,
       );
   };
   const remainingGroups = (candidate) =>
     candidate.fromGroup ? state.groups.slice(1) : state.groups;
 
-  const mergeCandidate = async (candidate, run, main) => {
-    if (main !== candidate.base) return drop("main-moved");
+  const pullChangedSince = async (candidate) => {
     for (const pr of candidate.prs) {
       const live = await github.pull(pr.number);
       const problem = livePrProblem(live, github.repository, pr.head) ?? (live.draft && "draft");
-      if (problem) return drop(`pr-${problem} #${pr.number}`);
+      if (problem) return `pr-${problem} #${pr.number}`;
+    }
+    return null;
+  };
+
+  const mergeCandidate = async (candidate, run, main) => {
+    if (main !== candidate.base) return drop("main-moved");
+    const changed = await pullChangedSince(candidate);
+    if (changed) return drop(changed);
+    for (const pr of candidate.prs) {
       const waiting = blockingChecks(await github.requiredStates(pr.head));
       if (waiting.length > 0)
         return drop(`checks-not-green #${pr.number} ${describeChecks(waiting)}`);
@@ -603,7 +734,7 @@ export async function processQueue({
           const evidence = await github.refusalEvidence(pr.number, pr.head);
           await eject(
             pr.number,
-            `GitHub 在候选的完整 CI 通过后仍拒绝合并这个 PR，队列不会再自己重试（重试只会再被拒一次）。\n\n${describeRefusal(result, evidence)}`,
+            `GitHub 在候选的 CI 通过后仍拒绝合并这个 PR，队列不会再自己重试（重试只会再被拒一次）。\n\n${describeRefusal(result, evidence)}`,
           );
         }
         return drop(`merge-refused #${pr.number} status=${result.status} message=${message}`);
@@ -619,7 +750,7 @@ export async function processQueue({
         stop(`main ${after} 和候选 ${candidate.sha} 里 #${pr.number} 合入后的树不一致`);
         await github.comment(
           pr.number,
-          `合并队列已合入这个 PR，但 main ${after} 的内容和完整 CI 测过的候选不一致，队列已停下，等人工检查。完整 CI：${run.url}`,
+          `合并队列已合入这个 PR，但 main ${after} 的内容和CI 测过的候选不一致，队列已停下，等人工检查。CI：${run.url}`,
         );
         state = { ...state, candidate: null };
         return;
@@ -629,12 +760,50 @@ export async function processQueue({
       await github.removeLabel(pr.number, queueLabel);
       await github.comment(
         pr.number,
-        `合并队列已合入 main（${after}）。这次合入的内容和完整 CI 测过的候选 ${candidate.sha} 一致：${run.url}`,
+        `合并队列已合入 main（${after}）。这次合入的内容和CI 测过的候选 ${candidate.sha} 一致：${run.url}`,
       );
       expected = after;
     }
     repo.deleteBranch(candidate.branch);
     state = { ...state, candidate: null, groups: remainingGroups(candidate) };
+  };
+
+  const regeneratedFiles = async (run) => {
+    try {
+      return generatedFromLogs(await github.failedLogs(run), generators);
+    } catch (error) {
+      if (!String(error?.message).startsWith("GENERATED_FILES_")) throw error;
+      log(`MQ_GENERATED_REFUSED ${error.message}`);
+      return new Map();
+    }
+  };
+
+  const regenerate = async (candidate, run) => {
+    if (candidate.prs.length > 1) return false;
+    const [pr] = candidate.prs;
+    const files = await regeneratedFiles(run);
+    if (files.size === 0) return false;
+    const live = await github.pull(pr.number);
+    if (livePrProblem(live, github.repository, pr.head)) return false;
+    if (repo.timesRegenerated(candidate.base, repo.fetchPull(pr.number)) >= regenerationLimit)
+      return false;
+    if (repo.fetchCandidate(candidate.branch) !== candidate.sha) return false;
+    const sha = repo.commitFiles(
+      candidate.sha,
+      files,
+      [pr.head, candidate.base],
+      generatedCommitMessage(files),
+    );
+    if (!sha || !repo.pushToPull(sha, live.head.ref)) return false;
+    handedBack.add(pr.number);
+    repo.deleteBranch(candidate.branch);
+    state = { ...state, candidate: null, groups: remainingGroups(candidate) };
+    log(`MQ_GENERATED #${pr.number} ${sha} files=${[...files.keys()].join(",")}`);
+    await github.comment(
+      pr.number,
+      `和最新 main 合在一起以后，这几个自动生成的文件过期了：${[...files.keys()].map((file) => `\`${file}\``).join("、")}。合并队列已经把最新 main 合进来、换成重新生成的内容，推到了这个分支（${sha}）。不用做什么：它的检查通过后会自动再排队。要接着改这个分支，先把它拉下来。`,
+    );
+    return true;
   };
 
   const failCandidate = async (candidate, run) => {
@@ -653,33 +822,68 @@ export async function processQueue({
   const advance = async () => {
     const candidate = state.candidate;
     const main = repo.fetchMain();
-    const run = await github.findRun(candidate.branch, candidate.sha);
-    if (!run) {
+    const runs = [];
+    for (const { workflow } of roundsOf(candidate))
+      runs.push(await github.findRun(candidate.branch, candidate.sha, workflow));
+    if (runs.includes(null)) {
       if (now() - Date.parse(candidate.createdAt) > runGraceMs) undecidedDrop("run-missing");
       else log(`MQ_WAIT_RUN ${candidate.branch}`);
       return;
     }
-    state = { ...state, candidate: { ...candidate, runId: run.id } };
-    if (run.status !== "completed") {
-      if (main !== candidate.base) {
-        await github.cancel(run.id);
-        return drop("main-moved");
+    const [ci] = runs;
+    state = { ...state, candidate: { ...candidate, runId: ci.id } };
+    const running = runs.filter((run) => run.status !== "completed");
+    const stopRunning = async () => {
+      for (const run of running) await github.cancel(run.id);
+    };
+    const judged = [];
+    for (const [index, { judge }] of roundsOf(candidate).entries()) {
+      const run = runs[index];
+      if (!running.includes(run))
+        judged.push({ run, verdict: await github.jobConclusion(run, judge) });
+    }
+    const ended = (conclusion) =>
+      judged.filter(({ run, verdict }) => run.conclusion === conclusion && verdict === conclusion);
+    const [failed] = ended("failure");
+    if (failed) {
+      await stopRunning();
+      state = { ...state, undecided: 0 };
+      if (failed.run === ci && main === candidate.base && (await regenerate(state.candidate, ci)))
+        return;
+      return failCandidate(state.candidate, failed.run);
+    }
+    if (running.length > 0) {
+      const urls = running.map((run) => run.url).join(" ");
+      const outdated = main === candidate.base ? await pullChangedSince(candidate) : "main-moved";
+      if (outdated) {
+        await stopRunning();
+        return drop(outdated);
       }
       if (now() - Date.parse(candidate.createdAt) > candidateTimeoutMs) {
-        await github.cancel(run.id);
-        return undecidedDrop(`timeout ${run.url}`);
+        await stopRunning();
+        return undecidedDrop(`timeout ${urls}`);
       }
-      log(`MQ_WAIT_RUN ${candidate.branch} ${run.url}`);
+      if (candidate.prs.length > 1) {
+        for (const run of running) {
+          const failedJobs = await github.failedJobs(run);
+          if (failedJobs.length === 0) continue;
+          log(`MQ_FAILED_EARLY ${run.url} ${failedJobs.map((job) => job.name).join(",")}`);
+          await stopRunning();
+          state = { ...state, undecided: 0 };
+          return failCandidate(state.candidate, run);
+        }
+      }
+      log(`MQ_WAIT_RUN ${candidate.branch} ${urls}`);
       return;
     }
-    const required = await github.requiredJobConclusion(run);
-    const passed = run.conclusion === "success" && required === "success";
-    const failed = run.conclusion === "failure" && required === "failure";
-    if (!passed && !failed)
-      return undecidedDrop(`ci-not-judged run=${run.conclusion} required=${required} ${run.url}`);
+    const passed = ended("success");
+    const unclear = judged.find((round) => !passed.includes(round));
+    if (unclear)
+      return undecidedDrop(
+        `ci-not-judged run=${unclear.run.conclusion} required=${unclear.verdict} ${unclear.run.url}`,
+      );
     state = { ...state, undecided: 0 };
-    if (passed) return mergeCandidate(state.candidate, run, main);
-    return failCandidate(state.candidate, run);
+    return mergeCandidate(state.candidate, ci, main);
   };
 
   const readiness = async (number, main) => {
@@ -690,15 +894,17 @@ export async function processQueue({
     if (problem) return { eject: `PR 状态不满足排队条件（${problem}）` };
     const head = repo.fetchPull(number);
     if (head !== pr.head.sha) return { skip: true };
+    const { conflicts } = repo.mergeAsGithub(main, head);
+    if (conflicts) return { eject: `它和 main 有冲突。${describeConflict(conflicts)}。` };
     const changed = repo.changedFiles(main, head);
     const waiting = blockingChecks(await github.requiredStates(head));
     if (waiting.length > 0) {
       log(`MQ_WAIT_CHECKS #${number} ${describeChecks(waiting)}`);
-      const failing = waiting.filter((entry) => entry.state === "failure");
+      const failing = waiting.filter((entry) => entry.state === "failure").map(withHiddenRound);
       if (failing.length > 0 && !(await github.hasComment(number, blockedMarker(head)))) {
         await github.comment(
           number,
-          `${blockedMarker(head)}\n合并队列在等这个提交上的 ${failing.map((entry) => `\`${entry.name}\`（${entry.url}）`).join("、")}，但它们的结果是失败，队列在它们变成功之前不会往下走。\`apple/iphone\` 因为 Mac 机器容量不够、排队超时被取消的，系统会自动重跑，不用处理；测试真的失败，请修好后重新推送；\`eval-integrity\` 要有人在 PR 里回复 \`/eval-ok\`。这条提示每个提交只发一次。`,
+          `${blockedMarker(head)}\n合并队列在等这个提交上的 ${failing.map((entry) => `\`${entry.name}\`（${entry.url}）`).join("、")}，但它们的结果是失败，队列在它们变成功之前不会往下走。\`apple/iphone\` 因为 Mac 机器容量不够、排队超时被取消的，系统会自动重跑，不用处理；测试真的失败，请修好后重新推送；\`eval-integrity\` 红了先看 PR 里评测保护那条评论：说评测改松了就照理由改，说要 Andy 同意就把链接发给协调者。这条提示每个提交只发一次。`,
         );
       }
       return { skip: true };
@@ -708,7 +914,7 @@ export async function processQueue({
 
   const start = async () => {
     const main = repo.fetchMain();
-    const queued = await github.listQueued();
+    const queued = (await github.listQueued()).filter((number) => !handedBack.has(number));
     const queuedSet = new Set(queued);
     const groups = state.groups
       .map((group) => group.filter((n) => queuedSet.has(n)))
@@ -744,10 +950,10 @@ export async function processQueue({
       return;
     }
     const built = repo.buildCandidate(main, ready);
-    for (const number of built.conflicts)
+    for (const { number, files } of built.conflicts)
       await eject(
         number,
-        "它和 main 或队列里排在它前面的 PR 有冲突。请把 main 合进来、解决冲突后再加标签。",
+        `它和队列里排在它前面的 PR 有冲突，等那几个合入 main 以后再处理。${describeConflict(files)}。`,
       );
     if (built.merged.length === 0) {
       if (fromGroup) state = { ...state, groups: groups.slice(1) };
@@ -778,7 +984,9 @@ export async function processQueue({
         );
       return;
     }
-    await github.dispatch(branch, main);
+    const rehearse = repo.changesDeploy(main, built.sha);
+    for (const { workflow, inputs } of roundsOf({ rehearse }))
+      await github.dispatch(branch, workflow, inputs(main));
     state = {
       ...state,
       candidate: {
@@ -789,6 +997,7 @@ export async function processQueue({
         createdAt: at(),
         runId: null,
         fromGroup,
+        rehearse,
       },
     };
     log(`MQ_CANDIDATE ${branch} ${built.sha} prs=${built.merged.map((pr) => pr.number).join(",")}`);

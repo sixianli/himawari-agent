@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type {
+  AcceptanceStorePort,
   ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
@@ -18,6 +19,7 @@ import type {
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
   CapabilityRegistryStorePort,
+  ChatAppStorePort,
   ClockPort,
   CommandResultLookup,
   CommandResultRecord,
@@ -27,14 +29,12 @@ import type {
   DecisionLedgerPort,
   DeploymentAuthorityStatePort,
   DeviceActionStorePort,
-  DurableGitHubMonitorHistoryPolicyPort,
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
-  GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
-  LedgerObservationPort,
   LegacyRunStoragePort,
+  MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
@@ -50,21 +50,29 @@ import type {
   MemoryReminderStorePort,
   MemoryReviewStorePort,
   MissedRecordStorePort,
+  ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelJobEventStorePort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
+  OwedStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
+  OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
+  PhoneCallStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProductStateRepositoryPort,
+  ProjectGithubStorePort,
+  ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
   ReliableEventRecord,
@@ -93,6 +101,7 @@ import type {
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
   TraceStorePort,
+  TrialStorePort,
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
@@ -120,7 +129,11 @@ import {
   type SqliteReliableEventOutbox,
   type SqliteStartupRecovery,
 } from "./durable-adapters.js";
-import type { VerifiedMigrationSnapshot } from "./migration-engine.js";
+import type {
+  AppliedMigration,
+  RehearsedMigrations,
+  VerifiedMigrationSnapshot,
+} from "./migration-engine.js";
 import {
   applyMigrations,
   loadBundledMigrations,
@@ -132,7 +145,6 @@ import {
   type SqliteTimedOperation,
   type SqliteWorkerConfiguration,
 } from "./sqlite-execution-context.js";
-import { SqliteGitHubMonitorHistoryPolicyAdapter } from "./sqlite-github-history-policy.js";
 import {
   acquireStateRootLock,
   SQLITE_PERSISTENCE_ERROR_CODES,
@@ -149,6 +161,8 @@ export interface SqliteProductStateRepositoryOptions {
   readonly stateRoot: string;
   readonly databasePath?: string;
   readonly migrationSnapshot?: VerifiedMigrationSnapshot;
+  readonly migrationRehearsal?: () => Promise<RehearsedMigrations | undefined>;
+  readonly onMigrated?: (applied: readonly AppliedMigration[]) => void;
   readonly standby?: boolean;
   readonly busyTimeoutMs?: number;
   readonly minimumFreeBytes?: number;
@@ -198,6 +212,19 @@ export interface SqliteOperationalStatus {
   readonly memoryProjectionPending: number;
   readonly sseEventRows: number;
   readonly deletionPending: number;
+}
+
+type StartingContext = Promise<SqliteExecutionContext>;
+
+async function allStarted(
+  starting: readonly [StartingContext, StartingContext, StartingContext],
+): Promise<[SqliteExecutionContext, SqliteExecutionContext, SqliteExecutionContext]> {
+  try {
+    return await Promise.all(starting);
+  } catch (error) {
+    await Promise.allSettled(starting.map(async (context) => (await context).close()));
+    throw error;
+  }
 }
 
 function validBusyTimeout(value: number): number {
@@ -254,7 +281,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   private readonly extraReadThreadBudget: SqliteExtraReadThreadBudget | undefined;
   private extraReadThreads = 0;
   private readonly durable: SqliteDurableAdapters;
-  private readonly githubHistory: DurableGitHubMonitorHistoryPolicyPort;
   private closed = false;
   private readonly scopes = new AsyncLocalStorage<TransactionScope>();
   private scopeGate: Promise<void> | undefined;
@@ -290,13 +316,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
       read: (operation, payload) => this.readRequest(operation, payload),
       write: (operation, payload) => this.writeRequest(operation, payload),
     });
-    this.githubHistory = new SqliteGitHubMonitorHistoryPolicyAdapter({
-      stateRoot: this.stateRoot,
-      context: {
-        read: (operation, payload) => this.readRequest(operation, payload),
-        write: (operation, payload) => this.writeRequest(operation, payload),
-      },
-    });
   }
 
   static async open(
@@ -324,11 +343,17 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
       const lock = await acquireStateRootLock(stateRoot);
       try {
         const migrations = await loadBundledMigrations();
+        const rehearsed = await options.migrationRehearsal?.();
         const database = openQualifiedDatabase(databasePath);
+        let schemaSequence: number;
         try {
-          applyMigrations(database, migrations, {
+          const applied: AppliedMigration[] = [];
+          ({ currentSequence: schemaSequence } = applyMigrations(database, migrations, {
+            onApplied: (migration) => applied.push(migration),
             ...(options.migrationSnapshot ? { snapshot: options.migrationSnapshot } : {}),
-          });
+            ...(rehearsed ? { rehearsed } : {}),
+          }));
+          if (applied.length > 0) options.onMigrated?.(applied);
         } finally {
           database.close();
         }
@@ -338,19 +363,11 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
         };
         const settings = {
           databasePath,
-          writerSequence: migrations.length,
+          writerSequence: schemaSequence,
           busyTimeoutMs,
           minimumFreeBytes,
           warningFreeBytes,
         };
-        const context = await SqliteExecutionContext.start(
-          {
-            ...settings,
-            ...(options.qualification ? { qualification: options.qualification } : {}),
-            ...(options.proactiveSources ? { proactiveSources: options.proactiveSources } : {}),
-          },
-          handlers,
-        );
         const startReadContext = () =>
           SqliteExecutionContext.start(
             {
@@ -360,18 +377,21 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
             },
             handlers,
           );
-        const checkpointContext = await SqliteExecutionContext.start(
-          settings,
-          options.onSlowOperation ? { onSlowOperation: options.onSlowOperation } : {},
-        ).catch(async (error) => {
-          await context.close();
-          throw error;
-        });
-        const readContext = await startReadContext().catch(async (error) => {
-          await checkpointContext.close();
-          await context.close();
-          throw error;
-        });
+        const [context, checkpointContext, readContext] = await allStarted([
+          SqliteExecutionContext.start(
+            {
+              ...settings,
+              ...(options.qualification ? { qualification: options.qualification } : {}),
+              ...(options.proactiveSources ? { proactiveSources: options.proactiveSources } : {}),
+            },
+            handlers,
+          ),
+          SqliteExecutionContext.start(
+            settings,
+            options.onSlowOperation ? { onSlowOperation: options.onSlowOperation } : {},
+          ),
+          startReadContext(),
+        ]);
         return { lock, context, checkpointContext, readContext, startReadContext };
       } catch (error) {
         await lock.release();
@@ -479,7 +499,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   }
 
   commitStateAndEvents(input: CommitStateAndEventsInput): Promise<CommitStateAndEventsResult> {
-    return this.writeRequest("commit", { input, now: this.now() });
+    return this.writeRequest("commit", { input });
   }
 
   authorityLeasePort(clock: ClockPort): AuthorityLeasePort {
@@ -700,12 +720,48 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mainThreadReviews();
   }
 
+  ownerSkills(): OwnerSkillStorePort {
+    return this.durable.ownerSkills();
+  }
+
+  mailAllowance(): MailAllowanceStorePort {
+    return this.durable.mailAllowance();
+  }
+
+  phoneCalls(): PhoneCallStorePort {
+    return this.durable.phoneCalls();
+  }
+
+  ownMailbox(): OwnMailboxStorePort {
+    return this.durable.ownMailbox();
+  }
+
+  trials(): TrialStorePort {
+    return this.durable.trials();
+  }
+
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
   }
 
+  owed(): OwedStorePort {
+    return this.durable.owed();
+  }
+
   inbox(): InboxStorePort {
     return this.durable.inbox();
+  }
+
+  acceptance(): AcceptanceStorePort {
+    return this.durable.acceptance();
+  }
+
+  projectGithub(): ProjectGithubStorePort {
+    return this.durable.projectGithub();
+  }
+
+  projects(): ProjectStorePort {
+    return this.durable.projects();
   }
 
   subthreads(): SubthreadStorePort {
@@ -772,10 +828,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.decisionLedger();
   }
 
-  ledgerObservation(): LedgerObservationPort {
-    return this.durable.ledgerObservation();
-  }
-
   webPush(): WebPushStorePort {
     return this.durable.webPush();
   }
@@ -802,6 +854,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   appConnections(): AppConnectionStorePort {
     return this.durable.appConnections();
+  }
+
+  chatApps(): ChatAppStorePort {
+    return this.durable.chatApps();
   }
 
   pendingAuthorizations(): PendingAuthorizationStorePort {
@@ -834,6 +890,14 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return this.durable.ownerTimeZones();
+  }
+
+  modelJobEvents(): ModelJobEventStorePort {
+    return this.durable.modelJobEvents();
+  }
+
+  modelAvailability(): ModelAvailabilityStorePort {
+    return this.durable.modelAvailability();
   }
 
   cacheKeepalive(): CacheKeepaliveStorePort {
@@ -889,14 +953,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     authority: ProductAuthorityFence,
   ): RunLifecyclePort {
     return this.durable.runLifecycle(ownerId, agentId, authority, this.now);
-  }
-
-  githubIntegrationState(): GitHubIntegrationStatePort {
-    return this.durable.githubIntegrationState();
-  }
-
-  githubMonitorHistoryPolicy(): DurableGitHubMonitorHistoryPolicyPort {
-    return this.githubHistory;
   }
 
   gatewayReadModel(): SqliteGatewayReadModel {

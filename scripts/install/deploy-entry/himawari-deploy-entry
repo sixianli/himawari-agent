@@ -49,10 +49,8 @@ other_live_process() {
 }
 
 lock_holders() {
-  local link pid
-  for link in /proc/[0-9]*/fd/*; do
-    [[ "$(readlink "$link" 2> /dev/null)" == "$1" ]] && echo "${link#/proc/}" | cut -d/ -f1
-  done | sort -un | while read -r pid; do
+  local pid
+  find /proc/[0-9]*/fd -maxdepth 1 -lname "$1" 2> /dev/null | cut -d/ -f3 | sort -un | while read -r pid; do
     other_live_process "$pid" && echo "$pid"
   done
 }
@@ -110,11 +108,13 @@ if [[ ! -d "$checkout/.git" ]]; then
   git clone --quiet --no-checkout "$repo_url" "$checkout" || refuse CLONE_FAILED "$repo_url" 70
 fi
 git -C "$checkout" fetch --quiet origin main || refuse FETCH_FAILED "$repo_url main" 70
+echo "DEPLOY_ENTRY_FETCHED main=$(git -C "$checkout" rev-parse origin/main)"
 git -C "$checkout" cat-file -e "$commit^{commit}" 2>/dev/null || refuse COMMIT_UNKNOWN "$commit is not in main of $repo_url" 65
 git -C "$checkout" merge-base --is-ancestor "$commit" origin/main || refuse COMMIT_NOT_ON_MAIN "$commit is not on main of $repo_url" 65
 [[ -z "$since" ]] || git -C "$checkout" cat-file -e "$since^{commit}" 2>/dev/null || refuse SINCE_UNKNOWN "$since" 65
 git -C "$checkout" checkout --quiet --force --detach "$commit" || refuse CHECKOUT_FAILED "$commit" 70
 git -C "$checkout" clean -qfdx -e production/ -e node_modules/ -e .ci-output/
+echo "DEPLOY_ENTRY_CHECKED_OUT $commit"
 
 for settings in "$checkout"/scripts/delivery-mode/hermes/builder-*.json; do
   [[ -f "$settings" ]] || continue

@@ -31,6 +31,8 @@ export const LOCAL_ONNX_REQUIRED_FILES = Object.freeze([
 const OPTIONAL_FILES = Object.freeze(["model.onnx_data"]);
 const MAXIMUM_INPUT_TOKENS = 8192;
 const DEFAULT_MAXIMUM_PENDING = 64;
+const ABANDONED_RUN_FINISH_MS = 1_000;
+const WARM_UP_INPUT = "Himawari";
 
 export interface LocalOnnxManifest {
   readonly schema: typeof LOCAL_ONNX_MANIFEST_SCHEMA;
@@ -362,6 +364,12 @@ export class LocalOnnxEmbeddingRuntime {
     return this.#loading;
   }
 
+  async warmUp(): Promise<void> {
+    await this.start();
+    if (this.#state !== "ready") throw failure(this.#reasonCode ?? "EMBEDDING_LOCAL_NOT_READY");
+    await this.#enqueue(WARM_UP_INPUT, "interactive", undefined);
+  }
+
   assertAccepting(priority: EmbeddingPriority): void {
     if (!this.#accepting()) throw failure("EMBEDDING_LOCAL_NOT_READY");
     if (this.#saturated(priority)) throw failure("EMBEDDING_LOCAL_QUEUE_FULL");
@@ -528,9 +536,12 @@ export class LocalOnnxEmbeddingRuntime {
           item.reject(failure("EMBEDDING_LOCAL_NOT_READY"));
           continue;
         }
+        let interruption: NodeJS.Timeout | undefined;
         const abandon = () => {
           item.reject(item.signal?.reason);
-          void model.interrupt?.().catch(() => undefined);
+          interruption = setTimeout(() => {
+            void model.interrupt?.().catch(() => undefined);
+          }, ABANDONED_RUN_FINISH_MS);
         };
         item.signal?.addEventListener("abort", abandon, { once: true });
         try {
@@ -552,6 +563,7 @@ export class LocalOnnxEmbeddingRuntime {
             this.#setState("failed", "EMBEDDING_LOCAL_RESTART_FAILED");
         } finally {
           item.signal?.removeEventListener("abort", abandon);
+          clearTimeout(interruption);
         }
       }
     } finally {

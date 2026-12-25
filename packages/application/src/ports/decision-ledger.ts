@@ -1,25 +1,6 @@
-import type { CalibrationDecisionRow, ImplicitSignalRow } from "@himawari-agent/calibration";
-import type { PrereviewWeekRow } from "@himawari-agent/calibration/prereview";
+import type { CalibrationDecisionRow } from "@himawari-agent/calibration";
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import type { RuleBookVersion } from "../rules/rule-ref.js";
-
-export interface CalibrationRowsSnapshot {
-  readonly decisions: readonly CalibrationDecisionRow[];
-  readonly signals: readonly ImplicitSignalRow[];
-  readonly prereviews: readonly PrereviewWeekRow[];
-}
-
-export const DECISION_SIGNALS = ["opened", "undone", "replied"] as const;
-
-export type DecisionSignalKind = (typeof DECISION_SIGNALS)[number];
-
-export interface DecisionSignalEntry {
-  readonly decisionId: string;
-  readonly signal: DecisionSignalKind;
-  readonly occurredAt: string;
-  readonly delayMs: number;
-  readonly detail: Readonly<Record<string, string | number | boolean>>;
-}
 
 export const DECISION_KINDS = [
   "proactive",
@@ -362,15 +343,12 @@ export interface DecisionLedgerPort {
       readonly now: string;
     },
   ): Promise<number>;
-  listSignals(
-    input: DecisionLedgerScope & { readonly decisionIds: readonly string[] },
-  ): Promise<readonly DecisionSignalEntry[]>;
   readCalibrationRows(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
     readonly start: string;
     readonly end: string;
-  }): Promise<CalibrationRowsSnapshot>;
+  }): Promise<readonly CalibrationDecisionRow[]>;
   lastRuleUses(
     input: DecisionLedgerScope & { readonly ruleIds: readonly string[] },
   ): Promise<readonly RuleLastUse[]>;

@@ -4,14 +4,17 @@ import path from "node:path";
 import type { SensitiveInterceptionObservation } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
 import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
   SqliteGovernedDeletionAdapter,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  createProductionModelEgress,
+  flushSensitiveInterceptions,
+  productionSensitiveInterceptionRecorder,
+} from "../../apps/agent-service/src/production-model-egress.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-sensitive-log");
@@ -53,8 +56,7 @@ describe("[SI-1] sensitive interception records", () => {
     roots.push(stateRoot);
     await mkdir(path.join(stateRoot, "data"), { recursive: true });
     const databasePath = path.join(stateRoot, "data", "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     for (const agent of [AGENT_ID, OTHER_AGENT_ID])
       database
@@ -113,6 +115,72 @@ describe("[SI-1] sensitive interception records", () => {
       count,
     };
   }
+
+  it("[I-261224-jhvy] still hides a password named before a restart when it comes back with no label near it", async () => {
+    const said = async (repository: SqliteProductStateRepository, content: string) => {
+      const egress = createProductionModelEgress(
+        {
+          secretReferences: [{ ref: "payload-key", version: "v1", purpose: "payload-encryption" }],
+        } as never,
+        { keys: { resolve: async () => new TextEncoder().encode("payload-key") } } as never,
+        productionSensitiveInterceptionRecorder(repository),
+      );
+      let sent = "";
+      const fetch = egress
+        .exchange({ ...scope, threadId: THREAD_ID, source: "chat", purpose: "chat" })
+        .wrapFetch(async (_input: string, init?: { method?: string; body?: unknown }) => {
+          sent = String(init?.body);
+        });
+      await fetch("https://gateway.invalid/v1/chat/completions", {
+        method: "POST",
+        body: JSON.stringify({ model: "m", messages: [{ role: "user", content }] }),
+      });
+      await flushSensitiveInterceptions(repository);
+      return JSON.parse(sent).messages[0].content as string;
+    };
+    const { repository, stateRoot, databasePath } = await open();
+    expect(await said(repository, "密码：hunter2abc9")).toMatch(/^密码：\[密码#[a-z]{8}\]$/u);
+    await repository.close();
+    const restarted = await SqliteProductStateRepository.open({
+      stateRoot,
+      databasePath,
+      minimumFreeBytes: 0,
+      now: () => T1,
+    });
+    try {
+      expect(await said(restarted, "再用 hunter2abc9 登录")).toMatch(
+        /^再用 \[密码#[a-z]{8}\] 登录$/u,
+      );
+      expect(await said(restarted, "再用 hunter3abc9 登录")).toBe("再用 hunter3abc9 登录");
+    } finally {
+      await restarted.close();
+    }
+  });
+
+  it("[I-261224-jhvy] gives back each saved password fingerprint once, for that agent only", async () => {
+    const { repository, store } = await open();
+    try {
+      await store.record({
+        ...scope,
+        now: T0,
+        observations: [
+          observation(),
+          observation({ part: "tool_result" }),
+          observation({ fingerprint: "b".repeat(32), category: "verification-code" }),
+          observation({ fingerprint: "c".repeat(32), threadId: null, source: "background" }),
+        ],
+      });
+      expect([...(await store.passwordFingerprints(scope))].sort()).toEqual([
+        "a".repeat(32),
+        "c".repeat(32),
+      ]);
+      expect(
+        await store.passwordFingerprints({ ownerId: OWNER_ID, agentId: OTHER_AGENT_ID }),
+      ).toEqual([]);
+    } finally {
+      await repository.close();
+    }
+  });
 
   it("keeps one row for the same value sent again and adds up how often it was seen", async () => {
     const { repository, store } = await open();

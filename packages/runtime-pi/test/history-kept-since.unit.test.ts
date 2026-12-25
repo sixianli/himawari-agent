@@ -1,6 +1,6 @@
 import { convertToLlm } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
-import { lastSummaryId } from "../src/history-kept-since.js";
+import { historyKeptSince, lastSummaryId } from "../src/history-kept-since.js";
 
 const user = (text: string, timestamp: number) => ({ role: "user", content: text, timestamp });
 const summary = (text: string, timestamp: number) => ({
@@ -52,5 +52,20 @@ describe("lastSummaryId", () => {
     expect(
       lastSummaryId([user("The conversation history before this point was compacted", 1)]),
     ).toBeNull();
+  });
+});
+
+describe("historyKeptSince", () => {
+  const kept = user("留下的那句", Date.parse("2026-12-20T01:10:00.000Z"));
+  const raw = summary("前面聊了天气。", Date.parse("2026-12-20T01:20:00.000Z"));
+
+  it("names the same first kept message once the summary is restored into a later run", () => {
+    const [restored] = convertToLlm([raw as never]);
+    expect(historyKeptSince([raw, kept])).toBe("2026-12-20T01:10:00.000Z");
+    expect(historyKeptSince([restored, kept])).toBe("2026-12-20T01:10:00.000Z");
+  });
+
+  it("REVERSE: stays null when no summary was ever written", () => {
+    expect(historyKeptSince([kept])).toBeNull();
   });
 });

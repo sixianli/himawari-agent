@@ -61,10 +61,18 @@ class PruneLocalTest(unittest.TestCase):
         git(self.repo, 'worktree', 'add', '-q', '-b', branch or f'wt-{name}', str(path), 'main')
         return path
 
-    def run_prune(self, *arguments, check=True):
+    def environment_without_other_processes(self):
+        nothing_running = self.base / 'bin/pgrep'
+        nothing_running.parent.mkdir(exist_ok=True)
+        nothing_running.write_text('#!/bin/sh\nexit 1\n')
+        nothing_running.chmod(0o755)
+        return {**os.environ, 'PATH': f'{nothing_running.parent}:{os.environ["PATH"]}'}
+
+    def run_prune(self, *arguments, check=True, sees_this_machine=False):
         child = subprocess.run(
             [sys.executable, '-I', str(SCRIPT), '--config', str(self.config), '--repo', str(self.repo), '--tmp', str(self.tmp), *arguments],
             capture_output=True, text=True, check=False,
+            env=None if sees_this_machine else self.environment_without_other_processes(),
         )
         if check:
             self.assertEqual(child.returncode, 0, child.stdout + child.stderr)
@@ -236,7 +244,7 @@ class PruneLocalTest(unittest.TestCase):
         deadline = time.time() + 5
         while marker not in Path('/proc', str(sleeper.pid), 'cmdline').read_text() and time.time() < deadline:
             time.sleep(0.02)
-        result, _ = self.run_prune('--apply', '--skip-if-busy', '--now', str(NOW), '--proc-root', str(self.base / 'proc'))
+        result, _ = self.run_prune('--apply', '--skip-if-busy', '--now', str(NOW), '--proc-root', str(self.base / 'proc'), sees_this_machine=True)
         self.assertEqual(result['mode'], 'skipped-busy')
         self.assertTrue(done.exists())
 

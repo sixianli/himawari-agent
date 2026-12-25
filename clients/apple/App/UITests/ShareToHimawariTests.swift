@@ -19,21 +19,58 @@ final class ShareToHimawariTests: XCTestCase {
         XCTAssertTrue(DemoApp.flip(toggle, to: "1"), "tapping the \(title) switch again did not turn it back on")
     }
 
-    func testTheShareSheetTakesWhatYouTypeAndLocksOnceHandedOver() {
-        let send = SourceText.zh(module, "sheet.send")
-        let typing = DemoApp.launch("19-senses-6-share-sheet")
-        let field = typing.descendants(matching: .any)["handover.request"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "the share sheet has no request field")
-        XCTAssertTrue(field.isEnabled, "the request field is greyed out before handing over")
-        field.tap()
-        field.typeText("，要能订座")
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { ((field.value as? String) ?? "").contains("，要能订座") }, "typing did not go into the request field, it reads \((field.value as? String) ?? "nothing")")
-        XCTAssertTrue(typing.buttons[send].firstMatch.isHittable, "the keyboard covers the \(send) button while typing")
-        typing.terminate()
-        let answered = DemoApp.launch("19-senses-6b-share-answered")
-        let sent = answered.descendants(matching: .any)["handover.sent"].firstMatch
-        XCTAssertTrue(sent.waitForExistence(timeout: 10), "the answered share sheet does not show what was handed over")
-        XCTAssertFalse(answered.descendants(matching: .any)["handover.request"].exists, "the request can still be edited after it was handed over")
-        XCTAssertFalse(answered.buttons[send].exists, "the \(send) button is still there after handing over")
+    func testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords() {
+        let app = DemoApp.launch("19-senses-6-share-sheet")
+        let picture = app.images["handover.picture"].firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 10), "the share sheet does not show the shared screenshot")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { app.keyboards.firstMatch.exists }, "the keyboard did not come up by itself")
+        let send = app.buttons["handover.send"].firstMatch
+        XCTAssertTrue(send.isHittable, "the send button is covered or missing")
+        XCTAssertTrue(send.isEnabled, "the send button is greyed out although nothing has to be written")
+        XCTAssertTrue(app.buttons["handover.cancel"].firstMatch.isHittable, "the cancel button is covered or missing")
+        XCTAssertFalse(app.staticTexts[SourceText.zh(module, "sheet.note.page")].exists, "the old note about reading only is still there")
+        let field = app.descendants(matching: .any)["handover.request"].firstMatch
+        field.typeText("这是什么")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { ((field.value as? String) ?? "").contains("这是什么") }, "typing did not go into the request field")
+        XCTAssertTrue(send.isHittable, "the keyboard covers the send button while typing")
+    }
+
+    func testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent() {
+        let app = DemoApp.launch("19-senses-6b-share-too-many")
+        let line = app.staticTexts["handover.line"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the sheet does not say that too many were picked")
+        XCTAssertTrue(line.label.contains("2") && line.label.contains("3"), "the sheet does not name the server limit and the picked count: \(line.label)")
+        XCTAssertFalse(app.buttons["handover.send"].firstMatch.isEnabled, "the send button works although the server would refuse this many")
+    }
+
+    func testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne() {
+        let app = DemoApp.launch("19-senses-6g-share-app-language")
+        let send = app.buttons["handover.send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 10), "the share sheet has no send button")
+        XCTAssertEqual(send.label, "Send", "the sheet ignores the language the app saved and shows \(send.label)")
+        XCTAssertNotEqual(send.label, SourceText.zh(module, "compose.send"), "the sheet follows the system language instead of the app")
+    }
+
+    func testWhatYouSaidOnThisSiteBeforeFillsTheFieldWithOneTapAndThenGetsOutOfTheWay() {
+        let app = DemoApp.launch("19-senses-6h-share-said-before")
+        let phrases = app.buttons.matching(identifier: "handover.phrase")
+        XCTAssertTrue(phrases.firstMatch.waitForExistence(timeout: 10), "the sheet does not offer what was said on this site before")
+        XCTAssertEqual(phrases.allElementsBoundByIndex.map { $0.label }, ["翻译一下", "收藏"], "the sheet offers something else than this site's own phrases, newest first")
+        XCTAssertTrue(app.staticTexts["handover.said"].firstMatch.exists, "the phrases have no heading")
+        let first = phrases.firstMatch
+        XCTAssertGreaterThanOrEqual(first.frame.height, 44, "the phrase is smaller than a finger")
+        XCTAssertTrue(first.isHittable, "the keyboard covers the phrases")
+        first.tap()
+        let field = app.descendants(matching: .any)["handover.request"].firstMatch
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { (field.value as? String) == "翻译一下" }, "tapping the phrase did not write it into the field")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !phrases.firstMatch.exists }, "the phrases stay after the field was filled and could overwrite it")
+        XCTAssertTrue(app.buttons["handover.send"].firstMatch.isEnabled, "the filled sheet cannot be sent")
+    }
+
+    func testTheFirstShareFromASiteOffersNoPhrases() {
+        let app = DemoApp.launch("19-senses-6i-share-first-time-on-a-site")
+        XCTAssertTrue(app.descendants(matching: .any)["handover.request"].firstMatch.waitForExistence(timeout: 10), "the sheet has no request field")
+        XCTAssertFalse(app.staticTexts["handover.said"].firstMatch.exists, "the heading shows although nothing was ever said on this site")
+        XCTAssertFalse(app.buttons["handover.phrase"].firstMatch.exists, "another site's phrases are offered here")
     }
 }

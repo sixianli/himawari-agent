@@ -5,15 +5,10 @@ import { pathToFileURL } from "node:url";
 
 export const APPLE_ROOT = "clients/apple/";
 export const DEMO_SCENES = "clients/apple/Sources/HimawariShell/DemoScenes.swift";
-export const BASELINE = "clients/apple/App/UITests/accessibility-baseline.json";
 
 const PRIMARY = new Set(["struct", "class", "enum", "actor", "protocol"]);
 const DECLARATION =
   /^[ \t]*(?:@\w+(?:\([^)]*\))?[ \t]+)*(?:(?:public|private|fileprivate|internal|package|final|open|indirect|nonisolated)[ \t]+)*(struct|class|enum|actor|protocol|extension)[ \t]+(\w+)/u;
-export const ALL_SCENES_FILES = [
-  /^clients\/apple\/App\/Himawari\.xcodeproj\//u,
-  /Package\.(swift|resolved)$/u,
-];
 export const AUDIT_NEUTRAL = [
   /^clients\/apple\/App\/UITests\//u,
   /^clients\/apple\/scripts\//u,
@@ -162,6 +157,23 @@ function armsOf(rawText) {
   return arms;
 }
 
+const ROUTE_ARM =
+  /^[ \t]*case[ \t]+\.([a-z]\w*)(?:\([^)\n]*\))?[ \t]*:((?:(?!^[ \t]*(?:case|default)\b)[^}])*)/gmu;
+
+function pagesByRoute(files, read) {
+  const pages = new Map();
+  for (const file of files)
+    for (const [, route, body] of stripNoise(read(file)).matchAll(ROUTE_ARM))
+      pages.set(route, `${pages.get(route) ?? ""}\n${body}`);
+  return pages;
+}
+
+function lastRoute(text) {
+  let path = text.match(/\[(\s*\.[a-z][^\]]*)\]/u)?.[1] ?? "";
+  while (/\([^()]*\)/u.test(path)) path = path.replace(/\([^()]*\)/gu, "");
+  return path.match(/\.([a-z]\w*)[^.]*$/u)?.[1];
+}
+
 export function buildSceneGraph(files, read) {
   const swift = files.filter(
     (file) =>
@@ -194,24 +206,23 @@ export function buildSceneGraph(files, read) {
     }
     return found;
   };
-  const lookupByName = (text) => {
-    const found = new Set();
-    for (const token of tokens(text)) for (const block of byName.get(token) ?? []) found.add(block);
-    return found;
-  };
-  return { swift, blocks, lookup, lookupByName };
-}
-
-export function sceneFileSets(files, read, names = auditSceneNames(read(DEMO_SCENES))) {
-  return new Map(
-    [...sceneReach(files, read, names)].map(([scene, reach]) => [scene, reach.reached]),
-  );
+  const views = (text) =>
+    [...lookup(text)].filter(
+      (block) => PRIMARY.has(block.kind) && /:[^{]*\bView\b/u.test(block.head),
+    );
+  return { swift, lookup, views };
 }
 
 export function sceneReach(files, read, names = auditSceneNames(read(DEMO_SCENES))) {
   const graph = buildSceneGraph(files, read);
-  const demoFiles = graph.swift.filter((file) => /Demo/u.test(path.posix.basename(file)));
+  const isDemo = (file) => /Demo/u.test(path.posix.basename(file));
+  const demoFiles = graph.swift.filter(isDemo);
+  const pages = pagesByRoute(
+    graph.swift.filter((file) => !isDemo(file) && /navigationDestination\(for:/u.test(read(file))),
+    read,
+  );
   const armsByScene = new Map();
+  const opened = new Map();
   for (const file of demoFiles) {
     const text = read(file);
     const helpers = functionBodies(text);
@@ -229,8 +240,10 @@ export function sceneReach(files, read, names = auditSceneNames(read(DEMO_SCENES
           }
         }
       }
-      for (const name of arm.names)
+      for (const name of arm.names) {
         armsByScene.set(name, `${armsByScene.get(name) ?? ""}\n${body}`);
+        opened.set(name, opened.get(name) ?? lastRoute(arm.body));
+      }
     }
   }
   const caseNames = caseNameOf(read(DEMO_SCENES));
@@ -239,20 +252,18 @@ export function sceneReach(files, read, names = auditSceneNames(read(DEMO_SCENES
     const caseName = caseNames.get(scene);
     const body = caseName === undefined ? undefined : armsByScene.get(caseName);
     if (body === undefined || tokens(body).size === 0) {
-      result.set(scene, { reached: null, direct: null });
+      result.set(scene, null);
       continue;
     }
-    const direct = new Set([...graph.lookupByName(body)].map((block) => block.file));
-    const seen = new Set();
-    const queue = [...graph.lookup(body)];
-    while (queue.length > 0) {
-      const block = queue.pop();
-      if (seen.has(block)) continue;
-      seen.add(block);
+    const page = pages.get(opened.get(caseName)) ?? "";
+    const steps = new Map(graph.views(page).map((block) => [block, 0]));
+    for (const block of graph.lookup(body)) if (!steps.has(block)) steps.set(block, 1);
+    for (const [block, step] of steps)
       for (const next of graph.lookup(block.head + block.body))
-        if (!seen.has(next)) queue.push(next);
-    }
-    result.set(scene, { reached: new Set([...seen].map((block) => block.file)), direct });
+        if (!steps.has(next)) steps.set(next, step + 1);
+    const nearest = new Map();
+    for (const [{ file }, step] of steps) if (!nearest.has(file)) nearest.set(file, step);
+    result.set(scene, nearest);
   }
   return result;
 }
@@ -264,192 +275,48 @@ function caseNameOf(source) {
   return map;
 }
 
-function baselineCounts(text) {
-  if (!text) return new Map();
-  return new Map(JSON.parse(text).map((entry) => [entry.key, entry.count]));
-}
-
-export function scenesOfChangedBaseline(baseText, headText) {
-  const before = baselineCounts(baseText);
-  const after = baselineCounts(headText);
-  const scenes = new Set();
-  for (const key of new Set([...before.keys(), ...after.keys()])) {
-    if ((after.get(key) ?? 0) > (before.get(key) ?? 0)) scenes.add(key.split("|")[0]);
-  }
-  return scenes;
-}
-
-export const MAX_PR_SCENES = 40;
-
 export const NIGHTLY_SECONDS_PER_SCENE = 80;
 export const NIGHTLY_SHARD_AUDIT_MINUTES = 45;
 
 export function nightlyShards(sceneCount) {
-  const count = Math.max(
-    1,
-    Math.ceil((sceneCount * NIGHTLY_SECONDS_PER_SCENE) / (NIGHTLY_SHARD_AUDIT_MINUTES * 60)),
-  );
+  const scenesPerShard = Math.floor((NIGHTLY_SHARD_AUDIT_MINUTES * 60) / NIGHTLY_SECONDS_PER_SCENE);
+  const count = Math.max(1, Math.ceil(sceneCount / scenesPerShard));
   return Array.from({ length: count }, (_, index) => `${index}/${count}`);
 }
 
-export const PR_AUDIT_BUDGET_MINUTES = 40;
-export const MINUTES_PER_SCENE = 1;
-export const MAX_PR_SCENES_MUST = PR_AUDIT_BUDGET_MINUTES / MINUTES_PER_SCENE;
+const OVER_BASELINE = /([^|\s]+)\|[^:\n]*: \d+ accessibility issues, /gu;
 
-export const FIXED_FANOUT_SAMPLE = [
-  "04-chat",
-  "16-chat-states-1-empty",
-  "16-chat-states-5-answering",
-  "16-chat-states-10-failed",
-  "next-2-chat-format",
-  "next-2-chat-options",
-  "next-2-chat-attach",
-  "05-memory",
-  "next-2-main",
-  "next-3-her",
-  "next-3-her-personalization",
-  "next-3-her-voice",
-  "next-3-her-notifications",
-  "next-6-her-about",
-  "next-14-her-appearance",
-  "next-9-timers",
-  "19-settings-more-1-abilities",
-  "11-sign-in",
-];
-
-export const FIXED_SAMPLE_WANTED = 20;
-
-export const LEFT_OUT_OF_FIXED_SAMPLE = {
-  "next-14-her-bubble-color": "I-121",
-  "next-16-done-actions": "I-121",
-};
-
-export function fixedSampleShortfall(all) {
-  const have = fixedSample(all).length;
-  if (have >= FIXED_SAMPLE_WANTED) return "";
-  const missing = Object.entries(LEFT_OUT_OF_FIXED_SAMPLE)
-    .map(([scene, incident]) => `${scene}(${incident})`)
-    .join(",");
-  return `FIXED_SAMPLE_SHORT have=${have} want=${FIXED_SAMPLE_WANTED} missing=${missing}`;
+export function scenesOverBaseline(log) {
+  return [...new Set([...log.matchAll(OVER_BASELINE)].map((match) => match[1]))].sort();
 }
 
-export function fixedSample(all) {
-  const present = new Set(all);
-  return FIXED_FANOUT_SAMPLE.filter((scene) => present.has(scene));
-}
-
-function inSampleOrder(all, keep) {
-  const sample = fixedSample(all).filter((scene) => keep.has(scene));
-  const rest = all.filter((scene) => keep.has(scene) && !sample.includes(scene));
-  return [...sample, ...rest];
-}
-
-export function affectedScenes({ changed, files, read, baseBaseline, headBaseline }) {
-  const all = auditSceneNames(read(DEMO_SCENES));
-  const touched = changed.filter((file) => file.startsWith(APPLE_ROOT));
-  const sources = touched.filter(
-    (file) => file !== BASELINE && !AUDIT_NEUTRAL.some((rule) => rule.test(file)),
-  );
-  const unindexable = sources.filter((file) => !file.endsWith(".swift"));
-  const allScenes = touched.some((file) => ALL_SCENES_FILES.some((rule) => rule.test(file)));
-  const sampleReason = allScenes
-    ? "all:fixed-sample"
-    : unindexable.length > 0
-      ? `unindexed:${unindexable[0]}`
-      : "";
-  const picked = new Set(sampleReason ? fixedSample(all) : []);
-  const scenesFromBaseline = new Set();
-  const direct = new Set();
-  const reachedSize = new Map();
-  if (touched.includes(BASELINE)) {
-    for (const scene of scenesOfChangedBaseline(baseBaseline, headBaseline)) {
-      picked.add(scene);
-      scenesFromBaseline.add(scene);
-    }
+export function scenesByPull({ scenes, pulls, reach }) {
+  const owned = new Map();
+  for (const scene of scenes) {
+    const owners = pulls.filter(({ files }) => files.some((file) => reach.get(scene)?.has(file)));
+    for (const { number } of owners.length > 0 ? owners : pulls)
+      owned.set(number, [...(owned.get(number) ?? []), scene]);
   }
-  const swiftSources = sources.filter((file) => file.endsWith(".swift"));
-  if (swiftSources.length > 0) {
-    for (const [scene, { reached, direct: shown }] of sceneReach(files, read)) {
-      reachedSize.set(scene, reached === null ? Infinity : reached.size);
-      if (reached === null || swiftSources.some((file) => reached.has(file))) picked.add(scene);
-      if (shown?.size > 0 && swiftSources.some((file) => shown.has(file))) direct.add(scene);
-    }
-  }
-  const hit = all.filter((scene) => picked.has(scene));
-  if (hit.length > MAX_PR_SCENES) {
-    const fixed = new Set(fixedSample(all));
-    const byNarrowest = (a, b) =>
-      (reachedSize.get(a) ?? 0) - (reachedSize.get(b) ?? 0) || a.localeCompare(b);
-    const priority = [
-      ...hit.filter((scene) => scenesFromBaseline.has(scene)),
-      ...hit
-        .filter((scene) => direct.has(scene) && !scenesFromBaseline.has(scene))
-        .sort(byNarrowest),
-      ...hit.filter(
-        (scene) => fixed.has(scene) && !direct.has(scene) && !scenesFromBaseline.has(scene),
-      ),
-    ];
-    const must = new Set(priority.slice(0, MAX_PR_SCENES_MUST));
-    const room = Math.max(0, MAX_PR_SCENES - must.size);
-    const narrowest = hit
-      .filter((scene) => !must.has(scene))
-      .sort(byNarrowest)
-      .slice(0, room);
-    const keep = new Set([...must, ...narrowest]);
-    return { scenes: inSampleOrder(all, keep), reason: "affected:fixed-sample" };
-  }
-  if (sampleReason) return { scenes: inSampleOrder(all, new Set(hit)), reason: sampleReason };
-  return { scenes: hit, reason: hit.length === 0 ? "none" : "affected" };
+  return owned;
 }
 
-function git(root, args) {
-  return String(execFileSync("git", args, { cwd: root, maxBuffer: 64 * 1024 * 1024 }));
-}
-
-export function sceneSelection(root, base, head) {
-  const changed = git(root, ["diff", "--name-only", "-z", base, head]).split("\0").filter(Boolean);
-  const files = git(root, ["ls-files", "-z", "--", APPLE_ROOT]).split("\0").filter(Boolean);
-  const read = (file) => {
-    try {
-      return readFileSync(path.join(root, file), "utf8");
-    } catch {
-      return "";
-    }
-  };
-  const show = (ref) => {
-    try {
-      return git(root, ["show", `${ref}:${BASELINE}`]);
-    } catch {
-      return "";
-    }
-  };
-  return affectedScenes({
-    changed,
-    files,
-    read,
-    baseBaseline: show(base),
-    headBaseline: read(BASELINE),
-  });
+export function sceneReachIn(root) {
+  const files = String(
+    execFileSync("git", ["ls-files", "-z", "--", APPLE_ROOT], {
+      cwd: root,
+      maxBuffer: 64 * 1024 * 1024,
+    }),
+  )
+    .split("\0")
+    .filter(Boolean);
+  return sceneReach(files, (file) => readFileSync(path.join(root, file), "utf8"));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const [base, head] = process.argv.slice(2);
-  if (base === "--nightly-shards") {
-    const names = auditSceneNames(readFileSync(path.join(process.cwd(), DEMO_SCENES), "utf8"));
-    console.log(JSON.stringify(nightlyShards(names.length)));
-    process.exit(0);
+  if (process.argv[2] !== "--nightly-shards") {
+    process.stderr.write("usage: apple-audit-scenes.mjs --nightly-shards\n");
+    process.exit(64);
   }
-  if (!base || !head) {
-    console.error("usage: apple-audit-scenes.mjs <base> <head>");
-    process.exit(2);
-  }
-  const { scenes, reason } = sceneSelection(process.cwd(), base, head);
-  console.log(`scenes=${scenes.join(",")}`);
-  console.log(`count=${scenes.length}`);
-  console.log(`reason=${reason}`);
-  const root = process.cwd();
-  const shortfall = fixedSampleShortfall(
-    auditSceneNames(readFileSync(path.join(root, DEMO_SCENES), "utf8")),
-  );
-  if (shortfall) console.error(`::warning::${shortfall}`);
+  const names = auditSceneNames(readFileSync(path.join(process.cwd(), DEMO_SCENES), "utf8"));
+  process.stdout.write(`${JSON.stringify(nightlyShards(names.length))}\n`);
 }

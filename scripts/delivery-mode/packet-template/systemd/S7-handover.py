@@ -28,12 +28,14 @@ backup_settings = Path('/etc/himawari-backup/settings.json')
 backup_tool = Path('/usr/local/sbin/himawari-backup')
 service_uid, service_gid = __PKT_SERVICE_UID__, __PKT_SERVICE_GID__
 ready_budget_seconds = __PKT_STARTUP_READY_BUDGET_MS__ / 1000
-NOT_ELIGIBLE = 10
 OLD_STILL_SERVING = 11
 HANDED_BACK = 12
 STANDBY_STEPS = {'agent': {'standby', 'sandbox-host-prepared'}, 'worker': {'qualified'}}
+WARM_STEPS = {**STANDBY_STEPS, 'agent': STANDBY_STEPS['agent'] | {'memory-embedding-warm'}}
 FAILURE_TERMS = ('failed', 'failure', 'error', 'timeout', 'lost', 'quarantined', 'child_exit', 'child_error', 'retryable')
 NON_FATAL_EVENTS = frozenset({'memory.embedding_catch_up_failed', 'magpie-models.discovery_failed'})
+CONNECTED_STEP = 'worker-connected'
+OWN_FAILURE_EVENTS = frozenset({'service.failed', 'runtime.failed', 'authority.lost', 'authority.lost_handler_failed', 'sandbox_runtime.content_audit_failed', 'sandbox_runtime.content_audit_retryable'})
 ENVIRONMENT = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 account = pwd.getpwnam('himawari-prod')
 if sys.argv[1:] != ['--approved-__PKT_LABEL__-handover'] or sys.executable != '/usr/bin/python3' or sys.flags.isolated != 1 or sys.platform != 'linux' or os.getuid() != 0 or socket.gethostname() != '__PKT_HOSTNAME__' or (account.pw_uid, account.pw_gid) != (service_uid, service_gid) or Path(__file__).resolve() != base / 'S7-handover.py':
@@ -126,7 +128,7 @@ def request(action, **fields):
 
 
 def generation_view(entries, request_id):
-    view = {'generation': None, 'pids': {}, 'steps': {'agent': set(), 'worker': set()}, 'ready': set(), 'failures': [], 'retired': False, 'retiringAt': None, 'readyAt': {}}
+    view = {'generation': None, 'pids': {}, 'steps': {'agent': set(), 'worker': set()}, 'ready': set(), 'failures': [], 'backgroundFailures': [], 'retired': False, 'retiringAt': None, 'readyAt': {}, 'migrated': None}
     for entry, message in entries:
         if message is None:
             continue
@@ -155,31 +157,63 @@ def generation_view(entries, request_id):
         event = str(message.get('event', ''))
         if event == 'startup.step':
             view['steps'][name].add(message.get('step'))
+        if event == 'startup.migrated':
+            view['migrated'] = {key: message.get(key) for key in ('migrations', 'runMs')}
         if event == 'service.ready':
             view['ready'].add(name)
             view['readyAt'][name] = int(entry['__REALTIME_TIMESTAMP']) / 1e6
         if event not in NON_FATAL_EVENTS and any(term in event.lower() for term in FAILURE_TERMS):
-            view['failures'].append({key: message.get(key) for key in ('component', 'event', 'code', 'step') if isinstance(message.get(key), (str, int))})
+            background = CONNECTED_STEP in view['steps'][name] and event not in OWN_FAILURE_EVENTS
+            view['backgroundFailures' if background else 'failures'].append({key: message.get(key) for key in ('component', 'event', 'code', 'step') if isinstance(message.get(key), (str, int))})
     return view
+
+
+def leaving_view(entries, generation):
+    supervisor = [(int(entry['__REALTIME_TIMESTAMP']) / 1e6, message) for entry, message in entries if message and message.get('component') == 'pair-supervisor']
+    retiring = next(((at, message) for at, message in supervisor if message.get('event') == 'pair.retiring' and message.get('current') == generation), None)
+    if retiring is None:
+        return None
+    asked_at, asked = retiring
+    own = [(at, message) for at, message in supervisor if at >= asked_at and message.get('generation') == asked.get('generation')]
+    left_at = next((at for at, message in own if message.get('event') == 'pair.retired'), None)
+    pids = {str(message.get('pid')) for _, message in own if message.get('event') == 'pair.child_stop_requested'}
+    said = [message for entry, message in entries if message and str(entry.get('_PID')) in pids]
+    closed = next((message for message in said if message.get('event') == 'http.closed'), None)
+    return {
+        'leftAfterMs': round((left_at - asked_at) * 1000) if left_at is not None else None,
+        'killed': any(message.get('event') == 'pair.retire_timeout' for _, message in own),
+        'settledForMs': next((message.get('waitMs') for message in said if message.get('event') == 'runs.handover_settling'), None),
+        'connections': {name: closed.get(name) for name in ('connections', 'requests', 'webSockets', 'chromeSockets', 'waitedMs', 'cut')} if closed else None,
+        'stuckSteps': [str(message.get('resource')) + ':' + str(message.get('phase')) for message in said if message.get('event') == 'service.stop_step_stuck'],
+    }
+
+
+def granted_leaving_seconds(entries, generation):
+    return max((message['waitMs'] / 1000 for _, message in entries if message and message.get('component') == 'pair-supervisor' and message.get('event') == 'pair.retire_extended' and message.get('generation') != generation), default=0)
 
 
 def wait_for(started, request_id, done, code):
     deadline = time.monotonic() + ready_budget_seconds
     while True:
-        view = generation_view(journal_since(started), request_id)
+        entries = journal_since(started)
+        view = generation_view(entries, request_id)
         if view['failures']:
             fail(code + '_FAILED:' + json.dumps(view['failures'][:3], sort_keys=True)[:600])
         if done(view):
             return view
-        if time.monotonic() > deadline:
+        if time.monotonic() > deadline + granted_leaving_seconds(entries, view['generation']):
             fail(code + '_DEADLINE_EXCEEDED')
         time.sleep(0.2)
 
 
-def standing_by(view):
+def standing_by(view, wanted=STANDBY_STEPS):
     if view['steps']['agent'] & {'state-opened', 'authority-claimed'}:
         fail('NEW_RELEASE_TOOK_OVER_BEFORE_THE_OLD_ONE_LEFT')
-    return set(view['pids']) == {'agent', 'worker'} and all(view['steps'][name] >= steps for name, steps in STANDBY_STEPS.items())
+    return set(view['pids']) == {'agent', 'worker'} and all(view['steps'][name] >= steps for name, steps in wanted.items())
+
+
+def warmed_up(view):
+    return standing_by(view, WARM_STEPS)
 
 
 def serving(view):
@@ -233,6 +267,23 @@ def restore_configuration():
         orchestration['configurationRestored'] = True
 
 
+def migration_rehearsal():
+    if __PKT_CURRENT_SCHEMA__ == __PKT_TARGET_SCHEMA__:
+        return None
+    report = json.loads(regular(evidence / 's1-copy-check.json', 0, 0o640))
+    if report.get('schemaVersion') != 'himawari.__PKT_LABEL__-copy-check.v1' or report.get('passed') is not True or (report.get('currentSchema'), report.get('targetSchema')) != (__PKT_CURRENT_SCHEMA__, __PKT_TARGET_SCHEMA__):
+        fail('COPY_CHECK_NOT_VERIFIED')
+    return report
+
+
+def hand_over_rehearsal(rehearsal):
+    if rehearsal is None:
+        return None
+    target = Path(json.loads(configuration.read_text())['runtimeDirectory']) / 'agent-service.migration-rehearsal.json'
+    run(['/usr/bin/tee', target], 's7-handover-rehearsal', service=True, stdin=(json.dumps(rehearsal['rehearsal']) + '\n').encode(), umask=0o077)
+    return {**rehearsal['rehearsal'], 'migrationMsOnCopy': rehearsal['migrationMs']}
+
+
 def verify_staged_configuration():
     staged = json.loads(regular(evidence / 's7_config_stage-result.json', service_uid, 0o600))
     if staged.get('passed') is not True or staged.get('action') != 'S7_CONFIG_STAGE' or staged.get('bindingSha256') != sha(binding_bytes):
@@ -253,13 +304,11 @@ binding_bytes = regular(operations / 'inputs/bindings.json')
 binding = json.loads(binding_bytes)
 if binding['status'] != 'frozen-approved' or not binding['approvals']['packageRef'] or binding['paths']['newPrefix'] != new_prefix or binding['paths']['config'] != str(configuration):
     fail('FROZEN_BINDING_REQUIRED')
-if __PKT_CURRENT_SCHEMA__ != __PKT_TARGET_SCHEMA__:
-    print(json.dumps({'passed': False, 'eligible': False, 'reason': 'schema-changes'}))
-    sys.exit(NOT_ELIGIBLE)
+rehearsal = migration_rehearsal()
 before = show()
 if before['ActiveState'] != 'active' or before['SubState'] != 'running' or not before['MainPID'].isdigit() or int(before['MainPID']) <= 1 or handover_argument not in before['ExecStart']:
-    print(json.dumps({'passed': False, 'eligible': False, 'reason': 'running-service-cannot-hand-over', 'service': before}))
-    sys.exit(NOT_ELIGIBLE)
+    print(json.dumps({'passed': False, 'reason': 'running-service-cannot-hand-over', 'service': before}))
+    sys.exit(OLD_STILL_SERVING)
 if sha(regular(node)) != '__PKT_NODE_SHA256__' or sha(regular(fragment)) != binding['service']['oldUnitSha256']:
     fail('NODE_OR_ORIGINAL_UNIT_CHANGED')
 original_configuration = regular(configuration, service_uid, 0o600)
@@ -288,22 +337,23 @@ try:
     orchestration['publishedHelpers'] = published
     started = time.time()
     next_request = request('start-next', prefix=new_prefix, config=str(configuration))
-    standby = wait_for(started, next_request, standing_by, 'STANDBY')
+    standby = wait_for(started, next_request, warmed_up, 'STANDBY')
     orchestration['standby'] = {'generation': standby['generation'], 'pids': standby['pids'], 'steps': {name: sorted(steps) for name, steps in standby['steps'].items()}, 'seconds': round(time.time() - started, 3)}
+    orchestration['migration'] = hand_over_rehearsal(rehearsal)
     orchestration['snapshot'] = fallback_snapshot()
     orchestration['retireRequested'] = True
     retire_started = time.time()
     request('retire-current')
     live = wait_for(started, next_request, serving, 'TAKEOVER')
     ready_at = max(live['readyAt'].values())
-    orchestration['takeover'] = {'seconds': round(time.time() - retire_started, 3), 'oldReleaseLeftToNewReadyMs': round((ready_at - live['retiringAt']) * 1000) if live['retiringAt'] else None}
+    orchestration['takeover'] = {'seconds': round(time.time() - retire_started, 3), 'oldReleaseAskedToLeaveToNewReadyMs': round((ready_at - live['retiringAt']) * 1000) if live['retiringAt'] else None, 'migrated': live['migrated'], 'oldRelease': leaving_view(journal_since(started), live['generation'])}
     after = show()
     if after['MainPID'] != before['MainPID'] or after['InvocationID'] != before['InvocationID'] or after['ActiveState'] != 'active':
         fail('SUPERVISOR_CHANGED_DURING_HANDOVER')
     pids = {str(pid) for pid in live['pids'].values()}
     journal = b''.join((json.dumps(entry) + '\n').encode() for entry, message in journal_since(started) if str(entry.get('_PID')) in pids or message and message.get('component') == 'pair-supervisor' and message.get('generation') == live['generation'])
     orchestration['journal'] = retain('s7-handover-journal.jsonl', journal)
-    startup = json.loads(run([node, '--no-global-search-paths', operations / 'S7-startup-readback.mjs', '--handover', before['InvocationID'], live['generation']], 's7-handover-readback', service=True, stdin=journal))
+    startup = json.loads(run([node, '--no-global-search-paths', operations / 'S7-startup-readback.mjs', before['InvocationID'], live['generation']], 's7-handover-readback', service=True, stdin=journal))
     if startup.get('passed') is not True or startup['currentFencingToken'] <= binding['authority']['fencingToken']:
         fail('INDEPENDENT_STARTUP_READBACK_FAILED')
     doctor = run([Path(new_prefix) / 'bin/himawari', 'doctor', '--config', configuration], 's7-doctor', service=True)
@@ -313,6 +363,7 @@ try:
     startup['doctor'] = verified_doctor
     observation = observe(next_request, json.loads(configuration.read_text())['http']['listenSocketPath'])
     orchestration['observation'] = {key: value for key, value in observation.items() if key != 'fallbackRequest'}
+    orchestration['backgroundFailures'] = generation_view(journal_since(started), next_request)['backgroundFailures'][:20]
     if not observation['healthy']:
         if not observation['fallbackReady']:
             fail('NEW_RELEASE_UNHEALTHY_WITHOUT_A_WARM_OLD_RELEASE')
@@ -354,5 +405,5 @@ finally:
         handover_file.unlink()
     orchestration['finishedAt'] = time.time()
     receipt = retain_json('s7-handover-result.json', orchestration, service_gid, 0o640)
-    print(json.dumps({'passed': orchestration['passed'], 'receipt': receipt, 'standby': orchestration.get('standby'), 'snapshot': orchestration.get('snapshot'), 'takeover': orchestration.get('takeover'), 'observation': orchestration.get('observation'), 'oldReleaseStillServing': exit_code in (OLD_STILL_SERVING, HANDED_BACK)}))
+    print(json.dumps({'passed': orchestration['passed'], 'receipt': receipt, 'standby': orchestration.get('standby'), 'snapshot': orchestration.get('snapshot'), 'takeover': orchestration.get('takeover'), 'observation': orchestration.get('observation'), 'backgroundFailures': orchestration.get('backgroundFailures'), 'oldReleaseStillServing': exit_code in (OLD_STILL_SERVING, HANDED_BACK)}))
 sys.exit(exit_code)

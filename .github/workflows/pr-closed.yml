@@ -5,12 +5,13 @@ on:
       - closed
 permissions: {}
 concurrency:
-  group: CI-pull_request-${{ github.event.pull_request.number }}--ready
+  group: CI-pull_request-${{ github.event.pull_request.number }}-ready
   cancel-in-progress: true
 jobs:
   cancel:
     name: cancel-closed-pr-ci
     if: github.event.action != 'closed'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
     steps:
       - run: "true"

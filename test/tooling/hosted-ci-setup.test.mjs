@@ -1,19 +1,19 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
-import { needsIphoneEndToEnd } from "../../scripts/ci/apple-scope.mjs";
 import {
   validateAppleAuditSchedule,
-  validateAppleIphoneDaily,
   validateAppleMacSlots,
-  validateApplePrStopsAfterFirstRed,
+  validateApplePullRequestPath,
   validateHostedRunners,
   validateMacReleaseNightly,
   validateManualMacRunsSupersede,
 } from "../../scripts/ci/check-policy.mjs";
 import {
+  armRunnerLabel,
   githubExpression,
   linuxRunnerLabel,
   macRunnerLabel,
@@ -57,7 +57,8 @@ describe("托管机器的准备脚本", () => {
   });
   it("装沙箱测试要的包、只放宽 bwrap 的 AppArmor 限制，并装三种浏览器的系统依赖", () => {
     const text = readFileSync(script, "utf8");
-    expect(text).toMatch(/apt-get install .*\bbubblewrap socat ripgrep apparmor-utils\b/u);
+    expect(text).toMatch(/^sandbox_packages=\(bubblewrap socat ripgrep apparmor-utils restic\)$/mu);
+    expect(text).toMatch(/apt-get install .*"\$\{sandbox_packages\[@\]\}"/u);
     expect(text).toContain("profile bwrap /usr/bin/bwrap flags=(unconfined) {");
     expect(text).toContain("install-deps chromium");
   });
@@ -136,8 +137,12 @@ describe("Mac 安装包发布工作流", () => {
     expect(publish.if).toContain("github.ref == 'refs/heads/main'");
     expect(publish.if).toContain("github.event.schedule == '0 18 * * *'");
     expect(check.if).toContain("inputs.mode == 'check'");
-    expect(publish.if).toContain("inputs.mode != 'check'");
-    expect(workflow.on.workflow_dispatch.inputs.mode.options).toEqual(["build", "check"]);
+    expect(publish.if).toContain("inputs.mode == 'build'");
+    expect(workflow.on.workflow_dispatch.inputs.mode.options).toEqual([
+      "build",
+      "check",
+      "nightly",
+    ]);
     expect(workflow.on.workflow_dispatch.inputs.mode.default).toBe("build");
     expect(finish.needs).toBe("check");
     expect(finish.if).toContain("needs.check.outputs.outcome == 'accepted'");
@@ -228,7 +233,12 @@ describe("iPhone 工作流", () => {
   const workflow = parse(
     readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8"),
   );
-  it("main 上同时只跑一次，排队的只留最新一次；定时那次从 iPhone 全套上次全部通过的提交算改动，跳过的那几天不会漏测", () => {
+  const step = (id) => workflow.jobs.changes.steps.find((each) => each.id === id);
+  const suiteText = readFileSync(
+    path.join(repositoryRoot, ".github/workflows/main-iphone.yml"),
+    "utf8",
+  );
+  it("main 上同时只跑一次，排队的只留最新一次；PR 按自己改的文件算要不要占 Mac，定时那次从上次审计过的提交算起", () => {
     const group = workflow.concurrency.group;
     expect(group).toContain("github.event_name");
     expect(group).toContain("github.event.pull_request.number || github.ref");
@@ -238,19 +248,19 @@ describe("iPhone 工作流", () => {
         "github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'",
       ),
     );
-    const scope = workflow.jobs.changes.steps.at(-1);
-    expect(scope.run).toContain('apple-scope.mjs --since-green "$GITHUB_SHA"');
-    expect(scope.env.BASE).not.toContain("github.event.before");
+    const scope = step("scope");
+    expect(scope.run).toContain('apple-scope.mjs --since-audit "$GITHUB_SHA"');
+    expect(scope.run).toContain('apple-scope.mjs --pull-request "$PR_BASE" "$GITHUB_SHA"');
     expect(scope.env.GH_TOKEN).toContain("github.token");
     expect(scope.env.PR_BASE).toBe(githubExpression("steps.pr-base.outputs.sha || ''"));
-    expect(scope.run).toContain('apple-scope.mjs --pull-request "$PR_BASE" "$GITHUB_SHA"');
     expect(workflow.jobs.changes.permissions).toEqual({
       contents: "read",
       actions: "read",
       checks: "read",
     });
-    const mark = workflow.jobs.changes.steps.at(-2).run;
-    expect(mark).toBe('echo "::notice title=apple-tested::APPLE_TESTED $GITHUB_SHA"');
+    expect(workflow.jobs.changes.steps.map((each) => each.run)).toContain(
+      'echo "::notice title=apple-tested::APPLE_TESTED $GITHUB_SHA"',
+    );
   });
 
   it("只在免费的标准机器上跑，只读权限，跳过草稿，没碰 iPhone 客户端时不占 Mac 机器", () => {
@@ -263,14 +273,15 @@ describe("iPhone 工作流", () => {
       "claim",
     ]);
     const { changes, claim, ...macJobs } = workflow.jobs;
-    expect(claim["runs-on"]).toBe("ubuntu-24.04");
-    expect(changes["runs-on"]).toBe("ubuntu-24.04");
+    expect(claim["runs-on"]).toBe(armRunnerLabel);
+    expect(changes["runs-on"]).toBe(armRunnerLabel);
     expect(changes.if).toContain("github.event.pull_request.draft != true");
-    expect(changes.steps.at(-1).run).toContain("scripts/ci/apple-scope.mjs");
     for (const [, job] of Object.entries(macJobs)) {
       expect(job["runs-on"]).toBe(macRunnerLabel);
       expect([job.needs].flat()).toContain("changes");
-      expect(job.if).toMatch(/needs\.changes\.outputs\.(audit_)?client == 'true'/u);
+      expect(job.if).toMatch(
+        /needs\.changes\.outputs\.client == 'true'|needs\.iphone-accessibility-build\.result == 'success'/u,
+      );
     }
     expect(workflow.permissions).toEqual({ contents: "read" });
     expect(Object.values(macJobs).every((job) => job.permissions === undefined)).toBe(true);
@@ -281,7 +292,7 @@ describe("iPhone 工作流", () => {
     ).not.toThrow();
   });
 
-  it("PR 上只开一台 Mac：单元测试、iPhone 和 Mac 两个 App 的编译都在 apple/iphone 里，审计和测速只在 main 和手动触发时跑", () => {
+  it("PR 上只开一台 Mac：编译 Mac App 并跑单元测试、编译 iPhone App、跑本 PR 改到的界面测试，审计和测速不在 PR 上跑；模拟器等全部编译完才开机（运行 51071030924 边编译边开机，慢了约 6 分钟）", () => {
     const macJobs = Object.entries(workflow.jobs).filter(
       ([, job]) => job["runs-on"] === macRunnerLabel,
     );
@@ -293,35 +304,61 @@ describe("iPhone 工作流", () => {
     for (const id of ["iphone-accessibility", "scroll"]) {
       expect(workflow.jobs[id].if).toContain("github.event_name != 'pull_request'");
     }
-    expect(Object.keys(workflow.on)).toContain("workflow_dispatch");
-    const builds = workflow.jobs.iphone.steps
-      .map((step) => step.run ?? "")
-      .filter((run) => run.startsWith("xcodebuild build"));
-    expect(builds.some((run) => run.includes("-scheme Himawari "))).toBe(true);
-    expect(builds.some((run) => run.includes("-scheme HimawariMac"))).toBe(true);
+    const at = (text) =>
+      workflow.jobs.iphone.steps.findIndex((each) => String(each.run).includes(text));
+    const order = [
+      "mac-app-and-unit-tests.sh",
+      "suite-build.sh",
+      "dsymutil",
+      "ready-simulator.sh",
+      "suite-machine.sh",
+      "iphone-suite.mjs",
+    ].map(at);
+    expect(order[0]).toBeGreaterThan(0);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
-  it("每天定时那次的 iPhone 全套、审计、测速或编译失败时，自动在改了苹果客户端的 PR 上留言请它的线程认领", () => {
+  it("没有改到界面测试、也没有页面要截图时不开模拟器；改到了界面测试才等机器安静下来再跑，时间不够的留给合并后", () => {
+    const steps = workflow.jobs.iphone.steps;
+    const run = (text) => steps.find((each) => String(each.run).includes(text));
+    expect(step("units").run).toContain('apple-ui-tests.mjs "$PR_BASE" "$GITHUB_SHA"');
+    expect(workflow.jobs.iphone.env.UNITS).toBe(
+      githubExpression("needs.changes.outputs.units || '[]'"),
+    );
+    expect(run("ready-simulator.sh").if).toBe(
+      githubExpression("env.UNITS != '[]' || env.SCENES != ''"),
+    );
+    for (const text of ["suite-machine.sh", "iphone-suite.mjs"])
+      expect(run(text).if).toBe(githubExpression("env.UNITS != '[]'"));
+    expect(run("iphone-suite.mjs").run).toContain('--pull-request-until "$TESTS_UNTIL"');
+    for (const text of ["mac-app-and-unit-tests.sh", "suite-build.sh"])
+      expect(run(text).if).toBeUndefined();
+  });
+
+  it("每晚审计、测速或编译失败时，在改了苹果客户端的 PR 上留言请它的线程认领，审计多出来的只找用得到那一页的 PR", () => {
     const claim = workflow.jobs.claim;
-    expect(claim["runs-on"]).toBe("ubuntu-24.04");
-    expect(claim.needs).toEqual([
-      "iphone",
-      "iphone-accessibility-build",
-      "iphone-accessibility",
-      "scroll",
-    ]);
+    expect(claim["runs-on"]).toBe(armRunnerLabel);
+    expect(claim.needs).toEqual(["iphone-accessibility-build", "iphone-accessibility", "scroll"]);
     expect(claim.if).toContain("failure()");
-    expect(claim.if).toContain("github.event_name == 'schedule'");
+    expect(claim.if).toContain("(github.event_name == 'schedule' || inputs.nightly)");
+    expect(claim.steps.at(-1).env.NIGHTLY).toBe(githubExpression("inputs.nightly"));
     expect(claim.if).toContain("refs/heads/main");
     expect(claim.permissions).toEqual({
       contents: "read",
       actions: "read",
       "pull-requests": "write",
     });
-    const claimRun = claim.steps.at(-1).run;
-    expect(claimRun).toContain(
-      "node scripts/ci/main-claim.mjs apple.yml apple apple/iphone apple/iphone-accessibility-build apple/iphone-accessibility apple/scroll",
+    const last = claim.steps.at(-1);
+    expect(last.run).toContain(
+      "node scripts/ci/main-claim.mjs apple.yml apple apple/iphone-accessibility-build apple/iphone-accessibility apple/scroll",
     );
+    const upload = workflow.jobs["iphone-accessibility"].steps.find((each) =>
+      String(each.with?.name).startsWith("accessibility-over-baseline-"),
+    );
+    expect(upload.if).toContain("always()");
+    const download = claim.steps.find((each) => each.with?.pattern);
+    expect(download.with.pattern).toBe("accessibility-over-baseline-*");
+    expect(last.env.AUDIT_FINDINGS).toBe(download.with.path);
   });
   it("滚动测速作业用开了优化的调试版跑长对话滚动脚本，并上传结果", () => {
     const steps = workflow.jobs.scroll.steps;
@@ -353,83 +390,65 @@ describe("iPhone 工作流", () => {
     expect(build?.run).toContain('"$APP_REF^{commit}"');
     expect(build?.run).toContain('-derivedDataPath "$RUNNER_TEMP/dd"');
   });
-  it("iPhone 作业的滚动门槛数卡顿病根、对照同机简单列表看掉帧，并给静止场景的主线程 CPU 设上限", () => {
-    const gate =
-      workflow.jobs.iphone.steps.find((step) =>
-        step.run?.startsWith("bash clients/apple/scripts/scroll-bench.sh"),
-      )?.run ?? "";
-    expect(gate).toContain("--baseline baseline");
-    expect(gate).toMatch(/--loads baseline,/);
-    expect(gate).toMatch(/--max-over-baseline realistic=\d+/);
-    expect(gate).toMatch(/--loads [^\n]*sheet-models-still/);
-    expect(gate).toMatch(/--max-over-baseline [^\n]*sheet-models-still=\d+/);
-    expect(gate).toMatch(/--max-main-cpu idle-realistic-still=\d+/);
-    expect(gate).toMatch(/--loads [^\n]*sheet-memory,/);
-    expect(gate).toContain("realistic.answerLayoutsBuiltWhileShowing=0");
-    expect(gate).toContain("realistic.mostSizingsOfOneRow=1");
-    expect(gate).toContain("sheet-memory.cellConfigures=0");
-    expect(gate).toContain("sheet-memory.cellSizings=0");
-  });
   it("编完 iPhone App 就拿它生成一份函数名和行号表，并和苹果的 dwarfdump 抽样对照，TestFlight 送服务器的表用的是同一个脚本", () => {
     const steps = workflow.jobs.iphone.steps;
-    const build = steps.findIndex((step) => step.id === "build");
+    const build = steps.findIndex((step) => String(step.run).includes("suite-build.sh"));
     const index = steps.findIndex((step) => step.run?.includes("app-symbols.py check"));
+    expect(build).toBeGreaterThan(0);
     expect(index).toBeGreaterThan(build);
     const run = steps[index].run;
-    expect(steps[index].if).toContain("env.CLIENT == 'true'");
+    expect(steps[index].if).toBeUndefined();
     expect(run).toContain('xcrun dsymutil "$binary" -o "$archive/dSYMs/Himawari.app.dSYM"');
     expect(run.indexOf('app-symbols.py "$archive"')).toBeGreaterThan(-1);
     expect(run.indexOf('app-symbols.py "$archive"')).toBeLessThan(
       run.indexOf("app-symbols.py check"),
     );
   });
-  it("跑 HimawariCore 单元测试，用本机临时签名、不用苹果证书编译 iPhone 的 Himawari scheme", () => {
-    const steps = workflow.jobs.iphone.steps;
-    expect(steps.find((step) => step.run === "swift test")?.["working-directory"]).toBe(
-      "clients/apple",
+  it("用本机临时签名、不用苹果证书编译 iPhone 的 Himawari scheme", () => {
+    const build = readFileSync(
+      path.join(repositoryRoot, "clients/apple/scripts/suite-build.sh"),
+      "utf8",
     );
-    const build = steps.find((step) => step.run?.startsWith("xcodebuild build"))?.run ?? "";
     expect(build).toContain("-scheme Himawari ");
     expect(build).toContain("generic/platform=iOS Simulator");
     expect(build).toContain("CODE_SIGN_IDENTITY=- ");
     expect(build).toContain("DEVELOPMENT_TEAM= ");
-    expect(
-      readFileSync(
-        path.join(
-          repositoryRoot,
-          "clients/apple/App/Himawari.xcodeproj/xcshareddata/xcschemes/Himawari.xcscheme",
-        ),
-        "utf8",
-      ).length,
-    ).toBeGreaterThan(0);
   });
-  it("main 上的苹果检查排成一条队，同时只占一台 Mac，其余留给 PR 的 apple/iphone", () => {
+  it("main 上的苹果检查排成一条队，白天同时只占一台 Mac，其余留给 PR 的 apple/iphone；半夜准点那次审计用两台，赶在 5:30 出包前跑完", () => {
     const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
     expect(() => validateAppleMacSlots(text)).not.toThrow();
-    const chain = ["iphone", "iphone-accessibility-build", "iphone-accessibility", "scroll"];
+    const chain = ["iphone-accessibility-build", "iphone-accessibility", "scroll"];
     for (const [index, id] of chain.entries()) {
       if (index === 0) continue;
       expect([workflow.jobs[id].needs].flat()).toContain(chain[index - 1]);
       expect(workflow.jobs[id].if).toContain("!cancelled()");
     }
-    expect(workflow.jobs["iphone-accessibility"].strategy["max-parallel"]).toBe(1);
+    expect(workflow.jobs["iphone-accessibility"].strategy["max-parallel"]).toBe(
+      githubExpression("inputs.nightly && 2 || 1"),
+    );
     expect(workflow.jobs["iphone-accessibility"].if).toContain(
       "needs.iphone-accessibility-build.result == 'success'",
     );
   });
   it.each([
     [
-      "合并前的写法：编译、测速和 apple/iphone 同时开跑",
+      "审计和测速同时开跑",
       (jobs) => {
-        jobs["iphone-accessibility-build"].needs = "changes";
         jobs.scroll.needs = "changes";
       },
-      "main starts 3 Mac jobs at once",
+      "main starts 2 Mac jobs at once",
     ],
     [
       "三份审计同时跑",
       (jobs) => {
         delete jobs["iphone-accessibility"].strategy["max-parallel"];
+      },
+      "set max-parallel: 1",
+    ],
+    [
+      "白天也用两台审",
+      (jobs) => {
+        jobs["iphone-accessibility"].strategy["max-parallel"] = 2;
       },
       "set max-parallel: 1",
     ],
@@ -452,15 +471,12 @@ describe("iPhone 工作流", () => {
     change(changed.jobs);
     expect(() => validateAppleMacSlots(stringify(changed))).toThrow(message);
   });
-  it("无障碍审计每天凌晨 3 点（JST）跑一次，上次审计以后没有新提交就跳过，推送和 PR 都不跑", () => {
+  it("无障碍审计每天半夜跑一次，由生产机准点触发，GitHub 自己的定时只兜底；上次审计以后没有新提交就跳过，推送和 PR 都不跑", () => {
     const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
     expect(() => validateAppleAuditSchedule(text)).not.toThrow();
     expect(workflow.on.schedule).toEqual([{ cron: "0 18 * * *" }]);
     expect(workflow.jobs.scroll.if).toContain("github.event_name != 'pull_request'");
-    expect(workflow.jobs.scroll.if).toContain("needs.changes.outputs.audit_client == 'true'");
-    expect(workflow.jobs.changes.steps.at(-1).env.BASE).toContain(
-      "github.event_name == 'schedule' && '--since-audit'",
-    );
+    expect(workflow.jobs.scroll.if).toContain("needs.changes.outputs.client == 'true'");
   });
   it.each([
     [
@@ -471,10 +487,24 @@ describe("iPhone 工作流", () => {
       "runs nightly",
     ],
     [
+      "只剩晚几小时的 GitHub 定时，生产机没法准点触发",
+      (changed) => {
+        delete changed.on.workflow_dispatch.inputs.nightly;
+      },
+      "NIGHTLY_ON_TIME the production timer",
+    ],
+    [
+      "准点那次和手动那次分不清",
+      (changed) => {
+        delete changed["run-name"];
+      },
+      "NIGHTLY_ON_TIME run-name",
+    ],
+    [
       "PR 上又跑审计",
       (changed) => {
         changed.jobs["iphone-accessibility"].if = changed.jobs["iphone-accessibility"].if.replace(
-          "github.event_name != 'pull_request' && ",
+          " && github.event_name != 'pull_request'",
           "",
         );
       },
@@ -483,11 +513,8 @@ describe("iPhone 工作流", () => {
     [
       "没有新提交也照跑",
       (changed) => {
-        const step = changed.jobs.changes.steps.at(-1);
-        step.env.BASE = step.env.BASE.replace(
-          "github.event_name == 'schedule' && '--since-audit' || ",
-          "",
-        );
+        const scope = changed.jobs.changes.steps.find((each) => each.id === "scope");
+        scope.run = scope.run.replace("--since-audit ", '"" ');
       },
       "--since-audit",
     ],
@@ -495,8 +522,8 @@ describe("iPhone 工作流", () => {
       "凌晨审计失败没人认领",
       (changed) => {
         changed.jobs.claim.if = changed.jobs.claim.if.replace(
+          "(github.event_name == 'schedule' || inputs.nightly)",
           "github.event_name == 'schedule'",
-          "github.event_name == 'workflow_dispatch'",
         );
       },
       "must be claimed",
@@ -506,97 +533,68 @@ describe("iPhone 工作流", () => {
     change(changed);
     expect(() => validateAppleAuditSchedule(stringify(changed))).toThrow(message);
   });
-  it("main 合并后不跑 iPhone 全套，改在每天定时那次跑，失败要认领（ADR 0336）", () => {
-    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
-    expect(() => validateAppleIphoneDaily(text)).not.toThrow();
-    expect(workflow.on.push).toBeUndefined();
-    expect(workflow.jobs.iphone.env.SCROLL).toContain("github.event_name != 'schedule'");
+  it("合并前只跑本 PR 新增或改动的界面测试，整套挪到合并后的 main 上（ADR 0373）", () => {
+    expect(() => validateApplePullRequestPath(stringify(workflow), suiteText)).not.toThrow();
   });
   it.each([
     [
-      "main 推送又跑 iPhone 全套",
+      "main 推送又在 apple.yml 里跑",
       (changed) => {
         changed.on.push = { branches: ["main"] };
       },
-      "not on every push to main",
+      "must not run on pushes to main",
     ],
     [
-      "定时那次不跑 iPhone 全套",
-      (changed) => {
-        changed.jobs.iphone.if = `\${{ github.event_name != 'schedule' && ${changed.jobs.iphone.if.slice(4)}`;
+      "合并前又跑整套端到端",
+      ({ jobs }) => {
+        jobs.iphone.steps.push({ name: "端到端", run: "clients/apple/scripts/e2e.sh" });
       },
-      "must run on the daily schedule",
+      "runs part of the whole iPhone suite before the merge",
     ],
     [
-      "定时那次不按上次全绿算改动",
-      (changed) => {
-        const step = changed.jobs.changes.steps.at(-1);
-        step.run = step.run.replace("--since-green", "--since-audit");
+      "合并前又跑审计",
+      ({ jobs }) => {
+        jobs.iphone.steps.push({
+          name: "审计",
+          run: "xcodebuild test -only-testing:HimawariUITests/AccessibilityAuditTests",
+        });
       },
-      "--since-green",
+      "runs part of the whole iPhone suite before the merge",
     ],
     [
-      "定时那次的 iPhone 全套失败没人认领",
-      (changed) => {
-        const step = changed.jobs.claim.steps.at(-1);
-        step.run = step.run.replace("apple apple/iphone ", "apple ");
+      "前面红了还接着跑测试",
+      ({ jobs }) => {
+        const tests = jobs.iphone.steps.find((each) => each.id === "changed-tests");
+        tests.if = githubExpression("failure() || env.UNITS != '[]'");
       },
-      "claimed",
+      "still runs after an earlier step failed",
     ],
-  ])("每天一次的 iPhone 全套规则拒绝%s", (_label, change, message) => {
+    [
+      "apple/iphone 又放回每天定时跑",
+      ({ jobs }) => {
+        jobs.iphone.if = githubExpression("needs.changes.outputs.client == 'true'");
+      },
+      "runs only on pull requests",
+    ],
+  ])("合并前那台 Mac 的规则拒绝%s", (_label, change, message) => {
     const changed = structuredClone(workflow);
     change(changed);
-    expect(() => validateAppleIphoneDaily(stringify(changed))).toThrow(message);
+    expect(() => validateApplePullRequestPath(stringify(changed), suiteText)).toThrow(message);
   });
-  it("PR 上 iPhone 检查红了一步，后面的模拟器重步骤不再跑，定时和手动照旧跑完，并列出没跑的步骤（ADR 0354）", () => {
-    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
-    expect(() => validateApplePrStopsAfterFirstRed(text)).not.toThrow();
-    const steps = workflow.jobs.iphone.steps;
-    const e2e = steps.find((step) => step.run === "clients/apple/scripts/e2e.sh");
-    expect(e2e.if).toContain("github.event_name == 'pull_request' && success()");
-    expect(e2e.if).toContain("github.event_name != 'pull_request' && !cancelled()");
-    const report = steps.find((step) => String(step.run).includes("APPLE_SKIPPED_AFTER_RED"));
-    expect(report.if).toBe(`\${{ failure() && github.event_name == 'pull_request' }}`);
-    expect(steps.indexOf(report)).toBe(steps.length - 1);
-  });
-  it.each([
-    [
-      "端到端在 PR 上红了以后照跑",
-      (steps) => {
-        const e2e = steps.find((step) => step.run === "clients/apple/scripts/e2e.sh");
-        e2e.if = `\${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.e2e == 'true' }}`;
-      },
-    ],
-    [
-      "滚动测速用 always() 照跑",
-      (steps) => {
-        const scroll = steps.find((step) => String(step.run).includes("scroll-bench.sh"));
-        scroll.if = `\${{ always() && env.SCROLL == 'true' }}`;
-      },
-    ],
-    [
-      "UI 测试在前面失败后照跑",
-      (steps) => {
-        const ui = steps.find((step) => String(step.run).includes("feature-ui-tests.xcresult"));
-        ui.if = `\${{ failure() || ${ui.if.slice(4)}`;
-      },
-    ],
-  ])("PR 上红了就停的规则拒绝%s", (_label, change) => {
-    const changed = structuredClone(workflow);
-    change(changed.jobs.iphone.steps);
-    expect(() => validateApplePrStopsAfterFirstRed(stringify(changed))).toThrow(
-      "APPLE_PR_STOPS_AFTER_FIRST_RED",
+  it("合并后没人跑整套测试时拦下，不会两头都没人测", () => {
+    const without = parse(suiteText);
+    delete without.on.push;
+    expect(() => validateApplePullRequestPath(stringify(workflow), stringify(without))).toThrow(
+      "nothing runs the whole iPhone suite",
     );
   });
   it("三份审计共用同一次运行里编译一次的 App，只重跑审计时也找得到那次编译", () => {
     const build = workflow.jobs["iphone-accessibility-build"];
-    expect(build.needs).toEqual(["changes", "iphone"]);
+    expect(build.needs).toBe("changes");
     expect(build.if).toContain("github.event_name != 'pull_request'");
-    const compile = build.steps.find((step) => step.run?.startsWith("xcodebuild"))?.run ?? "";
-    expect(compile).toContain("xcodebuild build-for-testing");
-    expect(compile).toContain("-scheme Himawari");
-    expect(compile).toContain("generic/platform=iOS Simulator");
-    expect(compile).toContain("CODE_SIGNING_ALLOWED=NO");
+    expect(build.steps.map((each) => each.run)).toContain(
+      'clients/apple/scripts/suite-build.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dd"',
+    );
     const upload = build.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
     expect(upload.with.name).toMatch(/^accessibility-build-\$\{\{ github\.run_attempt \}\}$/u);
     expect(upload.with["retention-days"]).toBe(1);
@@ -623,37 +621,178 @@ describe("iPhone 工作流", () => {
     expect(scenes).toContain('static let appearanceArgument = "-HimawariDemoAppearance"');
     expect(scenes).toContain(".preferredColorScheme(DemoScene.requestedColorScheme)");
   });
-  it("不签名编译原生 Mac App 的 HimawariMac scheme", () => {
-    const build =
-      workflow.jobs.iphone.steps.find((step) => step.run?.includes("-scheme HimawariMac"))?.run ??
-      "";
-    expect(build).toContain("generic/platform=macOS");
-    expect(build).toContain("CODE_SIGNING_ALLOWED=NO");
+  it("Mac App 和全部单元测试只编译一次，Package.swift 里每个测试目标都在 HimawariMac scheme 里，不会悄悄少跑", () => {
+    const script = readFileSync(
+      path.join(repositoryRoot, "clients/apple/scripts/mac-app-and-unit-tests.sh"),
+      "utf8",
+    );
+    expect(script).toContain('-workspace "$workspace"');
+    expect(script).not.toContain("-project ");
+    expect(script).toContain("-scheme HimawariMac");
+    expect(script).toContain("CODE_SIGNING_ALLOWED=NO");
+    expect(script).toContain('ARCHS="$machine"');
+    expect(script.indexOf("build-for-testing")).toBeLessThan(
+      script.indexOf("test-without-building"),
+    );
+    const scheme = readFileSync(
+      path.join(
+        repositoryRoot,
+        "clients/apple/App/Himawari.xcodeproj/xcshareddata/xcschemes/HimawariMac.xcscheme",
+      ),
+      "utf8",
+    );
+    expect(scheme).toContain('BlueprintName = "HimawariMac"');
+    const workspace = readFileSync(
+      path.join(
+        repositoryRoot,
+        "clients/apple/App/HimawariMac.xcworkspace/contents.xcworkspacedata",
+      ),
+      "utf8",
+    );
     expect(
-      readFileSync(
+      [...workspace.matchAll(/location = "([^"]+)"/gu)].map(([, location]) => location),
+    ).toEqual(["group:Himawari.xcodeproj", "group:.."]);
+    const manifest = readFileSync(path.join(repositoryRoot, "clients/apple/Package.swift"), "utf8");
+    const targets = [...manifest.matchAll(/\.testTarget\(\s*name: "(\w+)"/gu)].map(
+      ([, name]) => name,
+    );
+    const inScheme = [
+      ...scheme.matchAll(/<TestableReference\s+skipped = "NO">[\s\S]*?BlueprintName = "(\w+)"/gu),
+    ].map(([, name]) => name);
+    expect(targets.length).toBeGreaterThan(3);
+    expect(inScheme.sort()).toEqual(targets.sort());
+  });
+  describe("Mac 上编译一次、跑全部单元测试的脚本", () => {
+    const script = path.join(repositoryRoot, "clients/apple/scripts/mac-app-and-unit-tests.sh");
+    const targets = [
+      ...readFileSync(path.join(repositoryRoot, "clients/apple/Package.swift"), "utf8").matchAll(
+        /\.testTarget\(\s*name: "(\w+)"/gu,
+      ),
+    ].map(([, name]) => name);
+    const swiftRun = (count) =>
+      `\u2714 Test run with ${count} tests in 1 suite passed after 0.1 seconds.`;
+    const passing = [
+      `Test Suite '${targets[0]}.xctest' passed at 2026-12-22 13:05:48.181.`,
+      "\t Executed 7 tests, with 0 failures (0 unexpected) in 0.199 (0.248) seconds",
+      ...targets.map(() => swiftRun(3)),
+    ].join("\n");
+    const runScript = ({ built = targets, log, script: tried = script, crash }) => {
+      const root = mkdtempSync(path.join(tmpdir(), "mac-unit-tests-"));
+      const reports = path.join(root, "home/Library/Logs/DiagnosticReports");
+      mkdirSync(reports, { recursive: true });
+      if (crash) writeFileSync(path.join(reports, "xctest.ips"), crash);
+      const bin = path.join(root, "bin");
+      mkdirSync(bin);
+      writeFileSync(
+        path.join(bin, "xcodebuild"),
+        `#!/usr/bin/env bash
+set -eu
+products="${root}/derived/Build/Products"
+if [ "$1" = build-for-testing ]; then
+  mkdir -p "$products/Debug"
+  : > "$products/HimawariMac_macosx26.0-arm64.xctestrun"
+  case " $* " in *" -project "*) exit 0 ;; esac
+  for name in ${built.join(" ")}; do
+    mkdir "$products/Debug/$name.xctest"
+    echo "<string>__TESTROOT__/Debug/$name.xctest</string>" >> "$products/HimawariMac_macosx26.0-arm64.xctestrun"
+  done
+  exit 0
+fi
+case " $* " in *" -scheme "*)
+  echo "xcodebuild: error: Failed to build project Himawari with scheme HimawariMac.: There are no test bundles available to test."
+  exit 70 ;;
+esac
+cat <<'LOG'
+${log ?? passing}
+LOG
+exit ${crash ? 65 : 0}
+`,
+        { mode: 0o755 },
+      );
+      const result = spawnSync("bash", [tried, repositoryRoot, path.join(root, "derived")], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: path.join(root, "home"),
+          PATH: `${bin}:${process.env.PATH}`,
+        },
+      });
+      rmSync(root, { recursive: true, force: true });
+      return result;
+    };
+
+    it("按编好的测试清单跑，不再按 scheme 找：scheme 里引用的是包里的测试，只测不编时 Xcode 找不到它们（运行 50943851762）", () => {
+      const result = runScript({});
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(
+        `UNIT_TESTS_PASSED bundles=${targets.length} swift_testing=${targets.length * 3} xctest=7 `,
+      );
+    });
+
+    it("换回直接用工程编译就失败：包只是工程引用的依赖时，Xcode 不报错，却一个包里的测试都不编（运行 51054764352）", () => {
+      const directory = mkdtempSync(path.join(tmpdir(), "mac-unit-project-"));
+      const tried = path.join(directory, "by-project.sh");
+      writeFileSync(
+        tried,
+        readFileSync(script, "utf8").replace('-workspace "$workspace"', '-project "$workspace"'),
+      );
+      const result = runScript({ script: tried });
+      rmSync(directory, { recursive: true, force: true });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`UNIT_TESTS_NOT_BUILT: ${[...targets].sort().join(" ")}\n`);
+    });
+
+    it("编好了却有一个测试包没报结果，不算通过", () => {
+      const result = runScript({
+        log: targets
+          .slice(1)
+          .map(() => swiftRun(3))
+          .join("\n"),
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        `UNIT_TESTS_NONE_RAN: ${targets.length - 1} of ${targets.length} test bundles`,
+      );
+    });
+
+    it("少编了一个测试目标就失败，并说出是哪一个", () => {
+      const [dropped, ...built] = targets;
+      const result = runScript({ built });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`UNIT_TESTS_NOT_BUILT: ${dropped}\n`);
+    });
+
+    it("单元测试进程自己崩了，日志点名崩在哪一行，不只列出没跑完的测试（运行 51183084697）", () => {
+      const [header, ...body] = readFileSync(
         path.join(
           repositoryRoot,
-          "clients/apple/App/Himawari.xcodeproj/xcshareddata/xcschemes/HimawariMac.xcscheme",
+          "test/tooling/fixtures/app-crashes/Himawari-2026-12-21-233924.ips",
         ),
         "utf8",
-      ),
-    ).toContain('BlueprintName = "HimawariMac"');
-  });
-  it("PR 上合并前审这个 PR 碰到的页面场景，放在必需检查 apple/iphone 里，超出登记表就失败（I-121）", () => {
-    const scenes = workflow.jobs.changes.steps.find((step) => step.id === "audit-scenes");
-    expect(scenes.run).toContain("apple-audit-scenes.mjs");
-    expect(workflow.jobs.changes.outputs.audit_scenes).toContain(
-      "steps.audit-scenes.outputs.scenes",
-    );
-    const gate = workflow.jobs.iphone.steps.find((step) => step.id === "pr-audit");
-    expect(gate.if).toContain("github.event_name == 'pull_request'");
-    expect(gate.if).toContain("needs.changes.outputs.audit_scenes != ''");
-    expect(gate["continue-on-error"]).toBeUndefined();
-    expect(gate.env.AUDIT_SCENES).toContain("needs.changes.outputs.audit_scenes");
-    expect(gate.run).toContain("TEST_RUNNER_HIMAWARI_AUDIT_ONLY");
-    expect(gate.run).toContain("apple-audit-chunks.mjs");
-    expect(gate.run).toContain("-only-testing:HimawariUITests/AccessibilityAuditTests");
-    expect(workflow.jobs.iphone.name).toBe("apple/iphone");
+      ).split("\n");
+      const report = JSON.parse(body.join("\n"));
+      const crash = [
+        JSON.stringify({ ...JSON.parse(header), app_name: "xctest", bundleID: undefined }),
+        JSON.stringify({
+          ...report,
+          captureTime: new Date(Date.now() + 60_000).toISOString(),
+          usedImages: report.usedImages.map(({ name }) => ({
+            name: name === "Himawari.debug.dylib" ? "HimawariChatTests" : name,
+          })),
+        }),
+      ].join("\n");
+      const result = runScript({ log: "** TEST EXECUTE FAILED **", crash });
+      expect(result.status).toBe(65);
+      expect(result.stdout).toContain("APP_CRASHED App 闪退：xctest");
+      expect(result.stdout).toMatch(/HimawariChatTests {2}AvatarDriver\.holdStill\(\)/u);
+    });
+
+    it("一条都没跑到不算通过", () => {
+      const result = runScript({ log: "** TEST EXECUTE SUCCEEDED **" });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("UNIT_TESTS_NONE_RAN");
+    });
   });
   it("每个示例场景都跑苹果的无障碍审计，审计测试在 Himawari scheme 里，开跑前先把模拟器开机等它起来（I-132）", () => {
     const job = workflow.jobs["iphone-accessibility"];
@@ -687,21 +826,6 @@ describe("iPhone 工作流", () => {
     expect(project).toContain('productType = "com.apple.product-type.bundle.ui-testing";');
     expect(project).toContain("TEST_TARGET_NAME = Himawari;");
   });
-  it("每个不只改文档的 PR 都在 apple/iphone 那台 Mac 上起真后端跑 iPhone 端到端测试", () => {
-    const job = workflow.jobs.iphone;
-    expect(job.if).toContain("needs.changes.outputs.e2e == 'true'");
-    const e2e = job.steps.find((step) => (step.run ?? "").includes("clients/apple/scripts/e2e.sh"));
-    expect(e2e.if).toContain("needs.changes.outputs.e2e == 'true'");
-    expect(e2e.env.HIMAWARI_E2E_DERIVED).toContain("runner.temp");
-    expect(job.steps.some((step) => (step.run ?? "").startsWith("npm ci"))).toBe(true);
-    expect(workflow.jobs.changes.outputs.e2e).toContain("steps.scope.outputs.e2e");
-    expect(needsIphoneEndToEnd(["docs/adr/0001-x.md", "README.md"])).toBe(false);
-    expect(
-      needsIphoneEndToEnd(["docs/a.md", "clients/apple/Sources/HimawariChat/ChatView.swift"]),
-    ).toBe(true);
-    expect(needsIphoneEndToEnd(["packages/platform-node/src/device-api-routes.ts"])).toBe(true);
-    expect(needsIphoneEndToEnd(null)).toBe(true);
-  });
 });
 
 describe("跑 iPhone 端到端的作业", () => {
@@ -714,19 +838,24 @@ describe("跑 iPhone 端到端的作业", () => {
           ([name, job]) => [`${file}#${name}`, job.steps ?? []],
         ),
       )
-      .filter(([, steps]) =>
-        steps.some((step) => (step.run ?? "").includes("clients/apple/scripts/e2e.sh")),
-      );
-    expect(jobs.map(([name]) => name).sort()).toEqual(["apple.yml#iphone"]);
+      .filter(([, steps]) => steps.some((step) => (step.run ?? "").includes("--units")));
+    expect(jobs.map(([name]) => name).sort()).toEqual([
+      "apple-screens.yml#screens",
+      "apple.yml#iphone",
+      "main-iphone.yml#tests",
+    ]);
     for (const [name, steps] of jobs) {
-      const runs = steps.map((step) => step.run ?? "");
-      const install = runs.indexOf("npx playwright install chromium");
-      const e2e = runs.findIndex((run) => run.includes("clients/apple/scripts/e2e.sh"));
-      const dependencies = runs.findIndex((run) => run.startsWith("npm ci"));
-      expect({ name, installed: install > dependencies && install < e2e }).toEqual({
+      const install = steps.findIndex((step) =>
+        String(step.run).startsWith(
+          "npm ci --no-audit --no-fund && npx playwright install chromium",
+        ),
+      );
+      const tests = steps.findIndex((step) => (step.run ?? "").includes("--units"));
+      expect({ name, installed: install > 0 && install < tests }).toEqual({
         name,
         installed: true,
       });
+      expect(steps[install].if).toContain("'e2e:'");
     }
   });
 });
@@ -744,15 +873,17 @@ describe("TestFlight 工作流", () => {
     expect(runs.join("\n")).not.toMatch(/e2e\.sh|npm ci|playwright|simctl|xcodebuild test/u);
   });
   it("测试内容第一行写明整套 iPhone 测试在这个提交上过没过", () => {
-    const run = workflow.jobs.installable.steps.map((step) => step.run ?? "").join("\n");
-    const notes = run.indexOf("clients/apple/scripts/testflight-notes.mjs");
-    const status = run.indexOf(
-      'node scripts/ci/full-suite-status.mjs "$GITHUB_SHA" "$RUNNER_TEMP/whats-new.txt"',
-    );
-    expect(notes).toBeGreaterThanOrEqual(0);
-    expect(status).toBeGreaterThan(notes);
-    expect(run.indexOf("asc-build-state.mjs")).toBeGreaterThan(status);
-    expect(workflow.jobs.installable.permissions.actions).toBe("read");
+    for (const job of [workflow.jobs.upload, workflow.jobs.installable]) {
+      const run = job.steps.map((step) => step.run ?? "").join("\n");
+      const notes = run.indexOf("clients/apple/scripts/testflight-notes.mjs");
+      const status = run.indexOf(
+        'node scripts/ci/full-suite-status.mjs "$COMMIT" "$RUNNER_TEMP/whats-new.txt"',
+      );
+      expect(notes).toBeGreaterThanOrEqual(0);
+      expect(status).toBeGreaterThan(notes);
+      expect(run.indexOf("asc-build-state.mjs")).toBeGreaterThan(status);
+      expect(job.permissions.actions).toBe("read");
+    }
   });
 });
 
@@ -770,7 +901,9 @@ describe("TestFlight 工作流", () => {
       "claim",
     ]);
     expect(workflow.jobs.changes.if).toContain("github.ref == 'refs/heads/main'");
-    expect(workflow.jobs.changes.steps.at(-1).run).toContain("--changed-since-last-build");
+    const choose = workflow.jobs.changes.steps.at(-1);
+    expect(choose.run).toBe("node scripts/ci/package-commit.mjs");
+    expect(choose.env.DAILY).toBe(githubExpression("inputs.daily"));
     expect(workflow.jobs.upload.needs).toBe("changes");
     expect(workflow.jobs.upload.if).toContain("!inputs.daily");
     expect(workflow.jobs.upload.if).toContain("needs.changes.outputs.client == 'true'");
@@ -835,13 +968,33 @@ describe("TestFlight 工作流", () => {
     expect(job.steps.at(-1).run).toBe("rm -rf ~/.ssh");
     expect(job.steps.at(-1).if).toContain("always()");
   });
-  it("上传成功后在 Linux 机器上读回苹果那边的处理状态，装不了或一直处理不完就判失败", () => {
+  it("归档、写测试内容、等苹果处理完都用选定的那个提交，不用触发时的最新提交", () => {
+    for (const job of [workflow.jobs.upload, workflow.jobs.installable]) {
+      expect(job.steps[0].with.ref).toBe(githubExpression("needs.changes.outputs.commit"));
+      expect(job.env.COMMIT).toBe(githubExpression("needs.changes.outputs.commit"));
+      expect(JSON.stringify(job.steps)).not.toContain("GITHUB_SHA");
+    }
+  });
+  it("上传完就在这台 Mac 上等苹果处理，不另排一台机器；没等到也不算失败，交给 Linux 作业接着等", () => {
+    const { steps, outputs } = workflow.jobs.upload;
+    const confirm = steps.at(-1);
+    expect(steps.findIndex((step) => step.run?.endsWith("testflight.sh upload"))).toBeLessThan(
+      steps.indexOf(confirm),
+    );
+    expect(confirm["continue-on-error"]).toBe(true);
+    const minutes = Number(/--wait-minutes (\d+)/u.exec(confirm.run)[1]);
+    expect(minutes).toBeLessThan(confirm["timeout-minutes"]);
+    expect(confirm["timeout-minutes"]).toBeLessThanOrEqual(10);
+    expect(outputs.installable).toBe(githubExpression(`steps.${confirm.id}.outcome == 'success'`));
+    expect(workflow.jobs.installable.if).toContain("needs.upload.outputs.installable != 'true'");
+  });
+  it("Mac 上没等到时在 Linux 机器上读回苹果那边的处理状态，装不了或一直处理不完就判失败", () => {
     const job = workflow.jobs.installable;
     expect(job.needs).toEqual(["changes", "upload"]);
     expect(job["runs-on"]).toMatch(/^ubuntu-/u);
     expect(job.if).toContain("needs.upload.result == 'success'");
     expect(job.steps.at(-1).run).toBe(
-      'node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 40 --whats-new-file "$RUNNER_TEMP/whats-new.txt"',
+      'node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 90 --whats-new-file "$RUNNER_TEMP/whats-new.txt"',
     );
     expect(job.steps.map((step) => step.run ?? "").join("\n")).toContain(
       "clients/apple/scripts/testflight-notes.mjs",
@@ -856,7 +1009,9 @@ describe("Mac 安装包每天凌晨出一次，客户端没改就不出", () => 
     expect(() => validateMacReleaseNightly(text)).not.toThrow();
     const scope = workflow.jobs.changes.steps.at(-1);
     expect(scope.run).toContain("scripts/ci/apple-scope.mjs --since-release");
-    expect(workflow.jobs.changes.if).toContain("github.event.schedule == '0 18 * * *'");
+    expect(workflow.jobs.changes.if).toContain(
+      "(inputs.mode == 'nightly' || github.event.schedule == '0 18 * * *')",
+    );
     expect(workflow.jobs.publish.needs).toBe("changes");
     expect(workflow.jobs.publish.if).toContain("!cancelled()");
   });
@@ -874,6 +1029,13 @@ describe("Mac 安装包每天凌晨出一次，客户端没改就不出", () => 
         changed.on.schedule = [{ cron: "7,37 * * * *" }];
       },
       "builds nightly",
+    ],
+    [
+      "只剩晚几小时的 GitHub 定时，生产机没法准点触发",
+      (changed) => {
+        changed.on.workflow_dispatch.inputs.mode.options = ["build", "check"];
+      },
+      "NIGHTLY_ON_TIME the production timer",
     ],
     [
       "客户端没改也照出",
@@ -903,10 +1065,9 @@ describe("Mac 安装包每天凌晨出一次，客户端没改就不出", () => 
 describe("手动触发的 Mac 运行，同一分支新的一次取消旧的", () => {
   const read = (name) => readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8");
   const all = Object.fromEntries(
-    ["apple.yml", "apple-screens.yml", "mac-release.yml", "testflight.yml"].map((name) => [
-      name,
-      read(name),
-    ]),
+    ["apple.yml", "apple-screens.yml", "mac-release.yml", "send-bench.yml", "testflight.yml"].map(
+      (name) => [name, read(name)],
+    ),
   );
   it("现有的苹果工作流都满足；只在 main 上出包的 Mac 安装包发布不要求取消", () => {
     expect(() => validateManualMacRunsSupersede(all)).not.toThrow();
@@ -936,6 +1097,13 @@ describe("手动触发的 Mac 运行，同一分支新的一次取消旧的", ()
         workflow.concurrency.group = "apple-screens";
       },
     ],
+    [
+      "分支上每次运行各成一组",
+      "apple-screens.yml",
+      (workflow) => {
+        workflow.concurrency.group += githubExpression("github.run_id");
+      },
+    ],
   ])("拒绝%s", (_label, name, change) => {
     const workflow = parse(all[name]);
     change(workflow);
@@ -943,6 +1111,23 @@ describe("手动触发的 Mac 运行，同一分支新的一次取消旧的", ()
       "MANUAL_MAC_RUN_SUPERSEDE",
     );
   });
+  it.each([
+    ["apple-screens.yml", { group: `apple-screens-${githubExpression("github.ref")}` }],
+    ["send-bench.yml", { group: `send-bench-${githubExpression("github.ref")}` }],
+    [
+      "apple.yml",
+      { "cancel-in-progress": githubExpression("github.event_name == 'workflow_dispatch'") },
+    ],
+  ])(
+    "[I-261224-u4be] 拒绝 %s 在 main 上让后触发的取消先触发的：main 是各个线程共用的",
+    (name, change) => {
+      const workflow = parse(all[name]);
+      Object.assign(workflow.concurrency, change);
+      expect(() => validateManualMacRunsSupersede({ [name]: stringify(workflow) })).toThrow(
+        "MANUAL_MAC_RUN_CANCELS_MAIN",
+      );
+    },
+  );
 });
 
 describe("示例场景截图工作流", () => {
@@ -963,5 +1148,65 @@ describe("示例场景截图工作流", () => {
     expect(shoot.run).toContain('--text-size "$TEXT_SIZE"');
     const upload = job.steps.find((step) => step.with?.name === "apple-screens");
     expect(upload.if).toContain("always()");
+  });
+  it("指定了测试就改为跑这些测试，通过了也取回它们拍的截图，不再截示例场景", () => {
+    const steps = workflow.jobs.screens.steps;
+    const running = (part) => steps.findIndex((step) => step.run?.includes(part));
+    expect(steps[running("scripts/ui-review.sh")].if).toContain("inputs.tests == ''");
+    const suite = running("scripts/ci/iphone-suite.mjs");
+    const shots = running("scripts/ci/suite-screenshots.mjs");
+    expect(steps[suite].env.TESTS).toContain("inputs.tests");
+    expect(steps[suite].if).toContain("inputs.tests != ''");
+    expect(running("suite-build.sh")).toBeLessThan(running("ready-simulator.sh"));
+    expect(running("suite-machine.sh")).toBeLessThan(suite);
+    expect(shots).toBeGreaterThan(suite);
+    expect(steps[shots].if).toContain("!cancelled()");
+    expect(steps[shots].if).not.toContain("failure()");
+    expect(steps.findIndex((step) => step.with?.name === "apple-screens")).toBeGreaterThan(shots);
+  });
+});
+
+describe("能手动触发的检查", () => {
+  const folder = path.join(repositoryRoot, ".github/workflows");
+  const manual = Object.fromEntries(
+    readdirSync(folder)
+      .filter((name) => /\.ya?ml$/u.test(name))
+      .map((name) => [name, parse(readFileSync(path.join(folder, name), "utf8"))])
+      .filter(([, workflow]) => Object.hasOwn(workflow.on ?? {}, "workflow_dispatch")),
+  );
+  const missingBase = (workflows) =>
+    Object.entries(workflows).flatMap(([name, workflow]) =>
+      Object.entries(workflow.jobs).flatMap(([id, job]) =>
+        (job.steps ?? []).flatMap((step) =>
+          [
+            ...String(step.run ?? "").matchAll(
+              /scripts\/ci\/(?:run|quality|required)\.mjs [^\n]*?--base "([^"]*)"/gu,
+            ),
+          ]
+            .filter(([, base]) => {
+              if (base === "$GITHUB_SHA") return false;
+              const named = /^\$([A-Z_]+)$/u.exec(base)?.[1];
+              const value = { ...workflow.env, ...job.env, ...step.env }[named] ?? "";
+              return !(
+                value.includes("inputs.base_sha") && workflow.on.workflow_dispatch?.inputs?.base_sha
+              );
+            })
+            .map(() => `${name} ${id}`),
+        ),
+      ),
+    );
+  it("都说得出和哪个提交比，不会一触发就停在 CI_COMMIT_ID_REQUIRED（事故 I-261222-nwqv）", () => {
+    expect(Object.keys(manual)).toEqual(
+      expect.arrayContaining(["ci.yml", "quality.yml", "release-acceptance.yml"]),
+    );
+    expect(missingBase(manual)).toEqual([]);
+  });
+  it("把起点改回空的就拦下", () => {
+    const broken = structuredClone(manual["release-acceptance.yml"]);
+    const build = broken.jobs.run.steps.find((step) => step.run?.includes("scripts/ci/run.mjs"));
+    build.run = build.run.replace('--base "$GITHUB_SHA"', '--base ""');
+    expect(missingBase({ "release-acceptance.yml": broken })).toEqual([
+      "release-acceptance.yml run",
+    ]);
   });
 });

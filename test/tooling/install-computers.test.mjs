@@ -1,5 +1,15 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,13 +22,14 @@ const settings = JSON.parse(
 );
 const directories = [];
 const digest = `sha256:${"b".repeat(64)}`;
+const projectDigest = `sha256:${"c".repeat(64)}`;
 
 afterEach(() => {
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
 });
 
-function render(release, imageDigest = digest) {
+function render(release, imageDigest = digest, projectImageDigest = projectDigest) {
   const directory = mkdtempSync(path.join(os.tmpdir(), "install-computers-"));
   directories.push(directory);
   const config = path.join(directory, "config.json");
@@ -32,6 +43,8 @@ function render(release, imageDigest = digest) {
       release,
       "--image-digest",
       imageDigest,
+      "--project-image-digest",
+      projectImageDigest,
       "--group-id",
       "998",
       "--config",
@@ -54,9 +67,15 @@ describe("每人一台电脑的生产安装", () => {
     expect(parsed.socket).toEqual({ path: settings.paths.socket, groupId: 998 });
     expect(parsed.disk).toEqual(settings.computer.disk);
     expect(parsed.idle).toEqual(settings.computer.idle);
+    expect(parsed.resources).toEqual(settings.computer.resources);
     expect(parsed.hostPaths).toEqual({
       runtimeRoots: settings.paths.runtimeRoots,
       seedRoots: settings.paths.seedRoots,
+    });
+    expect(parsed.projects).toEqual({
+      image: { reference: null, digest: projectDigest },
+      relaySocket: settings.paths.projectRelaySocket,
+      ...settings.computer.projects,
     });
     const hostMain = `${release}/lib/himawari-agent/node_modules/@himawari-agent/runtime-sandbox/dist/user-computer/host-main.js`;
     expect(child.stdout.trim()).toBe(hostMain);
@@ -73,7 +92,9 @@ describe("每人一台电脑的生产安装", () => {
     expect(escaped.child.stderr).toContain("COMPUTERS_RELEASE_INVALID");
     const badDigest = render("/opt/himawari/releases/2026-11-27-0123abc", "latest");
     expect(badDigest.child.stderr).toContain("COMPUTERS_IMAGE_DIGEST_INVALID");
-    for (const result of [outside, escaped, badDigest])
+    const badProject = render("/opt/himawari/releases/2026-11-27-0123abc", digest, "latest");
+    expect(badProject.child.stderr).toContain("COMPUTERS_IMAGE_DIGEST_INVALID");
+    for (const result of [outside, escaped, badDigest, badProject])
       expect(() => readFileSync(result.config)).toThrow();
   });
 
@@ -104,17 +125,20 @@ describe("每人一台电脑的生产安装", () => {
     expect(dockerfile).not.toMatch(/\b(TARGET|BUILD)(ARCH|OS|PLATFORM|VARIANT)\b/);
     expect(dockerfile).not.toMatch(/^# *syntax=|--mount=|<<[A-Z]/m);
     expect(dockerfile).toContain('arch="$(dpkg --print-architecture)"');
-    const build = readFileSync(installer, "utf8")
+    const builds = readFileSync(installer, "utf8")
       .split("\n")
-      .find((line) => line.includes('"$docker_bin" build '));
-    expect(build).not.toContain("--build-arg");
-    expect(build).not.toContain("--platform");
+      .filter((line) => line.includes('"$docker_bin" build '));
+    expect(builds.map((line) => /--target (\w+)/.exec(line)?.[1])).toEqual(["computer", "project"]);
+    for (const build of builds) {
+      expect(build).not.toContain("--build-arg");
+      expect(build).not.toContain("--platform");
+    }
   });
 
   it("[I-120] 演练用的 prepare 只把 docker、gVisor 和电脑镜像备好，在写配置和动服务之前就结束", () => {
     const source = readFileSync(installer, "utf8");
     const prepared = source.indexOf(
-      'if [[ "$mode" == prepare ]]; then\n  echo "COMPUTERS_PREPARED image=$digest"\n  exit 0\nfi',
+      'if [[ "$mode" == prepare ]]; then\n  echo "COMPUTERS_PREPARED image=$digest"\n  echo "COMPUTERS_PREPARED_PROJECT image=$project_digest"\n  exit 0\nfi',
     );
     expect(prepared).toBeGreaterThan(source.indexOf("--runtime=runsc --network none"));
     expect(prepared).toBeLessThan(source.indexOf("step config"));
@@ -131,5 +155,122 @@ describe("每人一台电脑的生产安装", () => {
     const child = spawnSync("bash", [installer, "prepare"], { encoding: "utf8" });
     expect(child.status).toBe(77);
     expect(child.stderr).toContain("NEEDS_ROOT");
+  });
+
+  const PROJECT = `sha256:${"c".repeat(64)}`;
+
+  async function host(previous) {
+    const directory = mkdtempSync(path.join(os.tmpdir(), "computers-host-"));
+    directories.push(directory);
+    const here = path.join(directory, "repo/scripts/operations/computers");
+    cpSync(path.dirname(installer), here, { recursive: true });
+    const at = (name) => path.join(directory, name);
+    const release = at("releases/2026-12-22-new");
+    const main = path.join(
+      release,
+      "lib/himawari-agent/node_modules/@himawari-agent/runtime-sandbox/dist/user-computer/host-main.js",
+    );
+    mkdirSync(path.dirname(main), { recursive: true });
+    writeFileSync(main, "");
+    const program = (name, body) => {
+      mkdirSync(at("bin"), { recursive: true });
+      writeFileSync(at(`bin/${name}`), `#!/bin/bash\n${body}\n`);
+      chmodSync(at(`bin/${name}`), 0o755);
+      return at(`bin/${name}`);
+    };
+    const group = spawnSync("id", ["-gn"], { encoding: "utf8" }).stdout.trim();
+    program("id", "echo 0");
+    program("systemctl", `echo "$*" >> '${at("systemctl.log")}'`);
+    program("install", `/usr/bin/install -m "$2" "\${@: -2}"`);
+    const paths = {
+      ...settings.paths,
+      config: at("config.json"),
+      unit: at("unit"),
+      socket: at("computers.sock"),
+      stateDirectory: at("state"),
+      runtimeRoots: [at("releases")],
+      node: process.execPath,
+      docker: program("docker", `[ "$1 $2" = "image inspect" ] && [ ! -e '${at("gone")}' ]`),
+    };
+    writeFileSync(
+      path.join(here, "settings.json"),
+      JSON.stringify({ ...settings, paths, serviceGroup: group }),
+    );
+    writeFileSync(
+      paths.config,
+      JSON.stringify({
+        image: { reference: null, digest },
+        projects: { image: { reference: null, digest: PROJECT } },
+      }),
+    );
+    if (previous) writeFileSync(`${paths.config}.previous-image`, `${previous}\n`);
+    const server = createServer();
+    await new Promise((resolve) => server.listen(paths.socket, resolve));
+    const goBack = () =>
+      new Promise((resolve) => {
+        const child = spawn(
+          "bash",
+          [path.join(here, "install-computers.sh"), "go-back", "--release", release],
+          { env: { PATH: `${at("bin")}:${process.env.PATH}` } },
+        );
+        let output = "";
+        for (const stream of [child.stdout, child.stderr])
+          stream.on("data", (chunk) => {
+            output += chunk;
+          });
+        child.once("close", (status) => resolve({ status, output }));
+      });
+    return {
+      at,
+      goBack,
+      image: () => JSON.parse(readFileSync(paths.config, "utf8")).image.digest,
+      projectImage: () => JSON.parse(readFileSync(paths.config, "utf8")).projects.image.digest,
+      close: () => new Promise((resolve) => server.close(resolve)),
+    };
+  }
+
+  it("[I-261224-hvke] ensure 说出浏览器镜像这次变没变，上线脚本认的是同一句话", () => {
+    const source = readFileSync(installer, "utf8");
+    const says = source.indexOf(
+      '[[ "$was" != "$digest" ]] || echo "COMPUTERS_BROWSER_UNCHANGED image=$digest"',
+    );
+    expect(says).toBeGreaterThan(source.indexOf('was="$(running_image browser || true)"'));
+    expect(says).toBeLessThan(source.indexOf("step config"));
+    const deploy = readFileSync(
+      new URL("../../scripts/delivery-mode/ci-deploy.sh", import.meta.url),
+      "utf8",
+    );
+    expect(deploy).toContain('"$installed" != *COMPUTERS_BROWSER_UNCHANGED*');
+  });
+
+  it("[ADR-0392] go-back 只把浏览器所在的电脑镜像换回上一个，程序版本不变，并重启电脑服务", async () => {
+    const before = `sha256:${"a".repeat(64)}`;
+    const machine = await host(before);
+    const { status, output } = await machine.goBack();
+    await machine.close();
+    expect(status, output).toBe(0);
+    expect(machine.image()).toBe(before);
+    expect(machine.projectImage()).toBe(PROJECT);
+    expect(readFileSync(machine.at("unit"), "utf8")).toContain("/releases/2026-12-22-new/");
+    expect(readFileSync(machine.at("systemctl.log"), "utf8")).toContain(
+      "restart himawari-computers.service",
+    );
+  });
+
+  it("[ADR-0392][reverse] 没有上一个镜像、它和现在的一样或者已经删掉时，go-back 拒绝，什么也不动", async () => {
+    for (const [previous, gone, code] of [
+      [null, false, "NOTHING_TO_GO_BACK_TO"],
+      [digest, false, "NOTHING_TO_GO_BACK_TO"],
+      [`sha256:${"a".repeat(64)}`, true, "PREVIOUS_IMAGE_GONE"],
+    ]) {
+      const machine = await host(previous);
+      if (gone) writeFileSync(machine.at("gone"), "");
+      const { status, output } = await machine.goBack();
+      await machine.close();
+      expect(output).toContain(`COMPUTERS_INSTALL_REFUSED ${code}`);
+      expect(status).toBe(5);
+      expect(machine.image()).toBe(digest);
+      expect(existsSync(machine.at("systemctl.log"))).toBe(false);
+    }
   });
 });

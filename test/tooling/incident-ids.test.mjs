@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkIncidentGates,
   checkIncidentHistory,
@@ -12,12 +12,14 @@ import {
   INCIDENT_LIST,
   RULE_FILE,
   readIncidentsAt,
+  readIncidentsAtEach,
 } from "../../scripts/check-incident-gates.mjs";
 import { addIncident, nextIncidentId } from "../../scripts/new-incident.mjs";
 
 const NEW_INCIDENT = "scripts/new-incident.mjs";
 const roots = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -165,6 +167,40 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
       "I-01",
       "I-02",
     ]);
+  });
+
+  it("reads every incident file of every ref with three git processes, however many there are", () => {
+    const root = repository(["I-01"]);
+    const ids = Array.from({ length: 12 }, (_, index) => `I-${index + 10}`);
+    const refs = ids.map((id) => {
+      writeIncidentFile(root, id);
+      commit(root, `${id}\n\nIncident: none`);
+      return git(root, ["rev-parse", "HEAD"]).trim();
+    });
+    const bin = mkdtempSync(join(tmpdir(), "counted-git-"));
+    roots.push(bin);
+    const calls = join(bin, "calls");
+    const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    writeFileSync(join(bin, "git"), `#!/bin/sh\necho "$1" >>"${calls}"\nexec "${realGit}" "$@"\n`, {
+      mode: 0o755,
+    });
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    expect(
+      readIncidentsAtEach(root, refs).map(({ incidents }) => incidents.map(({ id }) => id)),
+    ).toEqual(ids.map((_, index) => ["I-01", ...ids.slice(0, index + 1)]));
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([
+      "cat-file",
+      "cat-file",
+      "cat-file",
+    ]);
+  });
+
+  it("refuses a ref that has no incident list instead of reading it as empty", () => {
+    const root = repository(["I-01"]);
+    rmSync(join(root, INCIDENT_LIST));
+    commit(root, "drop the list\n\nIncident: none");
+    expect(() => readIncidentsAt(root, "HEAD")).toThrow(/INCIDENT_LIST_MISSING/u);
+    expect(readIncidentsAt(root, "HEAD~1").incidents).toHaveLength(1);
   });
 
   it("keeps old numbers and a numbered row a branch added before the rule", () => {

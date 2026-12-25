@@ -1,7 +1,7 @@
 name: Merge queue
 on:
   workflow_run:
-    workflows: [CI, Apple, PR paperwork]
+    workflows: [CI, Apple, PR paperwork, Deploy rehearsal]
     types: [completed]
   push:
     branches: [main]
@@ -28,7 +28,7 @@ defaults:
 jobs:
   queue:
     name: merge-queue
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
       - name: 没配好合并队列的 App 时不推进

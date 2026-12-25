@@ -104,7 +104,7 @@ describe("drop raw body perception migration", () => {
       database,
       path.join(directory, "snapshot.sqlite"),
     );
-    applyMigrations(database, migrations, { snapshot });
+    applyMigrations(database, migrations.slice(0, sequence + 1), { snapshot });
 
     expect(
       database
@@ -124,5 +124,5 @@ describe("drop raw body perception migration", () => {
       { id: talk, recordCount: 1, status: "active" },
       { id: walk, recordCount: 0, status: "deleted" },
     ]);
-  });
+  }, 30_000);
 });

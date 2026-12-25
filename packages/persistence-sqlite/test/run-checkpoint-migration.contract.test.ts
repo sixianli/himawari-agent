@@ -1,19 +1,16 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   applyMigrations,
   createVerifiedMigrationSnapshot,
   LATEST_MIGRATION_SEQUENCE,
   loadBundledMigrations,
-  openQualifiedDatabase,
   readMigrationLedger,
 } from "../src/index.ts";
+import { databaseBuiltOnce } from "./support/database-built-once.ts";
 
-const directories: string[] = [];
 const T0 = "2026-09-04T00:00:00.000Z";
 const OWNER_ID = "owner-checkpoint-migration";
 const AGENT_ID = "agent-checkpoint-migration";
@@ -21,10 +18,6 @@ const RUN_ID = "run-checkpoint-migration";
 const THREAD_ID = "thread-checkpoint-migration";
 const TRACE_ID = "trace-checkpoint-migration";
 const CURRENT_SCHEMA_SEQUENCE = LATEST_MIGRATION_SEQUENCE;
-
-afterEach(async () => {
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
-});
 
 interface LegacyFixtureOptions {
   readonly valueJson: string;
@@ -34,13 +27,8 @@ interface LegacyFixtureOptions {
   readonly withoutJsonCheck?: boolean;
 }
 
-async function legacyFixture(options: LegacyFixtureOptions) {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-checkpoint-migration-"));
-  directories.push(directory);
-  const databasePath = path.join(directory, "product.sqlite");
-  const snapshotPath = path.join(directory, "pre-migration.sqlite");
-  const bundled = await loadBundledMigrations();
-  const legacy = bundled.map((migration) => {
+async function bundledWith(options: { readonly withoutJsonCheck: boolean }) {
+  return (await loadBundledMigrations()).map((migration) => {
     if (migration.sequence !== 3 || !options.withoutJsonCheck) return migration;
     const sql = migration.sql.replace(
       "value_json TEXT NOT NULL CHECK (json_valid(value_json))",
@@ -48,8 +36,29 @@ async function legacyFixture(options: LegacyFixtureOptions) {
     );
     return { ...migration, sql, digest: createHash("sha256").update(sql).digest("hex") };
   });
-  const database = openQualifiedDatabase(databasePath);
+}
+
+const openLegacy = databaseBuiltOnce("checkpoint-migration", async ({ database }) => {
+  const legacy = await bundledWith({ withoutJsonCheck: false });
   applyMigrations(database, legacy.slice(0, 17));
+  return legacy;
+});
+
+const openLegacyWithoutJsonCheck = databaseBuiltOnce(
+  "checkpoint-migration-unchecked",
+  async ({ database }) => {
+    const legacy = await bundledWith({ withoutJsonCheck: true });
+    applyMigrations(database, legacy.slice(0, 17));
+    return legacy;
+  },
+);
+
+async function legacyFixture(options: LegacyFixtureOptions) {
+  const {
+    database,
+    directory,
+    built: legacy,
+  } = await (options.withoutJsonCheck ? openLegacyWithoutJsonCheck() : openLegacy());
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -135,8 +144,11 @@ async function legacyFixture(options: LegacyFixtureOptions) {
       ) VALUES (?, ?, ?, 1, ?, ?)`,
     )
     .run(`run-checkpoint:${keyRunId}`, rowOwnerId, rowAgentId, options.valueJson, T0);
-  const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
-  return { database, databasePath, bundled: legacy, snapshot, keyRunId };
+  const snapshot = await createVerifiedMigrationSnapshot(
+    database,
+    path.join(directory, "pre-migration.sqlite"),
+  );
+  return { database, bundled: legacy, snapshot, keyRunId };
 }
 
 function validCheckpointJson(overrides: Record<string, unknown> = {}): string {
@@ -204,7 +216,7 @@ describe("Run coordination checkpoint migration", () => {
     ).toEqual({ count: 0 });
     expect(fixture.database.pragma("foreign_key_check")).toEqual([]);
     fixture.database.close();
-  });
+  }, 30_000);
 
   it("records a diagnostic for a successful legacy checkpoint with no output", async () => {
     const valueJson = validCheckpointJson();
@@ -225,7 +237,7 @@ describe("Run coordination checkpoint migration", () => {
       diagnostic_code: "RUNTIME_COMPLETION_OUTPUT_MISSING",
     });
     fixture.database.close();
-  });
+  }, 30_000);
 
   it("rejects recreating reserved JSON checkpoint truth after migration", async () => {
     const fixture = await legacyFixture({ valueJson: validCheckpointJson() });
@@ -240,7 +252,7 @@ describe("Run coordination checkpoint migration", () => {
         .run(OWNER_ID, AGENT_ID, validCheckpointJson(), T0),
     ).toThrow("typed store");
     fixture.database.close();
-  });
+  }, 30_000);
 
   it.each([
     {

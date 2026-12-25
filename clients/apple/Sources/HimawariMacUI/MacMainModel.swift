@@ -12,16 +12,18 @@ public enum MacDestination: Hashable, Sendable {
     static let sidebarSections: [HerSection] = [.approvals, .personalization, .notifications, .timers, .passwords, .noMoreAsking]
 }
 
-struct ChatDraft: Equatable {
-    var text = ""
-    var id = UUID()
-}
-
 @MainActor
 @Observable
 public final class MacMainModel {
-    public var selection: MacDestination? = .chat
-    private(set) var draft = ChatDraft()
+    public var selection: MacDestination? = .chat {
+        didSet {
+            guard selection != .her(.personalization) else { return }
+            forgetsOpenedPage()
+        }
+    }
+    private(set) var openedMemoryBatch: [String]?
+    private(set) var opensModels = false
+    private(set) var openedSkill: String?
     public private(set) var workspace: HerWorkspace?
     public private(set) var passkeys: PasskeyStore?
     @ObservationIgnored let app: AppModel
@@ -54,6 +56,11 @@ public final class MacMainModel {
         isSignedIn ? [.chat] + herDestinations.map(MacDestination.her) : []
     }
 
+    var sidebarSelection: MacDestination? {
+        get { selection.flatMap { $0 == .chat || destinations.contains($0) ? $0 : nil } }
+        set { if let newValue { selection = newValue } }
+    }
+
     var settingsSections: [HerSection] {
         guard let workspace else { return [] }
         return [HerSection.about, .developer].filter { workspace.isAvailable($0, actions: app.actions) }
@@ -65,8 +72,40 @@ public final class MacMainModel {
     }
 
     func talk(_ text: String) {
-        draft = ChatDraft(text: text)
+        app.chat?.drafts.add(text, to: app.deviceStore.flatMap(MainThreadLookup.remembered))
         selection = .chat
+    }
+
+    func openApprovals() {
+        selection = .her(.approvals)
+    }
+
+    func openMemoryBatch(_ batchIds: [String]) {
+        forgetsOpenedPage()
+        openedMemoryBatch = batchIds
+        selection = .her(.personalization)
+    }
+
+    func openModels() {
+        forgetsOpenedPage()
+        opensModels = true
+        selection = .her(.personalization)
+    }
+
+    func openDoneActions() {
+        selection = .her(.doneActions)
+    }
+
+    func openSkill(_ name: String) {
+        forgetsOpenedPage()
+        openedSkill = name
+        selection = .her(.personalization)
+    }
+
+    private func forgetsOpenedPage() {
+        openedMemoryBatch = nil
+        opensModels = false
+        openedSkill = nil
     }
 
     func go(to destination: MacDestination) {
@@ -89,7 +128,7 @@ public final class MacMainModel {
         passkeys = app.passkeyCeremony.map { PasskeyStore(api: app.api, ceremony: $0) }
         workspaceOrigin = origin
         await workspace.load()
-        if let selection, !destinations.contains(selection) { self.selection = .chat }
+        if let selection, selection != .her(.doneActions), !destinations.contains(selection) { self.selection = .chat }
     }
 }
 #endif

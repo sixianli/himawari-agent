@@ -1,19 +1,18 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { Server as SocketServer } from "node:net";
 import path from "node:path";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { serveUserComputers } from "../../packages/runtime-sandbox/src/user-computer/protocol.ts";
 import {
   CALL_MS,
   ComputerOnThisMachine,
-  chromiumEnv,
   freePort,
   PROGRAM,
 } from "../fixtures/browser-tool-harness.ts";
+import { browserEnvironment, serveThisComputer } from "../fixtures/computers-socket.ts";
 
 const OPERATIONS = path.resolve(import.meta.dirname, "../../scripts/operations");
 const SITE = "http://errands.invalid";
@@ -26,6 +25,7 @@ let pages: Server;
 let computers: SocketServer;
 let formIsBroken = false;
 let fileIsBroken = false;
+let sliderIsBroken = false;
 const stopped: string[] = [];
 
 const FORM = `<title>form</title><form action="/sent" method="post"><input name="who" aria-label="Your name">
@@ -41,22 +41,20 @@ const PAGES: Readonly<Record<string, string>> = {
   "/ask": `<title>ask</title><p id="out">asked nothing</p><button onclick="document.querySelector('#out').textContent = confirm('Sure?') ? 'said yes' : 'said no'">Ask me</button>`,
   "/upload": `<title>upload</title><form action="/taken" method="post" enctype="multipart/form-data"><input type="file" name="paper" aria-label="Paper"><button>Hand it in</button></form>`,
   "/train": `<title>train</title><form action="/times"><input name="from"><input name="to"><button>Go</button></form>`,
+  "/slider": `<meta name="viewport" content="width=device-width"><title>slider</title><style>#rail{position:relative;width:360px;height:12px;background:#ccc}#knob{position:absolute;width:20px;height:20px;top:-4px;background:#555;cursor:pointer}</style>
+  <input id="price" aria-label="Price" readonly value="$0"><div id="rail"><span id="knob" tabindex="0"></span></div>
+  <script>const knob = document.querySelector("#knob"); let from = null;
+  knob.addEventListener("mousedown", (event) => { if (!sliderIsBroken) from = event.clientX; });
+  document.addEventListener("mousemove", (event) => { if (from === null) return; const moved = Math.max(0, Math.min(340, event.clientX - from)); knob.style.left = moved + "px"; document.querySelector("#price").value = "$" + Math.round(moved); });
+  document.addEventListener("mouseup", () => { from = null; });</script>`,
+  "/tick": `<meta name="viewport" content="width=device-width"><title>tick</title><p><input type="checkbox"> first</p><p><input type="checkbox"> second</p>`,
+  "/long": `<meta name="viewport" content="width=device-width"><title>long</title><p style="height:2000px">start</p><script>addEventListener("scroll", () => { document.body.insertAdjacentHTML("beforeend", "<p>more</p>"); }, { once: true });</script>`,
   "/plain": "<title>plain</title><p>plain words</p>",
 };
 
 function html(response: ServerResponse, body: string) {
   response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   response.end(`<!doctype html>${body}`);
-}
-
-function environment(): Record<string, string> {
-  return {
-    PATH: process.env["PATH"] ?? "",
-    HOME: computer.home,
-    HTTP_PROXY: computer.pageProxy ?? "",
-    HTTPS_PROXY: computer.pageProxy ?? "",
-    ...chromiumEnv(),
-  };
 }
 
 beforeAll(async () => {
@@ -104,32 +102,18 @@ beforeAll(async () => {
             ? `<title>in</title><script>history.replaceState(null, "", "/inside")</script><p>signed in</p>`
             : "<title>out</title><p>wrong</p>",
         );
+      if (pathname === "/slider")
+        return html(
+          response,
+          `<script>const sliderIsBroken = ${sliderIsBroken};</script>${PAGES[pathname]}`,
+        );
       return html(response, PAGES[pathname] ?? "<title>other</title>");
     });
   });
   await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
   const address = pages.address();
   computer.pageProxy = `http://job:secret@127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
-  computers = await serveUserComputers(
-    {
-      exec: (input: Parameters<ComputerOnThisMachine["exec"]>[0]) => computer.exec(input),
-      live: async (
-        { ownerId: _owner, ...first }: Record<string, unknown>,
-        stream: NodeJS.ReadWriteStream,
-      ) => {
-        const child = spawn(process.execPath, [PROGRAM, "live"], {
-          env: environment(),
-          stdio: ["pipe", "pipe", "ignore"],
-        });
-        child.stdin.on("error", () => undefined);
-        child.stdin.write(`${JSON.stringify(first)}\n`);
-        stream.pipe(child.stdin);
-        child.stdout.pipe(stream);
-        stream.once("close", () => child.kill("SIGKILL"));
-      },
-    } as never,
-    path.join(directory, "computers.sock"),
-  );
+  computers = await serveThisComputer(computer, path.join(directory, "computers.sock"));
 }, CALL_MS);
 
 afterAll(async () => {
@@ -147,6 +131,9 @@ const BROWSER = {
   navigationTimeoutMs: 15_000,
   actionTimeoutMs: 5_000,
   settleMs: 200,
+  slowAfterMs: 8_000,
+  reopenAfterMs: 20_000,
+  giveUpAfterMs: 30_000,
 };
 
 const SITES = {
@@ -185,6 +172,19 @@ const SITES = {
     shown: "Enter (?<name>\\S+) for the username and (?<word>\\S+) for the password",
     done: { url: "/inside$", text: "signed in" },
   },
+  slider: {
+    url: `${SITE}/slider`,
+    handle: "^clickable $",
+    value: 'value "\\$(\\d+)',
+    across: 0.3,
+    least: 100,
+  },
+  tick: {
+    url: `${SITE}/tick`,
+    box: "^checkbox",
+    ticked: "\\(checked\\)\\] first[\\s\\S]*\\(unchecked\\)\\] second",
+  },
+  long: { url: `${SITE}/long` },
   stuck: { url: `${SITE}/stuck` },
   plain: { url: `${SITE}/plain`, text: "plain words" },
 };
@@ -193,10 +193,8 @@ async function mainOnTheHost(): Promise<string> {
   const mirror = await mkdtemp(path.join(directory, "main-"));
   const operations = path.join(mirror, "scripts/operations");
   await mkdir(operations, { recursive: true });
-  await copyFile(
-    path.join(OPERATIONS, "browser-errands.mjs"),
-    path.join(operations, "browser-errands.mjs"),
-  );
+  for (const part of ["browser-errands.mjs", "browser-walk"])
+    await cp(path.join(OPERATIONS, part), path.join(operations, part), { recursive: true });
   await writeFile(path.join(operations, "browser-errand-sites.json"), JSON.stringify(SITES));
   for (const step of [
     ["init", "--quiet", "--initial-branch=main"],
@@ -226,7 +224,7 @@ async function walk(
   return new Promise((resolve) => {
     const child = spawn("bash", [path.join(OPERATIONS, "production-ops.sh"), "browser-errands"], {
       env: {
-        ...environment(),
+        ...browserEnvironment(computer),
         HIMAWARI_OPS_NODE: process.execPath,
         HIMAWARI_OPS_PUBLIC_KEY: sealKey,
         HIMAWARI_OPS_CONFIG: config,
@@ -270,6 +268,9 @@ describe("the browser errands an operator walks in production", () => {
         "hand_a_file_to_a_page",
         "look_up_a_train",
         "sign_in_by_taking_over",
+        "drag_a_small_slider_by_hand",
+        "tick_a_small_box_by_hand",
+        "push_a_long_page_up_by_hand",
         "stop_a_stuck_page_then_open_another",
         "picture_comes_back_after_the_app_was_away",
         "use_it_again_after_the_computer_went_to_sleep",
@@ -289,16 +290,19 @@ describe("the browser errands an operator walks in production", () => {
   );
 
   it(
-    "[I-261220-qou7] fails the errands whose site did not take the form or gave the wrong file",
+    "[I-261220-qou7] fails the errands whose site did not take the form, gave the wrong file or did not follow the finger",
     async () => {
       formIsBroken = true;
       fileIsBroken = true;
+      sliderIsBroken = true;
       const { status, output } = await walk();
       formIsBroken = false;
       fileIsBroken = false;
+      sliderIsBroken = false;
       expect(output).toMatch(/OPS_ERRAND bring_back_a_pdf FAIL .*paper\.pdf is not a PDF/u);
       expect(output).toMatch(/OPS_ERRAND fill_in_and_send_a_form FAIL .*expected|does not say/u);
-      expect(output).toContain("OPS_ERRANDS_RESULT failed=2");
+      expect(output).toMatch(/OPS_ERRAND drag_a_small_slider_by_hand FAIL .*moved 0/u);
+      expect(output).toContain("OPS_ERRANDS_RESULT failed=3");
       expect(status).toBe(1);
     },
     WALK_MS,

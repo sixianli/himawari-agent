@@ -1,37 +1,4 @@
-export const COMPUTER_PLACE_FILE_SCRIPT = String.raw`import json, os, re, subprocess, sys, unicodedata
-
-root, rel_dir, wanted, part_rel = sys.argv[1:5]
-inline_tokens, head_tokens, outline_tokens = (int(value) for value in sys.argv[5:8])
-
-def tokens(text):
-    ascii_count = sum(1 for character in text if ord(character) < 128)
-    return (ascii_count + 3) // 4 + (len(text) - ascii_count)
-
-def unique(directory, name):
-    stem, dot, extension = name.rpartition(".")
-    if not dot or not stem:
-        stem, extension = name, ""
-    candidate, number = name, 2
-    while os.path.lexists(os.path.join(directory, candidate)):
-        candidate = f"{stem} ({number}).{extension}" if extension else f"{stem} ({number})"
-        number += 1
-    return candidate
-
-def decode(data):
-    if data.startswith(b"\xef\xbb\xbf"):
-        return data[3:].decode("utf-8"), "utf-8"
-    if data.startswith(b"\xff\xfe") or data.startswith(b"\xfe\xff"):
-        return data.decode("utf-16"), "utf-16"
-    if b"\x00" in data[:8192]:
-        return None, None
-    for encoding in ("utf-8", "gb18030", "shift_jis", "big5"):
-        try:
-            return data.decode(encoding), encoding
-        except UnicodeDecodeError:
-            continue
-    return None, None
-
-def pdf_text(path):
+const DOCUMENT_CONVERTERS = String.raw`def pdf_text(path):
     from pdfminer.high_level import extract_text
     return extract_text(path)
 
@@ -81,7 +48,51 @@ CONVERTERS = {
     "xlsm": ("excel", sheet_text),
     "pptx": ("powerpoint", slides_text),
 }
-UNCONVERTIBLE = {"doc": "word", "xls": "excel", "ppt": "powerpoint"}
+UNCONVERTIBLE = {"doc": "word", "xls": "excel", "ppt": "powerpoint"}`;
+
+export const COMPUTER_PLACE_FILE_SCRIPT = String.raw`import json, os, re, subprocess, sys, unicodedata
+
+root, rel_dir, wanted, part_rel = sys.argv[1:5]
+inline_tokens, head_tokens, outline_tokens = (int(value) for value in sys.argv[5:8])
+reuse = sys.argv[8:] == ["reuse"]
+
+def tokens(text):
+    ascii_count = sum(1 for character in text if ord(character) < 128)
+    return (ascii_count + 3) // 4 + (len(text) - ascii_count)
+
+def same(path, data):
+    if not reuse or os.path.islink(path) or not os.path.isfile(path):
+        return False
+    if os.path.getsize(path) != len(data):
+        return False
+    with open(path, "rb") as handle:
+        return handle.read() == data
+
+def unique(directory, name, data):
+    stem, dot, extension = name.rpartition(".")
+    if not dot or not stem:
+        stem, extension = name, ""
+    candidate, number = name, 2
+    while os.path.lexists(os.path.join(directory, candidate)) and not same(os.path.join(directory, candidate), data):
+        candidate = f"{stem} ({number}).{extension}" if extension else f"{stem} ({number})"
+        number += 1
+    return candidate
+
+def decode(data):
+    if data.startswith(b"\xef\xbb\xbf"):
+        return data[3:].decode("utf-8"), "utf-8"
+    if data.startswith(b"\xff\xfe") or data.startswith(b"\xfe\xff"):
+        return data.decode("utf-16"), "utf-16"
+    if b"\x00" in data[:8192]:
+        return None, None
+    for encoding in ("utf-8", "gb18030", "shift_jis", "big5"):
+        try:
+            return data.decode(encoding), encoding
+        except UnicodeDecodeError:
+            continue
+    return None, None
+
+${DOCUMENT_CONVERTERS}
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 FENCE = re.compile(r"^\s*(\x60\x60\x60|~~~)")
 
@@ -110,7 +121,8 @@ def within(items, budget, size):
 
 directory = os.path.join(root, rel_dir)
 os.makedirs(directory, exist_ok=True)
-name = unique(directory, wanted)
+with open(os.path.join(root, part_rel), "rb") as handle:
+    name = unique(directory, wanted, handle.read())
 target = os.path.join(directory, name)
 os.replace(os.path.join(root, part_rel), target)
 result = {"path": os.path.join(rel_dir, name), "textPath": None, "kind": "text", "encoding": None}
@@ -136,9 +148,10 @@ except Exception as error:
 if text is not None:
     text = unicodedata.normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n"))
     if result["kind"] != "text" or result["encoding"] != "utf-8":
-        text_name = unique(directory, name + ".txt")
-        with open(os.path.join(directory, text_name), "w", encoding="utf-8") as handle:
-            handle.write(text)
+        text_bytes = text.encode("utf-8", "replace")
+        text_name = unique(directory, name + ".txt", text_bytes)
+        with open(os.path.join(directory, text_name), "wb") as handle:
+            handle.write(text_bytes)
         result["textPath"] = os.path.join(rel_dir, text_name)
     lines = text.split("\n")
     if lines and lines[-1] == "":
@@ -156,3 +169,26 @@ if text is not None:
     if result["tokens"] <= inline_tokens:
         result["text"] = text
 print(json.dumps(result, ensure_ascii=False))`;
+
+export const COMPUTER_DOCUMENT_TEXT_SCRIPT = String.raw`import os, shutil, subprocess, sys
+
+${DOCUMENT_CONVERTERS}
+
+directory, name = sys.argv[1:3]
+extension = name.rpartition(".")[2].lower()
+status = 0
+try:
+    if extension in UNCONVERTIBLE:
+        status = 3
+    else:
+        text = CONVERTERS[extension][1](os.path.join(directory, name))
+        sys.stdout.buffer.write(text.encode("utf-8", "replace"))
+        sys.stdout.buffer.flush()
+except Exception as error:
+    sys.stderr.write(type(error).__name__)
+    status = 4
+finally:
+    shutil.rmtree(directory, ignore_errors=True)
+sys.exit(status)`;
+
+export const DOCUMENT_TEXT_OLD_FORMAT = 3;

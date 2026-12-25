@@ -2,6 +2,7 @@ import XCTest
 
 @MainActor
 final class ApprovalsTests: XCTestCase {
+    private static let readableContrast = 4.5
     private let module = "HimawariManage"
 
     override func setUp() async throws {
@@ -29,6 +30,103 @@ final class ApprovalsTests: XCTestCase {
         back.tap()
         XCTAssertTrue(waitingSegment(in: app).waitForExistence(timeout: 5), "going back from the request did not return to the waiting list")
         XCTAssertTrue(firstCard(in: app).exists, "the alarm request is gone from the waiting list after going back")
+    }
+
+    func testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm() {
+        let app = DemoApp.launch("next-20-chat-hand-over-live")
+        let signIn = app.buttons["handOver.signIn"].firstMatch
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10), "the chat shows no hand-over card offering to type the login")
+        let username = app.textFields["browserSignIn.username"].firstMatch
+        XCTAssertFalse(username.exists, "the login form is open before anyone pressed the button")
+        attachScreenshot("hand-over card before pressing", app: app)
+        XCTAssertTrue(onePress(on: signIn, opens: username), "the live picture changed under the finger and the press was lost")
+        attachScreenshot("login form opened by a press during live pictures", app: app)
+    }
+
+    func testPressingTheLoginButtonWhileTheStepLeavesWaitingOpensTheLoginForm() {
+        let app = DemoApp.launch("next-20-chat-hand-over-step-moves")
+        let signIn = app.buttons["handOver.signIn"].firstMatch
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10), "the chat shows no hand-over card offering to type the login")
+        XCTAssertTrue(onePress(on: signIn, opens: app.textFields["browserSignIn.username"].firstMatch), "the step left waiting under the finger and the press was lost")
+    }
+
+    func testTheMainButtonStaysReadableWhileTheLoginFormIsStillEmpty() {
+        for appearance in ["light", "dark"] {
+            let app = DemoApp.launch("next-20-chat-hand-over-live", appearance: appearance)
+            let fill = app.buttons["browserSignIn.fill"].firstMatch
+            XCTAssertTrue(DemoApp.tap(app.buttons["handOver.signIn"].firstMatch, until: fill), "\(appearance): the login form did not open")
+            XCTAssertFalse(fill.isEnabled, "\(appearance): the login form can be sent before anything was typed")
+            XCTAssertTrue(waitUntilStill(fill), "\(appearance): the login form kept moving")
+            attachScreenshot("login form with its main button off, \(appearance)", app: app)
+            let window = app.windows.firstMatch
+            let label = fill.frame.insetBy(dx: fill.frame.height / 2, dy: fill.frame.height / 6)
+            XCTAssertTrue(window.frame.contains(label), "\(appearance): the main button is off the screen: \(fill.frame)")
+            let pixels = window.screenshot().image.cgImage.flatMap { ScreenPixels($0, pointWidth: window.frame.width) }
+            let contrast = pixels?.weakestMark(in: label, ignoringEdges: true) ?? 1
+            print("UI_TEST_DETAIL main button off \(appearance) contrast=\(contrast)")
+            XCTAssertGreaterThanOrEqual(contrast, Self.readableContrast, "\(appearance): the words on the main button cannot be read while it is off")
+            app.terminate()
+        }
+    }
+
+    private func waitUntilStill(_ element: XCUIElement) -> Bool {
+        var last = element.frame
+        return DemoApp.waitUntil(timeout: 5) {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            defer { last = element.frame }
+            return element.frame == last
+        }
+    }
+
+    func testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser() {
+        let app = DemoApp.launch("next-20-chat-hand-over-live")
+        openLiveBrowser(in: app, pressing: app.buttons["handOver.takeOver"].firstMatch)
+    }
+
+    func testPressingTheLivePictureWhileItChangesOpensTheLiveBrowser() {
+        let app = DemoApp.launch("next-20-chat-hand-over-live")
+        openLiveBrowser(in: app, pressing: app.buttons["browser.live.preview"].firstMatch)
+        XCTAssertTrue(app.buttons["chat.stop"].firstMatch.isHittable, "the page offers no stop while Himawari waits for the owner")
+        XCTAssertTrue(app.descendants(matching: .any)["browser.live.watching"].firstMatch.label.contains(SourceText.zh("HimawariChat", "browser.live.waiting")), "the page does not say Himawari is waiting for the owner")
+        attachScreenshot("the page above the card Himawari waits on", app: app)
+        let cards = app.buttons.matching(identifier: "handOver.takeOver")
+        XCTAssertTrue(cards.allElementsBoundByIndex.contains { $0.isHittable }, "the card Himawari is waiting on is not under the page")
+        XCTAssertTrue(app.buttons.matching(identifier: "handOver.signIn").allElementsBoundByIndex.contains { $0.isHittable }, "the page took away typing the login")
+        let input = app.descendants(matching: .any)["chat.input"].firstMatch
+        input.tap()
+        input.typeText("13:00")
+        XCTAssertTrue(app.buttons["chat.stopBesideSend"].firstMatch.isHittable, "typing to Himawari took the stop away")
+        XCTAssertTrue((input.value as? String)?.contains("13:00") == true, "the owner cannot type while watching the browser")
+        attachScreenshot("the page above the words the owner types", app: app)
+        let page = app.descendants(matching: .any)["browser.live.page"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 5), "the page the owner watches is not there to touch")
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["browser.live.driving"].firstMatch.waitForExistence(timeout: 5), "a finger on the page in the chat did not reach it")
+        app.buttons["browser.live.close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["browser.live.close"].firstMatch.waitForNonExistence(timeout: 5), "putting the page away left it open")
+        XCTAssertTrue((input.value as? String)?.contains("13:00") == true, "putting the page away lost what the owner typed")
+    }
+
+    func testPressingTheWorkingRowWhileItsLivePictureAppearsOpensThisRoundsSteps() {
+        let app = DemoApp.launch("next-20-chat-browser-starts")
+        let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the working row cannot be tapped")
+        let picture = app.buttons["browser.live.preview"].firstMatch
+        XCTAssertFalse(picture.exists, "the browser picture is there before the browser started")
+        let steps = app.navigationBars[SourceText.zh("HimawariChat", "process.sheet.title")]
+        XCTAssertTrue(onePress(on: row, opens: steps), "the live picture appeared under the finger and the press was lost")
+    }
+
+    private func onePress(on target: XCUIElement, opens page: XCUIElement) -> Bool {
+        let longerThanTheFirstPicture: TimeInterval = 0.6
+        return DemoApp.singlePressSeconds(target, for: longerThanTheFirstPicture, until: page, patience: 10) != nil
+    }
+
+    private func openLiveBrowser(in app: XCUIApplication, pressing target: XCUIElement) {
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "the chat does not show \(target)")
+        let close = app.buttons["browser.live.close"].firstMatch
+        XCTAssertFalse(close.exists, "the live browser is open before anyone pressed")
+        XCTAssertTrue(onePress(on: target, opens: close), "the live picture changed under the finger and the press was lost")
     }
 
     private func firstCard(in app: XCUIApplication) -> XCUIElement {

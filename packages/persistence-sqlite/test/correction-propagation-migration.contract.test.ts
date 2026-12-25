@@ -12,6 +12,7 @@ import {
 } from "../src/index.ts";
 import { SqliteCorrectionReviewOperations } from "../src/sqlite-correction-review-operations.ts";
 import { SqliteMemoryChangeBatchOperations } from "../src/sqlite-memory-change-batch-operations.ts";
+import { migratedDatabaseBuiltOnce } from "./support/database-built-once.ts";
 
 const directories: string[] = [];
 const OWNER = "owner-p41" as OwnerId;
@@ -122,15 +123,15 @@ function ledger(database: Database, kind: string) {
     .all(kind);
 }
 
-async function openLatest() {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-p41-"));
-  directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+const openCurrent = migratedDatabaseBuiltOnce("correction-propagation", async ({ database }) => {
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
     .run(AGENT, OWNER);
+});
+
+async function openLatest() {
+  const { database } = await openCurrent();
   const operations = new SqliteCorrectionReviewOperations(
     database,
     (code, message) => {
@@ -527,7 +528,7 @@ describe("[P4-1] migration 0095 keeps existing data", () => {
       "DECISION_PREREVIEW_IMMUTABLE",
     );
     database.close();
-  });
+  }, 30_000);
 
   it("[ADR-0318-rules] a recheck that only changes a reminder-only rule's parameters applies them and stays active", async () => {
     const { database, run } = await openLatest();

@@ -7,20 +7,31 @@ import {
   type ThreadArtifactScope,
   type ThreadArtifactStorePort,
 } from "@himawari-agent/application";
+import {
+  ACTION_REMOVES_THING,
+  ACTION_THING_NAMES,
+  type ActionThing,
+  type ActionThingReader,
+  type Wording,
+} from "./action-things.js";
+import {
+  ACTION_TRY_UNDO_WORDING,
+  ACTION_UNDO_WORDING,
+  type ActionUndoWording,
+} from "./action-undo.js";
+import { INBOX_EVENT_MESSAGE_PREFIX } from "./context-external-content.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 import { looksLikeCredential } from "./production-memory-classification.js";
-import type { MemoryWriteAction } from "./production-memory-write.js";
-import {
-  MEMORY_FORGET_CAPABILITY_REF,
-  MEMORY_SAVE_CAPABILITY_REF,
-  MEMORY_UPDATE_CAPABILITY_REF,
-} from "./production-memory-write.js";
+import { projectMergeBasisNote } from "./project-merge-entry.js";
 
-type Wording = Readonly<{ zh: string; en: string; ja: string }>;
+export interface ActionEntrySource {
+  readonly label: Wording;
+  readonly at: string;
+}
 
-export interface ActionEntryTarget {
+export interface ActionEntryReason {
   readonly text: string;
-  readonly before: string | null;
+  readonly owner: boolean;
 }
 
 export interface ActionEntryFile {
@@ -30,22 +41,27 @@ export interface ActionEntryFile {
 
 export interface ActionEntryDetails {
   readonly runId: string;
-  readonly ask: string | null;
-  readonly target: ActionEntryTarget | null;
-  readonly basisNote: Wording | null;
   readonly file: ActionEntryFile | null;
+  readonly name: Wording | null;
+  readonly thing: ActionThing | null;
+  readonly source: ActionEntrySource | null;
+  readonly reason: ActionEntryReason | null;
+  readonly grant: Wording | null;
+  readonly undoAction: ActionUndoWording | null;
+}
+
+export interface ActionRunSource {
+  readonly sourceType: string;
+  readonly sourceId: string;
+  readonly occurredAt: string;
 }
 
 export interface ActionEntryDetailsOptions {
-  readonly memory?: {
-    describe(
-      action: MemoryWriteAction,
-      key: string,
-      number: number | undefined,
-    ): Promise<ActionEntryTarget | undefined>;
-  };
+  readonly things: ReadonlyMap<string, ActionThingReader>;
   readonly output: (runId: string, toolCallId: string) => Promise<unknown>;
   readonly ask: (runId: string) => Promise<string | null>;
+  readonly source: (runId: string) => Promise<ActionRunSource | undefined>;
+  readonly sourceLabel: (kind: string) => Wording | undefined;
   readonly ruleSummary: (ruleId: string) => Promise<string | null>;
   readonly files?: {
     readonly scope: ThreadArtifactScope;
@@ -55,46 +71,39 @@ export interface ActionEntryDetailsOptions {
 
 export const ACTION_ASK_CHARACTERS = 200;
 export const ACTION_TARGET_CHARACTERS = 2000;
+export const ACTION_FACT_LIMIT = 8;
+export const ACTION_FACT_CHARACTERS = 400;
 
-const MEMORY_ACTIONS: ReadonlyMap<string, MemoryWriteAction> = new Map([
-  [MEMORY_SAVE_CAPABILITY_REF, "save"],
-  [MEMORY_UPDATE_CAPABILITY_REF, "update"],
-  [MEMORY_FORGET_CAPABILITY_REF, "forget"],
-]);
+const SOURCE_FALLBACK: Readonly<Record<string, Wording>> = {
+  user_message: { zh: "你在对话里说", en: "You said in the chat", ja: "チャットであなたが言った" },
+  schedule: { zh: "定时到点后", en: "When a timer went off", ja: "タイマーの時刻になって" },
+  external_event: {
+    zh: "收到外面的消息后",
+    en: "After a message from outside",
+    ja: "外からの知らせを受けて",
+  },
+};
 
-const BUILT_IN_RULE_NOTES: ReadonlyMap<string, Wording> = new Map([
-  [
-    ACTION_RULE_IDS.preauthorizeOwnerData,
-    {
-      zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。",
-      en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.",
-      ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。",
-    },
-  ],
-  [
-    ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent,
-    {
-      zh: "只动 Himawari 自己这边，能撤回，这类事默认直接做。",
-      en: "It only touches Himawari's own side and can be undone, so it is done without asking.",
-      ja: "Himawari 側だけを扱い、取り消せるため、確認せずに行います。",
-    },
-  ],
-  [
-    ACTION_RULE_IDS.preauthorizeOwnerIntentConfirmed,
-    {
-      zh: "是你明说要做的，能撤回，只动你自己的数据，核对过就直接做。",
-      en: "You asked for it, it can be undone and only touches your own data, so it was done once checked.",
-      ja: "あなたが頼んだことで、取り消せて、自分のデータだけなので、確認のうえ行いました。",
-    },
-  ],
-  [
-    ACTION_RULE_IDS.preauthorizeOwnTaskCancel,
-    {
-      zh: "停掉的是这一轮自己开的任务，可以重开，这类事默认直接做。",
-      en: "It stopped a task this round started itself, which can be restarted, so it is done without asking.",
-      ja: "このラウンドが自分で始めたタスクを止めただけで、再開できるため、確認せずに行います。",
-    },
-  ],
+const GRANTS: Readonly<Partial<Record<string, Wording>>> = {
+  approved: { zh: "你点过同意", en: "You approved it", ja: "あなたが承認しました" },
+  option: {
+    zh: "你点了消息下的选项",
+    en: "You picked an option under a message",
+    ja: "メッセージの選択肢を選びました",
+  },
+  allowance: {
+    zh: "照“不用再问”里你给的授权",
+    en: "Under a permission you gave in “Don't ask again”",
+    ja: "「もう聞かない」で許可したとおり",
+  },
+};
+
+const BUILT_IN_RULES: ReadonlySet<string> = new Set([
+  ACTION_RULE_IDS.preauthorizeOwnerData,
+  ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent,
+  ACTION_RULE_IDS.preauthorizeOwnerIntentConfirmed,
+  ACTION_RULE_IDS.preauthorizeMailToOwner,
+  ACTION_RULE_IDS.preauthorizeOwnTaskCancel,
 ]);
 
 const OWNER_RULE_NOTE: Wording = {
@@ -102,6 +111,28 @@ const OWNER_RULE_NOTE: Wording = {
   en: "By a rule you set: ",
   ja: "あなたが決めたルールどおり：",
 };
+
+function clipLines(text: string, limit: number): string {
+  const characters = Array.from(
+    text
+      .replace(/[^\P{Cc}\n]/gu, " ")
+      .split("\n")
+      .map((line) => line.replace(/\s+/gu, " ").trim())
+      .filter((line) => line.length > 0)
+      .join("\n"),
+  );
+  return characters.length > limit
+    ? `${characters.slice(0, limit).join("")}…`
+    : characters.join("");
+}
+
+function clipWording(wording: Wording, limit: number): Wording {
+  return {
+    zh: clipLines(wording.zh, limit),
+    en: clipLines(wording.en, limit),
+    ja: clipLines(wording.ja, limit),
+  };
+}
 
 function clip(text: string, limit: number): string {
   const characters = Array.from(
@@ -115,30 +146,74 @@ function clip(text: string, limit: number): string {
     : characters.join("");
 }
 
-function memoryNumber(output: unknown): number | undefined {
-  if (output === null || typeof output !== "object" || Array.isArray(output)) return undefined;
-  const number = (output as Record<string, unknown>)["number"];
-  return typeof number === "number" && Number.isSafeInteger(number) && number > 0
-    ? number
-    : undefined;
+function fallbackThing(entry: ActionLedgerEntry): ActionThing | null {
+  const parts = [entry.title, entry.preview].filter(
+    (part): part is string => part !== null && part.trim().length > 0,
+  );
+  if (parts.length === 0) return null;
+  const text = clipLines(parts.join("\n"), ACTION_TARGET_CHARACTERS);
+  return {
+    text: { zh: text, en: text, ja: text },
+    before: null,
+    facts: [],
+    live: null,
+    open: null,
+  };
+}
+
+function inboxKind(sourceId: string): string | undefined {
+  if (!sourceId.startsWith(INBOX_EVENT_MESSAGE_PREFIX)) return undefined;
+  const kind = sourceId.slice(INBOX_EVENT_MESSAGE_PREFIX.length).split(":", 1)[0];
+  return kind && kind.length > 0 ? kind : undefined;
 }
 
 export class ActionEntryDescriber {
   readonly #options: ActionEntryDetailsOptions;
   readonly #asks = new Map<string, Promise<string | null>>();
+  readonly #sources = new Map<string, Promise<ActionRunSource | undefined>>();
 
   constructor(options: ActionEntryDetailsOptions) {
     this.#options = options;
   }
 
-  async describe(entry: ActionLedgerEntry): Promise<ActionEntryDetails> {
-    const [ask, target, basisNote, file] = await Promise.all([
+  async describe(
+    entry: ActionLedgerEntry,
+    state: { readonly undone: boolean },
+  ): Promise<ActionEntryDetails> {
+    const [ask, read, source, grant, file] = await Promise.all([
       this.#ask(entry.runId),
-      this.#target(entry),
-      this.#basisNote(entry),
+      this.#thing(entry),
+      this.#source(entry.runId),
+      this.#grant(entry),
       this.#file(entry),
     ]);
-    return { runId: entry.runId, ask, target, basisNote, file };
+    const thing = read ?? fallbackThing(entry);
+    const live =
+      thing?.live ?? (ACTION_REMOVES_THING.has(entry.capabilityRef) ? state.undone : !state.undone);
+    const kind = source ? inboxKind(source.sourceId) : undefined;
+    const sourceLabel =
+      (kind ? this.#options.sourceLabel(kind) : undefined) ??
+      (source ? SOURCE_FALLBACK[source.sourceType] : undefined);
+    const fromOwner = source?.sourceType === "user_message" && ask !== null;
+    return {
+      runId: entry.runId,
+      file,
+      name: ACTION_THING_NAMES.get(entry.capabilityRef) ?? null,
+      thing: thing ? { ...thing, live } : null,
+      source: source && sourceLabel ? { label: sourceLabel, at: source.occurredAt } : null,
+      reason: fromOwner
+        ? { text: ask, owner: true }
+        : entry.reason
+          ? { text: clip(entry.reason, ACTION_ASK_CHARACTERS), owner: false }
+          : null,
+      grant,
+      undoAction:
+        entry.undo === "assisted"
+          ? ACTION_TRY_UNDO_WORDING
+          : entry.undo === "program"
+            ? (ACTION_UNDO_WORDING.get(entry.capabilityRef) ?? null)
+            : null,
+    };
   }
 
   async #file(entry: ActionLedgerEntry): Promise<ActionEntryFile | null> {
@@ -188,30 +263,44 @@ export class ActionEntryDescriber {
     return asked;
   }
 
-  async #target(entry: ActionLedgerEntry): Promise<ActionEntryTarget | null> {
-    const action = MEMORY_ACTIONS.get(entry.capabilityRef);
-    const memory = this.#options.memory;
-    if (!action || !memory || entry.state !== "done") return null;
-    const number =
-      action === "save"
-        ? undefined
-        : memoryNumber(await this.#options.output(entry.runId, entry.toolCallId).catch(() => null));
-    if (action !== "save" && number === undefined) return null;
-    const described = await memory
-      .describe(action, `${entry.runId}:${entry.toolCallId}`, number)
-      .catch(() => undefined);
-    if (!described) return null;
-    const text = clip(described.text, ACTION_TARGET_CHARACTERS);
-    if (text.length === 0) return null;
-    const before =
-      described.before === null ? null : clip(described.before, ACTION_TARGET_CHARACTERS);
-    return { text, before: before && before.length > 0 ? before : null };
+  #source(runId: string): Promise<ActionRunSource | undefined> {
+    let found = this.#sources.get(runId);
+    if (!found) {
+      found = this.#options.source(runId).catch(() => undefined);
+      this.#sources.set(runId, found);
+    }
+    return found;
   }
 
-  async #basisNote(entry: ActionLedgerEntry): Promise<Wording | null> {
+  async #thing(entry: ActionLedgerEntry): Promise<ActionThing | null> {
+    const reader = this.#options.things.get(entry.capabilityRef);
+    if (!reader || entry.state !== "done") return null;
+    const found = await reader(entry, () =>
+      this.#options.output(entry.runId, entry.toolCallId).catch(() => null),
+    ).catch(() => undefined);
+    if (!found) return null;
+    const text = clipWording(found.text, ACTION_TARGET_CHARACTERS);
+    if (text.zh.length === 0) return null;
+    const before = found.before ? clipWording(found.before, ACTION_TARGET_CHARACTERS) : null;
+    return {
+      ...found,
+      text,
+      before: before && before.zh.length > 0 ? before : null,
+      facts: found.facts.slice(0, ACTION_FACT_LIMIT).map((fact) => ({
+        ...fact,
+        value: fact.value ? clipWording(fact.value, ACTION_FACT_CHARACTERS) : null,
+      })),
+    };
+  }
+
+  async #grant(entry: ActionLedgerEntry): Promise<Wording | null> {
+    const merged = projectMergeBasisNote(entry);
+    if (merged) return merged;
+    if (entry.basis === null) return null;
+    const fixed = GRANTS[entry.basis];
+    if (fixed) return fixed;
     if (entry.basis !== "rule" || entry.basisRef === null) return null;
-    const builtIn = BUILT_IN_RULE_NOTES.get(entry.basisRef);
-    if (builtIn) return builtIn;
+    if (BUILT_IN_RULES.has(entry.basisRef)) return null;
     const summary = await this.#options.ruleSummary(entry.basisRef).catch(() => null);
     if (summary === null || summary.trim().length === 0) return null;
     const kept = clip(summary, ACTION_ASK_CHARACTERS);

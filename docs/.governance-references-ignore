@@ -28,6 +28,8 @@ SRT_DEBUG
 toLocaleString
 toLocaleDateString
 toMatchSnapshot
+# agent-skills 仓库里 document-governance 技能的脚本，docs/lessons.md 记它的历史修复
+runbook.py
 
 # 数据导出包里的文件布局
 data/*.jsonl
@@ -59,6 +61,8 @@ memoryAdmission
 # ADR 0331 已同意的“决定”一节里点名要删的待办清单；决定一节同意后不能改，文件已随门槛收尾的 PR 删除
 ci/classification-gates-pending.json
 
+# ADR 0307 拿 jose 库的公钥集下载冷却选项作对照；网页推送删掉后仓库不再直接依赖 jose
+cooldownDuration
 # ADR 0352 决定一节里写的、已被它删掉的金色旧名字（决定一节改一个字就换版本号，同意记录会对不上，所以不改原文）
 doneFill
 hmSunBright
@@ -70,3 +74,11 @@ RuleList
 RulesPageTests
 noRules
 rulesFooter
+
+# ADR 0351 决定 6 点名要删的旧名字；决定一节同意后不能改，等租约到期现在由 rollback-remote.py 做
+settleDatabaseAfterStop
+
+# ADR 0356 决定一节里写的、已被它删掉的做过的事旧名字（决定一节改一个字就换版本号，同意记录会对不上，所以不改原文）
+DoneActionTone
+doneActionBasis
+BUILT_IN_RULE_NOTES

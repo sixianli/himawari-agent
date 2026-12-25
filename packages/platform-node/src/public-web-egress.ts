@@ -6,11 +6,14 @@ function denied(code: string): Error {
   return Object.assign(new Error(code), { code });
 }
 
+export const ANY_PUBLIC_HTTPS_SITE = "any-public-https-site";
+
 export function createPublicWebDispatcher(input: {
-  readonly allowedTargets: readonly string[];
+  readonly allowedTargets: readonly string[] | typeof ANY_PUBLIC_HTTPS_SITE;
   readonly isPublicAddress: (address: string) => boolean;
 }): Dispatcher {
-  const allowed = new Set(input.allowedTargets);
+  const allowed =
+    input.allowedTargets === ANY_PUBLIC_HTTPS_SITE ? null : new Set(input.allowedTargets);
   const publicOnlyLookup: LookupFunction = (hostname, options, callback) => {
     lookup(hostname, { all: true, verbatim: true }, (error, addresses) => {
       if (error) {
@@ -36,9 +39,10 @@ export function createPublicWebDispatcher(input: {
   const connect = buildConnector({ lookup: publicOnlyLookup });
   return new Agent({
     connect: (options, callback) => {
+      const port = options.port || "443";
       if (
         options.protocol !== "https:" ||
-        !allowed.has(`${options.hostname}:${options.port || "443"}`)
+        !(allowed ? allowed.has(`${options.hostname}:${port}`) : port === "443")
       ) {
         callback(denied("WEB_EGRESS_TARGET_DENIED"), null);
         return;

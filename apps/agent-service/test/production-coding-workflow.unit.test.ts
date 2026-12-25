@@ -13,7 +13,11 @@ import {
 } from "@himawari-agent/application";
 import { describe, expect, it, vi } from "vitest";
 import { actionUndoHandlers, ONE_TAP_UNDO_CAPABILITY_REFS } from "../src/action-undo.js";
-import { executeProductionCodingRequest } from "../src/production-coding-workflow.js";
+import { undoEntryId } from "../src/action-undo-id.js";
+import {
+  executeProductionCodingRequest,
+  resumeProductionComputerCommand,
+} from "../src/production-coding-workflow.js";
 import {
   FILE_CHANGE_CAPABILITY_REF,
   ProductionFileChanges,
@@ -110,6 +114,7 @@ function fixture() {
   );
   const services: ProductionFileReadServices = {
     binding: async () => binding,
+    directoryGrant: async () => ({ revision: binding.revision, grant: binding.grant }),
     authorize,
     commitDispatch: vi.fn(async () => undefined),
     issue: vi.fn(async () => {
@@ -146,6 +151,8 @@ describe("governed coding requests", () => {
         disclosure: "named_recipients",
         sideEffect: "reversible",
       }),
+      undefined,
+      undefined,
       undefined,
     );
     expect(JSON.stringify(f.authorize.mock.calls)).not.toContain('"content":"hello"');
@@ -217,6 +224,8 @@ describe("governed coding requests", () => {
       expect(f.authorize).toHaveBeenCalledWith(
         expect.objectContaining({ operation: tool }),
         undefined,
+        undefined,
+        undefined,
       );
       expect(f.ctx.phase).not.toHaveBeenCalled();
     }
@@ -276,6 +285,8 @@ describe("governed coding requests", () => {
     expect(f.authorize).toHaveBeenCalledWith(
       expect.objectContaining({ operation: "ls" }),
       undefined,
+      undefined,
+      undefined,
     );
     expect(f.ctx.phase).not.toHaveBeenCalled();
   });
@@ -329,6 +340,8 @@ it("binds public search disclosure to the provider and query without issuing bef
       sideEffect: "none",
     }),
     undefined,
+    undefined,
+    undefined,
   );
   expect(f.services.issue).not.toHaveBeenCalled();
 });
@@ -364,6 +377,8 @@ it("discloses a configured provider chain to every provider and sends it to the 
       ]),
     }),
     undefined,
+    undefined,
+    undefined,
   );
   expect(execute).toHaveBeenCalledWith(
     expect.objectContaining({ providers: ["exa-public", "deepseek"] }),
@@ -382,6 +397,8 @@ it("fetches a public page through the host with the configured size and no model
   );
   expect(services.authorize).toHaveBeenCalledWith(
     expect.objectContaining({ operation: "web_fetch", sideEffect: "none" }),
+    undefined,
+    undefined,
     undefined,
   );
   expect(execute).toHaveBeenCalledWith(
@@ -450,6 +467,8 @@ it("passes cancellation to coding authorization before a handle or file effect e
   expect(authorize).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ operation: "write" }),
     controller.signal,
+    undefined,
+    undefined,
   );
   expect(f.services.issue).not.toHaveBeenCalled();
   expect(f.ctx.phase).not.toHaveBeenCalled();
@@ -469,6 +488,8 @@ it("authorizes private-only search without a directory and rejects using that bi
       expiresAt: "2026-09-13T00:00:00.000Z",
       targets: expect.not.arrayContaining([expect.objectContaining({ type: "directory-grant" })]),
     }),
+    undefined,
+    undefined,
     undefined,
   );
   expect(JSON.stringify(f.authorize.mock.calls)).not.toContain("/workspace");
@@ -788,6 +809,124 @@ describe("工具在主人自己的电脑里跑", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  type Computer = NonNullable<ProductionFileReadServices["computer"]>;
+  const bashCall = (f: ReturnType<typeof fixture>) => ({
+    ...f.call,
+    capabilityRef: "coding.bash",
+    arguments: { command: "npm test" },
+  });
+  const passed = { modelContent: "Tests 42 passed", isError: false, errorCode: null };
+
+  it("[ADR-0369] 发出去以后服务重启：按编号接回还在跑的命令，存下它的结果，不重做", async () => {
+    const f = fixture();
+    const execute = vi.fn<Computer["execute"]>();
+    const attach = vi.fn<NonNullable<Computer["attach"]>>(async () => passed);
+    const services = { ...f.services, authorize: allowRead(), computer: { execute, attach } };
+    f.values.set("computer-dispatched", { at: "2026-09-05T23:50:00.000Z" });
+    const call = bashCall(f);
+    const result = await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    expect(result).toMatchObject({ outcome: "succeeded", modelContent: "Tests 42 passed" });
+    expect(attach.mock.calls[0]?.[0]).toMatchObject({
+      runId: call.runId,
+      toolCallId: call.toolCallId,
+      maximumOutputBytes: 4096,
+    });
+    expect(f.values.get("computer-result")).toMatchObject({
+      outcome: "succeeded",
+      executionTiming: { startedAt: "2026-09-05T23:50:00.000Z" },
+    });
+    expect(execute).not.toHaveBeenCalled();
+    await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    expect(attach).toHaveBeenCalledTimes(1);
+  });
+
+  it("[ADR-0369] 反向：接不回来就说不知道有没有执行完", async () => {
+    const f = fixture();
+    const execute = vi.fn<Computer["execute"]>();
+    const attach = vi.fn<NonNullable<Computer["attach"]>>(async () => undefined);
+    const services = { ...f.services, authorize: allowRead(), computer: { execute, attach } };
+    f.values.set("computer-dispatched", { at: now });
+    expect(
+      await executeProductionCodingRequest(bashCall(f), "bash", services, f.ctx),
+    ).toMatchObject({ outcome: "result_unknown", errorCode: "COMPUTER_RESULT_UNKNOWN" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("[ADR-0369] 转后台的命令：这一轮停下来等同意时照样收结果；换了进程管就不收，留给新版本", async () => {
+    for (const ours of [true, false]) {
+      const f = fixture();
+      let running = true;
+      const execute = vi.fn<Computer["execute"]>(async () => {
+        running = false;
+        return passed;
+      });
+      const services = { ...f.services, authorize: allowRead(), computer: { execute } };
+      const { binding } = services;
+      services.binding = async (call) => {
+        if (!running) throw new Error("RUN_EXECUTION_LEASE_NOT_HELD");
+        return binding(call);
+      };
+      const result = executeProductionCodingRequest(bashCall(f), "bash", services, {
+        ...f.ctx,
+        assertActive: async () => {
+          if (!running) throw new Error("RUN_NOT_ACTIVE");
+        },
+        assertAuthority: async () => {
+          if (!ours) throw new Error("WORKER_AUTHORITY_WITHDRAWN");
+        },
+      });
+      if (ours) await expect(result).resolves.toMatchObject({ outcome: "succeeded" });
+      else await expect(result).rejects.toThrow("WORKER_AUTHORITY_WITHDRAWN");
+      expect(f.values.has("computer-dispatched")).toBe(true);
+      expect(f.values.has("computer-result")).toBe(ours);
+    }
+  });
+
+  it("[ADR-0369] 新版本接后台命令：发出去过的接回，做完的直接给结果；没发出去的和别的工具不碰", async () => {
+    const f = fixture();
+    const execute = vi.fn<Computer["execute"]>(async () => passed);
+    const attach = vi.fn<NonNullable<Computer["attach"]>>(async () => passed);
+    const services = { ...f.services, authorize: allowRead(), computer: { execute, attach } };
+    const call = bashCall(f);
+    expect(await resumeProductionComputerCommand(call, services, f.ctx)).toBeUndefined();
+    await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    expect(await resumeProductionComputerCommand(call, services, f.ctx)).toMatchObject({
+      modelContent: "Tests 42 passed",
+    });
+    expect(attach).not.toHaveBeenCalled();
+    f.values.delete("computer-result");
+    services.binding = async () => {
+      throw new Error("RUN_EXECUTION_LEASE_NOT_HELD");
+    };
+    expect(await resumeProductionComputerCommand(call, services, f.ctx)).toMatchObject({
+      modelContent: "Tests 42 passed",
+    });
+    expect(attach).toHaveBeenCalledTimes(1);
+    f.values.delete("computer-result");
+    f.values.delete("computer-dispatched");
+    expect(await resumeProductionComputerCommand(call, services, f.ctx)).toBeUndefined();
+    expect(attach).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("[ADR-0369] 反向：目录授权撤掉后，不把接回的结果收进去", async () => {
+    const f = fixture();
+    const execute = vi.fn<Computer["execute"]>(async () => passed);
+    const attach = vi.fn<NonNullable<Computer["attach"]>>(async () => passed);
+    const services = { ...f.services, authorize: allowRead(), computer: { execute, attach } };
+    const call = bashCall(f);
+    await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    f.values.delete("computer-result");
+    await expect(
+      resumeProductionComputerCommand(
+        call,
+        { ...services, directoryGrant: async () => undefined },
+        f.ctx,
+      ),
+    ).rejects.toThrow("CODING_CONTEXT_CHANGED");
+    expect(attach).not.toHaveBeenCalled();
+  });
+
   it("电脑开不起来时如实报错，不退回沙箱", async () => {
     const f = fixture();
     const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(
@@ -845,6 +984,8 @@ describe("工具在主人自己的电脑里跑", () => {
       pending = [];
       return { changes, truncated: false };
     });
+    const tell = vi.fn(async () => ({ latest: [] as string[], waiting: [] as string[] }));
+    const heardBefore = vi.fn(() => ["news-1"]);
     const ledger: ActionLedgerEntry[] = [];
     const ledgerStore = {
       record: vi.fn(async (entry: ActionLedgerEntry) => {
@@ -897,6 +1038,8 @@ describe("工具在主人自己的电脑里跑", () => {
         execute,
         files: {
           settle,
+          tell,
+          heardBefore,
           close: vi.fn(async () => ({ changes: [], truncated: false })),
           writer: () => writer,
           reader: () => ({
@@ -927,9 +1070,27 @@ describe("工具在主人自己的电脑里跑", () => {
     const handler = actionUndoHandlers({ files: undo }).get(FILE_CHANGE_CAPABILITY_REF);
     const oneTap = async (entry: ActionLedgerEntry) => {
       if (!handler) throw new Error("FILE_CHANGE_UNDO_NOT_REGISTERED");
-      return handler({ entry, output: async () => undefined, sessionId: undefined });
+      const plan = await handler({ entry, output: async () => undefined, sessionId: undefined });
+      return typeof plan === "string" ? plan : plan.apply(undoEntryId(entry.id));
     };
-    return { f, rows, copies, services, settle, ledger, oneTap, files, change, sha, step };
+    return {
+      f,
+      rows,
+      copies,
+      services,
+      execute,
+      settle,
+      tell,
+      heardBefore,
+      ledger,
+      oneTap,
+      undo,
+      writer,
+      files,
+      change,
+      sha,
+      step,
+    };
   }
 
   it("[产物] 电脑里 bash 做出来的文件登记成这一轮的产物，保存副本，并记进做过的事", async () => {
@@ -1050,6 +1211,94 @@ describe("工具在主人自己的电脑里跑", () => {
     expect(t.rows[0]?.deletedAt).toBe(now);
   });
 
+  it("[撤回] 从新到旧一步步撤：撤掉后一次改动后，前一次改动和新建也能接着撤", async () => {
+    const t = computerArtifactFixture({ "brief.html": "v1" });
+    const call = (id: string) => ({
+      ...t.f.call,
+      toolCallId: id,
+      capabilityRef: "coding.bash",
+      arguments: { command: id },
+    });
+    const write = async (id: string, text: string | null, next: Change) => {
+      if (text === null) delete t.files["brief.html"];
+      else t.files["brief.html"] = text;
+      t.change([next]);
+      await t.step(call(id), "bash");
+      return t.ledger.find((entry) => entry.toolCallId === id) as ActionLedgerEntry;
+    };
+    const path = "brief.html";
+    const made = await write("call:make", "v1", { path, kind: "created" });
+    const second = await write("call:second", "v2", {
+      path,
+      kind: "modified",
+      sha256Before: t.sha("v1"),
+    });
+    const third = await write("call:third", "v3", {
+      path,
+      kind: "modified",
+      sha256Before: t.sha("v2"),
+    });
+    const removed = await write("call:rm", null, {
+      path,
+      kind: "deleted",
+      sha256Before: t.sha("v3"),
+    });
+    expect(await t.undo.planUndo(third)).toBe("changed");
+    expect(await t.undo.planUndo(removed)).toMatchObject({ apply: expect.any(Function) });
+    expect(t.writer.sha256).not.toHaveBeenCalled();
+    expect(await t.oneTap(third)).toBe("changed");
+    expect(await t.oneTap(removed)).toBe("undone");
+    expect(t.files[path]).toBe("v3");
+    expect(await t.oneTap(second)).toBe("changed");
+    expect(await t.oneTap(third)).toBe("undone");
+    expect(t.files[path]).toBe("v2");
+    expect(await t.oneTap(second)).toBe("undone");
+    expect(t.files[path]).toBe("v1");
+    expect(await t.oneTap(made)).toBe("undone");
+    expect(t.files[path]).toBeUndefined();
+  });
+
+  it("[撤回] 反向：内容碰巧和旧版一样，但中间的改动没撤过，就不撤旧的那次", async () => {
+    const path = "same.md";
+    const t = computerArtifactFixture({ [path]: "a" });
+    const versions = ["a", "b", "a", "c"];
+    for (const [index, text] of versions.entries()) {
+      t.files[path] = text;
+      t.change([
+        index === 0
+          ? { path, kind: "created" }
+          : { path, kind: "modified", sha256Before: t.sha(versions[index - 1] as string) },
+      ]);
+      await t.step(
+        {
+          ...t.f.call,
+          toolCallId: `call:${index}`,
+          capabilityRef: "coding.bash",
+          arguments: { command: `${index}` },
+        },
+        "bash",
+      );
+    }
+    expect(await t.oneTap(t.ledger[3] as ActionLedgerEntry)).toBe("undone");
+    expect(t.files[path]).toBe("a");
+    expect(await t.oneTap(t.ledger[0] as ActionLedgerEntry)).toBe("changed");
+    expect(t.files[path]).toBe("a");
+  });
+
+  it("[撤回] 放回旧版时写完就断了，没登记上：再撤一次能补完，不会说文件被改过", async () => {
+    const t = computerArtifactFixture({ "cut.md": "v1" });
+    t.change([{ path: "cut.md", kind: "created" }]);
+    const make = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "a" } };
+    await t.step(make, "bash");
+    t.files["cut.md"] = "v2";
+    t.change([{ path: "cut.md", kind: "modified", sha256Before: t.sha("v1") }]);
+    await t.step({ ...make, toolCallId: "call:cut", arguments: { command: "b" } }, "bash");
+    const edited = t.ledger.find((entry) => entry.toolCallId === "call:cut") as ActionLedgerEntry;
+    t.files["cut.md"] = "v1";
+    expect(await t.oneTap(edited)).toBe("undone");
+    expect(t.rows.at(-1)).toMatchObject({ source: "undo", sha256: t.sha("v1") });
+  });
+
   it("[产物] 改了一个从没登记过的文件：记进做过的事但不能撤回（没有旧副本）", async () => {
     const t = computerArtifactFixture({ "old.txt": "new" });
     t.change([{ path: "old.txt", kind: "modified", sha256Before: t.sha("old") }]);
@@ -1066,7 +1315,69 @@ describe("工具在主人自己的电脑里跑", () => {
     expect(t.rows).toHaveLength(0);
     expect(t.ledger).toHaveLength(0);
     expect(result.modelContent).toContain("a.md");
-    expect(result.modelContent).toContain("没有收进真文件");
+    expect(result.modelContent).toMatch(/^没有存进去/);
+    expect(result).toMatchObject({ outcome: "failed", errorCode: "COMPUTER_FILES_NOT_SAVED" });
+    expect(t.tell).toHaveBeenCalledWith({
+      ownerId: t.f.ctx.ownerId,
+      runId: call.runId,
+      batch: call.toolCallId,
+      settled: expect.objectContaining({ changes: [expect.objectContaining({ conflict: true })] }),
+    });
+  });
+
+  it("[I-261223-xkg9] 命令自己成功但文件没存上，整步报失败；服务重启后补的结果里也写明没存上", async () => {
+    const t = computerArtifactFixture({ "a.md": "theirs" });
+    t.change([{ path: "a.md", kind: "modified", sha256Before: t.sha("x"), conflict: true }]);
+    const call = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "x" } };
+    await t.f.ctx.save("computer-dispatched", { at: "2026-12-23T00:00:00.000Z" });
+    const result = await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    expect(result.errorCode).toBe("COMPUTER_RESULT_UNKNOWN");
+    expect(result.modelContent).toMatch(/^没有存进去.*a\.md/s);
+    expect(t.execute).not.toHaveBeenCalled();
+  });
+
+  it("[I-261223-xkg9] 别的任务存过的文件写在结果最前面；模型以前听说过的随命令带回去", async () => {
+    const t = computerArtifactFixture({});
+    t.tell.mockResolvedValueOnce({ latest: ["plan.md"], waiting: ["index.html"] });
+    const call = {
+      ...t.f.call,
+      toolBatchRef: "call:first-of-turn",
+      capabilityRef: "coding.bash",
+      arguments: { command: "x" },
+    };
+    const result = await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    expect(result.outcome).toBe("succeeded");
+    expect(result.modelContent).toMatch(/^别的任务或用户刚存过.*plan\.md.*index\.html.*pi-result/s);
+    expect(t.heardBefore).toHaveBeenCalledWith(call.runId, "call:first-of-turn");
+    expect(t.execute).toHaveBeenCalledWith(expect.objectContaining({ heard: ["news-1"] }));
+    expect(t.tell).toHaveBeenCalledWith(expect.objectContaining({ batch: "call:first-of-turn" }));
+  });
+
+  it("[I-261223-xkg9] 反向：已转入后台的命令，既不替模型说听说过，也不当成告诉过模型", async () => {
+    const t = computerArtifactFixture({});
+    t.f.ctx.movedToBackground = () => true;
+    t.f.ctx.answerNow = () => false;
+    const call = {
+      ...t.f.call,
+      toolBatchRef: "call:first-of-turn",
+      capabilityRef: "coding.bash",
+      arguments: { command: "x" },
+    };
+    const result = await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    expect(result.modelContent).toBe("pi-result.v1");
+    expect(t.execute).toHaveBeenCalledWith(expect.objectContaining({ heard: [] }));
+    expect(t.tell).not.toHaveBeenCalled();
+  });
+
+  it("[I-261223-xkg9] 问不到哪些文件变了，不影响这一步的结果", async () => {
+    const t = computerArtifactFixture({});
+    t.tell.mockRejectedValueOnce(new Error("COMPUTER_UNAVAILABLE"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const call = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "x" } };
+    const result = await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    expect(String(spy.mock.calls[0]?.[0])).toContain("computer.draft_news_failed");
+    spy.mockRestore();
+    expect(result).toMatchObject({ outcome: "succeeded", modelContent: "pi-result.v1" });
   });
 
   it("[产物] 收进真文件失败时这一步算失败，不登记", async () => {
@@ -1452,6 +1763,7 @@ function memoryArtifactStore() {
     versions: async ({ threadId, path }) =>
       rows.filter((row) => row.threadId === threadId && row.path === path),
     list: async () => ({ items: rows, nextCursor: null }),
+    handedBack: async () => [],
     markDeleted: async ({ threadId, paths, deletedAt, runId, toolCallId }) => {
       let changed = 0;
       rows.forEach((row, index) => {
@@ -1484,3 +1796,42 @@ function memoryArtifactStore() {
   };
   return { rows, held, store };
 }
+
+it("[ADR 0391] looks up the saved copy every time, also when the page itself comes from the cache", async () => {
+  const nameEnds = "（x.com 0123456789）.md";
+  const execute = vi.fn<NonNullable<ProductionFileReadServices["hostWeb"]>["execute"]>(
+    async () => ({
+      ok: true,
+      code: null,
+      output: JSON.stringify({ post: { text: "words", keep: { nameEnds, content: "words" } } }),
+    }),
+  );
+  const memory = new WebToolMemory();
+  let kept: string | null = null;
+  const read = async (toolCallId: string) => {
+    const { f, services } = hostWebFixture(execute, memory);
+    const keptFile = vi.fn(async () => kept);
+    const result = await executeProductionCodingRequest(
+      {
+        ...f.call,
+        toolCallId,
+        capabilityRef: "coding.web_fetch",
+        arguments: { url: "https://x.com/jack/status/20" },
+      },
+      "web_fetch",
+      { ...services, keptFile },
+      f.ctx,
+    );
+    expect(keptFile).toHaveBeenCalledWith(nameEnds);
+    expect(f.values.get("host-result")).toEqual(result);
+    return JSON.parse(result.modelContent) as { post: { text: string; keep: object } };
+  };
+  expect((await read("call:first")).post.keep).toEqual({ nameEnds, content: "words" });
+  kept = `收藏/第一条推文${nameEnds}`;
+  const again = await read("call:second");
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(again.post).toEqual({
+    text: "words",
+    keep: { path: kept, notice: expect.stringContaining(kept) },
+  });
+});

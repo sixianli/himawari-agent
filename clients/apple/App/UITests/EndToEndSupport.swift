@@ -32,7 +32,14 @@ struct EndToEndBackend: Sendable {
         let browseActivity: String
         let handOverRequest: String
         let handedBack: String
-        let handOverDeclined: String
+        let handOverLeft: String
+        let cartRequest: String
+        let cartTitle: String
+        let cartHost: String
+        let cartCleared: String
+        let bookingParty: String
+        let bookingDay: String
+        let bookingQuestion: String
         let ownerHandOverRequest: String
         let signedInHost: String
         let appSignInRequest: String
@@ -40,6 +47,13 @@ struct EndToEndBackend: Sendable {
         let searchRequest: String
         let searchWord: String
         let searchDone: String
+        let bookRequest: String
+        let bookCard: String
+        let bookAlso: String
+        let booked: String
+        let notBooked: String
+        let submitBooking: String
+        let keepBooking: String
         let fillRequest: String
         let filled: String
         let notFilled: String
@@ -133,6 +147,12 @@ struct EndToEndBackend: Sendable {
         try await call("GET", "background", query: [URLQueryItem(name: "text", value: text)])
     }
 
+    func renameOwnerOnAnotherDevice(to name: String) async throws {
+        struct Saved: Decodable { let name: String? }
+        let saved: Saved = try await call("POST", "owner-name", query: [URLQueryItem(name: "name", value: name)])
+        guard saved.name == name else { throw URLError(.cannotParseResponse) }
+    }
+
     func goOffline() async throws {
         struct State: Decodable { let online: Bool }
         let _: State = try await call("POST", "offline")
@@ -224,6 +244,10 @@ enum AppStrings {
     }
 }
 
+extension XCUIElementSnapshot {
+    var area: CGRect { self.frame }
+}
+
 extension XCUIApplication {
     static func himawari(passkeyOrigin: String) -> XCUIApplication {
         let app = XCUIApplication()
@@ -282,9 +306,18 @@ extension XCUIApplication {
     }
 
     var composer: XCUIElement {
-        let placeholders = [AppStrings.text("chat.input.placeholder"), AppStrings.text("chat.offline")]
-        let predicate = NSPredicate(format: "placeholderValue IN %@", placeholders)
-        return descendants(matching: .any).matching(predicate).firstMatch
+        descendants(matching: .any)["chat.input"].firstMatch
+    }
+
+    func discardUnsentMessage() {
+        let removeLabel = AppStrings.text("attach.remove").replacingOccurrences(of: "%@", with: "*")
+        let removeFile = buttons.matching(NSPredicate(format: "label LIKE %@", removeLabel)).firstMatch
+        for _ in 0..<10 where removeFile.exists && removeFile.isHittable { removeFile.tap() }
+        for _ in 0..<3 where sendButton.exists {
+            composer.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()
+            composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (composer.value as? String ?? "").count))
+            _ = waitFor(5) { !self.sendButton.exists }
+        }
     }
 
     var sendButton: XCUIElement {
@@ -306,7 +339,7 @@ extension XCUIApplication {
 
     func waitFor(_ timeout: TimeInterval, poll: TimeInterval = 0.2, _ condition: () -> Bool) -> Bool {
         let started = Date()
-        let deadline = started.addingTimeInterval(timeout)
+        var budget = WaitBudget(timeout: timeout)
         var evaluations = 0
         var slowest: TimeInterval = 0
         func evaluate() -> Bool {
@@ -315,17 +348,17 @@ extension XCUIApplication {
             let took = Date().timeIntervalSince(begun)
             evaluations += 1
             slowest = max(slowest, took)
-            if took > 3 {
+            if budget.excludeIfStalled(took) {
                 print("UI_QUERY_SLOW seconds=\(Int(took)) after=\(Int(begun.timeIntervalSince(started)))s timeout=\(Int(timeout))s at=\(Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(begun))")
             }
             return result
         }
-        while Date() < deadline {
+        while Date().timeIntervalSince(started) < budget.allowed {
             if evaluate() { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(poll))
         }
         if evaluate() { return true }
-        print("UI_WAIT_TIMEOUT timeout=\(Int(timeout))s evaluations=\(evaluations) slowest=\(Int(slowest * 1000))ms elapsed=\(Int(Date().timeIntervalSince(started)))s")
+        print("UI_WAIT_TIMEOUT timeout=\(Int(timeout))s stalled_seconds_excluded=\(Int(budget.excluded)) evaluations=\(evaluations) slowest=\(Int(slowest * 1000))ms elapsed=\(Int(Date().timeIntervalSince(started)))s")
         return false
     }
 }

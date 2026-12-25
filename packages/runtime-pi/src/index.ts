@@ -2,9 +2,13 @@ export {
   type CacheKeepaliveSnapshot,
   cacheKeepaliveDelayMs,
   cacheKeepaliveLateAfterMs,
+  parseCacheKeepaliveRequest,
 } from "./cache-keepalive.js";
+export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
+  approximateTokens,
   compactionTriggerTokens,
+  idleCompactionTokens,
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
 export {
@@ -40,8 +44,9 @@ export {
   type PiResultOutputFitter,
   truncationMetadata,
 } from "./model-output-budget.js";
-export { getPiModelPresentation } from "./model-presentation.js";
+export { getPiModelPresentation, leastThinkingLevel } from "./model-presentation.js";
 export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
+export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {
   type PiModelPayloadBoundary,
   PiModelTransport,
@@ -55,18 +60,47 @@ export {
   type AuthorizedPiResources,
   type CacheWarmInput,
   type CacheWarmOutcome,
+  type IdleCompactionInput,
+  type IdleCompactionOutcome,
+  type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
+  type PiClassifierBinding,
+  type PiClassifierBindingPort,
   type PiModelBinding,
   type PiModelBindingPort,
+  type PiModelFallback,
   type PiRuntimeResourcePort,
   type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";
 export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
+export {
+  boundPictureModel,
+  type PictureModel,
+  PiPictureGlance,
+  type PiPictureGlanceOptions,
+} from "./picture-glance.js";
 export { preparePiFileMutation } from "./prepare-file-mutation.js";
+export {
+  answeredPricing,
+  type ProviderResponse,
+  readProviderResponse,
+} from "./provider-response-observation.js";
+export {
+  REMOTE_PI_TOOL_CAPABILITY_PREFIX,
+  type RemotePi,
+  type RemotePiChunk,
+  type RemotePiPrompt,
+  RemotePiRuntime,
+  type RemotePiRuntimeDependencies,
+  type RemotePiToolResult,
+} from "./remote-pi-runtime.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";
 export {
   loadPiSkillDirectory,
   type PiSkillDirectory,
   type PiSkillEntry,
+  type PiSkillText,
+  parsePiSkillText,
+  SKILL_TITLE_METADATA_KEY,
 } from "./skill-directory.js";

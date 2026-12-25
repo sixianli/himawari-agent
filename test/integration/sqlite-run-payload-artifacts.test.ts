@@ -27,12 +27,14 @@ import {
   SqliteGovernedDeletionAdapter,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { clearEarlierThanTheLastBranch, replayRandomRounds } from "../fixtures/history-rounds.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 describe.each(["worker", "direct"] as const)(
@@ -72,8 +74,7 @@ describe.each(["worker", "direct"] as const)(
       roots.push(stateRoot);
       await mkdir(path.join(stateRoot, "data"), { recursive: true });
       const databasePath = path.join(stateRoot, "data", "product.sqlite");
-      const database = openQualifiedDatabase(databasePath);
-      applyMigrations(database, await loadBundledMigrations());
+      const database = await openMigratedDatabase(databasePath);
       database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
       database
         .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -532,6 +533,17 @@ describe.each(["worker", "direct"] as const)(
               operationKey: "terminal-readback" as RunArtifactKey,
             }),
           ).resolves.toMatchObject({ payloadRef: existing.ref });
+          const stalled = openQualifiedDatabase(resource.databasePath);
+          stalled.prepare("UPDATE authority_leases SET expires_at = acquired_at").run();
+          stalled.close();
+          await expect(
+            artifacts.commit({
+              runId: RUN_ID,
+              purpose: "trace",
+              operationKey: "trace-after-a-stall" as RunArtifactKey,
+              payload: await protectedPayload("payload-after-a-stall", "still held"),
+            }),
+          ).resolves.toMatchObject({ replayed: false });
           await resource.repository.authorityLeasePort({ now: () => NOW }).release(LEASE_ID);
           await expect(
             artifacts.commit({
@@ -877,6 +889,27 @@ describe.each(["worker", "direct"] as const)(
         }
       } finally {
         await f.repository.close().catch(() => undefined);
+      }
+    });
+
+    it("[I-261223-y4bh] reads back a history whose earlier messages changed after later rounds branched", async () => {
+      const f = await fixture();
+      try {
+        const dependencies = {
+          ownerId: OWNER_ID,
+          agentId: AGENT_ID,
+          clock: { now: () => NOW },
+          ids: createReferenceAdapterSet().ids,
+          artifacts: f.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY),
+          payloads: f.repository.payloadStore(OWNER_ID, AGENT_ID),
+          protector: protector(),
+        };
+        const service = () => new RuntimeHistoryService(dependencies);
+        await clearEarlierThanTheLastBranch(service, [RUN_ID, SECOND_RUN_ID]);
+        for (let seed = 1; seed <= 4; seed += 1)
+          await replayRandomRounds(service, [RUN_ID, SECOND_RUN_ID], seed, 10);
+      } finally {
+        await f.repository.close();
       }
     });
 

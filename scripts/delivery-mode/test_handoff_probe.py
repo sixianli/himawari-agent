@@ -215,19 +215,30 @@ class RealDeployTest(unittest.TestCase):
         self.assertGreater(summary['failedRequests'], 200)
         self.assertAlmostEqual(59.0, summary['maxReconnectSeconds'], delta=1.0)
 
-    def test_the_report_records_without_blocking_until_step_3_and_blocks_when_enforced(self):
+    def test_the_report_blocks_a_deploy_the_app_would_notice_and_passes_one_it_would_not(self):
         samples, _ = samples_the_probe_would_have_written(RUN_50043717881.read_text(), settings()['intervalSeconds'])
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / 'samples.jsonl'
             path.write_text(''.join(json.dumps(sample) + '\n' for sample in samples))
             swift = str(REPO / settings()['appGraceSource'])
-            recorded = subprocess.run([sys.executable, '-I', str(PROBE), 'report', '--samples', str(path), '--swift', swift, '--enforce', '0'], capture_output=True, text=True)
-            enforced = subprocess.run([sys.executable, '-I', str(PROBE), 'report', '--samples', str(path), '--swift', swift, '--enforce', '1'], capture_output=True, text=True)
-        self.assertEqual(0, recorded.returncode)
-        self.assertIn('HANDOFF_GAP_OVER_RECORDED failed-requests,stream-reconnect', recorded.stdout)
-        self.assertEqual(1, enforced.returncode)
-        self.assertIn('HANDOFF_GAP_OVER failed-requests,stream-reconnect', enforced.stderr)
-        self.assertFalse(settings()['enforce'], 'ADR 0351 step 1 records only; step 3 turns enforce on')
+            noticed = subprocess.run([sys.executable, '-I', str(PROBE), 'report', '--samples', str(path), '--swift', swift], capture_output=True, text=True)
+            quiet = Path(work) / 'quiet.jsonl'
+            quiet.write_text(''.join(json.dumps(sample) + '\n' for sample in [
+                {'kind': 'stream', 'event': 'open', 'at': 0.0},
+                {'kind': 'request', 'start': 0.0, 'end': 0.02, 'ok': True},
+                {'kind': 'request', 'start': 1.0, 'end': 4.58, 'ok': True},
+                {'kind': 'stream', 'event': 'reconnect-notice', 'at': 4.0},
+                {'kind': 'stream', 'event': 'drop', 'at': 4.0, 'planned': True},
+                {'kind': 'stream', 'event': 'open', 'at': 4.2},
+                {'kind': 'probe', 'event': 'stop', 'at': 5.0},
+            ]))
+            unnoticed = subprocess.run([sys.executable, '-I', str(PROBE), 'report', '--samples', str(quiet), '--swift', swift], capture_output=True, text=True)
+            missing = subprocess.run([sys.executable, '-I', str(PROBE), 'report', '--samples', str(Path(work) / 'missing.jsonl'), '--swift', swift], capture_output=True, text=True)
+        self.assertEqual(1, noticed.returncode)
+        self.assertIn('HANDOFF_GAP_OVER failed-requests,stream-reconnect', noticed.stderr)
+        self.assertEqual(0, unnoticed.returncode, unnoticed.stderr)
+        self.assertIn('HANDOFF_GAP_WITHIN', unnoticed.stdout)
+        self.assertNotEqual(0, missing.returncode)
 
 
 class DeployScriptTest(unittest.TestCase):

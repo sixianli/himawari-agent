@@ -10,7 +10,7 @@ supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-18"
-covers: "clients/apple/Sources/HimawariDesign/FileViewer.swift, clients/apple/Sources/HimawariDesign/SystemShare.swift, clients/apple/Sources/HimawariManage/HerWork/FilesPage.swift, clients/apple/Sources/HimawariCore/FileViewKind.swift"
+covers: "clients/apple/Sources/HimawariDesign/FileViewer.swift, clients/apple/Sources/HimawariDesign/SystemShare.swift, clients/apple/Sources/HimawariDesign/DocumentPDF.swift, clients/apple/Sources/HimawariDesign/DocumentShare.swift, clients/apple/Sources/HimawariDesign/LocalPageNavigation.swift, clients/apple/Sources/HimawariManage/HerWork/FilesPage.swift, clients/apple/Sources/HimawariCore/FileViewKind.swift"
 verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 ---
 

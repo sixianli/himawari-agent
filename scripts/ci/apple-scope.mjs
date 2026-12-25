@@ -2,21 +2,23 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { appleImpact } from "./apple-targets.mjs";
-import { findGreenBase, findLastRanBase, getJson, getPages, jobMatches } from "./main-green.mjs";
+import {
+  findLastRanBase,
+  getJson,
+  getPages,
+  jobMatches,
+  markFromAnyAttempt,
+  NIGHTLY_RUN_TITLE,
+} from "./main-green.mjs";
 
 const APPLE_CLIENT = [
   /^clients\/apple\//u,
   /^\.github\/workflows\/apple\.yml$/u,
-  /^scripts\/ci\/apple-scope\.mjs$/u,
-  /^scripts\/ci\/main-green\.mjs$/u,
+  /^scripts\/ci\/(?:apple-scope|apple-ui-tests|iphone-suite|main-green)\.mjs$/u,
 ];
 
-export const mainCheckPrefixes = ["apple/iphone"];
-export const auditCheckPrefixes = [
-  "apple/iphone-accessibility-build",
-  "apple/iphone-accessibility",
-];
+export const PULL_REQUEST_CHECK = "apple/iphone";
+export const AUDIT_BUILD_CHECK = "apple/iphone-accessibility-build";
 
 export const APPLE_ROOT = "clients/apple/";
 const WORKFLOWS = ".github/workflows/";
@@ -24,8 +26,17 @@ const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const SWIFT_PACKAGE_DEFAULT_ROOTS = ["Sources/", "Tests/"];
 const TEXT_LIMIT = 2 * 1024 * 1024;
 
+export const PULL_REQUEST_WORKFLOW = ".github/workflows/apple.yml";
+const SUITE_RUNNER = "scripts/ci/iphone-suite.mjs";
+const forEveryRun = (file) => WORKFLOW_FILE.test(file) || file === SUITE_RUNNER;
+export const forPullRequests = (file) => file === PULL_REQUEST_WORKFLOW;
+
 const trackedFiles = (root) =>
-  String(execFileSync("git", ["ls-files", "-z", "--", APPLE_ROOT, WORKFLOWS], { cwd: root }))
+  String(
+    execFileSync("git", ["ls-files", "-z", "--", APPLE_ROOT, WORKFLOWS, SUITE_RUNNER], {
+      cwd: root,
+    }),
+  )
     .split("\0")
     .filter(Boolean);
 
@@ -66,12 +77,17 @@ export function mentions({ from, text }, file) {
   );
 }
 
-export function appleInputFilter({ root = process.cwd(), tracked, read } = {}) {
+export function appleInputFilter({
+  root = process.cwd(),
+  tracked,
+  read,
+  startsFrom = forEveryRun,
+} = {}) {
   try {
     const listed = tracked ?? trackedFiles(root);
     const files = listed.filter((file) => file.startsWith(APPLE_ROOT));
-    const workflows = listed.filter((file) => WORKFLOW_FILE.test(file));
-    if (workflows.length === 0) return () => true;
+    const starts = listed.filter(startsFrom);
+    if (starts.length === 0) return () => true;
     const readFile = read ?? ((file) => readText(root, file));
     const buildRoots = appleBuildRoots(files, readFile);
     if (buildRoots.length === 0) return () => true;
@@ -80,7 +96,7 @@ export function appleInputFilter({ root = process.cwd(), tracked, read } = {}) {
         prefix.endsWith("/") ? file.startsWith(prefix) : file === prefix,
       );
     const source = (from) => ({ from, text: readFile(from) });
-    const corpus = [...workflows, ...files.filter(underBuildRoot)].map(source);
+    const corpus = [...starts, ...files.filter(underBuildRoot)].map(source);
     const inputs = new Set(files.filter(underBuildRoot));
     const pending = files.filter((file) => !inputs.has(file));
     for (let grew = true; grew; ) {
@@ -109,11 +125,6 @@ export function touchesAppleClient(files, isInput = () => true) {
 }
 
 const DOCUMENTATION = [/^docs\//u, /\.md$/u, /^\.agents\/evidence\//u];
-
-export function needsIphoneEndToEnd(files) {
-  if (files === null) return true;
-  return files.some((file) => !DOCUMENTATION.some((pattern) => pattern.test(file)));
-}
 
 export const END_TO_END_CONFIG = "test/ios-e2e/vitest.config.ts";
 
@@ -173,45 +184,52 @@ export async function backendImportsChange(
   }
 }
 
+const CODE_DIRECTORIES = ["apps", "packages", "test", "scripts"];
+const NO_MATCH = 1;
+
+export function findPathReaders(root, files) {
+  if (files.length === 0) return [];
+  try {
+    const patterns = files.flatMap((file) => ["-e", file]);
+    return String(
+      execFileSync("git", ["grep", "-l", "-F", ...patterns, "--", ...CODE_DIRECTORIES], {
+        cwd: root,
+        maxBuffer: 64 * 1024 * 1024,
+      }),
+    )
+      .split("\n")
+      .filter((file) => SOURCE.test(file));
+  } catch (error) {
+    if (error.status === NO_MATCH) return [];
+    throw error;
+  }
+}
+
 export async function decideEndToEnd(
   files,
-  { workspaces = workspaceRoots(), reaches = backendImportsChange } = {},
-) {
-  const plan = endToEndPlan(files, workspaces);
-  return plan === "graph" ? reaches(files) : plan === "run";
-}
-
-const WORKS_EVERYWHERE = [
-  /^\.github\/workflows\/apple\.yml$/u,
-  /^scripts\/ci\/apple-scope\.mjs$/u,
-  /^scripts\/ci\/apple-targets\.mjs$/u,
-  /^scripts\/ci\/main-green\.mjs$/u,
-];
-
-export function touchesTarget(files, relevant, isInput = () => true) {
-  if (files === null) return true;
-  return files.some(
-    (file) =>
-      WORKS_EVERYWHERE.some((pattern) => pattern.test(file)) ||
-      (file.startsWith(APPLE_ROOT) && isInput(file) && relevant(file)),
-  );
-}
-
-export async function appleScope(
-  files,
   {
-    isInput = appleInputFilter(),
-    impact = appleImpact({ tracked: trackedFiles(process.cwd()) }),
-    ...options
+    workspaces = workspaceRoots(),
+    reaches = backendImportsChange,
+    mentionedBy = (sources) => findPathReaders(process.cwd(), sources),
   } = {},
 ) {
+  const plan = endToEndPlan(files, workspaces);
+  if (plan !== "graph") return plan === "run";
+  if (await reaches(files)) return true;
+  const sources = files.filter((file) => SOURCE.test(file));
+  let readers;
+  try {
+    readers = sources.length === 0 ? [] : mentionedBy(sources);
+  } catch {
+    return true;
+  }
+  const mentioners = readers.filter((file) => !files.includes(file));
+  return mentioners.length > 0 && reaches(mentioners);
+}
+
+export async function appleScope(files, { isInput = appleInputFilter(), ...options } = {}) {
   const client = touchesAppleClient(files, isInput);
-  return {
-    client,
-    e2e: client || (await decideEndToEnd(files, options)),
-    mac: client && touchesTarget(files, impact.mac, isInput),
-    scroll: client && touchesTarget(files, impact.scroll, isInput),
-  };
+  return { client, e2e: client || (await decideEndToEnd(files, options)) };
 }
 
 export function changedFiles(base, head, git = execFileSync) {
@@ -244,26 +262,6 @@ export async function pullRequestFiles({
   }
 }
 
-export async function sinceGreenBase({
-  repo = process.env.GITHUB_REPOSITORY,
-  runId = process.env.GITHUB_RUN_ID,
-  find = findGreenBase,
-} = {}) {
-  try {
-    return await find({
-      repo,
-      workflow: "apple.yml",
-      prefixes: mainCheckPrefixes,
-      runId,
-      getJson,
-      getPages,
-      event: "schedule",
-    });
-  } catch {
-    return null;
-  }
-}
-
 export async function sinceAuditBase({
   repo = process.env.GITHUB_REPOSITORY,
   runId = process.env.GITHUB_RUN_ID,
@@ -273,8 +271,7 @@ export async function sinceAuditBase({
     return await find({
       repo,
       workflow: "apple.yml",
-      job: auditCheckPrefixes[0],
-      event: "schedule",
+      job: AUDIT_BUILD_CHECK,
       runId,
       getJson,
       getPages,
@@ -294,7 +291,6 @@ export async function sinceReleaseBase({
       repo,
       workflow: "mac-release.yml",
       job: "mac-release/publish",
-      event: "schedule",
       runId,
       getJson,
       getPages,
@@ -307,12 +303,13 @@ export async function sinceReleaseBase({
 
 export const TESTED_TITLE = "apple-tested";
 export const TESTED_MARK = /^APPLE_TESTED ([0-9a-f]{40})$/u;
+const SCOPE_JOB = "apple/changes";
 const PULL_REQUEST_RUNS_LOOKED_AT = 20;
 const PULL_REQUEST_FILES_LIMIT = 3000;
 
 export function pullRequestRunCovered(jobs) {
-  const changes = jobs.filter((job) => job.name === "apple/changes");
-  const iphone = jobs.filter((job) => jobMatches(job.name, mainCheckPrefixes[0]));
+  const changes = jobs.filter((job) => job.name === SCOPE_JOB);
+  const iphone = jobs.filter((job) => jobMatches(job.name, PULL_REQUEST_CHECK));
   return (
     changes.length === 1 &&
     changes[0].conclusion === "success" &&
@@ -360,12 +357,13 @@ export async function findPullRequestCovered({
       (page) => page.jobs,
     );
     if (!pullRequestRunCovered(jobs)) continue;
-    const changes = jobs.find((job) => job.name === "apple/changes");
-    const annotations = await readPages(
-      `repos/${repo}/check-runs/${changes.id}/annotations?per_page=100`,
-      (page) => page,
-    );
-    const tested = testedCommit(annotations);
+    const tested = await markFromAnyAttempt({
+      repo,
+      runId: run.id,
+      job: SCOPE_JOB,
+      read: testedCommit,
+      pages: readPages,
+    });
     if (tested) return { runId: String(run.id), tested };
   }
   return null;
@@ -389,57 +387,75 @@ export async function pullRequestScope({
   head,
   covered = sincePullRequestCovered,
   diff = changedFiles,
-  scope = appleScope,
+  isInput = appleInputFilter({ startsFrom: forPullRequests }),
   ownFiles,
 }) {
   const files = ownFiles ? await ownFiles() : diff(base, head);
-  const own = await scope(files);
-  if (!own.client && !own.e2e) return { ...own, files, since: null };
+  if (!touchesAppleClient(files, isInput)) return { client: false, files, since: null };
   const earlier = await covered();
-  if (!earlier) return { ...own, files, since: null };
-  const changed = diff(earlier.tested, head);
-  if (changed === null) return { ...own, files, since: null };
-  const since = await scope(changed);
+  const changed = earlier ? diff(earlier.tested, head) : null;
+  if (changed === null) return { client: true, files, since: null };
   return {
-    client: own.client && since.client,
-    e2e: own.e2e && since.e2e,
-    mac: own.mac && since.mac,
-    scroll: own.scroll && since.scroll,
+    client: touchesAppleClient(changed, isInput),
     files,
     since: { ...earlier, files: changed.length },
   };
 }
 
-const bases = {
-  "--since-green": sinceGreenBase,
-  "--since-audit": sinceAuditBase,
-  "--since-release": sinceReleaseBase,
+const ONE_NIGHT_MS = 20 * 3600 * 1000;
+
+export async function startedOnTimeTonight({
+  workflow,
+  repo = process.env.GITHUB_REPOSITORY,
+  now = Date.now(),
+  read = getJson,
+}) {
+  try {
+    const { workflow_runs: runs } = await read(
+      `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&event=workflow_dispatch&per_page=50`,
+    );
+    return runs.some(
+      (run) =>
+        run.display_title === NIGHTLY_RUN_TITLE && now - Date.parse(run.created_at) < ONE_NIGHT_MS,
+    );
+  } catch {
+    return false;
+  }
+}
+
+const nightly = {
+  "--since-audit": { base: sinceAuditBase, workflow: "apple.yml" },
+  "--since-release": { base: sinceReleaseBase, workflow: "mac-release.yml" },
 };
+const counted = (files) => (files === null ? "unknown" : files.length);
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const [first, head = "HEAD"] = process.argv.slice(2);
+  const [first, ...rest] = process.argv.slice(2);
   if (first === "--pull-request") {
-    const [, base, tested = "HEAD"] = process.argv.slice(2);
-    const result = await pullRequestScope({
+    const [base, head = "HEAD"] = rest;
+    const { client, files, since } = await pullRequestScope({
       base,
-      head: tested,
+      head,
       ownFiles: pullRequestFiles,
     });
     process.stderr.write(
-      `APPLE_SCOPE client=${result.client} e2e=${result.e2e} mac=${result.mac} scroll=${result.scroll} base=${base || "none"} files=${result.files === null ? "unknown" : result.files.length}${result.since ? ` covered_by_run=${result.since.runId} covered_commit=${result.since.tested} changed_since=${result.since.files}` : " covered_by_run=none"}\n`,
+      `APPLE_SCOPE client=${client} base=${base || "none"} files=${counted(files)} covered_by_run=${since ? `${since.runId} covered_commit=${since.tested} changed_since=${since.files}` : "none"}\n`,
     );
-    process.stdout.write(
-      `client=${result.client}\ne2e=${result.e2e}\nmac=${result.mac}\nscroll=${result.scroll}\nbase=${base ?? ""}\n`,
-    );
+    process.stdout.write(`client=${client}\n`);
+  } else if (
+    process.env.GITHUB_EVENT_NAME === "schedule" &&
+    Object.hasOwn(nightly, first ?? "") &&
+    (await startedOnTimeTonight(nightly[first]))
+  ) {
+    process.stderr.write("APPLE_SCOPE client=false already_started_on_time=true\n");
+    process.stdout.write("client=false\n");
   } else {
-    const base = Object.hasOwn(bases, first ?? "") ? await bases[first]() : first;
-    const files = changedFiles(base, head);
-    const { client, e2e } = await appleScope(files);
+    const base = Object.hasOwn(nightly, first ?? "") ? await nightly[first].base() : first;
+    const files = changedFiles(base, rest[0] ?? "HEAD");
+    const client = touchesAppleClient(files, appleInputFilter());
     process.stderr.write(
-      `APPLE_SCOPE client=${client} e2e=${e2e} base=${base || "none"} files=${files === null ? "unknown" : files.length}\n`,
+      `APPLE_SCOPE client=${client} base=${base || "none"} files=${counted(files)}\n`,
     );
-    process.stdout.write(
-      `client=${client}\ne2e=${e2e}\nmac=${client}\nscroll=${client}\nbase=${base ?? ""}\n`,
-    );
+    process.stdout.write(`client=${client}\nbase=${base ?? ""}\n`);
   }
 }

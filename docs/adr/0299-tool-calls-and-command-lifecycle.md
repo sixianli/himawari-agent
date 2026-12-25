@@ -46,7 +46,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 
 - 需要主人批准的动作，运行停在 `awaiting_approval`。批准或拒绝写成持久记录；恢复由持有租约（一段时间内只许一个进程接手的占用记录）的进程按记录继续，批准这一动作本身不执行任何东西。
 - 运行停在 `awaiting_approval`、执行租约已放、也没有还在跑的后台命令时，资源回收按“到期”停掉它的任务环境（命令运行的隔离环境），放开工作区，别的运行的命令不用排队等主人点同意；批准后接着跑，下一次命令新建一个环境（`packages/persistence-sqlite/src/sqlite-execution-environment-operations.ts` 的 `listLeftovers`）。做法照 ChatGPT agent“等确认时用户随时能打断”（<https://openai.com/index/introducing-chatgpt-agent/>）：等人的时候不占资源。
-- 等主人回答的时间不算进本轮执行期限：停下时记下停的时刻和之前已经等过多久（`suspension.suspendedAt`、`pausedMs`），恢复时记下恢复时刻（`resumedAt`），执行期限顺延等过的总时长（`packages/application/src/ports/run-checkpoints.ts` 的 `pausedDeadline`）；到期清算（`production-run-expiry.ts`）用同一个顺延后的期限。同意卡片的有效期和执行期限脱钩，默认 7 天，实例配置 `deadlines.approvalWaitMs` 可改（1 分钟到 30 天）；卡片过期后运行照常恢复，那一步按“卡片已过期”拒绝，模型照实告诉主人。照 Claude Code 和 ChatGPT agent：确认框一直等人，不替人做决定。
+- 等主人回答的时间不算进本轮执行期限：停下时记下停的时刻和之前已经等过多久（`suspension.suspendedAt`、`pausedMs`），恢复时记下恢复时刻（`resumedAt`），执行期限顺延等过的总时长（`packages/application/src/ports/run-checkpoints.ts` 的 `pausedDeadline`）；到期清算（`production-run-expiry.ts`）用同一个顺延后的期限。[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 第 5 条以后，执行期限只管一步，整轮没有总期限；到期清算改用 `recoveryDeadline`（同一个文件）：顺延后的第一轮期限，和“最后一次存进度 + 一整轮时限”，取较晚的那个。同意卡片的有效期和执行期限脱钩，默认 7 天，实例配置 `deadlines.approvalWaitMs` 可改（1 分钟到 30 天）；卡片过期后运行照常恢复，那一步按“卡片已过期”拒绝，模型照实告诉主人。照 Claude Code 和 ChatGPT agent：确认框一直等人，不替人做决定。
 - 已经发出但没确认结果的外部动作进入 `reconciling_external_result`，只对账，不自动重发。
 
 <a id="auto-approval"></a>
@@ -69,6 +69,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 ### 并行的只读工具和网页工具
 
 - web_search、web_fetch 在服务进程里执行，统一经 `packages/platform-node/src/public-web-egress.ts` 和共用的 undici 连接器出网，不进沙箱。
+- 读网页时同时问网址所属网站自己的公开嵌入接口（oEmbed 标准，`packages/platform-node/src/site-post.ts`），推文这类读网页服务打不开的帖子靠它读（[ADR 0391](0391-share-a-post-from-x-to-himawari-instead-of-mentioning-it-in-public.md)）。网址只发给同一个网站的接口，所以搜索服务地址列表不变，不用重新同意。
 - 只读工具标成 `executionMode: "parallel"`，可以同时跑；write、edit、bash 若被标成并行，直接拒绝。
 - 搜索和读网页的服务方按配置的列表依次回退（`packages/application/src/ports/web-providers.ts` 登记 `exa-public` 和 `deepseek`，`packages/platform-node/src/web-provider-chain.ts` 按顺序尝试）：限流、超时、服务不可用时换下一家。读网页只收 http(s) 网址，拒绝带账号密码和本机地址。主机侧对同一查询有缓存和熔断。
 - 联网搜索和读网页默认打开，不逐次询问。开关只和同意时的搜索服务地址列表绑定；配置里的服务地址变了，开关才显示为关，并说明原因。付款、发邮件、改文件、执行命令等不可撤回的操作仍按上面的规则先问。
@@ -85,8 +86,8 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 ### 超时、后台命令和输出
 
 - 工具超过时限时报 `SANDBOX_TOOL_DEADLINE_EXCEEDED`，模型收到固定说明，不自动重跑，这一轮继续。
-- 命令前台最多等 `commandWaitMs`（默认 30 秒），还没结束就转为后台，模型拿到 `background-command:` 开头的编号。后台命令登记在 `run_background_holds` 表；`ProductionBackgroundRuns` 每 10 秒续一次租约；命令结束后用一轮系统通知把结果告诉模型；服务重启时没结束的记成 `interrupted`。
-- 读 Mac 文件、在工作区读写和跑命令这几类工具自己生成同意卡片（`production-file-read-workflow.ts`、`production-coding-workflow.ts`），卡片有效期同样是“发起时刻 + `deadlines.approvalWaitMs`”，再不超过目录授权的到期时间，不再取本轮执行期限；各步骤的一次性凭证也用这个有效期。真正动手时仍以当前这一轮（顺延后）的执行期限为上限。执行期限顺延后会变，所以判断“是不是同一次工具调用”时不比执行期限（`executionIdentity`、`stableCall`、`resumeIdentity`），对话续接数据（`runtime-continuation-service.ts`）也不记执行期限；工具结果恢复（`production-tool-result-recovery.ts`）也按顺延后的期限核对。
+- 命令前台最多等 `commandWaitMs`（默认 30 秒），还没结束就转为后台，模型拿到 `background-command:` 开头的编号。后台命令登记在 `run_background_holds` 表；`ProductionBackgroundRuns` 每 10 秒续一次租约；命令结束后用一轮系统通知把结果告诉模型；服务重启或换版本后按编号接回还在跑的命令，接不回来的才记成 `interrupted`（做法见 [ADR 0369 的实现说明](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md#implementation-notes)）。
+- 读 Mac 文件、在工作区读写和跑命令这几类工具自己生成同意卡片（`production-file-read-workflow.ts`、`production-coding-workflow.ts`），卡片有效期同样是“发起时刻 + `deadlines.approvalWaitMs`”，再不超过目录授权的到期时间，不再取本轮执行期限；各步骤的一次性凭证也用这个有效期。真正动手时以这一步的执行期限为上限（从这一步开始时算起，一整轮时限）。执行期限顺延后会变，所以判断“是不是同一次工具调用”时不比执行期限（`executionIdentity`、`stableCall`、`resumeIdentity`），对话续接数据（`runtime-continuation-service.ts`）也不记执行期限；工具结果恢复（`production-tool-result-recovery.ts`）按那一步自己的期限核对。
 - 转后台那一刻命令要是还在排队等工作区（`sandbox_admission_queue` 里还是 `queued`），工具结果照实说“还没开始运行、在排队等另一条命令用完工作区”，不说“运行超过 30 秒”（`BACKGROUND_HANDOFF_QUEUED`）。
 - 主进程退出后，再静默 100 毫秒就关掉标准输出，不等后台子进程；结果文字提示模型把长输出重定向到文件。
 

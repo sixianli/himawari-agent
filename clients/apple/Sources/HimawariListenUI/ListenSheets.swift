@@ -82,12 +82,18 @@ extension View {
 }
 
 public struct ListenIntroView: View {
+    private let starting: Bool
+    private let failure: EnrollmentFailure?
     private let onStart: () -> Void
     private let onLater: () -> Void
+    private let onOpenSettings: () -> Void
 
-    public init(onStart: @escaping () -> Void, onLater: @escaping () -> Void) {
+    public init(starting: Bool = false, failure: EnrollmentFailure? = nil, onStart: @escaping () -> Void, onLater: @escaping () -> Void, onOpenSettings: @escaping () -> Void = {}) {
+        self.starting = starting
+        self.failure = failure
         self.onStart = onStart
         self.onLater = onLater
+        self.onOpenSettings = onOpenSettings
     }
 
     public var body: some View {
@@ -112,10 +118,24 @@ public struct ListenIntroView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         } actions: {
+            if let failure {
+                Text(failure.message)
+                    .font(.footnote)
+                    .foregroundStyle(Color.hmDanger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("listen.start.failure")
+            }
             Button(L.text("intro.start"), action: onStart)
                 .listenMainAction()
-            Button(L.text("intro.later"), action: onLater)
-                .listenOtherAction()
+                .disabled(starting)
+            if failure == .microphone {
+                Button(L.text("enroll.openSettings"), action: onOpenSettings)
+                    .listenOtherAction()
+            } else {
+                Button(L.text("intro.later"), action: onLater)
+                    .listenOtherAction()
+            }
         }
     }
 }

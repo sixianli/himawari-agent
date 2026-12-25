@@ -22,6 +22,7 @@ const target = workflow.jobs.deploy.steps.find((step) => step.id === "target");
 const directories = [];
 const servers = [];
 const TESTED = "scripts/delivery-mode/tested-commit.mjs";
+const READER = "scripts/github-reader.mjs";
 
 function git(repo, ...args) {
   const child = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" });
@@ -41,7 +42,8 @@ function repository() {
   directories.push(repo);
   git(repo, "init", "-q", "-b", "main");
   mkdirSync(path.join(repo, path.dirname(TESTED)), { recursive: true });
-  copyFileSync(path.join(repositoryRoot, TESTED), path.join(repo, TESTED));
+  for (const file of [TESTED, READER])
+    copyFileSync(path.join(repositoryRoot, file), path.join(repo, file));
   writeFileSync(path.join(repo, ".gitignore"), ".output\n.summary\n.bin/\n.tried\n");
   return repo;
 }
@@ -72,10 +74,10 @@ async function github(answer) {
   const seen = [];
   const server = createServer((request, response) => {
     seen.push(new URL(request.url, "http://127.0.0.1"));
-    const { status = 200, runs = [] } = answer(seen.length);
-    response.statusCode = status;
-    response.setHeader("content-type", "application/json");
-    response.end(JSON.stringify({ workflow_runs: runs }));
+    const token = request.headers.authorization?.replace("Bearer ", "");
+    const { status = 200, runs = [], headers = {}, message } = answer(seen.length, token);
+    response.writeHead(status, { "content-type": "application/json", ...headers });
+    response.end(JSON.stringify(message ? { message } : { workflow_runs: runs }));
   });
   servers.push(server);
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -96,6 +98,7 @@ function choose(repo, environment) {
         DEPLOY_BATCH_WAIT_SECONDS: "0",
         DEPLOY_FETCH_RETRY_SECONDS: "0 0 0",
         DEPLOY_TESTED_RETRY_MS: "0 0 0",
+        GITHUB_LIMIT_WAIT_MINUTES: String(target.env.GITHUB_LIMIT_WAIT_MINUTES),
         INPUT_COMMIT: "",
         ...environment,
       },
@@ -130,7 +133,7 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-describe("合进 main 就上线：只认内容一模一样、通过了完整 CI 的合并队列候选", () => {
+describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合并队列候选", () => {
   it("main 一有推送就触发，不等合并后的重复确认，也没有固定等待", () => {
     expect(workflow.on.push).toEqual({ branches: ["main"] });
     expect(workflow.on.workflow_run).toBeUndefined();
@@ -229,6 +232,102 @@ describe("合进 main 就上线：只认内容一模一样、通过了完整 CI 
     expect(refused.seen).toHaveLength(1);
   });
 
+  const usedUp = (seconds, limit = 1000) => ({
+    status: 403,
+    message: "API rate limit exceeded for installation.",
+    headers: {
+      "x-ratelimit-limit": String(limit),
+      "x-ratelimit-used": String(limit),
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + seconds),
+    },
+  });
+  const tokens = { GITHUB_TOKEN: "queue-app", GITHUB_SPARE_TOKEN: "shared" };
+
+  it("[I-261223-zero] 公用的读取次数被别的工作流用完时，用合并队列 App 自己的那份照常上线", async () => {
+    const repo = repository();
+    const tip = commit(repo, "tip");
+    published(repo);
+    const { api, seen } = await github((_count, token) =>
+      token === "queue-app" ? { runs: [candidate(repo, tip)] } : usedUp(3000),
+    );
+    const result = await choose(repo, { EVENT_NAME: "push", GITHUB_API_URL: api, ...tokens });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.chosen).toEqual({ skip: "false", commit: tip });
+    expect(seen).toHaveLength(1);
+    for (const id of ["target", "brake"]) {
+      const { env } = workflow.jobs.deploy.steps.find((step) => step.id === id);
+      expect(env.GITHUB_TOKEN).toContain("steps.app.outputs.token");
+      expect(env.GITHUB_SPARE_TOKEN).toContain("github.token");
+    }
+    const app = workflow.jobs.deploy.steps.findIndex((step) => step.id === "app");
+    expect(app).toBeLessThan(workflow.jobs.deploy.steps.indexOf(target));
+    expect(workflow.jobs.deploy.steps[app]).toMatchObject({
+      "continue-on-error": true,
+      with: { "permission-actions": "read" },
+    });
+  });
+
+  it.each([
+    ["App 的令牌没换到", { GITHUB_TOKEN: "" }, undefined],
+    ["App 的令牌过期了", {}, { status: 401, message: "Bad credentials" }],
+    ["App 自己的次数也用完了", {}, usedUp(3000, 5000)],
+  ])("%s时改用公用的那份，不等", async (_name, environment, answer) => {
+    const repo = repository();
+    const tip = commit(repo, "tip");
+    published(repo);
+    const { api, seen } = await github((_count, token) =>
+      token === "shared" ? { runs: [candidate(repo, tip)] } : answer,
+    );
+    const result = await choose(repo, {
+      EVENT_NAME: "push",
+      GITHUB_API_URL: api,
+      ...tokens,
+      ...environment,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.chosen.commit).toBe(tip);
+    expect(seen).toHaveLength(answer ? 2 : 1);
+    expect(result.stderr).not.toContain("LIMIT_WAIT");
+    expect(result.stderr).toContain("DEPLOY_TESTED_ALLOWANCE");
+  });
+
+  it("两份都用完时，等到 GitHub 说的恢复时刻再问，不提前问", async () => {
+    const repo = repository();
+    const tip = commit(repo, "tip");
+    published(repo);
+    let resetAt;
+    let answeredAt;
+    const { api, seen } = await github((count) => {
+      if (count <= 2) {
+        const refused = usedUp(count === 1 ? 3000 : 2);
+        if (count === 2) resetAt = Number(refused.headers["x-ratelimit-reset"]) * 1000;
+        return refused;
+      }
+      answeredAt = Date.now();
+      return { runs: [candidate(repo, tip)] };
+    });
+    const result = await choose(repo, { EVENT_NAME: "push", GITHUB_API_URL: api, ...tokens });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.chosen.commit).toBe(tip);
+    expect(seen).toHaveLength(3);
+    expect(answeredAt).toBeGreaterThanOrEqual(resetAt);
+    expect(result.stderr).toContain("used=1000/1000 API rate limit exceeded");
+    expect(result.stderr).toContain("DEPLOY_TESTED_LIMIT_WAIT");
+  });
+
+  it("恢复时刻比上限还远就马上失败，写明用了多少、什么时候恢复", async () => {
+    const repo = repository();
+    commit(repo, "tip");
+    published(repo);
+    const { api, seen } = await github(() => usedUp(2 * 3600));
+    const result = await choose(repo, { EVENT_NAME: "push", GITHUB_API_URL: api, ...tokens });
+    expect(result.status).toBe(1);
+    expect(result.chosen).toEqual({});
+    expect(seen).toHaveLength(2);
+    expect(result.stderr).toMatch(/DEPLOY_TESTED_UNAVAILABLE .*used=1000\/1000 .*resets=20/u);
+  });
+
   it("手动触发不查候选：不填提交时上线 main 最新，填了就上线填的那个，不在 main 上的不上线", async () => {
     const repo = repository();
     const first = commit(repo, "first");
@@ -296,5 +395,63 @@ describe("合进 main 就上线：只认内容一模一样、通过了完整 CI 
     expect(result.status, result.stderr).toBe(0);
     expect(result.chosen).toEqual({ skip: "false", commit: tip });
     expect(result.stdout.match(/DEPLOY_FETCH_RETRY /gu)).toHaveLength(1);
+  });
+});
+
+describe("新版本已经在服务，就把它的路径从 Cloudflare 门禁放行（I-261224-728s）", () => {
+  const steps = workflow.jobs.deploy.steps;
+  const deploy = steps.find((step) => step.id === "deploy");
+  const release = steps.find((step) => step.run?.includes("sync-cloudflare-public-paths.mjs"));
+  const COMMIT = "a".repeat(40);
+
+  function deployed({ said, status }) {
+    const directory = mkdtempSync(path.join(os.tmpdir(), "deploy-serving-"));
+    directories.push(directory);
+    const bin = path.join(directory, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(directory, "said"), said);
+    writeFileSync(
+      path.join(bin, "ssh"),
+      `#!/bin/bash\ncat ${JSON.stringify(path.join(directory, "said"))}\nexit ${status}\n`,
+      { mode: 0o755 },
+    );
+    const output = path.join(directory, "output");
+    writeFileSync(output, "");
+    const child = spawnSync("bash", ["-e", "-o", "pipefail", "-c", deploy.run], {
+      cwd: directory,
+      encoding: "utf8",
+      env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_OUTPUT: output, PROD_HOST: "host", COMMIT },
+    });
+    return { status: child.status, serving: readFileSync(output, "utf8") === "serving=true\n" };
+  }
+
+  it("放行只看新版本有没有在服务，前面的步骤红了也照样放行", () => {
+    expect(steps.indexOf(release)).toBeGreaterThan(steps.indexOf(deploy));
+    expect(release.if.slice(4, -3)).toBe(
+      "!cancelled() && steps.brake.outputs.braked != 'true' && steps.deploy.outputs.serving == 'true'",
+    );
+  });
+
+  it("上线全过，或没有要上线的东西：放行", () => {
+    expect(deployed({ said: `CI_DEPLOY_READY ${COMMIT}\n`, status: 0 })).toEqual({
+      status: 0,
+      serving: true,
+    });
+    expect(deployed({ said: "", status: 0 })).toEqual({ status: 0, serving: true });
+  });
+
+  it("新版本在服务、只是浏览器走查没过：作业照样红，路径照样放行", () => {
+    const said = `CI_DEPLOY_READY ${COMMIT}\nCI_DEPLOY_REFUSED BROWSER_BROKEN: the release runs with the same browser as before\n`;
+    expect(deployed({ said, status: 10 })).toEqual({ status: 10, serving: true });
+  });
+
+  it("新版本没有在服务，或说的是别的提交：不放行", () => {
+    expect(deployed({ said: "CI_DEPLOY_REFUSED PREPARE_FAILED: x\n", status: 3 })).toEqual({
+      status: 3,
+      serving: false,
+    });
+    expect(
+      deployed({ said: `CI_DEPLOY_READY ${"b".repeat(40)}\nCI_DEPLOY_NOT_READY\n`, status: 5 }),
+    ).toEqual({ status: 5, serving: false });
   });
 });

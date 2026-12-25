@@ -29,12 +29,18 @@ export interface EvalBudget {
   readonly spentUsd: number;
   estimateUsd(request: EvalRequest): number;
   admit(request: EvalRequest): EvalAdmission;
+  finishedRuns(done: number, total: number): void;
   spendFixed(usd: number): void;
 }
 
 export declare class EvalBudgetExceeded extends Error {
   readonly spentUsd: number;
   readonly estimateUsd: number;
+  readonly capUsd: number;
+}
+
+export declare class EvalCapTooTight extends Error {
+  readonly projectedUsd: number;
   readonly capUsd: number;
 }
 
@@ -51,6 +57,7 @@ export declare function budgetedFetch(
   init: RequestInit & { readonly body: string },
   options?: {
     readonly price?: EvalPrice;
+    readonly maxOutputTokens?: number;
     readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
   },
 ): Promise<Response>;

@@ -1,21 +1,26 @@
 import { createHash } from "node:crypto";
-import type { RunArtifactKey } from "@himawari-agent/application";
+import type { RunArtifactKey, RuntimeBackgroundCommandNotice } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   fixedTimeZone,
   type PayloadRef,
+  RESULTS_NOT_TOLD,
   type RuntimeToolInvocation,
   ToolActionRegistry,
 } from "@himawari-agent/application";
+import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import {
   piFileRecoveryOperationKey,
   SANDBOX_TOOL_MEMORY_LIMIT_BYTES,
 } from "@himawari-agent/execution-contracts";
+import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProductionComputerToolInput,
   ProductionComputerToolResult,
+  ProductionComputerTools,
 } from "../src/production-computer-tools.js";
+import { OWNER_TELL_CAPABILITY_REF } from "../src/production-context-recall.js";
 import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import { MemoryOpenInputError } from "../src/production-memory-open.js";
 import { ReminderInputError } from "../src/production-reminder-writer.js";
@@ -25,8 +30,10 @@ import {
   type ProductionRuntimeToolsOptions,
   settingsTierRow,
 } from "../src/production-runtime-tools.js";
-import { loadSkillCatalog, ProductionSkillTools } from "../src/production-skills.js";
+import { ProductionSkillBook } from "../src/production-skill-book.js";
+import { ProductionSkillTools } from "../src/production-skills.js";
 import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
+import { loadSkillCatalog } from "../src/skill-catalog.js";
 import {
   runtimeToolFixture as fixture,
   identities,
@@ -366,7 +373,12 @@ describe("ProductionRuntimeTools", () => {
     const f = fixture();
     const tool = f.tool();
     const descriptors = await tool.listAuthorized(invocation.runId, []);
-    expect(descriptors.map(({ name }) => name)).toEqual(["read", "tool_result_get", "tool_search"]);
+    expect(descriptors.map(({ name }) => name)).toEqual([
+      "read",
+      "tool_result_get",
+      "tool_search",
+      "user_tell",
+    ]);
     expect(descriptors[0]).toMatchObject({
       name: "read",
       definition: "builtin-read",
@@ -410,7 +422,49 @@ describe("ProductionRuntimeTools", () => {
     expect(await tool.listAuthorized(invocation.runId, [])).toEqual([]);
     expect(asked).toEqual([invocation.runId]);
     const other = await f.tool().listAuthorized(invocation.runId, []);
-    expect(other.map((item) => item.name)).toEqual(["read", "tool_result_get", "tool_search"]);
+    expect(other.map((item) => item.name)).toEqual([
+      "read",
+      "tool_result_get",
+      "tool_search",
+      "user_tell",
+    ]);
+  });
+
+  it("[I-261223-74o2] refuses user_tell in a round whose words the owner never sees, and every other tool in a round that may only talk", async () => {
+    const f = fixture();
+    const quiet = new Set<string>();
+    const talkOnly = new Set<string>();
+    const tool = new ProductionRuntimeTools({
+      ...f.options,
+      quietRun: (runId) => quiet.has(runId),
+      talkOnlyRun: (runId) => talkOnly.has(runId),
+    });
+    await tool.listAuthorized(invocation.runId, []);
+    const tell: RuntimeToolInvocation = {
+      ...invocation,
+      capabilityRef: OWNER_TELL_CAPABILITY_REF,
+      capabilityHandleRef: null,
+      arguments: { text: "前三家都没货。" },
+    };
+    const read: RuntimeToolInvocation = {
+      ...invocation,
+      capabilityRef: "host.file.read",
+      capabilityHandleRef: null,
+      arguments: { path: "/test/a.txt" },
+    };
+    expect(await tool.preflight(tell)).toMatchObject({ allowed: true });
+    quiet.add(invocation.runId);
+    expect(await tool.preflight(tell)).toMatchObject({
+      allowed: false,
+      reasonCode: "OWNER_TELL_QUIET_RUN",
+    });
+    quiet.clear();
+    talkOnly.add(invocation.runId);
+    expect(await tool.preflight(tell)).toMatchObject({ allowed: true });
+    expect(await tool.preflight(read)).toMatchObject({
+      allowed: false,
+      reasonCode: "TALK_ONLY_RUN",
+    });
   });
 
   it("does not mistake model-provided approval fields for execution authority", async () => {
@@ -1346,6 +1400,7 @@ function hostOptions(f: ReturnType<typeof fixture>, execute: HostExecute) {
         modelIdentity: "model:openrouter:test",
         grant: hostGrant,
       }),
+      directoryGrant: async () => ({ revision: 1, grant: hostGrant }),
       authorize: vi.fn(async () => ({
         decision: "ALLOW" as const,
         basis: { type: "grant" as const, ref: "grant:test" },
@@ -1689,13 +1744,14 @@ it("offers reminder tools last, runs them once per call and tells the model why 
   const names = (
     await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef])
   ).map((definition) => definition.name);
-  expect(names.slice(-6)).toEqual([
+  expect(names.slice(-7)).toEqual([
     "memory_search",
     "reminder_create",
     "reminder_list",
     "reminder_cancel",
     "tool_result_get",
     "tool_search",
+    "user_tell",
   ]);
   const again = await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
   expect(JSON.stringify(again.slice(-3))).toBe(
@@ -1762,11 +1818,12 @@ it("[iOS-5] offers the two perception tools last, marks outside content on read 
   const definitions = await tools.listAuthorized(invocation.runId, [
     invocation.capabilityHandleRef,
   ]);
-  expect(definitions.map(({ name }) => name).slice(-4)).toEqual([
+  expect(definitions.map(({ name }) => name).slice(-5)).toEqual([
     "device_action",
     "perception_read",
     "tool_result_get",
     "tool_search",
+    "user_tell",
   ]);
   const base = { ...invocation, capabilityHandleRef: null };
   const read = { ...base, toolCallId: "p-read", capabilityRef: "perception.read", arguments: {} };
@@ -1900,6 +1957,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["web_fetch", "parallel"],
     ["tool_result_get", undefined],
     ["tool_search", undefined],
+    ["user_tell", undefined],
   ]);
   expect(await modes(false)).toEqual([
     ["read", "parallel"],
@@ -1910,6 +1968,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["web_fetch", undefined],
     ["tool_result_get", undefined],
     ["tool_search", undefined],
+    ["user_tell", undefined],
   ]);
 });
 
@@ -2090,6 +2149,77 @@ it("[BG-8] gives a bash command its own 30-minute limit instead of the 5-minute 
   expect(deadlines.at(-1)).toBe("2026-09-06T00:05:00.000Z");
 });
 
+it("[ADR-0369] 换了进程以后，按存下的编号接回还在电脑里跑的命令，做完照常通知；反向：没存过的编号不认", async () => {
+  const f = fixture();
+  const attached: string[] = [];
+  const writableGrant = { ...hostGrant, operations: ["read", "create", "update"] as const };
+  const service = (computer: ProductionComputerTools) => {
+    const base = hostOptions(f, computer.execute);
+    return new ProductionRuntimeTools({
+      ...base,
+      coding: { ...base.coding, enabledTools: ["read", "bash"] as const },
+      backgroundCommands: { waitMs: 10, maximumMs: 1_800_000 },
+      assertAuthority: async () => undefined,
+      fileRead: {
+        ...base.fileRead,
+        computer,
+        binding: async () =>
+          computer.attach
+            ? undefined
+            : { ...(await base.fileRead.binding()), grant: writableGrant },
+        directoryGrant: async () => ({ revision: 1, grant: writableGrant }),
+        authorize: async () => ({
+          decision: "ALLOW" as const,
+          basis: { type: "grant" as const, ref: "grant:test" },
+          executionScope: {
+            capabilityRef: "coding",
+            operations: ["bash"],
+            exactResourceRef: null,
+            resourcePrefixes: [],
+            maxDataClassification: "private" as const,
+            sideEffects: ["none" as const],
+            maxCostMicrosPerUse: 0,
+            maxFrequency: { count: 1, intervalMs: null },
+          },
+        }),
+      },
+    });
+  };
+  const before = service({ execute: () => new Promise(() => undefined) });
+  await before.listAuthorized(invocation.runId, []);
+  const moved = await before.execute({
+    ...hostCodingCall(),
+    capabilityRef: "coding.bash",
+    arguments: { command: "npm test" },
+  });
+  expect(moved.modelContent).toContain("已转入后台继续运行");
+  const taskRefs = before.backgroundTaskRefs(invocation.runId);
+  expect(taskRefs).toHaveLength(1);
+
+  const after = service({
+    execute: async () => {
+      throw new Error("RUN_AGAIN");
+    },
+    attach: async ({ toolCallId }) => {
+      attached.push(toolCallId);
+      return { modelContent: "Tests 42 passed", isError: false, errorCode: null };
+    },
+  });
+  const notices: RuntimeBackgroundCommandNotice[] = [];
+  await after.resumeBackground(invocation.runId, ["background-command:没存过", ...taskRefs]);
+  await after.resumeBackground(invocation.runId, taskRefs);
+  after.subscribeBackground(invocation.runId, (notice) => {
+    notices.push(notice);
+    return true;
+  });
+  await vi.waitFor(() => expect(notices).toHaveLength(1));
+  expect(notices[0]).toMatchObject({ taskRef: taskRefs[0] });
+  expect(notices[0]?.modelContent).toContain("命令：npm test");
+  expect(notices[0]?.modelContent).toContain("Tests 42 passed");
+  expect(attached).toEqual([invocation.toolCallId]);
+  expect(after.backgroundTaskRefs(invocation.runId)).toEqual([]);
+});
+
 const OWNER_SCOPE_ALLOW = {
   decision: "ALLOW" as const,
   basis: { type: "grant" as const, ref: "grant:owner-scope" },
@@ -2158,9 +2288,17 @@ function everyToolOptions(f: ReturnType<typeof fixture>) {
 
 it("[ADR-0257] offers every tool through the action registry with unchanged definitions and order", async () => {
   const f = fixture();
-  const descriptors = await new ProductionRuntimeTools(everyToolOptions(f)).listAuthorized(
+  const offered = await new ProductionRuntimeTools(everyToolOptions(f)).listAuthorized(
     invocation.runId,
     [invocation.capabilityHandleRef],
+  );
+  expect(
+    offered
+      .filter((tool) => tool.definition === undefined && tool.showsWebPages === true)
+      .map(({ name }) => name),
+  ).toEqual(["web_search", "web_fetch"]);
+  const descriptors = offered.map((tool) =>
+    Object.fromEntries(Object.entries(tool).filter(([field]) => field !== "showsWebPages")),
   );
   expect(descriptors.map(({ name }) => name)).toEqual(EVERY_TOOL_NAMES);
   expect(createHash("sha256").update(JSON.stringify(descriptors)).digest("hex")).toBe(
@@ -2299,7 +2437,14 @@ it("[ADR-0257] throws instead of reporting a failed check when the run has stopp
 });
 
 it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, settings and skill read tools skip the authorization exit among the built-in tools", () => {
-  const builtin = PRODUCTION_TOOL_ACTION_ROWS.filter(({ family }) => family === "builtin");
+  const phone = PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool.startsWith("phone_call_"));
+  expect(phone.map(({ tool, authorization }) => [tool, authorization])).toEqual([
+    ["phone_call_place", "owner_scope"],
+    ["phone_call_stop", "owner_scope"],
+  ]);
+  const builtin = PRODUCTION_TOOL_ACTION_ROWS.filter(
+    (row) => row.family === "builtin" && !phone.includes(row),
+  );
   expect(
     builtin.filter(({ authorization }) => authorization === "read").map(({ tool }) => tool),
   ).toEqual([
@@ -2315,6 +2460,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "reminder_list",
     "rule_list",
     "tool_result_get",
+    "user_tell",
     "tool_search",
     "perception_read",
     "settings_list",
@@ -2328,6 +2474,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
       .sort(),
   ).toEqual([
     "app_action",
+    "background_job_tell",
     "browser",
     "condition_task_cancel",
     "condition_task_create",
@@ -2339,8 +2486,12 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "memory_delete",
     "memory_update",
     "missed_record",
+    "online_computer",
+    "owed_record",
+    "owed_update",
     "plan_item_create",
     "plan_item_update",
+    "project_manage",
     "proposal_outcome_record",
     "reminder_cancel",
     "reminder_create",
@@ -2353,6 +2504,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "scheduled_task_create",
     "settings_change",
     "settings_undo",
+    "skill_write",
     "subthread_open",
     "subthread_return",
     "subthread_send",
@@ -2360,7 +2512,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(49);
+  expect(builtin).toHaveLength(56);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -2376,6 +2528,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     ...f.options,
     tellOwner: { run: vi.fn() },
     reviews,
+    owed: { run: vi.fn() },
     messageOptions: { offer: vi.fn(), offerLaunch: vi.fn(), recordProposalOutcome: vi.fn() },
     subthreads: {
       run: vi.fn(),
@@ -2406,6 +2559,8 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
       "result_board_read",
       "review_schedule",
       "missed_record",
+      "owed_record",
+      "owed_update",
       ...plan,
     ]),
   );
@@ -2440,11 +2595,15 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     "result_board_read",
     "review_schedule",
     "missed_record",
+    "owed_record",
+    "owed_update",
     ...plan,
   ])
     expect(other).not.toContain(name);
   expect(sub).not.toContain("review_schedule");
   expect(sub).not.toContain("missed_record");
+  expect(sub).not.toContain("owed_record");
+  expect((await tools.mainConversationTools()).map(({ name }) => name)).toEqual(main);
   expect(other).toContain("user_notify");
   expect(await names("run:main")).toEqual(main);
   expect(mid).toEqual(
@@ -2540,20 +2699,38 @@ const EVERY_TOOL_NAMES = [
   "rule_revoke",
   "tool_result_get",
   "tool_search",
+  "user_tell",
   "conversation_search",
   "conversation_open",
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "ba3dbd97cc429a257230419b8bd3d5fb77cdd79986b3e4a26d655a792156bb98";
+  "fdb4577af5db218907b07aca3ddb5252331eed11ca0a0def318b8388a8900de1";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "859ea5ea9378a6b651f0575ea53a1e919cf9557aa95dcedf32094a15687a0295";
+  "d6375a2c37b0b5e3f4b345bcd6cc6a13dd8cb620477b899ec2dd296a2320a354";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "724d90c21b363bf4b493ca3e4bf5b6ac0faa630f02c85fa45f029444e90da98e";
+  "ce6d29788cd79ae4e41e8c1b95488101cd6ee6ab3fdd9162f4d3e527eebc45ec";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
-  const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>
-    new ProductionSkillTools({ catalog: loadSkillCatalog(), commandPath });
+  const skillTools = (commandPath: (directory: string) => Promise<string | null>) => {
+    const { payloads, protector } = fixture().options;
+    return new ProductionSkillTools({
+      book: new ProductionSkillBook({
+        scope: { ownerId: identities.owner.id, agentId: identities.agent.id },
+        store: {
+          list: async () => [],
+          recordRead: async () => undefined,
+        } as unknown as ReturnType<SqliteProductStateRepository["ownerSkills"]>,
+        payloads,
+        protector,
+        bundled: loadSkillCatalog(),
+        indexWindowShare: 0.02,
+      }),
+      commandPath,
+      place: async () => null,
+      now: () => now,
+    });
+  };
 
   it("offers one fixed skill tool, describes every skill and returns the full text with the directory as commands see it", async () => {
     const f = fixture();
@@ -2577,7 +2754,7 @@ describe("[ADR-0323] the skill tool lists and reads skills without the authoriza
     });
     expect(described.outcome).toBe("succeeded");
     expect(JSON.parse(described.modelContent).skills).toEqual(
-      loadSkillCatalog().map(({ name, description }) => ({ name, description })),
+      loadSkillCatalog().map(({ name, title, description }) => ({ name, title, description })),
     );
     const read = await tools.execute({
       ...call,
@@ -2716,4 +2893,43 @@ it("[I-261220-qou7] hands the run's stop signal to the browser tool, so stopping
   );
   expect(result).toMatchObject({ outcome: "succeeded" });
   expect(seen).toEqual([stopping.signal]);
+});
+
+it("[I-261223-74o2] refuses to wait for Face ID while there are untold results, even though the site itself is already allowed", async () => {
+  const f = fixture();
+  const waited: string[] = [];
+  const tools = new ProductionRuntimeTools({
+    ...f.options,
+    browser: {
+      run: async (call, hooks) => {
+        await hooks.authorizeSites(["shop.example.com"], async () => ({
+          displayTitle: "登录",
+          bodyPreview: "登录",
+          origin: null,
+        }));
+        hooks.tellBeforeOwnerWait();
+        waited.push(call.toolCallId);
+        return { value: { filled: ["password"] } };
+      },
+    },
+    ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
+  });
+  await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
+  const signIn = (toolCallId: string) => ({
+    ...invocation,
+    toolCallId,
+    capabilityRef: "browser.use",
+    capabilityHandleRef: null,
+    arguments: { action: "sign_in", item: "item-1", fields: { password: "e2" }, purpose: "登录" },
+    executionDeadlineAt: "2026-09-06T00:30:00.000Z",
+  });
+  const held = await tools.execute(signIn("call:untold"), { tellFirst: true });
+  expect(held).toMatchObject({
+    outcome: "failed",
+    errorCode: RESULTS_NOT_TOLD,
+    modelContent: OWNER_TELL_FIRST.text,
+  });
+  expect(waited).toEqual([]);
+  expect(await tools.execute(signIn("call:told"))).toMatchObject({ outcome: "succeeded" });
+  expect(waited).toEqual(["call:told"]);
 });

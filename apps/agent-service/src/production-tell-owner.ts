@@ -23,6 +23,7 @@ import {
   type InboxRunRegistry,
   spokenDecisionId,
 } from "./production-inbox-delivery.js";
+import type { ProductionOwed } from "./production-owed.js";
 import {
   type ProductionProposals,
   type ProposalInput,
@@ -39,7 +40,10 @@ const ARGUMENTS = ["text", "push", "urgency", "about", "reason", "proposal"];
 const PUSH_WINDOW_MS = 24 * 3_600_000;
 
 export class TellOwnerInputError extends Error {
-  readonly code: "TELL_OWNER_INPUT_INVALID" | "TELL_OWNER_NOT_AVAILABLE";
+  readonly code:
+    | "TELL_OWNER_INPUT_INVALID"
+    | "TELL_OWNER_NOT_AVAILABLE"
+    | "TELL_OWNER_OWED_NOT_OFFERED";
 
   constructor(code: TellOwnerInputError["code"]) {
     super(code);
@@ -94,6 +98,8 @@ export interface ProductionTellOwnerOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
+  readonly owed?: Pick<ProductionOwed, "mayTell">;
+  readonly answersInChatApp: (runId: string) => Promise<boolean>;
   readonly messageExists?: (threadId: string, messageId: string) => Promise<boolean>;
 }
 
@@ -131,6 +137,11 @@ export class ProductionTellOwner {
     const proposal = this.#proposal(args["proposal"]);
     const run = this.#options.registry.get(invocation.runId);
     if (!run) throw new TellOwnerInputError("TELL_OWNER_NOT_AVAILABLE");
+    if (
+      this.#options.owed &&
+      !(await this.#options.owed.mayTell({ runId: invocation.runId, events: run.events }))
+    )
+      throw new TellOwnerInputError("TELL_OWNER_OWED_NOT_OFFERED");
     const named = about as readonly string[] | undefined;
     const targets = named
       ? run.events.filter((event) => named.includes(event.entryId))
@@ -171,7 +182,8 @@ export class ProductionTellOwner {
       now,
     });
     const only = targets.length === 1 ? targets[0] : undefined;
-    const pushSourceKey = push
+    const pushed = push && !(await this.#options.answersInChatApp(invocation.runId));
+    const pushSourceKey = pushed
       ? await herWordsPushKey({
           messageId,
           ...(only
@@ -207,8 +219,8 @@ export class ProductionTellOwner {
         agentId: agentId as Post["agentId"],
         scenario: event.sourceKind,
         decidedAt: now,
-        verdict: push ? "pushed" : "silent",
-        reasonCode: push ? SPOKEN_REASON_CODES.pushed : SPOKEN_REASON_CODES.inApp,
+        verdict: pushed ? "pushed" : "silent",
+        reasonCode: pushed ? SPOKEN_REASON_CODES.pushed : SPOKEN_REASON_CODES.inApp,
         subjectRef: event.entryId,
         runId: invocation.runId,
         messageId,
@@ -228,7 +240,7 @@ export class ProductionTellOwner {
     return {
       said: true,
       messageId,
-      pushed: push,
+      pushed,
       urgency,
       ...(proposalId ? { proposal: proposalId } : {}),
     };

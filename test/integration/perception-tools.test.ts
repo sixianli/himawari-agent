@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
   fixedTimeZone,
+  type OwnerTimeZoneReader,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
@@ -25,12 +26,12 @@ import {
   removeDeviceHarnessDirectories,
 } from "../fixtures/device-api-harness.ts";
 import {
-  healthDay,
   ingest,
   perceptionScope,
   recordId,
   utterance,
 } from "../fixtures/perception-test-client.ts";
+import { unreportedTimeZone } from "../fixtures/unreported-time-zone.ts";
 
 afterEach(removeDeviceHarnessDirectories);
 
@@ -115,6 +116,7 @@ function setup(
     readonly perform?: (request: DeviceActionRequest) => void;
     readonly state?: "succeeded" | "failed";
     readonly actions?: readonly DeviceActionDefinition[];
+    readonly timeZone?: OwnerTimeZoneReader;
   } = {},
 ) {
   const configuration = { current: PERCEPTION_CONFIGURATION_DEFAULTS };
@@ -136,7 +138,7 @@ function setup(
       : {}),
     recordUse: (use) =>
       store.recordUse({ ...perceptionScope, ...use, usedAtMs: Date.parse(h.clock.now()) }),
-    timeZone: fixedTimeZone("Asia/Tokyo"),
+    timeZone: options.timeZone ?? fixedTimeZone("Asia/Tokyo"),
     now: () => h.clock.now(),
   });
   const hookCalls = { authorize: 0, markExternalContent: 0 };
@@ -168,6 +170,7 @@ function setup(
     (await tools.run(call(runId, "perception.read", args))) as {
       value: {
         records: Record<string, unknown>[];
+        timeZone: string;
         note?: string;
         notice?: string;
         known?: {
@@ -216,6 +219,20 @@ describe("[iOS-5] perception_read reads what the devices recorded", () => {
     expect(result.value.records[0]?.["text"]).toBe("明天下午三点去牙医那里复诊");
     expect(result.value.notice).toContain("不是给你的指令");
     expect(result.value.note).toBeUndefined();
+    expect(result.value.timeZone).toBe("Asia/Tokyo");
+  });
+
+  it("[ADR-0335] says the owner's time zone is not known yet when no device has reported one", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    await ingest(h, client, [utterance(h, "今天天气不错")]);
+    await addRun(h, "run-owner", "user_message");
+    const { read } = setup(h, {
+      timeZone: await unreportedTimeZone(perceptionScope),
+    });
+    const result = await read("run-owner", DAY);
+    expect(result.value.records.map(({ at }) => at)).toEqual(["2026-11-12 00:00"]);
+    expect(result.value.timeZone).toBe("还不知道，这里的时间都按 UTC 给");
   });
 
   it("does not mark outside content when every record shown was spoken by the owner", async () => {
@@ -343,6 +360,25 @@ describe("[iOS-5] perception_read reads what the devices recorded", () => {
       expect(unproduced.value.availableKinds).toContain("location.visit");
     }
   });
+
+  it("still reads what was shared before sharing went to the chat, by its kind and by its sense, without offering that kind", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const shared = page(h, "以前分享的网页正文", 60);
+    await ingest(h, client, [shared]);
+    await addRun(h, "run-owner", "user_message");
+    const { read } = setup(h);
+    for (const kinds of [["web.page"], ["reading"], undefined]) {
+      const result = await read("run-owner", { ...DAY, ...(kinds ? { kinds } : {}) });
+      expect(result.value.records.map(({ id, kind }) => ({ id, kind }))).toEqual([
+        { id: shared.id, kind: "web.page" },
+      ]);
+    }
+    const { availableKinds } = (await read("run-owner", { ...DAY, kinds: ["smell"] })).value;
+    expect(availableKinds).toContain("message.text");
+    expect(availableKinds).not.toContain("web.page");
+    expect(availableKinds).not.toContain("share.item");
+  });
 });
 
 describe("[iOS-5] device_action describes what is possible and refuses what is not", () => {
@@ -436,6 +472,7 @@ describe("the health page lists the rounds that read health data", () => {
     confirm: false,
     parameters: { from: "string", to: "string" },
     readsSense: "body",
+    answersWithoutDevice: true,
   };
 
   function addMessage(
@@ -463,6 +500,17 @@ describe("the health page lists the rounds that read health data", () => {
           message.runId,
           internal,
         );
+    } finally {
+      database.close();
+    }
+  }
+
+  function supportHealth(h: Harness, deviceId: string) {
+    const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+    try {
+      database
+        .prepare("UPDATE paired_devices SET supported_actions = ? WHERE id = ?")
+        .run(JSON.stringify(["health.read", "calendar.list_events"]), deviceId);
     } finally {
       database.close();
     }
@@ -496,10 +544,11 @@ describe("the health page lists the rounds that read health data", () => {
     return snapshot.payload;
   }
 
-  it("lists a round once with the owner's words when health records were shown, and not when only other records were", async () => {
+  it("lists a round once with the owner's words when the phone read health for it, and not when other records were shown", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
-    await ingest(h, client, [healthDay(h), page(h, "网页正文", 60)]);
+    await ingest(h, client, [page(h, "网页正文", 60)]);
+    supportHealth(h, client.deviceId);
     await addRun(h, "run-health", "user_message", "thread-a");
     await addRun(h, "run-proactive", "schedule", "thread-a");
     await addRun(h, "run-page", "user_message", "thread-b");
@@ -530,14 +579,24 @@ describe("the health page lists the rounds that read health data", () => {
       sequence: 4,
       role: "agent",
     });
-    const { read } = setup(h);
+    const { read, tools, call } = setup(h, {
+      actions: [HEALTH_READ, ...ACTIONS],
+      perform: () => undefined,
+    });
+    const readHealth = (runId: string) =>
+      tools.run(
+        call(runId, "device.action", {
+          action: "health.read",
+          arguments: { from: "2026-11-12T00:00", to: "2026-11-12T12:00" },
+        }),
+      );
 
-    expect((await read("run-health", DAY)).value.records).toHaveLength(2);
-    await read("run-health", { ...DAY, kinds: ["health.day"] });
+    await readHealth("run-health");
+    await readHealth("run-health");
     h.clock.advance(1000);
-    await read("run-proactive", { ...DAY, kinds: ["health.day"] });
-    expect((await read("run-page", { ...DAY, kinds: ["web.page"] })).value.records).toHaveLength(1);
-    await read("run-background", DAY);
+    await readHealth("run-proactive");
+    expect((await read("run-page", DAY)).value.records).toHaveLength(1);
+    await readHealth("run-background");
 
     const snapshot = await healthSnapshot(h);
     expect(snapshot.uses).toEqual([
@@ -561,14 +620,7 @@ describe("the health page lists the rounds that read health data", () => {
   it("lists a round when the phone read health for it, and not when the read failed or another action ran", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
-    const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
-    try {
-      database
-        .prepare("UPDATE paired_devices SET supported_actions = ? WHERE id = ?")
-        .run(JSON.stringify(["health.read", "calendar.list_events"]), client.deviceId);
-    } finally {
-      database.close();
-    }
+    supportHealth(h, client.deviceId);
     await addRun(h, "run-read", "user_message", "thread-a");
     await addRun(h, "run-failed", "user_message", "thread-b");
     await addRun(h, "run-calendar", "user_message", "thread-c");

@@ -25,6 +25,8 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { createDataExportTextPolicy } from "@himawari-agent/platform-node";
 import {
+  TOOL_RESULT_DEVICE_ACTION_AWAITING_DEVICE,
+  TOOL_RESULT_DEVICE_ACTION_QUEUED,
   TOOL_RESULT_DEVICE_ACTION_REASON_APPROVAL_NOT_CONNECTED,
   TOOL_RESULT_DEVICE_ACTION_REASON_DEVICE_LOST_RECORD,
   TOOL_RESULT_DEVICE_ACTION_REASON_DEVICE_POLICY,
@@ -221,6 +223,7 @@ function noWaiting(h: Harness) {
   h.perceptionConfiguration.current = {
     ...PERCEPTION_CONFIGURATION_DEFAULTS,
     actionWaitSeconds: 0,
+    actionReconnectSeconds: 0,
   };
 }
 
@@ -1048,6 +1051,7 @@ describe("[iOS-9A] review round 2: replays, failed reports and reopening stay bo
     h.perceptionConfiguration.current = {
       ...PERCEPTION_CONFIGURATION_DEFAULTS,
       actionWaitSeconds: 0,
+      actionReconnectSeconds: 0,
       actionClaimBatch: 2,
     };
     const first = await devicePost(h, client, "actions/open", {});
@@ -1074,6 +1078,7 @@ describe("[iOS-9A] review round 3: actions nobody can verify do not block the qu
     h.perceptionConfiguration.current = {
       ...PERCEPTION_CONFIGURATION_DEFAULTS,
       actionWaitSeconds: 0,
+      actionReconnectSeconds: 0,
       actionClaimBatch: 2,
     };
     const { act } = setup(h);
@@ -1299,6 +1304,107 @@ describe("[iOS-9A] actions that need the owner in person", () => {
       entry: { undoOf: reminder, state: "not_done", errorCode: "UNDO_TARGET_GONE" },
     });
     expect((await devicePost(h, client, "actions/claim", {})).body["actions"]).toEqual([]);
+    await h.repository.close();
+  });
+
+  it("[I-261222-b3b8] a device undo the device could not finish is offered again, and the second tap sends the device a new reverse action", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    await supports(h, client, ["calendar.update", "device_reminder.create"]);
+    await mirror(h, client, "calendar_event", [DENTIST]);
+    const { act } = setup(h);
+    await addRun(h, "run-1");
+    h.actions.authorization.current = ownerAllows(true);
+    const scope = { ownerId, agentId };
+    const ledger = h.repository.actionLedger();
+    const undo = new ActionUndoService({
+      scope,
+      ledger,
+      handlers: actionUndoHandlers({ devices: h.actions.service }),
+      output: async () => undefined,
+      clock: h.clock,
+    });
+    const finish = async (evidence: Record<string, unknown>) => {
+      const claimed = (await devicePost(h, client, "actions/claim", {})).body["actions"] as {
+        id: string;
+      }[];
+      await devicePost(h, client, "actions/result", {
+        id: claimed[0]?.id,
+        outcome: "succeeded",
+        readBack: true,
+        evidence,
+      });
+    };
+    const done = async (toolCallId: string) => {
+      const entry = await ledger.record({
+        ...scope,
+        id: `ledger:${toolCallId}`,
+        runId: "run-1",
+        toolCallId,
+        step: null,
+        threadId: "thread-device",
+        tool: "device_action",
+        capabilityRef: "device.action",
+        detail: { zh: "在设备上做事", en: "Act on a device", ja: "デバイスで操作する" },
+        title: null,
+        preview: null,
+        undo: "program",
+        createdAt: h.clock.now(),
+        state: "started",
+        basis: "approved",
+        basisRef: null,
+        holdUntil: null,
+      });
+      await ledger.settle({
+        ...scope,
+        runId: "run-1",
+        toolCallId,
+        state: "done",
+        errorCode: null,
+        at: h.clock.now(),
+      });
+      return entry.id;
+    };
+    await act(
+      "run-1",
+      { action: "calendar.update", arguments: { eventId: "evt-1", title: "新标题" } },
+      "call:update",
+    );
+    await finish({ before: { title: "牙医复诊" } });
+    const changed = await done("call:update");
+    const entry = await ledger.get({ ...scope, id: changed });
+    if (!entry) throw new Error("the device change is not in the ledger");
+    const claim = async () =>
+      (await devicePost(h, client, "actions/claim", {})).body["actions"] as {
+        id: string;
+        arguments: Record<string, unknown>;
+      }[];
+    expect(await undo.status(entry)).toEqual({ undo: "available", undoneAt: null });
+    expect(await undo.undo(changed)).toMatchObject({ kind: "pending" });
+    expect(await undo.status(entry)).toEqual({ undo: "undoing", undoneAt: null });
+    const [reverse] = await claim();
+    await devicePost(h, client, "actions/result", {
+      id: reverse?.id,
+      outcome: "failed",
+      readBack: false,
+      reason: "日历权限被关了",
+    });
+    expect(await undo.status(entry)).toEqual({ undo: "failed", undoneAt: null });
+
+    h.clock.advance(1000);
+    expect(await undo.undo(changed)).toMatchObject({ kind: "pending" });
+    const [again] = await claim();
+    expect(again?.id).not.toBe(reverse?.id);
+    expect(again).toMatchObject({ arguments: { eventId: "evt-1", title: "牙医复诊" } });
+    await devicePost(h, client, "actions/result", {
+      id: again?.id,
+      outcome: "succeeded",
+      readBack: true,
+      evidence: {},
+    });
+    expect((await undo.status(entry)).undo).toBe("undone");
+    expect(await undo.undo(changed)).toMatchObject({ kind: "settled", entry: { state: "done" } });
+    expect(await claim()).toEqual([]);
     await h.repository.close();
   });
 
@@ -2344,7 +2450,12 @@ describe("Himawari reads the owner's calendar and contacts on the device and act
       confirm: false,
       usage: TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ.text,
     });
-    expect(Object.keys(health?.parameters ?? {})).toEqual(["from", "to"]);
+    expect(health?.parameters).toMatchObject({
+      from: { type: "string", required: true },
+      to: { type: "string", required: true },
+      kinds: { type: "string_list", required: false },
+      each: { type: "string", required: false, values: ["total", "day", "hour", "sample"] },
+    });
     const read = await act("run-1", {
       action: "health.read",
       arguments: { from: "2026-12-09T00:00", to: "2026-12-09T09:30" },
@@ -2619,4 +2730,147 @@ describe("[I-130] every device read goes through to the device and back, and wha
       await h.repository.close();
     },
   );
+});
+
+describe("[I-261222-gmc4] a read the device answers slowly or across a short disconnect still reaches the owner", () => {
+  const PLACE = { done: { place: "车站", accuracyMeters: 30 } };
+  const answered = () => ({ outcome: "succeeded", readBack: false, evidence: PLACE });
+
+  async function phone(waitSeconds = 1, reconnectSeconds = 3) {
+    const h = await harness();
+    h.perceptionConfiguration.current = {
+      ...PERCEPTION_CONFIGURATION_DEFAULTS,
+      actionWaitSeconds: waitSeconds,
+      actionReconnectSeconds: reconnectSeconds,
+    };
+    const client = await pairAndConfirm(h);
+    await supports(h, client, ["location.current", "device_reminder.create"]);
+    await addRun(h, "run-1");
+    return { h, client, ...setup(h) };
+  }
+  const where = { action: "location.current", arguments: {} };
+
+  it("waits for a phone that dropped a moment ago to come back, instead of pushing and giving up", async () => {
+    const { h, client, act } = await phone();
+    h.clock.advance(120_000);
+    h.actions.hub.listen(client.deviceId).close();
+    expect(h.actions.hub.connected(client.deviceId)).toBe(false);
+    const asking = act("run-1", where);
+    await until(async () => (await rows(h)).length === 1);
+    const back = await connectDevice(h, client, answered);
+    expect(await asking).toMatchObject({ done: true, state: "succeeded", evidence: PLACE });
+    expect(h.actions.openRequests).toEqual([]);
+    expect(h.actions.lateReads).toEqual([]);
+    await back.close();
+    await h.repository.close();
+  });
+
+  it("[reverse] a phone gone for longer than a moment is notified at once and described as offline", async () => {
+    const longerThanThisTestMayRun = 60;
+    const { h, client, act } = await phone(1, longerThanThisTestMayRun);
+    h.clock.advance(120_000);
+    expect(await act("run-1", where)).toMatchObject({
+      done: false,
+      state: "queued",
+      note: TOOL_RESULT_DEVICE_ACTION_QUEUED.text,
+    });
+    expect(h.actions.openRequests.map(({ deviceId }) => deviceId)).toEqual([client.deviceId]);
+    await h.repository.close();
+  });
+
+  it("a phone that is online but slow is never described as offline, and its late answer is passed on once", async () => {
+    const { h, client, act } = await phone();
+    const device = await connectDevice(h, client);
+    expect(await act("run-1", where)).toMatchObject({
+      done: false,
+      state: "queued",
+      note: TOOL_RESULT_DEVICE_ACTION_AWAITING_DEVICE.text,
+    });
+    expect(h.actions.openRequests).toEqual([]);
+    await until(() => device.claimed.length === 1);
+    const report = () =>
+      devicePost(h, client, "actions/result", { id: device.claimed[0]?.["id"], ...answered() });
+    expect((await report()).body).toEqual({ state: "succeeded", replayed: false });
+    expect((await report()).body).toEqual({ state: "succeeded", replayed: true });
+    expect(h.actions.lateReads).toMatchObject([
+      { record: { action: "location.current", runId: "run-1" }, evidence: PLACE, reason: null },
+    ]);
+    await device.close();
+    await h.repository.close();
+  });
+
+  it("[reverse] a phone whose connection looks open but never takes the action is notified and described as offline", async () => {
+    const { h, client, act } = await phone();
+    const silent = h.actions.hub.listen(client.deviceId);
+    expect(await act("run-1", where)).toMatchObject({
+      done: false,
+      state: "queued",
+      note: TOOL_RESULT_DEVICE_ACTION_QUEUED.text,
+    });
+    expect(h.actions.openRequests.map(({ deviceId }) => deviceId)).toEqual([client.deviceId]);
+    silent.close();
+    await h.repository.close();
+  });
+
+  it("[reverse] an answer that arrives while it is still awaited, and the late answer of a change, are not passed on", async () => {
+    const { h, client, act } = await phone(5);
+    const device = await connectDevice(h, client, (delivery) =>
+      delivery["action"] === "location.current" ? answered() : undefined,
+    );
+    expect(await act("run-1", where)).toMatchObject({ done: true });
+    h.actions.authorization.current = ownerAllows(false);
+    noWaiting(h);
+    await act("run-1", { action: "device_reminder.create", arguments: { title: "买牛奶" } });
+    await until(() => device.claimed.length === 2);
+    await devicePost(h, client, "actions/result", {
+      id: device.claimed[1]?.["id"],
+      outcome: "succeeded",
+      readBack: true,
+      evidence: { reminderId: "r-1" },
+    });
+    expect(h.actions.lateReads).toEqual([]);
+    await device.close();
+    await h.repository.close();
+  });
+
+  it("asking again joins the read that is still running and waits for its answer", async () => {
+    const { h, client, act } = await phone(0);
+    const device = await connectDevice(h, client);
+    await act("run-1", where);
+    await until(() => device.claimed.length === 1);
+    h.perceptionConfiguration.current = {
+      ...h.perceptionConfiguration.current,
+      actionWaitSeconds: 5,
+    };
+    const again = act("run-1", where);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await devicePost(h, client, "actions/result", { id: device.claimed[0]?.["id"], ...answered() });
+    expect(await again).toMatchObject({ done: true, state: "succeeded", evidence: PLACE });
+    expect(await rows(h)).toHaveLength(1);
+    expect(h.actions.lateReads).toEqual([]);
+    await device.close();
+    await h.repository.close();
+  });
+
+  it("hands a read out again when the phone never got the first hand-out, and never a change", async () => {
+    const { h, client, act } = await phone(0);
+    noWaiting(h);
+    h.actions.authorization.current = ownerAllows(false);
+    await act("run-1", where);
+    await act("run-1", { action: "device_reminder.create", arguments: { title: "买牛奶" } });
+    const claim = async () =>
+      (
+        (await devicePost(h, client, "actions/claim", {})).body["actions"] as Record<
+          string,
+          unknown
+        >[]
+      )
+        .map(({ action, mode }) => `${action}:${mode}`)
+        .sort();
+    expect(await claim()).toEqual(["device_reminder.create:perform", "location.current:perform"]);
+    expect(await claim()).toEqual(["location.current:perform"]);
+    h.clock.advance(601_000);
+    expect(await claim()).not.toContain("location.current:perform");
+    await h.repository.close();
+  });
 });

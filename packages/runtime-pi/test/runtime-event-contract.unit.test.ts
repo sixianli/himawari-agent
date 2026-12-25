@@ -230,23 +230,35 @@ describe("product runtime event and tool contracts", () => {
     expect(f.dispose).toHaveBeenCalledOnce();
   });
   it.each([
-    ["429 rate limited", "PI_MODEL_RATE_LIMITED"],
-    ["401: rejected", "PI_MODEL_AUTH_FAILED"],
-    ["403 forbidden", "PI_MODEL_AUTH_FAILED"],
-    ["500 server", "PI_MODEL_UNAVAILABLE"],
-    ["599 server", "PI_MODEL_UNAVAILABLE"],
-    ["400 request", "PI_MODEL_ERROR"],
-    ["600 invalid", "PI_MODEL_ERROR"],
-    [undefined, "PI_MODEL_ERROR"],
-  ])("classifies provider failure %s without exposing details", async (message, code) => {
-    const f = fixture((emit) =>
-      finish(emit, answer({ stopReason: "error", errorMessage: message })),
-    );
-    expect((await f.run()).filter((event) => event.type === "runtime.failed")).toEqual([
-      { type: "runtime.failed", runId: "run-events", errorCode: code, occurredAt: now },
-    ]);
-    expect(f.final).not.toHaveBeenCalled();
-  });
+    ["429 rate limited", "PI_MODEL_RATE_LIMITED", "PROVIDER_STATUS_429"],
+    ["401: rejected", "PI_MODEL_KEY_REJECTED", "PROVIDER_STATUS_401"],
+    ["402 payment required", "PI_MODEL_QUOTA_EXCEEDED", "PROVIDER_STATUS_402"],
+    ["403 forbidden", "PI_MODEL_REFUSED", "PROVIDER_STATUS_403"],
+    ["404 model not found", "PI_MODEL_GONE", "PROVIDER_STATUS_404"],
+    ["410 gone", "PI_MODEL_GONE", "PROVIDER_STATUS_410"],
+    ["500 server", "PI_MODEL_UNAVAILABLE", "PROVIDER_STATUS_500"],
+    ["599 server", "PI_MODEL_UNAVAILABLE", "PROVIDER_STATUS_599"],
+    ["400 request", "PI_MODEL_ERROR", "PROVIDER_STATUS_400"],
+    ["600 invalid", "PI_MODEL_ERROR", "PROVIDER_STATUS_600"],
+    [undefined, "PI_MODEL_ERROR", undefined],
+  ])(
+    "classifies provider failure %s without exposing details",
+    async (message, code, causeCode) => {
+      const f = fixture((emit) =>
+        finish(emit, answer({ stopReason: "error", errorMessage: message })),
+      );
+      expect((await f.run()).filter((event) => event.type === "runtime.failed")).toEqual([
+        {
+          type: "runtime.failed",
+          runId: "run-events",
+          errorCode: code,
+          ...(causeCode ? { causeCode } : {}),
+          occurredAt: now,
+        },
+      ]);
+      expect(f.final).not.toHaveBeenCalled();
+    },
+  );
   it.each(["length"])("does not report success for incomplete %s output", async (stopReason) => {
     const f = fixture((emit) => finish(emit, answer({ stopReason })));
     expect((await f.run()).at(-1)).toMatchObject({
@@ -438,12 +450,12 @@ describe("product runtime event and tool contracts", () => {
       details: { reasonCode: "revoked", productOutcome: "failed", dispatchState: "not_sent" },
     });
   });
-  it("[COMPACT-4] gives the Pi session a compaction trigger of 150K for a 1M window, using the bound model's provider/id key", async () => {
+  it("[COMPACT-4] gives the Pi session a compaction trigger of 300K for a 1M window, using the bound model's provider/id key", async () => {
     const original = model.contextWindow;
     const originalId = model.id;
     const originalProvider = model.provider;
     model.contextWindow = 1_000_000;
-    model.provider = "vercel-ai-gateway";
+    model.provider = "magpie";
     model.id = "deepseek/deepseek-v4.1-flash";
     let reserve: number | undefined;
     try {
@@ -457,7 +469,7 @@ describe("product runtime event and tool contracts", () => {
       model.provider = originalProvider;
       model.id = originalId;
     }
-    expect(reserve).toBe(850_000);
+    expect(reserve).toBe(700_000);
   });
 
   it("[COMPACT-3] refuses a tool execution between compaction_start and compaction_end, and allows it again afterwards", async () => {
@@ -542,6 +554,23 @@ describe("product runtime event and tool contracts", () => {
       },
     });
   });
+  it.each([
+    ["RUNTIME_CONTINUATION_REQUEST_MISMATCH", "RUNTIME_CONTINUATION_REQUEST_MISMATCH"],
+    ["secret detail the owner typed", "Error"],
+  ])(
+    "records which internal check failed, and never the message itself: %s",
+    async (message, causeCode) => {
+      const f = fixture(() => undefined);
+      f.dependencies.projection.resolveProjection = async () => {
+        throw new Error(message);
+      };
+      expect((await f.run()).at(-1)).toMatchObject({
+        type: "runtime.failed",
+        errorCode: "PI_RUNTIME_ERROR",
+        causeCode,
+      });
+    },
+  );
   it("retains uncertain execution instead of claiming failed side effects never occurred", async () => {
     const f = fixture(async (emit, options) => {
       const tool = options.customTools?.[0];

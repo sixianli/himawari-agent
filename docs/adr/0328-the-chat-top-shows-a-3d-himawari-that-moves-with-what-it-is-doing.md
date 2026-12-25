@@ -7,7 +7,7 @@ superseded_by: ""
 amends: "docs/adr/0314-app-icon-and-apple-mark-use-105-seeds-in-one-gold.md"
 date: "2026-12-11"
 covers: "clients/apple/Sources/HimawariDesign/Avatar/**, clients/apple/Sources/HimawariDesign/GlassMark.swift, clients/apple/Sources/HimawariChat/ChatPuck.swift"
-verified_at: "5ac85cb23"
+verified_at: 5ac1c5c5c1182c3b6183e9fd261b0fdd12b566d4
 ---
 
 # ADR 0328：聊天顶部的小圆里换成会随状态动的 3D Himawari
@@ -35,7 +35,7 @@ verified_at: "5ac85cb23"
 
 1. **聊天顶部 67 点的毛玻璃小圆里放实时渲染的 3D 向日葵形象**（`GlassAvatar`），奶油色釉面圆脸、两圈金色釉面花瓣、立体眼珠，脸上的嘴、腮红、眉毛和弯眼睛画成贴图，五官动到看得出差别（每项按 1/24 取整）才重画，画过的脸缓存起来复用。几何、材质、灯光、口型和动作照原型的引擎（`/mnt/project-files/chat-redesign/avatar-3d-engine.js`）一一移过来。小圆的大小（默认 87 点）和花瓣、花盘、眼睛、鼻子、眉毛和嘴的样子后来按 [ADR 0347](0347-the-chat-top-himawari-becomes-a-truer-sunflower-that-shows-its-state-with-light.md#decision) 改。
 2. **十种状态**：空闲、在听你（正在打字）、在准备、在想、在办事、在写回答、等你同意、做完了、出错了、连不上。状态由聊天页按最新一轮的过程行、连接状态、输入框和待同意数算出（`AvatarMood.chat`）。“做完了”和“出错了”只在刚发生时演 4 秒和 6 秒，之后回到空闲。
-3. **一直在动但不吵**：空闲时会眨眼、四处看、偶尔笑一下或哼一声；写回答时嘴按随机口型一直开合。各状态的小符号改成白色、会动、贴合状态意思的小图标，“做完了”不再放星星、改放阳光，身后再加光和花粉（[ADR 0347](0347-the-chat-top-himawari-becomes-a-truer-sunflower-that-shows-its-state-with-light.md#decision)），动作也按 0347 改成不回弹；任何状态都不变灰。
+3. **一直在动但不吵**：空闲时会眨眼、四处看、偶尔笑一下或哼一声；写回答时嘴按随机口型一直开合。各状态的小符号改成白色、会动、贴合状态意思的小图标，“做完了”不再放星星、改放阳光，身后再加光和花粉（[ADR 0347](0347-the-chat-top-himawari-becomes-a-truer-sunflower-that-shows-its-state-with-light.md#decision)），“在办事”没有图标，是一只小蜜蜂叼东西回来（[同一份 ADR](0347-the-chat-top-himawari-becomes-a-truer-sunflower-that-shows-its-state-with-light.md#working-is-a-bee)），动作也按 0347 改成不回弹；任何状态都不变灰。
 4. **省电**：小圆不在屏幕上就停（`SCNView` 不在窗口里时不播放）；系统开了“减弱动态效果”时停在该状态的静止样子。
 5. **用 SceneKit 渲染**。原型用 three.js 的物理材质（带清漆层的釉面、柔和阴影、环境反射），SceneKit 的 `physicallyBased` 材质有同样的清漆层（`clearCoat`）、软阴影和环境光，透明背景能直接叠在系统毛玻璃上。
 

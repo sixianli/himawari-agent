@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -13,10 +13,28 @@ const realSiteTests = [
     file: "test/integration/browser-vault.test.ts",
     project: "qualification-browser-vault-real-sites",
   },
+  {
+    file: "test/integration/web-fetch-real-sites.test.ts",
+    project: "qualification-web-fetch-real-sites",
+  },
 ];
 const read = (relative) => readFileSync(path.join(repositoryRoot, relative), "utf8");
 const workflow = parse(read(".github/workflows/real-sites.yml"));
 const policy = JSON.parse(read("ci/policy.json"));
+
+const sourceOf = (imported) =>
+  existsSync(path.join(repositoryRoot, imported)) ? imported : imported.replace(/\.js$/u, ".ts");
+const usedDirectly = (file) => {
+  const source = read(file);
+  const imports = [...source.matchAll(/from "(\.[^"]+)"/gu)].map(([, target]) =>
+    sourceOf(path.posix.join(path.posix.dirname(file), target)),
+  );
+  const named = [...source.matchAll(/"((?:apps|packages|test|scripts)\/[^"]+\.[a-z]+)"/gu)].map(
+    ([, target]) => target,
+  );
+  return [...imports, ...named];
+};
+const harness = "test/fixtures/browser-tool-harness.ts";
 
 describe("访问真实外网的浏览器工具测试", () => {
   it("不进 PR 的合并门槛：从 integration 排除，单独登记成自己的项目", () => {
@@ -31,11 +49,33 @@ describe("访问真实外网的浏览器工具测试", () => {
     }
   });
 
-  it("main 每次推送都跑，PR 上不跑，可以手动触发", () => {
-    expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
+  it("main 每次推送都跑，可以手动触发", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(["pull_request", "push", "workflow_dispatch"]);
     expect(workflow.on.push.branches).toEqual(["main"]);
     expect(workflow.on.push.paths).toBeUndefined();
     expect(workflow.permissions).toEqual({ contents: "read" });
+  });
+
+  it("PR 改到这些测试、它们的夹具，或者夹具直接用到的产品文件时，合并前就在 PR 上跑一遍；草稿不跑", () => {
+    const { types, paths } = workflow.on.pull_request;
+    expect(types).toEqual(["opened", "synchronize", "reopened", "ready_for_review"]);
+    expect(workflow.jobs.run.if).toMatch(
+      /^\$\{\{ github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.draft != true \}\}$/u,
+    );
+    const files = realSiteTests.map(({ file }) => file);
+    const used = [...files, harness].flatMap((file) => [file, ...usedDirectly(file)]);
+    expect(used).toContain("apps/agent-service/src/production-browser-tools.ts");
+    expect(used).toContain("packages/runtime-sandbox/computer-image/himawari-browser.mjs");
+    expect(paths).toEqual(
+      [...new Set([".github/workflows/real-sites.yml", ...used])].sort((a, b) => (a < b ? -1 : 1)),
+    );
+    for (const file of paths) expect(existsSync(path.join(repositoryRoot, file)), file).toBe(true);
+  });
+
+  it("PR 上的一轮不顶掉 main 上的，也不顶掉别的 PR 的", () => {
+    expect(workflow.concurrency.group).toMatch(
+      /^real-sites-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}-/u,
+    );
   });
 
   it("在免费的标准 Linux 机器上先准备沙箱和浏览器，再不重试地跑这个项目", () => {

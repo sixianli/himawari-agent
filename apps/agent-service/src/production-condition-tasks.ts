@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import type {
-  ActionUndoResult,
+  ActionUndoPlan,
   ClockPort,
   ConditionTaskRecord,
   ConditionTaskRepeat,
   OwnerRuleScope,
   PayloadProtectorPort,
   PayloadStorePort,
+  RunEndingWait,
   RuntimeCustomToolDescriptor,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
@@ -264,55 +265,121 @@ export class ProductionConditionTasks {
     return views;
   }
 
-  async undoCreate(runId: string, toolCallId: string): Promise<ActionUndoResult> {
-    const task = await this.#read(`c-${digest([runId, toolCallId]).slice(0, 10)}`);
-    if (!task || task.status !== "waiting") return "gone";
-    return (await this.#end(task, "stopped")) ? "undone" : "changed";
+  async waitingFor(threadId: string): Promise<readonly RunEndingWait[]> {
+    return (await this.#waiting())
+      .filter((task) => task.threadId === threadId)
+      .map(({ title }) => ({ kind: "condition", title }));
   }
 
-  async undoUpdate(
+  async planUndoCreate(runId: string, toolCallId: string): Promise<ActionUndoPlan> {
+    const task = await this.#read(`c-${digest([runId, toolCallId]).slice(0, 10)}`);
+    if (!task || task.status !== "waiting") return "gone";
+    return {
+      apply: async () => ((await this.#end(task, "stopped")) ? "undone" : "changed"),
+    };
+  }
+
+  async planUndoUpdate(
     runId: string,
     toolCallId: string,
     settledAt: string,
-  ): Promise<ActionUndoResult> {
+  ): Promise<ActionUndoPlan> {
     const saved = await this.#text(`condition-before:${digest([runId, toolCallId])}`);
     if (saved === undefined) return "gone";
     const before = JSON.parse(saved) as ConditionBefore;
     const task = await this.#read(before.task);
     if (!task || task.status !== "waiting") return "gone";
     if (task.updatedAt > settledAt) return "changed";
-    const restored = await this.#deps.store.changeCondition({
-      ...this.#deps.scope,
-      id: task.id,
-      revision: task.revision,
-      title: before.title,
-      conditionRef: before.conditionRef,
-      actionRef: before.actionRef,
-      expiresAt: before.expiresAt,
-      now: this.#deps.clock.now(),
-    });
-    return restored ? "undone" : "changed";
+    return {
+      apply: async () => {
+        const restored = await this.#deps.store.changeCondition({
+          ...this.#deps.scope,
+          id: task.id,
+          revision: task.revision,
+          title: before.title,
+          conditionRef: before.conditionRef,
+          actionRef: before.actionRef,
+          expiresAt: before.expiresAt,
+          now: this.#deps.clock.now(),
+        });
+        return restored ? "undone" : "changed";
+      },
+    };
   }
 
-  async undoCancel(id: string, settledAt: string): Promise<ActionUndoResult> {
+  async planUndoCancel(id: string, settledAt: string): Promise<ActionUndoPlan> {
     const task = await this.#read(id);
     if (task?.status === "waiting") return "changed";
     if (!task || task.status !== "stopped") return "gone";
     if (task.updatedAt > settledAt) return "changed";
-    const now = this.#deps.clock.now();
-    if (task.expiresAt !== null && Date.parse(task.expiresAt) <= Date.parse(now)) return "gone";
-    if (task.timerId && (await this.#deps.restoreTimer(task.timerId))?.status !== "active")
+    if (task.expiresAt !== null && Date.parse(task.expiresAt) <= Date.parse(this.#deps.clock.now()))
       return "gone";
-    const restored = await this.#deps.store.changeCondition({
-      ...this.#deps.scope,
-      id: task.id,
-      revision: task.revision,
-      status: "waiting",
-      now,
-    });
-    if (restored) return "undone";
-    if (task.timerId) await this.#deps.cancelTimer(task.timerId);
-    return "changed";
+    return {
+      apply: async () => {
+        if (task.timerId && (await this.#deps.restoreTimer(task.timerId))?.status !== "active")
+          return "gone";
+        const restored = await this.#deps.store.changeCondition({
+          ...this.#deps.scope,
+          id: task.id,
+          revision: task.revision,
+          status: "waiting",
+          now: this.#deps.clock.now(),
+        });
+        if (restored) return "undone";
+        if (task.timerId) await this.#deps.cancelTimer(task.timerId);
+        return "changed";
+      },
+    };
+  }
+
+  async describeAction(input: {
+    readonly action: "create" | "update" | "cancel";
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly task?: string;
+  }): Promise<
+    | {
+        readonly id: string;
+        readonly title: string;
+        readonly condition: string;
+        readonly action: string;
+        readonly expiresAt: string | null;
+        readonly before: string | null;
+        readonly live: boolean;
+      }
+    | undefined
+  > {
+    let id = input.task;
+    let saved: ConditionBefore | undefined;
+    if (input.action === "create") id = `c-${digest([input.runId, input.toolCallId]).slice(0, 10)}`;
+    if (input.action === "update") {
+      const text = await this.#text(`condition-before:${digest([input.runId, input.toolCallId])}`);
+      if (text === undefined) return undefined;
+      saved = JSON.parse(text) as ConditionBefore;
+      id = saved.task;
+    }
+    if (id === undefined || !ID_PATTERN.test(id)) return undefined;
+    const task = await this.#read(id);
+    if (!task) return undefined;
+    const condition = (await this.#text(task.conditionRef)) ?? "";
+    const action = (await this.#text(task.actionRef)) ?? "";
+    let before: string | null = null;
+    if (saved) {
+      const previousCondition = (await this.#text(saved.conditionRef)) ?? "";
+      const previousAction = (await this.#text(saved.actionRef)) ?? "";
+      if (previousCondition !== condition) before = previousCondition;
+      else if (previousAction !== action) before = previousAction;
+      else if (saved.title !== task.title) before = saved.title;
+    }
+    return {
+      id,
+      title: task.title,
+      condition,
+      action,
+      expiresAt: task.expiresAt,
+      before: before && before.length > 0 ? before : null,
+      live: task.status === "waiting",
+    };
   }
 
   async stopByOwner(id: string): Promise<ConditionTaskRecord | undefined> {

@@ -31,6 +31,7 @@ import {
 import { isModelVisible } from "./model-visibility.js";
 import { actionIntentFingerprint } from "./permission-service.js";
 import { assertPolicyFactCodes, POLICY_FACT_CODES } from "./policy-fact-registry.js";
+import { RESULTS_NOT_TOLD } from "./run-account.js";
 
 const RISK_RANK: Readonly<Record<ActionRiskLevel, number>> = Object.freeze({
   LOW: 0,
@@ -310,9 +311,11 @@ export class ActionPolicyService {
     source: GovernedActionIntent,
     options: {
       readonly uiAvailable: boolean;
+      readonly mayAsk?: boolean;
       readonly approvalExpiresAt: string;
       readonly display?: () => Promise<ApprovalDisplayInput>;
       readonly askedBecause?: ApprovalAskedBecause;
+      readonly tellFirst?: () => boolean;
       readonly signal?: AbortSignal;
     },
   ): Promise<PermissionDecision> {
@@ -331,9 +334,11 @@ export class ActionPolicyService {
     source: GovernedActionIntent,
     options: {
       readonly uiAvailable: boolean;
+      readonly mayAsk?: boolean;
       readonly approvalExpiresAt: string;
       readonly display?: () => Promise<ApprovalDisplayInput>;
       readonly askedBecause?: ApprovalAskedBecause;
+      readonly tellFirst?: () => boolean;
       builtDisplay?: ApprovalDisplay;
       readonly signal?: AbortSignal;
     },
@@ -455,6 +460,8 @@ export class ActionPolicyService {
         });
       }
 
+      if (options.mayAsk === false)
+        return this.finish(intent, "DENY", "approval_not_asked", now, true);
       if (options.approvalExpiresAt <= now || options.approvalExpiresAt > intent.expiresAt) {
         return this.finish(intent, "DENY", "approval_expiry_invalid", now, true);
       }
@@ -523,6 +530,7 @@ export class ActionPolicyService {
         return this.evaluateCurrent(intent, options, false);
       }
       options.signal?.throwIfAborted();
+      if (options.tellFirst?.()) return this.finish(intent, "DENY", RESULTS_NOT_TOLD, now, true);
       if (!options.builtDisplay) {
         options.builtDisplay = await this.approvalDisplay(options.display, options.askedBecause);
         options.signal?.throwIfAborted();
@@ -586,16 +594,35 @@ export class ActionPolicyService {
       bodyPreview: input.bodyPreview,
       origin: input.origin,
       askedBecause: Object.freeze(askedBecause ?? { kind: "no_rule_allows" as const }),
+      ...(input.card
+        ? {
+            card: Object.freeze({
+              rows: Object.freeze(
+                input.card.rows.map(({ label, value }) => Object.freeze({ label, value })),
+              ),
+              warnings: Object.freeze([...input.card.warnings]),
+              fields: Object.freeze(
+                input.card.fields.map(({ label, value }) => Object.freeze({ label, value })),
+              ),
+              confirm: input.card.confirm,
+              decline: input.card.decline,
+            }),
+          }
+        : {}),
       ...(input.handOver
         ? {
             handOver: Object.freeze({
               browser: input.handOver.browser,
+              url: input.handOver.url,
+              ...(input.handOver.clears ? { clears: input.handOver.clears } : {}),
               ...(input.handOver.spot ? { spot: input.handOver.spot } : {}),
               ...(input.handOver.signIn
                 ? {
                     signIn: Object.freeze({
                       host: input.handOver.signIn.host,
-                      fields: Object.freeze([...input.handOver.signIn.fields]),
+                      fields: Object.freeze(
+                        input.handOver.signIn.fields.map((field) => Object.freeze({ ...field })),
+                      ),
                     }),
                   }
                 : {}),

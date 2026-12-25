@@ -14,16 +14,18 @@ public struct BrowserLiveOpening: Identifiable, Equatable, Sendable {
     public let browser: BrowserProfile
     public let takeOver: Bool
     public let spot: String?
+    public let card: String?
     public let waitsForBrowser: Bool
 
     public var id: String { "\(threadId)#\(browser.rawValue)" }
 
-    public init(threadId: String, runId: String?, browser: BrowserProfile, takeOver: Bool, spot: String? = nil, waitsForBrowser: Bool = false) {
+    public init(threadId: String, runId: String?, browser: BrowserProfile, takeOver: Bool, spot: String? = nil, card: String? = nil, waitsForBrowser: Bool = false) {
         self.threadId = threadId
         self.runId = runId
         self.browser = browser
         self.takeOver = takeOver
         self.spot = spot
+        self.card = card
         self.waitsForBrowser = waitsForBrowser
     }
 }
@@ -66,10 +68,13 @@ public struct BrowserLiveBox: Sendable, Equatable {
 public enum BrowserLiveEvent: Sendable, Equatable {
     case ready(mode: BrowserLiveMode, url: String?)
     case frame(BrowserLiveFrame)
+    case sight(BrowserSight)
     case spot(BrowserLiveBox)
     case focus(editable: Bool, box: BrowserLiveBox?)
     case control(mode: BrowserLiveMode, secondsLeft: Int?, reason: String?)
     case controlEnding(secondsLeft: Int)
+    case ask(BrowserLiveAsk)
+    case asked(id: String, failed: Bool)
     case refused(reason: String)
     case ended(reason: String)
 
@@ -86,6 +91,8 @@ public enum BrowserLiveEvent: Sendable, Equatable {
                   let width = object["width"] as? Int, let height = object["height"] as? Int, width > 0, height > 0
             else { return nil }
             return .frame(BrowserLiveFrame(image: image, width: width, height: height, url: object["url"] as? String ?? ""))
+        case "state":
+            return BrowserSight.decode(object["state"]).map(BrowserLiveEvent.sight)
         case "control":
             guard let mode = (object["mode"] as? String).flatMap(BrowserLiveMode.init(rawValue:)) else { return nil }
             return .control(mode: mode, secondsLeft: object["secondsLeft"] as? Int, reason: object["reason"] as? String)
@@ -98,6 +105,11 @@ public enum BrowserLiveEvent: Sendable, Equatable {
         case "notice":
             guard object["reason"] as? String == "control_ending", let seconds = object["secondsLeft"] as? Int else { return nil }
             return .controlEnding(secondsLeft: seconds)
+        case "ask":
+            return BrowserLiveAsk.decode(object).map(BrowserLiveEvent.ask)
+        case "asked":
+            guard let id = object["id"] as? String else { return nil }
+            return .asked(id: id, failed: object["failed"] as? Bool ?? false)
         case "refused":
             return .refused(reason: object["reason"] as? String ?? "")
         case "end":
@@ -138,6 +150,24 @@ public struct BrowserLiveSize: Sendable, Equatable {
     }
 }
 
+public struct OwnerScreen: Codable, Sendable, Equatable {
+    public let width: Int
+    public let height: Int
+    public let scale: Double
+    public let mobile: Bool
+
+    public init(width: Double, height: Double, scale: Double, mobile: Bool) {
+        self.width = Self.side(width)
+        self.height = Self.side(height)
+        self.scale = min(max(scale, 1), 5)
+        self.mobile = mobile
+    }
+
+    private static func side(_ points: Double) -> Int {
+        Int(min(max(points, 200), 4096).rounded(.down))
+    }
+}
+
 public enum BrowserLivePress: String, Sendable, Equatable {
     case down
     case move
@@ -146,7 +176,9 @@ public enum BrowserLivePress: String, Sendable, Equatable {
 
 public enum BrowserLiveCommand: Sendable, Equatable {
     case ack
+    case openAgain
     case control(BrowserLiveMode)
+    case shape(OwnerScreen, desk: Bool)
     case takeOver(spot: String)
     case tap(x: Double, y: Double)
     case press(BrowserLivePress, x: Double, y: Double)
@@ -154,6 +186,8 @@ public enum BrowserLiveCommand: Sendable, Equatable {
     case text(String)
     case key(BrowserLiveKey)
     case frame(BrowserLiveSize)
+    case answer(id: String, value: String?)
+    case file(id: String, index: Int, name: String, offset: Int, data: Data)
 
     public static let textLimit = 4096
 
@@ -162,10 +196,14 @@ public enum BrowserLiveCommand: Sendable, Equatable {
         switch self {
         case .ack:
             object = ["type": "ack"]
+        case .openAgain:
+            object = ["type": "again"]
         case let .control(mode):
-            object = ["type": "control", "mode": mode.rawValue]
+            object = mode == .takeover ? ["type": "control", "mode": mode.rawValue, "asks": true] : ["type": "control", "mode": mode.rawValue]
+        case let .shape(screen, desk):
+            object = ["type": "shape", "desk": desk, "screen": ["width": screen.width, "height": screen.height, "scale": screen.scale, "mobile": screen.mobile]]
         case let .takeOver(spot):
-            object = ["type": "control", "mode": BrowserLiveMode.takeover.rawValue, "spot": spot]
+            object = ["type": "control", "mode": BrowserLiveMode.takeover.rawValue, "spot": spot, "asks": true]
         case let .tap(x, y):
             object = ["type": "tap", "x": Self.share(x), "y": Self.share(y)]
         case let .press(phase, x, y):
@@ -178,6 +216,10 @@ public enum BrowserLiveCommand: Sendable, Equatable {
             object = ["type": "key", "key": key.rawValue]
         case let .frame(size):
             object = ["type": "frame", "maxWidth": size.maxWidth, "maxHeight": size.maxHeight, "quality": size.quality]
+        case let .answer(id, value):
+            object = ["type": "answer", "id": id, "value": value ?? NSNull()]
+        case let .file(id, index, name, offset, data):
+            object = ["type": "file", "id": id, "file": index, "name": name, "offset": offset, "data": data.base64EncodedString()]
         }
         return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
@@ -245,17 +287,18 @@ public final class WebSocketBrowserLiveChannel: BrowserLiveChannel, @unchecked S
 }
 
 extension DeviceAPI {
-    public func browserLive(threadId: String, browser: BrowserProfile, size: BrowserLiveSize) async throws -> BrowserLiveChannel {
-        let request = try await http.signedRequest(DeviceRequest(
-            method: "GET",
-            path: "threads/\(threadId)/browser/live",
-            query: [
-                URLQueryItem(name: "browser", value: browser.rawValue),
-                URLQueryItem(name: "maxHeight", value: String(size.maxHeight)),
-                URLQueryItem(name: "maxWidth", value: String(size.maxWidth)),
-                URLQueryItem(name: "quality", value: String(size.quality)),
-            ]
-        ))
-        return WebSocketBrowserLiveChannel(request: request)
+    public func browserLive(_ opening: BrowserLiveOpening, size: BrowserLiveSize) async throws -> BrowserLiveChannel {
+        WebSocketBrowserLiveChannel(request: try await http.signedRequest(Self.browserLiveRequest(opening, size: size)))
+    }
+
+    static func browserLiveRequest(_ opening: BrowserLiveOpening, size: BrowserLiveSize) -> DeviceRequest {
+        let query = [
+            URLQueryItem(name: "browser", value: opening.browser.rawValue),
+            opening.card.map { URLQueryItem(name: "card", value: $0) },
+            URLQueryItem(name: "maxHeight", value: String(size.maxHeight)),
+            URLQueryItem(name: "maxWidth", value: String(size.maxWidth)),
+            URLQueryItem(name: "quality", value: String(size.quality)),
+        ]
+        return DeviceRequest(method: "GET", path: "threads/\(opening.threadId)/browser/live", query: query.compactMap { $0 })
     }
 }

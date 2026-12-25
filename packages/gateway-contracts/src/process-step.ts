@@ -7,7 +7,12 @@ type Shape = "file" | "host" | "plain";
 interface ProcessStepEntry {
   readonly icon: string;
   readonly text: Words;
-  readonly about?: { readonly field: string; readonly shape: Shape; readonly text: Words };
+  readonly about?: {
+    readonly field: string;
+    readonly shape: Shape;
+    readonly text: Words;
+    readonly onOwnerMac?: Words;
+  };
   readonly writesWholeFile?: true;
   readonly actions?: Readonly<Record<string, Omit<ProcessStepEntry, "icon" | "actions">>>;
 }
@@ -79,6 +84,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
       text: { "zh-CN": "打开 {}", en: "Opening {}", ja: "{} を開く" },
     },
   ),
+  web_send: entry("world", {
+    "zh-CN": "把内容发给网站",
+    en: "Sending content to a website",
+    ja: "サイトに内容を送る",
+  }),
   browser: {
     ...entry(
       "world",
@@ -87,9 +97,28 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
         field: "url",
         shape: "host",
         text: { "zh-CN": "用浏览器打开 {}", en: "Browsing {}", ja: "ブラウザで {} を開く" },
+        onOwnerMac: {
+          "zh-CN": "在你 Mac 上打开 {}",
+          en: "Opening {} on your Mac",
+          ja: "あなたの Mac で {} を開く",
+        },
       },
     ),
     actions: {
+      fill: {
+        text: {
+          "zh-CN": "填网页上的表",
+          en: "Filling in a form",
+          ja: "フォームに入力",
+        },
+      },
+      submit: {
+        text: {
+          "zh-CN": "请你看过再提交",
+          en: "Asking you before submitting",
+          ja: "送信前に確認をお願い",
+        },
+      },
       hand_over: {
         text: {
           "zh-CN": "请你接手浏览器",
@@ -174,6 +203,25 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "发邮件", en: "Sending email", ja: "メール送信" },
     plain("subject", { "zh-CN": "发邮件：{}", en: "Sending email: {}", ja: "メール送信：{}" }),
   ),
+  phone_call_place: entry(
+    "phone",
+    { "zh-CN": "准备打电话", en: "Preparing a phone call", ja: "電話の準備" },
+    plain("shop", {
+      "zh-CN": "准备打电话给{}",
+      en: "Preparing to call {}",
+      ja: "{}への電話を準備",
+    }),
+  ),
+  phone_call_stop: entry("phone", {
+    "zh-CN": "停下电话",
+    en: "Stopping a phone call",
+    ja: "電話を止める",
+  }),
+  user_tell: entry("message-2", {
+    "zh-CN": "先告诉你已有的结果",
+    en: "Telling you the results so far",
+    ja: "ここまでの結果を先に伝える",
+  }),
   user_notify: entry("message-2", {
     "zh-CN": "给你发消息",
     en: "Messaging you",
@@ -189,6 +237,75 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Recording your answer to a proposal",
     ja: "提案への返事を記録",
   }),
+  online_computer: {
+    ...entry(
+      "world",
+      {
+        "zh-CN": "用能上网的电脑",
+        en: "Using an online computer",
+        ja: "ネットにつながるパソコンを使用",
+      },
+      plain("title", {
+        "zh-CN": "开一台能上网的电脑「{}」",
+        en: "Opening an online computer: “{}”",
+        ja: "ネットにつながるパソコンを開く「{}」",
+      }),
+    ),
+    actions: {
+      change: {
+        text: {
+          "zh-CN": "给能上网的电脑补一句话",
+          en: "Adding a note for the online computer",
+          ja: "ネットにつながるパソコンに追加で伝える",
+        },
+      },
+    },
+  },
+  project_manage: {
+    ...entry(
+      "terminal-2",
+      { "zh-CN": "改项目", en: "Updating a project", ja: "プロジェクトを変更" },
+      plain("project", {
+        "zh-CN": "改项目「{}」",
+        en: "Updating project “{}”",
+        ja: "プロジェクト「{}」を変更",
+      }),
+    ),
+    actions: {
+      start: {
+        text: { "zh-CN": "写开工单", en: "Writing the work order", ja: "作業依頼書を作成" },
+        about: plain("title", {
+          "zh-CN": "写开工单「{}」",
+          en: "Writing the work order “{}”",
+          ja: "作業依頼書「{}」を作成",
+        }),
+      },
+      restore: {
+        text: { "zh-CN": "退回旧版本", en: "Restoring a version", ja: "前の版に戻す" },
+        about: plain("project", {
+          "zh-CN": "把「{}」退回旧版本",
+          en: "Restoring a version of “{}”",
+          ja: "「{}」を前の版に戻す",
+        }),
+      },
+      budget: {
+        text: { "zh-CN": "给项目加钱", en: "Raising a project budget", ja: "予算を増やす" },
+        about: plain("project", {
+          "zh-CN": "给「{}」加钱",
+          en: "Raising the budget of “{}”",
+          ja: "「{}」の予算を増やす",
+        }),
+      },
+      view: {
+        text: { "zh-CN": "查看项目", en: "Checking a project", ja: "プロジェクトを確認" },
+        about: plain("project", {
+          "zh-CN": "查看项目「{}」",
+          en: "Checking project “{}”",
+          ja: "プロジェクト「{}」を確認",
+        }),
+      },
+    },
+  },
   subthread_open: entry(
     "affiliate",
     { "zh-CN": "派出子任务", en: "Starting a subtask", ja: "サブタスクを開始" },
@@ -202,6 +319,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     "zh-CN": "给子任务补充要求",
     en: "Updating a subtask",
     ja: "サブタスクに追加指示",
+  }),
+  background_job_tell: entry("affiliate", {
+    "zh-CN": "把你的话带给还在办的那件事",
+    en: "Passing your words to the job in progress",
+    ja: "進行中の作業にあなたの言葉を伝えています",
   }),
   subthread_stop: entry("affiliate", {
     "zh-CN": "停下子任务",
@@ -251,6 +373,16 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     "zh-CN": "记下一件本该早说的事",
     en: "Noting something she should have said sooner",
     ja: "早く言うべきだったことを記録",
+  }),
+  owed_record: entry("list-check", {
+    "zh-CN": "记下一件欠着的事",
+    en: "Noting something it still owes you",
+    ja: "できなかったことを記録",
+  }),
+  owed_update: entry("list-check", {
+    "zh-CN": "更新欠着的事",
+    en: "Updating something it still owes you",
+    ja: "できなかったことを更新",
   }),
   scheduled_task_create: entry("calendar", {
     "zh-CN": "定一个跟进任务",
@@ -367,6 +499,55 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "读技能", en: "Reading a skill", ja: "スキルを読む" },
     plain("name", { "zh-CN": "读技能「{}」", en: "Reading skill “{}”", ja: "スキル「{}」を読む" }),
   ),
+  skill_write: {
+    ...entry(
+      "bulb",
+      { "zh-CN": "存技能", en: "Saving a skill", ja: "スキルを保存" },
+      plain("title", {
+        "zh-CN": "存技能「{}」",
+        en: "Saving skill “{}”",
+        ja: "スキル「{}」を保存",
+      }),
+    ),
+    actions: {
+      change: {
+        text: { "zh-CN": "改技能", en: "Changing a skill", ja: "スキルを変更" },
+        about: plain("name", {
+          "zh-CN": "改技能「{}」",
+          en: "Changing skill “{}”",
+          ja: "スキル「{}」を変更",
+        }),
+      },
+      disable: {
+        text: { "zh-CN": "停用技能", en: "Turning a skill off", ja: "スキルを無効化" },
+        about: plain("name", {
+          "zh-CN": "停用技能「{}」",
+          en: "Turning off skill “{}”",
+          ja: "スキル「{}」を無効化",
+        }),
+      },
+      enable: {
+        text: { "zh-CN": "启用技能", en: "Turning a skill on", ja: "スキルを有効化" },
+        about: plain("name", {
+          "zh-CN": "启用技能「{}」",
+          en: "Turning on skill “{}”",
+          ja: "スキル「{}」を有効化",
+        }),
+      },
+      restore: {
+        text: {
+          "zh-CN": "换回技能的旧版本",
+          en: "Restoring a skill version",
+          ja: "スキルの版を戻す",
+        },
+        about: plain("name", {
+          "zh-CN": "技能「{}」换回旧版本",
+          en: "Restoring skill “{}”",
+          ja: "スキル「{}」の版を戻す",
+        }),
+      },
+    },
+  },
   workspace_file_apply: entry("file-pencil", {
     "zh-CN": "把改动收进你的文件",
     en: "Applying a change to your file",
@@ -385,7 +566,7 @@ export const PROCESS_STEP_ICONS_USED: readonly string[] = Object.freeze([
   ...new Set(Object.values(PROCESS_STEPS).map(({ icon }) => icon)),
 ]);
 
-function stepLocale(locale: string): ProcessStepLocale {
+export function processStepLocale(locale: string): ProcessStepLocale {
   return (PROCESS_STEP_LOCALES as readonly string[]).includes(locale)
     ? (locale as ProcessStepLocale)
     : "zh-CN";
@@ -425,10 +606,16 @@ const PREVIOUS_TOOL_NAMES: Readonly<Record<string, string>> = {
   tool_result_recall: "tool_result_get",
 };
 
+export function currentToolName(toolName: string): string {
+  return Object.hasOwn(PREVIOUS_TOOL_NAMES, toolName)
+    ? (PREVIOUS_TOOL_NAMES[toolName] ?? toolName)
+    : toolName;
+}
+
 function entryFor(toolName: string): ProcessStepEntry | undefined {
   if (Object.hasOwn(PROCESS_STEPS, toolName)) return PROCESS_STEPS[toolName];
-  if (Object.hasOwn(PREVIOUS_TOOL_NAMES, toolName))
-    return PROCESS_STEPS[PREVIOUS_TOOL_NAMES[toolName] ?? ""];
+  const current = currentToolName(toolName);
+  if (current !== toolName) return PROCESS_STEPS[current];
   const prefix = PROCESS_STEP_TOOL_PREFIXES.find(
     (candidate) => toolName.startsWith(candidate) && toolName !== candidate,
   );
@@ -456,22 +643,48 @@ export function processStepWritesWholeFile(toolName: string): boolean {
   return entryFor(toolName)?.writesWholeFile === true;
 }
 
+function stepFor(
+  toolName: string,
+  input: Readonly<Record<string, unknown>>,
+): ProcessStepEntry | undefined {
+  const tool = entryFor(toolName);
+  const action = input["action"];
+  return tool?.actions && typeof action === "string" && Object.hasOwn(tool.actions, action)
+    ? { ...tool, ...tool.actions[action] }
+    : tool;
+}
+
 export function processStep(
   toolName: string,
   locale: string,
   input: Readonly<Record<string, unknown>> = {},
 ): { readonly text: string; readonly icon: string } | undefined {
-  const tool = entryFor(toolName);
-  if (!tool) return undefined;
-  const action = input["action"];
-  const step =
-    typeof action === "string" && tool.actions && Object.hasOwn(tool.actions, action)
-      ? { ...tool, ...tool.actions[action] }
-      : tool;
-  const words = stepLocale(locale);
+  const step = stepFor(toolName, input);
+  if (!step) return undefined;
+  const words = processStepLocale(locale);
   const named = step.about ? mention(input[step.about.field], step.about.shape) : "";
   return {
     text: step.about && named ? step.about.text[words].replace("{}", named) : step.text[words],
     icon: step.icon,
   };
+}
+
+export function processStepOnOwnerMac(
+  toolName: string,
+  locale: string,
+  input: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const about = stepFor(toolName, input)?.about;
+  const named = about?.onOwnerMac ? mention(input[about.field], about.shape) : "";
+  return named ? about?.onOwnerMac?.[processStepLocale(locale)].replace("{}", named) : undefined;
+}
+
+const ON_OWNER_MAC: Words = {
+  "zh-CN": "{} · 在你 Mac 上",
+  en: "{} · on your Mac",
+  ja: "{} · あなたの Mac で",
+};
+
+export function stepTextOnOwnerMac(text: string, locale: string): string {
+  return ON_OWNER_MAC[processStepLocale(locale)].replace("{}", () => text);
 }

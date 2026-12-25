@@ -34,12 +34,12 @@ public struct LocationPermission: DevicePermission {
 }
 
 @MainActor
-final class OneShotLocator: NSObject, @preconcurrency CLLocationManagerDelegate {
+final class CurrentLocator: NSObject, @preconcurrency CLLocationManagerDelegate {
     static let preciseKey = "CurrentLocation"
-    static let limit: Duration = .seconds(20)
 
     private let manager = CLLocationManager()
-    private var waiter: CheckedContinuation<CLLocation?, Never>?
+    private let geocoder = CLGeocoder()
+    private var updates: AsyncStream<LocationReading>.Continuation?
 
     override init() {
         super.init()
@@ -49,32 +49,48 @@ final class OneShotLocator: NSObject, @preconcurrency CLLocationManagerDelegate 
 
     var precise: Bool { manager.accuracyAuthorization == .fullAccuracy }
 
-    func locate() async -> CLLocation? {
+    func locate(_ patience: LocationPatience = .standard) async -> LocationReading? {
         if !precise, UIApplication.shared.applicationState == .active {
             _ = try? await manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: Self.preciseKey)
         }
+        let (readings, updates) = AsyncStream.makeStream(of: LocationReading.self)
+        self.updates = updates
+        if let known = manager.location { updates.yield(Self.reading(known)) }
+        manager.startUpdatingLocation()
+        let best = await patience.best(from: readings, precise: precise)
+        manager.stopUpdatingLocation()
+        updates.finish()
+        return best
+    }
+
+    func address(of reading: LocationReading) async -> String? {
+        let limit = Task { [weak self] in
+            try await Task.sleep(for: .seconds(LocationPatience.addressSeconds))
+            self?.geocoder.cancelGeocode()
+        }
+        defer { limit.cancel() }
         return await withCheckedContinuation { continuation in
-            waiter?.resume(returning: nil)
-            waiter = continuation
-            manager.requestLocation()
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: Self.limit)
-                self?.answer(nil)
+            geocoder.reverseGeocodeLocation(CLLocation(latitude: reading.latitude, longitude: reading.longitude)) { @Sendable placemarks, _ in
+                continuation.resume(returning: placemarks?.first.flatMap(LocationActions.address))
             }
         }
     }
 
-    private func answer(_ location: CLLocation?) {
-        waiter?.resume(returning: location)
-        waiter = nil
+    static func reading(_ location: CLLocation) -> LocationReading {
+        LocationReading(
+            latitude: location.coordinate.latitude,
+            longitude: location.coordinate.longitude,
+            accuracyMeters: location.horizontalAccuracy,
+            at: location.timestamp
+        )
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        answer(locations.last(where: { $0.horizontalAccuracy >= 0 }))
+        for location in locations { updates?.yield(Self.reading(location)) }
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        answer(nil)
+        if (error as? CLError)?.code == .denied { updates?.finish() }
     }
 }
 
@@ -88,13 +104,13 @@ public final class LocationActions: DeviceActionHandler, @unchecked Sendable {
     public func snapshot(_ delivery: DeviceActionDelivery) async throws -> JSONObject? { [:] }
 
     public func perform(_ delivery: DeviceActionDelivery) async throws -> JSONObject {
-        guard let fix = await OneShotLocator.fix() else { throw DeviceActionFailure(.system("LOCATION_UNAVAILABLE")) }
+        guard let fix = await CurrentLocator.fix() else { throw DeviceActionFailure(.system("LOCATION_UNAVAILABLE")) }
         var result: JSONObject = [
-            "latitude": .number(fix.latitude),
-            "longitude": .number(fix.longitude),
-            "accuracyMeters": .number(fix.accuracyMeters.rounded()),
+            "latitude": .number(fix.reading.latitude),
+            "longitude": .number(fix.reading.longitude),
+            "accuracyMeters": .number(fix.reading.accuracyMeters.rounded()),
             "precise": .bool(fix.precise),
-            "at": .string(ISO8601DateFormatter().string(from: fix.at)),
+            "at": .string(ISO8601DateFormatter().string(from: fix.reading.at)),
         ]
         if let address = fix.address { result["address"] = .string(address) }
         return result
@@ -115,27 +131,16 @@ public final class LocationActions: DeviceActionHandler, @unchecked Sendable {
 }
 
 struct LocationFix: Sendable {
-    let latitude: Double
-    let longitude: Double
-    let accuracyMeters: Double
+    let reading: LocationReading
     let precise: Bool
-    let at: Date
     let address: String?
 }
 
-extension OneShotLocator {
+extension CurrentLocator {
     static func fix() async -> LocationFix? {
-        let locator = OneShotLocator()
-        guard let location = await locator.locate() else { return nil }
-        let placemark = try? await CLGeocoder().reverseGeocodeLocation(location).first
-        return LocationFix(
-            latitude: location.coordinate.latitude,
-            longitude: location.coordinate.longitude,
-            accuracyMeters: location.horizontalAccuracy,
-            precise: locator.precise,
-            at: location.timestamp,
-            address: placemark.flatMap(LocationActions.address)
-        )
+        let locator = CurrentLocator()
+        guard let reading = await locator.locate() else { return nil }
+        return LocationFix(reading: reading, precise: locator.precise, address: await locator.address(of: reading))
     }
 }
 #endif

@@ -78,6 +78,19 @@ extension View {
     }
 }
 
+struct ChatAppCaption: View {
+    let text: String
+    let side: BubbleSide
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(Color.hmMuted)
+            .padding(.horizontal, DesignTokens.Chat.bubblePaddingX)
+            .frame(maxWidth: .infinity, alignment: side == .owner ? .trailing : .leading)
+    }
+}
+
 struct BubbleTimeLine: View {
     let date: Date
 
@@ -107,17 +120,6 @@ enum BubbleTime {
             return date.formatted(.dateTime.month().day().hour().minute())
         }
         return date.formatted(.dateTime.year().month().day().hour().minute())
-    }
-}
-
-enum BubbleDates {
-    private static let parsed = TextMemo<Date?>(limit: 4000)
-
-    static func date(_ committedAt: String) -> Date? {
-        parsed.value(for: committedAt) { text in
-            (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
-                ?? (try? Date(text, strategy: Date.ISO8601FormatStyle()))
-        }
     }
 }
 

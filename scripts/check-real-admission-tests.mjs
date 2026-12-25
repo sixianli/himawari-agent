@@ -19,12 +19,17 @@ const REAL_ADMISSION_TESTS = {
     uses: ["createProductionRunMemory(", "new ModelInvocationAdmissionService("],
   },
   "apps/agent-service/src/production-run-composition.ts": {
-    test: "test/integration/sqlite-sandbox-execution-v2.test.ts",
+    test: "test/integration/sqlite-sandbox-execution-contracts.fixture.ts",
     imports: "apps/agent-service/src/production-run-composition.ts",
     uses: ["createProductionRunComposition("],
   },
+  "apps/agent-service/src/production-projects.ts": {
+    test: "test/support/project-line-bench.ts",
+    imports: "apps/agent-service/src/production-projects.ts",
+    uses: ["new ProductionProjects(", "createProductionRunComposition("],
+  },
   "packages/runtime-pi/src/pi-runtime-adapter.ts": {
-    test: "test/integration/sqlite-sandbox-execution-v2.test.ts",
+    test: "test/integration/sqlite-sandbox-execution-contracts.fixture.ts",
     imports: "apps/agent-service/src/production-run-composition.ts",
     uses: ["createProductionRunComposition("],
   },

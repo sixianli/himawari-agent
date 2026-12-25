@@ -2,7 +2,7 @@
 status: active
 document_type: adr
 decision_status: accepted
-implementation: not_started
+implementation: implemented
 approved_version: "75f1be858c27"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr3uakeW79An6217QgJrZwcj"
 approved_at: "2026-12-18T01:38:14Z"
@@ -85,6 +85,6 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 
 ## 后果
 
-- 只改 App 端（`OwnerBubble`、`AttachmentThumbnail`、`PlaceCard`、`SentFileCard` 和全屏查看页），服务器和消息格式不变，旧消息也按新排法画。
+- 只改 App 端（`ChatView.swift` 的 `OwnerBubble`、`AttachmentThumbnail.swift`、`PlaceCard.swift`、`SentFileCard.swift` 和新加的全屏查看页 `SentAttachmentViewer.swift`），服务器和消息格式不变，旧消息也按新排法画。
 - 在聊天里不再直接看到大地图和完整地址，要点开位置方块才看得到；这是有意的取舍，换来的是聊天里每条消息都很矮。
 - 代码要等 PR 1396（ADR 0352）合入后再从 main 开分支写，避免和它改的同几个文件冲突。

@@ -1,7 +1,9 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { sceneReachIn, scenesByPull, scenesOverBaseline } from "./apple-audit-scenes.mjs";
 import { touchesAppleClient } from "./apple-scope.mjs";
-import { findGreenBase, getJson, getPages, gh, jobMatches } from "./main-green.mjs";
+import { findGreenBase, getJson, getPages, gh, isNightly, jobMatches } from "./main-green.mjs";
 
 export function marker(runId) {
   return `<!-- main-claim:${runId} -->`;
@@ -33,7 +35,42 @@ export const scopes = {
   },
 };
 
-export function claimComment({ scope, workflow, failed, head, base, runUrl, runId, pulls }) {
+export function auditedScenes(directory) {
+  if (!directory) return [];
+  try {
+    return scenesOverBaseline(
+      readdirSync(directory, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => readFileSync(path.join(entry.parentPath, entry.name), "utf8"))
+        .join("\n"),
+    );
+  } catch {
+    return [];
+  }
+}
+
+const AUDIT_JOB = "apple/iphone-accessibility";
+
+export function claimants({ failed, pulls, scenes, reach }) {
+  const everyone = new Map(pulls.map(({ number }) => [number, []]));
+  if (scenes.length === 0) return everyone;
+  const owned = scenesByPull({ scenes, pulls, reach });
+  return failed.every((name) => jobMatches(name, AUDIT_JOB))
+    ? new Map([...owned].sort(([a], [b]) => a - b))
+    : new Map([...everyone].map(([number]) => [number, owned.get(number) ?? []]));
+}
+
+export function claimComment({
+  scope,
+  workflow,
+  failed,
+  head,
+  base,
+  runUrl,
+  runId,
+  pulls,
+  scenes = [],
+}) {
   const { who, advice } = scopes[scope];
   const range = base
     ? `上次这些作业全部通过是在 \`${base.slice(0, 9)}\`，从那以后合进 main 的${who}：${pulls.map((pr) => `#${pr}`).join("、")}。`
@@ -42,6 +79,11 @@ export function claimComment({ scope, workflow, failed, head, base, runUrl, runI
     marker(runId),
     `main 上 \`${workflow}\` 在 \`${head.slice(0, 9)}\` 失败：${failed.map((name) => `\`${name}\``).join("、")}（${runUrl}）。`,
     range,
+    ...(scenes.length > 0
+      ? [
+          `无障碍审计里超出登记表、这个 PR 改到的页面：${scenes.map((scene) => `\`${scene}\``).join("、")}。`,
+        ]
+      : []),
     advice,
   ].join("\n\n");
 }
@@ -74,7 +116,9 @@ async function main() {
     runId,
     getJson,
     getPages,
-    event: process.env.GITHUB_EVENT_NAME === "schedule" ? "schedule" : "push",
+    ...(process.env.GITHUB_EVENT_NAME === "schedule" || process.env.NIGHTLY === "true"
+      ? { counts: isNightly }
+      : { event: "push" }),
   });
   const commits = base
     ? (await getJson(`repos/${repo}/compare/${base}...${head}`)).commits.map((commit) => commit.sha)
@@ -90,20 +134,30 @@ async function main() {
     const files = await getPages(`repos/${repo}/pulls/${number}/files?per_page=100`, (page) =>
       page.map((file) => file.filename),
     );
-    if (scopes[scope].owns(files)) touching.push(number);
+    if (scopes[scope].owns(files)) touching.push({ number, files });
   }
-  const body = claimComment({
-    scope,
-    workflow,
+  const scenes = auditedScenes(process.env.AUDIT_FINDINGS);
+  const owners = claimants({
     failed,
-    head,
-    base,
-    runUrl,
-    runId,
     pulls: touching,
+    scenes,
+    reach: scenes.length > 0 ? sceneReachIn(process.cwd()) : new Map(),
   });
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${body}\n`);
-  for (const number of touching) {
+  const bodyFor = (own) =>
+    claimComment({
+      scope,
+      workflow,
+      failed,
+      head,
+      base,
+      runUrl,
+      runId,
+      pulls: [...owners.keys()],
+      scenes: own,
+    });
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${bodyFor(scenes)}\n`);
+  for (const [number, own] of owners) {
     const comments = await getPages(
       `repos/${repo}/issues/${number}/comments?per_page=100`,
       (page) => page,
@@ -115,13 +169,13 @@ async function main() {
       "POST",
       `repos/${repo}/issues/${number}/comments`,
       "-f",
-      `body=${body}`,
+      `body=${bodyFor(own)}`,
     ]);
   }
   process.stdout.write(
-    `MAIN_CLAIM failed=${failed.join(",")} base=${base ?? "none"} pulls=${touching.join(",") || "none"}\n`,
+    `MAIN_CLAIM failed=${failed.join(",")} base=${base ?? "none"} pulls=${[...owners.keys()].join(",") || "none"} scenes=${scenes.join(",") || "none"}\n`,
   );
-  if (touching.length === 0) {
+  if (owners.size === 0) {
     process.stdout.write(
       `::warning::MAIN_CLAIM_NOBODY 没找到合进 main 的${scopes[scope].who}，失败原因见运行日志\n`,
     );

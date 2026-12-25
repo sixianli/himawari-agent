@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, chownSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, chownSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fixed } from "../s0-db/read-s0-db.mjs";
-import { newPrefix, node, sqliteDriver, staticRootConfiguration, targetSchema } from "./maintenance-common.mjs";
+import { currentSchema, evidenceRoot, newPrefix, node, oldPrefix, persistence, readMigrationContent, sqliteDriver, staticRootConfiguration, targetSchema, verifyMigrationTransition } from "./maintenance-common.mjs";
 
 export const runuser = "/usr/sbin/runuser";
 
@@ -23,9 +24,9 @@ export function copyConfiguration(original, stateRoot, copyRoot) {
   return movedUnder(staticRootConfiguration(original), stateRoot, copyRoot);
 }
 
-function himawari(settings, work, args) {
-  const child = spawnSync(settings.runuser, ["-u", settings.account, "--", "/usr/bin/env", "-i", `HOME=${work}`, `PATH=${path.dirname(settings.node)}:/usr/bin:/bin`, "LANG=C.UTF-8", `${settings.prefix}/bin/himawari`, ...args], { encoding: "utf8", timeout: 600_000 });
-  if (child.status !== 0) fail("COPY_CHECK_COMMAND_FAILED", `himawari ${args.slice(0, 2).join(" ")} exit=${child.status ?? child.signal}: ${`${child.stderr}`.trim().slice(-800)}`);
+function himawari(settings, prefix, work, args, code = "COPY_CHECK_COMMAND_FAILED") {
+  const child = spawnSync(settings.runuser, ["-u", settings.account, "--", "/usr/bin/env", "-i", `HOME=${work}`, `PATH=${path.dirname(settings.node)}:/usr/bin:/bin`, "LANG=C.UTF-8", `${prefix}/bin/himawari`, ...args], { encoding: "utf8", timeout: 600_000 });
+  if (child.status !== 0) fail(code, `himawari ${args.slice(0, 2).join(" ")} exit=${child.status ?? child.signal}: ${`${child.stderr}`.trim().slice(-800)}`);
   const line = `${child.stdout}`.trim().split("\n").filter(Boolean).at(-1) ?? "";
   try {
     return JSON.parse(line);
@@ -34,44 +35,104 @@ function himawari(settings, work, args) {
   }
 }
 
+export function* releaseSources(prefix) {
+  const root = path.join(prefix, "lib/himawari-agent/node_modules/@himawari-agent");
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !/\.[cm]?js$/.test(entry.name)) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    yield { name: path.relative(root, file), text: readFileSync(file, "utf8") };
+  }
+}
+
+function writeOwned(settings, file, value) {
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  chownSync(file, settings.uid, settings.gid);
+}
+
+async function requireOlderReleaseKeepsWorking(settings, work, configuration, applied) {
+  const breaks = applied.flatMap((migration) => migration.olderReleaseBreaks.map((change) => `${migration.id}: ${change}`));
+  if (breaks.length > 0) fail("COPY_CHECK_OLDER_RELEASE_SHUT_OUT", `${breaks.join("; ")}; ship it in two releases, first add and stop using the old shape, then drop it`);
+  const retires = applied.flatMap((migration) => migration.retires);
+  if (retires.length > 0) {
+    const inUse = (await settings.retiredNamesInUse())(retires, releaseSources(settings.oldPrefix));
+    if (inUse.length > 0) fail("COPY_CHECK_OLDER_RELEASE_STILL_USES", `${inUse.slice(0, 5).map(({ retired, source }) => `${retired} in ${source}`).join("; ")}; deploy the commit that stops using it first, then this one`);
+  }
+  himawari(settings, settings.oldPrefix, work, ["db", "open-check", "--config", configuration], "COPY_CHECK_OLDER_RELEASE_SHUT_OUT");
+}
+
 export async function copyCheck(settings) {
+  const schemas = { currentSchema: settings.currentSchema, targetSchema: settings.targetSchema };
+  if (settings.currentSchema === settings.targetSchema) return { passed: true, ...schemas };
   const original = JSON.parse(readFileSync(settings.configuration, "utf8"));
   const work = mkdtempSync(path.join(path.dirname(settings.stateRoot), "copy-check-"));
   try {
     const copyRoot = path.join(work, "state");
-    mkdirSync(path.join(copyRoot, "data"), { recursive: true, mode: 0o700 });
+    const database = path.join(copyRoot, "data", "product.sqlite");
+    mkdirSync(path.dirname(database), { recursive: true, mode: 0o700 });
     const started = Date.now();
     const Database = settings.driver();
     const source = new Database(settings.database, { readonly: true, fileMustExist: true });
     try {
-      await source.backup(path.join(copyRoot, "data", "product.sqlite"), { progress: () => 0x7fffffff });
+      await source.backup(database, { progress: () => 0x7fffffff });
     } finally {
       source.close();
     }
     const copiedMs = Date.now() - started;
     const configurationPath = path.join(work, "config.json");
-    writeFileSync(configurationPath, `${JSON.stringify(copyConfiguration(original, settings.stateRoot, copyRoot), null, 2)}\n`, { mode: 0o600 });
-    for (const [entry, mode] of [[work, 0o700], [copyRoot, 0o700], [path.join(copyRoot, "data"), 0o700], [path.join(copyRoot, "data", "product.sqlite"), 0o600], [configurationPath, 0o600]]) {
+    const olderConfigurationPath = path.join(work, "older-config.json");
+    writeOwned(settings, configurationPath, copyConfiguration(original, settings.stateRoot, copyRoot));
+    writeOwned(settings, olderConfigurationPath, movedUnder(original, settings.stateRoot, copyRoot));
+    for (const [entry, mode] of [[work, 0o700], [copyRoot, 0o700], [path.dirname(database), 0o700], [database, 0o600]]) {
       chownSync(entry, settings.uid, settings.gid);
       chmodSync(entry, mode);
     }
-    const migrated = himawari(settings, work, ["db", "migrate", "--config", configurationPath, "--confirm", "APPLY_MIGRATIONS"]);
+    himawari(settings, settings.oldPrefix, work, ["db", "open-check", "--config", olderConfigurationPath], "COPY_CHECK_OLDER_RELEASE_UNREADABLE");
+    const before = settings.readContent(database);
+    const migrated = himawari(settings, settings.prefix, work, ["db", "migrate", "--config", configurationPath, "--confirm", "APPLY_MIGRATIONS"]);
     if (migrated.currentSequence !== settings.targetSchema) fail("COPY_CHECK_SCHEMA_NOT_REACHED", `migrate ended at ${migrated.currentSequence}, the new release needs ${settings.targetSchema}`);
-    const status = himawari(settings, work, ["db", "status", "--config", configurationPath]);
+    settings.verifyTransition(before, settings.readContent(database));
+    const migrationMs = Math.round(migrated.applied.reduce((sum, migration) => sum + migration.milliseconds, 0));
+    await requireOlderReleaseKeepsWorking(settings, work, olderConfigurationPath, migrated.applied);
+    if (migrationMs >= settings.takeoverBudgetMs) fail("COPY_CHECK_MIGRATION_TOO_SLOW", `the migrations took ${migrationMs} ms on the copy and the new release has ${settings.takeoverBudgetMs} ms to take over; move the slow part out of the migration`);
+    const status = himawari(settings, settings.prefix, work, ["db", "open-check", "--config", configurationPath]);
     if (status.quickCheck !== "ok" || status.schemaSequence !== settings.targetSchema) fail("COPY_CHECK_DATABASE_UNHEALTHY", JSON.stringify({ quickCheck: status.quickCheck, schemaSequence: status.schemaSequence }));
-    return { passed: true, copiedMs, totalMs: Date.now() - started, appliedSequences: migrated.appliedSequences, schemaSequence: status.schemaSequence };
+    return {
+      passed: true,
+      ...schemas,
+      rehearsal: { migrationIds: migrated.applied.map(({ id }) => id), schemaFingerprint: migrated.schemaFingerprint },
+      migrationMs,
+      copiedMs,
+      totalMs: Date.now() - started,
+    };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
 }
 
-export const productionSettings = Object.freeze({ configuration: fixed.configuration, stateRoot: fixed.stateRoot, database: fixed.database, uid: fixed.uid, gid: fixed.gid, account: "himawari-prod", prefix: newPrefix, node, runuser, driver: sqliteDriver, targetSchema });
+export const productionSettings = Object.freeze({
+  configuration: fixed.configuration, stateRoot: fixed.stateRoot, database: fixed.database, uid: fixed.uid, gid: fixed.gid, account: "himawari-prod",
+  prefix: newPrefix, oldPrefix, node, runuser, driver: sqliteDriver, currentSchema, targetSchema, takeoverBudgetMs: __PKT_STARTUP_READY_BUDGET_MS__,
+  readContent: readMigrationContent,
+  verifyTransition: verifyMigrationTransition,
+  retiredNamesInUse: async () => (await persistence(newPrefix)).retiredNamesInUse,
+});
+
+export function retainReport(directory, gid, result) {
+  const file = path.join(directory, "s1-copy-check.json");
+  const staged = path.join(directory, `s1-copy-check.${randomUUID()}.json`);
+  writeFileSync(staged, `${JSON.stringify({ schemaVersion: "himawari.__PKT_LABEL__-copy-check.v1", ...result }, null, 2)}\n`, { flag: "wx", mode: 0o640 });
+  chownSync(staged, process.getuid(), gid);
+  renameSync(staged, file);
+}
 
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   copyCheck(productionSettings).then(
-    (result) => console.log(`COPY_CHECK_PASSED ${JSON.stringify(result)}`),
+    (result) => {
+      retainReport(evidenceRoot, fixed.gid, result);
+      console.log(`COPY_CHECK_PASSED ${JSON.stringify(result)}`);
+    },
     (error) => {
-      console.error(`COPY_CHECK_FAILED ${error.code ?? "COPY_CHECK_UNEXPECTED"} ${error.message}`.slice(0, 2000));
+      console.error(`COPY_CHECK_FAILED ${error.code ?? "COPY_CHECK_UNEXPECTED"} ${error.message} ${JSON.stringify(error.maintenanceDetail ?? {})}`.slice(0, 2000));
       process.exitCode = 1;
     },
   );

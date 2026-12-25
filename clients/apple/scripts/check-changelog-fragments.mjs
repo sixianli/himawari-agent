@@ -4,15 +4,15 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { changedEntries, pullBase } from "../../../scripts/check-core-change-tests.mjs";
+import { CHANGES_DIRECTORY, NO_CHANGE } from "./changelog-fragment-files.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
-export const CHANGES_DIRECTORY = "clients/apple/Sources/HimawariManage/Changes";
 export const FRAGMENT_NAME = /^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.txt$/u;
-export const NO_CHANGE = "无";
 const MAX_LENGTH = 80;
 const APP_SOURCE =
   /^clients\/apple\/(?:Sources|App)\/.+\.(?:swift|plist|xcassets|json|strings|stringsdict|png|pdf|svg)$/u;
+const UI_TESTS = "clients/apple/App/UITests";
 const NOT_PRODUCT = /(?:^|\/)(?:Tests|UITests|Fixtures|Snapshots|ui-review)\//u;
 
 export function touchesApp(file) {
@@ -57,17 +57,45 @@ export function checkPull(entries, readFragment) {
   return problems;
 }
 
+export function notesQuotedInTests(notes, sources) {
+  return sources.flatMap(({ file, text }) =>
+    notes
+      .filter((note) => note !== NO_CHANGE && text.includes(`"${note}"`))
+      .map(
+        (note) =>
+          `CHANGELOG_NOTE_IN_UI_TEST ${file} 写死了一条更新内容“${note}”：更新内容越写越多，它会越排越后，滚不到就红（事故 I-261213-llxh）；改用 SourceText.newestChanges() 取最新一天的那条`,
+      ),
+  );
+}
+
 export function checkAllFragments(directory) {
   return readdirSync(directory)
     .filter((name) => name !== ".gitkeep")
     .flatMap((name) => fragmentProblems(name, readFileSync(path.join(directory, name), "utf8")));
 }
 
+const filesIn = (directory, extension) =>
+  existsSync(directory)
+    ? readdirSync(directory, { recursive: true }).filter((name) => name.endsWith(extension))
+    : [];
+
+const textsIn = (directory, extension) =>
+  filesIn(directory, extension).map((name) =>
+    readFileSync(path.join(directory, name), "utf8").trim(),
+  );
+
+const uiTestSources = () =>
+  filesIn(path.join(repositoryRoot, UI_TESTS), ".swift").map((name) => ({
+    file: `${UI_TESTS}/${name}`,
+    text: readFileSync(path.join(repositoryRoot, UI_TESTS, name), "utf8"),
+  }));
+
 function main() {
   const directory = path.join(repositoryRoot, CHANGES_DIRECTORY);
   const problems = existsSync(directory)
     ? checkAllFragments(directory)
     : [`${CHANGES_DIRECTORY} 不存在`];
+  problems.push(...notesQuotedInTests(textsIn(directory, ".txt"), uiTestSources()));
   const base = pullBase(repositoryRoot, process.env["GITHUB_EVENT_PATH"]);
   if (base.error) problems.push(base.error);
   if (base.base) {

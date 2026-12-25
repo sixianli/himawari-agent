@@ -10,18 +10,13 @@ import {
   type ProductConfiguration,
   ThreadCommandService,
 } from "@himawari-agent/application";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-
 import { configuredModelDisclosureIdentity } from "../src/production-model-disclosure.js";
 import {
   type CodingNetworkFacts,
@@ -188,9 +183,7 @@ async function fixture(options: {
   readonly grant?: HostDirectoryGrant;
 }) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-workspace-auto-"));
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  const migrations = await loadBundledMigrations();
-  applyMigrations(database, migrations);
+  const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -420,6 +413,43 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
       expect(existing?.policyAuthorization).toBeUndefined();
       expect(await store.listGrants(OWNER_ID, AGENT_ID)).toHaveLength(0);
     }
+  });
+
+  it("[ADR-0369] 试跑的草稿授权自己记一份状态：主人设成“先问”时它照样开着，也不会把真文件的自动放行打开", async () => {
+    const asking = await fixture({ approval: "ask" });
+    await asking.workspaceAuto.sync(AUTHORITY);
+    const drafts = new WorkspaceAutoAuthorization({
+      configuration: configuration("ask"),
+      repository: asking.repository,
+      clock: { now: () => NOW },
+      ids: { next: (scope: string) => `${scope}:trial` },
+      network: OFFLINE_NETWORK,
+      use: "trial_draft",
+    });
+    await drafts.sync(AUTHORITY);
+    expect((await readState(asking.repository))?.value["enabled"]).toBe(false);
+    await asking.workspaceAuto.authorize(intent({ operation: "write" }));
+    expect(await policyApprovals(asking.store)).toHaveLength(0);
+    await drafts.authorize(intent({ operation: "write" }));
+    const approvals = await policyApprovals(asking.store);
+    expect(approvals.map(({ status }) => status)).toEqual(["approved"]);
+    expect(approvals[0]?.policyAuthorization?.key).toMatch(/^trial-draft-authorization:/u);
+  });
+
+  it("[ADR-0369] REVERSE: 试跑的草稿授权不放行联网的命令和删除", async () => {
+    const { repository, store } = await fixture({});
+    const drafts = new WorkspaceAutoAuthorization({
+      configuration: configuration(),
+      repository,
+      clock: { now: () => NOW },
+      ids: { next: (scope: string) => `${scope}:trial` },
+      network: { allowedDomains: ["example.com:443"], operationNetwork: { bash: "grant_targets" } },
+      use: "trial_draft",
+    });
+    await drafts.sync(AUTHORITY);
+    await drafts.authorize(intent({ operation: "bash" }));
+    await drafts.authorize(intent({ operation: "write", actionKind: "DELETE" }));
+    expect(await policyApprovals(store)).toHaveLength(0);
   });
 
   it("[R2-T2] stays silent when the policy state is absent, disabled, or bound to other facts", async () => {

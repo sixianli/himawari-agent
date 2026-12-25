@@ -5,77 +5,138 @@ import Synchronization
 
 public struct AvatarView: View {
     private let mood: AvatarMood
+    private let cargo: AvatarCargo
     private let side: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFrames) private var stillFrames
     @Environment(\.displayScale) private var displayScale
 
-    public init(mood: AvatarMood, side: CGFloat) {
+    public init(mood: AvatarMood, cargo: AvatarCargo, side: CGFloat) {
         self.mood = mood
+        self.cargo = cargo
         self.side = side
     }
 
     public var body: some View {
-        AvatarCanvas(mood: mood, still: reduceMotion || stillFrames, pixels: Int((side * displayScale).rounded()))
+        AvatarCanvas(mood: mood, cargo: cargo, still: reduceMotion || stillFrames, pixels: Int((side * displayScale).rounded()))
             .frame(width: side, height: side)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 }
 
-final class AvatarDriver: NSObject, SCNSceneRendererDelegate, @unchecked Sendable {
-    let scene: AvatarScene
-    private let motion: AvatarMotion
-    private let wanted: Mutex<AvatarMood>
-    private var last: TimeInterval?
+final class AvatarDriver: NSObject, SCNSceneRendererDelegate, Sendable {
+    private struct Request {
+        var mood: AvatarMood
+        var cargo: AvatarCargo
+        var still = false
+        var halts = 0
+        var haltsDrawn = 0
+    }
 
-    init(mood: AvatarMood, pixels: Int) {
-        scene = AvatarScene(pixels: pixels)
-        motion = AvatarMotion(mood: mood)
-        wanted = Mutex(mood)
+    private struct Stage {
+        let scene: AvatarScene
+        let motion: AvatarMotion
+        var last: TimeInterval?
+        var haltsSeen = 0
+
+        mutating func advance(to request: Request, at time: TimeInterval) {
+            motion.carry(request.cargo)
+            motion.set(request.mood)
+            let halted = request.halts != haltsSeen
+            haltsSeen = request.halts
+            if halted { last = nil }
+            if request.still {
+                if halted { scene.apply(motion.settled()) }
+                return
+            }
+            let elapsed = last.map { time - $0 } ?? 0
+            last = time
+            scene.apply(motion.step(elapsed))
+        }
+    }
+
+    nonisolated(unsafe) let scene: SCNScene
+    nonisolated(unsafe) let camera: SCNNode
+    private let request: Mutex<Request>
+    private let stageOfTheRenderingThread: Mutex<Stage>
+    @MainActor weak var view: SCNView?
+
+    init(mood: AvatarMood, cargo: AvatarCargo = .pollen, pixels: Int) {
+        let built = AvatarScene(pixels: pixels)
+        let motion = AvatarMotion(mood: mood)
+        motion.carry(cargo)
+        built.apply(motion.settled())
+        scene = built.scene
+        camera = built.camera
+        request = Mutex(Request(mood: mood, cargo: cargo))
+        stageOfTheRenderingThread = Mutex(Stage(scene: built, motion: motion))
         super.init()
-        scene.apply(motion.settled())
     }
 
-    func want(_ mood: AvatarMood) {
-        wanted.withLock { $0 = mood }
+    func want(_ mood: AvatarMood, carrying cargo: AvatarCargo = .pollen) {
+        request.withLock {
+            $0.mood = mood
+            $0.cargo = cargo
+        }
     }
 
-    func holdStill() {
-        motion.set(wanted.withLock { $0 })
-        last = nil
-        scene.apply(motion.settled())
+    func want(still: Bool, shown: Bool) {
+        request.withLock {
+            $0.still = still
+            if still || !shown { $0.halts += 1 }
+        }
+    }
+
+    var stillFrameIsDrawn: Bool {
+        request.withLock { $0.still && $0.haltsDrawn == $0.halts }
     }
 
     func renderer(_ renderer: any SCNSceneRenderer, updateAtTime time: TimeInterval) {
-        motion.set(wanted.withLock { $0 })
-        let elapsed = last.map { time - $0 } ?? 0
-        last = time
-        scene.apply(motion.step(elapsed))
+        let wanted = request.withLock { $0 }
+        stageOfTheRenderingThread.withLockIfAvailable { $0.advance(to: wanted, at: time) }
     }
 
-    func paused() {
-        last = nil
+    func renderer(_ renderer: any SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        guard let drawn = stageOfTheRenderingThread.withLockIfAvailable({ $0.haltsSeen }) else { return }
+        let finished = request.withLock { request in
+            guard request.still, request.haltsDrawn != drawn, drawn == request.halts else { return false }
+            request.haltsDrawn = drawn
+            return true
+        }
+        guard finished else { return }
+        Task { @MainActor in
+            guard let view = self.view else { return }
+            AvatarPlayback.rest(view, driver: self)
+        }
     }
 }
 
 @MainActor
 enum AvatarPlayback {
     static func prepare(_ view: SCNView, driver: AvatarDriver) {
-        view.scene = driver.scene.scene
-        view.pointOfView = driver.scene.camera
+        driver.view = view
         view.delegate = driver
+        view.scene = driver.scene
+        view.pointOfView = driver.camera
         view.antialiasingMode = .multisampling4X
         view.preferredFramesPerSecond = AvatarMotion.framesPerSecond
         view.allowsCameraControl = false
     }
 
     static func run(_ view: SCNView, driver: AvatarDriver, still: Bool, shown: Bool) {
-        let playing = shown && !still
+        driver.want(still: still, shown: shown)
+        play(view, shown)
+    }
+
+    static func rest(_ view: SCNView, driver: AvatarDriver) {
+        guard driver.stillFrameIsDrawn else { return }
+        play(view, false)
+    }
+
+    private static func play(_ view: SCNView, _ playing: Bool) {
         view.rendersContinuously = playing
         view.isPlaying = playing
-        if !playing { driver.paused() }
-        if still { driver.holdStill() }
     }
 }
 
@@ -112,11 +173,12 @@ final class AvatarSurface: SCNView {
 
 struct AvatarCanvas: UIViewRepresentable {
     let mood: AvatarMood
+    let cargo: AvatarCargo
     let still: Bool
     let pixels: Int
 
     func makeCoordinator() -> AvatarDriver {
-        AvatarDriver(mood: mood, pixels: pixels)
+        AvatarDriver(mood: mood, cargo: cargo, pixels: pixels)
     }
 
     func makeUIView(context: Context) -> AvatarSurface {
@@ -133,7 +195,7 @@ struct AvatarCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ view: AvatarSurface, context: Context) {
-        context.coordinator.want(mood)
+        context.coordinator.want(mood, carrying: cargo)
         view.onWindow = { [weak view] shown in
             guard let view else { return }
             AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown)
@@ -162,11 +224,12 @@ final class AvatarSurface: SCNView {
 
 struct AvatarCanvas: NSViewRepresentable {
     let mood: AvatarMood
+    let cargo: AvatarCargo
     let still: Bool
     let pixels: Int
 
     func makeCoordinator() -> AvatarDriver {
-        AvatarDriver(mood: mood, pixels: pixels)
+        AvatarDriver(mood: mood, cargo: cargo, pixels: pixels)
     }
 
     func makeNSView(context: Context) -> AvatarSurface {
@@ -181,7 +244,7 @@ struct AvatarCanvas: NSViewRepresentable {
     }
 
     func updateNSView(_ view: AvatarSurface, context: Context) {
-        context.coordinator.want(mood)
+        context.coordinator.want(mood, carrying: cargo)
         view.onWindow = { [weak view] shown in
             guard let view else { return }
             AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown)

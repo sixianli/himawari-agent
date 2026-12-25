@@ -7,19 +7,27 @@ public struct OutgoingMessage: Codable, Sendable, Equatable, Identifiable {
     public let text: String
     public let createdAt: Date
     public let spoken: Bool?
+    public let serverId: String?
     public var id: String { messageId }
+    public var listedId: String { serverId ?? messageId }
 
-    public init(messageId: String = OutgoingMessage.newId(), threadId: String, expectedRevision: Int, text: String, createdAt: Date, spoken: Bool = false) {
+    public init(messageId: String = OutgoingMessage.newId(), serverId: String? = nil, threadId: String, expectedRevision: Int, text: String, createdAt: Date, spoken: Bool = false) {
         self.messageId = messageId
         self.threadId = threadId
         self.expectedRevision = expectedRevision
         self.text = text
         self.createdAt = createdAt
         self.spoken = spoken ? true : nil
+        self.serverId = serverId
     }
 
     public static func newId() -> String {
         RandomToken.base64URL(byteCount: 16)
+    }
+
+    public static func serverId(for messageId: String, sentFrom deviceId: String) -> String {
+        let digest = Hashing.sha256(Data("\(deviceId)\n\(messageId)".utf8))
+        return "message:" + digest.prefix(20).map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -34,6 +42,20 @@ public final class DeviceAPI: Sendable {
         try decode(DeviceConfiguration.self, try await http.send(DeviceRequest(method: "GET", path: "config")))
     }
 
+    public func models() async throws -> ChatModels {
+        try decode(ChatModels.self, try await http.send(DeviceRequest(method: "GET", path: "models")))
+    }
+
+    public func modelJobs() async throws -> ModelJobs {
+        try decode(ModelJobs.self, try await http.send(DeviceRequest(method: "GET", path: "models/jobs")))
+    }
+
+    public func recheckModel(_ modelRef: String) async throws -> ChatModels {
+        struct Body: Encodable { let modelRef: String }
+        let body = try JSONEncoder().encode(Body(modelRef: modelRef))
+        return try decode(ChatModels.self, try await http.send(DeviceRequest(method: "POST", path: "models/recheck", body: body)))
+    }
+
     public func threads(after cursor: String? = nil) async throws -> ThreadCollection {
         let query = cursor.map { [URLQueryItem(name: "after", value: $0)] } ?? []
         let data = try await http.send(DeviceRequest(method: "GET", path: "threads", query: query))
@@ -46,7 +68,7 @@ public final class DeviceAPI: Sendable {
             path: "threads/\(threadId)",
             query: [URLQueryItem(name: "after", value: String(afterSequence))]
         ))
-        return try decode(GatewayEnvelope<ThreadDetail>.self, data).payload
+        return try decode(GatewayEnvelope<ThreadDetail>.self, data, dates: .custom(Self.timestamp)).payload
     }
 
     public static let textBatchLimit = 100
@@ -97,10 +119,10 @@ public final class DeviceAPI: Sendable {
         throw DeviceAPIError.invalidResponse
     }
 
-    public func fullThread(_ threadId: String) async throws -> ThreadDetail {
-        var page = try await thread(threadId)
+    public func fullThread(_ threadId: String, afterSequence start: Int = 0) async throws -> ThreadDetail {
+        var page = try await thread(threadId, afterSequence: start)
         var messages = page.messages
-        var after = 0
+        var after = start
         var pages = 1
         while let next = page.nextSequence {
             guard next > after, !page.messages.isEmpty, pages < Self.pageLimit else { throw DeviceAPIError.invalidResponse }
@@ -154,6 +176,10 @@ public final class DeviceAPI: Sendable {
         return CreatedThread(threadId: threadId, threadRevision: payload.threadRevision)
     }
 
+    public func serverId(for messageId: String) -> String? {
+        http.currentCredentials.map { OutgoingMessage.serverId(for: messageId, sentFrom: $0.deviceId) }
+    }
+
     public func send(_ message: OutgoingMessage) async throws -> CommandOutcome {
         struct Body: Encodable {
             let messageId: String
@@ -176,22 +202,29 @@ public final class DeviceAPI: Sendable {
         return outcomes
     }
 
-    public func uploadMedia(_ data: Data, kind: String, batchId: String, contentType: String) async throws {
-        struct Begin: Encodable {
-            let purpose: String
-            let sha256: String
-            let bytes: Int
-            let batchId: String
-            let mediaKind: String
+    public func mainThread() async throws -> CreatedThread {
+        struct Query: Encodable {
+            struct Empty: Encodable {}
+            let gateway = "thread-v3"
+            let type = "thread.main"
+            let messageId: String
+            let payload = Empty()
         }
-        struct Granted: Decodable {
-            let grant: String
-            let path: String
-            let header: String
+        struct Snapshot: Decodable {
+            struct Payload: Decodable {
+                struct Thread: Decodable {
+                    let threadId: String
+                    let revision: Int
+                }
+                let thread: Thread
+            }
+            let type: String
+            let payload: Payload
         }
-        let begin = Begin(purpose: "media", sha256: Hashing.sha256(data).map { String(format: "%02x", $0) }.joined(), bytes: data.count, batchId: batchId, mediaKind: kind)
-        let granted = try decode(Granted.self, try await http.send(DeviceRequest(method: "POST", path: "uploads/begin", body: try JSONEncoder().encode(begin))))
-        _ = try await http.upload(path: granted.path, header: granted.header, grant: granted.grant, body: data, contentType: contentType)
+        let query = Query(messageId: "device-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())")
+        let snapshot = try decode(Snapshot.self, try await http.send(DeviceRequest(method: "POST", path: "gateway", body: try JSONEncoder().encode(query))))
+        guard snapshot.type == "thread.main_snapshot" else { throw DeviceAPIError.invalidResponse }
+        return CreatedThread(threadId: snapshot.payload.thread.threadId, threadRevision: snapshot.payload.thread.revision)
     }
 
     func outcome(_ data: Data) throws -> CommandOutcome {
@@ -209,9 +242,11 @@ public final class DeviceAPI: Sendable {
         }
     }
 
-    func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, _ data: Data, dates: JSONDecoder.DateDecodingStrategy = .deferredToDate) throws -> T {
         do {
-            return try JSONDecoder().decode(type, from: data)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = dates
+            return try decoder.decode(type, from: data)
         } catch {
             throw DeviceAPIError.invalidResponse
         }

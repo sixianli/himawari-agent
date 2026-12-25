@@ -2,143 +2,82 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-enum ComposerTrailing: Equatable {
-    case stop
-    case send
-    case stopAndSend
-    case idle
-
-    static func choose(hasContent: Bool, answering: Bool) -> ComposerTrailing {
-        switch (hasContent, answering) {
-        case (true, true): .stopAndSend
-        case (true, false): .send
-        case (false, true): .stop
-        case (false, false): .idle
-        }
-    }
-
-    var primaryStops: Bool { self == .stop }
-}
-
 struct ChatInputBar: View {
-    @Binding var text: String
+    @Bindable var draft: ComposerDraft
     var focused: FocusState<Bool>.Binding
     let sending: Bool
     let answering: Bool
-    var hasAttachments = false
-    var voice = false
+    var quote: BubbleQuote?
+    var voice: (any ChatVoiceInput)?
+    var placeholder = L.text("chat.input.placeholder")
     var dictating = false
     var offline = false
     var openAttach: (() -> Void)?
     var stop: (() -> Void)?
-    var toggleDictation: () -> Void = {}
+    var cancelQuote: () -> Void = {}
+    var startDictation: () -> Void = {}
+    var finishDictation: () -> Void = {}
+    var discardDictation: () -> Void = {}
     let send: () -> Void
 
-    @ScaledMetric(relativeTo: .body) private var buttonSize = DesignTokens.Size.composerButton
-    @ScaledMetric(relativeTo: .body) private var iconSize = DesignTokens.IconSize.glassButton
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
 
-    private static let inset = (DesignTokens.Size.composerHeight - DesignTokens.Size.composerButton) / 2
-
-    private var hasContent: Bool {
-        hasAttachments || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    var buttons: ComposerButtons {
+        ComposerButtons(hasContent: draft.hasContent, answering: answering, dictating: dictating)
     }
 
-    private var trailing: ComposerTrailing {
-        ComposerTrailing.choose(hasContent: hasContent, answering: answering)
+    var primaryStops: Bool { buttons.primary == .stop }
+
+    var primaryEnabled: Bool {
+        primaryStops ? stop != nil : draft.hasContent && !sending
     }
 
-    private var canSend: Bool {
-        !sending && hasContent
+    func pressPrimary() {
+        if primaryStops { stop?() } else { send() }
     }
 
-    var body: some View {
-        HStack(alignment: .bottom, spacing: DesignTokens.Size.composerGap) {
-            if let openAttach {
-                circle(.plus, label: L.text("attach.add"), prominent: false, action: openAttach)
-            }
-            middle
-            if voice, trailing != .stopAndSend {
-                circle(.microphone, label: L.text(dictating ? "chat.dictate.stop" : "chat.dictate"), prominent: dictating, action: toggleDictation)
-                    .accessibilityIdentifier("chat.microphone")
-            }
-            if trailing == .stopAndSend {
-                circle(.playerStop, label: L.text("chat.stop"), prominent: false) { stop?() }
-                    .disabled(stop == nil)
-                    .accessibilityIdentifier("chat.stopBesideSend")
-                    .transition(.opacity)
-            }
-            if trailing != .idle {
-                primaryButton
-                    .transition(.opacity)
-            }
-        }
-        .padding(.horizontal, Self.inset)
-        .padding(.vertical, Self.inset)
-        .frame(minHeight: DesignTokens.Size.composerHeight)
-        .background {
-            Color.clear
-                .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.composer, style: .continuous))
-                .onTapGesture { focused.wrappedValue = true }
-                .accessibilityHidden(true)
-        }
-        .animation(.easeInOut(duration: DesignTokens.Chat.composerSwapSeconds), value: trailing)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.composer, style: .continuous))
-        .keepsKeyboardOnTap()
+    private var hint: String {
+        if offline { return L.text("chat.offline") }
+        return draft.skill == nil ? placeholder : L.text("chat.skill.placeholder")
     }
 
     @ViewBuilder
-    private var primaryButton: some View {
-        let stops = trailing.primaryStops
-        let enabled = stops ? stop != nil : canSend
-        let button = Button(action: stops ? { stop?() } : send) {
-            ZStack {
-                Icon(.arrowUp, size: iconSize)
-                    .opacity(stops ? 0 : 1)
-                Icon(.playerStop, size: iconSize)
-                    .opacity(stops ? 1 : 0)
+    var skillTag: some View {
+        if let skill = draft.skill {
+            ComposerSkillTag(skill: skill) {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: DesignTokens.Chat.composerSwapSeconds)) { draft.skill = nil }
             }
-            .frame(width: iconSize, height: iconSize)
-        }
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .tint(Color.hmText)
-        .disabled(!enabled)
-        .accessibilityLabel(Text(L.text(stops ? "chat.stop" : "chat.send")))
-        .accessibilityIdentifier(stops ? "chat.stop" : "chat.send")
-        if enabled {
-            button.prominentButton(.bordered)
-        } else {
-            button.buttonStyle(.bordered).foregroundStyle(Color.hmText)
+            .transition(.opacity)
         }
     }
 
-    private var middle: some View {
-        TextField(L.text(offline ? "chat.offline" : "chat.input.placeholder"), text: $text, axis: .vertical)
-            .hmType(DesignTokens.TypeScale.body)
+    var field: some View {
+        TextField(hint, text: $draft.text, axis: .vertical)
+            .chatType(DesignTokens.TypeScale.body, script: ChatScript.of(draft.text))
             .foregroundStyle(Color.hmText)
-            .lineLimit(1...6)
+            .lineLimit(1...Int(DesignTokens.Chat.inputLines))
             .accessibilityIdentifier("chat.input")
             .focused(focused)
             .submitLabel(.send)
             .onSubmit(send)
-            .padding(.horizontal, DesignTokens.Size.composerPadding)
-            .frame(minHeight: buttonSize)
     }
 
-    @ViewBuilder
-    private func circle(_ icon: IconName, label: String, prominent: Bool, action: @escaping () -> Void) -> some View {
-        let button = Button(action: action) {
-            Icon(icon, size: iconSize)
-                .frame(width: iconSize, height: iconSize)
+    func primaryIcon(size: CGFloat) -> some View {
+        ZStack {
+            Icon(.arrowUp, size: size)
+                .opacity(primaryStops ? 0 : 1)
+            Icon(.playerStop, size: size)
+                .opacity(primaryStops ? 1 : 0)
         }
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .tint(Color.hmText)
-        .accessibilityLabel(Text(label))
-        if prominent {
-            button.prominentButton(.bordered)
-        } else {
-            button.buttonStyle(.bordered).foregroundStyle(Color.hmText)
-        }
+        .frame(width: size, height: size)
+    }
+
+    var body: some View {
+        #if os(macOS)
+        macBody
+        #else
+        phoneBody
+        #endif
     }
 }

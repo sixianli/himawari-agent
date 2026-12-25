@@ -1,4 +1,5 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: mock repository uses dynamic ports
+import { existsSync } from "node:fs";
 import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -40,6 +41,7 @@ const boundary = vi.hoisted(() => ({
   key: vi.fn(),
   modelComposition: vi.fn(),
   memoryComposition: vi.fn(),
+  localEmbedding: vi.fn(),
   http: vi.fn(),
   runs: vi.fn(),
   memoryWorker: vi.fn(),
@@ -113,6 +115,7 @@ vi.mock("../src/production-model-composition.js", () => ({
   createProductionModelCompositionFromConfiguration: boundary.modelComposition,
 }));
 vi.mock("../src/production-memory-composition.js", () => ({
+  createProductionLocalEmbeddingRuntime: boundary.localEmbedding,
   createProductionMemoryCompositionFromConfiguration: boundary.memoryComposition,
 }));
 vi.mock("../src/production-http-composition.js", () => ({
@@ -237,6 +240,13 @@ function start() {
   );
   return exit;
 }
+const waitOnTheRealClock = globalThis.setTimeout;
+async function until(reached: () => boolean) {
+  while (!reached()) {
+    await vi.advanceTimersByTimeAsync(50);
+    await new Promise<void>((resolve) => waitOnTheRealClock(resolve, 1));
+  }
+}
 async function settle() {
   await vi.advanceTimersByTimeAsync(0);
 }
@@ -311,14 +321,9 @@ beforeEach(() => {
     "threadRepository",
     "sensitiveInterceptions",
     "developerMetrics",
+    "owed",
   ])
     repository[key] = vi.fn(() => ({}));
-  repository["ledgerObservation"] = vi.fn(() => ({
-    ensureSnapshot: vi.fn(async () => {}),
-    beat: vi.fn(async () => {}),
-    readStart: vi.fn(async () => null),
-    listChecks: vi.fn(async () => []),
-  }));
   repository["runLogRetention"] = vi.fn(() => ({
     expire: vi.fn(async () => ({
       runs: 0,
@@ -344,6 +349,15 @@ beforeEach(() => {
     repointForkPin: vi.fn(async () => false),
   }));
   repository["reclaimFreePages"] = vi.fn(async () => ({ reclaimed: 0, remaining: 0 }));
+  repository["modelJobEvents"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    append: vi.fn(async () => undefined),
+  }));
+  repository["modelAvailability"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    record: vi.fn(async () => undefined),
+    clear: vi.fn(async () => false),
+  }));
   repository["ownerTimeZones"] = vi.fn(() => ({
     changes: vi.fn(async () => []),
     seed: vi.fn(async () => null),
@@ -495,10 +509,7 @@ describe("agent service startup ownership", () => {
       const leaseHeld = Object.assign(new Error("live lease"), { code: "PORT_CONFLICT" });
       lease.start.mockRejectedValueOnce(leaseHeld);
       start();
-      for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
-        await vi.advanceTimersByTimeAsync(50);
-        await lstat(runtime);
-      }
+      await until(() => stdout.includes('"service.ready"'));
       expect(boundary.open.mock.calls[0]?.[0]).toMatchObject({ standby: true });
       expect(repository.promote).toHaveBeenCalledTimes(3);
       expect(markerSeen).toEqual([true]);
@@ -508,7 +519,8 @@ describe("agent service startup ownership", () => {
         .split("\n")
         .filter((line) => line.includes('"startup.step"'))
         .map((line) => (JSON.parse(line) as Record<string, unknown>)["step"]);
-      expect(steps.filter((step) => step !== "sandbox-host-prepared").slice(0, 3)).toEqual([
+      expect(steps.filter((step) => step !== "sandbox-host-prepared").slice(0, 4)).toEqual([
+        "memory-embedding-warm",
         "standby",
         "state-opened",
         "authority-claimed",
@@ -518,6 +530,122 @@ describe("agent service startup ownership", () => {
     } finally {
       await rm(runtime, { recursive: true, force: true });
     }
+  });
+
+  const startupSteps = () =>
+    stdout
+      .split("\n")
+      .filter((line) => line.includes('"startup.step"'))
+      .map((line) => (JSON.parse(line) as { step: string }).step);
+
+  const standbyRuntimes: string[] = [];
+  afterEach(async () => {
+    await Promise.all(
+      standbyRuntimes
+        .splice(0)
+        .map((directory) => rm(directory, { recursive: true, force: true, maxRetries: 3 })),
+    );
+  });
+
+  async function standbyWithLocalEmbedding() {
+    vi.stubEnv("HIMAWARI_AGENT_STANDBY", "1");
+    const f = web();
+    const runtime = await mkdtemp(path.join(tmpdir(), "himawari-standby-"));
+    standbyRuntimes.push(runtime);
+    boundary.initialize.mockResolvedValue({ data: "/fixture-state/data", runtime });
+    let warmed: () => void = () => {};
+    let refused: (error: Error) => void = () => {};
+    const warmUp = new Promise<void>((resolve, reject) => {
+      warmed = resolve;
+      refused = reject;
+    });
+    const embedding = { warmUp: vi.fn(() => warmUp), close: vi.fn(async () => {}) };
+    boundary.localEmbedding.mockReturnValue(embedding);
+    let held = true;
+    repository.promote.mockImplementation(async () => {
+      if (held) throw Object.assign(new Error("held"), { code: "SQLITE_STATE_ROOT_LOCKED" });
+    });
+    const letGo = () => {
+      held = false;
+    };
+    const attemptsAgain = () => {
+      const before = repository.promote.mock.calls.length;
+      return until(() => repository.promote.mock.calls.length > before + 1);
+    };
+    const serving = () => stdout.includes('"service.ready"');
+    return { ...f, embedding, warmed, refused, letGo, attemptsAgain, serving };
+  }
+
+  it("[I-261213-lj31] the next release loads its embedding model while the running one still serves, says so only once a vector came out, and serves with that same model", async () => {
+    const f = await standbyWithLocalEmbedding();
+    start();
+    await until(() => startupSteps().includes("standby"));
+    await f.attemptsAgain();
+    expect(f.embedding.warmUp).toHaveBeenCalledOnce();
+    expect(startupSteps()).not.toContain("memory-embedding-warm");
+    f.warmed();
+    await until(() => startupSteps().includes("memory-embedding-warm"));
+    await f.attemptsAgain();
+    expect(startupSteps()).not.toContain("state-opened");
+    expect(boundary.memoryComposition).not.toHaveBeenCalled();
+    f.letGo();
+    await until(f.serving);
+    expect(boundary.localEmbedding).toHaveBeenCalledOnce();
+    expect(boundary.memoryComposition.mock.calls[0]?.[0].localRuntime).toBe(f.embedding);
+  });
+
+  it("[I-261222-pt1s] still sees the next release stand by when the disk takes its time", async () => {
+    const f = await standbyWithLocalEmbedding();
+    repository.promote.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => waitOnTheRealClock(resolve, 300));
+      throw Object.assign(new Error("held"), { code: "SQLITE_STATE_ROOT_LOCKED" });
+    });
+    start();
+    await until(() => startupSteps().includes("standby"));
+    f.letGo();
+    f.warmed();
+    await until(f.serving);
+  });
+
+  it("[I-261213-lj31] REVERSE: when the running release goes away before the model is loaded, the next one takes over at once instead of waiting for it", async () => {
+    const f = await standbyWithLocalEmbedding();
+    start();
+    await until(() => startupSteps().includes("standby"));
+    f.letGo();
+    await until(f.serving);
+    expect(startupSteps()).not.toContain("memory-embedding-warm");
+    f.warmed();
+    await settle();
+  });
+
+  it("[I-261213-lj31] REVERSE: a model that cannot compute a vector is reported and never called warm", async () => {
+    const f = await standbyWithLocalEmbedding();
+    start();
+    await until(() => startupSteps().includes("standby"));
+    f.refused(
+      Object.assign(new Error("EMBEDDING_ARTIFACT_DIGEST_MISMATCH"), {
+        code: "EMBEDDING_ARTIFACT_DIGEST_MISMATCH",
+      }),
+    );
+    await until(() => stderr.includes("memory.embedding_warm_up_failed"));
+    expect(stderr).toContain("EMBEDDING_ARTIFACT_DIGEST_MISMATCH");
+    await f.attemptsAgain();
+    expect(startupSteps()).not.toContain("memory-embedding-warm");
+    expect(startupSteps()).not.toContain("state-opened");
+    f.letGo();
+    await until(f.serving);
+  });
+
+  it("[I-261213-lj31] a model loaded while standing by is closed when the release fails before memory takes it over", async () => {
+    const f = await standbyWithLocalEmbedding();
+    f.warmed();
+    f.letGo();
+    boundary.modelComposition.mockRejectedValue(new Error("MODEL_FIXTURE_FAILURE"));
+    start();
+    await until(() => stderr.includes('"service.failed"'));
+    expect(await exit).toBe(1);
+    expect(boundary.memoryComposition).not.toHaveBeenCalled();
+    expect(f.embedding.close).toHaveBeenCalledOnce();
   });
 
   it("[ADR 0351] does not wait on a state root it cannot open for another reason", async () => {
@@ -539,6 +667,39 @@ describe("agent service startup ownership", () => {
     expect(repository.promote).not.toHaveBeenCalled();
     expect(stdout).not.toContain('"standby"');
     expect(stdout).toContain('"service.ready"');
+  });
+
+  it("[ADR 0351] hands the state root the deploy's rehearsal and reports the migrations it ran", async () => {
+    const runtime = await mkdtemp(path.join(tmpdir(), "himawari-rehearsed-"));
+    try {
+      boundary.initialize.mockResolvedValue({ data: "/fixture-state/data", runtime });
+      const rehearsal = { migrationIds: ["20261221000000_add"], schemaFingerprint: "abc" };
+      await writeFile(
+        path.join(runtime, "agent-service.migration-rehearsal.json"),
+        JSON.stringify(rehearsal),
+        { mode: 0o600 },
+      );
+      start();
+      await until(() => stdout.includes('"service.ready"'));
+      const options = boundary.open.mock.calls[0]?.[0] as {
+        readonly migrationRehearsal: () => Promise<unknown>;
+        readonly onMigrated: (applied: readonly object[]) => void;
+      };
+      await expect(options.migrationRehearsal()).resolves.toEqual(rehearsal);
+      options.onMigrated([
+        { id: "20261221000000_add", milliseconds: 12.4, retires: [], olderReleaseBreaks: [] },
+        { id: "20261221000001_fill", milliseconds: 30.2, retires: [], olderReleaseBreaks: [] },
+      ]);
+      const line = stdout.split("\n").find((entry) => entry.includes('"startup.migrated"'));
+      expect(JSON.parse(line ?? "{}")).toMatchObject({
+        component: "agent-service",
+        event: "startup.migrated",
+        migrations: ["20261221000000_add", "20261221000001_fill"],
+        runMs: 43,
+      });
+    } finally {
+      await rm(runtime, { recursive: true, force: true });
+    }
   });
 
   it("recovers before publishing boot, connects the worker, then drains in dependency order", async () => {
@@ -891,6 +1052,7 @@ function web() {
     "payloadStore",
     "productMemoryState",
     "memoryBook",
+    "ownerSkills",
     "memoryReminders",
     "ownerRules",
     "ruleReviews",
@@ -914,14 +1076,29 @@ function web() {
     "threadArtifacts",
     "appConnections",
     "actionLedger",
+    "owed",
   ])
     repository[key] = vi.fn(() => port);
   repository["memoryReminders"] = vi.fn(() => ({ ...port, listFloating: vi.fn(async () => []) }));
   repository["subthreads"] = vi.fn(() => ({ ...port, listActiveTimers: vi.fn(async () => []) }));
+  repository["trials"] = vi.fn(() => ({
+    ...port,
+    listUnfinished: vi.fn(async () => []),
+    expire: vi.fn(async () => 0),
+  }));
   repository["modelRouteAlerts"] = vi.fn(() => ({
     read: vi.fn(async () => ({ lastSuccessAt: null, outage: null })),
     alert: vi.fn(async () => null),
     recordAlert: vi.fn(),
+  }));
+  repository["modelJobEvents"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    append: vi.fn(async () => undefined),
+  }));
+  repository["modelAvailability"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    record: vi.fn(async () => undefined),
+    clear: vi.fn(async () => false),
   }));
   repository["pendingAuthorizations"] = vi.fn(() => ({
     ...port,
@@ -932,9 +1109,11 @@ function web() {
   }));
   const memory = {
     projection: {},
+    profile: { queryChunkChars: 320 },
     dedupeSameSource: false,
     bindEmbeddingBoundary: vi.fn(),
     descriptor: configuration.modelDescriptors[1],
+    localRuntime: { observe: vi.fn(), start: vi.fn(async () => undefined) },
     close: vi.fn(async () => {
       boundary.events.push("memory.close");
     }),
@@ -962,7 +1141,10 @@ function web() {
     coordinator: {
       cancel: vi.fn(),
       interruptAllExecutions: vi.fn(),
-      pauseAllForHandover: vi.fn(async () => ({ paused: 0, unsettled: 0 })),
+      pauseAllForHandover: vi.fn(async (_limitMs: number) => {
+        boundary.events.push("runs.pause");
+        return { paused: 0, unsettled: 0 };
+      }),
     },
     loop: {
       state: "running",
@@ -977,9 +1159,13 @@ function web() {
   boundary.runs.mockReturnValue(runs);
   const http = {
     app: { addHook: vi.fn(), server: { address: () => ({ port: mockListenPort }) } },
+    perception: { reserveModelCost: vi.fn(), prune: vi.fn(async () => undefined) },
     listen: vi.fn(async () => {
       boundary.events.push("http.listen");
       return `http://127.0.0.1:${mockListenPort}`;
+    }),
+    stopInbox: vi.fn(async () => {
+      boundary.events.push("inbox.stop");
     }),
     close: vi.fn(async () => {
       boundary.events.push("http.close");
@@ -989,30 +1175,60 @@ function web() {
   return { model, memory, runs, http, port };
 }
 describe("web service composition and readiness", () => {
-  it("registers specialist pricing without asking Pi to present the reviewer", async () => {
+  it("offers every configured chat model with its own pricing", async () => {
     const f = web();
     const primary = f.model.descriptors.generation[0];
     if (!primary) throw new Error("PRIMARY_FIXTURE_MISSING");
-    f.model.descriptors.generation.push({
-      ...primary,
-      ref: "review-specialist",
-      api: "typesafe-systemone",
-      routingClass: "specialist",
-      provider: "typesafe",
-      model: "jev-latest",
-      cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
-    });
     start();
     await settle();
     expect(boundary.runs.mock.calls[0]?.[0].modelRegistry).toContainEqual(
-      expect.objectContaining({
-        ref: "review-specialist",
-        estimatedCostMicros: Math.ceil(65_536 * 0.042),
-      }),
+      expect.objectContaining({ ref: "primary", pricing: primary.cost }),
     );
-    expect(boundary.http.mock.calls[0]?.[0].modelCatalog).toMatchObject([{ ref: "primary" }]);
+    expect(boundary.http.mock.calls[0]?.[0].modelCatalog?.entries()).toMatchObject([
+      { ref: "primary" },
+    ]);
     expect(f.model.composition.piModels.resolve).toHaveBeenCalledWith("primary");
-    expect(f.model.composition.piModels.resolve).not.toHaveBeenCalledWith("review-specialist");
+    signal?.();
+    await settle();
+    expect(await exit).toBe(0);
+  });
+  it("[ADR-0396] writes down which models can sit an exam, for the daily look at the catalog", async () => {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-exam-candidates-"));
+    try {
+      configuration.stateRoot = stateRoot;
+      repository["developerMetrics"] = vi.fn(() => ({
+        readFacts: vi.fn(async () => ({ spend: [], calls: [] })),
+        recordReleaseStart: vi.fn(async () => {}),
+      }));
+      web();
+      start();
+      const candidates = path.join(stateRoot, "evals", "candidates.json");
+      await until(() => existsSync(candidates));
+      expect(JSON.parse(await readFile(candidates, "utf8"))).toMatchObject({
+        schema: "himawari-exam-candidates.v1",
+        answering: null,
+        models: [{ fitsMonthlyCap: false }],
+      });
+      signal?.();
+      await settle();
+      expect(await exit).toBe(0);
+    } finally {
+      await rm(stateRoot, { recursive: true, force: true });
+    }
+  });
+  it("[ADR-0396] asks the conversation's model for a title while no model has sat the title exam", async () => {
+    const f = web();
+    const answered = '{"title":"周末去镰仓"}';
+    f.model.composition.generateTitle.mockResolvedValue(answered);
+    start();
+    await settle();
+    const request = { runId: "run:titled", modelRef: "primary" } as never;
+    const gate = {} as never;
+    const generateTitle = boundary.runs.mock.calls[0]?.[0].generateTitle;
+    await expect(generateTitle?.(request, "起个标题", gate)).resolves.toBe(answered);
+    expect(f.model.composition.generateTitle.mock.calls).toEqual([
+      [request, "起个标题", gate, false],
+    ]);
     signal?.();
     await settle();
     expect(await exit).toBe(0);
@@ -1086,7 +1302,7 @@ describe("web service composition and readiness", () => {
   });
 
   it.each([[false], [true]])(
-    "[ADR 0351] pauses Runs for the step-time P99 only when the supervisor marked a handover stop (handover %s)",
+    "[ADR 0351] pauses Runs for the step-time P99 before it stops serving, only when the supervisor marked a handover stop (handover %s)",
     async (handingOver) => {
       {
         const runtime = await mkdtemp(path.join(tmpdir(), "himawari-handover-stop-"));
@@ -1099,21 +1315,22 @@ describe("web service composition and readiness", () => {
           }));
           const f = web();
           start();
-          for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
-            await vi.advanceTimersByTimeAsync(50);
-            await lstat(runtime);
-          }
+          await until(() => stdout.includes('"service.ready"'));
           expect(stdout).toContain('"service.ready"');
           if (handingOver)
             await writeFile(path.join(runtime, "agent-service.handover-stop"), "r2\n");
           signal?.();
-          for (let step = 0; step < 20; step += 1) {
+          let stopped = false;
+          void exit?.finally(() => {
+            stopped = true;
+          });
+          let plan: Record<string, unknown> | undefined;
+          while (!stopped || (handingOver && plan === undefined)) {
             await vi.advanceTimersByTimeAsync(50);
-            await lstat(runtime);
+            plan = await readFile(path.join(runtime, "agent-service.stop-plan.json"), "utf8")
+              .then((text) => JSON.parse(text) as Record<string, unknown>)
+              .catch(() => undefined);
           }
-          const plan = await readFile(path.join(runtime, "agent-service.stop-plan.json"), "utf8")
-            .then((text) => JSON.parse(text) as Record<string, unknown>)
-            .catch(() => undefined);
           if (handingOver) {
             expect(f.runs.coordinator.pauseAllForHandover).toHaveBeenCalledWith(4_000);
             expect(plan).toMatchObject({ waitMs: 4_000 });
@@ -1126,6 +1343,11 @@ describe("web service composition and readiness", () => {
             expect(plan).toBeUndefined();
           }
           expect(f.runs.coordinator.interruptAllExecutions).toHaveBeenCalled();
+          expect(
+            boundary.events.filter((event) =>
+              ["inbox.stop", "runs.pause", "http.close"].includes(event),
+            ),
+          ).toEqual(handingOver ? ["inbox.stop", "runs.pause", "http.close"] : ["http.close"]);
           expect(await exit).toBe(0);
         } finally {
           await rm(runtime, { recursive: true, force: true });
@@ -1157,6 +1379,23 @@ describe("web service composition and readiness", () => {
     expect(repository.close).toHaveBeenCalledOnce();
   });
 
+  it("[ADR 0380] clears expired health copies at start and every hour, survives a failed clear, and stops with the service", async () => {
+    const f = web();
+    f.http.perception.prune.mockRejectedValueOnce(new Error("PRUNE_FIXTURE_FAILED"));
+    start();
+    await settle();
+    expect(stdout).toContain('"event":"service.ready"');
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(1);
+    expect(stderr).toContain('"event":"perception.prune_failed"');
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(2);
+    signal?.();
+    await settle();
+    expect(await exit).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(2);
+  });
+
   it.each(["linux", "darwin"])(
     "opens HTTP only after memory and dispatch are ready on %s, then closes models after consumers",
     async (platform) => {
@@ -1172,7 +1411,7 @@ describe("web service composition and readiness", () => {
         "http.listen",
       ]);
       const options = boundary.http.mock.calls[0]?.[0];
-      expect(options.modelCatalog).toMatchObject([{ ref: "primary", name: "Fixture" }]);
+      expect(options.modelCatalog.entries()).toMatchObject([{ ref: "primary", name: "Fixture" }]);
       await options.cancelRun({ runId: "run-fixture", command: { commandId: "cancel-fixture" } });
       expect(f.runs.coordinator.cancel).toHaveBeenCalledWith(
         expect.objectContaining({ runId: "run-fixture", reasonCode: "OWNER_REQUESTED_STOP" }),
@@ -1219,6 +1458,20 @@ describe("web service composition and readiness", () => {
       expect(stderr).toContain('"event":"service.failed"');
       expect(repository.close).toHaveBeenCalledOnce();
       expect(lease.stop).toHaveBeenCalledOnce();
+      const failedSteps = stderr
+        .split("\n")
+        .filter((line) => line.includes('"service.stop_step_failed"'))
+        .map((line) => {
+          const { resource, phase, code } = JSON.parse(line);
+          return { resource, phase, code };
+        });
+      expect(failedSteps).toEqual(
+        {
+          interrupt: [{ resource: "runs", phase: "drain", code: "RUN_INTERRUPT_FAILURE" }],
+          drain: [{ resource: "runs", phase: "drain", code: "RUN_DRAIN_DEADLINE_EXCEEDED" }],
+          "model-close": [{ resource: "model", phase: "close", code: "MODEL_CLOSE_FAILURE" }],
+        }[kind] ?? [],
+      );
       if (kind !== "models") expect(f.model.composition.close).toHaveBeenCalledOnce();
       if (!["models", "memory"].includes(kind)) expect(f.memory.close).toHaveBeenCalledOnce();
     },
@@ -1357,11 +1610,20 @@ describe("service request readiness and runtime callbacks", () => {
       "memory-episode.failed",
       "memory-cascade.failed",
       "conversation-turn.failed",
+      "conversation-embedding.skipped",
     ]) {
       const start = source.indexOf(`event: "${event}"`);
       expect(start).toBeGreaterThan(-1);
       expect(source.slice(start, start + 200)).toContain("...siteField(error)");
     }
+  });
+  it("[ADR-0389] logs a conversation lookup that ran out of embedding time as skipped, not as a failed turn", async () => {
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(new URL("../src/service-main.ts", import.meta.url), "utf8");
+    const reporter = /onEmbeddingFailure: (\w+),/u.exec(source)?.[1] ?? "";
+    const start = source.indexOf(`const ${reporter} = (error: unknown)`);
+    expect(start).toBeGreaterThan(-1);
+    expect(source.slice(start, start + 200)).toContain('event: "conversation-embedding.skipped"');
   });
   it("rechecks the memory worker authority at execution time", async () => {
     web();

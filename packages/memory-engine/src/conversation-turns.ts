@@ -1,6 +1,7 @@
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ConversationTurn,
+  type ConversationTurnCandidate,
   type ConversationTurnStorePort,
   type DataClassification,
   highestClassification,
@@ -17,6 +18,7 @@ import type {
 } from "@himawari-agent/domain";
 import type { Embedder } from "./embedding.js";
 import { localDay } from "./episodes.js";
+import { queryParts } from "./query-chunks.js";
 import { DEFAULT_RELEVANCE_TUNING, type RelevanceTuning } from "./relevance.js";
 import { indexableTerms, queryTerms } from "./segmentation.js";
 
@@ -27,6 +29,7 @@ const STORE_SEARCH_LIMIT = 500;
 const NEIGHBOUR_MESSAGES = 50;
 
 export interface ConversationLine {
+  readonly messageId: string;
   readonly sequence: number;
   readonly role: "owner" | "agent";
   readonly committedAt: string;
@@ -60,6 +63,7 @@ export interface ConversationTurnServiceOptions {
   readonly embedder?: Embedder | null;
   readonly embeddableClassifications: readonly RecordedClassification[];
   readonly minimumSimilarity: number;
+  readonly queryChunkChars?: number;
   readonly onEmbeddingFailure?: (error: unknown) => void;
   readonly onIndexFailure?: (error: unknown) => void;
   readonly now: () => string;
@@ -85,6 +89,47 @@ function groupTurns(messages: readonly ProductThreadMessage[]): Turn[] {
     else current.messages.push(message);
   }
   return turns;
+}
+
+interface RecalledTurn {
+  readonly turn: ConversationTurn;
+  readonly similarity: number;
+  score: number;
+}
+
+function byRelevance(left: RecalledTurn, right: RecalledTurn): number {
+  return (
+    right.score - left.score ||
+    right.similarity - left.similarity ||
+    left.turn.id.localeCompare(right.turn.id)
+  );
+}
+
+function fuseTurns(
+  vectorHits: readonly ConversationTurnCandidate[],
+  lexicalHits: readonly ConversationTurnCandidate[],
+  floor: number,
+  keywordWeight: number,
+): readonly RecalledTurn[] {
+  const strongestKeyword = Math.max(0, ...lexicalHits.map(({ signal }) => signal));
+  const keyword = new Map(
+    lexicalHits.map(({ turn, signal }) => [
+      turn.id,
+      strongestKeyword > 0 ? Math.max(0, signal) / strongestKeyword : 0,
+    ]),
+  );
+  const fused = new Map<string, RecalledTurn>();
+  for (const { turn, signal } of vectorHits)
+    if (signal + keywordWeight * (keyword.get(turn.id) ?? 0) >= floor)
+      fused.set(turn.id, { turn, similarity: signal, score: 0 });
+  for (const list of [vectorHits, lexicalHits])
+    list
+      .filter(({ turn }) => fused.has(turn.id))
+      .forEach(({ turn }, rank) => {
+        const current = fused.get(turn.id);
+        if (current) current.score += 1 / (RRF_K + rank + 1);
+      });
+  return [...fused.values()];
 }
 
 function lineCharacters(lines: readonly ConversationLine[]): number {
@@ -114,6 +159,7 @@ export class ConversationTurnService {
     const text = await (strict ? reading : reading.catch(() => undefined));
     if (!text?.trim()) return undefined;
     return Object.freeze({
+      messageId: message.id,
       sequence: message.sequence,
       role: message.role,
       committedAt: message.committedAt,
@@ -408,61 +454,48 @@ export class ConversationTurnService {
     const keptSince =
       input.excludeEndedFrom == null ? Number.NaN : Date.parse(input.excludeEndedFrom);
     const excludeWholeThread = Number.isNaN(keptSince);
-    let vector: Float32Array;
-    try {
-      vector = await (input.within ?? direct)("private", () => embedder.embedQuery(input.query));
-    } catch (error) {
-      this.#options.onEmbeddingFailure?.(error);
-      return [];
-    }
-    const result = await this.#options.store.search({
-      ownerId: input.ownerId,
-      agentId: input.agentId,
-      embedding: { model: embedder.model, dimensions: embedder.dimensions, vector },
-      terms: queryTerms(input.query),
-      allowedClassifications: input.allowedClassifications.filter(isModelVisible),
-      from: null,
-      to: null,
-      excludeThreadId: excludeWholeThread ? input.excludeThreadId : null,
-      limit: STORE_SEARCH_LIMIT,
-    });
     const shown = ({ turn }: { readonly turn: ConversationTurn }) =>
       excludeWholeThread ||
       turn.threadId !== input.excludeThreadId ||
       Date.parse(turn.endedAt) < keptSince;
-    const vectorHits = result.vector.filter(shown);
-    const lexicalHits = result.lexical.filter(shown);
     const tuning = input.relevance ?? DEFAULT_RELEVANCE_TUNING;
-    const strongestKeyword = Math.max(0, ...lexicalHits.map(({ signal }) => signal));
-    const keyword = new Map(
-      lexicalHits.map(({ turn, signal }) => [
-        turn.id,
-        strongestKeyword > 0 ? Math.max(0, signal) / strongestKeyword : 0,
-      ]),
-    );
-    const floor = this.#options.minimumSimilarity - tuning.cutoffMargin;
-    const admitted = new Set(
-      vectorHits
-        .filter(
-          ({ turn, signal }) =>
-            signal + tuning.keywordWeight * (keyword.get(turn.id) ?? 0) >= floor,
-        )
-        .map(({ turn }) => turn.id),
-    );
-    const fused = new Map<string, { turn: ConversationTurn; score: number }>();
-    for (const list of [vectorHits, lexicalHits])
-      list
-        .filter(({ turn }) => admitted.has(turn.id))
-        .forEach(({ turn }, rank) => {
-          const current = fused.get(turn.id) ?? { turn, score: 0 };
-          current.score += 1 / (RRF_K + rank + 1);
-          fused.set(turn.id, current);
-        });
+    const parts: { query: string; vector: Float32Array }[] = [];
+    let failure: { readonly error: unknown } | undefined;
+    for (const query of queryParts(input.query, this.#options.queryChunkChars))
+      try {
+        const vector = await (input.within ?? direct)("private", () => embedder.embedQuery(query));
+        parts.push({ query, vector });
+      } catch (error) {
+        failure ??= { error };
+      }
+    if (failure) this.#options.onEmbeddingFailure?.(failure.error);
+    const best = new Map<string, RecalledTurn>();
+    for (const { query, vector } of parts) {
+      const result = await this.#options.store.search({
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        embedding: { model: embedder.model, dimensions: embedder.dimensions, vector },
+        terms: queryTerms(query),
+        allowedClassifications: input.allowedClassifications.filter(isModelVisible),
+        from: null,
+        to: null,
+        excludeThreadId: excludeWholeThread ? input.excludeThreadId : null,
+        limit: STORE_SEARCH_LIMIT,
+      });
+      const fused = fuseTurns(
+        result.vector.filter(shown),
+        result.lexical.filter(shown),
+        this.#options.minimumSimilarity - tuning.cutoffMargin,
+        tuning.keywordWeight,
+      );
+      for (const found of fused) {
+        const held = best.get(found.turn.id);
+        if (!held || byRelevance(found, held) < 0) best.set(found.turn.id, found);
+      }
+    }
     const matched: { turn: ConversationTurn; own: ConversationLine[]; score: number }[] = [];
     let used = 0;
-    for (const { turn, score } of [...fused.values()].sort(
-      (left, right) => right.score - left.score || left.turn.id.localeCompare(right.turn.id),
-    )) {
+    for (const { turn, score } of [...best.values()].sort(byRelevance)) {
       if (used >= input.maximumCharacters) break;
       const own = await this.turnLines(turn);
       if (own.length === 0) continue;

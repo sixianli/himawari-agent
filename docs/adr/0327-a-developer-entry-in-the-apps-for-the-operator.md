@@ -48,7 +48,7 @@ implementation: in_progress
 6. `deployments` 表管的是这份数据归哪个部署、切换用的令牌（`packages/persistence-sqlite/src/migrations/0001_initial_product_schema.sql` 第 13–24 行，`status`、`authority_epoch`、`fencing_token`），不是上线历史；发布目录会被清理（`scripts/delivery-mode/release-cleanup-remote.py`）；服务只在运行时从自己所在的发布目录名读出当前版本（`apps/agent-service/src/production-server-status-control.ts` 的 `readServerDeployment`）。
 7. 服务器状态页现在挂在“关于”下：`clients/apple/Sources/HimawariManage/HerPage.swift` 里 `AboutPage(server: server, openStatus: { path.append(.serverStatus) })`；ADR 0309 第 94 行把它定为“App 的‘关于’下面加一页只读的服务器状态”。
 8. 改提示词和评测题走 PR：ADR 0321“放弃的做法”写明不做“App 里加提示词编辑页”；`.claude/rules/owner-standing-rules.md` 写明删题、改已有题、放宽门槛“等 Andy 本人在 PR 里回复一行 `/eval-ok`”。
-9. 每一轮的过程记录只存每一步，不存输出中的进度（ADR 0325 第 1 条）；每次模型调用的整份输入已经存下（`packages/application/src/services/model-router-service.ts` 的 `model.request` 事件带 `inputRef`）。
+9. 每一轮的过程记录只存每一步，不存输出中的进度（ADR 0325 第 1 条）；每次模型调用的整份输入已经存下（当时的 [`model-router-service.ts`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/packages/application/src/services/model-router-service.ts) 的 `model.request` 事件带 `inputRef`；这个文件生产从没用过，已随第一大类清理删除）。
 
 <a id="decision"></a>
 
@@ -86,7 +86,7 @@ implementation: in_progress
 
 ### 只读和管控的边界
 
-7. 评测管理和提示词管理两页只读：改题、删题、改提示词照旧走 PR，删题和改已有题要 Andy 在 PR 里回 `/eval-ok`（前提 8）。后台只显示“有 PR 在等你”，不替他点。
+7. 评测管理和提示词管理两页只读：改题、删题、改提示词照旧走 PR，有没有改松由独立裁判判（[ADR 0371](0371-an-independent-judge-not-andy-decides-whether-a-pull-request-loosens-the-evals.md)，取代原来“删题和改已有题要 Andy 在 PR 里回 `/eval-ok`”）。后台只显示“有 PR 在等你”，不替他点。
 8. 第一批管控只有方案里的 6 个动作，由服务器自己执行，每次记进审计记录。重启服务和会花钱的那两个，每次要面容 ID；删数据、恢复备份、手动回滚、改生产配置不进后台。
 9. 后台本身不调模型、不花钱。题集、提示词调用点、工具、提案结果种类、记忆整理批次种类、任务的发起方式，全部从文件、表或代码里的列表现读，后台代码里不写名单；没有数据的项不显示，不放空框。
 

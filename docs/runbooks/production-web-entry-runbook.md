@@ -82,13 +82,23 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 ## Procedure
 
-1. **改 App 用的放行路径**：只改 `scripts/delivery-mode/cloudflare-public-paths.json`，和接口代码放在同一个 PR 里，上线成功后由工作流同步；手动时运行工作流 “Cloudflare public paths” 的 `plan`，确认后再 `apply`。
+1. **改 App 用的放行路径**：只改 `scripts/delivery-mode/cloudflare-public-paths.json`，和接口代码放在同一个 PR 里，新版本开始服务后由上线工作流同步（后面的浏览器走查没过也照样同步）；手动时运行工作流 “Cloudflare public paths” 的 `plan`，确认后再 `apply`。
 2. **改域名整域的 TLS 或 HTTPS 设置（最低 TLS 版本、“始终用 HTTPS”）**：
    1. 用户在对话里同意，并建一把只含 `Zone → Zone Settings → Edit`、只限 `siyi.win`、次日过期的 API Token，用 `umask 077; cat > ~/.cloudflare-edit-token` 存在 Mac 上。不要借用别的任务留下的 Cloudflare 凭据。
    2. 改前从外网记一次握手基线，命令见[结果验证](#verification)最后一条。
    3. 读出当前值存档：`GET https://api.cloudflare.com/client/v4/zones/<zone_id>/settings/<设置名>`，设置名是 min_tls_version、always_use_https、tls_1_3、`ssl`。`siyi.win` 的 zone 编号是 `b94608b666d43ee024b95a21a337fdd8`。
    4. 修改：`PATCH` 同一地址，正文是 `{"value":"1.2"}` 或 `{"value":"on"}`；再 `GET` 一次，读回的值要和请求的一致。
-   5. 按[结果验证](#verification)最后两条从外网复测，然后删掉 `~/.cloudflare-edit-token`，请用户在控制台删掉这把 Token。
+   5. 按[结果验证](#verification)里从外网测 TLS 的两条复测，然后删掉 `~/.cloudflare-edit-token`，请用户在控制台删掉这把 Token。
+3. **打开或停止 Himawari 邮箱的收信**：来信先到 Cloudflare 的转送程序（一小段跑在 Cloudflare 上的代码，`scripts/mail/incoming-mail-worker.mjs`），再带着口令送到生产服务的 `/api/mail/v1/incoming`。域名、编号和程序名都在 `scripts/mail/cloudflare-mail.json`。全部用工作流 “Cloudflare mail” 做，每次选一个 `mode`：
+   1. `check`：只读。令牌的权限不对，或账号有付费订阅，就失败，后面几步也都会先跑它。`MAIL_CHECK_BEYOND` 几行查令牌有没有多给：列表能打开但里面是空的（`items=0`）不算多给，因为 Cloudflare 的隧道列表接口只列出令牌读得到的东西（[官方说明](https://developers.cloudflare.com/tunnel/advanced/granular-permissions/)），而这个账号里有隧道和 Access 应用，真有权限就不会是空的。
+   2. `forwarder`：放上转送程序并生成口令，日志只印口令的 SHA-256（`MAIL_FORWARDER_TOKEN_SHA256`）。
+   3. 把这个 SHA-256 写进 `scripts/delivery-mode/instances/andy-production.json` 的 `configTargets.mailbox.incomingTokenSha256`，同一段写上邮箱名和域名，走正常上线。gitleaks（找密钥的扫描器）会把这个值当成密钥拦下，在 `ci/rules/gitleaks.toml` 里把已有的那一条白名单换成新值，并照 `check:ci-policy` 的报错更新 `ci/toolchain-lock.json` 的摘要。
+   4. `open`：先确认服务对没带口令的请求回 401、域名上没有别家的收信记录，再把整个域名的来信交给转送程序。
+   5. 停止收信用 `close`，立刻生效，已收到的信不动。换口令用 `forwarder-new-token`，接着重做第 3 步；新旧口令交替的这段时间，来信会由寄信方的服务器稍后再送。
+4. **打开或停止 Himawari 邮箱的发信**：信由 Oracle Email Delivery（Oracle 的发信服务）发出，服务器凭自己这台机器的身份调用，没有存密钥。默认关着，没打开时写信工具只会回“还没有开通发信”。
+   1. 先确认不花钱：账号是按量付费版（Always Free 账号每天能发 0 封），并且试发一封以后账单是 0。拿不准就不开，先问 Andy。
+   2. 在 `scripts/delivery-mode/instances/andy-production.json` 的 `configTargets.mailbox` 里加 `"sendingService": "oracle"`，走正常上线。
+   3. 停止发信就去掉这个字段再上线。每月的免费封数由程序从 Oracle 公开价目现读，用完就停到下个月（按 UTC 算），不用人管。
 
 [返回导航](#阅读导航)
 
@@ -101,6 +111,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 - App 能发消息并收到回答。
 - 改了[步骤](#procedure)第 2 步的 TLS 设置后，在 Mac 的沙箱外对 `himawari`、`himawari-test`、`himawari-files` 三个子域名逐个跑 `echo | openssl s_client -connect <主机>:443 -servername <主机> -tls1 -cipher 'DEFAULT@SECLEVEL=0'`，`-tls1` 依次换成 `-tls1_1`、`-tls1_2`、`-tls1_3`。低于最低版本的应报 `tlsv1 alert protocol version`，其余应出现 `New, TLSv1.x`。测 1.0 和 1.1 必须带 `-cipher 'DEFAULT@SECLEVEL=0'`，否则本机 OpenSSL 自己就拒绝发起连接，测不出 Cloudflare 的真实设置；在沙箱里跑会因为代理解析不了域名而失败。
 - 同时确认首页仍 302 到 Access 登录页；开了“始终用 HTTPS”后，`curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://<主机>/` 应得到 301 和对应的 https 地址。
+- 打开收信后，`open` 的日志是 `MAIL_ROUTING enabled=true` 和 `catch_all=true to=worker`；再从外面寄一封到邮箱的地址，App 的“Himawari 的邮箱”里能看到，寄到没给过的地址会被退回。
 
 [返回导航](#阅读导航)
 
@@ -131,6 +142,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 - 同步脚本以 `CONFLICTING_APPLICATION` 或 `RETIRE_UNCOVERED_PATH` 停下：不手改控制台，按清单的 `retireApplications` 处理。
 - 启动报 `PRODUCTION_AUTHORITY_MIRROR_MISMATCH`：停服，不要放宽检查，把同一时刻的数据库和 `authority.json` 一起换回。
 - 要改 Cloudflare 账号设置而用户没在对话里同意：停下问。
+- “Cloudflare mail” 的 `check` 报账号有付费订阅或价钱不是 0：不打开收信，先告诉用户。
 
 [返回导航](#阅读导航)
 
@@ -144,6 +156,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 | 外网请求卡很久才回 502 或 524 | 门口在等服务，服务一直没起来听 `/run/himawari/active.sock` | 看 `himawari-prod.service` 日志的错误码；门口本身正常 |
 | App 的请求被跳到 Access 登录页 | 这条路径不在放行清单里，或同步没跑成 | 看清单和最近一次 “Cloudflare public paths” 运行 |
 | 生产机本机 `curl http://127.0.0.1:8400/` 得到 403 | 没带 `publicOrigin` 的 Host 头，属正常 | 加 `-H 'Host: himawari.siyi.win'` 再试 |
+| 寄给 Himawari 的信一直没到，寄信方也没收到退信 | 服务没收下，寄信方的服务器在重试 | 看服务日志的 `own_mailbox.failed`；服务恢复后信会自己到 |
 | 就绪日志没有 `listenPath`，外网打不开 | 服务没起来或配置不对 | 看日志里的错误码，读配置的 `publicMode` 和 `http` |
 
 [返回导航](#阅读导航)

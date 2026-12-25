@@ -12,8 +12,13 @@ import {
   TOOL_RESULT_DEVICE_ACTION_REASON_REPORT_MISSING,
   TOOL_RESULT_DEVICE_ACTION_REASON_TARGET_UNKNOWN,
 } from "@himawari-agent/prompt-catalog";
-import type { ActionUndoResult } from "../ports/action-ledger.js";
-import type { ActionKind, ActionRiskLevel, GovernedActionIntent } from "../ports/authorization.js";
+import type { ActionUndoPlan } from "../ports/action-ledger.js";
+import type {
+  ActionKind,
+  ActionRiskLevel,
+  DisclosureMode,
+  GovernedActionIntent,
+} from "../ports/authorization.js";
 import type { DataClassification } from "../ports/common.js";
 import type { DecisionLedgerPort } from "../ports/decision-ledger.js";
 import {
@@ -24,6 +29,7 @@ import {
   type DeviceActionDeliveryMode,
   type DeviceActionDeliveryPort,
   type DeviceActionIntent,
+  type DeviceActionLateReadPort,
   type DeviceActionOpenRequestPort,
   type DeviceActionReasonCode,
   type DeviceActionRecord,
@@ -78,6 +84,8 @@ export interface DeviceActionSettings {
   readonly expirySeconds: number;
   readonly presenceExpirySeconds: number;
   readonly waitMilliseconds: number;
+  readonly reconnectMilliseconds: number;
+  readonly recentMilliseconds: number;
   readonly claimBatch: number;
 }
 
@@ -105,6 +113,7 @@ export interface DeviceActionServiceOptions {
   readonly authorization: DeviceActionAuthorizationPort;
   readonly delivery: DeviceActionDeliveryPort;
   readonly openRequests?: DeviceActionOpenRequestPort;
+  readonly lateReads?: DeviceActionLateReadPort;
   readonly ledger: Pick<DecisionLedgerPort, "append">;
   readonly content: DeviceActionContentPort;
   readonly settings: () => DeviceActionSettings;
@@ -128,6 +137,7 @@ export interface DeviceActionDescription {
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly usage?: string;
   readonly readsSense?: PerceptionSense;
+  readonly answersWithoutDevice?: boolean;
 }
 
 export type DeviceActionRequestOutcome =
@@ -189,8 +199,14 @@ export type DeviceActionReportReply =
   | { readonly kind: "recorded" | "replayed"; readonly state: DeviceActionRecordState }
   | { readonly kind: "invalid" | "not_found" | "not_delivered" | "verify_only" };
 
-const undoToolCallId = (actionId: string, ownerPresent: boolean) =>
-  ownerPresent ? `undo:${actionId}:owner` : `undo:${actionId}`;
+const undoToolCallId = (actionId: string, ownerPresent: boolean, attempt: number) =>
+  `undo:${actionId}${ownerPresent ? ":owner" : ""}${attempt === 0 ? "" : `:${attempt}`}`;
+
+const UNDO_NOT_DONE: ReadonlySet<DeviceActionRecordState> = new Set([
+  "failed",
+  "rejected",
+  "expired",
+]);
 
 const EMPTY_DETAIL: DeviceActionDetail = Object.freeze(
   Object.fromEntries(DEVICE_ACTION_LOCALES.map((locale) => [locale, ""])),
@@ -212,6 +228,7 @@ export class ReadOnlyDeviceActionAuthorization implements DeviceActionAuthorizat
 
 export class DeviceActionService {
   readonly #options: DeviceActionServiceOptions;
+  readonly #awaited = new Map<string, number>();
 
   constructor(options: DeviceActionServiceOptions) {
     this.#options = options;
@@ -229,6 +246,9 @@ export class DeviceActionService {
         parameters: describeDeviceActionParameters(registration.parameters),
         ...(registration.usage === undefined ? {} : { usage: registration.usage }),
         ...(registration.readsSense === undefined ? {} : { readsSense: registration.readsSense }),
+        ...(registration.answersWithoutDevice === undefined
+          ? {}
+          : { answersWithoutDevice: registration.answersWithoutDevice }),
       });
     });
   }
@@ -422,7 +442,7 @@ export class DeviceActionService {
       runId: input.runId,
       toolCallId: input.toolCallId,
     });
-    if (replayed) return this.#repeated(replayed, input.device.id, input.action);
+    if (replayed) return this.#repeated(replayed, input.device, input.action);
     const registration = registry.get(input.action);
     if (!registration) return { kind: "invalid", note: null };
     const args = validateDeviceActionArguments(registration.parameters, input.arguments);
@@ -444,6 +464,8 @@ export class DeviceActionService {
       registration.target === null || targetRef === undefined
         ? null
         : { type: registration.target.mirrorKind, ref: String(targetRef) };
+    const recipients = registration.recipients?.(args) ?? [];
+    const disclosure = recipients.length > 0 ? "named_recipients" : "none";
     const risk = this.#risk({
       id,
       runId: input.runId,
@@ -455,7 +477,8 @@ export class DeviceActionService {
       target,
       deviceId: input.device.id,
       dataClassification: input.dataClassification,
-      recipients: registration.recipients?.(args) ?? [],
+      recipients,
+      disclosure,
       now,
       expiresAt,
     });
@@ -477,6 +500,7 @@ export class DeviceActionService {
       actionKind,
       risk,
       target,
+      disclosure,
       reversible: registration.reversible,
       undoable: registration.undo !== undefined,
       ownerPresence,
@@ -533,39 +557,60 @@ export class DeviceActionService {
       });
     if (inserted.kind !== "created") {
       await this.#options.content.discard(argumentsRef).catch(() => undefined);
-      return this.#repeated(inserted.record, input.device.id, input.action);
+      return this.#repeated(inserted.record, input.device, input.action);
     }
     await this.#ledger(inserted.record);
     if (inserted.record.state !== "queued") return this.#outcome(inserted.record);
-    return this.#outcome(await this.#dispatch(inserted.record, detail, settings.waitMilliseconds));
+    const settled = (await this.#reachable(input.device))
+      ? await this.#awaitResult(inserted.record)
+      : inserted.record;
+    if (settled.state === "queued" && !registration.answersWithoutDevice)
+      await this.#options.openRequests?.requestOpen({ record: settled, detail });
+    return this.#outcome(settled);
   }
 
   async #repeated(
     record: DeviceActionRecord,
-    deviceId: string,
+    device: PairedDevice,
     action: string,
   ): Promise<DeviceActionRequestOutcome> {
-    if (record.deviceId !== deviceId || record.action !== action)
+    if (record.deviceId !== device.id || record.action !== action)
       return { kind: "invalid", note: null };
-    if (record.state === "result_unknown" || record.state === "queued")
+    if (!["queued", "delivered", "result_unknown"].includes(record.state))
+      return this.#outcome(record);
+    if (record.state === "result_unknown" && record.actionKind !== "READ") {
       this.#options.delivery.announce(record.deviceId);
-    return this.#outcome(record);
+      return this.#outcome(record);
+    }
+    return this.#outcome(
+      (await this.#reachable(device)) ? await this.#awaitResult(record) : record,
+    );
   }
 
-  async #dispatch(
-    record: DeviceActionRecord,
-    detail: DeviceActionDetail,
-    waitMilliseconds: number,
-  ): Promise<DeviceActionRecord> {
+  async #reachable(device: PairedDevice): Promise<boolean> {
+    const { delivery, now } = this.#options;
+    if (delivery.connected(device.id)) return true;
+    const { reconnectMilliseconds, recentMilliseconds } = this.#options.settings();
+    const seenRecently =
+      device.lastSeenAt !== null &&
+      Date.parse(now()) - Date.parse(device.lastSeenAt) <= recentMilliseconds;
+    if (!seenRecently && !delivery.leftWithin(device.id, recentMilliseconds)) return false;
+    return delivery.waitConnected(device.id, reconnectMilliseconds);
+  }
+
+  async #awaitResult(record: DeviceActionRecord): Promise<DeviceActionRecord> {
     const { delivery, store, scope } = this.#options;
-    if (!delivery.connected(record.deviceId)) {
-      await this.#options.openRequests?.requestOpen({ record, detail });
-      return record;
+    this.#awaited.set(record.id, (this.#awaited.get(record.id) ?? 0) + 1);
+    try {
+      const waiting = delivery.waitFor(record.id, this.#options.settings().waitMilliseconds);
+      delivery.announce(record.deviceId);
+      await waiting;
+      return (await store.read({ ...scope, id: record.id })) ?? record;
+    } finally {
+      const others = (this.#awaited.get(record.id) ?? 1) - 1;
+      if (others > 0) this.#awaited.set(record.id, others);
+      else this.#awaited.delete(record.id);
     }
-    const waiting = delivery.waitFor(record.id, waitMilliseconds);
-    delivery.announce(record.deviceId);
-    await waiting;
-    return (await store.read({ ...scope, id: record.id })) ?? record;
   }
 
   #risk(input: {
@@ -580,6 +625,7 @@ export class DeviceActionService {
     readonly deviceId: string;
     readonly dataClassification: DataClassification;
     readonly recipients: readonly string[];
+    readonly disclosure: DisclosureMode;
     readonly now: string;
     readonly expiresAt: string;
   }): ActionRiskLevel {
@@ -607,7 +653,7 @@ export class DeviceActionService {
       capabilityVersion: String(input.schemaVersion),
       targets: input.target ? [input.target] : [],
       resourceRefs: [resourceRef],
-      disclosure: input.recipients.length > 0 ? "named_recipients" : "none",
+      disclosure: input.disclosure,
       recipients: input.recipients,
       credentialOrAccessChange: false,
       expiresAt: input.expiresAt,
@@ -751,8 +797,19 @@ export class DeviceActionService {
     if (reported.kind === "not_delivered" || reported.kind === "verify_only")
       return { kind: reported.kind };
     if (reported.kind === "recorded") {
+      const late =
+        registration?.actionKind === "READ" &&
+        !registration.answersWithoutDevice &&
+        existing.state === "delivered" &&
+        !this.#awaited.has(id);
       await this.#ledger(reported.record);
       this.#options.delivery.settled(id);
+      if (late)
+        await this.#options.lateReads?.arrived({
+          record: reported.record,
+          evidence: plainObject(evidence) ? evidence : null,
+          reason: typeof reason === "string" ? reason : null,
+        });
       if (registration?.actionKind === "READ" && outcome !== "succeeded")
         this.#options.onReadFailed?.({
           event: "device_action.read_failed",
@@ -880,8 +937,15 @@ export class DeviceActionService {
     if (!record) return undefined;
     if (before.state === "waiting_owner" && record.state !== "waiting_owner") {
       await this.#ledger(record);
-      if (record.state === "queued")
-        await this.#dispatch(record, (await this.#detail(record)).detail, 0);
+      if (record.state === "queued") {
+        if (this.#options.delivery.connected(record.deviceId))
+          this.#options.delivery.announce(record.deviceId);
+        else
+          await this.#options.openRequests?.requestOpen({
+            record,
+            detail: (await this.#detail(record)).detail,
+          });
+      }
     }
     return record.state;
   }
@@ -901,44 +965,56 @@ export class DeviceActionService {
     return plan;
   }
 
-  async #undoState(record: DeviceActionRecord): Promise<DeviceActionUndoState> {
-    const read = (ownerPresent: boolean) =>
+  async #lastUndo(record: DeviceActionRecord): Promise<{
+    readonly attempt: number;
+    readonly owner: DeviceActionRecord | undefined;
+    readonly plain: DeviceActionRecord | undefined;
+  }> {
+    const read = (ownerPresent: boolean, attempt: number) =>
       this.#options.store.readInvocation({
         ...this.#options.scope,
         runId: record.runId,
-        toolCallId: undoToolCallId(record.id, ownerPresent),
+        toolCallId: undoToolCallId(record.id, ownerPresent, attempt),
       });
-    const ownerReverse = await read(true);
-    const plainReverse = await read(false);
-    const reverse = ownerReverse ?? (plainReverse?.state === "rejected" ? null : plainReverse);
+    let last = { attempt: 0, owner: await read(true, 0), plain: await read(false, 0) };
+    while (last.owner || last.plain) {
+      const attempt = last.attempt + 1;
+      const next = { attempt, owner: await read(true, attempt), plain: await read(false, attempt) };
+      if (!next.owner && !next.plain) break;
+      last = next;
+    }
+    return last;
+  }
+
+  async #undoState(record: DeviceActionRecord): Promise<DeviceActionUndoState> {
+    const { owner, plain } = await this.#lastUndo(record);
+    const reverse = owner ?? (plain?.state === "rejected" ? null : plain);
     if (reverse) {
       if (reverse.state === "succeeded") return "done";
-      return reverse.state === "failed" ||
-        reverse.state === "rejected" ||
-        reverse.state === "expired"
-        ? "failed"
-        : "pending";
+      return UNDO_NOT_DONE.has(reverse.state) ? "failed" : "pending";
     }
     return (await this.#undoPlan(record)) ? "available" : "none";
   }
 
-  async #undoKey(record: DeviceActionRecord, ownerPresent: boolean): Promise<string> {
-    const read = (owner: boolean) =>
-      this.#options.store.readInvocation({
-        ...this.#options.scope,
-        runId: record.runId,
-        toolCallId: undoToolCallId(record.id, owner),
-      });
-    if (await read(true)) return undoToolCallId(record.id, true);
-    const plain = await read(false);
-    if (plain && plain.state !== "rejected") return undoToolCallId(record.id, false);
-    return undoToolCallId(record.id, ownerPresent);
+  async #undoKey(
+    record: DeviceActionRecord,
+    ownerPresent: boolean,
+    retry: boolean,
+  ): Promise<string> {
+    const { attempt, owner, plain } = await this.#lastUndo(record);
+    const last = owner ?? plain;
+    if (retry && last && UNDO_NOT_DONE.has(last.state))
+      return undoToolCallId(record.id, ownerPresent, attempt + 1);
+    if (owner) return undoToolCallId(record.id, true, attempt);
+    if (plain && plain.state !== "rejected") return undoToolCallId(record.id, false, attempt);
+    return undoToolCallId(record.id, ownerPresent, attempt);
   }
 
   async undo(input: {
     readonly device: PairedDevice;
     readonly actionId: string;
     readonly ownerPresent: boolean;
+    readonly retry?: boolean;
   }): Promise<DeviceActionUndoOutcome> {
     const { scope, store } = this.#options;
     const record = await store.read({ ...scope, id: input.actionId });
@@ -947,7 +1023,7 @@ export class DeviceActionService {
     if (!plan) return { kind: "not_undoable" };
     return this.request({
       runId: record.runId,
-      toolCallId: await this.#undoKey(record, input.ownerPresent),
+      toolCallId: await this.#undoKey(record, input.ownerPresent, input.retry ?? false),
       dataClassification: record.dataClassification,
       device: input.device,
       action: plan.action,
@@ -955,26 +1031,33 @@ export class DeviceActionService {
     });
   }
 
-  async undoInvocation(input: {
+  async planUndoInvocation(input: {
     readonly runId: string;
     readonly toolCallId: string;
-  }): Promise<ActionUndoResult> {
+  }): Promise<ActionUndoPlan> {
     const { scope, store } = this.#options;
     const record = await store.readInvocation({ ...scope, ...input });
     if (!record) return "gone";
     const state = await this.#undoState(record);
     if (state === "done") return "undone";
     if (state === "pending") return "pending";
-    if (state === "failed") throw new Error("DEVICE_ACTION_UNDO_FAILED");
     if (state === "none") return "gone";
     const device = (await this.#options.devices(scope)).find(({ id }) => id === record.deviceId);
     if (!device) return "gone";
-    const outcome = await this.undo({ device, actionId: record.id, ownerPresent: true });
-    if (outcome.kind !== "recorded") return "gone";
-    if (outcome.state === "succeeded") return "undone";
-    if (outcome.state === "failed" || outcome.state === "rejected" || outcome.state === "expired")
-      throw new Error("DEVICE_ACTION_UNDO_FAILED");
-    return "pending";
+    return {
+      apply: async () => {
+        const outcome = await this.undo({
+          device,
+          actionId: record.id,
+          ownerPresent: true,
+          retry: true,
+        });
+        if (outcome.kind !== "recorded") return "gone";
+        if (outcome.state === "succeeded") return "undone";
+        if (UNDO_NOT_DONE.has(outcome.state)) throw new Error("DEVICE_ACTION_UNDO_FAILED");
+        return "pending";
+      },
+    };
   }
 
   async views(input: {

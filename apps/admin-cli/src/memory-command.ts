@@ -1,7 +1,7 @@
 import path from "node:path";
 import {
   assertWritableSchema,
-  bundledSchemaFingerprint,
+  bundledMigrationIdentities,
   LATEST_MIGRATION_SEQUENCE,
   openQualifiedDatabase,
   planMemoryReindex,
@@ -52,7 +52,7 @@ export async function runMemoryCommand(
       path.join(configuration.stateRoot, "data", "product.sqlite"),
     );
     try {
-      assertWritableSchema(database, LATEST_MIGRATION_SEQUENCE, bundledSchemaFingerprint());
+      assertWritableSchema(database, LATEST_MIGRATION_SEQUENCE, bundledMigrationIdentities());
       const plan = planMemoryReindex(database, scope);
       writeServiceDiagnostic(output, {
         component: "admin-cli",

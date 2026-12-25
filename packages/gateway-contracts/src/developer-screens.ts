@@ -15,33 +15,48 @@ import {
 
 export const DEVELOPER_SCREENS = [
   "home",
+  "proactive",
+  "reviews",
+  "stuck",
+  "errands",
+  "errand",
+  "jobs",
   "failed",
   "cause",
   "ttft",
   "cache",
   "miss",
   "misscall",
-  "context",
-  "tools",
+  "toolerror",
+  "machine",
   "app",
   "appbuild",
   "hangs",
   "hang",
   "server",
   "model",
-  "evals",
+  "recall",
   "suite",
-  "feature",
-  "quality",
+  "changes",
   "version",
   "runs",
+  "endings",
   "run",
   "step",
   "money",
+  "unconfirmed",
   "text",
   "memory",
 ] as const;
 export type DeveloperScreenName = (typeof DEVELOPER_SCREENS)[number];
+export const RETIRED_DEVELOPER_SCREENS = [
+  "context",
+  "tools",
+  "evals",
+  "feature",
+  "quality",
+] as const;
+export type RetiredDeveloperScreenName = (typeof RETIRED_DEVELOPER_SCREENS)[number];
 
 export const DEVELOPER_TONES = ["ink", "sub", "red"] as const;
 export const DEVELOPER_SWATCHES = [
@@ -57,8 +72,20 @@ export const DEVELOPER_SWATCHES = [
   "materials",
   "message",
   "steps",
-  "free",
+  "first",
+  "second",
+  "third",
 ] as const;
+export const DEVELOPER_ROW_ICONS = [
+  "chat",
+  "bolt",
+  "document",
+  "list",
+  "done",
+  "history",
+  "server",
+] as const;
+export const DEVELOPER_VERDICTS = ["good", "bad", "unsure"] as const;
 export const DEVELOPER_VALUE_FORMATS = [
   "percent",
   "seconds",
@@ -113,11 +140,6 @@ export const developerScreenRouteSchema = object({
   target: nullable(boundedString(200)),
 });
 
-const sparkSchema = object({
-  values: limited(nullable(amount), 400),
-  ticks: limited(fraction, 400),
-});
-
 export const developerRowSchema = object({
   title: text,
   titleTone: tone,
@@ -125,16 +147,69 @@ export const developerRowSchema = object({
   detailTone: tone,
   value: optionalText,
   valueTone: tone,
-  compare: optionalText,
   swatch: nullable(swatch),
-  spark: nullable(sparkSchema),
+  icon: nullable(enumeration(DEVELOPER_ROW_ICONS)),
+  bar: nullable(object({ share: fraction, swatch })),
   open: nullable(developerScreenRouteSchema),
   reveal: nullable(object({ threadId: boundedString(256), messageId: boundedString(256) })),
 });
 
 const pointSchema = object({ t: instant, v: nullable(amount) });
 
+const columnSegments = limited(object({ swatch, value: amount }), 4);
+
 const blockSchemas = {
+  verdict: object({
+    kind: literal("verdict"),
+    judgement: enumeration(DEVELOPER_VERDICTS),
+    title: text,
+    detail: optionalText,
+  }),
+  tiles: object({
+    kind: literal("tiles"),
+    tiles: limited(
+      object({
+        title: text,
+        value: text,
+        valueTone: tone,
+        suffix: optionalText,
+        caption: optionalText,
+        chart: nullable(
+          object({
+            style: enumeration(["line", "columns"] as const),
+            values: limited(nullable(amount), 400),
+            earlier: integer(0, 400),
+            minimum: amount,
+            maximum: amount,
+            target: nullable(amount),
+            swatch,
+            spoken: text,
+          }),
+        ),
+        open: developerScreenRouteSchema,
+      }),
+      4,
+    ),
+  }),
+  columns: object({
+    kind: literal("columns"),
+    title: text,
+    hint: optionalText,
+    maximum: amount,
+    format,
+    columns: limited(
+      object({
+        label: optionalText,
+        spoken: text,
+        segments: columnSegments,
+        faded: booleanValue,
+        selected: booleanValue,
+        open: nullable(developerScreenRouteSchema),
+      }),
+      400,
+    ),
+    legend: limited(object({ swatch, label: text }), 4),
+  }),
   section: object({ kind: literal("section"), title: text }),
   card: object({ kind: literal("card"), rows: limited(developerRowSchema) }),
   headline: object({
@@ -159,13 +234,6 @@ const blockSchemas = {
     redAbove: nullable(amount),
     format,
     deploys: limited(instant, 400),
-  }),
-  bars: object({
-    kind: literal("bars"),
-    bars: limited(object({ label: text, value: amount }), 400),
-    maximum: amount,
-    redFrom: nullable(amount),
-    format,
   }),
   scatter: object({
     kind: literal("scatter"),
@@ -245,9 +313,12 @@ const blockSchemas = {
         share: text,
         width: fraction,
         mark: nullable(enumeration(DEVELOPER_CONTEXT_MARKS)),
+        facts: limited(object({ key: text, value: text }), 4),
+        detail: optionalText,
         items: limited(
           object({
             name: text,
+            detail: optionalText,
             tokens: text,
             share: text,
             width: fraction,
@@ -256,13 +327,14 @@ const blockSchemas = {
             items: limited(
               object({
                 name: text,
+                detail: optionalText,
                 tokens: text,
                 share: text,
                 width: fraction,
                 mark: nullable(enumeration(DEVELOPER_CONTEXT_MARKS)),
                 open: nullable(developerScreenRouteSchema),
               }),
-              40,
+              200,
             ),
           }),
           600,
@@ -313,7 +385,7 @@ const blockSchema: Schema<DeveloperBlock> = {
 };
 
 export const developerScreenQueryPayloadSchema = object({
-  screen: enumeration(DEVELOPER_SCREENS),
+  screen: enumeration([...DEVELOPER_SCREENS, ...RETIRED_DEVELOPER_SCREENS]),
   target: nullable(boundedString(200)),
   from: nullable(instant),
   to: nullable(instant),

@@ -50,12 +50,10 @@ async function deployment(options: { readonly applePush: boolean }) {
       ? {
           secretReferences: [
             ...source.secretReferences,
-            { ref: "web-push-vapid", version: "v1", purpose: "web-push", scope: "agent" },
             { ref: "apple-push-key", version: "v1", purpose: "apple-push", scope: "agent" },
           ],
           runPolicy: {
             ...source.runPolicy,
-            webPush: { secretRef: "web-push-vapid", subject: "mailto:owner@example.com" },
             applePush: {
               secretRef: "apple-push-key",
               teamId: "TEAM123456",

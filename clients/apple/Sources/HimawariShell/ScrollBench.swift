@@ -1,6 +1,7 @@
 #if DEBUG && os(iOS)
 import HimawariChat
 import HimawariCore
+import HimawariDesign
 import HimawariManage
 import SwiftUI
 import UIKit
@@ -398,7 +399,7 @@ final class ScrollDriver: NSObject {
     private let inSheet: Bool
     private var link: CADisplayLink?
     private weak var scrollView: UIScrollView?
-    private var last: CFTimeInterval?
+    private var pace = FramePace()
     private var goingUp = true
     private var report = ScrollReport()
     private var finish: CheckedContinuation<ScrollReport, Never>?
@@ -432,11 +433,9 @@ final class ScrollDriver: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         guard let scrollView else { return stop(problem: "scroll view went away") }
         let now = link.timestamp
-        let expected = link.targetTimestamp - link.timestamp
-        defer { last = now }
-        guard let last else { return }
-        let delta = now - last
-        if goingUp { report.up.add(delta, expected: expected) } else { report.down.add(delta, expected: expected) }
+        guard let frame = pace.tick(shown: now, due: link.targetTimestamp) else { return }
+        let delta = frame.interval
+        if goingUp { report.up.add(delta, expected: frame.promised) } else { report.down.add(delta, expected: frame.promised) }
         let top = -scrollView.adjustedContentInset.top
         let bottom = max(top, scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
         let step = speed * CGFloat(delta)
@@ -502,7 +501,7 @@ final class ScrollDriver: NSObject {
 final class IdleDriver: NSObject {
     private let seconds: CFTimeInterval
     private var link: CADisplayLink?
-    private var last: CFTimeInterval?
+    private var pace = FramePace()
     private var started: CFTimeInterval?
     private var report = ScrollReport()
     private var finish: CheckedContinuation<ScrollReport, Never>?
@@ -524,9 +523,8 @@ final class IdleDriver: NSObject {
 
     @objc private func tick(_ link: CADisplayLink) {
         let now = link.timestamp
-        defer { last = now }
         if started == nil { started = now }
-        if let last { report.up.add(now - last, expected: link.targetTimestamp - link.timestamp) }
+        if let frame = pace.tick(shown: now, due: link.targetTimestamp) { report.up.add(frame.interval, expected: frame.promised) }
         guard let started, now - started >= seconds else { return }
         report.cpu.stop()
         link.invalidate()

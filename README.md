@@ -55,7 +55,7 @@ Agent Service ── 网关（HTTP 接口、事件流）
 <a id="layout"></a>
 ## 代码结构
 
-TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 Pi（`@earendil-works/pi-coding-agent`）`1.5.0`。
+TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 Pi（`@earendil-works/pi-coding-agent`）`1.11.0`。
 
 | 目录 | 放什么 |
 | --- | --- |
@@ -92,7 +92,7 @@ npm test               # unit、contracts、integration、e2e、Pi 兼容测试
 npm run test:tooling   # 脚本和 CI 工具的测试
 ```
 
-单独跑某一类：`npm run test:unit`、`npm run test:integration`、`npm run test:e2e`、`npm run test:browser`（Playwright）。默认测试不联网、不调用付费模型、不用任何真实账号。
+单独跑某一类：`npm run test:unit`、`npm run test:integration`、`npm run test:contracts`。默认测试不联网、不调用付费模型、不用任何真实账号。
 
 iPhone App 在 Mac 上用 Xcode 构建；`HimawariCore` 的单元测试在 Linux 上也能跑（见 [clients/apple/README.md](clients/apple/README.md)）。
 

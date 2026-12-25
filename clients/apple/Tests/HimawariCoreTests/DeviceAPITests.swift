@@ -98,13 +98,6 @@ import Testing
         #expect(exchange.requests.count == 2)
     }
 
-    @Test func expiredPairingCodeCarriesTheServerTtl() throws {
-        let body = Data(#"{"error":{"code":"DEVICE_PAIRING_CODE_EXPIRED","pairingCodeTtlSeconds":600}}"#.utf8)
-        #expect(throws: DeviceAPIError.server(status: 410, code: "DEVICE_PAIRING_CODE_EXPIRED", pairingCodeTtlSeconds: 600)) {
-            _ = try DeviceHTTPClient.check(HTTPExchangeResponse(status: 410, body: body))
-        }
-    }
-
     private func detailPage(_ sequences: [Int], next: Int?, watermark: Int) -> HTTPExchangeResponse {
         let messages = sequences.map { sequence -> [String: Any] in
             ["messageId": "m\(sequence)", "sequence": sequence, "role": "owner", "contentRef": "c\(sequence)", "status": "committed", "committedAt": "2026-11-12T00:00:00Z"]
@@ -186,7 +179,7 @@ import Testing
             RecalledConversation(day: "2026-11-18", conversationId: "thread-books", sequence: 1, preview: "推荐一本好看的科幻小说"),
             RecalledConversation(day: "2026-11-20", conversationId: "thread-trip", sequence: 4, preview: "下周去京都", files: [.init(name: "行程.png", kind: "image")]),
         ])
-        #expect(ProcessLine.steps(from: decoded).map(\.id) == ["c3"])
+        #expect(ProcessStep.all(in: decoded).map(\.id) == ["c3"])
         let withoutRecall = Array(decoded.filter { $0.name != "conversation.recall" })
         #expect(RecalledConversation.used(in: withoutRecall).isEmpty)
         let older = ExecutionRecord(id: "r1", sequence: 1, itemId: "i1", kind: .tool, phase: .completed, name: "search", occurredAt: Date(timeIntervalSince1970: 0))

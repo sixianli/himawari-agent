@@ -17,12 +17,17 @@ import { webProviderFailure } from "./web-provider-failure.js";
 
 const endpoint = "https://mcp.exa.ai/mcp";
 const rateLimitNotice = /\brate[- ]limit/i;
-const rateLimitBackoffMs = 1000;
+const rateLimitFlag = "ai.exa/rateLimited";
+const rateLimitBackoffsMs = [1000, 2000] as const;
 const minimumRetryCallMs = 5000;
 const fetchToolNames = ["web_fetch_exa", "crawling_exa"] as const;
 const searchResponseLimit = 1024 * 1024;
 const fetchResponseLimitCeiling = 16 * 1024 * 1024;
 const crawlFailure = /^Error fetching URL/;
+const partShown = /\n\n\[Showing characters (\d+) to (\d+)\. ([^\]\n]*)\]\s*$/;
+const pageEnds = /\bend of the page\b/i;
+const pastTheEnd = /^\[Offset \d+ is past [^\]\n]*\]\s*$/;
+const partHeader = /^# .*\nURL: .*\n(?:Published: .*\n)?\n/;
 
 export function parseExaSearchResults(text: string, limit: number): readonly WebSearchCandidate[] {
   const results: WebSearchCandidate[] = [];
@@ -101,20 +106,80 @@ export function validateFetchWindow(input: {
     throw new Error("WEB_FETCH_INPUT_INVALID");
 }
 
+function readableExaPage(text: string): { readonly title: string } {
+  if (!text.trim()) throw new Error("WEB_FETCH_RESPONSE_UNRECOGNIZED");
+  if (Buffer.byteLength(text) <= 4096 && rateLimitNotice.test(text) && !/^Title:/m.test(text))
+    throw new Error("WEB_FETCH_RATE_LIMITED");
+  const title = (/^Title:\s*(.+)$/m.exec(text)?.[1] ?? /^# (.+)\n/.exec(text)?.[1] ?? "").slice(
+    0,
+    1024,
+  );
+  return { title };
+}
+
 export function parseExaFetchResult(
   text: string,
   url: string,
   offset: number,
   maximumBytes: number,
 ): WebFetchResult {
-  if (!text.trim()) throw new Error("WEB_FETCH_RESPONSE_UNRECOGNIZED");
-  if (Buffer.byteLength(text) <= 4096 && rateLimitNotice.test(text) && !/^Title:/m.test(text))
-    throw new Error("WEB_FETCH_RATE_LIMITED");
-  const title = (/^Title:\s*(.+)$/m.exec(text)?.[1] ?? /^# (.+)$/.exec(text)?.[1] ?? "").slice(
-    0,
-    1024,
-  );
-  return { url, title, ...pageWindow(text, offset, maximumBytes) };
+  return { url, ...readableExaPage(text), ...pageWindow(text, offset, maximumBytes) };
+}
+
+interface ExaPagePart {
+  readonly header: string;
+  readonly body: string;
+  readonly nextOffset: number | null;
+}
+
+function exaPagePart(text: string, offset: number): ExaPagePart {
+  const shown = partShown.exec(text);
+  const end = Number(shown?.[2]);
+  const bodyStart = (shown?.index ?? 0) - (end - offset);
+  if (shown && Number(shown[1]) === offset && end > offset && bodyStart >= 0)
+    return {
+      header: text.slice(0, bodyStart),
+      body: text.slice(bodyStart, shown.index),
+      nextOffset: pageEnds.test(shown[3] ?? "") ? null : end,
+    };
+  const header = partHeader.exec(text)?.[0] ?? "";
+  const body = text.slice(header.length);
+  return { header, body: pastTheEnd.test(body) ? "" : body, nextOffset: null };
+}
+
+async function readExaPageInParts(input: {
+  readonly url: string;
+  readonly offset: number;
+  readonly maximumBytes: number;
+  readonly read: (offset: number, maxCharacters: number) => Promise<string>;
+  readonly signal: AbortSignal | undefined;
+}): Promise<WebFetchResult> {
+  const first = await input.read(input.offset, input.maximumBytes);
+  const { title } = readableExaPage(first);
+  let part = exaPagePart(first, input.offset);
+  let markdown = input.offset === 0 ? part.header : "";
+  let offset = input.offset;
+  for (;;) {
+    const taken = pageWindow(part.body, 0, input.maximumBytes - Buffer.byteLength(markdown));
+    markdown += taken.markdown;
+    offset += taken.markdown.length;
+    const nextOffset = taken.truncated ? offset : part.nextOffset;
+    const room = input.maximumBytes - Buffer.byteLength(markdown);
+    const finished = {
+      url: input.url,
+      title,
+      markdown,
+      truncated: nextOffset !== null,
+      nextOffset,
+    };
+    if (taken.truncated || nextOffset === null || room < 1) return finished;
+    try {
+      part = exaPagePart(await input.read(offset, room), offset);
+    } catch {
+      input.signal?.throwIfAborted();
+      return finished;
+    }
+  }
 }
 
 export function maskedPublicFetchUrl(value: string): string {
@@ -190,6 +255,49 @@ type McpMessage = {
   readonly params?: { readonly name?: unknown; readonly arguments?: Record<string, unknown> };
 };
 
+interface ExaToolResult {
+  readonly isError?: boolean | undefined;
+  readonly content?: unknown;
+  readonly _meta?: Readonly<Record<string, unknown>> | undefined;
+}
+
+function toolText(result: ExaToolResult, separator: string): string | null {
+  if (!Array.isArray(result.content)) return null;
+  return (result.content as readonly { readonly type?: unknown; readonly text?: unknown }[])
+    .filter((item) => item.type === "text")
+    .map((item) => String(item.text))
+    .join(separator);
+}
+
+function refusedByRateLimit(result: ExaToolResult, text: string | null): boolean {
+  if (result._meta?.[rateLimitFlag] === true) return true;
+  return (
+    result.isError === true &&
+    text !== null &&
+    !crawlFailure.test(text) &&
+    Buffer.byteLength(text) <= 4096 &&
+    rateLimitNotice.test(text)
+  );
+}
+
+async function waitingOutRateLimits<T>(session: ExaSession, call: () => Promise<T>): Promise<T> {
+  for (const backoff of rateLimitBackoffsMs) {
+    const wait = Math.round(backoff * (1 + Math.random() / 2));
+    try {
+      return await call();
+    } catch (error) {
+      if (
+        webProviderFailure(error).code !== "RATE_LIMITED" ||
+        session.deadline - performance.now() < wait + minimumRetryCallMs
+      )
+        throw error;
+    }
+    await delay(wait, undefined, { signal: session.lifetime });
+    session.renew();
+  }
+  return call();
+}
+
 interface ExaSession {
   readonly client: Client;
   readonly deadline: number;
@@ -233,7 +341,7 @@ export class ExaPublicSearchAdapter
         message.params?.arguments?.["numResults"] === limit,
       input.signal,
       async (session) => {
-        const callSearch = async () => {
+        return waitingOutRateLimits(session, async () => {
           const result = await session.client.callTool(
             {
               name: "web_search_exa",
@@ -246,26 +354,11 @@ export class ExaPublicSearchAdapter
             },
             { timeout: 30000 },
           );
-          if (result.isError || !Array.isArray(result.content))
-            throw new Error("WEB_SEARCH_PROVIDER_FAILED");
-          const text = result.content
-            .filter((item) => item.type === "text")
-            .map((item) => item.text)
-            .join("\n\n---\n\n");
+          const text = toolText(result, "\n\n---\n\n");
+          if (refusedByRateLimit(result, text)) throw new Error("WEB_SEARCH_RATE_LIMITED");
+          if (result.isError || text === null) throw new Error("WEB_SEARCH_PROVIDER_FAILED");
           return parseExaSearchResults(text, limit);
-        };
-        try {
-          return await callSearch();
-        } catch (error) {
-          if (
-            webProviderFailure(error).code !== "RATE_LIMITED" ||
-            session.deadline - performance.now() < rateLimitBackoffMs + minimumRetryCallMs
-          )
-            throw error;
-        }
-        await delay(rateLimitBackoffMs, undefined, { signal: session.lifetime });
-        session.renew();
-        return await callSearch();
+        });
       },
     );
   }
@@ -299,28 +392,47 @@ export class ExaPublicSearchAdapter
         if (!tool) throw new Error("WEB_FETCH_PROVIDER_FAILED");
         const properties = (tool.inputSchema?.properties ?? {}) as Record<string, unknown>;
         toolName = tool.name;
-        toolArguments = {
-          ...("urls" in properties ? { urls: [url] } : { url }),
-          ...("maxCharacters" in properties ? { maxCharacters: characters } : {}),
+        const read = (window: { readonly offset?: number; readonly maxCharacters: number }) => {
+          const asked = {
+            ...("urls" in properties ? { urls: [url] } : { url }),
+            ...("maxCharacters" in properties ? { maxCharacters: window.maxCharacters } : {}),
+            ...(window.offset ? { offset: window.offset } : {}),
+          };
+          toolArguments = asked;
+          return waitingOutRateLimits(session, async () => {
+            const result = await session.client.callTool(
+              { name: tool.name, arguments: asked },
+              { timeout: 30000 },
+            );
+            const text = toolText(result, "\n\n");
+            if (refusedByRateLimit(result, text)) throw new Error("WEB_FETCH_RATE_LIMITED");
+            if (text === null) throw new Error("WEB_FETCH_PROVIDER_FAILED");
+            if (result.isError)
+              throw new Error(
+                !crawlFailure.test(text)
+                  ? "WEB_FETCH_PROVIDER_FAILED"
+                  : /TIMEOUT/i.test(text)
+                    ? "WEB_FETCH_TIMEOUT"
+                    : "WEB_FETCH_UNREACHABLE",
+              );
+            readableExaPage(text);
+            return text;
+          });
         };
-        const result = await session.client.callTool(
-          { name: toolName, arguments: toolArguments },
-          { timeout: 30000 },
-        );
-        if (!Array.isArray(result.content)) throw new Error("WEB_FETCH_PROVIDER_FAILED");
-        const text = result.content
-          .filter((item) => item.type === "text")
-          .map((item) => item.text)
-          .join("\n\n");
-        if (result.isError)
-          throw new Error(
-            !crawlFailure.test(text)
-              ? "WEB_FETCH_PROVIDER_FAILED"
-              : /TIMEOUT/i.test(text)
-                ? "WEB_FETCH_TIMEOUT"
-                : "WEB_FETCH_UNREACHABLE",
+        if (!("offset" in properties))
+          return parseExaFetchResult(
+            await read({ maxCharacters: characters }),
+            url,
+            input.offset,
+            input.maximumBytes,
           );
-        return parseExaFetchResult(text, url, input.offset, input.maximumBytes);
+        return readExaPageInParts({
+          url,
+          offset: input.offset,
+          maximumBytes: input.maximumBytes,
+          read: (offset, maxCharacters) => read({ offset, maxCharacters }),
+          signal: input.signal,
+        });
       },
     );
   }

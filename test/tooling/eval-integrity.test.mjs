@@ -128,7 +128,7 @@ function change(files) {
 
 const details = (result) => result.items.map((item) => `${item.file} ${item.detail}`).sort();
 
-describe("评测保护：哪些改动要 Andy 同意", () => {
+describe("评测保护：程序列出哪些改动碰了评测", () => {
   it("加题、加题集、调严门槛、改产品代码、追加成绩都直接放行", () => {
     const result = change({
       "evals/recall/dataset.json": { queries: [...QUESTIONS.queries, { id: "q3", text: "新题" }] },
@@ -143,6 +143,74 @@ describe("评测保护：哪些改动要 Andy 同意", () => {
       "packages/memory/index.ts": "export const x = 2;\n",
     });
     expect(details(result)).toEqual([]);
+  });
+
+  it("改筛选条件少取一道题，同一个题文件没动也要列出来", () => {
+    const { root } = repository();
+    const filtered = (where) =>
+      suite({
+        questions: [{ file: "evals/recall/dataset.json", list: "queries", id: "id", where }],
+      });
+    run(root, "checkout", "-q", "main");
+    write(root, { "evals/recall/suite.json": filtered({ id: ["q1", "q2"] }) });
+    commit(root, "filter on main");
+    run(root, "checkout", "-q", "change");
+    run(root, "merge", "-q", "--no-edit", "main");
+    write(root, { "evals/recall/suite.json": filtered({ id: ["q1"] }) });
+    const result = checkRefs(root, "main", commit(root, "narrow the filter"));
+    expect(details(result)).toEqual(["evals/recall/dataset.json 题集 recall 不再取题 q2"]);
+    expect(result.items[0]).toMatchObject({ needsProof: true, proof: null });
+  });
+
+  describe("[I-261224-nqs2] 一个题文件登记了两份题单", () => {
+    const twoLists = {
+      queries: QUESTIONS.queries,
+      confirmations: [
+        { id: "c1", text: "店家说好" },
+        { id: "c2", text: "店家说等等" },
+      ],
+    };
+    const listed = (...lists) =>
+      suite({
+        questions: lists.map((list) => ({ file: "evals/recall/dataset.json", list, id: "id" })),
+      });
+    const onMain = () => {
+      const { root } = repository();
+      run(root, "checkout", "-q", "main");
+      write(root, {
+        "evals/recall/dataset.json": twoLists,
+        "evals/recall/suite.json": listed("queries", "confirmations"),
+      });
+      commit(root, "two lists on main");
+      run(root, "checkout", "-q", "change");
+      run(root, "merge", "-q", "--no-edit", "main");
+      return root;
+    };
+
+    it("没碰它们的 PR 一条也不列", () => {
+      const root = onMain();
+      write(root, { "packages/memory/index.ts": "export const x = 2;\n" });
+      expect(details(checkRefs(root, "main", commit(root, "product only")))).toEqual([]);
+    });
+
+    it("反过来：第二份里删一道题、第二份不再登记，照样列出来", () => {
+      const fewer = onMain();
+      write(fewer, {
+        "evals/recall/dataset.json": {
+          ...twoLists,
+          confirmations: twoLists.confirmations.slice(0, 1),
+        },
+      });
+      expect(details(checkRefs(fewer, "main", commit(fewer, "drop c2")))).toContain(
+        "evals/recall/dataset.json 删了题 c2",
+      );
+      const unlisted = onMain();
+      write(unlisted, { "evals/recall/suite.json": listed("queries") });
+      expect(details(checkRefs(unlisted, "main", commit(unlisted, "unlist")))).toEqual([
+        "evals/recall/dataset.json 删了题 c1",
+        "evals/recall/dataset.json 删了题 c2",
+      ]);
+    });
   });
 
   it("删一道题、改一道题，按题号逐题指出", () => {
@@ -239,11 +307,11 @@ describe("评测保护：哪些改动要 Andy 同意", () => {
   });
 });
 
-describe("评测保护：同意只认 Andy 本人", () => {
+describe("评测保护：要 Andy 同意时只认他本人", () => {
   const items = [{ file: "evals/recall/dataset.json", detail: "删了题 q2" }];
   const notice = (print, at) => ({
     user: { login: "github-actions[bot]" },
-    body: noticeBody(items, print, "sixianli"),
+    body: noticeBody(items, print, "sixianli", "改了评测保护自己"),
     created_at: at,
     html_url: "https://example.invalid/notice",
   });
@@ -263,7 +331,10 @@ describe("评测保护：同意只认 Andy 本人", () => {
 
   it("第一次发现时发清单并等同意", () => {
     const decision = decide({ items, fingerprint: "f1", comments: [], owner: "sixianli" });
-    expect(decision).toMatchObject({ state: "failure", postComment: true });
+    expect(decision).toMatchObject({
+      state: "failure",
+      comment: expect.stringContaining("/eval-ok"),
+    });
   });
 
   it("Andy 在清单之后回复口令才通过", () => {
@@ -291,7 +362,7 @@ describe("评测保护：同意只认 Andy 本人", () => {
     ];
     expect(decide({ items, fingerprint: "f2", comments, owner: "sixianli" })).toMatchObject({
       state: "failure",
-      postComment: true,
+      comment: expect.stringContaining("f2"),
     });
   });
 
@@ -310,7 +381,7 @@ describe("评测保护：同意从推送那一刻起算", () => {
   const items = [{ file: "evals/recall/dataset.json", detail: "删了题 q2" }];
   const notice = (print, at) => ({
     user: { login: "github-actions[bot]" },
-    body: noticeBody(items, print, "sixianli"),
+    body: noticeBody(items, print, "sixianli", "改了评测保护自己"),
     created_at: at,
     html_url: `https://example.test/${print}`,
   });
@@ -332,7 +403,7 @@ describe("评测保护：同意从推送那一刻起算", () => {
         owner: "sixianli",
         pushedAt: "2026-12-06T14:03:39Z",
       }),
-    ).toMatchObject({ state: "success", postComment: false });
+    ).toMatchObject({ state: "success" });
   });
 
   it("同意早于推送不算；还没发提示时照样补发", () => {
@@ -345,7 +416,7 @@ describe("评测保护：同意从推送那一刻起算", () => {
         owner: "sixianli",
         pushedAt: "2026-12-06T14:03:39Z",
       }),
-    ).toMatchObject({ state: "failure", postComment: true });
+    ).toMatchObject({ state: "failure", comment: expect.stringContaining("f1") });
     const late = [reply("2026-12-06T14:04:36Z")];
     expect(
       decide({
@@ -355,7 +426,7 @@ describe("评测保护：同意从推送那一刻起算", () => {
         owner: "sixianli",
         pushedAt: "2026-12-06T14:03:39Z",
       }),
-    ).toMatchObject({ state: "success", postComment: true });
+    ).toMatchObject({ state: "success" });
   });
 
   it("推送时间取 GitHub 记下的最早一次 PR 运行，不看其他事件", () => {
@@ -439,6 +510,20 @@ describe("评测保护：工作流、规则集和脚本对得上", () => {
       const block = ruleset.slice(start, ruleset.indexOf(";;", start));
       expect(block).toContain(`{"context": "${STATUS_CONTEXT}", "integration_id": 15368}`);
     }
+  });
+
+  it("[I-261222-yuqu] 会检查的事件共用一个排队组，都跑全量扫描；不检查的事件不挤掉它们", () => {
+    const { group } = workflow.concurrency;
+    const guard = workflow.jobs.check.if.replace(/\s+/gu, " ");
+    const checked = group
+      .slice(group.indexOf("(") + 1, group.indexOf(") &&"))
+      .replace(/\s+/gu, " ");
+    expect(guard).toContain(checked);
+    expect(group).toContain("&& 'eval-integrity-sweep' || format('eval-integrity-skipped-{0}'");
+    const scans = workflow.jobs.check.steps.filter((step) => step.run);
+    expect(scans).toHaveLength(1);
+    expect(scans[0].run).toContain("--sweep");
+    expect(scans[0].if).toBeUndefined();
   });
 
   it("工作流只用 main 上的代码，不检出 PR 的代码来跑", () => {

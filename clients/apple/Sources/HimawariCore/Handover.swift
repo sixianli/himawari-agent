@@ -63,11 +63,8 @@ public enum HandoverContent: Codable, Sendable, Equatable {
         }
     }
 
-    public func pageSubtitle(fullText: String, outcome: HandoverOutcome?, paired: Bool) -> String? {
-        guard case let .page(_, _, text) = self else { return nil }
-        let read = paired && !(text ?? "").isEmpty && (outcome?.keepsWhatWasRead ?? true)
-        let parts = [host, read ? fullText : nil].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    var writtenAddress: String? {
+        if case let .link(url, _) = self { url } else { nil }
     }
 
     public static func page(from results: [String: Any]) -> HandoverContent? {
@@ -82,112 +79,46 @@ public enum HandoverContent: Codable, Sendable, Equatable {
 public struct Handover: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let entry: HandoverEntry
-    public let content: HandoverContent
+    public let contents: [HandoverContent]
     public let request: String?
-    public let sourceApp: String?
     public let createdAt: Date
-    public let answerLocale: AnswerLocale
 
     public init(
         id: String = Handover.newId(),
         entry: HandoverEntry,
-        content: HandoverContent,
+        contents: [HandoverContent],
         request: String?,
-        sourceApp: String?,
-        createdAt: Date,
-        answerLocale: AnswerLocale
+        createdAt: Date
     ) {
         self.id = id
         self.entry = entry
-        self.content = content
+        self.contents = contents
         let trimmed = request?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.request = (trimmed?.isEmpty ?? true) ? nil : trimmed
-        self.sourceApp = sourceApp.flatMap { $0.isEmpty ? nil : $0 }
         self.createdAt = createdAt
-        self.answerLocale = answerLocale
     }
 
     public static func newId() -> String {
         RandomToken.base64URL(byteCount: 18)
     }
 
-    public var recordId: String { "perception:\(id)" }
-    var threadRequestId: String { "\(id)-thread" }
     var messageId: String { "\(id)-message" }
-    var attachmentRequestId: String { "\(id)-attachment" }
-}
-
-public struct PerceptionFieldRule: Codable, Sendable, Equatable {
-    public let kind: String
-    public let maximum: Int?
-    public let optional: Bool?
-}
-
-public struct PerceptionTypeRule: Codable, Sendable, Equatable {
-    public let sense: String
-    public let text: String
-    public let evidence: [String: PerceptionFieldRule]
-}
-
-public enum JSONScalar: Codable, Sendable, Equatable, ExpressibleByStringLiteral {
-    case string(String)
-    case number(Double)
-    case bool(Bool)
-
-    public init(stringLiteral value: String) {
-        self = .string(value)
+    var messageText: String {
+        ([request].compactMap { $0 } + contents.compactMap(\.writtenAddress)).joined(separator: "\n")
     }
-
-    public var string: String? {
-        if case let .string(value) = self { return value }
-        return nil
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        switch self {
-        case let .string(value): try container.encode(value)
-        case let .number(value): try container.encode(value)
-        case let .bool(value): try container.encode(value)
-        }
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if let value = try? container.decode(Bool.self) { self = .bool(value) }
-        else if let value = try? container.decode(Double.self) { self = .number(value) }
-        else { self = .string(try container.decode(String.self)) }
-    }
-}
-
-public struct PerceptionRecordUpload: Codable, Sendable, Equatable {
-    public let id: String
-    public let type: String
-    public let captureSource: String
-    public let occurredAt: String
-    public let confidence: Int
-    public let text: String?
-    public let evidence: [String: JSONScalar]
-}
-
-public enum PerceptionIngestOutcome: String, Codable, Sendable {
-    case stored
-    case duplicate
-    case limitReached = "limit_reached"
-    case senseOff = "sense_off"
-    case paused
+    func attachmentRequestId(_ index: Int) -> String { "\(id)-attachment-\(index)" }
 }
 
 public enum HandoverProblem: String, Codable, Sendable, Equatable {
     case tooLarge
-    case limitReached
+    case tooMany
     case serverOutdated
     case rejected
     case notSent
 }
 
 public enum HandoverOutcome: Sendable, Equatable {
-    case delivered(answered: Bool)
+    case delivered
     case queued
     case entryOff(HandoverEntry)
     case deviceRemoved
@@ -204,138 +135,53 @@ extension HandoverOutcome {
 }
 
 public enum HandoverAttachment: Sendable, Equatable {
-    case image(dataURL: String, name: String)
+    case image(Data, name: String)
     case file(Data, name: String)
 }
 
-public enum HandoverPlan: Sendable, Equatable {
-    case conversation(HandoverAttachment)
-    case record(PerceptionRecordUpload)
-    case media(kind: String, contentType: String)
-}
-
 public enum HandoverPlanner {
-    public static let confidence = 1000
     public static let nameScalars = 40
 
-    public static func plan(_ handover: Handover, configuration: DeviceConfiguration) throws -> HandoverPlan {
-        if handover.request != nil {
-            guard let limits = configuration.attachments else { throw HandoverPlanError.serverOutdated }
-            return try conversationPlan(handover, limits: limits)
-        }
-        if case let .image(_, mimeType, _) = handover.content {
-            return .media(kind: "image", contentType: mimeType)
-        }
-        guard let types = configuration.perception?.recordTypes else { throw HandoverPlanError.serverOutdated }
-        return .record(try record(handover, types: types, textLimit: configuration.perception?.recordTextCharacters))
-    }
-
-    static func conversationPlan(_ handover: Handover, limits: AttachmentLimits) throws -> HandoverPlan {
-        let name = displayName(handover)
+    public static func attachment(_ content: HandoverContent, limits: AttachmentLimits) throws -> HandoverAttachment? {
+        let name = displayName(content)
         let text: String
-        switch handover.content {
-        case let .image(data, mimeType, _):
-            let url = "data:\(mimeType);base64,\(data.base64EncodedString())"
-            guard url.utf16.count <= limits.imageCharacters else { throw HandoverPlanError.tooLarge }
-            return .conversation(.image(dataURL: url, name: name))
+        switch content {
+        case let .image(data, _, _):
+            guard data.count <= ChatAttachmentPlanner.imageBudget(limits) else { throw HandoverPlanError.tooLarge }
+            return .image(data, name: name)
         case let .page(url, title, body):
             let head = [title, url].compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }.joined(separator: "\n")
             text = body.flatMap { $0.isEmpty ? nil : $0 }.map { head + "\n\n" + $0 } ?? head
-        case let .link(url, title):
-            text = [title, url].compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }.joined(separator: "\n")
+        case .link:
+            return nil
         case let .text(body):
             text = body
         }
         let data = Data(text.utf8)
         guard let limit = limits.fileBytes else { throw HandoverPlanError.serverOutdated }
         guard data.count <= limit else { throw HandoverPlanError.tooLarge }
-        return .conversation(.file(data, name: URL(fileURLWithPath: name).pathExtension.isEmpty ? name + ".txt" : name))
+        return .file(data, name: URL(fileURLWithPath: name).pathExtension.isEmpty ? name + ".txt" : name)
     }
 
-    static func displayName(_ handover: Handover) -> String {
-        switch handover.content {
-        case let .image(_, _, name): return name ?? handover.sourceApp ?? "image"
-        case .page, .link: return handover.content.title ?? handover.content.host ?? "page"
+    static func displayName(_ content: HandoverContent) -> String {
+        switch content {
+        case let .image(_, _, name): return name ?? "image"
+        case .page, .link: return content.title ?? content.host ?? "page"
         case let .text(text):
             let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
             return TextBudget.scalarPrefix(line.trimmingCharacters(in: .whitespaces), limit: nameScalars)
         }
-    }
-
-    static func record(_ handover: Handover, types: [String: PerceptionTypeRule], textLimit: Int?) throws -> PerceptionRecordUpload {
-        let type: String
-        var evidence: [String: String] = [:]
-        var text: String?
-        switch handover.content {
-        case let .page(url, title, body):
-            type = "web.page"
-            evidence["url"] = url
-            evidence["title"] = title
-            text = body
-        case let .link(url, title):
-            type = "share.item"
-            evidence["url"] = url
-            evidence["title"] = title
-            evidence["sourceApp"] = handover.sourceApp
-        case let .text(body):
-            type = "share.item"
-            evidence["sourceApp"] = handover.sourceApp
-            text = body
-        case .image:
-            throw HandoverPlanError.rejected
-        }
-        guard let rule = types[type] else { throw HandoverPlanError.serverOutdated }
-        var fitted: [String: JSONScalar] = [:]
-        for (key, value) in evidence where !value.isEmpty {
-            guard let field = rule.evidence[key], field.kind == "string" else { continue }
-            let kept = field.maximum.map { TextBudget.scalarPrefix(value, limit: $0) } ?? value
-            if key == "url", kept != value { throw HandoverPlanError.tooLarge }
-            fitted[key] = .string(kept)
-        }
-        for (key, field) in rule.evidence where field.optional != true && fitted[key] == nil {
-            throw HandoverPlanError.rejected
-        }
-        let bodyText: String?
-        switch rule.text {
-        case "none": bodyText = nil
-        default:
-            let trimmed = text.flatMap { $0.isEmpty ? nil : $0 }
-            if let trimmed, let textLimit {
-                bodyText = TextBudget.utf16Prefix(trimmed, limit: textLimit)
-            } else {
-                bodyText = trimmed
-            }
-            if rule.text == "required", bodyText == nil { throw HandoverPlanError.rejected }
-        }
-        return PerceptionRecordUpload(
-            id: handover.recordId,
-            type: type,
-            captureSource: handover.entry.captureSource,
-            occurredAt: Self.timestamp(handover.createdAt),
-            confidence: confidence,
-            text: bodyText,
-            evidence: fitted
-        )
-    }
-
-    static func timestamp(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        return formatter.string(from: date)
     }
 }
 
 public enum HandoverPlanError: Error, Sendable {
     case tooLarge
     case serverOutdated
-    case rejected
 
     var problem: HandoverProblem {
         switch self {
         case .tooLarge: .tooLarge
         case .serverOutdated: .serverOutdated
-        case .rejected: .rejected
         }
     }
 }
@@ -345,6 +191,8 @@ public protocol ImageFitting: Sendable {
 }
 
 public final class HandoverCourier: Sendable {
+    public static let maximumConflictRetries = 3
+
     private let api: DeviceAPI
     private let images: ImageFitting?
 
@@ -353,86 +201,55 @@ public final class HandoverCourier: Sendable {
         self.images = images
     }
 
-    static let widestDataURLPrefix = "data:image/jpeg;base64,".utf16.count
-
-    static func imageBudget(_ handover: Handover, configuration: DeviceConfiguration) -> Int? {
-        if handover.request != nil {
-            guard let limits = configuration.attachments else { return nil }
-            let prefix = widestDataURLPrefix
-            return max(0, (limits.imageCharacters - prefix) / 4 * 3)
-        }
-        return configuration.limit("device.upload.file_bytes").map { Int(clamping: $0) }
-    }
-
-    func fitted(_ handover: Handover, configuration: DeviceConfiguration) -> Handover {
+    func fitted(_ content: HandoverContent, limits: AttachmentLimits) -> HandoverContent {
+        let budget = ChatAttachmentPlanner.imageBudget(limits)
         guard
-            case let .image(data, _, name) = handover.content,
+            case let .image(data, _, name) = content,
             let images,
-            let budget = Self.imageBudget(handover, configuration: configuration),
             data.count > budget,
             let fitted = images.fit(data, maxBytes: budget)
-        else { return handover }
-        return Handover(
-            id: handover.id,
-            entry: handover.entry,
-            content: .image(data: fitted.data, mimeType: fitted.mimeType, name: name),
-            request: handover.request,
-            sourceApp: handover.sourceApp,
-            createdAt: handover.createdAt,
-            answerLocale: handover.answerLocale
-        )
+        else { return content }
+        return .image(data: fitted.data, mimeType: fitted.mimeType, name: name)
     }
 
-    public func deliver(_ original: Handover) async -> HandoverOutcome {
+    public func limits() async -> AttachmentLimits? {
+        try? await api.configuration().attachments
+    }
+
+    public func deliver(_ handover: Handover) async -> HandoverOutcome {
         do {
-            let configuration = try await api.configuration()
-            let handover = fitted(original, configuration: configuration)
-            switch try HandoverPlanner.plan(handover, configuration: configuration) {
-            case let .conversation(attachment):
-                if let limits = configuration.attachments, !MessageAttachments.fits(text: handover.request ?? "", attachments: [], limits: limits) {
-                    return .failed(.tooLarge)
-                }
-                let created = try await api.createThread(requestId: handover.threadRequestId, answerLocale: handover.answerLocale)
-                let tag: MessageAttachment
-                switch attachment {
-                case let .image(dataURL, name):
-                    let ref = try await api.uploadImage(requestId: handover.attachmentRequestId, dataURL: dataURL)
-                    tag = try await withOriginal(of: original, ref: ref, name: name, threadId: created.threadId, configuration: configuration)
-                case let .file(data, name):
-                    tag = try await api.uploadFile(ChatFileInMemory(data), name: name, requestId: handover.attachmentRequestId, threadId: created.threadId).attachment()
-                }
-                if let limits = configuration.attachments, !MessageAttachments.fits(text: handover.request ?? "", attachments: [tag], limits: limits) {
-                    return .failed(.tooLarge)
-                }
-                let message = OutgoingMessage(
-                    messageId: handover.messageId,
-                    threadId: created.threadId,
-                    expectedRevision: created.threadRevision,
-                    text: MessageAttachments.compose(text: handover.request ?? "", attachments: [tag]),
-                    createdAt: handover.createdAt
-                )
-                switch try await api.send(message) {
-                case .accepted: return .delivered(answered: true)
-                case .conflict: return .failed(.rejected)
-                }
-            case let .record(record):
-                let outcomes = try await api.ingest([record])
-                switch outcomes[record.id] {
-                case .stored, .duplicate: return .delivered(answered: false)
-                case .limitReached: return .failed(.limitReached)
-                case .senseOff, .paused: return .entryOff(handover.entry)
-                case nil: return .failed(.rejected)
-                }
-            case let .media(kind, contentType):
-                guard case let .image(data, _, _) = handover.content else { return .failed(.rejected) }
-                if let budget = configuration.limit("device.upload.file_bytes"), data.count > budget { return .failed(.tooLarge) }
-                do {
-                    try await api.uploadMedia(data, kind: kind, batchId: handover.id, contentType: contentType)
-                } catch DeviceAPIError.server(let status, _, _, _) where status == 404 || status == 405 {
-                    return .failed(.serverOutdated)
-                }
-                return .delivered(answered: false)
+            guard let limits = try await api.configuration().attachments else { return .failed(.serverOutdated) }
+            let text = handover.messageText
+            guard !handover.contents.isEmpty else { return .failed(.rejected) }
+            guard handover.contents.count <= limits.perMessage else { return .failed(.tooMany) }
+            guard MessageAttachments.fits(text: text, attachments: [], limits: limits) else { return .failed(.tooLarge) }
+            let planned = try handover.contents.map { try HandoverPlanner.attachment(fitted($0, limits: limits), limits: limits) }
+            let main = try await api.mainThread()
+            var tags: [MessageAttachment] = []
+            for (index, attachment) in planned.enumerated() {
+                guard let attachment else { continue }
+                tags.append(try await upload(attachment, of: handover, at: index, threadId: main.threadId, limits: limits))
             }
+            guard MessageAttachments.fits(text: text, attachments: tags, limits: limits) else { return .failed(.tooLarge) }
+            var message = OutgoingMessage(
+                messageId: handover.messageId,
+                threadId: main.threadId,
+                expectedRevision: main.threadRevision,
+                text: MessageAttachments.compose(text: text, attachments: tags),
+                createdAt: handover.createdAt
+            )
+            for _ in 0...Self.maximumConflictRetries {
+                switch try await api.send(message) {
+                case .accepted:
+                    return .delivered
+                case let .conflict(_, latest):
+                    let revision: Int
+                    if let latest { revision = latest.revision } else { revision = try await api.mainThread().threadRevision }
+                    guard revision != message.expectedRevision else { return .failed(.rejected) }
+                    message.expectedRevision = revision
+                }
+            }
+            return .failed(.rejected)
         } catch let error as HandoverPlanError {
             return .failed(error.problem)
         } catch let error as DeviceAPIError {
@@ -444,25 +261,32 @@ public final class HandoverCourier: Sendable {
         }
     }
 
-    func withOriginal(of handover: Handover, ref: String, name: String, threadId: String, configuration: DeviceConfiguration) async throws -> MessageAttachment {
-        guard case let .image(data, mimeType, originalName) = handover.content else {
-            return MessageAttachment(name: name, ref: ref, bytes: 0, kind: .image)
+    func upload(_ attachment: HandoverAttachment, of handover: Handover, at index: Int, threadId: String, limits: AttachmentLimits) async throws -> MessageAttachment {
+        let requestId = handover.attachmentRequestId(index)
+        switch attachment {
+        case let .file(data, name):
+            return try await api.uploadFile(ChatFileInMemory(data), name: name, requestId: requestId, threadId: threadId).attachment()
+        case let .image(shown, name):
+            let ref = try await api.uploadImage(shown, name: name, requestId: requestId, threadId: threadId).ref
+            guard case let .image(data, mimeType, originalName) = handover.contents[index] else {
+                return MessageAttachment(name: name, ref: ref, bytes: 0, kind: .image)
+            }
+            guard let limit = limits.fileBytes, data.count <= limit else {
+                return MessageAttachment(name: name, ref: ref, bytes: data.count, kind: .image)
+            }
+            let fileName = originalName ?? LocalFileName.make(name, mediaType: mimeType)
+            let saved = try await api.uploadFile(ChatFileInMemory(data), name: fileName, requestId: "\(requestId)-original", threadId: threadId)
+            return MessageAttachment(name: name, ref: ref, bytes: data.count, kind: .image, original: saved.original)
         }
-        guard let limit = configuration.attachments?.fileBytes, data.count <= limit else {
-            return MessageAttachment(name: name, ref: ref, bytes: data.count, kind: .image)
-        }
-        let fileName = originalName ?? LocalFileName.make(name, mediaType: mimeType)
-        let saved = try await api.uploadFile(ChatFileInMemory(data), name: fileName, requestId: "\(handover.attachmentRequestId)-original", threadId: threadId)
-        return MessageAttachment(name: name, ref: ref, bytes: data.count, kind: .image, original: saved.original)
     }
 
     static func outcome(_ error: DeviceAPIError) -> HandoverOutcome {
         switch error {
         case .invalidResponse:
             return .queued
-        case let .server(status, code, _, _):
+        case let .server(status, code, _):
             if error.isRevoked || code == "DEVICE_NOT_PAIRED" { return .deviceRemoved }
-            if status == 413 || code == "DEVICE_UPLOAD_TOO_LARGE" { return .failed(.tooLarge) }
+            if code == "DEVICE_UPLOAD_TOO_LARGE" { return .failed(.tooLarge) }
             if status == 429 || status >= 500 || status == 408 { return .queued }
             if code == "DEVICE_SIGNATURE_CLOCK_SKEW" || error.isPending { return .queued }
             return .failed(.rejected)
@@ -499,7 +323,7 @@ public final class HandoverQueue: @unchecked Sendable {
             let outcome = await courier.deliver(handover)
             results[handover.id] = outcome
             switch outcome {
-            case .queued, .failed(.serverOutdated), .failed(.limitReached): continue
+            case .queued, .failed(.serverOutdated): continue
             case .deviceRemoved: return results
             default: try? remove(handover.id)
             }
@@ -576,6 +400,14 @@ public final class HandoverDesk: @unchecked Sendable {
 
     public var settings: HandoverSettings { HandoverSettings.load(from: store) }
 
+    public func phrases(for contents: [HandoverContent]) -> [String] {
+        HandoverPhrases(store: store).recent(for: contents)
+    }
+
+    public func limits() async -> AttachmentLimits? {
+        await courier.limits()
+    }
+
     public func hand(_ handover: Handover) async -> HandoverOutcome {
         var settings = settings
         guard settings.isOn(handover.entry) else { return .entryOff(handover.entry) }
@@ -589,6 +421,7 @@ public final class HandoverDesk: @unchecked Sendable {
             guard queuesOffline else { return .failed(.notSent) }
             do { try queue.add(handover) } catch { return .failed(.rejected) }
         }
+        if outcome.keepsWhatWasRead { HandoverPhrases(store: store).remember(handover, at: now()) }
         return outcome
     }
 }

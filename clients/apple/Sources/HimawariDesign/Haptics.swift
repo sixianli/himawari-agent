@@ -52,7 +52,7 @@ public final class Haptics {
 
     public func prepare(_ event: HapticEvent) {
         #if canImport(UIKit) && os(iOS)
-        guard let style = Self.impactStyle(event.pattern) else { return }
+        guard Self.hardwareSupportsHaptics, let style = Self.impactStyle(event.pattern) else { return }
         let generator = ready[event.pattern] ?? UIImpactFeedbackGenerator(style: style)
         generator.prepare()
         ready[event.pattern] = generator
@@ -63,13 +63,13 @@ public final class Haptics {
         play(event.pattern)
     }
 
-    private static var hardwareSupportsHaptics: Bool {
+    private static let hardwareSupportsHaptics: Bool = {
         #if canImport(CoreHaptics) && os(iOS)
         CHHapticEngine.capabilitiesForHardware().supportsHaptics
         #else
         false
         #endif
-    }
+    }()
 
     private func play(_ pattern: HapticPattern) {
         #if canImport(UIKit) && os(iOS)
@@ -80,6 +80,7 @@ public final class Haptics {
         }
         switch pattern {
         case .impactLight, .impactMedium, .impactSoft, .impactRigid: break
+        case .selection: UISelectionFeedbackGenerator().selectionChanged()
         case .success: UINotificationFeedbackGenerator().notificationOccurred(.success)
         case .error: UINotificationFeedbackGenerator().notificationOccurred(.error)
         case .warning: UINotificationFeedbackGenerator().notificationOccurred(.warning)

@@ -73,8 +73,21 @@ export function snapshotScript({ attribute, prefix }) {
     [...root.querySelectorAll("*")].flatMap((element) =>
       element.shadowRoot ? [element, ...everything(element.shadowRoot)] : [element],
     );
-  for (const old of everything(document))
-    if (old.hasAttribute(attribute)) old.removeAttribute(attribute);
+  const lastNumber = `${attribute}-last`;
+  const ownRef = new RegExp(`^${prefix}e([1-9][0-9]*)$`);
+  const kept = new Set();
+  counter = Number(document.documentElement.getAttribute(lastNumber)) || 0;
+  for (const numbered of everything(document)) {
+    const ref = numbered.getAttribute(attribute);
+    if (ref === null) continue;
+    const own = ownRef.exec(ref);
+    if (!own || kept.has(ref)) {
+      numbered.removeAttribute(attribute);
+      continue;
+    }
+    kept.add(ref);
+    counter = Math.max(counter, Number(own[1]));
+  }
 
   const flush = () => {
     const text = current.replace(TAKES_NO_ROOM, "").replace(/\s+/g, " ").trim();
@@ -252,9 +265,11 @@ export function snapshotScript({ attribute, prefix }) {
     return parts.length ? ` (${parts.join(", ")})` : "";
   };
   const number = (element, role, name) => {
-    counter += 1;
-    const ref = `${prefix}e${counter}`;
-    element.setAttribute(attribute, ref);
+    if (!element.hasAttribute(attribute)) {
+      counter += 1;
+      element.setAttribute(attribute, `${prefix}e${counter}`);
+    }
+    const ref = element.getAttribute(attribute);
     current += ` [${ref} ${role} "${name}"${stateOf(element, role, name)}]`;
   };
 
@@ -377,10 +392,32 @@ export function snapshotScript({ attribute, prefix }) {
     walk(document.body, outside);
   }
   flush();
+  document.documentElement.setAttribute(lastNumber, String(counter));
   return lines.join("\n");
 }
 
-export function onElement({ attribute, ref, step, text, option, before }) {
+export function focusedRef({ attribute }) {
+  let focused = document.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  if (!focused || focused === document.body) return { ref: null };
+  if (focused.tagName === "IFRAME") return { ref: null, inFrame: true };
+  return { ref: focused.closest(`[${attribute}]`)?.getAttribute(attribute) ?? null };
+}
+
+export function describedIn(text, ref) {
+  const start = text.indexOf(`[${ref} `);
+  const end = start < 0 ? -1 : text.indexOf("]", start);
+  return end < 0 ? null : text.slice(start + ref.length + 2, end);
+}
+
+export function offsetAround(text, ref, limit) {
+  const found = text.indexOf(`[${ref} `);
+  if (found < 0 || text.length <= limit) return 0;
+  const before = Math.max(0, Math.min(found - Math.floor(limit / 2), text.length - limit));
+  return before === 0 ? 0 : text.indexOf("\n", before) + 1 || before;
+}
+
+export function onElement({ attribute, ref, step, text, checked, option, before }) {
   const WORDS_CHARACTERS = 120;
   const OPTIONS_CHARACTERS = 1200;
   const REFS_SHOWN = 8;
@@ -418,8 +455,22 @@ export function onElement({ attribute, ref, step, text, option, before }) {
     }
     return found;
   };
+  const written = (field) =>
+    field.isContentEditable ? field.innerText : String(field.value ?? "");
+  const focused = () => {
+    let at = document.activeElement;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+    return at;
+  };
+  const tookOver = () => {
+    const field = focused();
+    return !!field && tidy(text) !== "" && tidy(written(field)) === tidy(text);
+  };
   const element = find(document);
-  if (!element) return { missing: true };
+  if (!element)
+    return (step === "kept" || step === "enter") && tookOver()
+      ? { focused: true }
+      : { missing: true };
   const tag = element.tagName;
   const type = tag === "INPUT" ? element.type : "";
   const middle = () => {
@@ -457,7 +508,7 @@ export function onElement({ attribute, ref, step, text, option, before }) {
     return {};
   };
   const secret = type === "password";
-  const held = () => (element.isContentEditable ? element.innerText : (element.value ?? ""));
+  const held = () => written(element);
   const optionFor = () => {
     const options = [...element.options];
     const found = options.findIndex(
@@ -469,15 +520,39 @@ export function onElement({ attribute, ref, step, text, option, before }) {
       problem: `no option has these words; the options are ${listed.slice(0, OPTIONS_CHARACTERS)}`,
     };
   };
+  const ticks = type === "checkbox" || type === "radio";
+  const ticked = () => (ticks ? element.checked : element.getAttribute("aria-checked") === "true");
   const steps = {
+    tick: () => {
+      if (!ticks && !element.hasAttribute("aria-checked"))
+        return { problem: "this is not something to tick; give it text instead of checked" };
+      if (element.disabled || element.getAttribute("aria-disabled") === "true")
+        return { problem: "it is disabled" };
+      if (ticked() === checked) return { done: true };
+      if (!checked && (type === "radio" || element.getAttribute("role") === "radio"))
+        return { problem: "a choice like this is undone by choosing another one" };
+      return {};
+    },
+    holds: () => {
+      if (checked !== undefined)
+        return ticked() === checked ? {} : { lost: `it is still ${ticked() ? "" : "not "}ticked` };
+      const now = tag === "SELECT" ? element.selectedOptions[0]?.text : held();
+      const same = tag === "SELECT" ? tidy(now) === tidy(text) : (now === "") === (text === "");
+      if (same) return {};
+      const shown = secret
+        ? "changed"
+        : tidy(now) === ""
+          ? "empty"
+          : `"${tidy(now).slice(0, WORDS_CHARACTERS)}"`;
+      return { lost: `the page did not keep these words, the field is now ${shown}` };
+    },
     field: () => {
       if (type === "file") return { chooses: true };
       if (element.disabled) return { problem: "this field is disabled" };
       if (tag === "SELECT") return optionFor();
       const was = { before: secret ? "" : held() };
       if (tag !== "INPUT") return was;
-      if (type === "checkbox" || type === "radio")
-        return { problem: `a ${type} takes click, not type` };
+      if (ticks) return { problem: `a ${type} takes click, or fill with checked, not text` };
       if (element.readOnly)
         return { problem: "this field is read-only; click it, the page fills it in itself" };
       const isNumber = type === "number" || type === "range";
@@ -490,6 +565,7 @@ export function onElement({ attribute, ref, step, text, option, before }) {
       const range = element.min && element.max ? ` ${element.min} to ${element.max}` : "";
       return { problem: `this field takes ${WRITTEN_AS[type] ?? `number${range}`}` };
     },
+    enter: () => ({ focused: focused() === element || tookOver() }),
     kept: async () => {
       await new Promise((resolve) => setTimeout(resolve, KEPT_AFTER_MS));
       if (text === "" || !element.isConnected) return {};
@@ -506,7 +582,7 @@ export function onElement({ attribute, ref, step, text, option, before }) {
     },
     press: () => {
       if (type === "file") return { chooses: true };
-      if (type !== "checkbox" && type !== "radio") return underItsOwnRow();
+      if (!ticks) return underItsOwnRow();
       const style = getComputedStyle(element);
       const box = element.getBoundingClientRect();
       if (
@@ -604,4 +680,201 @@ export function textWindow(text, offset, limit) {
   const lineEnd = text.lastIndexOf("\n", furthest);
   const nextOffset = lineEnd > start ? lineEnd + 1 : furthest;
   return { text: text.slice(start, nextOffset), truncated: true, nextOffset };
+}
+
+export function elementAt({ x, y }) {
+  let found = null;
+  let root = document;
+  for (;;) {
+    const inner = root.elementFromPoint(x, y);
+    if (!inner || inner === found) return found;
+    found = inner;
+    if (!inner.shadowRoot) return found;
+    root = inner.shadowRoot;
+  }
+}
+
+export function outFromUnder(element) {
+  const inTheOpen = () => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    let shown = document.elementFromPoint(left + width / 2, top + height / 2);
+    while (shown?.shadowRoot && !element.contains(shown)) {
+      const inner = shown.shadowRoot.elementFromPoint(left + width / 2, top + height / 2);
+      if (!inner || inner === shown) break;
+      shown = inner;
+    }
+    return !!shown && (element.contains(shown) || shown.contains(element));
+  };
+  const { scrollX: x, scrollY: y } = window;
+  if (inTheOpen()) return true;
+  for (const block of ["center", "start", "end"]) {
+    element.scrollIntoView({ block, inline: "nearest", behavior: "instant" });
+    if (inTheOpen()) return true;
+  }
+  scrollTo({ left: x, top: y, behavior: "instant" });
+  return false;
+}
+
+export function seenPart() {
+  const { width, height, offsetLeft, offsetTop } = visualViewport;
+  return { width, height, x: offsetLeft, y: offsetTop };
+}
+
+export function scrolledBy() {
+  return { x: scrollX, y: scrollY };
+}
+
+export function upwards() {
+  const nodes = [];
+  for (let node = this; node; node = node.parentNode ?? node.host ?? node.defaultView)
+    nodes.push(node);
+  return nodes;
+}
+
+export function onceDrawn(limitMs) {
+  if (performance.getEntriesByType("paint").length > 0) return null;
+  const { domInteractive: readAt = 0 } = performance.getEntriesByType("navigation")[0] ?? {};
+  const left = readAt === 0 ? limitMs : readAt + limitMs - performance.now();
+  if (left <= 0) return null;
+  return new Promise((resolve) => {
+    const observer = new PerformanceObserver(() => {
+      observer.disconnect();
+      resolve(null);
+    });
+    observer.observe({ type: "paint", buffered: true });
+    setTimeout(() => {
+      observer.disconnect();
+      resolve(null);
+    }, left);
+  });
+}
+
+export function onceDrawnAgain(limitMs) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, limitMs);
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
+export function insideFrame(element) {
+  const box = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  const sized = (shown, own) => Math.abs(shown - own) < 1;
+  return {
+    asDrawn: sized(box.width, element.offsetWidth) && sized(box.height, element.offsetHeight),
+    x: box.x + element.clientLeft + Number.parseFloat(style.paddingLeft),
+    y: box.y + element.clientTop + Number.parseFloat(style.paddingTop),
+  };
+}
+
+export function pickerOf(element) {
+  if (element.matches(":disabled")) return null;
+  const { x, y, width, height } = element.getBoundingClientRect();
+  const box = { x, y, width, height };
+  if (element.tagName === "SELECT") {
+    if (element.multiple || element.size > 1) return null;
+    if (getComputedStyle(element).appearance === "base-select") return null;
+    const options = [...element.options].flatMap((option, index) => {
+      const group = option.parentElement?.tagName === "OPTGROUP" ? option.parentElement : null;
+      if (option.hidden || group?.hidden) return [];
+      return [
+        {
+          value: String(index),
+          label: option.label.trim(),
+          ...(group ? { group: group.label.trim() } : {}),
+          disabled: option.disabled || Boolean(group?.disabled),
+          selected: option.selected,
+        },
+      ];
+    });
+    return { kind: "choose", box, options };
+  }
+  if (element.tagName !== "INPUT" || element.readOnly) return null;
+  if (!["date", "time", "datetime-local", "month"].includes(element.type)) return null;
+  return { kind: element.type, box, value: element.value, min: element.min, max: element.max };
+}
+
+export function holdPickers(element) {
+  const held = {
+    asked: null,
+    felt: false,
+    pressed: false,
+    scrolls: false,
+    moved: false,
+    undo: [],
+  };
+  const scrolls = () => {
+    held.scrolls = true;
+  };
+  addEventListener("pointercancel", scrolls, true);
+  held.undo.push(() => removeEventListener("pointercancel", scrolls, true));
+  const felt = ({ clientX: x, clientY: y }) => {
+    held.felt = { x, y };
+  };
+  addEventListener("pointerdown", felt, true);
+  held.undo.push(() => removeEventListener("pointerdown", felt, true));
+  const moved = () => {
+    held.moved = true;
+  };
+  addEventListener("scroll", moved, true);
+  held.undo.push(() => removeEventListener("scroll", moved, true));
+  const stop = (event) => {
+    held.pressed = true;
+    event.preventDefault();
+  };
+  if (element)
+    for (const type of ["mousedown", "click"]) {
+      element.addEventListener(type, stop, { capture: true });
+      held.undo.push(() => element.removeEventListener(type, stop, { capture: true }));
+    }
+  for (const kind of [HTMLInputElement, HTMLSelectElement]) {
+    const { prototype } = kind;
+    const own = prototype.showPicker;
+    if (!own) continue;
+    const instead = function () {
+      const drawnByTheBrowser =
+        this.tagName === "SELECT" ||
+        ["date", "time", "datetime-local", "month"].includes(this.type);
+      if (!drawnByTheBrowser) return own.call(this);
+      held.asked = this;
+    };
+    prototype.showPicker = instead;
+    held.undo.push(() => {
+      if (prototype.showPicker === instead) prototype.showPicker = own;
+    });
+  }
+  return held;
+}
+
+export function scrollsThePage(held) {
+  return held.scrolls;
+}
+
+export function feltWithin(held, limitMs) {
+  if (held.felt) return held.felt;
+  return new Promise((resolve) => {
+    addEventListener("pointerdown", () => resolve(held.felt), { capture: true, once: true });
+    setTimeout(() => resolve(held.felt), limitMs);
+  });
+}
+
+export function feelAfresh(held) {
+  Object.assign(held, { felt: false, scrolls: false, moved: false });
+}
+
+export function movedByNow(held) {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(held.moved)));
+  });
+}
+
+export function pressedAfterLifting(held) {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(() => resolve(held.pressed)));
+  });
+}
+
+export function releasePickers(held) {
+  for (const undo of held.undo) undo();
+  return held.asked;
 }

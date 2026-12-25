@@ -29,8 +29,8 @@
       "reason": "Andy 批准的 Apple 客户端设计基线（ADR 0247、ADR 0258），按版本另存、不覆盖；不是编译生成的截图"
     },
     {
-      "path": "clients/apple/Sources/HimawariChat/Resources/Fonts/",
-      "reason": "回答正文的中文衬线字（思源宋体 Noto Serif SC 常规和半粗两种字重，只保留 GB2312 的 7445 个字，每个约 2.8MB，SIL OFL 1.1 许可）；系统宋体在 iPhone 上要联网按需下载、下载完之前先显示苹方，所以随 App 打包"
+      "path": "clients/apple/Sources/HimawariDesign/Resources/Fonts/",
+      "reason": "聊天“衬线”字体的中文和日文字形（ADR 0362）：思源宋体简体版 Noto Serif SC 只保留 GB2312 的 7445 个字，每个字重约 2.8MB；日文版 Noto Serif JP 只保留 JIS X 0208 加假名和标点共 7292 个字，每个字重约 3.0MB；都是常规和半粗两种字重，SIL OFL 1.1 许可。系统宋体在 iPhone 上要联网按需下载、下载完之前先显示苹方，所以随 App 打包"
     },
     {
       "path": "evals/memory-benchmark/",
@@ -43,6 +43,10 @@
     {
       "path": "clients/apple/App/Brand.xcassets/",
       "reason": "App 图标和开屏图（ADR 0314）：1024 点的 105 粒种子图，立体金珠版单张约 0.55MB，改回平面后会变小，由 clients/apple/scripts/make-app-icons.mjs 生成，只在改图标时重写"
+    },
+    {
+      "path": "test/fixtures/live-view-eval/photos/",
+      "reason": "看画面考试（ADR 0401）的 105 张照片：要真手机照片才考得出反光、糊字和小字，压到长边 1024 像素、每张最多约 160KB，共约 6.5MB；都是可再发布的许可，出处写在同目录 dataset.json，只在换题时重写"
     }
   ]
 }

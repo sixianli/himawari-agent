@@ -106,7 +106,8 @@ public actor Outbox {
 
     public func flush(
         using sender: MessageSender,
-        latestRevision: @Sendable (String) async -> Int?
+        latestRevision: @Sendable (String) async -> Int?,
+        settled: @Sendable (OutboxSendResult) async -> Void = { _ in }
     ) async -> [OutboxSendResult] {
         var results: [OutboxSendResult] = []
         var conflictRetries: [String: Int] = [:]
@@ -119,6 +120,9 @@ public actor Outbox {
             do {
                 switch try await sender.send(message) {
                 case let .accepted(revision, _):
+                    for next in items.indices where items[next].state == .waiting && items[next].message.threadId == message.threadId && items[next].message.expectedRevision < revision {
+                        items[next].message.expectedRevision = revision
+                    }
                     result = .delivered(messageId: message.messageId, threadRevision: revision)
                 case let .conflict(reason, latest):
                     let revision: Int?
@@ -134,7 +138,7 @@ public actor Outbox {
                     result = .rejected(messageId: message.messageId, code: reason)
                 }
             } catch let error as DeviceAPIError {
-                if case let .server(status, code, _, _) = error, (400..<500).contains(status), status != 408, status != 429 {
+                if case let .server(status, code, _) = error, (400..<500).contains(status), status != 408, status != 429 {
                     result = .rejected(messageId: message.messageId, code: code)
                 } else {
                     result = .retryLater
@@ -144,10 +148,12 @@ public actor Outbox {
             }
             switch result {
             case .delivered:
+                await settled(result)
                 items.removeAll { $0.id == message.messageId }
                 persist()
                 results.append(result)
             case let .rejected(_, code):
+                await settled(result)
                 update(message.messageId) {
                     $0.state = .failed
                     $0.lastErrorCode = code

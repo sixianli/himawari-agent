@@ -12,7 +12,7 @@ public struct TasksPage: View {
     }
 
     public var body: some View {
-        List {
+        GroupedPage(L.text("tasks.title")) {
             if rounds.isEmpty {
                 ContentUnavailableView(L.text("tasks.empty"), systemImage: "list.bullet")
                     .listRowBackground(Color.clear)
@@ -36,13 +36,6 @@ public struct TasksPage: View {
                 }
             }
         }
-        .backgroundListStyle()
-        .scrollContentBackground(.hidden)
-        .background(Color.hmBackground)
-        .navigationTitle(L.text("tasks.title"))
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .task(id: rounds.compactMap(\.runId)) {
             await store.loadRoundSummaries(rounds.compactMap(\.runId))
         }
@@ -92,7 +85,7 @@ private struct RoundRow: View {
             }
         }
         .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
-        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
@@ -111,7 +104,7 @@ public struct RoundPage: View {
     }
 
     public var body: some View {
-        List {
+        GroupedPage(L.text("process.sheet.title")) {
             if let words {
                 Section {
                     Text(words)
@@ -121,6 +114,9 @@ public struct RoundPage: View {
                 } header: {
                     sectionTitle(L.text("tasks.round.asked"))
                 }
+            }
+            if let refusal = store.refusal(ofRun: runId, in: threadId) {
+                ModelRefusalSections(refusal: refusal)
             }
             ForEach(runs) { run in
                 Section {
@@ -152,13 +148,6 @@ public struct RoundPage: View {
                 }
             }
         }
-        .backgroundListStyle()
-        .scrollContentBackground(.hidden)
-        .background(Color.hmBackground)
-        .navigationTitle(L.text("process.sheet.title"))
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .task(id: runId) {
             await load(runId)
             await loadTree()
@@ -167,11 +156,13 @@ public struct RoundPage: View {
 
     @ViewBuilder
     private func runRows(_ id: String) -> some View {
-        switch RoundSteps.of(records: store.executions[id], failed: failedRuns.contains(id)) {
+        switch RoundSteps.of(records: store.executions[id], failed: failedRuns.contains(id), line: store.run(id, in: threadId)?.progress?.line) {
         case let .steps(steps):
             ForEach(StepTreeRow.rows(runId: id, steps: steps, work: tree?.work, under: nil)) { row in
                 StepTreeRowLink(store: store, row: row, threadId: threadId, work: tree?.work)
             }
+        case let .underWay(line):
+            ProcessRowView(line: line)
         case .noTools:
             Text(L.text("tasks.round.noSteps"))
                 .hmType(DesignTokens.TypeScale.body)
@@ -245,7 +236,7 @@ struct StepTreeRowLink: View {
             } label: {
                 StepRow(step: step, picture: picture(runId))
             }
-            .accessibilityLabel(Text("\(step.title), \(StepLook.took(step))"))
+            .accessibilityLabel(Text("\(step.said), \(StepLook.took(step))"))
             .accessibilityIdentifier("tasks.step")
         case let .subthread(subthread, last):
             NavigationLink {
@@ -290,10 +281,10 @@ struct TreeSubthreadRow: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
-            Icon(.subtask, size: DesignTokens.IconSize.listRow)
+            Icon(subthread.onlineComputer == true ? .world : .subtask, size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
             VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
-                Text(BackgroundWorkText.name(subthread))
+                Text(BackgroundWorkText.place(subthread))
                     .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmText)
                 if let detail {
@@ -306,7 +297,6 @@ struct TreeSubthreadRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .task(id: subthread.runs.map(\.updatedAt)) {
@@ -318,9 +308,9 @@ struct TreeSubthreadRow: View {
         let status = subthread.tag.map(BackgroundWorkText.tag)
         let loaded = subthread.runs.compactMap { store.executions[$0.runId] }
         let steps = loaded.count == subthread.runs.count && !subthread.runs.isEmpty
-            ? L.format("tasks.subthread.steps", loaded.reduce(0) { $0 + ProcessLine.steps(from: $1).count })
+            ? L.format("tasks.subthread.steps", loaded.reduce(0) { $0 + ProcessStep.all(in: $1).count })
             : nil
-        let parts = [status, steps].compactMap { $0 }
+        let parts = [subthread.onlineComputer == true ? subthread.title : nil, status, steps].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

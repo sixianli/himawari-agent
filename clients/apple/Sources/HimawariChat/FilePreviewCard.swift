@@ -76,11 +76,22 @@ struct FilePreviewCard: View {
 
     static func pageImage(_ url: URL) async -> UIImage? {
         let sidecar = url.appendingPathExtension("preview.jpg")
-        if let kept = try? Data(contentsOf: sidecar), let image = UIImage(data: kept) { return image }
+        if let kept = await keptPage(sidecar) { return kept }
         let side = UIScreen.main.bounds.width
         guard let shot = await HTMLSnapshot.image(of: url, size: CGSize(width: side, height: height * 2)) else { return nil }
-        try? shot.jpegData(compressionQuality: 0.8)?.write(to: sidecar, options: .atomic)
+        Task { await keepPage(shot, at: sidecar) }
         return shot
+    }
+
+    @concurrent
+    private static func keptPage(_ sidecar: URL) async -> UIImage? {
+        guard let kept = try? Data(contentsOf: sidecar) else { return nil }
+        return UIImage(data: kept)
+    }
+
+    @concurrent
+    private static func keepPage(_ shot: UIImage, at sidecar: URL) async {
+        try? shot.jpegData(compressionQuality: 0.8)?.write(to: sidecar, options: .atomic)
     }
 }
 #endif

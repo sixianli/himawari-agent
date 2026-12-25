@@ -1,0 +1,31 @@
+{
+  "schema": "himawari-prep-time-targets.v1",
+  "countRoundsFrom": "2026-12-25T12:00:00Z",
+  "windowHours": 72,
+  "minimumRounds": 15,
+  "conversationWindowHours": 30,
+  "groups": [
+    {
+      "name": "用户发的消息",
+      "idPrefix": "run:",
+      "exceptPrefixes": ["run:inbox:"],
+      "medianMs": 850,
+      "p90Ms": 2250,
+      "waitedForOthersMs": 8000
+    },
+    {
+      "name": "后台来的事",
+      "idPrefix": "run:inbox:",
+      "medianMs": 3500,
+      "p90Ms": 5300,
+      "waitedForOthersMs": 68000
+    }
+  ],
+  "firstWords": {
+    "idPrefix": "run:",
+    "exceptPrefixes": ["run:inbox:"],
+    "medianMs": 5000,
+    "p90Ms": 8000,
+    "spokenFirstShare": 0.9
+  }
+}

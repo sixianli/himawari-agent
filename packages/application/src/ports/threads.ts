@@ -14,7 +14,11 @@ import type {
   TurnId,
 } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
-import type { ProductContextRunState } from "./context-projection.js";
+import type {
+  ProductContextQuestion,
+  ProductContextRunState,
+  ProductContextSetAside,
+} from "./context-projection.js";
 
 export interface ThreadMutationReceipt {
   readonly commandId: string;
@@ -62,7 +66,59 @@ export type FoldHeadState = "open" | "starting" | "running" | "closed";
 export interface FoldOwnerRunsResult {
   readonly head: FoldHeadState;
   readonly runId: RunId | null;
+  readonly fromOwner: boolean;
+  readonly waitedForOwner: boolean;
   readonly folded: readonly FoldedOwnerMessage[];
+}
+
+export type RunSetAsideReason =
+  | "owner_message"
+  | "waited_for_owner"
+  | "reminder"
+  | "event"
+  | "background_command";
+
+export interface SetRunAsideInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly runId: RunId;
+  readonly reason: RunSetAsideReason;
+  readonly now: string;
+}
+
+export interface MakeWayInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly mainThreadId: ThreadId;
+  readonly now: string;
+  readonly ownerWaitMs: number;
+  readonly reminderWaitMs: number;
+  readonly eventWaitMs: number;
+  readonly reminderKinds: readonly string[];
+  readonly eventsHeldBack: boolean;
+}
+
+export interface MakeWayResult {
+  readonly setAside: readonly RunId[];
+  readonly nextInMs: number | null;
+}
+
+export interface RoundFactsQuery {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly runIds: readonly RunId[];
+}
+
+export interface RoundFacts {
+  readonly runId: RunId;
+  readonly messageId: MessageId | null;
+  readonly forMessageId: MessageId | null;
+  readonly receivedAt: string;
+  readonly startedAt: string | null;
+  readonly claimedAt: string | null;
+  readonly waitedForRunId: RunId | null;
+  readonly setAside: boolean;
+  readonly sourceKind: string | null;
 }
 
 export interface FoldedOwnerMessage {
@@ -73,6 +129,40 @@ export interface FoldedOwnerMessage {
   readonly position: number;
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
+  readonly chatApp?: string;
+}
+
+export interface CarryOwnerWordsInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly fromRunId: RunId;
+  readonly runId: RunId;
+  readonly now: string;
+}
+
+export interface CarriedOwnerWord extends FoldedOwnerMessage {
+  readonly threadId: ThreadId;
+}
+
+export type CarriedOwnerWords =
+  | { readonly state: "not_in_background" | "finished" | "nothing_said" }
+  | {
+      readonly state: "carried";
+      readonly waitingForOwner: boolean;
+      readonly words: readonly CarriedOwnerWord[];
+    };
+
+export interface RunOwnerMessage {
+  readonly messageId: MessageId;
+  readonly came: "asked" | "joined" | "passed_on";
+}
+
+export interface RetryableQuestion {
+  readonly messageId: MessageId;
+  readonly contentRef: PayloadRef;
+  readonly dataClassification: DataClassification;
+  readonly sourceProofRef: string;
+  readonly retriedByRunId: RunId | null;
 }
 
 export interface AdmitOwnerMessageInput {
@@ -98,6 +188,7 @@ export interface AdmitOwnerMessageInput {
   readonly internal?: true;
   readonly visibleAnswer?: true;
   readonly inboxEntryId?: string;
+  readonly retryOf?: RunId;
 }
 
 export interface CommitAssistantMessageInput {
@@ -180,6 +271,13 @@ export interface ThreadContextSnapshot {
   readonly runStates: readonly ProductContextRunState[];
   readonly runtimeHistory?: import("./context-projection.js").ProductContextEnvelopeV1["runtimeHistory"];
   readonly sourceWatermark: number | null;
+  readonly setAsides: readonly ProductContextSetAside[];
+  readonly lateResults: readonly LateResult[];
+}
+
+export interface LateResult {
+  readonly messageId: MessageId;
+  readonly question: ProductContextQuestion | null;
 }
 
 export interface ThreadCommittedMessagesByIdsQuery {
@@ -243,6 +341,7 @@ export interface ThreadRunSummaryRecord {
   readonly status: RunStatus;
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly setAside: boolean;
   readonly background: ThreadRunBackgroundSummary | null;
   readonly backgroundCommands: readonly ThreadRunBackgroundCommand[];
 }
@@ -333,6 +432,7 @@ export interface PostAgentMessageInput {
   readonly resultRef: PayloadRef;
   readonly authority: ProductAuthorityFence;
   readonly afterRunEnded?: true;
+  readonly role?: "system";
 }
 
 export interface ThreadRepositoryPort {
@@ -355,6 +455,19 @@ export interface ThreadRepositoryPort {
     receipt: ThreadMutationReceipt;
   }>;
   foldOwnerRuns(input: FoldOwnerRunsInput): Promise<FoldOwnerRunsResult>;
+  setRunAside(input: SetRunAsideInput): Promise<boolean>;
+  makeWay(input: MakeWayInput): Promise<MakeWayResult>;
+  listSetAside(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runIds: readonly RunId[];
+  }): Promise<readonly RunId[]>;
+  listRoundsInBackground(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    threadId: ThreadId,
+  ): Promise<readonly ThreadRunSummaryRecord[]>;
+  readRoundFacts(query: RoundFactsQuery): Promise<readonly RoundFacts[]>;
   unfoldOwnerRun(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -366,6 +479,23 @@ export interface ThreadRepositoryPort {
     readonly agentId: AgentId;
     readonly runId: RunId;
   }): Promise<readonly FoldedOwnerMessage[]>;
+  carryOwnerWords(input: CarryOwnerWordsInput): Promise<CarriedOwnerWords>;
+  readRunOwnerMessages(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): Promise<readonly RunOwnerMessage[]>;
+  readCarriedOwnerWords(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): Promise<readonly CarriedOwnerWord[]>;
+  readRetryableQuestion(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+  }): Promise<RetryableQuestion | undefined>;
   commitAssistantMessage(input: CommitAssistantMessageInput): Promise<{
     thread: ProductThread;
     message: ProductThreadMessage;
@@ -383,6 +513,16 @@ export interface ThreadRepositoryPort {
   readContextSnapshot(
     query: ThreadContextSnapshotQuery,
   ): Promise<ThreadContextSnapshot | undefined>;
+  readLatestRuntimeHistory(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    threadId: ThreadId,
+  ): Promise<ThreadContextSnapshot["runtimeHistory"]>;
+  readRuntimeHistoryBefore(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    runId: RunId,
+  ): Promise<ThreadContextSnapshot["runtimeHistory"]>;
   readCommittedMessagesByIds(
     query: ThreadCommittedMessagesByIdsQuery,
   ): Promise<readonly ProductThreadMessage[]>;

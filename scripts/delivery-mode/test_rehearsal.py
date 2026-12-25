@@ -1,6 +1,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,10 @@ def load(name, filename):
 expect = load('rehearsal_expect', 'expect.py')
 TEMPLATE = HERE / 'packet-template/maintenance/production-shape-config-template.json'
 INSTANCE = HERE / 'instances/andy-production.json'
+
+
+def key_facts(path):
+    return subprocess.run(['openssl', 'pkey', '-in', str(path), '-noout', '-text'], check=True, capture_output=True, text=True).stdout
 
 
 def workflow_jobs():
@@ -45,7 +50,7 @@ class SeedTest(unittest.TestCase):
             wanted = {entry['ref'] + '.' + entry['version'] for entry in config['secretReferences']}
             targets = json.loads(INSTANCE.read_text())['configTargets']
             wanted |= {connection['clientSecret']['ref'] + '.' + connection['clientSecret']['version'] for connection in targets['appConnections']}
-            wanted.add(targets['applePush']['secret']['ref'] + '.' + targets['applePush']['secret']['version'])
+            wanted |= {targets[key]['secret']['ref'] + '.' + targets[key]['secret']['version'] for key in ('applePush', 'projectsGithub')}
             self.assertEqual(names, wanted)
             self.assertTrue(all(len((secrets / name).read_text()) == 64 for name in names))
 
@@ -113,6 +118,43 @@ class ExpectTest(unittest.TestCase):
                 if reference.get('purpose') == 'apple-push':
                     pem = (seed / config['stateRoot'].lstrip('/') / 'secrets' / (reference['ref'] + '.' + reference['version'])).read_text()
                     self.assertTrue(pem.startswith('-----BEGIN PRIVATE KEY-----'))
+
+    def test_the_seed_passes_an_earlier_packet_only_the_targets_it_knew(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            earlier = root / 'make-packet.py'
+            earlier.write_text('import json\ndef run_policy_target(target, app_connections=None):\n    return json.dumps({"kept": app_connections})\ndef secret_references_target(app_connections):\n    return "[]"\n')
+            instance = json.loads(INSTANCE.read_text())
+            instance['configTargets']['projectsGithub'] = {'appId': '7', 'secret': {'ref': 'projects-github', 'version': 'v1'}}
+            changed = root / 'instance.json'
+            changed.write_text(json.dumps(instance))
+            seed = root / 'seed'
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(changed), str(seed), str(earlier)], check=True, capture_output=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertEqual(config['runPolicy']['kept'], instance['configTargets']['appConnections'])
+            again = root / 'again'
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(changed), str(again), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            config = json.loads((again / 'etc/himawari/config.json').read_text())
+            self.assertEqual(config['runPolicy']['projectsGithub'], {'secretRef': 'projects-github', 'appId': '7'})
+            key = again / config['stateRoot'].lstrip('/') / 'secrets/projects-github.v1'
+            self.assertIn('modulus', key_facts(key))
+
+    def test_the_seed_holds_the_secrets_the_new_version_will_ask_for(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copytree(REPO / 'scripts', root / 'new/scripts')
+            instance = json.loads(INSTANCE.read_text())
+            instance['configTargets']['projectsGithub'] = {'appId': '7', 'secret': {'ref': 'projects-github', 'version': 'v1'}}
+            (root / 'new/scripts/delivery-mode/instances/andy-production.json').write_text(json.dumps(instance))
+            del instance['configTargets']['projectsGithub']
+            old = root / 'old.json'
+            old.write_text(json.dumps(instance))
+            seed = root / 'seed'
+            subprocess.run([sys.executable, '-I', str(root / 'new/scripts/delivery-mode/rehearsal/make-seed.py'), str(TEMPLATE), str(old), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertNotIn('projects-github', [reference['ref'] for reference in config['secretReferences']])
+            key = seed / config['stateRoot'].lstrip('/') / 'secrets/projects-github.v1'
+            self.assertIn('modulus', key_facts(key))
 
     def test_the_magpie_catalog_lists_every_magpie_model_of_the_seed(self):
         import socket
@@ -209,6 +251,64 @@ class ReplayListTest(unittest.TestCase):
         self.assertIn('REPLAY_RESULT: ${{ needs.replay.result }}', rehearse)
         self.assertIn('success|skipped) ;;', rehearse)
         self.assertLess(rehearse.index('REHEARSAL_REPLAY_NOT_PASSED'), rehearse.index('actions/checkout'))
+
+
+class LastDeployCheckoutTest(unittest.TestCase):
+    MARKER = '.ci-output/installed-package-lock.sha256'
+
+    def leave(self, work, marker, writable=False):
+        built, builder, deploy, origin = (work / name for name in ('src', 'packet-builder', 'deploy', 'origin.git'))
+        environment = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': str(work), 'GIT_CONFIG_NOSYSTEM': '1'}
+        subprocess.run(['git', 'init', '--quiet', '--bare', str(origin)], check=True, env=environment)
+        for package in ('node_modules/zod', 'packages/platform-node/node_modules/zod'):
+            (built / package).mkdir(parents=True)
+            (built / package / 'package.json').write_text(package)
+        if writable:
+            for place in ('.', 'packages', 'packages/platform-node'):
+                (built / place).chmod(0o777)
+        if marker:
+            (built / self.MARKER).parent.mkdir()
+            (built / self.MARKER).write_text('locked\n')
+        builder.mkdir()
+        script = (REHEARSAL / 'rehearse.sh').read_text()
+        start = script.index('leave_checkouts_of_the_last_deploy() {')
+        function = script[start:script.index('\n}\n', start) + 3]
+        unowned = 'install() { local words=(); while (($#)); do case "$1" in -o|-g) shift 2;; *) words+=("$1"); shift;; esac; done; command install "${words[@]}"; }\n'
+        refuse = 'refuse() { echo "REFUSED $*"; exit 1; }\n'
+        done = subprocess.run(
+            ['bash', '-uo', 'pipefail', '-c', unowned + refuse + function + 'leave_checkouts_of_the_last_deploy "$built" "$builder"'],
+            capture_output=True, text=True, env={**environment, 'built': str(built), 'builder': str(builder), 'deploy_base': str(deploy), 'origin': str(origin)})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout, builder, deploy / 'checkout'
+
+    def test_both_places_a_deploy_installs_into_already_have_what_the_old_release_installed(self):
+        with tempfile.TemporaryDirectory() as work:
+            said, *places = self.leave(Path(work), marker=True)
+            self.assertIn('REHEARSAL_OLD_CHECKOUT ', said)
+            for place in places:
+                self.assertEqual((place / self.MARKER).read_text(), 'locked\n')
+                for package in ('node_modules/zod', 'packages/platform-node/node_modules/zod'):
+                    self.assertEqual((place / package / 'package.json').read_text(), package)
+
+    def test_run_51411676616_the_deploy_checkout_does_not_take_over_who_may_write_where_the_old_release_was_built(self):
+        with tempfile.TemporaryDirectory() as work:
+            _, _, checkout = self.leave(Path(work), marker=True, writable=True)
+            for place in ('.', 'packages', 'packages/platform-node'):
+                self.assertEqual((checkout / place).stat().st_mode & 0o022, 0, place)
+
+    def test_an_old_release_that_does_not_record_its_install_leaves_the_deploy_to_install(self):
+        with tempfile.TemporaryDirectory() as work:
+            said, builder, checkout = self.leave(Path(work), marker=False)
+            self.assertIn('REHEARSAL_OLD_CHECKOUT_COLD', said)
+            self.assertEqual(list(builder.iterdir()), [])
+            self.assertFalse(checkout.exists())
+
+    def test_run_51406540979_the_dependencies_come_from_where_the_host_preparation_installs_them(self):
+        prepare = (REPO / 'scripts/install/prepare-host-tools.sh').read_text()
+        script = (REHEARSAL / 'rehearse.sh').read_text()
+        self.assertIn('source_dir=$build_home/src\n', prepare)
+        self.assertIn('install-dependencies-if-changed.sh "$1" "$2" "$3/prepare-dependencies-$4"\' _ "$source_dir"', prepare)
+        self.assertIn('leave_checkouts_of_the_last_deploy /home/himawari-build/src /home/himawari-build/packet-builder/source\n', script)
 
 
 class BackupWindowTest(unittest.TestCase):

@@ -9,8 +9,8 @@ struct HeldMessagesTests {
         return try JSONDecoder().decode(ThreadMessage.self, from: Data(json.utf8))
     }
 
-    private func summary() throws -> ThreadSummary {
-        let json = #"{"threadId":"t","revision":1,"status":"active","titleRef":null,"pinOrder":null,"answerLocale":"zh-Hans","messageWatermark":3,"createdAt":"2026-11-30T00:00:00Z","updatedAt":"2026-11-30T00:00:00Z"}"#
+    private func summary(revision: Int = 1) throws -> ThreadSummary {
+        let json = #"{"threadId":"t","revision":\#(revision),"status":"active","titleRef":null,"pinOrder":null,"answerLocale":"zh-Hans","messageWatermark":3,"createdAt":"2026-11-30T00:00:00Z","updatedAt":"2026-11-30T00:00:00Z"}"#
         return try JSONDecoder().decode(ThreadSummary.self, from: Data(json.utf8))
     }
 
@@ -32,5 +32,29 @@ struct HeldMessagesTests {
         let held = ThreadDetail(thread: try summary(), messages: [try message("a", 1), try message("b", 2)], runs: [], nextSequence: nil)
         let fetched = ThreadDetail(thread: try summary(), messages: [], runs: [], nextSequence: nil)
         #expect(HeldMessages.keeping(held, in: fetched).messages.count == 2)
+    }
+
+    @Test func aSlowOlderAnswerNeverTurnsAFinishedRoundBackIntoARunningOne() throws {
+        let finished = ThreadRunSummary(runId: "r1", revision: 8, status: "succeeded")
+        let started = ThreadRunSummary(runId: "r2", revision: 1, status: "running")
+        let held = ThreadDetail(thread: try summary(revision: 5), messages: [], runs: [finished, started], nextSequence: nil)
+        let older = ThreadDetail(thread: try summary(revision: 4), messages: [], runs: [ThreadRunSummary(runId: "r1", revision: 7, status: "running")], nextSequence: nil)
+        let merged = HeldMessages.keeping(held, in: older)
+        #expect(merged.runs == [finished, started])
+        #expect(merged.thread.revision == 5)
+    }
+
+    @Test func aNewerAnswerReplacesTheRoundsAndTheThread() throws {
+        let held = ThreadDetail(thread: try summary(revision: 4), messages: [], runs: [ThreadRunSummary(runId: "r1", revision: 7, status: "running")], nextSequence: nil)
+        let newer = ThreadDetail(thread: try summary(revision: 5), messages: [], runs: [ThreadRunSummary(runId: "r1", revision: 8, status: "succeeded")], nextSequence: nil)
+        #expect(HeldMessages.keeping(held, in: newer) == newer)
+    }
+
+    @Test func theRecentReadStartsRightBeforeTheLastMessagesHeld() throws {
+        #expect(HeldMessages.recentStart(nil) == 0)
+        let few = ThreadDetail(thread: try summary(), messages: [try message("a", 1), try message("b", 2)], runs: [], nextSequence: nil)
+        #expect(HeldMessages.recentStart(few) == 0)
+        let many = ThreadDetail(thread: try summary(), messages: try (1...100).map { try message("m\($0)", $0) }, runs: [], nextSequence: nil)
+        #expect(HeldMessages.recentStart(many) == 100 - HeldMessages.recentCount)
     }
 }

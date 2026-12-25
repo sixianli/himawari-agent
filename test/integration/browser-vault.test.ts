@@ -7,12 +7,8 @@ import {
   VaultService,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId } from "@himawari-agent/domain";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { NodeVaultCrypto } from "@himawari-agent/platform-node";
 import { totpCode, VaultTestPhone } from "@himawari-agent/testing";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
@@ -50,8 +46,7 @@ let decide: "approve" | "deny" = "approve";
 
 beforeAll(async () => {
   stateRoot = await mkdtemp(path.join(testTemporaryRoot(), "browser-vault-state-"));
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -100,9 +95,15 @@ beforeAll(async () => {
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
     timeZone: fixedTimeZone("Asia/Tokyo"),
+    screen: { current: () => undefined },
     settleMs: 200,
+    slowAfterMs: 8_000,
+    reopenAfterMs: 20_000,
+    giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
-    handOverWaitMs: 60_000,
+    leftHandOvers: { waiting: async () => [] },
+    publicKeepMs: 30 * 86_400_000,
+    runFinished: async () => false,
     acceptsImages: () => false,
     now: () => Date.now(),
     vault: { scope, service },
@@ -145,11 +146,18 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
 }
 
 const hooks = {
+  sendOut: async () => ({ approved: false }),
+  refuseSecrets: async () => undefined,
+  approveCard: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_CARD");
+  },
   authorizeSites: async () => undefined,
-  handOver: async (): Promise<never> => {
+  leaveForOwner: async (): Promise<never> => {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
   },
+  tellBeforeOwnerWait: () => undefined,
   markExternalContent: async () => undefined,
+  markPlace: async () => undefined,
   saveDownload: async (): Promise<never> => {
     throw new Error("UNEXPECTED_DOWNLOAD");
   },
@@ -179,6 +187,14 @@ async function rejection(promise: Promise<unknown>): Promise<BrowserToolError> {
   return error as BrowserToolError;
 }
 
+const RESULTS_NOT_TOLD_YET = new Error("RESULTS_NOT_TOLD_YET");
+const untold = {
+  ...hooks,
+  tellBeforeOwnerWait: () => {
+    throw RESULTS_NOT_TOLD_YET;
+  },
+};
+
 async function usage() {
   return (await service.usage(scope, loginId)).map(({ outcome }) => outcome);
 }
@@ -205,13 +221,16 @@ describe("browser signs in from the vault after one Face ID approval", () => {
       await service.applyDeviceChange(scope, login.change);
       loginId = login.id;
       const before = approvals.length;
-      const signed = await use({
+      const signIn = {
         action: "sign_in",
         item: loginId,
         fields: { username, password },
         submit: true,
         purpose: "登录测试站",
-      });
+      };
+      await expect(tools.run(call(signIn), untold)).rejects.toBe(RESULTS_NOT_TOLD_YET);
+      expect(approvals.length).toBe(before);
+      const signed = await use(signIn);
       expect(approvals.length).toBe(before + 1);
       expect(signed.page.url).toBe(`${SITE}/secure`);
       expect(signed.text).toMatch(/You logged into a secure area/u);
@@ -228,12 +247,17 @@ describe("browser signs in from the vault after one Face ID approval", () => {
       const opened = await use({ action: "open", url: `${SITE}/inputs` });
       const field = textboxRefs(opened.text)[0];
       const before = approvals.length;
-      const filled = await use({
-        action: "sign_in",
-        item: loginId,
-        fields: { code: field },
-        purpose: "填两步验证码",
-      });
+      const filled = (
+        await tools.run(
+          call({
+            action: "sign_in",
+            item: loginId,
+            fields: { code: field },
+            purpose: "填两步验证码",
+          }),
+          untold,
+        )
+      ).value as Awaited<ReturnType<typeof use>>;
       expect(approvals.length).toBe(before);
       expect(filled.filled).toEqual(["code"]);
       expect(filled.text).toContain('value "[hidden]"');
@@ -328,11 +352,14 @@ describe("browser asks the owner for a code the vault does not hold", () => {
       const opened = await use({ action: "open", url: `${SITE}/inputs` });
       const field = textboxRefs(opened.text)[0] as string;
       answer = (request) => service.answerCode(scope, { requestId: request.id, code: "482 910" });
-      const filled = await use({
+      const askCode = {
         action: "ask_code",
         ref: field,
         purpose: "测试站发到你手机的短信验证码",
-      });
+      };
+      await expect(tools.run(call(askCode), untold)).rejects.toBe(RESULTS_NOT_TOLD_YET);
+      expect(codeRequests).toEqual([]);
+      const filled = await use(askCode);
       const request = codeRequests.at(-1);
       expect(request).toMatchObject({ origin: SITE, purpose: "测试站发到你手机的短信验证码" });
       expect(filled.filled).toEqual(["code"]);

@@ -43,6 +43,7 @@ import { describe, expect, it } from "vitest";
 import { ProductionPayloadBrokerHandler } from "../../apps/agent-service/src/production-payload-broker-handler.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.js";
+import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.js";
 import { createBrokerSandboxExecution } from "../../apps/execution-worker/src/broker-sandbox-execution.js";
 import {
   AGENT_ID,
@@ -289,6 +290,7 @@ describe("SQLite capability invocation authority", () => {
       const results = repository.capabilityInvocationResultPort(OWNER_ID, AGENT_ID);
       return new ProductionRuntimeTools({
         timeZone: fixedTimeZone("UTC"),
+        outboundContent: outboundContentGate(),
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         capabilities,
@@ -325,6 +327,7 @@ describe("SQLite capability invocation authority", () => {
             modelRef: "model:test",
             modelIdentity: "model:test:fixed",
           }),
+          directoryGrant: async () => ({ revision: 1, grant }),
           commitDispatch: async () => undefined,
           issue: (input) => handles.issue(input),
           authorize: async (intent) => ({
@@ -487,6 +490,7 @@ describe("SQLite capability invocation authority", () => {
       const create = () =>
         new ProductionRuntimeTools({
           timeZone: fixedTimeZone("UTC"),
+          outboundContent: outboundContentGate(),
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           capabilities: registry,
@@ -909,6 +913,28 @@ describe("SQLite capability invocation authority", () => {
           .pluck()
           .get("handle-capability-invocation"),
       ).toBe(0);
+    } finally {
+      database?.close();
+      await resource.repository.close();
+      await rm(resource.stateRoot, { recursive: true });
+    }
+  });
+
+  it("consumes a Handle past the authority expiry while no other service has claimed it", async () => {
+    const resource = await openRepository();
+    let database: ReturnType<typeof openQualifiedDatabase> | undefined;
+    try {
+      await seed(resource.repository);
+      const opened = await openOperations(resource);
+      database = opened.database;
+      database.prepare("UPDATE authority_leases SET expires_at = acquired_at").run();
+      expect(
+        opened.operations.execute("capabilityInvocation.consume", {
+          ownerId: OWNER_ID,
+          agentId: AGENT_ID,
+          input: invocation(),
+        }),
+      ).toMatchObject({ replayed: false });
     } finally {
       database?.close();
       await resource.repository.close();
@@ -2765,6 +2791,22 @@ describe("durable sandbox invocation journal", () => {
       } finally {
         await reopened.close();
       }
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it("starts a prepared job past the Run lease expiry while no one else has claimed the Run", async () => {
+    const fixture = await openSandboxJournal();
+    try {
+      fixture.prepare();
+      fixture.database
+        .prepare("UPDATE run_execution_leases SET initial_expires_at = ?, expires_at = ?")
+        .run(T1, T1);
+      fixture.append({ ...fixture.prepared, sequence: 2, state: "starting" });
+      expect(fixture.call("Read", fixture.plan.identity)).toMatchObject({
+        observation: { sequence: 2 },
+      });
     } finally {
       await fixture.close();
     }

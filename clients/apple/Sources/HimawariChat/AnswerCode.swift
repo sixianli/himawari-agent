@@ -91,6 +91,7 @@ struct AnswerCodeBlock: View {
                 .task(id: copied) {
                     guard copied > 0 else { return }
                     try? await Task.sleep(for: .seconds(1.5))
+                    guard !Task.isCancelled else { return }
                     showingCheck = false
                 }
             }

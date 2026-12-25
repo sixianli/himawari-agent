@@ -4,6 +4,7 @@ import {
   MODEL_USAGE_PURPOSES,
   type ModelRequestParts,
   type ModelRequestShape,
+  type ModelToolLoading,
   type ModelUsageObservation,
   type ModelUsageStorePort,
   type ToolUsageStats,
@@ -59,6 +60,17 @@ function validParts(parts: ModelRequestParts): boolean {
   );
 }
 
+function validToolLoading(loading: ModelToolLoading): boolean {
+  return (
+    Array.isArray(loading.opening) &&
+    loading.opening.every(label) &&
+    Array.isArray(loading.deferred) &&
+    loading.deferred.every((tool) => label(tool.name) && count(tool.weight)) &&
+    typeof loading.appended === "boolean" &&
+    count(loading.reloads)
+  );
+}
+
 function valid(input: ModelUsageObservation): boolean {
   return (
     (MODEL_USAGE_PURPOSES as readonly string[]).includes(input.purpose) &&
@@ -81,7 +93,8 @@ function valid(input: ModelUsageObservation): boolean {
     validTime(input.occurredAt) &&
     (input.requestShape === undefined || validShape(input.requestShape)) &&
     (input.firstChunkAt === undefined || validTime(input.firstChunkAt)) &&
-    (input.requestParts === undefined || validParts(input.requestParts))
+    (input.requestParts === undefined || validParts(input.requestParts)) &&
+    (input.toolLoading === undefined || validToolLoading(input.toolLoading))
   );
 }
 
@@ -106,6 +119,10 @@ export class SqliteModelUsageOperations {
         return this.record(payload as RecordInput);
       case "modelUsage.toolUsageStats":
         return this.toolUsageStats(payload as { ownerId: string; agentId: string; since: string });
+      case "modelUsage.toolsCalledSinceEarlierCompaction":
+        return this.toolsCalledSinceEarlierCompaction(
+          payload as { ownerId: string; agentId: string; threadId: string },
+        );
       case "modelUsage.isFollowUpTurn":
         return this.isFollowUpTurn(payload as { ownerId: string; agentId: string; runId: string });
       default:
@@ -161,6 +178,35 @@ export class SqliteModelUsageOperations {
     };
   }
 
+  private toolsCalledSinceEarlierCompaction(input: {
+    ownerId: string;
+    agentId: string;
+    threadId: string;
+  }): readonly string[] {
+    const compactions = this.database
+      .prepare(
+        `SELECT u.run_id AS runId, max(u.occurred_at) AS compactedAt
+           FROM runs r JOIN model_usage_observations u
+             ON u.owner_id = r.owner_id AND u.agent_id = r.agent_id AND u.run_id = r.id
+          WHERE r.owner_id = ? AND r.agent_id = ? AND r.thread_id = ? AND u.purpose = 'compaction'
+          GROUP BY u.run_id ORDER BY compactedAt DESC LIMIT 2`,
+      )
+      .all(input.ownerId, input.agentId, input.threadId) as { compactedAt: string }[];
+    const tools = this.database
+      .prepare(
+        `SELECT DISTINCT c.tool AS tool
+           FROM runs r JOIN tool_call_observations c
+             ON c.owner_id = r.owner_id AND c.agent_id = r.agent_id AND c.run_id = r.id
+          WHERE r.owner_id = ? AND r.agent_id = ? AND r.thread_id = ?
+            AND c.outcome <> 'not_dispatched' AND c.occurred_at > ?
+          ORDER BY c.tool`,
+      )
+      .all(input.ownerId, input.agentId, input.threadId, compactions[1]?.compactedAt ?? "") as {
+      tool: string;
+    }[];
+    return tools.map(({ tool }) => tool);
+  }
+
   private isFollowUpTurn(input: { ownerId: string; agentId: string; runId: string }): boolean {
     return (
       this.database
@@ -207,6 +253,23 @@ export class SqliteModelUsageOperations {
         input.cacheWriteTiers?.oneHourTokens ?? null,
       );
     if (input.requestShape !== undefined) this.recordShape(input, input.requestShape);
+    if (input.toolLoading !== undefined)
+      this.database
+        .prepare(
+          `INSERT OR IGNORE INTO model_request_tool_loading (
+            owner_id, agent_id, run_id, invocation_id, opening, deferred, appended, reloads
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.ownerId,
+          input.agentId,
+          input.runId,
+          input.invocationId,
+          JSON.stringify(input.toolLoading.opening),
+          JSON.stringify(input.toolLoading.deferred.map(({ name, weight }) => [name, weight])),
+          input.toolLoading.appended ? 1 : 0,
+          input.toolLoading.reloads,
+        );
     if (input.firstChunkAt !== undefined || input.requestParts !== undefined)
       this.database
         .prepare(

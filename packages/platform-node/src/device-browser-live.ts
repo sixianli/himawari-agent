@@ -11,13 +11,22 @@ import {
   type DeviceBrowserChromeOptions,
   deviceBrowserChromeUpgrade,
 } from "./device-browser-chrome.js";
+import {
+  DEVICE_PROGRAM_CONNECTION_PATH,
+  type DeviceProgramPort,
+  deviceProgramConnections,
+  readProgramPort,
+} from "./device-program.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
 import type { PairedDeviceService } from "./paired-device-service.js";
+import { socketsOfService } from "./service-closing-sockets.js";
 
 export const DEVICE_BROWSER_LIVE_PATH =
   /^\/api\/device\/v1\/threads\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/browser\/live$/u;
 export const DEVICE_BROWSER_LIVE_MESSAGE_BYTES = 64 * 1024;
 const LIVE_QUERY_KEYS = ["browser", "maxHeight", "maxWidth", "quality"] as const;
+const LIVE_CARD_KEY = "card";
+const LIVE_CARD = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u;
 const LIVE_SIZE = { minimum: 64, maximum: 4096 } as const;
 
 export type DeviceBrowserLiveMessage = Readonly<Record<string, unknown>>;
@@ -33,6 +42,7 @@ export interface DeviceBrowserLiveRequest {
   readonly authentication: GatewayAuthenticationContext;
   readonly threadId: string;
   readonly browser: "owner" | "public";
+  readonly card?: string;
   readonly maxWidth: number;
   readonly maxHeight: number;
   readonly quality: number;
@@ -40,9 +50,11 @@ export interface DeviceBrowserLiveRequest {
 
 export interface DeviceBrowserLiveOptions {
   readonly publicOrigin: URL;
+  readonly closing: AbortSignal;
   readonly devices: Pick<PairedDeviceService, "authenticate">;
   readonly open?: (request: DeviceBrowserLiveRequest) => Promise<DeviceBrowserLive>;
   readonly chrome?: DeviceBrowserChromeOptions;
+  readonly program?: Pick<DeviceProgramPort, "connect">;
 }
 
 class LiveRefused extends Error {
@@ -58,7 +70,9 @@ const STATUS_TEXT: Record<number, string> = {
   401: "Unauthorized",
   403: "Forbidden",
   404: "Not Found",
+  409: "Conflict",
   500: "Internal Server Error",
+  503: "Service Unavailable",
 };
 
 function whole(text: string | undefined, minimum: number, maximum: number): number {
@@ -70,8 +84,11 @@ function whole(text: string | undefined, minimum: number, maximum: number): numb
 
 export function readBrowserLiveQuery(rawQuery: string) {
   const parameters = new URLSearchParams(rawQuery);
-  const keys = [...parameters.keys()].sort();
+  const card = parameters.get(LIVE_CARD_KEY);
+  if (card !== null && !LIVE_CARD.test(card)) throw new LiveRefused(400);
+  const keys = [...parameters.keys()].filter((key) => key !== LIVE_CARD_KEY).sort();
   if (
+    parameters.getAll(LIVE_CARD_KEY).length > 1 ||
     keys.length !== LIVE_QUERY_KEYS.length ||
     keys.some((key, index) => key !== LIVE_QUERY_KEYS[index])
   )
@@ -80,6 +97,7 @@ export function readBrowserLiveQuery(rawQuery: string) {
   if (browser !== "owner" && browser !== "public") throw new LiveRefused(400);
   return {
     browser: browser as "owner" | "public",
+    ...(card === null ? {} : { card }),
     maxWidth: whole(parameters.get("maxWidth") ?? undefined, LIVE_SIZE.minimum, LIVE_SIZE.maximum),
     maxHeight: whole(
       parameters.get("maxHeight") ?? undefined,
@@ -147,7 +165,27 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
     maxPayload: DEVICE_BROWSER_LIVE_MESSAGE_BYTES,
     perMessageDeflate: false,
   });
-  const chrome = options.chrome ? deviceBrowserChromeUpgrade(options.chrome) : null;
+  const upgrade = socketsOfService(sockets, options.closing);
+  const chrome = options.chrome
+    ? deviceBrowserChromeUpgrade(options.chrome, options.closing)
+    : null;
+  const connectProgram = deviceProgramConnections(options.closing);
+  const { program } = options;
+  const authenticated = (request: IncomingMessage, path: string, rawQuery: string) =>
+    options.devices.authenticate({
+      request: {
+        method: "GET",
+        authority: options.publicOrigin.host,
+        path,
+        rawQuery,
+        signatureInput: header(request, "signature-input"),
+        signature: header(request, "signature"),
+        contentDigest: header(request, "content-digest"),
+        contentType: header(request, "content-type"),
+        body: new Uint8Array(),
+      },
+      expectedAuthority: options.publicOrigin.host,
+    });
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on("error", () => undefined);
     void (async () => {
@@ -156,6 +194,7 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
       const path = index < 0 ? url : url.slice(0, index);
       const rawQuery = index < 0 ? "" : url.slice(index + 1);
       try {
+        if (options.closing.aborted) throw new LiveRefused(503);
         const authority = header(request, "host") ?? "";
         if (authority !== options.publicOrigin.host) throw new LiveRefused(403);
         if (path === DEVICE_BROWSER_CHROME_SOCKET_PATH && chrome) {
@@ -164,33 +203,37 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
           if (refused !== null) throw new LiveRefused(refused);
           return;
         }
+        const programThread = DEVICE_PROGRAM_CONNECTION_PATH.exec(path)?.[1];
+        if (programThread && request.method === "GET" && program) {
+          const port = readProgramPort(rawQuery);
+          if (port === null) throw new LiveRefused(400);
+          const { authentication } = await authenticated(request, path, rawQuery);
+          const connected = await program.connect({
+            authentication,
+            threadId: programThread,
+            port,
+          });
+          if (socket.destroyed || options.closing.aborted) {
+            connected.destroy();
+            throw new LiveRefused(503);
+          }
+          connectProgram(request, socket, head, connected);
+          return;
+        }
         const threadId = DEVICE_BROWSER_LIVE_PATH.exec(path)?.[1];
         if (!threadId || request.method !== "GET" || !options.open) throw new LiveRefused(404);
         const query = readBrowserLiveQuery(rawQuery);
-        const authenticated = await options.devices.authenticate({
-          request: {
-            method: "GET",
-            authority,
-            path,
-            rawQuery,
-            signatureInput: header(request, "signature-input"),
-            signature: header(request, "signature"),
-            contentDigest: header(request, "content-digest"),
-            contentType: header(request, "content-type"),
-            body: new Uint8Array(),
-          },
-          expectedAuthority: options.publicOrigin.host,
-        });
+        const { authentication } = await authenticated(request, path, rawQuery);
         const live = await options.open({
-          authentication: authenticated.authentication,
+          authentication,
           threadId,
           ...query,
         });
-        if (socket.destroyed) {
+        if (socket.destroyed || options.closing.aborted) {
           live.close();
-          return;
+          throw new LiveRefused(503);
         }
-        sockets.handleUpgrade(request, socket, head, (connection) => bridge(connection, live));
+        upgrade(request, socket, head, (connection) => bridge(connection, live));
       } catch (error) {
         refuse(socket, statusOf(error));
       }

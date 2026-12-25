@@ -213,6 +213,7 @@ export interface GovernanceGatewayV2ReadModelDependencies {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly approvalOrigin?: (threadId: string) => Promise<ApprovalDisplayOrigin | null>;
+  readonly approvalChatApp?: (runId: string) => Promise<string | null>;
 }
 
 export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
@@ -376,6 +377,9 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
     const origin =
       (approval.display && (await this.#dependencies.approvalOrigin?.(intent.threadId))) ||
       approval.display?.origin;
+    const chatApp = origin
+      ? ((await this.#dependencies.approvalChatApp?.(approval.runId)) ?? null)
+      : null;
     return parseSnapshot({
       ...this.#envelope(
         query,
@@ -414,6 +418,19 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     threadTitle: origin.threadTitle,
                     task: origin.task ?? null,
                     subthread: origin.subthread ?? null,
+                    chatApp,
+                  }
+                : null,
+              card: approval.display.card
+                ? {
+                    rows: approval.display.card.rows.map(({ label, value }) => ({ label, value })),
+                    warnings: [...approval.display.card.warnings],
+                    fields: approval.display.card.fields.map(({ label, value }) => ({
+                      label,
+                      value,
+                    })),
+                    confirm: approval.display.card.confirm,
+                    decline: approval.display.card.decline,
                   }
                 : null,
               handOver: approval.display.handOver
@@ -423,7 +440,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     signIn: approval.display.handOver.signIn
                       ? {
                           host: approval.display.handOver.signIn.host,
-                          fields: [...approval.display.handOver.signIn.fields],
+                          fields: approval.display.handOver.signIn.fields.map(({ name }) => name),
                         }
                       : null,
                   }

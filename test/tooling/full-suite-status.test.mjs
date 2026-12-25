@@ -5,103 +5,85 @@ import {
   notesWithStatus,
   readableStatus,
   statusLine,
-  suiteState,
 } from "../../scripts/ci/full-suite-status.mjs";
 
-const done = (name, conclusion) => ({ name, status: "completed", conclusion });
-const scope = done("apple/changes", "success");
-const scheduled = { event: "schedule", status: "completed" };
+const commits = ["a", "b", "c", "d"].map((letter) => letter.repeat(40));
+const [first, second, third, fourth] = commits;
+const url = (id) => `https://example.test/${id}`;
+const round = (sha, state, red = []) => ({
+  sha,
+  state,
+  run: url(state),
+  red: red.map((unit) => ({ unit })),
+});
+const typing = "ui:HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton";
+
+const ask = (sha, { rounds = [], changed = {}, current = null } = {}) =>
+  fullSuiteStatus({
+    repo: "o/r",
+    sha,
+    load: () => ({ state: { rounds, current } }),
+    git: ([command, ...args]) => {
+      if (command === "merge-base")
+        return { status: commits.indexOf(args[1]) <= commits.indexOf(args[2]) ? 0 : 1 };
+      const [from, to] = args.slice(-2).map((each) => commits.indexOf(each));
+      return commits
+        .slice(Math.min(from, to) + 1, Math.max(from, to) + 1)
+        .flatMap((each) => changed[each] ?? ["packages/domain/src/index.ts"])
+        .join("\n");
+    },
+    isInput: () => true,
+  });
 
 describe("整套 iPhone 测试在某个提交上的结果", () => {
-  it.each([
-    ["过了", scheduled, [scope, done("apple/iphone", "success")], "passed"],
-    ["红了", scheduled, [scope, done("apple/iphone", "failure")], "failed"],
-    ["超时", scheduled, [scope, done("apple/iphone", "timed_out")], "failed"],
-    [
-      "审计红了不算整套测试红",
-      scheduled,
-      [scope, done("apple/iphone", "success"), done("apple/iphone-accessibility 0/5", "failure")],
-      "passed",
-    ],
-    [
-      "还在跑",
-      { event: "schedule", status: "in_progress" },
-      [scope, { name: "apple/iphone", status: "in_progress", conclusion: null }],
-      "running",
-    ],
-    [
-      "作业还没建出来",
-      { event: "schedule", status: "queued" },
-      [{ name: "apple/changes", status: "queued", conclusion: null }],
-      "running",
-    ],
-    ["上次全绿以后没有要测的改动", scheduled, [scope, done("apple/iphone", "skipped")], "passed"],
-    [
-      "判断范围那一步自己红了，跳过不能算过",
-      scheduled,
-      [done("apple/changes", "failure"), done("apple/iphone", "skipped")],
-      "missing",
-    ],
-    [
-      "手动只跑审计，跳过不能算过",
-      { event: "workflow_dispatch", status: "completed" },
-      [scope, done("apple/iphone", "skipped")],
-      "missing",
-    ],
-    ["被取消", scheduled, [scope, done("apple/iphone", "cancelled")], "missing"],
-  ])("%s", (_label, run, jobs, state) => {
-    expect(suiteState(run, jobs)).toBe(state);
-  });
-
-  const api = (runs, jobsByRun) => ({
-    repo: "o/r",
-    sha: "a".repeat(40),
-    readJson: async (endpoint) => {
-      expect(endpoint).toContain(`head_sha=${"a".repeat(40)}`);
-      return { workflow_runs: runs };
-    },
-    readPages: async (endpoint, pick) =>
-      pick({ jobs: jobsByRun[endpoint.match(/runs\/(\d+)/u)[1]] }),
-  });
-  const run = (id, created_at, extra = {}) => ({
-    id,
-    created_at,
-    status: "completed",
-    event: "schedule",
-    html_url: `https://example.test/${id}`,
-    ...extra,
-  });
-
-  it("取最新一次有结论的运行，被取消的往前找，PR 上的运行不算", async () => {
-    const status = await fullSuiteStatus(
-      api(
-        [
-          run(1, "2026-12-20T00:00:00Z"),
-          run(2, "2026-12-21T00:00:00Z"),
-          run(3, "2026-12-22T00:00:00Z", { event: "pull_request" }),
-        ],
-        {
-          1: [scope, done("apple/iphone", "failure")],
-          2: [scope, done("apple/iphone", "cancelled")],
-          3: [scope, done("apple/iphone", "success")],
-        },
-      ),
+  it("这个提交自己那一轮过了就是已通过，红了写出是哪几条", async () => {
+    expect(await ask(second, { rounds: [round(second, "green")] })).toMatchObject({
+      state: "passed",
+    });
+    const red = await ask(second, { rounds: [round(second, "red", [typing, "scroll"])] });
+    expect(statusLine(red)).toBe(
+      "整套 iPhone 测试：有 2 条没过，`ChatComposerTests/testTypingBringsUpTheSendButton`、滚动测速，看 https://example.test/red",
     );
-    expect(status).toEqual({ state: "failed", url: "https://example.test/1" });
   });
 
-  it("这个提交一次都没跑过就写没跑过，不写成已通过", async () => {
-    const status = await fullSuiteStatus(api([], {}));
-    expect(status).toEqual({ state: "missing" });
-    expect(statusLine(status)).toBe("整套 iPhone 测试：这个版本还没跑过");
+  it("那一轮测的是前后别的提交，中间只差文档就算同一版；差了代码就不算", async () => {
+    const rounds = [round(first, "green")];
+    const docs = { [second]: ["docs/a.md"], [third]: ["docs/b.md", "README.md"] };
+    expect((await ask(third, { rounds, changed: docs })).state).toBe("passed");
+    expect((await ask(third, { rounds, changed: { [second]: ["docs/a.md"] } })).state).toBe(
+      "missing",
+    );
+    const later = [round(third, "red", ["scroll"])];
+    expect((await ask(second, { rounds: later, changed: docs })).state).toBe("failed");
+    const app = { [second]: ["clients/apple/Sources/HimawariManage/Changes/a.md"] };
+    expect((await ask(second, { rounds, changed: app })).state).toBe("missing");
   });
 
-  it("GitHub 接口出错时写没读到，不拦出包也不写成已通过", async () => {
+  it("同一版测过几轮时用最新的；没跑完、没有结论的那轮不算", async () => {
+    const rounds = [round(second, "red", ["scroll"]), round(second, "green")];
+    expect((await ask(second, { rounds })).state).toBe("passed");
+    expect((await ask(second, { rounds: [...rounds, round(second, "undecided")] })).state).toBe(
+      "passed",
+    );
+    expect((await ask(second, { rounds: [round(second, "undecided")] })).state).toBe("missing");
+  });
+
+  it("还没收尾的那轮包含这个提交，就写正在跑（包括在给别人让 Mac 的时候）；只包含更早的提交不算", async () => {
+    const current = (head) => ({ id: "7", head });
+    expect(await ask(second, { current: current(fourth) })).toEqual({
+      state: "running",
+      url: "https://github.com/o/r/actions/runs/7",
+    });
+    expect((await ask(third, { current: current(second) })).state).toBe("missing");
+    expect((await ask(second)).state).toBe("missing");
+  });
+
+  it("一次都没跑过就写没跑过；读不到就写没读到，不拦出包也不写成已通过", async () => {
+    expect(statusLine(await ask(first))).toBe("整套 iPhone 测试：这个版本还没跑过");
     const status = await readableStatus({
-      repo: "o/r",
-      sha: "a".repeat(40),
-      readJson: async () => {
-        throw new Error("HTTP 502");
+      sha: first,
+      load: () => {
+        throw new Error("MAIN_IPHONE_STATE_FETCH");
       },
     });
     expect(statusLine(status)).toBe("整套 iPhone 测试：没读到结果");
@@ -111,9 +93,12 @@ describe("整套 iPhone 测试在某个提交上的结果", () => {
     expect(notesWithStatus({ state: "passed" }, "build 9 新增和修改：\n• 甲")).toBe(
       "整套 iPhone 测试：已通过\n\nbuild 9 新增和修改：\n• 甲",
     );
-    const long = notesWithStatus({ state: "failed", url: "https://x.test/1" }, "字".repeat(5000));
+    const failed = { state: "failed", url: "https://x.test/1", red: ["scroll"] };
+    const long = notesWithStatus(failed, "字".repeat(5000));
     expect(long.length).toBeLessThanOrEqual(NOTES_LIMIT);
-    expect(long.startsWith("整套 iPhone 测试：有没过的，看 https://x.test/1\n")).toBe(true);
+    expect(long.startsWith("整套 iPhone 测试：有 1 条没过，滚动测速，看 https://x.test/1\n")).toBe(
+      true,
+    );
     expect(long.endsWith("…")).toBe(true);
   });
 });

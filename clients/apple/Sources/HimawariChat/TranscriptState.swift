@@ -1,0 +1,62 @@
+import Foundation
+import HimawariDesign
+import Observation
+
+struct TranscriptJump: Equatable {
+    let rowId: String
+    let nonce: Int
+    let widens: Bool
+}
+
+@MainActor
+@Observable
+final class TranscriptState {
+    var bottomInset: CGFloat = 0
+    var pillsHeight: CGFloat = DesignTokens.Avatar.backgroundPillHeight
+    var farFromLatest = false
+    var pictureOpen = false
+    var closedBrowsers: Set<String> = []
+    var flashing: String?
+    var selecting: String?
+    private(set) var width: CGFloat = 0
+    private(set) var tallest: CGFloat = 1000
+    private(set) var steps = 0
+    private(set) var reach = 0
+    private(set) var jump: TranscriptJump?
+    private(set) var latestJumps = 0
+    @ObservationIgnored private(set) var latestCollapses = false
+
+    func fit(_ size: CGSize) {
+        if size.width != width {
+            width = size.width
+            tallest = size.height
+        } else if size.height > tallest {
+            tallest = size.height
+        }
+    }
+
+    func window(minRowHeight: CGFloat) -> TranscriptWindow {
+        TranscriptWindow(screenHeight: tallest, minRowHeight: minRowHeight, steps: steps, reach: reach)
+    }
+
+    func showMore(than window: TranscriptWindow) {
+        steps = window.stepsForMore
+    }
+
+    func showOnlyTheLatest() {
+        if steps != 0 { steps = 0 }
+        if reach != 0 { reach = 0 }
+    }
+
+    func goToLatest() {
+        latestCollapses = steps > 0 || reach > 0
+        latestJumps += 1
+    }
+
+    func jump(to messageId: String, rowsFromEnd: Int) {
+        let widens = rowsFromEnd > reach
+        if widens { reach = rowsFromEnd }
+        jump = TranscriptJump(rowId: ChatRow.id(ofMessage: messageId), nonce: (jump?.nonce ?? 0) + 1, widens: widens)
+        flashing = messageId
+    }
+}

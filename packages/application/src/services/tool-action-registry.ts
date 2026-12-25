@@ -49,6 +49,9 @@ export interface ToolActionRow {
   readonly ownerPresenceRequired: boolean;
   readonly standingRuleChange: boolean;
   readonly himawariSideOnly?: true;
+  readonly outsideEffect?: "judged" | "certain";
+  readonly asksWithCard?: true;
+  readonly ownThreadOnly?: true;
   readonly resultOrigin: ToolContentOrigin;
   readonly mayFollowExternalContent: boolean;
   readonly authorization: ToolAuthorizationPath;
@@ -68,6 +71,8 @@ export class ToolActionRegistryError extends Error {
 export interface ToolActionRegistryOptions {
   readonly oneTapUndo?: ReadonlySet<string>;
 }
+
+const MANAGED_TASK_TARGET = "managed-task";
 
 function assertRow(row: ToolActionRow, options: ToolActionRegistryOptions): void {
   const fail = (reason: string): never => {
@@ -92,6 +97,13 @@ function assertRow(row: ToolActionRow, options: ToolActionRegistryOptions): void
   if (row.sideEffect === "irreversible" && row.undo === "program")
     fail("撤不回的动作不能登记成一键撤回");
   if (
+    row.authorization === "owner_scope" &&
+    row.sideEffect === "irreversible" &&
+    row.undo === "not_listed" &&
+    row.targetType !== MANAGED_TASK_TARGET
+  )
+    fail("撤不回却不进做过的事，发出前就没有几秒可以收回");
+  if (
     row.undo === "program" &&
     options.oneTapUndo &&
     (row.capabilityRef === null || !options.oneTapUndo.has(row.capabilityRef))
@@ -104,9 +116,12 @@ function assertRow(row: ToolActionRow, options: ToolActionRegistryOptions): void
       row.disclosure !== "none" ||
       row.ownerPresenceRequired ||
       row.standingRuleChange ||
+      row.outsideEffect !== undefined ||
       row.family === "device_action")
   )
     fail("标成只改 Himawari 自己这边，却会往外发、改规则、碰设备、要本人在场或撤不回");
+  if (row.ownThreadOnly && !row.himawariSideOnly)
+    fail("标成只动自己这个对话，却没标成只改 Himawari 自己这边");
   if (row.family === "device_action" && !row.device) fail("设备动作缺设备那几列");
   if (row.family !== "device_action" && row.device) fail("不是设备动作却带了设备那几列");
 }

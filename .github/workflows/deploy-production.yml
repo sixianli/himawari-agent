@@ -29,8 +29,8 @@ jobs:
   deploy:
     name: deploy/production
     if: ${{ github.repository == 'sixianli/himawari-agent' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
     environment: production
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -38,12 +38,23 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
+      - name: 换取合并队列 App 的令牌（它有自己的读取次数，不和别的工作流共用）
+        id: app
+        if: ${{ github.event_name == 'push' && vars.MERGE_QUEUE_APP_CLIENT_ID != '' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.MERGE_QUEUE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_QUEUE_APP_PRIVATE_KEY }}
+          permission-actions: read
       - name: 确定要上线的提交
         id: target
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_COMMIT: ${{ inputs.commit }}
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_SPARE_TOKEN: ${{ github.token }}
+          GITHUB_LIMIT_WAIT_MINUTES: 61
         run: |
           fetch_main() {
             local wait out
@@ -73,7 +84,7 @@ jobs:
               sleep "$pause"
             done
             if [ -z "$commit" ]; then
-              echo "::error title=DEPLOY_UNTESTED::main 最新提交 $main_tip 的内容，没有一个合并队列候选用一模一样的内容通过完整 CI，所以不自动上线。先查它是怎么进 main 的，确认没问题后手动上线（workflow_dispatch）"
+              echo "::error title=DEPLOY_UNTESTED::main 最新提交 $main_tip 的内容，没有一个合并队列候选用一模一样的内容通过 CI，所以不自动上线。先查它是怎么进 main 的，确认没问题后手动上线（workflow_dispatch）"
               exit 1
             fi
           fi
@@ -131,10 +142,13 @@ jobs:
         id: brake
         if: ${{ steps.keys.outputs.ready == 'true' && github.event_name == 'push' }}
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_SPARE_TOKEN: ${{ github.token }}
+          GITHUB_LIMIT_WAIT_MINUTES: 61
           DEPLOY_WORKFLOW_FILE: deploy-production.yml
         run: node scripts/delivery-mode/deploy-brake.mjs
       - name: 让服务器自己出包、上线、读回验证（失败自动回滚）
+        id: deploy
         if: ${{ steps.keys.outputs.ready == 'true' && steps.brake.outputs.braked != 'true' }}
         env:
           PROD_HOST: ${{ vars.PROD_HOST }}
@@ -149,10 +163,14 @@ jobs:
           fi
           force=0
           [ "$FORCE" = 1 ] && force=1
-          ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=20 "himawari-deploy@$PROD_HOST" "deploy $COMMIT ${since:--} $force" 2>&1 | tee deploy.log
-          exit "${PIPESTATUS[0]}"
+          status=0
+          ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=20 "himawari-deploy@$PROD_HOST" "deploy $COMMIT ${since:--} $force" 2>&1 | tee deploy.log || status="${PIPESTATUS[0]}"
+          if [ "$status" = 0 ] || grep -q "^CI_DEPLOY_READY $COMMIT$" deploy.log; then
+            echo "serving=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: 把 App 用的路径从 Cloudflare 门禁放行
-        if: ${{ steps.keys.outputs.ready == 'true' && steps.brake.outputs.braked != 'true' }}
+        if: ${{ !cancelled() && steps.brake.outputs.braked != 'true' && steps.deploy.outputs.serving == 'true' }}
         env:
           CLOUDFLARE_ACCESS_TOKEN: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN }}
         run: |

@@ -18,9 +18,11 @@ public enum MessageReply {
         return (id, String(rest))
     }
 
+    static let quotedCharacters = 600
+
     public static func quoteLine(_ raw: String) -> String {
         let shown = MessageAttachments.shown(raw)
-        let body = shown.text.isEmpty ? (shown.attachments.first?.name ?? "") : shown.text
+        let body = shown.text.isEmpty ? (shown.attachments.first?.name ?? NamedSkill.inMessage(raw)?.title ?? "") : String(shown.text.prefix(quotedCharacters))
         let linked = body.replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         let plain = linked.replacingOccurrences(of: #"[#*_`>~|]"#, with: "", options: .regularExpression)
         return plain.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)

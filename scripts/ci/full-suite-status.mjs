@@ -1,49 +1,59 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { getJson, getPages, jobMatches } from "./main-green.mjs";
+import { appleInputFilter, touchesAppleClient } from "./apple-scope.mjs";
+import { gitIn, isDocumentation } from "./main-iphone.mjs";
+import { readableList } from "./main-iphone-settle.mjs";
+import { createStateStore } from "./main-iphone-state.mjs";
 
-export const FULL_SUITE = { workflow: "apple.yml", job: "apple/iphone", scope: "apple/changes" };
 export const NOTES_LIMIT = 4000;
+const RESULTS = { green: "passed", red: "failed" };
 
-export function suiteState(run, jobs, { job, scope } = FULL_SUITE) {
-  const matching = jobs.filter((each) => jobMatches(each.name, job));
-  if (matching.length === 0) return run.status === "completed" ? "missing" : "running";
-  if (matching.some((each) => each.status !== "completed")) return "running";
-  if (matching.every((each) => each.conclusion === "success")) return "passed";
-  if (matching.some((each) => ["failure", "timed_out"].includes(each.conclusion))) return "failed";
-  const scoped = jobs.some((each) => each.name === scope && each.conclusion === "success");
-  const nothingNew = scoped && matching.every((each) => each.conclusion === "skipped");
-  return nothingNew && run.event === "schedule" ? "passed" : "missing";
+export function sameToTheSuite(files, isInput) {
+  return files.every((file) => isDocumentation(file)) && !touchesAppleClient(files, isInput);
+}
+
+export function roundFor({ sha, rounds, related, changedBetween, isInput }) {
+  return [...rounds]
+    .reverse()
+    .find(
+      (round) =>
+        RESULTS[round.state] &&
+        (round.sha === sha ||
+          (related(round.sha, sha) && sameToTheSuite(changedBetween(round.sha, sha), isInput))),
+    );
 }
 
 export async function fullSuiteStatus({
   repo = process.env.GITHUB_REPOSITORY,
   sha,
-  suite = FULL_SUITE,
-  readJson = getJson,
-  readPages = getPages,
+  root = process.cwd(),
+  load = () => createStateStore({ cwd: root }).load(),
+  git = gitIn(root),
+  isInput = appleInputFilter({ root }),
 }) {
-  const { workflow_runs: runs = [] } = await readJson(
-    `repos/${repo}/actions/workflows/${suite.workflow}/runs?branch=main&head_sha=${sha}&per_page=30`,
-  );
-  const newestFirst = runs
-    .filter((run) => run.event !== "pull_request")
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  for (const run of newestFirst) {
-    const jobs = await readPages(
-      `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-      (page) => page.jobs,
-    );
-    const state = suiteState(run, jobs, suite);
-    if (state !== "missing") return { state, url: run.html_url };
-  }
-  return { state: "missing" };
+  const before = (older, newer) =>
+    git(["merge-base", "--is-ancestor", older, newer], { allowFail: true }).status === 0;
+  const { state } = load();
+  const round = roundFor({
+    sha,
+    rounds: state.rounds,
+    related: (one, other) => before(one, other) || before(other, one),
+    changedBetween: (one, other) =>
+      git(["diff", "--name-only", "--no-renames", one, other]).split("\n").filter(Boolean),
+    isInput,
+  });
+  if (round)
+    return { state: RESULTS[round.state], url: round.run, red: round.red.map(({ unit }) => unit) };
+  return state.current && before(sha, state.current.head)
+    ? { state: "running", url: `https://github.com/${repo}/actions/runs/${state.current.id}` }
+    : { state: "missing" };
 }
 
 const sentences = {
   passed: () => "整套 iPhone 测试：已通过",
   running: () => "整套 iPhone 测试：正在跑",
-  failed: ({ url }) => `整套 iPhone 测试：有没过的，看 ${url}`,
+  failed: ({ red, url }) =>
+    `整套 iPhone 测试：有 ${red.length} 条没过，${readableList(red)}，看 ${url}`,
   missing: () => "整套 iPhone 测试：这个版本还没跑过",
   unreadable: () => "整套 iPhone 测试：没读到结果",
 };
@@ -54,6 +64,15 @@ export function statusLine(status) {
 
 export function notesWithStatus(status, notes) {
   const text = `${statusLine(status)}\n\n${notes}`;
+  return text.length <= NOTES_LIMIT ? text : `${text.slice(0, NOTES_LIMIT - 2)}\n…`;
+}
+
+const PREFIX = "整套 iPhone 测试：";
+
+export function withNewStatus(status, notes) {
+  if (!notes.startsWith(PREFIX)) return notes;
+  const rest = notes.slice(notes.includes("\n") ? notes.indexOf("\n") : notes.length);
+  const text = `${statusLine(status)}${rest}`;
   return text.length <= NOTES_LIMIT ? text : `${text.slice(0, NOTES_LIMIT - 2)}\n…`;
 }
 

@@ -1,12 +1,15 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as catalog from "@himawari-agent/prompt-catalog";
 import {
   PROMPT_DOCS_DIRECTORY,
   promptCatalogEntries,
   renderPromptCallSites,
 } from "@himawari-agent/prompt-catalog";
+import { settleGenerated } from "@himawari-agent/testing/generated-files";
 import { describe, expect, it } from "vitest";
+
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const directory = path.join(repositoryRoot, PROMPT_DOCS_DIRECTORY);
 
@@ -46,13 +49,30 @@ function readActual(): Map<string, string> {
 describe("[PROMPT-DOCS] docs/prompts holds the finished text of every call site", () => {
   it("matches what the catalog and the run policy render now", () => {
     const expected = expectedPromptDocs();
-    if (process.env["PROMPT_DOCS_WRITE"] === "1") {
-      mkdirSync(directory, { recursive: true });
-      for (const file of readActual().keys())
-        if (!expected.has(file)) rmSync(path.join(directory, file));
-      for (const [file, content] of expected) writeFileSync(path.join(directory, file), content);
-    }
-    expect(promptDocsProblems(expected, readActual())).toEqual([]);
+    const actual = readActual();
+    const files = new Map<string, string | null>(
+      [...actual.keys(), ...expected.keys()].map((file) => [
+        `${PROMPT_DOCS_DIRECTORY}/${file}`,
+        expected.get(file) ?? null,
+      ]),
+    );
+    const stale = settleGenerated(files, {
+      root: repositoryRoot,
+      write: process.env["PROMPT_DOCS_WRITE"] === "1",
+    });
+    expect(stale, promptDocsProblems(expected, actual).join("\n")).toEqual([]);
+  });
+
+  it("includes the entries of every catalog module, so a new module cannot be left out", () => {
+    const exported = new Set(
+      Object.values(catalog).flatMap((value: unknown) =>
+        typeof value === "object" && value !== null && "usedBy" in value && "id" in value
+          ? [String(value.id)]
+          : [],
+      ),
+    );
+    const listed = new Set(promptCatalogEntries().map((entry) => entry.id));
+    expect([...exported].filter((id) => !listed.has(id))).toEqual([]);
   });
 
   it("covers every call site named by a catalog entry", () => {

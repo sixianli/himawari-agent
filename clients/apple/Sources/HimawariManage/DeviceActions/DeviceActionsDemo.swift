@@ -22,6 +22,30 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], policy: nil, permissions: [])
     }
 
+    static func demoAskedInLine() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.askedInLine, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoBooking() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.booking, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoHandOver(runId: String) -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.handOver(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoOpensSite(runId: String, waiting: Bool = true) -> DeviceActionsModel {
+        DeviceActionsModel(pending: waiting ? DeviceActionsDemo.opensSite(runId: runId) : [], handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoOnlineFile() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.onlineFile, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoOnlineSubmit() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.onlineSubmit, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
     static var demoPermission: PermissionState { DeviceActionsDemo.permissions[0] }
     static var demoDeniedPermission: PermissionState { DeviceActionsDemo.permissions[2] }
 }
@@ -66,6 +90,85 @@ enum DeviceActionsDemo {
                  "intentId":"always-ask:held","actionKind":"DELETE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["context_external_content","run_source_external_event"]},
        "confirmLabel":{"zh-CN":"同意删除","en":"Delete","ja":"削除する"},
        "declineLabel":{"zh-CN":"不要","en":"Don't","ja":"やめる"}}
+    ]
+    """)
+
+    static let askedInLine: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_line","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"high",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T09:20:00.000Z","expiresAt":"2026-12-23T09:20:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"给寿司店发一封信","bodyPreview":"收件人 sushi@example.com\\n“您好，想订周六 19:00，四位……”",
+                  "askedBecause":{"kind":"no_rule_allows"},"origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪","chatApp":"LINE"}},
+       "intent":{"capabilityRef":"mail.send","operation":"send","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:line:demo-mail",
+                 "intentId":"always-ask:mail","actionKind":"SEND","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]},
+       "confirmLabel":{"zh-CN":"发送","en":"Send","ja":"送信"},
+       "declineLabel":{"zh-CN":"不发","en":"Don't send","ja":"送らない"}}
+    ]
+    """)
+
+    static let booking: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_booking","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T09:11:00.000Z","expiresAt":"2026-12-23T09:11:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"提交这个预约？","bodyPreview":"餐厅：炭火焼肉 さくら","askedBecause":{"kind":"no_rule_allows"},
+                  "origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪"},
+                  "card":{"rows":[{"label":"餐厅","value":"炭火焼肉 さくら"},{"label":"时间","value":"12 月 29 日（二）18:30"},
+                                  {"label":"人数","value":"2 人，只订座，到店付钱"},{"label":"交出资料","value":"姓名、电话"},{"label":"网站","value":"sakura.example"}],
+                          "warnings":["提交后会顺带注册成这个网站的会员。"],
+                          "fields":[{"label":"お名前","value":"山田太郎"},{"label":"電話番号","value":"090-0000-0000"}],
+                          "confirm":"提交","decline":"先不提交"}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"submit","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-booking",
+                 "intentId":"always-ask:booking","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["outside_effect_unknown"]}}
+    ]
+    """)
+
+    static func opensSite(runId: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_opens_site","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"low",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-23T05:20:00.000Z","expiresAt":"2026-12-30T05:20:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"用浏览器打开 jal.co.jp","bodyPreview":"同意一次以后，这个网站不再问","askedBecause":{"kind":"no_rule_allows"}},
+           "intent":{"capabilityRef":"browser","operation":"open","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"},
+           "confirmLabel":{"zh-CN":"同意打开","en":"Open it","ja":"開く"}}
+        ]
+        """)
+    }
+
+    static func handOver(runId: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_hand_over","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"需要你来一下","bodyPreview":"保险箱里没有这个网站，请你在手机上输入账号密码。","askedBecause":{"kind":"no_rule_allows"},
+                      "card":{"rows":[{"label":"停在","value":"登录 · sign-in.example.com"},{"label":"当时看到的时间","value":"12月15日 18:11"}],
+                              "warnings":[],"fields":[],"confirm":"我来操作","decline":"先不用"},
+                      "handOver":{"browser":"owner","signIn":{"host":"sign-in.example.com","fields":["username","password"]}}},
+           "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
+        ]
+        """)
+    }
+
+    static let onlineFile: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_online_file","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T01:00:00.000Z","expiresAt":"2026-12-23T01:00:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"把“想读的书.xlsx”放进能上网的电脑？","bodyPreview":"拿去做什么：按书名查能不能借\\n只能连：library.example.jp\\n做完以后：电脑和里面的文件一起删掉",
+                  "askedBecause":{"kind":"no_rule_allows"},"origin":null,
+                  "card":{"rows":[{"label":"拿去做什么","value":"按书名查能不能借"},{"label":"只能连","value":"library.example.jp"},{"label":"做完以后","value":"电脑和里面的文件一起删掉"}],"warnings":[],"fields":[],"confirm":"放进去","decline":"不要"}},
+       "intent":{"capabilityRef":"owner.online-computer.use","operation":"use","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:online-consent",
+                 "intentId":"always-ask:online-file","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
+
+    static let onlineSubmit: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_online_submit","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"high",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T01:00:00.000Z","expiresAt":"2026-12-23T01:00:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"发布到网上？","bodyPreview":"发到：example-pages.com\\n谁能看：任何有链接的人\\n内容：一张图和数据来源",
+                  "askedBecause":{"kind":"no_rule_allows"},"origin":null,
+                  "card":{"rows":[{"label":"发到","value":"example-pages.com"},{"label":"谁能看","value":"任何有链接的人"},{"label":"内容","value":"一张图和数据来源"}],"warnings":[],"fields":[],"confirm":"发布","decline":"先不发"}},
+       "intent":{"capabilityRef":"owner.online-computer.use","operation":"use","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:online-consent",
+                 "intentId":"always-ask:online-submit","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
     ]
     """)
 

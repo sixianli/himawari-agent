@@ -139,11 +139,11 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 
 ### 五、上线打包脚本：整数照旧，另传集合（前提 7、8）
 
-- `TARGET_SCHEMA` 继续是整数（目标个数），因为它贯穿 `S7-switch-start-readback.py:239`、`run-packet-checks.py:53-58`、`raw-copy-recovery.mjs`、`bindings.draft.json` 和测试，改成集合会把这一串全打穿。目标集合不另存一份：打包时直接读目标提交的迁移目录。
+- `TARGET_SCHEMA` 继续是整数（目标个数），因为它贯穿维护脚本、`run-packet-checks.py`、`bindings.draft.json` 和测试，改成集合会把这一串全打穿。目标集合不另存一份：打包时直接读目标提交的迁移目录。
 - 待跑清单 = 目标集合 − 生产库集合（S0 阶段读库时一并读出 `migration_id`），按编号排序；生产库有、提交里没有的，拒绝打包。`MIGRATION_LEDGER` 里每项仍是 `sequence`、`name`、`phase`，期望的 `sequence` 按“应用顺序”填；编号和摘要只用于打包时的规划和核对：S0 带上 `migrationIds` 和 `migrationDigests`，打包前核对已应用的迁移文件没被改过，并对待跑的迁移做完整的冲突分析。
 - 受保护表检查照旧逐个迁移做。
 - 打包时在目标提交上再跑一遍迁移冲突检查（下一节），不过就拒绝打包。这是“合并后、上线前”的硬门槛，弥补合并前检查和合并之间 main 又变了的空档。
-- 生产机脚本的测试数据（`verify-fixtures.mjs`、`verify-raw-copy-fixtures.mjs`、`verify-migrate-fixtures.mjs`、`verify-sidecar-tidy-fixtures.mjs` 里手建的 5 列记录表）不改：它们代表还没有时间戳迁移的老库；6 列的新库由引擎的集成测试和打包的 Python 测试覆盖。
+- 生产机脚本的测试数据（`verify-fixtures.mjs` 里手建的 5 列记录表）不改：它们代表还没有时间戳迁移的老库；6 列的新库由引擎的集成测试和打包的 Python 测试覆盖。
 
 ### 六、`decision_ledger.kind` 改成参照表（对应根因 4，单独 PR，要 Andy 同意改表）
 

@@ -1,5 +1,5 @@
 import { createIdempotencyKey, highestClassification } from "@himawari-agent/domain";
-import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
+import { CHAT_OWNER_SPOKEN_TURN, CHAT_ROUND_TRIED_AGAIN } from "@himawari-agent/prompt-catalog";
 import type {
   AuthorityFence,
   ClockPort,
@@ -46,6 +46,7 @@ interface FrozenRunInput {
     readonly ref: string;
     readonly dataClassification: RunExecutionSource["dataClassification"];
   };
+  readonly memoryQueryText?: string;
 }
 
 export const PHONE_VOICE_SOURCE_ATTRIBUTE = 'source="phone-voice"';
@@ -55,21 +56,41 @@ export function ownerMessagesPrompt(
     readonly id: string;
     readonly text: string;
     readonly viaPhoneVoice?: boolean;
+    readonly chatApp?: string;
     readonly viaTalk?: boolean;
   }[],
 ): string {
   const blocks = messages.map(
-    ({ id, text, viaPhoneVoice }) =>
-      `<owner-message id="${id}"${viaPhoneVoice ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}` : ""}>\n${text.replaceAll("</owner-message>", "‹/owner-message›")}\n</owner-message>`,
+    ({ id, text, viaPhoneVoice, chatApp }) =>
+      `<owner-message id="${id}"${viaPhoneVoice ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}` : ""}${chatApp ? ` source="chat-app" app="${chatApp}"` : ""}>\n${text.replaceAll("</owner-message>", "‹/owner-message›")}\n</owner-message>`,
   );
   if (messages.some(({ viaTalk }) => viaTalk)) blocks.push(CHAT_OWNER_SPOKEN_TURN.text);
   return blocks.join("\n\n");
 }
 
+const OWNER_MESSAGE_ID = /<owner-message id="([^"]+)"/gu;
+
+export function ownerMessageIdsIn(messages: readonly unknown[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const read = (text: unknown) => {
+    if (typeof text !== "string") return;
+    for (const [, id] of text.matchAll(OWNER_MESSAGE_ID)) if (id !== undefined) ids.add(id);
+  };
+  for (const message of messages) {
+    const { role, content } = (message ?? {}) as { role?: unknown; content?: unknown };
+    if (role !== "user" && role !== "custom") continue;
+    if (Array.isArray(content))
+      for (const part of content) read((part as { text?: unknown } | null)?.text);
+    else read(content);
+  }
+  return ids;
+}
+
 const OPERATION_KEY = runArtifactKey("run-execution-input", "v1");
 
 export interface RunExecutionInputServiceOptions {
-  readonly maximumRunDurationMs: number;
+  readonly roundMs: number;
+  readonly runsUntilDone?: (source: RunExecutionSource) => Promise<boolean>;
   readonly source: RunExecutionSourcePort;
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get"> & Partial<Pick<PayloadStorePort, "put">>;
@@ -79,6 +100,7 @@ export interface RunExecutionInputServiceOptions {
   readonly ids: IdGeneratorPort;
   readonly dispatch: Pick<RunDispatchPort, "assertHeld">;
   readonly policy: (source: RunExecutionSource) => Promise<RunExecutionPolicy>;
+  readonly searchText?: (source: RunExecutionSource) => string | undefined;
 }
 
 function invalid(message: string): never {
@@ -111,11 +133,11 @@ export class RunExecutionInputService {
 
   constructor(options: RunExecutionInputServiceOptions) {
     if (
-      !Number.isSafeInteger(options.maximumRunDurationMs) ||
-      options.maximumRunDurationMs < 1 ||
-      options.maximumRunDurationMs > 86_400_000
+      !Number.isSafeInteger(options.roundMs) ||
+      options.roundMs < 1 ||
+      options.roundMs > 86_400_000
     )
-      invalid("Run duration must be between 1 and 86400000 milliseconds");
+      invalid("Run round length must be between 1 and 86400000 milliseconds");
     this.#options = options;
   }
 
@@ -128,14 +150,12 @@ export class RunExecutionInputService {
       runId: input.lease.runId,
       expectedLeaseRevision: input.lease.revision,
       executionLeaseId: input.lease.executionLeaseId,
-      at: this.#options.clock.now(),
     });
     if (
       candidate.ownerId !== lease.ownerId ||
       candidate.agentId !== lease.agentId ||
       candidate.runId !== lease.runId ||
-      lease.releasedAt !== null ||
-      Date.parse(lease.expiresAt) <= Date.parse(this.#options.clock.now())
+      lease.releasedAt !== null
     ) {
       invalid("Run execution input requires the current scoped execution lease");
     }
@@ -184,12 +204,7 @@ export class RunExecutionInputService {
       ...scope,
       authority,
       executionLease: claimFromRunExecutionLease(lease),
-      executionDeadlineAt: new Date(
-        Math.min(
-          Date.parse(frozen.deadlineAt),
-          Date.parse(frozen.startedAt) + this.#options.maximumRunDurationMs,
-        ),
-      ).toISOString(),
+      ...((await this.#options.runsUntilDone?.(source)) ? {} : { roundMs: this.#options.roundMs }),
       context: {
         ...scope,
         executionLease: claimFromRunExecutionLease(lease),
@@ -205,6 +220,9 @@ export class RunExecutionInputService {
         policies: policy.policies,
         ...(policy.answerLocalePolicy ? { answerLocalePolicy: policy.answerLocalePolicy } : {}),
         memoryQueryRef: promptRef,
+        ...(frozen.memoryQueryText === undefined
+          ? {}
+          : { memoryQueryText: frozen.memoryQueryText }),
         memoryQueryTerms: [],
         memoryLimit: policy.memoryLimit,
         capabilities: policy.capabilities,
@@ -265,25 +283,25 @@ export class RunExecutionInputService {
     if (!allowCreate) invalid("Completion recovery requires the original Run execution snapshot");
     const startedAt = this.#options.clock.now();
     if (!Number.isFinite(Date.parse(startedAt))) invalid("Run clock is invalid");
-    const deadlineAt = new Date(
-      Date.parse(startedAt) + this.#options.maximumRunDurationMs,
-    ).toISOString();
+    const deadlineAt = new Date(Date.parse(startedAt) + this.#options.roundMs).toISOString();
     const policy = await this.#options.policy(source);
     assertPolicy(policy);
-    const foldedPrompt = await this.#foldedMessages(source);
+    const folded = await this.#foldedMessages(source);
+    const memoryQueryText = folded?.ownerWords ?? this.#options.searchText?.(source);
     const frozen: FrozenRunInput = {
       version: "run-execution-input.v2",
       startedAt,
       deadlineAt,
       source,
       policy,
-      ...(foldedPrompt ? { foldedPrompt } : {}),
+      ...(folded ? { foldedPrompt: folded.prompt } : {}),
+      ...(memoryQueryText?.trim() ? { memoryQueryText } : {}),
     };
     const payload = await this.#options.protector.protect({
       ownerId: source.ownerId,
       agentId: source.agentId,
       ref: this.#options.ids.next("run-input"),
-      dataClassification: source.dataClassification,
+      dataClassification: folded?.prompt.dataClassification ?? source.dataClassification,
       contentType: "application/json",
       plaintext: new TextEncoder().encode(JSON.stringify(frozen)),
       createdAt: this.#options.clock.now(),
@@ -292,9 +310,13 @@ export class RunExecutionInputService {
     return this.#freeze(source);
   }
 
-  async #foldedMessages(
-    source: RunExecutionSource,
-  ): Promise<FrozenRunInput["foldedPrompt"] | undefined> {
+  async #foldedMessages(source: RunExecutionSource): Promise<
+    | {
+        readonly prompt: NonNullable<FrozenRunInput["foldedPrompt"]>;
+        readonly ownerWords: string;
+      }
+    | undefined
+  > {
     const { folds, payloads, protector, clock } = this.#options;
     if (!folds || !payloads.put || source.sourceType !== "user_message" || !source.threadId)
       return undefined;
@@ -303,7 +325,14 @@ export class RunExecutionInputService {
       agentId: source.agentId,
       runId: source.runId,
     });
-    if (folded.length === 0 && !source.viaPhoneVoice && !source.viaTalk) return undefined;
+    if (
+      folded.length === 0 &&
+      !source.viaPhoneVoice &&
+      !source.viaTalk &&
+      !source.chatApp &&
+      !source.retryOf
+    )
+      return undefined;
     const read = async (ref: string) => {
       const payload = await payloads.get(ref as never);
       if (!payload) invalid("Folded owner message is unavailable");
@@ -313,9 +342,10 @@ export class RunExecutionInputService {
     };
     const parts = [
       {
-        id: source.sourceId,
+        id: source.retryOf?.messageId ?? source.sourceId,
         text: await read(source.payloadRef),
         viaPhoneVoice: source.viaPhoneVoice === true,
+        ...(source.chatApp ? { chatApp: source.chatApp } : {}),
         viaTalk: source.viaTalk === true,
       },
     ];
@@ -324,9 +354,13 @@ export class RunExecutionInputService {
         id: message.messageId,
         text: await read(message.contentRef),
         viaPhoneVoice: message.viaPhoneVoice === true,
+        ...(message.chatApp ? { chatApp: message.chatApp } : {}),
         viaTalk: message.viaTalk === true,
       });
-    const text = ownerMessagesPrompt(parts);
+    const text = [
+      ownerMessagesPrompt(parts),
+      ...(source.retryOf ? [CHAT_ROUND_TRIED_AGAIN.text] : []),
+    ].join("\n\n");
     const dataClassification = highestClassification(
       source.dataClassification,
       folded.map(({ dataClassification }) => dataClassification),
@@ -344,6 +378,9 @@ export class RunExecutionInputService {
           createdAt: clock.now(),
         }),
       );
-    return { ref, dataClassification };
+    return {
+      prompt: { ref, dataClassification },
+      ownerWords: parts.map(({ text: words }) => words).join("\n\n"),
+    };
   }
 }

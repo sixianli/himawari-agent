@@ -31,7 +31,7 @@ import Testing
         #expect(placed["q3"]?.gapAbove == .newSpeaker)
     }
 
-    @Test func aTimeLineGoesAboveTheStepsOfAMessageSentFifteenMinutesOrMoreLater() {
+    @Test func aTimeLineGoesRightAboveAMessageSentFifteenMinutesOrMoreLaterAndNotAboveTheProgressBeforeIt() {
         let placed = BubbleLayout.place([
             message("q1", .owner, minute: 0),
             message("a1", .her, minute: 1),
@@ -40,8 +40,8 @@ import Testing
             message("a2", .her, minute: 32),
         ])
         #expect(placed["q2"]?.timeAbove == start.addingTimeInterval(16 * 60))
-        #expect(placed["s2"]?.timeAbove == start.addingTimeInterval(32 * 60))
-        #expect(placed["a2"]?.timeAbove == nil)
+        #expect(placed["s2"]?.timeAbove == nil)
+        #expect(placed["a2"]?.timeAbove == start.addingTimeInterval(32 * 60))
         #expect(placed["a1"]?.timeAbove == nil)
     }
 
@@ -57,13 +57,31 @@ import Testing
         #expect(placed["q2"]?.timeAbove == nil)
     }
 
-    @Test func theFirstTimedMessageCarriesTheTimeLineAboveTheStepsBeforeIt() {
+    @Test func progressAndItsCardStayWithTheQuestionAboveWhenTheNextQuestionStartsATimeLine() {
         let placed = BubbleLayout.place([
-            .step(id: "s0"),
-            message("a1", .her, minute: 0),
+            message("q1", .owner, minute: 0),
+            .step(id: "s1"),
+            .card(id: "c1", ofStep: "s1"),
+            message("q2", .owner, minute: 26),
         ], calendar: utc)
-        #expect(placed["s0"]?.timeAbove == start)
-        #expect(placed["a1"]?.timeAbove == nil)
+        #expect(placed["s1"]?.timeAbove == nil)
+        #expect(placed["c1"]?.timeAbove == nil)
+        #expect(placed["c1"]?.gapAbove == .underItsStep)
+        #expect(placed["q2"]?.timeAbove == start.addingTimeInterval(26 * 60))
+        #expect(placed["q2"]?.gapAbove == .newSpeaker)
+    }
+
+    @Test func theNextQuestionStandsAsFarFromTheProgressAboveItAsThatProgressFromItsOwnQuestion() {
+        let placed = BubbleLayout.place([
+            message("q1", .owner, minute: 0),
+            .step(id: "s1"),
+            message("q2", .owner, minute: 1),
+            .step(id: "s2"),
+            message("a2", .her, minute: 2),
+        ], calendar: utc)
+        #expect(placed["s1"]?.gapAbove == .newSpeaker)
+        #expect(placed["q2"]?.gapAbove == .newSpeaker)
+        #expect(placed["a2"]?.gapAbove == .aroundStep)
     }
 
     @Test func aNewDayStartsATimeLineEvenWithinFifteenMinutes() {
@@ -93,5 +111,18 @@ import Testing
             BubbleEntry(id: "queued", speaker: .owner, at: nil),
         ])
         #expect(placed["queued"]?.gapAbove == .inGroup)
+    }
+
+    @Test func aCardKeepsItsOwnGapUnderItsStepWhoeverSpokeLastAndTheUsualGapElsewhere() {
+        for speaker in [BubbleSpeaker.owner, .her] {
+            let placed = BubbleLayout.place([
+                BubbleEntry(id: "said", speaker: speaker, at: nil),
+                .step(id: "process:run"),
+                .card(id: "approvals:run", ofStep: "process:run"),
+            ])
+            #expect(placed["approvals:run"]?.gapAbove == .underItsStep)
+        }
+        let apart = BubbleLayout.place([BubbleEntry(id: "said", speaker: .her, at: nil), .card(id: "approvals:run", ofStep: "process:run")])
+        #expect(apart["approvals:run"]?.gapAbove == .aroundStep)
     }
 }

@@ -1,0 +1,9 @@
+调用点：packages/runtime-pi/src/pi-judge.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== judgment.one-of-several ==
+用途：一次问好几条时，每条单独是一道题；接在题目说明后面，写明这一道问的是哪一条
+位置：background　输出：structured-choice　解析：parseJudgment
+运行时填入：id（下面用 ⟦名字⟧ 标出）
+----
+这一道只答 id 是 ⟦id⟧ 的那一条。

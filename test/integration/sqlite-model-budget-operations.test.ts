@@ -27,17 +27,22 @@ import {
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
-  applyMigrations,
   loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
   type SqliteRecoveryAuthorityScope,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createProductionRunMemory,
   embeddingAdmissionDescriptor,
 } from "../../apps/agent-service/src/production-run-memory.ts";
+import {
+  LOCAL_EMBEDDING_MODEL,
+  localEmbeddingDescriptor,
+  localEmbeddingResponse,
+} from "../../apps/agent-service/test/local-embedding.fixture.js";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-model-budget");
@@ -48,7 +53,7 @@ const OCCURRENCE_ID = createOccurrenceId("occurrence-model-budget");
 const RUN_ID = createRunId("run-model-budget");
 const NOW = "2026-09-05T00:00:00.000Z";
 const LATER = "2026-09-05T00:00:01.000Z";
-const EXPIRED_LEASE_AT = "2026-09-05T00:00:00.500Z";
+const MUCH_LATER = "2026-09-05T00:00:02.000Z";
 const FAR_FUTURE = "2999-12-31T23:59:59.999Z";
 const AUTHORITY_LEASE_ID = createAuthorityLeaseId("lease-model-budget");
 const EXECUTION_LEASE_ID = createRunExecutionLeaseId("execution-model-budget");
@@ -158,8 +163,7 @@ async function fixture(triggerClassification = "private") {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-model-budget-"));
   temporaryDirectories.push(directory);
   const databasePath = path.join(directory, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -1092,7 +1096,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
-    it("rejects a foreground allocation after its execution lease expires", async () => {
+    it("accepts a foreground allocation past expiry until another consumer claims the Run", async () => {
       const resource = await fixture();
       try {
         const dispatch = resource.repository.runDispatch(
@@ -1114,20 +1118,44 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           leaseId: AUTHORITY_LEASE_ID,
           fencingToken: 1,
         });
-        await expect(
+        const reserve = (operationKey: string) =>
           budget.reserve({
             parent: {
               kind: "run",
               runId: RUN_ID,
               executionLease: claimFromRunExecutionLease(claimed),
             },
-            operationKey: "expired-execution-call",
+            operationKey,
             modelRef: "approved-model-v1",
             dataClassification: "private",
             estimatedCostMicros: 1,
             reservedAt: LATER,
-          }),
-        ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
+          });
+        const stalled = openQualifiedDatabase(resource.databasePath);
+        stalled.prepare("UPDATE authority_leases SET expires_at = acquired_at").run();
+        stalled.close();
+        await expect(reserve("call-after-a-stall")).resolves.toMatchObject({
+          allocation: { status: "reserved" },
+        });
+        await resource.repository
+          .runDispatch(
+            OWNER_ID,
+            AGENT_ID,
+            AUTHORITY,
+            { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
+            "model-budget-successor",
+          )
+          .claim({
+            runId: RUN_ID,
+            expectedRunRevision: 1,
+            expectedLeaseRevision: claimed.revision,
+            executionLeaseId: createRunExecutionLeaseId("execution-model-budget-successor"),
+            claimedAt: LATER,
+            expiresAt: MUCH_LATER,
+          });
+        await expect(reserve("call-after-takeover")).rejects.toMatchObject({
+          code: "PORT_CONFLICT",
+        });
       } finally {
         await resource.repository.close();
       }
@@ -1468,6 +1496,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           outputTokens: 4,
           cacheReadTokens: 0,
           cacheWriteTokens: 0,
+          answeredPricing: null,
         });
         expect((await call("memory-search")).disposition).toBe("replay");
         const snapshot = await budget.read({ parent: { kind: "run", runId: RUN_ID }, limit: 10 });
@@ -1518,19 +1547,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           deadlines: { providerRequestMs: 30_000 },
           memory: { dimensions: 4 },
           secretReferences: [],
-          modelDescriptors: [
-            {
-              ref: "model-embedding",
-              role: "embedding",
-              provider: "vercel-ai-gateway",
-              model: "alibaba/qwen3-embedding-8b",
-              version: "catalog-2026-10-06",
-              capabilities: ["embedding"],
-              cost: { input: 0.01, output: 0, cacheRead: 0, cacheWrite: 0 },
-              disclosure: "trusted_remote",
-              secretRef: "vercel-ai-gateway-api-key",
-            },
-          ],
+          modelDescriptors: [{ ...localEmbeddingDescriptor(), dimensions: 4 }],
         } as never;
         const embedding = embeddingAdmissionDescriptor(configuration);
         const primary: ModelInvocationAdmissionDescriptor = {
@@ -1566,18 +1583,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             return new Promise<never>((_resolve, reject) =>
               options.signal?.addEventListener("abort", () => reject(options.signal?.reason)),
             );
-          return {
-            data: [{ index: 0, embedding: [0.1, 0.2, 0.3, 0.4] }],
-            model: "alibaba/qwen3-embedding-8b",
-            providerMetadata: {
-              gateway: {
-                cost: "0.00000019",
-                generationId: "retry-generation",
-                routing: { finalProvider: "deepinfra" },
-              },
-            },
-            usage: { prompt_tokens: 8, total_tokens: 8 },
-          };
+          return localEmbeddingResponse([0.1, 0.2, 0.3, 0.4]);
         };
         const memory = createProductionRunMemory({
           configuration,
@@ -1609,7 +1615,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
               await boundary(
                 {
                   identity: "fixture",
-                  model: "alibaba/qwen3-embedding-8b",
+                  model: LOCAL_EMBEDDING_MODEL,
                   input: "query",
                   dimensions: 4,
                 },
@@ -1636,14 +1642,10 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         const snapshot = await budget.read({ parent: { kind: "run", runId: RUN_ID }, limit: 10 });
         expect(snapshot?.account.status).toBe("active");
         expect(
-          snapshot?.allocations.map(({ status, actualCostMicros }) => [status, actualCostMicros]),
-        ).toEqual(
-          expect.arrayContaining([
-            ["settled", embedding.estimatedCostMicros],
-            ["settled", 1],
-            ["reserved", null],
-          ]),
-        );
+          snapshot?.allocations
+            .map(({ status, actualCostMicros }) => `${status}:${actualCostMicros}`)
+            .toSorted(),
+        ).toEqual(["reserved:null", "settled:0", "settled:0"]);
       } finally {
         await resource.repository.close();
       }
@@ -1722,6 +1724,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           outputTokens: 4,
           cacheReadTokens: 2,
           cacheWriteTokens: 3,
+          answeredPricing: null,
         });
 
         const snapshot = await budget.read({ parent: { kind: "run", runId: RUN_ID }, limit: 10 });
@@ -1809,15 +1812,16 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
   }
 
   describe("SQLite durable model invocation identities", () => {
-    it.each([77, undefined])(
-      "[R2-L5] retains gateway fee %s and its budget allocation across reopen without another admission",
-      async (reportedCostMicros) => {
+    it.each(["settled", "unknown"] as const)(
+      "[R2-L5] retains a %s call and its budget allocation across reopen without another admission",
+      async (outcome) => {
+        const actualCostMicros = outcome === "settled" ? 17 : null;
         const state = await identityFixture();
         try {
           const descriptor: ModelInvocationAdmissionDescriptor = {
-            ref: "gateway-primary",
-            provider: "vercel-ai-gateway",
-            model: "deepseek/deepseek-v4.1-flash",
+            ref: "magpie-primary",
+            provider: "magpie",
+            model: "deepseek-v4.1-flash",
             version: "catalog-2026-10-06",
             routingClass: "primary",
             priority: 1,
@@ -1833,7 +1837,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             model: descriptor.model,
             modelVersion: descriptor.version,
             dataClassification: "private" as const,
-            logicalSlot: "gateway-persisted-slot",
+            logicalSlot: "magpie-persisted-slot",
             source: "agent-stream" as const,
             ordinal: 1,
             estimatedCostMicros: descriptor.estimatedCostMicros,
@@ -1850,21 +1854,17 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             registry: [descriptor],
           });
           const first = await admission.begin(request);
-          if (first.disposition !== "fresh") throw new Error("Expected fresh gateway admission");
+          if (first.disposition !== "fresh") throw new Error("Expected fresh model admission");
           await first.permit.markStarted();
           const usage = {
             inputTokens: 12,
             outputTokens: 4,
             cacheReadTokens: 2,
             cacheWriteTokens: 3,
-            ...(reportedCostMicros === undefined ? {} : { reportedCostMicros }),
+            answeredPricing: null,
           };
-          if (reportedCostMicros === undefined) {
-            await expect(first.permit.settle(usage)).rejects.toMatchObject({
-              code: "PORT_INVALID_OPERATION",
-            });
-            await first.permit.markUnknown("provider_unresolved");
-          } else {
+          if (outcome === "unknown") await first.permit.markUnknown("provider_unresolved");
+          else {
             await first.permit.settle(usage);
             await first.permit.settle(usage);
           }
@@ -1893,19 +1893,19 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
               provider: descriptor.provider,
               model: descriptor.model,
               sequence: 1,
-              status: reportedCostMicros === undefined ? "unknown" : "settled",
-              actualCostMicros: reportedCostMicros ?? null,
+              status: outcome,
+              actualCostMicros,
             });
             const budget = reopened.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, authorityLease);
             const snapshot = await budget.read({
               parent: { kind: "run", runId: RUN_ID },
               limit: 10,
             });
-            expect(snapshot?.account.spentCostMicros).toBe(reportedCostMicros ?? 0);
+            expect(snapshot?.account.spentCostMicros).toBe(actualCostMicros ?? 0);
             expect(snapshot?.allocations).toHaveLength(1);
             expect(snapshot?.allocations[0]).toMatchObject({
-              status: reportedCostMicros === undefined ? "unknown" : "settled",
-              actualCostMicros: reportedCostMicros ?? null,
+              status: outcome,
+              actualCostMicros,
               estimatedCostMicros: 100,
             });
             const replay = await identities.begin({
@@ -1989,19 +1989,24 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       try {
         const first = await fixtureState.identity.begin(identityInput(fixtureState.claim));
         if (first.disposition !== "fresh") throw new Error("Expected a fresh identity");
+        const stalled = openQualifiedDatabase(fixtureState.resource.databasePath);
+        stalled.prepare("UPDATE authority_leases SET expires_at = acquired_at").run();
+        stalled.close();
         await fixtureState.identity.markStarted({
           runId: RUN_ID,
           invocationId: first.identity.invocationId,
           budgetOperationKey: first.identity.budgetOperationKey,
           executionLease: fixtureState.claim,
-          at: NOW,
+          at: LATER,
         });
 
         await fixtureState.resource.repository.close();
         const database = openQualifiedDatabase(fixtureState.resource.databasePath);
         database
-          .prepare("UPDATE run_execution_leases SET expires_at = ? WHERE run_id = ?")
-          .run(EXPIRED_LEASE_AT, RUN_ID);
+          .prepare(
+            "UPDATE run_execution_leases SET revision = revision + 1, released_at = ? WHERE run_id = ?",
+          )
+          .run(LATER, RUN_ID);
         database.close();
 
         const restarted = await SqliteProductStateRepository.open({
@@ -2011,17 +2016,17 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           now: () => NOW,
         });
         try {
-          const expiredIdentity = restarted.modelInvocationIdentityPort(
+          const formerIdentity = restarted.modelInvocationIdentityPort(
             OWNER_ID,
             AGENT_ID,
             AUTHORITY,
             { leaseId: AUTHORITY_LEASE_ID, fencingToken: AUTHORITY.fencingToken },
           );
           await expect(
-            expiredIdentity.begin(identityInput(fixtureState.claim, { reservedAt: LATER })),
+            formerIdentity.begin(identityInput(fixtureState.claim, { reservedAt: LATER })),
           ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
           await expect(
-            expiredIdentity.markStarted({
+            formerIdentity.markStarted({
               runId: RUN_ID,
               invocationId: first.identity.invocationId,
               budgetOperationKey: first.identity.budgetOperationKey,
@@ -2030,12 +2035,13 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             }),
           ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
           await expect(
-            expiredIdentity.settle({
+            formerIdentity.settle({
               runId: RUN_ID,
               invocationId: first.identity.invocationId,
               budgetOperationKey: first.identity.budgetOperationKey,
               executionLease: fixtureState.claim,
               actualCostMicros: 100,
+              pricing: INVOCATION_PRICING,
               at: LATER,
             }),
           ).resolves.toMatchObject({ status: "settled", actualCostMicros: 100 });
@@ -2241,6 +2247,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           invocationId: second.identity.invocationId,
           budgetOperationKey: second.identity.budgetOperationKey,
           actualCostMicros: 9,
+          pricing: INVOCATION_PRICING,
         });
         expect(await fixtureState.identity.begin(identityInput(fixtureState.claim))).toMatchObject({
           disposition: "replay",
@@ -2478,6 +2485,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           fixtureState.identity.settle({
             ...transition,
             actualCostMicros: 40,
+            pricing: INVOCATION_PRICING,
             at: LATER,
           }),
         ).resolves.toMatchObject({ status: "settled", actualCostMicros: 40 });
@@ -2490,6 +2498,86 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         await fixtureState.resource.repository.close();
       }
     });
+
+    it.each([
+      {
+        name: "the model that answered is known",
+        answeredPricing: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
+        costMicros: 55_436,
+        keptPricing: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
+      },
+      {
+        name: "REVERSE: nobody said which model answered",
+        answeredPricing: null,
+        costMicros: 166_308,
+        keptPricing: { input: 0.45, output: 1.8, cacheRead: 0.055, cacheWrite: 0.45 },
+      },
+    ])(
+      "charges a routing-group call by who answered and keeps that price: $name",
+      async ({ answeredPricing, costMicros, keptPricing }) => {
+        const state = await identityFixture();
+        try {
+          const group: ModelInvocationAdmissionDescriptor = {
+            ref: "magpie-primary",
+            provider: "magpie",
+            model: "group/main",
+            version: "v1",
+            routingClass: "primary",
+            priority: 1,
+            disclosure: "external_remote",
+            capabilities: ["text"],
+            secretRequirement: null,
+            pricing: { input: 0.45, output: 1.8, cacheRead: 0.055, cacheWrite: 0.45 },
+            estimatedCostMicros: 500_000,
+          };
+          const admission = new ModelInvocationAdmissionService({
+            ownerId: OWNER_ID,
+            agentId: AGENT_ID,
+            runId: RUN_ID,
+            executionLease: state.claim,
+            dispatch: state.dispatch,
+            invocations: state.identity,
+            clock: { now: () => NOW },
+            registry: [group],
+          });
+          const call = () =>
+            admission.begin({
+              modelRef: group.ref,
+              provider: group.provider,
+              model: group.model,
+              modelVersion: group.version,
+              dataClassification: "private",
+              logicalSlot: "answer-1",
+              source: "agent-stream",
+              ordinal: 1,
+              estimatedCostMicros: group.estimatedCostMicros,
+              pricing: group.pricing,
+            });
+          const admitted = await call();
+          if (admitted.disposition !== "fresh") throw new Error("Expected a fresh call");
+          await admitted.permit.markStarted();
+          await admitted.permit.settle({
+            inputTokens: 367_093,
+            outputTokens: 620,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            answeredPricing,
+          });
+
+          const spent = await state.budget.read({
+            parent: { kind: "run", runId: RUN_ID },
+            limit: 10,
+          });
+          expect(spent?.account.spentCostMicros).toBe(costMicros);
+          expect(await call()).toMatchObject({
+            disposition: "replay",
+            identity: { status: "settled", actualCostMicros: costMicros, pricing: keptPricing },
+          });
+        } finally {
+          await state.resource.repository.close();
+        }
+      },
+    );
 
     it("rejects semantic conflicts and preserves settled identity facts", async () => {
       const fixtureState = await identityFixture();
@@ -2509,6 +2597,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           budgetOperationKey: first.identity.budgetOperationKey,
           executionLease: fixtureState.claim,
           actualCostMicros: 17,
+          pricing: INVOCATION_PRICING,
           at: LATER,
         });
         expect(settled).toMatchObject({ status: "settled", actualCostMicros: 17 });

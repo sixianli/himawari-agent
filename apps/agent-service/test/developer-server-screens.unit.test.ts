@@ -12,6 +12,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   contextLimitsOf,
@@ -104,6 +105,7 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
 async function developer() {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-server-"));
   directories.push(stateRoot);
+  await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
   database.pragma("foreign_keys = OFF");
@@ -268,7 +270,7 @@ const rows = (screen: DeveloperScreen) =>
     card.rows.map((entry) => [entry.title, entry.detail, entry.value, entry.valueTone]),
   );
 
-describe("I-261215-8jxi: server, model, evals, feature and version pages show recorded facts", () => {
+describe("I-261215-8jxi: server, model, recall and version pages show recorded facts", () => {
   it("shows what runs, what failed to ship, how long the machine was up and how it was loaded", async () => {
     const { read, close } = await developer();
     try {
@@ -314,22 +316,18 @@ describe("I-261215-8jxi: server, model, evals, feature and version pages show re
   it("names the suites that went backwards, the questions newly wrong and how each wrong one fails", async () => {
     const { read, close } = await developer();
     try {
-      const evals = await read("evals");
-      expect(blocks(evals, "headline")[0]?.items[0]).toMatchObject({
-        value: "1",
-        valueTone: "red",
-        label: "套比上一版退步",
-        sub: "2026.1214.1 对比 2026.1213.1",
+      const recall = await read("recall");
+      expect(recall.blocks[0]).toEqual({
+        kind: "verdict",
+        judgement: "bad",
+        title: "记忆检索：1 道题新答错了",
+        detail: "3 道题答对 1 道",
       });
-      expect(rows(evals)).toEqual([
-        ["那家拉面店叫什么", "记忆检索 · 找回了别的店", null, "ink"],
-        ["记忆检索", null, "1 / 3", "red"],
+      expect(rows(recall)).toEqual([
+        ["没答对的", null, "2 / 3", "ink"],
+        ["1 / 3", "12-14，1 次", null, "ink"],
+        ["2 / 3", "12-13，1 次", null, "ink"],
         ["主人规则", null, "2 / 2", "ink"],
-      ]);
-      expect(blocks(evals, "section").map((section) => section.title)).toEqual([
-        "这一版新错的题",
-        "记忆",
-        "主动",
       ]);
 
       const suite = await read("suite", "memory-retrieval");
@@ -345,7 +343,7 @@ describe("I-261215-8jxi: server, model, evals, feature and version pages show re
         ),
       ).toEqual([
         ["那家拉面店叫什么", "这一版新错 · 错成：找回了别的店", "red", null],
-        ["q3", "一直错", "sub", null],
+        ["这道题没写标题", "一直错", "sub", null],
         ["其余 1 题", null, "sub", "最近 2 版都对"],
       ]);
 
@@ -362,57 +360,29 @@ describe("I-261215-8jxi: server, model, evals, feature and version pages show re
     }
   });
 
-  it("counts real use per feature and lists exactly the runs behind each count", async () => {
+  it("puts a broken app, a stuck job and a newly wrong question on home, each opening its own page", async () => {
     const { read, close } = await developer();
     try {
       const home = await read("home");
-      const homeRows = blocks(home, "card").flatMap((card) => card.rows);
-      expect(homeRows.find((entry) => entry.title === "评测退步")).toMatchObject({
-        value: "1 套",
-        valueTone: "red",
-        open: { screen: "evals", target: null },
+      expect(home.blocks[0]).toMatchObject({
+        kind: "verdict",
+        judgement: "bad",
+        title: "5 件要看",
       });
       expect(
-        homeRows
-          .filter((entry) => entry.open?.screen === "feature")
-          .map((entry) => [entry.title, entry.detail, entry.value]),
+        blocks(home, "card")[0]?.rows.map((entry) => [
+          entry.title,
+          entry.value,
+          entry.valueTone,
+          entry.open?.screen,
+        ]),
       ).toEqual([
-        ["长期记忆", "评测漏掉", "2 / 3"],
-        ["接应用办事", "工具失败率", "—"],
-        ["主动", "提案被拒或没理", "100%"],
-        ["拆任务", "子任务失败", "1 次"],
+        ["服务器：最近一次上线失败", null, "red", "server"],
+        ["有轮次失败", "2 轮", "red", "failed"],
+        ["记忆检索：有新答错的", "1 题", "red", "suite"],
+        ["接应用办事：gmail 要重新授权", "断了", "red", "errands"],
+        ["后台的活：停在半路", "1 件", "red", "jobs"],
       ]);
-
-      const apps = await read("feature", "apps");
-      expect(apps.title).toBe("接应用办事");
-      expect(rows(apps)).toEqual([
-        ["工具调用失败率", null, "—", "ink"],
-        ["你拒绝的批准", null, "1 / 1", "ink"],
-        ["做完又撤回", null, "0 次", "ink"],
-        ["要重新授权的连接", null, "1 个", "red"],
-        ["还没有评测成绩", null, null, "ink"],
-      ]);
-      const proactive = await read("feature", "proactive");
-      expect(rows(proactive)).toEqual([
-        ["发出的提案", null, "2 条", "ink"],
-        ["你采纳 / 没理 / 拒绝", null, "0 / 1 / 1", "ink"],
-        ["条件满足、触发了的任务", null, "0 个", "ink"],
-        ["主人规则", null, "2 / 2", "ink"],
-      ]);
-      const tasks = await read("feature", "tasks");
-      expect(rows(tasks).slice(0, 3)).toEqual([
-        ["拆了子任务的轮次", null, "1 轮", "ink"],
-        ["子任务失败 / 卡住", null, "1 / 1", "ink"],
-        ["你停掉的子任务", null, "0 个", "ink"],
-      ]);
-
-      const listed = async (target: string) =>
-        blocks(await read("runs", target), "card")
-          .flatMap((card) => card.rows)
-          .map((entry) => entry.open?.target ?? entry.title);
-      expect(await listed("denied")).toEqual(["run:asked"]);
-      expect(await listed("subtaskfailed")).toEqual(["run:split"]);
-      expect(await listed("undone")).toEqual(["这段时间没有"]);
     } finally {
       await close();
     }

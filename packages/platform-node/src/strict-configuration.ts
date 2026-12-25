@@ -23,36 +23,41 @@ import {
   DEFAULT_HOME_FEED,
   DEFAULT_REVIEW_PREREVIEW,
   DEFAULT_SEARCH_ASK,
+  DEVELOPER_JUDGEMENT_DEFAULTS,
   DEVICE_CONFIGURATION_DEFAULTS,
   DEVICE_HARD_LIMIT_KEYS,
   DEVICE_HARD_LIMITS,
+  type DeveloperJudgementConfiguration,
   type DeviceConfiguration,
   type DeviceHardLimitKey,
   type FileDiffConfiguration,
   findEmbeddingProfile,
-  GATEWAY_EMBEDDING_PROVIDER,
   type HttpConfiguration,
   type IdentityConfiguration,
   IMPORT_DUPLICATE_DEFAULTS,
   IMPORT_DUPLICATE_RANGES,
-  type ImportDuplicateConfiguration,
   type ImportDuplicateTuning,
   INBOX_SETTING_DEFINITIONS,
   isWebProviderId,
+  JUDGMENT_CONFIDENCE_MAXIMUM,
+  JUDGMENT_KINDS,
+  JUDGMENTS_USED_TOGETHER,
+  type JudgmentSettings,
+  type JudgmentsConfiguration,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
   type ModelCostDescriptor,
-  type ModelProviderRouting,
-  type OwnerIntentCheckConfiguration,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   PERCEPTION_CONFIGURATION_RANGES,
   type PerceptionConfiguration,
   type ProactiveConfiguration,
   type ProductConfiguration,
+  type ProjectsGithubConfiguration,
   REAL_EVAL_MODES,
   REAL_EVAL_WEEKLY_CAP_MICROS_MAXIMUM,
   type RealEvalMode,
   type RecentAuthenticationConfiguration,
   type RunPolicyConfiguration,
+  type SkillsConfiguration,
   SPEECH_ADAPTERS,
   type SpeechAdapter,
   type SpeechConfiguration,
@@ -390,20 +395,6 @@ function stringArray(value: unknown, field: string): readonly string[] {
   return Object.freeze(result);
 }
 
-function providerRouting(value: unknown, field: string): ModelProviderRouting {
-  const input = record(value, field);
-  rejectUnknown(input, ["order", "sort"], field);
-  if (!Array.isArray(input["order"]) || input["order"].length === 0)
-    throw invalid(`${field}.order`, "must be a non-empty array");
-  const order = input["order"].map((entry, index) =>
-    safeReference(entry, `${field}.order[${index}]`),
-  );
-  if (new Set(order).size !== order.length)
-    throw invalid(`${field}.order`, "must not contain duplicates");
-  if (input["sort"] !== "cost") throw invalid(`${field}.sort`, "must be cost");
-  return Object.freeze({ order: Object.freeze(order), sort: "cost" });
-}
-
 function modelCost(value: unknown, field: string): ModelCostDescriptor {
   const input = record(value, field);
   rejectUnknown(input, ["input", "output", "cacheRead", "cacheWrite"], field);
@@ -434,11 +425,10 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
   const field = `modelDescriptors[${index}]`;
   const input = record(value, field);
   const role = string(input["role"], `${field}.role`);
-  if (!(["primary", "specialist", "embedding"] as const).includes(role as never)) {
+  if (!(["primary", "embedding"] as const).includes(role as never)) {
     throw invalid(`${field}.role`, "is not a supported role");
   }
   const generation = role !== "embedding";
-  const declaredApi = generation ? input["api"] : undefined;
   rejectUnknown(
     input,
     [
@@ -452,20 +442,17 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
       "capabilities",
       "cost",
       ...(generation
-        ? declaredApi === "typesafe-systemone"
-          ? ["priority", "name", "api", "modelVersion"]
-          : [
-              "priority",
-              "name",
-              "api",
-              "reasoning",
-              "reasoningRequired",
-              "input",
-              "contextWindow",
-              "maxTokens",
-              "providerRouting",
-              "baseUrl",
-            ]
+        ? [
+            "priority",
+            "name",
+            "api",
+            "reasoning",
+            "reasoningRequired",
+            "input",
+            "contextWindow",
+            "maxTokens",
+            "baseUrl",
+          ]
         : ["dimensions", "artifactSha256"]),
     ],
     field,
@@ -503,9 +490,7 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
         ? {}
         : { artifactSha256: sha256Digest(input["artifactSha256"], `${field}.artifactSha256`) }),
     };
-    const profiled =
-      descriptor.provider === LOCAL_ONNX_EMBEDDING_PROVIDER ||
-      descriptor.provider === GATEWAY_EMBEDDING_PROVIDER;
+    const profiled = descriptor.provider === LOCAL_ONNX_EMBEDDING_PROVIDER;
     const profile = profiled ? findEmbeddingProfile(descriptor.provider, descriptor.model) : null;
     if (profiled && !profile) throw invalid(`${field}.model`, "is not a known embedding profile");
     if (profile && !profile.dimensions.includes(descriptor.dimensions))
@@ -521,32 +506,10 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
         throw invalid(`${field}.artifactSha256`, "is required for local-onnx");
     } else if (descriptor.artifactSha256 !== undefined)
       throw invalid(`${field}.artifactSha256`, "is only supported for local-onnx");
-    if (descriptor.provider === GATEWAY_EMBEDDING_PROVIDER && descriptor.secretRef === null)
-      throw invalid(`${field}.secretRef`, "is required for AI Gateway");
     return Object.freeze(descriptor);
   }
   const api = string(input["api"], `${field}.api`);
-  if (api !== "openai-completions" && api !== "typesafe-systemone")
-    throw invalid(`${field}.api`, "is unsupported");
-  if (api === "typesafe-systemone") {
-    const descriptor: ConfiguredModelDescriptor = {
-      ...base,
-      role: "specialist",
-      priority: integer(input["priority"], `${field}.priority`, 1, 10_000),
-      name: string(input["name"], `${field}.name`),
-      api: "typesafe-systemone",
-      ...(input["modelVersion"] === undefined
-        ? {}
-        : { modelVersion: safeReference(input["modelVersion"], `${field}.modelVersion`) }),
-    };
-    if (descriptor.cost.output !== 0)
-      throw invalid(`${field}.cost.output`, "must be zero for the decision endpoint");
-    if (role !== "specialist")
-      throw invalid(`${field}.role`, "TypeSafe requires the specialist role");
-    return Object.freeze(descriptor);
-  }
-  if (role === "specialist")
-    throw invalid(`${field}.role`, "specialist requires the TypeSafe decision API");
+  if (api !== "openai-completions") throw invalid(`${field}.api`, "is unsupported");
   const descriptor: ConfiguredCompletionsGenerationModelDescriptor = {
     ...base,
     role: "primary",
@@ -565,9 +528,6 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
       Number.MAX_SAFE_INTEGER,
     ),
     maxTokens: integer(input["maxTokens"], `${field}.maxTokens`, 1, 32768),
-    ...(input["providerRouting"] === undefined
-      ? {}
-      : { providerRouting: providerRouting(input["providerRouting"], `${field}.providerRouting`) }),
     ...(input["baseUrl"] === undefined
       ? {}
       : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
@@ -575,24 +535,11 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
   if (descriptor.reasoningRequired && !descriptor.reasoning) {
     throw invalid(`${field}.reasoningRequired`, "requires a reasoning-capable model");
   }
-  if (descriptor.provider === "vercel-ai-gateway") {
-    if (descriptor.model !== "deepseek/deepseek-v4.1-flash")
-      throw invalid(`${field}.model`, "must be deepseek/deepseek-v4.1-flash");
-    if (descriptor.secretRef === null)
-      throw invalid(`${field}.secretRef`, "is required for AI Gateway");
-    if (descriptor.providerRouting === undefined)
-      throw invalid(`${field}.providerRouting`, "is required for AI Gateway");
-    if (descriptor.baseUrl !== undefined)
-      throw invalid(`${field}.baseUrl`, "is not supported for AI Gateway");
-  } else if (descriptor.provider === "magpie") {
-    if (descriptor.role !== "primary")
-      throw invalid(`${field}.role`, "Magpie requires the primary role");
+  if (descriptor.provider === "magpie") {
     if (descriptor.baseUrl === undefined)
       throw invalid(`${field}.baseUrl`, "is required for Magpie");
     if (descriptor.secretRef === null)
       throw invalid(`${field}.secretRef`, "is required for Magpie");
-    if (descriptor.providerRouting !== undefined)
-      throw invalid(`${field}.providerRouting`, "is not supported for Magpie");
   } else if (descriptor.baseUrl !== undefined) {
     throw invalid(`${field}.baseUrl`, "is only supported for Magpie");
   }
@@ -982,8 +929,8 @@ function parseAutomaticReview(
   });
 }
 
-export const WEB_PUSH_SECRET_PURPOSE = "web-push";
 export const APPLE_PUSH_SECRET_PURPOSE = "apple-push";
+export const PROJECTS_GITHUB_SECRET_PURPOSE = "projects-github";
 export const GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE = "google-oauth-client";
 export const APP_CONNECTION_CLIENT_SECRET_PURPOSE = "app-connection-client";
 
@@ -1039,6 +986,32 @@ function parseAppConnections(
       });
     }),
   );
+}
+
+const MAILBOX_NAME = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/u;
+const MAILBOX_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u;
+
+function parseMailbox(value: unknown): NonNullable<RunPolicyConfiguration["mailbox"]> {
+  const field = "configuration.runPolicy.mailbox";
+  const input = record(value, field);
+  rejectUnknown(input, ["name", "domain", "incomingTokenSha256", "sendingService"], field);
+  const name = string(input["name"], `${field}.name`);
+  if (!MAILBOX_NAME.test(name)) throw invalid(`${field}.name`, "must be a lowercase mailbox name");
+  const domain = string(input["domain"], `${field}.domain`);
+  if (domain.length > 253 || !MAILBOX_DOMAIN.test(domain))
+    throw invalid(`${field}.domain`, "must be a lowercase domain");
+  const incomingTokenSha256 = string(input["incomingTokenSha256"], `${field}.incomingTokenSha256`);
+  if (!/^[0-9a-f]{64}$/u.test(incomingTokenSha256))
+    throw invalid(`${field}.incomingTokenSha256`, "must be a SHA-256 digest");
+  const sendingService = input["sendingService"];
+  if (sendingService !== undefined && sendingService !== "oracle")
+    throw invalid(`${field}.sendingService`, "must be oracle");
+  return Object.freeze({
+    name,
+    domain,
+    incomingTokenSha256,
+    ...(sendingService === undefined ? {} : { sendingService }),
+  });
 }
 
 function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["proactive"]> {
@@ -1182,11 +1155,11 @@ function parseReviewPrereview(
   });
 }
 
-function parseImportDuplicates(value: unknown): ImportDuplicateConfiguration {
+function parseImportDuplicates(value: unknown): ImportDuplicateTuning {
   const field = "configuration.runPolicy.importDuplicates";
   const input = record(value, field);
-  const keys = Object.keys(IMPORT_DUPLICATE_DEFAULTS) as (keyof ImportDuplicateTuning)[];
-  rejectUnknown(input, [...keys, "model", "secretRef"], field);
+  const keys = Object.keys(IMPORT_DUPLICATE_RANGES) as (keyof ImportDuplicateTuning)[];
+  rejectUnknown(input, keys, field);
   const tuning = Object.fromEntries(
     keys.map((key) => {
       const [minimum, maximum] = IMPORT_DUPLICATE_RANGES[key];
@@ -1198,13 +1171,7 @@ function parseImportDuplicates(value: unknown): ImportDuplicateConfiguration {
       ];
     }),
   ) as unknown as ImportDuplicateTuning;
-  if (tuning.noAtMostPermille >= tuning.yesAtLeastPermille)
-    throw invalid(`${field}.noAtMostPermille`, "must be smaller than yesAtLeastPermille");
-  return Object.freeze({
-    ...tuning,
-    model: safeReference(input["model"], `${field}.model`),
-    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
-  });
+  return Object.freeze(tuning);
 }
 
 function parseInbox(value: unknown): NonNullable<RunPolicyConfiguration["inbox"]> {
@@ -1227,8 +1194,18 @@ function parseInbox(value: unknown): NonNullable<RunPolicyConfiguration["inbox"]
 function parseUserComputers(value: unknown): NonNullable<RunPolicyConfiguration["userComputers"]> {
   const field = "configuration.runPolicy.userComputers";
   const input = record(value, field);
-  rejectUnknown(input, ["socketPath"], field);
-  return Object.freeze({ socketPath: absolutePath(input["socketPath"], `${field}.socketPath`) });
+  rejectUnknown(input, ["socketPath", "projectModelSocketPath"], field);
+  return Object.freeze({
+    socketPath: absolutePath(input["socketPath"], `${field}.socketPath`),
+    ...(input["projectModelSocketPath"] === undefined
+      ? {}
+      : {
+          projectModelSocketPath: absolutePath(
+            input["projectModelSocketPath"],
+            `${field}.projectModelSocketPath`,
+          ),
+        }),
+  });
 }
 
 function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["browser"]> {
@@ -1244,10 +1221,15 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       "navigationTimeoutMs",
       "actionTimeoutMs",
       "settleMs",
+      "publicKeepDays",
+      "slowAfterMs",
+      "reopenAfterMs",
+      "giveUpAfterMs",
       "handOver",
     ],
     field,
   );
+  const reopenAfterMs = integer(input["reopenAfterMs"], `${field}.reopenAfterMs`, 500, 600_000);
   return Object.freeze({
     maxOutputBytes: integer(input["maxOutputBytes"], `${field}.maxOutputBytes`, 1024, 67_108_864),
     maxTextChars: integer(input["maxTextChars"], `${field}.maxTextChars`, 100, 1_000_000),
@@ -1261,6 +1243,15 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
     ),
     actionTimeoutMs: integer(input["actionTimeoutMs"], `${field}.actionTimeoutMs`, 500, 600_000),
     settleMs: integer(input["settleMs"], `${field}.settleMs`, 50, 60_000),
+    publicKeepDays: integer(input["publicKeepDays"], `${field}.publicKeepDays`, 1, 365),
+    slowAfterMs: integer(input["slowAfterMs"], `${field}.slowAfterMs`, 500, 600_000),
+    reopenAfterMs,
+    giveUpAfterMs: integer(
+      input["giveUpAfterMs"],
+      `${field}.giveUpAfterMs`,
+      reopenAfterMs + 1,
+      600_000,
+    ),
     handOver: parseBrowserHandOver(input["handOver"], `${field}.handOver`),
   });
 }
@@ -1270,33 +1261,30 @@ function parseBrowserHandOver(
   field: string,
 ): NonNullable<RunPolicyConfiguration["browser"]>["handOver"] {
   const input = record(value, field);
-  rejectUnknown(input, ["waitSeconds", "controlSeconds", "warnSeconds"], field);
+  rejectUnknown(input, ["controlSeconds", "warnSeconds"], field);
   const controlSeconds = integer(input["controlSeconds"], `${field}.controlSeconds`, 1, 3600);
   return Object.freeze({
-    waitSeconds: integer(input["waitSeconds"], `${field}.waitSeconds`, 1, 86_400),
     controlSeconds,
     warnSeconds: integer(input["warnSeconds"], `${field}.warnSeconds`, 0, controlSeconds - 1),
   });
 }
 
-function parseWebPush(value: unknown): NonNullable<RunPolicyConfiguration["webPush"]> {
-  const field = "configuration.runPolicy.webPush";
+const PROJECTS_GITHUB_REQUEST_TIMEOUT_SECONDS = 20;
+
+function parseProjectsGithub(value: unknown): ProjectsGithubConfiguration {
+  const field = "configuration.runPolicy.projectsGithub";
   const input = record(value, field);
-  rejectUnknown(input, ["secretRef", "subject"], field);
-  const subject = string(input["subject"], `${field}.subject`);
-  let url: URL | undefined;
-  try {
-    url = new URL(subject);
-  } catch {
-    url = undefined;
-  }
-  const httpsOrigin = url?.protocol === "https:" && url.origin === subject;
-  const mailto = url?.protocol === "mailto:" && /^mailto:[^@\s]+@[^@\s]+$/u.test(subject);
-  if (!httpsOrigin && !mailto)
-    throw invalid(`${field}.subject`, "must be an https origin or a mailto: address");
+  rejectUnknown(input, ["secretRef", "appId", "requestTimeoutSeconds"], field);
+  const appId = string(input["appId"], `${field}.appId`);
+  if (!/^[1-9][0-9]{0,18}$/u.test(appId))
+    throw invalid(`${field}.appId`, "must be the App ID GitHub shows on the App's settings page");
   return Object.freeze({
     secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
-    subject,
+    appId,
+    requestTimeoutSeconds:
+      input["requestTimeoutSeconds"] === undefined
+        ? PROJECTS_GITHUB_REQUEST_TIMEOUT_SECONDS
+        : integer(input["requestTimeoutSeconds"], `${field}.requestTimeoutSeconds`, 1, 120),
   });
 }
 
@@ -1494,6 +1482,13 @@ function parsePerception(value: unknown): PerceptionConfiguration {
   return Object.freeze(parsed);
 }
 
+function parseRunEndings(value: unknown): NonNullable<RunPolicyConfiguration["runEndings"]> {
+  const field = "configuration.runPolicy.runEndings";
+  const input = record(value, field);
+  rejectUnknown(input, ["goOn"], field);
+  return Object.freeze({ goOn: boolean(input["goOn"], `${field}.goOn`) });
+}
+
 function parseRealEval(value: unknown): NonNullable<RunPolicyConfiguration["realEval"]> {
   const field = "configuration.runPolicy.realEval";
   const input = record(value, field);
@@ -1533,16 +1528,34 @@ function parseToolRefusals(value: unknown): ToolRefusalConfiguration {
   });
 }
 
-function parseOwnerIntentCheck(value: unknown): OwnerIntentCheckConfiguration {
-  const field = "configuration.runPolicy.ownerIntentCheck";
+function parseJudgments(value: unknown): JudgmentsConfiguration {
+  const field = "configuration.runPolicy.judgments";
   const input = record(value, field);
-  rejectUnknown(input, ["enabled", "minConfidence", "timeoutMs", "model", "secretRef"], field);
+  rejectUnknown(input, JUDGMENT_KINDS, field);
+  const judgments: JudgmentsConfiguration = Object.fromEntries(
+    JUDGMENT_KINDS.filter((kind) => input[kind] !== undefined).map((kind) => [
+      kind,
+      parseJudgmentSettings(input[kind], `${field}.${kind}`),
+    ]),
+  );
+  for (const [one, other] of JUDGMENTS_USED_TOGETHER)
+    if ((judgments[one] === undefined) !== (judgments[other] === undefined))
+      throw invalid(field, `must configure ${one} and ${other} together`);
+  return Object.freeze(judgments);
+}
+
+function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings {
+  const input = record(value, field);
+  rejectUnknown(input, ["modelRef", "minConfidence", "timeoutMs"], field);
   return Object.freeze({
-    enabled: boolean(input["enabled"], `${field}.enabled`),
-    minConfidence: integer(input["minConfidence"], `${field}.minConfidence`, 500, 1000),
-    timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 30000),
-    model: safeReference(input["model"], `${field}.model`),
-    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
+    minConfidence: integer(
+      input["minConfidence"],
+      `${field}.minConfidence`,
+      0,
+      JUDGMENT_CONFIDENCE_MAXIMUM,
+    ),
+    timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 60_000),
   });
 }
 
@@ -1553,6 +1566,28 @@ function parseCacheAlert(value: unknown): CacheAlertConfiguration {
   return Object.freeze({
     floorPermille: integer(input["floorPermille"], `${field}.floorPermille`, 0, 1000),
     dropPermille: integer(input["dropPermille"], `${field}.dropPermille`, 0, 1000),
+  });
+}
+
+function parseDeveloperJudgement(value: unknown): DeveloperJudgementConfiguration {
+  const field = "configuration.runPolicy.developerJudgement";
+  const input = record(value, field);
+  rejectUnknown(input, Object.keys(DEVELOPER_JUDGEMENT_DEFAULTS), field);
+  const limit = (key: keyof DeveloperJudgementConfiguration, minimum: number, maximum: number) =>
+    input[key] === undefined
+      ? DEVELOPER_JUDGEMENT_DEFAULTS[key]
+      : integer(input[key], `${field}.${key}`, minimum, maximum);
+  return Object.freeze({
+    minimumRounds: limit("minimumRounds", 1, 1000),
+    confidencePermille: limit("confidencePermille", 500, 999),
+    fastAnswerSeconds: limit("fastAnswerSeconds", 1, 600),
+    fastSharePermille: limit("fastSharePermille", 1, 1000),
+    silentReviews: limit("silentReviews", 1, 100),
+    repeatedFailures: limit("repeatedFailures", 1, 100),
+    repeatedFailureDays: limit("repeatedFailureDays", 1, 90),
+    followUpMinutes: limit("followUpMinutes", 1, 1440),
+    waitedForOthersSeconds: limit("waitedForOthersSeconds", 1, 600),
+    endingsToReview: limit("endingsToReview", 1, 1000),
   });
 }
 
@@ -1571,6 +1606,20 @@ function parseFileDiff(value: unknown): FileDiffConfiguration {
   });
 }
 
+function parseSkills(value: unknown): SkillsConfiguration {
+  const field = "configuration.runPolicy.skills";
+  const input = record(value, field);
+  rejectUnknown(input, ["indexWindowShare", "maximumFiles", "maximumBytes"], field);
+  const indexWindowShare = unitInterval(input["indexWindowShare"], `${field}.indexWindowShare`);
+  if (indexWindowShare <= 0 || indexWindowShare > 0.2)
+    throw invalid(`${field}.indexWindowShare`, "must be greater than 0 and at most 0.2");
+  return Object.freeze({
+    indexWindowShare,
+    maximumFiles: integer(input["maximumFiles"], `${field}.maximumFiles`, 1, 1000),
+    maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1024, 16 * 1024 * 1024),
+  });
+}
+
 function parseRunPolicy(value: unknown): RunPolicyConfiguration {
   const input = record(value, "configuration.runPolicy");
   rejectUnknown(
@@ -1579,28 +1628,32 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "version",
       "approvalBodyPreviewCharacters",
       "toolRefusals",
-      "ownerIntentCheck",
+      "judgments",
       "freezeThreadPrompts",
       "operator",
       "cacheAlert",
       "fileDiff",
+      "skills",
       "requestTextRetentionDays",
       "machineSampleRetentionDays",
       "dailySpendBudgetMicros",
+      "developerJudgement",
       "memoryLimit",
+      "runEndings",
       "fileRead",
       "coding",
       "publicSearch",
       "publicFetch",
       "automaticReview",
-      "webPush",
       "applePush",
+      "projectsGithub",
       "device",
       "homeFeed",
       "searchAsk",
       "perception",
       "proactive",
       "appConnections",
+      "mailbox",
       "importDuplicates",
       "realEval",
       "inbox",
@@ -1624,9 +1677,10 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["toolRefusals"] === undefined
       ? {}
       : { toolRefusals: parseToolRefusals(input["toolRefusals"]) }),
-    ...(input["ownerIntentCheck"] === undefined
+    ...(input["judgments"] === undefined ? {} : { judgments: parseJudgments(input["judgments"]) }),
+    ...(input["runEndings"] === undefined
       ? {}
-      : { ownerIntentCheck: parseOwnerIntentCheck(input["ownerIntentCheck"]) }),
+      : { runEndings: parseRunEndings(input["runEndings"]) }),
     ...(input["publicSearch"] === undefined
       ? {}
       : { publicSearch: parsePublicSearchRoute(input["publicSearch"]) }),
@@ -1638,8 +1692,10 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["automaticReview"] === undefined
       ? {}
       : { automaticReview: parseAutomaticReview(input["automaticReview"]) }),
-    ...(input["webPush"] === undefined ? {} : { webPush: parseWebPush(input["webPush"]) }),
     ...(input["applePush"] === undefined ? {} : { applePush: parseApplePush(input["applePush"]) }),
+    ...(input["projectsGithub"] === undefined
+      ? {}
+      : { projectsGithub: parseProjectsGithub(input["projectsGithub"]) }),
     ...(input["device"] === undefined ? {} : { device: parseDevice(input["device"]) }),
     ...(input["homeFeed"] === undefined ? {} : { homeFeed: parseHomeFeed(input["homeFeed"]) }),
     ...(input["searchAsk"] === undefined ? {} : { searchAsk: parseSearchAsk(input["searchAsk"]) }),
@@ -1650,6 +1706,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["appConnections"] === undefined
       ? {}
       : { appConnections: parseAppConnections(input["appConnections"]) }),
+    ...(input["mailbox"] === undefined ? {} : { mailbox: parseMailbox(input["mailbox"]) }),
     ...(input["realEval"] === undefined ? {} : { realEval: parseRealEval(input["realEval"]) }),
     ...(input["inbox"] === undefined ? {} : { inbox: parseInbox(input["inbox"]) }),
     ...(input["userComputers"] === undefined
@@ -1677,6 +1734,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { cacheAlert: parseCacheAlert(input["cacheAlert"]) }),
     ...(input["fileDiff"] === undefined ? {} : { fileDiff: parseFileDiff(input["fileDiff"]) }),
+    ...(input["skills"] === undefined ? {} : { skills: parseSkills(input["skills"]) }),
     ...(input["requestTextRetentionDays"] === undefined
       ? {}
       : {
@@ -1697,6 +1755,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
             365,
           ),
         }),
+    ...(input["developerJudgement"] === undefined
+      ? {}
+      : { developerJudgement: parseDeveloperJudgement(input["developerJudgement"]) }),
     ...(input["dailySpendBudgetMicros"] === undefined
       ? {}
       : {
@@ -1822,8 +1883,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       throw invalid("configuration.modelDescriptors", `must contain exactly one ${role}`);
     }
   }
-  if (modelDescriptors.filter((descriptor) => descriptor.role === "specialist").length > 1)
-    throw invalid("configuration.modelDescriptors", "must contain at most one specialist");
 
   const memory = record(input["memory"], "configuration.memory");
   rejectUnknown(
@@ -1974,13 +2033,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const runPolicy =
     input["runPolicy"] === undefined ? undefined : parseRunPolicy(input["runPolicy"]);
   assertWebProviderSecretReferences(runPolicy, secretReferences);
-  if (runPolicy?.webPush)
-    assertIdentitySecretReference(
-      secretReferences,
-      runPolicy.webPush.secretRef,
-      WEB_PUSH_SECRET_PURPOSE,
-      "configuration.runPolicy.webPush.secretRef",
-    );
   if (runPolicy?.browser && !runPolicy.userComputers)
     throw invalid(
       "configuration.runPolicy.browser",
@@ -1993,13 +2045,19 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       APPLE_PUSH_SECRET_PURPOSE,
       "configuration.runPolicy.applePush.secretRef",
     );
-  if (runPolicy?.importDuplicates)
+  if (runPolicy?.projectsGithub) {
+    if (!runPolicy.userComputers?.projectModelSocketPath)
+      throw invalid(
+        "configuration.runPolicy.projectsGithub",
+        "requires configuration.runPolicy.userComputers.projectModelSocketPath, because the code is written in project computers",
+      );
     assertIdentitySecretReference(
       secretReferences,
-      runPolicy.importDuplicates.secretRef,
-      "model-auth",
-      "configuration.runPolicy.importDuplicates.secretRef",
+      runPolicy.projectsGithub.secretRef,
+      PROJECTS_GITHUB_SECRET_PURPOSE,
+      "configuration.runPolicy.projectsGithub.secretRef",
     );
+  }
   for (const [index, connection] of (runPolicy?.appConnections ?? []).entries())
     if (connection.clientSecretRef !== undefined)
       assertIdentitySecretReference(

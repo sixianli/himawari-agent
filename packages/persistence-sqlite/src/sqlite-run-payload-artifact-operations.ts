@@ -517,7 +517,7 @@ export class SqliteRunPayloadArtifactOperations {
           SELECT id, parent_segment_id, parent_length, ? FROM conversation_segments
           WHERE id = ? AND owner_id = ? AND agent_id = ?
           UNION ALL
-          SELECT s.id, s.parent_segment_id, s.parent_length, c.parent_length
+          SELECT s.id, s.parent_segment_id, s.parent_length, min(c.upto, c.parent_length)
           FROM conversation_segments s JOIN chain c ON s.id = c.parent
         )
         SELECT i.position, i.message_run_id AS messageRunId, i.operation_key AS operationKey,
@@ -701,7 +701,7 @@ export class SqliteRunPayloadArtifactOperations {
         JOIN deployments deployment ON deployment.id = lease.deployment_id
           AND deployment.owner_id = lease.owner_id AND deployment.agent_id = lease.agent_id
         WHERE lease.id = ? AND lease.owner_id = ? AND lease.agent_id = ?
-          AND lease.released_at IS NULL AND lease.expires_at > ?
+          AND lease.released_at IS NULL
           AND lease.fencing_token = ? AND deployment.id = ?
           AND deployment.status = 'active'
           AND deployment.authority_epoch = ? AND deployment.fencing_token = ?
@@ -712,7 +712,6 @@ export class SqliteRunPayloadArtifactOperations {
         input.authority.leaseId,
         input.ownerId,
         input.agentId,
-        input.now,
         input.authority.leaseFencingToken,
         input.authority.product.deploymentId,
         input.authority.product.authorityEpoch,

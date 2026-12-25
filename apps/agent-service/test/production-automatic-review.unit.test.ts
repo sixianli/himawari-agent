@@ -14,18 +14,16 @@ import {
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   EphemeralSecretPort,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-
 import { createProductionAutomaticReview } from "../src/production-automatic-review.js";
 
 const OWNER_ID = "owner-review-wiring" as GovernedActionIntent["ownerId"];
@@ -45,7 +43,7 @@ const WALL_NOW = Date.now();
 const NOW = new Date(WALL_NOW + 30_000).toISOString();
 const EXPIRES_AT = new Date(WALL_NOW + 300_000).toISOString();
 const MAXIMUM_WAIT_MS = 10_000;
-const REVIEW_MODEL = "specialist";
+const REVIEW_MODEL = "review-model";
 const AUTHORITY = Object.freeze({
   product: Object.freeze({ deploymentId: DEPLOYMENT_ID, authorityEpoch: 1, fencingToken: 1 }),
   lease: Object.freeze({ leaseId: LEASE_ID, fencingToken: 1 }),
@@ -121,7 +119,7 @@ function reviewDescriptor(): ModelDescriptor {
     provider: "fixture",
     model: "review-fixture",
     version: "1",
-    routingClass: "specialist",
+    routingClass: "primary",
     priority: 1,
     disclosure: "trusted_remote",
     capabilities: ["text"],
@@ -164,18 +162,10 @@ function configuration(configured: boolean): ProductConfiguration {
     modelDescriptors: [
       generationDescriptor(),
       {
+        ...generationDescriptor(),
         ref: REVIEW_MODEL,
-        role: "specialist",
-        provider: "fixture",
         model: "review-fixture",
-        version: "1",
-        priority: 1,
         name: "fixture reviewer",
-        api: "typesafe-systemone",
-        disclosure: "trusted_remote",
-        secretRef: null,
-        capabilities: ["text"],
-        cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
       },
       {
         ref: "embedding",
@@ -206,9 +196,7 @@ function configuration(configured: boolean): ProductConfiguration {
 
 async function fixture() {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-review-wiring-"));
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  const migrations = await loadBundledMigrations();
-  applyMigrations(database, migrations);
+  const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -312,7 +300,7 @@ async function fixture() {
   const executionLease = async (): Promise<RunExecutionLeaseClaim> => {
     const lease = await reopened
       .runDispatch(OWNER_ID, AGENT_ID, AUTHORITY.product, AUTHORITY.lease, "review-consumer")
-      .currentExecutionLease?.({ runId: RUN_ID, at: NOW });
+      .currentExecutionLease?.({ runId: RUN_ID });
     if (!lease) throw new Error("AUTOMATIC_REVIEW_LEASE_UNAVAILABLE");
     return claimFromRunExecutionLease(lease);
   };

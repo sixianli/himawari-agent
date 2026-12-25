@@ -11,7 +11,7 @@ import {
 import type { AgentId, MemoryId, OwnerId, RecordedClassification } from "@himawari-agent/domain";
 import type { Embedder } from "./embedding.js";
 import { DEFAULT_FUSION_WEIGHTS, type FusionWeights, fuseCandidates } from "./fusion.js";
-import { MAXIMUM_QUERY_CHUNKS, sampleChunks, splitQuery } from "./query-chunks.js";
+import { queryParts } from "./query-chunks.js";
 import {
   DEFAULT_RELEVANCE_TUNING,
   type RelevanceTuning,
@@ -21,6 +21,8 @@ import { indexableTerms, queryTerms } from "./segmentation.js";
 
 export const MEMORY_INDEX_RECORD_PREFIX = "memory-index:" as const;
 const CANDIDATES_PER_SIGNAL = 50;
+
+type QueryEmbedding = NonNullable<Parameters<MemoryIndexStorePort["search"]>[0]["embedding"]>;
 
 export interface HybridMemoryProviderOptions {
   readonly index: MemoryIndexStorePort;
@@ -137,13 +139,24 @@ export class HybridMemoryProvider implements MemoryProviderProjectionPort {
     readonly tentativeOnly?: boolean;
     readonly lexicalOnly?: boolean;
   }): Promise<readonly MemoryProviderHit[]> {
-    const chunkChars = this.#options.queryChunkChars;
-    if (chunkChars === undefined || input.query.trim().length === 0) return this.#searchOne(input);
-    const chunks = sampleChunks(splitQuery(input.query, chunkChars), MAXIMUM_QUERY_CHUNKS);
-    if (chunks.length <= 1) return this.#searchOne(input);
+    if (input.query.trim().length === 0)
+      throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "MEMORY_QUERY_EMPTY");
+    if (!Number.isSafeInteger(input.limit) || input.limit < 0 || input.limit > 1000)
+      throw new RangeError("limit must be an integer between 0 and 1000");
+    if (input.limit === 0) return [];
+    const minimumSimilarity = input.minimumSimilarity ?? this.#options.minimumSimilarity ?? 0;
+    if (!Number.isFinite(minimumSimilarity) || minimumSimilarity < 0 || minimumSimilarity > 1)
+      throw new RangeError("MEMORY_MINIMUM_SIMILARITY_INVALID");
+    const parts: { query: string; embedding: QueryEmbedding | null }[] = [];
+    for (const query of queryParts(input.query, this.#options.queryChunkChars))
+      parts.push({
+        query,
+        embedding: input.lexicalOnly === true ? null : await this.#embedded(input, query),
+      });
+    const embedded = parts.filter(({ embedding }) => embedding !== null);
     const best = new Map<MemoryId, MemoryProviderHit>();
-    for (const chunk of chunks)
-      for (const hit of await this.#searchOne({ ...input, query: chunk })) {
+    for (const part of embedded.length > 0 ? embedded : parts)
+      for (const hit of await this.#searchOne({ ...input, ...part, minimumSimilarity })) {
         const held = best.get(hit.productMemoryId);
         if (!held || hit.score > held.score) best.set(hit.productMemoryId, hit);
       }
@@ -155,49 +168,46 @@ export class HybridMemoryProvider implements MemoryProviderProjectionPort {
       .slice(0, input.limit);
   }
 
+  async #embedded(
+    scope: { readonly ownerId: OwnerId; readonly agentId: AgentId },
+    query: string,
+  ): Promise<QueryEmbedding | null> {
+    const embedder = this.#options.embedder;
+    if (!embedder) return null;
+    try {
+      return {
+        model: embedder.model,
+        dimensions: embedder.dimensions,
+        vector: await embedder.embedQuery(query),
+      };
+    } catch (error) {
+      this.#options.onVectorFailure?.(error, { ownerId: scope.ownerId, agentId: scope.agentId });
+      return null;
+    }
+  }
+
   async #searchOne(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
     readonly query: string;
+    readonly embedding: QueryEmbedding | null;
     readonly limit: number;
     readonly scope?: MemoryTimeScope;
-    readonly minimumSimilarity?: number;
+    readonly minimumSimilarity: number;
     readonly relevanceCutoff?: boolean;
     readonly includeTentative?: boolean;
     readonly tentativeOnly?: boolean;
-    readonly lexicalOnly?: boolean;
   }): Promise<readonly MemoryProviderHit[]> {
-    if (input.query.trim().length === 0)
-      throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "MEMORY_QUERY_EMPTY");
-    if (!Number.isSafeInteger(input.limit) || input.limit < 0 || input.limit > 1000)
-      throw new RangeError("limit must be an integer between 0 and 1000");
-    if (input.limit === 0) return [];
-    const minimumSimilarity = input.minimumSimilarity ?? this.#options.minimumSimilarity ?? 0;
-    if (!Number.isFinite(minimumSimilarity) || minimumSimilarity < 0 || minimumSimilarity > 1)
-      throw new RangeError("MEMORY_MINIMUM_SIMILARITY_INVALID");
-    const embedder = input.lexicalOnly === true ? null : this.#options.embedder;
-    let embedding = null;
-    if (embedder) {
-      try {
-        embedding = {
-          model: embedder.model,
-          dimensions: embedder.dimensions,
-          vector: await embedder.embedQuery(input.query),
-        };
-      } catch (error) {
-        this.#options.onVectorFailure?.(error, { ownerId: input.ownerId, agentId: input.agentId });
-      }
-    }
     const now = this.#options.now();
     const relevance = this.relevance;
     const result = await this.#options.index.search({
       ownerId: input.ownerId,
       agentId: input.agentId,
-      embedding,
+      embedding: input.embedding,
       terms: queryTerms(input.query),
       queryText: input.query,
       limit: Math.min(200, Math.max(CANDIDATES_PER_SIGNAL, input.limit)),
-      minimumSimilarity,
+      minimumSimilarity: input.minimumSimilarity,
       now,
       includeHistory: input.scope?.includeHistory === true,
       ...(input.includeTentative === true ? { includeTentative: true } : {}),
@@ -211,7 +221,7 @@ export class HybridMemoryProvider implements MemoryProviderProjectionPort {
       ...(input.relevanceCutoff === true
         ? {
             cutoff: {
-              minimumScore: minimumSimilarity - relevance.cutoffMargin,
+              minimumScore: input.minimumSimilarity - relevance.cutoffMargin,
               keywordWeight: relevance.keywordWeight,
               entityWeight: relevance.entityWeight,
             },

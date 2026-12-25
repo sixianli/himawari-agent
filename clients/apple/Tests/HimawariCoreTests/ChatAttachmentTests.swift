@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import HimawariCore
 import Testing
 
@@ -30,6 +33,19 @@ import Testing
         ok(#"{"ref":"\#(ref)","original":"\#(original)","name":"\#(name)","bytes":\#(bytes),"kind":"\#(kind)","placed":true}"#, status: 201)
     }
 
+    private func photo(_ ref: String = "payload:img", bytes: Int, sent: Int? = nil, chunk: Int = 1000) -> [HTTPExchangeResponse] {
+        [
+            begun(chunk: chunk),
+            ok(#"{"received":\#(sent ?? bytes)}"#),
+            ok(#"{"ref":"\#(ref)","original":null,"name":"照片","bytes":\#(bytes),"kind":"image","placed":false}"#, status: 201),
+        ]
+    }
+
+    private func body(_ request: URLRequest) throws -> [String: Any] {
+        let data = try #require(request.httpBody)
+        return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
     struct Shrinker: ImageFitting {
         func fit(_ data: Data, maxBytes: Int) -> (data: Data, mimeType: String)? {
             (Data(repeating: 7, count: min(3, maxBytes)), "image/jpeg")
@@ -47,7 +63,7 @@ import Testing
         #expect(early.images == ["local:P1": Data([1, 2, 3])])
         let exchange = RecordingExchange([
             ok(config()),
-            ok(#"{"ref":"payload:img"}"#, status: 201),
+        ] + photo(bytes: 3) + [
             begun(),
             ok(#"{"received":6}"#),
             done("payload:pdf", name: "合同.pdf", bytes: 6),
@@ -65,8 +81,7 @@ import Testing
     @Test func aPhotoIsUploadedButALocationGoesInTheMessageAsAPlaceNotAFile() async throws {
         let exchange = RecordingExchange([
             ok(config()),
-            ok(#"{"ref":"payload:img"}"#, status: 201),
-        ])
+        ] + photo(bytes: 3))
         let place = SharedPlace(latitude: 34.70251, longitude: 135.49594, accuracy: 12.4, address: "大阪市北区梅田一丁目")
         let composed = try await api(exchange).compose(
             text: "这是哪",
@@ -79,10 +94,12 @@ import Testing
             images: nil
         )
         #expect(composed == "这是哪\n\n<file name=\"照片\" ref=\"payload:img\" bytes=\"3\" kind=\"image\"/>\n\n<place lat=\"34.70251\" lon=\"135.49594\" accuracy=\"12\" address=\"大阪市北区梅田一丁目\"/>")
-        #expect(exchange.requests.count == 2)
-        let first = try JSONSerialization.jsonObject(with: try #require(exchange.requests[1].httpBody)) as? [String: Any]
-        #expect(first?["as"] as? String == "image")
-        #expect(first?["requestId"] as? String == "REQ-0")
+        #expect(exchange.requests.map { $0.url?.lastPathComponent } == ["config", "begin", "chunk", "complete"])
+        let first = try body(exchange.requests[1])
+        #expect(first["as"] as? String == "image")
+        #expect(first["threadId"] as? String == "T")
+        #expect((first["requestId"] as? String)?.hasPrefix("REQ-0-image-") == true)
+        #expect(Data(base64Encoded: try body(exchange.requests[2])["data"] as? String ?? "") == Data([1, 2, 3]))
         let shown = MessageAttachments.shown(composed)
         #expect(shown.text == "这是哪")
         #expect(shown.attachments.map(\.name) == ["照片"])
@@ -103,11 +120,10 @@ import Testing
 
     @Test func aBigPhotoIsShrunkToTheServerBudgetOrRefused() async throws {
         let big = ChatAttachment(name: "照片", content: .image(data: Data(repeating: 1, count: 200), mimeType: "image/heic"))
-        let shrunk = RecordingExchange([ok(config(image: 40)), ok(#"{"ref":"payload:img"}"#, status: 201)])
+        let shrunk = RecordingExchange([ok(config(image: 40))] + photo(bytes: 3))
         let composed = try await api(shrunk).compose(text: "", attachments: [big], requestId: "R", threadId: "T", images: Shrinker())
         #expect(composed.hasPrefix("<file name=\"照片\" ref=\"payload:img\""))
-        let body = try JSONSerialization.jsonObject(with: try #require(shrunk.requests[1].httpBody)) as? [String: Any]
-        #expect((body?["content"] as? String)?.hasPrefix("data:image/jpeg;base64,") == true)
+        #expect(Data(base64Encoded: try body(shrunk.requests[2])["data"] as? String ?? "") == Data([7, 7, 7]))
         let refused = RecordingExchange([ok(config(image: 40))])
         await #expect(throws: ChatAttachmentProblem.tooLarge) {
             try await api(refused).compose(text: "", attachments: [big], requestId: "R", threadId: "T", images: nil)
@@ -268,9 +284,10 @@ import Testing
 
     @Test func aPhotoKeepsItsOriginalAlongsideTheShrunkCopyTheModelSees() async throws {
         let original = try file("IMG_0001.heic", String(repeating: "h", count: 12))
+        let stages = StageLog()
         let exchange = RecordingExchange([
             ok(config(image: 40)),
-            ok(#"{"ref":"payload:img"}"#, status: 201),
+        ] + photo(bytes: 3) + [
             begun(chunk: 64),
             ok(#"{"received":12}"#),
             done("payload:unused-card", name: "IMG_0001.heic", bytes: 12, kind: "file", original: "payload:heic"),
@@ -281,11 +298,64 @@ import Testing
             requestId: "R",
             threadId: "T",
             images: Shrinker()
-        )
+        ) { id, stage in stages.add(id, stage) }
+        #expect(stages.all == [.uploading(received: 0, total: 15), .uploading(received: 0, total: 15), .uploading(received: 3, total: 15), .uploading(received: 3, total: 15), .uploading(received: 15, total: 15), .done(total: 15, placed: true)])
         #expect(composed == "<file name=\"照片\" ref=\"payload:img\" bytes=\"12\" kind=\"image\" original=\"payload:heic\"/>")
-        let begin = try JSONSerialization.jsonObject(with: try #require(exchange.requests[2].httpBody)) as? [String: Any]
+        let begin = try JSONSerialization.jsonObject(with: try #require(exchange.requests[4].httpBody)) as? [String: Any]
         #expect(begin?["requestId"] as? String == "R-0-original")
+        #expect(begin?["as"] == nil)
         #expect(begin?["name"] as? String == "IMG_0001.heic")
+    }
+
+    @Test func aPhotoCutOffPartWayPicksUpWhereItStoppedInsteadOfStartingOver() async throws {
+        let picture = Data(0..<16)
+        let chosen = ChatAttachment(name: "照片", content: .image(data: picture, mimeType: "image/jpeg"))
+        let cut = RecordingExchange([ok(config()), begun(), ok(#"{"received":8}"#), HTTPExchangeResponse(status: 503, body: Data())])
+        await #expect(throws: ChatAttachmentProblem.uploadFailed) {
+            try await api(cut).compose(text: "", attachments: [chosen], requestId: "R", threadId: "T", images: nil)
+        }
+        let resumed = RecordingExchange([
+            ok(config()),
+            begun(received: 8),
+            ok(#"{"received":16}"#),
+            ok(#"{"ref":"payload:img","original":null,"name":"照片","bytes":16,"kind":"image","placed":false}"#, status: 201),
+        ])
+        _ = try await api(resumed).compose(text: "", attachments: [chosen], requestId: "R", threadId: "T", images: nil)
+        #expect(try body(resumed.requests[1])["requestId"] as? String == body(cut.requests[1])["requestId"] as? String)
+        #expect(Data(base64Encoded: try body(resumed.requests[2])["data"] as? String ?? "") == picture.suffix(8))
+    }
+
+    @Test(arguments: [413, 422]) func aPieceTheServerRefusesIsNeverReportedAsAFileThatIsTooBig(_ status: Int) async throws {
+        let photo = ChatAttachment(name: "截图", content: .image(data: Data([1, 2, 3]), mimeType: "image/png", original: try file("a.png", "0123456789")))
+        let exchange = RecordingExchange([ok(config()), begun(), HTTPExchangeResponse(status: status, body: Data(#"{"error":{"code":"DEVICE_BODY_TOO_LARGE"}}"#.utf8))])
+        await #expect(throws: ChatAttachmentProblem.refused) {
+            try await api(exchange).compose(text: "这是什么", attachments: [photo], requestId: "R", threadId: "T", images: nil)
+        }
+    }
+
+    @Test(arguments: [UInt8(0xFF), 0x3F, 0x00]) func aFullPieceOfAnyContentFitsInOneServerRequest(_ byte: UInt8) throws {
+        let bodyLimit = 1_048_576
+        let pieceBytes = (bodyLimit - 512) / 4 * 3
+        let body = try DeviceAPI.fileChunkBody(uploadId: String(repeating: "c", count: 40), offset: 209_715_200, data: Data(repeating: byte, count: pieceBytes))
+        #expect(body.count <= bodyLimit)
+    }
+
+    @Test func piecesStartSmallGrowOnAFastConnectionAndShrinkOnASlowOne() {
+        var pace = UploadPace(limit: 786_048)
+        #expect(pace.pieceBytes == 131_072)
+        for _ in 0..<5 { pace.sent(in: .milliseconds(300)) }
+        #expect(pace.pieceBytes == 786_048)
+        pace.sent(in: .seconds(4))
+        #expect(pace.pieceBytes == 786_048)
+        for _ in 0..<5 { pace.sent(in: .seconds(12)) }
+        #expect(pace.pieceBytes == 131_072)
+        #expect(UploadPace(limit: 8).pieceBytes == 8)
+    }
+
+    @Test func aStalledPieceGivesUpWithinSecondsSoItCanBeResumed() async throws {
+        let exchange = RecordingExchange([ok(config())] + photo(bytes: 3))
+        _ = try await api(exchange).compose(text: "", attachments: [ChatAttachment(name: "照片", content: .image(data: Data([1, 2, 3]), mimeType: "image/jpeg"))], requestId: "R", threadId: "T", images: nil)
+        #expect(exchange.requests[2].timeoutInterval == 20)
     }
 
     @Test func theShelfKeepsAPickedFileUntilItIsReleasedEvenWithSlashesInItsId() throws {
@@ -320,10 +390,16 @@ import Testing
     @Test func sizesReadLikeTheServerCardAndThePrototype() {
         #expect(ChatFileSize.text(209_715_200) == "200 MB")
         #expect(ChatFileSize.text(2_537_652).hasPrefix("2.4"))
+        #expect(ChatFileSize.text(57).hasPrefix("57 "))
+        #expect(ChatFileSize.text(1023).filter(\.isNumber) == "1023")
+        #expect(ChatFileSize.text(1024) == "1 KB")
+        #expect(ChatFileSize.pair(1_258_291, of: 2_516_582) == "1.2 / 2.4 MB")
+        #expect(ChatFileSize.pair(0, of: 2_516_582) == "0 / 2.4 MB")
+        #expect(ChatFileSize.pair(131_072, of: 524_288) == "128 / 512 KB")
     }
 
     @Test func aPhotoWithoutAKnownOriginalSizeReportsTheBytesItWasPickedWith() async throws {
-        let exchange = RecordingExchange([ok(config(image: 40)), ok(#"{"ref":"payload:img"}"#, status: 201)])
+        let exchange = RecordingExchange([ok(config(image: 40))] + photo(bytes: 3))
         let composed = try await api(exchange).compose(
             text: "",
             attachments: [ChatAttachment(name: "照片", content: .image(data: Data(repeating: 1, count: 200), mimeType: "image/jpeg"))],

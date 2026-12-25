@@ -200,6 +200,7 @@ export class ThreadCommandService {
     readonly occurredAt?: string;
     readonly internal?: true;
     readonly visibleAnswer?: true;
+    readonly retryOf?: RunId;
   }) {
     const occurredAt = input.occurredAt ?? this.dependencies.clock.now();
     const idempotencyKey = createIdempotencyKey(input.idempotencyKey);
@@ -247,6 +248,7 @@ export class ThreadCommandService {
           : {}),
         ...(input.internal === true ? { internal: true } : {}),
         ...(input.internal === true && input.visibleAnswer === true ? { visibleAnswer: true } : {}),
+        ...(input.retryOf ? { retryOf: input.retryOf } : {}),
       }),
       occurredAt,
       authority: this.dependencies.authority(),
@@ -308,6 +310,7 @@ export class ThreadCommandService {
     readonly dataClassification: DataClassification;
     readonly resultRef: PayloadRef;
     readonly afterRunEnded?: true;
+    readonly role?: "system";
   }) {
     const idempotencyKey = createIdempotencyKey(input.idempotencyKey);
     return this.dependencies.repository.postAgentMessage({
@@ -319,6 +322,7 @@ export class ThreadCommandService {
         runId: input.runId,
         messageId: input.messageId,
         contentRef: input.contentRef,
+        ...(input.role ? { role: input.role } : {}),
       }),
       committedAt: this.dependencies.clock.now(),
       authority: this.dependencies.authority(),

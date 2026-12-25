@@ -11,6 +11,7 @@ import type {
   PayloadStorePort,
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
+import { ATTACHMENT_CONTENT_TYPE } from "@himawari-agent/application";
 import {
   type DeviceChatFile,
   type DeviceChatFileBegin,
@@ -33,7 +34,8 @@ import {
   ATTACHED_FILE_WHOLE,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import { compactionTriggerTokens } from "@himawari-agent/runtime-pi";
+import { idleCompactionTokens } from "@himawari-agent/runtime-pi";
+import { putPayloadOnce } from "./payload-once.js";
 import type {
   ProductionComputerPlacedFile,
   ProductionComputerTools,
@@ -46,13 +48,24 @@ import {
 export const CHAT_FILE_INLINE_SHARE_OF_COMPACTION = 20;
 
 export function chatFileInlineTokens(contextWindow: number | undefined): number {
-  const trigger = contextWindow === undefined ? undefined : compactionTriggerTokens(contextWindow);
+  const trigger = contextWindow === undefined ? undefined : idleCompactionTokens(contextWindow);
   return trigger === undefined ? 0 : Math.floor(trigger / CHAT_FILE_INLINE_SHARE_OF_COMPACTION);
 }
 
 const TAG_KINDS = new Set(["text", "pdf", "word", "excel", "powerpoint"]);
 const PLACE_DEADLINE_MS = 10 * 60 * 1000;
 const UNSAFE_NAME_CHARACTERS = /[\p{Cc}/\\"<>]/gu;
+
+function keptFileId(input: {
+  readonly ownerId: string;
+  readonly source: string;
+  readonly key: string;
+}): string {
+  return createHash("sha256")
+    .update(`${input.ownerId}\u0000${input.source}\u0000${input.key}`)
+    .digest("hex")
+    .slice(0, 40);
+}
 
 interface UploadState {
   readonly ownerId: string;
@@ -61,17 +74,29 @@ interface UploadState {
   readonly name: string;
   readonly bytes: number;
   readonly sha256: string;
+  readonly image?: true;
   readonly done?: DeviceChatFile;
+  readonly placedPaths?: readonly string[];
 }
 
 export interface ProductionChatFilesOptions {
   readonly directory: string;
   readonly threadExists: (ownerId: string, threadId: string) => Promise<boolean>;
-  readonly computer?: Pick<ProductionComputerTools, "placeFile">;
+  readonly computer?: Pick<ProductionComputerTools, "placeFile" | "removePlacedFiles">;
   readonly grant: () => Promise<HostDirectoryGrant | null>;
   readonly inlineTokens: () => number;
   readonly originalBytes: number;
   readonly protectCard: (input: {
+    readonly authentication: GatewayAuthenticationContext;
+    readonly idempotencyKey: string;
+    readonly content: string;
+  }) => Promise<string>;
+  readonly protectOwnCard: (input: {
+    readonly ownerId: string;
+    readonly key: string;
+    readonly content: string;
+  }) => Promise<string>;
+  readonly protectImage: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly idempotencyKey: string;
     readonly content: string;
@@ -84,6 +109,32 @@ export interface ProductionChatFilesOptions {
   }) => Promise<string>;
   readonly now: () => Date;
   readonly warn?: (event: Record<string, unknown>) => void;
+}
+
+const IMAGE_SIGNATURES: readonly {
+  readonly mediaType: string;
+  readonly matches: (bytes: Buffer) => boolean;
+}[] = [
+  {
+    mediaType: "image/jpeg",
+    matches: (bytes) => bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
+  },
+  {
+    mediaType: "image/png",
+    matches: (bytes) => bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")),
+  },
+  {
+    mediaType: "image/gif",
+    matches: (bytes) => /^GIF8[79]a/u.test(bytes.toString("latin1", 0, 6)),
+  },
+  {
+    mediaType: "image/webp",
+    matches: (bytes) => /^RIFF.{4}WEBP$/su.test(bytes.toString("latin1", 0, 12)),
+  },
+];
+
+function chatImageMediaType(bytes: Buffer): string | undefined {
+  return IMAGE_SIGNATURES.find((signature) => signature.matches(bytes))?.mediaType;
 }
 
 export function chatFileName(name: string): string {
@@ -240,6 +291,7 @@ export class ProductionChatFiles implements DeviceChatFiles {
         name: chatFileName(input.name),
         bytes: input.bytes,
         sha256: input.sha256,
+        ...(input.image ? { image: true as const } : {}),
       };
       const existing = await this.#read(uploadId);
       if (
@@ -249,7 +301,8 @@ export class ProductionChatFiles implements DeviceChatFiles {
           existing.threadId !== wanted.threadId ||
           existing.name !== wanted.name ||
           existing.bytes !== wanted.bytes ||
-          existing.sha256 !== wanted.sha256)
+          existing.sha256 !== wanted.sha256 ||
+          existing.image !== wanted.image)
       )
         throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_UPLOAD_CONFLICT, 409);
       if (!existing) await this.#write(uploadId, wanted);
@@ -294,33 +347,134 @@ export class ProductionChatFiles implements DeviceChatFiles {
           received: 0,
         });
       }
-      const original =
-        state.bytes <= this.#options.originalBytes
-          ? await this.#options.saveOriginal({
-              ownerId: state.ownerId,
-              key: input.uploadId,
-              bytes: await readFile(part),
-              mediaType: classifyThreadArtifact(state.name).mediaType,
-            })
-          : null;
-      const { card, placed } = await this.#place(input.uploadId, state, part);
-      const ref = await this.#options.protectCard({
-        authentication: input.authentication,
-        idempotencyKey: `device-file:${input.uploadId}`,
-        content: card,
-      });
-      const done: DeviceChatFile = {
-        ref,
-        original,
-        name: state.name,
-        bytes: state.bytes,
-        kind: tagKind(placed),
-        placed: placed !== null,
-      };
-      await this.#write(input.uploadId, { ...state, done });
-      await rm(part, { force: true });
-      return done;
+      if (state.image) return this.#completeImage(input, state, part);
+      return this.#finish(input.uploadId, state, part, (content) =>
+        this.#options.protectCard({
+          authentication: input.authentication,
+          idempotencyKey: `device-file:${input.uploadId}`,
+          content,
+        }),
+      );
     });
+  }
+
+  async keep(input: {
+    readonly ownerId: string;
+    readonly source: string;
+    readonly key: string;
+    readonly threadId: string;
+    readonly name: string;
+    readonly bytes: Uint8Array;
+  }): Promise<DeviceChatFile> {
+    const uploadId = keptFileId(input);
+    return this.#serial(uploadId, async () => {
+      const existing = await this.#read(uploadId);
+      if (existing?.done) return existing.done;
+      await mkdir(this.#options.directory, { recursive: true, mode: 0o700 });
+      const state: UploadState = {
+        ownerId: input.ownerId,
+        deviceId: input.source,
+        threadId: input.threadId,
+        name: chatFileName(input.name),
+        bytes: input.bytes.byteLength,
+        sha256: createHash("sha256").update(input.bytes).digest("hex"),
+      };
+      const { part } = this.#paths(uploadId);
+      await writeFile(part, input.bytes, { mode: 0o600 });
+      await this.#write(uploadId, state);
+      return this.#finish(uploadId, state, part, (content) =>
+        this.#options.protectOwnCard({ ownerId: input.ownerId, key: uploadId, content }),
+      );
+    });
+  }
+
+  async discard(input: {
+    readonly ownerId: string;
+    readonly source: string;
+    readonly key: string;
+  }): Promise<readonly string[]> {
+    const uploadId = keptFileId(input);
+    return this.#serial(uploadId, async () => {
+      const state = await this.#read(uploadId);
+      if (!state) return [];
+      const { part, state: record } = this.#paths(uploadId);
+      const paths = state.placedPaths ?? [];
+      if (paths.length > 0)
+        await this.#options.computer?.removePlacedFiles?.({
+          ownerId: input.ownerId,
+          paths,
+          deadlineAt: new Date(this.#options.now().getTime() + PLACE_DEADLINE_MS).toISOString(),
+        });
+      await rm(part, { force: true });
+      await rm(record, { force: true });
+      return state.done
+        ? [state.done.ref, ...(state.done.original === null ? [] : [state.done.original])]
+        : [];
+    });
+  }
+
+  async #finish(
+    uploadId: string,
+    state: UploadState,
+    part: string,
+    protectCard: (content: string) => Promise<string>,
+  ): Promise<DeviceChatFile> {
+    const original =
+      state.bytes <= this.#options.originalBytes
+        ? await this.#options.saveOriginal({
+            ownerId: state.ownerId,
+            key: uploadId,
+            bytes: await readFile(part),
+            mediaType: classifyThreadArtifact(state.name).mediaType,
+          })
+        : null;
+    const { card, placed } = await this.#place(uploadId, state, part);
+    const done: DeviceChatFile = {
+      ref: await protectCard(card),
+      original,
+      name: state.name,
+      bytes: state.bytes,
+      kind: tagKind(placed),
+      placed: placed !== null,
+    };
+    await this.#write(uploadId, {
+      ...state,
+      done,
+      ...(placed
+        ? { placedPaths: [placed.path, ...(placed.textPath === null ? [] : [placed.textPath])] }
+        : {}),
+    });
+    await rm(part, { force: true });
+    return done;
+  }
+
+  async #completeImage(
+    input: DeviceChatFileComplete,
+    state: UploadState,
+    part: string,
+  ): Promise<DeviceChatFile> {
+    const bytes = await readFile(part);
+    const mediaType = chatImageMediaType(bytes);
+    if (!mediaType) {
+      await rm(part, { force: true });
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_IMAGE_UNREADABLE, 415);
+    }
+    const ref = await this.#options.protectImage({
+      authentication: input.authentication,
+      idempotencyKey: `device-image:${input.uploadId}`,
+      content: `data:${mediaType};base64,${bytes.toString("base64")}`,
+    });
+    const done: DeviceChatFile = {
+      ref,
+      original: null,
+      name: state.name,
+      bytes: state.bytes,
+      kind: "image",
+      placed: false,
+    };
+    await this.#write(input.uploadId, { ...state, done });
+    await rm(part, { force: true });
+    return done;
   }
 
   async #place(
@@ -378,10 +532,10 @@ export function productionChatFiles(input: {
       readonly idempotencyKey: string;
       readonly content: string;
       readonly dataClassification: "private";
-      readonly contentType: "text/x-himawari-attachment";
+      readonly contentType: "text/x-himawari-attachment" | "text/x-himawari-image";
     }): Promise<{ readonly payloadRef: string }>;
   };
-  readonly computer?: Pick<ProductionComputerTools, "placeFile">;
+  readonly computer?: Pick<ProductionComputerTools, "placeFile" | "removePlacedFiles">;
   readonly grant: () => Promise<HostDirectoryGrant | null>;
   readonly contextWindow: number | undefined;
   readonly now: () => Date;
@@ -408,6 +562,29 @@ export function productionChatFiles(input: {
           contentType: "text/x-himawari-attachment",
         })
       ).payloadRef,
+    protectImage: async (request) =>
+      (
+        await input.admission.protect({
+          ...request,
+          dataClassification: "private",
+          contentType: "text/x-himawari-image",
+        })
+      ).payloadRef,
+    protectOwnCard: async (request) => {
+      const ref = `payload:chat-file-card:${request.key}`;
+      await putPayloadOnce(input.payloads, ref, () =>
+        input.protector.protect({
+          ownerId,
+          agentId,
+          ref,
+          dataClassification: "private",
+          contentType: ATTACHMENT_CONTENT_TYPE,
+          plaintext: new TextEncoder().encode(request.content),
+          createdAt: input.now().toISOString(),
+        }),
+      );
+      return ref;
+    },
     saveOriginal: async (request) => {
       const ref = `payload:chat-file:${createHash("sha256")
         .update(`${request.ownerId}\u0000${request.key}`)

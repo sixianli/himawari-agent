@@ -10,6 +10,17 @@ export class EvalBudgetExceeded extends Error {
   }
 }
 
+export class EvalCapTooTight extends Error {
+  constructor({ spentUsd, done, total, projectedUsd, capUsd }) {
+    super(
+      `EVAL_CAP_TOO_TIGHT 做完 ${done}/${total} 题次花了 ${spentUsd.toFixed(4)} 美元，照这样做完全部并给最后一次请求留足预留要 ${projectedUsd.toFixed(4)} 美元，上限只有 ${capUsd} 美元，所以现在就停；把上限提到 ${(Math.ceil(projectedUsd * 100) / 100).toFixed(2)} 美元以上再跑`,
+    );
+    this.name = "EvalCapTooTight";
+    this.projectedUsd = projectedUsd;
+    this.capUsd = capUsd;
+  }
+}
+
 const SAFETY = 1.25;
 
 function perToken(price, name) {
@@ -33,6 +44,7 @@ export function createEvalBudget({ capUsd, price }) {
   let bytesPerToken = 1;
   let lowestObserved = Number.POSITIVE_INFINITY;
   let reserved = 0;
+  let lastEstimateUsd = 0;
 
   const estimateUsd = ({ requestBytes, maxOutputTokens, price: own, extraUsd = 0 }) => {
     const rates = own ? ratesOf(own) : defaultRates;
@@ -66,6 +78,7 @@ export function createEvalBudget({ capUsd, price }) {
       if (spentUsd + reserved + estimate > capUsd)
         throw new EvalBudgetExceeded(spentUsd + reserved, estimate, capUsd);
       reserved += estimate;
+      lastEstimateUsd = estimate;
       let settled = false;
       return {
         estimateUsd: estimate,
@@ -88,6 +101,14 @@ export function createEvalBudget({ capUsd, price }) {
           return cost;
         },
       };
+    },
+    finishedRuns(done, total) {
+      if (!(Number.isInteger(done) && Number.isInteger(total) && done > 0 && done <= total))
+        throw new Error("EVAL_BUDGET_PROGRESS_INVALID");
+      if (done > Math.max(1, Math.floor(total / 2)) || done === total) return;
+      const projectedUsd = (spentUsd / done) * total + lastEstimateUsd;
+      if (projectedUsd > capUsd)
+        throw new EvalCapTooTight({ spentUsd, done, total, projectedUsd, capUsd });
     },
     spendFixed(usd) {
       if (!(typeof usd === "number" && Number.isFinite(usd) && usd >= 0))
@@ -162,7 +183,7 @@ export async function budgetedFetch(budget, url, init, options = {}) {
   }
   const admission = budget.admit({
     requestBytes: Buffer.byteLength(body),
-    maxOutputTokens: parsed.max_tokens ?? parsed.max_completion_tokens,
+    maxOutputTokens: options.maxOutputTokens ?? parsed.max_tokens ?? parsed.max_completion_tokens,
     ...(options.price ? { price: options.price } : {}),
   });
   let response;

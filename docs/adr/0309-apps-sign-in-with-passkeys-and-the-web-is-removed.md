@@ -72,7 +72,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 8. **个人设置**：模型选择（选项从服务器读）、称呼搬到 App；语言和深浅色跟随系统；网页的主题色不搬。
 9. **数据导出和记忆导入**：导出由服务器打包、App 下载后用系统存文件弹窗保存；导入用系统文件选择器或分享扩展，导入前先给预览和条数。
 10. **Muse 对照数据整条删除**：不再对标 Muse，`/api/muse-intake/v1/batch` 接收、存储、周报对照和网页 Muse 页一起删（取代 [ADR 0302](0302-decision-records-and-calibration.md) 里“Muse 数据怎样收进来”一节）。Muse 往 Himawari 写记忆走外部 agent 接入，不受影响。
-11. 网页上其余还没在 App 里的页（每周报告、邮件判断页、文件库、归档对话、主动提醒设置、拦下的敏感内容、外部提议、判断链条）由 iOS 规划线程逐页定搬还是删，再进编码。
+11. 网页上其余还没在 App 里的页（每周报告、邮件判断页、文件库、归档对话、主动提醒设置、拦下的敏感内容、外部提议、判断链条）由 iOS 规划线程逐页定搬还是删，再进编码。其中每周报告已定为删（2026-12-22，见 [ADR 0302](0302-decision-records-and-calibration.md#rejected)）。
 
 <a id="mcp-oauth"></a>
 
@@ -85,7 +85,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ### Mac App
 
 13. 做完整的原生 Mac App，和 iPhone 同时开发（取代 2026-11-16“macOS 暂停”）。登录、对话、记忆、设置、外部 agent 接入的核心代码和 iPhone 共用；界面照苹果界面规范的 Mac 写法（侧栏加内容的窗口、菜单栏、快捷键、设置窗口），先由 iOS 规划线程出设计。不拿 iPhone App 直接放到 Mac 上跑（Andy：“不要老是去想那些打补丁的方案”）。
-14. Mac App 照 iPhone 的做法在 GitHub 的 macOS 机器上编译，用 Mac 版 TestFlight 分发和安装，不依赖 Andy 的 Mac；Mac 的 CI 作业只在动到苹果客户端代码时运行。
+14. Mac App 照 iPhone 的做法在 GitHub 的 macOS 机器上编译，不依赖 Andy 的 Mac。分发不走 Mac 版 TestFlight，改成 Developer ID 签名加苹果公证、每天凌晨出一次安装包，装好后由 Sparkle 自动更新（`.github/workflows/mac-release.yml`）；Mac 的 CI 作业只在动到苹果客户端代码时运行。
 
 <a id="status"></a>
 
@@ -97,7 +97,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ### 顺序
 
-16. 先做登录（第 1 到 6 条），再删网页上和 App 重复的页；个人设置、Gmail、外部 agent 接入、导出导入和服务器状态互不依赖，可以并行；Mac App 和它们同时做。**最后一步才删整个网页**（`apps/control-center`、网页会话 Cookie 和防伪造校验、Cloudflare 登录换取、网页布局检查、[ADR 0295](0295-web-chat-interface.md) 和网页设计规范里只属于网页的部分），前提是 iPhone 和 Mac App 都能完整替代网页。CI 和 `npm run check` 里只查网页的浏览器检查不等这一步，Andy 2026-11-27 定已提前去掉，见 [ADR 0292](0292-how-ci-runs-now.md#jobs)；检查脚本本身仍在这一步删。删完用一台新装的 iPhone 从零走一遍：登录、连 Gmail、接一个外部 agent、导出，全程不碰网页。
+16. 先做登录（第 1 到 6 条），再删网页上和 App 重复的页；个人设置、Gmail、外部 agent 接入、导出导入和服务器状态互不依赖，可以并行；Mac App 和它们同时做。**最后一步才删整个网页**（`apps/control-center`、网页会话 Cookie 和防伪造校验、Cloudflare 登录换取、网页布局检查、[ADR 0295](https://github.com/sixianli/himawari-agent/blob/2e9a8efe57993412818405f21213df3467921b48/docs/adr/0295-web-chat-interface.md) 和网页设计规范里只属于网页的部分），前提是 iPhone 和 Mac App 都能完整替代网页。CI 和 `npm run check` 里只查网页的浏览器检查不等这一步，Andy 2026-11-27 定已提前去掉，见 [ADR 0292](0292-how-ci-runs-now.md#jobs)；检查脚本本身仍在这一步删。删完用一台新装的 iPhone 从零走一遍：登录、连 Gmail、接一个外部 agent、导出，全程不碰网页。
 17. 从现在起不再给网页加功能。
 
 <a id="options"></a>
@@ -116,5 +116,5 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ## 后果
 
 - 好处：装 App 就能用，不需要电脑；没有密码可被猜或钓鱼；只维护 App 一套界面；外部 agent 按标准接入，Claude 等客户端直接认。
-- 代价：[ADR 0027](0027-built-in-owner-authentication.md) 的密码加验证器账号、网页会话和 Cloudflare 登录适配器在最后一步随网页一起删，那时删掉 ADR 0027 和 0295，并改掉引用它们的 Runbook 和架构文档；改 Cloudflare 门禁要 Andy 在后台操作一次或给线程一个有权限的令牌；设备全丢时找回要线程在服务器上跑管理命令。
+- 代价：[ADR 0027](https://github.com/sixianli/himawari-agent/blob/2e9a8efe57993412818405f21213df3467921b48/docs/adr/0027-built-in-owner-authentication.md) 的密码加验证器账号、网页会话和 Cloudflare 登录适配器在最后一步随网页一起删，那时删掉 ADR 0027 和 0295，并改掉引用它们的 Runbook 和架构文档；改 Cloudflare 门禁要 Andy 在后台操作一次或给线程一个有权限的令牌；设备全丢时找回要线程在服务器上跑管理命令。
 - 这次同时改的旧文档：[ADR 0229](0229-native-apple-clients-and-device-api.md#decision) 决定第 4 条的配对方式、[ADR 0258](0258-each-apple-device-plays-to-its-strength.md) 决定第 2 条“第一台设备的配对和手机丢了以后的移除都靠网页”、ADR 0302 的 Muse 接收一节、ADR 0307 第 2、3、6、9 条，各加一句指向本 ADR。

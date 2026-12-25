@@ -151,10 +151,42 @@ describe("把用户发来的文件放进电脑（电脑里跑的放文件程序�
   });
 });
 
+describe("[ADR-0382] 同一个附件再放一次", () => {
+  async function again(root: string, content: string) {
+    await writeFile(path.join(root, "uploads", "thread-1", ".u.part"), content);
+    const { stdout } = await run("python3", [
+      "-I",
+      "-c",
+      COMPUTER_PLACE_FILE_SCRIPT,
+      root,
+      "uploads/thread-1",
+      "合同.html",
+      "uploads/thread-1/.u.part",
+      String(INLINE),
+      String(CARD),
+      String(CARD),
+      "reuse",
+    ]);
+    return (JSON.parse(stdout) as ProductionComputerPlacedFile).path;
+  }
+
+  it("内容一样就用已经在那里的那份，不多出一份；内容不一样照样另存", async () => {
+    const { root } = await place("合同.html", "<p>第一版</p>");
+    expect(await again(root, "<p>第一版</p>")).toBe("uploads/thread-1/合同.html");
+    expect(await again(root, "<p>第二版</p>")).toBe("uploads/thread-1/合同 (2).html");
+    const names = await readdir(path.join(root, "uploads", "thread-1"));
+    expect(names.filter((name) => name.endsWith(".html")).sort()).toEqual([
+      "合同 (2).html",
+      "合同.html",
+    ]);
+    expect(names.filter((name) => name.endsWith(".part"))).toEqual([]);
+  });
+});
+
 describe("文件卡的大小上限和文件名", () => {
   it("够小就直接放全文的上限按模型现算：百万上下文的模型是 7,500 token，没有上下文窗口时一律给文件卡", () => {
     expect(chatFileInlineTokens(1_000_000)).toBe(7_500);
-    expect(chatFileInlineTokens(64_000)).toBe(Math.floor((64_000 - 16_384) / 20));
+    expect(chatFileInlineTokens(64_000)).toBe(Math.floor((64_000 - 16_384) / 2 / 20));
     expect(chatFileInlineTokens(undefined)).toBe(0);
   });
 

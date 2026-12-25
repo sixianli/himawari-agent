@@ -18,7 +18,7 @@ struct DevicePage: View {
     private var device: PairedDevice? { store.devices.first { $0.id == deviceId } }
 
     var body: some View {
-        List {
+        GroupedPage(device?.name ?? "") {
             if let device {
                 Section {
                     Button {
@@ -52,8 +52,6 @@ struct DevicePage: View {
                 }
             }
         }
-        .deviceListStyle()
-        .navigationTitle(device?.name ?? "")
         .alert(M.renameTitle, isPresented: $renaming) {
             TextField(M.deviceName, text: $draftName)
             Button(M.cancel, role: .cancel) {}

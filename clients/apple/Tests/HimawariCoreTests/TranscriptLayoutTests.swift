@@ -2,87 +2,161 @@ import Foundation
 import Testing
 @testable import HimawariCore
 
+struct Shown: Equatable {
+    let entries: [String]
+    let quotes: [String: String]
+}
+
+enum Chat {
+    static let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    static func message(_ id: String, _ role: MessageRole, run: String? = nil, _ sequence: Int = 0) -> ThreadMessage {
+        ThreadMessage(messageId: id, sequence: sequence, role: role, contentRef: "ref-\(id)", status: .committed, turnId: nil, runId: run, committedAt: "2026-12-23T02:00:00Z")
+    }
+
+    static func run(_ id: String, for question: String?, _ line: ProcessLine, inBackground: Bool = false, received second: TimeInterval = 0) -> ThreadRunSummary {
+        let status = switch line {
+        case .queued: "accepted"
+        case .working: "running"
+        case .waiting: "awaiting_approval"
+        case .failed: "failed"
+        case .stopped: "cancelled"
+        case .done: "completed"
+        }
+        return ThreadRunSummary(
+            runId: id,
+            revision: 1,
+            status: status,
+            progress: RoundProgress(messageId: question, forMessageId: question, receivedAt: start.addingTimeInterval(second), inBackground: inBackground, line: line)
+        )
+    }
+
+    static func step(_ text: String) -> ProcessLine {
+        .working(.init(activity: .step, text: text, icon: "world", startedAt: start))
+    }
+
+    static let broke = ProcessLine.failed(RunFailure(reasonCode: "PI_MODEL_UNAVAILABLE", triedAgain: false))
+
+    static func shown(_ messages: [ThreadMessage], _ runs: [ThreadRunSummary]) -> Shown {
+        let page = TranscriptLayout.page(messages: messages, runs: runs)
+        return Shown(entries: page.entries.map { entry in
+            switch entry {
+            case let .message(message): message.messageId
+            case let .process(round): "[\(round.messageId):\(round.runId)\(round.resultId.map { "→\($0)" } ?? "")]"
+            }
+        }, quotes: page.quotes)
+    }
+}
+
 @Suite struct TranscriptLayoutTests {
-    private func message(_ id: String, _ sequence: Int, _ role: MessageRole, run: String?) -> ThreadMessage {
-        ThreadMessage(messageId: id, sequence: sequence, role: role, contentRef: "ref-\(id)", status: .committed, turnId: nil, runId: run, committedAt: "2026-11-28T02:00:00Z")
+    private let old = Chat.message("old", .owner, run: "r1")
+    private let mail = Chat.message("mail", .owner, run: "r2")
+
+    @Test func theOldJobsStepStaysUnderItsOwnWordsWhenANewQuestionIsAsked() {
+        let shown = Chat.shown([old, mail], [
+            Chat.run("r1", for: "old", Chat.step("打开 yodobashi.com"), inBackground: true),
+            Chat.run("r2", for: "mail", .working(.init(activity: .preparing, startedAt: Chat.start))),
+        ])
+        #expect(shown.entries == ["old", "[old:r1]", "mail", "[mail:r2]"])
+        #expect(shown.quotes.isEmpty)
     }
 
-    private func run(_ id: String, _ status: String) -> ThreadRunSummary {
-        ThreadRunSummary(runId: id, revision: 1, status: status)
+    @Test func theLineComesAfterWhatThatRoundAlreadySaid() {
+        let said = Chat.message("said", .agent, run: "r1")
+        #expect(Chat.shown([old, said, mail], [Chat.run("r1", for: "old", Chat.step("x")), Chat.run("r2", for: "mail", .queued)]).entries == ["old", "said", "[old:r1]", "mail", "[mail:r2]"])
     }
 
-    @Test func aRunThatFailedWithoutAnyReplyShowsRightUnderTheQuestionInsteadOfVanishing() {
-        let question = message("q", 1, .owner, run: "r1")
-        let later = message("q2", 2, .owner, run: "r2")
-        let answer = message("a2", 3, .agent, run: "r2")
-        let entries = TranscriptLayout.entries(messages: [question, later, answer], runs: [run("r1", "failed"), run("r2", "completed")])
-        #expect(entries == [.message(question), .process(runId: "r1"), .message(later), .process(runId: "r2"), .message(answer)])
-        #expect(TranscriptLayout.line(records: nil, runStatus: "failed") == .failed(steps: [], seconds: 0, failure: nil))
+    @Test func anAnswerRightUnderItsQuestionHasNoLineAndNoQuote() {
+        #expect(Chat.shown([mail, Chat.message("a", .agent, run: "r2")], [Chat.run("r2", for: "mail", .done)]) == Shown(entries: ["mail", "a"], quotes: [:]))
     }
 
-    @Test func aRunWhoseResultIsUnconfirmedSaysSomethingWentWrongUnderTheQuestionAndOffersRetry() {
-        let question = message("q", 1, .owner, run: "r1")
-        let later = message("q2", 2, .owner, run: "r2")
-        let entries = TranscriptLayout.entries(messages: [question, later], runs: [run("r1", "reconciling_external_result"), run("r2", "running")])
-        #expect(entries == [.message(question), .process(runId: "r1"), .message(later), .process(runId: "r2")])
-        let line = TranscriptLayout.line(records: nil, runStatus: "reconciling_external_result")
-        #expect(line == .unconfirmed(steps: []))
-        #expect(line?.isInProgress == false)
-        #expect(line?.offersRetry == true)
-        #expect(TranscriptLayout.line(records: nil, runStatus: "failed")?.offersRetry == true)
-        #expect(TranscriptLayout.line(records: nil, runStatus: "accepted")?.offersRetry == false)
-        #expect(TranscriptLayout.line(records: nil, runStatus: "cancelled")?.offersRetry == false)
+    @Test func aResultThatComesBackLateQuotesTheOldQuestionAndTheOldPlacePointsToIt() {
+        let messages = [old, mail, Chat.message("a2", .agent, run: "r2"), Chat.message("a1", .agent, run: "r1"), Chat.message("a1b", .agent, run: "r1")]
+        let shown = Chat.shown(messages, [Chat.run("r1", for: "old", .done, inBackground: true), Chat.run("r2", for: "mail", .done)])
+        #expect(shown.entries == ["old", "[old:r1→a1b]", "mail", "a2", "a1", "a1b"])
+        #expect(shown.quotes == ["a1": "old"])
     }
 
-    @Test func onlyTheLatestQuestionWithoutFilesCanBeAskedAgain() {
-        let first = message("q1", 1, .owner, run: "r1")
-        let second = message("q2", 2, .owner, run: "r2")
-        #expect(TranscriptLayout.resendableQuestion(of: "r2", in: [first, second]) == second)
-        #expect(TranscriptLayout.resendableQuestion(of: "r1", in: [first, second]) == nil)
-        var withFile = second
-        withFile.files = [MessageFile(fileId: "f", name: "a.pdf", kind: .pdf, mediaType: "application/pdf", sizeBytes: 1)]
-        #expect(TranscriptLayout.resendableQuestion(of: "r2", in: [first, withFile]) == nil)
+    @Test func anAnswerThatLandsAfterALateResultSaysWhichQuestionItIsFor() {
+        let messages = [old, mail, Chat.message("a1", .agent, run: "r1"), Chat.message("a2", .agent, run: "r2")]
+        let shown = Chat.shown(messages, [Chat.run("r1", for: "old", .done), Chat.run("r2", for: "mail", .done)])
+        #expect(shown.quotes == ["a1": "old"])
     }
 
-    @Test func aStoppedRunWithoutAReplySaysItStopped() {
-        let question = message("q", 1, .owner, run: "r1")
-        let entries = TranscriptLayout.entries(messages: [question], runs: [run("r1", "cancelled")])
-        #expect(entries == [.message(question), .process(runId: "r1")])
-        #expect(TranscriptLayout.line(records: nil, runStatus: "cancelled") == .stopped(steps: [], seconds: 0))
+    @Test func failedAndStoppedJobsKeepTheirLineForeverAndADoneOneThatSaidNothingHasNone() {
+        #expect(Chat.shown([old, mail], [Chat.run("r1", for: "old", Chat.broke), Chat.run("r2", for: "mail", .stopped)]).entries == ["old", "[old:r1]", "mail", "[mail:r2]"])
+        #expect(Chat.shown([old, mail], [Chat.run("r1", for: "old", .done), Chat.run("r2", for: "mail", .done)]).entries == ["old", "mail"])
     }
 
-    @Test func aCompletedRunWithoutAReplyStillShowsNothing() {
-        let question = message("q", 1, .owner, run: "r1")
-        #expect(TranscriptLayout.entries(messages: [question], runs: [run("r1", "completed")]) == [.message(question)])
-        #expect(TranscriptLayout.line(records: nil, runStatus: "completed") == nil)
+    @Test func severalRoundsForOneQuestionShareOneLineAndTheOneWaitingForYouIsNeverHidden() {
+        let first = Chat.run("r1", for: "old", .done)
+        #expect(Chat.shown([old], [first, Chat.run("r1b", for: "old", Chat.step("x"))]).entries == ["old", "[old:r1b]"])
+        #expect(Chat.shown([old], [Chat.run("r1", for: "old", .waiting), Chat.run("r1b", for: "old", Chat.step("x"))]).entries == ["old", "[old:r1]"])
+        #expect(Chat.shown([old], [Chat.run("r1", for: "old", Chat.step("x")), Chat.run("r1b", for: "old", Chat.broke)]).entries == ["old", "[old:r1]"])
+        #expect(Chat.shown([old], [first, Chat.run("r1b", for: "old", Chat.broke)]).entries == ["old", "[old:r1b]"])
     }
 
-    @Test func aFailedRunThatDidReplyShowsItsRowOnceAboveTheReply() {
-        let question = message("q", 1, .owner, run: "r1")
-        let answer = message("a", 2, .agent, run: "r1")
-        let entries = TranscriptLayout.entries(messages: [question, answer], runs: [run("r1", "failed")])
-        #expect(entries == [.message(question), .process(runId: "r1"), .message(answer)])
+    @Test func aRoundWithoutAQuestionHasNoLineInTheChat() {
+        let reminder = Chat.message("tip", .agent, run: "event")
+        #expect(Chat.shown([mail, reminder], [Chat.run("event", for: nil, Chat.step("看邮件"))]) == Shown(entries: ["mail", "tip"], quotes: [:]))
+        #expect(Chat.shown([mail], [ThreadRunSummary(runId: "r2", revision: 1, status: "running")]).entries == ["mail"])
+        #expect(Chat.shown([mail], [Chat.run("r1", for: "gone", Chat.step("x"))]).entries == ["mail"])
     }
 
-    @Test func aRunStillWorkingShowsItIsGettingReadyAtTheBottom() {
-        let question = message("q", 1, .owner, run: "r1")
-        let entries = TranscriptLayout.entries(messages: [question], runs: [run("r1", "accepted")])
-        #expect(entries == [.message(question), .process(runId: "r1")])
-        #expect(TranscriptLayout.line(records: nil, runStatus: "accepted") == .preparing)
-    }
+    @Test("[I-261223-ow8q] in any order, a line only ever follows its own question or that question's own words", arguments: 1...300)
+    func anyOrder(seed: Int) throws {
+        var random = Seeded(state: UInt64(seed))
+        let count = Int.random(in: 1...7, using: &random)
+        var waiting = (0..<count).map { Chat.message("q\($0)", .owner, run: "r\($0)") }
+        var messages: [ThreadMessage] = []
+        var asked: [Int] = []
+        while !waiting.isEmpty || (Bool.random(using: &random) && messages.count < 30) {
+            if !waiting.isEmpty, asked.isEmpty || Bool.random(using: &random) {
+                messages.append(waiting.removeFirst())
+                asked.append(asked.count)
+            } else if let round = asked.randomElement(using: &random) {
+                messages.append(Chat.message("a\(messages.count)", .agent, run: "r\(round)"))
+            }
+        }
+        let lines: [ProcessLine] = [.queued, Chat.step("x"), .waiting, Chat.broke, .stopped, .done]
+        let runs = (0..<count).map { Chat.run("r\($0)", for: "q\($0)", lines.randomElement(using: &random) ?? .done) }
+        let page = TranscriptLayout.page(messages: messages, runs: runs)
 
-    @Test func aMessageTheServerAcceptedShowsThinkingBeforeItsRunArrives() {
-        #expect(TranscriptLayout.awaitsReply(runs: [], acceptedNotShown: true))
-        #expect(TranscriptLayout.awaitsReply(runs: [run("r0", "completed")], acceptedNotShown: true))
-    }
+        #expect(page.entries.compactMap { if case let .message(message) = $0 { message } else { nil } } == messages)
+        var lineOf: [String: Int] = [:]
+        for case let (position, .process(round)) in page.entries.enumerated() {
+            #expect(lineOf.updateValue(position, forKey: round.messageId) == nil)
+            guard case let .message(above) = try #require(position > 0 ? page.entries[position - 1] : nil) else {
+                Issue.record("two lines in a row")
+                return
+            }
+            #expect(above.messageId == round.messageId || above.runId == round.runId)
+            #expect("r" + round.messageId.dropFirst() == round.runId)
+        }
+        for run in runs where run.progress?.line != .done { #expect(lineOf[try #require(run.progress?.forMessageId)] != nil) }
 
-    @Test func thinkingIsNotShownTwiceOnceTheRunIsListed() {
-        #expect(!TranscriptLayout.awaitsReply(runs: [run("r1", "accepted")], acceptedNotShown: true))
-        #expect(!TranscriptLayout.awaitsReply(runs: [run("r1", "waiting_for_owner")], acceptedNotShown: true))
+        var question: String?
+        var previous: ThreadMessage?
+        for message in messages {
+            if message.role == .owner { question = message.messageId }
+            if message.role == .agent {
+                let own = "q" + (message.runId ?? "").dropFirst()
+                let follows = previous?.role == .agent && previous?.runId == message.runId
+                #expect(page.quotes[message.messageId] == (own == question || follows ? nil : own))
+            }
+            previous = message
+        }
     }
+}
 
-    @Test func nothingSentMeansNoThinkingRow() {
-        #expect(!TranscriptLayout.awaitsReply(runs: [], acceptedNotShown: false))
-        #expect(!TranscriptLayout.awaitsReply(runs: [run("r0", "failed")], acceptedNotShown: false))
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var mixed = state
+        mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+        return mixed ^ (mixed >> 31)
     }
 }

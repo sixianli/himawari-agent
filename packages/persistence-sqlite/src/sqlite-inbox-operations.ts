@@ -7,6 +7,7 @@ import type {
   StoredInboxEvent,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
+import { chatAppOfReminder, chatAppOfSubthread } from "./chat-app-origin.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 type Input<TName extends keyof InboxStorePort> = Parameters<InboxStorePort[TName]>[0];
@@ -15,23 +16,33 @@ const MAX_LISTED = 200;
 const MAX_LIMIT = 100000;
 const MAX_BATCH = 1000;
 const SETTLED = ["done"];
+const REMINDER_KIND = "reminder";
 const OUTCOME = /^[a-z][a-z0-9_]{0,31}$/u;
 const URGENCIES: readonly string[] = ["low", "normal", "high"] satisfies readonly MessageUrgency[];
 
 const columns = `id, source_kind AS sourceKind, source_ref AS sourceRef,
   source_version AS sourceVersion, external_content AS externalContent,
-  from_owner AS fromOwner, priority, thread_id AS threadId, summary_ref AS summaryRef,
+  from_owner AS fromOwner, priority, thread_id AS threadId, subthread_id AS subthreadId,
+  summary_ref AS summaryRef,
   status, outcome, reason_code AS reasonCode, run_id AS runId, attempts, failures,
-  not_before AS notBefore, created_at AS createdAt, updated_at AS updatedAt`;
+  not_before AS notBefore, chat_app AS chatApp, created_at AS createdAt, updated_at AS updatedAt`;
 
-type Row = Omit<StoredInboxEvent, "externalContent" | "fromOwner"> & {
+const companyOf = (events: string) => `CASE
+  WHEN ${events}.source_kind = 'review' THEN 'review'
+  WHEN ${events}.thread_id IS NOT NULL OR ${events}.subthread_id IS NULL THEN 'none'
+  ELSE coalesce((SELECT s.started_by FROM subthreads s WHERE s.thread_id = ${events}.subthread_id), 'owner')
+END`;
+
+type Row = Omit<StoredInboxEvent, "externalContent" | "fromOwner" | "chatApp"> & {
+  readonly chatApp: string | null;
   readonly externalContent: number;
   readonly fromOwner: number;
 };
 
-function stored(row: Row): StoredInboxEvent {
+function stored({ chatApp, ...row }: Row): StoredInboxEvent {
   return Object.freeze({
     ...row,
+    ...(chatApp === null ? {} : { chatApp }),
     externalContent: row.externalContent === 1,
     fromOwner: row.fromOwner === 1,
   });
@@ -66,6 +77,8 @@ export class SqliteInboxOperations {
         return this.claimBatch(payload as Input<"claimBatch">);
       case "inbox.finish":
         return this.finish(payload as Input<"finish">);
+      case "inbox.noteRun":
+        return this.noteRun(payload as Input<"noteRun">);
       case "inbox.release":
         return this.release(payload as Input<"release">);
       case "inbox.recoverStalled":
@@ -143,8 +156,8 @@ export class SqliteInboxOperations {
     return value as number;
   }
 
-  private ids(value: unknown): readonly string[] {
-    if (!Array.isArray(value) || value.length < 1 || value.length > MAX_BATCH)
+  private ids(value: unknown, minimum = 1): readonly string[] {
+    if (!Array.isArray(value) || value.length < minimum || value.length > MAX_BATCH)
       this.invalid("Inbox ids are invalid");
     const ids = (value as unknown[]).map((id) => this.text(id, 128, "id"));
     if (new Set(ids).size !== ids.length) this.invalid("Inbox ids repeat");
@@ -193,8 +206,8 @@ export class SqliteInboxOperations {
           `INSERT INTO inbox_events (
              id, owner_id, agent_id, source_kind, source_ref, source_version, external_content,
              from_owner, priority, thread_id, subthread_id, summary_ref, status, outcome,
-             reason_code, run_id, attempts, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, NULL, NULL, 0, ?, ?)`,
+             reason_code, run_id, attempts, chat_app, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, NULL, NULL, 0, ?, ?, ?)`,
         )
         .run(
           id,
@@ -209,6 +222,7 @@ export class SqliteInboxOperations {
           threadId,
           subthreadId,
           summaryRef,
+          this.chatAppOf(input, sourceKind, sourceRef, subthreadId),
           input.now,
           input.now,
         );
@@ -216,6 +230,16 @@ export class SqliteInboxOperations {
       if (!entry) return this.invalid("Inbox event was not stored");
       return { outcome: "queued", entry };
     })();
+  }
+
+  private chatAppOf(
+    scope: { readonly ownerId: string; readonly agentId: string },
+    sourceKind: string,
+    sourceRef: string,
+    subthreadId: string | null,
+  ): string | null {
+    if (subthreadId !== null) return chatAppOfSubthread(this.database, subthreadId);
+    return sourceKind === REMINDER_KIND ? chatAppOfReminder(this.database, scope, sourceRef) : null;
   }
 
   private claimBatch(input: Input<"claimBatch">): readonly StoredInboxEvent[] {
@@ -240,7 +264,8 @@ export class SqliteInboxOperations {
     return this.database.transaction(() => {
       const head = this.database
         .prepare(
-          `SELECT thread_id AS threadId, from_owner AS fromOwner, source_kind AS sourceKind
+          `SELECT thread_id AS threadId, from_owner AS fromOwner, source_kind AS sourceKind,
+             chat_app AS chatApp, run_id AS runId, ${companyOf("queued")} AS company
            FROM inbox_events AS queued
            WHERE queued.owner_id = ? AND queued.agent_id = ? AND queued.status = 'queued'
              AND (queued.not_before IS NULL OR queued.not_before <= ?)
@@ -248,8 +273,13 @@ export class SqliteInboxOperations {
                SELECT 1 FROM inbox_events AS busy
                WHERE busy.owner_id = queued.owner_id AND busy.agent_id = queued.agent_id
                  AND busy.status = 'running' AND busy.thread_id IS queued.thread_id
+                 AND (busy.run_id IS NULL OR queued.from_owner = 1 OR queued.thread_id IS NULL)
+                 AND NOT EXISTS (
+                   SELECT 1 FROM run_set_asides AS aside WHERE aside.run_id = busy.run_id
+                 )
              )${skipped}
-           ORDER BY queued.priority, queued.created_at, queued.rowid LIMIT 1`,
+           ORDER BY queued.run_id IS NULL, queued.priority, queued.created_at, queued.rowid
+           LIMIT 1`,
         )
         .get(
           input.ownerId,
@@ -259,15 +289,26 @@ export class SqliteInboxOperations {
             conversation.threadId,
             conversation.fromOwner ? 1 : 0,
           ]),
-        ) as { threadId: string | null; fromOwner: number; sourceKind: string } | undefined;
+        ) as
+        | {
+            threadId: string | null;
+            fromOwner: number;
+            sourceKind: string;
+            chatApp: string | null;
+            runId: string | null;
+            company: string;
+          }
+        | undefined;
       if (!head) return Object.freeze([]);
       const picked = (
         this.database
           .prepare(
-            `SELECT id FROM inbox_events
+            `SELECT id FROM inbox_events AS picked
              WHERE owner_id = ? AND agent_id = ? AND status = 'queued' AND thread_id IS ?
-               AND from_owner = ? AND (from_owner = 0 OR source_kind = ?)
+               AND from_owner = ? AND (from_owner = 0 OR source_kind = ?) AND chat_app IS ?
+               AND run_id IS ?
                AND (not_before IS NULL OR not_before <= ?)
+               AND ${companyOf("picked")} = ?
              ORDER BY created_at, rowid LIMIT ?`,
           )
           .all(
@@ -276,7 +317,10 @@ export class SqliteInboxOperations {
             head.threadId,
             head.fromOwner,
             head.sourceKind,
+            head.chatApp,
+            head.runId,
             input.now,
+            head.company,
             limit,
           ) as {
           id: string;
@@ -331,16 +375,31 @@ export class SqliteInboxOperations {
     })();
   }
 
+  private noteRun(input: Input<"noteRun">): number {
+    const ids = this.ids(input.ids);
+    const runId = this.text(input.runId, 256, "run");
+    if (!valid(input.now)) this.invalid("Inbox time is invalid");
+    return this.database
+      .prepare(
+        `UPDATE inbox_events SET run_id = ?, updated_at = ?
+         WHERE owner_id = ? AND agent_id = ? AND status = 'running'
+           AND id IN (SELECT value FROM json_each(?))`,
+      )
+      .run(runId, input.now, input.ownerId, input.agentId, JSON.stringify(ids)).changes;
+  }
+
   private release(input: Input<"release">): number {
     const ids = this.ids(input.ids);
     if (typeof input.failed !== "boolean") this.invalid("Inbox failure flag is invalid");
+    if (input.keepRun !== undefined && typeof input.keepRun !== "boolean")
+      this.invalid("Inbox run flag is invalid");
     if (input.retryAt !== null && !valid(input.retryAt))
       this.invalid("Inbox retry time is invalid");
     if (!valid(input.now)) this.invalid("Inbox time is invalid");
     return this.database.transaction(() => {
       const update = this.database.prepare(
         `UPDATE inbox_events SET status = 'queued', failures = failures + ?, not_before = ?,
-           updated_at = ?
+           run_id = CASE ? WHEN 1 THEN run_id END, updated_at = ?
          WHERE owner_id = ? AND agent_id = ? AND id = ? AND status = 'running'`,
       );
       let changed = 0;
@@ -348,6 +407,7 @@ export class SqliteInboxOperations {
         changed += update.run(
           input.failed ? 1 : 0,
           input.retryAt,
+          input.keepRun ? 1 : 0,
           input.now,
           input.ownerId,
           input.agentId,
@@ -386,35 +446,55 @@ export class SqliteInboxOperations {
   }
 
   private releaseRunning(input: Input<"releaseRunning">): number {
-    const sourceKind = this.text(input.sourceKind, 64, "source kind");
+    if (!Array.isArray(input.sourceKinds) || input.sourceKinds.length > MAX_BATCH)
+      this.invalid("Inbox source kinds are invalid");
+    const sourceKinds = input.sourceKinds.map((kind) => this.text(kind, 64, "source kind"));
     if (!valid(input.now)) this.invalid("Inbox time is invalid");
     return this.database
       .prepare(
         `UPDATE inbox_events SET status = 'queued', updated_at = ?
-         WHERE owner_id = ? AND agent_id = ? AND source_kind = ? AND status = 'running'`,
+         WHERE owner_id = ? AND agent_id = ? AND status = 'running'
+           AND (run_id IS NOT NULL OR source_kind IN (SELECT value FROM json_each(?)))`,
       )
-      .run(input.now, input.ownerId, input.agentId, sourceKind).changes;
+      .run(input.now, input.ownerId, input.agentId, JSON.stringify(sourceKinds)).changes;
   }
 
   private recoverStalled(input: Input<"recoverStalled">): number {
     if (!valid(input.stalledBefore) || !valid(input.now)) this.invalid("Inbox time is invalid");
     const maxAttempts = this.limit(input.maxAttempts);
+    const inHand = JSON.stringify(this.ids(input.inHand, 0));
     return this.database.transaction(() => {
       const failed = this.database
         .prepare(
           `UPDATE inbox_events SET status = 'failed', failures = failures + 1,
              reason_code = 'stalled', updated_at = ?
            WHERE owner_id = ? AND agent_id = ? AND status = 'running' AND updated_at <= ?
+             AND id NOT IN (SELECT value FROM json_each(?))
              AND failures + 1 >= ?`,
         )
-        .run(input.now, input.ownerId, input.agentId, input.stalledBefore, maxAttempts).changes;
+        .run(
+          input.now,
+          input.ownerId,
+          input.agentId,
+          input.stalledBefore,
+          inHand,
+          maxAttempts,
+        ).changes;
       const retried = this.database
         .prepare(
           `UPDATE inbox_events SET status = 'queued', failures = failures + 1, updated_at = ?
            WHERE owner_id = ? AND agent_id = ? AND status = 'running' AND updated_at <= ?
+             AND id NOT IN (SELECT value FROM json_each(?))
              AND failures + 1 < ?`,
         )
-        .run(input.now, input.ownerId, input.agentId, input.stalledBefore, maxAttempts).changes;
+        .run(
+          input.now,
+          input.ownerId,
+          input.agentId,
+          input.stalledBefore,
+          inHand,
+          maxAttempts,
+        ).changes;
       return failed + retried;
     })();
   }

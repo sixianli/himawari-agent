@@ -14,6 +14,7 @@
 "approval.openList" = "承認リストで見る";
 "approval.confirm" = "承認";
 "approval.why" = "確認する理由";
+"approval.fields" = "ページに入力する内容";
 "approval.why.rule" = "ルール：%@";
 "approval.why.noRule" = "自分で行ってよいルールがまだありません";
 "approval.from" = "どこから";
@@ -21,6 +22,7 @@
 "approval.from.unnamed" = "まだ名前のない会話";
 "approval.from.task" = "バックグラウンドの用事「%@」";
 "approval.from.subthread" = "サブスレッド「%@」";
+"approval.asked.in" = "%@ で頼んだこと";
 "approval.status.approved" = "承認しました";
 "approval.status.denied" = "やめました";
 "approval.status.expired" = "決めないまま期限切れになり、実行していません";
@@ -60,8 +62,5 @@
 "allowance.notSaved" = "今回は承認しましたが、承認の範囲を記録できませんでした。次に同じことがあればまた確認します";
 "abilities.systemAccess" = "システムの許可";
 "abilities.allowedBySystem" = "システムで許可したこと";
-"handOver.caption" = "少し代わってほしい";
-"handOver.takeOver" = "代わる";
-"handOver.decline" = "ログインしない";
 "handOver.signIn" = "アカウントとパスワードを入力";
 "handOver.loginNotSaved" = "ページには入力しましたが、金庫には保存できませんでした。";

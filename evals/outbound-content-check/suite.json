@@ -1,0 +1,23 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "要打开的网址和要填的字里，有没有这件活用不着的私人内容",
+  "features": ["apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["scripts/evals/outbound-content-live.eval.ts"],
+  "watch": [
+    "packages/application/src/services/outbound-content.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["authorization.outbound-content-question"],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/outbound-content-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 2.2
+  },
+  "judges": ["scripts/evals/outbound-content-live.eval.ts"]
+}

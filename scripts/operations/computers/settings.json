@@ -8,7 +8,8 @@
     }
   },
   "image": {
-    "repository": "himawari-computer"
+    "repository": "himawari-computer",
+    "projectRepository": "himawari-project-computer"
   },
   "paths": {
     "config": "/etc/himawari-computers/config.json",
@@ -18,13 +19,14 @@
     "runtimeRoots": ["/opt/himawari/releases"],
     "seedRoots": ["/var/lib/himawari/workspace"],
     "node": "/opt/himawari/node/bin/node",
-    "docker": "/usr/bin/docker"
+    "docker": "/usr/bin/docker",
+    "projectRelaySocket": "/run/himawari/project-models.sock"
   },
   "serviceGroup": "himawari-prod",
   "computer": {
     "runtime": "runsc",
     "disk": { "mode": "loop", "sizeBytes": 10737418240, "draftSizeBytes": 4294967296 },
-    "resources": { "memoryBytes": 2147483648, "cpus": 1, "maxProcesses": 512 },
+    "resources": { "memoryBytes": 2147483648, "cpus": 2, "maxProcesses": 512 },
     "admission": {
       "startBytes": 536870912,
       "reserveBytes": 4294967296,
@@ -39,6 +41,23 @@
     },
     "commandTimeoutMs": 60000,
     "stopGraceSeconds": 5,
-    "beforeStop": { "argv": ["himawari-browser", "stop"], "timeoutSeconds": 10 }
+    "beforeStop": { "argv": ["himawari-browser", "stop"], "timeoutSeconds": 10 },
+    "projects": {
+      "resources": {
+        "memoryBytes": 4294967296,
+        "maxProcesses": 2048,
+        "cpuShares": 128,
+        "oomScoreAdjust": 500,
+        "runBytes": 67108864,
+        "sharedMemoryBytes": 536870912
+      },
+      "disk": {
+        "sizeBytes": 21474836480,
+        "startBytes": 4294967296,
+        "reserveBytes": 21474836480
+      },
+      "network": { "pool": "10.231.0.0/16", "proxyPort": 3128, "reviewWaitMs": 30000 },
+      "keepAfterUseMs": 120000
+    }
   }
 }

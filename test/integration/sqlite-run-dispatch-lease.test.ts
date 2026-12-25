@@ -26,12 +26,14 @@ import {
   readSchemaIdentity,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
   RunDispatchScope,
   RunExecutionLeaseId,
 } from "../../packages/application/src/ports/run-dispatch.js";
 import { SqliteRunDispatchOperations } from "../../packages/persistence-sqlite/src/sqlite-run-dispatch-operations.js";
+import { setRunAside } from "../../packages/persistence-sqlite/src/sqlite-run-set-aside.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-run-dispatch");
@@ -113,8 +115,12 @@ async function fixture(
   const root = await mkdtemp(path.join(tmpdir(), "himawari-run-dispatch-"));
   roots.push(root);
   const databasePath = path.join(root, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, (await loadBundledMigrations()).slice(0, options.migrationLimit));
+  const database =
+    options.migrationLimit === undefined
+      ? await openMigratedDatabase(databasePath)
+      : openQualifiedDatabase(databasePath);
+  if (options.migrationLimit !== undefined)
+    applyMigrations(database, (await loadBundledMigrations()).slice(0, options.migrationLimit));
   await applyDispatchMigration(database);
 
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
@@ -582,7 +588,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: first.revision,
             executionLeaseId: first.executionLeaseId,
-            at: "2026-09-04T00:10:01.000Z",
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
       } finally {
@@ -618,7 +623,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: claimed.revision,
             executionLeaseId: claimed.executionLeaseId,
-            at: LATER,
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
       } finally {
@@ -645,7 +649,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               runId: resource.runId,
               expectedLeaseRevision: claimed.revision,
               executionLeaseId: claimed.executionLeaseId,
-              at: NOW,
             });
             database
               .prepare(
@@ -722,7 +725,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               runId: resource.runId,
               expectedLeaseRevision: claimed.revision,
               executionLeaseId: claimed.executionLeaseId,
-              at: "2026-09-04T00:00:01.500Z",
             });
             database
               .prepare("UPDATE runs SET updated_at = ? WHERE id = ?")
@@ -821,7 +823,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: first.revision,
             executionLeaseId: first.executionLeaseId,
-            at: NOW,
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
       } finally {
@@ -875,7 +876,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: claimed.revision,
             executionLeaseId: claimed.executionLeaseId,
-            at: "2026-09-04T00:02:00.000Z",
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
         await expect(
@@ -948,7 +948,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: claimed.revision,
             executionLeaseId: claimed.executionLeaseId,
-            at: "2026-09-04T00:02:00.000Z",
           }),
         ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
         await expect(
@@ -973,7 +972,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       }
     });
 
-    it("uses turn order for same-Thread execution without treating approval as a blocker", async () => {
+    it("[ADR-0395] keeps turn order in a Thread until the earlier Run is set aside, whatever its status", async () => {
       const resource = await fixture();
       const database = openQualifiedDatabase(resource.databasePath);
       try {
@@ -1012,11 +1011,51 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           status: "accepted",
         });
         const runDispatch = dispatch(approvalDatabase, scope("consumer-approval"));
+        await expect(runDispatch.listClaimable({ now: NOW, limit: 10 })).resolves.toEqual([]);
+        expect(
+          setRunAside(approvalDatabase, {
+            ownerId: OWNER_ID,
+            agentId: AGENT_ID,
+            runId: approvalResource.runId,
+            reason: "waited_for_owner",
+            now: NOW,
+          }),
+        ).toBe(true);
         await expect(runDispatch.listClaimable({ now: NOW, limit: 10 })).resolves.toEqual([
           expect.objectContaining({ runId: "run-dispatch-later" }),
         ]);
       } finally {
         approvalDatabase.close();
+      }
+    });
+
+    it("[ADR-0366] [ADR-0395] lists the owner's questions and project line Runs apart from background Runs, so neither uses the other's room", async () => {
+      const resource = await fixture();
+      const database = openQualifiedDatabase(resource.databasePath);
+      try {
+        const runDispatch = dispatch(database, scope("consumer-project-lines"));
+        const claimable = async (ownRoom: boolean) =>
+          (await runDispatch.listClaimable({ now: NOW, limit: 10, needsRoom: !ownRoom })).map(
+            ({ runId }) => runId,
+          );
+        expect(await claimable(true)).toEqual([resource.runId]);
+        database.prepare("UPDATE triggers SET source_type = 'external_event'").run();
+        expect(await claimable(false)).toEqual([resource.runId]);
+        expect(await claimable(true)).toEqual([]);
+        database
+          .prepare(
+            "INSERT INTO projects (id, owner_id, agent_id, name, created_at) VALUES ('project-dispatch', ?, ?, '记账网页', ?)",
+          )
+          .run(OWNER_ID, AGENT_ID, NOW);
+        database
+          .prepare(
+            "INSERT INTO project_lines (thread_id, project_id, owner_id, agent_id, created_at) VALUES (?, 'project-dispatch', ?, ?, ?)",
+          )
+          .run(THREAD_ID, OWNER_ID, AGENT_ID, NOW);
+        expect(await claimable(false)).toEqual([]);
+        expect(await claimable(true)).toEqual([resource.runId]);
+      } finally {
+        database.close();
       }
     });
 
@@ -1521,7 +1560,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: lease.revision,
             executionLeaseId: lease.executionLeaseId,
-            at: NOW,
           }),
         ).rejects.toBeInstanceOf(ApplicationPortError);
         expect(
@@ -1599,7 +1637,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         await expect(
           recovery.quarantine({ ...input, expectedLeaseRevision: 1 }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
-        db.prepare("UPDATE authority_leases SET expires_at = ?").run(NOW);
+        db.prepare("UPDATE deployments SET fencing_token = fencing_token + 1").run();
         await expect(recovery.quarantine(input)).rejects.toMatchObject({
           code: "PORT_NOT_AUTHORITATIVE",
         });
@@ -1645,7 +1683,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: lease.revision,
             executionLeaseId: lease.executionLeaseId,
-            at: NOW,
           }),
         ).resolves.toBeDefined();
       } finally {

@@ -12,22 +12,21 @@ struct StepRow: View {
         HStack(spacing: DesignTokens.Size.rowGap) {
             Icon(StepLook.icon(step), size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
-            Text(step.title)
+            Text(step.said.placeOnOneLine)
                 .hmType(DesignTokens.TypeScale.body)
                 .foregroundStyle(Color.hmText)
-                .lineLimit(2)
+                .lineLimit(step.isOnOwnerMac ? 3 : 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let sequence = step.imageSequence, let picture {
-                StepPicture(sequence: sequence, load: picture, title: step.title, thumbnail: true)
+                StepPicture(sequence: sequence, load: picture, title: step.said, thumbnail: true)
             }
             Text(StepLook.took(step))
                 .hmType(DesignTokens.TypeScale.caption)
                 .foregroundStyle(Color.hmMuted)
                 .monospacedDigit()
         }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(step.title))
+        .accessibilityLabel(Text(step.said))
         .accessibilityValue(Text(L.format("tasks.step.took", StepLook.took(step))))
     }
 }
@@ -37,12 +36,12 @@ struct StepPage: View {
     var picture: StepPictureLoader?
 
     var body: some View {
-        List {
+        GroupedPage(step.said) {
             Section {
                 HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Size.rowGap) {
                     Icon(StepLook.icon(step), size: DesignTokens.IconSize.listRow)
                         .foregroundStyle(Color.hmText)
-                    Text(step.title)
+                    Text(step.said)
                         .hmType(DesignTokens.TypeScale.body)
                         .foregroundStyle(Color.hmText)
                         .textSelection(.enabled)
@@ -53,7 +52,7 @@ struct StepPage: View {
             }
             if let sequence = step.imageSequence, let picture {
                 Section {
-                    StepPicture(sequence: sequence, load: picture, title: step.title, thumbnail: false)
+                    StepPicture(sequence: sequence, load: picture, title: step.said, thumbnail: false)
                 } header: {
                     title("tasks.step.picture")
                 }
@@ -81,13 +80,6 @@ struct StepPage: View {
                 }
             }
         }
-        .backgroundListStyle()
-        .scrollContentBackground(.hidden)
-        .background(Color.hmBackground)
-        .navigationTitle(step.title)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 
     private func title(_ key: String) -> some View {
@@ -174,7 +166,7 @@ struct StepPicture: View {
     }
 }
 
-private struct FoldedText: View {
+struct FoldedText: View {
     let text: String
     let lines: Int
     @State private var open = false

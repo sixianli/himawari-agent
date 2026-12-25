@@ -1,11 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { BrowserThreadFiles } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  DataExportJobs,
-  deviceExportArchive,
-} from "../../apps/agent-service/src/production-data-export.ts";
+import { DataExportJobs } from "../../apps/agent-service/src/data-pack/data-export-jobs.ts";
+import { deviceExportArchive } from "../../apps/agent-service/src/production-data-export.ts";
 import {
   agentId,
   type Harness,
@@ -19,26 +19,37 @@ import {
   signedRequest,
 } from "../fixtures/device-api-harness.ts";
 
-afterEach(removeDeviceHarnessDirectories);
+const directories: string[] = [];
+afterEach(async () => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+  await removeDeviceHarnessDirectories();
+});
 
 const NOW = "2026-11-12T00:00:00.000Z";
 const ARCHIVE = Buffer.from("PK-fake-zip-bytes");
 
 async function readyJobs() {
+  const directory = mkdtempSync(path.join(tmpdir(), "himawari-device-download-"));
+  directories.push(directory);
   const jobs = new DataExportJobs({
-    ownerId,
-    agentId,
-    databasePath: "unused",
-    protector: {} as never,
+    directory,
     now: () => NOW,
-    build: async () => ({
-      archive: ARCHIVE,
-      fileName: "himawari-export-2026-11-12.zip",
-      sha256: "0".repeat(64),
-      memories: 3,
-      rules: 1,
-      withheld: 0,
-    }),
+    build: async ({ target, startedAt }) => {
+      writeFileSync(target, ARCHIVE);
+      return {
+        sizeBytes: ARCHIVE.byteLength,
+        sha256: "0".repeat(64),
+        exportedAt: startedAt,
+        chatMessages: 0,
+        files: 0,
+        actions: 0,
+        memories: 3,
+        rules: 1,
+        withheld: 0,
+        leftOut: 0,
+      };
+    },
   });
   const started = jobs.start("device-download-export-key");
   for (let attempt = 0; attempt < 50 && jobs.view(started.exportId).state !== "ready"; attempt += 1)
@@ -134,6 +145,75 @@ async function seedFile(h: Harness, client: PairedClient, content: string, slash
   return registered.artifact.id;
 }
 
+const SENT_ORIGINAL_REF = `payload:chat-file:${"c".repeat(64)}`;
+
+async function seedSentOriginal(h: Harness, content: string) {
+  await h.repository.payloadStore(ownerId, agentId).put(
+    await h.protector.protect({
+      ownerId,
+      agentId,
+      ref: SENT_ORIGINAL_REF,
+      dataClassification: "private",
+      contentType: "text/markdown",
+      plaintext: new TextEncoder().encode(content),
+      createdAt: NOW,
+    }),
+  );
+}
+
+describe("[ADR-0358] the original of a file you sent can be opened again from the chat", () => {
+  it("serves the kept original of a sent file to the owner's signed device", async () => {
+    const { h, client } = await withDownloads();
+    await seedSentOriginal(h, "# 项目规则\n先读 AGENTS.md");
+    const sent = await get(
+      h,
+      client,
+      `/api/device/v1/files/sent/${encodeURIComponent(SENT_ORIGINAL_REF)}`,
+    );
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(sent.headers["content-type"]).toContain("text/markdown");
+    expect(sent.headers["cache-control"]).toBe("no-store");
+    expect(sent.body).toBe("# 项目规则\n先读 AGENTS.md");
+    await h.repository.close();
+  });
+
+  it("refuses refs that are not a sent file's original, unknown originals, extra queries and unsigned requests", async () => {
+    const { h, client } = await withDownloads();
+    await seedSentOriginal(h, "secret plan");
+    const notOriginal = await seedFile(h, client, "会面定在 14:00");
+    expect(
+      (await get(h, client, `/api/device/v1/files/sent/${encodeURIComponent(notOriginal)}`))
+        .statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await get(
+          h,
+          client,
+          `/api/device/v1/files/sent/${encodeURIComponent(`payload:chat-file:${"d".repeat(64)}`)}`,
+        )
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await get(
+          h,
+          client,
+          `/api/device/v1/files/sent/${encodeURIComponent(SENT_ORIGINAL_REF)}?download=1`,
+        )
+      ).statusCode,
+    ).toBe(400);
+    const unsigned = await h.app.inject({
+      method: "GET",
+      url: `/api/device/v1/files/sent/${encodeURIComponent(SENT_ORIGINAL_REF)}`,
+      headers: { host: new URL(h.origin).host },
+    });
+    expect(unsigned.statusCode).toBeGreaterThanOrEqual(400);
+    expect(unsigned.body).not.toContain("secret plan");
+    await h.repository.close();
+  });
+});
+
 describe("[iOS-11] device-signed downloads of an export archive and a stored file", () => {
   it("serves a ready export archive and a stored file to a signed, confirmed device", async () => {
     const { h, client, exportId } = await withDownloads();
@@ -147,6 +227,21 @@ describe("[iOS-11] device-signed downloads of an export archive and a stored fil
     expect(archive.headers["content-disposition"]).toContain("himawari-export-2026-11-12.zip");
     expect(archive.headers["cache-control"]).toBe("no-store");
     expect(archive.rawPayload).toEqual(ARCHIVE);
+
+    const pieces: Buffer[] = [];
+    for (let offset = 0; offset < ARCHIVE.byteLength; offset += 6) {
+      const piece = await get(
+        h,
+        client,
+        `/api/device/v1/data-export/archive?exportId=${encodeURIComponent(exportId)}&offset=${offset}&length=6`,
+      );
+      expect(piece.statusCode, piece.body).toBe(200);
+      expect(piece.headers["content-length"]).toBe(String(piece.rawPayload.byteLength));
+      expect(piece.rawPayload.byteLength).toBeLessThanOrEqual(6);
+      pieces.push(piece.rawPayload);
+    }
+    expect(pieces).toHaveLength(3);
+    expect(Buffer.concat(pieces)).toEqual(ARCHIVE);
 
     const fileId = await seedFile(h, client, "会面定在 14:00", "a/b");
     const file = await get(h, client, `/api/device/v1/files/content/${fileId}`);
@@ -196,6 +291,16 @@ describe("[iOS-11] device-signed downloads of an export archive and a stored fil
     expect((await get(h, client, "/api/device/v1/data-export/archive")).statusCode).toBe(400);
     expect((await get(h, client, `${archivePath}&download=1`)).statusCode).toBe(400);
     expect((await get(h, client, `${archivePath}&exportId=${exportId}`)).statusCode).toBe(400);
+    for (const range of [
+      `offset=${ARCHIVE.byteLength}`,
+      "offset=-1",
+      "offset=1.5",
+      "offset=",
+      "length=0",
+      "offset=0&offset=1",
+      "offset=99999999999999999999",
+    ])
+      expect((await get(h, client, `${archivePath}&${range}`)).statusCode, range).toBe(400);
 
     expect(
       (await get(h, client, "/api/device/v1/files/content/file-does-not-exist")).statusCode,
@@ -220,8 +325,8 @@ describe("[iOS-11] device-signed downloads of an export archive and a stored fil
     const asOtherOwner = deviceExportArchive({ ownerId: "someone-else" as never, jobs });
     expect(asOtherOwner({ authentication: { ownerId }, exportId })).toBeUndefined();
     expect(
-      deviceExportArchive({ ownerId, jobs })({ authentication: { ownerId }, exportId })?.bytes,
-    ).toEqual(ARCHIVE);
+      deviceExportArchive({ ownerId, jobs })({ authentication: { ownerId }, exportId }),
+    ).toMatchObject({ sizeBytes: ARCHIVE.byteLength, mediaType: "application/zip" });
 
     const bare = await harness();
     const client = await pairAndConfirm(bare);

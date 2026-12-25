@@ -131,6 +131,45 @@ describe("local ONNX embedding runtime", () => {
     expect(response.status).toBe(503);
   });
 
+  it("[I-261213-lj31] warming up loads the model and runs it once, so the first real request finds it ready", async () => {
+    let runs = 0;
+    const runtime = runtimeFor(await installFixture(), {
+      load: async () => ({
+        tokenize: (text) => [...text].map((character) => character.codePointAt(0) ?? 0),
+        run: async () => {
+          runs += 1;
+          return new Float32Array(1024).fill(1);
+        },
+        close: async () => {},
+      }),
+    });
+    await runtime.warmUp();
+    expect(runtime.state).toBe("ready");
+    expect(runs).toBe(1);
+    expect(runtime.pending).toBe(0);
+    await runtime.start();
+    expect(runs).toBe(1);
+    await runtime.close();
+  });
+
+  it("[I-261213-lj31] REVERSE: warming up fails with the reason when the model cannot load or cannot compute", async () => {
+    const corrupt = runtimeFor(await installFixture({ corrupt: true }));
+    await expect(corrupt.warmUp()).rejects.toMatchObject({
+      message: "EMBEDDING_ARTIFACT_DIGEST_MISMATCH",
+    });
+    const broken = runtimeFor(await installFixture(), {
+      load: async () => ({
+        tokenize: (text) => [...text].map((character) => character.codePointAt(0) ?? 0),
+        run: async () => {
+          throw new Error("MODEL_RUN_FAILED");
+        },
+        close: async () => {},
+      }),
+    });
+    await expect(broken.warmUp()).rejects.toThrow("MODEL_RUN_FAILED");
+    await broken.close();
+  });
+
   it("[P3-1] REVERSE: refuses a manifest whose digest is not the configured one, or that names another model", async () => {
     const installed = await installFixture();
     const wrongDigest = runtimeFor({ ...installed, artifactSha256: "b".repeat(64) });
@@ -235,6 +274,46 @@ describe("local ONNX embedding runtime", () => {
     expect((await next).status).toBe(200);
     expect(performance.now() - started).toBeLessThan(5000);
     expect(runtime.state).toBe("ready");
+    await runtime.close();
+  });
+
+  it("[ADR-0389] a short embedding whose caller gave up finishes, so the model is not reloaded and the next query uses it", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let running: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      running = resolve;
+    });
+    let interrupts = 0;
+    const runtime = runtimeFor(await installFixture(), {
+      load: async () => ({
+        tokenize: (text) => [...text].map((character) => character.codePointAt(0) ?? 0),
+        run: async (ids) => {
+          if (String.fromCodePoint(...ids) === "part") {
+            running();
+            await gate;
+          }
+          return new Float32Array(1024).fill(1);
+        },
+        interrupt: async () => {
+          interrupts += 1;
+        },
+        close: async () => {},
+      }),
+    });
+    await runtime.start();
+    const url = "http://local-onnx.invalid/v1/embeddings";
+    const controller = new AbortController();
+    const abandoned = runtime.fetch(url, { ...request("part"), signal: controller.signal });
+    await started;
+    controller.abort(new Error("caller gave up"));
+    await expect(abandoned).rejects.toThrow("caller gave up");
+    const next = runtime.fetch(url, request("next"));
+    release();
+    expect((await next).status).toBe(200);
+    expect(interrupts).toBe(0);
     await runtime.close();
   });
 

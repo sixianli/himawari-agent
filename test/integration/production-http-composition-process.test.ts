@@ -1,8 +1,7 @@
-import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { request as requestHttp, type ServerResponse } from "node:http";
-import { createServer as createHttpsServer } from "node:https";
+import { createServer, request as requestHttp, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,11 +11,8 @@ import {
   findClientCapability,
   requiredClientTier,
 } from "@himawari-agent/gateway-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   generateSetupCode,
   initializeStateRoot,
@@ -24,17 +20,33 @@ import {
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
+  BACKGROUND_OUTCOME_INTERRUPTED,
   CHAT_MEMORY_SNAPSHOT_MARKER,
   CONVERSATION_RECALL_HEADER,
 } from "@himawari-agent/prompt-catalog";
+import type {
+  UserComputerCommandRef,
+  UserComputerExecInput,
+  UserComputerExecResult,
+} from "@himawari-agent/runtime-sandbox/computers";
 import {
   buildDeviceTestRequest,
   generateDeviceTestKeyPair,
   SoftwarePasskey,
 } from "@himawari-agent/testing";
+import { settleGenerated } from "@himawari-agent/testing/generated-files";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
+import {
+  installLocalEmbeddingModel,
+  LOCAL_EMBEDDING_DIMENSIONS,
+  LOCAL_EMBEDDING_MODEL,
+  localEmbeddingDescriptor,
+} from "../../apps/agent-service/test/local-embedding.fixture.ts";
+import { serveUserComputers } from "../../packages/runtime-sandbox/src/user-computer/protocol.ts";
+import { computerCommandUnknown } from "../../packages/runtime-sandbox/src/user-computer/types.ts";
 import { isAgentRequest } from "../fixtures/agent-request.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 import { readRequestBody } from "../fixtures/request-body.ts";
@@ -68,13 +80,15 @@ let stateRoot = "";
 let databasePath = "";
 let secretDirectory = "";
 let configurationPath = "";
-let caCertificatePath = "";
 let providerPort = 0;
-let provider: ReturnType<typeof createHttpsServer> | undefined;
+let provider: ReturnType<typeof createServer> | undefined;
 let providerAvailable = true;
-let dropEmbeddingConnections = false;
-let embeddingCostAvailable = true;
-let rejectEmbeddingsOverBudget = false;
+type EmbeddingFailure =
+  | "a failed computation"
+  | "a vector of the wrong length"
+  | "a stuck computation";
+let embeddingFailure: EmbeddingFailure | undefined;
+let releaseStuckEmbeddings: (() => void)[] = [];
 let embedByCharacters = false;
 let mainDiagnostics = "";
 const providerRequests: Array<{
@@ -84,9 +98,13 @@ const providerRequests: Array<{
   body?: Readonly<Record<string, unknown>>;
   raw?: string;
 }> = [];
-type ChatReply = { readonly text: string } | { readonly tool: string; readonly input: object };
+type ChatReply = (
+  | { readonly text: string }
+  | { readonly tool: string; readonly input: object; readonly text?: string }
+) & { readonly sentenceMs?: number };
 let chatReply: ((input: Readonly<Record<string, unknown>>) => ChatReply) | undefined;
 let chatGate: Promise<void> | undefined;
+let sentencesSent = 0;
 const answerFailedRead = (response: ServerResponse) => () => {
   if (response.destroyed || response.writableEnded) return;
   if (!response.headersSent) response.writeHead(500);
@@ -95,7 +113,7 @@ const answerFailedRead = (response: ServerResponse) => () => {
 
 function characterVector(input: unknown, dimensions: number): number[] {
   const text =
-    (Array.isArray(input) ? String(input[0]) : String(input)).split("Query:").at(-1) ?? "";
+    (Array.isArray(input) ? String(input[0]) : String(input)).split("Query: ").at(-1) ?? "";
   const vector = Array<number>(dimensions).fill(0);
   for (const character of text) {
     const slot = createHash("sha256").update(character).digest().readUInt32BE(0) % dimensions;
@@ -111,83 +129,17 @@ type HttpResult = {
   readonly raw: string;
 };
 
-function runOpenSsl(arguments_: readonly string[]): void {
-  const result = spawnSync("openssl", arguments_, { encoding: "utf8" });
-  if (result.status !== 0) {
-    throw new Error(`openssl failed: ${result.stderr || result.stdout}`);
-  }
+function recoverEmbeddings() {
+  embeddingFailure = undefined;
+  for (const release of releaseStuckEmbeddings) release();
+  releaseStuckEmbeddings = [];
 }
 
-async function createLocalCertificate(root: string): Promise<{
-  readonly certificatePath: string;
-  readonly keyPath: string;
-  readonly caCertificatePath: string;
-}> {
-  const caKeyPath = path.join(root, "ca-key.pem");
-  const caPath = path.join(root, "ca.pem");
-  const leafKeyPath = path.join(root, "provider-key.pem");
-  const leafCsrPath = path.join(root, "provider.csr");
-  const leafPath = path.join(root, "provider.pem");
-  const extensionsPath = path.join(root, "provider.ext");
-  runOpenSsl([
-    "req",
-    "-x509",
-    "-newkey",
-    "rsa:2048",
-    "-nodes",
-    "-keyout",
-    caKeyPath,
-    "-out",
-    caPath,
-    "-days",
-    "1",
-    "-subj",
-    "/CN=Himawari production process test CA",
-    "-addext",
-    "basicConstraints=critical,CA:TRUE",
-    "-addext",
-    "keyUsage=critical,keyCertSign,cRLSign",
-  ]);
-  runOpenSsl([
-    "req",
-    "-newkey",
-    "rsa:2048",
-    "-nodes",
-    "-keyout",
-    leafKeyPath,
-    "-out",
-    leafCsrPath,
-    "-subj",
-    "/CN=127.0.0.1",
-  ]);
-  await writeFile(extensionsPath, "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n");
-  runOpenSsl([
-    "x509",
-    "-req",
-    "-in",
-    leafCsrPath,
-    "-CA",
-    caPath,
-    "-CAkey",
-    caKeyPath,
-    "-CAcreateserial",
-    "-out",
-    leafPath,
-    "-days",
-    "1",
-    "-sha256",
-    "-extfile",
-    extensionsPath,
-  ]);
-  await chmod(caKeyPath, 0o600);
-  await chmod(leafKeyPath, 0o600);
-  return { certificatePath: leafPath, keyPath: leafKeyPath, caCertificatePath: caPath };
-}
+const isEmbeddingCall = ({ path: route }: { readonly path: string }) => route === "/v1/embeddings";
+const isChatCall = ({ path: route }: { readonly path: string }) => route === "/v1/chat/completions";
 
-async function listenProvider(certificatePath: string, keyPath: string): Promise<void> {
-  const certificate = await readFile(certificatePath);
-  const key = await readFile(keyPath);
-  provider = createHttpsServer({ cert: certificate, key }, (request, response) => {
+async function listenProvider(): Promise<void> {
+  provider = createServer((request, response) => {
     const requestPath = request.url ?? "/";
     const capturedRequest = {
       path: requestPath,
@@ -201,26 +153,19 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
       return;
     }
     if (requestPath === "/v1/embeddings") {
-      if (dropEmbeddingConnections) {
-        request.socket.destroy();
-        return;
-      }
-      if (rejectEmbeddingsOverBudget) {
-        response.writeHead(402, { "content-type": "application/json" });
-        response.end(
-          JSON.stringify({
-            error: {
-              message: "User budget exceeded. Current spend: $3.16, limit: $3.00.",
-              type: "quota_for_entity_exceeded",
-            },
-          }),
-        );
+      if (embeddingFailure === "a failed computation") {
+        response.writeHead(500);
+        response.end();
         return;
       }
       void readRequestBody(request)
-        .then((body) => {
+        .then(async (body) => {
           const input = JSON.parse(body);
           capturedRequest.body = input;
+          if (embeddingFailure === "a stuck computation")
+            await new Promise<void>((resolve) => releaseStuckEmbeddings.push(resolve));
+          const dimensions =
+            embeddingFailure === "a vector of the wrong length" ? 8 : input.dimensions;
           response.writeHead(200, { "content-type": "application/json" });
           response.end(
             JSON.stringify({
@@ -231,22 +176,10 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
                   object: "embedding",
                   index: 0,
                   embedding: embedByCharacters
-                    ? characterVector(input.input, input.dimensions)
-                    : Array(input.dimensions).fill(0.1),
+                    ? characterVector(input.input, dimensions)
+                    : Array(dimensions).fill(0.1),
                 },
               ],
-              usage: { prompt_tokens: 8, total_tokens: 8 },
-              ...(embeddingCostAvailable
-                ? {
-                    providerMetadata: {
-                      gateway: {
-                        generationId: `embedding-${providerRequests.length}`,
-                        routing: { finalProvider: "deepinfra" },
-                        cost: "0.000033",
-                      },
-                    },
-                  }
-                : {}),
             }),
           );
         })
@@ -262,37 +195,35 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
           if (isAgentRequest({ path: requestPath, body: input })) await chatGate;
           const reply = chatReply?.(input) ?? { text: "安装后的持久回答" };
           response.writeHead(200, { "content-type": "text/event-stream" });
-          response.write(
-            `data: ${JSON.stringify({
-              id: "completion-installed",
-              object: "chat.completion.chunk",
-              created: Math.floor(Date.now() / 1000),
-              model: input.model,
-              choices: [
+          const send = (delta: object) =>
+            response.write(
+              `data: ${JSON.stringify({
+                id: "completion-installed",
+                object: "chat.completion.chunk",
+                created: Math.floor(Date.now() / 1000),
+                model: input.model,
+                choices: [{ index: 0, delta, finish_reason: null }],
+              })}\n\n`,
+            );
+          if (reply.sentenceMs !== undefined)
+            for (const sentence of reply.text?.split(/(?<=。)/u) ?? []) {
+              send({ role: "assistant", content: sentence });
+              sentencesSent += 1;
+              await new Promise((resolve) => setTimeout(resolve, reply.sentenceMs));
+            }
+          else if (reply.text !== undefined) send({ role: "assistant", content: reply.text });
+          if ("tool" in reply)
+            send({
+              role: "assistant",
+              tool_calls: [
                 {
                   index: 0,
-                  delta:
-                    "tool" in reply
-                      ? {
-                          role: "assistant",
-                          tool_calls: [
-                            {
-                              index: 0,
-                              id: `call-${providerRequests.length}`,
-                              type: "function",
-                              function: {
-                                name: reply.tool,
-                                arguments: JSON.stringify(reply.input),
-                              },
-                            },
-                          ],
-                        }
-                      : { role: "assistant", content: reply.text },
-                  finish_reason: null,
+                  id: `call-${providerRequests.length}`,
+                  type: "function",
+                  function: { name: reply.tool, arguments: JSON.stringify(reply.input) },
                 },
               ],
-            })}\n\n`,
-          );
+            });
           response.write(
             `data: ${JSON.stringify({
               id: "completion-installed",
@@ -301,15 +232,7 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
               choices: [
                 {
                   index: 0,
-                  delta: {
-                    provider_metadata: {
-                      gateway: {
-                        generationId: `generation-${providerRequests.length}`,
-                        routing: { finalProvider: "morph" },
-                        cost: "0.000077",
-                      },
-                    },
-                  },
+                  delta: {},
                   finish_reason: "tool" in reply ? "tool_calls" : "stop",
                 },
               ],
@@ -317,13 +240,22 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
                 prompt_tokens: 10,
                 completion_tokens: 5,
                 total_tokens: 15,
-                cost: "0.000077",
               },
             })}\n\n`,
           );
           response.end("data: [DONE]\n\n");
         })
         .catch(answerFailedRead(response));
+      return;
+    }
+    if (requestPath === "/v1/models") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          object: "list",
+          data: [{ id: "deepseek-v4.1-flash", object: "model", context_window: 32768 }],
+        }),
+      );
       return;
     }
     response.writeHead(404);
@@ -577,7 +509,7 @@ async function waitForChildReady(
   });
 }
 
-async function startChild(caPath: string): Promise<{
+async function startChild(): Promise<{
   readonly child: ChildProcessWithoutNullStreams;
   readonly address: string;
 }> {
@@ -594,7 +526,6 @@ async function startChild(caPath: string): Promise<{
       HIMAWARI_TEST_AUTHORITY: JSON.stringify(authority),
       NODE_PATH: "",
       NODE_OPTIONS: "",
-      NODE_EXTRA_CA_CERTS: caPath,
     },
   });
   children.add(child);
@@ -639,10 +570,19 @@ async function stopChild(child: ChildProcessWithoutNullStreams): Promise<void> {
   children.delete(child);
 }
 
+async function productionBrowserSettings(): Promise<Record<string, unknown>> {
+  const instance = JSON.parse(
+    await readFile(
+      path.join(repositoryRoot, "scripts/delivery-mode/instances/andy-production.json"),
+      "utf8",
+    ),
+  );
+  return instance.configTargets.computers.browser;
+}
+
 async function initializeTestDatabase(): Promise<void> {
   databasePath = path.join((await initializeStateRoot(stateRoot)).data, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -670,13 +610,10 @@ beforeAll(async () => {
   cleanupRoots.push(stateRoot);
   secretDirectory = path.join(testRoot, "secrets");
   configurationPath = path.join(testRoot, "configuration.json");
-  caCertificatePath = path.join(testRoot, "ca.pem");
   await mkdir(secretDirectory, { mode: 0o700 });
   await writeFile(path.join(secretDirectory, "payload-kek.v1"), payloadKey, { mode: 0o600 });
   await writeFile(path.join(secretDirectory, "identity-csrf.v1"), searchKey, { mode: 0o600 });
-  const tls = await createLocalCertificate(testRoot);
-  caCertificatePath = tls.caCertificatePath;
-  await listenProvider(tls.certificatePath, tls.keyPath);
+  await listenProvider();
   await initializeTestDatabase();
   await writeFile(configurationPath, JSON.stringify(rawConfiguration()), { mode: 0o600 });
   await chmod(configurationPath, 0o600);
@@ -711,13 +648,8 @@ afterAll(async () => {
 }, PROCESS_CLEANUP_TIMEOUT_MS);
 
 describe("production HTTP composition over a real installed process", { timeout: 120_000 }, () => {
-  it("uses default TLS provider fetch, durable SQLite, and fail-closed routes across restart", async () => {
-    const untrustedProvider = await fetch(`https://127.0.0.1:${providerPort}/`).then(
-      () => false,
-      () => true,
-    );
-    expect(untrustedProvider).toBe(true);
-    let running = await startChild(caCertificatePath);
+  it("keeps durable SQLite and fail-closed routes across restart", async () => {
+    let running = await startChild();
     let appAddress = running.address;
     try {
       expect(new URL(appAddress).hostname).toBe("127.0.0.1");
@@ -822,7 +754,7 @@ describe("production HTTP composition over a real installed process", { timeout:
       providerAvailable = true;
 
       await stopChild(running.child);
-      running = await startChild(caCertificatePath);
+      running = await startChild();
       appAddress = running.address;
       const replay = await device.post("messages", submitMessage);
       expect(replay.status, replay.raw).toBe(200);
@@ -924,50 +856,175 @@ async function writeServiceCapabilitySnapshot() {
 const WORKSPACE_GRANT_ID = "directory-installed";
 const WORKSPACE_PATH = "/srv/himawari/workspace-installed";
 
+type ServiceEvent = Readonly<Record<string, unknown>> & { readonly event: string };
+
+async function writeRelease(name: string): Promise<string> {
+  const prefix = path.join(testRoot, "releases", name);
+  await mkdir(path.join(prefix, "bin"), { recursive: true });
+  const launch = async (entry: string, command: readonly string[]) =>
+    writeFile(
+      path.join(prefix, "bin", entry),
+      `#!/bin/sh\nexec ${command.map((part) => `'${part}'`).join(" ")} "$@"\n`,
+      { mode: 0o755 },
+    );
+  await launch("himawari-agent-service", [
+    process.execPath,
+    "--no-global-search-paths",
+    path.join(repositoryRoot, "test/fixtures/production-service-main-child.mjs"),
+  ]);
+  await launch("himawari-execution-worker", [
+    path.join(runtimePrefix, "bin/himawari-execution-worker"),
+  ]);
+  return prefix;
+}
+
+async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
+  const handoverFile = path.join(testRoot, "handover.json");
+  const supervisor = spawn(
+    process.execPath,
+    [
+      path.join(
+        repositoryRoot,
+        "scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs",
+      ),
+      ...["--prefix", await writeRelease("serving")],
+      ...["--config", configurationPath],
+      ...["--worker-token-file", tokenPath],
+      ...["--handover-file", handoverFile],
+    ],
+    { cwd: testRoot, stdio: ["pipe", "pipe", "pipe"], env },
+  );
+  children.add(supervisor);
+  const events: ServiceEvent[] = [];
+  const addresses: string[] = [];
+  for (const stream of [supervisor.stdout, supervisor.stderr]) {
+    let pending = "";
+    stream.on("data", (chunk: Buffer) => {
+      process.stderr.write(`[installed-pair] ${chunk.toString("utf8")}`);
+      const lines = (pending + chunk.toString("utf8")).split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) {
+        if (line.startsWith("HIMAWARI_PRODUCTION_HTTP_READY "))
+          addresses.push(
+            JSON.parse(line.slice("HIMAWARI_PRODUCTION_HTTP_READY ".length)).address as string,
+          );
+        else if (line.startsWith("{")) events.push(JSON.parse(line) as ServiceEvent);
+      }
+    });
+  }
+  const waitForEvent = async (event: string, fields: Readonly<Record<string, unknown>> = {}) => {
+    let found: ServiceEvent | undefined;
+    await expect
+      .poll(
+        () => {
+          found = events.find(
+            (candidate) =>
+              candidate.event === event &&
+              Object.entries(fields).every(([name, value]) => candidate[name] === value),
+          );
+          return found?.event;
+        },
+        { timeout: 60_000, interval: 50 },
+      )
+      .toBe(event);
+    return found as ServiceEvent;
+  };
+  const request = async (action: string, fields: Readonly<Record<string, string>> = {}) => {
+    await writeFile(handoverFile, JSON.stringify({ requestId: action, action, ...fields }), {
+      mode: 0o644,
+    });
+    supervisor.kill("SIGUSR2");
+  };
+  await expect
+    .poll(() => addresses.length, { timeout: 60_000, interval: 50 })
+    .toBeGreaterThanOrEqual(1);
+  return {
+    supervisor,
+    events,
+    waitForEvent,
+    address: () => addresses.at(-1) as string,
+    standBy: async (runPolicy: Readonly<Record<string, unknown>> = {}) => {
+      const serving = JSON.parse(await readFile(configurationPath, "utf8"));
+      await writeFile(
+        configurationPath,
+        JSON.stringify({
+          ...serving,
+          runtimeDirectory: path.join(stateRoot, "runtime", "next"),
+          runPolicy: { ...serving.runPolicy, ...runPolicy },
+        }),
+        { mode: 0o600 },
+      );
+      await request("start-next", {
+        prefix: await writeRelease("next"),
+        config: configurationPath,
+      });
+      await waitForEvent("startup.step", { step: "standby" });
+    },
+    retire: () => request("retire-current"),
+    waitForNext: async () => {
+      await waitForEvent("pair.retired");
+      await expect.poll(() => addresses.length, { timeout: 60_000, interval: 50 }).toBe(2);
+    },
+  };
+}
+
 async function openInstalledMain(
-  options: { readonly coding?: boolean; readonly runPolicy?: Record<string, unknown> } = {},
+  options: {
+    readonly coding?: boolean;
+    readonly runPolicy?: Record<string, unknown>;
+    readonly supervised?: boolean;
+    readonly computerSocket?: string;
+    readonly deviceKind?: InstalledDeviceKind;
+  } = {},
 ) {
+  const coding = options.coding || options.computerSocket !== undefined;
   stateRoot = await mkdtemp(`${testTemporaryRoot()}/hma-main-state-`);
   cleanupRoots.push(stateRoot);
   await initializeTestDatabase();
   providerAvailable = true;
   const raw = rawConfiguration();
   const models = raw["modelDescriptors"] as Array<Record<string, unknown>>;
-  raw["modelDescriptors"] = models.map((model) => ({
-    ...model,
-    provider: "vercel-ai-gateway",
-    model:
-      model["role"] === "embedding" ? "alibaba/qwen3-embedding-8b" : "deepseek/deepseek-v4.1-flash",
-    cost:
-      model["role"] === "embedding"
-        ? { input: 0.01, output: 0, cacheRead: 0, cacheWrite: 0 }
-        : { input: 0.3, output: 2.4, cacheRead: 0.3, cacheWrite: 0.3 },
-    ...(model["role"] === "embedding"
-      ? { dimensions: 4096 }
-      : { providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" } }),
-    disclosure: "trusted_remote",
-    secretRef: "vercel-ai-gateway-api-key",
-  }));
-  raw["memory"] = { ...(raw["memory"] as Record<string, unknown>), dimensions: 4096 };
+  const [primary] = models;
+  raw["modelDescriptors"] = [
+    {
+      ...primary,
+      provider: "magpie",
+      model: "deepseek-v4.1-flash",
+      cost: { input: 0.3, output: 2.4, cacheRead: 0.3, cacheWrite: 0.3 },
+      baseUrl: `http://127.0.0.1:${providerPort}/v1`,
+      disclosure: "trusted_remote",
+      secretRef: "magpie-api-key",
+    },
+    localEmbeddingDescriptor(await installLocalEmbeddingModel(stateRoot)),
+  ];
+  raw["memory"] = {
+    ...(raw["memory"] as Record<string, unknown>),
+    dimensions: LOCAL_EMBEDDING_DIMENSIONS,
+  };
   raw["runPolicy"] = {
     ...options.runPolicy,
     version: "installed-policy-v1",
     memoryLimit: 10,
-    ...(options.coding
+    ...(coding
       ? {
           coding: {
             hostId: "host-installed",
-            workerInstanceId: "worker-installed",
+            workerInstanceId: `execution-worker:${deploymentId}`,
             grantId: WORKSPACE_GRANT_ID,
             capabilityRef: "installed.coding",
             capabilityVersion: "1.0.0",
             maximumBytes: 4096,
-            enabledTools: ["read"],
+            enabledTools: options.computerSocket === undefined ? ["read"] : ["read", "bash"],
           },
         }
       : {}),
+    ...(options.computerSocket === undefined
+      ? {}
+      : { userComputers: { socketPath: options.computerSocket } }),
   };
-  if (options.coding) {
+  if (options.computerSocket !== undefined)
+    raw["deadlines"] = { ...(raw["deadlines"] as object), commandWaitMs: 1000 };
+  if (coding) {
     const seeded = openQualifiedDatabase(databasePath);
     try {
       seeded
@@ -984,7 +1041,8 @@ async function openInstalledMain(
             hostId: "host-installed",
             canonicalRootId: "root-installed",
             displayPath: WORKSPACE_PATH,
-            operations: ["read"],
+            operations:
+              options.computerSocket === undefined ? ["read"] : ["read", "create", "update"],
             dataClassification: "private",
             disclosure: "model",
             pathPolicy: "same_filesystem_no_links",
@@ -1003,20 +1061,16 @@ async function openInstalledMain(
   raw["secretReferences"] = [
     ...(raw["secretReferences"] as object[]),
     {
-      ref: "vercel-ai-gateway-api-key",
+      ref: "magpie-api-key",
       version: "v1",
       purpose: "model-provider-auth",
       scope: "agent",
     },
     { ref: "worker-process-token", version: "v1", purpose: "worker-auth", scope: "local-services" },
   ];
-  await writeFile(
-    path.join(secretDirectory, "vercel-ai-gateway-api-key.v1"),
-    "local-provider-fixture",
-    {
-      mode: 0o600,
-    },
-  );
+  await writeFile(path.join(secretDirectory, "magpie-api-key.v1"), "local-provider-fixture", {
+    mode: 0o600,
+  });
   await writeFile(configurationPath, JSON.stringify(raw), { mode: 0o600 });
   const layout = await initializeStateRoot(stateRoot);
   await writeAuthorityFile(layout, {
@@ -1046,17 +1100,16 @@ async function openInstalledMain(
     "--profile",
     "production",
   ];
+  const env = {
+    ...process.env,
+    NODE_PATH: "",
+    NODE_OPTIONS: "",
+    HIMAWARI_TEST_RUNTIME_ROOT: path.join(runtimePrefix, "lib/himawari-agent"),
+    HIMAWARI_TEST_CONFIGURATION: configurationPath,
+    HIMAWARI_TEST_SECRET_DIRECTORY: secretDirectory,
+    HIMAWARI_TEST_MODEL_URL: `http://127.0.0.1:${providerPort}/v1`,
+  };
   const start = async () => {
-    const env = {
-      ...process.env,
-      NODE_PATH: "",
-      NODE_OPTIONS: "",
-      NODE_EXTRA_CA_CERTS: caCertificatePath,
-      HIMAWARI_TEST_RUNTIME_ROOT: path.join(runtimePrefix, "lib/himawari-agent"),
-      HIMAWARI_TEST_CONFIGURATION: configurationPath,
-      HIMAWARI_TEST_SECRET_DIRECTORY: secretDirectory,
-      HIMAWARI_TEST_MODEL_URL: `https://127.0.0.1:${providerPort}/v1`,
-    };
     const main = spawn(
       process.execPath,
       [
@@ -1091,8 +1144,22 @@ async function openInstalledMain(
     });
     return { main, worker, address: ready.address };
   };
-  let running = await start();
-  const device = await installedDevice(() => running.address);
+  const pair = options.supervised ? await startSupervisedPair(tokenPath, env) : undefined;
+  let running = pair ? undefined : await start();
+  const stop = async () => {
+    if (pair) return stopChild(pair.supervisor);
+    if (!running) return;
+    await stopChild(running.main);
+    await stopChild(running.worker);
+  };
+  const serving = () => {
+    if (!running) throw new Error("SUPERVISED_PAIR_HAS_NO_SEPARATE_PROCESSES");
+    return running;
+  };
+  const device = await installedDevice(
+    () => pair?.address() ?? serving().address,
+    options.deviceKind,
+  );
   const upload = async (name: string, content: string) => {
     const response = await device.post("payloads/text/new", {
       idempotencyKey: deviceKey(name),
@@ -1156,16 +1223,13 @@ async function openInstalledMain(
     query,
     readAnswer,
     submit,
-    running: () => running,
+    pair,
+    running: serving,
     restart: async () => {
-      await stopChild(running.main);
-      await stopChild(running.worker);
+      await stop();
       running = await start();
     },
-    stop: async () => {
-      await stopChild(running.main);
-      await stopChild(running.worker);
-    },
+    stop,
   };
 }
 
@@ -1268,7 +1332,7 @@ function answerPlainly() {
   return { text: "安装后的持久回答" };
 }
 
-it("[R2-L5] executes authenticated HTTP requests and persists gateway costs after restart", async () => {
+it("[R2-L5] executes authenticated HTTP requests and persists what each model call cost after restart", async () => {
   chatReply = answerPlainly;
   const service = await openInstalledMain();
   await service.command("thread.create", "installed-main-create", {
@@ -1331,15 +1395,14 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     const ready = await httpRequest(service.running().address, "/health/ready");
     expect(ready.status).toBe(200);
     expect(ready.body).toMatchObject({ status: "ready" });
-    expect(providerRequests.some(({ path: route }) => route === "/v1/embeddings")).toBe(true);
-    expect(providerRequests.some(({ path: route }) => route === "/v1/chat/completions")).toBe(true);
+    expect(providerRequests.some(isEmbeddingCall)).toBe(true);
+    expect(providerRequests.some(isChatCall)).toBe(true);
     await expect
-      .poll(() => indexedTurns("thread-production-main").turns.length, { timeout: 30_000 })
-      .toBe(1);
-    expect(indexedTurns("thread-production-main")).toEqual({
-      turns: [{ firstSequence: expect.any(Number), embedded: 0 }],
-      chargedToTurns: 0,
-    });
+      .poll(() => indexedTurns("thread-production-main"), { timeout: 30_000 })
+      .toEqual({
+        turns: [{ firstSequence: expect.any(Number), embedded: 1 }],
+        chargedToTurns: 0,
+      });
     await expect
       .poll(
         () => {
@@ -1355,19 +1418,10 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
         { timeout: 30_000 },
       )
       .toBe(3);
-    const modelCalls = providerRequests.filter(({ path: route }) => route.startsWith("/v1/"));
-    for (const call of modelCalls) {
-      expect(call.body?.["model"]).toBe(
-        call.path === "/v1/embeddings"
-          ? "alibaba/qwen3-embedding-8b"
-          : "deepseek/deepseek-v4.1-flash",
-      );
-      if (call.path === "/v1/chat/completions") {
-        expect(call.body?.["providerOptions"]).toEqual({
-          gateway: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
-        });
-        expect(Number(call.body?.["max_tokens"])).toBeLessThanOrEqual(32768);
-      } else expect(call.body?.["dimensions"]).toBe(4096);
+    const chatCalls = providerRequests.filter(isChatCall);
+    for (const call of chatCalls) {
+      expect(call.body?.["model"]).toBe("deepseek-v4.1-flash");
+      expect(Number(call.body?.["max_tokens"])).toBeLessThanOrEqual(32768);
     }
     const billingDatabase = openQualifiedDatabase(databasePath);
     let billingBeforeRestart: ReturnType<typeof readRunBilling>;
@@ -1389,23 +1443,25 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
         expect.arrayContaining([
           expect.objectContaining({
             source: "embedding",
-            provider: "vercel-ai-gateway",
-            model: "alibaba/qwen3-embedding-8b",
+            provider: "local-onnx",
+            model: LOCAL_EMBEDDING_MODEL,
             status: "settled",
-            actualCostMicros: 33,
+            actualCostMicros: 0,
           }),
           ...["agent-stream", "model-port"].map((source) =>
             expect.objectContaining({
               source,
-              provider: "vercel-ai-gateway",
-              model: "deepseek/deepseek-v4.1-flash",
+              provider: "magpie",
+              model: "deepseek-v4.1-flash",
               status: "settled",
-              actualCostMicros: 77,
+              actualCostMicros: 15,
             }),
           ),
         ]),
       );
-      expect(modelCalls).toHaveLength(identities.length);
+      expect(chatCalls).toHaveLength(
+        identities.filter(({ source }) => source !== "embedding").length,
+      );
       expect(allocations).toHaveLength(identities.length);
       for (const identity of identities) {
         expect(
@@ -1440,7 +1496,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
       await writeFile(
         path.join(retained, "provider-model-requests.json"),
         JSON.stringify(
-          modelCalls.map(({ path, body }) => ({ path, body })),
+          chatCalls.map(({ path, body }) => ({ path, body })),
           null,
           2,
         ),
@@ -1448,9 +1504,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     } finally {
       billingDatabase.close();
     }
-    const requestsBeforeRestart = providerRequests.filter(({ path: route }) =>
-      route.startsWith("/v1/"),
-    ).length;
+    const chatCallsBeforeRestart = providerRequests.filter(isChatCall).length;
     await service.restart();
     const restored = await detail();
     expect(restored.body).toMatchObject({ payload: { runs: [{ status: "completed" }] } });
@@ -1470,9 +1524,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     } finally {
       restoredDatabase.close();
     }
-    expect(providerRequests.filter(({ path: route }) => route.startsWith("/v1/")).length).toBe(
-      requestsBeforeRestart,
-    );
+    expect(providerRequests.filter(isChatCall).length).toBe(chatCallsBeforeRestart);
     await stopChild(service.running().worker);
     const unavailable = await httpRequest(service.running().address, "/health/ready");
     expect(unavailable.status).toBe(503);
@@ -1483,7 +1535,11 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
   }
 }, 90_000);
 
-it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
+it.each<EmbeddingFailure>([
+  "a failed computation",
+  "a vector of the wrong length",
+  "a stuck computation",
+])(
   "[P3-2] answers with the memory found by keywords and writes one retrieval fallback record after %s",
   async (failure) => {
     const service = await openInstalledMain();
@@ -1531,13 +1587,9 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
       expect(degradeRows()).toEqual([]);
 
       chatReply = answerPlainly;
-      dropEmbeddingConnections = failure === "connection loss";
-      embeddingCostAvailable = failure !== "missing cost";
-      rejectEmbeddingsOverBudget = failure === "budget exceeded";
+      embeddingFailure = failure;
       mainDiagnostics = "";
-      const embeddingRequestsBefore = providerRequests.filter(
-        ({ path: route }) => route === "/v1/embeddings",
-      ).length;
+      const embeddingRequestsBefore = providerRequests.filter(isEmbeddingCall).length;
       const start = providerRequests.length;
       const recalled = await submitTurn(
         service,
@@ -1545,23 +1597,20 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
         "memory-fallback-recall",
         "我的牙医叫什么来着？",
       );
-      dropEmbeddingConnections = false;
-      embeddingCostAvailable = true;
-      rejectEmbeddingsOverBudget = false;
+      recoverEmbeddings();
       expect(recalled.run?.status).toBe("completed");
       await service.readAnswer(recalled.detail, recalled.runId);
-      expect(
-        providerRequests.filter(({ path: route }) => route === "/v1/embeddings").length,
-      ).toBeGreaterThan(embeddingRequestsBefore);
+      expect(providerRequests.filter(isEmbeddingCall).length).toBeGreaterThan(
+        embeddingRequestsBefore,
+      );
       const answered = agentRequests(start);
       expect(answered.length).toBeGreaterThan(0);
       expect(lastMessage(answered[0] as (typeof answered)[number])).toContain("樱井医生");
-      expect(mainDiagnostics).toContain('"event":"memory.embedding_failed"');
-      if (failure === "budget exceeded") {
-        expect(mainDiagnostics).toContain('"status":"402"');
-        expect(mainDiagnostics).toContain('"gatewayErrorType":"quota_for_entity_exceeded"');
-        expect(mainDiagnostics).toContain("User budget exceeded");
-      }
+      expect(mainDiagnostics).toContain(
+        failure === "a stuck computation"
+          ? '"event":"memory.embedding_skipped"'
+          : '"event":"memory.embedding_failed"',
+      );
       await expect.poll(() => degradeRows().length).toBeGreaterThan(0);
       expect(degradeRows()).toEqual([
         { outcome: "degraded", reasonCode: "vector_search_unavailable" },
@@ -1578,8 +1627,8 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
         await expect.poll(() => indexedTurns(threadId).turns.length, { timeout: 30_000 }).toBe(2);
         expect(indexedTurns(threadId)).toEqual({
           turns: [
-            { firstSequence: expect.any(Number), embedded: 0 },
-            { firstSequence: expect.any(Number), embedded: 0 },
+            { firstSequence: expect.any(Number), embedded: expect.any(Number) },
+            { firstSequence: expect.any(Number), embedded: expect.any(Number) },
           ],
           chargedToTurns: 0,
         });
@@ -1594,9 +1643,7 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
       expect(service.running().main.exitCode).toBeNull();
     } finally {
       chatReply = undefined;
-      dropEmbeddingConnections = false;
-      embeddingCostAvailable = true;
-      rejectEmbeddingsOverBudget = false;
+      recoverEmbeddings();
       await service.stop();
     }
   },
@@ -1704,7 +1751,7 @@ it("[PR-A] keeps the request head byte-identical when the workspace grant expire
   }
 }, 120_000);
 
-it("[PR-A] stops a tool loop by appending one message, keeps the head unchanged and keeps the message for the next turn", async () => {
+it("[PR-A] [ADR-0400] asks a tool loop once for another way, stops it when it keeps asking for the same step, only ever appends, and keeps the messages for the next turn", async () => {
   const service = await openInstalledMain();
   const threadId = "thread-tool-loop";
   let chosen = "";
@@ -1731,7 +1778,12 @@ it("[PR-A] stops a tool loop by appending one message, keeps the head unchanged 
     expect(chosen).not.toBe("");
     expect(stopped.run?.status).toBe("failed");
     const loop = agentRequests(start);
-    expect(loop.length).toBe(5);
+    expect(loop.length).toBe(9);
+    const askedForAnotherWay = loop.map(({ raw }) => raw.split("换一条路接着办：").length - 1);
+    expect(askedForAnotherWay).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 1]);
+    const [repeating, asked] = [loop[3], loop[4]];
+    if (!repeating || !asked) throw new Error("LOOP_REQUESTS_MISSING");
+    expectAppendOnly(repeating, asked);
     const [before, summary] = [loop.at(-2), loop.at(-1)];
     if (!before || !summary) throw new Error("LOOP_REQUESTS_MISSING");
     expect(requestHead(summary)).toEqual(requestHead(loop[0] as (typeof loop)[number]));
@@ -1977,8 +2029,6 @@ it("[PR-B] REVERSE: with the production switch turning the freeze off, nothing i
   expect(rows).toEqual([]);
 }, 120_000);
 
-const REVIEWED_PROMPTS_DIRECTORY = path.join(repositoryRoot, "docs/prompts");
-
 async function sentMainThreadPrompt(coding: boolean) {
   const service = await openInstalledMain({ coding });
   const threadId = `thread-reviewed-prompt-${coding ? "coding" : "chat"}`;
@@ -2006,24 +2056,27 @@ async function sentMainThreadPrompt(coding: boolean) {
   }
 }
 
-async function expectReviewedFile(file: string, sent: string) {
-  const target = path.join(REVIEWED_PROMPTS_DIRECTORY, file);
-  if (process.env["PROMPT_DOCS_WRITE"] === "1") await writeFile(target, sent);
+function expectReviewedFiles(files: ReadonlyArray<readonly [string, string]>) {
   expect(
-    await readFile(target, "utf8"),
-    `docs/prompts/${file} 和主对话实际发给模型的不一致：用 PROMPT_DOCS_WRITE=1 重跑这条测试重新生成，再在 PR 里看差异`,
-  ).toBe(sent);
+    settleGenerated(
+      files.map(([file, sent]) => [`docs/prompts/${file}`, sent] as const),
+      { root: repositoryRoot, write: process.env["PROMPT_DOCS_WRITE"] === "1" },
+    ),
+    "这些文件和主对话实际发给模型的不一致：用 PROMPT_DOCS_WRITE=1 重跑这条测试重新生成，再在 PR 里看差异",
+  ).toEqual([]);
 }
 
 for (const coding of [false, true])
   it(`[F9] docs/prompts holds byte for byte the system prompt and tools the main conversation sends${coding ? " with files and commands" : ""}`, async () => {
     const sent = await sentMainThreadPrompt(coding);
     const suffix = coding ? ".coding" : "";
-    await expectReviewedFile(`main-thread-system-prompt${suffix}.txt`, sent.systemPrompt);
-    await expectReviewedFile(`main-thread-tools${suffix}.json`, sent.tools);
+    expectReviewedFiles([
+      [`main-thread-system-prompt${suffix}.txt`, sent.systemPrompt],
+      [`main-thread-tools${suffix}.json`, sent.tools],
+    ]);
   }, 120_000);
 
-it("[PR-B] renews the frozen prompt once when web search is turned on and once when the model changes, and the next turn can call web_search", async () => {
+it("[PR-B] renews the frozen prompt once when web search is turned on and once when the model changes, and web_search, turned on with no use yet, is offered through tool_search [ADR-0360]", async () => {
   const service = await openInstalledMain();
   const threadId = "thread-frozen-renewal";
   try {
@@ -2055,8 +2108,13 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
     );
     const third = agentRequests(start).at(-1);
     if (!first || !second || !third) throw new Error("AGENT_REQUEST_MISSING");
+    const systemText = (request: { readonly body: ChatBody }) =>
+      JSON.stringify(request.body.messages[0]?.content ?? "");
     expect(toolNames(first)).not.toContain("web_search");
-    expect(toolNames(second)).toContain("web_search");
+    expect(systemText(first)).not.toContain("- web_search:");
+    expect(toolNames(second)).not.toContain("web_search");
+    expect(toolNames(second)).toContain("tool_search");
+    expect(systemText(second)).toContain("- web_search:");
     expect(requestHead(second)).not.toEqual(requestHead(first));
     expect(requestHead(third)).toEqual(requestHead(second));
     expectAppendOnly(second, third);
@@ -2086,9 +2144,10 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
   }
 }, 180_000);
 
-const turnTime = /本轮请求时间：[^（]+（用户时区 (\S+)），[^。]+。/gu;
-const withoutTurnTime = (raw: string) =>
-  raw.replace(turnTime, "本轮请求时间：<time>（用户时区 $1）。");
+const turnTime = /本轮请求时间：[^（]+（([^）]+)），[^。]+。/gu;
+const withoutTurnTime = (raw: string) => raw.replace(turnTime, "本轮请求时间：<time>（$1）。");
+
+type InstalledDeviceKind = "iphone" | "mac";
 
 interface InstalledDevice {
   readonly deviceId: string;
@@ -2113,7 +2172,10 @@ function deviceRunId(deviceId: string, messageId: string): string {
   return `run:${createHash("sha256").update(`${deviceId}\n${messageId}`).digest("hex").slice(0, 40)}`;
 }
 
-async function installedDevice(address: () => string): Promise<InstalledDevice> {
+async function installedDevice(
+  address: () => string,
+  kind: InstalledDeviceKind = "iphone",
+): Promise<InstalledDevice> {
   const setupCode = generateSetupCode();
   await writeSetupCode({
     stateRoot,
@@ -2133,8 +2195,8 @@ async function installedDevice(address: () => string): Promise<InstalledDevice> 
   const options = await signIn("setup/options", {
     setupCode,
     device: {
-      kind: "iphone",
-      name: "Andy iPhone",
+      kind,
+      name: `Andy ${kind}`,
       releaseChannel: "direct",
       devicePublicKey: keys.publicKeySpkiBase64,
       confirmPublicKey: confirmKeys.publicKeySpkiBase64,
@@ -2302,10 +2364,10 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
       const embedded = (from: number, to?: number) =>
         providerRequests
           .slice(from, to)
-          .filter(({ path: route }) => route === "/v1/embeddings")
+          .filter(isEmbeddingCall)
           .map(({ body }) => String(body?.["input"]))
           .filter((input) => input.includes("Query:"))
-          .map((input) => input.split("Query:").at(-1));
+          .map((input) => input.split("Query: ").at(-1));
       const request = agentRequests(afterPartial)[0];
       if (!request) throw new Error("AGENT_REQUEST_MISSING");
       return {
@@ -2359,6 +2421,37 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
   } finally {
     chatReply = undefined;
     embedByCharacters = false;
+    await service.stop();
+  }
+}, 180_000);
+
+it("[ADR-0335] a freshly installed service tells the model the owner's time zone is not known yet, and names it from the turn after the phone reports one", async () => {
+  const service = await openInstalledMain();
+  chatReply = answerPlainly;
+  try {
+    await service.command("thread.create", "zone-create", {
+      threadId: "thread-zone",
+      answerLocale: "zh-CN",
+      resultRef: await service.upload("zone-payload", "create"),
+    });
+    const headOf = async (name: string) => {
+      const start = providerRequests.length;
+      expect((await submitTurn(service, "thread-zone", name, "明早八点叫我")).run?.status).toBe(
+        "completed",
+      );
+      const request = agentRequests(start)[0];
+      if (!request) throw new Error("AGENT_REQUEST_MISSING");
+      return [...lastMessage(request).matchAll(turnTime)].map(([, zone]) => zone);
+    };
+    expect(await headOf("zone-before")).toEqual(["UTC，还不知道用户在哪个时区"]);
+    const reported = await service.device.post("time-zone", {
+      timeZone: "Asia/Tokyo",
+      usedAt: new Date().toISOString(),
+    });
+    expect(reported.status, reported.raw).toBe(200);
+    expect(await headOf("zone-after")).toEqual(["用户时区 Asia/Tokyo"]);
+  } finally {
+    chatReply = undefined;
     await service.stop();
   }
 }, 180_000);
@@ -2762,12 +2855,36 @@ async function threadRevision(
 }
 
 it("[ADR-0285] answers three owner messages sent back to back in one run that sees all of them, through the inbox", async () => {
-  const service = await openInstalledMain();
+  const service = await openInstalledMain({ runPolicy: { inbox: { ownerWaitSeconds: 60 } } });
   const threadId = "thread-owner-inbox";
   let release = () => {};
   chatGate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  chatReply = (request) =>
+    isAgentRequest({ path: "/v1/chat/completions", body: request })
+      ? { text: "收到。这就记下。稍后提醒你。", sentenceMs: 200 }
+      : { text: "好的" };
+  const beingPlaced = (count: number) =>
+    expect
+      .poll(
+        () => {
+          const database = openQualifiedDatabase(databasePath);
+          try {
+            return (
+              database
+                .prepare(
+                  "SELECT count(*) AS placed FROM inbox_events WHERE source_kind = 'owner_message' AND thread_id = ? AND status <> 'queued'",
+                )
+                .get(threadId) as { placed: number }
+            ).placed;
+          } finally {
+            database.close();
+          }
+        },
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThanOrEqual(count);
   try {
     await service.command("thread.create", "owner-inbox-create", {
       threadId,
@@ -2787,6 +2904,9 @@ it("[ADR-0285] answers three owner messages sent back to back in one run that se
         }),
       );
     }
+    await expect.poll(() => agentRequests(start).length, { timeout: 30_000 }).toBe(1);
+    await beingPlaced(2);
+    chatGate = beingPlaced(3);
     release();
     for (const runId of runIds) {
       const { run } = await waitForRunToLeaveExecution(service, threadId, runId);
@@ -2816,9 +2936,479 @@ it("[ADR-0285] answers three owner messages sent back to back in one run that se
     } finally {
       database.close();
     }
+    chatGate = undefined;
+    const thanked = await submitTurn(service, threadId, "owner-inbox-later", "第四句：谢谢");
+    expect(thanked.run?.status).toBe("completed");
+    const later = agentRequests(start).at(-1);
+    if (!later) throw new Error("AGENT_REQUEST_MISSING");
+    for (const text of [...texts, "第四句：谢谢"])
+      expect([text, later.raw.split(text).length - 1]).toEqual([text, 1]);
   } finally {
     release();
     chatGate = undefined;
+    chatReply = undefined;
     await service.stop();
   }
 }, 120_000);
+
+function longAnswer(opening: string): string {
+  return Array.from(
+    { length: 40 },
+    (_, index) => `${opening}第 ${index + 1} 句，把这一步说清楚再往下写。`,
+  ).join("");
+}
+
+async function answerWhileTheReleaseChanges(input: {
+  readonly name: string;
+  readonly say: string;
+  readonly replies: readonly ChatReply[];
+  readonly beforeRetiring?: string;
+  readonly whileRetiring?: string;
+  readonly nextRunPolicy?: Readonly<Record<string, unknown>>;
+  readonly ownerWaitSeconds?: number;
+}) {
+  const service = await openInstalledMain({
+    supervised: true,
+    ...(input.ownerWaitSeconds === undefined
+      ? {}
+      : { runPolicy: { inbox: { ownerWaitSeconds: input.ownerWaitSeconds } } }),
+  });
+  const pair = service.pair;
+  if (!pair) throw new Error("SUPERVISED_PAIR_MISSING");
+  const threadId = `thread-${input.name}`;
+  const replies = [...input.replies];
+  chatReply = (request) =>
+    isAgentRequest({ path: "/v1/chat/completions", body: request })
+      ? (replies.shift() ?? { text: "这一轮不该再问模型" })
+      : answerPlainly();
+  const read = () => service.query("thread.detail", { threadId, afterSequence: 0, limit: 100 });
+  const say = async (name: string, content: string) =>
+    service.submit({
+      threadId,
+      expectedRevision: await threadRevision(service, threadId),
+      name: `${input.name}-${name}`,
+      content,
+    });
+  try {
+    await service.command("thread.create", `${input.name}-create`, {
+      threadId,
+      answerLocale: "zh-CN",
+      resultRef: await service.upload(`${input.name}-create-payload`, "create"),
+    });
+    await pair.standBy(input.nextRunPolicy);
+    const start = providerRequests.length;
+    sentencesSent = 0;
+    const runIds = [await say("say", input.say)];
+    await expect.poll(() => sentencesSent, { timeout: 20_000, interval: 10 }).toBeGreaterThan(5);
+    if (input.beforeRetiring !== undefined) {
+      runIds.push(await say("before", input.beforeRetiring));
+    }
+    const sentencesWhenRetired = sentencesSent;
+    await pair.retire();
+    await pair.waitForEvent("pair.retiring");
+    if (input.whileRetiring !== undefined) runIds.push(await say("while", input.whileRetiring));
+    const refused: string[] = [];
+    let answered = 0;
+    while (sentencesSent < 40) {
+      const outcome = await read().then(
+        ({ status }) => (status === 200 ? undefined : `HTTP ${status}`),
+        (error: Error) => error.message,
+      );
+      if (sentencesSent >= 40) break;
+      if (outcome === undefined) answered += 1;
+      else refused.push(outcome);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await pair.waitForNext();
+    const statuses: (string | undefined)[] = [];
+    for (const runId of runIds)
+      statuses.push((await waitForRunToLeaveExecution(service, threadId, runId)).run?.status);
+    const { messages } = (
+      (await read()).body as {
+        payload: { messages: Array<{ role: string; contentRef: string }> };
+      }
+    ).payload;
+    const refs = messages
+      .filter(({ role }) => role === "agent")
+      .map(({ contentRef }) => contentRef);
+    const texts =
+      refs.length > 0 ? await service.device.post("payloads/text", { refs }) : undefined;
+    const items = (texts?.body as { items?: Record<string, { text: string }> } | undefined)?.items;
+    return {
+      statuses,
+      answers: refs.map((ref) => items?.[ref]?.text),
+      requests: agentRequests(start),
+      sentencesWhenRetired,
+      whileRetiring: { answered, refused },
+      paused: pair.events.find(({ event }) => event === "runs.handover_pause"),
+    };
+  } finally {
+    chatReply = undefined;
+    await service.stop();
+  }
+}
+
+function reminderReply(said: string): ChatReply {
+  return {
+    text: said,
+    sentenceMs: 50,
+    tool: "reminder_create",
+    input: {
+      text: "交房租",
+      due: `${new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)}T09:00`,
+    },
+  };
+}
+
+it("[ADR-0351] a release change in the middle of a round keeps that round and lets the new release run its tool once", async () => {
+  const said = longAnswer("先记下来，");
+  const concluded = longAnswer("都办好了，");
+  const outcome = await answerWhileTheReleaseChanges({
+    name: "handover-round",
+    say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
+    replies: [reminderReply(said), { text: concluded }],
+  });
+  expect(outcome.sentencesWhenRetired).toBeLessThan(40);
+  expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
+  expect(outcome.statuses).toEqual(["completed"]);
+  expect(outcome.requests).toHaveLength(2);
+  const [asked, continued] = outcome.requests as [
+    (typeof outcome.requests)[number],
+    (typeof outcome.requests)[number],
+  ];
+  expectAppendOnly(asked, continued);
+  expect(continued.raw.split(said)).toHaveLength(2);
+  const results = continued.body.messages.filter(({ role }) => role === "tool");
+  expect(results).toHaveLength(1);
+  expect(JSON.parse(String(results[0]?.content))).toMatchObject({ created: true });
+  expect(outcome.answers).toEqual([`${said}\n\n${concluded}`]);
+}, 180_000);
+
+it("[ADR-0351] a new release with one more tool still continues the round it took over", async () => {
+  const said = longAnswer("先记下来，");
+  const outcome = await answerWhileTheReleaseChanges({
+    name: "handover-new-tool",
+    say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
+    replies: [reminderReply(said), { text: "都办好了。" }],
+    nextRunPolicy: {
+      publicSearch: {
+        hostId: "host-installed",
+        workerInstanceId: "worker-installed",
+        capabilityRef: "installed.search",
+        capabilityVersion: "1.0.0",
+        maximumBytes: 4096,
+        scopeSource: "private_temp",
+      },
+    },
+  });
+  expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
+  expect(outcome.statuses).toEqual(["completed"]);
+  expect(outcome.requests).toHaveLength(2);
+  expect(outcome.answers).toEqual([`${said}\n\n都办好了。`]);
+}, 180_000);
+
+it.each([
+  { gets: "joins the round while it may still wait", ownerWaitSeconds: 60, requests: 2 },
+  { gets: "gets a round of its own once it waited long enough", ownerWaitSeconds: 1, requests: 3 },
+])(
+  "[ADR-0351] a message the owner adds during the round reaches the model once after the release change and $gets",
+  async ({ ownerWaitSeconds, requests }) => {
+    const added = "房租从 9 万涨到 10 万了";
+    const outcome = await answerWhileTheReleaseChanges({
+      name: `handover-follow-up-${ownerWaitSeconds}`,
+      say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
+      beforeRetiring: `再加一句：${added}`,
+      replies: [
+        reminderReply(longAnswer("先记下来，")),
+        ...Array.from({ length: requests - 1 }, () => ({ text: "办好了。" })),
+      ],
+      ownerWaitSeconds,
+    });
+    expect(outcome.sentencesWhenRetired).toBeLessThan(40);
+    expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
+    expect(outcome.requests).toHaveLength(requests);
+    const reached = outcome.requests.filter(({ raw }) => raw.includes(added));
+    expect(reached.map(({ raw }) => raw.split(added).length - 1)).toEqual([1]);
+  },
+  180_000,
+);
+
+it("[ADR-0351] the old release keeps answering the App while it finishes writing, and a message sent meanwhile is answered by the new release", async () => {
+  const answer = longAnswer("回答，");
+  const outcome = await answerWhileTheReleaseChanges({
+    name: "handover-answer",
+    say: "详细说说怎么安排搬家",
+    whileRetiring: "搬完以后再提醒我退押金",
+    replies: [{ text: answer, sentenceMs: 100 }, { text: "好，押金也记着。" }],
+  });
+  expect(outcome.sentencesWhenRetired).toBeLessThan(40);
+  expect(outcome.whileRetiring.refused).toEqual([]);
+  expect(outcome.whileRetiring.answered).toBeGreaterThan(5);
+  expect(outcome.statuses).toEqual(["completed", "completed"]);
+  expect(outcome.requests).toHaveLength(2);
+  expect(outcome.requests.at(-1)?.raw).toContain("搬完以后再提醒我退押金");
+  expect(outcome.answers).toEqual([answer, "好，押金也记着。"]);
+}, 180_000);
+
+async function openOwnerComputer() {
+  const socketPath = path.join(testRoot, `computer-${children.size}-${Date.now()}.sock`);
+  const commands = new Map<
+    string,
+    {
+      readonly keep: string;
+      readonly result: Promise<UserComputerExecResult>;
+      readonly finish: (output: string) => void;
+    }
+  >();
+  const started: string[] = [];
+  const followed: string[] = [];
+  const stopped: string[] = [];
+  const forgotten = new Set<string>();
+  const emptyDraft = async () => ({ changes: [], truncated: false, pendingUntil: null });
+  const commandOf = ({ keep }: Pick<UserComputerCommandRef, "keep">) =>
+    [...commands].find(([, entry]) => entry.keep === keep);
+  const server = await serveUserComputers(
+    {
+      exec: async ({ argv, keep }: UserComputerExecInput) => {
+        const { parametersJson } = JSON.parse(argv.at(-1) ?? "{}") as { parametersJson: string };
+        const { command } = JSON.parse(parametersJson) as { command: string };
+        if (keep === undefined) throw computerCommandUnknown();
+        let settle: (result: UserComputerExecResult) => void = () => {};
+        const result = new Promise<UserComputerExecResult>((resolve) => {
+          settle = resolve;
+        });
+        started.push(command);
+        commands.set(command, {
+          keep,
+          result,
+          finish: (output) =>
+            settle({
+              exitCode: 0,
+              stdout: new TextEncoder().encode(
+                JSON.stringify({ content: [{ type: "text", text: output }], isError: false }),
+              ),
+              stderr: new Uint8Array(),
+              truncated: false,
+            }),
+        });
+        return result;
+      },
+      attach: async (input) => {
+        const [command, entry] = commandOf(input) ?? [];
+        if (command !== undefined) followed.push(command);
+        if (command === undefined || !entry || forgotten.has(command))
+          throw computerCommandUnknown();
+        return entry.result;
+      },
+      stopCommand: async ({ keep }) => {
+        for (const [command, entry] of commands)
+          if (keep === undefined || entry.keep === keep) stopped.push(command);
+      },
+      seedWorkspace: async () => ({ copied: true, seededFrom: null, seededAt: null }),
+      settleDraft: emptyDraft,
+      closeDraft: emptyDraft,
+      applyDraftChange: async () => ({ outcome: "gone", sha256Current: null }),
+      dropDraftChange: async () => ({ dropped: false }),
+      readDraftChange: async () => ({ content: null, truncated: false }),
+      readDraftNews: async () => ({ latest: [], waiting: [] }),
+      inspectTrialDraft: async () => ({ changes: [], truncated: false }),
+      readTrialDraftFile: async () => ({ content: null, truncated: false }),
+      dropTrialDraft: async () => ({ dropped: false }),
+    },
+    socketPath,
+  );
+  return {
+    socketPath,
+    started,
+    followed,
+    stopped,
+    forget: (command: string) => forgotten.add(command),
+    finish: (command: string, output: string) => commands.get(command)?.finish(output),
+    close: () => {
+      for (const { finish } of commands.values()) finish("");
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+async function openMainWithComputer(name: string, replies: readonly ChatReply[]) {
+  const computer = await openOwnerComputer();
+  const service = await openInstalledMain({
+    supervised: true,
+    computerSocket: computer.socketPath,
+  });
+  const { pair } = service;
+  if (!pair) throw new Error("SUPERVISED_PAIR_MISSING");
+  const threadId = `thread-${name}`;
+  const queued = [...replies];
+  chatReply = (request) =>
+    isAgentRequest({ path: "/v1/chat/completions", body: request })
+      ? (queued.shift() ?? { text: "结果收到了。" })
+      : answerPlainly();
+  sentencesSent = 0;
+  await service.command("thread.create", `${name}-create`, {
+    threadId,
+    answerLocale: "zh-CN",
+    resultRef: await service.upload(`${name}-create-payload`, "create"),
+  });
+  const start = providerRequests.length;
+  const runId = await service.submit({
+    threadId,
+    expectedRevision: await threadRevision(service, threadId),
+    name,
+    content: "把项目的依赖装好",
+  });
+  return {
+    computer,
+    pair,
+    requests: () => agentRequests(start),
+    lastRequest: () => agentRequests(start).at(-1)?.raw ?? "",
+    finished: async () => (await waitForRunToLeaveExecution(service, threadId, runId)).run?.status,
+    close: async () => {
+      chatReply = undefined;
+      await service.stop();
+      await computer.close();
+    },
+  };
+}
+
+const times = (text: string, part: string) => text.split(part).length - 1;
+
+it("[ADR-0369] commands left in the background after the answer survive a release change, and the owner hears each real outcome once", async () => {
+  const session = await openMainWithComputer("keep-after-answer", [
+    { tool: "bash", input: { command: "npm ci" } },
+    { tool: "bash", input: { command: "npm run build" } },
+    { text: "两条都在后台跑着，做完告诉你。" },
+  ]);
+  const { computer, pair, requests, lastRequest } = session;
+  try {
+    await expect.poll(() => requests().length, { timeout: 20_000, interval: 50 }).toBe(3);
+    expect(computer.started).toEqual(["npm ci", "npm run build"]);
+    await pair.standBy();
+    computer.forget("npm run build");
+    await pair.retire();
+    await pair.waitForNext();
+    await expect
+      .poll(() => [...computer.followed].sort(), { timeout: 30_000, interval: 50 })
+      .toEqual(["npm ci", "npm run build"]);
+    expect(requests()).toHaveLength(3);
+    computer.finish("npm ci", "added 812 packages");
+    await expect
+      .poll(() => times(lastRequest(), "added 812 packages"), { timeout: 30_000, interval: 50 })
+      .toBe(1);
+    expect(times(lastRequest(), BACKGROUND_OUTCOME_INTERRUPTED.text)).toBe(1);
+    expect(await session.finished()).toBe("completed");
+    expect(computer.started).toEqual(["npm ci", "npm run build"]);
+    expect(computer.stopped).toEqual([]);
+  } finally {
+    await session.close();
+  }
+}, 180_000);
+
+it("[ADR-0369] a command running while the round is handed to the new release is followed there and reported once", async () => {
+  const opening = longAnswer("先装依赖，");
+  const session = await openMainWithComputer("keep-mid-round", [
+    { text: opening, sentenceMs: 80, tool: "bash", input: { command: "npm ci" } },
+    reminderReply(longAnswer("装着的时候，")),
+    { text: "提醒记好了，依赖还在装。" },
+  ]);
+  const { computer, pair, requests, lastRequest } = session;
+  try {
+    await pair.standBy();
+    await expect.poll(() => sentencesSent, { timeout: 20_000, interval: 10 }).toBeGreaterThan(45);
+    await pair.retire();
+    await pair.waitForNext();
+    expect(pair.events.find(({ event }) => event === "runs.handover_pause")).toMatchObject({
+      paused: 1,
+      unsettled: 0,
+    });
+    await expect
+      .poll(() => computer.followed, { timeout: 30_000, interval: 50 })
+      .toEqual(["npm ci"]);
+    computer.finish("npm ci", "added 812 packages");
+    await expect
+      .poll(() => times(lastRequest(), "added 812 packages"), { timeout: 30_000, interval: 50 })
+      .toBe(1);
+    expect(requests().every(({ raw }) => !raw.includes(BACKGROUND_OUTCOME_INTERRUPTED.text))).toBe(
+      true,
+    );
+    expect(await session.finished()).toBe("completed");
+    expect(computer.started).toEqual(["npm ci"]);
+    expect(computer.stopped).toEqual([]);
+  } finally {
+    await session.close();
+  }
+}, 180_000);
+
+it("[ADR-0369] a round the old release could not hand over in time has its commands stopped instead of left running unattended", async () => {
+  const session = await openMainWithComputer("keep-not-handed-over", [
+    { tool: "bash", input: { command: "npm ci" } },
+    { text: longAnswer("还在装，"), sentenceMs: 200 },
+  ]);
+  const { computer, pair } = session;
+  try {
+    await pair.standBy();
+    await expect.poll(() => sentencesSent, { timeout: 20_000, interval: 10 }).toBeGreaterThan(5);
+    expect(computer.stopped).toEqual([]);
+    await pair.retire();
+    await pair.waitForNext();
+    expect(pair.events.find(({ event }) => event === "runs.handover_pause")).toMatchObject({
+      paused: 0,
+      unsettled: 1,
+    });
+    await expect
+      .poll(() => [...new Set(computer.stopped)], { timeout: 10_000, interval: 50 })
+      .toEqual(["npm ci"]);
+    expect(computer.started).toEqual(["npm ci"]);
+    expect(computer.followed).toEqual([]);
+  } finally {
+    await session.close();
+  }
+}, 180_000);
+
+it("[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stays connected", async () => {
+  const service = await openInstalledMain({
+    supervised: true,
+    deviceKind: "mac",
+    runPolicy: {
+      userComputers: {
+        socketPath: path.join(testRoot, "computers.sock"),
+        projectModelSocketPath: path.join(testRoot, "project-models.sock"),
+      },
+      browser: await productionBrowserSettings(),
+    },
+  });
+  const pair = service.pair;
+  if (!pair) throw new Error("SUPERVISED_PAIR_MISSING");
+  try {
+    const issued = await service.device.post("browser/chrome/token", {});
+    expect(issued.status, issued.raw).toBe(200);
+    const url = new URL("/api/device/v1/browser/chrome/socket", pair.address());
+    url.protocol = "ws:";
+    const chrome = new WebSocket(
+      url,
+      ["himawari.chrome.v1", `token.${(issued.body as { token: string }).token}`],
+      { headers: { host: new URL(publicOrigin).host } },
+    );
+    await new Promise<void>((resolve, reject) => {
+      chrome.once("open", () => resolve());
+      chrome.once("error", reject);
+    });
+    const closed = new Promise<number>((resolve) => chrome.once("close", resolve));
+    await pair.standBy();
+    await pair.retire();
+    await pair.waitForNext();
+    const events = pair.events.map(({ event }) => event);
+    expect(events).not.toContain("pair.retire_timeout");
+    expect(events).not.toContain("service.stop_step_stuck");
+    expect(events).toContain("service.stopped");
+    expect(pair.events.find(({ event }) => event === "http.closed")).toMatchObject({
+      webSockets: 1,
+      chromeSockets: 1,
+      cut: 0,
+    });
+    expect(await closed).toBe(1012);
+  } finally {
+    await service.stop();
+  }
+}, 180_000);

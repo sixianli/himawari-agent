@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ACCEPTANCE_SELECTABLE_MODELS } from "../fixtures/release-acceptance-models.ts";
 import {
   type ExecutionRecord,
   ProductPathDevice,
@@ -15,6 +14,7 @@ import {
   type ProductPathInstallation,
   repositoryRoot,
 } from "../fixtures/product-path-harness.ts";
+import { ACCEPTANCE_SELECTABLE_MODELS } from "../fixtures/release-acceptance-models.ts";
 
 const enabled = process.env["HIMAWARI_PRODUCT_PATH_E2E"] === "1";
 const productDescribe = enabled ? describe : describe.skip;
@@ -42,6 +42,7 @@ const RELEASE_ACCEPTANCE_SCENARIOS = [
   "accept-memory-export",
   "accept-export-requires-login",
   "accept-after-restart",
+  "accept-run-longer-than-a-round",
 ] as const;
 
 const RUN_COMMAND_REQUEST = "请统计行数";
@@ -72,8 +73,27 @@ const LONG_ANSWER = [
   LONG_ANSWER_END,
 ].join("\n\n");
 const TOOL_ANSWER = "工具返回：";
+const LONG_RUN_REQUEST = "把这四份材料逐份核对完";
+const LONG_RUN_ANSWER = "四份材料都核对完了";
+const LONG_RUN_STEPS = 4;
+const LONG_RUN_STEP_MS = 8_000;
+const LONG_RUN_ROUND_MS = 20_000;
+const LONG_RUN_ROUND_NOTE = "不会因为时间长掐断你";
+let longRunStep = 0;
 
-const releaseAcceptanceScript: ModelScript = ({ lastUserText, toolResults }) => {
+const releaseAcceptanceScript: ModelScript = ({ lastUserText, toolResults, hasTools }) => {
+  if (hasTools && (lastUserText.includes(LONG_RUN_REQUEST) || longRunStep > 0)) {
+    longRunStep += 1;
+    if (longRunStep <= LONG_RUN_STEPS)
+      return {
+        kind: "tool",
+        name: "read",
+        arguments: { path: `material-${longRunStep}.md` },
+        streamMs: LONG_RUN_STEP_MS,
+      };
+    longRunStep = 0;
+    return { kind: "text", text: LONG_RUN_ANSWER };
+  }
   if (lastUserText.includes(WRITE_GAME_REQUEST) && toolResults.length === 0)
     return { kind: "tool", name: "write", arguments: GAME_FILE, streamMs: WRITE_GAME_STREAM_MS };
   if (lastUserText.includes(SEARCH_BATCH_REQUEST) && toolResults.length === 0)
@@ -219,7 +239,9 @@ async function expectNewsSearch(text: string) {
   const turn = await sendTurn(text);
   const answer = await answerOf(turn, 120_000);
   expect(answer).toContain(TOOL_ANSWER);
-  expect(answer).toContain("https://");
+  const refusedByQuota = answer.includes('"error":"WEB_SEARCH_RATE_LIMITED"');
+  evidence[`search quota used up: ${text}`] = refusedByQuota;
+  if (!refusedByQuota) expect(answer).toContain("https://");
   expect(await pendingFor(turn.runId)).toEqual([]);
   const records = await device.execution(mainThreadId, turn.runId);
   expect(toolRecords(records, "web_search").length).toBeGreaterThan(0);
@@ -465,23 +487,7 @@ productDescribe(
             levels.find((level) => level !== "off") ??
             levels[0] ??
             null;
-          const current = await device.read<Record<string, unknown> & { revision: number }>(
-            "v2",
-            "owner.preferences.read",
-          );
-          await device.command(
-            "owner.preferences.set",
-            {
-              name: current["name"] ?? null,
-              locale: current["locale"] ?? null,
-              accent: current["accent"] ?? null,
-              theme: current["theme"] ?? null,
-              modelRef: chosen.ref,
-              thinkingLevel,
-              expectedRevision: current.revision,
-            },
-            "medium",
-          );
+          await device.chooseModel(chosen.ref, thinkingLevel);
           const before = installation.modelRequests.length;
           const prompt = `请用${chosen.name}回答`;
           const answer = await answerOf(await sendTurn(prompt), 120_000);
@@ -615,6 +621,34 @@ productDescribe(
         );
         await setSearchAuthorization(true);
         await expectNewsSearch("重启后请联网搜索今天的新闻");
+      });
+      await scenario("accept-run-longer-than-a-round", async () => {
+        await installation.stop();
+        await installation.setRunDeadline(LONG_RUN_ROUND_MS);
+        await installation.setCodingApproval("workspace_auto");
+        await installation.start();
+        await until(
+          () =>
+            searchAuthorization().then(
+              () => true,
+              () => undefined,
+            ),
+          "service after shorter round",
+          60_000,
+          1_000,
+        );
+        const before = installation.modelRequests.length;
+        const turn = await sendTurn(LONG_RUN_REQUEST);
+        const answer = await answerOf(turn, 180_000);
+        const took = Date.now() - turn.sentAt;
+        answerTimes.set("accept-run-longer-than-a-round", took);
+        expect(took).toBeGreaterThan(LONG_RUN_ROUND_MS);
+        expect(answer).toContain(LONG_RUN_ANSWER);
+        expect(
+          JSON.stringify(
+            installation.modelRequests.slice(before).map((request) => request.body["messages"]),
+          ),
+        ).toContain(LONG_RUN_ROUND_NOTE);
       });
     });
   },

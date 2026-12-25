@@ -19,14 +19,63 @@ import Testing
         #expect(main.settingsSections.isEmpty)
     }
 
-    @Test func talkingFromAPagePutsTheTextIntoANewChatDraft() {
+    @Test func talkingFromAPageGoesToTheChat() {
         let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
         main.selection = .her(.personalization)
-        let before = main.draft.id
         main.talk("把这条记忆改一下")
         #expect(main.selection == .chat)
-        #expect(main.draft.text == "把这条记忆改一下")
-        #expect(main.draft.id != before)
+    }
+
+    @Test func theChatOpensTheWaitingListTheDoubtfulMemoriesAndTheDoneActions() {
+        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        main.openApprovals()
+        #expect(main.selection == .her(.approvals))
+        main.openMemoryBatch(["batch-1", "batch-2"])
+        #expect(main.selection == .her(.personalization))
+        #expect(main.openedMemoryBatch == ["batch-1", "batch-2"])
+        main.openDoneActions()
+        #expect(main.selection == .her(.doneActions))
+        #expect(main.openedMemoryBatch == nil)
+    }
+
+    @Test func theChatOpensTheModelPageAndLeavingItForgetsThat() {
+        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        main.selection = .her(.personalization)
+        #expect(!main.opensModels)
+        main.selection = .chat
+        main.openModels()
+        #expect(main.selection == .her(.personalization))
+        #expect(main.opensModels)
+        main.selection = .chat
+        #expect(!main.opensModels)
+    }
+
+    @Test func theChatOpensOneSkillAndLeavingForgetsIt() {
+        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        main.openMemoryBatch(["batch-1"])
+        main.openSkill("expense-report")
+        #expect(main.selection == .her(.personalization))
+        #expect(main.openedSkill == "expense-report")
+        #expect(main.openedMemoryBatch == nil)
+        main.openMemoryBatch(["batch-1"])
+        #expect(main.openedSkill == nil)
+        main.openSkill("expense-report")
+        main.openModels()
+        #expect(main.openedSkill == nil)
+        main.openSkill("expense-report")
+        #expect(!main.opensModels)
+        main.selection = .chat
+        #expect(main.openedSkill == nil)
+    }
+
+    @Test func aPageThatIsNotInTheSidebarStaysOpenWhenTheSidebarHasNothingSelected() {
+        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        main.openDoneActions()
+        #expect(main.sidebarSelection == nil)
+        main.sidebarSelection = nil
+        #expect(main.selection == .her(.doneActions))
+        main.sidebarSelection = .chat
+        #expect(main.selection == .chat)
     }
 
     @Test func onlyApprovalsCarryABadge() {

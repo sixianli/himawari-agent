@@ -14,11 +14,9 @@ import {
   ActionEntryDescriber,
   runAskReader,
 } from "../../apps/agent-service/src/action-entry-details.js";
-import {
-  ActionUndoService,
-  actionUndoHandlers,
-  undoEntryId,
-} from "../../apps/agent-service/src/action-undo.js";
+import { actionThingReaders } from "../../apps/agent-service/src/action-things.js";
+import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.js";
+import { undoEntryId } from "../../apps/agent-service/src/action-undo-id.js";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import {
@@ -284,9 +282,15 @@ async function setup() {
     threadTitle: async (threadId) => (threadId === THREAD_ID ? "搬家的事" : null),
     describer: () =>
       new ActionEntryDescriber({
-        memory: memoryWriter,
+        things: actionThingReaders({
+          memory: memoryWriter,
+          reminders: reminderWriter,
+          rules: ruleWriter,
+        }),
         output: recordedOutput,
         ask: runAskReader({ scope, sources: source, payloads, protector }),
+        source: (runId) => source.read(runId as never),
+        sourceLabel: (kind) => inbox.sources.get(kind)?.label,
         ruleSummary: async (ruleId) =>
           (await ruleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ?? null,
       }),
@@ -294,6 +298,7 @@ async function setup() {
   });
   return {
     run,
+    tools,
     textOf,
     undo,
     control,
@@ -641,9 +646,6 @@ async function entriesOf(s: Awaited<ReturnType<typeof setup>>, threadId: string 
         state: string;
         title: string | null;
         runId: string;
-        ask: string | null;
-        target: { text: string; before: string | null } | null;
-        basisNote: { zh: string } | null;
       }[];
       holdSeconds: number;
     };
@@ -697,7 +699,7 @@ it("[ADR-0322] the list of what Himawari did shows each entry once with whether 
   }
 });
 
-it("[I-261216-fy47] each memory entry in the list says which memory it was, what it said before a change, what the owner asked, and why it needed no asking", async () => {
+it("[I-261216-fy47] each memory entry in the list says which memory it was, what it said before a change, what the owner asked, and adds no grant line when only a built-in rule let it through", async () => {
   const s = await setup();
   try {
     const saved = await s.run("memory.save", "call:describe-save", {
@@ -718,28 +720,293 @@ it("[I-261216-fy47] each memory entry in the list says which memory it was, what
       due: "2026-09-10T15:00",
     });
     const { entries } = await entriesOf(s);
-    const byId = new Map(entries.map((entry) => [entry.entryId, entry]));
-    const ask = OWNER_SAID;
+    const byId = new Map(
+      (entries as unknown as (DetailEntry & { runId: string })[]).map((entry) => [
+        entry.entryId,
+        entry,
+      ]),
+    );
+    const owner = { text: OWNER_SAID, owner: true };
     expect(byId.get(saved.entry.id)).toMatchObject({
       runId: RUN_ID,
-      ask,
-      target: { text: "2026年12月搬到东京", before: null },
+      reason: owner,
+      thing: { text: { zh: "2026年12月搬到东京" }, before: null },
     });
     expect(byId.get(updated.entry.id)).toMatchObject({
       runId: RUN_ID,
-      ask,
-      target: { text: "2027年1月搬到东京", before: "2026年12月搬到东京" },
+      reason: owner,
+      thing: { text: { zh: "2027年1月搬到东京" }, before: { zh: "2026年12月搬到东京" } },
     });
     expect(byId.get(forgotten.entry.id)).toMatchObject({
-      target: { text: "2027年1月搬到东京", before: null },
+      thing: { text: { zh: "2027年1月搬到东京" }, before: null },
     });
-    expect(byId.get(reminder.entry.id)).toMatchObject({ runId: RUN_ID, ask, target: null });
+    expect(byId.get(reminder.entry.id)).toMatchObject({ runId: RUN_ID, reason: owner });
+    for (const entry of [saved.entry, updated.entry, forgotten.entry, reminder.entry]) {
+      const listed = byId.get(entry.id);
+      expect(listed).not.toHaveProperty("ask");
+      expect(listed).not.toHaveProperty("target");
+      expect(listed).not.toHaveProperty("basisNote");
+    }
     for (const entry of [saved.entry, updated.entry, forgotten.entry]) {
       expect(entry).toMatchObject({ basis: "rule" });
-      expect(byId.get(entry.id)?.basisNote?.zh).toBe(
-        "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。",
-      );
+      expect(byId.get(entry.id)?.grant).toBeNull();
     }
+  } finally {
+    await s.close();
+  }
+});
+
+it("[I-261222-b3b8] [I-261222-pmlu] the list only offers an undo that can go through now: an older change says it was changed since before anyone taps, and becomes undoable once the later one is taken back", async () => {
+  const s = await setup();
+  try {
+    const saved = await s.run("memory.save", "call:chain-save", {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const number = saved.result["number"] as number;
+    const change = (toolCallId: string, text: string) =>
+      s.run("memory.update", toolCallId, {
+        number,
+        text,
+        quote: "我下个月搬到东京",
+        source: "owner_said",
+      });
+    const older = await change("call:chain-older", "2027年1月搬到东京");
+    const newer = await change("call:chain-newer", "2027年2月搬到东京");
+    const offered = async () => {
+      const { entries } = await entriesOf(s);
+      const byId = new Map(entries.map(({ entryId, undo }) => [entryId, undo]));
+      return [saved, older, newer].map(({ entry }) => byId.get(entry.id));
+    };
+    expect(await offered()).toEqual(["changed", "changed", "available"]);
+
+    s.advance(1_000);
+    expect(await s.undo.undo(older.entry.id)).toMatchObject({
+      entry: { state: "not_done", errorCode: "UNDO_TARGET_CHANGED" },
+    });
+    expect(await offered()).toEqual(["changed", "changed", "available"]);
+    expect(await s.textOf(number)).toBe("2027年2月搬到东京");
+
+    s.advance(1_000);
+    expect(await s.undo.undo(newer.entry.id)).toMatchObject({ entry: { state: "done" } });
+    expect(await offered()).toEqual(["changed", "available", "undone"]);
+
+    s.advance(1_000);
+    const second = await s.undo.undo(older.entry.id);
+    expect(second).toMatchObject({ entry: { state: "done", errorCode: null } });
+    expect(await s.textOf(number)).toBe("2026年12月搬到东京");
+    expect(await offered()).toEqual(["available", "undone", "undone"]);
+    expect(await s.undo.undo(older.entry.id)).toEqual(second);
+    const attempts = (await s.ledger.list({ ...scope, limit: 50 })).filter(
+      ({ undoOf }) => undoOf === older.entry.id,
+    );
+    expect(attempts.map(({ state }) => state).sort()).toEqual(["done", "not_done"]);
+  } finally {
+    await s.close();
+  }
+});
+
+type DetailEntry = {
+  entryId: string;
+  undo: string;
+  name: { zh: string } | null;
+  thing: {
+    text: { zh: string };
+    before: { zh: string } | null;
+    facts: { label: { zh: string }; value: { zh: string } | null; at: string | null }[];
+    live: boolean;
+    open: { screen: string; id: string } | null;
+  } | null;
+  source: { label: { zh: string }; at: string } | null;
+  reason: { text: string; owner: boolean } | null;
+  grant: { zh: string } | null;
+  undoAction: { label: { zh: string }; destructive: boolean; done: { zh: string } } | null;
+};
+
+async function detailOf(s: Awaited<ReturnType<typeof setup>>, entryId: string) {
+  const { entries } = await entriesOf(s);
+  const found = (entries as unknown as DetailEntry[]).find((entry) => entry.entryId === entryId);
+  if (!found) throw new Error(`no entry ${entryId}`);
+  return found;
+}
+
+it("[ADR-0356] a reminder entry shows the reminder itself with its time, where it came from, and a button that says it deletes the reminder; after undo it shows the reminder struck out", async () => {
+  const s = await setup();
+  try {
+    const { result, entry } = await s.run("reminder.set", "call:detail-reminder", {
+      text: "买小玩具",
+      due: "2026-09-20T09:00",
+      why: "你说周日要去买玩具，怕你忘了",
+    });
+    expect(entry.reason).toBe("你说周日要去买玩具，怕你忘了");
+    const before = await detailOf(s, entry.id);
+    expect(before).toMatchObject({
+      undo: "available",
+      name: { zh: "提醒" },
+      thing: {
+        text: { zh: "买小玩具" },
+        before: null,
+        facts: [{ label: { zh: "提醒时间" }, value: null, at: "2026-09-20T00:00:00.000Z" }],
+        live: true,
+        open: { screen: "timer", id: result["reminderId"] },
+      },
+      source: { label: { zh: "你在对话里说" } },
+      reason: { text: OWNER_SAID, owner: true },
+      grant: null,
+      undoAction: {
+        label: { zh: "删除这个提醒" },
+        destructive: true,
+        done: { zh: "已删除，到时不会再提醒你" },
+      },
+    });
+    s.advance(1_000);
+    await s.control.execute({
+      ...OWNER_COMMAND,
+      type: "actions.change",
+      payload: { entryIds: [entry.id], action: "undo" },
+    } as never);
+    expect(await detailOf(s, entry.id)).toMatchObject({
+      undo: "undone",
+      thing: { text: { zh: "买小玩具" }, live: false },
+    });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[I-261222-b3b8] an undo that broke off can be tapped again, and one that went through is never carried out twice", async () => {
+  const s = await setup();
+  try {
+    const { entry } = await s.run("memory.save", "call:broken-undo", {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const carriedOut: string[] = [];
+    let reachable = false;
+    const undo = new ActionUndoService({
+      scope,
+      ledger: s.ledger,
+      handlers: new Map([
+        [
+          "memory.save",
+          async () => ({
+            apply: async (undoId: string) => {
+              if (!reachable) throw new Error("NOT_REACHABLE");
+              carriedOut.push(undoId);
+              return "undone" as const;
+            },
+          }),
+        ],
+      ]),
+      output: async () => undefined,
+      clock: { now: () => T1 },
+    });
+    expect(await undo.status(entry)).toEqual({ undo: "available", undoneAt: null });
+    expect(await undo.undo(entry.id)).toMatchObject({
+      entry: { state: "unknown", errorCode: "UNDO_FAILED" },
+    });
+    expect(await undo.status(entry)).toEqual({ undo: "failed", undoneAt: null });
+    reachable = true;
+    const done = await undo.undo(entry.id);
+    expect(done).toMatchObject({ entry: { undoOf: entry.id, state: "done" } });
+    expect(await undo.undo(entry.id)).toEqual(done);
+    expect(carriedOut).toHaveLength(1);
+    expect(await undo.status(entry)).toEqual({ undo: "undone", undoneAt: T1 });
+    await expect(
+      s.ledger.record({
+        ...scope,
+        id: "action-undo:second-live",
+        runId: entry.runId,
+        toolCallId: "action-undo:second-live",
+        step: null,
+        threadId: entry.threadId,
+        tool: entry.tool,
+        capabilityRef: entry.capabilityRef,
+        detail: entry.detail,
+        title: null,
+        preview: null,
+        undo: "none",
+        undoOf: entry.id,
+        createdAt: T1,
+        state: "started",
+        basis: "approved",
+        basisRef: null,
+        holdUntil: null,
+      }),
+    ).rejects.toThrow("ACTION_LEDGER_UNDO_ALREADY_STANDS");
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0356] the why a tool call carries is kept out of the tool's own arguments and is offered only on tools that land in the list of what Himawari did", async () => {
+  const s = await setup();
+  try {
+    const offered = await s.tools.listAuthorized(RUN_ID, []);
+    const parameters = (name: string) =>
+      (offered.find((tool) => tool.name === name) as { parameters?: { properties?: object } })
+        ?.parameters?.properties ?? {};
+    expect(parameters("reminder_create")).toHaveProperty("why");
+    expect(parameters("memory_create")).toHaveProperty("why");
+    expect(parameters("reminder_list")).not.toHaveProperty("why");
+    const { entry } = await s.run("memory.save", "call:detail-memory", {
+      text: "周日要买玩具",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+      why: "  \n ",
+    });
+    expect(entry.reason).toBeNull();
+    expect(await detailOf(s, entry.id)).toMatchObject({
+      name: { zh: "新记忆" },
+      thing: { text: { zh: "周日要买玩具" }, live: true },
+      undoAction: { label: { zh: "删除这条记忆" }, destructive: true },
+    });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0356] an entry from a round the owner did not start shows Himawari's own reason, and one with nothing to read shows its title as the thing", async () => {
+  const s = await setup();
+  try {
+    const recorded = await s.ledger.record({
+      ...scope,
+      id: "owner-scope:review-mail",
+      runId: "run-review",
+      toolCallId: "call-review-mail",
+      step: null,
+      threadId: THREAD_ID,
+      tool: "mail_send",
+      capabilityRef: "owner.mail.send",
+      detail: { zh: "发邮件: 周日", en: "Send an email: Sunday", ja: "メールを送る: 日曜" },
+      title: "周日的安排",
+      preview: "周日一起去买玩具吗？",
+      reason: "回顾时看到周日要买玩具，先问问对方",
+      undo: "none",
+      createdAt: T1,
+      state: "started",
+      basis: "approved",
+      basisRef: null,
+      holdUntil: null,
+    });
+    await s.ledger.settle({
+      ...scope,
+      runId: recorded.runId,
+      toolCallId: recorded.toolCallId,
+      state: "done",
+      errorCode: null,
+      at: T1,
+    });
+    expect(await detailOf(s, recorded.id)).toMatchObject({
+      name: { zh: "发出的邮件" },
+      thing: { text: { zh: "周日的安排\n周日一起去买玩具吗？" }, live: true, facts: [] },
+      source: null,
+      reason: { text: "回顾时看到周日要买玩具，先问问对方", owner: false },
+      grant: { zh: "你点过同意" },
+      undoAction: null,
+    });
   } finally {
     await s.close();
   }

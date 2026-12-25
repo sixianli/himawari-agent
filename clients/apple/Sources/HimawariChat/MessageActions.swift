@@ -52,12 +52,6 @@ struct MessageMenuItems: View {
 }
 #endif
 
-struct SelectableMessage: Identifiable, Equatable {
-    let id: String
-    let text: String
-    let fromAgent: Bool
-}
-
 struct JumpToLatestButton: View {
     let action: () -> Void
 
@@ -74,6 +68,8 @@ struct JumpToLatestButton: View {
 }
 
 struct CopiedToast: View {
+    static let seconds = max(Double(DesignTokens.Chat.copiedToastSeconds), UserDefaults.standard.double(forKey: "himawari.chat.copiedSeconds"))
+
     var body: some View {
         Text(L.text("chat.copied"))
             .hmType(DesignTokens.TypeScale.caption)
@@ -86,13 +82,6 @@ struct CopiedToast: View {
 }
 
 #if os(iOS)
-enum Pasteboard {
-    @MainActor
-    static func copy(_ text: String) {
-        UIPasteboard.general.string = text
-    }
-}
-
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
 
@@ -329,11 +318,14 @@ struct AnswerSelectionView: UIViewRepresentable {
 
 enum SelectableText {
     @MainActor
-    static func owner(_ raw: String, color: Color) -> NSAttributedString {
+    static func owner(_ raw: String, color: Color, font choice: ChatFontChoice, textSize: DynamicTypeSize) -> NSAttributedString {
         let size = DesignTokens.TypeScale.bubble.size
-        let body = scaled(UIFont.systemFont(ofSize: size))
-        let bold = scaled(UIFont.systemFont(ofSize: size, weight: .semibold))
-        let mono = scaled(UIFont.monospacedSystemFont(ofSize: DesignTokens.TypeScale.secondary.size, weight: .regular))
+        let script = ChatScript.of(raw)
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
+        let metrics = UIFontMetrics(forTextStyle: .body)
+        let body = metrics.scaledFont(for: ChatFont.uiFont(size: size, semibold: false, choice: choice, script: script), compatibleWith: traits)
+        let bold = metrics.scaledFont(for: ChatFont.uiFont(size: size, semibold: true, choice: choice, script: script), compatibleWith: traits)
+        let mono = metrics.scaledFont(for: UIFont.monospacedSystemFont(ofSize: DesignTokens.TypeScale.secondary.size, weight: .regular), compatibleWith: traits)
         let text = UIColor(color)
         let parsed = AnswerText.inline(MessageCopy.text(raw, fromAgent: false))
         let result = NSMutableAttributedString()
@@ -351,10 +343,6 @@ enum SelectableText {
             result.append(NSAttributedString(string: piece, attributes: attributes))
         }
         return result
-    }
-
-    private static func scaled(_ font: UIFont) -> UIFont {
-        UIFontMetrics(forTextStyle: .body).scaledFont(for: font)
     }
 }
 #endif

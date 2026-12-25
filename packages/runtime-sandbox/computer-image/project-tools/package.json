@@ -1,0 +1,8 @@
+{
+  "name": "himawari-project-tools",
+  "private": true,
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@playwright/mcp": "0.0.78"
+  }
+}

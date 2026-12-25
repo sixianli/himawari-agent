@@ -1,3 +1,4 @@
+import { ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER } from "@himawari-agent/application";
 import type { DeveloperCallFact } from "@himawari-agent/application/developer-metrics";
 import { type CacheCall, cacheCalls, type ScreenContext, within } from "./context.js";
 
@@ -38,8 +39,6 @@ const CAUSE_KINDS: Readonly<Record<string, MissKind>> = {
   expired_or_short: "expired",
 };
 
-const ONE_HOUR_WRITE_MULTIPLIER = 2;
-
 export interface MissShare {
   readonly call: DeveloperCallFact & { readonly at: number };
   readonly previous: DeveloperCallFact | null;
@@ -70,7 +69,7 @@ export function retentionOf(call: DeveloperCallFact): number | null {
 function writeRate(call: DeveloperCallFact, fallback: DeveloperCallFact | null): number {
   const input = call.inputPrice ?? 0;
   const short = call.cacheWritePrice ?? input;
-  const long = input * ONE_HOUR_WRITE_MULTIPLIER;
+  const long = input * ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER;
   const own = written(call);
   const tiers = own && own.short + own.long > 0 ? own : fallback ? written(fallback) : null;
   if (!tiers || tiers.short + tiers.long === 0) return short;
@@ -168,25 +167,6 @@ export function avoidableMicros(shares: readonly MissShare[]): number {
   return shares
     .filter((share) => AVOIDABLE_KINDS.includes(share.kind))
     .reduce((sum, share) => sum + share.micros, 0);
-}
-
-export function keepaliveCalls(context: ScreenContext): (DeveloperCallFact & { at: number })[] {
-  return context.facts.calls
-    .filter(
-      (call) =>
-        call.purpose === "cache-keepalive" && within(call.occurredAt, context.from, context.to),
-    )
-    .map((call) => ({ ...call, at: Date.parse(call.occurredAt) }));
-}
-
-export function keepaliveMicros(calls: readonly DeveloperCallFact[]): number {
-  return calls.reduce(
-    (sum, call) =>
-      sum +
-      Math.round(call.cacheReadTokens * (call.cacheReadPrice ?? 0)) +
-      Math.round(Math.max(0, call.inputTokens - call.cacheReadTokens) * writeRate(call, null)),
-    0,
-  );
 }
 
 export function retentions(context: ScreenContext): CacheRetention[] {

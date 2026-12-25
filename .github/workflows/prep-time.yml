@@ -1,0 +1,76 @@
+name: Prep time
+on:
+  schedule:
+    - cron: "41 20 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: production-ops
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  prep-time:
+    name: prep-time/production
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    environment: production
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 装好 SSH 钥匙并固定服务器指纹
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_HOST: ${{ vars.PROD_HOST }}
+          PROD_HOST_KEY: ${{ vars.PROD_HOST_KEY }}
+        run: |
+          [ -n "$PROD_SSH_KEY" ] && [ -n "$PROD_HOST" ] && [ -n "$PROD_HOST_KEY" ] || { echo "::error::production 环境缺部署钥匙"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s %s\n' "$PROD_HOST" "$PROD_HOST_KEY" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CONFIG
+          Host *
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+          CONFIG
+          chmod 600 ~/.ssh/config
+      - name: 只读取生产机最近几天每一轮的分段耗时
+        env:
+          PROD_HOST: ${{ vars.PROD_HOST }}
+          OPS_BUSY_ATTEMPTS: 30
+          OPS_BUSY_WAIT_SECONDS: 60
+        run: |
+          set +e
+          attempt=1
+          while :; do
+            printf '\n' | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops run-timeline" > ops.log 2>&1
+            status="${PIPESTATUS[1]}"
+            [ "$status" = 75 ] && [ "$attempt" -lt "$OPS_BUSY_ATTEMPTS" ] || break
+            echo "OPS_BUSY_WAIT attempt=$attempt 上线占着部署锁，${OPS_BUSY_WAIT_SECONDS} 秒后再试"
+            sleep "$OPS_BUSY_WAIT_SECONDS"
+            attempt=$((attempt + 1))
+          done
+          set -e
+          grep -E '^OPS_(FROM|REFUSED|DONE)' ops.log || true
+          exit "$status"
+      - name: 准备时间超过上限、有一轮的对话读不回、或者因为别的活等过头就红
+        run: |
+          set +e
+          node scripts/operations/prep-time-gate.mjs ops.log 2>&1 | tee prep-time.log
+          status="${PIPESTATUS[0]}"
+          cat prep-time.log >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: 清掉钥匙
+        if: ${{ always() }}
+        run: rm -rf ~/.ssh

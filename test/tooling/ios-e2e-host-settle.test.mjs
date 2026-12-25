@@ -12,7 +12,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
 import { canaryAgainstStalls } from "../../clients/apple/scripts/stall-diagnosis.mjs";
-import { applePrStopsAfterRed } from "../../scripts/ci/check-policy.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
 const scripts = path.join(repositoryRoot, "clients/apple/scripts");
@@ -23,6 +22,7 @@ const busyAtE2eStart = "117 3.3";
 const busyLater = "80 0";
 const justBusy = "26 41.3";
 const calm = "1 85.1";
+const waitingOnDisk = "8 60.4 28";
 
 function runSettle(scenario, extra = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), "host-settle-"));
@@ -54,6 +54,8 @@ function runSettle(scenario, extra = {}) {
       "#!/usr/bin/env bash",
       `running=$(cut -d' ' -f1 ${directory}/row)`,
       'for _ in $(seq 1 "$running"); do echo "R"; done',
+      `waiting=$(cut -d' ' -f3 ${directory}/row)`,
+      `for _ in $(seq 1 "\${waiting:-0}"); do echo "Us"; done`,
       "echo S; echo S",
     ].join("\n"),
   );
@@ -75,7 +77,7 @@ describe("端到端开始前等机器安静下来", () => {
     const result = runSettle([busyAtE2eStart, busyLater, justBusy, calm, calm, calm, calm, calm]);
     expect(result.status).toBe(0);
     expect(result.output).toMatch(
-      /IOS_E2E_HOST_SETTLED waited_seconds=\d+ running=1 cpu_idle_percent=85\.1/u,
+      /IOS_E2E_HOST_SETTLED waited_seconds=\d+ running=1 disk_waiting=0 cpu_idle_percent=85\.1/u,
     );
     expect(result.samples).toBe(8);
   });
@@ -84,6 +86,21 @@ describe("端到端开始前等机器安静下来", () => {
     const result = runSettle([calm, calm, calm, justBusy, calm, calm, calm, calm, calm]);
     expect(result.output).toContain("IOS_E2E_HOST_SETTLED");
     expect(result.samples).toBe(9);
+  });
+
+  it("出包运行 50888864233 开测时在跑 8 个、空闲 60.4%，但有 28 个卡在等磁盘：不放行，等它们退下去再数 5 次", () => {
+    const result = runSettle([
+      waitingOnDisk,
+      waitingOnDisk,
+      waitingOnDisk,
+      waitingOnDisk,
+      waitingOnDisk,
+      calm,
+    ]);
+    expect(result.output).toMatch(
+      /IOS_E2E_HOST_SETTLED waited_seconds=\d+ running=1 disk_waiting=0 cpu_idle_percent=85\.1/u,
+    );
+    expect(result.samples).toBe(10);
   });
 
   it("进程不多但 CPU 空闲只有 12%（真实那次是 0%~31% 来回）不算安静", () => {
@@ -97,7 +114,7 @@ describe("端到端开始前等机器安静下来", () => {
     const result = runSettle([busyAtE2eStart], { HOST_SETTLE_LIMIT_SECONDS: "0" });
     expect(result.status).toBe(0);
     expect(result.output).toMatch(
-      /IOS_E2E_HOST_NOT_SETTLED waited_seconds=\d+ running=117 cpu_idle_percent=3\.3 limit_seconds=0;/u,
+      /IOS_E2E_HOST_NOT_SETTLED waited_seconds=\d+ running=117 disk_waiting=0 cpu_idle_percent=3\.3 limit_seconds=0;/u,
     );
     expect(result.output).toContain("the machine did not go quiet");
     expect(result.output).toContain("IOS_E2E_HOST_BUSIEST");
@@ -261,17 +278,15 @@ describe("开机前关掉 Spotlight 索引", () => {
     expect(result.output).toBe("");
   });
 
-  it("apple.yml 在模拟器开机之前就关掉", () => {
-    const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
-    const steps = parseDocument(workflow).toJS().jobs.iphone.steps;
-    const off = steps.findIndex((step) => step.run === "clients/apple/scripts/spotlight-off.sh");
-    const boot = steps.findIndex((step) => step.id === "simulator");
-    expect(off).toBeGreaterThanOrEqual(0);
-    expect(off).toBeLessThan(boot);
+  it("ready-simulator.sh 在模拟器开机之前就关掉", () => {
+    const ready = readFileSync(path.join(scripts, "ready-simulator.sh"), "utf8");
+    const off = ready.indexOf("spotlight-off.sh");
+    expect(off).toBeGreaterThan(-1);
+    expect(off).toBeLessThan(ready.indexOf("xcrun simctl boot"));
   });
 });
 
-describe("[I-261130-ltnr] 每个跑 e2e.sh 的 Mac 作业都先关 Spotlight 索引", () => {
+describe("[I-261130-ltnr] 每个在模拟器上跑测试的 Mac 作业都先关 Spotlight 索引", () => {
   const directory = path.join(repositoryRoot, ".github/workflows");
   const jobs = readdirSync(directory)
     .filter((name) => /\.ya?ml$/u.test(name))
@@ -280,56 +295,96 @@ describe("[I-261130-ltnr] 每个跑 e2e.sh 的 Mac 作业都先关 Spotlight 索
       return Object.entries(workflow.jobs ?? {}).map(([id, job]) => ({
         job: `${name}#${id}`,
         runs: (job.steps ?? []).map((step) => String(step.run ?? "")),
+        spotlightLimits: (job.steps ?? [])
+          .filter((step) => /spotlight-off\.sh|ready-simulator\.sh/u.test(String(step.run ?? "")))
+          .map((step) => step["timeout-minutes"] ?? Number.POSITIVE_INFINITY),
       }));
     })
-    .filter(({ runs }) => runs.some((run) => run.includes("clients/apple/scripts/e2e.sh")));
+    .filter(({ runs }) =>
+      runs.some((run) => /e2e\.sh|iphone-suite\.mjs|main-iphone-locate\.mjs/u.test(run)),
+    );
 
-  it("覆盖到合并前检查和出包两条路", () => {
-    expect(jobs.map(({ job }) => job)).toEqual(expect.arrayContaining(["apple.yml#iphone"]));
+  it("覆盖到合并前检查和合并后的整套测试", () => {
+    expect(jobs.map(({ job }) => job).sort()).toEqual([
+      "apple-screens.yml#screens",
+      "apple.yml#iphone",
+      "main-iphone.yml#locate",
+      "main-iphone.yml#tests",
+    ]);
   });
 
   it.each(jobs)(
     "$job 关索引排在开模拟器和编译之前（出包运行 50676124171、50888864233 漏了这一步）",
     ({ runs }) => {
-      const off = runs.findIndex((run) => run === "clients/apple/scripts/spotlight-off.sh");
-      const busy = runs.findIndex((run) => /simctl boot|xcodebuild build|e2e\.sh/u.test(run));
+      const off = runs.findIndex((run) => /spotlight-off\.sh|ready-simulator\.sh/u.test(run));
+      const busy = runs.findIndex((run) =>
+        /simctl boot|xcodebuild build|suite-build\.sh|suite-machine\.sh|unit-tests\.sh|iphone-suite\.mjs|main-iphone-locate\.mjs/u.test(
+          run,
+        ),
+      );
       expect(off).toBeGreaterThanOrEqual(0);
       expect(off).toBeLessThan(busy);
     },
   );
+
+  it.each(jobs)(
+    "$job 给关索引至少 5 分钟（运行 50980166039 关了 61 秒，1 分钟的时限把已经关成功的作业判失败）",
+    ({ spotlightLimits }) => {
+      expect(spotlightLimits.length).toBeGreaterThan(0);
+      for (const limit of spotlightLimits) expect(limit).toBeGreaterThanOrEqual(5);
+    },
+  );
 });
 
-describe("apple.yml 在模拟器上开测之前先等机器安静", () => {
-  const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
-  const steps = parseDocument(workflow).toJS().jobs.iphone.steps;
-  const settleIndex = steps.findIndex(
-    (step) => step.run === "clients/apple/scripts/wait-host-settled.sh",
+describe("在模拟器上开测之前先等机器安静", () => {
+  const machine = readFileSync(path.join(scripts, "suite-machine.sh"), "utf8");
+  const macSteps = ["apple.yml", "main-iphone.yml"].flatMap((name) =>
+    Object.entries(
+      parseDocument(
+        readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8"),
+      ).toJS().jobs,
+    )
+      .filter(([, job]) =>
+        (job.steps ?? []).some((step) =>
+          /iphone-suite\.mjs|main-iphone-locate\.mjs/u.test(String(step.run)),
+        ),
+      )
+      .map(([id, job]) => ({
+        job: `${name}#${id}`,
+        steps: job.steps,
+        jobMinutes: job["timeout-minutes"],
+      })),
   );
-  const bootIndex = steps.findIndex((step) => String(step.run).includes("xcrun simctl bootstatus"));
-  const simulatorSteps = [
-    steps.findIndex(
-      (step) =>
-        String(step.run).includes("HimawariUITests/ChatComposerTests") ||
-        String(step.name).startsWith("在示例场景里真点"),
-    ),
-    steps.findIndex((step) => String(step.run).includes("scroll-bench.sh")),
-    steps.findIndex((step) => step.run === "clients/apple/scripts/e2e.sh"),
-  ];
 
-  it("只等一次，紧跟在模拟器开机完成之后，排在 UI 测试、滚动测速和端到端之前（2026-12-16 PR 1322 的滚动测速在开机后忙碌段跑，空闲主线程 CPU 34.6 超过 30）", () => {
-    expect(
-      steps.filter((step) => step.run === "clients/apple/scripts/wait-host-settled.sh"),
-    ).toHaveLength(1);
-    expect(settleIndex).toBe(bootIndex + 1);
-    for (const index of simulatorSteps) {
-      expect(index).toBeGreaterThan(settleIndex);
+  it("每台机器只等一次，紧跟在模拟器开机完成之后，排在所有 UI 测试、滚动测速和端到端之前（2026-12-16 PR 1322 的滚动测速在开机后忙碌段跑，空闲主线程 CPU 34.6 超过 30）", () => {
+    expect(machine.match(/wait-host-settled\.sh/gu)).toHaveLength(1);
+    expect(machine.indexOf("simctl bootstatus")).toBeGreaterThan(-1);
+    expect(machine.indexOf("simctl bootstatus")).toBeLessThan(
+      machine.indexOf("wait-host-settled.sh"),
+    );
+    expect(macSteps).toHaveLength(3);
+    for (const { job, steps } of macSteps) {
+      const settle = steps.filter((step) => String(step.run).includes("suite-machine.sh"));
+      expect(settle, job).toHaveLength(1);
+      const tests = steps.findIndex((step) =>
+        /iphone-suite\.mjs|main-iphone-locate\.mjs/u.test(String(step.run)),
+      );
+      expect(steps.indexOf(settle[0]), job).toBeLessThan(tests);
     }
   });
 
-  it("编译成功就等（PR 上前面已红就不等，ADR 0354），超时比脚本的 900 秒上限长", () => {
-    const waiting = steps[settleIndex];
-    expect(waiting.if).toBe(`\${{ ${applePrStopsAfterRed} && steps.build.outcome == 'success' }}`);
-    expect(waiting["timeout-minutes"] * 60).toBeGreaterThan(900);
+  it("步骤的超时比脚本自己的等待上限长，不会等到一半被掐断", () => {
+    const longest = Number(
+      /HOST_SETTLE_LIMIT_SECONDS:-(\d+)/u.exec(
+        readFileSync(path.join(scripts, "wait-host-settled.sh"), "utf8"),
+      )[1],
+    );
+    for (const { job, steps, jobMinutes } of macSteps) {
+      const step = steps.find((each) => String(each.run).includes("suite-machine.sh"));
+      const limit = Number(step.env?.HOST_SETTLE_LIMIT_SECONDS ?? longest);
+      const minutes = step["timeout-minutes"] ?? jobMinutes;
+      expect(minutes * 60, job).toBeGreaterThan(limit);
+    }
   });
 
   it("e2e.sh 起会占 CPU 和内存的金丝雀，收尾停掉", () => {

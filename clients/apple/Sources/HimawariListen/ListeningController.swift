@@ -34,7 +34,7 @@ public final class ListeningController {
     public private(set) var levels: [Double] = VoiceLevels.resting
     public private(set) var enrollment: EnrollmentState = .idle
     public private(set) var hasVoiceprint = false
-    public private(set) var problem: String?
+    public private(set) var startFailure: EnrollmentFailure?
     public var introShown = false
     public var recordingKitOpen = false
 
@@ -127,7 +127,7 @@ public final class ListeningController {
     }
 
     public func start() async {
-        problem = nil
+        startFailure = nil
         #if os(iOS)
         do {
             await notices.prepare()
@@ -141,7 +141,7 @@ public final class ListeningController {
             activity.start(state: liveState(phase: .listening, at: now))
             Task { try? await embedder.prepare() }
         } catch {
-            problem = String(describing: error)
+            startFailure = EnrollmentFailure.of(error)
             closeMicrophone()
         }
         #endif
@@ -184,8 +184,8 @@ public final class ListeningController {
         #endif
     }
 
-    public func deleteVoiceprint() {
-        try? voiceprints.delete()
+    public func deleteVoiceprint() throws {
+        try voiceprints.delete()
         voiceprint = nil
         hasVoiceprint = false
     }

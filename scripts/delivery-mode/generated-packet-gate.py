@@ -28,8 +28,7 @@ def problems(packet):
         found.append('PACKET_COMMIT_MISMATCH parameters=' + str(parameters.get('COMMIT')) + ' checks=' + str(record.get('commit')) + ' bindings=' + str(commit))
     if [record.get('currentSchema'), record.get('targetSchema')] != [parameters.get('CURRENT_SCHEMA'), parameters.get('TARGET_SCHEMA')]:
         found.append('PACKET_CHECKS_OTHER_SCHEMA')
-    migrating = parameters.get('CURRENT_SCHEMA') != parameters.get('TARGET_SCHEMA')
-    required = [name for name, command, directory in load_checks_module().plan(packet, Path('node'), 'python', True, migrating)]
+    required = [name for name, command, directory in load_checks_module().plan(packet, Path('node'), 'python', True)]
     results = {item.get('name'): item.get('exit') for item in record.get('checks', [])}
     for name in required:
         if results.get(name) != 0:

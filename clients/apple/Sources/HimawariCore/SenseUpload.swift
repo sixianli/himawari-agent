@@ -8,7 +8,7 @@ public struct TrackPointUpload: Codable, Sendable, Equatable {
     public let speedMetersPerSecond: Double?
 
     public init(at date: Date, latitude: Double, longitude: Double, accuracyMeters: Double?, speedMetersPerSecond: Double?) {
-        occurredAt = HandoverPlanner.timestamp(date)
+        occurredAt = PerceptionRecordUpload.timestamp(date)
         self.latitude = latitude
         self.longitude = longitude
         self.accuracyMeters = accuracyMeters.flatMap { $0 >= 0 ? $0 : nil }
@@ -196,7 +196,7 @@ public actor PerceptionQueue {
                 if settled.isEmpty { return }
                 pending = Array(records.prefix(batchSize))
             } catch let error as DeviceAPIError {
-                if case let .server(status, _, _, _) = error, status == 400 || status == 422 {
+                if case let .server(status, _, _) = error, status == 400 || status == 422 {
                     if pending.count == 1 {
                         records.removeAll { $0.id == pending[0].id }
                         report.malformed += 1
@@ -232,7 +232,7 @@ public actor PerceptionQueue {
                 }
                 size = batchSize
             } catch let error as DeviceAPIError {
-                if case let .server(status, _, _, _) = error, status == 400 || status == 422 {
+                if case let .server(status, _, _) = error, status == 400 || status == 422 {
                     if batch.count == 1 {
                         dropPoints(batch)
                         report.malformed += 1
@@ -261,4 +261,72 @@ public actor PerceptionQueue {
         try store.write(recordsName, records.isEmpty ? nil : try JSONEncoder().encode(records))
         try store.write(trackName, points.isEmpty ? nil : try JSONEncoder().encode(points))
     }
+}
+
+public struct PerceptionFieldRule: Codable, Sendable, Equatable {
+    public let kind: String
+    public let maximum: Int?
+    public let optional: Bool?
+}
+
+public struct PerceptionTypeRule: Codable, Sendable, Equatable {
+    public let sense: String
+    public let text: String
+    public let evidence: [String: PerceptionFieldRule]
+}
+
+public enum JSONScalar: Codable, Sendable, Equatable, ExpressibleByStringLiteral {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+
+    public init(stringLiteral value: String) {
+        self = .string(value)
+    }
+
+    public var string: String? {
+        if case let .string(value) = self { return value }
+        return nil
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case let .string(value): try container.encode(value)
+        case let .number(value): try container.encode(value)
+        case let .bool(value): try container.encode(value)
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(Bool.self) { self = .bool(value) }
+        else if let value = try? container.decode(Double.self) { self = .number(value) }
+        else { self = .string(try container.decode(String.self)) }
+    }
+}
+
+public struct PerceptionRecordUpload: Codable, Sendable, Equatable {
+    public let id: String
+    public let type: String
+    public let captureSource: String
+    public let occurredAt: String
+    public let confidence: Int
+    public let text: String?
+    public let evidence: [String: JSONScalar]
+
+    public static func timestamp(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter.string(from: date)
+    }
+}
+
+public enum PerceptionIngestOutcome: String, Codable, Sendable {
+    case stored
+    case duplicate
+    case limitReached = "limit_reached"
+    case senseOff = "sense_off"
+    case paused
 }

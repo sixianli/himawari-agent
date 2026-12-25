@@ -5,10 +5,18 @@ import {
   TOOL_RESULT_RECALL_NOT_FOUND,
 } from "@himawari-agent/prompt-catalog";
 import { namesRememberedValue } from "@himawari-agent/sensitive-capture";
+import { RETENTION_WHEN_UNSTATED_MS } from "./cache-keepalive.js";
+import { CLEARED_IN_HISTORY, clearedBefore } from "./cleared-in-history.js";
 import { approximateTokens } from "./compaction-prefix.js";
+import { summaryPoint } from "./history-kept-since.js";
 import { TOOL_RESULT_RECALL_TOOL_NAME, toolResultSegment } from "./tool-result-segments.js";
+import {
+  clearRecalledConversations,
+  type RecalledConversations,
+  recalledConversations,
+} from "./turn-material.js";
 
-export { TOOL_RESULT_RECALL_TOOL_NAME };
+export { CLEARED_IN_HISTORY, TOOL_RESULT_RECALL_TOOL_NAME };
 
 export interface ToolResultClearingSettings {
   readonly triggerTokens: number;
@@ -16,6 +24,7 @@ export interface ToolResultClearingSettings {
   readonly keepToolUses: number;
   readonly keepToolNames: ReadonlySet<string>;
   readonly model: { readonly provider: string; readonly id: string };
+  readonly cacheKeptWarmUntil?: number;
 }
 
 export const DEFAULT_KEEP_TOOL_USES = 3;
@@ -73,10 +82,10 @@ export function contentTokens(content: readonly (TextContent | ImageContent)[]):
   return content.reduce((total, block) => total + blockTokens(block), 0);
 }
 
-function namesMaskedSecret(message: ToolResultMessage): boolean {
-  return message.content.some((block) => {
+function textsOf(message: ToolResultMessage): string[] {
+  return message.content.flatMap((block) => {
     const text = (block as { readonly text?: unknown } | null)?.text;
-    return typeof text === "string" && namesRememberedValue(text);
+    return typeof text === "string" ? [text] : [];
   });
 }
 
@@ -89,7 +98,7 @@ interface ModelCall {
   readonly at: number | undefined;
   readonly provider: string | undefined;
   readonly model: string | undefined;
-  readonly retentionMs: number | undefined;
+  readonly retentionMs: number;
   readonly stopReason: unknown;
 }
 
@@ -123,14 +132,14 @@ function modelCall(message: ClearableMessage, previous: ModelCall | undefined): 
   const written = count(usage["cacheWrite"]) ?? 0;
   const retentionMs =
     oneHour === undefined
-      ? undefined
+      ? RETENTION_WHEN_UNSTATED_MS
       : oneHour > 0
         ? ONE_HOUR_TIER_MS
         : written > 0
           ? FIVE_MINUTE_TIER_MS
           : previous && sameModel(previous, call)
             ? previous.retentionMs
-            : undefined;
+            : RETENTION_WHEN_UNSTATED_MS;
   return { ...call, retentionMs };
 }
 
@@ -138,82 +147,69 @@ function placeholderTokens(message: ToolResultMessage): number {
   return contentTokens(clearedToolResultPlaceholder(message).content);
 }
 
-export function clearedToolResultIds(
+interface Clearable {
+  readonly key: string;
+  readonly toolName: string | undefined;
+  readonly turn: number;
+  readonly saves: () => number;
+  readonly texts: () => readonly string[];
+  readonly recalled?: RecalledConversations | undefined;
+  namesSecret?: boolean;
+}
+
+export interface ContextClearing {
+  readonly cleared: ReadonlySet<string>;
+  readonly newlyCleared: ReadonlySet<string>;
+  readonly sentTokens: number | undefined;
+}
+
+function recallKey(index: number): string {
+  return `recalled-conversations:${index}`;
+}
+
+function startsTurn(
+  message: ClearableMessage,
+  turn: number,
+  requestsThisTurn: number,
+  lastCall: ModelCall | undefined,
+): boolean {
+  return (
+    (message.role === "user" || message.role === "custom") &&
+    (turn === 0 || (requestsThisTurn > 0 && lastCall?.stopReason !== "toolUse"))
+  );
+}
+
+export function contextClearing(
   messages: readonly ClearableMessage[],
   settings: ToolResultClearingSettings,
-): ReadonlySet<string> {
+): ContextClearing {
   const cleared = new Set<string>();
-  const seen: {
-    readonly id: string;
-    readonly name: string;
-    readonly tokens: number;
-    readonly turn: number;
-    readonly message: ToolResultMessage;
-    namesSecret?: boolean;
-  }[] = [];
+  const newlyCleared = new Set<string>();
+  const seen: Clearable[] = [];
+  let readByModel = 0;
+  let toolResults = 0;
+  let latestRecall: Clearable | undefined;
   let measured: number | undefined;
   let sinceMeasured = 0;
-  let clearedSinceMeasured = 0;
   let compactedAt: number | undefined;
   let turn = 0;
   let turnStartedAt: number | undefined;
   let requestsThisTurn = 0;
   let lastCall: ModelCall | undefined;
-  const eligible = (result: (typeof seen)[number]) => {
-    if (cleared.has(result.id) || settings.keepToolNames.has(result.name)) return false;
-    result.namesSecret ??= namesMaskedSecret(result.message);
-    return !result.namesSecret;
-  };
-  const clear = (result: (typeof seen)[number]) => {
-    cleared.add(result.id);
-    clearedSinceMeasured += Math.max(0, result.tokens - placeholderTokens(result.message));
-  };
-  const cacheExpired = (next: { provider: string | undefined; model: string | undefined }) => {
-    if (!lastCall || requestsThisTurn > 0) return false;
-    if (!sameModel(lastCall, next)) return true;
-    return (
-      lastCall.retentionMs !== undefined &&
-      lastCall.at !== undefined &&
-      turnStartedAt !== undefined &&
-      turnStartedAt - lastCall.at > lastCall.retentionMs
-    );
-  };
-  const evaluate = (next: { provider: string | undefined; model: string | undefined }) => {
-    if (measured === undefined) return;
-    const estimate = () => (measured ?? 0) + sinceMeasured - clearedSinceMeasured;
-    if (estimate() > settings.triggerTokens && cacheExpired(next)) {
-      for (const result of seen.slice(0, Math.max(0, seen.length - settings.keepToolUses)))
-        if (eligible(result)) clear(result);
-    }
-    if (estimate() <= settings.compactionTokens) return;
-    const ordered = [
-      ...seen.filter((result) => result.turn !== turn),
-      ...seen.filter((result) => result.turn === turn),
-    ];
-    for (const result of ordered) {
-      if (estimate() <= settings.triggerTokens) break;
-      if (eligible(result)) clear(result);
-    }
-  };
-  for (const message of messages) {
+  for (const [index, message] of messages.entries()) {
     if (message.role === "assistant") {
-      const call = modelCall(message, lastCall);
-      evaluate(call);
+      readByModel = seen.length;
       requestsThisTurn++;
-      lastCall = call;
-    } else if (
-      (message.role === "user" || message.role === "custom") &&
-      (turn === 0 || (requestsThisTurn > 0 && lastCall?.stopReason !== "toolUse"))
-    ) {
+      lastCall = modelCall(message, lastCall);
+    } else if (startsTurn(message, turn, requestsThisTurn, lastCall)) {
       turn++;
       turnStartedAt = timestampOf(message);
       requestsThisTurn = 0;
     }
-    if (message.role === "compactionSummary") {
+    if (summaryPoint(message)?.kind === "compactionSummary") {
       compactedAt = timestampOf(message) ?? compactedAt;
       measured = undefined;
       sinceMeasured = 0;
-      clearedSinceMeasured = 0;
       continue;
     }
     const usage = usageTokens(message);
@@ -222,16 +218,143 @@ export function clearedToolResultIds(
     if (usage !== undefined && fresh) {
       measured = usage;
       sinceMeasured = 0;
-      clearedSinceMeasured = 0;
       continue;
     }
     const tokens = messageTokens(message);
-    sinceMeasured += tokens;
-    if (isToolResult(message))
-      seen.push({ id: message.toolCallId, name: message.toolName, tokens, turn, message });
+    const recalled = isToolResult(message) ? undefined : recalledConversations(message);
+    if (!isToolResult(message) && !recalled) {
+      sinceMeasured += tokens;
+      continue;
+    }
+    const item: Clearable = isToolResult(message)
+      ? {
+          key: message.toolCallId,
+          toolName: message.toolName,
+          turn,
+          saves: () => tokens - placeholderTokens(message),
+          texts: () => textsOf(message),
+        }
+      : {
+          key: recallKey(index),
+          toolName: undefined,
+          turn,
+          saves: () =>
+            approximateTokens(recalled?.sent ?? "") - approximateTokens(recalled?.note ?? ""),
+          texts: () => [recalled?.sent ?? ""],
+          recalled,
+        };
+    const before = clearedBefore(message);
+    if (before) cleared.add(item.key);
+    sinceMeasured += before ? tokens - Math.max(0, item.saves()) : tokens;
+    if (isToolResult(message)) toolResults++;
+    else latestRecall = item;
+    seen.push(item);
   }
-  evaluate({ provider: settings.model.provider, model: settings.model.id });
-  return cleared;
+  let clearedSinceMeasured = 0;
+  const estimate = () => (measured ?? 0) + sinceMeasured - clearedSinceMeasured;
+  const sentTokens = measured === undefined ? undefined : estimate();
+  if (measured === undefined) return { cleared, newlyCleared, sentTokens };
+  const pointedAt = new Set(latestRecall?.recalled?.pointsAt);
+  const latestRecallNeeds = (item: Clearable) =>
+    item === latestRecall || item.recalled?.turns.some((turn) => pointedAt.has(turn)) === true;
+  const eligible = (item: Clearable) => {
+    if (cleared.has(item.key) || latestRecallNeeds(item)) return false;
+    if (item.toolName === undefined && item.saves() <= 0) return false;
+    if (item.toolName !== undefined && settings.keepToolNames.has(item.toolName)) return false;
+    item.namesSecret ??= item.texts().some(namesRememberedValue);
+    return !item.namesSecret;
+  };
+  const clear = (item: Clearable) => {
+    cleared.add(item.key);
+    newlyCleared.add(item.key);
+    clearedSinceMeasured += Math.max(0, item.saves());
+  };
+  const keptWarm =
+    settings.cacheKeptWarmUntil !== undefined &&
+    turnStartedAt !== undefined &&
+    turnStartedAt < settings.cacheKeptWarmUntil;
+  const next = { provider: settings.model.provider, model: settings.model.id };
+  const cacheExpired =
+    lastCall !== undefined &&
+    requestsThisTurn === 0 &&
+    (!sameModel(lastCall, next) ||
+      (!keptWarm &&
+        lastCall.at !== undefined &&
+        turnStartedAt !== undefined &&
+        turnStartedAt - lastCall.at > lastCall.retentionMs));
+  if (estimate() > settings.triggerTokens && cacheExpired) {
+    let older = toolResults - settings.keepToolUses;
+    for (const item of seen)
+      if ((item.toolName === undefined || older-- > 0) && eligible(item)) clear(item);
+  }
+  if (estimate() > settings.compactionTokens) {
+    const read = seen.slice(0, readByModel);
+    const ordered = [
+      ...read.filter((item) => item.turn !== turn),
+      ...read.filter((item) => item.turn === turn),
+    ];
+    for (const item of ordered) {
+      if (estimate() <= settings.triggerTokens) break;
+      if (eligible(item)) clear(item);
+    }
+  }
+  return { cleared, newlyCleared, sentTokens };
+}
+
+export function clearedContextKeys(
+  messages: readonly ClearableMessage[],
+  settings: ToolResultClearingSettings,
+): ReadonlySet<string> {
+  return contextClearing(messages, settings).cleared;
+}
+
+export function sentContextTokens(
+  messages: readonly ClearableMessage[],
+  settings: ToolResultClearingSettings,
+  headTokens: number,
+): number {
+  return (
+    contextClearing(messages, settings).sentTokens ??
+    messages.reduce((total, message) => total + messageTokens(message), headTokens)
+  );
+}
+
+export function recordContextClearing(
+  history: readonly ClearableMessage[],
+  sent: readonly ClearableMessage[],
+  keys: ReadonlySet<string>,
+  at: number,
+): void {
+  for (const [index, message] of sent.entries()) {
+    const recalled = isToolResult(message) ? undefined : recalledConversations(message);
+    if (!keys.has(isToolResult(message) ? message.toolCallId : recallKey(index))) continue;
+    const kept = isToolResult(message)
+      ? history.find(
+          (candidate) => isToolResult(candidate) && candidate.toolCallId === message.toolCallId,
+        )
+      : history.find(
+          (candidate) =>
+            candidate.role === message.role &&
+            candidate.timestamp === message.timestamp &&
+            recalledConversations(candidate)?.sent === recalled?.sent,
+        );
+    if (kept) (kept as Record<string, unknown>)[CLEARED_IN_HISTORY] = at;
+  }
+}
+
+export function clearedInHistory<T extends ClearableMessage>(messages: readonly T[]): T[] {
+  return (
+    applyContextClearing(
+      messages,
+      new Set(
+        messages.flatMap((message, index) =>
+          clearedBefore(message)
+            ? [isToolResult(message) ? message.toolCallId : recallKey(index)]
+            : [],
+        ),
+      ),
+    ) ?? [...messages]
+  );
 }
 
 export function clearedToolResultPlaceholder(message: ToolResultMessage): ToolResultMessage {
@@ -249,13 +372,17 @@ export function clearedToolResultPlaceholder(message: ToolResultMessage): ToolRe
   };
 }
 
-export function applyToolResultClearing<T extends ClearableMessage>(
+export function applyContextClearing<T extends ClearableMessage>(
   messages: readonly T[],
   cleared: ReadonlySet<string>,
 ): T[] | undefined {
   if (cleared.size === 0) return undefined;
   let changed = false;
-  const result = messages.map((message) => {
+  const result = messages.map((message, index) => {
+    if (cleared.has(recallKey(index))) {
+      changed = true;
+      return clearRecalledConversations(message);
+    }
     if (!isToolResult(message) || !cleared.has(message.toolCallId)) return message;
     changed = true;
     return clearedToolResultPlaceholder(message) as unknown as T;
@@ -263,11 +390,11 @@ export function applyToolResultClearing<T extends ClearableMessage>(
   return changed ? result : undefined;
 }
 
-export function clearToolResults<T extends ClearableMessage>(
+export function clearOldContext<T extends ClearableMessage>(
   messages: readonly T[],
   settings: ToolResultClearingSettings,
 ): T[] | undefined {
-  return applyToolResultClearing(messages, clearedToolResultIds(messages, settings));
+  return applyContextClearing(messages, clearedContextKeys(messages, settings));
 }
 
 export function recallToolResult(

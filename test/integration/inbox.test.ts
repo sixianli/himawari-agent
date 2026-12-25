@@ -9,10 +9,12 @@ import {
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
+  SqlitePersistenceError,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import { productionInbox } from "../../apps/agent-service/src/production-inbox-composition.ts";
 import {
@@ -22,7 +24,6 @@ import {
   ProductionInboxWorker,
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { SqliteInboxOperations } from "../../packages/persistence-sqlite/src/sqlite-inbox-operations.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-inbox");
@@ -133,7 +134,6 @@ describe("inbox", () => {
         protector: adapters.payloadProtector,
         clock: { now: () => clock.value },
         delivery,
-        runTimeoutMs: 60_000,
         ...extra,
       });
     const rows = () => {
@@ -346,6 +346,41 @@ describe("inbox", () => {
     expect(claim?.entries).toHaveLength(3);
   });
 
+  it("[I-261224-2kai] writes which database error stopped a look, not only that one did", async () => {
+    const { store, payloads, protector, clock } = await fixture();
+    const events: Record<string, string>[] = [];
+    const wired = productionInbox({
+      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID } as never,
+      repository: {
+        inbox: () =>
+          ({
+            ...store,
+            claimBatch: async () => {
+              throw new SqlitePersistenceError(
+                "SQLITE_WORKER_OPERATION_FAILED",
+                "database is locked",
+                { workerCode: "SQLITE_BUSY_SNAPSHOT", operation: "inbox.claimBatch" },
+              );
+            },
+          }) as never,
+      },
+      payloads,
+      protector,
+      clock: () => clock.value,
+      delivery: recorder().delivery,
+      onDiagnostic: (event) => events.push(event),
+    });
+    wired.loop?.start();
+    await expect.poll(() => events).not.toHaveLength(0);
+    await wired.loop?.stop();
+    expect(events[0]).toEqual({
+      event: "inbox.loop_failed",
+      error: "SqlitePersistenceError",
+      code: "SQLITE_BUSY_SNAPSHOT",
+      operation: "inbox.claimBatch",
+    });
+  });
+
   it("never mixes the owner's messages with outside events, and takes the owner's first", async () => {
     const { make, worker, clock } = await fixture();
     const inbox = make();
@@ -435,7 +470,7 @@ describe("inbox", () => {
     expect(rows()[0]).toMatchObject({ status: "failed" });
   });
 
-  it("does not take back a run that is still inside its time limit, even with a shorter stalled setting", async () => {
+  it("[ADR-0369] keeps an event this process is still working on, however long it takes, and still takes back one whose process died", async () => {
     const { register, store, payloads, protector, worker, clock, rows } = await fixture();
     const inbox = register(
       new ProductionInbox({
@@ -448,14 +483,91 @@ describe("inbox", () => {
       }),
     );
     await inbox.submit(mail("slow", { threadId: "thread-a" }));
-    const work = worker(inbox, recorder().delivery, { runTimeoutMs: 10 * 60_000 });
-    expect((await work.claim())?.entries.map((entry) => entry.sourceRef)).toEqual(["slow"]);
-    clock.value = "2026-11-24T00:05:00.000Z";
-    expect(await work.claim()).toBeUndefined();
-    expect(rows()[0]).toMatchObject({ status: "running", attempts: 1 });
-    clock.value = "2026-11-24T00:11:00.000Z";
-    expect((await work.claim())?.entries.map((entry) => entry.sourceRef)).toEqual(["slow"]);
-    expect(rows()[0]).toMatchObject({ status: "running", attempts: 2 });
+    await inbox.submit(mail("lost", { threadId: "thread-b" }));
+    let finish = () => {};
+    const working = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const work = worker(inbox, {
+      deliver: async () => {
+        await working;
+        return { status: "handled", outcome: "silent", reasonCode: "kept_silent", runId: null };
+      },
+    });
+    const slow = await work.claim();
+    expect(slow?.entries.map((entry) => entry.sourceRef)).toEqual(["slow"]);
+    const handled = work.handle(slow as never);
+    expect((await work.claim())?.entries.map((entry) => entry.sourceRef)).toEqual(["lost"]);
+    clock.value = "2026-11-24T05:00:00.000Z";
+    expect((await work.claim())?.entries.map((entry) => entry.sourceRef)).toEqual(["lost"]);
+    expect(rows()).toMatchObject([
+      { ref: "slow", status: "running", attempts: 1, failures: 0 },
+      { ref: "lost", status: "running", attempts: 2, failures: 1 },
+    ]);
+    finish();
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(rows()[0]).toMatchObject({ status: "done", attempts: 1, failures: 0 });
+  });
+
+  it("[ADR-0369] hands an interrupted run's events back together, first and without newer ones, so they stay with that run", async () => {
+    const { make, worker, clock, rows } = await fixture();
+    const inbox = make();
+    await inbox.submit(mail("one", { threadId: "thread-a" }));
+    await inbox.submit(mail("two", { threadId: "thread-a" }));
+    const service = new AbortController();
+    const stuck: InboxDelivery = {
+      deliver: async ({ noteRun, signal }) => {
+        await noteRun("run:inbox:first");
+        await new Promise((_, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+        );
+        throw new Error("unreachable");
+      },
+    };
+    const old = worker(inbox, stuck);
+    const handled = old.handle((await old.claim()) as never, service.signal);
+    await expect
+      .poll(() => rows().map((row) => row.runId))
+      .toEqual(["run:inbox:first", "run:inbox:first"]);
+    service.abort();
+    expect(await handled).toMatchObject({ status: "aborted" });
+    clock.value = "2026-11-24T00:00:01.000Z";
+    await inbox.submit(mail("three", { threadId: "thread-a" }));
+    const next = worker(inbox, recorder().delivery);
+    const claim = await next.claim();
+    expect(claim?.entries.map((entry) => [entry.sourceRef, entry.runId])).toEqual([
+      ["one", "run:inbox:first"],
+      ["two", "run:inbox:first"],
+    ]);
+    expect(rows().map((row) => row.failures)).toEqual([0, 0, 0]);
+  });
+
+  it("[ADR-0369] stays with the run it started when something else goes wrong while waiting for it", async () => {
+    const { make, worker, rows } = await fixture();
+    const inbox = make();
+    await inbox.submit(mail("hiccup"));
+    const work = worker(inbox, {
+      deliver: async ({ noteRun }) => {
+        await noteRun("run:inbox:first");
+        throw new Error("the store hiccuped");
+      },
+    });
+    expect(await work.handle((await work.claim()) as never)).toMatchObject({ result: "retry" });
+    expect(rows()[0]).toMatchObject({ status: "queued", runId: "run:inbox:first", failures: 1 });
+  });
+
+  it("REVERSE: an event whose run failed forgets that run, so its next try starts a new one", async () => {
+    const { make, worker, rows } = await fixture();
+    const inbox = make();
+    await inbox.submit(mail("again"));
+    const work = worker(inbox, {
+      deliver: async ({ noteRun }) => {
+        await noteRun("run:inbox:first");
+        return { status: "retry", reasonCode: "run_failed" };
+      },
+    });
+    expect(await work.handle((await work.claim()) as never)).toMatchObject({ result: "retry" });
+    expect(rows()[0]).toMatchObject({ status: "queued", runId: null, failures: 1 });
   });
 
   it("records a handled run whose result the store refuses as done, and never delivers it again", async () => {
@@ -568,6 +680,104 @@ describe("inbox", () => {
     expect(handled).toEqual(["busy", "behind"]);
   });
 
+  it("[ADR-0395] looks again as soon as something may make way, not at the next regular check", async () => {
+    let looked = 0;
+    let lookAgainInMs: number | null = null;
+    let done: () => void = () => undefined;
+    const third = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    const loop = new InboxLoop({
+      worker: {
+        get lookAgainInMs() {
+          return lookAgainInMs;
+        },
+        lookAgain: async () => undefined,
+        claim: async () => {
+          looked += 1;
+          lookAgainInMs = looked < 3 ? 5 : null;
+          if (looked === 3) done();
+          return undefined;
+        },
+        handle: async () => ({ status: "done", entryIds: [], result: "handled" }),
+      },
+      intervalMs: 86_400_000,
+      onFailure: () => undefined,
+    });
+    loop.start();
+    await third;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await loop.stop();
+    expect(looked).toBe(3);
+  });
+
+  it("hands messages over while a finished project is still being settled, and settles once more if asked meanwhile", async () => {
+    const { make, worker } = await fixture();
+    const inbox = make();
+    let settled = 0;
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const work = worker(inbox, {
+      deliver: async () => ({ status: "handled", outcome: "ok", reasonCode: "ok", runId: null }),
+      settleProjects: async () => {
+        settled += 1;
+        if (settled === 1) await slow;
+      },
+    });
+    await inbox.submit(mail("while-settling", { threadId: "thread-a" }));
+    expect((await work.claim())?.entries.map((entry) => entry.sourceRef)).toEqual([
+      "while-settling",
+    ]);
+    expect(await work.claim()).toBeUndefined();
+    expect(settled).toBe(1);
+    release();
+    await vi.waitFor(() => expect(settled).toBe(2));
+    await work.finishSettling();
+    expect(settled).toBe(2);
+  });
+
+  it("REVERSE: stopping waits for the project being settled, and a failed settling is reported", async () => {
+    const { make, worker } = await fixture();
+    const failures: unknown[] = [];
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const loop = new InboxLoop({
+      worker: worker(
+        make(),
+        {
+          deliver: async () => ({
+            status: "handled",
+            outcome: "ok",
+            reasonCode: "ok",
+            runId: null,
+          }),
+          settleProjects: async () => {
+            await slow;
+            throw new Error("computer away");
+          },
+        },
+        { onFailure: (_entryId, error) => failures.push(error) },
+      ),
+      intervalMs: 86_400_000,
+      onFailure: () => undefined,
+    });
+    loop.start();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    let stopped = false;
+    const stopping = loop.stop().then(() => {
+      stopped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(stopped).toBe(false);
+    release();
+    await stopping;
+    expect(failures).toEqual([new Error("computer away")]);
+  });
+
   it("skips the conversations it is told to when taking the next batch", async () => {
     const { make, worker } = await fixture();
     const inbox = make();
@@ -607,5 +817,37 @@ describe("inbox", () => {
     await second;
     await loop.stop();
     expect(failures).toHaveLength(1);
+  });
+
+  it("[I-261224-2kai] looks again within seconds after a failed look, not at the next regular check, and waits longer each time it keeps failing", async () => {
+    vi.useFakeTimers();
+    try {
+      const failing = [true, true, false, true, false];
+      const looked: number[] = [];
+      const loop = new InboxLoop({
+        worker: {
+          claim: async () => {
+            looked.push(Date.now());
+            if (failing[looked.length - 1]) throw new Error("database is locked");
+            return undefined;
+          },
+          handle: async () => ({ status: "done", entryIds: [], result: "handled" }),
+        },
+        intervalMs: 60_000,
+        onFailure: () => undefined,
+      });
+      loop.start();
+      await vi.advanceTimersByTimeAsync(120_000);
+      await loop.stop();
+      const waited = looked.slice(1, 5).map((at, index) => at - (looked[index] ?? 0));
+      expect(waited).toHaveLength(4);
+      expect(waited[0]).toBeLessThanOrEqual(1_200);
+      expect(waited[1]).toBeGreaterThanOrEqual(2_000);
+      expect(waited[1]).toBeLessThanOrEqual(2_400);
+      expect(waited[2]).toBe(60_000);
+      expect(waited[3]).toBeLessThanOrEqual(1_200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

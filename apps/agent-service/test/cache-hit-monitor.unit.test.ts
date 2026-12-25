@@ -85,4 +85,38 @@ describe("[I-66] follow-up turn cache hit monitor", () => {
     await expect(store.record(observation())).resolves.toBeUndefined();
     expect(reports).toEqual([]);
   });
+
+  it("[ADR-0360] the monitored store still offers every method of the store it wraps, so tool usage for choosing resident tools is not lost", async () => {
+    const stats = {
+      runs: 3,
+      modelCalls: 7,
+      inputTokens: 700,
+      compactions: 0,
+      compactionInputTokens: 0,
+      compactionOutputTokens: 0,
+      toolRuns: { web_search: 2 },
+    };
+    const store = {
+      record: async () => undefined,
+      toolUsageStats: async () => stats,
+      toolsCalledSinceEarlierCompaction: async () => ["memory_update"],
+      isFollowUpTurn: async () => true,
+    } satisfies Required<ModelUsageStorePort>;
+    const wrapped = monitorFollowUpCacheHits(store, () => undefined);
+    expect(Object.keys(wrapped).sort()).toEqual(Object.keys(store).sort());
+    await expect(
+      wrapped.toolUsageStats?.({
+        ownerId: "owner" as never,
+        agentId: "agent" as never,
+        since: "2026-11-20T00:00:00.000Z",
+      }),
+    ).resolves.toEqual(stats);
+    await expect(
+      wrapped.toolsCalledSinceEarlierCompaction?.({
+        ownerId: "owner" as never,
+        agentId: "agent" as never,
+        threadId: "thread" as never,
+      }),
+    ).resolves.toEqual(["memory_update"]);
+  });
 });

@@ -1,10 +1,13 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { REQUIRED_NAME } from "../../scripts/ci/check-policy.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import { generatedFilesMarker } from "../../scripts/ci/generated-files.mjs";
 import {
   blockedMarker,
   candidateTimeoutMs,
@@ -17,6 +20,7 @@ import {
   nudgeMarker,
   processQueue,
   queueLabel,
+  regenerationLimit,
   requiredContexts,
   runGraceMs,
   splitGroups,
@@ -37,8 +41,12 @@ afterEach(() => {
   for (const dir of temporaries.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const git = (cwd, args) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...identity } }).trim();
+const git = (cwd, args, env = {}) =>
+  execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, ...identity, ...env },
+  }).trim();
 
 function write(dir, files) {
   for (const [file, text] of Object.entries(files)) {
@@ -61,6 +69,10 @@ function setup({ mode = "fast" } = {}) {
     "a.txt": "a\n",
     "b.txt": "b\n",
     "ci/policy.json": "{}\n",
+    "ci/deploy-rehearsal-paths.json": JSON.stringify({
+      rehearse: ["scripts/delivery-mode/**"],
+      replay: ["ci/deploy-rehearsal-paths.json"],
+    }),
   });
   git(scratch, ["add", "-A"]);
   git(scratch, ["commit", "--quiet", "-m", "seed"]);
@@ -124,7 +136,7 @@ class FakeGithub {
       state: "open",
       draft: false,
       base: { ref: "main", repo: { full_name: repository } },
-      head: { sha: head, repo: { full_name: repository } },
+      head: { sha: head, ref: `pr-${number}`, repo: { full_name: repository } },
       labels: label ? [{ name: queueLabel }] : [],
       labeledAt: `2026-11-14T00:00:${String(this.clock).padStart(2, "0")}Z`,
     });
@@ -166,14 +178,15 @@ class FakeGithub {
   async hasComment(number, marker) {
     return this.calls.some((c) => c[0] === "comment" && c[1] === number && c[2].includes(marker));
   }
-  async dispatch(branch, baseSha) {
-    this.calls.push(["dispatch", branch, baseSha]);
+  async dispatch(branch, workflow, inputs) {
+    this.calls.push(["dispatch", branch, workflow, inputs]);
     const sha = git(this.origin, ["rev-parse", `refs/heads/${branch}`]);
     this.nextRun += 1;
     this.runs.push({
       id: this.nextRun,
       attempt: 1,
       branch,
+      workflow,
       sha,
       status: "queued",
       conclusion: null,
@@ -181,15 +194,22 @@ class FakeGithub {
       url: `run-${this.nextRun}`,
     });
   }
-  async findRun(branch, sha) {
-    const run = this.runs.filter((r) => r.branch === branch && r.sha === sha).at(-1);
+  async findRun(branch, sha, workflow) {
+    const run = this.runs
+      .filter((r) => r.branch === branch && r.sha === sha && r.workflow === workflow)
+      .at(-1);
     return run ? { ...run } : null;
   }
-  async requiredJobConclusion(run) {
-    return this.runs.find((r) => r.id === run.id).required;
+  async jobConclusion(run, name) {
+    const { workflow, required } = this.runs.find((r) => r.id === run.id);
+    expect(name).toBe(workflow === "ci.yml" ? "ci/required" : "deploy-rehearsal/old-to-new");
+    return required;
   }
   async failedJobs(run) {
     return this.runs.find((r) => r.id === run.id).failedJobs ?? [];
+  }
+  async failedLogs(run) {
+    return this.runs.find((r) => r.id === run.id).failedLogs ?? [];
   }
   async cancel(runId) {
     this.calls.push(["cancel", runId]);
@@ -205,8 +225,26 @@ class FakeGithub {
     const refused = this.refusals?.get(number);
     if (refused) return { merged: false, ...refused };
     git(this.scratch, ["fetch", "--quiet", "origin", "main", `refs/pull/${number}/head`]);
-    git(this.scratch, ["checkout", "--quiet", "-B", "merge-work", "origin/main"]);
-    git(this.scratch, ["merge", "--quiet", "--no-ff", "-m", `Merge pull request #${number}`, sha]);
+    const main = git(this.scratch, ["rev-parse", "origin/main"]);
+    const base = git(this.scratch, ["merge-base", main, sha]);
+    const merged = spawnSync(
+      "git",
+      ["merge-tree", "--write-tree", "--name-only", `--merge-base=${base}`, main, sha],
+      { cwd: this.scratch, encoding: "utf8" },
+    );
+    if (merged.status !== 0)
+      return { merged: false, status: 405, message: "Pull Request has merge conflicts" };
+    const commit = git(this.scratch, [
+      "commit-tree",
+      merged.stdout.split("\n")[0],
+      "-p",
+      main,
+      "-p",
+      sha,
+      "-m",
+      `Merge pull request #${number}`,
+    ]);
+    git(this.scratch, ["checkout", "--quiet", "-B", "merge-work", commit]);
     if (this.mergeTamper === number) {
       write(this.scratch, { "tamper.txt": "x\n" });
       git(this.scratch, ["add", "-A"]);
@@ -240,8 +278,8 @@ class FakeGithub {
   async comment(number, body) {
     this.calls.push(["comment", number, body]);
   }
-  finish(conclusion, required = conclusion) {
-    const run = this.runs.at(-1);
+  finish(conclusion, required = conclusion, workflow = "ci.yml") {
+    const run = this.runs.filter((r) => r.workflow === workflow).at(-1);
     run.status = "completed";
     run.conclusion = conclusion;
     run.required = required;
@@ -269,7 +307,7 @@ const commentsFor = (fake, number) =>
   fake.calls.filter((c) => c[0] === "comment" && c[1] === number).map((c) => c[2]);
 
 describe("合并队列 [ADR-0268]", () => {
-  it("把就绪的 PR 按加标签顺序合成候选，推到唯一的 mq 分支并以当前 main 为基线触发完整 CI", async () => {
+  it("把就绪的 PR 按加标签顺序合成候选，推到唯一的 mq 分支并以当前 main 为基线触发 CI", async () => {
     const env = setup();
     const head2 = env.fake.addPr(2, { "c.txt": "c\n" });
     const head1 = env.fake.addPr(1, { "d.txt": "d\n" });
@@ -280,13 +318,13 @@ describe("合并队列 [ADR-0268]", () => {
     expect(state.candidate.base).toBe(main);
     const dispatch = env.fake.calls.find((c) => c[0] === "dispatch");
     expect(dispatch[1]).toMatch(/^mq\/run-\d+$/);
-    expect(dispatch[2]).toBe(main);
+    expect(dispatch.slice(2)).toEqual(["ci.yml", { base_sha: main }]);
     expect(remoteBranches(env.origin)).toContain(`refs/heads/${state.candidate.branch}`);
     expect(remoteState(env.origin)).toEqual(state);
     expect(git(env.origin, ["show", `${state.candidate.sha}:c.txt`])).toBe("c");
   });
 
-  it("候选的完整 CI 通过后逐个合并，每次合并后核对 main 的树和候选一致，去掉标签并删掉候选分支", async () => {
+  it("候选的 CI 通过后逐个合并，每次合并后核对 main 的树和候选一致，去掉标签并删掉候选分支", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" });
     env.fake.addPr(2, { "d.txt": "d\n" });
@@ -325,7 +363,7 @@ describe("合并队列 [ADR-0268]", () => {
     env.fake.finish("failure");
     state = await step(env);
     expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([failedLabel]);
-    expect(commentsFor(env.fake, 1)[0]).toContain("完整 CI 没过");
+    expect(commentsFor(env.fake, 1)[0]).toContain("CI 没过");
     expect(state.groups).toEqual([[2], [3]]);
     expect(state.candidate.prs.map((pr) => pr.number)).toEqual([2]);
 
@@ -339,6 +377,70 @@ describe("合并队列 [ADR-0268]", () => {
     expect(env.fake.calls.filter((c) => c[0] === "merge").map((c) => c[1])).toEqual([2, 3]);
   });
 
+  describe("[ADR-0373] 几个 PR 的候选有一个作业没过就马上拆开，不等其余作业跑完", () => {
+    const failedShard = [
+      { name: "tests / integration-2", url: "https://github.com/x/actions/runs/9/job/2" },
+    ];
+
+    it("真实那次（候选 51184045316，12-23 07:38 JST integration-2 没过，08:08 才拆）：运行还没结束就停掉它自己的这一轮，拆成两半，当场测前一半", async () => {
+      const env = setup();
+      for (const [number, file] of [
+        [1, "c.txt"],
+        [2, "d.txt"],
+        [3, "e.txt"],
+        [4, "f.txt"],
+      ])
+        env.fake.addPr(number, { [file]: `${number}\n` });
+      const first = (await step(env)).candidate;
+      const run = env.fake.runs.at(-1);
+      run.status = "in_progress";
+      run.failedJobs = failedShard;
+      const state = await step(env);
+      expect(env.fake.calls.filter(([name]) => name === "cancel")).toEqual([["cancel", run.id]]);
+      expect(remoteBranches(env.origin)).not.toContain(`refs/heads/${first.branch}`);
+      expect(state.groups).toEqual([
+        [1, 2],
+        [3, 4],
+      ]);
+      expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1, 2]);
+      expect(state.undecided).toBe(0);
+      expect(env.fake.calls.some(([name]) => name === "addLabel")).toBe(false);
+      expect(mainSha(env.origin)).toBe(first.base);
+    });
+
+    it("反向：还没有作业没过时照常等，不停、不拆", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "c.txt": "c\n" });
+      env.fake.addPr(2, { "d.txt": "d\n" });
+      const first = (await step(env)).candidate;
+      env.fake.runs.at(-1).status = "in_progress";
+      const state = await step(env);
+      expect(state.candidate.branch).toBe(first.branch);
+      expect(state.groups).toEqual([]);
+      expect(env.fake.calls.some(([name]) => name === "cancel")).toBe(false);
+    });
+
+    it("反向：候选里只有一个 PR 时等全部作业跑完，留言一次把没过的作业说全", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "c.txt": "c\n" });
+      const first = (await step(env)).candidate;
+      const run = env.fake.runs.at(-1);
+      run.status = "in_progress";
+      run.failedJobs = failedShard;
+      expect((await step(env)).candidate.branch).toBe(first.branch);
+      expect(env.fake.calls.some(([name]) => name === "cancel" || name === "addLabel")).toBe(false);
+      env.fake.finish("failure");
+      run.failedJobs = [
+        ...failedShard,
+        { name: "static", url: "https://github.com/x/actions/runs/9/job/3" },
+      ];
+      await step(env);
+      const [comment] = commentsFor(env.fake, 1);
+      expect(comment).toContain("tests / integration-2");
+      expect(comment).toContain("static");
+    });
+  });
+
   it("[ADR-0353] 单个 PR 因集成测试没过被移出队列时，留言点名没过的作业和日志，并说明集成测试只在候选上跑", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" });
@@ -349,12 +451,12 @@ describe("合并队列 [ADR-0268]", () => {
     ];
     await step(env);
     const [comment] = commentsFor(env.fake, 1);
-    expect(comment).toContain("完整 CI 没过");
+    expect(comment).toContain("CI 没过");
     expect(comment).toContain(
       "没过的作业：`tests / integration-2`（https://github.com/x/actions/runs/9/job/2）",
     );
     expect(comment).toContain("集成测试只在合并队列候选上跑、PR 推送不跑（ADR 0353）");
-    expect(comment).toContain("按需跑完整 CI");
+    expect(comment).toContain("按需跑集成测试");
   });
 
   it("[ADR-0353] 反向：没过的不是集成测试时，留言只点名作业，不提集成测试", async () => {
@@ -485,7 +587,159 @@ describe("合并队列 [ADR-0268]", () => {
     }
   });
 
-  it("只改别的 CI 脚本和配置的 PR 照常进候选，由候选的完整 CI 在最新 main 上测", async () => {
+  describe("[ADR-0373] 自动生成的文件由队列重新生成", () => {
+    const generators = [{ paths: ["docs/prompts/"] }];
+    const logOf = (files) =>
+      `2026-12-22T00:00:00Z ${generatedFilesMarker}${gzipSync(JSON.stringify(files)).toString("base64")}\n`;
+    const failed = (env, ...logs) => {
+      env.fake.finish("failure");
+      env.fake.runs.at(-1).failedLogs = logs;
+    };
+    const onePullRequest = () => {
+      const env = setup();
+      const head = env.fake.addPr(1, {
+        "docs/prompts/a.txt": "PR 里的旧内容\n",
+        "docs/prompts/gone.txt": "多\n",
+      });
+      git(env.scratch, ["push", "--quiet", "origin", `${head}:refs/heads/pr-1`]);
+      return { env, head };
+    };
+    const adoptPush = (env, number, ref) => {
+      const sha = git(env.origin, ["rev-parse", `refs/heads/${ref}`]);
+      git(env.origin, ["update-ref", `refs/pull/${number}/head`, sha]);
+      env.fake.prs.get(number).head.sha = sha;
+      return sha;
+    };
+    const greenAgain = (env, sha) => {
+      env.fake.checks.set(sha, "success");
+      env.fake.others.set(sha, { apple: "success", evaluation: "success" });
+    };
+    const fresh = [
+      logOf([{ file: "docs/prompts/a.txt", content: "合在一起后的内容\n" }]),
+      logOf([{ file: "docs/prompts/gone.txt", content: null }]),
+    ];
+
+    it("文件过期的 PR 不踢：把最新 main 和重新生成的内容推回它的分支，检查过了自动再排，合入后 main 上就是新内容", async () => {
+      const { env, head } = onePullRequest();
+      const first = (await step(env, { generators })).candidate;
+      failed(env, ...fresh);
+      const waiting = await step(env, { generators });
+      expect(waiting.candidate).toBeNull();
+      expect(remoteBranches(env.origin)).not.toContain(`refs/heads/${first.branch}`);
+      expect(mainSha(env.origin)).toBe(first.base);
+      const pushed = adoptPush(env, 1, "pr-1");
+      expect(git(env.origin, ["show", "-s", "--format=%P", pushed])).toBe(`${head} ${first.base}`);
+      expect(git(env.origin, ["diff", "--name-status", first.sha, pushed])).toBe(
+        "M\tdocs/prompts/a.txt\nD\tdocs/prompts/gone.txt",
+      );
+      expect(env.fake.calls.filter(([name]) => name === "removeLabel")).toEqual([]);
+      expect(env.fake.calls.find(([name]) => name === "comment")[2]).toContain(
+        "docs/prompts/gone.txt",
+      );
+
+      expect((await step(env, { generators })).candidate).toBeNull();
+      greenAgain(env, pushed);
+      expect((await step(env, { generators })).candidate.prs.map((pr) => pr.head)).toEqual([
+        pushed,
+      ]);
+      env.fake.finish("success");
+      await step(env, { generators });
+      expect(env.fake.prs.get(1).state).toBe("closed");
+      expect(git(env.origin, ["show", "main:docs/prompts/a.txt"])).toBe("合在一起后的内容");
+      expect(git(env.origin, ["log", "--first-parent", "--format=%s", "-1", "main"])).toBe(
+        "Merge pull request #1",
+      );
+    });
+
+    it("几个 PR 一起时先照旧拆开，单独那个还过期才换它的文件", async () => {
+      const { env } = onePullRequest();
+      env.fake.addPr(2, { "b.txt": "2\n" });
+      await step(env, { generators });
+      failed(env, ...fresh);
+      const state = await step(env, { generators });
+      expect(state.groups).toEqual([[1], [2]]);
+      expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1]);
+      failed(env, ...fresh);
+      expect((await step(env, { generators })).candidate.prs.map((pr) => pr.number)).toEqual([2]);
+      expect(env.fake.calls.filter(([name]) => name === "addLabel")).toEqual([]);
+    });
+
+    it(`同一个 PR 换过 ${regenerationLimit} 次还过期就照平常的失败处理，不会一直换`, async () => {
+      const { env } = onePullRequest();
+      for (let round = 1; round <= regenerationLimit; round += 1) {
+        await step(env, { generators });
+        failed(env, logOf([{ file: "docs/prompts/a.txt", content: `第 ${round} 次\n` }]));
+        await step(env, { generators });
+        greenAgain(env, adoptPush(env, 1, "pr-1"));
+      }
+      expect(env.fake.calls.filter(([name]) => name === "addLabel")).toEqual([]);
+      await step(env, { generators });
+      failed(env, logOf([{ file: "docs/prompts/a.txt", content: "又变\n" }]));
+      await step(env, { generators });
+      expect(env.fake.calls.filter(([name]) => name === "addLabel")).toEqual([
+        ["addLabel", 1, failedLabel],
+      ]);
+    });
+
+    it("反向：想改登记范围外的文件、内容读不出来、作者刚推了新提交，都不推，照平常的失败处理，队列不停", async () => {
+      const marker = generatedFilesMarker;
+      for (const log of [
+        logOf([{ file: "scripts/ci/merge-queue.mjs", content: "坏\n" }]),
+        logOf([{ file: "docs/prompts/../../a.txt", content: "坏\n" }]),
+        `${marker}不是压缩过的内容\n`,
+      ]) {
+        const { env, head } = onePullRequest();
+        await step(env, { generators });
+        failed(env, log);
+        await step(env, { generators });
+        expect(git(env.origin, ["rev-parse", "refs/heads/pr-1"])).toBe(head);
+        expect(env.fake.calls.filter(([name]) => name === "addLabel")).toEqual([
+          ["addLabel", 1, failedLabel],
+        ]);
+      }
+      const { env } = onePullRequest();
+      await step(env, { generators });
+      git(env.scratch, ["commit", "--quiet", "--allow-empty", "-m", "作者的新提交"]);
+      git(env.scratch, ["push", "--quiet", "origin", "HEAD:refs/heads/pr-1"]);
+      const newer = git(env.origin, ["rev-parse", "refs/heads/pr-1"]);
+      failed(env, ...fresh);
+      await step(env, { generators });
+      expect(git(env.origin, ["rev-parse", "refs/heads/pr-1"])).toBe(newer);
+    });
+
+    it("反向：别的原因没过、日志里没有要补的内容，照旧移出队列", async () => {
+      const { env, head } = onePullRequest();
+      await step(env, { generators });
+      failed(env, "只是测试没过\n");
+      await step(env, { generators });
+      expect(git(env.origin, ["rev-parse", "refs/heads/pr-1"])).toBe(head);
+      expect(env.fake.calls.filter(([name]) => name === "addLabel")).toHaveLength(1);
+    });
+
+    it("GitHub 接口：只取没过的作业的日志，不取 ci/required 的", async () => {
+      const asked = [];
+      const github = createGithub({
+        token: "t",
+        repository,
+        request: async (url) => {
+          asked.push(url.split(repository)[1]);
+          return url.includes("/logs")
+            ? new Response("日志")
+            : Response.json({
+                jobs: [
+                  { id: 1, name: "static", conclusion: "failure" },
+                  { id: 2, name: "tooling", conclusion: "success" },
+                  { id: 3, name: "ci/required", conclusion: "failure" },
+                ],
+              });
+        },
+      });
+      expect(await github.failedLogs({ id: 9, attempt: 1 })).toEqual(["日志"]);
+      expect(asked.slice(1)).toEqual(["/actions/jobs/1/logs"]);
+    });
+  });
+
+  it("只改别的 CI 脚本和配置的 PR 照常进候选，由候选的 CI 在最新 main 上测", async () => {
     const env = setup();
     env.fake.addPr(1, { "scripts/ci/run.mjs": "x\n" });
     env.fake.addPr(2, { "ci/other.json": "{}\n", "scripts/ci/more.mjs": "y\n" });
@@ -529,7 +783,7 @@ describe("合并队列 [ADR-0268]", () => {
     expect(next.candidate.prs.map((pr) => pr.number)).toEqual([4]);
   });
 
-  it("早贴标签：apple/iphone 几小时后才变绿，期间队列不建候选、不跑完整 CI（2026-12-07 PR 1065 绿了 3 小时 51 分才有人贴标签）", async () => {
+  it("早贴标签：apple/iphone 几小时后才变绿，期间队列不建候选、不跑 CI（2026-12-07 PR 1065 绿了 3 小时 51 分才有人贴标签）", async () => {
     const env = setup();
     const head = env.fake.addPr(1, { "c.txt": "c\n" }, { apple: "pending" });
     for (let round = 0; round < 3; round += 1) {
@@ -590,6 +844,22 @@ describe("合并队列 [ADR-0268]", () => {
     expect(commentsFor(env.fake, 1)).toHaveLength(1);
   });
 
+  it("[I-261222-yuqu] 提醒评论不含会触发评测保护的口令：12-21 队列一次发 12 条提醒，每条都多排了一个 eval-integrity 作业", async () => {
+    const workflow = parse(
+      readFileSync(path.join(repositoryRoot, ".github/workflows/eval-integrity.yml"), "utf8"),
+    );
+    const trigger = /contains\(github\.event\.comment\.body, '([^']+)'\)/u.exec(
+      workflow.jobs.check.if,
+    )[1];
+    const env = setup();
+    env.fake.addPr(1, { "c.txt": "c\n" }, { apple: "failure" });
+    env.fake.addPr(2, { "test/a.txt": "a\n" }, { label: false });
+    await step(env);
+    const comments = [1, 2].flatMap((number) => commentsFor(env.fake, number));
+    expect(comments.length).toBeGreaterThan(0);
+    for (const comment of comments) expect(comment).not.toContain(trigger);
+  });
+
   describe("[I-261205-2tn3] 草稿那一轮的结果不算数：同一提交上有更新的一轮还没跑完时，队列只等，不说失败，也不合并", () => {
     const [draftRound, readyRound] = [50911633054, 50911714627];
     const records = (sha, { ready, checks = [], apple = "completed" }) => ({
@@ -602,6 +872,7 @@ describe("合并队列 [ADR-0268]", () => {
       ].map((run) => ({
         ...run,
         head_sha: sha,
+        check_suite_id: run.id,
         run_started_at: run.id > 50911700000 ? "2026-12-21T22:12:51Z" : "2026-12-21T22:12:26Z",
         html_url: `https://github.com/sixianli/himawari-agent/actions/runs/${run.id}`,
       })),
@@ -711,6 +982,248 @@ describe("合并队列 [ADR-0268]", () => {
       expect(logs).toContain("MQ_WAIT_CHECKS #1 apple/iphone=pending");
     });
 
+    describe("草稿那一轮后到：推送后几秒就标成准备合并（PR 1516 的提交 bac0f7481）", () => {
+      const [ready, draft] = [50931811109, 50931813952];
+      const [readyCi, draftCi] = [50931811035, 50931813895];
+      const at = "2026-12-22T00:07:13Z";
+      const lateDraft = ({ iphone = [], changes = "success", ci = [] }) => ({
+        runs: [
+          [readyCi, "ci.yml", ci.length > 0 ? "completed" : "queued"],
+          [draftCi, "ci.yml", "completed"],
+          [ready, "apple.yml", iphone.length > 0 ? "completed" : "in_progress"],
+          [draft, "apple.yml", "completed"],
+        ],
+        checks: [
+          [157225804157, "tooling", draftCi, "skipped", at],
+          [157225803997, "ci/required", draftCi, "skipped", at],
+          [157225817692, "apple/changes", draft, "skipped", at],
+          [157225817990, "apple/iphone", draft, "skipped", at],
+          [157225791741, "apple/changes", ready, changes, at],
+          ...iphone,
+          ...ci,
+        ],
+      });
+      const answer = (describeRound) => (sha) => {
+        const { runs, checks } = describeRound;
+        const page = (run) => `https://github.com/sixianli/himawari-agent/actions/runs/${run}`;
+        return {
+          runs: runs.map(([id, file, status]) => ({
+            id,
+            path: `.github/workflows/${file}`,
+            status,
+            head_sha: sha,
+            check_suite_id: id,
+            run_started_at: "2026-12-22T00:07:10Z",
+            html_url: page(id),
+          })),
+          checks: checks.map(([id, name, run, conclusion, completed_at]) => ({
+            id,
+            name,
+            status: "completed",
+            conclusion,
+            completed_at,
+            head_sha: sha,
+            check_suite: { id: run },
+            details_url: `${page(run)}/job/${id}`,
+            html_url: `${page(run)}/job/${id}`,
+          })),
+        };
+      };
+      const green = [157300000001, "ci/required", readyCi, "success", "2026-12-22T01:00:00Z"];
+      const iphone = (conclusion, id = 157300000002) => [
+        [id, "apple/iphone", ready, conclusion, "2026-12-22T03:00:00Z"],
+      ];
+      const decideOn = async (round) => {
+        const env = setup();
+        env.fake.addPr(1, { "one.txt": "1\n" });
+        real(env.fake, answer(lateDraft(round)));
+        await step(env);
+        return { comments: comments(env).length, candidates: dispatches(env).length };
+      };
+
+      it("真正那一轮还在跑：不把草稿那轮的失败说成没过，也不把它跳过的 iPhone 检查当成通过", async () => {
+        expect(await decideOn({})).toEqual({ comments: 0, candidates: 0 });
+        expect(await decideOn({ ci: [green] })).toEqual({ comments: 0, candidates: 0 });
+      });
+
+      it("真正那一轮被顶掉、只剩草稿那轮跳过的：不进候选", async () => {
+        expect(
+          await decideOn({
+            ci: [green],
+            changes: "cancelled",
+            iphone: iphone("cancelled", 157225808642),
+          }),
+        ).toMatchObject({ candidates: 0 });
+      });
+
+      describe("GitHub 只认同一个提交上最晚建的那一轮（I-261211-8fk6）", () => {
+        const page = "https://github.com/sixianli/himawari-agent/actions/runs";
+        const unnamed = "github.event.pull_request.draft == true && 'ci/draft' || 'ci/required'";
+        const commit = (rounds) => (sha) => {
+          const about = (id) => ({ head_sha: sha, status: "completed", html_url: `${page}/${id}` });
+          return {
+            runs: rounds
+              .filter(({ event = "pull_request" }) => event === "pull_request")
+              .map(({ id, file, suite }) => ({
+                ...about(id),
+                id,
+                path: `.github/workflows/${file}`,
+                check_suite_id: suite,
+                run_started_at: "2026-12-23T15:17:52Z",
+              })),
+            checks: rounds.flatMap(({ id: run, suite, checks }) =>
+              Object.entries(checks).map(([name, [id, conclusion]]) => ({
+                ...about(`${run}/job/${id}`),
+                id,
+                name,
+                conclusion,
+                completed_at: "2026-12-23T17:05:53Z",
+                check_suite: { id: suite },
+                details_url: `${page}/${run}/job/${id}`,
+              })),
+            ),
+          };
+        };
+        const pr1533 = (draftName) => [
+          {
+            id: 50926029091,
+            file: "ci.yml",
+            suite: 137591290315,
+            checks: { "ci/required": [157276114720, "success"] },
+          },
+          {
+            id: 50926029649,
+            file: "ci.yml",
+            suite: 137591291862,
+            checks: {
+              [draftName]: [157208953572, "failure"],
+              tooling: [157208953001, "skipped"],
+            },
+          },
+          {
+            id: 50926029700,
+            file: "apple.yml",
+            suite: 137591292020,
+            checks: {
+              "apple/changes": [157206303001, "success"],
+              "apple/iphone": [157206303008, "skipped"],
+            },
+          },
+        ];
+        const pr1681 = ({ draftName = unnamed, ready = "success" } = {}) => [
+          {
+            id: 51366725962,
+            file: "ci.yml",
+            suite: 138790197985,
+            checks: {
+              "ci/required": [158716729198, ready],
+              tooling: [158702732600, "success"],
+            },
+          },
+          {
+            id: 51366726838,
+            file: "ci.yml",
+            suite: 138790200369,
+            checks: {
+              [draftName]: [158700741212, "skipped"],
+              tooling: [158700739614, "skipped"],
+            },
+          },
+          {
+            id: 51366725732,
+            file: "apple.yml",
+            suite: 138790197607,
+            checks: {
+              "apple/changes": [158768165256, "success"],
+              "apple/iphone": [158768085224, "success"],
+            },
+          },
+          {
+            id: 51366727011,
+            file: "apple.yml",
+            suite: 138790200919,
+            checks: {
+              "apple/changes": [158700739334, "skipped"],
+              "apple/iphone": [158700841807, "skipped"],
+            },
+          },
+        ];
+        const startedByHand = {
+          id: 51398471275,
+          file: "ci.yml",
+          suite: 138878442291,
+          event: "workflow_dispatch",
+          checks: {
+            "ci/required": [158826942518, "success"],
+            tooling: [158811243630, "skipped"],
+          },
+        };
+        const queueSees = async (rounds) => {
+          const env = setup();
+          env.fake.addPr(1, { "one.txt": "1\n" });
+          real(env.fake, commit(rounds));
+          const logs = [];
+          await step(env, { log: (line) => logs.push(line) });
+          await step(env);
+          return {
+            candidates: dispatches(env).length,
+            comments: comments(env).map((call) => call.join(" ")),
+            logs: logs.join("\n"),
+          };
+        };
+
+        it.each([
+          ["红在 ci/required 上（PR 1533）", pr1533("ci/required"), 50926029649],
+          ["红在另一个名字上，里面没有 ci/required", pr1533("ci/draft"), 50926029649],
+          ["整个跳过，名字没算出来（PR 1681 第一次被拒）", pr1681(), 51366726838],
+          [
+            "同样的情况，又手动触发跑绿了一轮（PR 1681 第二次被拒）",
+            [...pr1681(), startedByHand],
+            51366726838,
+          ],
+        ])("最晚那一轮%s：不放进候选，留一条评论说清楚要换提交", async (_, rounds, hidingRun) => {
+          const seen = await queueSees(rounds);
+          expect(seen.logs).toContain("MQ_WAIT_CHECKS #1 ci/required=failure");
+          expect(seen.candidates).toBe(0);
+          expect(seen.comments).toHaveLength(1);
+          expect(seen.comments[0]).toContain(String(hidingRun));
+          expect(seen.comments[0]).toContain("合一次最新 main 再推");
+        });
+
+        it("草稿那一轮晚到、跳过的作业就叫 ci/required：真正那一轮过了就进候选，没过照样不进", async () => {
+          expect(REQUIRED_NAME).toBe("ci/required");
+          const passed = await queueSees(pr1681({ draftName: REQUIRED_NAME }));
+          expect(passed.candidates).toBeGreaterThan(0);
+          expect(passed.comments).toEqual([]);
+          const failed = await queueSees(pr1681({ draftName: REQUIRED_NAME, ready: "failure" }));
+          expect(failed.candidates).toBe(0);
+          expect(failed.logs).toContain("MQ_WAIT_CHECKS #1 ci/required=failure");
+        });
+
+        it("只有草稿那一轮跳过的 ci/required：队列不当成通过", async () => {
+          const rounds = pr1681({ draftName: REQUIRED_NAME });
+          const seen = await queueSees(rounds.filter(({ id }) => id !== 51366725962));
+          expect(seen.candidates).toBe(0);
+          expect(seen.logs).toContain("MQ_WAIT_CHECKS #1 ci/required=missing");
+        });
+      });
+
+      it("真正那一轮有结果了就按它的算：过了或按改动跳过就进候选，没过就留言", async () => {
+        expect(await decideOn({ ci: [green], iphone: iphone("success") })).toEqual({
+          comments: 0,
+          candidates: 1,
+        });
+        expect(await decideOn({ ci: [green], iphone: iphone("skipped") })).toEqual({
+          comments: 0,
+          candidates: 1,
+        });
+        expect(await decideOn({ ci: [green], iphone: iphone("failure") })).toEqual({
+          comments: 1,
+          candidates: 0,
+        });
+      });
+    });
+
     it("同一轮重跑还没出结果时，上一次的失败也不算数；没有失败、只是还没全过时不多问 GitHub 一次", async () => {
       const env = setup();
       env.fake.addPr(1, { "one.txt": "1\n" });
@@ -747,6 +1260,81 @@ describe("合并队列 [ADR-0268]", () => {
     expect(commentsFor(env.fake, 2)[0]).toContain("冲突");
   });
 
+  describe("[ADR-0373] 候选和 GitHub 用同一种合法：两边有几个共同起点时只从其中一个算", () => {
+    const at = (minute) => {
+      const date = `2026-11-14T00:${String(minute).padStart(2, "0")}:00Z`;
+      return { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+    };
+    function crissCross() {
+      const env = setup();
+      const { scratch, fake } = env;
+      const commit = (files, message, minute) => {
+        write(scratch, files);
+        git(scratch, ["add", "-A"]);
+        git(scratch, ["commit", "--quiet", "-m", message], at(minute));
+        return git(scratch, ["rev-parse", "HEAD"]);
+      };
+      git(scratch, ["checkout", "--quiet", "-B", "first", "origin/main"]);
+      const shared = commit({ "docs/shared.md": "第一版\n" }, "first: shared", 1);
+      git(scratch, ["checkout", "--quiet", "-B", "main", "origin/main"]);
+      const mainBefore = commit({ "m.txt": "m\n" }, "main", 2);
+      git(scratch, ["checkout", "--quiet", "-B", "second", mainBefore]);
+      git(scratch, ["merge", "--quiet", "-m", "second takes first", shared], at(3));
+      git(scratch, ["checkout", "--quiet", "first"]);
+      git(scratch, ["merge", "--quiet", "-m", "first takes main", mainBefore], at(4));
+      commit({ "docs/shared.md": "第二版\n" }, "first: revised", 5);
+      git(scratch, ["push", "--quiet", "origin", "first:main"]);
+      const head = fake.addPr(7, { "seven.txt": "7\n" }, { from: "second" });
+      return { ...env, head };
+    }
+
+    it("真实那次（PR 1577，1568 合入后）：本机的 git 合得干净、GitHub 说冲突的 PR 当场移出，说清是哪个文件，不白跑一个候选", async () => {
+      const { scratch, origin, fake, repo, head } = crissCross();
+      git(scratch, ["fetch", "--quiet", "origin", "main"]);
+      expect(
+        git(scratch, ["merge-base", "--all", "origin/main", head]).split("\n").length,
+      ).toBeGreaterThan(1);
+      expect(git(scratch, ["merge-tree", "--write-tree", "origin/main", head])).toMatch(
+        /^[0-9a-f]{40}$/u,
+      );
+      const state = await step({ fake, repo, origin });
+      expect(state.candidate).toBeNull();
+      expect(fake.calls.filter((c) => c[0] === "dispatch")).toEqual([]);
+      const [comment] = commentsFor(fake, 7);
+      expect(comment).toContain("docs/shared.md");
+      expect(comment).toContain("把最新 main 合进来");
+    });
+
+    it("反向：它把最新 main 合进来以后只剩一个共同起点，照常进候选并合入，main 和测过的一样", async () => {
+      const { scratch, origin, fake, repo, head } = crissCross();
+      git(scratch, ["fetch", "--quiet", "origin", "main"]);
+      git(scratch, ["checkout", "--quiet", "-B", "second", head]);
+      git(scratch, ["merge", "--quiet", "-m", "take main", "origin/main"], at(6));
+      fake.addPr(7, { "seven.txt": "7 改\n" }, { from: "second" });
+      const state = await step({ fake, repo, origin });
+      expect(state.candidate.prs.map((pr) => pr.number)).toEqual([7]);
+      fake.finish("success");
+      const after = await step({ fake, repo, origin });
+      expect(after.stopped).toBeNull();
+      expect(git(origin, ["rev-parse", "refs/heads/main^{tree}"])).toBe(
+        state.candidate.prs[0].tree,
+      );
+    });
+
+    it("还在等 Mac 的 PR 一和 main 冲突就说，不等三小时的检查跑完；没冲突的继续等，不打扰", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "a.txt": "one\n" });
+      env.fake.addPr(2, { "a.txt": "two\n" }, { apple: "pending" });
+      env.fake.addPr(3, { "c.txt": "c\n" }, { apple: "pending" });
+      await step(env);
+      env.fake.finish("success");
+      await step(env);
+      expect(commentsFor(env.fake, 2)[0]).toContain("它和 main 有冲突。和它有冲突的文件：a.txt");
+      expect(commentsFor(env.fake, 3)).toEqual([]);
+      expect(env.fake.prs.get(3).labels.map((label) => label.name)).toEqual([queueLabel]);
+    });
+  });
+
   it("候选还在跑时 main 被别的方式改了：取消候选的 CI、丢掉候选，在新 main 上重建", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" });
@@ -763,6 +1351,36 @@ describe("合并队列 [ADR-0268]", () => {
     expect(state.candidate.base).toBe(mainSha(env.origin));
     expect(state.candidate.branch).not.toBe(first.candidate.branch);
   });
+
+  it.each([
+    [
+      "有新推送（真实那次：候选 51245854637，12-23 13:19 开，PR 1564 随后推了新提交，剩下四份集成测试还在排机器白跑）",
+      (env) => env.fake.addPr(3, { "e.txt": "改过\n" }, { check: "pending" }),
+    ],
+    ["被去掉标签", (env) => Object.assign(env.fake.prs.get(3), { labels: [] })],
+    ["转回草稿", (env) => Object.assign(env.fake.prs.get(3), { draft: true })],
+    ["被关掉", (env) => Object.assign(env.fake.prs.get(3), { state: "closed" })],
+  ])(
+    "候选还在跑时里面有个 PR %s：测完也合不了，马上停掉，用其余的重开，不算谁的错",
+    async (_name, change) => {
+      const env = setup();
+      env.fake.addPr(1, { "c.txt": "c\n" });
+      env.fake.addPr(2, { "d.txt": "d\n" });
+      env.fake.addPr(3, { "e.txt": "e\n" });
+      const first = (await step(env)).candidate;
+      const run = env.fake.runs.at(-1);
+      run.status = "in_progress";
+      change(env);
+      const state = await step(env);
+      expect(env.fake.calls.filter(([name]) => name === "cancel")).toEqual([["cancel", run.id]]);
+      expect(remoteBranches(env.origin)).not.toContain(`refs/heads/${first.branch}`);
+      expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1, 2]);
+      expect(state.undecided).toBe(0);
+      expect(env.fake.calls.some(([name]) => ["addLabel", "removeLabel"].includes(name))).toBe(
+        false,
+      );
+    },
+  );
 
   it("候选通过后、合并前 PR 有新推送或被去掉标签：一个都不合，丢掉候选", async () => {
     const env = setup();
@@ -845,7 +1463,100 @@ describe("合并队列 [ADR-0268]", () => {
     },
   );
 
-  it("候选的完整 CI 连续 3 次没有结论时停下队列，人工恢复后从零计数", async () => {
+  describe("上线演练在候选上跑一次，不在每个 PR 的每次推送上跑", () => {
+    const rehearsal = "deploy-rehearsal.yml";
+    const dispatched = (env) =>
+      env.fake.calls.filter((c) => c[0] === "dispatch").map((c) => c.slice(2));
+    const cancelled = (env) => env.fake.calls.filter((c) => c[0] === "cancel").map((c) => c[1]);
+    const runOf = (env, workflow) => env.fake.runs.filter((r) => r.workflow === workflow).at(-1);
+    const queued = async (...numbers) => {
+      const env = setup();
+      for (const number of numbers)
+        env.fake.addPr(number, { [`scripts/delivery-mode/${number}.sh`]: "x\n" });
+      return { env, first: await step(env) };
+    };
+
+    it("候选里有改上线流程的 PR 就从 main 演练到候选，两边都绿才合；只改别的不演练", async () => {
+      const { env, first } = await queued(1);
+      const main = first.candidate.base;
+      expect(first.candidate.rehearse).toBe(true);
+      expect(dispatched(env)).toEqual([
+        ["ci.yml", { base_sha: main }],
+        [rehearsal, { old: main }],
+      ]);
+      env.fake.finish("success");
+      expect((await step(env)).candidate.branch).toBe(first.candidate.branch);
+      expect(env.fake.calls.some((c) => c[0] === "merge")).toBe(false);
+      env.fake.finish("success", "success", rehearsal);
+      expect((await step(env)).candidate).toBeNull();
+      expect(env.fake.prs.get(1).state).toBe("closed");
+
+      const other = setup();
+      other.fake.addPr(1, { "c.txt": "c\n" });
+      expect((await step(other)).candidate.rehearse).toBe(false);
+      expect(dispatched(other).map(([workflow]) => workflow)).toEqual(["ci.yml"]);
+    });
+
+    it("演练没过：单个 PR 移出队列并给出演练的链接，一批就拆开，还在跑的那一边停掉", async () => {
+      const { env } = await queued(1);
+      const failed = runOf(env, rehearsal);
+      failed.failedJobs = [{ name: "deploy-rehearsal/old-to-new", url: "job-9" }];
+      env.fake.finish("failure", "failure", rehearsal);
+      await step(env);
+      expect(cancelled(env)).toEqual([runOf(env, "ci.yml").id]);
+      expect(commentsFor(env.fake, 1)[0]).toContain(failed.url);
+      expect(commentsFor(env.fake, 1)[0]).toContain("`deploy-rehearsal/old-to-new`（job-9）");
+      expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([failedLabel]);
+
+      const batch = await queued(1, 2);
+      batch.env.fake.finish("failure", "failure", rehearsal);
+      const state = await step(batch.env);
+      expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1]);
+      expect(state.groups).toEqual([[1], [2]]);
+    });
+
+    it("CI 没过就不等演练，停掉它", async () => {
+      const { env } = await queued(1);
+      const running = runOf(env, rehearsal).id;
+      env.fake.finish("failure");
+      await step(env);
+      expect(cancelled(env)).toEqual([running]);
+      expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([failedLabel]);
+    });
+
+    it("演练没分到机器、没给出结论时不算 PR 的错，丢掉候选重建；main 变了两边都停", async () => {
+      const { env, first } = await queued(1);
+      env.fake.finish("success");
+      env.fake.finish("cancelled", "cancelled", rehearsal);
+      const state = await step(env);
+      expect(state.undecided).toBe(1);
+      expect(state.candidate.branch).not.toBe(first.candidate.branch);
+      expect(env.fake.calls.some((c) => ["merge", "addLabel"].includes(c[0]))).toBe(false);
+
+      git(env.scratch, ["fetch", "--quiet", "origin"]);
+      git(env.scratch, ["checkout", "--quiet", "-B", "side", "origin/main"]);
+      write(env.scratch, { "z.txt": "z\n" });
+      git(env.scratch, ["add", "-A"]);
+      git(env.scratch, ["commit", "--quiet", "-m", "side"]);
+      git(env.scratch, ["push", "--quiet", "origin", "HEAD:main"]);
+      const both = [runOf(env, "ci.yml").id, runOf(env, rehearsal).id];
+      await step(env);
+      expect(cancelled(env)).toEqual(both);
+    });
+
+    it("换上这个版本时已经开着的候选没有记要不要演练，照旧只看 CI", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "c.txt": "c\n" });
+      const { candidate } = await step(env);
+      delete candidate.rehearse;
+      expect(validateState({ ...emptyState(), candidate }).candidate).toEqual(candidate);
+      expect(() =>
+        validateState({ ...emptyState(), candidate: { ...candidate, rehearse: "yes" } }),
+      ).toThrow("MQ_STATE_CANDIDATE");
+    });
+  });
+
+  it("候选的 CI 连续 3 次没有结论时停下队列，人工恢复后从零计数", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" });
     await step(env);
@@ -1184,8 +1895,9 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       status: 405,
       message: "",
     });
-    const run = await github.findRun("mq/1", "a".repeat(40));
+    const run = await github.findRun("mq/1", "a".repeat(40), "ci.yml");
     expect(run).toMatchObject({ id: 7, attempt: 2, status: "in_progress" });
+    expect(await github.findRun("mq/1", "a".repeat(40), "deploy-rehearsal.yml")).toBeNull();
   });
 
   it("GitHub 接口：三项必需检查按同名最新一次判断（真跑过的优先于跳过的）；apple/iphone 按改动跳过算过，ci/required 跳过不算；eval-integrity 看提交状态", async () => {
@@ -1370,30 +2082,30 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       },
     });
     const run = { id: 47233175850, attempt: 1 };
-    expect(await github.requiredJobConclusion(run)).toBe("success");
+    expect(await github.jobConclusion(run, "ci/required")).toBe("success");
     expect(seen).toHaveLength(3);
     expect(waits).toEqual([2000, 4000]);
     failures = 1;
     status = "network";
-    expect(await github.requiredJobConclusion(run)).toBe("success");
+    expect(await github.jobConclusion(run, "ci/required")).toBe("success");
     failures = 99;
     status = 502;
     seen.length = 0;
-    await expect(github.requiredJobConclusion(run)).rejects.toThrow(
+    await expect(github.jobConclusion(run, "ci/required")).rejects.toThrow(
       /^MQ_GITHUB_502 GET \/actions\/runs\/47233175850\/attempts\/1\/jobs/u,
     );
     expect(seen).toHaveLength(5);
     failures = 99;
     status = 404;
     seen.length = 0;
-    await expect(github.requiredJobConclusion(run)).rejects.toThrow(/^MQ_GITHUB_404/u);
+    await expect(github.jobConclusion(run, "ci/required")).rejects.toThrow(/^MQ_GITHUB_404/u);
     expect(seen).toHaveLength(1);
   });
 
   it("GitHub 接口：写操作遇 5xx 同样退避重试，4xx 不重试；推候选、合并、加标签都不会因为一次 500/504 让整次运行失败（main 运行 48584625847、48601840769）", async () => {
     const sha = "a".repeat(40);
     const writes = {
-      dispatch: (github) => github.dispatch("mq/1-1", sha),
+      dispatch: (github) => github.dispatch("mq/1-1", "ci.yml", { base_sha: sha }),
       cancel: (github) => github.cancel(5),
       removeLabel: (github) => github.removeLabel(7, queueLabel),
       addLabel: (github) => github.addLabel(7, failedLabel),
@@ -1492,12 +2204,15 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     expect(text).toMatch(/group: merge-queue\n\s+cancel-in-progress: false/u);
   });
 
-  it("队列跟着 CI 结束和每 10 分钟自动推进，用 App 令牌调用接口，好让它合并后 main 上的工作流照常触发", () => {
+  it("队列跟着 CI、演练结束和每 10 分钟自动推进，用 App 令牌调用接口，好让它合并后 main 上的工作流照常触发", () => {
     const workflow = parse(readFileSync(".github/workflows/merge-queue.yml", "utf8"));
     expect(workflow.on.workflow_run).toEqual({
-      workflows: ["CI", "Apple", "PR paperwork"],
+      workflows: ["CI", "Apple", "PR paperwork", "Deploy rehearsal"],
       types: ["completed"],
     });
+    const rehearsal = parse(readFileSync(".github/workflows/deploy-rehearsal.yml", "utf8"));
+    expect(rehearsal.name).toBe("Deploy rehearsal");
+    expect(Object.keys(rehearsal.on.workflow_dispatch.inputs)).toContain("old");
     expect(workflow.on.push).toEqual({ branches: ["main"] });
     expect(workflow.on.schedule).toEqual([{ cron: "*/10 * * * *" }]);
     const paperwork = parse(readFileSync(".github/workflows/pr-paperwork.yml", "utf8"));

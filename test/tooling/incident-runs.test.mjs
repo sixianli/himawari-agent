@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { INCIDENT_DIRECTORY, INCIDENT_LIST } from "../../scripts/check-incident-gates.mjs";
 import {
+  RETRY_DELAYS_MS,
   RUN_RULE_FILE,
   readRunClaims,
   withMainCounts,
@@ -38,6 +39,8 @@ function repository(count = "1") {
   writeFileSync(join(root, INCIDENT_LIST), `# 清单\n\n${header}\n${row(count)}\n`);
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
   copyFileSync("scripts/check-incident-gates.mjs", join(root, "scripts/check-incident-gates.mjs"));
+  copyFileSync("scripts/pull-request-base.mjs", join(root, "scripts/pull-request-base.mjs"));
+  copyFileSync("scripts/github-reader.mjs", join(root, "scripts/github-reader.mjs"));
   copyFileSync(RUN_RULE_FILE, join(root, RUN_RULE_FILE));
   commit(root, "add the rule\n\nIncident: none");
   return root;
@@ -54,7 +57,7 @@ const run = (id, name = "Deploy production", extra = {}) => ({
   ...extra,
 });
 
-async function github(runs, details = {}, { failures = () => 0, pulls = {} } = {}) {
+async function github(runs, details = {}, { failures = () => 0, pulls = {}, suiteState } = {}) {
   const requests = [];
   const seen = new Map();
   const server = createServer((request, response) => {
@@ -79,14 +82,26 @@ async function github(runs, details = {}, { failures = () => 0, pulls = {} } = {
           ),
         }),
       );
+    } else if (suiteState && url.pathname === "/repos/owner/name/contents/state.json") {
+      const content = Buffer.from(JSON.stringify(suiteState)).toString("base64");
+      response.end(JSON.stringify({ content, ref: url.searchParams.get("ref") }));
     } else if (url.pathname === "/repos/owner/name/pulls") {
       response.end(
-        JSON.stringify(Object.keys(pulls).map((number) => ({ number: Number(number) }))),
+        JSON.stringify(
+          Object.entries(pulls).map(([number, pull]) => ({
+            number: Number(number),
+            ...(Array.isArray(pull) ? {} : pull),
+          })),
+        ),
       );
     } else if (/^\/repos\/owner\/name\/pulls\/\d+\/commits$/.test(url.pathname)) {
       const number = url.pathname.split("/").at(-2);
       response.end(
-        JSON.stringify((pulls[number] ?? []).map((message) => ({ commit: { message } }))),
+        JSON.stringify(
+          [pulls[number].messages ?? pulls[number]]
+            .flat()
+            .map((message) => ({ commit: { message } })),
+        ),
       );
     } else if (/^\/repos\/owner\/name\/check-runs\/\d+\/annotations$/.test(url.pathname)) {
       const jobId = Number(url.pathname.split("/").at(-2));
@@ -153,7 +168,31 @@ function check(root, api, { event = "", args = [] } = {}) {
   });
 }
 
+it("GitHub 连着一分钟回 503 也等得过去，但总共不超过两分钟半，作业还有时间报错", () => {
+  const waited = RETRY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0);
+  expect(waited).toBeGreaterThanOrEqual(60_000);
+  expect(waited).toBeLessThanOrEqual(150_000);
+});
+
 describe("failed runs on the default branch are counted without anyone remembering to", () => {
+  it("合并后整套 iPhone 测试红了、程序已经处理过的运行不用人认领；程序自己没跑完的仍要认领", async () => {
+    const suite = { path: ".github/workflows/main-iphone.yml" };
+    const failed = [11, 12, 13].map((id) => run(id, "Main iPhone suite", suite));
+    const root = repository();
+    const handled = await github(failed, {}, { suiteState: { settledRuns: ["11", "12", "13"] } });
+    expect((await check(root, handled.api)).status).toBe(0);
+    const partly = await github(failed, {}, { suiteState: { settledRuns: ["11"] } });
+    expect((await check(root, partly.api)).stderr).toContain("failures=2 runs=12,13");
+    const never = await github(failed);
+    expect((await check(root, never.api)).stderr).toContain("failures=3 runs=11,12,13");
+    const other = await github(
+      [run(11), run(12)],
+      {},
+      { suiteState: { settledRuns: ["11", "12"] } },
+    );
+    expect((await check(root, other.api)).status).toBe(1);
+  });
+
   it("refuses two unclaimed failures of one workflow and asks only for runs since the rule", async () => {
     const root = repository();
     const { api, requests } = await github([run(11), run(12)]);
@@ -446,6 +485,52 @@ describe("failed runs on the default branch are counted without anyone rememberi
     );
   });
 
+  it("[I-261223-zero] 开着几十个 PR 时从本地 git 读它们的提交说明，不一个一个问 GitHub", async () => {
+    const root = repository();
+    const main = head(root);
+    execFileSync("git", ["update-ref", "refs/remotes/origin/main", main], { cwd: root });
+    commit(root, "docs: claim\n\nIncident: I-01\nIncident-run: 11 12 I-01");
+    const claiming = head(root);
+    execFileSync("git", ["reset", "--hard", "--quiet", main], { cwd: root });
+    const base = { ref: "main" };
+    const others = Object.fromEntries(
+      Array.from({ length: 40 }, (_, index) => [index + 1, { head: { sha: main }, base }]),
+    );
+    const { api, requests } = await github(
+      [run(11), run(12)],
+      {},
+      { pulls: { ...others, 1015: { head: { sha: claiming }, base } } },
+    );
+    const result = await check(root, api);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("pr=1015 I-01");
+    expect(requests.filter((url) => url.includes("/commits"))).toEqual([]);
+    expect(requests.length).toBeLessThan(10);
+  });
+
+  it("本地没有的 PR 提交仍去问 GitHub，不当成没人认领", async () => {
+    const root = repository();
+    execFileSync("git", ["update-ref", "refs/remotes/origin/main", head(root)], { cwd: root });
+    const { api, requests } = await github(
+      [run(11), run(12)],
+      {},
+      {
+        pulls: {
+          1015: {
+            head: { sha: "d".repeat(40) },
+            base: { ref: "main" },
+            messages: ["docs: claim\n\nIncident: I-01\nIncident-run: 11 12 I-01"],
+          },
+        },
+      },
+    );
+    const result = await check(root, api);
+    expect(result.status, result.stderr).toBe(0);
+    expect(requests.some((url) => url.startsWith("/repos/owner/name/pulls/1015/commits"))).toBe(
+      true,
+    );
+  });
+
   it("still blocks when open pull requests claim only part of the failures", async () => {
     const root = repository();
     const { api } = await github(
@@ -510,8 +595,8 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(workflow).toContain(
       'run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-incident-runs.mjs; fi',
     );
-    expect(workflow).toMatch(/name: ci\/required[\s\S]*?permissions:[\s\S]*?actions: read/);
-    expect(workflow).toMatch(/name: ci\/required[\s\S]*?permissions:[\s\S]*?pull-requests: read/);
+    expect(workflow).toMatch(/name: ci\/required\n[\s\S]*?permissions:[\s\S]*?actions: read/);
+    expect(workflow).toMatch(/name: ci\/required\n[\s\S]*?permissions:[\s\S]*?pull-requests: read/);
     const report = readFileSync(".github/workflows/incident-runs-report.yml", "utf8");
     expect(report).toMatch(/schedule:\n\s+- cron:/);
     expect(report).toContain("run: node scripts/check-incident-runs.mjs --report");

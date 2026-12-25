@@ -2,7 +2,6 @@
 status: active
 document_type: adr
 decision_status: accepted
-implementation: not_started
 approved_version: "db82ec0637a9"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrPYQFSP7ii4G8nNkSN1vMzz"
 approved_at: "2026-12-18T01:43:30Z"
@@ -11,7 +10,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0322-one-list-of-what-himawari-did-and-how-to-undo.md"
 date: "2026-12-18"
-covers: "clients/apple/Sources/HimawariManage/DoneActions/**, clients/apple/Sources/HimawariCore/DoneActions.swift, apps/agent-service/src/action-entry-details.ts, apps/agent-service/src/action-undo.ts, apps/agent-service/src/production-tool-actions.ts"
+covers: "clients/apple/Sources/HimawariManage/DoneActions/**, clients/apple/Sources/HimawariCore/DoneActions.swift, apps/agent-service/src/action-entry-details.ts, apps/agent-service/src/action-undo.ts, apps/agent-service/src/production-tool-actions.ts, apps/agent-service/src/action-things.ts, apps/agent-service/src/action-reason.ts"
 verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 ---
 
@@ -28,6 +27,7 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
+- [实现](#implementation)
 
 “做过的事”是 Himawari 替主人做过、可能要撤回的事的清单（[ADR 0322](0322-one-list-of-what-himawari-did-and-how-to-undo.md)）。“详情页”是在清单里点一行进去的那一页。“回顾”是 Himawari 定时把主人接下来几天的事过一遍的那一轮（[ADR 0341](0341-himawari-reviews-your-whole-situation-on-times-she-sets-herself.md)）。“撤回登记表”是服务端 `action-undo.ts` 里每种动作对应的撤回处理。可点原型：<https://claude.ai/artifact/7gAu48rnYwgLDWaSV3XPTs>（版本见决策卡）。
 
@@ -104,3 +104,30 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 - 写操作工具的定义多一个可选参数，上线那一次工具定义变化会让提示缓存重算一次，和任何工具改动一样（[发给模型的内容只追加](../../.agents/instructions/prompt-prefix.md)）。
 - 做过的事表多一列，需要一个迁移；理由是 Himawari 写给主人的话，和标题、预览同样对待。
 - 截图这条提醒把“买小玩具”和“PayPay 截止”两件不相干的事建成了一条提醒，删掉就两件一起删。这是回顾那一轮模型的做法，不在本 ADR 范围，另报。
+
+<a id="implementation"></a>
+
+## 实现
+
+上线顺序第 1 步（服务端）的做法，和决定一节对应：
+
+1. 决定 2 的“东西本身”：`apps/agent-service/src/action-things.ts` 按能力编号（capabilityRef，每种动作在服务端的固定名字，例如 `reminder.set`）登记读取函数，和撤回登记表 `actionUndoHandlers` 一样由各自的模块现读：提醒读提醒表的内容、时间、是否每年重复（`ProductionReminderWriter.describeAction`），定时任务读任务和下次时间（`ProductionSubthreads.describeScheduled`），条件任务读条件、要做的事和截止（`ProductionConditionTasks.describeAction`），规则读规则原文（`ProductionOwnerRuleWriter.describeAction`），设置读改前改后（`ProductionSettingsTools.describeRecorded`），记忆沿用原来的读取。没有登记读取函数的（邮件、应用、网页、文件）用记下的标题和预览。下发的统一形状是快照里每一条的 `thing`：正文、改前、若干“名称—值或时间”行、此刻是否还有效（`live`，撤回或删掉后为假，App 据此划掉）、去处（目前只有“定时和提醒”里那一条，`open.screen = "timer"`）。导航栏标题用 `name`，按能力编号登记在同一个文件里。
+2. 决定 3 的“为什么”：`source` 是这一轮的来源和时间。来源名字由每个收件箱来源登记时自带（`InboxSource.label`），从这一轮触发消息的编号里取来源种类；主人发消息那一轮写“你在对话里说”。`reason` 在主人发消息那一轮放主人原话（`owner: true`），其余放 Himawari 写的理由。理由来自会记进做过的事的写操作工具新加的可选参数 `why`（说明文字在提示词目录 `tools.action-reason`）：`apps/agent-service/src/action-reason.ts` 只给这些工具的定义加上它，执行前从参数里拿掉，交给授权那一步记进做过的事表新列 `reason`（迁移 `20261218014751_action_ledger_reason`，和标题、预览一样只能写一次）。`grant` 只在主人点过同意、点过选项、“不用再问”的授权、主人立的规则时给一句，内置授权规则不给。
+3. 决定 4 的按钮：`undoAction` 来自 `action-undo.ts` 的 `ACTION_UNDO_WORDING`（按钮文字、是否会删东西、撤回后显示的一句话），一键撤回的每种动作都必须写，`actionUndoHandlers` 登记了处理却没写文字就起不来；要 Himawari 试着撤回的动作用 `ACTION_TRY_UNDO_WORDING`。
+4. 旧字段 `ask`、`target`、`basisNote` 在第 1、2 步时服务端先留着，第 3 步已删（见下）。
+
+上线顺序第 2 步（苹果端）：
+
+5. `HimawariCore/DoneActions.swift` 解码 `name`、`thing`、`source`、`reason`、`grant`、`undoAction`，不再解码 `ask`、`target`、`basisNote`；一次交代的那一行引用的主人原话改从 `reason`（`owner` 为真）取。
+6. `DoneActionPage` 按决定 1～4 重写：导航栏标题用 `name`；第一块是 `thing` 的正文、“原来是”和“名称—值”行，带 `open` 的行点进“定时和提醒”里那一条，`live` 为假时划掉，撤回后在原地显示 `undoAction.done`；第二块“为什么”是来源、时间、原话或理由、`grant`；第三块按钮文字用 `undoAction.label`，`destructive` 为真用系统红（`Button(role: .destructive)`），点了直接做。大标题下的状态字、“凭什么做的”、`DoneActionTone` 和对应的文字都删了。
+7. 清单每行第二行是时间加现状：还有效、带时间的写那一行（如“提醒时间 12/20 周日 09:00”），撤回、等待、没做成等写原来的状态句，其余只写时间；不再用状态颜色。
+
+验证（苹果端）：`clients/apple/Tests/HimawariCoreTests/DoneActionsTests.swift` 新加解码测试；`clients/apple/App/UITests/SettingsPagesTests.swift` 的做过的事几条改成按新页面断言（标题只写“提醒”、正文只出现一次、提醒时间能点进去、“为什么”写来源和理由、按钮写“删除这个提醒”、点了原地显示“已删除，到时不会再提醒你”）。
+
+验证：`test/integration/action-undo.test.ts` 的 `[ADR-0356]` 三条：提醒一条给出提醒正文、时间、去处、来源、主人原话和“删除这个提醒”，撤回后 `live` 变假；只有进做过的事的工具定义带 `why`，空白理由不记；不是主人发起的一轮显示 Himawari 的理由，没有读取函数的用标题和预览。
+
+上线顺序第 3 步（服务端删旧字段）：
+
+8. 快照每一条不再带 `ask`、`target`、`basisNote`：`action-entry-details.ts` 删了这三项和只给它们用的内置规则说明文字，内置授权规则只留编号表，用来让 `grant` 在这种情况下不给话；网关契约和样例同步删掉。旧版 App 用 `decodeIfPresent` 读这三项，少了不会解码失败。
+
+验证（第 3 步）：`test/integration/action-undo.test.ts` 的 `[I-261216-fy47]` 一条改成断言记忆几条的 `thing`、`reason` 为主人原话、内置规则放行时 `grant` 为空，并且快照里没有这三项旧字段。

@@ -139,6 +139,54 @@ describe("Layer 0 hooks from the repository", () => {
     expect(accepted.stderr).toContain("L0_RELATED_TESTS_OK");
   });
 
+  it("names the tests that import a package entry whose exports changed, and no others", () => {
+    const root = fixture();
+    write(
+      root,
+      "packages/a/package.json",
+      JSON.stringify({
+        name: "@fixture/a",
+        exports: {
+          ".": "./src/value.ts",
+          "./client": "./src/client.ts",
+          "./other": "./src/other.ts",
+        },
+      }),
+    );
+    write(root, "packages/a/src/client.ts", "export const one = 1;\n");
+    write(root, "packages/a/src/other.ts", "export const other = 1;\n");
+    write(
+      root,
+      "packages/b/test/entry-names.test.ts",
+      'const names = Object.keys(await import("@fixture/a/client"));\nvoid names;\n',
+    );
+    write(root, "packages/b/test/other.test.ts", 'import "@fixture/a/other";\n');
+    write(root, "packages/b/test/whole.test.ts", 'import "@fixture/a";\n');
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "--no-verify", "-m", "entries");
+
+    write(root, "packages/a/src/client.ts", "export const one = 1;\nexport const two = 2;\n");
+    git(root, "add", "-A");
+    const refused = tryGit(root, "commit", "-q", "-m", "one more name\n\nLayer-0-tests: none");
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain("L0_RELATED_TESTS_OMITTED");
+    expect(refused.stderr).toContain(
+      "packages/b/test/entry-names.test.ts  (imports @fixture/a/client whose exports changed)",
+    );
+    expect(refused.stderr).not.toContain("packages/b/test/other.test.ts");
+    expect(refused.stderr).not.toContain("packages/b/test/whole.test.ts");
+    git(root, "commit", "-q", "-m", "Layer-0-tests: packages/b/test/entry-names.test.ts");
+
+    write(
+      root,
+      "packages/a/src/client.ts",
+      "export const one = 1;\nexport const two = 2;\nvoid two;\n",
+    );
+    git(root, "add", "-A");
+    const inside = tryGit(root, "commit", "-q", "-m", "same names\n\nLayer-0-tests: none");
+    expect(inside.stderr).toContain("L0_RELATED_TESTS_OK");
+  });
+
   it("refuses at push a commit that skipped the commit-msg hook", () => {
     const root = fixture();
     git(root, "commit", "-q", "--no-verify", "-m", "change value");

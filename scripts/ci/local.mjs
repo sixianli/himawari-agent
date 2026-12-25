@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { testsMembers } from "./check-policy.mjs";
 import { createContext, outputPath, verifyContext } from "./context.mjs";
 import { parseArguments, readJson, repositoryRoot } from "./contracts.mjs";
 import { verifyInstalledTools } from "./install-tools.mjs";
@@ -26,7 +25,7 @@ export async function local({
 }) {
   if (!supportedPlatforms().includes(hostPlatform()))
     throw new Error("CI_LOCAL_PLATFORM_UNSUPPORTED");
-  if (check && !["policy", "static", "build", "tests", "tooling", "security"].includes(check))
+  if (check && !["static", "build", "tests", "tooling", "security"].includes(check))
     throw new Error("CI_LOCAL_CHECK_UNSUPPORTED");
   if (!check || check === "build" || check === "tests") artifactPlatformKey();
   if (!existsSync(path.join(toolsDirectory, "installation.json")))
@@ -69,9 +68,11 @@ export async function local({
     process.stdout.write(`${checkId}/${matrixKey}: ${result.status}\n`);
     return result;
   };
+  const testMembers = readJson(path.join(root, "ci/policy.json")).checks.find(
+    ({ id }) => id === "tests",
+  ).members;
   let built = artifact;
   const requiresBuild = !check || check === "build" || (check === "tests" && !built);
-  if (!check || check === "policy") await execute("policy");
   if (!check || check === "static") await execute("static");
   if (requiresBuild) {
     const result = await execute("build", platform);
@@ -79,7 +80,7 @@ export async function local({
       built = path.join(directory, `build-${platform}`, result.artifacts[0].path);
   }
   if ((!check || check === "tests") && built)
-    for (const member of testsMembers) await execute("tests", member.key, built);
+    for (const member of testMembers) await execute("tests", member.key, built);
   if (!check || check === "tooling") await execute("tooling");
   if (!check || check === "security") await execute("security");
   const summary = {

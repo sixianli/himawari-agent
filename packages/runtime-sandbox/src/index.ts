@@ -45,6 +45,7 @@ export {
 } from "./user-computer/config.ts";
 export { computerDiskPaths } from "./user-computer/disk.ts";
 export { draftKey } from "./user-computer/drafts.ts";
+export type { EgressReview, EgressSubmission } from "./user-computer/egress-review.ts";
 export {
   computerDraftKey,
   computerKey,
@@ -53,5 +54,6 @@ export {
   UserComputerManager,
   type UserComputerManagerOptions,
 } from "./user-computer/manager.ts";
+export { type ProjectLine, projectLineKey } from "./user-computer/project-line.ts";
 export { serveUserComputers } from "./user-computer/protocol.ts";
 export * from "./user-computer/types.ts";

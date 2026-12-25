@@ -1,5 +1,32 @@
 import CoreGraphics
 
+public enum PageLayout {
+    public static let firstGroupTop: CGFloat = 8
+}
+
+public enum DeveloperLayout {
+    public static let tileRadius: CGFloat = 26
+    public static let tileGap: CGFloat = 12
+    public static let tilePadding: CGFloat = 16
+    public static let tileSparkHeight: CGFloat = 44
+    public static let columnsChartHeight: CGFloat = 150
+    public static let columnWidth: CGFloat = 0.62
+    public static let columnRadius: CGFloat = 4
+    public static let columnStackGap: CGFloat = 2
+    public static let scatterChartHeight: CGFloat = 210
+    public static let dotSide: CGFloat = 9
+    public static let dotPickedSide: CGFloat = 14
+    public static let dotStroke: CGFloat = 2
+    public static let dotReach: CGFloat = 44
+    public static let legendDotStroke: CGFloat = 1.5
+    public static let shareBarHeight: CGFloat = 8
+    public static let shareBarMinimum: CGFloat = 2
+    public static let shareBarRadius: CGFloat = 4
+    public static let shareBarTop: CGFloat = 5
+    public static let lineWidth: CGFloat = 2
+    public static let faded: Double = 0.35
+}
+
 public enum ManageLayout {
     public enum DetailSheetShape {
         public static let cornerRadius: CGFloat = 36
@@ -15,8 +42,6 @@ public enum ManageLayout {
         public static let rowPaddingVertical: CGFloat = 11
         public static let rowGap: CGFloat = 14
         public static let rowTextGap: CGFloat = 2
-        public static let rowMinHeight: CGFloat = 60
-        public static let readoutRowMinHeight: CGFloat = 44
         public static let rowValue = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.35, face: .system, tracking: 0)
     }
 
@@ -45,7 +70,6 @@ public enum ManageLayout {
         public static let detailGap: CGFloat = 22
         public static let buttonGap: CGFloat = 8
         public static let askTitle = TypeToken(size: 24, weight: 600, lineHeight: 24 * 1.45, face: .system, tracking: 0)
-        public static let pairingNumber = TypeToken(size: 54, weight: 700, lineHeight: nil, face: .rounded, tracking: 2)
         public static let hint = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.5, face: .system, tracking: 0)
     }
 

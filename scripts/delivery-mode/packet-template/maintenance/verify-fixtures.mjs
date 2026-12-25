@@ -4,9 +4,8 @@ import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync, renameSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { Worker } from "node:worker_threads";
 import { readDirectoryGrants, historyDigests, historyRow, readS0State, unresolvedQuery, readExistingWorkspace, historyTables } from "../s0-db/read-s0-db.mjs";
-import { oldPrefix, newPrefix, spaceSamplingWarnings, cli as maintenanceCli, verifyHistoryUnchanged, configurationStage, requireAppliedConfigurationStage, staticRootConfiguration, staticRootConfigurationBytes, approvedEmbeddingDescriptor, approvedSpeech, approvedRunPolicyAdditions, approvedSecretReferences, approvedHttpSocket, approvedRuntimeDirectory, oldStaticRoot, newStaticRoot, verifyStartupAuthority, sameHolderSinceFreeze, verifyAuthorizationUsable, definitionsForLedger, historyIgnoredColumns, historyIgnoredColumnsFor, migrationExpectedLedger } from "./maintenance-common.mjs";
+import { approvedEmbeddingDescriptor, approvedHttpSocket, approvedRunPolicyAdditions, approvedRuntimeDirectory, approvedSecretReferences, approvedSpeech, configurationStage, historyIgnoredColumns, historyIgnoredColumnsFor, migrationExpectedLedger, newPrefix, oldStaticRoot, requireAppliedConfigurationStage, staticRootConfiguration, staticRootConfigurationBytes } from "./maintenance-common.mjs";
 import { validateWorkspacePlan, verifyExistingGrant, verifyWorkspaceIdentity } from "./workspace-grant.mjs";
 
 const require = createRequire(path.join(process.cwd(), "package.json"));
@@ -38,22 +37,15 @@ assert.deepEqual(historyRow("threads", { __rowid: 1, id: "thread:1", origin: "th
 assert.deepEqual(historyRow("threads", { __rowid: 1, id: "thread:1", origin: "think" }), { __rowid: 1, id: "thread:1", origin: "think" }, "HISTORY_ROW_KEEPS_ORIGIN_BY_DEFAULT");
 assert.deepEqual(historyRow("messages", { __rowid: 1, origin: "x" }, originRelease), { __rowid: 1, origin: "x" }, "HISTORY_ROW_OTHER_TABLES_KEEP_EVERY_COLUMN");
 
-const releaseWithoutMigrationIds = [{ sequence: 1, name: "a" }, { sequence: 78, name: "b" }];
-const releaseWithMigrationIds = [{ sequence: 1, id: "0001", name: "a" }, { sequence: 78, id: "0078", name: "b" }, { sequence: 96, id: "20261114120000", name: "c" }];
-assert.deepEqual(definitionsForLedger(releaseWithoutMigrationIds, [{ sequence: 1 }, { sequence: 78 }]).map((definition) => definition?.name), ["a", "b"], "MIGRATION_DEFINITIONS_OLD_RELEASE_NO_ID_COLUMN");
-assert.deepEqual(definitionsForLedger(releaseWithMigrationIds, [{ sequence: 1 }, { sequence: 78 }]).map((definition) => definition?.name), ["a", "b"], "MIGRATION_DEFINITIONS_NEW_RELEASE_NO_ID_COLUMN");
-assert.deepEqual(definitionsForLedger(releaseWithMigrationIds, [{ sequence: 1, id: "0001" }, { sequence: 96, id: "20261114120000" }]).map((definition) => definition?.name), ["a", "c"], "MIGRATION_DEFINITIONS_ID_COLUMN");
-assert.equal(definitionsForLedger(releaseWithoutMigrationIds, [{ sequence: 2 }])[0], undefined, "MIGRATION_DEFINITIONS_UNKNOWN_SEQUENCE");
-
 const plan = { decisionRef: "G90", routeKey: "coding", grantId: "directory:himawari-prod-workspace-20261015", canonicalPath: "/var/lib/himawari/workspace", subdirectories: ["files", "repos"] };
 const fourthPlan = { decisionRef: "G90", routeKey: "coding", oldGrantId: "directory:himawari-prod-workspace-20261012", oldCanonicalPath: "/var/lib/himawari/qualification-workspace", newGrantId: plan.grantId, canonicalPath: plan.canonicalPath, subdirectories: ["files", "repos"], durationDays: 90 };
 const expectedWebRoute = (capabilityRef, maximumBytes) => ({ scopeSource: "private_temp", hostId: "host:one", workerInstanceId: "worker:one", capabilityRef, capabilityVersion: "1.0.0", maximumBytes, providers: ["exa-public", "deepseek"], providerSecrets: { deepseek: "deepseek-web" } });
-const original = { ownerId: "owner:one", agentId: "agent:one", deploymentId: "deployment:one", stateRoot: "/fixture/state", http: { host: "127.0.0.1", port: 8787, staticRoot: oldStaticRoot }, runPolicy: { maxWallTimeMs: 1500, coding: { hostId: "host:one", workerInstanceId: "worker:one", grantId: plan.grantId, capabilityRef: "himawari.pi-coding", capabilityVersion: "1.0.0", maximumBytes: 49152, enabledTools: ["read", "write", "edit", "bash", "find", "grep", "ls"], approval: "workspace_auto" }, publicSearch: expectedWebRoute("himawari.public-search", 4096), publicFetch: expectedWebRoute("himawari.public-fetch", __PKT_ORIGINAL_PUBLIC_FETCH_BYTES__) }, secretReferences: [{ ref: "vercel-gateway", version: "v1", purpose: "model-gateway", scope: "deployment:one" }, { ref: "deepseek-web", version: "v1", purpose: "web-provider", scope: "himawari-prod-deployment" }], modelDescriptors: [{ ref: "__PKT_MODEL_REF__", role: "primary", contextWindow: __PKT_ORIGINAL_CONTEXT_WINDOW__, maxTokens: __PKT_ORIGINAL_MAX_TOKENS__, cost: { input: 0.45, output: 1.8 } }, { ref: "qwen-embedding", role: "embedding", dimensions: 4096 }], memory: { dimensions: 4096 }, capabilityDeployment: { snapshotPath: "/fixture/snapshot", sha256: `sha256:${"1".repeat(64)}` } };
+const original = { ownerId: "owner:one", agentId: "agent:one", deploymentId: "deployment:one", stateRoot: "/fixture/state", http: { host: "127.0.0.1", port: 8787, staticRoot: oldStaticRoot }, runPolicy: { maxWallTimeMs: 1500, coding: { hostId: "host:one", workerInstanceId: "worker:one", grantId: plan.grantId, capabilityRef: "himawari.pi-coding", capabilityVersion: "1.0.0", maximumBytes: 49152, enabledTools: ["read", "write", "edit", "bash", "find", "grep", "ls"], approval: "workspace_auto" }, publicSearch: expectedWebRoute("himawari.public-search", 4096), publicFetch: expectedWebRoute("himawari.public-fetch", __PKT_ORIGINAL_PUBLIC_FETCH_BYTES__) }, secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider", scope: "deployment:one" }, { ref: "deepseek-web", version: "v1", purpose: "web-provider", scope: "himawari-prod-deployment" }], modelDescriptors: [{ ref: "__PKT_MODEL_REF__", role: "primary", contextWindow: __PKT_ORIGINAL_CONTEXT_WINDOW__, maxTokens: __PKT_ORIGINAL_MAX_TOKENS__, secretRef: "magpie-key", cost: { input: 0.45, output: 1.8 } }, { ref: "qwen-embedding", role: "embedding", dimensions: 4096 }], memory: { dimensions: 4096 }, capabilityDeployment: { snapshotPath: "/fixture/snapshot", sha256: `sha256:${"1".repeat(64)}` } };
 const originalBefore = JSON.stringify(original);
 const staticConfiguration = staticRootConfiguration(original);
 const { staticRoot: retiredStaticRoot, ...httpWithoutStaticRoot } = structuredClone(original.http);
 const { capabilityDeployment: retiredCapabilityDeployment, ...originalWithoutCapabilityDeployment } = structuredClone(original);
-const expectedStaticConfiguration = { ...originalWithoutCapabilityDeployment, http: httpWithoutStaticRoot };
+const expectedStaticConfiguration = { ...structuredClone(originalWithoutCapabilityDeployment), http: structuredClone(httpWithoutStaticRoot) };
 Object.assign(expectedStaticConfiguration.modelDescriptors[0], { contextWindow: __PKT_TARGET_CONTEXT_WINDOW__, maxTokens: __PKT_TARGET_MAX_TOKENS__ });
 expectedStaticConfiguration.runPolicy.publicFetch.maximumBytes = __PKT_TARGET_PUBLIC_FETCH_BYTES__;
 if (approvedEmbeddingDescriptor !== null) {
@@ -84,6 +76,29 @@ assert.equal(requireAppliedConfigurationStage(unchangedSinceLastDeploy, structur
 assert.throws(() => requireAppliedConfigurationStage(original, staticRootConfiguration(original), structuredClone(original)), /MAINTENANCE_CONFIG_STAGE_CHANGED/, "UNWRITTEN_CHANGE_ACCEPTED_AFTER_APPLY");
 assert.equal(JSON.stringify(original), originalBefore, "CONFIGURATION_CHECK_MUTATED_ORIGINAL");
 count("configurationAccepted");
+const builtInIdentity = { kind: "built-in", recentAuthentication: { maximumAgeMilliseconds: 900000, clockSkewMilliseconds: 30000 } };
+const threadSearchSecret = { ref: "identity-csrf", version: "v1", purpose: "thread-search", scope: "deployment:one" };
+const withIdentity = (identity, secrets) => ({ ...structuredClone(original), identity: structuredClone(identity), secretReferences: [...structuredClone(original.secretReferences), ...structuredClone(secrets)] });
+const webLogin = withIdentity({ issuer: "https://team.example.com", audience: "audience", recentAuthentication: builtInIdentity.recentAuthentication, csrf: { keySecretRef: "identity-csrf" }, bootstrap: { tokenSecretRef: "identity-bootstrap" } }, [{ ref: "identity-bootstrap", version: "v1", purpose: "identity-bootstrap", scope: "deployment:one" }, { ...threadSearchSecret, purpose: "identity-csrf" }]);
+const signedInWithPasskey = staticRootConfiguration(withIdentity(builtInIdentity, [threadSearchSecret]));
+assert.deepEqual(signedInWithPasskey.identity, builtInIdentity, "BUILT_IN_IDENTITY_CHANGED");
+assert.deepEqual(staticRootConfiguration(webLogin), signedInWithPasskey, "WEB_LOGIN_IDENTITY_NOT_REPLACED_BY_BUILT_IN");
+throwsCode(() => staticRootConfiguration(withIdentity({ kind: "built-in" }, [])), "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_IDENTITY_CHANGED", "identity without recent authentication");
+count("identityConfiguration");
+const retiredFields = Object.entries(__PKT_RETIRED_CONFIGURATION_JSON__);
+assert(retiredFields.length > 0 && retiredFields.every(([, keys]) => keys.length > 0), "RETIRED_FIELD_LIST_EMPTY");
+const sectionAt = (value, section) => section.split(".").reduce((current, key) => (current[key] ??= { enabled: true }), value);
+const withoutRetired = structuredClone(original);
+for (const [section] of retiredFields) sectionAt(withoutRetired, section);
+const aged = structuredClone(withoutRetired);
+for (const [section, keys] of retiredFields) for (const key of keys) sectionAt(aged, section)[key] = { enabled: true };
+assert.notDeepEqual(aged, withoutRetired, "RETIRED_FIELDS_NOT_ADDED");
+assert.deepEqual(staticRootConfiguration(aged), staticRootConfiguration(withoutRetired), "RETIRED_FIELDS_KEPT");
+count("retiredConfiguration");
+const unusedModelSecret = { ref: "former-provider", version: "v1", purpose: "model-provider", scope: "deployment:one" };
+assert.deepEqual(staticRootConfiguration({ ...structuredClone(original), secretReferences: [unusedModelSecret, ...structuredClone(original.secretReferences)] }), staticRootConfiguration(original), "UNUSED_MODEL_SECRET_KEPT");
+assert(staticConfiguration.secretReferences.some(({ ref }) => ref === "magpie-key") && staticConfiguration.secretReferences.some(({ ref }) => ref === "deepseek-web"), "USED_SECRET_DROPPED");
+count("unusedModelSecrets");
 rejectAll("configurationRejections", staticConfiguration, [
   ["capability manifest kept", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.capabilityDeployment = structuredClone(retiredCapabilityDeployment); }],
   ["grant switched", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.runPolicy.coding.grantId = "directory:other"; }],
@@ -117,7 +132,7 @@ rejectAll("configurationRejections", staticConfiguration, [
   ["budgets added", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.budgets = {}; }],
 ], (value) => configurationStage(original, value));
 rejectAll("configurationOriginalRejections", original, [
-  ["original static root already new", "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_STATIC_ROOT_CHANGED", (value) => { value.http.staticRoot = newStaticRoot; }],
+  ["original static root already new", "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_STATIC_ROOT_CHANGED", (value) => { value.http.staticRoot = `${newPrefix}/share/control-center`; }],
   ["original static root elsewhere", "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_STATIC_ROOT_CHANGED", (value) => { value.http.staticRoot = "/opt/himawari/releases/2026-10-18-sixth/share/control-center"; }],
   ["original without http", "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_STATIC_ROOT_CHANGED", (value) => { delete value.http; }],
   ["original without primary model", "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_MODEL_DESCRIPTOR_CHANGED", (value) => { value.modelDescriptors[0].ref = "other-primary"; }],
@@ -133,45 +148,6 @@ if (approvedEmbeddingDescriptor !== null) rejectAll("configurationEmbeddingOrigi
   ["original embedding missing", "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED", (value) => { value.modelDescriptors.pop(); }],
   ["original memory missing", "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED", (value) => { delete value.memory; }],
 ], (value) => configurationStage(value, staticConfiguration));
-
-const startupBinding = { identity: { deploymentId: "deployment:one", ownerId: "owner:one", agentId: "agent:one" }, authority: { authorityEpoch: 3, fencingToken: 7 } };
-const liveAuthority = { deploymentId: "deployment:one", ownerId: "owner:one", agentId: "agent:one", authorityEpoch: 3, fencingToken: 8, status: "active" };
-const bootBinding = { ...liveAuthority, workerInstanceId: "worker:one", workerBootId: "boot:one" };
-const startupReport = { schemaVersion: "himawari.__PKT_LABEL__-change-startup-verification.v1", passed: true, authority: liveAuthority, currentEpoch: 3, currentFencingToken: 8, agentBinding: { ...bootBinding }, workerBinding: { ...bootBinding } };
-verifyStartupAuthority(liveAuthority, startupBinding, startupReport);
-for (const [name, code, mutate] of [
-  ["fence not advanced", "__PKT_LABEL_UPPER___MAINTENANCE_LIVE_FENCING_NOT_ADVANCED", (value) => { value.authority.fencingToken = 7; value.currentFencingToken = 7; value.agentBinding.fencingToken = 7; value.workerBinding.fencingToken = 7; value.live.fencingToken = 7; }],
-  ["epoch changed", "__PKT_LABEL_UPPER___MAINTENANCE_LIVE_EPOCH_CHANGED", (value) => { value.authority.authorityEpoch = 4; }],
-  ["deployment changed", "__PKT_LABEL_UPPER___MAINTENANCE_LIVE_AUTHORITY_CHANGED", (value) => { value.authority.deploymentId = "deployment:other"; }],
-  ["report current fence differs", "__PKT_LABEL_UPPER___MAINTENANCE_STARTUP_CURRENT_FENCING_CHANGED", (value) => { value.currentFencingToken = 9; }],
-  ["agent boot fence differs", "__PKT_LABEL_UPPER___MAINTENANCE_STARTUP_BOOT_AUTHORITY_CHANGED", (value) => { value.agentBinding.fencingToken = 9; }],
-  ["worker boot ID differs", "__PKT_LABEL_UPPER___MAINTENANCE_STARTUP_BOOT_ID_CHANGED", (value) => { value.workerBinding.workerBootId = "boot:other"; }],
-  ["report not passed", "__PKT_LABEL_UPPER___MAINTENANCE_STARTUP_NOT_VERIFIED", (value) => { value.passed = false; }],
-  ["live fence moved after report", "__PKT_LABEL_UPPER___MAINTENANCE_LIVE_FENCING_CHANGED", (value) => { value.live.fencingToken = 9; }],
-]) {
-  const value = { ...structuredClone(startupReport), live: structuredClone(liveAuthority) };
-  mutate(value);
-  const { live, ...report } = value;
-  throwsCode(() => verifyStartupAuthority(live, startupBinding, report), code, name);
-  count("startupRejections");
-}
-
-const frozenAuthority = { deploymentId: "deployment:one", ownerId: "owner:one", agentId: "agent:one", status: "active", authorityEpoch: 3, fencingToken: 7 };
-assert.deepEqual(sameHolderSinceFreeze({ ...frozenAuthority }, frozenAuthority), frozenAuthority, "unchanged authority since freeze");
-assert.deepEqual(sameHolderSinceFreeze({ ...frozenAuthority, fencingToken: 8 }, frozenAuthority), { ...frozenAuthority, fencingToken: 8 }, "same holder restarted since freeze");
-count("authoritySinceFreezeAccepted");
-for (const [name, mutate] of [
-  ["epoch changed since freeze", (value) => { value.authorityEpoch = 4; }],
-  ["fence went back since freeze", (value) => { value.fencingToken = 6; }],
-  ["deployment changed since freeze", (value) => { value.deploymentId = "deployment:other"; }],
-  ["holder no longer active since freeze", (value) => { value.status = "transferring"; }],
-  ["fence not a number since freeze", (value) => { value.fencingToken = "8"; }],
-]) {
-  const value = { ...frozenAuthority, fencingToken: 8 };
-  mutate(value);
-  throwsCode(() => sameHolderSinceFreeze(value, frozenAuthority), "__PKT_LABEL_UPPER___MAINTENANCE_DB_AUTHORITY_CHANGED", name);
-  count("authoritySinceFreezeRejections");
-}
 
 const db = new BetterSqlite3(":memory:");
 db.exec(`CREATE TABLE sandbox_execution_records(job_id TEXT,plan_json TEXT,preparation_state TEXT,started_at TEXT,reservation_stopped_at TEXT);
@@ -220,16 +196,15 @@ count("s0Accepted");
 withWrites(() => full.prepare("INSERT INTO sandbox_execution_records VALUES(?,?, 'reserved', NULL,?)").run("job:stopped", '{"backendRef":"srt"}', "2026-10-08T00:00:00.000Z"));
 const reserved = readS0State(full, expectedIdentity);
 assert.deepEqual(reserved.gate, { oldReservedCount: 1, unresolvedReservedCount: 1, nonTerminalRunCount: 0 });
-assert.throws(() => verifyHistoryUnchanged(clear, reserved), /__PKT_LABEL_UPPER___MAINTENANCE_HISTORY_CHANGED/);
+assert.notDeepEqual(reserved.history, clear.history);
 withWrites(() => full.exec("DELETE FROM sandbox_execution_records"));
-verifyHistoryUnchanged(clear, readS0State(full, expectedIdentity));
+assert.deepEqual(readS0State(full, expectedIdentity).history, clear.history);
 withWrites(() => full.exec("UPDATE runs SET body='changed'"));
 const changedRun = readS0State(full, expectedIdentity);
 assert.equal(changedRun.history.runs.rows, 1);
 assert.notEqual(changedRun.history.runs.sha256, clear.history.runs.sha256);
-assert.throws(() => verifyHistoryUnchanged(clear, changedRun), /__PKT_LABEL_UPPER___MAINTENANCE_HISTORY_CHANGED/);
 withWrites(() => full.exec("UPDATE runs SET body='SECRET_RUN_CANARY_NOT_ALLOWED_IN_OUTPUT'"));
-verifyHistoryUnchanged(clear, readS0State(full, expectedIdentity));
+assert.deepEqual(readS0State(full, expectedIdentity).history, clear.history);
 for (const status of ["accepted", "building_context", "running", "awaiting_approval", "reconciling_external_result"]) {
   withWrites(() => full.prepare("UPDATE runs SET status=?").run(status));
   assert.equal(readS0State(full, expectedIdentity).gate.nonTerminalRunCount, 1, status);
@@ -242,7 +217,7 @@ count("nonTerminalRunsCounted");
 throwsCode(() => readS0State(full, { ...expectedIdentity, deploymentId: "deployment:other" }), "__PKT_LABEL_UPPER___DB_EXPECTED_ONE_ROW", "unknown deployment");
 for (const [name, code, statement, undo] of [
   ["schema __PKT_PREVIOUS_SCHEMA__", "__PKT_LABEL_UPPER___DB_SCHEMA_UNSUPPORTED", "UPDATE schema_metadata SET value='__PKT_PREVIOUS_SCHEMA__' WHERE key='current_sequence'", "UPDATE schema_metadata SET value='__PKT_CURRENT_SCHEMA__' WHERE key='current_sequence'"],
-  ["writer floor __PKT_PREVIOUS_SCHEMA__", "__PKT_LABEL_UPPER___DB_SCHEMA_UNSUPPORTED", "UPDATE schema_metadata SET value='__PKT_PREVIOUS_SCHEMA__' WHERE key='minimum_writer_sequence'", "UPDATE schema_metadata SET value='__PKT_CURRENT_SCHEMA__' WHERE key='minimum_writer_sequence'"],
+  ["writer floor above the schema", "__PKT_LABEL_UPPER___DB_SCHEMA_UNSUPPORTED", "UPDATE schema_metadata SET value='1000000' WHERE key='minimum_writer_sequence'", "UPDATE schema_metadata SET value='__PKT_CURRENT_SCHEMA__' WHERE key='minimum_writer_sequence'"],
   ["ledger gap", "__PKT_LABEL_UPPER___DB_LEDGER_INVALID", "UPDATE schema_migration_ledger SET sequence=1000000 WHERE sequence=10", "UPDATE schema_migration_ledger SET sequence=10 WHERE sequence=1000000"],
   ["deployment retired", "__PKT_LABEL_UPPER___DB_DEPLOYMENT_NOT_ACTIVE", "UPDATE deployments SET status='retired'", "UPDATE deployments SET status='active'"],
   ["fencing token zero", "__PKT_LABEL_UPPER___DB_AUTHORITY_INVALID", "UPDATE deployments SET fencing_token=0", "UPDATE deployments SET fencing_token=7"],
@@ -253,7 +228,11 @@ for (const [name, code, statement, undo] of [
   withWrites(() => full.exec(undo));
   count("s0Rejections");
 }
-verifyHistoryUnchanged(clear, readS0State(full, expectedIdentity));
+withWrites(() => full.exec("UPDATE schema_metadata SET value='__PKT_PREVIOUS_SCHEMA__' WHERE key='minimum_writer_sequence'"));
+assert.equal(readS0State(full, expectedIdentity).schema.minimumWriter, __PKT_PREVIOUS_SCHEMA__);
+withWrites(() => full.exec("UPDATE schema_metadata SET value='__PKT_CURRENT_SCHEMA__' WHERE key='minimum_writer_sequence'"));
+count("olderWriterFloorAccepted");
+assert.deepEqual(readS0State(full, expectedIdentity).history, clear.history);
 
 withWrites(() => {
   full.exec("ALTER TABLE sandbox_execution_records ADD COLUMN recovery_json TEXT");
@@ -286,22 +265,13 @@ withWrites(() => {
 });
 const workspaceObserved = { path: plan.canonicalPath, device: "1", inode: "9" };
 const directoryGrants = readDirectoryGrants(full, original, workspaceObserved);
-const previousStrict = { directoryGrants };
-verifyAuthorizationUsable(previousStrict);
 assert.deepEqual(readDirectoryGrants(full, structuredClone(staticConfiguration), workspaceObserved), directoryGrants, "STATIC_ROOT_CHANGED_GRANT_READBACK");
 count("staticRootIgnoredByGrantReadback");
 assert.equal(directoryGrants.length, 1);
 const grant = directoryGrants[0];
 assert.deepEqual([grant.routeKey, grant.grantId, grant.displayPath, grant.stateRevision, grant.readAllowed, grant.hostMatchesRoute, grant.rootMatchesSnapshot, grant.currentlyUsable], ["coding", plan.grantId, plan.canonicalPath, 2, true, true, true, true]);
-rejectAll("authorizationUsableRejections", previousStrict, [
-  ["no grants", "__PKT_LABEL_UPPER___MAINTENANCE_AUTHORIZATION_MISSING", (value) => { value.directoryGrants = []; }],
-  ["grant revoked", "__PKT_LABEL_UPPER___MAINTENANCE_GRANT_REVOKED", (value) => { value.directoryGrants[0].revokedAt = "2026-10-16T00:00:00.000Z"; }],
-  ["grant expired", "__PKT_LABEL_UPPER___MAINTENANCE_GRANT_EXPIRED", (value) => { value.directoryGrants[0].expiresAt = "2026-01-01T00:00:00.000Z"; }],
-  ["grant unreadable", "__PKT_LABEL_UPPER___MAINTENANCE_GRANT_UNUSABLE", (value) => { value.directoryGrants[0].readAllowed = false; }],
-], verifyAuthorizationUsable);
-
 const frozenWorkspace = { path: plan.canonicalPath, device: "1", inode: "9", uid: __PKT_SERVICE_UID__, gid: __PKT_SERVICE_GID__, mode: "0700", subdirectories: [{ name: "files", device: "1", inode: "10", uid: __PKT_SERVICE_UID__, gid: __PKT_SERVICE_GID__, mode: "0700" }, { name: "repos", device: "1", inode: "11", uid: __PKT_SERVICE_UID__, gid: __PKT_SERVICE_GID__, mode: "0700" }] };
-const frozen = { authorization: previousStrict, workspace: frozenWorkspace };
+const frozen = { authorization: { directoryGrants }, workspace: frozenWorkspace };
 
 assert.deepEqual(validateWorkspacePlan(structuredClone(plan)), plan);
 count("workspacePlanAccepted");
@@ -320,10 +290,10 @@ throwsCode(() => validateWorkspacePlan(undefined), "__PKT_LABEL_UPPER___MAINTENA
 count("workspacePlanRejections");
 count("workspacePlanRejections");
 
-assert.deepEqual(verifyExistingGrant(structuredClone(previousStrict.directoryGrants), structuredClone(frozen.authorization.directoryGrants), plan), grant);
+assert.deepEqual(verifyExistingGrant(structuredClone(directoryGrants), structuredClone(frozen.authorization.directoryGrants), plan), grant);
 count("existingGrantAccepted");
 const bothGrants = (mutate) => (value) => { mutate(value.live[0]); mutate(value.frozen[0]); };
-rejectAll("existingGrantRejections", { live: structuredClone(previousStrict.directoryGrants), frozen: structuredClone(frozen.authorization.directoryGrants) }, [
+rejectAll("existingGrantRejections", { live: structuredClone(directoryGrants), frozen: structuredClone(frozen.authorization.directoryGrants) }, [
   ["live grants missing", "__PKT_LABEL_UPPER___MAINTENANCE_WORKSPACE_GRANT_REQUIRED", (value) => { value.live = undefined; }],
   ["second frozen grant", "__PKT_LABEL_UPPER___MAINTENANCE_WORKSPACE_GRANT_SET_CHANGED", (value) => { value.frozen.push({ ...value.frozen[0], grantId: "directory:other" }); value.live = structuredClone(value.frozen); }],
   ["frozen other grant", "__PKT_LABEL_UPPER___MAINTENANCE_WORKSPACE_GRANT_CHANGED", bothGrants((entry) => { entry.grantId = "directory:other"; })],
@@ -394,35 +364,4 @@ throwsCode(() => readDirectoryGrants(grantDb, original, workspaceObserved), "__P
 count("grantReadRejections");
 grantDb.close();
 
-const samplerRoot = mkdtempSync(path.join(process.env.HIMAWARI_TEST_TEMP_ROOT, "maintenance-fixture-"));
-let samplerReadback;
-try {
-  mkdirSync(path.join(samplerRoot, "data"), { mode: 0o700 });
-  mkdirSync(path.join(samplerRoot, "recovery-points"), { mode: 0o700 });
-  const temporary = path.join(samplerRoot, "recovery-points", ".fixture-backup.verify-owned");
-  mkdirSync(temporary, { mode: 0o700 });
-  writeFileSync(path.join(temporary, "product.sqlite.plaintext.tmp"), "FICTITIOUS_PLAINTEXT_FIXTURE".repeat(1000), { mode: 0o600 });
-  const sampler = new Worker(new URL("./maintenance-space-sampler.mjs", import.meta.url), { workerData: { stateRoot: samplerRoot, backupId: "fixture-backup" }, execArgv: [] });
-  await new Promise((resolve, reject) => {
-    sampler.on("error", reject);
-    sampler.on("message", (message) => {
-      if (message.kind === "ready") sampler.postMessage({ kind: "stop" });
-      if (message.kind === "result") samplerReadback = message.result;
-    });
-    sampler.on("exit", (code) => code === 0 ? resolve() : reject(new Error("FIXTURE_SAMPLER_EXIT_FAILED")));
-  });
-  assert.deepEqual(samplerReadback.errors, []);
-  assert(samplerReadback.samples >= 2);
-  assert.equal(samplerReadback.temporaryPeakBytes, "FICTITIOUS_PLAINTEXT_FIXTURE".length * 1000);
-  assert(samplerReadback.temporaryPeakAllocatedBytes >= samplerReadback.temporaryPeakBytes);
-  assert(samplerReadback.minimumRootAvailableBytes > 0);
-  assert(samplerReadback.observedTemporaryPaths.includes(temporary));
-} finally {
-  rmSync(samplerRoot, { recursive: true });
-}
-assert.deepEqual(spaceSamplingWarnings(false, { errors: [] }), []);
-assert.deepEqual(spaceSamplingWarnings(false, { errors: [{ code: "EACCES", stage: "temporary-tree" }] }), [{ code: "EACCES", stage: "temporary-tree" }]);
-assert.deepEqual(spaceSamplingWarnings(true, undefined), [{ code: "SAMPLER_EXIT_FAILED", stage: "worker" }, { code: "SAMPLER_RESULT_MISSING", stage: "worker" }]);
-assert(!/SPACE_SAMPLING_FAILED|SPACE_SAMPLER_NOT_READY/.test(maintenanceCli.toString()), "SPACE_SAMPLING_MUST_STAY_A_WARNING");
-count("spaceSamplingWarningsNotFatal");
-process.stdout.write(JSON.stringify({ passed: true, scope: "__PKT_LABEL__ configuration stages (original, static root and capability manifest removed), startup authority, real-sqlite S0 gate and stopped-service history digests, existing workspace grant and directory identity, space sampling warnings", fixtureSource: fileURLToPath(import.meta.url), counts, samplerReadback, doesNotProveProductionState: true }) + "\n");
+process.stdout.write(JSON.stringify({ passed: true, scope: "__PKT_LABEL__ configuration stages (original, static root and capability manifest removed), built-in identity, retired fields, real-sqlite S0 gate and history digests, existing workspace grant and directory identity", fixtureSource: fileURLToPath(import.meta.url), counts, doesNotProveProductionState: true }) + "\n");

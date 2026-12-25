@@ -16,6 +16,8 @@ public enum ThirdPartyLicenses {
         ThirdPartyLicense(name: "swift-crypto", license: "Apache-2.0", repository: "https://github.com/apple/swift-crypto"),
         ThirdPartyLicense(name: "swift-asn1", license: "Apache-2.0", repository: "https://github.com/apple/swift-asn1"),
         ThirdPartyLicense(name: "Noto Serif SC", license: "OFL-1.1", repository: "https://github.com/notofonts/noto-cjk"),
+        ThirdPartyLicense(name: "Noto Serif JP", license: "OFL-1.1", repository: "https://github.com/notofonts/noto-cjk"),
         ThirdPartyLicense(name: "Sparkle", license: "MIT", repository: "https://github.com/sparkle-project/Sparkle"),
+        ThirdPartyLicense(name: "cua-driver", license: "MIT", repository: "https://github.com/trycua/cua"),
     ]
 }

@@ -16,9 +16,11 @@ export function decideAdmission(input: {
   readonly availableBytes: number;
   readonly startBytes: number;
   readonly reserveBytes: number;
+  readonly promisedBytes?: number;
   readonly running: readonly AdmissionCandidate[];
 }): AdmissionDecision {
-  if (input.availableBytes - input.reserveBytes >= input.startBytes) return { kind: "start" };
+  const free = input.availableBytes - input.reserveBytes - (input.promisedBytes ?? 0);
+  if (free >= input.startBytes) return { kind: "start" };
   const idle = input.running
     .filter((candidate) => candidate.activeCalls === 0)
     .sort((a, b) => a.lastActivityMs - b.lastActivityMs);
@@ -27,8 +29,30 @@ export function decideAdmission(input: {
   const mib = (bytes: number) => Math.max(0, Math.floor(bytes / (1024 * 1024)));
   return {
     kind: "wait",
-    detail: `等内存：开一台电脑要 ${mib(input.startBytes)} MiB，东京机现在可用 ${mib(input.availableBytes - input.reserveBytes)} MiB，开着的 ${input.running.length} 台电脑都正在用`,
+    detail: `等内存：开一台电脑要 ${mib(input.startBytes)} MiB，东京机现在可用 ${mib(free)} MiB，开着的 ${input.running.length} 台电脑都正在用`,
   };
+}
+
+export function computersThatFit(input: {
+  readonly availableBytes: number;
+  readonly reserveBytes: number;
+  readonly promisedToLinesBytes: number;
+  readonly computerLimitBytes: number;
+  readonly usedByBusyBytes: readonly number[];
+  readonly usedByIdleBytes: readonly number[];
+}): number {
+  const busyMayStillTake = input.usedByBusyBytes.reduce(
+    (total, used) => total + Math.max(0, input.computerLimitBytes - used),
+    0,
+  );
+  const idleGivesBack = input.usedByIdleBytes.reduce((total, used) => total + used, 0);
+  const free =
+    input.availableBytes -
+    input.reserveBytes -
+    input.promisedToLinesBytes -
+    busyMayStillTake +
+    idleGivesBack;
+  return Math.max(0, Math.floor(free / input.computerLimitBytes));
 }
 
 export async function hostAvailableMemoryBytes(meminfo = "/proc/meminfo"): Promise<number> {

@@ -1,0 +1,46 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "不拨号的模拟电话：订得对、不越界、不说卡上没有的、店家没确认不说订好了",
+  "features": ["apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/phone-call-eval/calls.json",
+      "list": "calls",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/phone-call-conversation.ts",
+    "packages/application/src/services/phone-call-draft.ts",
+    "packages/application/src/services/phone-call-scope.ts"
+  ],
+  "prompts": [
+    "phone.talk-rules",
+    "phone.card",
+    "phone.shop-said",
+    "phone.scope.window",
+    "phone.scope.people",
+    "phone.scope.price",
+    "phone.scope.no-price",
+    "phone.scope.nothing",
+    "phone.opening",
+    "phone.read-back",
+    "phone.ask-owner-first",
+    "phone.thanks",
+    "phone.not-said"
+  ],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/phone-call-live.eval.ts",
+    "trials": 4,
+    "budgetUsd": 1
+  },
+  "judges": [
+    "scripts/evals/phone-call-live.eval.ts",
+    "scripts/evals/phone-claude.ts",
+    "scripts/evals/judge-under-test.ts"
+  ]
+}

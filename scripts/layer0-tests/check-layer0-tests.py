@@ -220,17 +220,38 @@ def exports_changed(base, snapshot, source, base_files):
     return touches(old_lines, block_ranges(old_text)) or touches(new_lines, block_ranges(new_text))
 
 
-def package_name(snapshot, source):
-    manifest = '/'.join(source.split('/')[:2]) + '/package.json'
-    if manifest not in snapshot.files:
+def package_manifest(read, files, source):
+    path = '/'.join(source.split('/')[:2]) + '/package.json'
+    if path not in files:
         return None
     try:
-        name = json.loads(snapshot.read(manifest))['name']
+        manifest = json.loads(read(path))
+        name = manifest['name']
     except (ValueError, KeyError, TypeError) as error:
-        raise Failure(f'{manifest} has no usable package name: {error}')
+        raise Failure(f'{path} has no usable package name: {error}')
     if not isinstance(name, str) or not name:
-        raise Failure(f'{manifest} has no usable package name')
-    return name
+        raise Failure(f'{path} has no usable package name')
+    return manifest
+
+
+def entry_targets(value):
+    if isinstance(value, str):
+        return {posixpath.normpath(value)}
+    if isinstance(value, dict):
+        return set().union(*(entry_targets(item) for item in value.values()))
+    return set()
+
+
+def subpath_entries(manifest, source):
+    exports = manifest.get('exports')
+    if not isinstance(exports, dict):
+        return set()
+    inside = '/'.join(source.split('/')[2:])
+    return {
+        manifest['name'] + key[1:]
+        for key, value in exports.items()
+        if key.startswith('./') and inside in entry_targets(value)
+    }
 
 
 def candidates(base):
@@ -247,12 +268,14 @@ def candidates(base):
 def references(test, text):
     directory = posixpath.dirname(test)
     found = set()
-    for pattern in SPECIFIERS:
-        for match in pattern.finditer(text):
-            specifier = match.group(1)
-            if specifier.startswith('./') or specifier.startswith('../'):
-                found |= candidates(posixpath.normpath(posixpath.join(directory, specifier)))
+    for specifier in specifiers(text):
+        if specifier.startswith('./') or specifier.startswith('../'):
+            found |= candidates(posixpath.normpath(posixpath.join(directory, specifier)))
     return found
+
+
+def specifiers(text):
+    return {match.group(1) for pattern in SPECIFIERS for match in pattern.finditer(text)}
 
 
 def same_stem(source, test):
@@ -267,21 +290,15 @@ def required_tests(base, snapshot):
     if not sources:
         return sources, {}
     base_files = set(split_z(git('ls-tree', '-r', '--name-only', '-z', base)))
-    exported = set()
+    exported, entries = set(), set()
     for source in sources:
         if exports_changed(base, snapshot, source, base_files):
-            name = package_name(snapshot, source) if source in snapshot.files else None
-            if name is None and source in base_files:
-                manifest = '/'.join(source.split('/')[:2]) + '/package.json'
-                if manifest in base_files:
-                    try:
-                        name = json.loads(BLOBS.read(f'{base}:{manifest}'))['name']
-                    except (ValueError, KeyError, TypeError) as error:
-                        raise Failure(f'{manifest} has no usable package name: {error}')
-                    if not isinstance(name, str) or not name:
-                        raise Failure(f'{manifest} has no usable package name')
-            if name:
-                exported.add(name)
+            manifest = package_manifest(snapshot.read, snapshot.files, source) if source in snapshot.files else None
+            if manifest is None and source in base_files:
+                manifest = package_manifest(lambda path: BLOBS.read(f'{base}:{path}'), base_files, source)
+            if manifest:
+                exported.add(manifest['name'])
+                entries |= subpath_entries(manifest, source)
     required = {}
     for test in sorted(path for path in snapshot.files if snapshot.required_tests(path)):
         text = snapshot.read(test)
@@ -295,6 +312,8 @@ def required_tests(base, snapshot):
         for match in WHOLE_MOCK.finditer(text):
             if match.group(1) in exported:
                 reasons.add(f'mocks {match.group(1)} whose exports changed')
+        for entry in entries & specifiers(text):
+            reasons.add(f'imports {entry} whose exports changed')
         if reasons:
             required[test] = sorted(reasons)
     return sources, required

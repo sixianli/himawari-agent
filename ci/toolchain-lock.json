@@ -1588,17 +1588,6 @@
   },
   "nativeDependencies": [
     {
-      "path": "node_modules/@google/genai",
-      "name": "@google/genai",
-      "version": "2.21.0",
-      "scripts": {
-        "preinstall": "echo 'preinstall: no-op'"
-      },
-      "decision": "omit",
-      "reviewedFiles": {},
-      "reason": "preinstall 只输出 no-op；发布包已经包含运行产物，不执行该脚本。"
-    },
-    {
       "path": "node_modules/better-sqlite3",
       "name": "better-sqlite3",
       "version": "12.11.1",
@@ -1670,7 +1659,7 @@
       },
       {
         "path": "ci/rules/gitleaks.toml",
-        "sha256": "b0230037d33f8761bd8cd876c7955c6130185e5fde4cf101fd8986a507d0c08a"
+        "sha256": "11bb9a5e6113d09317c49502a4dc6f955553d8f7d1ae269681085378fa429e7a"
       },
       {
         "path": "ci/rules/fixtures/safe.fixture.ts",

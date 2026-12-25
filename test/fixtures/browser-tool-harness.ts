@@ -5,11 +5,8 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
-  ApprovalService,
   fixedTimeZone,
-  type GovernedActionIntent,
   type GovernedApprovalRequest,
-  GrantService,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
@@ -22,30 +19,41 @@ import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { chromium } from "@playwright/test";
 import { afterAll, beforeAll, expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
+import { OutboundContentGate } from "../../apps/agent-service/src/outbound-content-gate.js";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
-import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
+import type { OwnerIntentConfirmation } from "../../apps/agent-service/src/owner-intent-gate.js";
+import {
+  CARD_WANTED_REASON,
+  OwnerScopeAuthorization,
+} from "../../apps/agent-service/src/owner-scope-authorization.js";
 import { BrowserFileError } from "../../apps/agent-service/src/production-browser-files.js";
 import {
+  type LeftHandOvers,
+  leftHandOvers,
+} from "../../apps/agent-service/src/production-browser-hand-overs.js";
+import {
   BROWSER_CAPABILITY_REF,
+  BROWSER_CARD_STEP,
   BROWSER_SITE_TARGET,
   type BrowserComputer,
   type BrowserComputerExecInput,
   type BrowserComputerExecResult,
   type BrowserToolHooks,
-  browserHandOverOutcome,
   ProductionBrowserTools,
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import {
+  browserCardRow,
   browserHandOverRow,
+  browserStepRow,
   productionToolActionRegistry,
-  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.js";
 import { openNetworkEgress } from "../../packages/runtime-sandbox/src/network-egress.ts";
 import {
   CallAllowlist,
   normalizeAllowedDomains,
 } from "../../packages/runtime-sandbox/src/user-computer/egress.ts";
+import { answerApproval } from "../support/answer-approval.ts";
 import { PREINSTALLED_CHROMIUM } from "./chromium-launch.ts";
 import { repositoryRoot } from "./product-path-harness.ts";
 import {
@@ -62,6 +70,7 @@ export const PROGRAM = path.join(
 );
 export const CALL_MS = 90_000;
 const RESERVE_MS = 5_000;
+const PUBLIC_KEEP_MS = 30 * 86_400_000;
 
 export const NO_CHROMIUM = "NO_CHROMIUM";
 
@@ -162,6 +171,7 @@ function allowing(domains: readonly string[]): (target: string) => boolean {
 export class ComputerOnThisMachine implements BrowserComputer {
   readonly calls: BrowserComputerExecInput[] = [];
   readonly home: string;
+  started = false;
   readonly #port: number;
   readonly #token = "a".repeat(64);
   pageProxy: string | null = null;
@@ -173,6 +183,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
   }
 
   run(argv: readonly string[], stdin: Uint8Array, deadlineAt: string, signal?: AbortSignal) {
+    this.started = true;
     const proxy = this.pageProxy ?? `http://job:${this.#token}@127.0.0.1:${this.#port}`;
     return new Promise<BrowserComputerExecResult>((resolve, reject) => {
       const child = spawn(process.execPath, [PROGRAM, ...argv], {
@@ -248,10 +259,22 @@ export let ownerScope: OwnerScopeAuthorization;
 export let allowances: OwnerAllowances;
 export let externalContent: ContextExternalContent;
 export let tools: ProductionBrowserTools;
+export let handOvers: LeftHandOvers;
 export let home = "";
 let sequence = 0;
 const registry = productionToolActionRegistry();
 const frozen = new Map<string, unknown>();
+const freeze = async (key: string, value: unknown) => {
+  if (!frozen.has(key)) frozen.set(key, value);
+  return frozen.get(key);
+};
+export const outboundContent = new OutboundContentGate({
+  context: async () => ({ ownerWords: [], task: null }),
+  readLocale: async () => null,
+});
+export const stepFinding: {
+  of: (parameters: Readonly<Record<string, unknown>>) => OwnerIntentConfirmation;
+} = { of: () => ({ confirmed: false, outsideEffect: "not_judged" }) };
 const row = registry.forCapability(BROWSER_CAPABILITY_REF);
 
 export function installBrowserToolHarness(): void {
@@ -289,6 +312,7 @@ export function installBrowserToolHarness(): void {
     ownerScope = new OwnerScopeAuthorization({
       externalContent,
       allowances,
+      ownerIntent: { confirm: async (input) => stepFinding.of(input.parameters ?? {}) },
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       store,
       audit: repository.auditLedger(),
@@ -303,11 +327,13 @@ export function installBrowserToolHarness(): void {
     });
     home = await mkdtemp(path.join(testTemporaryRoot(), "browser-home-"));
     computer = new ComputerOnThisMachine(home, await freePort());
+    handOvers = leftHandOvers({ ownerId: OWNER_ID, agentId: AGENT_ID, store });
     tools = browserTools();
   }, CALL_MS);
 
   afterAll(async () => {
-    await computer?.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+    if (computer?.started)
+      await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
     await resource?.repository.close();
     if (resource) await rm(resource.stateRoot, { recursive: true, force: true });
     if (home) await rm(home, { recursive: true, force: true });
@@ -327,9 +353,15 @@ export function browserTools(
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
     timeZone: fixedTimeZone("Asia/Tokyo"),
+    screen: { current: () => undefined },
     settleMs: 200,
+    slowAfterMs: 8_000,
+    reopenAfterMs: 20_000,
+    giveUpAfterMs: 30_000,
     maxDownloadBytes: 8 * 1024 * 1024,
-    handOverWaitMs: 60_000,
+    leftHandOvers: handOvers,
+    publicKeepMs: PUBLIC_KEEP_MS,
+    runFinished: async () => false,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
     now: () => Date.now(),
     readLocale: async () =>
@@ -371,47 +403,57 @@ export async function use(
 ) {
   if (!row) throw new Error("browser row missing");
   return browserTools.run(invocation, {
-    authorizeSites: async (sites, display, publicStep) => {
+    sendOut: async () => ({ approved: false }),
+    refuseSecrets: async (outgoing) => {
+      if (outboundContent.carriesSecret(outgoing)) throw new Stopped("OUTBOUND_SECRET_NOT_SENT");
+    },
+    approveCard: async (site, isPublic, display) => {
       const decision = await ownerScope.authorize(
         invocation,
-        publicStep ? publicBrowserRow(row) : row,
-        async (key, value) => {
-          if (!frozen.has(key)) frozen.set(key, value);
-          return frozen.get(key);
-        },
+        browserCardRow(row, isPublic),
+        freeze,
         undefined,
         {
-          targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
+          alwaysAsk: true,
+          step: BROWSER_CARD_STEP,
+          targets: [{ type: BROWSER_SITE_TARGET, ref: site }],
           display,
-          ...(publicStep ? { intentParameters: publicStep.parameters } : {}),
         },
       );
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
     },
-    handOver: async (handOver, display) => {
+    authorizeSites: async (sites, display, step) => {
+      const decision = await ownerScope.authorize(
+        invocation,
+        browserStepRow(row, step),
+        freeze,
+        undefined,
+        {
+          targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
+          display,
+          ...(step ? { intentParameters: step.parameters } : {}),
+        },
+      );
+      if (decision.decision === "DENY" && decision.reasonCode === CARD_WANTED_REASON)
+        return "card_wanted";
+      if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
+      return undefined;
+    },
+    leaveForOwner: async (handOver, display) => {
       const decision = await ownerScope.authorize(
         invocation,
         browserHandOverRow(row),
-        async (key, value) => {
-          if (!frozen.has(key)) frozen.set(key, value);
-          return frozen.get(key);
-        },
+        freeze,
         undefined,
         { display, handOver },
       );
-      const outcome = browserHandOverOutcome(
-        decision.decision === "ALLOW"
-          ? undefined
-          : decision.decision === "DENY"
-            ? decision.reasonCode
-            : "",
-      );
-      if (!outcome) throw new Stopped(JSON.stringify(decision).slice(0, 300));
-      return outcome;
+      if (decision.decision === "DENY") throw new Stopped(JSON.stringify(decision).slice(0, 300));
     },
+    tellBeforeOwnerWait: () => undefined,
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");
     },
+    markPlace: async () => undefined,
     saveDownload: async (download) => {
       savedDownloads.push(download);
       return `saved ${download.name}`;
@@ -425,70 +467,51 @@ export async function use(
   });
 }
 
-export async function pending(): Promise<GovernedApprovalRequest> {
+export async function pendingAll(): Promise<readonly GovernedApprovalRequest[]> {
   const all = (await resource.repository
     .authorizationStore()
     .listApprovals(OWNER_ID, AGENT_ID)) as readonly GovernedApprovalRequest[];
-  const waiting = all.filter(({ status }) => status === "pending");
+  return all.filter(({ status }) => status === "pending");
+}
+
+export function endRun(): void {
+  const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
+  try {
+    database.prepare("UPDATE runs SET status = 'completed' WHERE id = ?").run(RUN_ID);
+  } finally {
+    database.close();
+  }
+}
+
+export async function pending(): Promise<GovernedApprovalRequest> {
+  const waiting = await pendingAll();
   expect(waiting).toHaveLength(1);
   return waiting[0] as GovernedApprovalRequest;
 }
 
 export async function pendingCount(): Promise<number> {
-  const all = (await resource.repository
-    .authorizationStore()
-    .listApprovals(OWNER_ID, AGENT_ID)) as readonly GovernedApprovalRequest[];
-  return all.filter(({ status }) => status === "pending").length;
+  return (await pendingAll()).length;
 }
 
-export async function respond(approval: GovernedApprovalRequest, decision: "approved" | "denied") {
-  const store = resource.repository.authorizationStore();
-  const clock = { now: () => new Date().toISOString() };
-  const ids = { next: (scope: string) => `${scope}:respond:${++sequence}` };
-  const intent = approval.intentSnapshot as GovernedActionIntent;
-  const grant =
-    decision === "approved"
-      ? new GrantService({ store, clock, ids }).create({
-          kind: "one_time",
-          intent,
-          approvalRequestId: approval.id,
-          expiresAt: intent.expiresAt,
-          maxUses: 1,
-          maxTotalCostMicros: 0,
-          scope: {
-            capabilityRef: intent.capabilityRef,
-            capabilityVersion: intent.capabilityVersion,
-            operations: [intent.operation],
-            exactResourceRef: intent.resourceRef,
-            resourceIdentities: [...intent.resourceRefs],
-            resourcePrefixes: [],
-            maxDataClassification: intent.dataClassification,
-            sideEffects: [intent.sideEffect],
-            maxCostMicrosPerUse: 0,
-            maxFrequency: intent.frequency,
-            disclosure: intent.disclosure,
-            recipients: [...intent.recipients],
-            credentialOrAccessChange: false,
-          },
-        })
-      : undefined;
-  await new ApprovalService({ store, clock }).respond({
-    approvalRequestId: approval.id,
-    expectedRevision: approval.revision,
-    semanticSnapshotHash: approval.semanticSnapshotHash,
-    response: grant ? { decision, grant, recentAuthenticationRef: null } : { decision: "denied" },
-  } as never);
+export function respond(approval: GovernedApprovalRequest, decision: "approved" | "denied") {
+  return answerApproval(
+    resource.repository.authorizationStore(),
+    approval,
+    decision,
+    (scope) => `${scope}:respond:${++sequence}`,
+  );
 }
 
 export async function approveThenUse(
   invocation: RuntimeToolInvocation,
   allowFor?: "this_task" | "always",
+  browserTools = tools,
 ) {
-  await expect(use(invocation)).rejects.toBeInstanceOf(Stopped);
+  await expect(use(invocation, browserTools)).rejects.toBeInstanceOf(Stopped);
   const approval = await pending();
   await respond(approval, "approved");
   if (allowFor) await allowances.set({ approvalRequestId: approval.id, allowFor, days: null });
-  return use(invocation);
+  return use(invocation, browserTools);
 }
 
 export function refOf(text: string, pattern: RegExp): string {

@@ -24,6 +24,9 @@ private actor UploadRecorder: DeviceTransport {
 
 private actor MemoryServer: DeviceTransport {
     private(set) var sent: [[String: JSONValue]] = []
+    private var refuses = false
+
+    func refuse(_ on: Bool) { refuses = on }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
         if path == ManageGateway.challengePath {
@@ -31,6 +34,7 @@ private actor MemoryServer: DeviceTransport {
         }
         let body = try JSONDecoder().decode([String: JSONValue].self, from: json)
         await record(body)
+        if await refuses { return DeviceResponse(status: 503, body: Data(#"{"error":{"code":"BUSY"}}"#.utf8)) }
         switch body["type"] {
         case .string("memory.overview.read"):
             return DeviceResponse(status: 200, body: Data(Self.overview.utf8))
@@ -72,6 +76,27 @@ final class MemoryStoreTests: XCTestCase {
         XCTAssertEqual(sent?["payload"], .object(["query": .string("我对什么过敏")]))
     }
 
+    func testAFailedRefreshKeepsTheMemoriesAlreadyOnScreen() async {
+        let server = MemoryServer()
+        let store = MemoryStore(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }))
+        await store.load()
+        await server.refuse(true)
+        await store.load()
+        XCTAssertEqual(store.phase, .loaded)
+        XCTAssertEqual(store.summary(categoryLabel: { $0 }), MemorySummary(memories: 3))
+    }
+
+    func testAFirstReadThatFailsSaysSoUntilOneSucceeds() async {
+        let server = MemoryServer()
+        await server.refuse(true)
+        let store = MemoryStore(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }))
+        await store.load()
+        XCTAssertEqual(store.phase, .failed("BUSY"))
+        await server.refuse(false)
+        await store.load()
+        XCTAssertEqual(store.phase, .loaded)
+    }
+
     func testBlankSearchNeverReachesTheServer() async throws {
         let server = MemoryServer()
         let store = MemoryStore(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }))
@@ -98,9 +123,28 @@ final class MemoryStoreTests: XCTestCase {
         XCTAssertTrue(sent.contains { $0["type"] == .string("memory.overview.read") })
     }
 
-    private func item(classification: String) throws -> MemoryItem {
-        let body = #"{"memoryId":"memory-1","revision":2,"text":"对花生过敏","dataClassification":"\#(classification)","inference":false,"sourceThreadId":null,"sourceRefs":[],"category":"health","subCategory":null,"status":"active","recordedAt":"2026-10-21T03:00:00.000Z","lastUsedAt":null,"importBatchId":null,"history":[]}"#
+    private func item(classification: String, text: String = "对花生过敏") throws -> MemoryItem {
+        let body = #"{"memoryId":"memory-1","revision":2,"text":"\#(text)","dataClassification":"\#(classification)","inference":false,"sourceThreadId":null,"sourceRefs":[],"category":"health","subCategory":null,"status":"active","recordedAt":"2026-10-21T03:00:00.000Z","lastUsedAt":null,"importBatchId":null,"history":[]}"#
         return try JSONDecoder().decode(MemoryItem.self, from: Data(body.utf8))
+    }
+
+    func testWhatWasTypedIsStillThereWhenTheEditPageIsLeftWithoutSaving() async throws {
+        let store = MemoryStore(gateway: ManageGateway(transport: MemoryServer(), makeIdentifier: { "0123456789abcdef0123" }))
+        let peanuts = try item(classification: "private")
+        XCTAssertNil(store.unsavedText(of: peanuts))
+        store.keepUnsaved("对花生和腰果过敏", of: peanuts)
+        XCTAssertEqual(store.unsavedText(of: peanuts), "对花生和腰果过敏")
+        store.forgetUnsaved(peanuts)
+        XCTAssertNil(store.unsavedText(of: peanuts))
+    }
+
+    func testNothingIsKeptWhenTheTextIsBackToWhatItWasOrTheMemoryChangedMeanwhile() async throws {
+        let store = MemoryStore(gateway: ManageGateway(transport: MemoryServer(), makeIdentifier: { "0123456789abcdef0123" }))
+        let peanuts = try item(classification: "private")
+        store.keepUnsaved("对花生和腰果过敏", of: peanuts)
+        XCTAssertNil(store.unsavedText(of: try item(classification: "private", text: "不再对花生过敏")))
+        store.keepUnsaved(peanuts.text, of: peanuts)
+        XCTAssertNil(store.unsavedText(of: peanuts))
     }
 
     func testCorrectingAMemoryUploadsTheNewTextWithTheMemorysOwnClassification() async throws {

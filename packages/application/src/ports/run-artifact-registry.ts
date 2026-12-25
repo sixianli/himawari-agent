@@ -45,6 +45,14 @@ export const RUN_ARTIFACT_KINDS = {
     reader: "等工具时挂起的轮次续跑（runtime-continuation-service）",
     onlyWhileRunning: true,
   },
+  "run-carried-authority": {
+    purpose: "trace",
+    prefix: "run-carried-authority:",
+    retention: "run_log",
+    reader:
+      "停下等人的轮次被新版本接手时记下的上一任执行者（runtime-continuation-service 写，production-runtime-tools 读）",
+    onlyWhileRunning: true,
+  },
   "runtime-tool-intent": {
     purpose: "trace",
     prefix: "runtime-tool-intent:",
@@ -112,6 +120,13 @@ export const RUN_ARTIFACT_KINDS = {
     retention: "run_log",
     reader: SAME_RUN_TOOLS,
   },
+  "runtime-background-invocation": {
+    purpose: "trace",
+    prefix: "runtime-background-invocation:",
+    retention: "run_log",
+    reader: "换了版本或重启后按编号接回还在跑的后台命令（production-runtime-tools.ts）",
+    onlyWhileRunning: true,
+  },
   "runtime-background-management": {
     purpose: "trace",
     prefix: "runtime-background-management:",
@@ -130,6 +145,12 @@ export const RUN_ARTIFACT_KINDS = {
     prefix: "app-code-batch:",
     retention: "run_log",
     reader: "同一轮的应用代码批次计划和放行（apps/agent-service/src/production-app-tools.ts）",
+  },
+  "outbound-content-check": {
+    purpose: "trace",
+    prefix: "outbound-content-check:",
+    retention: "run_log",
+    reader: "同一轮再送出同样的内容时（apps/agent-service/src/production-runtime-tools.ts）",
   },
   "owner-scope-intent": {
     purpose: "trace",
@@ -261,7 +282,7 @@ export const RUN_ARTIFACT_KINDS = {
     purpose: "context",
     prefix: "context-external-content:",
     retention: "permanent",
-    reader: "线程或工作区级的外来内容标记，后面的轮次都读（context-external-content.ts）",
+    reader: "线程、工作区或一轮的外来内容标记，后面的轮次都读（context-external-content.ts）",
   },
   "model-release-call": {
     purpose: "context",
@@ -293,6 +314,12 @@ export const RUN_ARTIFACT_KINDS = {
     prefix: "stopped-answer:",
     retention: "permanent",
     reader: "停下时已经写出、手机上保留的半截回答",
+  },
+  "failed-answer": {
+    purpose: "final_answer",
+    prefix: "failed-answer:",
+    retention: "permanent",
+    reader: "出错停下时，手机上保留的已经说过的话和停在哪一步",
   },
 } as const satisfies Record<string, RunArtifactKindEntry>;
 

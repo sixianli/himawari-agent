@@ -1,12 +1,16 @@
 {
-  "note": "GitHub 的定时触发在本仓库实测会晚 10 个小时以上甚至整段不跑（I-261205-eiit、I-261205-eiit）。只有晚几个小时也无所谓的工作才能用 schedule，并在这里登记；有准点要求的（比如每天某个钟点前必须做完）不得用 schedule，改由生产机定时器触发（scripts/operations/testflight-daily/）。",
+  "note": "GitHub 的定时触发在本仓库实测会晚 10 个小时以上甚至整段不跑（I-261205-eiit、I-261205-eiit）。只有晚几个小时也无所谓的工作才能用 schedule，并在这里登记；有准点要求的（比如每天某个钟点前必须做完）不得用 schedule，改由生产机定时器触发（scripts/operations/testflight-daily/）。要占 Mac 的也不算“晚点无妨”：晚几个小时就从半夜压到白天，和 PR 抢机器（2026-12-23），同样由生产机触发，schedule 只兜底。",
   "lateOk": {
-    "apple.yml": "每天一次的无障碍审计、滚动测速和 main 上的 iPhone 全套（ADR 0336），只用来发现 main 上的问题，晚几小时只是报告晚到；出包不等它，只在测试内容里写明它在那个提交上过没过（ADR 0373）",
+    "apple.yml": "每晚一次的无障碍审计和滚动测速由生产机 00:30 JST 准点触发；这里的定时只兜底，生产机触发过就不再跑一遍",
     "capacity-retry.yml": "每 20 分钟兜底重试，另有事件触发",
+    "ci-targets.yml": "每天收一次用时数据、每周重算一次 ADR 0373 的验收数字，晚几小时只是下一次多收几小时的",
     "deploy-rehearsal.yml": "main 上每天演练一次旧版本→新版本切换，抓路径表漏掉的改动，晚几小时只是报告晚到",
+    "adr-implementation.yml": "每天一次在 main 上查已同意 ADR 实现对照表里过了到期日的行（ADR 0349 决定 4），晚几小时只是报告晚到",
     "eval-integrity.yml": "评测保护的兜底扫描，另有 PR 事件触发",
     "incident-runs-report.yml": "每天的事故报告，晚到无妨",
-    "mac-release.yml": "每天出一次 Mac 安装包，Andy 还没给过准点要求",
-    "merge-queue.yml": "合并队列的兜底，主要靠 CI 跑完、推送和标签事件叫醒"
+    "mac-release.yml": "每晚出 Mac 安装包由生产机 00:30 JST 准点触发，这里的定时只兜底；每半小时查一次公证，晚到只是晚发布",
+    "merge-queue.yml": "合并队列的兜底，主要靠 CI 跑完、推送和标签事件叫醒",
+    "prep-time.yml": "每天核对一次生产最近三天回答前的准备时间，晚几小时只是报告晚到",
+    "production-ops.yml": "每天在生产机上用测试账号把浏览器走一遍（ADR 0392），每次上线后本来就会走一遍，晚几小时只是报告晚到"
   }
 }

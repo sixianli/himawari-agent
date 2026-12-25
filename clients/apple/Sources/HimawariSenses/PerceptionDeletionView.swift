@@ -30,9 +30,7 @@ public struct PerceptionDeletionView: View {
                 }
             }
             .navigationDestination(for: String.self) { episodeId in
-                PerceptionEpisodeDeletionView(model: model, episodeId: episodeId) {
-                    if !path.isEmpty { path.removeLast() }
-                }
+                PerceptionEpisodeDeletionView(model: model, episodeId: episodeId) { path.leave(episodeId) }
             }
         }
         .task { await model.keepLoaded() }
@@ -80,7 +78,7 @@ public struct PerceptionDeletionView: View {
     }
 
     private var episodes: some View {
-        PerceptionDeletionList {
+        GroupedPage {
             switch model.groupsLoad {
             case .loading where model.groups.isEmpty:
                 PerceptionDeletionStatusRow(text: L.text("delete.loading"), busy: true)
@@ -96,7 +94,7 @@ public struct PerceptionDeletionView: View {
                             episodeRow(row)
                         }
                     } header: {
-                        PerceptionDeletionHeader(text: PerceptionDeletionText.dayTitle(group.day, today: model.today))
+                        SenseListHeader(text: PerceptionDeletionText.dayTitle(group.day, today: model.today))
                     }
                 }
             }
@@ -122,7 +120,7 @@ public struct PerceptionDeletionView: View {
     }
 
     private var days: some View {
-        PerceptionDeletionList {
+        GroupedPage {
             switch model.daysLoad {
             case .loading where model.days.isEmpty:
                 PerceptionDeletionStatusRow(text: L.text("delete.loading"), busy: true)
@@ -161,7 +159,7 @@ public struct PerceptionDeletionView: View {
     }
 
     private var kinds: some View {
-        PerceptionDeletionList {
+        GroupedPage {
             Section {
                 ForEach(SenseItem.allCases.filter { !$0.recordTypes.isEmpty }, id: \.self) { item in
                     Button {
@@ -200,7 +198,7 @@ struct PerceptionEpisodeDeletionView: View {
 
     var body: some View {
         SenseSheet(title: snapshot?.episode.map(PerceptionDeletionText.title) ?? L.text("delete.episode"), back: back) {
-            PerceptionDeletionList {
+            GroupedPage {
                 if let snapshot {
                     Section {
                         ForEach(snapshot.records) { record in
@@ -216,7 +214,7 @@ struct PerceptionEpisodeDeletionView: View {
                         }
                     } header: {
                         if let episode = snapshot.episode {
-                            PerceptionDeletionHeader(text: PerceptionDeletionText.detail(episode))
+                            SenseListHeader(text: PerceptionDeletionText.detail(episode))
                         }
                     }
                     if model.canDelete, snapshot.episode != nil {
@@ -269,35 +267,6 @@ struct PerceptionEpisodeDeletionView: View {
     }
 }
 
-struct PerceptionDeletionList<Content: View>: View {
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        List {
-            content
-                .listRowBackground(Color.hmSurface)
-                .listRowSeparatorTint(Color.hmSeparator)
-        }
-        .scrollContentBackground(.hidden)
-        .perceptionDeletionListStyle()
-    }
-}
-
-extension View {
-    @ViewBuilder
-    func perceptionDeletionListStyle() -> some View {
-        #if os(iOS)
-        listStyle(.insetGrouped)
-        #else
-        listStyle(.inset)
-        #endif
-    }
-}
-
 struct PerceptionDeletionRow: View {
     let title: String
     let detail: String?
@@ -324,13 +293,12 @@ struct PerceptionDeletionRow: View {
                     .foregroundStyle(Color.hmMuted)
             }
         }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }
 
-struct PerceptionDeletionHeader: View {
+struct SenseListHeader: View {
     let text: String
 
     var body: some View {
@@ -352,7 +320,6 @@ struct PerceptionDeletionStatusRow: View {
                 .hmType(DesignTokens.TypeScale.body)
                 .foregroundStyle(Color.hmMuted)
         }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
     }
 }
 

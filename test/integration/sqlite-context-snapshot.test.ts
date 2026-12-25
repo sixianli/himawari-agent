@@ -16,11 +16,10 @@ import {
   type RunId,
 } from "@himawari-agent/domain";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -47,8 +46,7 @@ async function fixture() {
   const root = await mkdtemp(path.join(tmpdir(), "himawari-context-snapshot-"));
   roots.push(root);
   const databasePath = path.join(root, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -336,5 +334,65 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       .threadRepository()
       .readContextSnapshot(query(fork.thread.id, next.message.runId));
     expect(forkSnapshot?.runtimeHistory?.reference).toEqual(latest);
+  });
+
+  it("[ADR-0387-D1] a history shortened after its run finished is what the next run reads, also after a restart", async () => {
+    const setup = await fixture();
+    const [first, second] = setup.admissions;
+    if (!first?.message.runId || !second?.message.runId) throw new Error("Expected admitted Runs");
+    const { RuntimeHistoryService } = await import("@himawari-agent/application");
+    const { EnvelopePayloadProtector, InMemoryDevelopmentSecretSource } = await import(
+      "@himawari-agent/platform-node"
+    );
+    let id = 0;
+    const started = () =>
+      new RuntimeHistoryService({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        clock: CLOCK,
+        ids: { next: () => `idle-compaction-${++id}` },
+        protector: new EnvelopePayloadProtector({
+          keys: new InMemoryDevelopmentSecretSource({ "idle-key@v1": new Uint8Array(32).fill(2) }),
+          activeKey: { keyRef: "idle-key", kekVersion: "v1", dekVersion: "v1" },
+        }),
+        artifacts: setup.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, {
+          product: AUTHORITY,
+          lease: { leaseId: LEASE_ID, fencingToken: 1 },
+        }),
+        payloads: setup.repository.payloadStore(OWNER_ID, AGENT_ID),
+      });
+    const threads = setup.repository.threadRepository();
+    expect(
+      await threads.readLatestRuntimeHistory(OWNER_ID, AGENT_ID, setup.threadId),
+    ).toBeUndefined();
+    const kept = { role: "assistant", content: [{ type: "text", text: "要带伞" }], timestamp: 2 };
+    const full = await started().save({
+      runId: first.message.runId,
+      dataClassification: "private",
+      messages: [{ role: "user", content: "明天要带伞吗", timestamp: 1 }, kept],
+    });
+    const database = openQualifiedDatabase(setup.databasePath);
+    database.prepare("UPDATE runs SET status = 'completed' WHERE id = ?").run(first.message.runId);
+    database.close();
+    const latest = await threads.readLatestRuntimeHistory(OWNER_ID, AGENT_ID, setup.threadId);
+    expect(latest?.reference).toEqual(full);
+
+    const restarted = started();
+    const messages = [
+      { role: "compactionSummary", summary: "问过带伞", tokensBefore: 9, timestamp: 3 },
+      kept,
+    ];
+    const shortened = await restarted.save({
+      runId: full.runId,
+      dataClassification: full.dataClassification,
+      messages,
+      base: full,
+    });
+    const snapshot = await threads.readContextSnapshot(query(setup.threadId, second.message.runId));
+    expect(snapshot?.runtimeHistory?.reference).toEqual(shortened);
+    const next = await started().load(shortened, "private");
+    expect(next.messages).toEqual(messages);
+    expect(next.coveredRunIds).toEqual([first.message.runId]);
+    expect((await started().load(full, "private")).messages).toHaveLength(2);
   });
 });

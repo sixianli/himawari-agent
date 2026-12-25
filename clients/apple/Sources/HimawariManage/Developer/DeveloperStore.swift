@@ -11,6 +11,15 @@ public struct DeveloperRoute: Hashable, Codable, Sendable {
     }
 
     public static let home = DeveloperRoute(screen: "home")
+
+    public func replaces(_ shown: DeveloperRoute) -> Bool {
+        guard screen == shown.screen else { return false }
+        return screen != "run" || subject == shown.subject
+    }
+
+    private var subject: Substring? {
+        target?.split(separator: "|", maxSplits: 1).first
+    }
 }
 
 public enum DeveloperTone: String, Decodable, Sendable {
@@ -22,9 +31,8 @@ public enum DeveloperTone: String, Decodable, Sendable {
     }
 }
 
-public struct DeveloperSpark: Decodable, Sendable, Equatable {
-    public let values: [Double?]
-    public let ticks: [Double]
+public enum DeveloperRowIcon: String, Sendable {
+    case chat, bolt, document, list, done, history, server
 }
 
 public struct DeveloperRow: Decodable, Sendable, Equatable {
@@ -34,11 +42,72 @@ public struct DeveloperRow: Decodable, Sendable, Equatable {
     public let detailTone: DeveloperTone
     public let value: String?
     public let valueTone: DeveloperTone
-    public let compare: String?
     public let swatch: String?
-    public let spark: DeveloperSpark?
+    public let icon: String?
+    public let bar: DeveloperShare?
     public let open: DeveloperRoute?
     public let reveal: DeveloperReveal?
+
+    public var knownIcon: DeveloperRowIcon? { icon.flatMap(DeveloperRowIcon.init) }
+}
+
+public enum DeveloperJudgement: String, Decodable, Sendable {
+    case good, bad, unsure
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = DeveloperJudgement(rawValue: raw) ?? .unsure
+    }
+}
+
+public struct DeveloperVerdict: Decodable, Sendable, Equatable {
+    public let judgement: DeveloperJudgement
+    public let title: String
+    public let detail: String?
+}
+
+public struct DeveloperTileChart: Decodable, Sendable, Equatable {
+    public let style: String
+    public let values: [Double?]
+    public let earlier: Int
+    public let minimum: Double
+    public let maximum: Double
+    public let target: Double?
+    public let swatch: String
+    public let spoken: String
+}
+
+public struct DeveloperTile: Decodable, Sendable, Equatable {
+    public let title: String
+    public let value: String
+    public let valueTone: DeveloperTone
+    public let suffix: String?
+    public let caption: String?
+    public let chart: DeveloperTileChart?
+    public let open: DeveloperRoute
+}
+
+public struct DeveloperColumnSegment: Decodable, Sendable, Equatable {
+    public let swatch: String
+    public let value: Double
+}
+
+public struct DeveloperColumn: Decodable, Sendable, Equatable {
+    public let label: String?
+    public let spoken: String
+    public let segments: [DeveloperColumnSegment]
+    public let faded: Bool
+    public let selected: Bool
+    public let open: DeveloperRoute?
+}
+
+public struct DeveloperColumns: Decodable, Sendable, Equatable {
+    public let title: String
+    public let hint: String?
+    public let maximum: Double
+    public let format: String
+    public let columns: [DeveloperColumn]
+    public let legend: [DeveloperLegend]
 }
 
 public struct DeveloperReveal: Decodable, Sendable, Equatable {
@@ -85,18 +154,6 @@ public struct DeveloperHeadline: Decodable, Sendable, Equatable {
     public let subTone: DeveloperTone
 }
 
-public struct DeveloperBar: Decodable, Sendable, Equatable {
-    public let label: String
-    public let value: Double
-}
-
-public struct DeveloperBars: Decodable, Sendable, Equatable {
-    public let bars: [DeveloperBar]
-    public let maximum: Double
-    public let redFrom: Double?
-    public let format: String
-}
-
 public struct DeveloperShare: Decodable, Sendable, Equatable {
     public let swatch: String
     public let share: Double
@@ -110,10 +167,10 @@ public struct DeveloperLegend: Decodable, Sendable, Equatable {
 public struct DeveloperScatterPoint: Decodable, Sendable, Equatable {
     public let t: Int64
     public let ms: Int64
-    public let scale: Double
     public let lead: String?
-    public let parts: [DeveloperShare]
     public let row: DeveloperRow
+
+    public var usedTools: Bool { lead == "tool" }
 }
 
 public struct DeveloperScatter: Decodable, Sendable, Equatable {
@@ -175,6 +232,7 @@ public struct DeveloperWaterfall: Decodable, Sendable, Equatable {
 
 public struct DeveloperContextItem: Decodable, Sendable, Equatable {
     public let name: String
+    public let detail: String?
     public let tokens: String
     public let share: String
     public let width: Double?
@@ -183,12 +241,13 @@ public struct DeveloperContextItem: Decodable, Sendable, Equatable {
     public let items: [DeveloperContextItem]
 
     private enum CodingKeys: String, CodingKey {
-        case name, tokens, share, width, mark, open, items
+        case name, detail, tokens, share, width, mark, open, items
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         name = try container.decode(String.self, forKey: .name)
+        detail = try container.decodeIfPresent(String.self, forKey: .detail)
         tokens = try container.decode(String.self, forKey: .tokens)
         share = try container.decode(String.self, forKey: .share)
         width = try container.decodeIfPresent(Double.self, forKey: .width)
@@ -206,6 +265,8 @@ public struct DeveloperContextPart: Decodable, Sendable, Equatable {
     public let share: String
     public let width: Double
     public let mark: String?
+    public let facts: [DeveloperContextLine]?
+    public let detail: String?
     public let items: [DeveloperContextItem]
 }
 
@@ -276,7 +337,9 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
     case section(String)
     case card([DeveloperRow])
     case headline([DeveloperHeadline])
-    case bars(DeveloperBars)
+    case verdict(DeveloperVerdict)
+    case tiles([DeveloperTile])
+    case columns(DeveloperColumns)
     case pairs([DeveloperPair])
     case picker([DeveloperPickerOption])
     case scatter(DeveloperScatter)
@@ -290,7 +353,7 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
     case unknown(String)
 
     private enum Keys: String, CodingKey {
-        case kind, title, rows, items, pairs, options, bars, frames
+        case kind, title, rows, items, pairs, options, tiles, frames
     }
 
     public init(from decoder: Decoder) throws {
@@ -300,7 +363,9 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
         case "section": self = .section(try container.decode(String.self, forKey: .title))
         case "card": self = .card(try container.decode([DeveloperRow].self, forKey: .rows))
         case "headline": self = .headline(try container.decode([DeveloperHeadline].self, forKey: .items))
-        case "bars": self = .bars(try DeveloperBars(from: decoder))
+        case "verdict": self = .verdict(try DeveloperVerdict(from: decoder))
+        case "tiles": self = .tiles(try container.decode([DeveloperTile].self, forKey: .tiles))
+        case "columns": self = .columns(try DeveloperColumns(from: decoder))
         case "pairs": self = .pairs(try container.decode([DeveloperPair].self, forKey: .pairs))
         case "picker": self = .picker(try container.decode([DeveloperPickerOption].self, forKey: .options))
         case "scatter": self = .scatter(try DeveloperScatter(from: decoder))
@@ -343,6 +408,13 @@ public enum DeveloperPreset: String, CaseIterable, Hashable, Sendable {
         case .custom: nil
         }
     }
+
+    static func covering(_ range: DeveloperRange) -> DeveloperPreset {
+        let span = TimeInterval(range.to - range.from) / 1000
+        return allCases.first { preset in
+            preset.span.map { abs($0 - span) < 60 } ?? false
+        } ?? .custom
+    }
 }
 
 @MainActor
@@ -356,7 +428,7 @@ public final class DeveloperStore {
     }
 
     public private(set) var confirmed = false
-    public private(set) var preset: DeveloperPreset = .week
+    public private(set) var preset: DeveloperPreset?
     public private(set) var custom: DateInterval?
     public private(set) var revision = 0
     public private(set) var screens: [DeveloperRoute: Phase] = [:]
@@ -384,6 +456,7 @@ public final class DeveloperStore {
             confirmed = true
             screens[route] = .loaded(screen)
         } catch {
+            if Task.isCancelled { return }
             if Self.notInstalled(error) {
                 if route == .home { confirmed = false }
                 screens[route] = .unsupported
@@ -408,17 +481,17 @@ public final class DeveloperStore {
     }
 
     private func payload(_ route: DeveloperRoute) -> JSONValue {
-        let range: (from: Date, to: Date?)
+        let range: (from: Date?, to: Date?)
         if let custom, preset == .custom {
             range = (custom.start, custom.end)
         } else {
-            range = (now().addingTimeInterval(-(preset.span ?? 0)), nil)
+            range = (preset?.span.map { now().addingTimeInterval(-$0) }, nil)
         }
         let millis = { (date: Date) in JSONValue.number((date.timeIntervalSince1970 * 1000).rounded()) }
         return [
             "screen": .string(route.screen),
             "target": route.target.map(JSONValue.string) ?? .null,
-            "from": millis(range.from),
+            "from": range.from.map(millis) ?? .null,
             "to": range.to.map(millis) ?? .null,
         ]
     }

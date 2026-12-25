@@ -14,6 +14,7 @@
 "approval.openList" = "See it in the approvals list";
 "approval.confirm" = "OK";
 "approval.why" = "Why you're asked";
+"approval.fields" = "What gets filled in on the page";
 "approval.why.rule" = "Rule: %@";
 "approval.why.noRule" = "No rule lets it do this on its own yet";
 "approval.from" = "Where it came from";
@@ -21,6 +22,7 @@
 "approval.from.unnamed" = "A chat without a title yet";
 "approval.from.task" = "Background task \"%@\"";
 "approval.from.subthread" = "Subthread \"%@\"";
+"approval.asked.in" = "You asked in %@";
 "approval.status.approved" = "You said OK";
 "approval.status.denied" = "You said no";
 "approval.status.expired" = "You didn't decide, it expired and wasn't done";
@@ -60,8 +62,5 @@
 "allowance.notSaved" = "This one is approved, but how long it lasts wasn't saved, so Himawari will ask again next time";
 "abilities.systemAccess" = "System access";
 "abilities.allowedBySystem" = "Allowed in Settings";
-"handOver.caption" = "Himawari needs you for a moment";
-"handOver.takeOver" = "I'll do it";
-"handOver.decline" = "Skip sign-in";
 "handOver.signIn" = "Type account and password";
 "handOver.loginNotSaved" = "The account was filled into the page but not saved to the vault.";

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   fixedTimeZone,
+  type RunEndingReviewPort,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   ThreadCommandService,
@@ -20,6 +21,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -32,8 +34,11 @@ import {
 } from "@himawari-agent/testing";
 import { vi } from "vitest";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
-import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
-import { copyMigratedDatabase } from "./sqlite-migrated-template.ts";
+import {
+  createFauxModelFixture,
+  createScriptedModelFixture,
+  type ScriptedReply,
+} from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 
 interface FauxToolCall {
   readonly name: string;
@@ -48,6 +53,14 @@ export interface ProductionTurnScript {
   readonly execute: (invocation: RuntimeToolInvocation) => RuntimeToolExecutionResult;
   readonly observe: boolean;
   readonly beforeRun?: (databasePath: string) => void;
+  readonly replies?: readonly ScriptedReply[];
+  readonly endings?: (turn: {
+    readonly ownerId: typeof ownerId;
+    readonly agentId: typeof agentId;
+    readonly repository: SqliteProductStateRepository;
+    readonly protector: EnvelopePayloadProtector;
+    readonly now: () => string;
+  }) => RunEndingReviewPort | undefined;
 }
 
 const ownerId = createOwnerId("owner-production-turn");
@@ -120,10 +133,20 @@ export async function runProductionTurn(
   });
   const adapters = createReferenceAdapterSet({ clock });
   const [firstBatch, ...followingBatches] = script.toolBatches;
-  const model = await createFauxModelFixture(script.answer, firstBatch, followingBatches);
+  const model = script.replies
+    ? await createScriptedModelFixture(script.replies)
+    : await createFauxModelFixture(script.answer, firstBatch, followingBatches);
   const recordingFailure = vi.fn();
   const failure = vi.fn();
+  const endings = script.endings?.({
+    ownerId,
+    agentId,
+    repository,
+    protector,
+    now: () => clock.now(),
+  });
   const composed = createProductionRunComposition({
+    ...(endings ? { endings } : {}),
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
@@ -228,5 +251,6 @@ export async function runProductionTurn(
     status,
     failure,
     recordingFailure,
+    modelRequests: model.observed,
   };
 }

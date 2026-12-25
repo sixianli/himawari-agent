@@ -1,7 +1,7 @@
 import { createServer, request } from "node:http";
 import type * as net from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openNetworkEgress } from "../src/network-egress.ts";
+import { NETWORK_EGRESS_CLIENT_LIMIT, openNetworkEgress } from "../src/network-egress.ts";
 import { isPublicEgressAddress } from "../src/public-egress-address.ts";
 
 const { lookup, dial } = vi.hoisted(() => ({ lookup: vi.fn(), dial: vi.fn() }));
@@ -234,6 +234,50 @@ describe("per-job public network egress", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+  it("[I-261220-qou7] makes room for the newest connection by closing the one quiet for longest", async () => {
+    const real = await vi.importActual<typeof import("node:net")>("node:net");
+    const server = real.createServer((socket) => socket.pipe(socket));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as net.AddressInfo).port;
+    dial.mockImplementation((options) => real.connect({ ...options, host: "127.0.0.1", port }));
+    lookup.mockResolvedValue([{ address: "8.8.8.8", family: 4 }]);
+    const proxy = await openNetworkEgress(["example.com:443"], async () => {});
+    const endpoint = new URL(proxy.parentProxy.http);
+    const connectRequest = `CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\nProxy-Authorization: Basic ${Buffer.from(`${endpoint.username}:${endpoint.password}`).toString("base64")}\r\n\r\n`;
+    const answer = (client: net.Socket, text: string) => {
+      const answered = new Promise<string>((resolve) => {
+        client.once("data", (chunk) => resolve(chunk.toString()));
+        client.once("close", () => resolve("closed without an answer"));
+      });
+      client.write(text);
+      return answered;
+    };
+    const tunnel = async () => {
+      const client = real.connect(Number(endpoint.port), endpoint.hostname);
+      client.on("error", () => {});
+      expect(await answer(client, connectRequest)).toContain("200 Connection Established");
+      return client;
+    };
+    const opened: net.Socket[] = [];
+    try {
+      const first = await tunnel();
+      const quietest = await tunnel();
+      opened.push(first, quietest);
+      expect(await answer(first, "still in use")).toBe("still in use");
+      const rest = NETWORK_EGRESS_CLIENT_LIMIT - opened.length;
+      for (let left = rest; left > 0; left -= 64)
+        opened.push(...(await Promise.all(Array.from({ length: Math.min(left, 64) }, tunnel))));
+      const closed = new Promise<void>((resolve) => quietest.once("close", () => resolve()));
+      opened.push(await tunnel());
+      await closed;
+      expect(await answer(first, "used again")).toBe("used again");
+      expect(opened.filter((client) => client.destroyed)).toEqual([quietest]);
+    } finally {
+      for (const client of opened) client.destroy();
+      await proxy.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 30_000);
   it("rechecks current authority after DNS and rejects before an outbound dial", async () => {
     const real = await vi.importActual<typeof import("node:net")>("node:net");
     const server = real.createServer();

@@ -18,6 +18,7 @@ const run: ThreadRunSummaryRecord = {
   updatedAt: at(1),
   background: null,
   backgroundCommands: [],
+  setAside: false,
 };
 const record = (
   sequence: number,
@@ -924,6 +925,59 @@ it.each([true, false])(
   },
 );
 
+async function recordsOfOneMessage(payloadValues: ReadonlyMap<string, unknown>) {
+  const projection = new ThreadExecutionProjection({
+    threads: {
+      read: async () => ({ status: "active" }),
+      listRuns: async () => [run],
+    },
+    trace: {
+      readRun: async () => [
+        {
+          id: "message-event",
+          schemaVersion: "trace.v1",
+          ownerId: "owner-state",
+          agentId: "agent-state",
+          sessionId: "session-state",
+          threadId: "thread-state",
+          runId: run.runId,
+          turnId: null,
+          parentEventId: null,
+          causationId: null,
+          correlationId: "run-state",
+          sequence: 1,
+          occurredAt: at(2),
+          recordedAt: at(2),
+          actorId: "runtime",
+          dataClassification: "private",
+          eventType: "runtime.message",
+          payloadRef: "outer",
+        },
+      ],
+    },
+    payloads: () => ({
+      get: async (ref: string) => ({
+        ref,
+        dataClassification: "private",
+        contentType: "application/json",
+        ciphertext: new TextEncoder().encode(JSON.stringify(payloadValues.get(ref))),
+      }),
+    }),
+    protector: {
+      unprotect: async ({ payload }: { payload: { ciphertext: Uint8Array } }) => payload.ciphertext,
+    },
+  } as unknown as ConstructorParameters<typeof ThreadExecutionProjection>[0]);
+  const { records } = await projection.read({
+    ownerId: "owner-state",
+    agentId: "agent-state",
+    threadId: "thread-state",
+    runId: run.runId,
+    afterSequence: 0,
+    limit: 100,
+  });
+  return records;
+}
+
 describe("streamed tool call progress", () => {
   it("turns a streamed file write into a step that names the file, has the write icon, and the bytes written so far", async () => {
     const payloadValues = new Map<string, unknown>([
@@ -946,56 +1000,7 @@ describe("streamed tool call progress", () => {
         },
       ],
     ]);
-    const projection = new ThreadExecutionProjection({
-      threads: {
-        read: async () => ({ status: "active" }),
-        listRuns: async () => [run],
-      },
-      trace: {
-        readRun: async () => [
-          {
-            id: "message-event",
-            schemaVersion: "trace.v1",
-            ownerId: "owner-state",
-            agentId: "agent-state",
-            sessionId: "session-state",
-            threadId: "thread-state",
-            runId: run.runId,
-            turnId: null,
-            parentEventId: null,
-            causationId: null,
-            correlationId: "run-state",
-            sequence: 1,
-            occurredAt: at(2),
-            recordedAt: at(2),
-            actorId: "runtime",
-            dataClassification: "private",
-            eventType: "runtime.message",
-            payloadRef: "outer",
-          },
-        ],
-      },
-      payloads: () => ({
-        get: async (ref: string) => ({
-          ref,
-          dataClassification: "private",
-          contentType: "application/json",
-          ciphertext: new TextEncoder().encode(JSON.stringify(payloadValues.get(ref))),
-        }),
-      }),
-      protector: {
-        unprotect: async ({ payload }: { payload: { ciphertext: Uint8Array } }) =>
-          payload.ciphertext,
-      },
-    } as unknown as ConstructorParameters<typeof ThreadExecutionProjection>[0]);
-    const { records } = await projection.read({
-      ownerId: "owner-state",
-      agentId: "agent-state",
-      threadId: "thread-state",
-      runId: run.runId,
-      afterSequence: 0,
-      limit: 100,
-    });
+    const records = await recordsOfOneMessage(payloadValues);
     const tool = records.find((record) => record.kind === "tool");
     const writing = records.find((record) => record.name === "runtime.tool_call.writing");
     expect(tool).toMatchObject({ name: "write", phase: "updated" });
@@ -1007,6 +1012,34 @@ describe("streamed tool call progress", () => {
     expect(state.displayPhase.startsWith("model_")).toBe(true);
     expect(state.operations).toEqual([]);
   });
+
+  it.each([
+    [{}, "我想不出别的路。"],
+    [{ unshown: true }, ""],
+  ])(
+    "[ADR-0400] keeps words the owner was never shown out of the record: %j",
+    async (marks, told) => {
+      const records = await recordsOfOneMessage(
+        new Map<string, unknown>([
+          ["outer", { phase: "ended", role: "assistant", payloadRef: "message", ...marks }],
+          [
+            "message",
+            {
+              role: "assistant",
+              model: "fixture",
+              timestamp: 1,
+              stopReason: "stop",
+              content: [{ type: "text", text: "我想不出别的路。" }],
+            },
+          ],
+        ]),
+      );
+      expect(records.filter(({ kind }) => kind === "message")).toMatchObject([
+        { phase: "completed", text: told },
+      ]);
+      expect(JSON.stringify(records).includes("我想不出别的路。")).toBe(told !== "");
+    },
+  );
 
   it("keeps the model phase while the file arguments are still streaming and turns to preparing once the message ends", () => {
     const streaming = [

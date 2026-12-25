@@ -3,11 +3,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  checkConcurrency,
   FAILED_OUTPUT_BUDGET,
+  prefixedLines,
+  RUNS_AFTER_THE_REST,
   runAllChecks,
   runStep,
   STEP_TAIL_BYTES,
+  slowestSteps,
+  stepEnvironment,
   stepNames,
+  withoutSteps,
 } from "../../scripts/run-all-checks.mjs";
 
 const numbered = (count) => Array.from({ length: count }, (_, index) => `line ${index + 1}`);
@@ -108,6 +114,116 @@ describe("npm run check", () => {
     },
   );
 
+  it("runs as many steps at once as the machine can hold, and reports failures in the listed order", async () => {
+    const lines = [];
+    const finish = new Map();
+    let running = 0;
+    let most = 0;
+    const pending = runAllChecks(
+      ["slow", "quick", "last"],
+      (name) => {
+        most = Math.max(most, ++running);
+        return new Promise((resolve) =>
+          finish.set(name, () => {
+            running -= 1;
+            resolve({ status: 1, output: "" });
+          }),
+        );
+      },
+      (line) => lines.push(line),
+      { concurrency: 2 },
+    );
+    expect([...finish.keys()]).toEqual(["slow", "quick"]);
+    finish.get("quick")();
+    await vi.waitFor(() => expect([...finish.keys()]).toEqual(["slow", "quick", "last"]));
+    finish.get("last")();
+    finish.get("slow")();
+    expect(await pending).toBe(1);
+    expect(most).toBe(2);
+    expect(lines.slice(0, 3)).toEqual([
+      "CHECK_FAILED slow exit=1",
+      "CHECK_FAILED quick exit=1",
+      "CHECK_FAILED last exit=1",
+    ]);
+  });
+
+  it("starts the step that undoes changes only after every other step ended, and gives it the machine alone", async () => {
+    const events = [];
+    let running = 0;
+    const names = ["lint", "check:core-change-tests", "typecheck", "check:security-review"];
+    const lines = [];
+    const status = await runAllChecks(
+      names,
+      async (name, { alone }) => {
+        running += 1;
+        events.push([name, alone, running]);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        running -= 1;
+        return { status: 1, output: "" };
+      },
+      (line) => lines.push(line),
+      { concurrency: 3, afterTheRest: RUNS_AFTER_THE_REST },
+    );
+    expect(status).toBe(1);
+    expect(events.at(-1)).toEqual(["check:core-change-tests", true, 1]);
+    expect(events.slice(0, -1).every(([, alone]) => !alone)).toBe(true);
+    expect(lines.slice(0, 4)).toEqual(names.map((name) => `CHECK_FAILED ${name} exit=1`));
+    for (const name of RUNS_AFTER_THE_REST)
+      expect(stepNames(manifest.scripts["check:steps"])).toContain(name);
+  });
+
+  it.each([
+    ["GitHub's free Linux machine", 4, 16, 1],
+    ["an 8 GB Mac", 8, 8, 2],
+    ["a small container", 4, 2, 1],
+    ["a machine with one core", 1, 16, 1],
+  ])(
+    "steps running side by side share the cores of %s instead of each taking all of them",
+    async (_name, cpus, gib, expected) => {
+      const memoryBytes = gib * 1024 ** 3;
+      const concurrency = checkConcurrency({ cpus, memoryBytes });
+      const env = stepEnvironment(concurrency, { cpus, memoryBytes, environment: { KEPT: "yes" } });
+      expect(env).toEqual({ KEPT: "yes", VITEST_MAX_WORKERS: String(expected) });
+      expect(concurrency * Number(env.VITEST_MAX_WORKERS)).toBeLessThanOrEqual(cpus);
+      const seen = await runStep(
+        process.execPath,
+        ["-e", "process.stdout.write(process.env.VITEST_MAX_WORKERS)"],
+        { env, write: () => {} },
+      );
+      expect(seen).toEqual({ status: 0, output: String(expected) });
+    },
+  );
+
+  it("names the steps that took longest, slowest first", () => {
+    const seconds = new Map([
+      ["lint", 12.4],
+      ["check:rule-registry", 98.6],
+      ["typecheck", 40],
+    ]);
+    expect(slowestSteps(seconds, 2)).toBe("check:rule-registry=99s typecheck=40s");
+  });
+
+  it.each([
+    ["GitHub's free Linux machine", 4, 16, 4],
+    ["an 8 GB Mac", 8, 8, 2],
+    ["a small container", 4, 2, 1],
+  ])("starts no more steps at once than fit in memory on %s", (_name, cpus, gib, expected) => {
+    expect(checkConcurrency({ cpus, memoryBytes: gib * 1024 ** 3 })).toBe(expected);
+  });
+
+  it("names the step on every line, because steps that run together share one log", () => {
+    const written = [];
+    const lines = prefixedLines("lint", (text) => written.push(text));
+    lines.write("Checked 3 fi");
+    expect(written).toEqual([]);
+    lines.write("les\n\nFound no");
+    lines.write("thing");
+    expect(written.join("")).toBe("[lint] Checked 3 files\n[lint] \n");
+    lines.end();
+    lines.end();
+    expect(written.join("")).toBe("[lint] Checked 3 files\n[lint] \n[lint] Found nothing\n");
+  });
+
   it("prints no repeated block for a failed step that wrote nothing", async () => {
     const lines = [];
     await runAllChecks(
@@ -193,6 +309,18 @@ describe("npm run check", () => {
     );
     expect(names).toContain("check:docs-links");
     for (const name of names) expect(manifest.scripts[name], name).toBeTypeOf("string");
+  });
+
+  it("leaves out a step that another job runs, and keeps every other one", () => {
+    const names = stepNames(manifest.scripts["check:steps"]);
+    const kept = withoutSteps(names, ["--except", "check:core-change-tests"]);
+    expect(names.filter((name) => !kept.includes(name))).toEqual(["check:core-change-tests"]);
+    expect(withoutSteps(names, [])).toEqual(names);
+  });
+
+  it("REVERSE: refuses to leave out a step that does not exist, or to guess an unknown option", () => {
+    for (const args of [["--except"], ["--except", "check:typo"], ["check:core-change-tests"]])
+      expect(() => withoutSteps(["lint"], args)).toThrow("CHECK_ARGUMENT_UNKNOWN");
   });
 
   it("refuses a step that is not a plain npm script", () => {

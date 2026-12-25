@@ -1,12 +1,34 @@
 import HimawariCore
 
 enum HeldMessages {
+    static let recentCount = 40
+
+    static func recentStart(_ held: ThreadDetail?) -> Int {
+        guard let first = held?.messages.suffix(recentCount).first else { return 0 }
+        return max(0, first.sequence - 1)
+    }
+
     static func keeping(_ held: ThreadDetail?, in fetched: ThreadDetail) -> ThreadDetail {
         guard let held else { return fetched }
         let fetchedIds = Set(fetched.messages.map(\.messageId))
         let kept = held.messages.filter { !fetchedIds.contains($0.messageId) }
-        guard !kept.isEmpty else { return fetched }
-        let all = (fetched.messages + kept).sorted { $0.sequence < $1.sequence }
-        return ThreadDetail(thread: fetched.thread, messages: all, runs: fetched.runs, nextSequence: fetched.nextSequence)
+        let messages = kept.isEmpty ? fetched.messages : (fetched.messages + kept).sorted { $0.sequence < $1.sequence }
+        let fetchedIsOlder = fetched.thread.revision < held.thread.revision
+        return ThreadDetail(
+            thread: fetchedIsOlder ? held.thread : fetched.thread,
+            messages: messages,
+            runs: newestRuns(held: held.runs, fetched: fetched.runs, keepsMissing: fetchedIsOlder),
+            nextSequence: fetched.nextSequence
+        )
+    }
+
+    private static func newestRuns(held: [ThreadRunSummary], fetched: [ThreadRunSummary], keepsMissing: Bool) -> [ThreadRunSummary] {
+        let known = Dictionary(held.map { ($0.runId, $0) }, uniquingKeysWith: { _, last in last })
+        let newest = fetched.map { run in
+            run.following(known[run.runId])
+        }
+        guard keepsMissing else { return newest }
+        let listed = Set(fetched.map(\.runId))
+        return newest + held.filter { !listed.contains($0.runId) }
     }
 }
