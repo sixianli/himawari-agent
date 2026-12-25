@@ -45,6 +45,9 @@
     "Sources/HimawariManage/Developer/DeveloperDemo.swift#连不上服务器": {
       "notAPage": "演示数据里开发者 App 页的一行名字（“连不上服务器 n 次”是 App 报给服务器的次数），不是 App 自己连不上时的状态"
     },
+    "HimawariChat:process.failure.PI_MODEL_UNREACHABLE": {
+      "notAPage": "一轮失败后过程记录里写的原因：是服务器连不上模型服务，不是 App 连不上服务器；聊天页照常能用，点重试或再发一条就重新跑"
+    },
     "HimawariChat:chat.option.unreachable": {
       "notAPage": "点消息里的一个选项之后这一次操作的结果提示，关掉提示后选项还在、再点即重试；聊天页自己的断线状态另有顶部提示，会自动重连"
     }

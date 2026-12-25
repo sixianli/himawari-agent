@@ -92,8 +92,9 @@ public struct OwnerSkillDetail: Decodable, Sendable, Equatable {
     public let files: [File]
     public let versions: [Version]
     public let trial: OwnerSkillTrial?
+    public let package: OwnerSkillPackage?
 
-    public init(name: String, hasBundled: Bool, quotes: [Quote], reads: Int, lastReadAt: Date?, files: [File], versions: [Version], trial: OwnerSkillTrial? = nil) {
+    public init(name: String, hasBundled: Bool, quotes: [Quote], reads: Int, lastReadAt: Date?, files: [File], versions: [Version], trial: OwnerSkillTrial? = nil, package: OwnerSkillPackage? = nil) {
         self.name = name
         self.hasBundled = hasBundled
         self.quotes = quotes
@@ -102,6 +103,7 @@ public struct OwnerSkillDetail: Decodable, Sendable, Equatable {
         self.files = files
         self.versions = versions
         self.trial = trial
+        self.package = package
     }
 
     public var body: String? { files.first { $0.path == File.bodyPath }?.text }

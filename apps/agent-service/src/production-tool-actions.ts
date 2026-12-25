@@ -36,6 +36,7 @@ import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
 import { MISSED_RECORD_CAPABILITY_REF } from "./production-missed-records.js";
 import { ONLINE_CAPABILITY_REF } from "./production-online-work.js";
 import {
+  ABILITY_LIST_CAPABILITY_REF,
   OWED_RECORD_CAPABILITY_REF,
   OWED_REVIEW_DONE_CAPABILITY_REF,
   OWED_UPDATE_CAPABILITY_REF,
@@ -80,6 +81,7 @@ import {
   SKILL_CHOICE_CAPABILITY_REF,
   SKILL_DESCRIPTION_CAPABILITY_REF,
 } from "./skill-reading-test.js";
+import { SKILL_TRIAL_PLAN_CAPABILITY_REF } from "./skill-trial-planner.js";
 
 export const BUILT_IN_CAPABILITY_VERSION = "1.0.0";
 export const WEB_SEND_CAPABILITY_REF = "web.send";
@@ -526,6 +528,16 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     ...TRIAL_ANSWER_DEFAULTS,
+    tool: "skill_trial_plan",
+    capabilityRef: SKILL_TRIAL_PLAN_CAPABILITY_REF,
+    detail: detail({
+      zh: "给技能出试跑的题",
+      en: "Write a skill's trial tasks",
+      ja: "スキルの試し課題を作る",
+    }),
+  },
+  {
+    ...TRIAL_ANSWER_DEFAULTS,
     tool: "skill_description",
     capabilityRef: SKILL_DESCRIPTION_CAPABILITY_REF,
     detail: detail({
@@ -551,6 +563,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       },
       "what",
     ),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "ability_list",
+    family: "builtin",
+    capabilityRef: ABILITY_LIST_CAPABILITY_REF,
+    operation: "list",
+    targetType: "owner-owed",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "看自己现在会什么",
+      en: "Check what it can do right now",
+      ja: "いまできることを確認",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
