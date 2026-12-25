@@ -48,6 +48,14 @@ export interface ModelUsageObservation {
   readonly requestShape?: ModelRequestShape;
   readonly firstChunkAt?: string;
   readonly requestParts?: ModelRequestParts;
+  readonly toolLoading?: ModelToolLoading;
+}
+
+export interface ModelToolLoading {
+  readonly opening: readonly string[];
+  readonly deferred: readonly { readonly name: string; readonly weight: number }[];
+  readonly appended: boolean;
+  readonly reloads: number;
 }
 
 export const MODEL_REQUEST_PART_SECTIONS = [

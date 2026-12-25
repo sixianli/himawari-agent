@@ -143,7 +143,9 @@ enum DeviceActionsDemo {
         [
           {"approvalRequestId":"apr_demo_hand_over","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
            "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
-           "display":{"displayTitle":"请你接手浏览器","bodyPreview":"保险箱里没有这个网站，请你在手机上输入账号密码。","askedBecause":{"kind":"no_rule_allows"},
+           "display":{"displayTitle":"需要你来一下","bodyPreview":"保险箱里没有这个网站，请你在手机上输入账号密码。","askedBecause":{"kind":"no_rule_allows"},
+                      "card":{"rows":[{"label":"停在","value":"登录 · sign-in.example.com"},{"label":"当时看到的时间","value":"12月15日 18:11"}],
+                              "warnings":[],"fields":[],"confirm":"我来操作","decline":"先不用"},
                       "handOver":{"browser":"owner","signIn":{"host":"sign-in.example.com","fields":["username","password"]}}},
            "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
         ]

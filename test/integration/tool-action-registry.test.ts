@@ -1604,7 +1604,11 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
       handOverRow,
       freeze,
       undefined,
-      { display, handOver: { browser: "owner", waitMs: 30_000 }, tellFirst: () => true },
+      {
+        display,
+        handOver: { browser: "owner", url: "https://passport.example/" },
+        tellFirst: () => true,
+      },
     );
     expect(untold).toMatchObject({ decision: "DENY", reasonCode: RESULTS_NOT_TOLD });
     expect(await s.approvals()).toHaveLength(cards);
@@ -1613,7 +1617,7 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
       handOverRow,
       freeze,
       undefined,
-      { display, handOver: { browser: "owner", waitMs: 30_000 } },
+      { display, handOver: { browser: "owner", url: "https://passport.example/" } },
     );
     expect(asked.decision).toBe("ASK");
     expect(check.mock.calls.length).toBe(calls);
@@ -1621,6 +1625,7 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
       (approval) => approval.status === "pending",
     ) as GovernedApprovalRequest;
     expect(card.display).toMatchObject({ handOver: { browser: "owner" } });
+    expect(Date.parse(card.expiresAt)).toBeGreaterThan(Date.parse("9000-01-01"));
     expect(card.recentAuthenticationRequired).toBe(false);
   } finally {
     await s.close();

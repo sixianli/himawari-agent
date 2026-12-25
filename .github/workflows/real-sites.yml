@@ -17,6 +17,7 @@ on:
       - apps/agent-service/src/owner-intent-gate.ts
       - apps/agent-service/src/owner-scope-authorization.ts
       - apps/agent-service/src/production-browser-files.ts
+      - apps/agent-service/src/production-browser-hand-overs.ts
       - apps/agent-service/src/production-browser-tools.ts
       - apps/agent-service/src/production-host-web.ts
       - apps/agent-service/src/production-tool-actions.ts

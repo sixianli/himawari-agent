@@ -13,7 +13,7 @@ private final class SilentChannel: BrowserLiveChannel {
 @MainActor
 struct BrowserPagePlacementTests {
     private func model(takeOver: Bool = false) -> BrowserLiveModel {
-        BrowserLiveModel(opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: takeOver), connect: { _, _, _ in SilentChannel() }, handBack: nil)
+        BrowserLiveModel(opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: takeOver), connect: { _, _ in SilentChannel() }, handBack: nil)
     }
 
     @Test func theLineUnderThePageSaysOnlyWhatMattersNow() async throws {

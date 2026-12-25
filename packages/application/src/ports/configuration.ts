@@ -414,6 +414,7 @@ export interface BrowserConfiguration {
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
   readonly settleMs: number;
+  readonly publicKeepDays: number;
   readonly slowAfterMs: number;
   readonly reopenAfterMs: number;
   readonly giveUpAfterMs: number;
@@ -421,7 +422,6 @@ export interface BrowserConfiguration {
 }
 
 export interface BrowserHandOverConfiguration {
-  readonly waitSeconds: number;
   readonly controlSeconds: number;
   readonly warnSeconds: number;
 }
