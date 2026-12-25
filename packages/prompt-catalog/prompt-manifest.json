@@ -2424,6 +2424,11 @@
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
   },
+  "tool-result.browser-own-network": {
+    "sha256": "9c70308fd7b7faea47d5b2b094e2b16ad6b198c338830db5163681d5b2225179",
+    "changedIn": "ADR 0392",
+    "reason": "网站拒绝或没回应时，告诉模型用户能用自己设备的网络打开，最近拒绝过的不再白等"
+  },
   "tool-result.browser-owner-came": {
     "sha256": "68709814b3acf64e882d793a9814fe82778f55d8ffc23fa5f306765bf9c63b75",
     "changedIn": "ADR 0392",
@@ -2448,6 +2453,11 @@
     "sha256": "e8a69b269f8ad8c590fb3697b893006af266b875ba3fce2080d1200703702b72",
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 6：网站拒绝时把状态码交给模型，让它照实说是哪个网站不让进，不反复重试"
+  },
+  "tool-result.browser-refused-lately": {
+    "sha256": "d3ff76726faee3d8f3f755d18958ab9f782351ea1333f94c5e582e527b425161",
+    "changedIn": "ADR 0392",
+    "reason": "网站拒绝或没回应时，告诉模型用户能用自己设备的网络打开，最近拒绝过的不再白等"
   },
   "tool-result.browser-screenshot-text-only": {
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",

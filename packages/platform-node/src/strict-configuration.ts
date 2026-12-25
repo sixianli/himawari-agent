@@ -1158,6 +1158,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       "slowAfterMs",
       "reopenAfterMs",
       "giveUpAfterMs",
+      "refusalKeepHours",
       "handOver",
     ],
     field,
@@ -1185,6 +1186,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       reopenAfterMs + 1,
       600_000,
     ),
+    refusalKeepHours: integer(input["refusalKeepHours"], `${field}.refusalKeepHours`, 1, 720),
     handOver: parseBrowserHandOver(input["handOver"], `${field}.handOver`),
   });
 }
