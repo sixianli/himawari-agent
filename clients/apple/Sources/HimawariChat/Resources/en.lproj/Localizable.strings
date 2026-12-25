@@ -338,3 +338,10 @@
 "online.more" = "Too many entries; later ones were not recorded";
 "online.putAway" = "This computer was put away when the work was done.";
 "online.unreadable" = "Can't read this computer's record right now";
+"secret.held.whole" = "This looks like a password. It hasn't been sent.";
+"secret.held.inside" = "There's a password in this. It hasn't been sent.";
+"secret.sendAnyway" = "Send anyway";
+"secret.keep.whole" = "Save it";
+"secret.keep.inside" = "Save it, send the rest";
+"secret.kept" = "Saved in the vault";
+"secret.standing" = "(in the vault)";

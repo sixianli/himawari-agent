@@ -329,6 +329,7 @@ struct MainChat: View {
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
+            .environment(\.chatKeepsSecret, SecretKeeping.sheet(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)

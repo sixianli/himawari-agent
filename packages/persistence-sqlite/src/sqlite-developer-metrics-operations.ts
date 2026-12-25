@@ -7,6 +7,8 @@ import type {
   DeveloperRunDetail,
   DeveloperRunInput,
   DeveloperSizeSample,
+  DeveloperSpendFact,
+  DeveloperSpendPricing,
   DeveloperUsageFacts,
   MachineSample,
   MachineSampleExpiry,
@@ -33,6 +35,7 @@ import {
 import { OWNER_MESSAGE_INBOX_KIND } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
+import { MODEL_INVOCATION_OPERATION_PREFIX } from "./sqlite-model-invocation-operations.ts";
 
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 const MINUTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/u;
@@ -146,6 +149,13 @@ const SECTIONS: ReadonlySet<string> = new Set(MODEL_REQUEST_PART_SECTIONS);
 
 const TOOL_USAGE_WINDOW = `-${TOOL_USAGE_WINDOW_DAYS} days`;
 const SIZE_SAMPLE_CALLS = 60;
+
+interface SpendRow
+  extends Omit<DeveloperSpendFact, "confirmed" | "pricedAs">,
+    Omit<DeveloperSpendPricing, "model"> {
+  readonly confirmed: number;
+  readonly pricedModel: string | null;
+}
 
 interface StoredToolLoading {
   readonly opening: string | null;
@@ -814,12 +824,18 @@ export class SqliteDeveloperMetricsOperations {
            SELECT a.reserved_at AS at,
                 coalesce(a.actual_cost_micros, a.estimated_cost_micros) AS costMicros,
                 a.actual_cost_micros IS NOT NULL AS confirmed,
-                t.source_type AS source, b.run_id AS runId, a.model_ref AS model
+                t.source_type AS source, b.run_id AS runId, a.model_ref AS model,
+                i.model AS pricedModel, i.pricing_input AS input, i.pricing_output AS output,
+                i.pricing_cache_read AS cacheRead, i.pricing_cache_write AS cacheWrite
            FROM model_budget_allocations a
            LEFT JOIN model_budget_accounts b
              ON b.owner_id = a.owner_id AND b.agent_id = a.agent_id AND b.account_id = a.account_id
            LEFT JOIN runs r ON r.owner_id = b.owner_id AND r.agent_id = b.agent_id AND r.id = b.run_id
            LEFT JOIN triggers t ON t.id = r.trigger_id
+           LEFT JOIN model_invocation_identities i
+             ON i.owner_id = a.owner_id AND i.agent_id = a.agent_id
+            AND i.invocation_id = substr(a.operation_key, length(@operationPrefix) + 1)
+            AND i.budget_operation_key = a.operation_key
           WHERE a.owner_id = @ownerId AND a.agent_id = @agentId
             AND a.status IN ('settled', 'unknown', 'started')
             AND a.reserved_at >= @spendSince AND a.reserved_at < @until
@@ -830,7 +846,7 @@ export class SqliteDeveloperMetricsOperations {
                    + (u.cache_write_tokens - coalesce(u.cache_write_1h_tokens, 0)) * p.cacheWrite
                    + (u.input_tokens - u.cache_read_tokens - u.cache_write_tokens) * p.input
                    + u.output_tokens * p.output) AS INTEGER),
-                 1, u.purpose, NULL, u.model
+                 1, u.purpose, NULL, u.model, NULL, NULL, NULL, NULL, NULL
             FROM model_usage_observations u
             JOIN prices p ON p.provider = u.provider AND p.model = u.model
            WHERE u.owner_id = @ownerId AND u.agent_id = @agentId
@@ -843,8 +859,14 @@ export class SqliteDeveloperMetricsOperations {
           spendSince: input.spendSince,
           unbudgetedPurpose: CACHE_KEEPALIVE_SPEND,
           oneHourWriteMultiplier: ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER,
-        }) as (Omit<DeveloperFacts["spend"][number], "confirmed"> & { confirmed: number })[]
-    ).map((entry) => ({ ...entry, confirmed: entry.confirmed === 1 }));
+          operationPrefix: MODEL_INVOCATION_OPERATION_PREFIX,
+        }) as SpendRow[]
+    ).map(({ pricedModel, input, output, cacheRead, cacheWrite, ...entry }) => ({
+      ...entry,
+      confirmed: entry.confirmed === 1,
+      pricedAs:
+        pricedModel === null ? null : { model: pricedModel, input, output, cacheRead, cacheWrite },
+    }));
     const releases = this.database
       .prepare(
         `SELECT release, started_at AS startedAt FROM service_release_starts

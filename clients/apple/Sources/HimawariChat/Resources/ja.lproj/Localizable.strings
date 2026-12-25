@@ -338,3 +338,10 @@
 "online.more" = "記録が多すぎるため、以降は記録していません";
 "online.putAway" = "このパソコンは作業後に片づけました。";
 "online.unreadable" = "このパソコンの記録を今は読み込めません";
+"secret.held.whole" = "パスワードのようなので、まだ送っていません。";
+"secret.held.inside" = "この文にパスワードがあるので、まだ送っていません。";
+"secret.sendAnyway" = "そのまま送る";
+"secret.keep.whole" = "保存する";
+"secret.keep.inside" = "保存して残りを送る";
+"secret.kept" = "金庫に保存しました";
+"secret.standing" = "（金庫の中）";

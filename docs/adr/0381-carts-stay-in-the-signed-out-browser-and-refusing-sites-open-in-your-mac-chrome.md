@@ -25,6 +25,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [实现说明](#implementation-notes)
 - [放弃的做法](#options)
 - [后果和验收](#consequences)
@@ -84,6 +85,22 @@ flowchart LR
 7. **Mac 没连着就照实说。** 你可以选“连上后接着办”，用 [ADR 0377](https://github.com/sixianli/himawari-agent/pull/1536) 的欠着办法，连上后不再问第二次；也可以自己打开网站，或者不办。
 8. **不绕。** 不伪装云端浏览器。网站写明不许 AI 代办的，不换到 Mac，交给你自己办。Mac 上也被拒绝或要人机验证的，停下告诉你。
 9. **第 6、7 条先试再做。** 用已经做好的扩展，在你的 Mac 上只读打开前提 6 的五个网站各一次。至少三个能正常看到内容才写代码；不到三个就不做，把结果告诉你。第 1 到 5 条不等这个试验。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 登录过的店放进你账号的购物车，已经写进浏览器工具的说明（`packages/prompt-catalog/src/tools.ts`），没登录的走第 2 到 4 条。差：没有一条测试或考题盯着模型真会这样选，由做购物车的线程补 | 2027-01-05 |
+| 2 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] still has the cart after the computer was turned off, even one the shop kept only until the browser closes」；`test/integration/browser-kept.test.ts`「[ADR-0381] forgets a site nobody used for the number of days it was told, and keeps one used since」 | |
+| 3 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] is one browser for every conversation, each with its own page」；`test/integration/browser-kept.test.ts`「[ADR-0381] goes back to the page a conversation was on, and asks for a fresh look before a number from the old page is used」 | |
+| 4 | 已做 | `test/integration/browser-hand-over.test.ts`「[ADR-0381] leaves a card with no deadline that says where it stopped, and tells the model to end this turn instead of waiting」；`test/integration/browser-hand-over.test.ts`「[ADR-0381] loads the page again from the card after the computer was turned off, lets the owner work on it, and queues what happened for Himawari to read」；`test/integration/browser-card-outlives-turn.test.ts`「tells the model the page was shut in between, instead of doing the step blind」；`clients/apple/App/UITests/EndToEndTests.swift`「testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite」 | |
+| 5 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] empties one site the owner cleared and leaves the others as they were」；`clients/apple/Tests/HimawariCoreTests/BrowserLiveTests.swift`「theOwnerSeesWhichSitesKeepThingsAndClearsOneOrAllOfThem」 | |
+| 6 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+| 7 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+| 8 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+| 9 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
 
 <a id="implementation-notes"></a>
 
