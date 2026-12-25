@@ -524,6 +524,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Saying which skill to read",
     ja: "どのスキルを読むか答える",
   }),
+  skill_trial_plan: entry("bulb", {
+    "zh-CN": "给技能出试跑的题",
+    en: "Writing a skill's trial tasks",
+    ja: "スキルの試し課題を作る",
+  }),
   skill_description: entry("bulb", {
     "zh-CN": "重写技能的简介",
     en: "Rewriting a skill's summary",
