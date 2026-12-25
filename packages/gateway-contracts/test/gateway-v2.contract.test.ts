@@ -4,6 +4,7 @@ import {
   ContractValidationError,
   GATEWAY_V2_MESSAGE_TYPES,
   gatewayV2MessageSchema,
+  respondApprovalV2CommandSchema,
 } from "../src/index.ts";
 import messages from "./fixtures/v2/messages.json" with { type: "json" };
 
@@ -194,10 +195,44 @@ describe("Gateway v2 approval display limits", () => {
       fields: [{ label: "Phone", value: "090-0000-0000" }],
       confirm: "发布",
       decline: "先不发",
+      newLogin: null,
     },
     handOver: null,
+    purchase: null,
     macChrome: null,
     ...overrides,
+  });
+
+  const PURCHASE = {
+    site: "mame.example",
+    page: "https://mame.example/checkout",
+    shop: "豆の店",
+    items: [{ what: "中焙咖啡豆 200 g，2 包", quote: "中煎り 200g × 2" }],
+    total: "¥3,480",
+    paidWith: "Visa 末尾 4242",
+  };
+  const answerTo = (payload: Record<string, unknown>) =>
+    respondApprovalV2CommandSchema.parse(
+      fixture("command", "approval.respond", {
+        approvalRequestId: "approval-1",
+        expectedRevision: 1,
+        decision: "approved",
+        semanticSnapshotHash: "hash",
+        editedPayloadRef: null,
+        recentAuthenticationRef: null,
+        ...payload,
+      }),
+    );
+
+  it("[ADR-0398] shows a purchase on its card and takes it back in the answer, while an App that knows no purchases still answers other cards", () => {
+    expect(() =>
+      gatewayV2MessageSchema.parse(withDisplay(display({ purchase: PURCHASE }))),
+    ).not.toThrow();
+    expect(answerTo({ purchase: PURCHASE }).payload.purchase).toEqual(PURCHASE);
+    expect(answerTo({ purchase: null }).payload.purchase).toBeNull();
+    expect(answerTo({}).payload).not.toHaveProperty("purchase");
+    const { total: _, ...withoutTotal } = PURCHASE;
+    expect(() => answerTo({ purchase: withoutTotal })).toThrow("$.payload.purchase.total");
   });
 
   it("names which browser a hand-over card opens and refuses any other browser", () => {

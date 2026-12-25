@@ -147,28 +147,82 @@ final class ChatComposerTests: XCTestCase {
     func testTheAvatarAtTheTopShowsWhatHimawariIsDoing() {
         let idle = DemoApp.launch("04-chat")
         XCTAssertTrue(avatar("idle", in: idle).waitForExistence(timeout: 10), "the quiet chat does not show the idle avatar")
-        XCTAssertFalse(avatar("working.pollen", in: idle).exists, "the quiet chat shows the avatar at work")
+        XCTAssertFalse(avatar("working.pollen.run", in: idle).exists, "the quiet chat shows the avatar at work")
         idle.terminate()
         let working = DemoApp.launch("16-chat-states-5-answering")
-        XCTAssertTrue(avatar("working.pollen", in: working).waitForExistence(timeout: 10), "the chat that is looking up a route does not show the avatar at work")
+        XCTAssertTrue(avatar("working.pollen.run", in: working).waitForExistence(timeout: 10), "the chat that is looking up a route does not show the avatar at work")
         working.terminate()
         let offline = DemoApp.launch("16-chat-states-4-offline")
         XCTAssertTrue(avatar("offline", in: offline).waitForExistence(timeout: 10), "the chat without a connection does not show the sleeping avatar")
         XCTAssertFalse(avatar("idle", in: offline).exists, "the chat without a connection shows the idle avatar")
     }
 
-    func testTheBeeAtTheTopFetchesWhatTheToolInUseWorksOn() {
+    func testTheBeeAtTheTopFetchesWhatTheStepWorksOn() {
         let web = DemoApp.launch("motion-bee-web")
-        XCTAssertTrue(avatar("working.web", in: web).waitForExistence(timeout: 10), "searching the web does not send the bee for the globe")
-        XCTAssertFalse(avatar("working.mail", in: web).exists, "searching the web sends the bee for a letter")
+        XCTAssertTrue(avatar("working.globe.find", in: web).waitForExistence(timeout: 10), "searching the web does not send the bee for the globe")
+        XCTAssertFalse(avatar("working.letter.read", in: web).exists, "searching the web sends the bee for a letter")
         web.terminate()
         let mail = DemoApp.launch("motion-bee-mail")
-        XCTAssertTrue(avatar("working.mail", in: mail).waitForExistence(timeout: 10), "reading mail does not send the bee for a letter")
+        XCTAssertTrue(avatar("working.letter.read", in: mail).waitForExistence(timeout: 10), "reading mail does not send the bee for a letter")
         mail.terminate()
         let file = DemoApp.launch("motion-bee-file")
-        XCTAssertTrue(avatar("working.file", in: file).waitForExistence(timeout: 10), "editing a file does not send the bee for the paper")
-        XCTAssertFalse(avatar("working.web", in: file).exists, "editing a file sends the bee for the globe")
+        XCTAssertTrue(avatar("working.paper.edit", in: file).waitForExistence(timeout: 10), "editing a file does not send the bee for the paper")
+        XCTAssertFalse(avatar("working.globe.find", in: file).exists, "editing a file sends the bee for the globe")
         file.terminate()
+    }
+
+    func testTheStillAvatarIsDrawnAndNeverLeavesTheCircleEmpty() {
+        var emptyOpenings: [String] = []
+        for opening in 1 ... 3 {
+            let app = DemoApp.launch("16-chat-states-5-answering", appearance: opening.isMultiple(of: 2) ? "dark" : "light")
+            let still = avatar("working.pollen.run", in: app)
+            XCTAssertTrue(still.waitForExistence(timeout: 10), "the answering chat shows no avatar")
+            if opening == 1 {
+                XCTAssertLessThan(sunflowerShare(of: input(in: app)), 0.01, "the empty input bar counts as a sunflower, so this test would pass without one")
+            }
+            if !DemoApp.waitUntil(timeout: 8, { sunflowerShare(of: still) > 0.15 }) {
+                emptyOpenings.append("\(opening)")
+                attachScreenshot("avatar-empty-\(opening)", app: app)
+            }
+            app.terminate()
+        }
+        XCTAssertEqual(emptyOpenings, [], "openings that left the circle at the top empty for 8 seconds")
+    }
+
+    private func sunflowerShare(of element: XCUIElement) -> Double {
+        let side = 40
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        guard let image = element.screenshot().image.cgImage else { return 0 }
+        let isRead = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard isRead else { return 0 }
+        let golden = (0 ..< side * side).count { pixel in
+            let red = Int(bytes[pixel * 4])
+            let blue = Int(bytes[pixel * 4 + 2])
+            return red > 170 && red - blue > 90
+        }
+        return Double(golden) / Double(side * side)
+    }
+
+    func testTheAvatarFollowsEachStepThenNodsAtAStopAndRests() {
+        let app = DemoApp.launch("motion-bee-round")
+        for (doing, meaning) in [
+            ("working.globe.find", "searching the web"),
+            ("working.letter.read", "reading mail"),
+            ("working.paper.edit", "editing a file"),
+            ("working.pollen.run", "a step this version of the app does not know"),
+            ("stopped", "being told to stop"),
+            ("idle", "having stopped a few seconds ago"),
+        ] {
+            XCTAssertTrue(avatar(doing, in: app).waitForExistence(timeout: 60), "\(meaning) does not show \(doing)")
+            attachScreenshot("avatar-\(doing)", app: app)
+        }
     }
 
     func testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat() {
@@ -227,7 +281,7 @@ final class ChatComposerTests: XCTestCase {
 
     func testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree() throws {
         let app = DemoApp.launch("16-chat-states-5-answering")
-        let disc = avatar("working.pollen", in: app)
+        let disc = avatar("working.pollen.run", in: app)
         XCTAssertTrue(disc.waitForExistence(timeout: 10), "the chat looking up a route shows no busy Himawari at the top")
         let area = disc.frame
         var inside: [String] = []
@@ -437,6 +491,53 @@ final class ChatComposerTests: XCTestCase {
         app.staticTexts["提交这个预约？"].tap()
         XCTAssertTrue(said("090-0000-0000").waitForExistence(timeout: 5), "the card's page does not show exactly what gets filled in")
         attachScreenshot("booking card details", app: app)
+    }
+
+    func testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree() {
+        let app = DemoApp.launch("next-20-chat-sign-up-card")
+        XCTAssertTrue(app.staticTexts["用 Himawari 的名义注册天气网站？"].waitForExistence(timeout: 10), "a website about to be registered on shows no card in the chat")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["k3v9q2@siyi.example", "你的 iPhone 当场生成，存进保险箱", "不花钱"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        let terms = app.descendants(matching: .any)["approval.link"].firstMatch
+        XCTAssertTrue(terms.exists, "the terms on the card are not a link")
+        XCTAssertGreaterThanOrEqual(terms.frame.height, 44, "the terms link is too small to tap")
+        XCTAssertTrue(app.buttons["注册"].exists && app.buttons["先不注册"].exists, "the card does not offer to register or hold off")
+        attachScreenshot("sign-up card", app: app)
+    }
+
+    func testAPaymentCardSaysTheShopTheTotalAndWhatItIsPaidWithAndOpensThePage() {
+        let app = DemoApp.launch("next-23-chat-payment-card")
+        let total = app.descendants(matching: .any)["payment.total"].firstMatch
+        XCTAssertTrue(total.waitForExistence(timeout: 10), "a payment waiting for approval shows no total in the chat")
+        XCTAssertTrue(total.label.contains("¥3,480"), "the card's total is \(total.label)")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["豆の店 · mame.example", "中焙咖啡豆 200 g，2 包", "¥480", "店里存着的 Visa ••4242", "12 月 26 日，家里", "没拆封 8 天内能退", "不会再扣钱"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        XCTAssertTrue(app.buttons["付 ¥3,480"].exists && app.buttons["不买"].exists, "the card does not offer to pay or not to buy")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.always")].exists, "a payment offers to allow it from now on")
+        XCTAssertFalse(app.descendants(matching: .any)["payment.notice"].exists, "a first payment card says something changed")
+        attachScreenshot("payment card", app: app)
+        let close = app.buttons["browser.live.close"].firstMatch
+        XCTAssertFalse(close.exists, "the page opened before it was asked for")
+        app.descendants(matching: .any)["payment.page"].firstMatch.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "the card does not open the page it was read from")
+    }
+
+    func testAPaymentWhoseTotalChangedSaysItWasNotPaidAndAsksForTheNewTotal() {
+        let app = DemoApp.launch("next-23-chat-payment-changed")
+        let notice = app.descendants(matching: .any)["payment.notice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 10), "a changed total does not say nothing was paid")
+        XCTAssertEqual(notice.label, "没付，总价变了")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["你同意的", "¥3,480", "运费从“¥480”变成“¥980”"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        XCTAssertTrue(app.buttons["付 ¥3,980"].exists, "the button does not name the new total")
+        XCTAssertFalse(app.buttons["付 ¥3,480"].exists, "the card still offers the old total")
+        attachScreenshot("payment card changed", app: app)
     }
 
     func testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers() {

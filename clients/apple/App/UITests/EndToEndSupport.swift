@@ -53,6 +53,14 @@ struct EndToEndBackend: Sendable {
         let notBooked: String
         let submitBooking: String
         let keepBooking: String
+        let payRequest: String
+        let payConfirm: String
+        let payDecline: String
+        let paid: String
+        let notPaid: String
+        let paidEntry: String
+        let shopName: String
+        let shopTotal: String
         let fillRequest: String
         let filled: String
         let notFilled: String
@@ -133,6 +141,12 @@ struct EndToEndBackend: Sendable {
         struct Listed: Decodable { let approvals: [Approval] }
         let listed: Listed = try await call("GET", "approvals")
         return listed.approvals
+    }
+
+    func orders() async throws -> [String] {
+        struct Placed: Decodable { let orders: [String] }
+        let placed: Placed = try await call("GET", "orders")
+        return placed.orders
     }
 
     func startBackgroundRound(saying text: String) async throws {

@@ -24,31 +24,91 @@ struct ApprovalCard: View {
             confirm: ConsentChoice(label: ApprovalWords.confirm(approval)) { respond(true, allowFor) }
         ) {
             Button(action: open) {
-                ConsentHeading(
-                    title: approval.title,
-                    lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [],
-                    origin: approval.display?.origin?.chatApp.map { L.format("approval.asked.in", $0) }
-                )
+                if let purchase = approval.display?.purchase {
+                    ConsentHeadingRow(origin: origin) {
+                        PaymentHeadline(purchase: purchase, notices: approval.display?.card?.warnings ?? [])
+                    }
+                } else {
+                    ConsentHeading(
+                        title: approval.title,
+                        lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [],
+                        origin: origin
+                    )
+                }
             }
             .buttonStyle(.pressable)
             .accessibilityHint(Text(L.text("approval.open")))
         } extra: {
-            if let card = approval.display?.card { ApprovalCardFacts(card: card) }
+            if let card = approval.display?.card { ApprovalCardFacts(card: card, showsWarnings: approval.display?.purchase == nil) }
+            PaymentPageButton(approval: approval) {}
             if approval.changesFile, let heldFiles {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
             AllowancePicker(approval: approval, days: allowanceDays, selection: $allowFor)
         }
     }
+
+    private var origin: String? {
+        approval.display?.origin?.chatApp.map { L.format("approval.asked.in", $0) }
+    }
+}
+
+struct PaymentHeadline: View {
+    let purchase: PendingApproval.Purchase
+    let notices: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(notices.enumerated()), id: \.offset) { _, notice in
+                Text(notice)
+                    .hmType(DesignTokens.TypeScale.navTitle)
+                    .foregroundStyle(Color.hmText)
+                    .accessibilityIdentifier("payment.notice")
+            }
+            Text(verbatim: "\(purchase.shop) · \(purchase.site)")
+                .hmType(DesignTokens.TypeScale.secondary)
+                .foregroundStyle(Color.hmMuted)
+            Text(verbatim: purchase.total)
+                .hmType(DesignTokens.TypeScale.title1)
+                .foregroundStyle(Color.hmText)
+                .monospacedDigit()
+                .accessibilityIdentifier("payment.total")
+        }
+        .multilineTextAlignment(.leading)
+    }
+}
+
+struct PaymentPageButton: View {
+    let approval: PendingApproval
+    let leave: () -> Void
+    @Environment(\.openBrowserLive) private var openBrowserLive
+
+    var body: some View {
+        if let opening = BrowserLiveOpening(lookingAtPaymentOf: approval), let openBrowserLive {
+            Button {
+                leave()
+                openBrowserLive(opening)
+            } label: {
+                Text(L.text("payment.page"))
+                    .hmType(DesignTokens.TypeScale.secondary)
+                    .foregroundStyle(Color.hmText)
+                    .underline()
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("payment.page")
+        }
+    }
 }
 
 struct ApprovalCardFacts: View {
     let card: PendingApproval.Card
+    var showsWarnings = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ApprovalRows(rows: card.rows)
-            ForEach(Array(card.warnings.enumerated()), id: \.offset) { _, warning in
+            ForEach(Array((showsWarnings ? card.warnings : []).enumerated()), id: \.offset) { _, warning in
                 Text(warning)
                     .hmType(DesignTokens.TypeScale.secondary)
                     .foregroundStyle(Color.hmCaution)
@@ -65,18 +125,28 @@ struct ApprovalRows: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 16) {
-                        label(row)
-                        Spacer(minLength: 0)
-                        value(row).lineLimit(1)
+                if let link = row.link {
+                    Link(destination: link) {
+                        line(row).frame(minHeight: DesignTokens.Size.minTapTarget).contentShape(Rectangle())
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        label(row)
-                        value(row).frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    .accessibilityIdentifier("approval.link")
+                } else {
+                    line(row).accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func line(_ row: PendingApproval.Card.Row) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                label(row)
+                Spacer(minLength: 0)
+                value(row).lineLimit(1)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                label(row)
+                value(row).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -88,9 +158,14 @@ struct ApprovalRows: View {
     }
 
     private func value(_ row: PendingApproval.Card.Row) -> some View {
-        Text(row.value)
+        Text(row.link.map(Self.shown) ?? row.value)
             .hmType(DesignTokens.TypeScale.secondary)
             .foregroundStyle(Color.hmText)
+            .underline(row.link != nil)
+    }
+
+    private static func shown(_ link: URL) -> String {
+        String(link.absoluteString.dropFirst("https://".count))
     }
 }
 
@@ -98,6 +173,11 @@ extension BrowserLiveOpening {
     init?(takingOver approval: PendingApproval) {
         guard let handOver = approval.display?.handOver else { return nil }
         self.init(threadId: approval.intent.threadId, runId: approval.intent.runId, takeOver: true, spot: handOver.spot, card: approval.id)
+    }
+
+    init?(lookingAtPaymentOf approval: PendingApproval) {
+        guard approval.display?.purchase != nil else { return nil }
+        self.init(threadId: approval.intent.threadId, runId: approval.intent.runId, takeOver: false)
     }
 }
 
@@ -566,7 +646,13 @@ public struct ApprovalDetailView: View {
                             .hmType(DesignTokens.TypeScale.body)
                             .foregroundStyle(Color.hmText)
                     }
-                    ApprovalCardFacts(card: card)
+                    if let purchase = approval.display?.purchase {
+                        PaymentHeadline(purchase: purchase, notices: [])
+                    }
+                    ApprovalCardFacts(card: card, showsWarnings: approval.display?.purchase == nil)
+                    if model.pending.contains(where: { $0.id == approval.id }) {
+                        PaymentPageButton(approval: approval, leave: back)
+                    }
                     if !card.fields.isEmpty {
                         RowSeparator()
                         Text(L.text("approval.fields"))
