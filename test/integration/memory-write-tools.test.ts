@@ -435,6 +435,9 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     for (const source of ["owner_said", "owner_agreed", "inferred"]) expect(save).toContain(source);
     expect(update).toContain("source");
     expect(update).toContain("带用户原话的记忆不能用推出来的说法改");
+    expect(save).toContain("归设置管，改没改成都不存成规矩");
+    expect(save).toContain("说了“记下了”，就要在同一条回复里真的调用");
+    expect(save).toContain("照已有的规矩办事时，不要把它再存一遍");
     expect(forget).toContain("一句话告诉用户");
     expect(forget).not.toContain("不用对用户说明已作废");
     expect(TOOL_GUIDELINE_REMEMBERING.text).toContain("自己用 memory_create 存进长期记忆");
