@@ -22,12 +22,16 @@ extension AccessibilityAuditTests {
         context.fill(frame)
     }
 
-    private func write(_ text: String, _ color: CGColor, at x: CGFloat) {
-        let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 15), .foregroundColor: UIColor(cgColor: color)]
+    private func write(_ text: String, _ color: CGColor, at x: CGFloat, points: CGFloat = 15) {
+        let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: points), .foregroundColor: UIColor(cgColor: color)]
         NSAttributedString(string: text, attributes: attributes).draw(at: CGPoint(x: x, y: 20))
     }
 
     private func weakest(on background: CGFloat, ignoringEdges: Bool = false, _ draw: (CGContext) -> Void) throws -> Double? {
+        try pixels(on: background, draw).weakestMark(in: page, ignoringEdges: ignoringEdges)
+    }
+
+    private func pixels(on background: CGFloat, _ draw: (CGContext) -> Void) throws -> ScreenPixels {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
         format.opaque = true
@@ -37,8 +41,7 @@ extension AccessibilityAuditTests {
             draw(context.cgContext)
         }
         let picture = try XCTUnwrap(image.cgImage)
-        let pixels = try XCTUnwrap(ScreenPixels(picture, pointWidth: page.width))
-        return pixels.weakestMark(in: page, ignoringEdges: ignoringEdges)
+        return try XCTUnwrap(ScreenPixels(picture, pointWidth: page.width))
     }
 
     func testReadableTextPassesAndPaleTextDoesNot() throws {
@@ -78,6 +81,22 @@ extension AccessibilityAuditTests {
             }
             XCTAssertEqual(try XCTUnwrap(ratio) >= Self.passing, readable)
         }
+    }
+
+    func testTheTallestLetterIsMeasuredWhateverTheSizeOfTheButtonAroundIt() throws {
+        func tallest(_ points: CGFloat, button: CGRect) throws -> CGFloat {
+            let drawn = try pixels(on: white) { context in
+                fill(context, 220, button)
+                write("打开 LINE", gray(80), at: 40, points: points)
+            }
+            return try XCTUnwrap(drawn.tallestMark(in: button))
+        }
+        let usual = try tallest(12, button: Self.box(10, 4, 280, 52))
+        let sameLetters = try tallest(12, button: Self.box(4, 0, 292, 60))
+        let largerLetters = try tallest(24, button: Self.box(10, 4, 280, 52))
+        XCTAssertGreaterThan(usual, 6)
+        XCTAssertFalse(LetterGrowth(standard: usual, largest: sameLetters).grew, "a bigger button passed for bigger letters")
+        XCTAssertTrue(LetterGrowth(standard: usual, largest: largerLetters).grew, "letters twice the size did not count as grown: \(usual) -> \(largerLetters)")
     }
 
     func testAnEmptyFrameProvesNothing() throws {

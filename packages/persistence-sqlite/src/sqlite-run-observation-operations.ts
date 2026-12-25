@@ -1,3 +1,4 @@
+import { RUN_ENDING_KINDS, type RunEndingRecord } from "@himawari-agent/application/run-endings";
 import {
   type FirstTextObservation,
   TOOL_CALL_OUTCOMES,
@@ -7,6 +8,7 @@ import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 const TOOL_NAME_MAXIMUM = 160;
+const UNCHECKED_REASON_MAXIMUM = 64;
 
 function validTime(value: unknown): value is string {
   if (typeof value !== "string") return false;
@@ -44,6 +46,29 @@ function validFirstText(input: FirstTextObservation): boolean {
   );
 }
 
+const count = (value: unknown): boolean => Number.isSafeInteger(value) && Number(value) >= 0;
+
+function validEnding(input: RunEndingRecord): boolean {
+  const unchecked = input.ending === "unchecked";
+  return (
+    filled(input.ownerId) &&
+    filled(input.agentId) &&
+    filled(input.runId) &&
+    (RUN_ENDING_KINDS as readonly string[]).includes(input.ending) &&
+    (unchecked
+      ? input.confidence === null && filled(input.uncheckedReason, UNCHECKED_REASON_MAXIMUM)
+      : count(input.confidence) &&
+        Number(input.confidence) <= 1000 &&
+        input.uncheckedReason === null) &&
+    count(input.stepsSucceeded) &&
+    count(input.stepsFailed) &&
+    count(input.waiting) &&
+    typeof input.wouldGoOn === "boolean" &&
+    typeof input.wentOn === "boolean" &&
+    validTime(input.recordedAt)
+  );
+}
+
 export class SqliteRunObservationOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -65,6 +90,8 @@ export class SqliteRunObservationOperations {
         return this.recordToolCall(payload as ToolCallObservation);
       case "runObservations.recordFirstText":
         return this.recordFirstText(payload as FirstTextObservation);
+      case "runObservations.recordEnding":
+        return this.recordEnding(payload as RunEndingRecord);
       default:
         return this.fail(
           "PORT_INVALID_OPERATION",
@@ -108,5 +135,45 @@ export class SqliteRunObservationOperations {
          VALUES (?, ?, ?, ?)`,
       )
       .run(input.ownerId, input.agentId, input.runId, input.firstTextAt);
+  }
+
+  private recordEnding(input: RunEndingRecord): void {
+    if (!validEnding(input)) {
+      this.fail("PORT_INVALID_OPERATION", "Run ending observation is invalid");
+    }
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO run_ending_observations (
+          owner_id, agent_id, run_id, ending, confidence, steps_succeeded, steps_failed, waiting,
+          went_on, would_go_on, first_gap, unchecked_reason, recorded_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (owner_id, agent_id, run_id) DO UPDATE SET
+          ending = excluded.ending,
+          confidence = excluded.confidence,
+          steps_succeeded = excluded.steps_succeeded,
+          steps_failed = excluded.steps_failed,
+          waiting = excluded.waiting,
+          went_on = went_on + excluded.went_on,
+          would_go_on = excluded.would_go_on,
+          first_gap = coalesce(first_gap, excluded.first_gap),
+          unchecked_reason = excluded.unchecked_reason,
+          recorded_at = excluded.recorded_at`,
+      )
+      .run(
+        input.ownerId,
+        input.agentId,
+        input.runId,
+        input.ending,
+        input.confidence,
+        input.stepsSucceeded,
+        input.stepsFailed,
+        input.waiting,
+        input.wentOn ? 1 : 0,
+        input.wouldGoOn ? 1 : 0,
+        input.wentOn ? input.ending : null,
+        input.uncheckedReason,
+        input.recordedAt,
+      );
   }
 }

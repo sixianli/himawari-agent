@@ -1,4 +1,5 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: mock repository uses dynamic ports
+import { existsSync } from "node:fs";
 import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -320,6 +321,7 @@ beforeEach(() => {
     "threadRepository",
     "sensitiveInterceptions",
     "developerMetrics",
+    "owed",
   ])
     repository[key] = vi.fn(() => ({}));
   repository["runLogRetention"] = vi.fn(() => ({
@@ -347,6 +349,10 @@ beforeEach(() => {
     repointForkPin: vi.fn(async () => false),
   }));
   repository["reclaimFreePages"] = vi.fn(async () => ({ reclaimed: 0, remaining: 0 }));
+  repository["modelJobEvents"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    append: vi.fn(async () => undefined),
+  }));
   repository["modelAvailability"] = vi.fn(() => ({
     list: vi.fn(async () => []),
     record: vi.fn(async () => undefined),
@@ -1046,6 +1052,7 @@ function web() {
     "payloadStore",
     "productMemoryState",
     "memoryBook",
+    "ownerSkills",
     "memoryReminders",
     "ownerRules",
     "ruleReviews",
@@ -1069,14 +1076,24 @@ function web() {
     "threadArtifacts",
     "appConnections",
     "actionLedger",
+    "owed",
   ])
     repository[key] = vi.fn(() => port);
   repository["memoryReminders"] = vi.fn(() => ({ ...port, listFloating: vi.fn(async () => []) }));
   repository["subthreads"] = vi.fn(() => ({ ...port, listActiveTimers: vi.fn(async () => []) }));
+  repository["trials"] = vi.fn(() => ({
+    ...port,
+    listUnfinished: vi.fn(async () => []),
+    expire: vi.fn(async () => 0),
+  }));
   repository["modelRouteAlerts"] = vi.fn(() => ({
     read: vi.fn(async () => ({ lastSuccessAt: null, outage: null })),
     alert: vi.fn(async () => null),
     recordAlert: vi.fn(),
+  }));
+  repository["modelJobEvents"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    append: vi.fn(async () => undefined),
   }));
   repository["modelAvailability"] = vi.fn(() => ({
     list: vi.fn(async () => []),
@@ -1171,6 +1188,47 @@ describe("web service composition and readiness", () => {
       { ref: "primary" },
     ]);
     expect(f.model.composition.piModels.resolve).toHaveBeenCalledWith("primary");
+    signal?.();
+    await settle();
+    expect(await exit).toBe(0);
+  });
+  it("[ADR-0396] writes down which models can sit an exam, for the daily look at the catalog", async () => {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-exam-candidates-"));
+    try {
+      configuration.stateRoot = stateRoot;
+      repository["developerMetrics"] = vi.fn(() => ({
+        readFacts: vi.fn(async () => ({ spend: [], calls: [] })),
+        recordReleaseStart: vi.fn(async () => {}),
+      }));
+      web();
+      start();
+      const candidates = path.join(stateRoot, "evals", "candidates.json");
+      await until(() => existsSync(candidates));
+      expect(JSON.parse(await readFile(candidates, "utf8"))).toMatchObject({
+        schema: "himawari-exam-candidates.v1",
+        answering: null,
+        models: [{ fitsMonthlyCap: false }],
+      });
+      signal?.();
+      await settle();
+      expect(await exit).toBe(0);
+    } finally {
+      await rm(stateRoot, { recursive: true, force: true });
+    }
+  });
+  it("[ADR-0396] asks the conversation's model for a title while no model has sat the title exam", async () => {
+    const f = web();
+    const answered = '{"title":"周末去镰仓"}';
+    f.model.composition.generateTitle.mockResolvedValue(answered);
+    start();
+    await settle();
+    const request = { runId: "run:titled", modelRef: "primary" } as never;
+    const gate = {} as never;
+    const generateTitle = boundary.runs.mock.calls[0]?.[0].generateTitle;
+    await expect(generateTitle?.(request, "起个标题", gate)).resolves.toBe(answered);
+    expect(f.model.composition.generateTitle.mock.calls).toEqual([
+      [request, "起个标题", gate, false],
+    ]);
     signal?.();
     await settle();
     expect(await exit).toBe(0);

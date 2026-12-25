@@ -48,6 +48,7 @@ import {
   modelVisibleCeiling,
   sameClassification,
 } from "./model-visibility.js";
+import { expandNamedSkills, NAMED_SKILL_TAG, type NamedSkillPort } from "./named-skill-tags.js";
 import type { RunEnding } from "./run-ending-words.js";
 import { ownerMessageIdsIn } from "./run-execution-input-service.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
@@ -73,6 +74,7 @@ function backgroundJobState(
 function quotedWords(text: string): string {
   const plain = text
     .replace(REPLY_TAGS, "")
+    .replace(NAMED_SKILL_TAG, (_tag, _name, title: string) => `[技能 ${title}]`)
     .replace(ATTACHMENT_TAG, (_tag, name: string) => `[附件 ${name}]`)
     .trim();
   return plain.length > REPLY_QUOTE_LIMIT ? `${plain.slice(0, REPLY_QUOTE_LIMIT)}…` : plain;
@@ -98,6 +100,7 @@ export interface ContextProjectionServiceDependencies {
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly history?: RuntimeHistoryService;
+  readonly skills?: NamedSkillPort;
 }
 
 export class ContextProjectionService implements RuntimeProjectionPort {
@@ -124,16 +127,20 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       nativeHistory?.coveredRunIds,
     );
     const images: { readonly mimeType: string; readonly data: string }[] = [];
-    const prompt = await this.expandAttachments(
+    const prompt = await this.expandReply(
       input,
-      await this.expandReply(
-        input,
-        await this.readText(input, envelope.prompt.payloadRef, "context prompt"),
-        attachmentClassifications,
+      await expandNamedSkills(
+        await this.expandAttachments(
+          input,
+          await this.readText(input, envelope.prompt.payloadRef, "context prompt"),
+          attachmentClassifications,
+          attachments,
+          images,
+        ),
+        input.runId,
+        this.#dependencies.skills,
       ),
       attachmentClassifications,
-      attachments,
-      images,
     );
     const policyTexts = await Promise.all(
       envelope.systemPolicyRefs.map(({ payloadRef }) =>

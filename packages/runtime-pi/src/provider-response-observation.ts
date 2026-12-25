@@ -1,4 +1,5 @@
 import type { FetchFunction } from "@earendil-works/pi-ai";
+import type { ModelInvocationPricing } from "@himawari-agent/application/runtime-port";
 import { type ProviderRefusal, readProviderRefusal } from "./provider-refusal.js";
 
 export interface ProviderResponse {
@@ -7,8 +8,18 @@ export interface ProviderResponse {
   readonly shouldRetry: string | null;
   readonly host: string | null;
   readonly provider: string | null;
+  readonly model: string | null;
   readonly detail: string;
   readonly refusal: ProviderRefusal | null;
+}
+
+const SERVED_MODEL_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._:-]{0,94}$/i;
+
+export function servedModelFromHeaders(
+  headers: Headers | Readonly<Record<string, string>>,
+): string | undefined {
+  const value = new Headers(headers).get("x-magpie-model")?.trim();
+  return value !== undefined && SERVED_MODEL_PATTERN.test(value) ? value : undefined;
 }
 
 const HEADER_LIMIT = 128;
@@ -57,6 +68,7 @@ export async function readProviderResponse(
     shouldRetry: headerText(response.headers.get("x-should-retry")),
     host: hostOf(input),
     provider: headerText(response.headers.get("x-magpie-provider")),
+    model: headerText(response.headers.get("x-magpie-model")),
     detail: providerDetail(body),
     refusal: response.ok ? null : readProviderRefusal(response.status, body),
   };
@@ -74,6 +86,30 @@ export function observeProviderResponses(
     } catch {}
     return response;
   };
+}
+
+export function observeAnsweringModel(fetch: FetchFunction): {
+  readonly fetch: FetchFunction;
+  readonly answeredBy: () => string | undefined;
+} {
+  let answeredBy: string | undefined;
+  return {
+    fetch: async (input, init) => {
+      const response = await fetch(input, init);
+      answeredBy = response.ok ? servedModelFromHeaders(response.headers) : undefined;
+      return response;
+    },
+    answeredBy: () => answeredBy,
+  };
+}
+
+export function answeredPricing(
+  binding: {
+    readonly pricingOfAnswer?: (answeredBy: string) => ModelInvocationPricing | null;
+  },
+  answeredBy: string | undefined,
+): ModelInvocationPricing | null {
+  return answeredBy === undefined ? null : (binding.pricingOfAnswer?.(answeredBy) ?? null);
 }
 
 export interface ProviderAcceptance {
