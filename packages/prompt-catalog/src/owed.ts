@@ -233,7 +233,7 @@ export const OWED_REVIEW_BACKFILL = fixedPrompt({
   usedBy: [OWED],
   layer: "last-user-message",
   output: "free-text",
-  text: `以前的对话还没有好好过过一遍：先用 ability_list 看你此刻真有的本事，再用 conversation_search 换几种说法查，找出用户要你办、你因为少一样本事没办成的事。旧对话里的“办不到”只说明当时，现在办不办得到只看清单；仍然没有这样本事、今天补办用户还用得上的，用 owed_record 补上，现在已经能办的、过时的不补。【欠着的事】里已经列着的也这样核一遍：现在其实能办了、日子过了、当初就不该记的，用 owed_update 标 outdated 并写明原因。${OWED_REVIEW_TRUTH}owner_messages 填查到的那几行用户消息的 message。`,
+  text: `以前的对话还没有好好过过一遍：先用 ability_list 看你此刻真有的本事，再用 conversation_search 换几种说法查（五六种就够；换了说法翻出来的还是那几段，就不再查），找出用户要你办、你因为少一样本事没办成的事。旧对话里的“办不到”只说明当时，现在办不办得到只看清单；仍然没有这样本事、今天补办用户还用得上的，用 owed_record 补上，现在已经能办的、过时的不补。【欠着的事】里已经列着的也这样核一遍：现在其实能办了、日子过了、当初就不该记的，用 owed_update 标 outdated 并写明原因。${OWED_REVIEW_TRUTH}owner_messages 填查到的那几行用户消息的 message。`,
 });
 
 export const OWED_LOOKBACK_EVENT = templatePrompt({
