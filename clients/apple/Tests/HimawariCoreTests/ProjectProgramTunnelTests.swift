@@ -52,10 +52,10 @@ private final class AskedPorts: @unchecked Sendable {
     <script>document.title = [location.origin, isSecureContext].join(" ")</script>
     """
 
-    private func tunnel(_ asked: AskedPorts) -> ProjectProgramTunnel {
+    private func tunnel(_ asked: AskedPorts, page: String = Self.page) -> ProjectProgramTunnel {
         ProjectProgramTunnel { port in
             asked.add(port)
-            return PageOnTheComputer(page: Self.page)
+            return PageOnTheComputer(page: page)
         }
     }
 
@@ -73,10 +73,15 @@ private final class AskedPorts: @unchecked Sendable {
     }
 
     private func answers(_ address: String) async -> Bool {
-        guard let url = URL(string: address) else { return false }
+        await body(address) != nil
+    }
+
+    private func body(_ address: String) async -> String? {
+        guard let url = URL(string: address) else { return nil }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 5
-        return (try? await URLSession(configuration: configuration).data(from: url)) != nil
+        guard let (data, _) = try? await URLSession(configuration: configuration).data(from: url) else { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 
     @Test @MainActor func aPageRunningOnlyOnTheComputerOpensAtItsOwnLocalAddressAndCountsAsSecure() async throws {
@@ -102,16 +107,15 @@ private final class AskedPorts: @unchecked Sendable {
     }
 
     @Test func aPageWhosePortIsTakenHereOpensAtAFreeOneAndStillReachesItsOwn() async throws {
-        let others = AskedPorts()
-        let other = tunnel(others)
+        let other = tunnel(AskedPorts(), page: "someone else's page")
         _ = try await other.start(page: 47_127, others: [])
         let asked = AskedPorts()
         let tunnel = tunnel(asked)
         let port = try await tunnel.start(page: 47_127, others: [])
         #expect(port != 47_127)
-        #expect(await answers("http://localhost:\(port)/"))
+        #expect(await body("http://localhost:\(port)/") == Self.page)
+        #expect(await body("http://localhost:47127/") == "someone else's page")
         #expect(asked.all == [47_127])
-        #expect(others.all.isEmpty)
         await tunnel.stop()
         await other.stop()
     }
