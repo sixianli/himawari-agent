@@ -46,7 +46,7 @@ import type {
   InboxDeliveryResult,
 } from "./production-inbox-worker.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
-import { OWED_EVENT_KIND } from "./production-owed.js";
+import { OWED_EVENT_KIND, OWED_LOOKBACK_EVENT_KIND } from "./production-owed.js";
 import { OWN_MAIL_OWNER_EVENT_KIND } from "./production-own-mailbox.js";
 import type { ProductionOwnerLetters } from "./production-owner-letters.js";
 import { isOwnerMessageEvent, type ProductionOwnerMessages } from "./production-owner-messages.js";
@@ -71,7 +71,11 @@ type ThreadId = Admission["threadId"];
 type RunId = NonNullable<Admission["runId"]>;
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
-const OWN_QUESTION_KINDS: ReadonlySet<string> = new Set([REVIEW_EVENT_KIND, OWED_EVENT_KIND]);
+const OWN_QUESTION_KINDS: ReadonlySet<string> = new Set([
+  REVIEW_EVENT_KIND,
+  OWED_EVENT_KIND,
+  OWED_LOOKBACK_EVENT_KIND,
+]);
 const POLL_MS = 1_000;
 const ADMIT_ATTEMPTS = 3;
 const LETTER_UNOPENED = "letter_unopened";
@@ -230,6 +234,7 @@ export interface InboxDeliveryOptions {
   readonly runs: Pick<RunLifecyclePort, "readRun">;
   readonly ledger: Pick<DecisionLedgerPort, "recordSpoken">;
   readonly externalContent: Pick<ContextExternalContent, "mark">;
+  readonly handedBack?: (runId: RunId, approvalId: string) => Promise<void>;
   readonly registry: InboxRunRegistry;
   readonly searchTexts: Pick<Map<string, string>, "set" | "delete">;
   readonly payloads: PayloadStorePort;
@@ -375,6 +380,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
           inboxEventsMessage(events, results, own),
         );
         await noteRun(runId);
+        await this.#continueHandOver(runId, events);
         await this.#admit(main, key, events, runId, contentRef, classification, true, answering);
       }
       await this.#markOutside(runId, events);
@@ -529,6 +535,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
             : subthreads.subthreadMessage(subthreadEvents(events)),
         );
         await noteRun(runId);
+        await this.#continueHandOver(runId, events);
         await this.#admit(threadId, key, events, runId, contentRef, classification, false, false);
       }
       await this.#markOutside(runId, events);
@@ -698,6 +705,12 @@ export class ProductionInboxDelivery implements InboxDelivery {
   async #cutOff(runId: RunId): Promise<boolean> {
     const stored = await this.#options.checkpoints?.read(runId);
     return stored?.checkpoint.diagnosticCode === "RUN_EXECUTION_DEADLINE_EXCEEDED";
+  }
+
+  async #continueHandOver(runId: RunId, events: readonly InboxDeliveryEvent[]): Promise<void> {
+    for (const { entry } of events)
+      if (entry.sourceKind === BROWSER_HAND_OVER_EVENT_KIND && entry.sourceVersion === "approved")
+        await this.#options.handedBack?.(runId, entry.sourceRef);
   }
 
   async #markOutside(runId: RunId, events: readonly InboxDeliveryEvent[]): Promise<void> {

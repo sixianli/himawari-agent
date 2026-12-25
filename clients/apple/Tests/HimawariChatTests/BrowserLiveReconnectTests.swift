@@ -67,7 +67,7 @@ struct BrowserLiveReconnectTests {
 
     private func model(_ connections: Connections, takeOver: Bool = false, waitsForBrowser: Bool = false, waits: WaitLog = WaitLog()) -> BrowserLiveModel {
         BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: takeOver, waitsForBrowser: waitsForBrowser),
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, takeOver: takeOver, waitsForBrowser: waitsForBrowser),
             connect: { _, _ in try connections.connect() },
             handBack: nil,
             pause: { seconds in waits.add(seconds) }
@@ -103,7 +103,7 @@ struct BrowserLiveReconnectTests {
     @Test func tryingAgainAsksTheBrowserOnTheOpenConnection() async throws {
         let waiting = ScriptedChannel([.ready(mode: .view, url: nil), .sight(BrowserSight(phase: .unanswered, site: "google.com", waited: 30, attempt: 2))], staysOpen: true)
         let live = BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: false),
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, takeOver: false),
             connect: { _, _ in waiting },
             handBack: nil
         )
@@ -118,7 +118,7 @@ struct BrowserLiveReconnectTests {
     @Test func takingOverFromTheCardUnderThePageGoesToTheSpotOnTheOpenConnection() async throws {
         let open = ScriptedChannel([.ready(mode: .view, url: nil)], staysOpen: true)
         let live = BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: "run", browser: .public, takeOver: false),
+            opening: BrowserLiveOpening(threadId: "thread", runId: "run", takeOver: false),
             connect: { _, _ in open },
             handBack: nil
         )
@@ -178,17 +178,14 @@ struct BrowserLiveReconnectTests {
         #expect(connections.opened[1].sent.first == .control(.takeover))
     }
 
-    @Test("[I-261223-xkg9] the picture in the chat turns to the browser the next job uses, and stays connected while it is the same one")
-    func thePictureInTheChatFollowsTheBrowserInUse() {
-        func opening(_ runId: String, _ browser: BrowserProfile) -> BrowserLiveOpening {
-            BrowserLiveOpening(threadId: "thread", runId: runId, browser: browser, takeOver: false, waitsForBrowser: true)
+    @Test("[I-261223-xkg9] the picture in the chat stays connected when the next job uses the browser")
+    func thePictureInTheChatStaysConnectedForTheNextJob() {
+        func opening(_ runId: String) -> BrowserLiveOpening {
+            BrowserLiveOpening(threadId: "thread", runId: runId, takeOver: false, waitsForBrowser: true)
         }
         let connect: BrowserLiveConnect = { _, _ in throw URLError(.notConnectedToInternet) }
-        let first = BrowserLiveModel.preview(of: opening("first", .public), keeping: nil, connect: connect)
-        #expect(BrowserLiveModel.preview(of: opening("second", .public), keeping: first, connect: connect) === first)
-        let signingIn = BrowserLiveModel.preview(of: opening("second", .owner), keeping: first, connect: connect)
-        #expect(signingIn !== first)
-        #expect(signingIn.opening.browser == .owner)
+        let first = BrowserLiveModel.preview(of: opening("first"), keeping: nil, connect: connect)
+        #expect(BrowserLiveModel.preview(of: opening("second"), keeping: first, connect: connect) === first)
     }
 }
 

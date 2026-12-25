@@ -98,8 +98,7 @@ export interface UserComputerCommands {
 
 export interface UserComputerLiveInput {
   readonly ownerId: string;
-  readonly profile: "owner" | "public";
-  readonly session?: string;
+  readonly session: string;
   readonly open?: UserComputerLiveOpening;
   readonly maxWidth: number;
   readonly maxHeight: number;
