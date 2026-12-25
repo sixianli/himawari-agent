@@ -14,8 +14,7 @@ final class ScrollHitchTallyTests: XCTestCase {
 
         let samples = tally.drain()
 
-        XCTAssertEqual(samples.count, 1)
-        XCTAssertEqual(samples.first?.screen, "chat")
+        XCTAssertEqual(samples.map(\.screen), ["chat", "chat:late:unmarked"])
         XCTAssertEqual(samples.first?.scrollMs, Int((frame * 5.4 * 1000).rounded()))
         XCTAssertEqual(samples.first?.hitchMs, Int((frame * 2 * 1000).rounded()))
         XCTAssertEqual(samples.first?.periodEnd, start.addingTimeInterval(2))
@@ -80,6 +79,7 @@ final class ScrollHitchTallyTests: XCTestCase {
         XCTAssertEqual(tally.drain(), [
             ScrollHitchSample(screen: "chat", periodStart: start.addingTimeInterval(99), periodEnd: start.addingTimeInterval(102), scrollMs: 3000, hitchMs: 1000),
             ScrollHitchSample(screen: "chat", periodStart: start.addingTimeInterval(9), periodEnd: start.addingTimeInterval(201), scrollMs: 4000, hitchMs: 0),
+            ScrollHitchSample(screen: "chat:late:unmarked", periodStart: start.addingTimeInterval(100), periodEnd: start.addingTimeInterval(102), scrollMs: 2000, hitchMs: 1000),
         ])
         XCTAssertTrue(tally.isEmpty)
         XCTAssertEqual(tally.drain(), [])
@@ -90,5 +90,26 @@ final class ScrollHitchTallyTests: XCTestCase {
 
         XCTAssertEqual(sample.hitchRatioMsPerS, 7.5)
         XCTAssertEqual(ScrollHitchSample(screen: "chat", periodStart: start, periodEnd: start, scrollMs: 0, hitchMs: 0).hitchRatioMsPerS, 0)
+    }
+
+    func testAFrameThatIsClearlyLateIsAlsoReportedWithWhatTheAppWasDoing() {
+        var tally = ScrollHitchTally()
+        tally.frame(screen: "chat", interval: frame, expected: frame, at: start)
+        tally.frame(screen: "chat", interval: 0.1, expected: frame, work: MainWorkTotals(seconds: ["older-rows": 0.08]), at: start.addingTimeInterval(1))
+
+        let samples = tally.drain()
+
+        XCTAssertEqual(samples.map(\.screen), ["chat", "chat:late:older-rows-80"])
+        XCTAssertEqual(samples.last?.scrollMs, 100)
+        XCTAssertEqual(samples.last?.hitchMs, 83)
+        XCTAssertEqual(samples.last?.periodEnd, start.addingTimeInterval(1))
+        XCTAssertEqual(tally.drain(), [])
+    }
+
+    func testASingleRefreshRateChangeIsNotReportedAsALateFrame() {
+        var tally = ScrollHitchTally()
+        tally.frame(screen: "chat", interval: frame + 0.0125, expected: frame, work: MainWorkTotals(seconds: ["row-layout": 0.002]), at: start)
+
+        XCTAssertEqual(tally.drain().map(\.screen), ["chat"])
     }
 }
