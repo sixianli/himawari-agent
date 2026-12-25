@@ -319,7 +319,7 @@ describe("[IOS-4] push channels", () => {
         updatedAt: START,
       });
     };
-    const approval = (id: string, presenceRequired: boolean, handOver = false) =>
+    const approval = (id: string, presenceRequired: boolean, display?: Record<string, unknown>) =>
       approvals.push({
         id,
         ...scope,
@@ -330,16 +330,8 @@ describe("[IOS-4] push channels", () => {
         finalRisk: "high",
         semanticSnapshotHash: `hash-${id}`,
         recentAuthenticationRequired: presenceRequired,
-        ...(handOver
-          ? {
-              display: {
-                displayTitle: "需要你来一下",
-                bodyPreview: "哔哩哔哩登录要先拖滑块验证",
-                askedBecause: { kind: "no_rule_allows" },
-                origin: null,
-                handOver: { browser: "owner" },
-              },
-            }
+        ...(display
+          ? { display: { askedBecause: { kind: "no_rule_allows" }, origin: null, ...display } }
           : {}),
       } as unknown as ApprovalRequest);
     return {
@@ -828,12 +820,35 @@ describe("[IOS-4] push channels", () => {
     ).toEqual([["approve", "present", "hash-present"]]);
   });
 
+  it("[ADR-0381] tells the owner a site needs the Mac that is away, and leaves its three answers to the app", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.approval("mac-away", false, {
+      displayTitle: "这个网站要用你的 Mac，但它现在没连着",
+      bodyPreview: "sora-air.example 不让云端浏览器进。",
+      macChrome: { state: "away", site: "sora-air.example" },
+    });
+    await context.push.tick();
+    const [alert] = context.apns.ofType("alert");
+    expect(alert?.json["aps"]).toMatchObject({
+      category: "himawari.plain",
+      alert: { title: "需要你来一下", body: "这个网站要用你的 Mac，但它现在没连着" },
+    });
+    expect((alert?.json["himawari"] as { actions: unknown[] }).actions).toEqual([]);
+  });
+
   it("[ADR-0330] puts no lock-screen buttons on a request to take over the browser, so tapping it opens the app where the browser is", async () => {
     const context = await setup();
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
     context.setClock(T0);
-    context.approval("hand-over", false, true);
+    context.approval("hand-over", false, {
+      displayTitle: "需要你来一下",
+      bodyPreview: "哔哩哔哩登录要先拖滑块验证",
+      handOver: { browser: "owner" },
+    });
     context.approval("plain", false);
     await context.push.tick();
     const alerts = context.apns.ofType("alert");
@@ -854,6 +869,47 @@ describe("[IOS-4] push channels", () => {
         .all(),
     ) as { approvalId: string }[];
     expect(stored.map(({ approvalId }) => approvalId)).toEqual(["plain", "plain"]);
+  });
+
+  it("[ADR-0398] cannot say yes to a payment from the lock screen: its notification has no buttons and only opens the card", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.approval("payment", true, {
+      displayTitle: "付给 豆の店 ¥3,480？",
+      bodyPreview: "豆の店 · mame.example",
+      purchase: { site: "mame.example", total: "¥3,480" },
+    });
+    await context.push.tick();
+    const [alert] = context.apns.ofType("alert");
+    expect((alert?.json["himawari"] as { actions: unknown[] }).actions).toEqual([]);
+    expect(
+      context.sql((database) =>
+        database.prepare("SELECT action FROM notification_action_tokens").all(),
+      ),
+    ).toEqual([]);
+  });
+
+  it("[ADR 0370] says which request an approval alert is about, so tapping it opens that one, and nothing on other alerts", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.reminder("r1");
+    context.approval("plain", false);
+    context.approval("present", true);
+    await context.push.tick();
+    await context.push.tick();
+    const named = context.apns
+      .ofType("alert")
+      .map((alert) => alert.json["himawari"] as { kind: string; approvalRequestId?: string })
+      .map(({ kind, approvalRequestId }) => [kind, approvalRequestId]);
+    expect(named.sort((left, right) => String(left[1]).localeCompare(String(right[1])))).toEqual([
+      ["approval", "plain"],
+      ["approval", "present"],
+      ["reminder", undefined],
+    ]);
   });
 
   it("[IOS-4] REVERSE: sends nothing while no iPhone can take the alert, never targets a watch or a revoked phone, and delivers once an iPhone registers", async () => {
@@ -918,7 +974,7 @@ describe("[IOS-4] push channels", () => {
     context.presence.beat(`device:${IPHONE}`, true, T0);
     context.reminder("seen");
     await context.push.tick();
-    expect(context.apns.requests).toEqual([]);
+    expect(context.apns.ofType("alert")).toEqual([]);
     expect(
       context.sql((database) =>
         database.prepare("SELECT status FROM web_push_attempts").pluck().all(),
@@ -1315,7 +1371,7 @@ describe("[IOS-4] push channels", () => {
     context.setClock(T0);
     context.reminder("r1");
     await context.push.tick();
-    expect(context.apns.requests).toEqual([]);
+    expect(context.apns.ofType("alert")).toEqual([]);
     expect(context.failures).toContain(broken);
     (context.applePush as { deliver: unknown }).deliver = deliver;
     await context.push.tick();
@@ -1343,10 +1399,68 @@ describe("[IOS-4] push channels", () => {
     expect(Object.keys(second?.json["aps"] as object)).not.toContain("badge");
   });
 
-  it("[IOS-4] does not read the count when nothing is sent", async () => {
+  it("[ADR 0370] the badge on the iPhone follows the count up and down without an alert, once for each change", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    context.device(WATCH, "watch", IPHONE);
+    await context.register(IPHONE, "alert");
+    await context.register(WATCH, "alert");
+    const badges = () =>
+      context.apns.badgeOnly().map(({ json }) => (json["aps"] as { badge: number }).badge);
+    context.setClock(T0);
+    context.awaiting.value = 2;
+    await context.push.tick();
+    await context.push.tick();
+    expect(badges()).toEqual([2]);
+    context.awaiting.value = 0;
+    await context.push.tick();
+    await context.push.tick();
+    expect(badges()).toEqual([2, 0]);
+    expect(context.apns.ofType("alert")).toEqual([]);
+    expect(context.apns.badgeOnly()[0]?.headers).toMatchObject({
+      "apns-push-type": "alert",
+      "apns-priority": "5",
+      "apns-collapse-id": "himawari-badge",
+    });
+    context.awaiting.value = undefined;
+    await context.push.tick();
+    expect(badges()).toEqual([2, 0]);
+    expect(context.failures).toEqual([]);
+  });
+
+  it("[ADR 0370] an alert that already carries the count is not followed by a second push for the badge", async () => {
     const context = await setup();
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.awaiting.value = 3;
+    context.reminder("carries-count");
+    await context.push.tick();
+    await context.push.tick();
+    expect(context.apns.ofType("alert")).toHaveLength(1);
+    expect(context.apns.badgeOnly()).toEqual([]);
+  });
+
+  it("[ADR 0370] a badge Apple could not take is sent again after a minute, not on every pass", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.apns.respond = () => ({ status: 500, reason: "InternalServerError" });
+    context.setClock(T0);
+    await context.push.tick();
+    await context.push.tick();
+    expect(context.apns.badgeOnly()).toHaveLength(1);
+    context.apns.respond = () => ({ status: 200 });
+    context.setClock(at(T0, 61));
+    await context.push.tick();
+    await context.push.tick();
+    expect(context.apns.badgeOnly()).toHaveLength(2);
+  });
+
+  it("[IOS-4] does not read the count when no iPhone takes alerts", async () => {
+    const context = await setup();
+    context.device(WATCH, "watch");
+    await context.register(WATCH, "alert");
     context.setClock(T0);
     await context.push.tick();
     expect(context.awaiting.calls).toBe(0);

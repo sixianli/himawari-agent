@@ -19,6 +19,10 @@ enum VaultAssembly {
         return VaultModel(session: session)
     }
 
+    static func payments(api: DeviceAPI, confirmKey: DeviceKeySigner) -> DoneActionsStore {
+        DoneActionsStore(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey)), only: .payments)
+    }
+
     static func host(_ origin: String) -> String {
         origin.hasPrefix("https://") ? String(origin.dropFirst("https://".count)) : origin
     }
@@ -44,6 +48,7 @@ public struct VaultRootView: View {
     @State private var model: VaultModel
     @State private var sites: BrowserSitesModel
     @State private var settings: SettingsStore
+    @State private var payments: DoneActionsStore
     @State private var path: [VaultRoute] = []
     private let close: () -> Void
 
@@ -51,18 +56,20 @@ public struct VaultRootView: View {
         _model = State(initialValue: VaultAssembly.model(api: api, confirmKey: confirmKey))
         _sites = State(initialValue: BrowserSitesModel(api: api))
         _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
+        _payments = State(initialValue: VaultAssembly.payments(api: api, confirmKey: confirmKey))
         self.close = close
     }
 
     public var body: some View {
         NavigationStack(path: $path) {
-            VaultRouteView(route: .list, model: model, sites: sites, settings: settings, nav: nav(.list), close: close)
+            VaultRouteView(route: .list, model: model, sites: sites, settings: settings, payments: payments, nav: nav(.list), close: close)
                 .navigationDestination(for: VaultRoute.self) { route in
-                    VaultRouteView(route: route, model: model, sites: sites, settings: settings, nav: nav(route), close: nil)
+                    VaultRouteView(route: route, model: model, sites: sites, settings: settings, payments: payments, nav: nav(route), close: nil)
                 }
         }
         .task { await model.load() }
         .task { await sites.load() }
+        .task { await payments.load() }
     }
 
     private func nav(_ route: VaultRoute) -> VaultNav {
@@ -78,13 +85,14 @@ struct VaultRouteView: View {
     let model: VaultModel
     let sites: BrowserSitesModel
     let settings: SettingsStore
+    let payments: DoneActionsStore
     let nav: VaultNav
     let close: (() -> Void)?
 
     var body: some View {
         switch route {
         case .list:
-            VaultListPage(model: model, sites: sites, open: { nav.push(.item($0)) }, add: { nav.push(.add) }, security: { nav.push(.security) }, close: close)
+            VaultListPage(model: model, sites: sites, open: { nav.push(.item($0)) }, add: { nav.push(.add) }, security: { nav.push(.security) }, payments: payments, close: close)
         case .add:
             VaultAddPage(manual: { nav.push(.manual) }, back: nav.pop)
         case .manual:
@@ -105,6 +113,7 @@ struct VaultListPage: View {
     let open: (String) -> Void
     let add: () -> Void
     let security: () -> Void
+    let payments: DoneActionsStore
     let close: (() -> Void)?
 
     var body: some View {
@@ -140,6 +149,7 @@ struct VaultListPage: View {
                     Text(M.vaultIntro).foregroundStyle(Color.hmMuted)
                 }
             }
+            PaymentsSection(store: payments)
             BrowserSitesSection(model: sites)
             if model.phase != .loading && model.phase != .failed {
                 SettingsGroup(label: nil) {
@@ -152,6 +162,7 @@ struct VaultListPage: View {
         .refreshable {
             await model.load()
             await sites.load()
+            await payments.load()
         }
     }
 
@@ -195,6 +206,7 @@ struct VaultAddPage: View {
                     SettingsRow(icon: .pencil, title: M.vaultManual, detail: M.vaultManualSubtitle, chevron: true)
                 }
             }
+            VaultNote(M.vaultWebsitesOnly)
             VaultNote(M.vaultAddLater)
             VaultNote(M.vaultEncryptedHere)
         }
@@ -339,7 +351,6 @@ struct VaultFormPage: View {
     let model: VaultModel
     let done: () -> Void
     let back: () -> Void
-    @State private var kind: VaultItemKind = .login
     @State private var name: String
     @State private var site: String
     @State private var username: String
@@ -367,13 +378,6 @@ struct VaultFormPage: View {
     var body: some View {
         SettingsPage(title: M.vaultManual) {
             if let note { VaultNote(note) }
-            Picker("", selection: $kind) {
-                Text(M.vaultKindLogin).tag(VaultItemKind.login)
-                Text(M.vaultKindKey).tag(VaultItemKind.apiKey)
-            }
-            .outsideRowCard()
-            .pickerStyle(.segmented)
-            .labelsHidden()
             SettingsGroup(label: nil) {
                 VaultFieldRow(label: M.vaultName) { TextField("", text: $name) }
                 VaultFieldRow(label: M.vaultSite, note: siteNote, noteIsWarning: origin == nil && !site.isEmpty) {
@@ -382,18 +386,14 @@ struct VaultFormPage: View {
                         .keyboardType(.URL)
                         #endif
                 }
-                if kind == .login {
-                    VaultFieldRow(label: M.vaultUsername) {
-                        TextField("", text: $username)
-                            #if os(iOS)
-                            .textContentType(.username)
-                            #endif
-                    }
-                    VaultSecretField(label: M.vaultPassword, value: $secret)
-                    VaultSecretField(label: M.vaultTOTP, value: $totp, scannable: true)
-                } else {
-                    VaultSecretField(label: M.vaultKey, value: $secret)
+                VaultFieldRow(label: M.vaultUsername) {
+                    TextField("", text: $username)
+                        #if os(iOS)
+                        .textContentType(.username)
+                        #endif
                 }
+                VaultSecretField(label: M.vaultPassword, value: $secret)
+                VaultSecretField(label: M.vaultTOTP, value: $totp, scannable: true)
             }
             if !totpValid { VaultNote(M.vaultTOTPInvalid, tone: .danger) }
             if let failure { VaultNote(failure, tone: .danger) }
@@ -413,15 +413,10 @@ struct VaultFormPage: View {
 
     private func save() {
         guard let origin else { return }
-        var values: [String: String] = [:]
-        if kind == .login {
-            values["password"] = secret
-            if !username.isEmpty { values["username"] = username }
-            if !totp.isEmpty, let stored = VaultTOTP.normalized(totp) { values["totp"] = stored }
-        } else {
-            values["api_key"] = secret
-        }
-        let item = VaultItemValues(name: name, kind: kind, origins: [origin], values: values, backgroundAllowed: false)
+        var values = ["password": secret]
+        if !username.isEmpty { values["username"] = username }
+        if !totp.isEmpty, let stored = VaultTOTP.normalized(totp) { values["totp"] = stored }
+        let item = VaultItemValues(name: name, kind: .login, origins: [origin], values: values, backgroundAllowed: false)
         busy = true
         failure = nil
         Task {
@@ -693,21 +688,15 @@ public struct VaultApprovalView: View {
     @ViewBuilder
     private func approval(_ request: VaultPendingRequest) -> some View {
         let items = request.itemIds.compactMap(model.item)
+        let made = items.isEmpty ? request.newLogin : nil
         VStack(alignment: .leading, spacing: VL.formGap) {
             ForEach(items, id: \.id) { item in
-                HStack(spacing: VL.buttonGap) {
-                    RowIcon(item.kind == .apiKey ? .key : .lock)
-                        .frame(width: VL.tile, height: VL.tile)
-                        .background(Color.hmFill, in: RoundedRectangle(cornerRadius: VL.tileRadius))
-                    VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                        Text(item.name).hmType(VL.itemTitle).foregroundStyle(Color.hmText)
-                        Text(M.vaultOnlyFor(request.origin)).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
-                    }
-                }
+                requested(item.name, icon: item.kind == .apiKey ? .key : .lock, on: request.origin)
             }
+            if let made { requested(made.name, icon: .lock, on: request.origin) }
             HStack(spacing: SL.rowTextGap) {
                 Icon(.check, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmText)
-                Text(M.vaultMatches).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
+                Text(made.map { M.vaultMakesNew($0.username) } ?? M.vaultMatches).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
             }
             Divider()
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
@@ -717,23 +706,32 @@ public struct VaultApprovalView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         VaultNote(M.vaultApproveFooter)
-        HStack(spacing: VL.buttonGap) {
-            Button { deny(request) } label: { Text(M.vaultDeny) }
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .buttonSizing(.flexible)
-            Button { approve(items.map(\.name)) } label: {
+        ButtonPair {
+            Button { approve(made.map { [$0.name] } ?? items.map(\.name)) } label: {
                 HStack(spacing: VL.buttonGap) {
                     RowIcon(.faceId)
                     Text(M.vaultApprove)
                 }
             }
             .prominentButton()
-            .controlSize(.large)
-            .buttonSizing(.flexible)
+        } other: {
+            Button { deny(request) } label: { Text(M.vaultDeny) }
+                .buttonStyle(.glass)
         }
         .disabled(busy)
         .outsideRowCard()
+    }
+
+    private func requested(_ name: String, icon: IconName, on origin: String) -> some View {
+        HStack(spacing: VL.buttonGap) {
+            RowIcon(icon)
+                .frame(width: VL.tile, height: VL.tile)
+                .background(Color.hmFill, in: RoundedRectangle(cornerRadius: VL.tileRadius))
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                Text(name).hmType(VL.itemTitle).foregroundStyle(Color.hmText)
+                Text(M.vaultOnlyFor(origin)).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
+            }
+        }
     }
 
     private func approve(_ names: [String]) {

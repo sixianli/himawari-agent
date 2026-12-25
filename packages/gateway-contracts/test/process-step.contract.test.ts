@@ -101,3 +101,27 @@ describe("[ICON-8] opening a page on the owner's own Mac says where, without the
     expect(processStepOnOwnerMac("web_fetch", "zh-CN", { url: "https://a.jp" })).toBe(undefined);
   });
 });
+
+describe("[ADR-0413] every step says what the sunflower holds and does", () => {
+  it.each([
+    ["web_search", {}, "globe.find"],
+    ["mail_read", {}, "letter.read"],
+    ["browser", { action: "open" }, "window.read"],
+    ["browser", { action: "fill" }, "window.edit"],
+    ["skill_write", { action: "restore" }, "bulb.rewind"],
+    ["authorized_mail_send", {}, "key.run"],
+    ["recall", {}, "diary.find"],
+  ])("%s %j is %s", (tool, input, motion) => {
+    expect(processStep(tool, "zh-CN", input)?.motion).toBe(motion);
+  });
+
+  it("[reverse] an action the tool does not have, still being written or made up, keeps the tool's own motion", () => {
+    expect(processStep("browser", "zh-CN", { action: "fi" })?.motion).toBe("window.read");
+    expect(processStep("browser", "zh-CN", { action: "constructor" })?.motion).toBe("window.read");
+  });
+
+  it("[reverse] words and icons the model chose never change it", () => {
+    const said = { query: "发邮件", activity: "发邮件", activityIcon: "mail" };
+    expect(processStep("web_search", "zh-CN", said)?.motion).toBe("globe.find");
+  });
+});

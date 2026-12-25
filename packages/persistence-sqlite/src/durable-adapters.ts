@@ -1058,11 +1058,15 @@ export class SqliteDurableAdapters {
     return Object.freeze<ExternalMemoryProposalStorePort>({
       submit: (input) => this.context.write("externalMemoryProposal.submit", input),
       read: (input) => this.context.read("externalMemoryProposal.read", input),
+      readMany: (input) => this.context.read("externalMemoryProposal.readMany", input),
+      listWaiting: (input) => this.context.read("externalMemoryProposal.listWaiting", input),
       listPending: (input) => this.context.read("externalMemoryProposal.listPending", input),
       decide: (input) => this.context.write("externalMemoryProposal.decide", input),
       listBatch: (input) => this.context.read("externalMemoryProposal.listBatch", input),
       listBatches: (input) => this.context.read("externalMemoryProposal.listBatches", input),
-      reopenBatch: (input) => this.context.write("externalMemoryProposal.reopenBatch", input),
+      countSaved: (input) => this.context.read("externalMemoryProposal.countSaved", input),
+      listSaved: (input) => this.context.read("externalMemoryProposal.listSaved", input),
+      undoBatch: (input) => this.context.write("externalMemoryProposal.undoBatch", input),
       dropDiscardedText: (input) =>
         this.context.write("externalMemoryProposal.dropDiscardedText", input),
     });
@@ -1076,7 +1080,6 @@ export class SqliteDurableAdapters {
       replacedMemory: (input) => this.context.read("mcpMemorySync.replacedMemory", input),
       overview: (input) => this.context.read("mcpMemorySync.overview", input),
       decideProject: (input) => this.context.write("mcpMemorySync.decideProject", input),
-      decideNote: (input) => this.context.write("mcpMemorySync.decideNote", input),
       resolveAttention: (input) => this.context.write("mcpMemorySync.resolveAttention", input),
     });
   }
@@ -1308,6 +1311,7 @@ export class SqliteDurableAdapters {
       readAddress: (input) => this.context.read("ownMailbox.readAddress", input),
       listAddresses: (input) => this.context.read("ownMailbox.listAddresses", input),
       setAddressClosed: (input) => this.context.write("ownMailbox.setAddressClosed", input),
+      startRegistration: (input) => this.context.write("ownMailbox.startRegistration", input),
       pausedAt: (input) => this.context.read("ownMailbox.pausedAt", input),
       setPaused: (input) => this.context.write("ownMailbox.setPaused", input),
       onBehalfOf: (input) => this.context.read("ownMailbox.onBehalfOf", input),
@@ -1321,6 +1325,7 @@ export class SqliteDurableAdapters {
       markTold: (input) => this.context.write("ownMailbox.markTold", input),
       markRead: (input) => this.context.write("ownMailbox.markRead", input),
       listRead: (input) => this.context.read("ownMailbox.listRead", input),
+      listReadInRuns: (input) => this.context.read("ownMailbox.listReadInRuns", input),
     });
   }
 
@@ -1353,6 +1358,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<OwedStorePort>({
       syncAbilities: (input) => this.context.write("owed.syncAbilities", input),
       record: (input) => this.context.write("owed.record", input),
+      keep: (input) => this.context.write("owed.keep", input),
       change: (input) => this.context.write("owed.change", input),
       undo: (input) => this.context.write("owed.undo", input),
       readChange: (input) => this.context.read("owed.readChange", input),
@@ -1539,6 +1545,7 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("actionLedger.record", input),
       start: (input) => this.context.write("actionLedger.start", input),
       settle: (input) => this.context.write("actionLedger.settle", input),
+      confirm: (input) => this.context.write("actionLedger.confirm", input),
       withdraw: (input) => this.context.write("actionLedger.withdraw", input),
       get: (input) => this.context.read("actionLedger.get", input),
       latestUndo: (input) => this.context.read("actionLedger.latestUndo", input),

@@ -128,6 +128,7 @@ import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { actionThingReaders } from "./action-things.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
+import { BrowserWarmth } from "./browser-warmth.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { ContextExternalContent } from "./context-external-content.js";
@@ -205,6 +206,7 @@ import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { ProductionInboxUnhandledBoard } from "./production-inbox-unhandled-board.js";
 import { ProjectLineFiles } from "./production-line-files.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
+import { MacChromeCards, macChromeWaits } from "./production-mac-chrome-cards.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
 import {
   expandConfigurationWithMagpieModels,
@@ -282,6 +284,7 @@ import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
   productionOutboundContentGate,
   productionOwnerIntentGate,
+  productionPurchaseCheck,
   productionSubmissionCheck,
 } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
@@ -305,6 +308,7 @@ import { ProjectRepository } from "./production-project-repository.js";
 import { ProductionProjectWork } from "./production-project-work.js";
 import { ProductionProjects } from "./production-projects.js";
 import { ProductionProposals } from "./production-proposals.js";
+import { purchaseRecords } from "./production-purchases.js";
 import {
   createProductionRealEval,
   createRealEvalModel,
@@ -995,7 +999,7 @@ export async function startTenantRuntime(
   let deviceActions: ReturnType<typeof createProductionDeviceActions> | undefined;
   let deviceLateReads: ProductionDeviceLateReads | undefined;
   let vault: VaultService | undefined;
-  let warmBrowser: (() => Promise<void>) | undefined;
+  let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
@@ -2497,6 +2501,14 @@ export async function startTenantRuntime(
           }),
       });
       owedThings = owed;
+      const macWaits = macChromeWaits(owed);
+      const macChromeCards = new MacChromeCards({
+        store: {
+          getApproval: (id) => requireValue(repository).authorizationStore().getApproval(id),
+        },
+        waits: macWaits,
+      });
+      owed.attachResume((back) => macChromeCards.back(back));
       reviews = new ProductionReviews({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2797,6 +2809,7 @@ export async function startTenantRuntime(
             .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
         ).locale;
       const submissionCheck = productionSubmissionCheck(judge);
+      const purchaseCheck = productionPurchaseCheck(judge);
       const replaceBrowserCard = (replaced: ReplacedCard) =>
         replaceWaitingCard(
           {
@@ -2815,6 +2828,13 @@ export async function startTenantRuntime(
       const browser = createConfiguredBrowserTools(configuration, {
         replaceWaitingCard: replaceBrowserCard,
         ...(submissionCheck ? { submissionCheck } : {}),
+        ...(purchaseCheck ? { purchaseCheck } : {}),
+        purchases: purchaseRecords({
+          configuration,
+          state: requireValue(repository),
+          authority: () => invocationAuthority().lease,
+          clock,
+        }),
         runFinished: async (runId) => {
           const stored = await requireValue(repository)
             .runLifecycle(configuration.ownerId, configuration.agentId, authority)
@@ -2828,7 +2848,9 @@ export async function startTenantRuntime(
           clock,
         }),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
+        ownMailbox: () => ownMailbox,
         ...(macChrome ? { macChrome } : {}),
+        macWaits,
         leftHandOvers: leftHandOvers({
           ownerId: configuration.ownerId,
           agentId: configuration.agentId,
@@ -2847,6 +2869,16 @@ export async function startTenantRuntime(
         readLocale,
       });
       await browser?.restore().catch(() => undefined);
+      if (browser)
+        browserWarmth = new BrowserWarmth({
+          warm: () => browser.warm(),
+          onFailure: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "browser.warm_failed",
+              code: error instanceof BrowserToolError ? error.code : "BROWSER_UNAVAILABLE",
+            }),
+        });
       const computers = configuration.runPolicy?.userComputers;
       let online: ProductionOnlineWork | undefined;
       if (computers)
@@ -2857,9 +2889,9 @@ export async function startTenantRuntime(
             productionEgressReview(judge),
           ),
           egressReviewing.signal,
-          ...(projectGithub ? [githubAccessOf(projectGithub)] : []),
+          projectGithub ? githubAccessOf(projectGithub) : undefined,
+          () => browserWarmth?.computersConnected(),
         );
-      if (browser) warmBrowser = () => browser.warm();
       const workspaceFiles =
         computer?.placeFile && fileReadServices.fileChanges
           ? new ProductionBrowserFiles({
@@ -3784,6 +3816,13 @@ export async function startTenantRuntime(
         protector: recallProtector,
         clock: { now: () => clock.now() },
         timeZone: ownerTimeZone,
+        proposals: externalProposals,
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "mcp-sync.save_failed",
+            code: stableErrorCode(error),
+          }),
       });
       {
         const mcpScope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
@@ -4057,7 +4096,7 @@ export async function startTenantRuntime(
               .listApprovals(configuration.ownerId, configuration.agentId, {
                 status: "pending",
               }),
-          awaitingCount: async () => http?.home.awaitingCount(),
+          awaitingCount: async () => http?.waiting.count(),
           ...(proactive && proactiveStore && proactiveSeal
             ? {
                 proactive: createProactivePushSource({
@@ -4461,6 +4500,14 @@ export async function startTenantRuntime(
             event: "compaction.summary_request",
             runId: request.runId,
             sharedHead: summary.sharedHead,
+          }),
+        onModelStreamResent: (request, failure) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "model.stream_resent",
+            runId: request.runId,
+            code: failure.code,
+            message: failure.message,
           }),
         onModelStreamFailed: (request, failure) =>
           writeServiceDiagnostic(errorOutput, {
@@ -4990,7 +5037,7 @@ export async function startTenantRuntime(
           : {}),
         ...(vault ? { vault } : {}),
         ...(browser ? { browserTools: browser } : {}),
-        ...(browser && macChrome ? { macChrome } : {}),
+        ...(browser && macChrome ? { macChrome, macChromeCards } : {}),
         ...(projects && projectParts
           ? {
               ...(projectGithub ? { projectGithub } : {}),
@@ -5361,13 +5408,7 @@ export async function startTenantRuntime(
         modelComposition?.descriptors.embedding.dimensions ??
         embedding.dimensions,
     });
-    void warmBrowser?.().catch((error: unknown) =>
-      writeServiceDiagnostic(errorOutput, {
-        component: "agent-service",
-        event: "browser.warm_failed",
-        code: error instanceof BrowserToolError ? error.code : "BROWSER_UNAVAILABLE",
-      }),
-    );
+    browserWarmth?.serviceStarted();
     let stopping: Promise<void> | undefined;
     return Object.freeze({
       tenantId: input.tenantId,

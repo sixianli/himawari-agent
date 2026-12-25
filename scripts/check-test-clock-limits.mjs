@@ -16,6 +16,17 @@ const MEASURED_IN_PLACE = new RegExp(
 );
 const MEASURED_BEFORE = new RegExp(String.raw`\bconst (\w+)(?:: \w+)? =\s*${CLOCK}\s*-`, "g");
 
+const WAITED_EXACTLY = new RegExp(
+  String.raw`expect(?:\.soft)?\(\s*${CLOCK}\s*-[^;]*?\)\s*\.\s*toBeGreaterThan(?:OrEqual)?\([^;]*?[A-Za-z][^;]*?\);`,
+  "g",
+);
+
+export function exactWaits(text) {
+  return [...text.matchAll(WAITED_EXACTLY)].map(
+    (match) => text.slice(0, match.index).split("\n").length,
+  );
+}
+
 const REAL_MACHINE = "test/integration/";
 const FAST_ENOUGH =
   /expect(?:\.soft)?\(\s*(?:perSecond|\w+PerSecond)\s*\)\s*\.\s*toBeGreaterThan(?:OrEqual)?\(/g;
@@ -84,6 +95,8 @@ export function check(files, readSource, allowlist) {
   const problems = sources.flatMap(([file, text]) =>
     turnCountWaits(text).map((line) => `TEST_TURN_COUNT_WAIT ${file}:${line}`),
   );
+  for (const [file, text] of sources)
+    problems.push(...exactWaits(text).map((line) => `TEST_EXACT_WAIT ${file}:${line}`));
   for (const [file, count] of found) {
     const allowed = allowlist[file] ?? 0;
     if (count > allowed)
@@ -116,6 +129,10 @@ function main() {
     if (problems.some((problem) => problem.startsWith("TEST_TURN_COUNT_WAIT")))
       process.stderr.write(
         "TEST_TURN_COUNT_WAIT_HELP 测试不许用“转够多少圈”来等真实的读写：假时钟一圈只要几十微秒，机器一忙，圈数用完时程序的文件还没写好，就误红。改成按真实时间等，写法见 apps/agent-service/test/service-orchestration.unit.test.ts 的 advanceUntil\n",
+      );
+    if (problems.some((problem) => problem.startsWith("TEST_EXACT_WAIT")))
+      process.stderr.write(
+        "TEST_EXACT_WAIT_HELP 测试不许用时钟断言“等了至少这么久”，又拿定时器自己的时长当下限：定时器和时钟各自取整，差不到 1 毫秒就误红（500 不大于 500）。改成核对先后，写法见 apps/execution-worker/test/service-main.unit.test.ts 的 gaveUpWhileStandingBy\n",
       );
     if (problems.some((problem) => problem.startsWith("TEST_CLOCK_LIMIT")))
       process.stderr.write(

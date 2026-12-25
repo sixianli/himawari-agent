@@ -62,6 +62,7 @@ export interface PendingApproval {
   readonly display?: {
     readonly displayTitle: string | null;
     readonly bodyPreview: string | null;
+    readonly purchase?: Record<string, unknown> | null;
     readonly handOver: { readonly browser: string; readonly spot?: string | null } | null;
   } | null;
   readonly intent: {
@@ -424,6 +425,7 @@ export class ProductPathDevice {
         semanticSnapshotHash: approval.semanticSnapshotHash,
         editedPayloadRef: null,
         recentAuthenticationRef: "device",
+        ...(approval.display?.purchase ? { purchase: approval.display.purchase } : {}),
       },
       approval.finalRisk,
     );
