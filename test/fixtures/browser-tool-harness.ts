@@ -5,11 +5,8 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
-  ApprovalService,
   fixedTimeZone,
-  type GovernedActionIntent,
   type GovernedApprovalRequest,
-  GrantService,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
@@ -59,6 +56,7 @@ import {
   CallAllowlist,
   normalizeAllowedDomains,
 } from "../../packages/runtime-sandbox/src/user-computer/egress.ts";
+import { answerApproval } from "../support/answer-approval.ts";
 import { PREINSTALLED_CHROMIUM } from "./chromium-launch.ts";
 import { repositoryRoot } from "./product-path-harness.ts";
 import {
@@ -551,50 +549,20 @@ export async function pendingCount(): Promise<number> {
   return (await pendingAll()).length;
 }
 
-export async function respond(
+export function respond(
   approval: GovernedApprovalRequest,
   decision: "approved" | "denied",
   recentAuthenticationRef: string | null = null,
   purchase = approval.display?.purchase ?? null,
 ) {
-  const store = resource.repository.authorizationStore();
-  const clock = { now: () => new Date().toISOString() };
-  const ids = { next: (scope: string) => `${scope}:respond:${++sequence}` };
-  const intent = approval.intentSnapshot as GovernedActionIntent;
-  const grant =
-    decision === "approved"
-      ? new GrantService({ store, clock, ids }).create({
-          kind: "one_time",
-          intent,
-          approvalRequestId: approval.id,
-          expiresAt: intent.expiresAt,
-          maxUses: 1,
-          maxTotalCostMicros: 0,
-          scope: {
-            capabilityRef: intent.capabilityRef,
-            capabilityVersion: intent.capabilityVersion,
-            operations: [intent.operation],
-            exactResourceRef: intent.resourceRef,
-            resourceIdentities: [...intent.resourceRefs],
-            resourcePrefixes: [],
-            maxDataClassification: intent.dataClassification,
-            sideEffects: [intent.sideEffect],
-            maxCostMicrosPerUse: 0,
-            maxFrequency: intent.frequency,
-            disclosure: intent.disclosure,
-            recipients: [...intent.recipients],
-            credentialOrAccessChange: false,
-          },
-        })
-      : undefined;
-  await new ApprovalService({ store, clock }).respond({
-    approvalRequestId: approval.id,
-    expectedRevision: approval.revision,
-    semanticSnapshotHash: approval.semanticSnapshotHash,
-    response: grant
-      ? { decision, grant, recentAuthenticationRef, purchase }
-      : { decision: "denied" },
-  } as never);
+  return answerApproval(
+    resource.repository.authorizationStore(),
+    approval,
+    decision,
+    (scope) => `${scope}:respond:${++sequence}`,
+    recentAuthenticationRef,
+    purchase,
+  );
 }
 
 export async function approveThenUse(

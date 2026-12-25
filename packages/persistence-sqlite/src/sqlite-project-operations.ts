@@ -1,5 +1,6 @@
 import type {
   EndedProjectRun,
+  LeftOnlineComputer,
   ProjectLineRecord,
   ProjectOrderRecord,
   ProjectRecord,
@@ -11,10 +12,10 @@ import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 type Input<Method extends keyof ProjectStorePort> = Parameters<ProjectStorePort[Method]>[0];
-type Scope = Input<"listEndedRuns">;
+type Scope = Input<"list">;
 
 const lineColumns = `line.thread_id AS threadId, line.project_id AS projectId,
-  project.name AS projectName, line.requirements_ref AS requirementsRef,
+  project.name AS projectName, project.kind, line.computer, line.requirements_ref AS requirementsRef,
   line.checks_thread_id AS checksThreadId, line.reminders,
   line.repairs_main AS repairsMain, line.after_thread_id AS afterThreadId,
   line.created_at AS createdAt`;
@@ -75,6 +76,14 @@ export class SqliteProjectOperations {
         return this.addVersion(payload as Input<"addVersion">);
       case "project.openLine":
         return this.openLine(payload as Input<"openLine">);
+      case "project.openOnline":
+        return this.openOnline(payload as Input<"openOnline">);
+      case "project.setComputer":
+        return this.setComputer(payload as Input<"setComputer">);
+      case "project.listLeftOnline":
+        return this.listLeftOnline(payload as Scope);
+      case "project.closeOnline":
+        return this.closeOnline(payload as Input<"closeOnline">);
       case "project.readLine":
         return this.readLine(payload as Input<"readLine">);
       case "project.readBudget":
@@ -82,7 +91,7 @@ export class SqliteProjectOperations {
       case "project.resumeLine":
         return this.resumeLine(payload as Input<"resumeLine">);
       case "project.listEndedRuns":
-        return this.listEndedRuns(payload as Scope);
+        return this.listEndedRuns(payload as Input<"listEndedRuns">);
       case "project.markReported":
         return this.markReported(payload as Input<"markReported">);
       default:
@@ -146,7 +155,7 @@ export class SqliteProjectOperations {
     const row = this.database
       .prepare(
         `SELECT id, name, created_at AS createdAt FROM projects
-         WHERE owner_id = ? AND agent_id = ? AND ${column} = ?`,
+         WHERE owner_id = ? AND agent_id = ? AND kind = 'project' AND ${column} = ?`,
       )
       .get(input.ownerId, input.agentId, value) as
       | Pick<ProjectRecord, "id" | "name" | "createdAt">
@@ -179,7 +188,8 @@ export class SqliteProjectOperations {
   private list(input: Scope): readonly ProjectRecord[] {
     const ids = this.database
       .prepare(
-        "SELECT id FROM projects WHERE owner_id = ? AND agent_id = ? ORDER BY created_at DESC, id",
+        `SELECT id FROM projects WHERE owner_id = ? AND agent_id = ? AND kind = 'project'
+         ORDER BY created_at DESC, id`,
       )
       .pluck()
       .all(input.ownerId, input.agentId) as string[];
@@ -226,6 +236,72 @@ export class SqliteProjectOperations {
         return this.fail("PORT_CONFLICT", "PROJECT_LINE_REUSED");
       return line;
     })();
+  }
+
+  private openOnline(input: Input<"openOnline">): ProjectLineRecord {
+    const projectId = `online:${input.threadId}`;
+    if (!text(input.threadId, 128) || !text(projectId, 128) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Online computer is invalid");
+    return this.database.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO projects (id, owner_id, agent_id, name, kind, created_at)
+           VALUES (?, ?, ?, ?, 'online', ?) ON CONFLICT (id) DO NOTHING`,
+        )
+        .run(projectId, input.ownerId, input.agentId, projectId, input.now);
+      return this.openLine({
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        threadId: input.threadId,
+        projectId,
+        requirementsRef: input.jobRef,
+        checksThreadId: null,
+        now: input.now,
+      });
+    })();
+  }
+
+  private setComputer(input: Input<"setComputer">): void {
+    if (!text(input.computer, 256)) this.fail("PORT_INVALID_OPERATION", "Project line is invalid");
+    this.database
+      .prepare(
+        `UPDATE project_lines SET computer = ?
+         WHERE owner_id = ? AND agent_id = ? AND thread_id = ?`,
+      )
+      .run(input.computer, input.ownerId, input.agentId, input.threadId);
+  }
+
+  private listLeftOnline(input: Scope): readonly LeftOnlineComputer[] {
+    return this.database
+      .prepare(
+        `SELECT project.id AS projectId, line.thread_id AS threadId,
+           line.requirements_ref AS jobRef
+         FROM projects project
+         JOIN project_lines line ON line.project_id = project.id
+         LEFT JOIN subthreads thread ON thread.thread_id = line.thread_id
+         WHERE project.owner_id = ? AND project.agent_id = ? AND project.kind = 'online'
+           AND project.closed_at IS NULL
+           AND coalesce(thread.status, 'open') <> 'open'
+           AND NOT EXISTS (
+             SELECT 1 FROM runs r
+             WHERE r.owner_id = line.owner_id AND r.agent_id = line.agent_id
+               AND r.thread_id = line.thread_id
+               AND r.status NOT IN ('completed', 'failed', 'cancelled')
+           )
+         ORDER BY project.created_at, project.id LIMIT ?`,
+      )
+      .all(input.ownerId, input.agentId, ENDED_RUNS_LIMIT) as LeftOnlineComputer[];
+  }
+
+  private closeOnline(input: Input<"closeOnline">): void {
+    if (!text(input.projectId, 200) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Online computer is invalid");
+    this.database
+      .prepare(
+        `UPDATE projects SET closed_at = ?
+         WHERE owner_id = ? AND agent_id = ? AND id = ? AND kind = 'online' AND closed_at IS NULL`,
+      )
+      .run(input.now, input.ownerId, input.agentId, input.projectId);
   }
 
   private setRequirements(input: Input<"setRequirements">): void {
@@ -385,10 +461,11 @@ export class SqliteProjectOperations {
       .run(input.now, input.ownerId, input.agentId, input.threadId);
   }
 
-  private listEndedRuns(input: Scope): readonly EndedProjectRun[] {
+  private listEndedRuns(input: Input<"listEndedRuns">): readonly EndedProjectRun[] {
     const lines = this.database
       .prepare(
         `SELECT line.thread_id AS threadId, r.id AS runId, r.status FROM project_lines line
+         JOIN projects project ON project.id = line.project_id AND project.kind = ?
          JOIN runs r ON r.id = (
            SELECT latest.id FROM runs latest
            WHERE latest.owner_id = line.owner_id AND latest.agent_id = line.agent_id
@@ -400,7 +477,7 @@ export class SqliteProjectOperations {
            AND line.reported_run_id IS NOT r.id
          ORDER BY r.updated_at, r.id LIMIT ?`,
       )
-      .all(input.ownerId, input.agentId, ENDED_RUNS_LIMIT) as Omit<
+      .all(input.kind, input.ownerId, input.agentId, ENDED_RUNS_LIMIT) as Omit<
       EndedProjectRun,
       "failuresInARow"
     >[];

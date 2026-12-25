@@ -1900,6 +1900,29 @@ describe("subthreads opened by the main conversation", () => {
     expect(quiet[0]?.text).not.toContain("A 诊所评价最好");
   });
 
+  it("[ADR-0376] a computer line opened from work Himawari thought of itself counts as its own too, and as the owner's when the main conversation opens it", async () => {
+    const f = await fixture();
+    const parent = await prepareFlight(f);
+    const working = await f.started(parent);
+    const line = (openKey: string, title: string, parentThreadId: string) =>
+      f.subthreads.projectDesk.open({
+        openKey,
+        parentThreadId,
+        layers: 3,
+        matter: "航班改时间",
+        title,
+        text: "查末班车时间",
+        runId: working.runId,
+      });
+    const below = await line("line-below", "上网查末班车", parent);
+    await line("line-owner", "上网比价", await f.mainThread.ensure());
+    expect(startedBy(f)).toMatchObject({ 上网查末班车: "self", 上网比价: "owner" });
+    expect(await f.subthreads.originOfWork(below.threadId)).toEqual({
+      startedBy: "self",
+      basis: FLIGHT_BASIS,
+    });
+  });
+
   it("[ADR-0379] counts its own work as the owner's from the moment the owner asks about it, everything below it included, and then always answers", async () => {
     const f = await fixture();
     const subthread = await prepareFlight(f);

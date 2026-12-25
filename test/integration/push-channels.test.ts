@@ -1686,6 +1686,7 @@ describe("[IOS-4] push channels", () => {
       openedByRunId: "run-1",
       forMessageId: null,
       openedByStepId: null,
+      onlineComputer: false,
       layer: 2,
       waitingApproval: false,
       doing: null,
