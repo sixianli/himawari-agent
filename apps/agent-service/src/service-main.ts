@@ -37,13 +37,13 @@ import {
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
   RUN_LOG_RETENTION_DAYS,
-  RuleReviewService,
   RunAccountReader,
   RunLogRetentionService,
   type RuntimeRequest,
   type RuntimeToolInvocation,
   reviewCapacity,
   reviewMemoryVisible,
+  standingRequestConfirmer,
   ThreadCommandService,
   unreadablePushRule,
   VaultService,
@@ -225,7 +225,6 @@ import {
 } from "./production-mcp-client-metadata.js";
 import { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
-import { ProductionMcpRuleWriter } from "./production-mcp-rule-writer.js";
 import { ProductionMcpSync } from "./production-mcp-sync.js";
 import { DEFAULT_MEMORY_BACKGROUND_SETTINGS } from "./production-memory-background.js";
 import { MEMORY_BACKGROUND_DEPENDENCY } from "./production-memory-background-status.js";
@@ -242,7 +241,7 @@ import {
   outsideRunQueryPrefetch,
   type ProductionMemoryComposition,
 } from "./production-memory-composition.js";
-import { expandMemoryReviews, findSourceMessageIds } from "./production-memory-control.js";
+import { findSourceMessageIds } from "./production-memory-control.js";
 import { DEFAULT_DREAM_SETTINGS } from "./production-memory-dream.js";
 import {
   importDuplicateFailureCode,
@@ -285,7 +284,6 @@ import {
   productionPurchaseCheck,
   productionSubmissionCheck,
 } from "./production-owner-intent.js";
-import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { ProductionPerceptionExtraction } from "./production-perception-extraction.js";
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
@@ -297,7 +295,6 @@ import {
   ProductionProactive,
   proactiveCostEstimator,
   proactiveRedirectUri,
-  RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
 import { githubAccessOf, productionProjectGithub } from "./production-project-github.js";
 import { serveProjectModelRelay } from "./production-project-model-relay.js";
@@ -307,6 +304,7 @@ import { ProductionProjectWork } from "./production-project-work.js";
 import { ProductionProjects } from "./production-projects.js";
 import { ProductionProposals } from "./production-proposals.js";
 import { purchaseRecords } from "./production-purchases.js";
+import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   createProductionRealEval,
   createRealEvalModel,
@@ -349,6 +347,7 @@ import { ProductionThreadTasks } from "./production-thread-tasks.js";
 import { parseThreadTitle } from "./production-thread-titles.js";
 import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
+import { ProductionToolRecovery } from "./production-tool-recovery.js";
 import { ProductionTrials } from "./production-trials.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionUntoldResults } from "./production-untold-results.js";
@@ -1021,6 +1020,7 @@ export async function startTenantRuntime(
   let reminderInbox: ProductionReminderInbox | undefined;
   let reviews: ProductionReviews | undefined;
   let owedThings: ProductionOwed | undefined;
+  let toolRecovery: ProductionToolRecovery | undefined;
   let trials: ProductionTrials | undefined;
   let skillTrials: SkillTrialServices | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
@@ -1093,6 +1093,11 @@ export async function startTenantRuntime(
   lifecycle.register({
     name: "owed-things",
     stopAccepting: () => owedThings?.stop(),
+    close: () => undefined,
+  });
+  lifecycle.register({
+    name: "tool-recovery",
+    stopAccepting: () => toolRecovery?.stop(),
     close: () => undefined,
   });
   lifecycle.register({
@@ -2081,6 +2086,7 @@ export async function startTenantRuntime(
         maximumWritesPerRun:
           memoryWriteSettings?.maximumWritesPerRun ?? DEFAULT_MEMORY_WRITES_PER_RUN,
       };
+      const standingRequest = standingRequestConfirmer(judge);
       const memoryWriter = new ProductionMemoryWriter({
         configuration,
         memory: durableMemory,
@@ -2092,11 +2098,13 @@ export async function startTenantRuntime(
         clock: { now: () => clock.now() },
         limits: memoryWriteLimits,
         ledger: repository.decisionLedger(),
+        ...(standingRequest ? { standingRequest } : {}),
       });
       const memoryWrite = {
         limits: memoryWriteLimits,
         tools: new ProductionMemoryWriteTools({
           writer: memoryWriter,
+          ownerChose: (invocation, tool) => messageOptions.ownerChose(invocation, tool),
           onAudit: (record) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -2132,23 +2140,11 @@ export async function startTenantRuntime(
         diagnostic: (event) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
       });
-      const ownerRuleWriter = new ProductionOwnerRuleWriter({
+      const quietHours = new ProductionQuietHours({
         configuration,
         rules: repository.ownerRules(),
-        reviews: repository.ruleReviews(),
-        memory: durableMemory,
-        memories: repository.productMemoryState(),
-        book: repository.memoryBook(),
-        threads: repository.threadRepository(),
-        payloads,
-        protector: recallProtector,
         clock: { now: () => clock.now() },
-        replay: (rule) =>
-          proactive ? proactive.replayRule(rule) : Promise.reject(new Error("no mail check")),
       });
-      const ownerRuleTools = new ProductionOwnerRuleTools(ownerRuleWriter, (invocation) =>
-        messageOptions.ownerChose(invocation, "rule_create"),
-      );
       const perceptionScope = {
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2503,6 +2499,25 @@ export async function startTenantRuntime(
           }),
       });
       owedThings = owed;
+      const recovery = new ProductionToolRecovery({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: repository.toolRecovery(),
+        actions: toolActions,
+        payloads,
+        protector,
+        clock: { now: () => clock.now() },
+        timeZone: ownerTimeZone,
+        mainThread: mainThreadOf,
+        backoff: inboxRetrySettings(configuration),
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "tool_recovery.failed",
+            code: stableErrorCode(error),
+          }),
+      });
+      toolRecovery = recovery;
       const macWaits = macChromeWaits(owed);
       const macChromeCards = new MacChromeCards({
         store: {
@@ -2527,10 +2542,7 @@ export async function startTenantRuntime(
         clock: { now: () => clock.now() },
         timeZone: ownerTimeZone,
         mainThread: mainThreadOf,
-        rules: async () =>
-          (await ownerRuleWriter.list())
-            .filter((rule) => rule.status === "active")
-            .map((rule) => rule.summary),
+        rules: async () => (await quietHours.read()).rules.map(({ summary }) => summary),
         owed,
         onFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
@@ -2770,6 +2782,7 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      recovery.attachTrials(trials);
       skillTrials = createSkillTrials({
         configuration,
         repository,
@@ -2968,6 +2981,7 @@ export async function startTenantRuntime(
         talkOnlyRun: (runId) => inboxRuns.talkOnly(runId),
         reviews: { schedule: reviews, missed: missedRecords },
         owed,
+        recovery,
         subthreads,
         ...(projectWork ? { projects: projectWork } : {}),
         ...(onlineWork ? { online: onlineWork } : {}),
@@ -2996,7 +3010,6 @@ export async function startTenantRuntime(
         memoryOpen,
         reminders: reminderTools,
         memoryWrite,
-        ownerRules: ownerRuleTools,
         toolActions,
         ownerScope,
         ledger: repository.actionLedger(),
@@ -3491,8 +3504,8 @@ export async function startTenantRuntime(
           scope: proactiveScope,
           configuration: proactiveConfiguration,
           timeZone: ownerTimeZone,
+          quietPeriods: async () => (await quietHours.read()).periods,
           store: proactiveStore,
-          ownerRules: repository.ownerRules(),
           seal: proactiveSeal,
           pending: repository.pendingAuthorizations(),
           oauth,
@@ -3542,39 +3555,6 @@ export async function startTenantRuntime(
               PREREVIEW_MAX_OUTPUT_TOKENS,
             ),
           },
-          ruleReview: ((service, reviews) => ({
-            run: async () => {
-              await expandMemoryReviews(reviews, proactiveScope, () => clock.now());
-              return service.run();
-            },
-          }))(
-            new RuleReviewService({
-              scope: proactiveScope,
-              clock,
-              store: repository.ruleReviews(),
-              memories: proactiveMemoryState,
-              readMemoryText: async (record) => {
-                const text = await readReviewText(record.contentRef);
-                if (text === undefined) throw new Error("RULE_REVIEW_MEMORY_UNREADABLE");
-                return text;
-              },
-              model: modelComposition.composition.proactiveModel(proactiveConfiguration.modelRef, {
-                maxOutputTokens: RULE_REVIEW_MAX_OUTPUT_TOKENS,
-                requestTimeoutMs: proactiveConfiguration.perCheckMs,
-                purpose: "rule-review",
-              }),
-              nextInvocationId: () => ids.next("rule-review"),
-            }),
-            repository.memoryReviews(),
-          ),
-          onRuleReview: (reports) =>
-            writeServiceDiagnostic(errorOutput, {
-              component: "agent-service",
-              event: "rule.reviewed",
-              reviewed: reports.length,
-              suspended: reports.filter(({ outcome }) => outcome === "suspended").length,
-              cleared: reports.filter(({ outcome }) => outcome === "cleared").length,
-            }),
           onPrereview: (result) => {
             if (
               result.attempted > 0 ||
@@ -3865,8 +3845,6 @@ export async function startTenantRuntime(
           },
           onFailure: mcpFailure("mcp-authorization.failed"),
         });
-        const settingsStore = repository.proactive();
-        const ownerRuleStore = repository.ownerRules();
         const profileState = repository.productMemoryState();
         const profilePins = repository.memoryBook();
         mcpRead = new ProductionMcpRead({
@@ -3879,19 +3857,6 @@ export async function startTenantRuntime(
           write: {
             proposals: externalProposals,
             sync: mcpSync,
-            rules: new ProductionMcpRuleWriter({
-              configuration,
-              rules: ownerRuleWriter,
-              payloads,
-              protector: recallProtector,
-              clock: { now: () => clock.now() },
-              onFailure: (error) =>
-                writeServiceDiagnostic(errorOutput, {
-                  component: "agent-service",
-                  event: "mcp-rule.marker-failed",
-                  code: stableErrorCode(error),
-                }),
-            }),
           },
           timeZone: ownerTimeZone,
           connections: repository.mcpConnections(),
@@ -3901,11 +3866,6 @@ export async function startTenantRuntime(
             embedOutsideRun: (context, operation) =>
               memory.embedForExternalRead(context, operation),
             reminders: (windowMs, ceiling) => reminderWriter.list(windowMs, ceiling),
-            settings: () =>
-              settingsStore.readSettings({
-                ownerId: configuration.ownerId,
-                agentId: configuration.agentId,
-              }),
             profile: (maxClassification) =>
               new OwnerProfileService({
                 state: profileState,
@@ -3934,24 +3894,6 @@ export async function startTenantRuntime(
                 maxClassification,
                 now: clock.now(),
               }),
-            ownerRules: () =>
-              ownerRuleStore.list({
-                ownerId: configuration.ownerId,
-                agentId: configuration.agentId,
-                includeRetired: false,
-              }),
-            memoryClassifications: async (memoryIds) =>
-              new Map(
-                (
-                  await profileState.readMany({
-                    ownerId: configuration.ownerId,
-                    agentId: configuration.agentId,
-                    memoryIds: memoryIds as Parameters<
-                      typeof profileState.readMany
-                    >[0]["memoryIds"],
-                  })
-                ).map((record) => [record.id as string, record.dataClassification]),
-              ),
             ...(memoryEpisodes
               ? {
                   summaries: async ({
@@ -4395,6 +4337,7 @@ export async function startTenantRuntime(
         account: (runId) => accounts.read(runId),
         reminders: async () => (await reminderWriter.list()).reminders,
         commands: (threadId) => tools.background?.waitingFor(threadId) ?? [],
+        recoveries: (threadId) => recovery.waitingFor(threadId),
         store: repository.runObservations(),
         now: () => clock.now(),
         onFailure: (error) =>
@@ -4406,6 +4349,7 @@ export async function startTenantRuntime(
       });
       runs = createProductionRunComposition({
         endings: owedThings.endings(endings),
+        recovery,
         searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
           ? {
@@ -4875,6 +4819,7 @@ export async function startTenantRuntime(
             missedBoard: (threadId) => missedRecords.board(threadId),
             reviewBoard: (threadId) => requireValue(reviews).board(threadId),
             owedBoard: (threadId) => owed.board(threadId),
+            recoveryBoard: (threadId) => recovery.board(threadId),
             skillIndex: async (contextWindow, runId) =>
               skills.book.indexText(contextWindow, await trials?.skillIn(runId)),
             runsInSubthread: async (runId) =>
@@ -4936,7 +4881,6 @@ export async function startTenantRuntime(
       const actionThings = actionThingReaders({
         memory: memoryWriter,
         reminders: reminderWriter,
-        rules: ownerRuleWriter,
         tasks: subthreads,
         settings: settingsTools,
         skills: skills.writer,
@@ -4951,7 +4895,6 @@ export async function startTenantRuntime(
           handlers: actionUndoHandlers({
             memory: memoryWriter,
             reminders: reminderWriter,
-            rules: ownerRuleWriter,
             tasks: subthreads,
             owed,
             ...(deviceActions ? { devices: deviceActions.service } : {}),
@@ -4995,9 +4938,6 @@ export async function startTenantRuntime(
             }),
             source: (runId) => actionRunSources.read(runId as never),
             sourceLabel: (kind) => actionTryUndo.sourceLabel(kind),
-            ruleSummary: async (ruleId) =>
-              (await ownerRuleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ??
-              null,
             files: {
               scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
               store: requireValue(repository).threadArtifacts(),
@@ -5112,6 +5052,7 @@ export async function startTenantRuntime(
             ...(reminderInbox ? { reminders: reminderInbox } : {}),
             ...(reviews ? { reviews } : {}),
             owed,
+            recovery,
             ...(trials ? { trials } : {}),
             ...(skillTrials ? { skillTrials } : {}),
             ...(perceptionInbox ? { perception: perceptionInbox } : {}),

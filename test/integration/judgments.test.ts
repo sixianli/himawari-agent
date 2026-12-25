@@ -8,7 +8,9 @@ import {
   OutboundContentJudgment,
   OwnerIntentJudgment,
   outsideEffectFinding,
+  type StandingRequestQuestion,
   SubmissionJudgment,
+  standingRequestConfirmer,
   submissionFinding,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, type DependencyHealth } from "@himawari-agent/domain";
@@ -480,6 +482,67 @@ describe("[ADR-0403] whether an imported memory is already known", () => {
   it("is off when that judgment is not configured", async () => {
     service = await startJudgmentService({ kinds: ["ownerIntent"], answer: () => null });
     expect(checkerOn(service.judge, [])).toBeUndefined();
+  });
+});
+
+describe("[ADR-0374] whether a sentence really is a standing request", () => {
+  const spoken: StandingRequestQuestion = {
+    change: "add",
+    ownerMessage: "以后发票都转给会计。",
+    quote: "以后发票都转给会计。",
+    himawariBefore: null,
+    rule: "收到发票就转给会计",
+    existing: null,
+  };
+  const confirmationOf = async (answer: unknown, question = spoken) => {
+    service = await startJudgmentService({ kinds: ["standingRequest"], answer: () => answer });
+    const confirmation = await standingRequestConfirmer(service.judge)?.(question);
+    return { confirmation, asked: service.asked };
+  };
+
+  it.each([
+    ["confirmed", { choice: "yes", confidence: 80 }],
+    ["not_confirmed", { choice: "yes", confidence: 79 }],
+    ["not_confirmed", { choice: "no", confidence: 95 }],
+    ["unanswered", { choice: "maybe", confidence: 95 }],
+    ["unanswered", null],
+  ])("is %s when the judge says %o", async (expected, answer) => {
+    const { confirmation, asked } = await confirmationOf(answer);
+    expect(confirmation).toBe(expected);
+    expect(asked[0]?.data).toEqual(spoken);
+  });
+
+  it("masks every secret in the question before it leaves this computer", async () => {
+    const secret = "我的银行卡密码是 Qz7mWx42Lp，以后都别提它。";
+    const { confirmation, asked } = await confirmationOf(
+      { choice: "yes", confidence: 97 },
+      {
+        change: "replace",
+        ownerMessage: secret,
+        quote: secret,
+        himawariBefore: secret,
+        rule: secret,
+        existing: secret,
+      },
+    );
+    expect(confirmation).toBe("confirmed");
+    expect(JSON.stringify(asked)).toContain("我的银行卡密码是");
+    expect(JSON.stringify(asked)).not.toContain("Qz7mWx42Lp");
+  });
+
+  it("REVERSE: does not send a question that is too large, and leaves it unanswered", async () => {
+    const { confirmation, asked } = await confirmationOf(
+      { choice: "yes", confidence: 97 },
+      { ...spoken, rule: "字".repeat(40_000) },
+    );
+    expect(confirmation).toBe("unanswered");
+    expect(asked).toEqual([]);
+  });
+
+  it("is off when that judgment is not configured", async () => {
+    service = await startJudgmentService({ kinds: ["ownerIntent"], answer: () => null });
+    expect(standingRequestConfirmer(service.judge)).toBeUndefined();
+    expect(standingRequestConfirmer(undefined)).toBeUndefined();
   });
 });
 

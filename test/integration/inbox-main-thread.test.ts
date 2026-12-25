@@ -1678,7 +1678,6 @@ describe("outside events in the main conversation", () => {
       ask: async () => null,
       source: (id) => sources.read(id as never),
       sourceLabel: (kind) => f.inbox.sources.get(kind)?.label,
-      ruleSummary: async () => null,
     });
     const source = await sources.read(runId as never);
     const details = await describer.describe(
@@ -2948,7 +2947,6 @@ describe("outside events in the main conversation", () => {
       ask: async () => null,
       source: async () => undefined,
       sourceLabel: () => undefined,
-      ruleSummary: async () => null,
     }).describe(
       {
         id: "owner-scope:call-record",

@@ -240,7 +240,6 @@ import {
   PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
   ProductionOwnerPreferencesControl,
 } from "./production-owner-preferences-control.js";
-import { ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { recordingOwnerStops } from "./production-owner-stops.js";
 import {
@@ -254,6 +253,7 @@ import {
   type ProductionProactive,
 } from "./production-proactive.js";
 import type { ProjectGithub } from "./production-project-github.js";
+import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
@@ -306,6 +306,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
+import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import type { ProductionUntoldResults } from "./production-untold-results.js";
 import { PRODUCTION_WAITING_OPERATIONS, ProductionWaitingControl } from "./production-waiting.js";
@@ -490,6 +491,7 @@ export interface ProductionHttpCompositionOptions {
       readonly reminders?: ProductionReminderInbox;
       readonly reviews?: ProductionReviews;
       readonly owed?: ProductionOwed;
+      readonly recovery?: ProductionToolRecovery;
       readonly trials?: Pick<ProductionTrials, "registerSource" | "attach" | "wake">;
       readonly skillTrials?: Pick<SkillTrialServices, "trials" | "reports">;
       readonly perception?: ProductionPerceptionInbox;
@@ -1389,6 +1391,12 @@ export async function createProductionHttpComposition(
     reviews.attach(inbox.inbox);
     reviews.start();
   }
+  const recovery = mainThreadInbox?.recovery;
+  if (recovery) {
+    recovery.registerSource(inbox.inbox.sources);
+    recovery.attach(inbox.inbox);
+    recovery.start();
+  }
   const owed = mainThreadInbox?.owed;
   if (owed) {
     owed.registerSource(inbox.inbox.sources);
@@ -1598,21 +1606,11 @@ export async function createProductionHttpComposition(
     ownMailbox.registerSources(inbox.inbox.sources);
     await ownMailbox.attachInbox(inbox.inbox);
   }
-  const ownerRuleWriter = options.memory
-    ? new ProductionOwnerRuleWriter({
+  const quietHours = options.memory
+    ? new ProductionQuietHours({
         configuration,
         rules: repository.ownerRules(),
-        reviews: repository.ruleReviews(),
-        memory: options.memory.service,
-        memories: repository.productMemoryState(),
-        book: repository.memoryBook(),
-        threads,
-        payloads: memoryPayloads,
-        protector: payloadProtector,
         clock: { now: clock },
-        ...(options.proactive
-          ? { replay: (rule) => options.proactive?.replayRule(rule) ?? Promise.reject(rule) }
-          : {}),
       })
     : undefined;
   const agentNames = () => mcpAgentNames(repository.mcpConnections(), { ownerId, agentId });
@@ -1656,8 +1654,7 @@ export async function createProductionHttpComposition(
               : Promise.resolve(),
         },
         reminders: repository.memoryReminders(),
-        ...(ownerRuleWriter ? { ownerRules: ownerRuleWriter } : {}),
-        reviews: { memories: repository.memoryReviews(), rules: repository.ruleReviews() },
+        reviews: repository.memoryReviews(),
         book: repository.memoryBook(),
         ledger: repository.decisionLedger(),
         ...(options.memory.allowances ? { allowances: options.memory.allowances } : {}),
@@ -1824,7 +1821,6 @@ export async function createProductionHttpComposition(
         agentId,
         provider: options.memory.search.provider,
         state: repository.productMemoryState(),
-        ...(ownerRuleWriter ? { rules: ownerRuleWriter } : {}),
         readText: async (record) => {
           const payload = await memoryPayloads.get(record.contentRef);
           if (!payload || payload.contentType !== "text/plain") return undefined;
@@ -1961,11 +1957,11 @@ export async function createProductionHttpComposition(
     }),
     ...(options.proactive ? { proactiveControl: options.proactive } : {}),
     ...(options.decisionEmail ? { decisionEmailControl: options.decisionEmail } : {}),
-    ...(ownerRuleWriter
+    ...(quietHours
       ? {
           quietHoursControl: new ProductionQuietHoursControl({
             configuration,
-            rules: ownerRuleWriter,
+            quietHours,
             clock: { now: clock },
           }),
         }

@@ -78,8 +78,6 @@ import type {
   ReliableEventPort,
   ReliableEventRecord,
   ReviewPrereviewStorePort,
-  RuleReviewOwnerStorePort,
-  RuleReviewStorePort,
   RunCheckpointStore,
   RunDispatchPort,
   RunExecutionSourcePort,
@@ -102,6 +100,7 @@ import type {
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
+  ToolRecoveryStorePort,
   TraceStorePort,
   TrialStorePort,
   VaultStorePort,
@@ -750,6 +749,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.missedRecords();
   }
 
+  toolRecovery(): ToolRecoveryStorePort {
+    return this.durable.toolRecovery();
+  }
+
   owed(): OwedStorePort {
     return this.durable.owed();
   }
@@ -808,10 +811,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   memoryCaptureBacklog(): MemoryCaptureBacklogPort {
     return this.durable.memoryCaptureBacklog();
-  }
-
-  ruleReviews(): RuleReviewStorePort & RuleReviewOwnerStorePort {
-    return this.durable.ruleReviews();
   }
 
   memoryReviews(): MemoryReviewStorePort {

@@ -181,7 +181,7 @@ describe("developer screen contract", () => {
             detail: null,
             items: [
               {
-                name: "rule_create",
+                name: "memory_create",
                 detail: "近 30 天 3 轮用过",
                 tokens: "1,707",
                 share: "1.1%",

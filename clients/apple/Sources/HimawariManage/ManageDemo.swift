@@ -158,7 +158,6 @@ public struct ManageDemoView: View {
     let senses: HerSenses?
     let opening: SenseItem?
     var doing = HerNow(mood: { .working }, runningRounds: { 1 })
-    @State private var calendarActions = DeviceActionsModel.demo(calendarAllowed: true)
 
     public init(_ screen: ManageDemoScreen, senses: HerSenses? = nil) {
         self.screen = screen
@@ -208,7 +207,7 @@ public struct ManageDemoView: View {
         case .herAgentMemories:
             her([.dataAndApps, .agent(WaitingDemo.agentId), .agentMemories(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
         case .herCalendar, .herCalendarIntro:
-            her([.dataAndApps, .sense(.calendar)], actions: calendarActions, senses: senses)
+            her([.dataAndApps, .sense(.calendar)], actions: .demo(calendarAllowed: true), senses: senses)
                 .task { await senses?.refresh() }
         case .herReminders:
             her([.dataAndApps, .permission("reminders")])
@@ -466,31 +465,47 @@ public struct ManageDemoView: View {
     }
 
     private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, tasks: AnyView? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), senses: HerSenses? = nil, opening: HerOpening? = nil, skills: SkillShelf = .demo()) -> some View {
-        HerPage(
-            settings: ManageDemo.settingsStore(),
-            memory: ManageDemo.memoryStore(allowances: allowances),
-            skills: SkillsStore(shelf: skills),
-            quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
-            timers: timers,
-            mailbox: mailbox,
-            doneActions: doneActions,
-            connections: ConnectionsDemo.store(),
-            chatApps: chatApps,
-            agents: agents ?? ConnectionsDemo.agents(),
-            gmail: ConnectionsDemo.gmail(),
-            personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
-            files: fileStore ?? OwnerFilesStore(files: []),
-            gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport),
-            memoryImport: memoryImport,
-            listening: DemoListening(),
-            actions: actions,
-            senses: senses,
-            tasks: tasks,
-            doing: doing,
-            messageOpener: { _, _ in {} },
-            path: path,
-            opening: opening
-        )
+        KeptDemoActions(actions) { kept in
+            HerPage(
+                settings: ManageDemo.settingsStore(),
+                memory: ManageDemo.memoryStore(allowances: allowances),
+                skills: SkillsStore(shelf: skills),
+                quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
+                timers: timers,
+                mailbox: mailbox,
+                doneActions: doneActions,
+                connections: ConnectionsDemo.store(),
+                chatApps: chatApps,
+                agents: agents ?? ConnectionsDemo.agents(),
+                gmail: ConnectionsDemo.gmail(),
+                personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
+                files: fileStore ?? OwnerFilesStore(files: []),
+                gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport),
+                memoryImport: memoryImport,
+                listening: DemoListening(),
+                actions: kept,
+                senses: senses,
+                tasks: tasks,
+                doing: doing,
+                messageOpener: { _, _ in {} },
+                path: path,
+                opening: opening
+            )
+        }
+    }
+}
+
+private struct KeptDemoActions<Page: View>: View {
+    @State private var actions: DeviceActionsModel
+    private let page: @MainActor (DeviceActionsModel) -> Page
+
+    init(_ actions: DeviceActionsModel, @ViewBuilder page: @escaping @MainActor (DeviceActionsModel) -> Page) {
+        _actions = State(initialValue: actions)
+        self.page = page
+    }
+
+    var body: some View {
+        page(actions)
     }
 }
 

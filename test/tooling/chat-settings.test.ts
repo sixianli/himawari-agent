@@ -197,7 +197,10 @@ describe("[ADR 0315] 聊天里改设置的设置目录", () => {
     expect(memory && chatSettingTier(memory, { capturePaused: true })).toBe(1);
     expect(memory && chatSettingTier(memory, { capturePaused: false })).toBe(2);
     const quiet = findChatSetting("quiet_hours.set");
-    const hours = { expectedVersion: "v1", start: "23:00", end: "07:00" };
+    const hours = {
+      expectedVersion: "v1",
+      periods: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }],
+    };
     expect(quiet && chatSettingTier(quiet, { ...hours, enabled: true })).toBe(1);
     expect(quiet && chatSettingTier(quiet, { ...hours, enabled: false })).toBe(2);
   });
@@ -227,8 +230,8 @@ describe("[ADR 0315] 聊天里改设置的设置目录", () => {
     const quiet = findChatSetting("quiet_hours.set");
     expect(quiet?.parameters).toMatchObject({
       type: "object",
-      required: ["expectedVersion", "enabled", "start", "end"],
-      properties: { enabled: { type: "boolean" } },
+      required: ["expectedVersion", "enabled", "periods"],
+      properties: { enabled: { type: "boolean" }, periods: { type: "array" } },
     });
     expect(gatewayV2PayloadSchema("no.such.type")).toBeUndefined();
     expect(chatSettingsCatalog().some((setting) => /vault/iu.test(setting.row.type))).toBe(false);
