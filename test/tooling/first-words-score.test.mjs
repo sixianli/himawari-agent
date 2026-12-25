@@ -90,6 +90,17 @@ describe("多久说出第一句的判分", () => {
     expect(scoreFirstWords(make, promised).reasons).toEqual(["没动手"]);
   });
 
+  it("写到字数上限被截断的工具调用不当成程序错误，内容留空", async () => {
+    const cut = { ...end, delta: { stop_reason: "max_tokens" } };
+    const reply = await replyTo([start, ...speaks(0), ...calls(1).slice(0, 2), cut]);
+    expect(reply.content.at(-1)).toMatchObject({ type: "tool_use", input: {} });
+    expect(reply.stopReason).toBe("max_tokens");
+  });
+
+  it("REVERSE: 没到上限却拼不成完整参数，仍然报错", async () => {
+    await expect(replyTo([start, ...calls(0).slice(0, 2), end])).rejects.toThrow(SyntaxError);
+  });
+
   it("REVERSE: 流里报错就停，不当成答完", async () => {
     await expect(replyTo([start, { type: "error", error: { message: "busy" } }])).rejects.toThrow(
       "EVAL_STREAM",

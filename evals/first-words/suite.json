@@ -1,6 +1,6 @@
 {
   "schema": "himawari-eval-suite.v1",
-  "title": "多久说出第一句：查东西、做东西时先开口，关闭思考、低档和加一句规则各要多久、答得对不对",
+  "title": "多久说出第一句：查东西、做东西时先开口，历史里全是闷头查时还说不说",
   "features": ["conversation"],
   "set": "capability",
   "cost": "model",

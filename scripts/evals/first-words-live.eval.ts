@@ -34,30 +34,28 @@ const SILENT_ROUNDS = 40;
 const REQUEST_TIMEOUT_MS = 240_000;
 const START_MAKING =
   "- 用户要你做一样东西（网页、小游戏、文档、代码）时也先开口：听懂要做什么，就用一句话说你准备做成什么样，马上动手。不要在开口前把内容或代码整份想好，细节放到动手时再定，因为你想的时候用户什么都看不到。";
-const ARMS = [
-  { arm: "off", effort: "off", kinds: ["lookup", "chat", "hard", "make"] },
-  { arm: "low", effort: "low", kinds: ["lookup", "chat", "hard", "make"] },
-  { arm: "low-silent-past", effort: "low", kinds: ["lookup"], silentPast: true },
-  { arm: "low-start-making", effort: "low", kinds: ["lookup", "hard", "make"], rule: START_MAKING },
-] as const satisfies readonly Arm[];
-const SWITCHES = [
-  { effort: "low", say: "明天横滨要不要带伞？" },
-  { effort: "low", say: null },
-  { effort: "off", say: "那后天呢？" },
-  { effort: "low", say: null },
-  { effort: "off", say: "31 乘 7 是多少？直接答数。" },
-  { effort: "off", say: "再加 5 呢？" },
-  { effort: "low", say: "再减 9 呢？" },
-] as const;
-
-type Effort = "off" | "low";
-
+const FOLDER_FIRST =
+  "- 用户要你做一样东西（网页、小游戏、文档、代码）时，第一次回复只做两件小事：用一句话说你准备做成什么样，再用 bash 建好放它的文件夹。内容和代码等文件夹建好以后再想、再写，第一次回复前不设计细节，因为你想的时候用户什么都看不到。";
+const REMIND_TO_SPEAK =
+  "要先调工具才能答这条消息的话，先用一句短话说你去做什么，再调工具；以前有几轮没说，这次要说。";
+const ARMS: readonly Arm[] = [
+  { arm: "low", kinds: ["lookup", "chat", "hard", "make"] },
+  { arm: "silent-past", kinds: ["lookup"], silentPast: true },
+  {
+    arm: "silent-past-reminded",
+    kinds: ["lookup", "chat"],
+    silentPast: true,
+    reminder: REMIND_TO_SPEAK,
+  },
+  { arm: "start-making", kinds: ["make"], rule: START_MAKING },
+  { arm: "folder-first", kinds: ["lookup", "hard", "make"], rule: FOLDER_FIRST },
+];
 interface Arm {
   readonly arm: string;
-  readonly effort: Effort;
   readonly kinds: readonly FirstWordsQuestion["kind"][];
   readonly silentPast?: boolean;
   readonly rule?: string;
+  readonly reminder?: string;
 }
 
 interface Message {
@@ -80,6 +78,15 @@ const tools = [
       type: "object",
       properties: { query: { type: "string" } },
       required: ["query"],
+    },
+  },
+  {
+    name: "bash",
+    description: "在用户的电脑里运行一条命令。",
+    parameters: {
+      type: "object",
+      properties: { command: { type: "string" } },
+      required: ["command"],
     },
   },
   {
@@ -138,26 +145,18 @@ function toolUse(id: string, query: string) {
   return { type: "tool_use", id, name: "web_search", input: { query } };
 }
 
-function said(text: string): Message {
+function said(text: string, reminder = ""): Message {
   return {
     role: "user",
     content: [
       "<himawari-context>",
       "现在是 2026-12-26T09:00:00+09:00（星期六，Asia/Tokyo）。",
+      ...(reminder ? [reminder] : []),
       "</himawari-context>",
       "",
       ownerMessagesPrompt([{ id: "message:eval-said", text }]),
     ].join("\n"),
   };
-}
-
-function toolResultsFor(message: Message | undefined) {
-  if (message?.role !== "assistant" || !Array.isArray(message.content)) return [];
-  return message.content.flatMap(({ type, id }: { type: string; id?: string }) =>
-    type === "tool_use"
-      ? [{ type: "tool_result", tool_use_id: id, content: "26 日小雨，27 日晴，28 日多云。" }]
-      : [],
-  );
 }
 
 function modelPrice(): EvalPrice {
@@ -169,14 +168,8 @@ function modelPrice(): EvalPrice {
 
 const budget = CAP_USD > 0 ? createEvalBudget({ capUsd: CAP_USD, price: modelPrice() }) : undefined;
 
-const THINKING = {
-  off: { thinking: { type: "disabled" } },
-  low: { thinking: { type: "adaptive" }, output_config: { effort: "low" } },
-} as const;
-
 async function reply(
   messages: readonly Message[],
-  effort: Effort,
   session: string,
   rule = "",
 ): Promise<FirstReply> {
@@ -185,7 +178,8 @@ async function reply(
     model: MODEL,
     max_tokens: MAX_TOKENS,
     stream: true,
-    ...THINKING[effort],
+    thinking: { type: "adaptive" },
+    output_config: { effort: "low" },
     system: [CHAT_IDENTITY.text, CHAT_TURN_MATERIAL_RULES.text, rule].filter(Boolean).join("\n\n"),
     tools,
     messages,
@@ -219,17 +213,16 @@ async function reply(
 }
 
 describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没有先开口（真实模型）", () => {
-  it("同一段长历史下，比关闭思考、低档、历史里全是闷头查、加一句先动手的规则，再看来回换档时缓存还在不在", async () => {
+  it("同一段长历史下，比现在的写法、历史里全是闷头查、末尾提醒一句、做东西先动手的两种规则", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     const picked = questions.filter(({ id }) => ONLY.length === 0 || ONLY.includes(id));
     const outcomes: Record<string, unknown>[] = [];
-    const switches: Record<string, unknown>[] = [];
     const save = () => {
       mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
       const rows = outcomes as unknown as Parameters<typeof summarizeFirstWords>[0];
       writeFileSync(
         path.join(OUTPUT_DIRECTORY, "first-words.json"),
-        `${JSON.stringify({ model: MODEL, runs: RUNS, spentUsd: budget?.spentUsd, summary: summarizeFirstWords(rows), switches, outcomes }, null, 1)}\n`,
+        `${JSON.stringify({ model: MODEL, runs: RUNS, spentUsd: budget?.spentUsd, summary: summarizeFirstWords(rows), outcomes }, null, 1)}\n`,
       );
     };
     const answerAll = async (tried: Arm) => {
@@ -239,8 +232,7 @@ describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没�
       for (let run = 1; run <= RUNS; run += 1)
         for (const question of picked.filter(({ kind }) => tried.kinds.includes(kind))) {
           const seen = await reply(
-            [...history, said(question.said)],
-            tried.effort,
+            [...history, said(question.said, tried.reminder)],
             session,
             tried.rule,
           );
@@ -259,30 +251,9 @@ describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没�
           save();
         }
     };
-    const switchBack = async () => {
-      const session = `himawari-first-words-switch-${randomUUID()}`;
-      const messages: Message[] = past(session.slice(-8));
-      for (const [index, { effort, say }] of SWITCHES.entries()) {
-        const results = toolResultsFor(messages.at(-1));
-        if (results.length > 0) messages.push({ role: "user", content: results });
-        if (say !== null) messages.push(said(say));
-        const { usage, content, thoughtCharacters, toolNames } = await reply(
-          messages,
-          effort,
-          session,
-        );
-        switches.push({ step: index + 1, effort, thoughtCharacters, toolNames, usage });
-        console.log(`FIRST_WORDS_SWITCH ${JSON.stringify(switches.at(-1))}`);
-        messages.push({ role: "assistant", content });
-        save();
-      }
-    };
-    await switchBack();
     await Promise.all(ARMS.map(answerAll));
     save();
-    const asked = ARMS.flatMap(({ kinds }) =>
-      picked.filter(({ kind }) => (kinds as readonly string[]).includes(kind)),
-    );
+    const asked = ARMS.flatMap(({ kinds }) => picked.filter(({ kind }) => kinds.includes(kind)));
     expect(outcomes).toHaveLength(RUNS * asked.length);
   });
 });

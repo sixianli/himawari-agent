@@ -29,9 +29,10 @@ function openBlock(block) {
   return { ...block };
 }
 
-function closedBlock(block) {
+function closedBlock(block, cutOff) {
   if (block.type !== "tool_use") return block;
   const { inputJson, ...call } = block;
+  if (cutOff) return { ...call, input: {} };
   return { ...call, input: inputJson === "" ? {} : JSON.parse(inputJson) };
 }
 
@@ -60,7 +61,10 @@ export async function firstReplyFrom(stream, elapsedMs) {
       if (event.delta.type === "text_delta" && event.delta.text.trim() !== "") firstTextMs ??= now;
     }
   }
-  const content = blocks.filter(Boolean).map(closedBlock);
+  const written = blocks.filter(Boolean);
+  const content = written.map((block, index) =>
+    closedBlock(block, stopReason === "max_tokens" && index === written.length - 1),
+  );
   const firstCall = content.findIndex(({ type }) => type === "tool_use");
   const beforeCall = firstCall === -1 ? content : content.slice(0, firstCall);
   return {

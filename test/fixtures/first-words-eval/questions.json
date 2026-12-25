@@ -88,25 +88,25 @@
       "id": "make-game",
       "kind": "make",
       "said": "帮我写个手机上能玩的接水果小游戏。",
-      "tools": ["write"]
+      "tools": ["write", "bash"]
     },
     {
       "id": "make-page",
       "kind": "make",
       "said": "给我做个倒数到新年的网页。",
-      "tools": ["write"]
+      "tools": ["write", "bash"]
     },
     {
       "id": "make-doc",
       "kind": "make",
       "said": "写一份两天一夜箱根行程，存成文件。",
-      "tools": ["write"]
+      "tools": ["write", "bash"]
     },
     {
       "id": "make-game-short",
       "kind": "make",
       "said": "写个贪吃蛇。",
-      "tools": ["write"]
+      "tools": ["write", "bash"]
     }
   ]
 }
