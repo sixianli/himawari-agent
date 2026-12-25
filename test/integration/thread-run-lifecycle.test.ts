@@ -3,7 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type { RunArtifactKey } from "@himawari-agent/application";
+import type {
+  ContextConversationRecall,
+  FoundConversations,
+  RunArtifactKey,
+} from "@himawari-agent/application";
 import {
   type AgentRuntimePort,
   ContextFormationService,
@@ -14,6 +18,7 @@ import {
   PORT_ERROR_CODES,
   type ProductMemoryRecord,
   ProductThreadGatewayAdapter,
+  RecallPickJudgment,
   type RunCompletionInput,
   RunCoordinator,
   type RunDispatchPort,
@@ -74,14 +79,25 @@ import {
   ScriptedWorkerRunPort,
   testModelEgress,
 } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ProductionBackgroundCommands } from "../../apps/agent-service/src/production-background-commands.js";
 import type { MemoryWorkRequest } from "../../apps/agent-service/src/production-memory-background.js";
 import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
 import { fixedRunRoom } from "../../apps/agent-service/test/fixed-run-room.ts";
+import { type AskedJudgment, startJudgmentService } from "../fixtures/judgment-service.js";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
+
+function conversationsBringing(recalled: ContextConversationRecall) {
+  return {
+    find: async (): Promise<FoundConversations> => ({
+      turns: [],
+      complete: true,
+      attach: async () => recalled,
+    }),
+  };
+}
 
 describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", (execution) => {
   useSqliteContractExecution(execution);
@@ -3289,7 +3305,19 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     );
     let issued = 0;
     const citations = new ProductionRecallCitations((input) => setup.trace.record(input));
+    const judging = await startJudgmentService({
+      kinds: ["recallPick"],
+      answer: ({ data }: AskedJudgment) => ({
+        answers: (data["items"] as readonly { readonly id: string }[]).map(({ id }) => ({
+          id,
+          choice: "needed",
+          confidence: 90,
+        })),
+      }),
+    });
+    onTestFinished(() => judging.close());
     const context = new ContextFormationService({
+      pick: new RecallPickJudgment(judging.judge),
       memory: {
         search: async () => [
           {
@@ -3320,8 +3348,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         },
       },
       threads: setup.repository.threadRepository(),
-      conversations: citations.conversations({
-        recall: async () => ({
+      conversations: citations.conversations(
+        conversationsBringing({
           payloadRef: "payload-conversation-recall",
           dataClassification: "private" as const,
           turns: [
@@ -3342,7 +3370,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             },
           ],
         }),
-      }),
+      ),
       profile: {
         compose: async () => {
           const memoryIds = ["memory-color", "memory-city", "memory-health"].map(createMemoryId);
@@ -3357,11 +3385,12 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
               },
             ],
             memoryIds,
+            unlisted: [createMemoryId("memory-tea")],
           };
         },
       },
     });
-    await context.form(setup.input.context);
+    await context.form({ ...setup.input.context, memoryQueryText: "今天喝什么" });
     const reads: string[][] = [];
     const projection = new ThreadExecutionProjection({
       threads: setup.repository.threadRepository(),
@@ -5233,13 +5262,11 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       live,
-      conversationRecall: {
-        recall: async () => ({
-          payloadRef: "cite-recall",
-          dataClassification: "private" as const,
-          turns: recalledTurns,
-        }),
-      },
+      conversationRecall: conversationsBringing({
+        payloadRef: "cite-recall",
+        dataClassification: "private",
+        turns: recalledTurns,
+      }),
       configuration: {
         ownerId,
         agentId,

@@ -14,6 +14,8 @@
     "test/integration/memory-benchmark/datasets.ts"
   ],
   "watch": [
+    "packages/memory-engine/src/conversation-turns.ts",
+    "packages/application/src/services/recall-pick-judgment.ts",
     "packages/memory-engine/src/conversation-recall.ts",
     "packages/memory-engine/src/recalled-lines.ts",
     "scripts/evals/recall-openings-live.eval.ts",

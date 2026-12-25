@@ -37,6 +37,8 @@ export interface MemorySearchRequest {
   readonly queryText?: string;
   readonly queryTerms: readonly string[];
   readonly limit: number;
+  readonly among?: readonly string[];
+  readonly anySimilarity?: boolean;
 }
 
 export interface MemoryWriteProposal {

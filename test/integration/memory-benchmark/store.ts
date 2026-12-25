@@ -8,16 +8,17 @@ import {
   modelVisibleCeiling,
   modelVisibleClassifications,
   OwnerProfileService,
+  type RecallPickPort,
   type RuntimeRequest,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
 import {
-  type ConversationTurnHit,
   ConversationTurnService,
   conversationRecallText,
   conversationRecallTokens,
   type Embedder,
   HybridMemoryProvider,
+  RECALL_CANDIDATES,
 } from "@himawari-agent/memory-engine";
 import {
   openQualifiedDatabase,
@@ -46,7 +47,6 @@ import type { BenchmarkStore } from "./datasets.ts";
 export const PRODUCTION_RELATED_MEMORY_LIMIT = 20;
 export const BENCHMARK_TIME_ZONE = "UTC";
 export const PRODUCTION_CONTEXT_WINDOW = 1_000_000;
-const CANDIDATE_TOKENS = 30_000;
 const PRODUCTION_RECALL_SIZE = {
   maximumTokens: conversationRecallTokens(PRODUCTION_CONTEXT_WINDOW),
 };
@@ -82,11 +82,6 @@ export interface RecallSize {
   readonly answerOpeningTokens?: number;
 }
 
-export type TurnPicker = (
-  query: string,
-  candidates: readonly ConversationTurnHit[],
-) => Promise<readonly ConversationTurnHit[]>;
-
 export interface RecalledTurns {
   readonly text: string;
   readonly sessionIds: readonly string[];
@@ -101,8 +96,8 @@ export interface IngestedStore {
   recalledTurns(
     query: string,
     now: string,
+    pick: RecallPickPort,
     size?: RecallSize,
-    pick?: TurnPicker,
   ): Promise<RecalledTurns | null>;
   storedSessionIds(): Promise<ReadonlySet<string>>;
   conversationTool(
@@ -474,19 +469,33 @@ export async function ingestStore(input: {
         })),
       );
     },
-    recalledTurns: async (query, at, size = PRODUCTION_RECALL_SIZE, pick) => {
+    recalledTurns: async (query, at, pick, size = PRODUCTION_RECALL_SIZE) => {
       clock.value = at;
-      const found = await turnIndex.recall({
+      const reachable = {
         ownerId,
         agentId,
-        query,
         excludeThreadId: null,
         allowedClassifications: allowed,
-        ...size,
-        ...(pick ? { maximumTokens: CANDIDATE_TOKENS } : {}),
-        relevance: pick ? { ...provider.relevance, cutoffMargin: 1 } : provider.relevance,
+      };
+      const found = await turnIndex.candidates({ ...reachable, query, limit: RECALL_CANDIDATES });
+      const picked = await pick.pick({
+        said: query,
+        before: [],
+        memories: [],
+        turns: found.hits.map(({ turn, lines }) => ({
+          id: turn.id,
+          day: turn.startedAt.slice(0, 10),
+          lines: lines.map(({ role, text }) => ({
+            from: role === "owner" ? "user" : "himawari",
+            text,
+          })),
+        })),
       });
-      const hits = pick ? await pick(query, found) : found;
+      if (!found.complete || !picked.complete) throw new Error("BENCH_RECALL_INCOMPLETE");
+      const hits = await turnIndex.withNeighbours(
+        found.hits.filter(({ turn }) => picked.turns.has(turn.id)),
+        reachable,
+      );
       const shown = conversationRecallText(hits, {
         ...size,
         timeZone: fixedTimeZone(BENCHMARK_TIME_ZONE),

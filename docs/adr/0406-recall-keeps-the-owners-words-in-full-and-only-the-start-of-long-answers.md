@@ -109,7 +109,7 @@ LoCoMo 是两个人闲聊，每句都短，留开头不起作用，只看总量�
 | 2 | 已做 | `packages/memory-engine/test/conversation-recall.unit.test.ts`「放不下时先不附最不相关的」；`packages/memory-engine/test/conversation-recall.unit.test.ts`「窗口小的模型不超过窗口的 2%，窗口再大也不变多」 | |
 | 3 | 已做 | `packages/runtime-pi/test/turn-material.unit.test.ts`「is sent in full once it becomes the closest passage」 | |
 | 4 | 已做 | `packages/memory-engine/test/conversation-recall.unit.test.ts`「写明用户的话是全文、长回答只有开头、要细节先打开」 | |
-| 5 | 已做 | 2026-12-24 考过，没变差：130 道公开题旧做法答对 109 道、新做法 112 道（LoCoMo 86 对 86，LongMemEval 23 对 26）；6 道“答案在旧回答后半段”的中文题，6 道都打开全文并答对。[129 道](https://github.com/sixianli/himawari-agent/actions/runs/51599310123)，[剩下 1 道](https://github.com/sixianli/himawari-agent/actions/runs/51603256920)。判分的门槛是 `test/tooling/recall-openings-score.test.mjs`「少对 2 道以内、6 道里 5 道打开并答对才算通过」 | |
+| 5 | 已做 | 2026-12-24 考过，没变差：130 道公开题旧做法答对 109 道、新做法 112 道（LoCoMo 86 对 86，LongMemEval 23 对 26）；6 道“答案在旧回答后半段”的中文题，6 道都打开全文并答对。[129 道](https://github.com/sixianli/himawari-agent/actions/runs/51599310123)，[剩下 1 道](https://github.com/sixianli/himawari-agent/actions/runs/51603256920)。判分的门槛是 `test/tooling/recall-openings-score.test.mjs`「130 道对 112 道以上、比整段照放少对 2 道以内、6 道里 5 道打开并答对才算通过」 | |
 
 <a id="options"></a>
 

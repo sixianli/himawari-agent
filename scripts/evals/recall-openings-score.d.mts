@@ -6,6 +6,8 @@ export interface RecallOpeningsRow {
 }
 export declare const ALLOWED_FEWER_RIGHT: number;
 export declare const OPENINGS_NEEDED: number;
+export declare const PUBLIC_ASKED: number;
+export declare const PUBLIC_NEEDED: number;
 export declare function openedPassage(
   calls: readonly { readonly name: string; readonly args: Readonly<Record<string, unknown>> }[],
   sequence: number,

@@ -9,6 +9,7 @@ import {
   CONVERSATION_RECALL_HEADER,
   CONVERSATION_RECALL_LINE_DAY,
   CONVERSATION_RECALL_TURN,
+  CONVERSATION_RECALL_UNFINISHED,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type { ConversationLine, ConversationTurnHit } from "./conversation-turns.js";
@@ -92,9 +93,11 @@ export function conversationRecallText(
     readonly maximumTokens: number;
     readonly answerOpeningTokens?: number;
     readonly timeZone: OwnerTimeZoneReader;
+    readonly unfinished?: boolean;
   },
 ): ConversationRecallText | undefined {
-  const header = CONVERSATION_RECALL_HEADER.text;
+  const unfinished = options.unfinished === true ? [CONVERSATION_RECALL_UNFINISHED.text] : [];
+  const header = [CONVERSATION_RECALL_HEADER.text, ...unfinished].join("\n\n");
   const openingTokens = options.answerOpeningTokens ?? ANSWER_OPENING_TOKENS;
   const opened = (lines: readonly ConversationLine[]) =>
     lines.map((line) => openingOf(line, openingTokens));
@@ -126,7 +129,14 @@ export function conversationRecallText(
     chosen.push({ hit, day: localDay(hit.turn.startedAt, options.timeZone), lines, limit });
     room = fits ? room - size(hit, lines) : 0;
   }
-  if (chosen.length === 0) return undefined;
+  if (chosen.length === 0)
+    return unfinished.length === 0
+      ? undefined
+      : Object.freeze({
+          text: CONVERSATION_RECALL_UNFINISHED.text,
+          dataClassification: "private" as const,
+          turns: Object.freeze([]),
+        });
   for (const entry of chosen) {
     const before = opened(entry.hit.before ?? []);
     const after = opened(entry.hit.after ?? []);

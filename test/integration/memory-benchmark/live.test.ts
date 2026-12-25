@@ -1,12 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { embeddingIdentity, JINA_V5_SMALL_INT8_PROFILE } from "@himawari-agent/application";
+import {
+  embeddingIdentity,
+  JINA_V5_SMALL_INT8_PROFILE,
+  RecallPickJudgment,
+} from "@himawari-agent/application";
 import { EgressEmbedder, type Embedder, LOCAL_ONNX_BASE_URL } from "@himawari-agent/memory-engine";
 import { LocalOnnxEmbeddingRuntime } from "@himawari-agent/platform-node";
 import { testModelEgress } from "@himawari-agent/testing";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { beforeAll, describe, expect, it } from "vitest";
+import { createEvalBudget } from "../../../scripts/evals/eval-budget.mjs";
+import { judgeUnderTest } from "../../../scripts/evals/judge-under-test.ts";
 import { useSqliteContractExecution } from "../sqlite-contract-execution.fixture.ts";
 import {
   answerWithConversationTools,
@@ -124,6 +130,9 @@ describe.skipIf(!LIVE)(
         const fullContext = environment.HIMAWARI_MEMORY_BENCH_FULL_CONTEXT === "1";
         const withConversationTools = environment.HIMAWARI_MEMORY_BENCH_CONVERSATION_TOOLS === "1";
         const withAutoTurns = environment.HIMAWARI_MEMORY_BENCH_AUTO_TURNS === "1";
+        const judging = withAutoTurns
+          ? judgeUnderTest(["recallPick"], (price) => createEvalBudget({ capUsd, price }))
+          : null;
         const armsFor = (sample: BenchmarkSample): QuestionOutcome["arm"][] => [
           "memory",
           ...(withConversationTools && sample.benchmark === "longmemeval"
@@ -381,8 +390,12 @@ describe.skipIf(!LIVE)(
               }
               if (armsFor(sample).includes("memory-auto-turns")) {
                 const [store] = ingested;
-                if (!store) throw new Error("BENCH_AUTO_TURNS_STORE");
-                const recalled = await store.recalledTurns(question.question, question.askedAt);
+                if (!store || !judging) throw new Error("BENCH_AUTO_TURNS_STORE");
+                const recalled = await store.recalledTurns(
+                  question.question,
+                  question.askedAt,
+                  new RecallPickJudgment(judging.judge),
+                );
                 const withTurns = memoryAnswerMessages(
                   sample,
                   question,

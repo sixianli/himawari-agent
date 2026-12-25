@@ -437,10 +437,15 @@ describe("owner profile composition", () => {
         maxClassification: "private",
         now: NOW,
       });
-      return { memoryIds: result.memoryIds, text: stored.at(-1) ?? "" };
+      return {
+        memoryIds: result.memoryIds,
+        unlisted: result.unlisted,
+        text: stored.at(-1) ?? "",
+      };
     };
     const full = await snapshotOf();
     expect(full.text).not.toContain("因篇幅没有列出");
+    expect(full.unlisted).toEqual([]);
     expect((await snapshotOf(full.text.length)).text).toBe(full.text);
 
     const floor = (await snapshotOf(1)).text.length;
@@ -451,6 +456,7 @@ describe("owner profile composition", () => {
     const tight = await snapshotOf(budget);
     expect(tight.text.length).toBeLessThanOrEqual(budget);
     expect(tight.memoryIds).toEqual(["memory-language", "memory-name", "memory-daughter"]);
+    expect([...(tight.unlisted ?? [])].sort()).toEqual(["memory-coffee", "memory-snack"]);
     expect(tight.text).toContain("- 偏好另有 2 条因篇幅没有列出，可以用 memory_search 搜。");
     expect(tight.text).not.toContain("身份另有");
     expect(tight.text).toContain("- 旧对话：从 2026-09-30 到 2026-10-25");

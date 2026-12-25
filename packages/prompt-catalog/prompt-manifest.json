@@ -879,6 +879,11 @@
     "changedIn": "ADR 0403",
     "reason": "判断改问套餐里的判断模型，它对每一项自己给出概率，不再要模型自报把握；一次问好几条时，每一道题写明问的是哪一条"
   },
+  "judgment.recall-pick": {
+    "sha256": "97e2110cc1e899c979f51c535b31587b0968aa7c91d7dceb878083acf07738d3",
+    "changedIn": "ADR 0412",
+    "reason": "新增：从以前的对话和清单没列出的记忆里逐条挑出回应时用得上的，取代相似度门槛；连同上一轮对话一起判断"
+  },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
     "changedIn": "提示词改版 PR②",
@@ -1140,9 +1145,9 @@
     "reason": "新增：判断主人原话是否确认待确认规矩的裁判提示词"
   },
   "memory.conversation-recall.header": {
-    "sha256": "de1652a24855d69794c24611c69c77c2cd192bc8cd630cf6bf33ff5d783bc0d6",
-    "changedIn": "ADR 0406",
-    "reason": "说明长回答只带了开头，要用后面的内容先打开全文再答"
+    "sha256": "69e2036665c2d02543ef994b91b0c8279e7d659322d0a2f0fbc1bd31cd49fff2",
+    "changedIn": "ADR 0412",
+    "reason": "写明下面几段是判断模型逐段挑过的，不再说是按相近程度自动找回的"
   },
   "memory.conversation-recall.line-day": {
     "sha256": "6c7fef2e555cc9d33c33894cf2c8944f2b49f7f2bad40b5be90f92afb7a81cfb",
@@ -1158,6 +1163,11 @@
     "sha256": "ec8c4c5d27063f5b40176f4f8ee36d227ffe3fffffa373a0c044a23028b55613",
     "changedIn": "自动带上原话",
     "reason": "新增：每轮自动带上的旧对话原话，第一行说明和每段的抬头"
+  },
+  "memory.conversation-recall.unfinished": {
+    "sha256": "59930894e0866eaf0c9b3c3492a6bf9694a478ea98c7155f7e8418992b27b5d0",
+    "changedIn": "ADR 0412",
+    "reason": "新增：一秒内没判断完时，写明没附不等于没说过，要用就自己去搜"
   },
   "memory.date.ongoing": {
     "sha256": "2e254e51b948538ef3e6edf6362cafe1b73eb1b2ed73e9f6dc9ca31a4fd72ac1",

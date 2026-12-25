@@ -33,12 +33,20 @@ export class ProductionRecallCitations {
 
   conversations(port: ContextConversationRecallPort): ContextConversationRecallPort {
     return {
-      recall: async (request) => {
+      find: async (request) => {
         this.#recalled.delete(request.runId);
-        const recalled = await port.recall(request);
-        if (recalled && recalled.turns.length > 0)
-          remember(this.#recalled, request.runId, recalled);
-        return recalled;
+        const found = await port.find(request);
+        return (
+          found && {
+            ...found,
+            attach: async (needed, complete) => {
+              const recalled = await found.attach(needed, complete);
+              if (recalled && recalled.turns.length > 0)
+                remember(this.#recalled, request.runId, recalled);
+              return recalled;
+            },
+          }
+        );
       },
     };
   }

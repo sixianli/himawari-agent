@@ -22,6 +22,7 @@ import {
   type PayloadProtectorPort,
   type PayloadRef,
   type ProductConfiguration,
+  type RecallPickPort,
   RunAccountReader,
   RunCoordinator,
   type RunEndingReviewPort,
@@ -209,6 +210,7 @@ export interface ProductionRunCompositionOptions {
   readonly protector: PayloadProtectorPort;
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversationRecall?: ContextConversationRecallPort;
+  readonly recallPick?: RecallPickPort;
   readonly namedSkills?: NamedSkillPort;
   readonly tools: RuntimeToolPort;
   readonly backgroundCommands?: ProductionBackgroundCommands;
@@ -336,23 +338,8 @@ export function createProductionRunComposition(options: ProductionRunComposition
     trace: repository.traceStore(),
     record: (input) => trace.record(input),
   });
-  const memory: Pick<MemoryPort, "search"> = {
-    search: async (request) => {
-      const found = await timings.measure(request.runId, "memory.search", () =>
-        options.memory.search(request),
-      );
-      if (options.externalContent && request.runId)
-        await markRecalledExternalRecords({
-          marker: options.externalContent,
-          state: repository.productMemoryState(),
-          runId: request.runId,
-          ownerId: request.ownerId,
-          agentId: request.agentId,
-          memoryIds: found.map(({ id }) => id),
-        });
-      return found;
-    },
-  };
+  const externalContent = options.externalContent;
+  const recallPick = options.recallPick;
   const profileText = new Map<string, string>();
   const preferences = repository.ownerPreferences();
   const profile = new OwnerProfileService({
@@ -404,10 +391,29 @@ export function createProductionRunComposition(options: ProductionRunComposition
     new ContextFormationService({
       history,
       profile,
-      memory,
+      memory: timings.methods(options.memory, { search: "memory.search" }),
+      ...(recallPick
+        ? { pick: timings.methods(recallPick, { pick: "recall.pick" }, currentRunId) }
+        : {}),
+      ...(externalContent
+        ? {
+            memoriesShown: async (request, memoryIds) => {
+              await markRecalledExternalRecords({
+                marker: externalContent,
+                state: repository.productMemoryState(),
+                runId: request.runId,
+                ownerId: request.ownerId,
+                agentId: request.agentId,
+                memoryIds,
+              });
+            },
+          }
+        : {}),
       ...(options.conversationRecall
         ? {
-            conversations: recallCitations.conversations(options.conversationRecall),
+            conversations: recallCitations.conversations(
+              timings.methods(options.conversationRecall, { find: "recall.find" }),
+            ),
             runtimeHistoryKeptSince: historyKeptSince,
           }
         : {}),
@@ -444,7 +450,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       captureFinalAnswer: "pi.final_answer",
     },
   );
-  const externalContent = options.externalContent;
   const contentProjection: typeof resolvedProjection = Object.assign(
     Object.create(resolvedProjection) as typeof resolvedProjection,
     {

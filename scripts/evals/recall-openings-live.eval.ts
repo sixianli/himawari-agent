@@ -4,6 +4,7 @@ import {
   embeddingIdentity,
   fixedTimeZone,
   JINA_V5_SMALL_INT8_PROFILE,
+  RecallPickJudgment,
 } from "@himawari-agent/application";
 import {
   type ConversationTurnHit,
@@ -45,7 +46,6 @@ import {
   ingestStore,
   PRODUCTION_CONTEXT_WINDOW,
   type RecallSize,
-  type TurnPicker,
 } from "../../test/integration/memory-benchmark/store.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
 import { type JudgmentUnderTest, judgeUnderTest } from "./judge-under-test.ts";
@@ -77,26 +77,12 @@ const ANSWER_TOKENS = 600;
 const ARMS = {
   whole: { maximumTokens: 16_000, answerOpeningTokens: Number.POSITIVE_INFINITY },
   openings: { maximumTokens: conversationRecallTokens(PRODUCTION_CONTEXT_WINDOW) },
-  picked: { maximumTokens: conversationRecallTokens(PRODUCTION_CONTEXT_WINDOW) },
-  none: { maximumTokens: 0 },
 } as const satisfies Record<string, RecallSize>;
 type Arm = keyof typeof ARMS;
-const DEFAULT_ARMS: readonly Arm[] = ["whole", "openings"];
 const isArm = (name: string): name is Arm => Object.hasOwn(ARMS, name);
 const NAMED_ARMS = ONLY.filter(isArm);
 const NAMED_SETS = ONLY.filter((name) => !isArm(name));
-const ARM_NAMES = NAMED_ARMS.length > 0 ? NAMED_ARMS : DEFAULT_ARMS;
-const CANDIDATES = 40;
-const CANDIDATE_LINE_CHARACTERS = 400;
-const WORTH_KNOWING = [
-  "said 是用户刚对 Himawari 说的一句话；items 是以前和用户说过的话。",
-  "逐条判断：Himawari 回应 said 的时候，知道这一条会不会让回应更对、更贴合这位用户？",
-  "needed：said 问的、说的就是这件事；或者知道它以后，给的建议、推荐、安排、提醒、做出来的东西应该不一样。不要求字面相同，例如用户问周末去哪里爬山，而这一条写着用户膝盖刚动过手术。",
-  "not_needed：知不知道这一条，回应都一样。只是出现了同一个词、同一类话题不算；said 只是应一声、打招呼、让接着做，或者交代一件跟用户个人情况无关的活（算数、写程序、改格式、查公开的消息）也不算。",
-  "said 里的“上面”“刚才那段”“这篇文章”指的是眼前这段对话里的东西，不是 items；光凭这种话，每一条都选 not_needed。",
-  "说不准时选 not_needed。",
-].join("\n");
-
+const ARM_NAMES = NAMED_ARMS.length > 0 ? NAMED_ARMS : Object.keys(ARMS).filter(isArm);
 interface Row {
   readonly set: "locomo" | "longmemeval" | "answer-in-second-half";
   readonly id: string;
@@ -149,30 +135,7 @@ function openingHits(question: OpeningQuestion): ConversationTurnHit[] {
 }
 
 let client: ChatClient;
-let judging: JudgmentUnderTest | undefined;
-
-const pickWorthKnowing: TurnPicker = async (said, found) => {
-  if (!judging) throw new Error("EVAL_JUDGE_REQUIRED");
-  const candidates = found.slice(0, CANDIDATES);
-  if (candidates.length === 0) return [];
-  const answers = await judging.judge.judgeEach({
-    kind: "importDuplicate",
-    instructions: WORTH_KNOWING,
-    choices: ["needed", "not_needed"],
-    data: {
-      said,
-      items: candidates.map(({ turn, lines }) => ({
-        id: turn.id,
-        date: turn.startedAt.slice(0, 10),
-        lines: lines.map(({ role, text }) => ({
-          [role === "owner" ? "用户说" : "Himawari说"]: text.slice(0, CANDIDATE_LINE_CHARACTERS),
-        })),
-      })),
-    },
-    ids: candidates.map(({ turn }) => turn.id),
-  });
-  return candidates.filter(({ turn }) => answers.get(turn.id)?.choice === "needed");
-};
+let judging: JudgmentUnderTest;
 
 function modelClient(capUsd: number): ChatClient {
   return new ChatClient({
@@ -276,15 +239,12 @@ async function answerBenchmark(
 ): Promise<Row> {
   const [store] = stores;
   if (!store) throw new Error("EVAL_STORE_MISSING");
-  const recalled =
-    arm === "none"
-      ? null
-      : await store.recalledTurns(
-          question.question,
-          question.askedAt,
-          ARMS[arm],
-          arm === "picked" ? pickWorthKnowing : undefined,
-        );
+  const recalled = await store.recalledTurns(
+    question.question,
+    question.askedAt,
+    new RecallPickJudgment(judging.judge),
+    ARMS[arm],
+  );
   const answered = await answerWithConversationTools({
     messages: memoryAnswerMessages(
       sample,
@@ -414,7 +374,7 @@ describe.skipIf(!(CAP_USD > 0))(
         );
       };
       const allOpenings =
-        NAMED_ARMS.length === 0 && (NAMED_SETS.length === 0 || NAMED_SETS.includes(SECOND_HALF))
+        NAMED_SETS.length === 0 || NAMED_SETS.includes(SECOND_HALF)
           ? (JSON.parse(readFileSync(QUESTIONS_FILE, "utf8")) as { questions: OpeningQuestion[] })
               .questions
           : [];
@@ -428,10 +388,9 @@ describe.skipIf(!(CAP_USD > 0))(
       const share =
         (openings.length + questionsIn(samples)) / (allOpenings.length + questionsIn(allSamples));
       client = modelClient(share > 0 ? CAP_USD * share : CAP_USD);
-      if (ARM_NAMES.includes("picked"))
-        judging = judgeUnderTest(["importDuplicate"], (price) =>
-          createEvalBudget({ capUsd: CAP_USD * share, price }),
-        );
+      judging = judgeUnderTest(["recallPick"], (price) =>
+        createEvalBudget({ capUsd: CAP_USD * share, price }),
+      );
       let stopped: string | null = null;
       try {
         await inTurns(openings, QUESTIONS_AT_ONCE, async (question) => {
@@ -486,14 +445,14 @@ describe.skipIf(!(CAP_USD > 0))(
         );
         writeFileSync(
           file,
-          `${JSON.stringify({ model: client.model, stopped, spentUsd: client.spentUsd, judging: judging?.described() ?? null, totals, usage: Object.fromEntries(client.usage), rows }, null, 1)}\n`,
+          `${JSON.stringify({ model: client.model, stopped, spentUsd: client.spentUsd, judging: judging.described(), totals, usage: Object.fromEntries(client.usage), rows }, null, 1)}\n`,
         );
         console.log(
           `RECALL_OPENINGS_EVAL_TOTAL ${JSON.stringify(totals)} stopped=${stopped} spentUsd=${client.spentUsd.toFixed(4)} file=${file}`,
         );
       }
       expect(stopped).toBeNull();
-      if (SHARDS === 1 && NAMED_ARMS.length === 0) expect(verdict(rows).reasons).toEqual([]);
+      if (SHARDS === 1) expect(verdict(rows).reasons).toEqual([]);
     });
   },
 );

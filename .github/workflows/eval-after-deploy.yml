@@ -83,7 +83,7 @@ jobs:
         run: |
           export PATH="$PWD/.ci-output/tools/bin:$PATH"
           failed=""
-          for suite in memory-retrieval answer-graders; do
+          for suite in answer-graders; do
             node scripts/evals/eval.mjs --suite "$suite" --record-to "$ROUNDS" 2>&1 | tee "eval-$suite.log" || failed="$failed $suite"
           done
           { echo '```'; grep -hE '^EVAL_(PASSED|FAILED|GATE|RESULT_INVALID)' eval-*.log | cut -c1-300 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

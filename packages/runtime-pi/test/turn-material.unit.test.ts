@@ -3,6 +3,7 @@ import {
   CHAT_MATERIAL_NOW_EMPTY,
   CONVERSATION_RECALL_MORE,
   CONVERSATION_RECALL_TURN,
+  CONVERSATION_RECALL_UNFINISHED,
   RECALLED_LINES_ALREADY_ATTACHED,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
@@ -193,6 +194,17 @@ describe("[ADR-0361-D1] a recalled passage already in the context is pointed at 
       }
     }
     for (const topic of topics) expect(shown.join("\n").split(said(topic))).toHaveLength(2);
+  });
+
+  it("[ADR-0412-D4] says every time that the old conversations were not looked through, and REVERSE does not send the same passages whole again", () => {
+    const unfinished = block(
+      "conversation-recall",
+      "conversation-recall",
+      CONVERSATION_RECALL_UNFINISHED.text,
+    );
+    expect(only(unfinished, [turn(unfinished)])).toBe(sentMaterial(unfinished, TIME_ZONE));
+    const same = found(passage("c1", 5, "海南"));
+    expect(materialToAttach([same], [turn(same)], TIME_ZONE)).toEqual([]);
   });
 
   describe("[ADR-0406-D3] an answer that was only opened before", () => {

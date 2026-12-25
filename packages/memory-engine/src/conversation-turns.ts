@@ -19,8 +19,6 @@ import type {
 import type { Embedder } from "./embedding.js";
 import { localDay } from "./episodes.js";
 import { queryParts } from "./query-chunks.js";
-import { ANSWER_OPENING_TOKENS, openingOf, recalledTokens } from "./recalled-lines.js";
-import { DEFAULT_RELEVANCE_TUNING, type RelevanceTuning } from "./relevance.js";
 import { indexableTerms, queryTerms } from "./segmentation.js";
 
 const MESSAGES_PER_READ = 200;
@@ -28,6 +26,7 @@ const MAXIMUM_EMBEDDED_CHARACTERS = 2000;
 const RRF_K = 60;
 const STORE_SEARCH_LIMIT = 500;
 const NEIGHBOUR_MESSAGES = 50;
+export const RECALL_CANDIDATES = 100;
 
 export interface ConversationLine {
   readonly messageId: string;
@@ -44,6 +43,19 @@ export interface ConversationTurnHit {
   readonly score: number;
   readonly before?: readonly ConversationLine[];
   readonly after?: readonly ConversationLine[];
+}
+
+export interface ConversationTurnCandidates {
+  readonly hits: readonly ConversationTurnHit[];
+  readonly complete: boolean;
+}
+
+export interface ConversationsInReach {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly excludeThreadId: ThreadId | null;
+  readonly excludeEndedFrom?: string | null;
+  readonly allowedClassifications: readonly RecordedClassification[];
 }
 
 export interface ConversationWindow {
@@ -75,6 +87,19 @@ export type EmbedWithin = <T>(
   dataClassification: DataClassification,
   operation: () => Promise<T>,
 ) => Promise<T>;
+
+function reachOf({ excludeThreadId, excludeEndedFrom }: ConversationsInReach) {
+  const keptSince = excludeEndedFrom == null ? Number.NaN : Date.parse(excludeEndedFrom);
+  const wholeThreadExcluded = Number.isNaN(keptSince);
+  const outside = (threadId: ThreadId, at: string) =>
+    wholeThreadExcluded || threadId !== excludeThreadId || Date.parse(at) < keptSince;
+  return {
+    wholeThreadExcluded,
+    turn: ({ threadId, endedAt }: ConversationTurn) => outside(threadId, endedAt),
+    line: ({ threadId }: ConversationTurn, { committedAt }: ConversationLine) =>
+      outside(threadId, committedAt),
+  };
+}
 
 const direct: EmbedWithin = (_dataClassification, operation) => operation();
 
@@ -109,32 +134,17 @@ function byRelevance(left: RecalledTurn, right: RecalledTurn): number {
 function fuseTurns(
   vectorHits: readonly ConversationTurnCandidate[],
   lexicalHits: readonly ConversationTurnCandidate[],
-  floor: number,
-  keywordWeight: number,
 ): readonly RecalledTurn[] {
-  const strongestKeyword = Math.max(0, ...lexicalHits.map(({ signal }) => signal));
-  const keyword = new Map(
-    lexicalHits.map(({ turn, signal }) => [
-      turn.id,
-      strongestKeyword > 0 ? Math.max(0, signal) / strongestKeyword : 0,
-    ]),
+  const fused = new Map<string, RecalledTurn>(
+    vectorHits.map(({ turn, signal }) => [turn.id, { turn, similarity: signal, score: 0 }]),
   );
-  const fused = new Map<string, RecalledTurn>();
-  for (const { turn, signal } of vectorHits)
-    if (signal + keywordWeight * (keyword.get(turn.id) ?? 0) >= floor)
-      fused.set(turn.id, { turn, similarity: signal, score: 0 });
   for (const list of [vectorHits, lexicalHits])
-    list
-      .filter(({ turn }) => fused.has(turn.id))
-      .forEach(({ turn }, rank) => {
-        const current = fused.get(turn.id);
-        if (current) current.score += 1 / (RRF_K + rank + 1);
-      });
+    list.forEach(({ turn }, rank) => {
+      const current = fused.get(turn.id) ?? { turn, similarity: 0, score: 0 };
+      current.score += 1 / (RRF_K + rank + 1);
+      fused.set(turn.id, current);
+    });
   return [...fused.values()];
-}
-
-function lineTokens(lines: readonly ConversationLine[], openingTokens: number): number {
-  return lines.reduce((sum, line) => sum + recalledTokens(openingOf(line, openingTokens).text), 0);
 }
 
 function joined(lines: readonly ConversationLine[]): string {
@@ -433,34 +443,22 @@ export class ConversationTurnService {
     return hits;
   }
 
-  async recall(input: {
-    readonly ownerId: OwnerId;
-    readonly agentId: AgentId;
-    readonly query: string;
-    readonly excludeThreadId: ThreadId | null;
-    readonly excludeEndedFrom?: string | null;
-    readonly allowedClassifications: readonly RecordedClassification[];
-    readonly maximumTokens: number;
-    readonly answerOpeningTokens?: number;
-    readonly relevance?: RelevanceTuning;
-    readonly within?: EmbedWithin;
-  }): Promise<readonly ConversationTurnHit[]> {
+  async candidates(
+    input: ConversationsInReach & {
+      readonly query: string;
+      readonly limit: number;
+      readonly within?: EmbedWithin;
+    },
+  ): Promise<ConversationTurnCandidates> {
     const embedder = this.#options.embedder;
     if (
       !embedder ||
-      input.maximumTokens <= 0 ||
+      input.limit <= 0 ||
       input.query.trim().length === 0 ||
       !this.#options.embeddableClassifications.includes("private")
     )
-      return [];
-    const keptSince =
-      input.excludeEndedFrom == null ? Number.NaN : Date.parse(input.excludeEndedFrom);
-    const excludeWholeThread = Number.isNaN(keptSince);
-    const shown = ({ turn }: { readonly turn: ConversationTurn }) =>
-      excludeWholeThread ||
-      turn.threadId !== input.excludeThreadId ||
-      Date.parse(turn.endedAt) < keptSince;
-    const tuning = input.relevance ?? DEFAULT_RELEVANCE_TUNING;
+      return { hits: [], complete: true };
+    const reach = reachOf(input);
     const parts: { query: string; vector: Float32Array }[] = [];
     let failure: { readonly error: unknown } | undefined;
     for (const query of queryParts(input.query, this.#options.queryChunkChars))
@@ -481,54 +479,49 @@ export class ConversationTurnService {
         allowedClassifications: input.allowedClassifications.filter(isModelVisible),
         from: null,
         to: null,
-        excludeThreadId: excludeWholeThread ? input.excludeThreadId : null,
+        excludeThreadId: reach.wholeThreadExcluded ? input.excludeThreadId : null,
         limit: STORE_SEARCH_LIMIT,
       });
-      const fused = fuseTurns(
-        result.vector.filter(shown),
-        result.lexical.filter(shown),
-        this.#options.minimumSimilarity - tuning.cutoffMargin,
-        tuning.keywordWeight,
-      );
-      for (const found of fused) {
+      for (const found of fuseTurns(
+        result.vector.filter(({ turn }) => reach.turn(turn)),
+        result.lexical.filter(({ turn }) => reach.turn(turn)),
+      )) {
         const held = best.get(found.turn.id);
         if (!held || byRelevance(found, held) < 0) best.set(found.turn.id, found);
       }
     }
-    const matched: { turn: ConversationTurn; own: ConversationLine[]; score: number }[] = [];
-    let used = 0;
-    for (const { turn, score } of [...best.values()].sort(byRelevance)) {
-      if (used >= input.maximumTokens) break;
-      const own = await this.turnLines(turn);
-      if (own.length === 0) continue;
-      used += lineTokens(
-        own,
-        matched.length === 0
-          ? Number.POSITIVE_INFINITY
-          : (input.answerOpeningTokens ?? ANSWER_OPENING_TOKENS),
-      );
-      matched.push({ turn, own, score });
-    }
-    const allowed = new Set(input.allowedClassifications.filter(isModelVisible));
-    const hits: ConversationTurnHit[] = [];
-    for (const { turn, own, score } of matched) {
-      const around = (line: ConversationLine) =>
-        allowed.has(line.dataClassification) &&
-        (excludeWholeThread ||
-          turn.threadId !== input.excludeThreadId ||
-          Date.parse(line.committedAt) < keptSince);
-      const [before, after] = await this.#neighbours(turn);
-      hits.push(
-        Object.freeze({
-          turn,
-          lines: Object.freeze(own),
-          score,
+    const hits = await Promise.all(
+      [...best.values()]
+        .sort(byRelevance)
+        .slice(0, input.limit)
+        .map(async ({ turn, score }) =>
+          Object.freeze({ turn, lines: Object.freeze(await this.turnLines(turn)), score }),
+        ),
+    );
+    return Object.freeze({
+      hits: Object.freeze(hits.filter(({ lines }) => lines.length > 0)),
+      complete: failure === undefined,
+    });
+  }
+
+  async withNeighbours(
+    hits: readonly ConversationTurnHit[],
+    reachable: ConversationsInReach,
+  ): Promise<readonly ConversationTurnHit[]> {
+    const allowed = new Set(reachable.allowedClassifications.filter(isModelVisible));
+    const reach = reachOf(reachable);
+    return Promise.all(
+      hits.map(async (hit) => {
+        const around = (line: ConversationLine) =>
+          allowed.has(line.dataClassification) && reach.line(hit.turn, line);
+        const [before, after] = await this.#neighbours(hit.turn);
+        return Object.freeze({
+          ...hit,
           before: Object.freeze(before.filter(around)),
           after: Object.freeze(after.filter(around)),
-        }),
-      );
-    }
-    return hits;
+        });
+      }),
+    );
   }
 
   async #neighbours(

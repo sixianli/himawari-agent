@@ -1,0 +1,35 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "记忆清单在眼前，主模型的回答用没用对",
+  "features": ["memory"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "model",
+  "questions": [
+    {
+      "file": "evals/memory-retrieval/dataset.json",
+      "list": "queries",
+      "id": "id"
+    },
+    {
+      "file": "evals/memory-retrieval/holdout.json",
+      "list": "queries",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/owner-profile-service.ts",
+    "scripts/evals/memory-use-live.eval.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["memory.snapshot."],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-use-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 1
+  },
+  "judges": ["scripts/evals/memory-use-live.eval.ts"]
+}

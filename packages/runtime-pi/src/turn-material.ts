@@ -144,7 +144,7 @@ export function materialToAttach(
     return last === notice ? [] : [notice];
   });
   const fresh = sent
-    .filter((text) => attached.get(identityOf(text)) !== text)
+    .filter((text) => attached.get(identityOf(text)) !== text || saysOnlyThisTurn(text))
     .map((text) =>
       kindOf(identityOf(text)) === RECALLED_KIND ? onlyNewRecalledLines(text, messages) : text,
     );
@@ -222,6 +222,10 @@ function alreadySays(attached: string | undefined, wanted: string | undefined): 
   return (
     opening !== undefined && openingOnly(attached) === undefined && attached.startsWith(opening)
   );
+}
+
+function saysOnlyThisTurn(sent: string): boolean {
+  return kindOf(identityOf(sent)) === RECALLED_KIND && recalledTurns(sent).turns.length === 0;
 }
 
 function recallBlocks(message: unknown): string[] {

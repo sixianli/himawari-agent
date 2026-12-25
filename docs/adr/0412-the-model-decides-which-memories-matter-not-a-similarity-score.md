@@ -6,13 +6,13 @@ approved_version: "5d6798c54c71"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr6MajYNcedHWoV1F21suGUd"
 approved_at: "2026-12-25T07:20:45Z"
 approved_choice: "同意，照方案改"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0286-the-main-model-reads-and-writes-memory-itself.md, docs/adr/0300-how-memory-works-now.md"
 date: "2026-12-25"
 covers: "packages/application/src/services/context-formation-service.ts, packages/memory-engine/src/hybrid-memory-provider.ts, packages/memory-engine/src/conversation-turns.ts, packages/application/src/embedding-profiles.ts, apps/agent-service/src/developer-screens/evals.ts"
-verified_at: 43b3ef65f643945deb18c79f92fe92c014f0c61b
+verified_at: "d18df2a81e93774bf84e3b922665958aecacb83b"
 ---
 
 # ADR 0412：每轮只附主模型看不到的，附不附由模型判断，不看相似度分数
@@ -119,13 +119,13 @@ Andy 12-25 16:20 JST 同意：每说一句话，只附主模型还看不到、�
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 每轮仍附过了 0.30 的记忆；由按本方案编码的线程做，等 PR 1773、1860 先进 main | 2027-01-08 |
-| 2 | 没做 | 旧对话仍按 0.30 挑；候选 100 段的 130 道公开题也还没考；由按本方案编码的线程做，等 PR 1773、1860 先进 main | 2027-01-08 |
-| 3 | 没做 | 清单列不下的记忆还是按 0.30 挑；由按本方案编码的线程做，等 PR 1773、1860 先进 main | 2027-01-08 |
-| 4 | 没做 | 还没有这次判断，也没有“没来得及翻旧对话”这句话和单列的毫秒数；由按本方案编码的线程做，等 PR 1773、1860 先进 main | 2027-01-08 |
-| 5 | 没做 | 两份方案还没合在一起；由按本方案编码的线程做，等 PR 1773、1860 先进 main | 2027-01-08 |
-| 6 | 没做 | 考试脚本和 112 道的判分线已写好，开发者页仍显示 245/294，接话题没写，仍每次上线重算；由按本方案编码的线程做 | 2027-01-08 |
-| 7 | 没做 | 没有每周抽查；由按本方案编码的线程做 | 2027-01-08 |
+| 1 | 已做 | `test/integration/context-formation.test.ts`「[ADR-0412-D1] never brings a memory again that is already in the list, asks nothing about it, and still marks the related ones as seen」 | |
+| 2 | 没做 | 代码写好了（`test/integration/conversation-turns.test.ts`「[ADR-0412-D2] offers the closest hundred old conversations with no similarity threshold, so one that shares no words can still be picked」），还差候选 100 段的 130 道公开题和 294 题三遍；考过才写进生产配置，由这个编码线程做 | 2027-01-08 |
+| 3 | 已做 | `test/integration/context-formation.test.ts`「[ADR-0412-D3] judges the memories the list has no room for together with the old conversations, and brings only the needed ones」；`test/integration/memory-engine-index.test.ts`「[ADR-0412-D3] looks only among the memories it is given, however little they resemble the question, and REVERSE keeps the similarity floor when not told otherwise」 | |
+| 4 | 已做 | `test/integration/conversation-turns.test.ts`「[ADR-0412-D4] writes that the old conversations were not all looked through, with whatever was picked, and REVERSE says nothing of the kind when they were」；`packages/runtime-pi/test/turn-material.unit.test.ts`「[ADR-0412-D4] says every time that the old conversations were not looked through, and REVERSE does not send the same passages whole again」；毫秒数是 `test/tooling/production-ops.test.mjs` 里的 `pick_ms` | |
+| 5 | 已做 | 挑中的几段仍走 ADR 0406 的排版：`packages/memory-engine/test/conversation-recall.unit.test.ts`「放不下时先不附最不相关的」 | |
+| 6 | 没做 | 考试已改成走和真对话同一段代码，接话题 36 道写好（`evals/memory-retrieval/follow-ups.json`），判分是 `test/tooling/recall-pick-score.test.mjs`；还差开发者页改看新考试、只在相关东西变了时重考、每周一次，由这个编码线程的下一个 PR 做 | 2027-01-08 |
+| 7 | 没做 | 没有每周抽查；由这个编码线程的第三个 PR 做 | 2027-01-08 |
 
 <a id="exam"></a>
 

@@ -36,6 +36,8 @@ import {
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
+  RECALL_PICK_KIND,
+  RecallPickJudgment,
   RUN_LOG_RETENTION_DAYS,
   RuleReviewService,
   RunAccountReader,
@@ -4759,6 +4761,7 @@ export async function startTenantRuntime(
         },
         protector,
         memory,
+        ...(judge?.settings(RECALL_PICK_KIND) ? { recallPick: new RecallPickJudgment(judge) } : {}),
         ...(conversationTurns
           ? {
               conversationRecall: new ProductionConversationRecall({
@@ -4768,7 +4771,6 @@ export async function startTenantRuntime(
                 embedWithin: (context, operation) => memory.embedWithin(context, operation),
                 maximumTokens: conversationRecallTokens(primaryContextWindow),
                 providerRequestMs: configuration.deadlines.providerRequestMs,
-                relevance: memoryComposition.projection.relevance,
                 timeZone: ownerTimeZone,
                 now: () => clock.now(),
                 onFailure: (error) =>

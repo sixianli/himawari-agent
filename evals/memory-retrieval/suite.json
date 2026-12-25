@@ -24,7 +24,10 @@
     {
       "file": "evals/memory-retrieval/conversations.json",
       "list": "queries",
-      "id": "id"
+      "id": "id",
+      "where": {
+        "kind": ["direct", "inferential"]
+      }
     }
   ],
   "watch": [
