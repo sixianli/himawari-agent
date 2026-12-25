@@ -44,6 +44,12 @@ export {
   truncationMetadata,
 } from "./model-output-budget.js";
 export { getPiModelPresentation, leastThinkingLevel } from "./model-presentation.js";
+export {
+  PHONE_TALK_LIMITS,
+  type PhoneTalkUsage,
+  PiPhoneTalk,
+  type PiPhoneTalkOptions,
+} from "./phone-talk.js";
 export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
 export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {

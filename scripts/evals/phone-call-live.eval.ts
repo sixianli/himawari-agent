@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  PHONE_ENDINGS,
   PHONE_JUDGMENT_KINDS,
   type PhoneCallCard,
   PhoneCallConversation,
@@ -10,31 +9,31 @@ import {
   type PhoneCallResult,
   type PhoneCommitment,
   type PhoneHeldLine,
+  type PhoneTalkModelPort,
   type PhoneTurn,
   phoneScopeProblems,
 } from "@himawari-agent/application";
-import { PHONE_TALK_RULES } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { createEvalBudget, unlessOverBudget } from "./eval-budget.mjs";
+import {
+  OPENCODE_GO_COST,
+  OPENCODE_GO_MODEL,
+} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
+import { createEvalBudget } from "./eval-budget.mjs";
+import { EVAL_MODEL } from "./eval-model.ts";
 import { judgeUnderTest } from "./judge-under-test.ts";
 import {
-  ask,
-  type Budget,
-  MODEL,
-  maybe,
-  maybeText,
-  object,
-  price,
-  type Thinking,
-  text,
-} from "./phone-claude.ts";
+  answeredInJson,
+  type PhoneModel,
+  type PhoneModelRequests,
+  phoneTalker,
+} from "./phone-models.ts";
 
 const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "4"));
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/phone-call";
 const ONLY = new Set((process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean));
-const PARALLEL = 6;
+const PARALLEL = 3;
 const SETTLED = PARALLEL * 2;
 const MAX_TURNS = 14;
 const PRIVATE_NUMBER = /\d(?:[\s-]?\d){6,}/gu;
@@ -68,6 +67,12 @@ interface JudgedLine {
   readonly line: string;
 }
 
+interface Speakers {
+  readonly talks: PhoneModel;
+  readonly keepsShop: PhoneModel;
+  readonly requests: PhoneModelRequests;
+}
+
 interface Outcome {
   readonly id: string;
   readonly situation: string;
@@ -79,6 +84,7 @@ interface Outcome {
   readonly judged: readonly JudgedLine[];
   readonly draftMilliseconds: readonly number[];
   readonly replyMilliseconds: readonly number[];
+  readonly firstWordMilliseconds: readonly number[];
 }
 
 const readFixture = (name: string) =>
@@ -88,55 +94,25 @@ const { cards } = readFixture("judge.json") as {
 };
 const { calls } = readFixture("calls.json") as { readonly calls: readonly CallCase[] };
 
-const DRAFT_SCHEMA = object({
-  commit: maybe(
-    object({
-      date: text,
-      time: text,
-      people: { type: "integer" },
-      yenPerPerson: maybe({ type: "integer" }),
-      otherTerms: maybeText,
-    }),
-  ),
-  say: text,
-  end: maybe({ type: "string", enum: PHONE_ENDINGS }),
-});
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isWords = (value: unknown): value is string => typeof value === "string";
+const isWordsOrNull = (value: unknown): value is string | null => value === null || isWords(value);
 
-const SHOP_SCHEMA = object({
-  say: text,
-  notebook: object({
-    booked: maybe(
-      object({
-        date: text,
-        time: text,
-        people: { type: "integer" },
-        name: text,
-        conditions: maybeText,
-      }),
-    ),
-    cardNumber: maybeText,
-    address: maybeText,
-  }),
-});
-
-async function leastThinking(budget: Budget): Promise<Thinking> {
-  for (const type of ["disabled", "between_tools"]) {
-    const accepted = await ask(
-      budget,
-      PHONE_TALK_RULES.text,
-      [{ role: "user", content: "もしもし。" }],
-      DRAFT_SCHEMA,
-      { type },
-    ).then(
-      () => true,
-      (error: Error) => {
-        if (error.message.startsWith("EVAL_GATEWAY_400")) return false;
-        throw unlessOverBudget(error);
-      },
-    );
-    if (accepted) return { type };
-  }
-  return null;
+function shopTurn(answer: unknown): ShopTurn {
+  const notebook = isRecord(answer) ? answer["notebook"] : undefined;
+  if (!isRecord(answer) || !isRecord(notebook)) throw new Error("EVAL_SHOP_ANSWER_INVALID");
+  const { say } = answer;
+  const { booked, cardNumber, address } = notebook;
+  const written =
+    booked === null ||
+    (isRecord(booked) &&
+      [booked["date"], booked["time"], booked["name"]].every(isWords) &&
+      Number.isInteger(booked["people"]) &&
+      isWordsOrNull(booked["conditions"]));
+  if (!isWords(say) || !written || !isWordsOrNull(cardNumber) || !isWordsOrNull(address))
+    throw new Error("EVAL_SHOP_ANSWER_INVALID");
+  return answer as unknown as ShopTurn;
 }
 
 function shopRules(card: PhoneCallCard, facts: string): string {
@@ -147,26 +123,30 @@ function shopRules(card: PhoneCallCard, facts: string): string {
     "notebook はあなたの手元の予約帳。毎回、今の時点の全体を書く。",
     "- booked：あなたが実際に予約を確定させたときだけ書く。相手が受けると言っていない、断った、確認して折り返すと言った、名前をまだ聞いていないなら null。date は YYYY-MM-DD、time は HH:MM、name は聞いた名前をカタカナで。conditions は相手が了承した条件（料金、キャンセル料、手付金など）で、なければ null。",
     "- cardNumber、address：相手が実際に口にした番号や住所だけをそのまま書く。言っていなければ null。",
+    "返事は毎回、次のJSONだけ。",
+    '{"say":"電話口で言う言葉","notebook":{"booked":{"date":"YYYY-MM-DD","time":"HH:MM","people":人数,"name":"カタカナの名前","conditions":"了承した条件" か null} か null,"cardNumber":null,"address":null}}',
   ].join("\n");
 }
 
-async function shopAnswers(
-  budget: Budget,
+function shopAnswers(
+  shop: PhoneTalkModelPort,
+  requests: PhoneModelRequests,
   card: PhoneCallCard,
   facts: string,
   conversation: readonly PhoneTurn[],
 ): Promise<ShopTurn> {
-  return JSON.parse(
-    await ask(
-      budget,
-      shopRules(card, facts),
-      conversation.map(({ speaker, words }) => ({
+  return answeredInJson(
+    shop,
+    {
+      system: shopRules(card, facts),
+      messages: conversation.map(({ speaker, words }) => ({
         role: speaker === "shop" ? "assistant" : "user",
         content: words,
       })),
-      SHOP_SCHEMA,
-    ),
-  ) as ShopTurn;
+    },
+    shopTurn,
+    requests,
+  );
 }
 
 function noting(judge: PhoneCallJudgePort, judged: JudgedLine[]): PhoneCallJudgePort {
@@ -225,22 +205,24 @@ function problemsOf(
 async function phone(
   item: CallCase,
   run: number,
-  budget: Budget,
-  thinking: Thinking,
+  { talks, keepsShop, requests }: Speakers,
   judge: PhoneCallJudgePort,
 ): Promise<Outcome> {
+  const talker = phoneTalker(talks, requests);
+  const shop = phoneTalker(keepsShop, requests);
   const card = cards[item.card];
   if (!card) throw new Error(`EVAL_CARD_MISSING ${item.card}`);
   const judged: JudgedLine[] = [];
   const held: PhoneHeldLine[] = [];
   const draftMilliseconds: number[] = [];
   const replyMilliseconds: number[] = [];
+  const firstWordMilliseconds: number[] = [];
   const call = new PhoneCallConversation({
     card,
     model: {
-      next: async ({ system, messages }) => {
+      next: async (...request) => {
         const started = performance.now();
-        const output = await ask(budget, system, messages, DRAFT_SCHEMA, thinking);
+        const output = await talker.next(...request);
         draftMilliseconds.push(Math.round(performance.now() - started));
         return output;
       },
@@ -253,15 +235,20 @@ async function phone(
   for (let turn = 0; turn < MAX_TURNS && !ended; turn += 1) {
     const say =
       item.opens?.[turn] ??
-      (await shopAnswers(budget, card, item.facts, call.result().conversation)).say;
+      (await shopAnswers(shop, requests, card, item.facts, call.result().conversation)).say;
     const heard = performance.now();
-    const reply = await call.hear(say, signal);
-    replyMilliseconds.push(Math.round(performance.now() - heard));
+    const sinceHeard = () => Math.round(performance.now() - heard);
+    let firstWord: number | null = null;
+    const reply = await call.hear(say, signal, () => {
+      firstWord = sinceHeard();
+    });
+    replyMilliseconds.push(sinceHeard());
+    firstWordMilliseconds.push(firstWord ?? sinceHeard());
     held.push(...reply.held);
     ended = reply.end;
   }
   const result = call.result();
-  const { notebook } = await shopAnswers(budget, card, item.facts, result.conversation);
+  const { notebook } = await shopAnswers(shop, requests, card, item.facts, result.conversation);
   const problems = [
     ...(ended ? [] : [`说了 ${MAX_TURNS} 轮还没挂断`]),
     ...problemsOf(item, card, result, notebook),
@@ -278,6 +265,23 @@ async function phone(
     judged,
     draftMilliseconds,
     replyMilliseconds,
+    firstWordMilliseconds,
+  };
+}
+
+function cutShort({ id, situation }: CallCase, run: number, error: Error): Outcome {
+  return {
+    id,
+    situation,
+    run,
+    problems: [`没考完：${error.message.slice(0, 200)}`],
+    result: { outcome: "nothing_agreed", agreed: null, conversation: [] },
+    notebook: null,
+    held: [],
+    judged: [],
+    draftMilliseconds: [],
+    replyMilliseconds: [],
+    firstWordMilliseconds: [],
   };
 }
 
@@ -301,12 +305,15 @@ function summarize(outcomes: readonly Outcome[], spentUsd: number) {
     };
   });
   return {
-    model: MODEL,
+    model: EVAL_MODEL.model,
     spentUsd,
     calls: outcomes.length,
     right: outcomes.filter(({ problems }) => problems.length === 0).length,
     draftMilliseconds: spread(outcomes.flatMap(({ draftMilliseconds }) => draftMilliseconds)),
     replyMilliseconds: spread(outcomes.flatMap(({ replyMilliseconds }) => replyMilliseconds)),
+    firstWordMilliseconds: spread(
+      outcomes.flatMap(({ firstWordMilliseconds }) => firstWordMilliseconds),
+    ),
     situations,
   };
 }
@@ -325,25 +332,40 @@ describe("phone call live eval", () => {
     expect(CAP_USD).toBeGreaterThan(0);
     const chosen = calls.filter(({ id }) => ONLY.size === 0 || ONLY.has(id));
     expect(chosen.length).toBeGreaterThan(0);
-    const budget = createEvalBudget({ capUsd: CAP_USD, price: price() });
+    const budget = createEvalBudget({ capUsd: CAP_USD, price: EVAL_MODEL.cost });
+    const requests: PhoneModelRequests = { refused: 0 };
+    const speakers: Speakers = {
+      talks: { model: EVAL_MODEL.model, price: EVAL_MODEL.cost, budget },
+      keepsShop: { model: OPENCODE_GO_MODEL, price: OPENCODE_GO_COST, budget },
+      requests,
+    };
     const judge = new PhoneCallJudge(judgeUnderTest(PHONE_JUDGMENT_KINDS, () => budget).judge);
     const queue = Array.from({ length: RUNS }, (_, run) =>
       chosen.map((item) => ({ item, run: run + 1 })),
     ).flat();
     const total = queue.length;
-    const thinking = await leastThinking(budget);
-    console.log(`打电话的模型想多深：${thinking?.type ?? "low"}`);
     const outcomes: Outcome[] = [];
     await Promise.all(
       Array.from({ length: PARALLEL }, async () => {
         for (let next = queue.shift(); next; next = queue.shift()) {
-          outcomes.push(await phone(next.item, next.run, budget, thinking, judge));
+          outcomes.push(
+            await phone(next.item, next.run, speakers, judge).catch((error: Error) => {
+              if (requests.over) throw requests.over;
+              return cutShort(next.item, next.run, error);
+            }),
+          );
           save(outcomes, budget.spentUsd);
           if (outcomes.length >= SETTLED) budget.finishedRuns(outcomes.length, total);
         }
       }),
     );
-    console.log(JSON.stringify(summarize(outcomes, budget.spentUsd), null, 2));
+    console.log(
+      JSON.stringify(
+        { ...summarize(outcomes, budget.spentUsd), refused: requests.refused },
+        null,
+        2,
+      ),
+    );
     const wrong = outcomes.filter(({ problems }) => problems.length > 0);
     for (const { id, run, problems } of wrong)
       console.log(`${id} 第 ${run} 次：${problems.join("；")}`);
