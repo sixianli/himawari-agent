@@ -1211,7 +1211,8 @@
     "macs": 2,
     "claim": "",
     "runs": [
-      "51848490640"
+      "51848490640",
+      "51857667386"
     ],
     "tasks": [
       {
@@ -1245,8 +1246,8 @@
           "ui:HimawariUITests/SettingsPagesTests/testACleanCachePageHasNothingToAvoidAndOpensNoCause",
           "ui:HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "51857667386",
         "failures": 0,
         "results": null
       },
