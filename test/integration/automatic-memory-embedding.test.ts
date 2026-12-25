@@ -368,7 +368,7 @@ describe("embedding one automatic lookup through the real invocation records", (
       payloads,
       protector,
       embedWithin: (context, operation) => memory.embedWithin(context, operation),
-      maximumCharacters: 20_000,
+      maximumTokens: 9_000,
       providerRequestMs: 30_000,
       timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => NOW,

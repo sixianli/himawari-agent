@@ -14,6 +14,7 @@ import { createAgentId, createOwnerId, createRunId, createThreadId } from "@hima
 import {
   ConversationTurnService,
   conversationRecallText,
+  conversationRecallTokens,
   type Embedder,
   HybridMemoryProvider,
 } from "@himawari-agent/memory-engine";
@@ -44,6 +45,9 @@ import type { BenchmarkStore } from "./datasets.ts";
 export const PRODUCTION_RELATED_MEMORY_LIMIT = 20;
 export const BENCHMARK_TIME_ZONE = "UTC";
 export const PRODUCTION_CONTEXT_WINDOW = 1_000_000;
+const PRODUCTION_RECALL_SIZE = {
+  maximumTokens: conversationRecallTokens(PRODUCTION_CONTEXT_WINDOW),
+};
 
 export interface ConversationToolOutcome {
   readonly output: Record<string, unknown>;
@@ -71,6 +75,11 @@ export interface StoreStatistics {
   readonly phaseMs: Readonly<Record<"search" | "capture" | "model" | "projection", number>>;
 }
 
+export interface RecallSize {
+  readonly maximumTokens: number;
+  readonly answerOpeningTokens?: number;
+}
+
 export interface RecalledTurns {
   readonly text: string;
   readonly sessionIds: readonly string[];
@@ -82,7 +91,7 @@ export interface IngestedStore {
   readonly failures: readonly string[];
   profileText(now: string): Promise<string>;
   related(query: string, now: string): Promise<readonly RelatedMemory[]>;
-  recalledTurns(query: string, now: string): Promise<RecalledTurns | null>;
+  recalledTurns(query: string, now: string, size?: RecallSize): Promise<RecalledTurns | null>;
   storedSessionIds(): Promise<ReadonlySet<string>>;
   conversationTool(
     name: string,
@@ -131,6 +140,7 @@ export async function ingestStore(input: {
   readonly embedder: Embedder;
   readonly minimumSimilarity: number;
   readonly generate: CaptureModel;
+  readonly conversationsOnly?: boolean;
   readonly stopIf?: () => Error | undefined;
   readonly onTurn?: (done: number, total: number) => void;
 }): Promise<IngestedStore> {
@@ -267,6 +277,7 @@ export async function ingestStore(input: {
     onFailure: (error) => failures.push(stableErrorCode(error)),
   });
   const dreamDue = async (runId: string) => {
+    if (input.conversationsOnly) return false;
     const result = await timed("capture", () =>
       dream
         .runDue({
@@ -451,7 +462,7 @@ export async function ingestStore(input: {
         })),
       );
     },
-    recalledTurns: async (query, at) => {
+    recalledTurns: async (query, at, size = PRODUCTION_RECALL_SIZE) => {
       clock.value = at;
       const hits = await turnIndex.recall({
         ownerId,
@@ -459,11 +470,11 @@ export async function ingestStore(input: {
         query,
         excludeThreadId: null,
         allowedClassifications: allowed,
-        maximumCharacters: pageCharacters,
+        ...size,
         relevance: provider.relevance,
       });
       const shown = conversationRecallText(hits, {
-        maximumCharacters: pageCharacters,
+        ...size,
         timeZone: fixedTimeZone(BENCHMARK_TIME_ZONE),
       });
       if (!shown) return null;

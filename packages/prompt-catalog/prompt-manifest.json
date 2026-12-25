@@ -1160,14 +1160,19 @@
     "reason": "新增：判断主人原话是否确认待确认规矩的裁判提示词"
   },
   "memory.conversation-recall.header": {
-    "sha256": "668750f864f3c2106f033367eddd196966193ad11dfc7047405553e38832f185",
-    "changedIn": "提示词改版 PR②",
-    "reason": "发给主模型的指令里改称“用户”，不称“主人”"
+    "sha256": "de1652a24855d69794c24611c69c77c2cd192bc8cd630cf6bf33ff5d783bc0d6",
+    "changedIn": "ADR 0406",
+    "reason": "说明长回答只带了开头，要用后面的内容先打开全文再答"
   },
   "memory.conversation-recall.line-day": {
     "sha256": "6c7fef2e555cc9d33c33894cf2c8944f2b49f7f2bad40b5be90f92afb7a81cfb",
     "changedIn": "原话前后文和逐句日期",
     "reason": "自动带上的原话每处连同前后各一轮，和段首不是同一天的话另标日期，并说明原话里写着就照原话答"
+  },
+  "memory.conversation-recall.more": {
+    "sha256": "0aeefa6a2faaaed400d47a7c61385e0fd8e79b15a2c3f274a1fa32dfec3088cb",
+    "changedIn": "ADR 0406",
+    "reason": "新增：长回答只留开头时，写明从哪个序号能打开全文"
   },
   "memory.conversation-recall.turn": {
     "sha256": "ec8c4c5d27063f5b40176f4f8ee36d227ffe3fffffa373a0c044a23028b55613",

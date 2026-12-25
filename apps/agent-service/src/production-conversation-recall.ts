@@ -27,7 +27,7 @@ export interface ProductionConversationRecallOptions {
     context: RunEmbeddingContext,
     operation: () => Promise<T>,
   ) => Promise<T>;
-  readonly maximumCharacters: number;
+  readonly maximumTokens: number;
   readonly providerRequestMs: number;
   readonly relevance?: RelevanceTuning;
   readonly timeZone: OwnerTimeZoneReader;
@@ -86,13 +86,13 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
       excludeThreadId: request.threadId,
       excludeEndedFrom: request.threadInContextSince,
       allowedClassifications: modelVisibleClassifications(),
-      maximumCharacters: this.#options.maximumCharacters,
+      maximumTokens: this.#options.maximumTokens,
       ...(this.#options.relevance ? { relevance: this.#options.relevance } : {}),
       within,
     });
     request.signal?.throwIfAborted();
     const shown = conversationRecallText(hits, {
-      maximumCharacters: this.#options.maximumCharacters,
+      maximumTokens: this.#options.maximumTokens,
       timeZone: this.#options.timeZone,
     });
     if (!shown) return undefined;
