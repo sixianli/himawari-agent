@@ -6,6 +6,7 @@ import {
   type Model,
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
+import type { ToolAppendOutcomes } from "@himawari-agent/application/runtime-port";
 import { isToolChange } from "./tool-loadout.js";
 
 type TranscriptContext = { readonly messages: readonly { readonly role: string }[] };
@@ -51,16 +52,27 @@ function startsOutput(event: AssistantMessageEvent): boolean {
 
 export class ToolChangeSupport {
   readonly #known = new Map<string, boolean>();
+  readonly #losesCache = new Set<string>();
 
   appendable(model: Model<Api>): boolean {
-    return declaresNativeToolChanges(model) && this.#known.get(modelKey(model)) !== false;
+    const key = modelKey(model);
+    return (
+      declaresNativeToolChanges(model) &&
+      this.#known.get(key) !== false &&
+      !this.#losesCache.has(key)
+    );
+  }
+
+  learnFromUsage(model: Model<Api>, { kept, lost }: ToolAppendOutcomes): void {
+    if (lost > kept) this.#losesCache.add(modelKey(model));
+    else this.#losesCache.delete(modelKey(model));
   }
 
   forward<C extends TranscriptContext>(forward: StreamFunction<C>): StreamFunction<C> {
     return async (model, context, options) => {
       if (!declaresNativeToolChanges(model)) return forward(model, context, options);
       const key = modelKey(model);
-      if (this.#known.get(key) === false)
+      if (!this.appendable(model))
         return forward(withoutNativeToolChanges(model), context, options);
       if (this.#known.get(key) === true || !context.messages.slice(1).some(isToolChange))
         return forward(model, context, options);
