@@ -16,7 +16,7 @@ import {
   CHAT_TOOL_PATH_CLOSED,
   CHAT_TOOL_PATH_REJECTED,
 } from "@himawari-agent/prompt-catalog";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { PiAgentRuntimeAdapter } from "../src/index.js";
 import { createScriptedModelFixture, type ScriptedReply } from "./faux-model-fixture.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
@@ -277,7 +277,8 @@ it("[ADR-0400] adds the words that clear up how it ended to the same answer", as
     [{ text: "恢复以后我再告诉你。" }, { text: "我不会自己回来，要你再问一次。" }],
     [GO_ON, SHOW],
   );
-  const events = await round.run();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
+  const events = await round.run().finally(() => clock.mockRestore());
   expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
   expect(round.projection.answers).toEqual([
     "恢复以后我再告诉你。\n\n我不会自己回来，要你再问一次。",
