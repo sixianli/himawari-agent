@@ -15,13 +15,14 @@ import {
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
-  findReturningScrollers,
   findFontViolations,
   findForgetfulSwitches,
+  findMainOnlyComparisons,
   findMainThreadReads,
   findPageSkeletonViolations,
   findPasteboardWrites,
   findPronounViolations,
+  findReturningScrollers,
   findSilentCopies,
   findSqueezedButtons,
   findSqueezedTiles,
@@ -1167,6 +1168,20 @@ it("catches a looping animation that asks for every frame the screen can draw", 
             withAnimation(step.animation) { stage = step.stage }
             case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)`;
   expect(findUncappedLoops(fixed, file)).toEqual([]);
+});
+
+it("catches a view that can only be compared on the main thread, so the page over the chat was rebuilt in some launches", () => {
+  const file = "Sources/HimawariShell/StableContent.swift";
+  const shipped = `struct StableContent<Key: Equatable, Content: View>: View, @MainActor Equatable {
+    let key: Key
+    static func == (lhs: StableContent, rhs: StableContent) -> Bool { lhs.key == rhs.key }`;
+  expect(findMainOnlyComparisons(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["compared-on-main-only", 1],
+  ]);
+  const fixed = `struct StableContent<Key: Equatable & Sendable, Content: View>: View, Equatable {
+    nonisolated let key: Key
+    nonisolated static func == (lhs: StableContent, rhs: StableContent) -> Bool { lhs.key == rhs.key }`;
+  expect(findMainOnlyComparisons(fixed, file)).toEqual([]);
 });
 
 it("catches a page that sets still things moving again, so its screenshot never settled", () => {
