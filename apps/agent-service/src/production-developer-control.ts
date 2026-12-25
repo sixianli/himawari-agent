@@ -27,6 +27,7 @@ import {
   type RetiredDeveloperScreenName,
 } from "@himawari-agent/gateway-contracts";
 import {
+  aheadCompactionTokens,
   compactionTriggerTokens,
   toolResultClearingTriggerTokens,
 } from "@himawari-agent/runtime-pi";
@@ -570,6 +571,8 @@ export function contextLimitsOf(
       compactionTriggerTokens(window) ?? compactionTriggerTokens(Number.MAX_SAFE_INTEGER) ?? 0;
     return {
       compaction,
+      aheadCompaction:
+        aheadCompactionTokens(window) ?? aheadCompactionTokens(Number.MAX_SAFE_INTEGER) ?? 0,
       clearing:
         toolResultClearingTriggerTokens(window) ??
         toolResultClearingTriggerTokens(Number.MAX_SAFE_INTEGER) ??

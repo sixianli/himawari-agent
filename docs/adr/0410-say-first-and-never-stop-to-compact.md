@@ -6,7 +6,7 @@ approved_version: "332f8bbb9ec9"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrE5TKqeDKchcTanXTskbBbX"
 approved_at: "2026-12-25T05:04:29Z"
 approved_choice: "同意，照方案改"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md, docs/adr/0390-say-one-true-sentence-before-the-first-tool.md"
@@ -87,6 +87,26 @@ verified_at: b94f8f7c8fa74c07e35fcf30b305c8120f07d8d3
 3. **聊到一半不停下来整理旧对话。** 一轮答完时，对话到了中途线的八成，就在后台写摘要；你开口也不停。写完在两轮之间换上，写摘要期间的新消息一字不改接在后面。只有下一次请求真的装不进模型窗口，才当场整理。后台没写成，对话原样不动，下一轮答完再试。
 4. **开发者页只把挡在开口前的整理算成慢的原因。** 开口以后才整理的，不再算进“中途压缩以前的对话”。
 5. **上线满 3 天读回。** 要用工具的回答里，九成要在 10 秒内开口；你等着的时候，整理次数要是 0。做不到就接着查，不算做完。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/runtime-pi/test/cache-keepalive.compat.test.ts`「is part of the newest message while a silent round is still in view」 | |
+| 2 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread for one sentence and the folder before any content」；`apps/agent-service/test/prompt-wording.unit.test.ts`「REVERSE: keeps it out of a subthread, which nobody is watching」 | |
+| 3 | 已做 | `apps/agent-service/test/production-cache-keepalive.unit.test.ts`「starts when a round ends near the line, lets two messages through meanwhile and keeps their words after the summary」 | |
+| 4 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「[I-261225-yftc] 开口以后才压缩的，不算中途压缩拖慢了开口」 | |
+| 5 | 没做 | 上线满 3 天后用运维 `run-timeline`、`developer-numbers` 读回，结果写回本文 | 2027-01-05 |
+
+编码时定的细节：
+
+- 只有主对话这样做。子线程没人等，照旧到中途线压缩。
+- 提醒只看你发来的轮次；邮件这类外来的事闷头处理是对的，不算。
+- 工具结果仍在中途线清理，所以一轮里用很多次工具时，对话不会一直涨到窗口满。
+- 摘要写好时如果下一条消息已经带着旧对话发出去了，那一轮照常答完，再把同一份摘要换上，不重写、不再花一次钱。
+- 上线或重启会丢掉还没换上的摘要，下一轮答完重新写。
 
 <a id="options"></a>
 
