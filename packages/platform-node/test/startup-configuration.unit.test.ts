@@ -1002,6 +1002,30 @@ it("[ADR-0327] reads the operator switch only as a boolean and leaves it off whe
   }
 });
 
+it("[ADR-0312] accepts a configured app without a client id, and refuses a client secret that has no client id", () => {
+  const raw = config("/tmp/himawari-app-connections-config");
+  const app = {
+    name: "linear",
+    title: "Linear",
+    serverUrl: "https://mcp.linear.app/mcp",
+    trustsReadOnlyLabels: true,
+  };
+  const withApps = (appConnections: readonly unknown[]) => {
+    raw["runPolicy"] = { version: "policy-v1", memoryLimit: 10, appConnections };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.appConnections;
+  };
+  expect(withApps([app])).toEqual([app]);
+  expect(withApps([{ ...app, clientId: "client-1" }])).toEqual([{ ...app, clientId: "client-1" }]);
+  expect(() => withApps([{ ...app, clientSecretRef: "linear-client" }])).toThrow(
+    expect.objectContaining({
+      details: {
+        field: "configuration.runPolicy.appConnections[0].clientSecretRef",
+        reason: "needs a clientId",
+      },
+    }),
+  );
+});
+
 it("[ADR-0382] reads the address of Himawari's own mailbox and refuses one that is not an address", () => {
   const raw = config("/tmp/himawari-mailbox-config");
   const policy = { version: "policy-v1", memoryLimit: 10 };

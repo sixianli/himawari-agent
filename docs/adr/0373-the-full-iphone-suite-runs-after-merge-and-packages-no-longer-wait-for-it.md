@@ -25,6 +25,7 @@ verified_at: f84bec09d
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [夜里几件事的钟点](#night)
 - [会漏什么](#cost)
 - [每道检查怎么处理](#checks)
@@ -86,6 +87,20 @@ Andy 2026-12-21 同意过[上一版](https://github.com/sixianli/himawari-agent/
 5. **去掉重复和白等。** 候选测过的代码和合并后的 main 一模一样就直接上线，不再跑 `Main confirmation`；去掉上线前固定的 10 分钟等待；无障碍审计只在每晚跑一次、只报告，排在整套测试后面，对比度这类能算出来的留在静态检查里；自动生成的文件由合并队列重新生成，不再因为没更新而变红；`apple-red-cancel` 工作流失去用处，删掉。
 6. **门槛要有时间预算，防止再长回来。** 合并前任何作业超过 12 分钟（Mac 作业 30 分钟）就直接失败，逼着拆开或挪走。`.claude/rules/incident-gates.md` 加一条：新门槛先放在 Linux 检查或合并后的测试里，要放进合并前的 Mac 作业，得证明只有那里拦得住。每周自动重算下面“验收”里的数字，超标就自动开事故。
 7. **普通作业少占名额，GitHub 才肯给 Mac。** 草稿不跑整套检查，被新推送取代的一轮马上停，上线演练只在候选跑一次，单元测试拆到 6 分钟以内。目标是有作业在等 Mac 时，九成的时间里普通作业不超过 15 台，也就是 20 个名额减去 Mac 的 5 个；每周和验收数字一起重算，超标就自动开事故。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 整套界面测试不在合并前跑、改到的页面在同一台 Mac 上顺手截图、单元测试压到约 5 到 7 分钟都已经做了（`test/tooling/apple-ui-tests.test.mjs`、`test/tooling/apple-screens.test.mjs`、`test/tooling/run-all-checks.test.mjs`）。差：每个作业 10 分钟内还没做到，12-24 量到集成测试最慢的一份 12.7 分钟、静态检查偶尔 11.3 分钟；由做 ADR 0373 的线程接着压 | 2027-01-05 |
+| 2 | 已做 | `test/tooling/main-iphone-turns.test.mjs`「白天：PR 检查在等，下一份不开跑；它拿到以后接着跑剩下的，不从头来」；`test/tooling/main-iphone-turns.test.mjs`「先编译一次，再一份一份领，最多同时两台 Mac；全过就下结论」；`test/tooling/main-iphone-turns.test.mjs`「夜里那轮不让 PR 检查，只让出包；过了出包的点就和白天一样」；`test/tooling/main-iphone-turns.test.mjs`「上次有结论以来只改了文档，就不开；没有要跑的测试时直接记全绿，不占 Mac」 | |
+| 3 | 已做 | `test/tooling/main-iphone.test.mjs`「只改了 App 的自动撤回并留言；连着服务器改的不撤，只留言让它马上修」；`test/tooling/main-iphone.test.mjs`「重跑就过的算时好时坏，整轮仍算绿」；`test/tooling/main-iphone.test.mjs`「同一条一周内第二次时好时坏才开事故，开过的不重复开」；`test/tooling/main-iphone.test.mjs`「两条测试被两次不同的合并弄坏，各找各的」 | |
+| 4 | 已做 | `test/tooling/hosted-ci-setup.test.mjs`「出包只归档和上传：不跑测试、不装依赖，只占一台 Mac，30 分钟内必须结束（ADR 0373）」；`test/tooling/package-commit.test.mjs`「每天的包：最新的 main 没全绿时，取 24 小时内最近一次全绿的，不带上弄坏的那次」；`test/tooling/package-commit.test.mjs`「Andy 随时要的包总是最新的 main」；`test/tooling/package-commit.test.mjs`「正在跑改成已通过或哪几条没过，下面的改动原样留着」 | |
+| 5 | 已做 | `test/tooling/deploy-production-workflow.test.mjs`「main 一有推送就触发，不等合并后的重复确认，也没有固定等待」；`test/tooling/merge-queue.test.mjs`「[ADR-0373] 自动生成的文件由队列重新生成」；`test/tooling/main-iphone-audit.test.mjs`「只有页面有问题：只找改到那一页的，没碰的不打扰；测速也红了，改了客户端的都说一声」 | |
+| 6 | 已做 | `test/tooling/job-budgets.test.mjs`「把哪个作业改到上限以上都拦下，不只看汇总里的那几个」；`test/tooling/job-budgets.test.mjs`「没写上限的也拦；刚好等于上限、只在定时或手动时跑、贴标签才跑的放行」；`test/tooling/ci-targets.test.mjs`「超标就登记一个事故，写明哪几项；事故没关之前不重复登记，新超标的那一项另记」；`test/tooling/ci-targets.test.mjs`「从开始收数据满一周才第一次重算，之后每周一次，定时晚到或早到几小时都不会漏一周」；新门槛先放哪写在 `.claude/rules/incident-gates.md`；`npm run check:ci-policy` | |
+| 7 | 没做 | 草稿不跑整套检查、演练只在候选跑（`test/tooling/draft-rounds.test.mjs`「合并队列靠第一个作业认出草稿那一轮：它在草稿上跳过，必需的检查都排在它后面」）、每周重算“普通作业不超过 15 台”（`test/tooling/ci-targets.test.mjs`「普通作业占满的比例按分钟合起来算，不是每天的比例取平均」）都做了。差：单元测试稳定在 6 分钟以内，12-24 量到 5.3 到 7 分钟，由做 ADR 0373 的线程接着压 | 2027-01-05 |
 
 <a id="night"></a>
 

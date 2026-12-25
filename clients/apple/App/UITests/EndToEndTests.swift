@@ -987,6 +987,21 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 20), "a cleared message came back into the input box after reopening")
     }
 
+    func testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway() async throws {
+        let password = "Blue7\(UUID().uuidString.prefix(6))"
+        send(password)
+        let held = app.descendants(matching: .any)["chat.secret.held"].firstMatch
+        XCTAssertTrue(held.waitForExistence(timeout: 10), "a password on its own was not stopped")
+        attachScreenshot("password held", app: app)
+        try await Task.sleep(for: .seconds(3))
+        let early = try await backend.messages().filter { $0.text.contains(password) }
+        XCTAssertTrue(early.isEmpty, "the password reached the server before the owner chose")
+        app.buttons["chat.secret.sendAnyway"].firstMatch.tap()
+        let stored = try await waitForStored(password)
+        XCTAssertEqual(stored, 1, "send anyway did not send the message once")
+        XCTAssertFalse(held.exists, "the notice stayed after sending")
+    }
+
     private func reopenWithoutAttaching() {
         app.terminate()
         app = XCUIApplication.himawari(passkeyOrigin: origin)

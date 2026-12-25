@@ -11,6 +11,7 @@ superseded_by: ""
 date: "2026-12-13"
 covers: "apps/agent-service/src/production-browser-tools.ts, packages/platform-node/src/device-browser-live.ts, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Sources/HimawariChat/BrowserLiveModel.swift, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/runtime-sandbox/src/user-computer/client.ts, packages/gateway-contracts/src/process-step.ts, packages/prompt-catalog/src/tools.ts, packages/platform-node/src/device-api-routes.ts, clients/apple/Sources/HimawariManage/Vault/BrowserSitesSection.swift, clients/apple/Sources/HimawariManage/Vault/BrowserSignInSheet.swift, clients/chrome-extension/worker.js, clients/chrome-extension/page-guard.js, packages/platform-node/src/device-browser-chrome.ts, apps/agent-service/src/production-mac-chrome.ts, clients/apple/Sources/HimawariMacUI/MacChromeExtension.swift, clients/apple/Sources/HimawariCore/ChromeExtension.swift"
 verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
+implementation: implemented
 ---
 
 # ADR 0330：Himawari 用浏览器时你看得到画面、卡住时由你接手，浏览器和跑命令的电脑分开，Mac 上用你自己的浏览器
@@ -22,6 +23,7 @@ verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [实现说明](#implementation-notes)
 - [放弃的做法](#options)
@@ -78,6 +80,24 @@ verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
 11. **Mac 上用你自己的浏览器。** 只做 Chrome，不做 Safari（Andy 2026-12-13 定）：Mac App 带一个 Chrome 扩展，Himawari 在你已经登录的 Chrome 里开一组自己的标签页办事，你已经登录的网站不用再登录；你点它的页面或按 Esc 立刻停；读页面前去掉密码框；每个新网站照样要你同意（ADR 0285 第 7 条）。Mac 不在线、睡着或 Chrome 没开着时，用云端浏览器加接手。用哪条由 Himawari 按 Mac 上的扩展现在连没连着判断，从设备现读。
 
 原型：<https://claude.ai/artifact/RLKS8s2Bb4ShxLE1iSg33k>（① 主流程可点，② 步骤页，③ 登录着的网站，④ 反向：没接手、只查公开网页，⑤ App 里的登录表单，⑥ Mac 上用你自己的浏览器）。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/browser-live.test.ts`「reports there is nothing to watch before the browser has opened a page」；`test/integration/browser-live.test.ts`「streams the page, takes no input until the owner takes over, then lets their taps and Chinese text into the page while Himawari's own actions are refused」；`clients/apple/Tests/HimawariCoreTests/BrowserLiveTests.swift`「asksForFramesThatFitTheScreenWithinWhatTheServerAllows」 | |
+| 2 | 已做 | `test/integration/browser-live.test.ts`「streams the page, takes no input until the owner takes over, then lets their taps and Chinese text into the page while Himawari's own actions are refused」；`test/integration/browser-live.test.ts`「warns the owner before the takeover time runs out, then hands the browser back by itself」；`test/integration/browser-hand-over.test.ts`「lets the owner's touch in at once while a step is still waiting for the page, then hands the page back to that step when the owner lets go」 | |
+| 3 | 已做 | `test/integration/browser-live.test.ts`「does not leave the browser in the owner's hands when the screen that took over goes away while a small preview keeps watching」 | |
+| 4 | 已做 | 接手卡不设时限，发完卡这一轮就结束（[ADR 0381](0381-carts-stay-in-the-signed-out-browser-and-refusing-sites-open-in-your-mac-chrome.md) 决定 4 改的）：`test/integration/browser-hand-over.test.ts`「[ADR-0381] leaves a card with no deadline that says where it stopped, and tells the model to end this turn instead of waiting」；`test/integration/browser-hand-over.test.ts`「puts up a new card each time it asks, and none is waiting once the owner said not now」；`test/integration/tool-action-registry.test.ts`「[ADR-0330] asks the owner to take over the browser on a card every time, even when the owner's own words would let the same action through without one」 | |
+| 5 | 已做 | `test/integration/browser-app-sign-in.test.ts`「signs the site out when the owner asks, so the next visit lands on the login page and the list is empty」；`clients/apple/Tests/HimawariCoreTests/BrowserLiveTests.swift`「signedInSitesDecodeFromTheServerList」 | |
+| 6 | 已做 | `test/integration/browser-tool.test.ts`「keeps a picture of the page after each step for the steps page without giving it to the model」；`clients/apple/App/UITests/EndToEndTests.swift`「testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture」 | |
+| 7 | 已做 | `test/integration/browser-tool.test.ts`「tells the model the browser runs in the user's cloud computer, where sites the user signed in to on the phone or Mac are not signed in (ADR 0330)」；`test/integration/browser-tool.test.ts`「[ADR-0330] tells the model hand_over can name the block the owner has to handle, so the phone zooms there」 | |
+| 8 | 已做 | `test/integration/browser-live.test.ts`「streams frames over one WebSocket and carries the owner's takeover, text and hand-back」；`test/integration/browser-live.test.ts`「refuses an unsigned connection, a wrong host, an unknown thread and an unknown option, and tells a plain request to upgrade」 | |
+| 9 | 已做 | `packages/runtime-sandbox/test/user-computer.unit.test.ts`「同一个人的浏览器电脑和跑命令的电脑不是同一台」；`test/qualification/user-computer-qualification.ts`「反向：跑命令的电脑里读不到浏览器的资料目录，也连不到它的控制口」 | |
+| 10 | 已做 | `test/integration/browser-app-sign-in.test.ts`「fills and submits what the owner typed while the card waits, tells the model which boxes were filled but not what, and lists the site as signed in」；`test/integration/browser-app-sign-in.test.ts`「takes nothing from the phone when the card was not asking for a login, when the boxes do not match, or once it was used」；`clients/apple/App/UITests/EndToEndTests.swift`「testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver」 | |
+| 11 | 已做 | `test/integration/browser-mac-chrome.test.ts`「signs in on the site in the owner's Chrome: one card per site, typed password stays hidden, the login step goes back to the owner, steps have pictures, the tab closes when done, and the phone's live view says it is on the Mac」；`test/integration/browser-mac-chrome.test.ts`「[reverse] the owner clicks the page while Himawari works: Chrome stops at once, the next step reports the stop, and the tab stays with the owner」 | |
 
 <a id="delivery-order"></a>
 

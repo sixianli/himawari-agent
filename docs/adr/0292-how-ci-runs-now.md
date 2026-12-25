@@ -7,6 +7,7 @@ superseded_by: ""
 date: "2026-11-26"
 covers: ".github/workflows/ci.yml, .github/workflows/main-iphone.yml, .github/workflows/ci-targets.yml, scripts/ci/ci-targets.mjs, scripts/ci/job-budgets.mjs, ci/speed-budgets.json, .github/workflows/ci-cache.yml, scripts/memory-retrieval-eval/ensure-model.sh, .github/workflows/mac-release.yml, .github/workflows/merge-queue.yml, .github/workflows/apple.yml, ci/policy.json, scripts/ci/check-policy.mjs, scripts/ci/run.mjs, scripts/run-all-checks.mjs, scripts/ci/test-shards.mjs, scripts/ci/aggregate.mjs, scripts/ci/install-gate-dependencies.mjs, scripts/ci/required.mjs, scripts/ci/member-report.mjs, scripts/ci/draft-rounds.mjs, scripts/ci/ci-summary.mjs, .github/workflows/deploy-production.yml, scripts/delivery-mode/tested-commit.mjs, scripts/ci/merge-queue.mjs, scripts/ci/prepare-hosted.sh, scripts/ci/apple-scope.mjs, .github/workflows/real-sites.yml, scripts/ci/main-claim.mjs, scripts/ci/main-green.mjs, scripts/ci/generated-files.mjs, ci/generated-files.json, scripts/ci/test-concurrency.mjs, scripts/ci/vitest-migration-budget.mjs, scripts/ci/vitest-sqlite-worker.mjs"
 verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
+implementation: in_progress
 ---
 
 # ADR 0292：CI 的现行做法
@@ -25,6 +26,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
   - [合并，以及合进 main 后马上上线](#merging)
   - [合并队列](#merge-queue)
   - [密钥扫描的误报怎样放行](#gitleaks)
+- [实现对照](#implementation-map)
 - [还没做到的](#not-yet)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
@@ -38,6 +40,18 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
 <a id="decision"></a>
 
 ## 决定
+
+九条决定的编号和要点如下，细节、起因和日期在下面对应的小节：
+
+1. **只用 GitHub 免费的三种托管机器。** 不占付费机器和自建机器。
+2. **苹果检查按改动决定占不占 Mac、跑哪些。** 每一步有自己的时限；容量不够被取消时自动重跑，Linux 检查红了就停掉同一提交的 Mac 运行。
+3. **审计、滚动测速、Mac 安装包和 TestFlight 不在 PR 上跑，每天定时跑一次。**
+4. **PR 上只跑改动牵动的测试，草稿 PR 不跑。** 集成测试只在合并队列的候选上跑（[ADR 0353](0353-integration-tests-run-in-queue-candidates-not-on-every-pull-request-push.md)）。
+5. **不用 GitHub 产物。** 作业之间用本次运行的缓存传文件，结论和诊断写进日志。
+6. **合并只看 `ci/required`、`apple/iphone` 和 `eval-integrity`，main 上再确认一次。** 失败要有人认领。
+7. **一律走合并队列。** 以当前 main 为底合成候选，跑完整 CI 后逐个合并。
+8. **密钥扫描的误报逐条放行，每块白名单都有测试。**
+9. **每天夜里在 main 上统计一次覆盖率。**
 
 <a id="runners"></a>
 
@@ -183,11 +197,27 @@ Gitleaks 是 CI 里扫描仓库有没有误提交密钥的工具。它把不是�
 - 每块白名单都要有测试（`test/tooling/gitleaks-config.test.mjs`、`test/tooling/gitleaks-allowlist.test.mjs`），用锁定版本的真实 Gitleaks 核对误报不报、真格式的密钥照报、改一个字符就不放行。
 - 只放行已经核实不是密钥的值；真密钥误入仓库时轮换，不加白名单。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `npm run check:ci-policy`；`test/tooling/policy.test.mjs`「矩阵里有一个成员不在白名单就被拒」 | |
+| 2 | 已做 | `test/tooling/apple-scope.test.mjs`「改了 iPhone 客户端、Apple 工作流或这个判断脚本时要跑」；`test/tooling/apple-ui-tests.test.mjs`「合并前只跑这个 PR 新增或改动的界面测试（ADR 0373）」；`test/tooling/apple-step-budget.test.mjs`「有一步没写时限，或者时限和作业一样长，就拦下」；`test/tooling/capacity-retry.test.mjs`「只要还有别的作业是真失败，就不重跑」 | |
+| 3 | 已做 | `test/tooling/main-iphone-audit.test.mjs`「上次测全以后没改 App 就不审；改了、上次没测全、或者昨晚的还没测完，都从头审最新的 main」；`test/tooling/apple-scope.test.mjs`「Mac 安装包从上次凌晨成功出包算起，失败的那次不算」；`test/tooling/testflight-daily.test.mjs`「TestFlight 工作流没有 schedule，只能手动或由生产机定时器触发；每日触发时没改 App 就不出」 | |
+| 4 | 已做 | `test/tooling/ci-optimization.test.mjs`「草稿和被取消的运行不占 runner」；`test/tooling/policy.test.mjs`「PR 推送跑静态检查、编译、安全、工具测试和单元测试；合并队列候选跑集成测试，外加两个 PR 合在一起才会坏的静态检查和单元测试」；`test/tooling/real-sites-workflow.test.mjs`「不进 PR 的合并门槛：从 integration 排除，单独登记成自己的项目」 | |
+| 5 | 已做 | `test/tooling/policy.test.mjs`「rejects artifact steps even when the actions are locked, and the repository no longer locks them」；`test/tooling/ci-optimization.test.mjs`「[I-261222-lc80] 结果作为作业输出交给汇总作业，不经过会被清掉的缓存」；`test/tooling/ci-summary.test.mjs`「按路径排序，文本只留最后几行并先遮盖密钥，二进制只列名字和大小」 | |
+| 6 | 已做 | `test/tooling/merge-queue.test.mjs`「PR 上三项必需检查（ci/required、apple/iphone、eval-integrity）没全过时不进候选，也不摘标签，失败的也一样；之后过了才进候选」；`test/tooling/main-claim.test.mjs`「只把失败或超时的被看作业列为失败，取消和其他工作流的作业不算」；`test/tooling/main-iphone.test.mjs`「全过是全绿，用时记下来给下一轮分份用」 | |
+| 7 | 已做 | `test/tooling/merge-queue.test.mjs`「把就绪的 PR 按加标签顺序合成候选，推到唯一的 mq 分支并以当前 main 为基线触发 CI」；`test/tooling/merge-queue.test.mjs`「多个 PR 的候选失败后拆成两半分别测；单个 PR 的候选失败才移出队列」；`test/tooling/merge-queue.test.mjs`「候选的 CI 通过后逐个合并，每次合并后核对 main 的树和候选一致，去掉标签并删掉候选分支」 | |
+| 8 | 已做 | `test/tooling/gitleaks-allowlist.test.mjs`「其余每条白名单都同时限定规则、文件路径和值的形状」；`test/tooling/gitleaks-allowlist.test.mjs`「反向：路径限定的白名单不覆盖别的文件，值的形状限定也不放过真实形状的密钥」；`npm run check:gitleaks` | |
+| 9 | 没做 | 差：没有工作流按时间跑覆盖率，`.github/workflows/quality.yml` 的定时触发没开。要不要还做，由 CI 提速线程一起定，还没派线程，协调者排在后面 | 2027-01-05 |
+
 <a id="not-yet"></a>
 
 ## 还没做到的
 
-- 每天夜里在 main 上统计一次覆盖率（ADR 0267 定的第 2 步）没有排上：没有任何工作流按时间触发，`quality.yml` 的定时触发也还没开。
+- 每天夜里在 main 上统计一次覆盖率（ADR 0267 定的第 2 步）没有排上：没有工作流按时间跑它，`quality.yml` 的定时触发也还没开。
 
 <a id="rejected"></a>
 
