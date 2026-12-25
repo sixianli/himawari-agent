@@ -95,7 +95,7 @@ const UPDATE_ARGUMENTS = ["item", "status", "what", "missing", "progress", "note
 const REVIEW_DONE_ARGUMENTS = ["recorded", "already", "note"];
 const REVIEW_NOTE_LIMIT = 2000;
 const LOOKBACK_REF = "past-conversations";
-const LOOKBACK_VERSION = "2";
+const FIRST_LOOKBACK = "first";
 const CLOSED_OWED_STATUSES = OWED_STATUSES.filter(
   (status) => !OPEN_OWED_STATUSES.includes(status as never),
 );
@@ -560,7 +560,7 @@ export class ProductionOwed {
     const { accepted } = await inbox.submit({
       sourceKind: OWED_LOOKBACK_EVENT_KIND,
       sourceRef: LOOKBACK_REF,
-      sourceVersion: LOOKBACK_VERSION,
+      sourceVersion: (await this.#options.store.lastReviewedAt(this.#scope)) ?? FIRST_LOOKBACK,
       summary: renderPrompt(OWED_LOOKBACK_EVENT, {
         backfill: OWED_REVIEW_BACKFILL.text,
         closed: await this.#closed(null),

@@ -104,6 +104,8 @@ export class SqliteOwedOperations {
         return this.spokeBeforeKeeping(payload as Input<"spokeBeforeKeeping">);
       case "owed.readReview":
         return this.readReview(payload as Input<"readReview">);
+      case "owed.lastReviewedAt":
+        return this.lastReviewedAt(payload as Input<"lastReviewedAt">);
       case "owed.settleReview":
         return this.settleReview(payload as Input<"settleReview">);
       default:
@@ -686,6 +688,15 @@ export class SqliteOwedOperations {
          WHERE owner_id = ? AND agent_id = ? AND settled_by_run IS NOT NULL`,
       )
       .get(input.ownerId, input.agentId) as OwedReviewRecord | undefined;
+  }
+
+  private lastReviewedAt(input: Input<"lastReviewedAt">): string | undefined {
+    const row = this.database
+      .prepare(
+        "SELECT last_reviewed_at AS at FROM owed_reviews WHERE owner_id = ? AND agent_id = ?",
+      )
+      .get(input.ownerId, input.agentId) as { at: string } | undefined;
+    return row?.at;
   }
 
   private settleReview(input: Input<"settleReview">): OwedSettleResult {

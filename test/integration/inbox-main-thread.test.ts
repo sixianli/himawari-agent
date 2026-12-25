@@ -3256,7 +3256,7 @@ describe("outside events in the main conversation", () => {
     expect(later.text).not.toContain("以前的对话还没有好好过过一遍");
   });
 
-  it("[I-261225-f0qx] goes back over old conversations again after a pass that took her own words for the record, and shows what is really held", async () => {
+  it("[I-261225-f0qx] [I-261226-55fd] goes back over old conversations again after a pass that took her own words for the record, and shows what is really held", async () => {
     const f = await fixture();
     await ownerSays(f, "before", "帮我打电话订位");
     f.clock.value = "2026-11-25T00:10:00.000Z";
@@ -3278,8 +3278,8 @@ describe("outside events in the main conversation", () => {
           `INSERT INTO inbox_events (id, owner_id, agent_id, source_kind, source_ref,
              source_version, external_content, from_owner, priority, thread_id, summary_ref,
              status, created_at, updated_at)
-           VALUES ('inbox:first-pass', ?, ?, 'owed_lookback', 'past-conversations', '1', 0, 0, 8,
-             NULL, NULL, 'done', ?, ?)`,
+           SELECT 'inbox:pass-' || value, ?, ?, 'owed_lookback', 'past-conversations', value, 0, 0,
+             8, NULL, NULL, 'done', ?, ? FROM json_each('["1", "2"]')`,
         )
         .run(OWNER_ID, AGENT_ID, START, START);
       handle.exec(

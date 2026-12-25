@@ -179,6 +179,7 @@ export interface OwedStorePort {
   ): Promise<void>;
   spokeBeforeKeeping(input: OwnerRuleScope): Promise<boolean>;
   readReview(input: OwnerRuleScope): Promise<OwedReviewRecord | undefined>;
+  lastReviewedAt(input: OwnerRuleScope): Promise<string | undefined>;
   settleReview(
     input: OwnerRuleScope & {
       readonly runId: string;
