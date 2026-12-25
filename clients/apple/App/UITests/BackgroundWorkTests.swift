@@ -226,7 +226,10 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(raw, in: app), "the step offers no raw data")
         raw.tap()
         XCTAssertTrue(text("truncated", in: app).waitForExistence(timeout: 5), "the raw data leaves fields out")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(text("likes", in: app), in: app), "the JSON packed inside a string did not open up")
+        let packed = text("status  4", in: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(packed, in: app), "the JSON packed inside a string did not open up")
+        XCTAssertFalse(text("likes", in: app).exists, "the raw data opens every level at once")
+        XCTAssertTrue(DemoApp.tap(packed, until: text("likes", in: app)), "a folded level does not open")
         let copy = app.buttons["复制"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(copy, in: app), "the raw data cannot be copied")
         copy.tap()

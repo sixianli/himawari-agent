@@ -78,8 +78,8 @@ final class SensesPageTests: XCTestCase {
         let field = app.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "renaming shows no text field")
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "Office")
-        app.alerts.buttons[SourceText.zh("HimawariSenses", "detail.save")].tap()
-        XCTAssertTrue(app.navigationBars["Office"].waitForExistence(timeout: 5), "the page keeps the old name")
+        let save = app.alerts.buttons[SourceText.zh("HimawariSenses", "detail.save")]
+        XCTAssertTrue(DemoApp.tap(save, until: app.navigationBars["Office"]), "the page keeps the old name")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(row("Office", in: page).waitForExistence(timeout: 5), "the list keeps the old name")
         XCTAssertFalse(station.exists, "the old name is still listed")
