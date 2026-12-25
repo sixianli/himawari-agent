@@ -26,7 +26,9 @@ final class ChatPasswordTests: XCTestCase {
         site.tap()
         site.typeText("example.com")
         attachScreenshot("password-card", app: app)
-        XCTAssertTrue(app.secureTextFields["vaultKeep.password"].firstMatch.exists, "the card has no hidden password field")
+        let hidden = app.secureTextFields["vaultKeep.password"].firstMatch
+        XCTAssertTrue(hidden.exists, "the card has no hidden password field")
+        XCTAssertLessThanOrEqual(hidden.frame.maxY, save.frame.minY, "the save button covers the password field")
         XCTAssertEqual(shownOutsideTheInput(password, in: app), [], "the card shows the password in plain text")
         XCTAssertTrue(save.isHittable, "the keyboard covers the save button")
         XCTAssertTrue(app.buttons["vaultKeep.cancel"].firstMatch.isHittable, "the keyboard covers the cancel button")

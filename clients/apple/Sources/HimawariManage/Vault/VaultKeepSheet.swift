@@ -13,6 +13,7 @@ public struct VaultKeepSheet: View {
     @State private var busy = false
     @State private var failure: String?
     @FocusState private var atSite: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(api: DeviceAPI, confirmKey: DeviceKeySigner, password: String, kept: @escaping @MainActor () -> Void, close: @escaping @MainActor () -> Void) {
         let vault = VaultAssembly.model(api: api, confirmKey: confirmKey)
@@ -45,7 +46,7 @@ public struct VaultKeepSheet: View {
                 .outsideRowCard()
             VaultNote(M.vaultKeepNote)
             SettingsGroup(label: nil) {
-                VaultFieldRow(label: M.vaultSite, note: siteNote, noteIsWarning: origin == nil && !site.isEmpty) {
+                row(M.vaultSite, note: siteNote) {
                     TextField(M.vaultKeepSitePlaceholder, text: $site)
                         #if os(iOS)
                         .keyboardType(.URL)
@@ -53,14 +54,14 @@ public struct VaultKeepSheet: View {
                         .focused($atSite)
                         .accessibilityIdentifier("vaultKeep.site")
                 }
-                VaultFieldRow(label: M.vaultUsername) {
+                row(M.vaultUsername) {
                     TextField("", text: $username)
                         #if os(iOS)
                         .textContentType(.username)
                         #endif
                         .accessibilityIdentifier("vaultKeep.username")
                 }
-                VaultFieldRow(label: M.vaultPassword) {
+                row(M.vaultPassword) {
                     SecureField("", text: $password)
                         #if os(iOS)
                         .textContentType(.password)
@@ -72,6 +73,35 @@ public struct VaultKeepSheet: View {
         .safeAreaInset(edge: .bottom) { choices.pinnedBar("vaultKeep") }
         .onAppear { atSite = true }
         .interactiveDismissDisabled(busy)
+    }
+
+    private func row(_ label: String, note: String? = nil, @ViewBuilder field: () -> some View) -> some View {
+        let beside = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SL.rowTextGap))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: SL.rowGap))
+        return VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            beside {
+                ZStack(alignment: .leading) {
+                    ForEach([M.vaultSite, M.vaultUsername, M.vaultPassword], id: \.self) { name in
+                        Text(name).hidden()
+                    }
+                    Text(label).foregroundStyle(Color.hmMuted)
+                }
+                field()
+                    .foregroundStyle(Color.hmText)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+            }
+            .hmType(SL.rowValue)
+            if let note {
+                Text(note)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(origin == nil ? Color.hmDanger : Color.hmMuted)
+            }
+        }
+        .frame(minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
     }
 
     private var choices: some View {
