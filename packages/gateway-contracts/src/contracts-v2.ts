@@ -9,6 +9,7 @@ import {
   boundedString,
   ContractValidationError,
   codePointString,
+  describeSchema,
   enumeration,
   gmailMessageId,
   type InferSchema,
@@ -141,6 +142,11 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "perception.usage.snapshot",
   "perception.health.read",
   "perception.health.snapshot",
+  "perception.places.read",
+  "perception.places.snapshot",
+  "perception.place_days.read",
+  "perception.place_days.snapshot",
+  "perception.place.name",
   "perception.settings.change",
   "perception.deletion.plan",
   "perception.deletion.read",
@@ -193,7 +199,9 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "data.export.status.read",
   "data.export.status.snapshot",
   "files.list.read",
+  "files.section.read",
   "files.list.snapshot",
+  "files.section.snapshot",
   "files.versions.read",
   "files.versions.snapshot",
   "files.diff.read",
@@ -402,6 +410,13 @@ const proactiveClockSchema: Schema<string> = {
   },
 };
 const proactiveDaysSchema: Schema<readonly number[]> = {
+  describe: () => ({
+    type: "array",
+    items: { type: "integer", minimum: 0, maximum: 6 },
+    minItems: 1,
+    uniqueItems: true,
+    description: "0=Sunday … 6=Saturday",
+  }),
   parse(input, path = "$") {
     const days = array(integer(0, 6)).parse(input, path);
     if (days.length < 1 || new Set(days).size !== days.length)
@@ -409,35 +424,25 @@ const proactiveDaysSchema: Schema<readonly number[]> = {
     return days;
   },
 };
-const proactiveQuietPeriodSchema = object({
+const quietPeriodSchema = object({
   days: proactiveDaysSchema,
   start: proactiveClockSchema,
   end: proactiveClockSchema,
 });
-const proactiveQuietHoursSchema: Schema<readonly InferSchema<typeof proactiveQuietPeriodSchema>[]> =
-  {
-    parse(input, path = "$") {
-      const periods = array(proactiveQuietPeriodSchema).parse(input, path);
-      if (periods.length > 8) throw new ContractValidationError(path, "expected at most 8 periods");
-      if (periods.some(({ start, end }) => start === end))
-        throw new ContractValidationError(path, "expected a period with different start and end");
-      return periods;
-    },
-  };
-const proactiveSendersSchema: Schema<readonly string[]> = {
+const QUIET_PERIOD_LIMIT = 8;
+const quietPeriodsSchema: Schema<readonly InferSchema<typeof quietPeriodSchema>[]> = {
+  describe: () => ({
+    type: "array",
+    items: describeSchema(quietPeriodSchema),
+    maxItems: QUIET_PERIOD_LIMIT,
+  }),
   parse(input, path = "$") {
-    const senders = array(boundedString(320)).parse(input, path);
-    if (
-      senders.length > 200 ||
-      senders.some(
-        (sender) =>
-          sender.length > 254 ||
-          /\p{Surrogate}/u.test(sender) ||
-          !/^@?[^\s@]*@?[a-z0-9.-]+\.[a-z]{2,}$/i.test(sender),
-      )
-    )
-      throw new ContractValidationError(path, "expected at most 200 addresses or domains");
-    return senders;
+    const periods = array(quietPeriodSchema).parse(input, path);
+    if (periods.length > QUIET_PERIOD_LIMIT)
+      throw new ContractValidationError(path, `expected at most ${QUIET_PERIOD_LIMIT} periods`);
+    if (periods.some(({ start, end }) => start === end))
+      throw new ContractValidationError(path, "expected a period with different start and end");
+    return periods;
   },
 };
 const proactiveRatingSchema = enumeration(["useful", "unneeded", "missed"]);
@@ -475,8 +480,7 @@ const proactiveOverviewSnapshotSchema = object({
       }),
     ),
     enabled: booleanValue,
-    quietHours: proactiveQuietHoursSchema,
-    importantSenders: proactiveSendersSchema,
+    quietHours: quietPeriodsSchema,
     dailyLimitReached: booleanValue,
     insights: array(
       object({
@@ -576,18 +580,47 @@ const quietHoursSnapshotSchema = object({
     enabled: booleanValue,
     start: nullable(quietClock),
     end: nullable(quietClock),
+    periods: quietPeriodsSchema,
     classes: array(machineString),
     rules: array(object({ ruleId: boundedString(64), summary: boundedString(2000) })),
   }),
 });
+const quietHoursSetPayloadSchema = object({
+  expectedVersion: boundedString(64),
+  enabled: booleanValue,
+  periods: quietPeriodsSchema,
+});
+const sameHoursEveryDayPayloadSchema = object({
+  expectedVersion: boundedString(64),
+  enabled: booleanValue,
+  start: quietClock,
+  end: quietClock,
+});
+const EVERY_WEEKDAY = Object.freeze([0, 1, 2, 3, 4, 5, 6]);
+const quietHoursChangeSchema: Schema<InferSchema<typeof quietHoursSetPayloadSchema>> = {
+  describe: () => ({
+    anyOf: [
+      describeSchema(quietHoursSetPayloadSchema),
+      describeSchema(sameHoursEveryDayPayloadSchema),
+    ],
+  }),
+  parse(input, path = "$") {
+    const sameEveryDay =
+      typeof input === "object" && input !== null && Object.hasOwn(input, "start");
+    if (!sameEveryDay) return quietHoursSetPayloadSchema.parse(input, path);
+    const { expectedVersion, enabled, start, end } = sameHoursEveryDayPayloadSchema.parse(
+      input,
+      path,
+    );
+    return quietHoursSetPayloadSchema.parse(
+      { expectedVersion, enabled, periods: [{ days: EVERY_WEEKDAY, start, end }] },
+      path,
+    );
+  },
+};
 const quietHoursSetCommandSchema = object({
   ...commandEnvelope("quiet_hours.set"),
-  payload: object({
-    expectedVersion: boundedString(64),
-    enabled: booleanValue,
-    start: quietClock,
-    end: quietClock,
-  }),
+  payload: quietHoursChangeSchema,
 });
 export const DEVICE_KINDS = ["iphone", "watch", "mac"] as const;
 export const DEVICE_STATUSES = ["pending", "active", "revoked"] as const;
@@ -851,6 +884,55 @@ const perceptionHealthSnapshotSchema = object({
       }),
     ),
     generatedAt: timestamp,
+  }),
+});
+export const PERCEPTION_PLACE_NAME_MAXIMUM = 64;
+const coordinateSchema = object({
+  latitude: numberInRange(-90, 90),
+  longitude: numberInRange(-180, 180),
+});
+const perceptionPlacesQuerySchema = object({
+  ...envelope("query", "perception.places.read"),
+  payload: object({ day: nullable(perceptionDaySchema) }),
+});
+const perceptionPlacesSnapshotSchema = object({
+  ...envelope("snapshot", "perception.places.snapshot"),
+  payload: object({
+    day: perceptionDaySchema,
+    places: array(
+      object({
+        recordIds: array(machineString),
+        name: nullable(boundedString(512)),
+        renamed: booleanValue,
+        latitude: numberInRange(-90, 90),
+        longitude: numberInRange(-180, 180),
+        accuracyMeters: nullable(numberInRange(0, 100_000)),
+        arrivedAt: nullable(timestamp),
+        departedAt: nullable(timestamp),
+        timeZone: nullable(boundedString(64)),
+      }),
+    ),
+    route: array(coordinateSchema),
+    generatedAt: timestamp,
+  }),
+});
+const perceptionPlaceDaysQuerySchema = object({
+  ...envelope("query", "perception.place_days.read"),
+  payload: object({ before: nullable(perceptionDaySchema) }),
+});
+const perceptionPlaceDaysSnapshotSchema = object({
+  ...envelope("snapshot", "perception.place_days.snapshot"),
+  payload: object({
+    days: array(object({ day: perceptionDaySchema, places: integer(1) })),
+    nextBefore: nullable(perceptionDaySchema),
+    generatedAt: timestamp,
+  }),
+});
+const perceptionPlaceNameCommandSchema = object({
+  ...commandEnvelope("perception.place.name"),
+  payload: object({
+    recordIds: array(machineString),
+    name: nullable(boundedString(PERCEPTION_PLACE_NAME_MAXIMUM)),
   }),
 });
 const perceptionUsageQuerySchema = object({
@@ -1183,20 +1265,12 @@ export const HOME_BINDING_MAXIMUM = 2048;
 export const HOME_ITEM_KINDS = ["heads_up", "approval", "done", "running", "problem"] as const;
 export const HOME_SENTENCE_BASES = ["recorded", "catalog", "none"] as const;
 export const HOME_RANKS = ["rule", "deadline", "awaiting", "recency"] as const;
-export const HOME_TARGET_TYPES = [
-  "mail",
-  "memory",
-  "thread",
-  "approval",
-  "rule",
-  "connection",
-] as const;
-export const HOME_ORIGIN_TYPES = ["mail", "memory", "conversation", "rule", "connection"] as const;
+export const HOME_TARGET_TYPES = ["mail", "memory", "thread", "approval", "connection"] as const;
+export const HOME_ORIGIN_TYPES = ["mail", "memory", "conversation", "connection"] as const;
 export const HOME_SOURCE_NAMES = [
   "mail",
   "reminders",
   "approvals",
-  "rules",
   "done",
   "runs",
   "upcoming",
@@ -1211,8 +1285,6 @@ export const HOME_ACTIONS = [
   "cancel",
   "approved",
   "denied",
-  "reconfirm",
-  "undo",
   "reconnect",
 ] as const;
 export const HOME_LABEL_BASES = ["catalog"] as const;
@@ -1582,6 +1654,8 @@ export const FILE_LIST_KINDS = [
   "other",
 ] as const;
 export const FILE_LIST_ORIGINS = ["uploaded", "generated"] as const;
+export const FILE_LIST_SECTIONS = ["finished", "photos", "files", "working"] as const;
+export const FILE_ITEM_SECTIONS = ["photos", "files", "working"] as const;
 export const FILE_LIST_PAGE_LIMIT = 100;
 const fileListCursorSchema: Schema<string> = {
   parse(input, path = "$") {
@@ -1600,11 +1674,22 @@ const filesListQuerySchema = object({
     search: nullable(boundedString(200)),
   }),
 });
+const filesSectionQuerySchema = object({
+  ...envelope("query", "files.section.read"),
+  payload: object({
+    section: nullable(enumeration(FILE_LIST_SECTIONS)),
+    before: nullable(fileListCursorSchema),
+    limit: integer(1, FILE_LIST_PAGE_LIMIT),
+    search: nullable(boundedString(200)),
+  }),
+});
 const fileListItemSchema = object({
   fileId: machineString,
   threadId: machineString,
   threadTitle: nullable(boundedString(256)),
   name: boundedString(256),
+  title: nullable(boundedString(256)),
+  section: enumeration(FILE_ITEM_SECTIONS),
   kind: enumeration(FILE_LIST_KINDS),
   origin: enumeration(FILE_LIST_ORIGINS),
   mediaType: boundedString(128),
@@ -1616,6 +1701,14 @@ const fileListItemSchema = object({
 });
 const filesListSnapshotSchema = object({
   ...envelope("snapshot", "files.list.snapshot"),
+  payload: object({
+    files: array(fileListItemSchema),
+    nextCursor: nullable(fileListCursorSchema),
+    generatedAt: timestamp,
+  }),
+});
+const filesSectionSnapshotSchema = object({
+  ...envelope("snapshot", "files.section.snapshot"),
   payload: object({
     files: array(fileListItemSchema),
     nextCursor: nullable(fileListCursorSchema),
@@ -2035,6 +2128,7 @@ const mcpConnectionsQuerySchema = object({
 const mcpConnectionsSnapshotSchema = object({
   ...envelope("snapshot", "mcp.connections.snapshot"),
   payload: object({
+    address: boundedString(2048),
     connections: array(
       object({
         id: machineString,
@@ -2261,11 +2355,7 @@ const mcpGrantDenyCommandSchema = object({
 });
 const proactiveSettingsSetCommandSchema = object({
   ...commandEnvelope("proactive.settings.set"),
-  payload: object({
-    enabled: booleanValue,
-    quietHours: proactiveQuietHoursSchema,
-    importantSenders: proactiveSendersSchema,
-  }),
+  payload: object({ enabled: booleanValue }),
 });
 const proactivePauseCommandSchema = object({
   ...commandEnvelope("proactive.pause"),
@@ -2764,31 +2854,14 @@ const decisionChainSnapshotSchema = object({
           ruleId: boundedString(256),
           revision: nullable(integer(0)),
           current: booleanValue,
-          kind: enumeration([
-            "important_sender",
-            "public_domain",
-            "money_words",
-            "quiet_hours",
-            "amount_threshold",
-            "mail_must_notify",
-            "mail_read_whole_thread",
-            "push_quiet_hours",
-            "unknown",
-          ]),
+          kind: enumeration(["push_quiet_hours", "unknown"]),
           origin: nullable(enumeration(["owner_setting", "built_in"])),
           source: nullable(boundedString(256)),
           status: nullable(enumeration(["active", "needs_review", "suspended", "retired"])),
           changedAt: nullable(timestamp),
-          memory: nullable(
-            object({
-              memoryId: machineString,
-              state: enumeration(["visible", "hidden", "missing"]),
-              text: nullable(boundedString(2000)),
-            }),
-          ),
           wording: nullable(
             object({
-              values: array(boundedString(256)),
+              summary: boundedString(200),
               quietHours: array(
                 object({
                   days: array(integer(0)),
@@ -2796,7 +2869,6 @@ const decisionChainSnapshotSchema = object({
                   end: boundedString(5),
                 }),
               ),
-              amount: nullable(object({ currency: boundedString(3), minor: integer(0) })),
             }),
           ),
           tests: object({
@@ -3146,7 +3218,6 @@ const memorySearchSnapshotSchema = object({
       object({
         kind: enumeration(MEMORY_SEARCH_RESULT_KINDS),
         memoryId: machineString,
-        ruleId: nullable(machineString),
         text: boundedString(2000),
         category: enumeration(MEMORY_CATEGORY_NAMES),
         tentative: booleanValue,
@@ -3223,19 +3294,7 @@ export const MEMORY_REVIEW_REASONS = [
   "memory_reclassified",
   "owner_reported",
 ] as const;
-export const RULE_SUSPEND_REASONS = [
-  "source_removed",
-  "no_longer_standing",
-  "parameters_changed",
-] as const;
-export const RULE_CONDITION_FIELDS = [
-  "senderDomains",
-  "senderAddresses",
-  "phrases",
-  "words",
-  "excludePhrases",
-] as const;
-export const MEMORY_REVIEW_ACTIONS = ["dismiss", "adopt", "confirm_suspended", "restore"] as const;
+export const MEMORY_REVIEW_ACTIONS = ["dismiss"] as const;
 const memoryReviewQuerySchema = object({
   ...envelope("query", "memory.review.read"),
   payload: object({}),
@@ -3255,31 +3314,11 @@ const memoryReviewSnapshotSchema = object({
         flaggedAt: timestamp,
       }),
     ),
-    rules: array(
-      object({
-        ruleId: machineString,
-        revision: integer(1),
-        status: enumeration(["needs_review", "suspended"]),
-        summary: boundedString(200),
-        suggestion: nullable(boundedString(200)),
-        suggestionConditions: array(
-          object({
-            field: enumeration(RULE_CONDITION_FIELDS),
-            values: array(boundedString(200)),
-          }),
-        ),
-        suspendReason: nullable(enumeration(RULE_SUSPEND_REASONS)),
-        rechecking: booleanValue,
-        sourceMemoryId: nullable(machineString),
-        updatedAt: timestamp,
-      }),
-    ),
     agreement: object({
       handled: integer(0),
       agreed: integer(0),
       missed: integer(0),
       openMemories: integer(0),
-      openRules: integer(0),
     }),
     generatedAt: timestamp,
   }),
@@ -3289,7 +3328,6 @@ const memoryReviewRespondCommandSchema = object({
   payload: object({
     target: machineString,
     action: enumeration(MEMORY_REVIEW_ACTIONS),
-    expectedRevision: nullable(integer(1)),
   }),
 });
 const memoryReviewReportMissedCommandSchema = object({
@@ -3952,6 +3990,11 @@ const schemasByType = {
   "perception.usage.snapshot": perceptionUsageSnapshotSchema,
   "perception.health.read": perceptionHealthQuerySchema,
   "perception.health.snapshot": perceptionHealthSnapshotSchema,
+  "perception.places.read": perceptionPlacesQuerySchema,
+  "perception.places.snapshot": perceptionPlacesSnapshotSchema,
+  "perception.place_days.read": perceptionPlaceDaysQuerySchema,
+  "perception.place_days.snapshot": perceptionPlaceDaysSnapshotSchema,
+  "perception.place.name": perceptionPlaceNameCommandSchema,
   "perception.settings.change": perceptionSettingsChangeCommandSchema,
   "perception.deletion.plan": perceptionDeletionPlanQuerySchema,
   "perception.deletion.read": perceptionDeletionReadQuerySchema,
@@ -4004,7 +4047,9 @@ const schemasByType = {
   "data.export.status.read": dataExportStatusQuerySchema,
   "data.export.status.snapshot": dataExportStatusSnapshotSchema,
   "files.list.read": filesListQuerySchema,
+  "files.section.read": filesSectionQuerySchema,
   "files.list.snapshot": filesListSnapshotSchema,
+  "files.section.snapshot": filesSectionSnapshotSchema,
   "files.versions.read": filesVersionsQuerySchema,
   "files.versions.snapshot": filesVersionsSnapshotSchema,
   "files.diff.read": filesDiffQuerySchema,

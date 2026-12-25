@@ -42,11 +42,6 @@ import {
   OWED_UPDATE_CAPABILITY_REF,
 } from "./production-owed.js";
 import {
-  RULE_LIST_CAPABILITY_REF,
-  RULE_SET_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
-} from "./production-owner-rules.js";
-import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
 } from "./production-perception-tools.js";
@@ -72,6 +67,10 @@ import { SKILL_CAPABILITY_REF } from "./production-skills.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 import { TELL_OWNER_CAPABILITY_REF } from "./production-tell-owner.js";
 import { THREAD_TASK_CAPABILITY_PREFIX } from "./production-thread-tasks.js";
+import {
+  RECOVERY_WAIT_CANCEL_CAPABILITY_REF,
+  RECOVERY_WAIT_CREATE_CAPABILITY_REF,
+} from "./production-tool-recovery.js";
 import {
   ACCEPTANCE_REPORT_CAPABILITY_REF,
   TRIAL_WORK_CAPABILITY_REF,
@@ -615,6 +614,34 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     ...OWNER_WRITE_DEFAULTS,
+    tool: "recovery_wait_create",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: RECOVERY_WAIT_CREATE_CAPABILITY_REF,
+    operation: "create",
+    targetType: "owner-recovery",
+    standingRuleChange: false,
+    detail: detail(
+      { zh: "等工具恢复再接着办", en: "Wait for a tool to work again", ja: "ツールの復旧を待つ" },
+      "what",
+    ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "recovery_wait_cancel",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: RECOVERY_WAIT_CANCEL_CAPABILITY_REF,
+    operation: "cancel",
+    targetType: "owner-recovery",
+    standingRuleChange: false,
+    detail: detail(
+      { zh: "不再等工具恢复", en: "Stop waiting for a tool", ja: "ツールの復旧待ちをやめる" },
+      "reason",
+    ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
     tool: "owed_review_done",
     undo: "not_listed",
     himawariSideOnly: true,
@@ -1008,39 +1035,6 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       { zh: "取消提醒", en: "Cancel reminder", ja: "リマインダーを取り消す" },
       "reminderId",
     ),
-  },
-  {
-    ...OWNER_WRITE_DEFAULTS,
-    tool: "rule_create",
-    undo: "program",
-    capabilityRef: RULE_SET_CAPABILITY_REF,
-    operation: "set",
-    targetType: "owner-rule",
-    standingRuleChange: true,
-    detail: detail({ zh: "立规则", en: "Set rule", ja: "ルールを設定" }, "text"),
-  },
-  {
-    ...READ_DEFAULTS,
-    tool: "rule_list",
-    family: "builtin",
-    capabilityRef: RULE_LIST_CAPABILITY_REF,
-    operation: "list",
-    targetType: "owner-rule",
-    resultOrigin: "owner_data",
-    authorization: "read",
-    executor: "owner_scoped",
-    deduplication: "run_and_tool_call",
-    detail: detail({ zh: "列出规则", en: "List rules", ja: "ルールを一覧" }),
-  },
-  {
-    ...OWNER_WRITE_DEFAULTS,
-    tool: "rule_revoke",
-    undo: "program",
-    capabilityRef: RULE_UNDO_CAPABILITY_REF,
-    operation: "undo",
-    targetType: "owner-rule",
-    standingRuleChange: true,
-    detail: detail({ zh: "撤销规则", en: "Undo rule", ja: "ルールを取り消す" }, "ruleId"),
   },
   {
     ...READ_DEFAULTS,

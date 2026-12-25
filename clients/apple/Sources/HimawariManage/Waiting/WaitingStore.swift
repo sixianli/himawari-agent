@@ -181,7 +181,7 @@ public final class WaitingStore {
         handled = handled.map { WaitingHandled(batches: $0.batches.filter { $0.id != id }, projects: $0.projects) }
     }
 
-    private static func read<Payload: Decodable>(_ gateway: ManageGateway, _ type: String, _ payload: JSONValue = [:]) async throws -> Payload {
-        try JSONDecoder().decode(Snapshot<Payload>.self, from: try await gateway.read(.v2, type, payload: payload)).payload
+    private static func read<Payload: Decodable & Sendable>(_ gateway: ManageGateway, _ type: String, _ payload: JSONValue = [:]) async throws -> Payload {
+        try await gateway.snapshot(.v2, type, payload: payload, as: Payload.self)
     }
 }

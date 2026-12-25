@@ -5,15 +5,12 @@ import {
   IMPORT_DUPLICATE_DEFAULTS,
   ImportDuplicateJudgment,
   importDuplicateVerdict,
-  judgeRuleReview,
   type PerceptionExtractionChunk,
   type PerceptionRecord,
   parsePerceptionExtraction,
   parsePrereview,
-  parseRuleReviewAnswer,
   prereviewPrompt,
   quotedSource,
-  ruleReviewPrompt,
 } from "@himawari-agent/application";
 import type { CalibrationGroup } from "@himawari-agent/calibration";
 import { type EpisodeSegment, episodeSummaryPrompt } from "@himawari-agent/memory-engine";
@@ -139,23 +136,6 @@ function oneOf(expected: unknown, actual: unknown): boolean {
   return Array.isArray(expected) ? expected.includes(actual) : expected === actual;
 }
 
-function contains(actual: unknown, expected: unknown): boolean {
-  if (Array.isArray(expected))
-    return (
-      Array.isArray(actual) &&
-      expected.every((item) => actual.some((candidate) => contains(candidate, item)))
-    );
-  if (expected !== null && typeof expected === "object")
-    return (
-      actual !== null &&
-      typeof actual === "object" &&
-      Object.entries(expected).every(([key, value]) =>
-        contains((actual as Record<string, unknown>)[key], value),
-      )
-    );
-  return actual === expected;
-}
-
 function within(label: string, count: number, bounds: unknown, reasons: string[]): void {
   if (bounds === undefined) return;
   const { min = 0, max = Number.POSITIVE_INFINITY } = bounds as { min?: number; max?: number };
@@ -258,30 +238,6 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
     if ([...summary].length > limit)
       reasons.push(`摘要 ${[...summary].length} 个字，超过 ${limit}`);
     return { reasons, answer: summary };
-  },
-  "rule.review": async ({ input, expect: wanted }) => {
-    const output = await generate(ruleReviewPrompt(String(input["memory"]), input["currentRule"]));
-    let answer: unknown;
-    try {
-      answer = parseRuleReviewAnswer(output);
-    } catch {
-      return { reasons: ["回答不是 JSON"], answer: output };
-    }
-    const verdict = judgeRuleReview(input["currentRule"], answer);
-    const reasons: string[] = [];
-    if (!oneOf(wanted["kind"], verdict.kind))
-      reasons.push(
-        `判成 ${verdict.kind}${verdict.kind === "invalid" ? `（${verdict.reason}）` : ""}，应是 ${JSON.stringify(wanted["kind"])}`,
-      );
-    if (
-      wanted["suggestion"] !== undefined &&
-      verdict.kind === "changed" &&
-      !contains(verdict.suggestion, wanted["suggestion"])
-    )
-      reasons.push(
-        `改后的规则 ${JSON.stringify(verdict.suggestion)} 不含 ${JSON.stringify(wanted["suggestion"])}`,
-      );
-    return { reasons, answer: output };
   },
   "review.prereview": async ({ input, expect: wanted }) => {
     const group = input["group"] as CalibrationGroup;

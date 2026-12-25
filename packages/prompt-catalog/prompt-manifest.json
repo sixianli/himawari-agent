@@ -99,6 +99,11 @@
     "changedIn": "ADR 0392",
     "reason": "判断用户有没有点名这个登录着的网站；第一次考试把名字相像的别家网站当成了点名，写明只看网址结尾的主域名，问网站本身的事也不算点名"
   },
+  "authorization.standing-request-question": {
+    "sha256": "9bc31cc08b9a88c7e3a62e706d031939a641e4efe823adaf9d9e5933dfea6929",
+    "changedIn": "ADR 0374",
+    "reason": "新增：读过外来内容后，用户立、改、撤规矩先由判断模型核对；考题在 evals/standing-request-check，22 题每题 3 遍，错放一次就算不过"
+  },
   "authorization.submission-plain-question": {
     "sha256": "f4b5a71b91c05ec224f4eb2d14141c4434524a0568114646b79275695e1102be",
     "changedIn": "ADR 0383",
@@ -465,9 +470,9 @@
     "reason": "每轮只附新的和变了的资料：资料怎么读的说明移进系统提示；常驻资料变空时附一次作废提示"
   },
   "chat.task-boundary": {
-    "sha256": "dec433fb6c49e1a945f65be94598f67a30039fc086dbc1eee513478037ac1930",
-    "changedIn": "ADR 0388",
-    "reason": "告诉模型哪些话是从 LINE、微信发来的：回答发回那边、转发的内容只当资料、点头只在 App"
+    "sha256": "b99907c72e94735695ebf57fff91f9b3c5b2d94972a6226725f8a44042f1691e",
+    "changedIn": "I-261225-f0qx",
+    "reason": "用户点选项的那句话要写明字是 Himawari 写的"
   },
   "chat.tool-guidelines-header": {
     "sha256": "0ef890121f71aa2b318b6292159fa3401d79e46d3c0fdd45d1ab768cd3851628",
@@ -749,6 +754,11 @@
     "changedIn": "ADR 0332",
     "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
   },
+  "files.labels": {
+    "sha256": "e93a4e1bd07f3c3fa7abb677d55402ed1b70f5c6b58995140b9936fc516639bb",
+    "changedIn": "ADR 0385",
+    "reason": "照片和文件页要用人看得懂的标题，并把干活时留下的脚本和中间文件分开放：没有自带标题的文件由后台模型起名并判断是不是成品"
+  },
   "files.mail.not-placed": {
     "sha256": "7dc6f370088dbe55cb11c14d6c64da6c334ae0e55b22fd462705d8721310c5fe",
     "changedIn": "ADR 0382",
@@ -979,6 +989,11 @@
     "changedIn": "ADR 0335 第 3 步",
     "reason": "提醒和每天的定时分跟着用户走和钉在某地两种，模型按用户原话判断填不填时区"
   },
+  "inbox.tool-recovered": {
+    "sha256": "d1981eb9c9bfd28ecfcdf93c81e31538d16348dcdaaf03ae2c562a388f929c77",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
   "inbox.unhandled-board.header": {
     "sha256": "fd584e6b6bd5956a183da5a223d212c4d0465a3819f011b916113380373b1632",
     "changedIn": "ADR 0341 决定 7",
@@ -1079,105 +1094,20 @@
     "changedIn": "ADR 0228",
     "reason": "P5-3: external memory proposals wait as pending until the owner confirms in Himawari; batch propose_memories; key is scanned for secrets too"
   },
-  "mcp.propose-memory-unsupported": {
-    "sha256": "a3d8fe861d4f444acab308f0055ce1e578653e3053aa118f2e7737e3a1086837",
-    "changedIn": "ADR 0225",
-    "reason": "P5-2: propose_memory tool and in-client confirmation text for external agents"
-  },
-  "mcp.propose-not-shown": {
-    "sha256": "b71c420a1847e370f52be967fc1f16fdfefdd5579c2b34770efe6f584d4ef229",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "mcp.propose-rule": {
-    "sha256": "0e7f6fd3edbd0adb7adaf06629e09521ae895550c4092a46230f5fa4bccbba88",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "mcp.propose-rule-already-saved": {
-    "sha256": "7329ea42bf3748e4f5c34ab5f64066e7c46db756880361ad3d8b9c4fc07445ed",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "mcp.propose-rule-conditions": {
-    "sha256": "60062d6e622ce8542f804165454543ab646430a226742ede526cf8a78bf58014",
-    "changedIn": "ADR 0226",
-    "reason": "新增：外部 agent 经 MCP 提议邮件长期规则，主人在客户端确认后按规则提议流程生效"
-  },
-  "mcp.propose-rule-confirm": {
-    "sha256": "249cc6ec7907eaba353278e7abe3747050dbd83841e16a4d919c0bd8679c2e7e",
-    "changedIn": "ADR 0226",
-    "reason": "P5-2: outside values each on a labelled line; instant accepts count as not shown"
-  },
-  "mcp.propose-rule-declined": {
-    "sha256": "ea60e9f9d0ae7a4ae071d1eaebee1aff14777bd70ae9922ab4dde14981d3bfbe",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "mcp.propose-rule-failed": {
-    "sha256": "e9c91a35dbbd24c6f5e1266238cce51a661ebd0a63fbe393dd5f9af0535ff1ef",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "mcp.propose-rule-invalid": {
-    "sha256": "c795670a623eae066ddf50f0540542102237962901af3c0795ddc550b319323f",
-    "changedIn": "ADR 0226",
-    "reason": "新增：外部 agent 经 MCP 提议邮件长期规则，主人在客户端确认后按规则提议流程生效"
-  },
-  "mcp.propose-rule-kind-notify": {
-    "sha256": "fbbcb0520321a86f81c9e3f65462aa30c866f7d46f4607b4bcedc852c8dc24db",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "mcp.propose-rule-kind-whole-thread": {
-    "sha256": "073e483d843712db6b12a160adf3b259728250899b96eac54f993ecf2eae2bcc",
-    "changedIn": "ADR 0226",
-    "reason": "新增：外部 agent 经 MCP 提议邮件长期规则，主人在客户端确认后按规则提议流程生效"
-  },
-  "mcp.propose-rule-replay": {
-    "sha256": "9faa6a9c14254b11618039f1509eed8e9c06cf743c1a6cb7b5000766ca21254c",
-    "changedIn": "ADR 0226",
-    "reason": "新增：外部 agent 经 MCP 提议邮件长期规则，主人在客户端确认后按规则提议流程生效"
-  },
-  "mcp.propose-rule-replay-unavailable": {
-    "sha256": "5780fc4fa25ea4f93b5c77c27d56ef308387c04777b8564eed9ea6740c5a5940",
-    "changedIn": "ADR 0226",
-    "reason": "新增：外部 agent 经 MCP 提议邮件长期规则，主人在客户端确认后按规则提议流程生效"
-  },
-  "mcp.propose-rule-saved": {
-    "sha256": "9ed863ee960a4627e040508132341d412ca109bcb1ec897d21eee1e8213de2a4",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "mcp.rule-book": {
-    "sha256": "525cf4ec2314407ff8636648057044be8f0270e228b2058014d57360f7eab4f8",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
   "mcp.server-instructions": {
-    "sha256": "837e2629f2ea6ffd38554b1461353486997564585da1a9ac2aadeccecb5afdcc",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "85eea341d6a7cac9820d4b1a27ca327c80f80292be79f3163a32e23d191b4509",
+    "changedIn": "ADR 0374",
+    "reason": "start_here 给出全部规矩，不再指向已删的 rule_book"
   },
   "mcp.start-here": {
-    "sha256": "3ea1d93bc0c98dbac45f764a9d12d544a542d1536879296a986ccb5dbdc3541f",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "1b5165b24a9d63d3cea030859daeb90c9ee137b5a32ab05e4e48e17f89536f83",
+    "changedIn": "ADR 0374",
+    "reason": "规矩全部给出、不截断，不再列程序规则"
   },
   "mcp.start-here-omitted": {
     "sha256": "3c91def4ff3efa9af05ca5bd7e7cb9b9304f77c72d1d1b319a4b44039900e668",
     "changedIn": "ADR 0242",
     "reason": "外部 agent 读记忆：新增 start_here 概况段截断时的提示"
-  },
-  "mcp.start-here-rules-note": {
-    "sha256": "123441efc5c5d65506d36a7803ae17ff2b67a5c6d688b594e7936d18f535a08a",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "mcp.start-here-rules-omitted": {
-    "sha256": "8a1041495b5bb495569ece1904a384281958bd49d20cb205edc880aa523e643b",
-    "changedIn": "ADR 0242",
-    "reason": "外部 agent 读记忆：新增规则摘要截断提示，指向 rule_book"
   },
   "mcp.sync-memories": {
     "sha256": "f47e6efdd57d06954c48053ee71d7c7f9e2b66f94be733d983a054dbb639898f",
@@ -1244,11 +1174,6 @@
     "changedIn": "ADR 0318",
     "reason": "ADR 0318 第 2 步：一条记忆改了或删了，由它推出的记忆按推导关系跟着改或标过时，检索到的相关记忆要么改要么标拿不准"
   },
-  "memory.cascade.rules": {
-    "sha256": "c32ce0699f0c3e0c3dc2a052e01e9db8bd428e1bef15eee1ed5d3499f459b483",
-    "changedIn": "ADR 0318",
-    "reason": "ADR 0318 决定 4：级联修改时把主人的长期规则也交给模型看，只提醒不对外动手的规则按改后的事实改好匹配条件，拿不准的标出来"
-  },
   "memory.classification": {
     "sha256": "bcf2bbf04bff7e23b8be62f6c6de299a909f1ae71b77170241a4996d078cc05f",
     "changedIn": "I-129",
@@ -1278,6 +1203,11 @@
     "sha256": "ec8c4c5d27063f5b40176f4f8ee36d227ffe3fffffa373a0c044a23028b55613",
     "changedIn": "自动带上原话",
     "reason": "新增：每轮自动带上的旧对话原话，第一行说明和每段的抬头"
+  },
+  "memory.conversation.tapped-option-speaker": {
+    "sha256": "a27c1f13eed2007b0b029e29e7515edd65d1972ffea753c5361c6732a8df89a9",
+    "changedIn": "I-261225-f0qx",
+    "reason": "用户点选项的那句话要写明字是 Himawari 写的"
   },
   "memory.date.ongoing": {
     "sha256": "2e254e51b948538ef3e6edf6362cafe1b73eb1b2ed73e9f6dc9ca31a4fd72ac1",
@@ -1348,6 +1278,21 @@
     "sha256": "b09fb66e5c280c9b61485cf8efdfb075b03b336fb65b4e00350c4d736fef370c",
     "changedIn": "ADR 0318",
     "reason": "新增：ADR 0318 第 7 条粘贴导入，把主人从别家 AI 贴回来的一整段记忆拆成一句一条并判类别"
+  },
+  "memory.owner-rules.header": {
+    "sha256": "ac937b2a22515d07cb665729bc56457103e8887142a639670136cd9bab23d159",
+    "changedIn": "ADR 0374",
+    "reason": "新增：规矩那段的开头进提示词目录，写明每轮照做、怎么改怎么撤"
+  },
+  "memory.owner-rules.header-with-name": {
+    "sha256": "85c27856485d725b277f5a8d5e49e34b21fe52085de8862a5c72406424600e71",
+    "changedIn": "ADR 0374",
+    "reason": "新增：同上，段里还有用户填的称呼时用"
+  },
+  "memory.owner-rules.line": {
+    "sha256": "d2a36834fc3cbfae3363dc536a7d69ce5ab330b7bdb493f5356d1a41e3f8e966",
+    "changedIn": "ADR 0374",
+    "reason": "新增：规矩带上记忆编号，用户说改说撤时模型知道是哪条"
   },
   "memory.snapshot.conversations": {
     "sha256": "a42f7ab8e9ecf9ef02079a6f898481ca73b4d0df2fd1a88cd36d6675bafe50b7",
@@ -2079,16 +2024,6 @@
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
-  "rule.review": {
-    "sha256": "95315ca61e0be8fad019006bd8c9d943113eff9cc0bcb2dba38d21326edeaca2",
-    "changedIn": "提示词改版 PR④",
-    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
-  },
-  "rule.review.instructions-header": {
-    "sha256": "bc69f86b71bed300c90480a913df92a23d47cfc50e02b1c5331d016e6b8b1156",
-    "changedIn": "ADR 0232",
-    "reason": "新增：重检提示词里引用立规则说明的标题"
-  },
   "run-ending.gap.could-start": {
     "sha256": "d63c31e33f403b37cd91455f048ac02d5ca59a6b4e883c0127dc35943fa3786e",
     "changedIn": "ADR 0400",
@@ -2443,6 +2378,26 @@
     "sha256": "2b4abb8eedae638bb8df600d0a14b904983d1255fa0ea59d7c302303428ad5de",
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "tool-recovery.board.header": {
+    "sha256": "0bb74aa637eb542bb701b8070b510fb2f7f34b079dc300cb60924f519138ffcf",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
+  "tool-recovery.board.line": {
+    "sha256": "00d9b6c147014d290bed834bd46e46f45627da6fe1a1eb3f44d1d107c08b3885",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
+  "tool-recovery.more": {
+    "sha256": "acc6ea386e5e1983687cf205ec5f9818f49dab4a7e32ec2e92562c6c0ea7b4f2",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
+  "tool-recovery.probe": {
+    "sha256": "b64758e8b968894305aab28b6a764eb7346972d3a20d4dc50400f1e238654771",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
   },
   "tool-result.background-handoff.deadline": {
     "sha256": "6a9faf1bc71845cbd0726d9027025e4c5819b629bb6876befab761bb95268df3",
@@ -2799,6 +2754,16 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tool-result.memory-write.rule-ask-owner": {
+    "sha256": "54901f0dbbf7a751e34f0052fd7fa05b2ef8e5bc27b7708a1243ffed65468223",
+    "changedIn": "ADR 0374",
+    "reason": "新增：核对没过或没答上来时先不动，当场问用户一句"
+  },
+  "tool-result.memory-write.rule-quote-whole": {
+    "sha256": "4a117eec7c7c272b684b73cf5166977938594c1db571646214cb5eaae284b6e3",
+    "changedIn": "ADR 0374",
+    "reason": "新增：立规矩要抄完整的一句，掐头去尾就退回"
+  },
   "tool-result.online-brief-returned": {
     "sha256": "3bbb973bbef3ebe2aafa179900c5b3d476f05f83348b9ff52a5f11c6d03ed7a8",
     "changedIn": "ADR 0376",
@@ -2856,11 +2821,6 @@
   },
   "tool-result.reminder-unavailable": {
     "sha256": "3bf44a907c74b47b11444cd0dfb237977e9eafe72a166b2b36a5826ec7038aa9",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "tool-result.rule-rejected": {
-    "sha256": "711aceeac9d84343acbb4b2bee413f7710c9895da27df5d7d5b2b186bbc2ae7c",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
@@ -3315,9 +3275,9 @@
     "reason": "几件事同时做、解冲突、排队合并的说明"
   },
   "tools.memory-forget": {
-    "sha256": "0571f7d7da697358c846bd1a41de9ee1b40b3b6c314b6b98e1823501f7878074",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "e6f45dc671387b29b1249edea69f323ed195c1aee0ca85fb69b35a7fd73c5c82",
+    "changedIn": "ADR 0374",
+    "reason": "撤规矩也用它，要抄用户要求撤掉的那句"
   },
   "tools.memory-open": {
     "sha256": "94dd00945c8b84a78b6c9796c52b1cb1f5e650d248624f06a7f1ed48003ec7d2",
@@ -3325,14 +3285,19 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-save": {
-    "sha256": "4ebc7cebcdee65c1b7ffa0c9baf86829edc7dd1914bbcd993f7e8987bcb87daa",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "bde4ca2e9320e62a8e9b892ec0e10ca75d72298bc0cd2fef4d2e5ebab08bca6e",
+    "changedIn": "ADR 0374",
+    "reason": "规矩改用它记，说一次就生效；写明哪些不算规矩、归设置管的去改设置",
+    "emphasis": {
+      "kind": "not-tone",
+      "phrases": ["“以后……一律……”", "“以后一律”"],
+      "reason": "引用的是用户说话的例子，不是对模型的强调语气"
+    }
   },
   "tools.memory-update": {
-    "sha256": "352c567fbafd110093846da5be5291e74b0681b203c724aa36510d894ea3abcf",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "e5a189bae1f305613a9eb8c36032501e4cccf29ad223359626ed92adaf2bf5fe",
+    "changedIn": "ADR 0374",
+    "reason": "改规矩也用它"
   },
   "tools.missed-record": {
     "sha256": "ddabd19456a13e7a57a48af700681fac837f38a170f18607e0a3929f2b938ce0",
@@ -3493,6 +3458,16 @@
     "sha256": "b8c7a8bd4841a3db540b191b2e4b5c2749f73be179dacc1cd7447bf40a5002b9",
     "changedIn": "ADR 0285",
     "reason": "Always On 第 3 步：同一件大事的子线程用结果板共用结果，先看目录、要细节再取正文，等的结果到了或改版时叫醒"
+  },
+  "tools.recovery-wait-cancel": {
+    "sha256": "1d4b0ed8eccc0bbaffd17742bad95b9c3a2ac69d89f9ab2477dd5a62c08f6a9e",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
+  "tools.recovery-wait-create": {
+    "sha256": "a81931fa7a1488fa9b256c5809d80a718eb92e449cd1059c0024351b3bfa488d",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
   },
   "tools.reminder-cancel": {
     "sha256": "073f26c256fb8e1628b2a411c7eb3bb9f645dcab98eca53c96788963c1f9d3e4",
@@ -3879,15 +3854,15 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.result.recovery-wait.rejected": {
+    "sha256": "74721a60f6f063b57407563e34c79b0cbbc152f4610c9f9ada84a2019c26d8ff",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
   "tools.result.review.rejected": {
     "sha256": "06810fc492c6a62d31de33e4971ac19fdc972f5212f9ac2631053c992bd2eabf",
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
-  },
-  "tools.result.rule-set.ask-owner": {
-    "sha256": "080388b8167ad48797f2a903efbcab7b2c58aeb9da2e0c81ecb2e690e80a7636",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.settings-changed": {
     "sha256": "2582b1f6c07405ef576ba8fd88a5b12225d4eb395cefd71e266f194fa4fb04ed",
@@ -3978,26 +3953,6 @@
     "sha256": "ebc4c59de6d2b83f8be111513dadf74264a4189b5ac3225f364826f8d64aecbc",
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
-  },
-  "tools.rule-list": {
-    "sha256": "1e8f2110c3877704c17376957b111e5e78c29370e40bd3378269b06c02f857d3",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "tools.rule-set": {
-    "sha256": "75c78a4ef72d4c93d428c53cccffc9eab038b8f00b1704c8e5b00cdf33d2ff68",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”",
-    "emphasis": {
-      "kind": "not-tone",
-      "phrases": ["以后……一律……", "……必须提醒我"],
-      "reason": "这几处是在举主人原话的例子，不是对模型加重语气"
-    }
-  },
-  "tools.rule-undo": {
-    "sha256": "54f688a9fe3e3ed34055c0e33a3e7b813476149bfe69849e6dc3ff10c6ec7cd8",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.schedule-task": {
     "sha256": "a9d6e1dd4e605583f21fafb8943ee50f93e74f08e7c71db0bc3e7a41af8f65e0",

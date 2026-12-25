@@ -50,6 +50,10 @@ public actor DeviceActionExecutor {
         handlers.mapValues(\.permission.id)
     }
 
+    public func readOnlyActions() -> Set<String> {
+        allHandlers.reduce(into: Set<String>()) { $0.formUnion($1.readOnly) }
+    }
+
     public func permissions() -> [DevicePermission] {
         var seen = Set<String>()
         return allHandlers.map(\.permission).filter { $0.shownToOwner && seen.insert($0.id).inserted }

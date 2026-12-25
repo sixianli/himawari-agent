@@ -13,7 +13,7 @@ struct ModelJobsPage: View {
                         LabeledContent(job) { chatModel }
                     }
                 } header: {
-                    Text(M.chatJobsTitle).foregroundStyle(Color.hmText)
+                    Text(M.chatJobsTitle).foregroundStyle(Color.hmMuted)
                 }
                 Section {
                     ForEach(jobs.jobs) { job in
@@ -22,7 +22,7 @@ struct ModelJobsPage: View {
                         }
                     }
                 } header: {
-                    Text(M.ownJobsTitle).foregroundStyle(Color.hmText)
+                    Text(M.ownJobsTitle).foregroundStyle(Color.hmMuted)
                 }
             }
         }
@@ -30,7 +30,7 @@ struct ModelJobsPage: View {
     }
 
     private var chatModel: some View {
-        Text(store.chatModelName ?? M.automatic).foregroundStyle(Color.hmText)
+        Text(store.chatModelName ?? M.automatic).foregroundStyle(Color.hmMuted)
     }
 
     @ViewBuilder
@@ -38,7 +38,7 @@ struct ModelJobsPage: View {
         if let exam = job.exam {
             NavigationLink(value: HerPage.Page.modelJob(job.job)) {
                 LabeledContent {
-                    Text(job.name ?? "").foregroundStyle(Color.hmText)
+                    Text(job.name ?? "").foregroundStyle(Color.hmMuted)
                 } label: {
                     DetailLabel(title, detail: M.examScore(exam))
                 }
@@ -67,7 +67,7 @@ struct ModelJobPage: View {
                     ForEach(Array(exam.standings.enumerated()), id: \.offset) { index, standing in
                         HStack {
                             LabeledContent {
-                                Text(M.standingScore(standing)).foregroundStyle(Color.hmText)
+                                Text(M.standingScore(standing)).foregroundStyle(Color.hmMuted)
                             } label: {
                                 DetailLabel(standing.name, detail: M.standingTime(standing))
                             }
@@ -80,10 +80,10 @@ struct ModelJobPage: View {
                         .accessibilityIdentifier("model.standing.\(index)")
                     }
                 } header: {
-                    Text(M.examHeader(exam)).foregroundStyle(Color.hmText)
+                    Text(M.examHeader(exam)).foregroundStyle(Color.hmMuted)
                 } footer: {
                     if let reason = M.examReason(exam) {
-                        Text(reason).foregroundStyle(Color.hmText)
+                        Text(reason).foregroundStyle(Color.hmMuted)
                     }
                 }
                 Section {

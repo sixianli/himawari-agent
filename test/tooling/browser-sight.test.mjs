@@ -186,8 +186,10 @@ describe("[I-261224-1qh9] a last picture of the page before that comes after the
     const sight = await newPageShown({});
     const loadedAt = Date.now();
     expect(sight.drew({ drawnAt: loadedAt + 5, asked: false })).toBe(false);
-    expect(sight.drew({ drawnAt: loadedAt - 100, asked: true })).toBe(false);
-    expect(sight.drew({ drawnAt: loadedAt + 20, asked: true })).toBe(true);
-    expect(sight.drew({ drawnAt: loadedAt + 40, asked: false })).toBe(true);
+    const answeredAt = loadedAt + 80;
+    expect(sight.drew({ drawnAt: loadedAt - 100, asked: true, answeredAt })).toBe(false);
+    expect(sight.drew({ drawnAt: loadedAt + 20, asked: true, answeredAt })).toBe(true);
+    expect(sight.drew({ drawnAt: loadedAt + 43, asked: false })).toBe(false);
+    expect(sight.drew({ drawnAt: answeredAt + 1, asked: false })).toBe(true);
   });
 });

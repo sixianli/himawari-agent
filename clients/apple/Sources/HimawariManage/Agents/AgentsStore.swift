@@ -128,6 +128,7 @@ public final class AgentsStore {
 
     public private(set) var phase: Phase = .loading
     public private(set) var agents: [ConnectedAgent] = []
+    public private(set) var address: String?
     public private(set) var grants: [AgentGrant] = []
     public private(set) var defaults = AgentGrantDefaults(pushPolicy: .ask)
     public private(set) var working = false
@@ -139,8 +140,9 @@ public final class AgentsStore {
         self.gateway = gateway
     }
 
-    init(agents: [ConnectedAgent]?, grants: [AgentGrant] = [], memories: [String: AgentMemoryPage] = [:]) {
+    init(agents: [ConnectedAgent]?, grants: [AgentGrant] = [], address: String? = nil, memories: [String: AgentMemoryPage] = [:]) {
         gateway = nil
+        self.address = address
         sampleMemories = memories
         self.agents = agents ?? []
         self.grants = grants
@@ -157,12 +159,14 @@ public final class AgentsStore {
 
     public func load() async {
         guard let gateway else { return }
-        struct Snapshot: Decodable {
-            struct Payload: Decodable { let connections: [ConnectedAgent] }
-            let payload: Payload
+        struct Listed: Decodable {
+            let connections: [ConnectedAgent]
+            let address: String?
         }
         do {
-            agents = try JSONDecoder().decode(Snapshot.self, from: try await gateway.read(.v2, "mcp.connections.read")).payload.connections
+            let payload = try await gateway.snapshot(.v2, "mcp.connections.read", as: Listed.self)
+            agents = payload.connections
+            address = payload.address
             phase = .loaded
         } catch {
             if phase != .loaded { phase = .unavailable }
@@ -174,8 +178,7 @@ public final class AgentsStore {
         let cursor: JSONValue = after.map {
             ["decidedAt": .string($0.decidedAt), "batchId": .string($0.batchId), "position": .number(Double($0.position))]
         } ?? .null
-        let data = try await gateway.read(.v2, "mcp.connection.memories.read", payload: ["connectionId": .string(agentId), "after": cursor])
-        return try JSONDecoder().decode(Snapshot<AgentMemoryPage>.self, from: data).payload
+        return try await gateway.snapshot(.v2, "mcp.connection.memories.read", payload: ["connectionId": .string(agentId), "after": cursor], as: AgentMemoryPage.self)
     }
 
     func undo(_ batch: AgentMemoryBatch, savedBy agent: ConnectedAgent) async throws {
@@ -208,17 +211,14 @@ public final class AgentsStore {
 
     public func loadGrants() async {
         guard let gateway else { return }
-        struct Snapshot: Decodable {
-            struct Payload: Decodable {
-                let grants: [AgentGrant]
-                let defaults: AgentGrantDefaults
-            }
-            let payload: Payload
+        struct Asked: Decodable {
+            let grants: [AgentGrant]
+            let defaults: AgentGrantDefaults
         }
         do {
-            let snapshot = try JSONDecoder().decode(Snapshot.self, from: try await gateway.read(.v2, "mcp.grants.read"))
-            grants = snapshot.payload.grants
-            defaults = snapshot.payload.defaults
+            let asked = try await gateway.snapshot(.v2, "mcp.grants.read", as: Asked.self)
+            grants = asked.grants
+            defaults = asked.defaults
         } catch {
             return
         }

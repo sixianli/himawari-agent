@@ -98,8 +98,7 @@ public final class PersonalStore {
         async let listed = loadModels()
         async let jobs = loadModelJobs()
         do {
-            let data = try await gateway.read(.v2, "owner.preferences.read")
-            let fresh = try JSONDecoder().decode(Snapshot<OwnerPreferences>.self, from: data).payload
+            let fresh = try await gateway.snapshot(.v2, "owner.preferences.read", as: OwnerPreferences.self)
             if reads.accepts(read) {
                 preferences = fresh
                 phase = .loaded

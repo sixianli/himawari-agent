@@ -26,7 +26,6 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { INBOX_EVENT_MESSAGE_PREFIX } from "./context-external-content.js";
 import { putPayloadOnce } from "./payload-once.js";
-import { quotesWholeClauses } from "./production-owner-rules.js";
 import {
   type ProductionSkillBook,
   type SkillContent,
@@ -36,6 +35,7 @@ import {
   type SkillState,
 } from "./production-skill-book.js";
 import type { ProductionSkillTrials } from "./production-skill-trials.js";
+import { quotesWholeClauses } from "./quoted-clauses.js";
 import { SKILL_FILE } from "./skill-catalog.js";
 import {
   checkSkillPackage,

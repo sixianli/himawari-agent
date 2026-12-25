@@ -1,5 +1,6 @@
 import type {
   ApprovalPurchase,
+  ApprovedOnCreation,
   AuthorizationStorePort,
   GovernedActionIntent,
   GovernedApprovalRequest,
@@ -86,32 +87,8 @@ export class ApprovalService {
         PORT_ERROR_CODES.NOT_AUTHORITATIVE,
         "The Owner's answer does not name the purchase on the card",
       );
-    if (input.response.decision === "approved") {
-      this.assertGrantDoesNotExpand(current.intentSnapshot, input.response.grant);
-      if (
-        input.response.grant.sourceApprovalRequestId !== current.id ||
-        input.response.grant.validFrom > now ||
-        input.response.grant.expiresAt <= now ||
-        input.response.grant.uses !== 0 ||
-        input.response.grant.spentCostMicros !== 0 ||
-        input.response.grant.revokedAt !== null ||
-        input.response.grant.revision !== 1 ||
-        (input.response.grant.kind === "one_time" &&
-          (input.response.grant.maxUses !== 1 ||
-            input.response.grant.expiresAt > current.expiresAt ||
-            input.response.grant.expiresAt > current.intentSnapshot.expiresAt ||
-            input.response.grant.intentFingerprint === null ||
-            !actionIntentFingerprintMatches(
-              current.intentSnapshot,
-              input.response.grant.intentFingerprint,
-            )))
-      ) {
-        this.fail(
-          PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-          "Grant does not match this approval lifetime or identity",
-        );
-      }
-    }
+    if (input.response.decision === "approved")
+      this.assertGrantMatches(current, input.response.grant, now);
     return this.dependencies.store.resolveApproval({
       approvalRequestId: current.id,
       expectedRevision: current.revision,
@@ -125,6 +102,49 @@ export class ApprovalService {
         ? { ownerOpens: input.response.ownerOpens }
         : {}),
     }) as Promise<GovernedApprovalRequest>;
+  }
+
+  approvedOnCreation(
+    request: GovernedApprovalRequest,
+    grant: GovernedGrantRecord,
+  ): ApprovedOnCreation {
+    const now = this.dependencies.clock.now();
+    if (now >= request.expiresAt)
+      this.fail(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "Approval expired before durable decision");
+    if (!actionIntentFingerprintMatches(request.intentSnapshot, request.semanticSnapshotHash))
+      this.fail(PORT_ERROR_CODES.CONFLICT, "Approval semantic snapshot hash changed");
+    if (request.recentAuthenticationRequired || request.display?.purchase)
+      this.fail(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "Only the Owner answers this approval");
+    this.assertGrantMatches(request, grant, now);
+    return { decidedAt: now, grant };
+  }
+
+  private assertGrantMatches(
+    current: GovernedApprovalRequest,
+    grant: GovernedGrantRecord,
+    now: string,
+  ): void {
+    this.assertGrantDoesNotExpand(current.intentSnapshot, grant);
+    if (
+      grant.sourceApprovalRequestId !== current.id ||
+      grant.validFrom > now ||
+      grant.expiresAt <= now ||
+      grant.uses !== 0 ||
+      grant.spentCostMicros !== 0 ||
+      grant.revokedAt !== null ||
+      grant.revision !== 1 ||
+      (grant.kind === "one_time" &&
+        (grant.maxUses !== 1 ||
+          grant.expiresAt > current.expiresAt ||
+          grant.expiresAt > current.intentSnapshot.expiresAt ||
+          grant.intentFingerprint === null ||
+          !actionIntentFingerprintMatches(current.intentSnapshot, grant.intentFingerprint)))
+    ) {
+      this.fail(
+        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+        "Grant does not match this approval lifetime or identity",
+      );
+    }
   }
 
   private assertGrantDoesNotExpand(intent: GovernedActionIntent, grant: GovernedGrantRecord): void {

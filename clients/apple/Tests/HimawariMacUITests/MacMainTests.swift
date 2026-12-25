@@ -31,7 +31,7 @@ import Testing
         main.openApprovals()
         #expect(main.selection == .her(.approvals))
         main.openMemoryBatch(["batch-1", "batch-2"])
-        #expect(main.selection == .her(.personalization))
+        #expect(main.selection == .her(.memory))
         #expect(main.openedMemoryBatch == ["batch-1", "batch-2"])
         main.openDoneActions()
         #expect(main.selection == .her(.doneActions))
