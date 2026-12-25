@@ -11,11 +11,14 @@ export interface OpenBrowserTabs {
   readonly ownerRun: string | null;
 }
 
-export interface BrowserTabTurn {
-  readonly session: string;
-  readonly task: string;
+export interface OwnerTurn {
   readonly run: string;
   readonly follows?: string;
+}
+
+export interface BrowserTabTurn extends OwnerTurn {
+  readonly session: string;
+  readonly task: string;
 }
 
 interface Held {
@@ -32,7 +35,11 @@ export function browserSession(task: string): string {
   return createHash("sha256").update(task).digest("hex").slice(0, 32);
 }
 
-function turnFields(run: string, held: Held): { readonly run: string; readonly follows?: string } {
+function newestFirst(tabs: readonly Tab[]): readonly Tab[] {
+  return [...tabs].sort((a, b) => b.usedAt - a.usedAt);
+}
+
+function turnFields(run: string, held: Held): OwnerTurn {
   return held.run === run && held.follows !== null ? { run, follows: held.follows } : { run };
 }
 
@@ -42,7 +49,6 @@ export class BrowserTabs {
   readonly #now: () => number;
   readonly #tasks = new Map<string, Promise<Tab[]>>();
   readonly #turns = new Map<string, Promise<unknown>>();
-  readonly #waiting = new Map<string, number>();
   readonly #displaced = new Set<string>();
   #owner: Held | null = null;
 
@@ -73,18 +79,33 @@ export class BrowserTabs {
   }
 
   async shown(task: string, deadline: string): Promise<string> {
-    const tabs = await this.#tabsOf(task, deadline);
-    const newest = [...tabs].sort((a, b) => b.usedAt - a.usedAt);
-    const asking = newest.find((tab) => tab.run !== null && this.#asksOwner(tab.run));
-    return (asking ?? newest[0])?.session ?? browserSession(task);
+    const [newest] = newestFirst(await this.#tabsOf(task, deadline));
+    return newest?.session ?? browserSession(task);
   }
 
-  async ownerFor(
-    run: string,
-    opening: boolean,
-    deadline: string,
-  ): Promise<"mine" | "taken" | "asking"> {
-    if (opening) return this.ownerAsking(run) ? "asking" : "mine";
+  async giveTabTo(run: string, task: string, deadline: string): Promise<string> {
+    const turn = await this.take({ task, run, opening: true, deadline });
+    if (!turn) throw new Error("BROWSER_OPENING_WITHOUT_TAB");
+    return turn.session;
+  }
+
+  async leftBy(task: string, run: string, deadline: string): Promise<string | null> {
+    const tabs = await this.#tabsOf(task, deadline);
+    return tabs.find((tab) => tab.run === run)?.session ?? null;
+  }
+
+  async ownerLeftBy(run: string, deadline: string): Promise<boolean> {
+    return (await this.#ownerHeld(deadline)).run === run;
+  }
+
+  async giveOwnerTo(run: string, deadline: string): Promise<OwnerTurn> {
+    await this.#ownerHeld(deadline);
+    this.takeOwner(run);
+    return this.ownerFields(run);
+  }
+
+  async ownerFor(run: string, opening: boolean, deadline: string): Promise<"mine" | "taken"> {
+    if (opening) return "mine";
     const { run: holder } = await this.#ownerHeld(deadline);
     if (holder === run) return "mine";
     if (this.#displaced.has(run)) return "taken";
@@ -114,34 +135,12 @@ export class BrowserTabs {
     return this.#owner === null || this.#owner.run === null || this.#owner.run === run;
   }
 
-  ownerAsking(run: string): boolean {
-    const holder = this.#owner?.run ?? null;
-    return holder !== null && holder !== run && this.#asksOwner(holder);
-  }
-
-  ownerFields(run: string): { readonly run: string; readonly follows?: string } {
+  ownerFields(run: string): OwnerTurn {
     return turnFields(run, this.#owner ?? { run: null, follows: null });
   }
 
-  asksOwner(run: string, waitMs: number): void {
-    this.#waiting.set(run, this.#now() + waitMs);
-  }
-
-  answered(run: string): void {
-    this.#waiting.delete(run);
-  }
-
   settled(run: string): void {
-    this.#waiting.delete(run);
     this.#displaced.delete(run);
-  }
-
-  #asksOwner(run: string): boolean {
-    const until = this.#waiting.get(run);
-    if (until === undefined) return false;
-    if (until > this.#now()) return true;
-    this.#waiting.delete(run);
-    return false;
   }
 
   async #ownerHeld(deadline: string): Promise<Held> {
@@ -172,7 +171,7 @@ export class BrowserTabs {
     const { run } = input;
     const task = browserSession(input.task);
     const tabs = await this.#tabsOf(input.task, input.deadline);
-    const newest = [...tabs].sort((a, b) => b.usedAt - a.usedAt);
+    const newest = newestFirst(tabs);
     const use = (tab: Tab): BrowserTabTurn => {
       if (tab.run !== run) {
         tab.follows = tab.run;

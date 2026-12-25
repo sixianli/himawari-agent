@@ -112,18 +112,6 @@ const directoryTargetResult = (): RuntimeToolExecutionResult => ({
     "工具未执行：CODING_PATH_IS_DIRECTORY。这个路径是目录（可能是授权工作目录本身），不是文件。查看目录内容请用 ls；请在 ls 的结果里找到具体文件后，再对那个文件路径调用 read。",
 });
 
-export const fileVersionConflictResult = (
-  dispatchState: "not_sent" | "accepted" = "not_sent",
-): RuntimeToolSettledResult => ({
-  dispatchState,
-  outcome: "failed",
-  resultRef: null,
-  errorCode: "FILE_VERSION_CONFLICT",
-  externalActionId: null,
-  modelContent:
-    "目标文件已变化，已确认本次候选未发布。已准备的候选仍保留；请重新读取最新内容，理解并保留他人修改后，用新的工具调用提出修改。新内容仍须经过原权限检查；无法确定意图时暂停说明。",
-});
-
 async function outboundWebArguments(
   args: RuntimeToolInvocation["arguments"],
   services: ProductionFileReadServices,
@@ -351,44 +339,6 @@ export async function executeProductionCodingRequest(
     ...unrated,
     finalRisk: computeActionRisk({ ...unrated, finalRisk: "LOW" }),
   };
-  if (["write", "edit"].includes(tool)) {
-    const previous = await ctx.fileConflict?.(call.toolCallId);
-    if (previous) {
-      await active();
-      return fileVersionConflictResult(previous.dispatchState);
-    }
-  }
-  if (call.fileConflictOf !== undefined) {
-    const previous = await ctx.fileConflict?.(call.fileConflictOf);
-    if (
-      !["write", "edit"].includes(tool) ||
-      !grant ||
-      !previous ||
-      previous.call.runId !== call.runId ||
-      previous.call.toolCallId === call.toolCallId ||
-      hash(previous.binding) !== hash(binding) ||
-      typeof previous.call.arguments["path"] !== "string" ||
-      typeof args["path"] !== "string" ||
-      resolveHostFileReadPath(grant, computerWorkspaceTarget(previous.call.arguments["path"])) !==
-        resolveHostFileReadPath(grant, computerWorkspaceTarget(args["path"])) ||
-      !Number.isSafeInteger(previous.depth) ||
-      previous.depth < 0 ||
-      previous.depth >= 3
-    )
-      return failed("CODING_CONFLICT_REGENERATION_BLOCKED");
-    await ctx.save("conflict-lineage", {
-      previousToolCallId: previous.call.toolCallId,
-      previousIntentId: `coding:${hash([
-        previous.call.runId,
-        previous.call.toolCallId,
-        previous.call.capabilityRef.slice(previous.binding.capabilityRef.length + 1),
-        previous.call.arguments,
-        previous.binding,
-      ])}`,
-      intentId: intent.id,
-      depth: previous.depth + 1,
-    });
-  }
   await active();
   timing.mark("prepare");
   const display = services.approvalDisplay?.({
