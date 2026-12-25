@@ -11,7 +11,7 @@ const NEEDED = [
   "packages/testing/src/device-test-client.ts",
   "packages/testing/src/passkey-authenticator.ts",
 ];
-const SYSTEMD_RUN = `printf '%s\\n' "$@" > "$0.asked"
+const SYSTEMD_RUN = `printf '%s\\n' "$@" >> "$0.asked"
 while [ "$1" != -- ]; do
   case "$1" in BindReadOnlyPaths=*) pair="\${1#*=}"; mkdir -p "$(dirname "\${pair#*:}")"; ln -sfn "\${pair%%:*}" "\${pair#*:}";; esac
   shift
@@ -42,14 +42,15 @@ export async function walkOnTheHost(options: {
   readonly arguments?: readonly string[];
   readonly release?: string;
   readonly walkWithinMs?: number;
-  readonly planProviders?: readonly string[];
+  readonly plans?: Readonly<Record<string, string>>;
+  readonly examKey?: string;
 }) {
   const { directory } = options;
-  const { popularList, walkWithinMs, planProviders } = options;
+  const { popularList, walkWithinMs, plans, examKey } = options;
   const operations = await copyWalk(directory, {
     popularList,
     ...(walkWithinMs ? { walkWithinMs } : {}),
-    ...(planProviders ? { planProviders } : {}),
+    ...(plans ? { plans } : {}),
   });
   const serving = path.join(directory, "opt", "releases", "2026-12-22-abcdef0");
   await rm(serving, { recursive: true, force: true });
@@ -95,6 +96,7 @@ export async function walkOnTheHost(options: {
         },
       },
     );
+    child.stdin.end(examKey === undefined ? "" : `${examKey}\n`);
     let output = "";
     for (const stream of [child.stdout, child.stderr])
       stream.on("data", (chunk) => {

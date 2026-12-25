@@ -78,7 +78,13 @@ rulesFooter
 # ADR 0351 决定 6 点名要删的旧名字；决定一节同意后不能改，等租约到期现在由 rollback-remote.py 做
 settleDatabaseAfterStop
 
+# ADR 0362 决定 7 点名要换掉的旧文件；决定一节同意后不能改，聊天字体现在在 ChatFont.swift
+AnswerFont.swift
+
 # ADR 0356 决定一节里写的、已被它删掉的做过的事旧名字（决定一节改一个字就换版本号，同意记录会对不上，所以不改原文）
 DoneActionTone
 doneActionBasis
 BUILT_IN_RULE_NOTES
+
+# ADR 0326 决定 3 写明已整段删掉的旧工具名，对照表用“不再出现”证明它不在代码里
+save_copy

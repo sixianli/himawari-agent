@@ -5,7 +5,6 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-11-28"
-implementation: in_progress
 covers: "packages/gateway-contracts/src/chat-settings.ts, packages/gateway-contracts/src/client-capabilities.ts, apps/agent-service/src/production-settings-tools.ts, apps/agent-service/src/production-runtime-tools.ts, apps/agent-service/src/production-tool-actions.ts, packages/prompt-catalog/src/settings.ts"
 verified_at: "af6310e5ab72191c404589704e17d8595c67c6a5"
 ---
@@ -24,6 +23,7 @@ verified_at: "af6310e5ab72191c404589704e17d8595c67c6a5"
   - [四档](#tiers)
   - [改完读回和撤销](#verify)
   - [门槛](#gates)
+- [实现对照](#implementation-map)
 - [后果](#consequences)
 
 <a id="answers"></a>
@@ -94,6 +94,27 @@ Andy 2026-11-28 17:42 JST 在方案文档 <https://claude.ai/artifact/4ngT3J87EB
 
 13. 测试 `test/tooling/chat-settings.test.ts`（CI 的工具测试会跑）：命令表里每条手机能发的 v2 命令都必须在聊天表里有一行，聊天表不能有命令表里没有的类型；设置的读回查询必须是命令表里的查询；删除类、登录类不得登记成第 1、2 档，放宽类不得登记成第 1 档（反向用例）。
 14. 同一个测试扫描 iPhone、Mac 设置页（`clients/apple/Sources/HimawariManage/Settings/`）里发的每一条命令，必须登记成设置。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/tooling/chat-settings.test.ts`「命令表里每条手机能发的 v2 命令都登记了，要么是设置，要么写明不是设置的原因」 | |
+| 2 | 已做 | `test/tooling/chat-settings.test.ts`「参数结构直接来自 contracts-v2，设置目录里没有保险箱」 | |
+| 3 | 已做 | `test/tooling/chat-settings.test.ts`「参数结构直接来自 contracts-v2，设置目录里没有保险箱」；`test/integration/production-http-composition-process.test.ts`「[ADR 0315][SET-2][reverse] 只问用法不改设置；改名先出同意卡片、移除设备卡片要 Face ID，没点同意什么都不变；不存在的设置和保险箱被拒绝」 | |
+| 4 | 已做 | `test/tooling/new-tools.test.mjs`「finds the three settings tools the real settings PR added」；`test/integration/production-http-composition-process.test.ts`「[F9] docs/prompts holds byte for byte the system prompt and tools the main conversation sends${coding ? " with files and commands" : ""}」 | |
+| 5 | 已做 | `test/integration/production-http-composition-process.test.ts`「[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回确认，设置页读到暂停；说“撤销”改回；“打开勿扰”直接打开」 | |
+| 6 | 已做 | `apps/agent-service/test/production-settings-tools.unit.test.ts`「[ADR-0315] a run without the owner's signed-in session cannot read or change settings, and nothing is asked or sent」；`apps/agent-service/test/production-settings-tools.unit.test.ts`「[ADR-0315] a change asked for in chat goes through the gateway as the session that sent the message」 | |
+| 7 | 已做 | `test/integration/production-http-composition-process.test.ts`「[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回确认，设置页读到暂停；说“撤销”改回；“打开勿扰”直接打开」 | |
+| 8 | 已做 | `test/tooling/chat-settings.test.ts`「档位按参数算：暂停记忆第 1 档、恢复记忆第 2 档；打开勿扰第 1 档、改时段或关掉第 2 档」；`test/tooling/chat-settings.test.ts`「反向：把删除登记成第 2 档、把放宽登记成第 1 档，门槛会报错」 | |
+| 9 | 已做 | `test/integration/production-http-composition-process.test.ts`「[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回确认，设置页读到暂停；说“撤销”改回；“打开勿扰”直接打开」；`test/integration/production-http-composition-process.test.ts`「[ADR 0315][SET-2][reverse] 只问用法不改设置；改名先出同意卡片、移除设备卡片要 Face ID，没点同意什么都不变；不存在的设置和保险箱被拒绝」 | |
+| 10 | 已做 | `test/tooling/chat-settings.test.ts`「手机上不要面容的“自己这边的改动”，从聊天里改仍按设置目录自己的档位，不降成第 1 档」；`test/integration/production-http-composition-process.test.ts`「[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回确认，设置页读到暂停；说“撤销”改回；“打开勿扰”直接打开」 | |
+| 11 | 已做 | `test/integration/production-http-composition-process.test.ts`「[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回确认，设置页读到暂停；说“撤销”改回；“打开勿扰”直接打开」 | |
+| 12 | 已做 | `test/integration/production-http-composition-process.test.ts`「[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回确认，设置页读到暂停；说“撤销”改回；“打开勿扰”直接打开」；`apps/agent-service/test/production-runtime-tools.unit.test.ts`「[ADR-0322] settings changes are listed with the undo the owner can really get」 | |
+| 13 | 已做 | `test/tooling/chat-settings.test.ts`「新加一条手机命令却没登记，会被拦下」；`test/tooling/chat-settings.test.ts`「反向：漏登记 quiet_hours.set、登记了命令表里没有的类型、读回查询写错，都会被拦下」 | |
+| 14 | 已做 | `test/tooling/chat-settings.test.ts`「iPhone、Mac 发的每条 v2 命令都在聊天表里；设置页发的必须登记成设置」 | |
 
 <a id="consequences"></a>
 

@@ -90,17 +90,17 @@ import Testing
         #expect(huge.quality == 100)
     }
 
-    @Test func aBrowserStepSaysWhichBrowserItUsedSoTheChatCanShowThatOne() {
+    @Test func aStepThatUsedTheBrowserIsToldApartWhateverAnOlderConversationNamed() {
         let at = Date(timeIntervalSince1970: 1_800_000_000)
         let records = [
             ExecutionRecord(id: "a", sequence: 1, itemId: "call-1", kind: .tool, phase: .started, name: "browser", occurredAt: at, input: #"{"action":"open","browser":"owner","url":"https://www.bilibili.com"}"#),
             ExecutionRecord(id: "b", sequence: 2, itemId: "call-2", kind: .tool, phase: .started, name: "browser", occurredAt: at, input: #"{"action":"open","url":"https://example.com"}"#),
             ExecutionRecord(id: "c", sequence: 3, itemId: "call-3", kind: .tool, phase: .started, name: "web_search", occurredAt: at, input: #"{"browser":"owner"}"#),
         ]
-        #expect(ProcessStep.all(in: records).map(\.browser) == [.owner, .public, nil])
+        #expect(ProcessStep.all(in: records).map(\.usesBrowser) == [true, true, false])
         let here = ExecutionRecord(id: "d", sequence: 4, itemId: "call-1", kind: .status, phase: .updated, name: BrowserPlace.ownComputer.recordName, occurredAt: at)
-        #expect(ProcessStep.inBrowser(records + [here]).map(\.id) == ["call-1", "call-2"])
-        #expect(ProcessStep.inBrowser(records).map(\.id) == ["call-2"])
+        #expect(ProcessStep.inBrowser(records + [here]).map(\.id) == ["call-1"])
+        #expect(ProcessStep.inBrowser(records).isEmpty)
         #expect(ProcessStep.inBrowser([records[2]]).isEmpty)
     }
 
@@ -115,11 +115,11 @@ import Testing
         #expect(shows(#"{"show":true}"#, by: "web_search") == false)
     }
 
-    @Test func aHandOverCardNamesItsBrowserAndOtherCardsHaveNone() throws {
+    @Test func aHandOverCardIsToldApartFromOtherCards() throws {
         let plain = #"{"displayTitle":"发邮件","bodyPreview":null,"askedBecause":{"kind":"rule","ruleId":null,"ruleText":null},"origin":null}"#
         let handOver = #"{"displayTitle":"需要你来一下","bodyPreview":"滑块验证要你本人来","askedBecause":{"kind":"rule","ruleId":null,"ruleText":null},"origin":null,"handOver":{"browser":"owner"}}"#
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(plain.utf8)).handOver == nil)
-        #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver?.browser == .owner)
+        #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver != nil)
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver?.signIn == nil)
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver?.spot == nil)
         let pointing = #"{"displayTitle":"需要你来一下","bodyPreview":"拖滑块","askedBecause":{"kind":"rule","ruleId":null,"ruleText":null},"origin":null,"handOver":{"browser":"public","spot":"e7","signIn":null}}"#
@@ -138,11 +138,11 @@ import Testing
     @Test func openingFromACardNamesTheCardSoItsPageIsLoadedAgain() {
         let size = BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)
         func query(_ card: String?) -> [String] {
-            let opening = BrowserLiveOpening(threadId: "thread", runId: "run", browser: .public, takeOver: true, card: card)
+            let opening = BrowserLiveOpening(threadId: "thread", runId: "run", takeOver: true, card: card)
             return DeviceAPI.browserLiveRequest(opening, size: size).query.map { "\($0.name)=\($0.value ?? "")" }
         }
-        #expect(query("apr:1") == ["browser=public", "card=apr:1", "maxHeight=844", "maxWidth=390", "quality=50"])
-        #expect(query(nil) == ["browser=public", "maxHeight=844", "maxWidth=390", "quality=50"])
+        #expect(query("apr:1") == ["card=apr:1", "maxHeight=844", "maxWidth=390", "quality=50"])
+        #expect(query(nil) == ["maxHeight=844", "maxWidth=390", "quality=50"])
     }
 
     @Test func theOwnerSeesWhichSitesKeepThingsAndClearsOneOrAllOfThem() async throws {

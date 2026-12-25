@@ -20,7 +20,7 @@ public enum BrowserSightDemo {
     @MainActor
     public static func view(_ scene: Scene) -> some View {
         DemoPage(model: BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "demo", runId: nil, browser: .public, takeOver: false),
+            opening: BrowserLiveOpening(threadId: "demo", runId: nil, takeOver: false),
             connect: { _, size in
                 BrowserSightDemoChannel(scene: scene, page: size, picture: await drawn(scene == .refused ? "403" : "🍎 🍐 🍑", size))
             },

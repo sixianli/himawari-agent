@@ -39,6 +39,15 @@ extension M {
             en: "Values are encrypted on this iPhone before they reach the server. Once stored they're never shown again; you can only replace them."
         )
     }
+    static var vaultKeepTitle: String { text("存进保险箱", ja: "金庫に保存", en: "Save in the vault") }
+    static var vaultKeepNote: String {
+        #if os(iOS)
+        return text("在手机上加密后再存。以后每次用都要你刷脸。", ja: "この iPhone で暗号化してから保存します。使うたびに Face ID が要ります。", en: "Encrypted on this phone before it's stored. Every use needs your face.")
+        #else
+        return text("在这台 Mac 上加密后再存。以后每次用都要你批准。", ja: "この Mac で暗号化してから保存します。使うたびにあなたの承認が要ります。", en: "Encrypted on this Mac before it's stored. Every use needs your approval.")
+        #endif
+    }
+    static var vaultKeepSitePlaceholder: String { "example.com" }
     static var vaultKindLogin: String { text("登录", ja: "ログイン", en: "Login") }
     static var vaultKindKey: String { text("API key", ja: "API key", en: "API key") }
     static var vaultName: String { text("名字", ja: "名前", en: "Name") }

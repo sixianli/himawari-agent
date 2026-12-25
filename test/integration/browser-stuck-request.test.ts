@@ -63,7 +63,6 @@ function watchThePublicBrowser() {
     ...chromiumEnv(),
   })).live({
     ownerId: "owner",
-    profile: "public",
     session: createHash("sha256").update(THREAD_ID).digest("hex").slice(0, 32),
     maxWidth: 390,
     maxHeight: 844,

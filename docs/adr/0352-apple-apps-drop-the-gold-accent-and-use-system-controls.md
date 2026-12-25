@@ -12,6 +12,7 @@ amends: "docs/ui-ux-design-guide.md"
 date: "2026-12-17"
 covers: "clients/apple/Sources/HimawariShell/**, clients/apple/Sources/HimawariDesign/**, clients/apple/Sources/HimawariManage/**, clients/apple/Sources/HimawariChat/**, clients/apple/Sources/HimawariSenses/**, clients/apple/Sources/HimawariShare/**, clients/apple/Sources/HimawariActions/AlarmActions.swift, clients/apple/Sources/HimawariMacUI/**, clients/apple/Sources/HimawariCore/Haptics.swift, clients/apple/scripts/check-design.mjs, docs/assets/apple-clients/2026-11-25-v4/tokens.json"
 verified_at: afe8ac679bf8862d8dc70fc8b2f432a4f91b2777
+implementation: implemented
 ---
 
 # ADR 0352：苹果端去掉金色主题色，按钮、详情页、提示字都改回系统做法
@@ -24,6 +25,7 @@ verified_at: afe8ac679bf8862d8dc70fc8b2f432a4f91b2777
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -125,6 +127,23 @@ verified_at: afe8ac679bf8862d8dc70fc8b2f432a4f91b2777
     | E1 | Himawari 页里的详情和编辑 | 弹层上再叠弹层 | Himawari 页本身是弹层，里面的详情又用 .sheet | 里面的详情都改成推进去的页面（规范第 71 条：同时只有一个弹层） |
     | E2 | 长按消息 | 紧接着再按不震 | 同一种震动 3 秒内只放一次 | 你自己按的不节流，按下时预热 |
     | E3 | 发送后 | 停止钮出现、消失、再出现，上面一行跟着跳 | “发出中”和“开始回答”之间有空档，三个动画各管各的 | 同一个圆钮原地从发送变停止，一个动画 |
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/tooling/apple-design-check.test.mjs`「rejects the gold theme color and an app-wide tint at the root, with the lines that painted the app gold (ADR 0352)」；`test/tooling/apple-design-check.test.mjs`「generates the app accent color from the text token, so buttons and links are black or white」 | |
+| 2 | 已做 | `test/tooling/apple-design-check.test.mjs`「rejects the gold theme color and an app-wide tint at the root, with the lines that painted the app gold (ADR 0352)」；`test/tooling/apple-design-check.test.mjs`「emits bubble color presets and checks their text contrast in both appearances」 | |
+| 3 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize」；`test/tooling/apple-design-check.test.mjs`「rejects a sheet sized to its measured content, which cut a long memory off (I-261217-vcpz)」 | |
+| 4 | 已做 | `test/tooling/apple-design-check.test.mjs`「rejects a capsule drawn behind a button, and accepts system button styles」；`test/tooling/apple-design-check.test.mjs`「sends every prominent button through prominentButton(), so its label never falls back to white on the near-white dark accent」 | |
+| 5 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize」。C 组逐条在 main 上搜过原句，都已删掉或挪进删除确认（PR 1396） | |
+| 6 | 已做 | `clients/apple/Tests/HimawariCoreTests/HapticPolicyTests.swift`「twoLongPressesOneSecondApartBothBuzz」；`clients/apple/Tests/HimawariCoreTests/HapticPolicyTests.swift`「himawarisRepeatsWithinTheWindowBuzzOnce」 | |
+| 7 | 已做 | `clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「theMicrophoneIsThereOnlyWhileThereIsNothingToSend」；`clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「stopIsThereForAsLongAsItWorksWhateverIsTyped」；`clients/apple/Tests/HimawariChatTests/ComposerAnsweringTests.swift`「theRightButtonStaysStopFromSendUntilTheRunAppears」。有字时停止和发送并排，是 [ADR 0384](0384-the-chat-input-is-one-thin-bar-whose-buttons-appear-only-when-they-can-act.md) 后来改的 | |
+| 8 | 已做 | `npm run check:apple-design`；`test/tooling/apple-design-check.test.mjs`「rejects a sheet sized to its measured content, which cut a long memory off (I-261217-vcpz)」；`test/tooling/apple-design-check.test.mjs`「rejects a capsule drawn behind a button, and accepts system button styles」 | |
+| 9 | 已做 | 规范第 86 条和“不良设计”表已改，由 `npm run check:apple-design` 照着拦 | |
+| 10 | 已做 | `test/tooling/apple-design-check.test.mjs`「rejects the home-made pressable style on new buttons, so list rows and text buttons keep the system press feedback (ADR 0352)」；换不了系统样式的按钮连同原因登记在 `clients/apple/scripts/design-baseline.json`。33 项随 PR 1396、1467 合并 | |
 
 <a id="delivery-order"></a>
 

@@ -27,6 +27,7 @@ import {
   BROWSER_CAPABILITY_REF,
   BROWSER_CARD_STEP,
   BrowserToolError,
+  browserSignInAsk,
   browserToolDescriptors,
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
@@ -42,6 +43,7 @@ import { ProductionThreadArtifacts } from "../../apps/agent-service/src/producti
 import {
   browserCardRow,
   browserHandOverRow,
+  browserSignInRow,
   browserStepRow,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.ts";
@@ -99,7 +101,7 @@ async function warmOwnerBrowser(tools: ProductionBrowserTools): Promise<void> {
   const started = Date.now();
   for (;;) {
     try {
-      await tools.signedInSites();
+      await tools.warm();
       break;
     } catch (error) {
       if (Date.now() - started > E2E_BROWSER_WARM_MS) throw error;
@@ -459,10 +461,10 @@ export function e2eTools(input: {
       const outcome = await browserTools.run(invocation, {
         sendOut: async () => ({ approved: false }),
         refuseSecrets: async () => undefined,
-        approveCard: async (site, isPublic, display) => {
+        approveCard: async (site, signedIn, display) => {
           const decision = await ownerScope.authorize(
             invocation,
-            browserCardRow(browserRow, isPublic),
+            browserCardRow(browserRow, signedIn),
             freeze,
             signal,
             {
@@ -485,7 +487,7 @@ export function e2eTools(input: {
               ...extras,
               targets: sites.map((ref) => ({ type: "browser-site", ref })),
               display,
-              ...(step ? { intentParameters: step.parameters } : {}),
+              intentParameters: step.parameters,
             },
           );
           if (decision.decision === "DENY" && decision.reasonCode === CARD_WANTED_REASON)
@@ -493,6 +495,21 @@ export function e2eTools(input: {
           if (decision.decision !== "ALLOW")
             throw new GateStopped(runtimeToolAuthorizationResult(decision));
           return undefined;
+        },
+        useSignIn: async (signIn, display, parameters) => {
+          const decision = await ownerScope.authorize(
+            invocation,
+            browserSignInRow(browserRow, signIn.onMac),
+            freeze,
+            signal,
+            {
+              ...browserSignInAsk(signIn),
+              display,
+              intentParameters: parameters,
+            },
+          );
+          if (decision.decision !== "ALLOW")
+            throw new GateStopped(runtimeToolAuthorizationResult(decision));
         },
         leaveForOwner: async (handOver, display) => {
           const decision = await ownerScope.authorize(

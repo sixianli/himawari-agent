@@ -27,6 +27,7 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 - [根因](#root-cause)
 - [入口放哪、为什么](#architecture)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -99,6 +100,25 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 10. **同一样能力只有一个答案。** 选“先问我”时，收回这样能力还在生效的“以后都行”“几天内”；你在同意卡片上选了“以后都行”，这一行就跟着显示不用再问。
 11. **不做内置规则清单，删掉按内置规则分的“每次都问”开关**和它的接口。每次为什么问你，照旧写在同意卡片的“为什么问你”里。取代 ADR 0257 决定 5 的“规则页加一块只读的内置规则”。
 12. **删除刹车的卡片和助手程序一起做。** 现在没有东西能触发它，先不放。到时也进“等你同意”。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
+| 2 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
+| 3 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
+| 4 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
+| 5 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
+| 6 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
+| 7 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
+| 8 | 没做 | main 上还没有代码，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
+| 9 | 没做 | main 上还没有代码，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
+| 10 | 没做 | main 上还没有代码，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
+| 11 | 没做 | main 上还没有代码，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
+| 12 | 没做 | 照原文先不放：删除刹车的卡片和 Mac 上的助手程序一起做，现在没有东西能触发它。到期时重新看助手程序有没有排上 | 2027-01-05 |
 
 <a id="options"></a>
 

@@ -240,6 +240,7 @@ final class InputBarWindow {
         let host = NSHostingView(rootView: InputBarHost(model: model, menu: menu))
         host.sizingOptions = [.preferredContentSize]
         panel.contentView = host
+        panel.staysOpen = { [weak model] in model?.keeping != nil }
         panel.onClose = { [weak self] in
             self?.model.close()
             self?.panel?.orderOut(nil)
@@ -253,12 +254,14 @@ struct InputBarHost: View {
     let menu: MenuBarModel?
 
     var body: some View {
-        InputBarView(model: model, shortcutLabel: menu?.activeShortcutLabel, submit: model.send)
+        InputBarView(model: model, shortcutLabel: menu?.activeShortcutLabel) { model.send() }
+            .environment(\.chatKeepsSecret, menu.map { SecretKeeping.sheet(api: $0.app.api, confirmKey: $0.app.confirmKey) })
     }
 }
 
 final class InputPanel: NSPanel {
     var onClose: () -> Void = {}
+    var staysOpen: () -> Bool = { false }
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: true)
@@ -280,7 +283,7 @@ final class InputPanel: NSPanel {
 
     override func resignKey() {
         super.resignKey()
-        onClose()
+        if !staysOpen() { onClose() }
     }
 }
 
