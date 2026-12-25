@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import {
   fixedTimeZone,
   type SubmissionCheckAnswer,
@@ -14,7 +16,9 @@ import {
   browserTools,
   CALL_MS,
   call,
+  chromiumEnv,
   computer,
+  handOvers,
   installBrowserToolHarness,
   pending,
   pendingCount,
@@ -25,6 +29,7 @@ import {
   stepFinding,
   use,
 } from "../fixtures/browser-tool-harness.ts";
+import { Live, WATCH } from "../fixtures/live-browser.ts";
 import { SIGN_UP_SITE, SIGN_UP_SITE_HOST, startSignUpSite } from "../fixtures/sign-up-site.ts";
 import { AGENT_ID, OWNER_ID } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
@@ -318,6 +323,52 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
       const again = await act(step({ action: "read" }));
       expect(again.text).toContain("Your account is ready");
       expect(again.page.url).not.toContain(site.sent.at(-1)?.token);
+      expectNothingSecretGiven();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "REVERSE: neither the card that hands the opened letter link over nor the place kept for a stopped browser holds the link, and the card shows that same page",
+    async () => {
+      const { finish } = await signUp();
+      await finish();
+      await act(step({ action: "mail_link", mail: await newestMail(), number: 1 }));
+      const { token } = site.sent.at(-1) as (typeof site.sent)[number];
+      const confirmed = site.confirmed.length;
+      await act(step({ action: "hand_over", reason: "这一页要你本人看一眼。" }));
+      const { threadId } = step({}).context as { readonly threadId: string };
+      const [left] = await handOvers.waiting(threadId);
+      if (!left) throw new Error("no card left");
+      expect(left.handOver).toMatchObject({ browser: "himawari", url: `${SIGN_UP_SITE}/` });
+
+      const { session, open } = await tools.openingAgain(left);
+      expect(session).toBeNull();
+      const live = new Live(
+        {
+          PATH: process.env["PATH"] ?? "",
+          HOME: computer.home,
+          HTTP_PROXY: site.proxy,
+          HTTPS_PROXY: site.proxy,
+          HIMAWARI_BROWSER_TRUSTED_SPKI: site.trustedSpki,
+          ...chromiumEnv(),
+        },
+        { ...WATCH, profile: "himawari", open },
+      );
+      await live.next(({ type }) => type === "ready");
+      await live.next(({ type, state }) => type === "state" && state?.phase === "needs_you");
+      await live.close();
+      expect((await act(step({ action: "read" }))).text).toContain("Your account is ready");
+      expect(site.confirmed).toHaveLength(confirmed);
+      await respond(await pending(), "denied");
+
+      await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+      const kept = await readFile(
+        path.join(computer.home, ".himawari", "browser", "himawari-pages.json"),
+        "utf8",
+      );
+      expect(kept).toContain(`${SIGN_UP_SITE}/`);
+      expect(kept).not.toContain(token);
       expectNothingSecretGiven();
     },
     CALL_MS,

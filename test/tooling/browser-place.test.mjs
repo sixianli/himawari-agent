@@ -98,6 +98,15 @@ describe("[ADR-0381] what a browser keeps while it is shut", () => {
     expect((await own.kept()).sites).toEqual({});
   });
 
+  it("[ADR-0382] keeps the address it is told to keep in place of the one that carries a secret", async () => {
+    const own = place(false);
+    await own.remember(
+      { ...FIRST, url: "https://shop.example.com/" },
+      showing("https://shop.example.com/confirm?token=Qx81mZ77"),
+    );
+    expect(await own.lastPage(FIRST.name)).toBe("https://shop.example.com/");
+  });
+
   it("starts empty when what it kept cannot be read", async () => {
     await writeFile(path.join(folder, "kept.json"), "{ half a file");
     expect(await place().kept()).toEqual({ cookies: [], tabs: {}, sites: {} });

@@ -1483,7 +1483,8 @@ class BrowserSession {
   }
 
   show(request, proxy) {
-    if (this.openPage()?.url() === request.url) return;
+    const page = this.openPage();
+    if (page && this.#addressOf(page) === request.url) return;
     this.#lastOpen = { request, proxy };
     if (!this.openAgain()) return;
     this.#reopening = this.#reopening.then(() => {
@@ -1523,8 +1524,11 @@ class BrowserSession {
 
   async keep() {
     const page = this.openPage();
-    if (page && this.#hide(page.url()) !== page.url()) return;
-    await this.#home.remember({ name: this.#name, task: this.#task }, page);
+    if (!page) return;
+    await this.#home.remember(
+      { name: this.#name, task: this.#task, url: this.#addressOf(page) },
+      page,
+    );
   }
 
   async reshape(screen, desk) {
@@ -1760,6 +1764,11 @@ class BrowserSession {
 
   #hide(text) {
     return this.#secrets.size === 0 ? text : maskSecrets(text, this.#secrets);
+  }
+
+  #addressOf(page) {
+    const url = page.url();
+    return this.#hide(url) === url ? url : `${new URL(url).origin}/`;
   }
 
   #keepSecret(values) {
@@ -2507,7 +2516,7 @@ class BrowserSession {
   }
 
   async #facts(page, request) {
-    const url = this.#hide(page.url());
+    const url = this.#addressOf(page);
     if (this.#popUps.open?.page === page)
       return { url, title: this.#seen.url === url ? this.#seen.title : "" };
     this.#seen = { url, title: this.#hide(await titleOf(page, request)) };
