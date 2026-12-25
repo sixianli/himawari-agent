@@ -42,8 +42,8 @@ public struct HeldSecretBar: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("chat.secret.held")
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: DesignTokens.Chat.replyQuoteGap) { buttons }
-                VStack(spacing: DesignTokens.Chat.replyQuoteGap) { buttons }
+                HStack(spacing: DesignTokens.Chat.replyQuoteGap) { buttons(aside: place == .whole ? .flexible : .fitted) }
+                VStack(spacing: DesignTokens.Chat.replyQuoteGap) { buttons(aside: .flexible) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -52,18 +52,24 @@ public struct HeldSecretBar: View {
     }
 
     @ViewBuilder
-    private var buttons: some View {
-        Button(L.text("secret.sendAnyway"), action: sendAnyway)
+    private func buttons(aside: ButtonSizing) -> some View {
+        Button(action: sendAnyway) { words("secret.sendAnyway") }
             .prominentButton(.secondary)
             .controlSize(.large)
-            .buttonSizing(.flexible)
+            .buttonSizing(aside)
             .accessibilityIdentifier("chat.secret.sendAnyway")
         if let keep {
-            Button(L.text(place == .whole ? "secret.keep.whole" : "secret.keep.inside"), action: keep)
+            Button(action: keep) { words(place == .whole ? "secret.keep.whole" : "secret.keep.inside") }
                 .prominentButton(.bordered)
                 .controlSize(.large)
                 .buttonSizing(.flexible)
                 .accessibilityIdentifier("chat.secret.keep")
         }
+    }
+
+    private func words(_ key: String) -> some View {
+        Text(L.text(key))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

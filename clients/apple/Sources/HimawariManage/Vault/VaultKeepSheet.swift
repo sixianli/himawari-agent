@@ -68,6 +68,14 @@ public struct VaultKeepSheet: View {
                         .accessibilityIdentifier("vaultKeep.password")
                 }
             }
+        }
+        .safeAreaInset(edge: .bottom) { choices.pinnedBar("vaultKeep") }
+        .onAppear { atSite = true }
+        .interactiveDismissDisabled(busy)
+    }
+
+    private var choices: some View {
+        VStack(alignment: .leading, spacing: VL.buttonGap) {
             if let failure { VaultNote(failure, tone: .danger) }
             HStack(spacing: VL.buttonGap) {
                 Button(M.cancel, action: close)
@@ -83,10 +91,9 @@ public struct VaultKeepSheet: View {
                     .disabled(origin == nil || password.isEmpty || busy)
                     .accessibilityIdentifier("vaultKeep.save")
             }
-            .outsideRowCard()
         }
-        .onAppear { atSite = true }
-        .interactiveDismissDisabled(busy)
+        .padding(.horizontal, DesignTokens.Size.composerInsetX)
+        .padding(.vertical, VL.buttonGap)
     }
 
     private var siteNote: String? {

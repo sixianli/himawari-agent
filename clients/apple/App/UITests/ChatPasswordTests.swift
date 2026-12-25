@@ -26,7 +26,10 @@ final class ChatPasswordTests: XCTestCase {
         site.tap()
         site.typeText("example.com")
         attachScreenshot("password-card", app: app)
-        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", password, password)).firstMatch.exists, "the card shows the password in plain text")
+        XCTAssertTrue(app.secureTextFields["vaultKeep.password"].firstMatch.exists, "the card has no hidden password field")
+        XCTAssertEqual(shownOutsideTheInput(password, in: app), [], "the card shows the password in plain text")
+        XCTAssertTrue(save.isHittable, "the keyboard covers the save button")
+        XCTAssertTrue(app.buttons["vaultKeep.cancel"].firstMatch.isHittable, "the keyboard covers the cancel button")
         XCTAssertTrue(app.waitFor(5) { save.isEnabled }, "the password moved into the card cannot be saved")
         save.tap()
         XCTAssertTrue(app.waitFor(5) { !site.exists }, "the card stayed after saving")
@@ -93,6 +96,13 @@ final class ChatPasswordTests: XCTestCase {
         let send = app.buttons["chat.send"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5), "writing did not bring up send")
         send.tap()
+    }
+
+    private func shownOutsideTheInput(_ words: String, in app: XCUIApplication) -> [String] {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier != %@ AND (label CONTAINS %@ OR value CONTAINS %@)", "chat.input", words, words))
+            .allElementsBoundByIndex
+            .map { "\($0.elementType.rawValue) \($0.identifier)" }
     }
 
     private func said(_ words: String, in app: XCUIApplication) -> XCUIElement {
