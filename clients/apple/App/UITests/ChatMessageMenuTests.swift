@@ -359,7 +359,7 @@ final class ChatMessageMenuTests: XCTestCase {
     func testPullingATableOrACodeBlockSidewaysLeavesTheMessagesWhereTheyAre() {
         let app = DemoApp.launch("next-2-chat-table", arguments: ["-himawari.chat.pulled", "1"])
         let farthest = app.descendants(matching: .any)["chat.transcript.pulled"].firstMatch
-        let table = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "日本人の自分も")).firstMatch
+        let table = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "身为日本人的我自己也")).firstMatch
         let code = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "lsof")).firstMatch
         let words = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "所以整句的主张是")).firstMatch
         XCTAssertTrue(farthest.waitForExistence(timeout: 15), "the chat does not report how far it was pulled aside")
