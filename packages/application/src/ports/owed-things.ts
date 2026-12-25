@@ -154,6 +154,7 @@ export interface OwedStorePort {
   markSeen(
     input: OwnerRuleScope & { readonly ids: readonly string[]; readonly seq: number },
   ): Promise<void>;
+  spokeBeforeKeeping(input: OwnerRuleScope): Promise<boolean>;
   readReview(input: OwnerRuleScope): Promise<OwedReviewRecord | undefined>;
   settleReview(
     input: OwnerRuleScope & {

@@ -92,6 +92,8 @@ export class SqliteOwedOperations {
         return this.chose(payload as Input<"chose">);
       case "owed.markSeen":
         return this.markSeen(payload as Input<"markSeen">);
+      case "owed.spokeBeforeKeeping":
+        return this.spokeBeforeKeeping(payload as Input<"spokeBeforeKeeping">);
       case "owed.readReview":
         return this.readReview(payload as Input<"readReview">);
       case "owed.settleReview":
@@ -558,6 +560,21 @@ export class SqliteOwedOperations {
            AND seen_seq < ? AND id IN (${marks(ids)})`,
       )
       .run(input.seq, input.ownerId, input.agentId, input.seq, ...ids);
+  }
+
+  private spokeBeforeKeeping(input: Input<"spokeBeforeKeeping">): boolean {
+    return (
+      this.database
+        .prepare(
+          `SELECT 1 FROM thread_messages WHERE owner_id = @ownerId AND agent_id = @agentId
+             AND role = 'owner' AND internal = 0 AND message_status = 'committed'
+             AND committed_at < (SELECT MIN(first_seen_at) FROM abilities
+               WHERE owner_id = @ownerId AND agent_id = @agentId)
+             AND thread_id NOT IN (SELECT thread_id FROM subthreads)
+           LIMIT 1`,
+        )
+        .get({ ownerId: input.ownerId, agentId: input.agentId }) !== undefined
+    );
   }
 
   private readReview(input: Input<"readReview">): OwedReviewRecord | undefined {

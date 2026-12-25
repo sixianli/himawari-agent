@@ -2731,10 +2731,11 @@ describe("outside events in the main conversation", () => {
     } finally {
       handle.close();
     }
+    const said = await ownerSays(f, "call", "帮我打电话订位");
+    f.clock.value = "2026-11-25T00:10:00.000Z";
     expect(await f.owed.lookBack()).toBe(true);
     const woken = await wokenRun(f);
     expect(woken.text).toContain("这次只做一件事：补上以前漏记的欠着的事");
-    const said = await ownerSays(f, "call", "帮我打电话订位");
     const recorded = (await f.owed.run(
       owedCall(
         "record",
@@ -2754,6 +2755,17 @@ describe("outside events in the main conversation", () => {
     expect(await f.owed.lookBack()).toBe(false);
     const later = await reviewAt(f, "2026-11-25T11:30:00+09:00", "call-later");
     expect(later.text).not.toContain("这是你第一次带着欠着的事回顾");
+  });
+
+  it("REVERSE: [I-261225-k1df] someone who only started talking after things were being kept is not asked to go over old conversations", async () => {
+    const f = await fixture();
+    expect(await f.owed.tick()).toBe(0);
+    f.clock.value = "2026-11-25T00:10:00.000Z";
+    await ownerSays(f, "call", "帮我打电话订位");
+    expect(await f.owed.lookBack()).toBe(false);
+    expect(f.query("SELECT 1 FROM inbox_events WHERE source_kind = 'owed_lookback'")).toHaveLength(
+      0,
+    );
   });
 
   it("REVERSE: a review is not settled by things it did not write down, nor by a run nobody asked to look back", async () => {

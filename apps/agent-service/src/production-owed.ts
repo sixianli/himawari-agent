@@ -257,7 +257,7 @@ export class ProductionOwed {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #running: Promise<unknown> | undefined;
   #stopped = true;
-  #lookbackSent = false;
+  #lookbackSettled = false;
   readonly #offeredSeq = new Map<string, number>();
 
   constructor(options: ProductionOwedOptions) {
@@ -355,12 +355,16 @@ export class ProductionOwed {
 
   async lookBack(): Promise<boolean> {
     const inbox = this.#inbox;
-    if (this.#lookbackSent || !inbox || !(await this.#options.mainThread.read())) return false;
+    if (this.#lookbackSettled || !inbox || !(await this.#options.mainThread.read())) return false;
     if (await this.#options.store.readReview(this.#scope)) {
-      this.#lookbackSent = true;
+      this.#lookbackSettled = true;
       return false;
     }
     const present = await this.#options.abilities.present();
+    if (!(await this.#options.store.spokeBeforeKeeping(this.#scope))) {
+      this.#lookbackSettled = present.length > 0;
+      return false;
+    }
     const { accepted } = await inbox.submit({
       sourceKind: OWED_LOOKBACK_EVENT_KIND,
       sourceRef: LOOKBACK_REF,
@@ -369,7 +373,7 @@ export class ProductionOwed {
       externalContent: false,
       threadId: null,
     });
-    this.#lookbackSent = true;
+    this.#lookbackSettled = true;
     this.#offeredSeq.set(LOOKBACK_REF, latestChange(present));
     return accepted;
   }
