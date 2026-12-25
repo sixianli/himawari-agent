@@ -23,7 +23,8 @@
     "@himawari-agent/runtime-sandbox": "0.0.0",
     "@himawari-agent/sensitive-capture": "0.0.0",
     "@modelcontextprotocol/server": "2.0.0",
-    "diff": "8.0.4"
+    "diff": "8.0.4",
+    "fflate": "0.8.3"
   },
   "devDependencies": {
     "@himawari-agent/testing": "0.0.0"

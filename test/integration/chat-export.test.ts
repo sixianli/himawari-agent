@@ -340,6 +340,21 @@ describe("chat export", () => {
     expect(everyText(files)).not.toContain("reply to=");
   });
 
+  it("[ADR-0368] a message that named a skill says which one, not the tag", async () => {
+    const s = await side("skill-tag");
+    await seedThread(s, "t-1", {
+      messages: [
+        {
+          text: '<reply to="t-1-m0"/>\n<skill name="expense-report" title="做报销表"/>\n这个月的',
+        },
+      ],
+    });
+    const { files } = await exportOf(s);
+    const [thread] = jsonl(files) as [ThreadRow];
+    expect(thread.messages[0]?.text).toBe("[技能 做报销表]\n这个月的");
+    expect(everyText(files)).not.toContain("expense-report");
+  });
+
   it("[多人7] an attachment name over 1024 characters is shortened and the export still verifies", async () => {
     const s = await side("long-attachment-name");
     await seedThread(s, "t-1", {
