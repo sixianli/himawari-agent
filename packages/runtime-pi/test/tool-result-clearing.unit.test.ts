@@ -150,12 +150,12 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
     expect([...clearedContextKeys(messages, settings)]).toEqual(["old-0", "old-1"]);
   });
 
-  it("leaves history alone at the start of a turn when the model never said how long it keeps its cache", () => {
-    const messages = [
-      ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000]),
-      user("一天以后", clock + 24 * 60 * MINUTE),
-    ];
-    expect(clearedContextKeys(messages, settings).size).toBe(0);
+  it("[ADR-0387-D2] treats a cache whose lifetime the model never states as gone after an hour, not before", () => {
+    const unstated = () => turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000]);
+    const soon = [...unstated(), user("五十九分钟后", clock + 59 * MINUTE)];
+    expect(clearedContextKeys(soon, settings).size).toBe(0);
+    const later = [...unstated(), user("六十一分钟后", clock + 61 * MINUTE)];
+    expect([...clearedContextKeys(later, settings)]).toEqual(["old-0", "old-1"]);
   });
 
   it("REVERSE: stays put below the clearing line even when the cache expired", () => {

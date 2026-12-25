@@ -6,7 +6,7 @@ approved_version: "4d82a0b7bf1f"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJMiBXoVVteUdVaL8kobJg4"
 approved_at: "2026-12-22T04:44:48Z"
 approved_choice: "同意，两样都做"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md, docs/adr/0330-watch-himawaris-browser-live-and-take-over-when-it-is-stuck.md"
@@ -26,6 +26,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [前提](#premises)
 - [决定](#decision)
 - [实现对照](#implementation-map)
+- [实现说明](#implementation-notes)
 - [放弃的做法](#options)
 - [后果和验收](#consequences)
 
@@ -91,15 +92,30 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 代码写好了，在 [PR 1808](https://github.com/sixianli/himawari-agent/pull/1808) | 2027-01-05 |
-| 2 | 没做 | 代码写好了，在 [PR 1808](https://github.com/sixianli/himawari-agent/pull/1808) | 2027-01-05 |
-| 3 | 没做 | 代码写好了，在 [PR 1808](https://github.com/sixianli/himawari-agent/pull/1808) | 2027-01-05 |
-| 4 | 没做 | 代码写好了，在 [PR 1808](https://github.com/sixianli/himawari-agent/pull/1808) | 2027-01-05 |
-| 5 | 没做 | 代码写好了，在 [PR 1808](https://github.com/sixianli/himawari-agent/pull/1808) | 2027-01-05 |
+| 1 | 没做 | 登录过的店放进你账号的购物车，已经写进浏览器工具的说明（`packages/prompt-catalog/src/tools.ts`），没登录的走第 2 到 4 条。差：没有一条测试或考题盯着模型真会这样选，由做购物车的线程补 | 2027-01-05 |
+| 2 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] still has the cart after the computer was turned off, even one the shop kept only until the browser closes」；`test/integration/browser-kept.test.ts`「[ADR-0381] forgets a site nobody used for the number of days it was told, and keeps one used since」 | |
+| 3 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] is one browser for every conversation, each with its own page」；`test/integration/browser-kept.test.ts`「[ADR-0381] goes back to the page a conversation was on, and asks for a fresh look before a number from the old page is used」 | |
+| 4 | 已做 | `test/integration/browser-hand-over.test.ts`「[ADR-0381] leaves a card with no deadline that says where it stopped, and tells the model to end this turn instead of waiting」；`test/integration/browser-hand-over.test.ts`「[ADR-0381] loads the page again from the card after the computer was turned off, lets the owner work on it, and queues what happened for Himawari to read」；`test/integration/browser-card-outlives-turn.test.ts`「tells the model the page was shut in between, instead of doing the step blind」；`clients/apple/App/UITests/EndToEndTests.swift`「testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite」 | |
+| 5 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] lists the sites it stayed on, the last one first, and not what the owner opened in their own browser」；`test/integration/browser-kept.test.ts`「[ADR-0381] empties one site the owner cleared and leaves the others as they were」；`test/integration/browser-kept.test.ts`「[ADR-0381] empties every site at once, and leaves the owner's own browser alone」；`clients/apple/Tests/HimawariCoreTests/BrowserLiveTests.swift`「theOwnerSeesWhichSitesKeepThingsAndClearsOneOrAllOfThem」 | |
 | 6 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
 | 7 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
 | 8 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
 | 9 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+
+<a id="implementation-notes"></a>
+
+## 实现说明
+
+第 1 到 5 条已按下面做；第 6、7 条等第 9 条的试验，还没写。
+
+- **资料放哪。** 公开浏览器的资料在浏览器电脑的 `~/.himawari/browser/public-kept`，旁边的 `public-kept.json` 记哪些网站停留过、什么时候用过、“关浏览器就失效”的 cookie、每个对话停在哪一页（`packages/runtime-sandbox/computer-image/browser-place.mjs`）。只记经过公开网址检查的主页面。天数是配置 `browser.publicKeepDays`（生产 30）。主人浏览器收起、电脑关机后，也按同样的办法回到停下的那一页。
+- **重新打开的页面。** 页面重新加载后，之前读到的元素编号作废：这时按旧编号点或填会报 `BROWSER_PAGE_REOPENED`，让模型先读一遍，不会点错地方。
+- **没有时限的卡。** `hand_over` 发卡后就返回，这一轮结束；卡里记着网址、当时看到的时间和（登录时）那两格的叫法，网址只在服务器上用，不经设备接口给出。你答完卡由 `apps/agent-service/src/production-browser-hand-overs.ts` 送进收件箱开新的一轮；分身留的卡回到那个分身，分身已经收起就回主对话，还有卡没答的分身不收起。卡发出后画面上写着在等你，你点“先不用”就不再这样写。
+- **从卡片打开网页。** 和 Himawari 自己打开网页走同一条路（[ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md)），所以隔天点开时也看得到“正在打开”，网站不回应会说清楚，点“再试一次”有用。点开只是看一眼、没碰网页就收起画面，不算交还，卡还留着；碰过网页再收起，才当成交还（`BrowserLiveModel` 的 `putAway`）。
+- **卡上写什么。** 停在哪一页、当时看到的时间由程序填；商店、东西、价钱、放在谁的购物车由模型按页面写，格式和提交前那张卡一样（[ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md#decision)）。公开浏览器里带内容的卡，“不要”那个按钮是“清掉”。
+- **看和清。** 设备接口 `GET browser/kept-sites` 和 `POST browser/kept-sites/clear`（带 `host` 清一个，带 `everything: true` 全清），界面在 `clients/apple/Sources/HimawariManage/Vault/BrowserSitesSection.swift`。清一个网站时清掉它所在域名下的 cookie、站点存储和另存的那一页，别的网站不动。
+- **没有核实的。** 只用自己写的测试网页测过，没拿真的商店测；sessionStorage（标签页关掉就没的那种存储）留不住，靠它记购物车的网站会是空的，这时照实说。
+- **测试。** `test/integration/browser-kept.test.ts`（停掉程序再开还在、清一个不影响别的、30 天、各对话共用、主人浏览器的登录不进公开浏览器）、`test/integration/browser-hand-over.test.ts`、`test/integration/ios-e2e-backend.test.ts` 和 iPhone 界面测试里的购物车那条。
 
 <a id="options"></a>
 

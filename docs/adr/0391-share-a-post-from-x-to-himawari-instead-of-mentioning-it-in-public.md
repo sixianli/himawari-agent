@@ -97,7 +97,7 @@ flowchart LR
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `clients/apple/App/UITests/EndToEndTests.swift`「testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot」；`apps/agent-service/test/production-http-composition.unit.test.ts`「[ADR 0355] lands what the share extension sends in the main thread and opens no other thread」 | |
-| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「aLinkWithoutWordsAlsoGoesToTheMainThreadAsAFile」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「whatYouWriteAndThePictureArriveTogetherInOneMainThreadMessage」 | |
+| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「[I-261224-vj48] a shared link is written in the message」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「whatYouWriteAndThePictureArriveTogetherInOneMainThreadMessage」 | |
 | 3 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testWhatYouSaidOnThisSiteBeforeFillsTheFieldWithOneTapAndThenGetsOutOfTheWay」；`clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheFirstShareFromASiteOffersNoPhrases」；`clients/apple/Tests/HimawariCoreTests/HandoverPhrasesTests.swift`「whatYouSaidOnASiteComesBackNewestFirstAndOnlyOnThatSite」 | |
 | 4 | 已做 | `packages/platform-node/test/site-post.unit.test.ts`「reads the registry once and asks the site's own endpoint」；`test/integration/site-post.test.ts`「gives the words, author, date and link when the page reader cannot open the post」 | |
 | 5 | 已做 | `test/integration/site-post.test.ts`「says so when the words are cut and when there are no words at all」；`test/integration/site-post.test.ts`「asks for a screenshot instead of another address when the site refuses」 | |

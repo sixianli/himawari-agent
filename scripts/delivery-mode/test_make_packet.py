@@ -173,7 +173,6 @@ class HandoverScriptTest(RenderedPacket):
             (1, 100, self.supervisor('pair.next_started', requestId='r1', generation='new', current='old')),
             (2, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
             (2, 102, {'component': 'agent-service', 'event': 'sqlite.authority_renew'}),
-            (3, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'sandbox-host-prepared'}),
             *extra,
         )
 
@@ -281,7 +280,7 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual((view['ready'], view['failures'], view['backgroundFailures']), ({'agent', 'worker'}, [], [title]))
         with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*thread-title.failed'):
             self.takeover_wait((43, 202, title), connected, ready_at=50)
-        for event in ('service.failed', 'runtime.failed', 'authority.lost', 'sandbox_runtime.content_audit_failed'):
+        for event in ('service.failed', 'runtime.failed', 'authority.lost'):
             with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*' + event):
                 self.takeover_wait(connected, (45, 202, {'component': 'agent-service', 'event': event}), ready_at=50)
 
@@ -361,7 +360,6 @@ class HandoverScriptTest(RenderedPacket):
     def warm_fallback(self):
         return (
             (10, 302, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
-            (10, 302, {'component': 'agent-service', 'event': 'startup.step', 'step': 'sandbox-host-prepared'}),
             (11, 301, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'}),
         )
 
@@ -1232,7 +1230,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('speech', static_root_configuration(self.render())(copy.deepcopy(original)))
 
-    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'slowAfterMs': 8000, 'reopenAfterMs': 20000, 'giveUpAfterMs': 30000, 'handOver': {'waitSeconds': 600, 'controlSeconds': 600, 'warnSeconds': 60}}}
+    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'slowAfterMs': 8000, 'reopenAfterMs': 20000, 'giveUpAfterMs': 30000, 'publicKeepDays': 30, 'handOver': {'controlSeconds': 600, 'warnSeconds': 60}}}
 
     def test_a_computers_target_turns_on_user_computers_and_the_browser_only(self):
         additions = json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET))
@@ -1257,7 +1255,7 @@ class DerivedExpectationsTest(RenderedPacket):
             {'browser': {key: value for key, value in browser.items() if key != 'stepImageQuality'}},
             {'browser': {key: value for key, value in browser.items() if key != 'handOver'}},
             {'browser': {**browser, 'handOver': {**browser['handOver'], 'warnSeconds': 600}}},
-            {'browser': {**browser, 'handOver': {**browser['handOver'], 'waitSeconds': 0}}},
+            {'browser': {**browser, 'publicKeepDays': 0}}, {'browser': {**browser, 'handOver': {**browser['handOver'], 'waitSeconds': 600}}},
             {'browser': {**browser, 'handOver': {**browser['handOver'], 'extra': 1}}},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_COMPUTERS_TARGET_INVALID'):
@@ -2215,13 +2213,6 @@ class SourceBundleTest(unittest.TestCase):
         names = [name for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', False)]
         self.assertIn('install/verify-source-cache-fixtures.mjs', names)
 
-    def test_the_real_sandbox_boundary_check_runs_on_hermes_from_the_source_checkout(self):
-        hermes = {name: (command, directory) for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', True)}
-        self.assertEqual(hermes[checks_runner.SRT_BOUNDARY], (['node', 'packages/runtime-sandbox/scripts/check-srt-boundary.mjs'], 'source'))
-        self.assertTrue((HERE.parent.parent / checks_runner.SRT_BOUNDARY).is_file())
-        elsewhere = [name for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', False)]
-        self.assertNotIn(checks_runner.SRT_BOUNDARY, elsewhere)
-
     def test_the_cache_fixtures_pass_against_real_git(self):
         child = subprocess.run(['node', str(HERE / 'packet-template/install/verify-source-cache-fixtures.mjs')], capture_output=True, text=True, check=False, env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(self.root)})
         self.assertEqual(child.returncode, 0, child.stdout + child.stderr)
@@ -2481,7 +2472,7 @@ class StartupFailureEventTest(unittest.TestCase):
         self.assertEqual(self.failures({'component': 'agent-service', 'event': 'magpie-models.discovery_failed', 'code': 'unknown'}, {'component': 'agent-service', 'event': 'service.ready'}), [])
 
     def test_fatal_and_unlisted_startup_events_fail_the_handover_and_are_named_without_their_text(self):
-        events = ['sandbox_runtime.content_audit_retryable', 'service.failed', 'authority.lost', 'sandbox.srt_prewarm.failed']
+        events = ['future.sync_retryable', 'service.failed', 'authority.lost', 'future.prewarm.failed']
         self.assertEqual([failure['event'] for failure in self.failures(*[{'component': 'agent-service', 'event': event} for event in events])], events)
         self.assertEqual(self.failures({'component': 'agent-service', 'event': 'future.sync_failed', 'code': 'LATER', 'retryInMs': '1000', 'text': 'owner said hello'}), [{'component': 'agent-service', 'event': 'future.sync_failed', 'code': 'LATER'}])
 
@@ -2510,9 +2501,8 @@ class StartupFailureEventTest(unittest.TestCase):
         self.assertEqual(service.count(marker), 1)
         for start in ('proactive?.start()', 'webPush?.start()', 'runs.loop.start()', 'runs.memoryBackground?.start()', 'runs.roundTitleBackground?.start()'):
             self.assertGreater(service.index(start), service.index(marker), start)
-        audit = (HERE.parent.parent / 'packages/platform-node/src/capabilities/protected-runtime.ts').read_text()
         for event in namespace['OWN_FAILURE_EVENTS']:
-            self.assertIn('"' + event + '"', service + audit)
+            self.assertIn('"' + event + '"', service)
 
 
 class ProductionStartupBudgetTest(unittest.TestCase):

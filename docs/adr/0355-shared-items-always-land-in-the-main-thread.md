@@ -85,7 +85,7 @@ implementation: implemented
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「aScreenshotSharedWithoutWordsIsSentToTheMainThreadAsAPictureMessage」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「aLinkWithoutWordsAlsoGoesToTheMainThreadAsAFile」 | |
+| 1 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「aScreenshotSharedWithoutWordsIsSentToTheMainThreadAsAPictureMessage」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「[I-261224-vj48] a shared link is written in the message」 | |
 | 2 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords」 | |
 | 3 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「theDeskRefusesASwitchedOffEntryAndQueuesWhenTheServerIsUnreachable」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「theQueueKeepsWhatCouldNotBeSentAndDropsWhatWasDelivered」 | |
 | 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「severalScreenshotsGoInOneMessageEachWithItsOwnUpload」；`clients/apple/App/UITests/ShareToHimawariTests.swift`「testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent」 | |

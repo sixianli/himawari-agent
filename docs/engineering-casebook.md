@@ -1223,7 +1223,7 @@ lessons 共 25 条；第十次上线中“复制操作包留旧名”达到第�
 用生产数据库和沙箱的控制文件确认（只读登录生产机查看）：
 
 1. 搜索任务本身正常结束了。沙箱主机（运行沙箱的那个进程）在任务进程退出后，要先清理沙箱，再写最终结果文件 `final.json`。
-2. agent-service（Himawari 的服务进程）里的 `classify`（`apps/agent-service/src/production-sandbox-control.ts`）每次查看沙箱时，如果发现沙箱的隔离环境已经没了，但主机还没把“任务进程已退出”记下来，就直接判成“失联”（`lost`）。清理期间恰好就是这个状态，失联标记比主机写 `final.json` 只早了 19 毫秒。
+2. agent-service（Himawari 的服务进程）里的 `classify`（[apps/agent-service/src/production-sandbox-control.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/production-sandbox-control.ts)）每次查看沙箱时，如果发现沙箱的隔离环境已经没了，但主机还没把“任务进程已退出”记下来，就直接判成“失联”（`lost`）。清理期间恰好就是这个状态，失联标记比主机写 `final.json` 只早了 19 毫秒。
 3. worker（执行工具的组件）看到“失联”就取消任务，结果变成“未知”（`SANDBOX_EXIT_UNKNOWN`）。这一轮进入“等外部结果对账”的状态，一直等到 5 分钟的运行期限。
 4. 生产配置 `concurrency.totalRuns` 是 1，同一时间只允许一轮运行，所以卡住的这一轮把后面所有新对话都堵住了。
 
@@ -1232,7 +1232,7 @@ lessons 共 25 条；第十次上线中“复制操作包留旧名”达到第�
 **我们的方案**
 
 - 立即止血（第十一次上线）：把已经合并的 PR #30 上线。搜索和读网页改在服务进程里执行，不再进沙箱（[ADR 0079](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0079-parallel-read-only-tools-and-host-web-tools.md)），绕开了这次出事的路径。
-- 根因修复（单独的 PR）：在 `classify` 里加一条规则：Linux 上、隔离环境已释放、主机状态还是“运行中”且没记下进程退出、主机最近 1.5 秒内还在报告、还没到期限时，判成“清理中”（`exit_cleanup_pending`），继续等主机写结果；过了期限仍按失联处理。
+- 根因修复（单独的 PR）：在 `classify` 里加一条规则：Linux 上、隔离环境已释放、主机状态还是“运行中”且没记下进程退出、主机最近 1.5 秒内还在报告、还没到期限时，判成“清理中”（[exit_cleanup_pending](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/production-sandbox-control.ts)），继续等主机写结果；过了期限仍按失联处理。
 - 还没做：只读工具的结果变成“未知”时，直接把失败交给模型，而不是让整轮等到期限。
 
 **方案讨论与备选**
@@ -1562,7 +1562,7 @@ Andy 决定不用 Bark 过渡，所有推送只走网页推送，并定下生产
 
 先看代码，再用生产服务日志对时间，确认了五个原因：
 
-1. **每轮都预热沙箱**（沙箱：用操作系统机制限制程序能访问的文件和网络的隔离环境）。日志 `sandbox.srt_prewarm.requested` 显示两轮预热用了 4866 毫秒和 7523 毫秒；两轮里事件写入变慢、运行完成推迟，都正好在预热结束那一刻恢复。颜色那轮没用工具，结束时还要先停这个沙箱再提交回答。联网搜索当天已经不进沙箱，预热基本白做。拖慢的具体机制（抢 CPU 还是抢唯一的数据库写入线程）还没有区分，上线后用新加的分段计时确认。
+1. **每轮都预热沙箱**（沙箱：用操作系统机制限制程序能访问的文件和网络的隔离环境）。日志 [sandbox.srt_prewarm.requested](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/production-tool-call-prewarm.ts) 显示两轮预热用了 4866 毫秒和 7523 毫秒；两轮里事件写入变慢、运行完成推迟，都正好在预热结束那一刻恢复。颜色那轮没用工具，结束时还要先停这个沙箱再提交回答。联网搜索当天已经不进沙箱，预热基本白做。拖慢的具体机制（抢 CPU 还是抢唯一的数据库写入线程）还没有区分，上线后用新加的分段计时确认。
 2. **调度器没人叫醒**。调度循环有 `wakeup()` 方法，但全仓库没有一处调用，新消息和审批后的续跑只能等每秒一次的兜底扫描。代码证据：`grep` 不到任何 `.wakeup()` 调用。
 3. **后台起标题拖住整轮**。后台模型调用借本轮执行租约登记，本轮暂停或完成前要等它们登记好；但记忆写入要等起标题的模型调用整个做完才开始登记。用单元测试复现：标题一直不结束时，旧代码永远放不出“完成”事件。
 4. **找记忆和读档案先后进行**，两者互不依赖。测试复现：让读档案等到检索开始才结束，旧代码会卡死。
@@ -1939,13 +1939,13 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 **根因**
 
 1. `S6_READ` 的探针 `run-service-probe.py` 会真的跑一次工具，并要求三方各留一份计时记录：调用方（agent-service）、Job Host（任务宿主，替每个沙箱任务单独起的子进程）和 SDK 线程。记录由 `observe.mjs` 在进程 `exit` 事件里写。这次缺的是 Job Host 那份。
-2. Job Host 交回最终结果后会调用 `process.disconnect()` 关掉和调用方之间的通道，再自己退出。调用方（`packages/runtime-sandbox/src/job-host.ts`）却在收到结果后仍按 250 毫秒发心跳。通道刚关、调用方还没收到 `disconnect` 事件的那一小段时间里，心跳发送失败，失败回调调用 `force()`，`force()` 用 `SIGKILL` 杀掉 Job Host 整个进程组。
+2. Job Host 交回最终结果后会调用 `process.disconnect()` 关掉和调用方之间的通道，再自己退出。调用方（[packages/runtime-sandbox/src/job-host.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/runtime-sandbox/src/job-host.ts)）却在收到结果后仍按 250 毫秒发心跳。通道刚关、调用方还没收到 `disconnect` 事件的那一小段时间里，心跳发送失败，失败回调调用 `force()`，`force()` 用 `SIGKILL` 杀掉 Job Host 整个进程组。
 3. 被 `SIGKILL` 杀掉的进程不会触发 `exit` 事件，所以 Job Host 的计时记录没写出来，验收判失败。工具结果在被杀之前已经交回，用户看到的回答不受影响；问题是正常结束的任务被强杀了。
 4. 确认方法：在 Hermes 测试机上写了一个单元测试，模拟“交回结果、通道关闭、之后心跳发送报错”，断言不出现 `SIGKILL`。修复前这个测试失败（`expected "kill" to not be called with arguments: [ -12345, 'SIGKILL' ]`），修复后通过。这个时序在第十三版就存在，第十三版的 `S6_READ` 通过只是没撞上（推断，没有复现第十三版当时的时序）。
 
 **我们的方案**
 
-- 调用方收到最终结果后，停止心跳和 1.5 秒租约检查；Job Host 如果迟迟不退出，仍由原有的收尾期限 `cleanupTimeoutMs` 兜底（[ADR 0094](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0094-stop-job-host-supervision-after-final-result.md)，[PR #56](https://github.com/sixianli/himawari-agent/pull/56)）。
+- 调用方收到最终结果后，停止心跳和 1.5 秒租约检查；Job Host 如果迟迟不退出，仍由原有的收尾期限 [cleanupTimeoutMs](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/execution-worker/src/product-job-host.ts) 兜底（[ADR 0094](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0094-stop-job-host-supervision-after-final-result.md)，[PR #56](https://github.com/sixianli/himawari-agent/pull/56)）。
 - 交回结果之前的规则不变：那时心跳发不出去说明 Job Host 已经不在，立刻清理整组。
 - 不改验收脚本。这次是验收脚本发现了真问题，放宽它只会把问题藏起来。
 - 这件事和 Pi（Himawari 依赖的开源 Agent 框架）无关，全部是 Himawari 自己的沙箱代码。
@@ -2244,7 +2244,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 **相关 ADR/PR**
 
-[ADR 0098](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0098-move-long-bash-commands-to-background.md)；PR #63；[BL-20261027-011](backlog/BL-20261027-011-background-command-live-output.md)、[BL-20261027-012](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/backlog/BL-20261027-012-background-commands-outlive-turn.md)（已完成）；相关：[BL-20261016-003](backlog/BL-20261016-003-后-台-和-服-务-模-式-的.md)、[工具隔离架构](#case-tool-isolation)。
+[ADR 0098](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0098-move-long-bash-commands-to-background.md)；PR #63；[BL-20261027-011](backlog/BL-20261027-011-background-command-live-output.md)、[BL-20261027-012](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/backlog/BL-20261027-012-background-commands-outlive-turn.md)（已完成）；相关：[BL-20261016-003](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/backlog/BL-20261016-003-后-台-和-服-务-模-式-的.md)、[工具隔离架构](#case-tool-isolation)。
 
 **面试 30 秒版**
 
@@ -2284,7 +2284,7 @@ Andy 定后台命令最长 30 分钟（原话“30 分钟”），随后要求�
 
 **根因**
 
-代码确认：沙箱里工作目录能不能写，取决于部署时封存的能力配置给每个工具开了哪些目录操作。scripts/delivery-mode/packet-template/signing/cloud-seal.mjs（已删） 给 `bash` 只封了 `["read"]`，沙箱据此把工作目录挂成只读（`packages/runtime-sandbox/src/policy.ts` 里“有任何非 read 操作才可写”）。而 [ADR 0053](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0053-workspace-auto-approval-like-codex.md) 当初的决定是参照 Codex `Auto` 模式，工作目录内读写和执行命令都默认允许。也就是说，封存配置比决定更严，两者从一开始就不一致，没有测试发现。
+代码确认：沙箱里工作目录能不能写，取决于部署时封存的能力配置给每个工具开了哪些目录操作。scripts/delivery-mode/packet-template/signing/cloud-seal.mjs（已删） 给 `bash` 只封了 `["read"]`，沙箱据此把工作目录挂成只读（[packages/runtime-sandbox/src/policy.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/runtime-sandbox/src/policy.ts) 里“有任何非 read 操作才可写”）。而 [ADR 0053](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0053-workspace-auto-approval-like-codex.md) 当初的决定是参照 Codex `Auto` 模式，工作目录内读写和执行命令都默认允许。也就是说，封存配置比决定更严，两者从一开始就不一致，没有测试发现。
 
 **我们的方案**
 
@@ -3909,7 +3909,7 @@ Claude 让用户按主题看、改、删记忆，但没有告诉用户每轮实�
 
 1. 服务进程里的宿主核验按“文件状态”复用最长 10 秒：每次先做不碰磁盘的计划核对，再用 `lstat` 并行读所有受检路径的设备号、inode 编号、权限、所有者（普通文件加大小和纳秒级时间），算成摘要；10 秒内同一摘要核验通过过就跳过重的检查。核验前后摘要一致、并且没有文件在 2 秒内刚被改过，才记下结果。
 2. 授权判断、读执行范围、工作区身份每次照常做；Worker 启动时自己的宿主核验也照常完整做。撤销授权的生效时间不变。
-3. 给剩下两段没解释的空等加分段计时：`tool.dispatch.timing`、`tool.workflow.timing`、`sandbox.tool_result.timing` 三条日志，以及 Pi（Himawari 所基于的 Agent 框架）适配层在工具执行前的三段等待 `tool.history_wait`、`tool.checkpoint.drain`、`tool.checkpoint.save`，记进每轮的 `run.timing`。Pi 自己的工具循环不改，只在 Himawari 的适配层外面包一层计时。
+3. 给剩下两段没解释的空等加分段计时：[tool.dispatch.timing](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/production-runtime-tools.ts)、`tool.workflow.timing`、`sandbox.tool_result.timing` 三条日志，以及 Pi（Himawari 所基于的 Agent 框架）适配层在工具执行前的三段等待 `tool.history_wait`、`tool.checkpoint.drain`、`tool.checkpoint.save`，记进每轮的 `run.timing`。Pi 自己的工具循环不改，只在 Himawari 的适配层外面包一层计时。
 
 **方案讨论与备选**
 
@@ -3931,7 +3931,7 @@ Claude 让用户按主题看、改、删记忆，但没有告诉用户每轮实�
 - 诊断基线：185.3 秒 = 模型 72.5 + 命令 44.2 + 空等 60.1；77 次完整核对 27.98 秒，宿主核验 12.6 秒（生产日志，2026-10-29 只读导出）。
 - 云端容器里一次完整宿主核验约 0.85 毫秒，复用约 0.41 毫秒（本线程临时基准测试）；和生产 163 毫秒差两个数量级，生产上的时间花在哪还未测量。
 - 上线后的节省：未测量。第十九版上线后用真实对话按新日志逐段对比。
-- 门槛自证：把“2 秒内刚改过不复用”改成 0 时，`packages/platform-node/test/sandbox-host-reuse.unit.test.ts` 对应测试失败，恢复后 4 条全过。
+- 门槛自证：把“2 秒内刚改过不复用”改成 0 时，[packages/platform-node/test/sandbox-host-reuse.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/platform-node/test/sandbox-host-reuse.unit.test.ts) 对应测试失败，恢复后 4 条全过。
 
 **相关 ADR/PR**
 
@@ -4176,7 +4176,7 @@ Andy 先要一个“隐私最好、价格最低”的方案。调研比较了 12
 写了一个只读脚本 speed-profile.mjs：在生产机上读最近的轮次，只输出时间、次数和长度，不输出对话内容；把每轮拆成“发送 → 找记忆 → 第一次模型请求 → 等到第一个字 → 思考 → 写字 → 工具开工 → 工具执行”，审批等待单独列出并剔除。13 轮（10-29 23:46 到 10-30 00:22）的结果：
 
 1. **模型出第一个字前等 5.1 秒（中位数，28 次请求，合计 142 秒，占 32%）。** 等待时间和请求大小无关：4 千 token、没命中缓存的请求等 5.0 秒，2 万 token、大部分命中缓存的请求也等 5.1 秒，所以不是提示词太长。再在生产机上用短请求实测（每组 5 次）：经 Magpie（本机模型路由程序）路由组中位数 3.0 秒，直指 OpenCode Go 2.5 秒，走 CodeBuddy 新加坡 1.1 秒，生产机到 opencode.ai 的网络只占约 0.5 秒。路由组每次先试两个在生产机上一直被拒（429）的免费模型，平时多花约 0.5 秒，冷却过后的第一次多花约 4 秒（23:46 那一轮等了 9.0 秒，Magpie 日志同一分钟有两条 429）。
-2. **每个工具开工前空等 3.2 秒（中位数）。** 日志 `sandbox.srt_session.timing` 显示：写文件、执行命令各要新开一个常驻沙箱会话，各 3.2–5.0 秒；而 [ADR 0085](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0085-remove-per-turn-system-gaps.md) 去掉每轮预热后，会话要等工具请求走完准入和派发（2.4–6.7 秒）才开始启动，两段串行。
+2. **每个工具开工前空等 3.2 秒（中位数）。** 日志 [sandbox.srt_session.timing](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/execution-worker/src/production-srt-task-environment-backend.ts) 显示：写文件、执行命令各要新开一个常驻沙箱会话，各 3.2–5.0 秒；而 [ADR 0085](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0085-remove-per-turn-system-gaps.md) 去掉每轮预热后，会话要等工具请求走完准入和派发（2.4–6.7 秒）才开始启动，两段串行。
 3. **模型开工前 3.4 秒（中位数）。** 其中找记忆要先经 Vercel 把问题变成向量，中位数 1.5 秒；隔几分钟再发的第一轮 1.9–9.1 秒，而向量请求的超时等于整个模型请求的时限，慢的那次只能干等。
 
 模型真正“思考”的时间中位数只有 1.5 秒。
@@ -4222,9 +4222,9 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
   | 每次模型请求等响应头 | 5.1 秒（28 次，全由 OpenCode Go 回答） | 3.5 秒（20 次，全由 CodeBuddy 新加坡回答） |
   | 模型开工前（整理上下文、找记忆） | 3.2 秒 | 2.0 秒 |
   | 沙箱工具开工前空等 | 3.8 秒（8 次） | 2.8 秒（5 次） |
-  | 沙箱会话启动（`sandbox.srt_call.timing` 的 `session` 段） | 3,284 / 5,050 毫秒 | 3 / 6 毫秒（已预热） |
+  | 沙箱会话启动（[sandbox.srt_call.timing](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/execution-worker/src/production-sandbox-execution-v2.ts) 的 `session` 段） | 3,284 / 5,050 毫秒 | 3 / 6 毫秒（已预热） |
 
-  反向检查：`sandbox.srt_prewarm.requested` 只出现 5 次，全在写文件的轮次，10 轮简单问题一次也没有；`memory.embedding_retried` 0 次。写文件轮里的审批记录是自动放行（等待 31–232 毫秒），网页不弹确认是预期行为。
+  反向检查：[sandbox.srt_prewarm.requested](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/production-tool-call-prewarm.ts) 只出现 5 次，全在写文件的轮次，10 轮简单问题一次也没有；`memory.embedding_retried` 0 次。写文件轮里的审批记录是自动放行（等待 31–232 毫秒），网页不弹确认是预期行为。
   仍然慢的地方：真实大小（约 1.2 万字符）的请求经 CodeBuddy 也要约 3.5 秒才有响应头（极短请求是 1.07 秒）；沙箱工具开工前的派发（`dispatch` 1.9–4.0 秒）和绑定（`bind` 0.9–1.4 秒）还在；浏览器看到第一个字比服务端记录的可见时刻晚约 2.4 秒（15 轮中位数），看到"答完"晚约 4.2 秒。最后这两项是首次测到，原因未确认，可能是网页取进度的方式或过程记录写盘滞后，交给 BL-20261030-001 的分段计时一起查。
 - 重启后第一条消息排队 13.8 秒（2026-10-30 后续，第二十一版 12:27 日本时间上线）：Mac 线程从生产日志取了 03:25–03:40 UTC 的数据库慢操作记录（`startup-db-v21.txt`，651 条单次总耗时 ≥ 500 毫秒的 `sqlite.slow_operation`）。开页面那 4 秒里有 263 条，排队最深 98 个，几乎都是本身只跑 0–1 毫秒、却排了 0.5–1.3 秒队的小读。重启后第一条消息的分段计时（`run.timing`，#123 加的 `db.queue`、`db.run`）显示：202 次数据库操作排队合计 13.8 秒，真正执行只有 3.6 秒；之后两条消息分别排队 0.9 秒和 2.4 秒。
   根因（代码证据）：数据库只有一个工作线程，所有读写排一条队。①每个网页请求，包括 JS、图标、`sw.js` 这类静态文件，都要先跑一次“我还持有生产权限吗”的检查（`assertActive`），每次 3 个数据库读；新版上线后浏览器缓存失效，开一次页面就是上百次读同时进队。②每个接口请求都写一次会话的“最后活跃时间”，这是要等磁盘确认的写，慢的时候单次 142–801 毫秒。③审批订阅每秒、推送定时把全部历史审批记录读出来再筛，单次 70–430 毫秒，自动批准搜索后记录越积越多。
@@ -4645,7 +4645,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 
 案例里“命令为什么被记成退出未知”当时没有数据。第二十二版上线后同样的错误必现，我们才查到原因（[事故 I-50](incidents-and-gates.md#incidents)，[ADR 0139](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0139-prewarmed-environment-outlives-background-commands.md)）：命令根本没启动。预热提前建好的沙箱环境只给 5 分钟寿命，而 bash 命令的期限是 30 分钟，沙箱规定命令期限不能晚于环境期限，于是 bash 一到就被拒绝，被记成“结果不明”，整轮终止。
 
-- 怎么查的：让 Mac 线程分多步只读查询生产库——先看记录里的结果种类（SANDBOX_EXIT_UNKNOWN），再看每个序号的原因码（`SRT_ENVIRONMENT_DEADLINE_EXCEEDED`），最后对比所有环境记录的“创建后多少分钟到期”（预热上线后全是约 4.9 分钟，此前 34.7 或 60 分钟）。中间我读错过一次：以为记录里存的环境截止时间就是被比较的那个，实际它是绑定时从命令计划抄过来的，永远相等；真正比较的是环境自己的期限。数据来源：`prewarm-vs-bash-result.txt`、`observation-reasons-result.txt`。
+- 怎么查的：让 Mac 线程分多步只读查询生产库——先看记录里的结果种类（SANDBOX_EXIT_UNKNOWN），再看每个序号的原因码（[SRT_ENVIRONMENT_DEADLINE_EXCEEDED](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/execution-worker/src/production-srt-task-environment-backend.ts)），最后对比所有环境记录的“创建后多少分钟到期”（预热上线后全是约 4.9 分钟，此前 34.7 或 60 分钟）。中间我读错过一次：以为记录里存的环境截止时间就是被比较的那个，实际它是绑定时从命令计划抄过来的，永远相等；真正比较的是环境自己的期限。数据来源：`prewarm-vs-bash-result.txt`、`observation-reasons-result.txt`。
 - 为什么上一次没查出：I-41 的修复把重心放在“收尾别等 30 分钟”，提交说明里写了“未查清”，但没有把它登记成要继续追的事；而且这个错误路径上所有日志都被吞掉了。这次补了四处日志。
 - 取舍：不回滚（第二十一版同样有预热，I-41 就在上面）；不关预热（上一轮提速的一部分）；命令确定没启动时告诉模型并继续本轮，不自动重试（Andy 决定，原因不是临时故障，重试也不会成功）。
 - 未测量：修复后的真实效果；上线前验收在 Hermes 上通过而生产失败的差别。
@@ -5098,7 +5098,7 @@ B 与 Anthropic 的做法同类，省约一半调用费，但这次数据里把�
 
 **我们的方案**（[ADR 0144](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0144-log-commands-silent-for-30-seconds-without-stopping-them.md)）
 
-Andy 看到“崩溃已有处理、生产没有卡住证据”后选了“只记录不杀”：主服务记下每条运行中命令最后一次收到执行进程消息的时间，超过 30 秒只写日志 `sandbox.command.silent`，恢复时写 `sandbox.command.silence_ended`，不停止命令。检查前先确认主服务自己的循环没有滞后（两次检查间隔超过 7 秒就重新计时）。测试：每 250 毫秒轮询、每 20 秒慢轮询、已结束的命令、主服务滞后都不报；停止轮询的运行中命令只报一次。
+Andy 看到“崩溃已有处理、生产没有卡住证据”后选了“只记录不杀”：主服务记下每条运行中命令最后一次收到执行进程消息的时间，超过 30 秒只写日志 `sandbox.command.silent`，恢复时写 [sandbox.command.silence_ended](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/service-main.ts)，不停止命令。检查前先确认主服务自己的循环没有滞后（两次检查间隔超过 7 秒就重新计时）。测试：每 250 毫秒轮询、每 20 秒慢轮询、已结束的命令、主服务滞后都不报；停止轮询的运行中命令只报一次。
 
 **对比与取舍**
 
@@ -5107,7 +5107,7 @@ Andy 看到“崩溃已有处理、生产没有卡住证据”后选了“只记
 **结果数据**
 
 - 崩溃的兜底：读代码确认（`pair-supervisor.mjs`），未在生产实测。
-- 生产只读取证（2026-11-01，`prod-hang-evidence.md`）：生产库 174 条沙箱命令里，没有一条耗时 ≥29 分钟；日志全部可用历史（最早 10-08）里，`poll_retry`、`cancelled_by_poll_error`、`exit.unknown`、`execution.lost` 都是 0 条；9 条“结果未确认”记录最长约 1 分钟。这不能证明从没卡住过：卡住后被重启打断的命令耗时会被截短（推断）。
+- 生产只读取证（2026-11-01，`prod-hang-evidence.md`）：生产库 174 条沙箱命令里，没有一条耗时 ≥29 分钟；日志全部可用历史（最早 10-08）里，[poll_retry](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/execution-worker/src/production-sandbox-execution-v2.ts)、[cancelled_by_poll_error](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/execution-worker/src/production-sandbox-execution-v2.ts)、`exit.unknown`、`execution.lost` 都是 0 条；9 条“结果未确认”记录最长约 1 分钟。这不能证明从没卡住过：卡住后被重启打断的命令耗时会被截短（推断）。
 - 失联日志：已实现并有测试（ADR 0144）；上线后的 `sandbox.command.silent` 次数：未测量。真正停止命令的检测：未做，等日志证明需要。
 
 **相关 ADR/PR**
@@ -5305,7 +5305,7 @@ Himawari 在 Linux 上用 SRT（Anthropic 的沙箱运行库，底层是 bubblew
 
 **我们的方案**
 
-升到 0.0.81，版本号只在一个常量里定义，`npm run check:srt-version` 拦住任何地方写死的旧版本号；启动前在加载 SRT 的线程里核对实际安装的版本和小程序的 SHA-256（文件内容摘要）、执行权限，不符就用固定错误名拒绝启动；SRT 生成命令之后，再要求命令结尾严格等于“禁止嵌套命名空间的前缀 + 锁定的小程序 + 我们传入的命令”，用户命令里伪造这一行也骗不过去。真实沙箱检查脚本逐项验证嵌套命名空间、AF_VSOCK（虚拟机和宿主机之间的通信套接字）、io_uring（Linux 的一种异步读写接口，能绕过部分系统调用过滤）被拒，每项都带阳性对照（放开限制后攻击必须成功，否则判失败），放进 Hermes 上的上线包检查。复用 SRT：隔离本身全部由 SRT 做；Himawari 负责“确认它真的生效了”。
+升到 0.0.81，版本号只在一个常量里定义，[npm run check:srt-version](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/package.json) 拦住任何地方写死的旧版本号；启动前在加载 SRT 的线程里核对实际安装的版本和小程序的 SHA-256（文件内容摘要）、执行权限，不符就用固定错误名拒绝启动；SRT 生成命令之后，再要求命令结尾严格等于“禁止嵌套命名空间的前缀 + 锁定的小程序 + 我们传入的命令”，用户命令里伪造这一行也骗不过去。真实沙箱检查脚本逐项验证嵌套命名空间、AF_VSOCK（虚拟机和宿主机之间的通信套接字）、io_uring（Linux 的一种异步读写接口，能绕过部分系统调用过滤）被拒，每项都带阳性对照（放开限制后攻击必须成功，否则判失败），放进 Hermes 上的上线包检查。复用 SRT：隔离本身全部由 SRT 做；Himawari 负责“确认它真的生效了”。
 
 **方案讨论与备选**
 
@@ -5314,7 +5314,7 @@ Himawari 在 Linux 上用 SRT（Anthropic 的沙箱运行库，底层是 bubblew
 **业界主流做法**
 
 - ✅ 上游修复说明（提交 9a277e5，2026-11-04 打开）：“a command that may create one can take the binds out of its own view”（<https://github.com/anthropics/sandbox-runtime/commit/9a277e5>）。
-- ✅ SRT 0.0.81 README（2026-11-04 打开安装包）：对旧小程序 “imposes no limit, and nothing says so”；`allowNestedUserNamespaces` “(boolean, default: false)”。
+- ✅ SRT 0.0.81 README（2026-11-04 打开安装包）：对旧小程序 “imposes no limit, and nothing says so”；[allowNestedUserNamespaces](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/runtime-sandbox/scripts/check-srt-boundary.mjs) “(boolean, default: false)”。
 - 🟡 SRT v0.0.80 发布说明（2026-11-04 用网页抓取工具打开，引文经工具转述，未逐字核对）：“Where neither applies nothing limits namespaces, and a line under `SRT_DEBUG` says so.”（<https://github.com/anthropics/sandbox-runtime/releases>）
 
 **对比与取舍**
@@ -6047,7 +6047,7 @@ Himawari 整理记忆时会从几条记忆推出一条新结论（`reflect`）�
 - 停下等人时，把当时的写权编号一起存进恢复点。新版本续跑时核对：恢复点确实是这一个，而且它记的编号和存下的一致，才放行。
 - 放行时记一条“这一轮从哪个写权接到哪个写权”，只能写一次。工具据此认出“这是换版本前的同一次调用”，沿用原来的同意和结果，不重复做。连续上线几次就是一条链。
 - 被换下的旧版本仍然写不进任何东西：这道保护由数据库按当前编号判断，没有动。
-- 顺着“停下等人”查了一遍同类：冻结了提示的工具被新版本去掉、模型价格变了、接手浏览器、正在用 Mac 上的 Chrome、等刷脸放行密码、等填验证码。前几种改成能接上（接手时在 App 里输入账号密码那一小步另外补）；刷脸那一种的一次性密钥按设计只留在内存里，所以上线时把旧卡作废，由新版本重新请一次。
+- 顺着“停下等人”查了一遍同类：冻结了提示的工具被新版本去掉、模型价格变了、接手浏览器、正在用 Mac 上的 Chrome、等刷脸放行密码、等填验证码。前几种改成能接上；刷脸那一种的一次性密钥按设计只留在内存里，所以上线时把旧卡作废，由新版本重新请一次。
 
 **方案讨论与备选**
 

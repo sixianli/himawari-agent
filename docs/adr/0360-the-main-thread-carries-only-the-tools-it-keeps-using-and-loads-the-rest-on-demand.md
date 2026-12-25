@@ -12,7 +12,7 @@ amends: "docs/adr/0303-what-the-model-is-sent.md"
 date: "2026-12-18"
 covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/request-parts.ts, packages/prompt-catalog/src/tools.ts, apps/agent-service/src/production-magpie-models.ts, apps/agent-service/src/developer-screens/run.ts, scripts/operations/production-ops.sh"
 verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
-implementation: in_progress
+implementation: implemented
 ---
 
 # ADR 0360：主对话只常驻常用的几个工具，其余等要用时再在对话末尾补上
@@ -93,9 +93,9 @@ implementation: in_progress
 | 2 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] on an interface that takes tool changes mid-conversation, tools that come and go are appended at the end and every request starts with the one before it」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a rarely used tool is left out of the opening list, found with tool_search and appended at the end, and every request starts with the one before it」 | |
 | 3 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] on an interface that cannot take tool changes mid-conversation, a found tool joins the tool list from the next call and stays there」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a model that refuses tool changes mid-conversation gets the tool merged into its list on the same request, and is not asked again」；`packages/runtime-pi/test/tool-residency.unit.test.ts`「keeps more tools resident where loading one rewrites the whole context」 | |
 | 4 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a rarely used tool is left out of the opening list, found with tool_search and appended at the end, and every request starts with the one before it」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[I-261223-cpcw] a tool this conversation called before the last compaction starts the new stretch in the opening list and runs on the first call」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[I-261223-cpcw] tools called at once before they were loaded are all told they did not run, and none of them counts as failed」；`packages/persistence-sqlite/test/tool-usage-stats.unit.test.ts`「[I-261223-cpcw] REVERSE: a tool not called again for a whole stretch is let go, and other conversations' tools are never kept」；`npm run check:prompt-catalog` | |
-| 5 | 没做 | [PR 1511](https://github.com/sixianli/himawari-agent/pull/1511) 在做：工具定义一行分开写常驻几个、可按需加载几个 | 2027-01-05 |
+| 5 | 已做 | `apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0360] shows how many tools stay in the list, how many can be loaded and which ones, for a model that takes tools appended at the end」；`apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0360] for a model whose tool list has to be rewritten, the tools this generation loaded are counted apart and leave the loadable list」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testToolDefinitionsShowWhichStayAndWhichCanBeLoaded」 | |
 | 6 | 已做 | 这条后来改了：线由 [ADR 0387](0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md) 放宽到 30 万，`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[COMPACT-4] caps the compaction trigger at 300K for a large window and leaves a small window on Pi's default」 | |
-| 7 | 没做 | 请求开头的门槛已有：`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] REVERSE: the check fails when a tool loaded mid-conversation is written into the opening tool list」。差：开发者页常驻数、按需数的接口测试，在 [PR 1511](https://github.com/sixianli/himawari-agent/pull/1511) 里 | 2027-01-05 |
+| 7 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] REVERSE: the check fails when a tool loaded mid-conversation is written into the opening tool list」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] what is recorded about each call's tools is what the request really carried: opening list, tools left out, tools appended later」 | |
 
 <a id="expected"></a>
 

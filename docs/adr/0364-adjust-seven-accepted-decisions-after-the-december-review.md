@@ -6,10 +6,10 @@ approved_version: "bfc76ab39cc2"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr9Li2C5Bg37UcZDNJaAFQ56"
 approved_at: "2026-12-21T20:22:48Z"
 approved_choice: "全部照建议"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
-amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0298-where-tools-run.md, docs/adr/0254-capability-reactivation-is-one-atomic-command.md, docs/adr/0302-decision-records-and-calibration.md, docs/adr/0319-proactive-proposals-and-conditional-tasks.md, docs/adr/0301-the-owners-rule-book.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md, docs/adr/0313-app-code-mode.md, docs/adr/0322-one-list-of-what-himawari-did-and-how-to-undo.md"
+amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0298-where-tools-run.md, https://github.com/sixianli/himawari-agent/blob/a7e5327d61c61f7160bfab460e357d1b101f9a18/docs/adr/0254-capability-reactivation-is-one-atomic-command.md, docs/adr/0302-decision-records-and-calibration.md, docs/adr/0319-proactive-proposals-and-conditional-tasks.md, docs/adr/0301-the-owners-rule-book.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md, docs/adr/0313-app-code-mode.md, docs/adr/0322-one-list-of-what-himawari-did-and-how-to-undo.md"
 date: "2026-12-21"
 covers: ""
 verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
@@ -65,8 +65,8 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | 决定写进 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 第 7 条并做完（PR 1510）：`packages/application/test/policy-fact-registry.unit.test.ts`「[ADR-0285] never lets a step that may spend, send or change something outside go ahead on its own, whether or not outside content was read and even when the owner asked for it」 | |
-| 2 | 没做 | [PR 1520](https://github.com/sixianli/himawari-agent/pull/1520) 已写好，被合并队列移出，还没合 | 2027-01-05 |
-| 3 | 没做 | [PR 1520](https://github.com/sixianli/himawari-agent/pull/1520) 已写好，被合并队列移出，还没合；同一个改动删 0254 原文 | 2027-01-05 |
+| 2 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「refuses the removed process sandbox configuration」；不再出现「runInSrtEnvironment、taskEnvironments」 | |
+| 3 | 已做 | 不再出现「capability.reactivate」；0254 原文同一个改动删掉 | |
 | 4 | 已做 | `test/integration/decision-signals.test.ts`「[negative] undoing a pushed reminder reopens it without writing a signal」；不再出现「ProductionObservation、LedgerObservationPort、recordDecisionSignal、WebPushReaction、buildReport」。`web_push_feedback` 表苹果推送仍在写，留着 | |
 | 5 | 已做 | 本 ADR 同一个提交改了 0319 原文；0341 的回顾工具：`test/integration/inbox-main-thread.test.ts`「[ADR-0341] wakes her in the main conversation when a review she set comes due, with what to look at, why and the owner's rules, as a run the owner did not start」 | |
 | 6 | 已做 | 生产读数和简化方案写成 [ADR 0374](0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md)，Andy 2026-12-22 同意；方案的同意记录由 `npm run check:adr-approval` 核对 | |
@@ -77,5 +77,5 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 ## 后果
 
 - 0285、0298、0302、0319、0301、0320、0313、0322 里被改的句子换成一句指向本 ADR 的话；0254 在删命令的那个改动里整份删除。
-- 删旧进程沙箱会删掉 `check:srt-version`、`check-srt-boundary.mjs` 这类只为它存在的检查，编码线程要一起清，不留没人用的检查。
+- 只为旧进程沙箱存在的检查，随 [PR 1520](https://github.com/sixianli/himawari-agent/pull/1520) 一起删了，不留没人用的检查。
 - 0320、0313、0322 暂停加功能，不等于删掉：查出原因后如果要删或改，另写 ADR 给 Andy 定。
