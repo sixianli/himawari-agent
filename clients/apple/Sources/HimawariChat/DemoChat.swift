@@ -762,33 +762,6 @@ public enum DemoChatFixtures {
         )
     }
 
-    static let jsonQuestion = "把三班车整理成 JSON，再给我一行查询命令"
-    static let jsonAnswer = """
-    整理好了：
-
-    ```json
-    {"city":"大阪","trains":[{"leave":"7:00","arrive":"9:33","seat":true},{"leave":"9:30","arrive":"12:03","seat":true},{"leave":"11:00","arrive":"13:33","seat":false}]}
-    ```
-
-    查询命令：
-
-    ```
-    trains --to osaka
-    ```
-    """
-
-    public static func json() -> DemoChatState {
-        let start = todayAt(14, 48)
-        return osaka(
-            messages: [
-                message("m1", 1, role: "owner", at: start),
-                message("m2", 2, role: "agent", at: start.addingTimeInterval(13)),
-            ],
-            runs: [],
-            texts: ["text:m1": jsonQuestion, "text:m2": jsonAnswer]
-        )
-    }
-
     static let replyAnswer = "周五大阪晴转多云，最高 18 度，傍晚降温明显。"
     static let replyQuestion = "那要带外套吗？"
     static let replyAnswerTwo = "要带。傍晚会降到 9 度左右，一件薄外套就够。"
