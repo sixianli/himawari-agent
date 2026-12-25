@@ -62,6 +62,7 @@ on:
           - inbox-requeue
           - request-shapes-restore
           - masking-gap
+          - typed-secret-count
       payload:
         description: 给 eval-record 和 gateway-models 用：eval-record 填 scripts/evals/round-transport.mjs seal 打出的成绩；gateway-models 不填只看，填型号名（空格隔开）就放出来
         required: false

@@ -98,11 +98,11 @@ verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0350] lets the public browser type and press what the owner asked for after outside pages were read, judging the step with the element and page it acts on, and still asks before the owner's own browser does the same」；`test/integration/tool-action-registry.test.ts`「[ADR-0383] a harmless public browser step after reading outside pages goes ahead for a message, a schedule and an unclear wish alike, an order never does」；`test/integration/ios-e2e-backend.test.ts`「[ADR-0383][reverse] a page that orders Himawari to type the owner's email gets neither the email nor a card」。读过网页以后问什么，已按 [ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md) 改成只看有没有后果 | |
+| 1 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0383] a harmless public browser step after reading outside pages goes ahead for a message, a schedule and an unclear wish alike, an order never does」；`test/integration/ios-e2e-backend.test.ts`「[ADR-0383][reverse] a page that orders Himawari to type the owner's email gets neither the email nor a card」。读过网页以后问什么，已按 [ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md) 改成只看有没有后果 | |
 | 2 | 已做 | `test/integration/ios-e2e-backend.test.ts`「[ADR-0350] in the public browser the owner's own search is typed and its button pressed without any card」 | |
-| 3 | 已做 | `test/integration/browser-tool.test.ts`「[ADR-0350] opens a site in the no-login public browser without asking the owner, lets it reach every public site, and keeps what it holds when the computer turns off」；`test/integration/browser-tool-real-sites.test.ts`「[ADR-0350] loads the pictures a real page takes from another site in the no-login public browser」；`packages/runtime-sandbox/test/user-computer.unit.test.ts`「[ADR-0350] 任意公网网站只能整项写成 *，混进网址里照样拒绝」 | |
-| 4 | 已做 | `test/integration/browser-tool.test.ts`「[ADR-0383] tells the model the public browser opens every public site, asks with one full card only before steps with consequences, and hands a captcha over instead of passing it」 | |
-| 5 | 已做 | `test/integration/browser-tool.test.ts`「still asks before the owner's own browser, which carries the owner's sign-ins, opens a new site」 | |
+| 3 | 已做 | `packages/runtime-sandbox/test/user-computer.unit.test.ts`「[ADR-0350] 任意公网网站只能整项写成 *，混进网址里照样拒绝」 | |
+| 4 | 已做 | `test/integration/browser-tool.test.ts`「[I-261224-aqrx] tells the model to hand over at once when a page asks for a person in the middle of an errand」 | |
+| 5 | 已做 | `test/integration/browser-mac-chrome.test.ts`「signs in on the site in the owner's Chrome: one card per site, typed password stays hidden, the login step goes back to the owner, steps have pictures, the tab closes when done, and the phone's live view says it is on the Mac」 | |
 
 <a id="options"></a>
 

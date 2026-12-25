@@ -125,7 +125,7 @@ flowchart LR
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | 公用件 `packages/runtime-pi/src/pi-judge.ts` 已改问 Jev；还没上线，生产的 Magpie 还没加供应商 `jev`（上线后用运维动作 judge-install 加） | 2027-01-06 |
-| 2 | 已做 | 六种都考过，成绩见[考试成绩](#exam)；配置在 `scripts/delivery-mode/instances/andy-production.json`；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0403] reads which model answers each judgment and rejects a gap, a stranger or a value out of range」 |  |
+| 2 | 已做 | 六种都考过，成绩见[考试成绩](#exam)；配置在 `scripts/delivery-mode/instances/andy-production.json`；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0403] reads which model answers each judgment and rejects a gap, a stranger or a value out of range」；没考过的题不许在生产打开：`test/tooling/judged-prompts.test.mjs`「passes for the real repository」；派给能上网的电脑的任务说明还没考过，单独一种 taskBrief，没写进配置，每次先问用户 |  |
 | 3 | 已做 | `packages/runtime-pi/test/pi-judge.compat.test.ts`「REVERSE: never rounds a probability up to a threshold it did not reach」；`packages/runtime-pi/test/pi-judge.compat.test.ts`「REVERSE: refuses an answer whose own probabilities favour another option」 |  |
 | 4 | 已做 | `test/integration/judgments.test.ts`「REVERSE: has no answer when either question goes unanswered or the action is too long to send」；`test/integration/judgments.test.ts`「REVERSE: says so when that judgment has no model, and asks nobody」；`test/integration/judgments.test.ts`「REVERSE: says nothing about any of them when the judge is out of reach」 |  |
 | 5 | 没做 | Claude 供应商 2026-12-24 已删，看图和“盯着”改用谁由看画面的线程（PR 1682）另出方案 | 2027-01-06 |
