@@ -2700,6 +2700,27 @@ describe("outside events in the main conversation", () => {
       ["没办成是因为", "我还缺一样本事：连上 Notion"],
       ["有了以后", "先来问你还要不要，不会自己动手"],
     ]);
+    const page = await new ActionEntryDescriber({
+      things: readers,
+      output: async () => ({}),
+      ask: async () => null,
+      source: async () => undefined,
+      sourceLabel: () => undefined,
+      ruleSummary: async () => null,
+    }).describe(
+      {
+        id: "owner-scope:call-record",
+        runId: "run:owner-said",
+        toolCallId: "call-record",
+        capabilityRef: OWED_RECORD_CAPABILITY_REF,
+        undo: "program",
+        title: null,
+        preview: null,
+        reason: null,
+      } as never,
+      { undone: false },
+    );
+    expect([page.name?.zh, page.undoAction?.label.zh]).toEqual(["还没办成，先记着", "不用记着了"]);
     await f.owed.run(
       owedCall("update", "call-late", { item, status: "outdated", note: "会已经开完了" }),
     );
