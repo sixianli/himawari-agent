@@ -85,9 +85,10 @@ public struct VaultKeepSheet: View {
                     ForEach([M.vaultSite, M.vaultUsername, M.vaultPassword], id: \.self) { name in
                         Text(name).hidden()
                     }
-                    Text(label).foregroundStyle(Color.hmMuted)
+                    Text(label).foregroundStyle(Color.hmMuted).accessibilityHidden(true)
                 }
                 field()
+                    .accessibilityLabel(label)
                     .foregroundStyle(Color.hmText)
                     .autocorrectionDisabled()
                     #if os(iOS)
