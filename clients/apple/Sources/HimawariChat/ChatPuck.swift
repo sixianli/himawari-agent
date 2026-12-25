@@ -40,7 +40,7 @@ extension ChatStore {
     public func herPageMood(in threadId: String?, ownerAwaited: Bool) -> AvatarMood {
         guard let threadId else { return offlineShown ? .offline : .idle }
         let mood = AvatarMood.chat(
-            line: latestProcessLine(in: threadId),
+            line: newestLine(in: threadId),
             offline: offlineShown,
             awaitingReply: awaitsReply(in: threadId),
             composing: false,
