@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
@@ -55,6 +54,7 @@ import {
   CallAllowlist,
   normalizeAllowedDomains,
 } from "../../packages/runtime-sandbox/src/user-computer/egress.ts";
+import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import { answerApproval } from "../support/answer-approval.ts";
 import { PREINSTALLED_CHROMIUM } from "./chromium-launch.ts";
 import { repositoryRoot } from "./product-path-harness.ts";
@@ -104,17 +104,7 @@ export function chromiumEnv(): Record<string, string> {
   };
 }
 
-export async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolve(port));
-    });
-  });
-}
+export const freePort = ownPort;
 
 export function liveOnThisMachine(
   environment: () => Record<string, string>,

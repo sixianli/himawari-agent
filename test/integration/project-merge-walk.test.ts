@@ -92,7 +92,7 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
   it("通知、检查、更新、合并、冲突都读回一遍，主分支没动，什么都不留下", async () => {
     const verdicts = await walk();
     expect(failing(verdicts)).toEqual([]);
-    expect(Object.keys(verdicts)).toHaveLength(11);
+    expect(Object.keys(verdicts)).toHaveLength(12);
     await nothingLeft();
   });
 
@@ -108,6 +108,16 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
       { name: "himawari-probe-bad", status: "queued" },
     ];
     expect(await walk()).toHaveProperty("sees_its_checks_waiting_for_a_machine", true);
+    await nothingLeft();
+  });
+
+  it("GitHub 不让看分支规则，只有说这个套餐没有这项功能时才当没有合并队列", async () => {
+    const repository = github.repository(REPOSITORY);
+    if (!repository) throw new Error("没有测试仓库");
+    expect(repository.refuseRules).toContain("Upgrade to GitHub Pro");
+    expect(await walk()).toHaveProperty("knows_whether_there_is_a_merge_queue", true);
+    repository.refuseRules = "Resource not accessible by integration";
+    await expect(walk()).rejects.toThrow("GITHUB_REFUSED HTTP 403");
     await nothingLeft();
   });
 
