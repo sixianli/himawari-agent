@@ -21,8 +21,8 @@ public enum BrowserSliderDemo {
     @MainActor
     public static func view() -> some View {
         BrowserSightDemo.DemoPage(model: BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "demo", runId: nil, browser: .public, takeOver: false),
-            connect: { _, _, _ in await BrowserSliderDemoChannel() },
+            opening: BrowserLiveOpening(threadId: "demo", runId: nil, takeOver: false),
+            connect: { _, _ in await BrowserSliderDemoChannel() },
             handBack: nil
         ), standing: .idle)
     }

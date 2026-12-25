@@ -23,6 +23,7 @@ import type {
   DeliveryRequest,
   DeliverySettlement,
   GovernanceMutationReceipt,
+  GovernedApprovalRequest,
   GovernedCapabilityExecutionHandle,
   GovernedGrantRecord,
   GrantRecord,
@@ -110,8 +111,8 @@ import { SqliteModelJobEventOperations } from "./sqlite-model-job-event-operatio
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
-import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
 import { SqliteOwedOperations } from "./sqlite-owed-operations.ts";
+import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
 import { SqliteOwnerSkillOperations } from "./sqlite-owner-skill-operations.ts";
@@ -135,6 +136,7 @@ import { SqliteRunLogRetentionOperations } from "./sqlite-run-log-retention-oper
 import { SqliteRunObservationOperations } from "./sqlite-run-observation-operations.ts";
 import { SqliteRunPayloadArtifactOperations } from "./sqlite-run-payload-artifact-operations.ts";
 import { SqliteSensitiveInterceptionOperations } from "./sqlite-sensitive-interception-operations.ts";
+import { SqliteSkillTrialOperations } from "./sqlite-skill-trial-operations.ts";
 import { SqliteSubthreadOperations } from "./sqlite-subthread-operations.ts";
 import { SqliteThreadArtifactOperations } from "./sqlite-thread-artifact-operations.ts";
 import { SqliteThreadOperations } from "./sqlite-thread-operations.ts";
@@ -397,6 +399,7 @@ export class SqliteDurableOperations {
   private readonly owed: SqliteOwedOperations;
   private readonly projects: SqliteProjectOperations;
   private readonly projectGithub: SqliteProjectGithubOperations;
+  private readonly skillTrials: SqliteSkillTrialOperations;
   private readonly subthreads: SqliteSubthreadOperations;
   private readonly acceptance: SqliteAcceptanceOperations;
   private readonly trials: SqliteTrialOperations;
@@ -509,6 +512,7 @@ export class SqliteDurableOperations {
     this.inbox = new SqliteInboxOperations(database, fail, assertDiskHeadroom);
     this.ownerSkills = new SqliteOwnerSkillOperations(database, fail, assertDiskHeadroom);
     this.trials = new SqliteTrialOperations(database, fail, assertDiskHeadroom);
+    this.skillTrials = new SqliteSkillTrialOperations(database, fail, assertDiskHeadroom);
     this.mainThreadReviews = new SqliteMainThreadReviewOperations(
       database,
       fail,
@@ -782,6 +786,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
     if (operation.startsWith("phoneCalls.")) return this.phoneCalls.execute(operation, payload);
     if (operation.startsWith("trial.")) return this.trials.execute(operation, payload);
+    if (operation.startsWith("skillTrial.")) return this.skillTrials.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("owed.")) return this.owed.execute(operation, payload);
@@ -2192,11 +2197,11 @@ export class SqliteDurableOperations {
         const run = this.database
           .prepare("SELECT status FROM runs WHERE id=? AND owner_id=? AND agent_id=?")
           .get(current.runId, current.ownerId, current.agentId) as { status: string } | undefined;
+        const { display, intentSnapshot } = current as GovernedApprovalRequest;
         if (
           !run ||
-          terminalRunStatuses(
-            (current.intentSnapshot as { capabilityRef?: string }).capabilityRef ?? "",
-          ).includes(run.status)
+          (!display?.handOver &&
+            terminalRunStatuses(intentSnapshot.capabilityRef ?? "").includes(run.status))
         )
           this.fail(
             "PORT_NOT_AUTHORITATIVE",

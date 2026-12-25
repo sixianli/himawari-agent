@@ -9,11 +9,18 @@ import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import { macQueue } from "../../scripts/ci/mac-queue.mjs";
 import { concludeRound, gitIn } from "../../scripts/ci/main-iphone.mjs";
 import { rememberedProbe, searchOnward } from "../../scripts/ci/main-iphone-locate.mjs";
-import { resultsOf, running, startable, takeTask } from "../../scripts/ci/main-iphone-round.mjs";
+import {
+  auditOutcome,
+  resultsOf,
+  running,
+  startable,
+  takeTask,
+} from "../../scripts/ci/main-iphone-round.mjs";
 import { settledOnTop } from "../../scripts/ci/main-iphone-settle.mjs";
 import { emptyState } from "../../scripts/ci/main-iphone-state.mjs";
 import {
   goOn,
+  nextRunRequest,
   onlyPackagesGoFirst,
   pick,
   picked,
@@ -125,6 +132,7 @@ function world({ parts = [[a, b], [c, d], [e]], known = [] } = {}) {
       git,
       plan: options.plan ?? plan,
       nightly: options.nightly ?? false,
+      shardsFor: options.shards ? async () => options.shards : null,
       macs: options.macs,
       api: hub.api,
       now: options.now ?? NOW,
@@ -178,6 +186,7 @@ function world({ parts = [[a, b], [c, d], [e]], known = [] } = {}) {
     next,
     lose,
     round: () => state.current,
+    audit: () => state.audit,
     state: () => state,
     edit: (change) => {
       state = change(state);
@@ -209,11 +218,11 @@ describe("一轮整套 iPhone 测试：一次运行只领一小份", () => {
     });
     expect(await at.take()).toMatchObject({ id: null, why: "enough-macs-in-use" });
 
-    expect(await at.finish(first, passed([a, b]))).toMatchObject({ concluding: false });
+    expect(await at.finish(first, passed([a, b]))).toMatchObject({ concluding: "" });
     const third = await at.take();
     expect(third.id).toBe("part-3");
-    expect(await at.finish(third, passed([e]))).toMatchObject({ concluding: false });
-    expect(await at.finish(second, passed([c, d]))).toMatchObject({ concluding: true });
+    expect(await at.finish(third, passed([e]))).toMatchObject({ concluding: "" });
+    expect(await at.finish(second, passed([c, d]))).toMatchObject({ concluding: "suite" });
     expect(verdict(at.round())).toMatchObject({ state: "green", flaky: [], unrun: [] });
     expect(at.plans).toHaveLength(1);
     expect(at.state().settledRuns).toEqual([build.run, first.run, third.run, second.run]);
@@ -254,7 +263,7 @@ describe("一轮整套 iPhone 测试：一次运行只领一小份", () => {
     const found = [{ unit: b, culprit, why: "located" }];
     expect(
       await at.finish(onward, { answers: {}, found, finished: true, spentMinutes: 90 }),
-    ).toMatchObject({ concluding: true });
+    ).toMatchObject({ concluding: "suite" });
     expect(verdict(at.round())).toMatchObject({
       state: "red",
       flaky: [a],
@@ -269,7 +278,7 @@ describe("一轮整套 iPhone 测试：一次运行只领一小份", () => {
     await at.finish(await at.take(), [...passed([a]), ...left([b]), ...failed([c])]);
     const again = await at.take();
     expect(again).toMatchObject({ id: "rerun-1", units: [b] });
-    expect(await at.finish(again, passed([b]))).toMatchObject({ concluding: true });
+    expect(await at.finish(again, passed([b]))).toMatchObject({ concluding: "suite" });
     expect(verdict(at.round())).toMatchObject({ state: "red", red: [c], broken: [], unrun: [] });
   });
 
@@ -296,7 +305,7 @@ describe("一轮整套 iPhone 测试：一次运行只领一小份", () => {
     await built(at);
     const part = await at.take();
     expect(await at.finish(part, failed([a]), { claim: "#9（I-1）" })).toMatchObject({
-      concluding: true,
+      concluding: "suite",
     });
     expect(verdict(at.round())).toMatchObject({ state: "red", claim: "#9（I-1）" });
   });
@@ -318,7 +327,7 @@ describe("一轮整套 iPhone 测试：一次运行只领一小份", () => {
     }
     const other = await at.take();
     expect(other.id).toBe("part-2");
-    expect(await at.finish(other, passed([b]))).toMatchObject({ concluding: true });
+    expect(await at.finish(other, passed([b]))).toMatchObject({ concluding: "suite" });
     expect(verdict(at.round())).toMatchObject({ state: "undecided", unrun: [a], red: [] });
   });
 
@@ -444,7 +453,13 @@ describe("有人在等 Mac 就让（ADR 0373 决定 2）", () => {
     ["PR 检查在跑", "apple.yml", ["in_progress"], "pull_request", false],
     ["没碰 App 的 PR 没有 Mac 作业", "apple.yml", [], "pull_request", false],
     ["截图在排队", "apple-screens.yml", ["queued"], "workflow_dispatch", true],
-    ["每晚的审计在排队，它排在整套测试后面", "apple.yml", ["queued"], "schedule", false],
+    [
+      "每晚的 Mac 安装包在排队，它排在整套测试后面",
+      "mac-release.yml",
+      ["queued"],
+      "schedule",
+      false,
+    ],
     ["整套测试自己的下一份", SUITE_WORKFLOW, ["queued"], "push", false],
   ])("%s", async (_name, workflow, statuses, event, expected) => {
     const hub = github();
@@ -575,6 +590,164 @@ describe("什么时候开新的一轮", () => {
   });
 });
 
+const auditDone = (unit, scenes = []) => [
+  { unit, state: scenes.length > 0 ? "failed" : "passed", scenes, unfinished: [] },
+];
+
+describe("[I-261209-l9v2] 每晚的审计和测速：没分到 Mac 的份放回去接着领，和整套测试合用两台 Mac", () => {
+  const shards = Array.from({ length: 7 }, (_, index) => `${index}/7`);
+  const HOUR = 3600 * 1000;
+  const quiet = (options) => {
+    const at = world(options);
+    at.edit((state) => ({ ...state, rounds: [{ sha: at.head, state: "green", red: [] }] }));
+    at.dispatched.head = at.head;
+    return at;
+  };
+  const untilOver = async (at, { gives, now = NOW }) => {
+    const asked = [];
+    for (let turn = 0; turn < 60 && at.audit(); turn += 1) {
+      const taken = await at.take({ now: now + turn * 60_000 });
+      if (!taken.id) return { asked, stuck: taken.why };
+      asked.push(taken.id);
+      const results = gives(taken, asked);
+      if (results) {
+        const { concluding } = await at.finish(taken, results);
+        at.lose(taken, { conclusion: "success" });
+        if (concluding) return { asked, concluding };
+      } else {
+        at.lose(taken);
+        await at.finish(taken, null);
+      }
+    }
+    return { asked };
+  };
+
+  it("照 12-25 那晚重放：4/7 真红、别的 6 份和测速头几次都没给到 Mac，最后每一份都有结果，红的只报那一份", async () => {
+    const at = quiet();
+    const first = await at.take({ shards });
+    expect(first).toMatchObject({ id: "audit-build", units: ["build"] });
+    await at.finish(first, passed(["build"]));
+    at.lose(first, { conclusion: "success" });
+    const scenes = ["next-14-her-developer", "next-21-browser-slider"];
+    const { asked, concluding } = await untilOver(at, {
+      gives: ({ id, units }, tried) => {
+        if (id === "audit-5") return auditDone("audit:4/7", scenes);
+        if (tried.filter((each) => each === id).length < 3) return null;
+        return id === "scroll" ? passed(["scroll"]) : auditDone(units[0]);
+      },
+    });
+    expect(concluding).toBe("audit");
+    expect(asked.filter((id) => id === "audit-1")).toHaveLength(3);
+    expect(asked.filter((id) => id === "audit-5")).toHaveLength(1);
+    expect(auditOutcome(at.audit())).toMatchObject({
+      sha: at.head,
+      red: ["audit:4/7"],
+      unrun: [],
+      scenes,
+    });
+    expect(at.round()).toBe(null);
+  });
+
+  it("审计红了只报告：不重跑、不去找是哪次合并；编译没过就直接收尾，几份审计记成没测", async () => {
+    const at = quiet();
+    const build = await at.take({ shards: ["0/1"] });
+    const scroll = await at.take();
+    expect(scroll.id).toBe("scroll");
+    expect(await at.finish(build, failed(["build"]))).toMatchObject({ concluding: "" });
+    expect(await at.finish(scroll, failed(["scroll"]))).toMatchObject({ concluding: "audit" });
+    expect(auditOutcome(at.audit())).toMatchObject({
+      red: ["build", "scroll"],
+      unrun: ["audit:0/1"],
+    });
+  });
+
+  it("夜里整套测试没领完，审计一份都不领；整套只剩在跑的，审计用空出来的那台", async () => {
+    const at = world({ parts: [[a], [b]] });
+    const build = await at.take({ nightly: true });
+    await at.finish(build, passed(["build"]));
+    const [one, two] = [await at.take({ shards }), await at.take()];
+    expect([one.id, two.id]).toEqual(["part-1", "part-2"]);
+    expect(await at.take()).toMatchObject({ id: null, why: "enough-macs-in-use" });
+    await at.finish(one, passed([a]));
+    at.lose(one, { conclusion: "success" });
+    expect((await at.take()).id).toBe("audit-build");
+    expect(await at.take()).toMatchObject({ id: null, why: "enough-macs-in-use" });
+  });
+
+  it("白天各用一台：审计没跑完的份不会把整套测试挤住，整套测试也不会让审计一直等", async () => {
+    const at = world({ parts: [[a], [b], [c]] });
+    await built(at);
+    const audit = await at.take({ shards });
+    expect(audit.id).toBe("part-1");
+    const second = await at.take();
+    expect(second.id).toBe("audit-build");
+    await at.finish(second, passed(["build"]));
+    at.lose(second, { conclusion: "success" });
+    expect((await at.take()).id).toBe("audit-1");
+  });
+
+  it("半夜只让出包；到了白天，PR 检查在等就先让，等它拿到再接着领，已经测完的份不重测", async () => {
+    const at = quiet();
+    const build = await at.take({ shards });
+    await at.finish(build, passed(["build"]));
+    at.lose(build, { conclusion: "success" });
+    at.add(7, "apple.yml", [at.mac("apple/iphone", "queued")]);
+    const first = await at.take();
+    expect(first.id).toBe("audit-1");
+    await at.finish(first, auditDone("audit:0/7"));
+    at.lose(first, { conclusion: "success" });
+    const morning = NOW + 3 * HOUR;
+    expect(await at.take({ now: morning })).toMatchObject({
+      id: null,
+      why: "others-wait-for-a-mac runs=7",
+    });
+    expect(await at.next({ now: morning })).toBe("others-wait-for-a-mac runs=7");
+    at.add(7, "apple.yml", [at.mac("apple/iphone", "in_progress")]);
+    expect(await at.next({ now: morning })).toBe("started 2, already on their way 0");
+    expect((await at.take({ now: morning })).id).toBe("audit-2");
+  });
+
+  it("GitHub 自己的定时晚几小时又来一次，不重开；昨晚没测完的，今晚换成最新的 main，并记下哪几份没测", async () => {
+    const at = quiet();
+    const build = await at.take({ shards });
+    await at.finish(build, passed(["build"]));
+    at.lose(build, { conclusion: "success" });
+    await at.take({ shards: ["0/1"], now: NOW + 4 * HOUR });
+    expect(at.audit().id).toBe(build.run);
+    const tonight = await at.take({ shards: ["0/1"], now: NOW + 24 * HOUR });
+    expect(at.audit().id).toBe(tonight.run);
+    expect(at.state().audits).toHaveLength(1);
+    expect(at.state().audits[0].unrun).toEqual([
+      ...shards.map((each) => `audit:${each}`),
+      "scroll",
+    ]);
+  });
+
+  it("上次测全以来没改 App 就不开；审计还没跑完时有新合并，整套测试照样开新的一轮", async () => {
+    const at = quiet();
+    expect(await at.take({ shards: [] })).toMatchObject({ id: null, why: "nothing-new-to-test" });
+    expect(at.audit()).toBe(null);
+    await at.take({ shards });
+    at.dispatched.head = at.commit("clients/apple/App/Page.swift", "2");
+    expect(await at.next()).toContain("started for");
+  });
+
+  it("整套测试收尾时，审计那边期间记下的进度原样留着", () => {
+    const settled = { ...emptyState(), current: { id: "1" }, audit: { id: "8" }, audits: [] };
+    const latest = {
+      ...emptyState(),
+      current: { id: "1" },
+      audit: { id: "9" },
+      audits: [{ sha: "a" }],
+    };
+    expect(settledOnTop(settled)(latest)).toMatchObject({
+      current: null,
+      audit: { id: "9" },
+      audits: [{ sha: "a" }],
+    });
+  });
+});
+
 describe("找是哪次合并弄坏的，可以停下换一台机器接着找", () => {
   const merges = Array.from({ length: 6 }, (_, index) => ({
     sha: `m${index}`,
@@ -655,12 +828,12 @@ describe("main-iphone.yml 照这个办法接起来", () => {
     parseDocument(readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8"), {
       uniqueKeys: true,
     }).toJS();
-  const { jobs, concurrency, on } = read(SUITE_WORKFLOW);
+  const { jobs, concurrency, env, on } = read(SUITE_WORKFLOW);
 
-  it("一次运行最多占一台 Mac：编译、测试、定位三选一", () => {
+  it("一次运行最多占一台 Mac：编译、测试、定位、审计、测速选一个", () => {
     const macs = Object.entries(jobs).filter(([, job]) => job["runs-on"] === "macos-26");
     expect(macs.map(([id, job]) => [id, job.if, job.needs])).toEqual(
-      ["build", "tests", "locate"].map((id) => [
+      ["build", "tests", "locate", "audit", "scroll"].map((id) => [
         id,
         `\${{ needs.pick.outputs.kind == '${id}' }}`,
         "pick",
@@ -677,12 +850,13 @@ describe("main-iphone.yml 照这个办法接起来", () => {
 
   it("不管那台 Mac 怎么样，结果都有人记、下一份都有人接；占 Mac 的别的工作跑完也会来接一次", () => {
     expect(jobs.record.if).toContain("always()");
-    expect(jobs.record.needs).toEqual(["pick", "build", "tests", "locate"]);
+    expect(jobs.record.needs).toEqual(["pick", "build", "tests", "locate", "audit", "scroll"]);
     expect(jobs.record.permissions).toMatchObject({ actions: "write", "pull-requests": "read" });
     const steps = jobs.record.steps.filter((step) => step.run);
     expect(steps.map((step) => step.run)).toEqual([
       'node scripts/ci/main-iphone-turns.mjs record "$RUNNER_TEMP/results"',
       "node scripts/ci/main-iphone-settle.mjs",
+      "node scripts/ci/main-iphone-audit.mjs",
       "node scripts/ci/main-iphone-turns.mjs continue after-round",
     ]);
     expect(steps.at(-1).if).toContain("!cancelled()");
@@ -693,6 +867,20 @@ describe("main-iphone.yml 照这个办法接起来", () => {
     expect(retry.permissions.actions).toBe("write");
   });
 
+  it("演练只跑名字里带某个词的，接着开的运行也带上这个词；main 上从来不带", () => {
+    const request = (only) => nextRunRequest({ repo: "o/r", ref: "claude/try", only });
+    expect(request("next-9-timer").slice(-4)).toEqual([
+      "-f",
+      "ref=claude/try",
+      "-f",
+      "inputs[only]=next-9-timer",
+    ]);
+    expect(request("").slice(-2)).toEqual(["-f", "ref=claude/try"]);
+    expect(Object.keys(on.workflow_dispatch.inputs)).toContain("only");
+    expect(env.ONLY).toContain("github.ref != 'refs/heads/main' && inputs.only");
+    for (const job of Object.values(jobs)) expect(job.env ?? {}).not.toHaveProperty("ONLY");
+  });
+
   it("每份开跑前的那次查看不会一直占着普通机器等", () => {
     expect(jobs.pick["runs-on"]).toBe("ubuntu-24.04-arm");
     expect(jobs.pick["timeout-minutes"]).toBeLessThanOrEqual(20);
@@ -700,13 +888,17 @@ describe("main-iphone.yml 照这个办法接起来", () => {
     expect(source).not.toMatch(/setTimeout|sleep|pause/u);
   });
 
-  it("各种结果都认得：编译看作业结果，测试和定位看结果文件，没有文件就是没跑成", () => {
+  it("各种结果都认得：编译和测速看作业结果，测试、定位和审计看结果文件，没有文件就是没跑成", () => {
     const directory = scratch();
-    expect(taskResults({ kind: "build", build: "success" })).toEqual([
+    expect(taskResults({ kind: "build", job: "success" })).toEqual([
       { unit: "build", state: "passed" },
     ]);
-    expect(taskResults({ kind: "build", build: "cancelled" })).toBe(null);
+    expect(taskResults({ kind: "build", job: "cancelled" })).toBe(null);
+    expect(taskResults({ kind: "scroll", job: "failure" })).toEqual([
+      { unit: "scroll", state: "failed" },
+    ]);
     expect(taskResults({ kind: "tests", directory })).toBe(null);
+    expect(taskResults({ kind: "audit", directory })).toBe(null);
     writeFileSync(path.join(directory, "results.json"), JSON.stringify(passed([a])));
     expect(taskResults({ kind: "tests", directory })).toEqual(passed([a]));
   });

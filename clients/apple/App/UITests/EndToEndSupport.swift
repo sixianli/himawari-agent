@@ -32,11 +32,14 @@ struct EndToEndBackend: Sendable {
         let browseActivity: String
         let handOverRequest: String
         let handedBack: String
-        let handOverDeclined: String
+        let handOverLeft: String
+        let cartRequest: String
+        let cartTitle: String
+        let cartHost: String
+        let cartCleared: String
         let bookingParty: String
         let bookingDay: String
         let bookingQuestion: String
-        let ownerHandOverRequest: String
         let signedInHost: String
         let appSignInRequest: String
         let signedInFromApp: String

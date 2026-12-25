@@ -116,7 +116,6 @@ async function step(request: Record<string, unknown>): Promise<Answer> {
     [],
     new TextEncoder().encode(
       JSON.stringify({
-        profile: "owner",
         timeoutMs: STEP_LIMIT_MS,
         navigationTimeoutMs: PAGE_WAIT_MS,
         actionTimeoutMs: ACTION_WAIT_MS,

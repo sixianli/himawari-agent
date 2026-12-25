@@ -24,8 +24,8 @@ struct BrowserLiveOrderTests {
     @Test func whatTheFingerDoesReachesThePageInTheOrderItHappened() async throws {
         let channel = SlowStartChannel()
         let model = BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: false),
-            connect: { _, _, _ in channel },
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, takeOver: false),
+            connect: { _, _ in channel },
             handBack: nil
         )
         let running = Task { await model.run(size: BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)) }

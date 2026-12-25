@@ -25,6 +25,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
   - [Mac App](#mac)
   - [服务器状态](#status)
   - [顺序](#order)
+- [实现对照](#implementation-map)
 - [比较过的方案](#options)
 - [后果](#consequences)
 
@@ -99,6 +100,30 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 16. 先做登录（第 1 到 6 条），再删网页上和 App 重复的页；个人设置、Gmail、外部 agent 接入、导出导入和服务器状态互不依赖，可以并行；Mac App 和它们同时做。**最后一步才删整个网页**（`apps/control-center`、网页会话 Cookie 和防伪造校验、Cloudflare 登录换取、网页布局检查、[ADR 0295](https://github.com/sixianli/himawari-agent/blob/2e9a8efe57993412818405f21213df3467921b48/docs/adr/0295-web-chat-interface.md) 和网页设计规范里只属于网页的部分），前提是 iPhone 和 Mac App 都能完整替代网页。CI 和 `npm run check` 里只查网页的浏览器检查不等这一步，Andy 2026-11-27 定已提前去掉，见 [ADR 0292](0292-how-ci-runs-now.md#jobs)；检查脚本本身仍在这一步删。删完用一台新装的 iPhone 从零走一遍：登录、连 Gmail、接一个外部 agent、导出，全程不碰网页。
 17. 从现在起不再给网页加功能。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/device-sign-in.test.ts`「creates a passkey with a setup code, registers the device as usable and uses the code up」；`test/integration/device-sign-in.test.ts`「lists the App ids from the push configuration and is absent without it」 | |
+| 2 | 已做 | `apps/admin-cli/test/sign-in-cli.unit.test.ts`「[ADR-0309] prints a one-time setup code and leaves only its hash for the running service」；`test/integration/device-sign-in.test.ts`「keeps the setup code usable when the owner cancels the passkey sheet, and refuses it once used」；`test/integration/device-sign-in.test.ts`「tells a wrong code, an expired code and too many tries apart, with Retry-After」 | |
+| 3 | 已做 | `test/integration/device-sign-in.test.ts`「signs a second device in with the same passkey and tells the other devices」；`test/integration/device-sign-in.test.ts`「no longer offers the QR pairing routes」 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/SignInTests.swift`「serverAddressMustBeAPlainHTTPSOrigin」；`clients/apple/App/UITests/SignInTests.swift`「testTheWelcomePageOpensTheSetupCodePageAndTheServerSheetAndComesBack」 | |
+| 5 | 已做 | `test/integration/device-sign-in.test.ts`「removes another device only with the confirm key, and signs this device out with its own key」；`clients/apple/Tests/HimawariCoreTests/ApprovalPushTests.swift`「aNewDeviceSignInPushSaysWhichDeviceToShow」 | |
+| 6 | 已做 | `test/tooling/cloudflare-public-paths.test.mjs`「creates one bypass policy and one application, then opens the paths and keeps the site gated」 | |
+| 7 | 已做 | `test/integration/device-gmail-authorization.test.ts`「[PG-12] the iPhone asks the server for the Gmail sign-in page」；`clients/apple/Tests/HimawariManageTests/GmailStoreTests.swift`「testConnectingOpensGoogleThenFinishesWithTheStateGoogleSentBack」 | |
+| 8 | 已做 | `clients/apple/Tests/HimawariManageTests/PersonalStoreTests.swift`「testRenamingKeepsEveryOtherSettingAndSendsTheRevisionItRead」；`clients/apple/Tests/HimawariManageTests/PersonalStoreTests.swift`「testChoosingAModelKeepsTheStrengthOrTakesTheClosestOneItHas」 | |
+| 9 | 已做 | `clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testExportStartsWithFaceIdFollowsThePackingAndSavesTheCheckedFileInParts」；`clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testImportUploadsEachFileAsksForAPreviewAndImportsOnlyTheTickedEntries」 | |
+| 10 | 已做 | `packages/persistence-sqlite/test/decision-ledger-migration.contract.test.ts`「drops the Muse comparison tables and their pushes and keeps every other push」；`packages/platform-node/test/startup-configuration.unit.test.ts`「refuses the removed Muse intake settings as an unknown runPolicy key」 | |
+| 11 | 没做 | 文件库已做成 App 的文件页。差：归档对话、每周报告、邮件判断页、主动提醒设置、拦下的敏感内容、外部提议、判断链条这几页一直没逐页定搬还是删，对应的网关操作在 `ci/operations-pending.json` 里登记“缺：调用方”。线程“删掉项目里没必要存在的东西”做（和 ADR 0192 决定 5 一起清） | 2027-01-05 |
+| 12 | 已做 | `apps/agent-service/test/production-http-composition.unit.test.ts`「lets an agent connect through standard OAuth: discovery, registration, iPhone approval, tokens, refresh and revocation」；`test/integration/production-http-composition-process.test.ts`「[P5-3] serves the MCP entry only to an OAuth access token and points a bare request to the sign-in details」 | |
+| 13 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「withoutASignedInChatThereIsNothingToGoTo」；`clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「theChatOpensTheWaitingListTheDoubtfulMemoriesAndTheDoneActions」 | |
+| 14 | 已做 | `test/tooling/hosted-ci-setup.test.mjs`「直接发布和收尾发布用同一个脚本，App 读的更新清单地址就是它上传 appcast.xml 的那个 release」；`clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「updatesTurnOnOnlyWithAnHTTPSFeedAndAFullPublicKey」 | |
+| 15 | 已做 | `test/integration/push-channels.test.ts`「tells the iPhone once when the model service starts refusing and once when it is back」；`clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testServerStatusIsGreenOnlyWhenEveryPartIsNormalAndRedWhenARequiredPartIsDown」 | |
+| 16 | 没做 | 网页已整个删掉（不再出现「control-center」）。差：最后那次“用一台新装的 iPhone 从零走一遍：登录、连 Gmail、接一个外部 agent、导出”没有找到记录。还没派线程，协调者排在后面 | 2027-01-05 |
+| 17 | 已做 | 不再出现「control-center」 | |
 
 <a id="options"></a>
 

@@ -94,13 +94,6 @@ function fixture() {
       if (!values.has(key)) values.set(key, structuredClone(value));
       return { ref: `payload:${key}`, value: values.get(key) };
     },
-    phase: vi.fn(async () => ({
-      outcome: "succeeded" as const,
-      resultRef: "result:tool",
-      errorCode: null,
-      externalActionId: null,
-      modelContent: "actual tool result",
-    })),
   };
   const authorize = vi.fn(
     async (
@@ -117,9 +110,6 @@ function fixture() {
     directoryGrant: async () => ({ revision: binding.revision, grant: binding.grant }),
     authorize,
     commitDispatch: vi.fn(async () => undefined),
-    issue: vi.fn(async () => {
-      throw new Error("must not issue before permission");
-    }),
   };
   return { base, values, call, binding, ctx, services, authorize };
 }
@@ -140,7 +130,7 @@ function allowRead(): ProductionFileReadServices["authorize"] {
   }));
 }
 describe("governed coding requests", () => {
-  it("binds the exact tool input and recipient to approval before issuing a handle", async () => {
+  it("binds the exact tool input and recipient to approval before anything runs", async () => {
     const f = fixture();
     await executeProductionCodingRequest(f.call, "write", f.services, f.ctx);
     expect(f.authorize).toHaveBeenCalledWith(
@@ -156,8 +146,6 @@ describe("governed coding requests", () => {
       undefined,
     );
     expect(JSON.stringify(f.authorize.mock.calls)).not.toContain('"content":"hello"');
-    expect(f.services.issue).not.toHaveBeenCalled();
-    expect(f.ctx.phase).not.toHaveBeenCalled();
   });
   it.each(["../outside", "/outside", "a/../note.txt"])(
     "rejects an out-of-scope target %s",
@@ -172,7 +160,6 @@ describe("governed coding requests", () => {
         ),
       ).toMatchObject({ errorCode: "CODING_PATH_OUTSIDE_SCOPE", dispatchState: "not_sent" });
       expect(f.authorize).not.toHaveBeenCalled();
-      expect(f.ctx.phase).not.toHaveBeenCalled();
     },
   );
   it.each([".", "./", "/workspace", "/workspace/", "/workspace//"])(
@@ -193,7 +180,6 @@ describe("governed coding requests", () => {
       expect(result.modelContent).toContain("目录");
       expect(result.modelContent).toContain("ls");
       expect(f.authorize).not.toHaveBeenCalled();
-      expect(f.ctx.phase).not.toHaveBeenCalled();
     },
   );
   it.each(["/var/lib/himawari/state", "../outside", "/workspace/../outside", "/outside"])(
@@ -209,7 +195,6 @@ describe("governed coding requests", () => {
         ),
       ).toMatchObject({ errorCode: "CODING_PATH_OUTSIDE_SCOPE", dispatchState: "not_sent" });
       expect(f.authorize).not.toHaveBeenCalled();
-      expect(f.ctx.phase).not.toHaveBeenCalled();
     },
   );
   it("[R2-T1] keeps the granted directory as a valid ls, find and grep query", async () => {
@@ -227,7 +212,6 @@ describe("governed coding requests", () => {
         undefined,
         undefined,
       );
-      expect(f.ctx.phase).not.toHaveBeenCalled();
     }
   });
   it("rates workspace risk by what the operation does rather than marking every call high", async () => {
@@ -271,7 +255,6 @@ describe("governed coding requests", () => {
         ),
       ).toMatchObject({ errorCode: "CODING_PATH_IS_DIRECTORY", dispatchState: "not_sent" });
       expect(f.authorize).not.toHaveBeenCalled();
-      expect(f.ctx.phase).not.toHaveBeenCalled();
     }
   });
   it("accepts the grant root for directory queries but does not execute without approval", async () => {
@@ -288,7 +271,6 @@ describe("governed coding requests", () => {
       undefined,
       undefined,
     );
-    expect(f.ctx.phase).not.toHaveBeenCalled();
   });
   it("does not substitute changed arguments when a request is resumed", async () => {
     const f = fixture();
@@ -324,7 +306,7 @@ describe("governed coding requests", () => {
   });
 });
 
-it("binds public search disclosure to the provider and query without issuing before approval", async () => {
+it("binds public search disclosure to the provider and query before approval", async () => {
   const f = fixture();
   const call = {
     ...f.call,
@@ -343,7 +325,6 @@ it("binds public search disclosure to the provider and query without issuing bef
     undefined,
     undefined,
   );
-  expect(f.services.issue).not.toHaveBeenCalled();
 });
 it("rejects invalid public search queries before disclosure approval", async () => {
   const f = fixture();
@@ -431,7 +412,7 @@ it("[NL-11] passes the model's continuation offset to the host web fetch", async
 it.each([
   ["web_search", { query: "Tokyo forecast" }, "WEB_SEARCH_UNAVAILABLE"],
   ["web_fetch", { url: "https://example.org/a" }, "WEB_FETCH_UNAVAILABLE"],
-] as const)("反向：没有网页直连时 %s 不执行，也不发沙箱", async (tool, args, code) => {
+] as const)("反向：没有网页直连时 %s 不执行", async (tool, args, code) => {
   const f = fixture();
   f.services.binding = async () => ({ ...f.binding, grant: null });
   const services = { ...f.services, authorize: allowRead() } as unknown as typeof f.services;
@@ -442,10 +423,8 @@ it.each([
     f.ctx,
   );
   expect(result).toMatchObject({ outcome: "failed", errorCode: code });
-  expect(f.services.issue).not.toHaveBeenCalled();
-  expect(f.ctx.phase).not.toHaveBeenCalled();
 });
-it("passes cancellation to coding authorization before a handle or file effect exists", async () => {
+it("passes cancellation to coding authorization before any file effect exists", async () => {
   const f = fixture();
   const controller = new AbortController();
   const authorize = vi.fn<ProductionFileReadServices["authorize"]>(async (_intent, signal) => {
@@ -470,8 +449,6 @@ it("passes cancellation to coding authorization before a handle or file effect e
     undefined,
     undefined,
   );
-  expect(f.services.issue).not.toHaveBeenCalled();
-  expect(f.ctx.phase).not.toHaveBeenCalled();
 });
 
 it("authorizes private-only search without a directory and rejects using that binding for files", async () => {
@@ -500,122 +477,6 @@ it("authorizes private-only search without a directory and rejects using that bi
   expect(f.authorize).not.toHaveBeenCalled();
 });
 
-it("associates new content with the verified conflict and asks the original policy again", async () => {
-  const f = fixture();
-  const previous = { ...f.call, toolCallId: "previous" };
-  f.ctx.fileConflict = async (id) =>
-    id === previous.toolCallId ? { call: previous, binding: f.binding, depth: 0 } : undefined;
-  const result = await executeProductionCodingRequest(
-    {
-      ...f.call,
-      fileConflictOf: previous.toolCallId,
-      arguments: { path: "note.txt", content: "preserve their change and add mine" },
-    },
-    "write",
-    f.services,
-    f.ctx,
-  );
-  expect(result.outcome).toBe("failed");
-  expect(f.authorize).toHaveBeenCalledOnce();
-  const lineage = f.values.get("conflict-lineage") as Record<string, unknown>;
-  expect(lineage).toMatchObject({ previousToolCallId: "previous", depth: 1 });
-  expect(lineage["intentId"]).not.toBe(lineage["previousIntentId"]);
-  expect(f.authorize.mock.calls[0]?.[0]).toMatchObject({ id: lineage["intentId"] });
-  expect(f.services.issue).not.toHaveBeenCalled();
-  expect(f.ctx.phase).not.toHaveBeenCalled();
-});
-
-it.each(["unverified", "different-target", "different-binding", "same-call", "limit"])(
-  "blocks invalid conflict regeneration before asking permission: %s",
-  async (mode) => {
-    const f = fixture();
-    const previous = {
-      ...f.call,
-      toolCallId: mode === "same-call" ? f.call.toolCallId : "previous",
-      arguments:
-        mode === "different-target" ? { path: "other.txt", content: "x" } : f.call.arguments,
-    };
-    f.ctx.fileConflict = async (id) =>
-      mode === "unverified" || id === f.call.toolCallId
-        ? undefined
-        : {
-            call: previous,
-            binding:
-              mode === "different-binding" ? { ...f.binding, hostId: "other-host" } : f.binding,
-            depth: mode === "limit" ? 3 : 0,
-          };
-    expect(
-      await executeProductionCodingRequest(
-        { ...f.call, fileConflictOf: previous.toolCallId },
-        "write",
-        f.services,
-        f.ctx,
-      ),
-    ).toMatchObject({ errorCode: "CODING_CONFLICT_REGENERATION_BLOCKED" });
-    expect(f.authorize).not.toHaveBeenCalled();
-    expect(f.services.issue).not.toHaveBeenCalled();
-  },
-);
-
-it("changes only authority after queue proof and still rejects changed outer tool arguments", async () => {
-  const f = fixture();
-  await executeProductionCodingRequest(f.call, "write", f.services, f.ctx);
-  if (!f.call.context) throw new Error("context missing");
-  const call = {
-    ...f.call,
-    context: {
-      ...f.call.context,
-      continuationRef: "original-batch",
-      executionLease: {
-        ...f.call.context.executionLease,
-        fencingToken: 2,
-        authorityFencingToken: 2,
-      },
-    },
-  };
-  const proof = vi.fn(async () => false);
-  const context = { ...f.ctx, authorityFence: () => 2, canResumeAuthority: proof };
-  expect(await executeProductionCodingRequest(call, "write", f.services, context)).toMatchObject({
-    errorCode: "CODING_CONTEXT_CHANGED",
-  });
-  proof.mockResolvedValue(true);
-  expect(await executeProductionCodingRequest(call, "write", f.services, context)).toMatchObject({
-    errorCode: "test-denied",
-  });
-  const calls = f.authorize.mock.calls.length;
-  expect(
-    await executeProductionCodingRequest(
-      { ...call, arguments: { ...call.arguments, content: "changed" } },
-      "write",
-      f.services,
-      context,
-    ),
-  ).toMatchObject({ errorCode: "CODING_CONTEXT_CHANGED" });
-  expect(f.authorize).toHaveBeenCalledTimes(calls);
-  expect(proof).toHaveBeenCalledWith({
-    deploymentId: f.call.context.executionLease.deploymentId,
-    authorityEpoch: 1,
-    fencingToken: 1,
-  });
-});
-
-it("replays a verified Worker conflict as accepted without dispatching or renewing approval", async () => {
-  const f = fixture();
-  f.ctx.fileConflict = async () => ({
-    call: f.call,
-    binding: f.binding,
-    depth: 0,
-    dispatchState: "accepted",
-  });
-  expect(await executeProductionCodingRequest(f.call, "write", f.services, f.ctx)).toMatchObject({
-    dispatchState: "accepted",
-    outcome: "failed",
-    errorCode: "FILE_VERSION_CONFLICT",
-  });
-  expect(f.authorize).not.toHaveBeenCalled();
-  expect(f.services.issue).not.toHaveBeenCalled();
-  expect(f.ctx.phase).not.toHaveBeenCalled();
-});
 it("[R2-P1] keeps a read rejected before execution as not sent", async () => {
   const f = fixture();
   const execute = vi.fn(async () => ({
@@ -623,7 +484,7 @@ it("[R2-P1] keeps a read rejected before execution as not sent", async () => {
     isError: false,
     errorCode: null,
   }));
-  const services = { ...f.services, authorize: allowRead(), hostReadOnly: { execute } };
+  const services = { ...f.services, authorize: allowRead(), computer: { execute } };
   const call = { ...f.call, capabilityRef: "coding.read", arguments: { path: "../outside" } };
   expect(await executeProductionCodingRequest(call, "read", services, f.ctx)).toMatchObject({
     outcome: "failed",
@@ -659,8 +520,6 @@ describe("工具在主人自己的电脑里跑", () => {
       grant: f.binding.grant,
       maximumOutputBytes: f.binding.maximumBytes,
     });
-    expect(f.ctx.phase).not.toHaveBeenCalled();
-    expect(f.services.issue).not.toHaveBeenCalled();
     expect(await executeProductionCodingRequest(call, "read", services, f.ctx)).toEqual(first);
     expect(execute).toHaveBeenCalledTimes(1);
   });
@@ -776,7 +635,7 @@ describe("工具在主人自己的电脑里跑", () => {
   });
 
   it.each(["read", "write", "bash"] as const)(
-    "反向：没开每人一台电脑时 %s 不执行，也不发沙箱",
+    "反向：没开每人一台电脑时 %s 不执行",
     async (tool) => {
       const f = fixture();
       const services = { ...f.services, authorize: allowRead() };
@@ -790,8 +649,6 @@ describe("工具在主人自己的电脑里跑", () => {
         dispatchState: "not_sent",
         errorCode: "CODING_COMPUTER_UNAVAILABLE",
       });
-      expect(f.services.issue).not.toHaveBeenCalled();
-      expect(f.ctx.phase).not.toHaveBeenCalled();
     },
   );
 
@@ -927,7 +784,7 @@ describe("工具在主人自己的电脑里跑", () => {
     expect(attach).not.toHaveBeenCalled();
   });
 
-  it("电脑开不起来时如实报错，不退回沙箱", async () => {
+  it("电脑开不起来时如实报错", async () => {
     const f = fixture();
     const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(
       async () => ({
@@ -942,7 +799,6 @@ describe("工具在主人自己的电脑里跑", () => {
       outcome: "failed",
       errorCode: "COMPUTER_START_FAILED",
     });
-    expect(f.ctx.phase).not.toHaveBeenCalled();
   });
 
   type Change = {
@@ -1487,7 +1343,7 @@ function hostWebFixture(
   return { f, services, secrets };
 }
 
-it("[NL-2] runs web search in the service process without issuing a sandbox handle", async () => {
+it("[NL-2] runs web search in the service process", async () => {
   const execute = vi.fn<NonNullable<ProductionFileReadServices["hostWeb"]>["execute"]>(
     async () => ({ ok: true, code: null, output: '{"results":[]}' }),
   );
@@ -1514,8 +1370,6 @@ it("[NL-2] runs web search in the service process without issuing a sandbox hand
       maximumBytes: f.binding.maximumBytes,
     }),
   );
-  expect(f.services.issue).not.toHaveBeenCalled();
-  expect(f.ctx.phase).not.toHaveBeenCalled();
   expect(f.values.get("host-result")).toEqual(first);
   const replay = await executeProductionCodingRequest(call, "web_search", services, f.ctx);
   expect(replay).toEqual(first);
@@ -1664,7 +1518,7 @@ it("[NL-2] marks a host web fetch that ran and failed as dispatched and does not
       "web_fetch",
       services,
       f.ctx,
-    ).then((result) => ({ result, issue: f.services.issue }));
+    ).then((result) => ({ result }));
   };
   const first = await run("call-a");
   expect(first.result).toMatchObject({
@@ -1672,10 +1526,8 @@ it("[NL-2] marks a host web fetch that ran and failed as dispatched and does not
     dispatchState: "accepted",
     errorCode: "WEB_FETCH_FAILED",
   });
-  const second = await run("call-b");
+  await run("call-b");
   expect(execute).toHaveBeenCalledTimes(2);
-  expect(first.issue).not.toHaveBeenCalled();
-  expect(second.issue).not.toHaveBeenCalled();
 });
 
 it("[NL-2] answers a repeated host web search from memory without running it again", async () => {
@@ -1833,5 +1685,47 @@ it("[ADR 0391] looks up the saved copy every time, also when the page itself com
   expect(again.post).toEqual({
     text: "words",
     keep: { path: kept, notice: expect.stringContaining(kept) },
+  });
+});
+
+it("changes only authority after the run was carried over and still rejects changed outer tool arguments", async () => {
+  const f = fixture();
+  await executeProductionCodingRequest(f.call, "write", f.services, f.ctx);
+  if (!f.call.context) throw new Error("context missing");
+  const call = {
+    ...f.call,
+    context: {
+      ...f.call.context,
+      continuationRef: "original-batch",
+      executionLease: {
+        ...f.call.context.executionLease,
+        fencingToken: 2,
+        authorityFencingToken: 2,
+      },
+    },
+  };
+  const proof = vi.fn(async () => false);
+  const context = { ...f.ctx, authorityFence: () => 2, canResumeAuthority: proof };
+  expect(await executeProductionCodingRequest(call, "write", f.services, context)).toMatchObject({
+    errorCode: "CODING_CONTEXT_CHANGED",
+  });
+  proof.mockResolvedValue(true);
+  expect(await executeProductionCodingRequest(call, "write", f.services, context)).toMatchObject({
+    errorCode: "test-denied",
+  });
+  const calls = f.authorize.mock.calls.length;
+  expect(
+    await executeProductionCodingRequest(
+      { ...call, arguments: { ...call.arguments, content: "changed" } },
+      "write",
+      f.services,
+      context,
+    ),
+  ).toMatchObject({ errorCode: "CODING_CONTEXT_CHANGED" });
+  expect(f.authorize).toHaveBeenCalledTimes(calls);
+  expect(proof).toHaveBeenCalledWith({
+    deploymentId: f.call.context.executionLease.deploymentId,
+    authorityEpoch: 1,
+    fencingToken: 1,
   });
 });

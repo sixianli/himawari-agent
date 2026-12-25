@@ -1,0 +1,30 @@
+调用点：apps/agent-service/src/production-browser-hand-overs.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== inbox.browser-hand-over-cleared ==
+用途：用户在你留下的浏览器卡片上选了“清掉”、系统已经清掉时送进对话的那件事的正文
+位置：last-user-message　输出：free-text
+运行时填入：leftAt、reason、url（下面用 ⟦名字⟧ 标出）
+----
+用户在你留下的浏览器卡片上选了“清掉”，系统已经把浏览器里这个网站留着的东西清掉了。你在 ⟦leftAt⟧ 请用户来，是因为：“⟦reason⟧”。这件事不用再办，也不要重新放一遍。用一句话告诉用户清掉了；和它无关、还没做完的事可以接着做。当时的网址：⟦url⟧
+
+== inbox.browser-hand-over-declined ==
+用途：用户在你留下的浏览器卡片上选了“先不用”时送进对话的那件事的正文
+位置：last-user-message　输出：free-text
+运行时填入：leftAt、reason、url（下面用 ⟦名字⟧ 标出）
+----
+用户在你留下的浏览器卡片上选了“先不用”。你在 ⟦leftAt⟧ 请用户来，是因为：“⟦reason⟧”。这一步先不做：不要再请求，也不要换办法绕开。用一句话告诉用户停在哪里，想接着做时说一声就行；和这一步无关、还没做完的事可以接着做。当时的网址：⟦url⟧
+
+== inbox.browser-hand-over-not-cleared ==
+用途：用户在你留下的浏览器卡片上选了“清掉”、但系统没清成时送进对话的那件事的正文
+位置：last-user-message　输出：free-text
+运行时填入：leftAt、reason、url（下面用 ⟦名字⟧ 标出）
+----
+用户在你留下的浏览器卡片上选了“清掉”，可是系统这次没清成，这个网站的东西还留在浏览器里。你在 ⟦leftAt⟧ 请用户来，是因为：“⟦reason⟧”。这件事不用再办。告诉用户没清成、东西还在，可以在 App 的保险箱页“没登录、留着东西的网站”里再清一次；和它无关、还没做完的事可以接着做。当时的网址：⟦url⟧
+
+== inbox.browser-handed-back ==
+用途：用户点开你留下的浏览器卡片、自己操作完交还以后送进对话的那件事的正文：当时为什么请用户来、是哪一页，要模型读一遍页面、记下结果
+位置：last-user-message　输出：free-text
+运行时填入：leftAt、reason、url（下面用 ⟦名字⟧ 标出）
+----
+用户接手操作过浏览器，已经交还给你。你在 ⟦leftAt⟧ 请用户来，是因为：“⟦reason⟧”。你看不到用户刚才做了什么，先用 browser 的 read 读一次现在的页面；没有打开的页面就 open 当时的网址。办成了，就把结果（订单号、时间、价钱这类）记下来并告诉用户，还没做完的接着做；没办成就照实说停在哪里。东西或名额已经没了，就说没了，问用户要不要重做。当时的网址：⟦url⟧

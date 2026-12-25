@@ -20,6 +20,7 @@ implementation: in_progress
 - [背景](#context)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [业界怎么做](#industry)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -38,7 +39,7 @@ implementation: in_progress
 2. 密码、密钥不进记忆：[ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md) 第 69 行“改由以后接密码管理器，填表时由工具取值直接填，模型看不到值（另开线程做）”。
 3. 读过外来内容后改外面的账号先问，长期同意不算数：[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 第 41 行“发出去、删东西先问，Andy 给过的长期同意在读过外来内容后不算数”。
 4. 沙箱出口代理对 https 只做隧道，看不到内容：`packages/runtime-sandbox/src/network-egress.ts` 第 138 行 `server.on("connect", (req, clientStream, head) => {`。
-5. 现在的沙箱程序直接拿到真值：`apps/execution-worker/src/program-secret-injection.ts` 第 39 行 `values[name] = await input.secrets.resolve(secret.secretRef, secret.secretVersion);`、第 53 行 `return Buffer.from(JSON.stringify({ ...rest, secrets: values }));`。
+5. 写这份 ADR 时沙箱程序直接拿到真值（这条路 2026-12-22 随旧进程沙箱整个删掉，[ADR 0298](0298-where-tools-run.md)）：[program-secret-injection.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/execution-worker/src/program-secret-injection.ts) 第 39 行 `values[name] = await input.secrets.resolve(secret.secretRef, secret.secretVersion);`、第 53 行 `return Buffer.from(JSON.stringify({ ...rest, secrets: values }));`。
 6. 现有钥匙串封装只存在本机：`clients/apple/Sources/HimawariCore/KeychainValueStore.swift` 第 54 行 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`。
 7. 每台已配对手机已有一把每次使用都要 Face ID 或锁屏密码的安全芯片签名钥匙：`clients/apple/Sources/HimawariCore/SecureEnclaveKeys.swift` 第 128 行 `return role == .confirm ? [.privateKeyUsage, .userPresence] : [.privateKeyUsage]`（只在 iPhone 模拟器里不加 `.userPresence`，因为模拟器不支持对安全芯片钥匙做本人验证，端到端测试要在模拟器里配对）。
 8. 服务器已能验证这把钥匙的签名、只认自己发过的随机数、拒绝重放和已注销的手机：`packages/platform-node/src/paired-device-service.ts` 第 360 行 `if (verified.confirmed && !this.#challengeValid(current.id, verified.nonce, now))`、第 366 行 `const nonce = await this.#options.store.recordNonce({`、第 363 行 `throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED, 403);`。
@@ -55,6 +56,19 @@ implementation: in_progress
 4. **这一版在服务器上填，包括银行、支付、邮箱（Andy 定）。** 浏览器在服务器的隔离沙箱里，网站按“协议+域名+端口完全一致”核对，填、提交、确认结果由保险箱程序一口气做完，这期间她被暂停。接受剩余风险：服务器被悄悄控制期间，Andy 批准过的那几项会泄露。根治要浏览器跑在 Andy 自己的设备上，以后再做。依据“用户主权”：Andy 在知道这条风险后选了它。
 5. **API key 只在出口替换，沙箱程序只拿替身。** 新写一个出口守门程序（现有代理对 https 只做隧道、看不到内容，前提 4）：沙箱只信任它的证书，它按登记的网站、方法、路径和放在哪个请求头或请求体字段，经同一个批准流程拿到真值替换；响应里出现真值就遮掉。现有把真值直接交给沙箱程序的做法（前提 5）改掉。
 6. **五道自动检查是硬门槛。** `check:vault-canary`（特殊值不出现在发给模型的请求、其他表、对话、日志、推送、沙箱输出）、`check:vault-contract`、`check:vault-approval`、`check:vault-egress`、`check:vault-recovery`，每条都有“去掉防护就必须失败”的反向用例，接进 `npm run check`；保险箱工具在所有对话里固定提供、列表排序固定、不带时间，过 `npm run check:prompt-prefix`。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 网页填密码这一路已做：`test/integration/browser-vault.test.ts`「fills username and password from the vault, submits, and never shows them to the model」。差：API key 还没进保险箱走出口替换，见第 5 条 | 2027-01-05 |
+| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/VaultSessionTests.swift`「firstItemCreatesTheMasterKeyAndASignedManifest」；`clients/apple/Tests/HimawariCoreTests/VaultSessionTests.swift`「refusesAServerThatEditsTheListOrRollsItBack」；`test/integration/vault-canary.test.ts`「upload, list, approve and release leave no copy in the database, responses, tool results or push」 | |
+| 3 | 已做 | `test/integration/vault-approval.test.ts`「releases the values once after a confirmed approval and never twice」；`test/integration/vault-approval.test.ts`「refuses an approval without the Face ID confirmation signature」；`test/integration/vault-approval.test.ts`「hands over two-step codes the phone computed without the seed」 | |
+| 4 | 已做 | `test/integration/browser-vault.test.ts`「refuses an item whose site is not this page without asking the owner」；`test/integration/browser-vault.test.ts`「fills nothing when the owner declines on the phone」 | |
+| 5 | 没做 | 没做：没有出口守门程序，`apps/execution-worker/src/program-secret-injection.ts` 仍把真值交给沙箱程序。还没派线程，协调者排在后面 | 2027-01-05 |
+| 6 | 没做 | 五道检查里有四道（`npm run check:vault-canary`、`npm run check:vault-contract`、`npm run check:vault-approval`、`npm run check:vault-recovery`）。差 `check:vault-egress`，和第 5 条一起做。还没派线程，协调者排在后面 | 2027-01-05 |
 
 <a id="industry"></a>
 
