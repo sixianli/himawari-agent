@@ -17,9 +17,8 @@ struct AvatarTests {
     }
 
     private func turns(_ values: [Double]) -> Int {
-        zip(zip(values, values.dropFirst()), values.dropFirst(2)).filter { pair, next in
-            (pair.1 - pair.0) * (next - pair.1) < 0
-        }.count
+        let moves: [Double] = zip(values, values.dropFirst()).map { before, after in after - before }
+        return zip(moves, moves.dropFirst()).count { before, after in before * after < 0 }
     }
 
     @Test func theMouthKeepsMovingWhileWritingAnAnswer() {
@@ -88,7 +87,9 @@ struct AvatarTests {
 
     @Test func finishingHopsOnceAndThrowsSunlight() {
         let poses = run(.finished, seconds: 3)
-        let hops = zip([0.0] + poses.map(\.rootY), poses.map(\.rootY)).filter { $0 <= 0 && $1 > 0 }.count
+        let heights: [Double] = poses.map(\.rootY)
+        let earlier: [Double] = [0] + heights
+        let hops = zip(earlier, heights).count { before, now in before <= 0 && now > 0 }
         #expect(hops == 1, "finishing hopped \(hops) times")
         #expect(poses.suffix(60).allSatisfy { $0.light.sun > 0.5 }, "no sunlight behind the finished flower")
         #expect(poses.contains { $0.light.sunMotes.contains { $0.size > 0.05 } })
@@ -109,7 +110,8 @@ struct AvatarTests {
         #expect((failed.map(\.face.smile).min() ?? 0) >= -0.905, "the frown went past its target and came back")
         #expect(failed.suffix(60).map(\.face.smile).allSatisfy { abs($0 + 0.9) < 0.01 }, "the lips still tremble when something failed")
         let waiting = run(.waiting, seconds: 3)
-        #expect((waiting.map(\.bodyRotation.z).min() ?? 0) >= -0.2 * 0.6 - 0.003, "the head tilt went past its target and came back")
+        let furthest: Double = waiting.map(\.bodyRotation.z).min() ?? 0
+        #expect(furthest >= -0.123, "the head tilt went past its target and came back")
     }
 
     @Test func everyBusyStateLightsUpBehindTheFlower() {
@@ -196,7 +198,10 @@ struct AvatarTests {
         var places = errands(motion, seconds: 16).compactMap { $0?.bee.position }
         motion.set(.thinking)
         places += errands(motion, seconds: 1).compactMap { $0?.bee.position }
-        let steps = zip(places, places.dropFirst()).map { a, b in (((b - a) * (b - a)).sum()).squareRoot() }
+        let steps = zip(places, places.dropFirst()).map { a, b -> Double in
+            let moved = b - a
+            return (moved * moved).sum().squareRoot()
+        }
         #expect((steps.max() ?? 9) < 0.45, "the bee jumped \(steps.max() ?? 0) in one frame")
     }
 
