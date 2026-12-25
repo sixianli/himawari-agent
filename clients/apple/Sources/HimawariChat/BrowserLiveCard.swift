@@ -17,7 +17,7 @@ struct BrowserLiveCard: View {
         let standing = standing()
         card(standing)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .task(id: Watching(threadId: opening.threadId, browser: opening.browser, shown: width > 0 && !paused())) {
+            .task(id: Watching(threadId: opening.threadId, shown: width > 0 && !paused())) {
                 guard width > 0, !paused() else { return }
                 let watched = BrowserLiveModel.preview(of: opening, keeping: model, connect: connect)
                 model = watched
@@ -30,7 +30,6 @@ struct BrowserLiveCard: View {
 
     private struct Watching: Hashable {
         let threadId: String
-        let browser: BrowserProfile
         let shown: Bool
     }
 

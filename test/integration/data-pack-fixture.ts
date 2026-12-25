@@ -194,6 +194,7 @@ export async function seedSkill(
   name: string,
   versions: readonly (readonly SkillFile[])[],
   enabled = true,
+  reasons: readonly string[] = [],
 ): Promise<void> {
   side.database
     .prepare(
@@ -209,13 +210,20 @@ export async function seedSkill(
       "private",
       "application/json",
     );
+    const evidence = await putPayload(
+      side,
+      `skill-evidence:${name}:${index + 1}`,
+      JSON.stringify({ reason: reasons[index] ?? "你让存的" }),
+      "private",
+      "application/json",
+    );
     side.database
       .prepare(
         `INSERT INTO owner_skill_versions (skill_id, version, content_ref, digest, source,
           evidence_ref, run_id, tool_call_id, created_at)
         VALUES (?, ?, ?, ?, 'owner_asked', ?, 'run', ?, ?)`,
       )
-      .run(name, index + 1, ref, skillDigest(files), ref, `call-${index}`, T0);
+      .run(name, index + 1, ref, skillDigest(files), evidence, `call-${index}`, T0);
   }
   side.database
     .prepare("UPDATE owner_skills SET current_version = ? WHERE id = ?")

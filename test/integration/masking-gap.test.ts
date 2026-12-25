@@ -135,12 +135,26 @@ describe("[I-261224-jhvy] masking gap over stored conversations", () => {
 
   it("lists what even the current rules cannot recognise only as suspects", () => {
     expect(result.suspects).toEqual([
-      { day: "2026-11-01", how: "plain-word-after-label", spots: 1, distinct: 1 },
-      { day: "2026-11-01", how: "sent-before-label", spots: 1, distinct: 1 },
+      {
+        day: "2026-11-01",
+        time: "09:00",
+        how: "plain-word-after-label",
+        shape: "other",
+        spots: 1,
+        distinct: 1,
+      },
+      {
+        day: "2026-11-01",
+        time: "09:00",
+        how: "sent-before-label",
+        shape: "password-like",
+        spots: 1,
+        distinct: 1,
+      },
     ]);
   });
 
-  it("prints counts and days only, never a password or a piece of one", () => {
+  it("prints counts, days and minutes only, never a password or a piece of one", () => {
     const printed = lines.join("\n");
     expect(lines.length).toBeGreaterThan(5);
     for (const value of VALUES) {

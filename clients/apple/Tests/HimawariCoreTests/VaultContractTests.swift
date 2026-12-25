@@ -107,6 +107,19 @@ struct VaultFixture: Decodable {
         for value in fixture.name.reject { #expect(VaultContract.name(value) == nil, "\(value)") }
     }
 
+    @Test(arguments: [
+        ("example.com", "https://example.com"),
+        (" Example.com ", "https://example.com"),
+        ("https://example.com/login?next=1", "https://example.com"),
+        ("example.com:8443/a", "https://example.com:8443"),
+        ("http://example.com", nil),
+        ("example", nil),
+        ("星の映画館", nil),
+        ("", nil),
+    ]) func aSiteTypedByHandBecomesItsOrigin(_ typed: String, _ origin: String?) {
+        #expect(VaultContract.typedOrigin(typed) == origin)
+    }
+
     @Test func fieldSetsFollowTheSharedContract() throws {
         let fixture = try VaultFixture.load()
         for entry in fixture.fields.accept {

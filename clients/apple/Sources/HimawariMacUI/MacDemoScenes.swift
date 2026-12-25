@@ -10,6 +10,7 @@ import SwiftUI
 enum MacDemoScene: String, CaseIterable {
     case inputBar = "mac-1-input-bar"
     case inputBarAnswer = "mac-1b-input-bar-answer"
+    case inputBarSecret = "mac-1c-input-bar-password"
     case dropFile = "mac-2-drop-file"
     case checklist = "mac-3-checklist"
     case checklistOpen = "mac-3b-checklist-one-by-one"
@@ -148,6 +149,11 @@ enum MacDemo {
                 input.preview(threadId: "demo", answer: answerSentence)
             }
             return AnyView(InputBarView(model: input, shortcutLabel: menu.activeShortcutLabel, submit: {}))
+        case .inputBarSecret:
+            input.begin(with: ContextSnapshot(), seesFrontmost: true)
+            input.draft = "星の映画館的密码是Blue7River，看看有没有新券"
+            input.send()
+            return AnyView(InputBarView(model: input, shortcutLabel: nil, submit: {}).environment(\.chatKeepsSecret, { _, _, _ in AnyView(EmptyView()) }))
         case .dropFile:
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("报价单 11 月.xlsx")
             try? Data([0x50, 0x4b, 0x03, 0x04]).write(to: file)

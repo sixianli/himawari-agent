@@ -20,6 +20,7 @@ export const POLICY_FACT_CODES = Object.freeze({
   himawariSideOnly: "himawari_side_only",
   outsideEffectUnknown: "outside_effect_unknown",
   outsideEffectNone: "outside_effect_none",
+  signedInSite: "signed_in_site",
 } as const);
 
 export type PolicyFactCode = (typeof POLICY_FACT_CODES)[keyof typeof POLICY_FACT_CODES];
@@ -128,6 +129,14 @@ export const POLICY_FACT_REGISTRY: readonly PolicyFactDefinition[] = Object.free
         zh: "不花钱、不发给别人，也不在外面留下东西",
         en: "Spends nothing, sends nothing to others and leaves nothing behind outside",
         ja: "お金を使わず、誰にも送らず、外部に何も残しません",
+      },
+    },
+    {
+      code: POLICY_FACT_CODES.signedInSite,
+      label: {
+        zh: "要用你登录着的网站",
+        en: "Uses a site where you are signed in",
+        ja: "ログイン中のサイトを使います",
       },
     },
   ].map((definition) => Object.freeze({ ...definition, label: Object.freeze(definition.label) })),

@@ -6,12 +6,12 @@ approved_version: "04cfe0bf2ba9"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrRefPks7LhbMponvzq6rDbf"
 approved_at: "2026-12-14T13:01:06Z"
 approved_choice: "同意(版本 04cfe0bf2ba9)"
-implementation: implemented
 supersedes: ""
 superseded_by: ""
 date: "2026-12-14"
 covers: "apps/agent-service/src/production-http-composition.ts, packages/platform-node/src/http-gateway-server.ts, packages/platform-node/src/strict-configuration.ts, packages/application/src/ports/configuration.ts, scripts/delivery-mode/make-packet.py"
 verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
+implementation: implemented
 ---
 
 # ADR 0334：生产服务端不再用 Cloudflare Access 认主人，改成内置登录，网页登录那套全部删掉
@@ -23,6 +23,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [实现说明](#implementation-notes)
 - [放弃的做法](#options)
@@ -70,6 +71,22 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 7. 换登录方式不能让 App 掉线：已配对的设备、它们的会话、通行密钥原样保留。
 8. 边缘的 Cloudflare Access（域名前面那层和它的放行路径清单 `scripts/delivery-mode/cloudflare-public-paths.json`）不在本决定范围内，不动。
 9. 库里 Cloudflare 留下的主人绑定那一行不再使用；删这行和删相关表属于删生产数据，另外问 Andy，不随本决定执行。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR 0334] accepts only the built-in way and exactly one named search key」；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR 0334] refuses the retired login and web keys as unknown fields」 | |
+| 2 | 已做 | 不再出现「CSRF、CSRF_REJECTED」；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR 0334] refuses the retired login and web keys as unknown fields」 | |
+| 3 | 已做 | App 里扫码配对的代码 2026-12-23 前已删（提交 15ac813c6）。`test/integration/device-sign-in.test.ts`「creates a passkey with a setup code, registers the device as usable and uses the code up」；`test/integration/device-sign-in.test.ts`「no longer offers the QR pairing routes」；`clients/apple/Tests/HimawariCoreTests/PairingDecisionTests.swift`「aRevokedDeviceIsToldApartFromANetworkFailure」 | |
+| 4 | 已做 | `test/integration/device-sign-in.test.ts`「[ADR 0334] keeps counting wrong codes and the lock after the service restarts」；`packages/persistence-sqlite/test/sign-in-setup-code-attempts.contract.test.ts`「locks on the limit across reopening, clears on a right code and goes with the agent」 | |
+| 5 | 已做 | `apps/agent-service/test/production-http-composition.unit.test.ts`「lets a device request confirmed with Face ID prove the owner is present」 | |
+| 6 | 已做 | `apps/agent-service/test/production-http-composition.unit.test.ts`「reads the conversation search key from the one thread-search secret」 | |
+| 7 | 已做 | `test/integration/device-sign-in.test.ts`「lets a device signed in before passkeys add one, which then signs the next device in」 | |
+| 8 | 已做 | `test/tooling/cloudflare-public-paths.test.mjs`「creates one bypass policy and one application, then opens the paths and keeps the site gated」 | |
+| 9 | 已做 | `packages/persistence-sqlite/test/schema-contract.contract.test.ts`「catalogues exactly the tables the migrations leave behind, so a dropped table leaves the catalogue too」 | |
 
 <a id="delivery-order"></a>
 

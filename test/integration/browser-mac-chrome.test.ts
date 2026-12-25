@@ -210,10 +210,7 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
         (tabs) => !tabs.some((tab) => tab.url.includes(SITE_HOST)),
         "TAB_NOT_CLOSED",
       );
-      const live = phone.browserLive(
-        threadId,
-        "browser=owner&maxHeight=480&maxWidth=640&quality=50",
-      );
+      const live = phone.browserLive(threadId, "maxHeight=480&maxWidth=640&quality=50");
       expect(await liveEnd(live)).toMatchObject({ type: "end", reason: "BROWSER_ON_MAC_CHROME" });
       live.close();
     },
@@ -272,7 +269,7 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
   );
 
   it(
-    "[reverse] once Chrome is closed, the owner's browser is the cloud one again",
+    "[reverse] once Chrome is closed, asking for the Mac says so instead of quietly working in the cloud browser",
     async () => {
       await chrome?.close();
       chrome = null;
@@ -282,12 +279,12 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
       await fetch(`${backend.controlOrigin}/mac-chrome-stop`, { method: "POST" });
       const done = await approveUntilDone(text);
       expect(done.run.status).toBe("completed");
-      expect(done.answer).toContain("cloud:/login");
-      expect(done.answer).not.toContain("mac_chrome");
+      expect(done.answer).toContain("error=BROWSER_MAC_CHROME_GONE");
+      expect(done.answer).not.toContain("mac_chrome:");
       const places = (await phone.execution(threadId, done.run.runId))
         .map(({ name }) => name)
         .filter((name) => name.startsWith("runtime.tool_place."));
-      expect(new Set(places)).toEqual(new Set(["runtime.tool_place.own_computer"]));
+      expect(new Set(places)).toEqual(new Set(["runtime.tool_place.mac_chrome"]));
     },
     RUN_MS,
   );

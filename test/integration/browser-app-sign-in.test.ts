@@ -91,7 +91,7 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
     toolCallId: `call:${++sequence}`,
     capabilityRef: BROWSER_CAPABILITY_REF,
     capabilityHandleRef: null,
-    arguments: { browser: "owner", ...args } as RuntimeToolInvocation["arguments"],
+    arguments: args as RuntimeToolInvocation["arguments"],
     dataClassification: "private",
     executionDeadlineAt: new Date(Date.now() + CALL_MS).toISOString(),
     context: { threadId: THREAD, modelRef: "model-text-only" } as never,
@@ -105,6 +105,7 @@ const hooks = {
     throw new Error("UNEXPECTED_CARD");
   },
   authorizeSites: async () => undefined,
+  useSignIn: async () => undefined,
   leaveForOwner: async (handOver: ApprovalHandOver) => {
     waiting.unshift({ id: `card:${++sequence}`, threadId: THREAD, runId: RUN, handOver });
   },
@@ -159,7 +160,7 @@ describe("the owner types a login on the phone and it goes straight into the clo
       });
       expect(left).toMatchObject({ outcome: "left", page: { url: `${SITE}/login` } });
       expect(waiting[0]?.handOver).toEqual({
-        browser: "owner",
+        browser: "public",
         url: `${SITE}/login`,
         signIn: {
           host: HOST,
@@ -327,7 +328,7 @@ describe("the owner types a login on the phone and it goes straight into the clo
   );
 
   it(
-    "offers no login form on a card for the public browser or with a code box, and puts no card up for it",
+    "offers no login form on a card with a code box, and puts no card up for it",
     async () => {
       expect(
         await refusal(
@@ -336,22 +337,6 @@ describe("the owner types a login on the phone and it goes straight into the clo
             reason: "请你输入验证码。",
             fields: { code: "e1" },
           }),
-        ),
-      ).toBe("BROWSER_INPUT_INVALID");
-      expect(
-        await refusal(
-          tools.run(
-            {
-              ...call({ action: "hand_over", reason: "请你登录。", fields: { username: "e1" } }),
-              arguments: {
-                action: "hand_over",
-                browser: "public",
-                reason: "请你登录。",
-                fields: { username: "e1" },
-              } as RuntimeToolInvocation["arguments"],
-            },
-            hooks,
-          ),
         ),
       ).toBe("BROWSER_INPUT_INVALID");
       expect(waiting).toEqual([]);

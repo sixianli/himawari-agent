@@ -1,5 +1,7 @@
 import Foundation
 import HimawariCore
+import HimawariDesign
+import SwiftUI
 import Testing
 @testable import HimawariChat
 
@@ -22,7 +24,7 @@ struct BrowserSightTests {
     private func model() -> BrowserLiveModel {
         let start = start
         return BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: false),
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, takeOver: false),
             connect: { _, _ in SentCommands() },
             handBack: nil,
             now: { start }
@@ -53,10 +55,35 @@ struct BrowserSightTests {
         let driving = BrowserLiveStatus(sight: .needsYou, words: words, driving: true, standing: .waitingForOwner, host: "a.example")
         #expect(driving == BrowserLiveStatus(host: "a.example", state: L.text("browser.live.driving")))
         let watching = BrowserLiveStatus(sight: .needsYou, words: words, driving: false, standing: .waitingForOwner, host: "a.example")
-        #expect(watching == BrowserLiveStatus(state: words.short))
+        #expect(watching.whole == words.short)
         let gone = BrowserSight(phase: .unanswered, site: "a.example", waited: 30)
         let unanswered = BrowserLiveStatus(sight: .unanswered, words: BrowserSightWords(gone, waited: 30), driving: true, standing: .idle, host: "a.example")
         #expect(unanswered.whole == L.format("browser.sight.notOpened", "a.example"))
+    }
+
+    private func drawn(_ view: some View, width: CGFloat? = nil, size: DynamicTypeSize) -> CGImage? {
+        ImageRenderer(content: view
+            .hmType(DesignTokens.TypeScale.secondary)
+            .environment(\.dynamicTypeSize, size)
+            .frame(width: width, alignment: .leading)).cgImage
+    }
+
+    private func pixels(_ image: CGImage?) -> Data? {
+        image?.dataProvider?.data as Data?
+    }
+
+    @Test(arguments: [BrowserSight.Phase.unanswered, .failed, .refused, .needsYou], [DynamicTypeSize.large, .accessibility5])
+    func whenThereIsNoRoomTheAddressGoesFirstAndWhatHappenedStaysWhole(_ phase: BrowserSight.Phase, _ size: DynamicTypeSize) throws {
+        let words = try #require(BrowserSightWords(BrowserSight(phase: phase, site: "fruit.example", waited: 30), waited: 30))
+        let status = BrowserLiveStatus(sight: phase, words: words, driving: false, standing: .working, host: "fruit.example")
+        let line = BrowserLiveStatusLine(status: status)
+        for (text, isWhole) in [(words.outcome, false), (words.short, true)] {
+            let alone = Text(text).lineLimit(1)
+            let tight = CGFloat(try #require(drawn(alone, size: size)).width) + 1
+            for width in [tight, tight + DesignTokens.Chat.liveHostRoom / 2] {
+                #expect(pixels(drawn(line, width: width, size: size)) == pixels(drawn(alone, width: width, size: size)), "with room for “\(text)” the top line shows something else, whole \(isWhole)")
+            }
+        }
     }
 
     @Test func aBareSiteIsReadOutAsHimawarisBrowserShowingThatSite() {

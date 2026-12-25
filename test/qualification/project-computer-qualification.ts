@@ -180,6 +180,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
       admission: { startBytes: 64 * MIB, reserveBytes: 0, waitMs: 1500, pollMs: 250 },
       idle: {
         stopAfterMs: 15 * 60 * 1000,
+        browserStopAfterMs: 259_200_000,
         checkIntervalMs: 60_000,
         staleAfterMs: 30 * 86_400_000,
         draftAbandonAfterMs: 86_400_000,

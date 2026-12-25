@@ -3,6 +3,7 @@ import type * as SensitiveCapture from "@himawari-agent/sensitive-capture";
 
 export interface GapRow {
   readonly day: string;
+  readonly time?: string;
   readonly where?: string;
   readonly kind?: string;
   readonly how?: string;

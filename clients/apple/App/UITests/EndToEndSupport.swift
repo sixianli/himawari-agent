@@ -40,7 +40,6 @@ struct EndToEndBackend: Sendable {
         let bookingParty: String
         let bookingDay: String
         let bookingQuestion: String
-        let ownerHandOverRequest: String
         let signedInHost: String
         let appSignInRequest: String
         let signedInFromApp: String

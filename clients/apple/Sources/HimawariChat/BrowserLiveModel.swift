@@ -194,9 +194,9 @@ public final class BrowserLiveModel {
     static let notInControlReason = "BROWSER_NOT_IN_CONTROL"
     static let closedReason = "closed"
     static func preview(of opening: BrowserLiveOpening, keeping shown: BrowserLiveModel?, connect: @escaping BrowserLiveConnect) -> BrowserLiveModel {
-        if let shown, shown.opening.threadId == opening.threadId, shown.opening.browser == opening.browser { return shown }
+        if let shown, shown.opening.threadId == opening.threadId { return shown }
         return BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: opening.threadId, runId: nil, browser: opening.browser, takeOver: false, waitsForBrowser: true),
+            opening: BrowserLiveOpening(threadId: opening.threadId, runId: nil, takeOver: false, waitsForBrowser: true),
             connect: connect,
             handBack: nil
         )

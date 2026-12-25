@@ -365,18 +365,8 @@ public final class ChatStore {
 
     public var serverNow: Date { api.http.correctedNow }
 
-    public struct BrowserUse: Equatable, Sendable {
-        public let runId: String
-        public let browser: BrowserProfile
-    }
-
-    public func latestBrowserUse(in threadId: String) -> BrowserUse? {
-        for run in details[threadId]?.runs.reversed() ?? [] {
-            if let browser = ProcessStep.inBrowser(executions[run.runId] ?? []).last?.browser {
-                return BrowserUse(runId: run.runId, browser: browser)
-            }
-        }
-        return nil
+    public func latestBrowserRun(in threadId: String) -> String? {
+        details[threadId]?.runs.last { !ProcessStep.inBrowser(executions[$0.runId] ?? []).isEmpty }?.runId
     }
 
     public func pageToShow(in threadId: String, since: Date) -> ProcessStep? {

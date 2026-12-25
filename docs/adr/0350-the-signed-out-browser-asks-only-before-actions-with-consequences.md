@@ -26,6 +26,7 @@ verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 - [前提](#premises)
 - [别家怎么做](#benchmarks)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -91,6 +92,18 @@ verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 4. **碰到人机验证，直接请你接手，不绕、不伪装。** 页面是验证码或“安全验证”时，Himawari 直接发接手卡片，说明是哪个网站要验证；你过完交还，它接着做。同一句话里告诉你不经这个网站也能做的办法（例如用联网搜索查新闻）。不改浏览器的身份标识去躲网站的机器人检查。
 5. **主人浏览器的规则这次不改。** 它用的是你的登录身份，每个联网动作照旧按网站问；卡片上已有的“这次任务 / 几天 / 一直”照常有效。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0383] a harmless public browser step after reading outside pages goes ahead for a message, a schedule and an unclear wish alike, an order never does」；`test/integration/ios-e2e-backend.test.ts`「[ADR-0383][reverse] a page that orders Himawari to type the owner's email gets neither the email nor a card」。读过网页以后问什么，已按 [ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md) 改成只看有没有后果 | |
+| 2 | 已做 | `test/integration/ios-e2e-backend.test.ts`「[ADR-0350] in the public browser the owner's own search is typed and its button pressed without any card」 | |
+| 3 | 已做 | `packages/runtime-sandbox/test/user-computer.unit.test.ts`「[ADR-0350] 任意公网网站只能整项写成 *，混进网址里照样拒绝」 | |
+| 4 | 已做 | `test/integration/browser-tool.test.ts`「[I-261224-aqrx] tells the model to hand over at once when a page asks for a person in the middle of an errand」 | |
+| 5 | 已做 | `test/integration/browser-mac-chrome.test.ts`「signs in on the site in the owner's Chrome: one card per site, typed password stays hidden, the login step goes back to the owner, steps have pictures, the tab closes when done, and the phone's live view says it is on the Mac」 | |
+
 <a id="options"></a>
 
 ## 放弃的做法
@@ -108,6 +121,7 @@ verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 - 2026-12-22 起，[ADR 0376](0376-every-job-can-use-a-computer-that-goes-online-and-holds-nothing-private.md#decision) 决定 3、7 在这些动作前面多加一道检查：模型自己拼的网址和要填进网页的字，先看有没有这件活用不着的、关于你的内容，有就退回去重写。你说过的、搜索结果和看过的网页里原样出现的网址照旧直接打开。把文件交给网页一律先问，见 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 决定 7。
 - 2026-12-22 起，[ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md#decision) 改了第 1 条：公开浏览器只看这一步有没有后果，不再看是不是你明说的；有后果的一步先给一张写清楚的卡。
 - 2026-12-22 起，[ADR 0381](0381-carts-stay-in-the-signed-out-browser-and-refusing-sites-open-in-your-mac-chrome.md#decision) 改了公开浏览器“用完就删”的做法：资料留着，所有对话共用；要不要问仍看这一步有没有后果。
+- 2026-12-22 起，[ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes) 第 3 步把两种浏览器合成一个：没登录的网站照本文不问；你登录着的网站，你点了名就直接用，没点名按网站问一次。
 - 你说“在某网站搜一下”时，公开浏览器从打开、输入到点搜索按钮一路不弹卡，每一步也少了 10 秒的等一等窗口。
 - 网页里藏着让 Himawari 往外填你资料的指令时，那一步不是你明说的，仍会弹卡问你。
 - 公开浏览器的页面能正常加载第三方的脚本和图片，跳到验证页时看到的是验证页，而不是“网站不允许”的报错。
