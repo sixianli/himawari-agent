@@ -1139,11 +1139,6 @@
     "changedIn": "I-129",
     "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认"
   },
-  "memory.confirmation-judge": {
-    "sha256": "34cc58d299f3339aa04ce8615462b94478c0393c43191021d05ed7f592b65732",
-    "changedIn": "ADR 0249",
-    "reason": "新增：判断主人原话是否确认待确认规矩的裁判提示词"
-  },
   "memory.conversation-recall.header": {
     "sha256": "668750f864f3c2106f033367eddd196966193ad11dfc7047405553e38832f185",
     "changedIn": "提示词改版 PR②",
@@ -1888,11 +1883,6 @@
     "sha256": "d3753cc789697d57e7e9be80a65b8d1907e195c157db697eac8e28754345cf61",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "review.prereview": {
-    "sha256": "dbd24a93b5d00bca98bcc23b6c7178d7f9bfc408b829a77b3a8ee7907dd63e68",
-    "changedIn": "提示词改版 PR④",
-    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "reviews.board.header": {
     "sha256": "ffd18fefb380e30bcff11d178a904755cc722aff21cc80818d7d4913893a1b14",

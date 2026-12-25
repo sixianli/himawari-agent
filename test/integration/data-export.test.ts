@@ -107,12 +107,10 @@ function counts(target: Side): Record<string, number> {
     memories: one("memory_records"),
     history: one("memory_history_events"),
     decisions: one("decision_ledger"),
-    signals: one("decision_signals"),
     people: one("memory_people"),
     batches: one("memory_import_batches"),
     runs: one("memory_consolidation_runs"),
     payloads: one("payloads"),
-    prereviews: one("decision_prereviews"),
   };
 }
 
@@ -256,7 +254,7 @@ describe("data export: round trip", () => {
     expect(everything.includes(Buffer.from("jina-fixture#1"))).toBe(false);
   });
 
-  it("[P1-6] keeps every version of a memory, the owner's rating and the signals", async () => {
+  it("[P1-6] keeps every version of a memory and the owner's rating", async () => {
     const source = await seeded();
     const { files } = await exportOf(source, { evidence: true });
     const target = await side("target-detail");
@@ -274,39 +272,7 @@ describe("data export: round trip", () => {
         .prepare("SELECT owner_rating, rated_at FROM decision_ledger WHERE id = 'd-proactive'")
         .get(),
     ).toEqual({ owner_rating: "useful", rated_at: "2026-11-03T00:00:00.000Z" });
-    expect(counts(target)["signals"]).toBe(1);
     expect(counts(target)["history"]).toBeGreaterThanOrEqual(3);
-  });
-
-  it("[P4-8] carries model pre-ratings through export and import without touching the owner's rating", async () => {
-    const source = await seeded();
-    const { files } = await exportOf(source, { evidence: true });
-    const target = await side("target-prereview");
-    await importInto(target, files, { passphrase: PASSPHRASE });
-    const read = (from: Side) =>
-      from.database
-        .prepare(
-          `SELECT id, decision_id, message_id, calibration_group, status, rating,
-            confidence_permille, history_conflict, failure_code, cost_micros, text_digest
-          FROM decision_prereviews ORDER BY id`,
-        )
-        .all();
-    expect(read(target)).toEqual(read(source));
-    expect(read(target)).toHaveLength(3);
-    expect(
-      target.database
-        .prepare("SELECT owner_rating FROM decision_ledger WHERE id = 'd-candidate'")
-        .pluck()
-        .get(),
-    ).toBeNull();
-  });
-
-  it("[P4-8][reverse] pre-ratings are not imported without the passphrase", async () => {
-    const source = await seeded();
-    const { files } = await exportOf(source, { evidence: true });
-    const target = await side("target-prereview-nopass");
-    await importInto(target, files);
-    expect(counts(target)["prereviews"]).toBe(0);
   });
 
   it("[P1-6][reverse] a changed rating, a deleted line or a changed text makes the comparison fail", async () => {
@@ -934,18 +900,8 @@ describe("data export: determinism and the directory", () => {
     expect(names).toEqual(["[已扣留:1]", "[已扣留:2]"]);
   });
 
-  it("[P1-6] masks secrets in a signal detail and in the decision counts", async () => {
+  it("[P1-6] masks secrets in the decision counts", async () => {
     const source = await seeded();
-    source.database
-      .prepare(
-        `INSERT INTO decision_signals (id, owner_id, agent_id, decision_id, signal, occurred_at, delay_ms, detail, source_ref, recorded_at)
-        VALUES ('sig-2', ?, ?, 'd-proactive', 'opened', '2026-11-01T00:06:00.000Z', 360000, ?, 'open-2', '2026-11-01T00:06:01.000Z')`,
-      )
-      .run(
-        source.ownerId,
-        source.agentId,
-        JSON.stringify({ [`key-${SECRET_API_KEY}`]: `v-${SECRET_API_KEY}` }),
-      );
     source.database
       .prepare("UPDATE decision_ledger SET counts = ? WHERE id = 'd-proactive'")
       .run(JSON.stringify({ [`k-${SECRET_API_KEY}`]: 1 }));

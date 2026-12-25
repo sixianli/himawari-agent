@@ -23,13 +23,11 @@ export interface PortableSnapshot {
   readonly reviews: readonly Row[];
   readonly reviewChanges: readonly Row[];
   readonly decisions: readonly Row[];
-  readonly signals: readonly Row[];
   readonly decisionPayloads: readonly Row[];
   readonly sourceInsights: readonly Row[];
   readonly processedMessages: readonly Row[];
   readonly rules: readonly Row[];
   readonly ruleHistory: readonly Row[];
-  readonly prereviews: readonly Row[];
   readonly payloads: ReadonlyMap<string, PayloadRecord | { readonly unavailable: true }>;
   readonly omittedMemories: number;
   readonly restrictedMemories: number;
@@ -245,11 +243,6 @@ export function readSnapshot(
         FROM decision_ledger WHERE owner_id = @ownerId AND agent_id = @agentId
         ORDER BY checked_at, id`,
       );
-      const signals = all(
-        `SELECT id, decision_id, signal, occurred_at, delay_ms, detail, source_ref, recorded_at
-        FROM decision_signals WHERE owner_id = @ownerId AND agent_id = @agentId
-        ORDER BY decision_id, occurred_at, id`,
-      );
       const decisionPayloads = withEvidence
         ? all(
             `SELECT decision_id, sequence, role, payload_ref FROM decision_ledger_payloads
@@ -287,15 +280,6 @@ export function readSnapshot(
         FROM rule_book_history WHERE owner_id = @ownerId AND agent_id = @agentId
         ORDER BY rule_id, revision`,
       );
-      const prereviews = withEvidence
-        ? all(
-            `SELECT id, decision_id, mail_source, message_id, calibration_group, category, status,
-              rating, confidence_permille, history_conflict, failure_code, model_ref, prompt_id,
-              text_digest, data_classification, cost_micros, duration_ms, created_at
-            FROM decision_prereviews WHERE owner_id = @ownerId AND agent_id = @agentId
-            ORDER BY created_at, id`,
-          )
-        : [];
       const refs = new Set<string>();
       for (const row of [
         ...memories,
@@ -392,13 +376,11 @@ export function readSnapshot(
         reviews,
         reviewChanges,
         decisions,
-        signals,
         decisionPayloads,
         sourceInsights,
         processedMessages,
         rules,
         ruleHistory,
-        prereviews,
         payloads,
         omittedMemories,
         restrictedMemories,

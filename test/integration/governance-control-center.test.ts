@@ -297,9 +297,6 @@ async function fixture(
     async listTaskRefsByCapability() {
       return ["task-capability-dependent"];
     },
-    async listTaskRefsByGrant() {
-      return ["task-grant-dependent"];
-    },
     async trueResultRefForApproval(approvalRequestId) {
       return `result:${approvalRequestId}`;
     },
@@ -527,31 +524,7 @@ describe("S4 Task 11 governance Control Center boundary", () => {
     });
   });
 
-  it("labels a Grant with the body preview frozen on its source approval, capped at 301 characters", async () => {
-    const setup = await fixture({ bodyPreview: "x".repeat(400) });
-    await setup.control.execute({
-      authentication: AUTHENTICATION,
-      command: command("approval.respond", "command-approve-label", "idem-approve-label", {
-        approvalRequestId: setup.approval.id,
-        expectedRevision: 1,
-        decision: "approved",
-        semanticSnapshotHash: setup.approval.semanticSnapshotHash,
-        editedPayloadRef: null,
-        recentAuthenticationRef: AUTHENTICATION.authenticationRef,
-      }),
-    });
-    const resolved = await setup.authorization.getApproval(setup.approval.id);
-    if (!resolved?.grantId) throw new Error("expected Grant");
-    const grantSnapshot = await setup.reads.query(
-      query("grant.detail", "query-grant-label", { grantId: resolved.grantId }),
-    );
-    expect(grantSnapshot).toMatchObject({
-      type: "grant.snapshot",
-      payload: { label: `${"x".repeat(300)}…` },
-    });
-  });
-
-  it("projects frozen Approval and Grant truth, then resolves and revokes with revision and idempotency", async () => {
+  it("projects frozen Approval truth, then resolves it with revision and idempotency", async () => {
     const setup = await fixture();
     const approvalBefore = await setup.reads.query(
       query("approval.detail", "query-approval-before", {
@@ -600,48 +573,6 @@ describe("S4 Task 11 governance Control Center boundary", () => {
       recentAuthenticationRef: AUTHENTICATION.authenticationRef,
     });
     if (!resolved?.grantId) throw new Error("expected Grant");
-    const grantSnapshot = await setup.reads.query(
-      query("grant.detail", "query-grant", { grantId: resolved.grantId }),
-    );
-    expect(grantSnapshot).toMatchObject({
-      type: "grant.snapshot",
-      payload: {
-        status: "active",
-        capabilityRef: "governed-ui-tool",
-        capabilityVersion: "1.0.0",
-        affectedTaskRefs: ["task-grant-dependent"],
-        label: null,
-        detail: {
-          "zh-CN": expect.arrayContaining(["会影响 1 个任务"]),
-          en: expect.arrayContaining(["Affects 1 task"]),
-        },
-      },
-    });
-
-    const revoke = command("grant.revoke", "command-revoke", "idem-revoke", {
-      grantId: resolved.grantId,
-      expectedRevision: 1,
-      reasonCode: "owner_revoked",
-    });
-    await expect(
-      setup.control.execute({ authentication: AUTHENTICATION, command: revoke }),
-    ).resolves.toEqual({ resultRef: `grant:${resolved.grantId}:revision-2`, replayed: false });
-    const revoked = await setup.reads.query(
-      query("grant.detail", "query-grant-revoked", { grantId: resolved.grantId }),
-    );
-    expect(revoked).toMatchObject({
-      payload: { revision: 2, status: "revoked", revocationReasonCode: "owner_revoked" },
-    });
-    await expect(
-      setup.control.execute({
-        authentication: AUTHENTICATION,
-        command: command("grant.revoke", "command-revoke-stale", "idem-revoke-stale", {
-          grantId: resolved.grantId,
-          expectedRevision: 1,
-          reasonCode: "different_reason",
-        }),
-      }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
   });
 
   it("recovers an installation command after qualification failure without duplicating approval", async () => {
@@ -935,36 +866,6 @@ describe("governance recovery and read boundaries", () => {
         revision: 2,
         status: decision,
       });
-      if (decision === "approved") {
-        const grant = grants[0];
-        if (!grant) throw new Error("Expected approved grant");
-        await interruptAfterMutation(
-          setup,
-          command("grant.revoke", "grant-recover", "grant-recover", {
-            grantId: grant.id,
-            expectedRevision: 1,
-            reasonCode: "owner_revoked",
-          }),
-        );
-        expect(
-          await setup.reads.query(
-            query("grant.list", "grants-current", {
-              includeRevoked: false,
-              afterCursor: null,
-              limit: 10,
-            }),
-          ),
-        ).toMatchObject({ payload: { itemRefs: [] } });
-        expect(
-          await setup.reads.query(
-            query("grant.list", "grants-all", {
-              includeRevoked: true,
-              afterCursor: null,
-              limit: 10,
-            }),
-          ),
-        ).toMatchObject({ payload: { itemRefs: [grant.id] } });
-      }
     },
   );
   it.each(["approved", "denied"] as const)(
@@ -1119,16 +1020,14 @@ describe("governance recovery and read boundaries", () => {
       ),
     ).toMatchObject({ payload: { itemRefs: [manifest().ref] } });
   });
-  it.each(["approval.detail", "capability.detail", "grant.detail"] as const)(
+  it.each(["approval.detail", "capability.detail"] as const)(
     "reports missing %s without fabricating a snapshot",
     async (type) => {
       const setup = await fixture();
       const payload =
         type === "approval.detail"
           ? { approvalRequestId: "missing" }
-          : type === "capability.detail"
-            ? { capabilityRef: "missing" }
-            : { grantId: "missing" };
+          : { capabilityRef: "missing" };
       await expect(setup.reads.query(query(type, "missing", payload))).rejects.toMatchObject({
         code: PORT_ERROR_CODES.NOT_FOUND,
       });

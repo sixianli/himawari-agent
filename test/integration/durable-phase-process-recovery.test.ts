@@ -15,7 +15,6 @@ const PHASES = [
   "outbox",
   "thread_checkpoint",
   "memory_projection",
-  "delivery",
 ] as const;
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const childFixture = path.join(repositoryRoot, "test/fixtures/durable-phase-child.mjs");
@@ -199,7 +198,7 @@ async function kill(child: ChildProcessWithoutNullStreams): Promise<void> {
 }
 
 describe("durable business phase real-process recovery", () => {
-  it("[R2-T7] preserves stable identity through SIGKILL and process restart at all eight phases", async () => {
+  it("[R2-T7] preserves stable identity through SIGKILL and process restart at all seven phases", async () => {
     const recovered: string[] = [];
     for (const phase of PHASES) {
       const stateRoot = await mkdtemp(path.join(tmpdir(), `himawari-phase-${phase}-`));

@@ -8,7 +8,6 @@ import {
   ContextProjectionService,
   type ExecutionLiveFeed,
   type IdGeneratorPort,
-  type IncrementalMemoryProductPort,
   isEarlierAuthority,
   latestRunStop,
   type MemoryPort,
@@ -156,7 +155,6 @@ export interface ProductionRunCompositionOptions {
   readonly onCacheKeepaliveFailure?: (error: unknown) => void;
   readonly onIdleCompaction?: (observation: IdleCompactionObservation) => void;
   readonly memoryCapture?: {
-    readonly product: IncrementalMemoryProductPort;
     readonly timeZone: OwnerTimeZoneReader;
     readonly generate: (
       request: MemoryWorkRequest,

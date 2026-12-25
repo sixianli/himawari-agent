@@ -129,7 +129,6 @@
     "eval:answer:trend": "node scripts/answer-eval/trend.mjs",
     "eval:memory-retrieval": "node scripts/memory-retrieval-eval/live.mjs",
     "eval:memory-gate": "node scripts/memory-retrieval-eval/score.mjs",
-    "report:thresholds": "node scripts/calibration-report/thresholds.mjs",
     "check:instruction-links": "node scripts/check-instruction-links.mjs",
     "check:agent-text-budget": "node scripts/check-agent-text-budget.mjs && vitest run --config vitest.workspace.ts --project tooling test/tooling/agent-text-budget.test.mjs",
     "check:docs-links": "node scripts/check-docs-links.mjs && vitest run --config vitest.workspace.ts --project tooling test/tooling/docs-links.test.mjs",

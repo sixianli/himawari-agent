@@ -71,20 +71,12 @@ describe("[ADR-0286] phone memory search: one hybrid search over remembered fact
       .run(THREAD_ID, OWNER_ID, AGENT_ID, NOW, NOW);
     database
       .prepare(
-        `INSERT INTO thread_checkpoint_jobs (
-          id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-          policy_version, status, attempt_count, requested_at
-        ) VALUES ('checkpoint-search', ?, ?, ?, ?, 1, 1, 'memory-policy-v1', 'completed', 1, ?)`,
-      )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID, NOW);
-    database
-      .prepare(
         `INSERT INTO memory_generations (
-          id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+          id, owner_id, agent_id, status,
           model_descriptor_ref, policy_version, output_ref
-        ) VALUES (?, 'checkpoint-search', ?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
+        ) VALUES (?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
       )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
+      .run(GENERATION_ID, OWNER_ID, AGENT_ID);
     database.close();
     const repository = await SqliteProductStateRepository.open({
       stateRoot,

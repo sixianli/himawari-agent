@@ -2565,8 +2565,6 @@ if (windowStart) {
   console.log(`OPS_TIMELINE_WINDOW ${JSON.stringify({ from: windowStart, to: windowEnd, runs: Array.isArray(runs) ? runs.length : runs })}`);
   console.log(`OPS_TIMELINE_WINDOW_SUBTHREADS ${JSON.stringify(all("SELECT thread_id, parent_thread_id, opened_by_run_id, status, result_ref IS NOT NULL AS has_result, created_at, updated_at FROM subthreads WHERE created_at >= ? AND created_at < ? ORDER BY created_at", windowStart, windowEnd))}`);
   console.log(`OPS_TIMELINE_WINDOW_EXCHANGES ${JSON.stringify(all("SELECT e.thread_id, e.direction, e.kind, e.created_at FROM subthread_exchanges e WHERE e.created_at >= ? AND e.created_at < ? ORDER BY e.created_at", windowStart, windowEnd))}`);
-  console.log(`OPS_TIMELINE_WINDOW_ATTENTION ${JSON.stringify(all("SELECT run_id, level, reason_code, decided_at FROM attention_decisions WHERE decided_at >= ? AND decided_at < ? ORDER BY decided_at", windowStart, windowEnd))}`);
-  console.log(`OPS_TIMELINE_WINDOW_INBOX ${JSON.stringify(all("SELECT run_id, status, created_at, updated_at FROM inbox_deliveries WHERE created_at >= ? AND created_at < ? ORDER BY created_at", windowStart, windowEnd))}`);
   console.log(`OPS_TIMELINE_WINDOW_MESSAGES ${JSON.stringify(all("SELECT m.thread_id, m.sequence, m.role, m.classification, m.committed_at, length(p.ciphertext) AS bytes FROM thread_messages m LEFT JOIN payloads p ON p.ref = m.content_ref WHERE m.committed_at >= ? AND m.committed_at < ? ORDER BY m.committed_at", windowStart, windowEnd))}`);
 }
 if (!Array.isArray(runs)) {

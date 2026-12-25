@@ -129,21 +129,13 @@ describe.each(["worker", "direct"] as const)("[P4-5] real memory eval through %s
       .run(THREAD_ID, OWNER_ID, AGENT_ID, T0, T0);
     database
       .prepare(
-        `INSERT INTO thread_checkpoint_jobs (
-          id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-          policy_version, status, attempt_count, requested_at
-        ) VALUES ('checkpoint-real-eval', ?, ?, ?, ?, 1, 1, 'memory-policy-v1', 'completed', 1, ?)`,
-      )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID, T0);
-    database
-      .prepare(
         `INSERT INTO memory_generations (
-          id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+          id, owner_id, agent_id, status,
           model_descriptor_ref, policy_version, output_ref
-        ) VALUES (?, 'checkpoint-real-eval', ?, ?, ?, 'completed', 'model-fixture',
+        ) VALUES (?, ?, ?, 'completed', 'model-fixture',
           'memory-policy-v1', NULL)`,
       )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
+      .run(GENERATION_ID, OWNER_ID, AGENT_ID);
     database.close();
     const insertPayload = (ref: string) => {
       const connection = openQualifiedDatabase(databasePath);

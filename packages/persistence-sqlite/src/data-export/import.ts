@@ -74,7 +74,6 @@ interface Sealed {
     }[];
     readonly sourceInsights: readonly Record<string, unknown>[];
     readonly processedMessages: readonly Record<string, unknown>[];
-    readonly prereviews: readonly Record<string, unknown>[];
   } | null;
 }
 
@@ -137,7 +136,6 @@ export async function importPortableExport(
   for (const row of sealed?.evidence?.sourceInsights ?? []) registered(row["source"], "提醒条目");
   for (const row of sealed?.evidence?.processedMessages ?? [])
     registered(row["source"], "已处理条目");
-  for (const row of sealed?.evidence?.prereviews ?? []) registered(row["mailSource"], "预审记录");
   assertEmptyTarget(options.database, options.scope);
 
   const sealedText = (key: string): string | null => {
@@ -347,7 +345,6 @@ export async function importPortableExport(
     conversationReviews: parsed.conversationReviews.length,
     conversationReviewChanges: 0,
     decisions: parsed.decisions.length,
-    decisionSignals: parsed.decisions.reduce((total, { signals }) => total + signals.length, 0),
     markdownMemories: parsed.manifest.counts.markdownMemories,
     rules: rulePlans.length,
     enforcedRules: enforcedRuleCount(rulePlans.map(({ rule }) => rule)),
@@ -541,7 +538,7 @@ export async function importPortableExport(
       const indexable = plans.filter(({ memory: item }) => item.status === "active");
       const suffix = randomUUID();
       const threadId = `data-import-thread-${suffix}`;
-      if (indexable.length > 0 || keptReviews.length > 0)
+      if (keptReviews.length > 0)
         database
           .prepare(
             `INSERT INTO threads (
@@ -550,24 +547,15 @@ export async function importPortableExport(
           )
           .run(threadId, ownerId, agentId, now, now, now);
       if (indexable.length > 0) {
-        const checkpointId = `data-import-checkpoint-${suffix}`;
         const generationId = `data-import-generation-${suffix}`;
         database
           .prepare(
-            `INSERT INTO thread_checkpoint_jobs (
-              id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-              policy_version, status, attempt_count, requested_at
-            ) VALUES (?, ?, ?, ?, ?, 1, 1, 'data-import', 'completed', 1, ?)`,
-          )
-          .run(checkpointId, generationId, ownerId, agentId, threadId, now);
-        database
-          .prepare(
             `INSERT INTO memory_generations (
-              id, checkpoint_job_id, owner_id, agent_id, thread_id, status, model_descriptor_ref,
+              id, owner_id, agent_id, status, model_descriptor_ref,
               policy_version, output_ref
-            ) VALUES (?, ?, ?, ?, ?, 'completed', 'data-import', 'data-import', NULL)`,
+            ) VALUES (?, ?, ?, 'completed', 'data-import', 'data-import', NULL)`,
           )
-          .run(generationId, checkpointId, ownerId, agentId, threadId);
+          .run(generationId, ownerId, agentId);
         const job = database.prepare(
           `INSERT INTO memory_projection_jobs (
             id, memory_id, memory_revision, generation_id, operation, status, attempt_count
@@ -674,10 +662,6 @@ export async function importPortableExport(
         `INSERT INTO decision_ledger (id, owner_id, agent_id, kind, scenario, checked_at, counts, verdict, outcome, reason_code, subject_ref, inputs, reason_ref, content_ref, push_source_key, cost_micros, duration_ms, owner_rating, rated_at, category, confidence_permille, inferred)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
-      const signal = database.prepare(
-        `INSERT INTO decision_signals (id, owner_id, agent_id, decision_id, signal, occurred_at, delay_ms, detail, source_ref, recorded_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
       for (const item of parsed.decisions) {
         const refs = decisionRefs.get(item.id) ?? { content: null, reason: null };
         decision.run(
@@ -704,19 +688,6 @@ export async function importPortableExport(
           item.confidencePermille,
           item.inferred === null ? null : item.inferred ? 1 : 0,
         );
-        for (const entry of item.signals)
-          signal.run(
-            entry.id,
-            ownerId,
-            agentId,
-            item.id,
-            entry.signal,
-            entry.occurredAt,
-            entry.delayMs,
-            JSON.stringify(entry.detail),
-            entry.sourceRef,
-            entry.recordedAt,
-          );
       }
       const ruleRow = database.prepare(
         `INSERT INTO rule_book_rules (owner_id, agent_id, rule_id, revision, parameters, status, source, source_memory_id, updated_at, suspend_reason, review_after)
@@ -860,34 +831,6 @@ function writeEvidence(
       row["reviewedAt"],
       row["ownerRating"],
       row["receivedAt"],
-    );
-  const bit = (value: unknown): number | null => (value === null ? null : value ? 1 : 0);
-  const prereview = database.prepare(
-    `INSERT INTO decision_prereviews (id, owner_id, agent_id, decision_id, mail_source, message_id, calibration_group, category, status, rating, confidence_permille, history_conflict, failure_code, model_ref, prompt_id, text_digest, data_classification, cost_micros, duration_ms, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-  for (const row of evidence.prereviews ?? [])
-    prereview.run(
-      row["id"],
-      ownerId,
-      agentId,
-      row["decisionId"],
-      row["mailSource"],
-      row["messageId"],
-      row["group"],
-      row["category"],
-      row["status"],
-      row["rating"],
-      row["confidencePermille"],
-      bit(row["historyConflict"]),
-      row["failureCode"],
-      row["modelRef"],
-      row["promptId"],
-      row["textDigest"],
-      row["dataClassification"],
-      row["costMicros"],
-      row["durationMs"],
-      row["createdAt"],
     );
 }
 

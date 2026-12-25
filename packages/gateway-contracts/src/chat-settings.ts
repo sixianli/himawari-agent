@@ -107,9 +107,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     ja: "先回り通知を一時停止",
   }),
   notSetting("proactive.insight.respond", ACTS_ON_ONE_ITEM),
-  notSetting("proactive.decision.rate", ACTS_ON_ONE_ITEM),
-  notSetting("proactive.audit.respond", ACTS_ON_ONE_ITEM),
-  notSetting("proactive.review.rate", ACTS_ON_ONE_ITEM),
   notSetting("proactive.review.checkup", ACTS_ON_ONE_ITEM),
   setting(
     "proactive.source.manage",
@@ -263,16 +260,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("memory.import.paste", MEMORY_CONTENT),
   notSetting("memory.import.undo", MEMORY_CONTENT),
   notSetting("memory.mutate", MEMORY_CONTENT),
-  setting(
-    "grant.revoke",
-    { type: "grant.list", payload: { includeRevoked: false, afterCursor: null, limit: 100 } },
-    1,
-    {
-      zh: "收回一项授权",
-      en: "Revoke a grant",
-      ja: "許可を取り消す",
-    },
-  ),
   notSetting("capability.review", OPERATIONS),
   notSetting("capability.install.approve", OPERATIONS),
   notSetting("capability.update.respond", OPERATIONS),

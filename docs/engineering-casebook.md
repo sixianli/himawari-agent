@@ -5796,8 +5796,8 @@ Himawari 的每个关键判断（读完邮件提醒没提醒、记忆存没存�
 
 **结果数据**
 
-- 门槛最少配对数 35：`packages/calibration/src/prereview.ts` 的 `minimumAgreementToPass`（90% 门槛下 30 对怎样都过不了，35 对要全对），单元测试覆盖。
-- 生产上的一致率、隐藏条数：未测量（自动减少默认关闭，还没上线）。
+- 门槛最少配对数 35：[`prereview.ts`](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/calibration/src/prereview.ts) 里现算（90% 门槛下 30 对怎样都过不了，35 对要全对），单元测试覆盖。
+- 生产上的一致率、隐藏条数：一直没测出来。网页删掉后 App 没有「每天打分」，主人的打分攒不起来，2026-12-22 连同「每天打分」一起删掉（[ADR 0302](adr/0302-decision-records-and-calibration.md#rejected)）。
 
 **相关 ADR/PR**
 

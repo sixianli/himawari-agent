@@ -655,10 +655,6 @@ db.exec("CREATE TABLE subthreads (thread_id TEXT, parent_thread_id TEXT, matter 
 db.exec("CREATE TABLE subthread_exchanges (thread_id TEXT, direction TEXT, kind TEXT, text_ref TEXT, created_at TEXT)");
 db.exec("CREATE TABLE thread_messages (thread_id TEXT, sequence INTEGER, role TEXT, content_ref TEXT, classification TEXT, committed_at TEXT)");
 db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
-db.exec("CREATE TABLE attention_decisions (run_id TEXT, level TEXT, reason_code TEXT, decision_ref TEXT, decided_at TEXT)");
-db.exec("CREATE TABLE inbox_deliveries (run_id TEXT, result_ref TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
-db.exec("INSERT INTO attention_decisions VALUES ('run:sub', 'SILENT', 'NOT_WORTH_IT', 'payload:guangxi decision', '2026-12-07T00:09:01.000Z')");
-db.exec("INSERT INTO inbox_deliveries VALUES ('run:sub', 'payload:guangxi pdf', 'pending', '2026-12-07T00:09:02.000Z', '2026-12-07T00:09:03.000Z')");
 db.exec("INSERT INTO runs VALUES ('run:before', 'thread:main', 'completed', '2026-12-06T23:00:00.000Z', '2026-12-06T23:01:00.000Z')");
 db.exec("INSERT INTO runs VALUES ('run:ask', 'thread:main', 'completed', '2026-12-07T00:05:48.300Z', '2026-12-07T00:06:22.300Z')");
 db.exec("INSERT INTO runs VALUES ('run:sub', 'thread:sub', 'completed', '2026-12-07T00:06:00.000Z', '2026-12-07T00:09:00.000Z')");
@@ -693,12 +689,6 @@ db.exec("INSERT INTO thread_messages VALUES ('thread:main', 438, 'agent', 'paylo
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_WINDOW_EXCHANGES [{"thread_id":"thread:sub","direction":"to_parent","kind":"result","created_at":"2026-12-07T00:09:00.000Z"}]',
-    );
-    expect(child.stdout).toContain(
-      'OPS_TIMELINE_WINDOW_ATTENTION [{"run_id":"run:sub","level":"SILENT","reason_code":"NOT_WORTH_IT","decided_at":"2026-12-07T00:09:01.000Z"}]',
-    );
-    expect(child.stdout).toContain(
-      'OPS_TIMELINE_WINDOW_INBOX [{"run_id":"run:sub","status":"pending","created_at":"2026-12-07T00:09:02.000Z","updated_at":"2026-12-07T00:09:03.000Z"}]',
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_WINDOW_MESSAGES [{"thread_id":"thread:main","sequence":438,"role":"agent","classification":"sensitive","committed_at":"2026-12-07T00:06:22.239Z","bytes":42}]',

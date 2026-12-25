@@ -103,20 +103,12 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
         .run(threadId, OWNER_ID, AGENT_ID, START, START);
     database
       .prepare(
-        `INSERT INTO thread_checkpoint_jobs (
-          id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-          policy_version, status, attempt_count, requested_at
-        ) VALUES ('checkpoint-home', ?, ?, ?, ?, 1, 1, 'memory-policy-v1', 'completed', 1, ?)`,
-      )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID, START);
-    database
-      .prepare(
         `INSERT INTO memory_generations (
-          id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+          id, owner_id, agent_id, status,
           model_descriptor_ref, policy_version, output_ref
-        ) VALUES (?, 'checkpoint-home', ?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
+        ) VALUES (?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
       )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
+      .run(GENERATION_ID, OWNER_ID, AGENT_ID);
     database.close();
 
     let now = NOW;
@@ -204,7 +196,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       protector,
       clock,
       externalProposals,
-      onAudit: () => undefined,
     });
     const proactiveStore = repository.proactive();
     const seal = createProactiveSeal({
@@ -760,7 +751,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     expect(await resolve("insight:insight-bound", "mute")).toMatchObject({
       ok: true,
       type: "proactive.insight.respond",
-      payload: { insightId: "insight-bound", action: "mute", rating: null },
+      payload: { insightId: "insight-bound", action: "mute" },
       ownerPresence: false,
     });
     expect(await resolve("reminder:reminder-bound", "snooze")).toMatchObject({

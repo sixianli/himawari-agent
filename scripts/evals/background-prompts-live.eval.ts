@@ -9,13 +9,10 @@ import {
   type PerceptionExtractionChunk,
   type PerceptionRecord,
   parsePerceptionExtraction,
-  parsePrereview,
   parseRuleReviewAnswer,
-  prereviewPrompt,
   quotedSource,
   ruleReviewPrompt,
 } from "@himawari-agent/application";
-import type { CalibrationGroup } from "@himawari-agent/calibration";
 import { type EpisodeSegment, episodeSummaryPrompt } from "@himawari-agent/memory-engine";
 import { sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
@@ -282,24 +279,6 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
         `改后的规则 ${JSON.stringify(verdict.suggestion)} 不含 ${JSON.stringify(wanted["suggestion"])}`,
       );
     return { reasons, answer: output };
-  },
-  "review.prereview": async ({ input, expect: wanted }) => {
-    const group = input["group"] as CalibrationGroup;
-    const output = await generate(
-      prereviewPrompt({
-        group,
-        category: (input["category"] as string | null) ?? null,
-        text: String(input["text"]),
-      }),
-    );
-    const parsed = parsePrereview(output, group);
-    if (!parsed) return { reasons: ["回答解析不了"], answer: output };
-    return {
-      reasons: oneOf(wanted["rating"], parsed.rating)
-        ? []
-        : [`预评 ${parsed.rating}，应是 ${JSON.stringify(wanted["rating"])}`],
-      answer: output,
-    };
   },
   "perception.extract": async ({ input, expect: wanted }) => {
     const lines = input["records"] as Parameters<typeof perceptionRecord>[0][];

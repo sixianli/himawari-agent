@@ -34,7 +34,7 @@ import {
   REQUIRED_UNLESS_DRAFT,
   resolvePolicySource,
   resolveTestHygieneBaseline,
-  retireDeletedQualificationTests,
+  retireDeletedRegisteredTests,
   VITEST_MIGRATION_BUDGET,
   validateHostedRunners,
   validatePolicy,
@@ -379,7 +379,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
   });
 });
 
-describe("[ci-retired-qualification] accepted policy drops only qualification tests whose file is deleted", () => {
+describe("[ci-retired-qualification] accepted policy drops only registered tests whose file is deleted", () => {
   const retired = "test/integration/browser-vault.test.ts";
   const withoutRetired = () => {
     const value = clone();
@@ -393,7 +393,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
   it("drops the registration and its integration exclusion when the file is gone", () => {
     const proposed = withoutRetired();
-    const narrowed = retireDeletedQualificationTests(policy, proposed, tracked());
+    const narrowed = retireDeletedRegisteredTests(policy, proposed, tracked());
     expect(narrowed.registeredTests.some((entry) => entry.path === retired)).toBe(false);
     expect(narrowed.testProjects.find((entry) => entry.id === "integration").exclude).not.toContain(
       retired,
@@ -401,20 +401,32 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
     expect(policy.registeredTests.some((entry) => entry.path === retired)).toBe(true);
   });
 
+  it("drops a child fixture that no test starts any more once its file is gone", () => {
+    const child = "test/fixtures/sqlite-transaction-child.test.ts";
+    const proposed = clone();
+    proposed.registeredTests = proposed.registeredTests.filter((entry) => entry.path !== child);
+    const present = policy.registeredTests
+      .map((entry) => entry.path)
+      .filter((entry) => entry !== child);
+    const narrowed = retireDeletedRegisteredTests(policy, proposed, present);
+    expect(narrowed.registeredTests.some((entry) => entry.path === child)).toBe(false);
+    expect(retireDeletedRegisteredTests(policy, proposed, [...present, child])).toBe(policy);
+  });
+
   it("REVERSE: keeps the registration while the file still exists", () => {
-    expect(retireDeletedQualificationTests(policy, withoutRetired(), [...tracked(), retired])).toBe(
+    expect(retireDeletedRegisteredTests(policy, withoutRetired(), [...tracked(), retired])).toBe(
       policy,
     );
   });
 
   it("REVERSE: keeps the registration when the proposal still lists it", () => {
-    expect(retireDeletedQualificationTests(policy, policy, tracked())).toBe(policy);
+    expect(retireDeletedRegisteredTests(policy, policy, tracked())).toBe(policy);
   });
 
-  it("REVERSE: does not drop a registration that is not a qualification test", () => {
+  it("REVERSE: does not drop a type-check registration", () => {
     const accepted = clone();
     accepted.registeredTests.find((entry) => entry.path === retired).kind = "type-check";
-    expect(retireDeletedQualificationTests(accepted, withoutRetired(), tracked())).toBe(accepted);
+    expect(retireDeletedRegisteredTests(accepted, withoutRetired(), tracked())).toBe(accepted);
   });
 });
 
@@ -995,7 +1007,10 @@ describe("CI policy contract", () => {
   it.each([
     ["unowned", (files) => [...files, "test/unowned.test.ts"]],
     ["empty project", (files) => files.filter((file) => !file.startsWith("apps/"))],
-    ["stale fixture", (files) => files.filter((file) => !file.includes("durable-phase-child"))],
+    [
+      "stale fixture",
+      (files) => files.filter((file) => !file.includes("sqlite-transaction-child")),
+    ],
   ])("rejects %s test inventory", (_name, mutate) => {
     expect(() => validateTestInventory(policy, mutate(inventory()), () => testSource)).toThrow();
   });

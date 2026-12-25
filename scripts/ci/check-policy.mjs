@@ -1466,14 +1466,16 @@ export function admitNewQualificationTests(accepted, proposed, baseFiles) {
   return validatePolicy(widened);
 }
 
-export function retireDeletedQualificationTests(accepted, proposed, headFiles) {
+const RETIRABLE_TEST_KINDS = new Set(["qualification", "child-fixture"]);
+
+export function retireDeletedRegisteredTests(accepted, proposed, headFiles) {
   const kept = new Set(proposed.registeredTests.map((entry) => entry.path));
   const present = new Set(headFiles);
   const proposedIntegration = proposed.testProjects.find((project) => project.id === "integration");
   const retired = accepted.registeredTests
     .filter(
       (entry) =>
-        entry.kind === "qualification" &&
+        RETIRABLE_TEST_KINDS.has(entry.kind) &&
         !kept.has(entry.path) &&
         !present.has(entry.path) &&
         !proposedIntegration?.exclude.includes(entry.path),
@@ -1506,7 +1508,7 @@ function admitFromProposal(root, policyPath, accepted, baseSha) {
   } catch {
     return accepted;
   }
-  return retireDeletedQualificationTests(
+  return retireDeletedRegisteredTests(
     admitNewQualificationTests(accepted, proposed, baseTrackedFiles(root, baseSha)),
     proposed,
     headTrackedFiles(root),

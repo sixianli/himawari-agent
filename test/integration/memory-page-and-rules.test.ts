@@ -7,7 +7,6 @@ import {
   fixedTimeZone,
   IMPORT_DUPLICATE_DEFAULTS,
   type ImportDuplicateAnswer,
-  type MemoryExtractionAuditRecord,
   type MemoryProviderProjectionPort,
   OwnerProfileService,
   type ProactiveModelInvoker,
@@ -173,7 +172,6 @@ describe("memory page, reminders and rules", () => {
       workerId: "memory-capture-test",
       now: () => T0,
     });
-    const audits: MemoryExtractionAuditRecord[] = [];
     const writes: MemoryWriteAuditRecord[] = [];
     const writer = new ProductionMemoryWriter({
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
@@ -383,7 +381,6 @@ describe("memory page, reminders and rules", () => {
       protector: adapters.payloadProtector,
       clock: { now: () => clock.value },
       timeZone: fixedTimeZone("Asia/Shanghai"),
-      onAudit: (record) => audits.push(record),
     });
     const reminderTools = new ProductionReminderTools({
       writer: new ProductionReminderWriter({
@@ -468,7 +465,6 @@ describe("memory page, reminders and rules", () => {
       request: requestFor("run-memory-capture"),
       requestFor,
       turn,
-      audits,
       classifyOutputs,
       classifyPrompts,
       classifyFailures,
@@ -3548,37 +3544,44 @@ describe("memory page, reminders and rules", () => {
     });
   });
 
+  let previews = 0;
+  async function previewOf(context: Awaited<ReturnType<typeof setup>>, texts: readonly string[]) {
+    previews += 1;
+    const contentRef = `payload-preview-${previews}`;
+    await context.protect(contentRef, texts.join("\n"));
+    const snapshot = await context.control.query({
+      ...envelope,
+      kind: "query",
+      type: "memory.import.preview.read",
+      payload: { source: "assistant", files: [{ name: "memories.md", contentRef }] },
+    } as never);
+    if (snapshot.type !== "memory.import.preview.snapshot") throw new Error("snapshot");
+    return snapshot.payload.items.map(({ text, category, flag }) => [text, category, flag]);
+  }
+  const sortedAs = (...categories: readonly string[]) =>
+    JSON.stringify({ items: categories.map((category, id) => ({ id: String(id), category })) });
+
   it("[A4] judges an imported entry against the owner's private memories with the model and never compares words", async () => {
     const context = await setup("请记住，我对乳制品不耐受。");
     await context.remember("主人对乳制品不耐受", { quote: "我对乳制品不耐受" });
-    await context.protect("payload-d1", "喝不了牛奶");
-    await context.protect("payload-d2", "对乳制品不耐受，每次喝都难受");
-    await context.protect("payload-d3", "我的密码是 Tr0ub4dor&3xyz");
-    await context.protect("payload-d4", "我得了抑郁症", "sensitive");
-    const duplicates = async (contentRefs: readonly string[]) => {
-      const snapshot = await context.control.query({
-        ...envelope,
-        kind: "query",
-        type: "memory.import.duplicates.read",
-        payload: { contentRefs },
-      } as never);
-      if (snapshot.type !== "memory.import.duplicates.snapshot") throw new Error("snapshot");
-      return snapshot.payload.items.map(({ contentRef, verdict, memoryId }) => [
-        contentRef,
-        verdict,
-        memoryId === null ? null : memoryId.length > 0,
-      ]);
-    };
+    context.classifyOutputs.push(sortedAs("health", "health", "health"));
     context.duplicateAnswers.push(
       { matchKey: "m0", confidence: 920 },
       { matchKey: null, confidence: 0 },
       { matchKey: null, confidence: 0 },
     );
-    expect(await duplicates(["payload-d1", "payload-d2", "payload-d3", "payload-d4"])).toEqual([
-      ["payload-d1", "same", true],
-      ["payload-d2", "different", null],
-      ["payload-d3", "skipped", null],
-      ["payload-d4", "different", null],
+    expect(
+      await previewOf(context, [
+        "喝不了牛奶",
+        "对乳制品不耐受，每次喝都难受",
+        "我的密码是 Tr0ub4dor&3xyz",
+        "我得了抑郁症",
+      ]),
+    ).toEqual([
+      ["喝不了牛奶", "health", "duplicate"],
+      ["对乳制品不耐受，每次喝都难受", "health", null],
+      ["我的密码是 Tr0ub4dor&3xyz", "other", "secret"],
+      ["我得了抑郁症", "health", null],
     ]);
     expect(context.duplicateRequests).toHaveLength(1);
     const request = context.duplicateRequests[0];
@@ -3589,22 +3592,6 @@ describe("memory page, reminders and rules", () => {
       "我得了抑郁症",
     ]);
     expect(JSON.stringify(context.duplicateRequests)).not.toContain("Tr0ub4dor");
-    await context.protect("payload-d5", "我最近总睡不好");
-    context.classifyOutputs.push(
-      JSON.stringify({
-        items: [{ id: "0", category: "health", classification: "sensitive", topic: "health" }],
-      }),
-    );
-    await context.control.query({
-      ...envelope,
-      kind: "query",
-      type: "memory.classify.read",
-      payload: { contentRefs: ["payload-d5"] },
-    } as never);
-    const before = context.duplicateRequests.length;
-    context.duplicateAnswers.push({ matchKey: null, confidence: 0 });
-    expect(await duplicates(["payload-d5"])).toEqual([["payload-d5", "different", null]]);
-    expect(context.duplicateRequests).toHaveLength(before + 1);
   });
 
   it("[A4] never calls an entry different when older memories were left out of the comparison", async () => {
@@ -3622,106 +3609,47 @@ describe("memory page, reminders and rules", () => {
       "import-two",
     );
     context.duplicateSettings.maximumExistingMemories = 1;
-    await context.protect("payload-t2", "喜欢吃辣");
+    context.classifyOutputs.push(sortedAs("preference"));
     context.duplicateAnswers.push({ matchKey: null, confidence: 0 });
-    const snapshot = await context.control.query({
-      ...envelope,
-      kind: "query",
-      type: "memory.import.duplicates.read",
-      payload: { contentRefs: ["payload-t2"] },
-    } as never);
-    if (snapshot.type !== "memory.import.duplicates.snapshot") throw new Error("snapshot");
-    expect(snapshot.payload.items.map(({ verdict }) => verdict)).toEqual(["skipped"]);
+    expect(await previewOf(context, ["喜欢吃辣"])).toEqual([
+      ["喜欢吃辣", "preference", "unchecked"],
+    ]);
     expect(context.duplicateRequests[0]?.existing).toHaveLength(1);
   });
 
-  it("[A4][I-129] answers without asking the model when a password was the only thing said, and never counts it against the limit", async () => {
+  it("[A4][I-129] answers without asking the model when there is nothing to compare with", async () => {
     const context = await setup("我月薪三万。");
-    await context.protect("payload-s2", "喜欢蓝色");
-    const snapshot = await context.control.query({
-      ...envelope,
-      kind: "query",
-      type: "memory.import.duplicates.read",
-      payload: { contentRefs: ["payload-s2"] },
-    } as never);
-    if (snapshot.type !== "memory.import.duplicates.snapshot") throw new Error("snapshot");
-    expect(snapshot.payload.items.map(({ verdict }) => verdict)).toEqual(["different"]);
+    context.classifyOutputs.push(sortedAs("preference"));
+    expect(await previewOf(context, ["喜欢蓝色"])).toEqual([["喜欢蓝色", "preference", null]]);
     expect(context.duplicateRequests).toHaveLength(0);
-    await context.protect("payload-s3", "每周跑三次步");
-    await command(
-      context.control,
-      "memory.import.commit",
-      {
-        batchId: "memory-import-a-private",
-        source: "assistant",
-        items: [{ contentRef: "payload-s3", category: "other", subCategory: null }],
-      },
-      "import-a-private",
-    );
-    context.duplicateSettings.maximumExistingMemories = 1;
-    context.duplicateAnswers.push({ matchKey: null, confidence: 0 });
-    const limited = await context.control.query({
-      ...envelope,
-      kind: "query",
-      type: "memory.import.duplicates.read",
-      payload: { contentRefs: ["payload-s2"] },
-    } as never);
-    if (limited.type !== "memory.import.duplicates.snapshot") throw new Error("snapshot");
-    expect(limited.payload.items.map(({ verdict }) => verdict)).toEqual(["different"]);
-    expect(context.duplicateRequests[0]?.existing).toHaveLength(1);
   });
 
-  it("[T5][I-129] sorts hand-added memories with the model, keeps passwords away from it and treats a broken answer as unsorted", async () => {
+  it("[T5][I-129] sorts imported memories with the model, keeps passwords away from it and treats a broken answer as unsorted", async () => {
     const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    await context.protect("payload-c1", "我不吃药，身体一直很好");
-    await context.protect("payload-c2", "每天早上吃一片降压药");
-    await context.protect("payload-c3", "我的身份证号是 110101199003071234");
-    await context.protect("payload-c4", "回答不要用表情符号");
-    await context.protect("payload-c6", "我的密码是 Tr0ub4dor&3xyz");
-    const classify = async (contentRefs: readonly string[]) => {
-      const snapshot = await context.control.query({
-        ...envelope,
-        kind: "query",
-        type: "memory.classify.read",
-        payload: { contentRefs },
-      } as never);
-      if (snapshot.type !== "memory.classify.snapshot") throw new Error("snapshot");
-      return snapshot.payload.items;
-    };
-    const sorted = (contentRef: string, category: string, failed = false) => ({
-      contentRef,
-      category,
-      failed,
-    });
-    context.classifyOutputs.push(
-      JSON.stringify({
-        items: [
-          { id: "0", category: "preference" },
-          { id: "1", category: "health", classification: "sensitive", topic: "health" },
-          { id: "2", category: "identity" },
-          { id: "3", category: "made-up" },
-        ],
-      }),
-    );
+    context.classifyOutputs.push(sortedAs("preference", "health", "identity", "made-up"));
     expect(
-      await classify(["payload-c1", "payload-c2", "payload-c3", "payload-c4", "payload-c6"]),
+      await previewOf(context, [
+        "我不吃药，身体一直很好",
+        "每天早上吃一片降压药",
+        "我的身份证号是 110101199003071234",
+        "回答不要用表情符号",
+        "我的密码是 Tr0ub4dor&3xyz",
+      ]),
     ).toEqual([
-      sorted("payload-c1", "preference"),
-      sorted("payload-c2", "health"),
-      sorted("payload-c3", "identity"),
-      sorted("payload-c4", "other"),
-      sorted("payload-c6", "other"),
+      ["我不吃药，身体一直很好", "preference", null],
+      ["每天早上吃一片降压药", "health", null],
+      ["我的身份证号是 110101199003071234", "identity", null],
+      ["回答不要用表情符号", "other", null],
+      ["我的密码是 Tr0ub4dor&3xyz", "other", "secret"],
     ]);
     expect(context.classifyPrompts).toHaveLength(1);
     expect(context.classifyPrompts[0]).toContain("我不吃药，身体一直很好");
     expect(context.classifyPrompts[0]).toContain("110101199003071234");
     expect(context.classifyPrompts[0]).not.toContain("Tr0ub4dor");
-    await context.protect("payload-c5", "我最近心情很低落", "sensitive");
-    context.classifyOutputs.push(JSON.stringify({ items: [{ id: "0", category: "health" }] }));
-    expect(await classify(["payload-c5"])).toEqual([sorted("payload-c5", "health")]);
-    expect(context.classifyPrompts).toHaveLength(2);
     context.classifyOutputs.push("not json", '{"items":"nope"}');
-    expect(await classify(["payload-c1"])).toEqual([sorted("payload-c1", "other", true)]);
+    expect(await previewOf(context, ["我喜欢爬山"])).toEqual([
+      ["我喜欢爬山", "other", "unclassified"],
+    ]);
     expect(context.classifyFailures).toHaveLength(1);
   });
 

@@ -41,7 +41,6 @@ import {
 import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import {
-  attentionStatePortConformance,
   auditLedgerPortConformance,
   authorizationStorePortConformance,
   capabilityRegistryStorePortConformance,
@@ -132,7 +131,6 @@ async function seedRepository(
     "payload-trigger-conformance",
     "payload-schedule-01",
     "payload-schedule-02",
-    "payload-attention-state-01",
   ]) {
     insertPayload.run(ref, OWNER_ID, AGENT_ID, `sha256:${ref}`, T0);
   }
@@ -401,14 +399,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
     create: async () => {
       const resource = await openRepository();
       return tracked(resource, resource.repository.scheduler());
-    },
-    dispose,
-  });
-
-  attentionStatePortConformance({
-    create: async () => {
-      const resource = await openRepository();
-      return tracked(resource, resource.repository.attentionState());
     },
     dispose,
   });
@@ -1302,50 +1292,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       await rm(resource.stateRoot, { recursive: true });
     });
 
-    it("reopens interrupted delivery work and reports other safe startup work", async () => {
+    it("reports waiting approvals, unfinished runs and retryable jobs after a restart", async () => {
       const resource = await openRepository(T0);
-      const attention = resource.repository.attentionState();
-      const record = {
-        candidateId: "attention-recovery-01",
-        candidateFingerprint: "fingerprint-recovery-01",
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        runId: RUN_ID,
-        duplicateKey: "recovery-01",
-        decision: {
-          candidateId: "attention-recovery-01",
-          level: "NOTIFY" as const,
-          reasonCode: "recovery_test",
-          interruptAuthorizationRef: null,
-        },
-        deliveryRequestId: "delivery-recovery-01",
-        decidedAt: T0,
-      };
-      const delivery = {
-        id: "delivery-recovery-01",
-        candidateId: record.candidateId,
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        runId: RUN_ID,
-        resultRef: "payload-attention-state-01",
-        dataClassification: "private" as const,
-        level: "NOTIFY" as const,
-        status: "pending" as const,
-        assignedClientId: null,
-        attempts: 0,
-        acknowledgementRef: null,
-        lastErrorCode: null,
-        createdAt: T0,
-        updatedAt: T0,
-      };
-      await attention.commitDecision({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        expectedRevision: 0,
-        record,
-        delivery,
-      });
-      await attention.claimDelivery(delivery.id, "client-before-restart", T1);
       await resource.repository.authorizationStore().createApproval({
         id: "approval-recovery-01",
         revision: 1,
@@ -1425,14 +1373,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       const recovery = await reopened.startupRecovery(RECOVERY_SCOPE);
       expect(recovery.unfinishedRunKeys).toContain(RUN_ID);
       expect(recovery.pendingApprovalRequestIds).toEqual(["approval-recovery-01"]);
-      expect(recovery.recoveredDeliveryRequestIds).toEqual([delivery.id]);
-      expect(recovery.pendingDeliveryRequestIds).toEqual([delivery.id]);
       expect(recovery.retryableJobOccurrenceIds).toEqual(["occurrence-recovery-01"]);
-      expect(await reopened.attentionState().readDelivery(delivery.id)).toMatchObject({
-        status: "pending",
-        assignedClientId: null,
-        lastErrorCode: "PROCESS_RESTARTED",
-      });
       await reopened.close();
       await rm(resource.stateRoot, { recursive: true });
     });

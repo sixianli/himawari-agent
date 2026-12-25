@@ -184,20 +184,12 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
       insertPayload.run(ref, OWNER_ID, AGENT_ID, `sha256:${ref}`, T0);
     database
       .prepare(
-        `INSERT INTO thread_checkpoint_jobs (
-          id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-          policy_version, status, attempt_count, requested_at
-        ) VALUES ('checkpoint-ledger', ?, ?, ?, ?, 1, 1, 'memory-policy-v1', 'completed', 1, ?)`,
-      )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID, T0);
-    database
-      .prepare(
         `INSERT INTO memory_generations (
-          id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+          id, owner_id, agent_id, status,
           model_descriptor_ref, policy_version, output_ref
-        ) VALUES (?, 'checkpoint-ledger', ?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
+        ) VALUES (?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
       )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
+      .run(GENERATION_ID, OWNER_ID, AGENT_ID);
     database.close();
     const repository = await SqliteProductStateRepository.open({
       stateRoot,
@@ -362,22 +354,13 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
     }
   });
 
-  it("[P0-6] lists unrated rows and rows rated today, leaves out older ones, and rates a batch all-or-nothing", async () => {
+  it("[P0-6] rates a batch all-or-nothing", async () => {
     const { repository } = await fixture();
     try {
       const ledger = repository.decisionLedger();
-      const day = "2026-10-31T00:00:00.000Z";
       await ledger.append(ledgerWrite("open-1"));
       await ledger.append(ledgerWrite("open-2"));
-      await ledger.append(ledgerWrite("old-rated"));
       await ledger.append(ledgerWrite("rated-today"));
-      await ledger.append(ledgerWrite("too-old", { decidedAt: "2026-10-01T00:00:00.000Z" }));
-      await ledger.rate({
-        ...scope,
-        decisionId: "old-rated",
-        rating: "useful",
-        now: "2026-10-30T10:00:00.000Z",
-      });
       expect(
         await ledger.rateMany({
           ...scope,
@@ -388,14 +371,8 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
           now: "2026-10-31T01:00:00.000Z",
         }),
       ).toBe(2);
-      const pool = await ledger.listReviewPool({
-        ...scope,
-        since: "2026-10-24T00:00:00.000Z",
-        ratedSince: day,
-        limit: 100,
-      });
-      expect(pool.map(({ id }) => id).sort()).toEqual(["open-1", "open-2", "rated-today"]);
-      expect(pool.find(({ id }) => id === "open-1")).toMatchObject({
+      const rated = await ledger.list({ ...scope, since: SINCE, limit: 100 });
+      expect(rated.find(({ id }) => id === "open-1")).toMatchObject({
         ownerRating: "unneeded",
         ratedAt: "2026-10-31T01:00:00.000Z",
       });

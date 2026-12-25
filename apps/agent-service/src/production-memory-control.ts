@@ -16,7 +16,6 @@ import {
   type MemoryBookStorePort,
   type MemoryCategory,
   type MemoryChangeBatchStorePort,
-  type MemoryExtractionAuditRecord,
   type MemoryHistoryEvent,
   type MemoryProjectionJobStatePort,
   type MemoryReminderStorePort,
@@ -32,7 +31,6 @@ import {
   type ProductMemoryRecord,
   type ProductMemoryStatePort,
   type RuleReviewOwnerStorePort,
-  reviewMemoryVisible,
   type UnitOfWorkPort,
 } from "@himawari-agent/application";
 import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
@@ -81,23 +79,16 @@ type MemoryId = Parameters<ProductMemoryStatePort["read"]>[0];
 type GenerationId = Parameters<DurableMemoryService["delete"]>[1];
 type OverviewSnapshot = Extract<GatewayV2Snapshot, { type: "memory.overview.snapshot" }>;
 type BasisSnapshot = Extract<GatewayV2Snapshot, { type: "memory.basis.snapshot" }>;
-type ClassifySnapshot = Extract<GatewayV2Snapshot, { type: "memory.classify.snapshot" }>;
 type ImportDuplicateResultView = Awaited<
   ReturnType<ProductionImportDuplicateChecker["check"]>
 >[number];
 type ImportPreviewSnapshot = Extract<GatewayV2Snapshot, { type: "memory.import.preview.snapshot" }>;
-type ImportDuplicatesSnapshot = Extract<
-  GatewayV2Snapshot,
-  { type: "memory.import.duplicates.snapshot" }
->;
 const BASIS_NODES_SHOWN = 200;
 type Command<T extends GatewayV2Command["type"]> = Extract<GatewayV2Command, { type: T }>;
 
 export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "memory.overview.read",
   "memory.basis.read",
-  "memory.classify.read",
-  "memory.import.duplicates.read",
   "memory.import.preview.read",
   "decision.chain.read",
   "memory.mutate",
@@ -312,7 +303,6 @@ export class ProductionMemoryControl {
     readonly mcpSync?: McpMemorySyncStorePort;
     readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
     readonly importDuplicates?: Pick<ProductionImportDuplicateChecker, "check" | "existingLimit">;
-    readonly onAudit: (record: MemoryExtractionAuditRecord) => void;
   };
 
   constructor(options: ProductionMemoryControl["options"]) {
@@ -977,7 +967,7 @@ export class ProductionMemoryControl {
       record.status !== "deletion_pending" &&
       record.status !== "deleted_verified" &&
       record.status !== "trashed" &&
-      reviewMemoryVisible(record.dataClassification)
+      isModelVisible(record.dataClassification)
     );
   }
 
@@ -1298,7 +1288,7 @@ export class ProductionMemoryControl {
               texts.set(record.id, { text: null, hidden: false });
               continue;
             }
-            if (!reviewMemoryVisible(record.dataClassification)) {
+            if (!isModelVisible(record.dataClassification)) {
               texts.set(record.id, { text: null, hidden: true });
               continue;
             }
@@ -1309,7 +1299,7 @@ export class ProductionMemoryControl {
           }
           return texts;
         },
-        visible: reviewMemoryVisible,
+        visible: isModelVisible,
       },
       query,
     );
@@ -1317,8 +1307,6 @@ export class ProductionMemoryControl {
 
   async query(query: GatewayV2Query): Promise<GatewayV2Snapshot> {
     if (query.type === "memory.basis.read") return this.#basisChain(query);
-    if (query.type === "memory.classify.read") return this.#classify(query);
-    if (query.type === "memory.import.duplicates.read") return this.#importDuplicates(query);
     if (query.type === "memory.import.preview.read") return this.#importPreview(query);
     if (query.type === "decision.chain.read") return this.#decisionChain(query);
     if (query.type === "memory.rules.read") return this.#rules(query);
@@ -1442,27 +1430,6 @@ export class ProductionMemoryControl {
     } as GatewayV2Snapshot;
   }
 
-  async #classify(
-    query: Extract<GatewayV2Query, { type: "memory.classify.read" }>,
-  ): Promise<ClassifySnapshot> {
-    const results = await this.#classifyRefs(query.payload.contentRefs);
-    return {
-      ...query,
-      kind: "snapshot",
-      type: "memory.classify.snapshot",
-      payload: {
-        items: query.payload.contentRefs.map((contentRef, index) => {
-          const result = results[index] ?? UNCLASSIFIED;
-          return {
-            contentRef,
-            category: result.category,
-            failed: result.failed,
-          };
-        }),
-      },
-    } as ClassifySnapshot;
-  }
-
   async #classifyRefs(contentRefs: readonly string[]): Promise<readonly MemoryClassification[]> {
     const results: MemoryClassification[] = [];
     const pending: { index: number; text: string }[] = [];
@@ -1575,26 +1542,6 @@ export class ProductionMemoryControl {
         }),
       },
     } as ImportPreviewSnapshot;
-  }
-
-  async #importDuplicates(
-    query: Extract<GatewayV2Query, { type: "memory.import.duplicates.read" }>,
-  ): Promise<ImportDuplicatesSnapshot> {
-    const checker = this.options.importDuplicates;
-    const refs = query.payload.contentRefs;
-    const results = checker ? await this.#checkImportDuplicates(checker, refs) : null;
-    return {
-      ...query,
-      kind: "snapshot",
-      type: "memory.import.duplicates.snapshot",
-      payload: {
-        items: refs.map((contentRef, index) => ({
-          contentRef,
-          verdict: results?.[index]?.verdict ?? "skipped",
-          memoryId: results?.[index]?.memoryId ?? null,
-        })),
-      },
-    } as ImportDuplicatesSnapshot;
   }
 
   async #checkImportDuplicates(

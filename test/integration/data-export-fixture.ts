@@ -361,10 +361,6 @@ export async function seedEverything(side: Side): Promise<void> {
     );
     index += 1;
   }
-  db.prepare(
-    `INSERT INTO decision_signals (id, owner_id, agent_id, decision_id, signal, occurred_at, delay_ms, detail, source_ref, recorded_at)
-    VALUES ('sig-1', ?, ?, 'd-proactive', 'opened', '2026-11-01T00:05:00.000Z', 300000, '{"via":"push"}', 'open-1', '2026-11-01T00:05:01.000Z')`,
-  ).run(side.ownerId, side.agentId);
   const input = await putPayload(side, "payload-d-input", `{"mail":"${SECRET_MAIL_BODY}"}`);
   const output = await putPayload(side, "payload-d-output", "判断：重要");
   db.prepare(
@@ -384,64 +380,6 @@ export async function seedEverything(side: Side): Promise<void> {
     `INSERT INTO proactive_processed_messages (owner_id, agent_id, source, message_id, thread_id, decision_id, outcome, header_ref, processed_at)
     VALUES (?, ?, 'gmail', 'gmsg-1', 'gthread-1', 'd-proactive', 'act', ?, ?)`,
   ).run(side.ownerId, side.agentId, header, T0);
-  const prereview = db.prepare(
-    `INSERT INTO decision_prereviews (id, owner_id, agent_id, decision_id, mail_source, message_id, calibration_group, category, status, rating, confidence_permille, history_conflict, failure_code, model_ref, prompt_id, text_digest, data_classification, cost_micros, duration_ms, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'model-a', 'review.prereview@0123456789ab', ?, 'private', ?, 40, ?)`,
-  );
-  prereview.run(
-    "pre-1",
-    side.ownerId,
-    side.agentId,
-    "d-candidate",
-    null,
-    null,
-    "memory_kept",
-    "preference",
-    "done",
-    "useful",
-    920,
-    0,
-    null,
-    "a".repeat(64),
-    310,
-    T0,
-  );
-  prereview.run(
-    "pre-2",
-    side.ownerId,
-    side.agentId,
-    null,
-    "gmail",
-    "gmsg-1",
-    "proactive_silent",
-    null,
-    "done",
-    "missed",
-    640,
-    1,
-    null,
-    "b".repeat(64),
-    320,
-    T0,
-  );
-  prereview.run(
-    "pre-3",
-    side.ownerId,
-    side.agentId,
-    "d-consolidation",
-    null,
-    null,
-    "consolidation",
-    null,
-    "failed",
-    null,
-    null,
-    null,
-    "MODEL_OUTPUT_INVALID",
-    "c".repeat(64),
-    330,
-    T0,
-  );
   await seedRules(side);
 }
 

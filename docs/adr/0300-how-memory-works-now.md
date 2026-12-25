@@ -89,9 +89,9 @@ verified_at: "5aeedf0d60be2af5ee74305b06342d53f5cb3ffa"
 
 ### 怎样记下记忆
 
-- 主模型在聊天里用 `memory_create`、`memory_update`、`memory_delete` 自己存、改、作废记忆；存和改要附主人原话引文（程序核对最近几条主人消息里确有这句）或依据的记忆编号。原来每轮对话后的后台抽取和它的待补队列已经不用（[ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md) 第 1 条）。
-- 分数不够自动存入门槛、但有原话的新记忆，存成待确认记忆；转正必须有主人自己的原话。
-- 手动添加和导入的记忆，类别由服务端的模型判断（`memory.classify.read`），不再判断是否敏感：含密码、密钥、验证码的存成 restricted，其他一律存成 private；导入时“是不是已经记着了”也由服务端的模型判断（`memory.import.duplicates.read`，用 Jev），不用词表。
+- 主模型在聊天里用 `memory_create`、`memory_update`、`memory_delete` 自己存、改、作废记忆；存和改要附主人原话引文（程序核对最近几条主人消息里确有这句）或依据的记忆编号。每轮对话后的后台抽取、它的待补队列和确认裁判在 2026-12-06 停用（[ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md) 第 1 条），2026-12-22 删掉代码；没有别的程序替主模型存记忆。
+- 主人只是同意了 Himawari 的说法（来源 `owner_agreed`）、或内容来自外来材料的新记忆，存成待确认记忆，主人确认后转正。
+- 从文件导入的记忆，类别由服务端的模型在出导入预览时判断（`memory.import.preview.read`），不再判断是否敏感：含密码、密钥、验证码的存成 restricted，其他一律存成 private；同一次预览里“是不是已经记着了”也由服务端的模型判断（用 Jev），不用词表。
 - 粘贴导入（网关命令 `memory.import.paste`）：主人把别家 AI 列出的记忆整段贴回来，模型拆成一句一条并判类别，整次导入是一批，可以整批撤回，没有预览页。含密码、密钥的行在发给模型之前就丢掉，不存；重复的跳过；任何一段拆不出来就整次失败，什么都不留。和已有记忆冲突的不覆盖，见[改了记忆，推出来的东西跟着改](#downstream)。
 
 <a id="consolidation"></a>
@@ -114,7 +114,7 @@ verified_at: "5aeedf0d60be2af5ee74305b06342d53f5cb3ffa"
 ### 主人在记忆页能做什么
 
 - 每条记忆可以打开“每次对话都带上”（`memory_profile_pins`）；主人的选择优先于自动挑选。健康、财务、事件、其他四类不能置顶。档案总长 2000 字，连日期一起算。
-- 每周记忆体检放进每天打分，和打分共用名额：两条说法不一样、很久没用过、把握不大、来源已不可查四类，确认、删除、合并都能撤销（`memory_checkup_items`）。
+- 每周记忆体检：两条说法不一样、很久没用过、把握不大、来源已不可查四类，确认、删除、合并都能撤销（`memory_checkup_items`）。网页删掉后还没有 App 页面，名单要有人打开才生成，所以现在不跑。
 
 <a id="model-view"></a>
 

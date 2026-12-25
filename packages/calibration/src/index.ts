@@ -1,7 +1,5 @@
 export const DEFAULT_MINIMUM_SAMPLES = 5;
 export const WILSON_Z = 1.96;
-export const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
-export const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const CALIBRATION_RATINGS = ["useful", "unneeded", "missed"] as const;
 export type CalibrationRating = (typeof CALIBRATION_RATINGS)[number];
@@ -20,14 +18,6 @@ export const CALIBRATION_GROUPS = [
   "memory_capture_failed",
 ] as const;
 export type CalibrationGroup = (typeof CALIBRATION_GROUPS)[number];
-
-export const MAIN_CALIBRATION_GROUPS: readonly CalibrationGroup[] = Object.freeze([
-  "proactive_pushed",
-  "proactive_silent",
-  "memory_skipped",
-  "memory_kept",
-  "consolidation",
-]);
 
 export const APPLICABLE_RATINGS: Readonly<Record<CalibrationGroup, readonly CalibrationRating[]>> =
   {
@@ -51,15 +41,6 @@ export interface Proportion {
   readonly value: number | null;
   readonly low: number | null;
   readonly high: number | null;
-}
-
-export interface CalibrationWindow {
-  readonly start: string;
-  readonly end: string;
-  readonly days: number;
-  readonly label: string;
-  readonly startDate: string;
-  readonly endDate: string;
 }
 
 export interface CalibrationDecisionRow {
@@ -108,49 +89,6 @@ export function proportion(
     value: enough ? successes / samples : null,
     low: enough && interval ? interval.low : null,
     high: enough && interval ? interval.high : null,
-  };
-}
-
-export function jstDate(ms: number): string {
-  return new Date(ms + JST_OFFSET_MS).toISOString().slice(0, 10);
-}
-
-export function jstDayStart(day: string): number {
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(day))
-    throw new RangeError("CALIBRATION_WINDOW_END：日期要写成 YYYY-MM-DD（日本时间）");
-  const parsed = Date.parse(`${day}T00:00:00.000Z`);
-  if (!Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== day)
-    throw new RangeError("CALIBRATION_WINDOW_END：日期无效");
-  return parsed - JST_OFFSET_MS;
-}
-
-export function addDays(day: string, days: number): string {
-  return jstDate(jstDayStart(day) + days * DAY_MS);
-}
-
-export function resolveWindow({
-  end,
-  days = 7,
-  now = new Date(),
-}: {
-  readonly end?: string | null;
-  readonly days?: number;
-  readonly now?: Date;
-} = {}): CalibrationWindow {
-  if (!Number.isInteger(days) || days < 1 || days > 366)
-    throw new RangeError("CALIBRATION_WINDOW_DAYS：天数必须是 1 到 366 的整数");
-  const endMs =
-    end === undefined || end === null
-      ? Math.floor((now.getTime() + JST_OFFSET_MS) / DAY_MS) * DAY_MS - JST_OFFSET_MS
-      : jstDayStart(end);
-  const startMs = endMs - days * DAY_MS;
-  return {
-    start: new Date(startMs).toISOString(),
-    end: new Date(endMs).toISOString(),
-    days,
-    label: `${jstDate(startMs)} 至 ${jstDate(endMs - 1)}（日本时间）`,
-    startDate: jstDate(startMs),
-    endDate: jstDate(endMs),
   };
 }
 
@@ -217,8 +155,6 @@ export interface CalibrationDatabase {
 const ISO_PATTERN = "????-??-??T??:??:??.???Z";
 
 export const EXTERNAL_PROPOSAL_REASON_PATTERN = "mcp!_proposal!_%";
-
-export const CALIBRATION_MAIL_SOURCE = "gmail";
 
 export const CALIBRATION_SQL = Object.freeze({
   badDecisionTimes: `SELECT count(*) AS n FROM decision_ledger WHERE checked_at NOT GLOB '${ISO_PATTERN}'`,

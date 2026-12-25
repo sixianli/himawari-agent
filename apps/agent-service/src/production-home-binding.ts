@@ -45,7 +45,7 @@ export function decodeHomeBinding(binding: string): HomeCommand | null {
 
 export const insightCommand = (insightId: string, action: "done" | "mute"): HomeCommand => ({
   type: "proactive.insight.respond",
-  payload: { insightId, action, rating: null },
+  payload: { insightId, action },
 });
 
 export const reminderCommand = (

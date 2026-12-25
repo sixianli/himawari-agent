@@ -38,7 +38,7 @@ Andy 在 2026-11-12 定的 agent 开发基本原则是：理解用户的意思�
 
 ## 前提
 
-1. 自 v2.2 起 Andy 定的规则是硬性设定：`AGENTS.md` 写明“规则写进程序、必定执行、每条有回归测试”；确认的现有代码在 [apps/agent-service/src/production-memory-capture.ts](https://github.com/sixianli/himawari-agent/blob/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/apps/agent-service/src/production-memory-capture.ts) 的 `evidenceRejected`，原先用 [GENERIC_TERMS](https://github.com/sixianli/himawari-agent/blob/5e06602c1a8d4e5aef04e07585734e25e657c2ed/apps/agent-service/src/production-memory-capture.ts) 去掉虚词后比较两句话有没有共同的两字词。
+1. 自 v2.2 起 Andy 定的规则是硬性设定：`AGENTS.md` 写明“规则写进程序、必定执行、每条有回归测试”；确认的现有代码在 [apps/agent-service/src/production-memory-capture.ts](https://github.com/sixianli/himawari-agent/blob/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/apps/agent-service/src/production-memory-capture.ts) 的 [evidenceRejected](https://github.com/sixianli/himawari-agent/blob/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/apps/agent-service/src/production-memory-capture.ts)，原先用 [GENERIC_TERMS](https://github.com/sixianli/himawari-agent/blob/5e06602c1a8d4e5aef04e07585734e25e657c2ed/apps/agent-service/src/production-memory-capture.ts) 去掉虚词后比较两句话有没有共同的两字词。
 2. 待确认记忆转正“有原话还要和那条记忆相关”的规则出自 [ADR 0179](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0179-keep-low-confidence-memory-candidates-as-tentative.md) 第 59 行：“原话与那条待确认记忆自己的文字……去掉「主人」「喜欢」「的」这类到处都有的词后，至少共享一个连续两个字（中文）或一个单词，否则同样丢弃、不转正”，并写明“字面判断对不上同义词（「牛奶」对「乳制品」），误拦的代价只是少转正一次”。Andy 当时要防的是“拿无关的话当证据”，裁判模型照样防得住，还认得出同义词。
 3. 逐字核对 `quoteFromOwnerMessage` 只看引用是否出自主人原话，不看是否在说同一件事：同文件，原话必须在归一化后逐字出现在主人消息里。
 4. 评测题防泄露原先用 n-gram、数字重叠，再加 [chineseNumber](https://github.com/sixianli/himawari-agent/blob/8e59634caed111c35bb107d4317f608adf441687/packages/memory-engine/src/time-scope.ts)、[PART_OF_DAY](https://github.com/sixianli/himawari-agent/blob/b84eba60ff3d79256cea88d30fe7c6cee449aa45/packages/application/src/services/real-memory-eval.ts)、[dateTokens](https://github.com/sixianli/himawari-agent/blob/b84eba60ff3d79256cea88d30fe7c6cee449aa45/packages/application/src/services/real-memory-eval.ts) 这套日期时刻词典：`packages/application/src/services/real-memory-eval.ts`；[ADR 0239](0239-real-memory-eval-sets.md) 决定 2 写明了这套规则。
@@ -55,7 +55,7 @@ Andy 在 2026-11-12 定的 agent 开发基本原则是：理解用户的意思�
 2. **评测防泄露改由裁判判断语义（T4）。**保留 n-gram 与数字重叠两道确定性检查，删掉按词表换算数字、时段和日期的换算函数和词表。出题后、入库前，对每道题（含拒答题）再发一次裁判调用（提示词 `eval.real-memory.leak-judge`）：输入只有题干和该记忆、原话，输出 `leaks` 是或否。失败、格式错、答非所问都当成泄露，沿用 `rejected: "leak"`，不加新枚举值；预算用尽照旧中止，不当成泄露。只在评测开着时运行。这改掉了 [ADR 0239](0239-real-memory-eval-sets.md) 决定 2 里由程序判断日期时刻是否等价的做法。
 3. **模型选择不写死。**这些调用沿用各自调用方已有的模型配置，不在代码里写死模型名；提示词写进目录并登记在 `prompt-manifest.json`。
 
-当初还有一条“待确认规矩的确认裁判（T2）”：回看对话时另发一次裁判调用，判断引用支不支持那条待确认的规矩。它替掉了按共享两字词猜的旧做法。后来主模型自己读写记忆（[ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md)），后台抽取停用，这个裁判在生产上不再被调用；剩下的代码随 ADR 0286 决定 1 一起删。
+当初还有一条“待确认规矩的确认裁判（T2）”：回看对话时另发一次裁判调用，判断引用支不支持那条待确认的规矩。它替掉了按共享两字词猜的旧做法。后来主模型自己读写记忆（[ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md)），后台抽取停用，这个裁判在生产上不再被调用；它的提示词和代码 2026-12-22 删除。
 
 [返回阅读导航](#contents)
 
@@ -65,7 +65,7 @@ Andy 在 2026-11-12 定的 agent 开发基本原则是：理解用户的意思�
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[T5][I-129] sorts hand-added memories with the model, keeps passwords away from it and treats a broken answer as unsorted」；`apps/agent-service/test/production-memory-classification.unit.test.ts`「never puts model output into the failure code it logs」；`npm run check:prompt-catalog` | |
+| 1 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[T5][I-129] sorts imported memories with the model, keeps passwords away from it and treats a broken answer as unsorted」；`apps/agent-service/test/production-memory-classification.unit.test.ts`「never puts model output into the failure code it logs」；`npm run check:prompt-catalog` | |
 | 2 | 已做 | `packages/application/test/real-memory-eval-service.unit.test.ts`「asks the leak judge about every question before it enters the bank, and keeps one it clears」；`packages/application/test/real-memory-eval-service.unit.test.ts`「REVERSE: a time written in words the n-gram check cannot see is rejected when the leak judge says it leaks」；不再出现「chineseNumber、PART_OF_DAY、dateTokens」 | |
 | 3 | 已做 | `npm run check:prompt-catalog`；`npm run check:expensive-models`；`apps/agent-service/test/prompt-catalog.unit.test.ts`「registers every catalog entry in the manifest with its current digest and a reason」 | |
 

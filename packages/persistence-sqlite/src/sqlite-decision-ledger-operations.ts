@@ -319,8 +319,6 @@ export class SqliteDecisionLedgerOperations {
         return this.readOne(payload as Input<"read">);
       case "decisionLedger.rate":
         return this.rate(payload as Input<"rate">);
-      case "decisionLedger.listReviewPool":
-        return this.listReviewPool(payload as Input<"listReviewPool">);
       case "decisionLedger.rateMany":
         return this.rateMany(payload as Input<"rateMany">);
       case "decisionLedger.lastRuleUses":
@@ -670,26 +668,6 @@ export class SqliteDecisionLedgerOperations {
           input.decisionId,
         ).changes > 0
     );
-  }
-
-  private listReviewPool(input: Input<"listReviewPool">): readonly DecisionLedgerEntry[] {
-    if (!validTime(input.since) || !validTime(input.ratedSince))
-      this.fail("PORT_INVALID_OPERATION", "Ledger time is invalid");
-    if (!Number.isSafeInteger(input.limit) || input.limit < 0 || input.limit > 500)
-      this.fail("PORT_INVALID_OPERATION", "Ledger limit is invalid");
-    return this.database
-      .prepare(
-        `SELECT ${entryColumns} FROM decision_ledger
-         WHERE owner_id = ? AND agent_id = ? AND checked_at >= ?
-           AND (owner_rating IS NULL OR rated_at >= ?)
-           AND kind <> 'web_push'
-           AND (kind <> 'proactive' OR verdict IN ('pushed', 'deferred', 'silent'))
-           AND kind <> 'memory_review'
-           AND NOT (kind = 'rule_review' AND substr(outcome, 1, 6) = 'owner_')
-         ORDER BY checked_at DESC, id DESC LIMIT ?`,
-      )
-      .all(input.ownerId, input.agentId, input.since, input.ratedSince, input.limit)
-      .map((row) => entryFromRow(row as Record<string, unknown>));
   }
 
   private rateMany(input: Input<"rateMany">): number {
