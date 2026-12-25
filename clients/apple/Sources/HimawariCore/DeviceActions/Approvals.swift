@@ -68,6 +68,21 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public var handOver: HandOver? = nil
         public var card: Card? = nil
         public var macChrome: MacChrome? = nil
+        public var purchase: Purchase? = nil
+    }
+
+    public struct Purchase: Codable, Sendable, Equatable {
+        public let site: String
+        public let page: String
+        public let shop: String
+        public let items: [Item]
+        public let total: String
+        public let paidWith: String
+
+        public struct Item: Codable, Sendable, Equatable {
+            public let what: String
+            public let quote: String
+        }
     }
 
     public struct Card: Codable, Sendable, Equatable {
@@ -76,11 +91,22 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let fields: [Row]
         public let confirm: String
         public let decline: String
+        public var newLogin: NewLogin? = nil
 
         public struct Row: Codable, Sendable, Equatable {
             public let label: String
             public let value: String
+
+            public var link: URL? {
+                guard value.hasPrefix("https://"), let url = URL(string: value), url.host()?.isEmpty == false else { return nil }
+                return url
+            }
         }
+    }
+
+    public struct NewLogin: Codable, Sendable, Equatable {
+        public let name: String
+        public let username: String
     }
 
     public struct Intent: Codable, Sendable, Equatable {

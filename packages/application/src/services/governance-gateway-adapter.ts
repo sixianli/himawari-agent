@@ -429,6 +429,12 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     })),
                     confirm: approval.display.card.confirm,
                     decline: approval.display.card.decline,
+                    newLogin: approval.display.card.newLogin
+                      ? {
+                          name: approval.display.card.newLogin.name,
+                          username: approval.display.card.newLogin.username,
+                        }
+                      : null,
                   }
                 : null,
               handOver: approval.display.handOver
@@ -448,6 +454,19 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     state: approval.display.macChrome.state,
                     site: approval.display.macChrome.site,
                     url: approval.display.macChrome.url,
+                  }
+                : null,
+              purchase: approval.display.purchase
+                ? {
+                    site: approval.display.purchase.site,
+                    page: approval.display.purchase.page,
+                    shop: approval.display.purchase.shop,
+                    items: approval.display.purchase.items.map(({ what, quote }) => ({
+                      what,
+                      quote,
+                    })),
+                    total: approval.display.purchase.total,
+                    paidWith: approval.display.purchase.paidWith,
                   }
                 : null,
             }
@@ -917,6 +936,7 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
               maxTotalCostMicros: current.intentSnapshot.estimatedCostMicros,
             }),
             recentAuthenticationRef: command.payload.recentAuthenticationRef,
+            purchase: command.payload.purchase ?? null,
           } as const);
     let resolved: ApprovalRequest;
     try {

@@ -210,6 +210,7 @@ export interface ApprovalHandOverInput {
 export interface ApprovalHandOver {
   readonly browser: (typeof APPROVAL_HAND_OVER_BROWSERS)[number];
   readonly url: string;
+  readonly own?: true;
   readonly clears?: string;
   readonly spot?: string;
   readonly signIn?: {
@@ -240,6 +241,16 @@ export interface ApprovalCard {
   readonly fields: readonly ApprovalCardRow[];
   readonly confirm: string;
   readonly decline: string;
+  readonly newLogin?: { readonly name: string; readonly username: string };
+}
+
+export interface ApprovalPurchase {
+  readonly site: string;
+  readonly page: string;
+  readonly shop: string;
+  readonly items: readonly { readonly what: string; readonly quote: string }[];
+  readonly total: string;
+  readonly paidWith: string;
 }
 
 export interface ApprovalDisplay {
@@ -250,6 +261,7 @@ export interface ApprovalDisplay {
   readonly handOver?: ApprovalHandOver;
   readonly macChrome?: ApprovalMacChrome;
   readonly card?: ApprovalCard;
+  readonly purchase?: ApprovalPurchase;
 }
 
 export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;

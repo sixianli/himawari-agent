@@ -6,6 +6,8 @@ import {
   type ApprovalDisplayInput,
   type ApprovalHandOver,
   type ApprovalHandOverInput,
+  type ApprovalPurchase,
+  moneyIn,
   type OutgoingContent,
   OWN_COMPUTER_PLACE,
   OWNER_MAC_PLACE,
@@ -13,7 +15,7 @@ import {
   type OwnerTimeZoneReader,
   PORT_ERROR_CODES,
   type ProductConfiguration,
-  type ReleasedVaultSecrets,
+  purchaseClaimsOf,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
   type ToolPlace,
@@ -23,8 +25,11 @@ import {
   type VaultTotpCode,
   vaultOrigin,
 } from "@himawari-agent/application";
+import { registrableSite } from "@himawari-agent/platform-node";
 import {
   TOOL_BROWSER,
+  TOOL_BROWSER_ACCEPTS,
+  TOOL_BROWSER_ACCOUNT,
   TOOL_BROWSER_ACTION,
   TOOL_BROWSER_BECAUSE,
   TOOL_BROWSER_CARD,
@@ -33,12 +38,17 @@ import {
   TOOL_BROWSER_FILE,
   TOOL_BROWSER_ITEM,
   TOOL_BROWSER_KEY,
+  TOOL_BROWSER_MAIL,
+  TOOL_BROWSER_NUMBER,
   TOOL_BROWSER_OFFSET,
+  TOOL_BROWSER_ORDER,
+  TOOL_BROWSER_PURCHASE,
   TOOL_BROWSER_PURPOSE,
   TOOL_BROWSER_REASON,
   TOOL_BROWSER_REF,
   TOOL_BROWSER_SHOW,
   TOOL_BROWSER_SUBMIT,
+  TOOL_BROWSER_TERMS,
   TOOL_BROWSER_TEXT,
   TOOL_BROWSER_URL,
   TOOL_BROWSER_WHERE,
@@ -61,17 +71,31 @@ import {
   TOOL_RESULT_BROWSER_MAC_SIGN_IN,
   TOOL_RESULT_BROWSER_MAC_STILL_WAITING,
   TOOL_RESULT_BROWSER_MAC_STOPPED,
+  TOOL_RESULT_BROWSER_MAIL_REFUSED,
   TOOL_RESULT_BROWSER_NO_PAGE,
+  TOOL_RESULT_BROWSER_NO_PAYMENT_WAITING,
   TOOL_RESULT_BROWSER_NOT_ON_PHONE,
   TOOL_RESULT_BROWSER_ON_PHONE,
+  TOOL_RESULT_BROWSER_OWN_ACCOUNT_WANTED,
   TOOL_RESULT_BROWSER_OWN_NETWORK,
   TOOL_RESULT_BROWSER_OWNER_CAME,
   TOOL_RESULT_BROWSER_PAGE_REOPENED,
   TOOL_RESULT_BROWSER_PAGE_TAKEN,
+  TOOL_RESULT_BROWSER_PAY_BUTTON,
+  TOOL_RESULT_BROWSER_PAYMENT_AMOUNT_DIFFERS,
+  TOOL_RESULT_BROWSER_PAYMENT_CHANGED,
+  TOOL_RESULT_BROWSER_PAYMENT_NOT_PLACED,
+  TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP,
+  TOOL_RESULT_BROWSER_PAYMENT_PRESSED,
+  TOOL_RESULT_BROWSER_PAYMENT_SETTLED,
+  TOOL_RESULT_BROWSER_PAYMENT_UNCONFIRMED,
   TOOL_RESULT_BROWSER_POP_UP,
+  TOOL_RESULT_BROWSER_PURCHASE_NOT_READY,
   TOOL_RESULT_BROWSER_REFUSED,
   TOOL_RESULT_BROWSER_REFUSED_LATELY,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
+  TOOL_RESULT_BROWSER_SECRET_ON_PAGE,
+  TOOL_RESULT_BROWSER_SIGN_UP_SENT,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
   TOOL_RESULT_BROWSER_SITE_NOT_OPENED,
   TOOL_RESULT_BROWSER_STEP_FAILED,
@@ -92,6 +116,23 @@ import {
   type UserComputerLiveChannel,
   type UserComputerLiveOpening,
 } from "@himawari-agent/runtime-sandbox/computers";
+import {
+  BrowserPayments,
+  type BrowserPurchaseCheck,
+  notPlacedDisplay,
+  type PaymentRefusal,
+  PaymentRefused,
+  type PaymentResponse,
+  paidDisplay,
+} from "./browser-payment.js";
+import {
+  type BrowserOwnMailbox,
+  type SignUpFields,
+  type SignUpPasswordField,
+  signUpCard,
+  signUpFieldsOf,
+  signUpPurpose,
+} from "./browser-sign-up.js";
 import {
   type BrowserEntry,
   type BrowserField,
@@ -134,12 +175,14 @@ import {
   macChromeDisplay,
   macChromeTitle,
 } from "./production-mac-chrome-cards.js";
+import type { PurchaseOrder, PurchaseRecord, PurchaseRecords } from "./production-purchases.js";
 import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.js";
 import type { ReplacedCard } from "./production-waiting-cards.js";
 
 export const BROWSER_CAPABILITY_REF = "browser.use";
 export const BROWSER_SITE_TARGET = "browser-site";
 export const BROWSER_CARD_STEP = "browser:card";
+export const BROWSER_PURCHASE_TARGET = "browser-purchase";
 export const BROWSER_SIGN_IN_STEP = "browser:signed-in-site";
 const MAC_CHROME_SITE_TARGET = "mac-chrome-site";
 const MAC_SIGN_IN_STEP = "browser:mac-chrome-site";
@@ -175,11 +218,16 @@ const MODEL_ACTIONS = [
   "type",
   "fill",
   "submit",
+  "pay",
+  "check_payment",
   "press",
   "back",
   "screenshot",
   "sign_in",
   "ask_code",
+  "sign_up",
+  "mail_code",
+  "mail_link",
   "hand_over",
 ] as const;
 type ModelAction = (typeof MODEL_ACTIONS)[number];
@@ -187,19 +235,25 @@ const OFFLINE_ACTIONS: readonly ModelAction[] = ["read", "screenshot"];
 const LOOKING_ACTIONS: readonly ModelAction[] = ["open", "read", "screenshot", "back"];
 const IGNORED_ARGUMENTS: readonly string[] = ["browser", "hosts"];
 const ON_MAC = "mac";
+const OWN_ACCOUNT = "himawari";
 const HAND_OVER_BROWSER = "public";
 const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freeze({
-  open: ["action", "url", "show", "where", "because", "purpose"],
+  open: ["action", "url", "show", "where", "because", "purpose", "account"],
   read: ["action", "offset", "show"],
   click: ["action", "ref", "file"],
   type: ["action", "ref", "text", "submit"],
   fill: ["action", "entries", "card"],
   submit: ["action", "entries", "ref", "card"],
+  pay: ["action", "ref", "purchase", "terms"],
+  check_payment: ["action", "order"],
   press: ["action", "key"],
   back: ["action"],
   screenshot: ["action"],
   sign_in: ["action", "item", "fields", "submit", "purpose"],
   ask_code: ["action", "ref", "submit", "purpose"],
+  sign_up: ["action", "entries", "fields", "accepts", "ref", "card"],
+  mail_code: ["action", "mail", "number", "ref", "submit"],
+  mail_link: ["action", "mail", "number"],
   hand_over: ["action", "reason", "fields", "ref", "card"],
 });
 const isAppSignInField = (name: string): name is ApprovalHandOverInput["name"] =>
@@ -211,6 +265,8 @@ const HOUR_MS = 3_600_000;
 const NOT_LET_IN: ReadonlySet<string> = new Set(["refused", "unanswered"]);
 const HAND_OVER_REASON_CHARACTERS = 300;
 const VAULT_ACTIONS: readonly ModelAction[] = ["sign_in", "ask_code"];
+const OWN_ACCOUNT_ACTIONS: readonly ModelAction[] = ["sign_up", "mail_code", "mail_link"];
+const TERMS_LIMIT = 5;
 const BROWSER_ON_MAC_CHROME = "BROWSER_ON_MAC_CHROME";
 const MAC_CHROME_ACTIONS = new Set([
   "open",
@@ -225,6 +281,7 @@ const MAC_CHROME_ACTIONS = new Set([
 ]);
 const VAULT_FIELD_NAMES = ["username", "password", "code"] as const;
 type VaultFieldName = (typeof VAULT_FIELD_NAMES)[number];
+type FilledFieldName = VaultFieldName | SignUpPasswordField;
 const REF = /^(?:f[1-9][0-9]{0,2})?e[1-9][0-9]{0,5}$/u;
 const POP_UP_REF = /^d[1-3]$/u;
 const HIDDEN_MARK = "[hidden]";
@@ -245,6 +302,10 @@ const BASE64_SHARE = 3 / 4;
 
 const NEARBY_CHARACTERS = 600;
 const BROWSER_INPUT_INVALID = "BROWSER_INPUT_INVALID";
+export const BROWSER_PAYMENT_CHANGED = "BROWSER_PAYMENT_CHANGED";
+const TERMS_URL_CHARACTERS = 2_048;
+const TERMS_CHARACTERS = 400_000;
+const PRESSING_ACTIONS: readonly ModelAction[] = ["click", "press", "type", "submit", "sign_up"];
 
 interface LastPage {
   readonly page: { readonly url: string; readonly title: string };
@@ -292,6 +353,22 @@ function entriesOf(raw: unknown): readonly BrowserEntry[] | undefined {
   );
   const refs = new Set(entries.map((entry) => entry?.["ref"]));
   return valid && refs.size === entries.length ? (raw as readonly BrowserEntry[]) : undefined;
+}
+
+function orderOf(raw: unknown): PurchaseOrder | undefined {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const { number, total, cancel, ...rest } = raw as Record<string, unknown>;
+  const said = (value: unknown): value is string =>
+    typeof value === "string" && value.trim() !== "" && value.length <= ELEMENT_CHARACTERS;
+  if (Object.keys(rest).length > 0 || !said(number) || !said(total)) return undefined;
+  if (cancel !== undefined && !said(cancel)) return undefined;
+  return moneyIn(total).length === 1
+    ? {
+        number: number.trim(),
+        total: total.trim(),
+        ...(cancel === undefined ? {} : { cancel: cancel.trim() }),
+      }
+    : undefined;
 }
 
 function browserStepOf(
@@ -344,7 +421,7 @@ function outgoingOf(
 function writtenOf(action: ModelAction, args: RuntimeToolInvocation["arguments"]): unknown {
   if (action === "type") return args["text"];
   if (action === "press") return characterOf(args["key"]);
-  if (action === "fill" || action === "submit")
+  if (action === "fill" || action === "submit" || action === "sign_up")
     return (entriesOf(args["entries"]) ?? []).flatMap(({ text }) => text ?? []).join("\n");
   return undefined;
 }
@@ -408,6 +485,19 @@ export interface BrowserToolHooks {
     signedIn: boolean,
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<void>;
+  readonly approvePayment: (
+    purchase: ApprovalPurchase,
+    step: string,
+    display: () => Promise<ApprovalDisplayInput>,
+  ) => Promise<void>;
+  readonly settlePayment: (
+    step: string,
+    outcome: { readonly state: "not_done" | "unknown"; readonly errorCode: string },
+  ) => Promise<void>;
+  readonly confirmPayment: (
+    pressed: Pick<PurchaseRecord, "runId" | "toolCallId" | "step">,
+    outcome: { readonly state: "done" | "not_done"; readonly display: ApprovalDisplayInput },
+  ) => Promise<void>;
   readonly leaveForOwner: (
     handOver: ApprovalHandOver,
     display: () => Promise<ApprovalDisplayInput>,
@@ -431,7 +521,10 @@ export interface BrowserToolResult {
 
 export interface BrowserVault {
   readonly scope: VaultScope;
-  readonly service: Pick<VaultService, "requestRelease" | "recordFill" | "requestCode">;
+  readonly service: Pick<
+    VaultService,
+    "newLoginId" | "requestNewLogin" | "requestRelease" | "recordFill" | "requestCode"
+  >;
 }
 
 export interface ProductionBrowserToolsOptions {
@@ -458,10 +551,13 @@ export interface ProductionBrowserToolsOptions {
   readonly screen: Pick<OwnerScreenBook, "current">;
   readonly memory?: BrowserMemory;
   readonly vault?: BrowserVault;
+  readonly ownMailbox?: () => BrowserOwnMailbox | undefined;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
   readonly macWaits: Pick<MacChromeWaits, "again">;
   readonly onTrouble?: (trouble: BrowserTrouble) => void;
   readonly submissionCheck?: BrowserSubmissionCheck;
+  readonly purchaseCheck?: BrowserPurchaseCheck;
+  readonly purchases: PurchaseRecords;
   readonly replaceWaitingCard?: (replaced: ReplacedCard) => Promise<unknown>;
   readonly runFinished: (runId: string) => Promise<boolean>;
 }
@@ -488,6 +584,13 @@ const askAgain = () =>
 const invalid = (detail: string) =>
   new BrowserToolError(BROWSER_INPUT_INVALID, TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail);
 
+const QUOTED_WORDS = Object.freeze({
+  type: "object",
+  properties: { what: { type: "string" }, quote: { type: "string" } },
+  required: ["what", "quote"],
+  additionalProperties: false,
+});
+
 export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
     {
@@ -510,6 +613,11 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
             type: "string",
             enum: [...MAC_CHROME_BECAUSE],
             description: TOOL_BROWSER_BECAUSE.text,
+          },
+          account: {
+            type: "string",
+            enum: [OWN_ACCOUNT],
+            description: TOOL_BROWSER_ACCOUNT.text,
           },
           ref: { type: "string", description: TOOL_BROWSER_REF.text },
           text: { type: "string", description: TOOL_BROWSER_TEXT.text },
@@ -549,6 +657,33 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
             additionalProperties: false,
             description: TOOL_BROWSER_CARD.text,
           },
+          purchase: {
+            type: "object",
+            properties: {
+              shop: { type: "string" },
+              items: { type: "array", items: QUOTED_WORDS },
+              total: { type: "string" },
+              paidWith: QUOTED_WORDS,
+              shipping: QUOTED_WORDS,
+              arrives: QUOTED_WORDS,
+              returns: QUOTED_WORDS,
+            },
+            required: ["shop", "items", "total", "paidWith"],
+            additionalProperties: false,
+            description: TOOL_BROWSER_PURCHASE.text,
+          },
+          terms: { type: "string", description: TOOL_BROWSER_TERMS.text },
+          order: {
+            type: "object",
+            properties: {
+              number: { type: "string" },
+              total: { type: "string" },
+              cancel: { type: "string" },
+            },
+            required: ["number", "total"],
+            additionalProperties: false,
+            description: TOOL_BROWSER_ORDER.text,
+          },
           key: { type: "string", description: TOOL_BROWSER_KEY.text },
           show: { type: "boolean", description: TOOL_BROWSER_SHOW.text },
           offset: { type: "integer", minimum: 0, description: TOOL_BROWSER_OFFSET.text },
@@ -558,7 +693,9 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
             type: "object",
             properties: {
               username: { type: "string" },
+              username_again: { type: "string" },
               password: { type: "string" },
+              password_again: { type: "string" },
               code: { type: "string" },
             },
             additionalProperties: false,
@@ -566,6 +703,13 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
           },
           purpose: { type: "string", description: TOOL_BROWSER_PURPOSE.text },
           reason: { type: "string", description: TOOL_BROWSER_REASON.text },
+          mail: { type: "string", description: TOOL_BROWSER_MAIL.text },
+          number: { type: "integer", minimum: 1, description: TOOL_BROWSER_NUMBER.text },
+          accepts: {
+            type: "array",
+            items: { type: "string" },
+            description: TOOL_BROWSER_ACCEPTS.text,
+          },
         },
         required: ["action"],
         additionalProperties: false,
@@ -615,11 +759,24 @@ const BODIES: Readonly<Record<ModelAction, Readonly<Record<BrowserLocale, string
     type: { "zh-CN": "输入", en: "Type", ja: "入力" },
     fill: { "zh-CN": "填写", en: "Fill in", ja: "まとめて入力" },
     submit: { "zh-CN": "填写并提交", en: "Fill in and submit", ja: "入力して送信" },
+    pay: { "zh-CN": "付款", en: "Pay", ja: "支払う" },
+    check_payment: { "zh-CN": "核对付款", en: "Check a payment", ja: "支払いを確認" },
     press: { "zh-CN": "按键", en: "Press a key", ja: "キーを押す" },
     back: { "zh-CN": "后退", en: "Go back", ja: "戻る" },
     screenshot: { "zh-CN": "截图", en: "Screenshot", ja: "スクリーンショット" },
     sign_in: { "zh-CN": "用保险箱登录", en: "Sign in from the vault", ja: "金庫でログイン" },
     ask_code: { "zh-CN": "填验证码", en: "Enter a code", ja: "コードを入力" },
+    sign_up: { "zh-CN": "注册账号", en: "Sign up", ja: "アカウント登録" },
+    mail_code: {
+      "zh-CN": "填邮件里的验证码",
+      en: "Enter the mailed code",
+      ja: "メールのコードを入力",
+    },
+    mail_link: {
+      "zh-CN": "打开邮件里的链接",
+      en: "Open the mailed link",
+      ja: "メールのリンクを開く",
+    },
     hand_over: { "zh-CN": "请你接手", en: "Take over", ja: "代わって操作" },
   });
 
@@ -655,7 +812,7 @@ function stateForModel({ phase, site, status, why, attempt, ms, onPhone }: Progr
   };
 }
 
-interface ProgramResponse {
+interface ProgramResponse extends PaymentResponse {
   readonly state?: ProgramState;
   readonly ok: boolean;
   readonly tabs?: readonly BrowserTabRecord[];
@@ -670,8 +827,11 @@ interface ProgramResponse {
   readonly blockedHosts?: readonly string[];
   readonly screenshot?: { readonly mimeType: string; readonly data: string };
   readonly stepImage?: { readonly mimeType: string; readonly data: string };
+  readonly secretOnPage?: boolean;
   readonly origin?: string;
   readonly pageVersion?: string;
+  readonly maximumLength?: number | null;
+  readonly hrefs?: Readonly<Record<string, string | null>>;
   readonly filled?: readonly string[];
   readonly unfilled?: readonly { readonly ref: string; readonly problem: string }[];
   readonly focused?: string;
@@ -700,7 +860,38 @@ interface CardStep extends ReportedStep {
   readonly sites: readonly string[];
 }
 
-const CARD_KEEPING_ACTIONS: readonly ModelAction[] = ["read", "screenshot", "submit"];
+const PAYMENT_REFUSALS: Readonly<Record<PaymentRefusal, readonly [code: string, note: string]>> =
+  Object.freeze({
+    numbers: ["BROWSER_PURCHASE_NUMBERS", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+    not_on_page: ["BROWSER_PURCHASE_NOT_ON_PAGE", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+    differs: ["BROWSER_PURCHASE_DIFFERS", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+    closed: ["BROWSER_PURCHASE_CLOSED", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+    not_paying: ["BROWSER_PURCHASE_NOT_PAYING", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+    not_a_purchase: [
+      "BROWSER_PAYMENT_NOT_A_PURCHASE",
+      TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text,
+    ],
+    charges_again: ["BROWSER_PAYMENT_CHARGES_AGAIN", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
+    not_stored: ["BROWSER_PAYMENT_NOT_STORED", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
+    shop_terms: ["BROWSER_PAYMENT_SHOP_TERMS", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
+    page_instructs: ["BROWSER_CARD_PAGE_INSTRUCTS", TOOL_RESULT_BROWSER_CARD_PAGE_INSTRUCTS.text],
+    not_checked: ["BROWSER_CARD_NOT_CHECKED", TOOL_RESULT_BROWSER_CARD_NOT_CHECKED.text],
+    changed: [BROWSER_PAYMENT_CHANGED, TOOL_RESULT_BROWSER_PAYMENT_CHANGED.text],
+    unconfirmed: ["BROWSER_PAYMENT_UNCONFIRMED", TOOL_RESULT_BROWSER_PAYMENT_UNCONFIRMED.text],
+  });
+
+function paymentError(error: unknown): unknown {
+  if (!(error instanceof PaymentRefused)) return error;
+  const [code, note] = PAYMENT_REFUSALS[error.refusal];
+  return new BrowserToolError(code, note, error.detail);
+}
+
+const CARD_KEEPING_ACTIONS: readonly ModelAction[] = [
+  "read",
+  "screenshot",
+  "submit",
+  ...OWN_ACCOUNT_ACTIONS,
+];
 const CARD_REFUSALS = Object.freeze({
   differs: ["BROWSER_CARD_DIFFERS", TOOL_RESULT_BROWSER_CARD_DIFFERS.text],
   owners_step: ["BROWSER_CARD_OWNERS_STEP", TOOL_RESULT_BROWSER_CARD_OWNERS_STEP.text],
@@ -733,6 +924,20 @@ interface HeldCodes {
   readonly period: number;
 }
 
+interface SignUp {
+  readonly mailbox: BrowserOwnMailbox;
+  readonly fields: SignUpFields;
+  readonly site: string;
+  readonly address: string;
+  readonly terms: readonly string[];
+}
+
+const NO_SIGN_UP_FIELDS: SignUpFields = Object.freeze({ addresses: [], passwords: {} });
+const SIGN_UP_SHARES_ADDRESS = "Himawari 自己的邮箱地址";
+
+const mailRefused = (why: string) =>
+  new BrowserToolError("BROWSER_MAIL_REFUSED", TOOL_RESULT_BROWSER_MAIL_REFUSED.text, why);
+
 const vaultRefused = (code: string, detail?: string) =>
   new BrowserToolError(code, TOOL_RESULT_BROWSER_VAULT_REFUSED.text, detail);
 
@@ -746,6 +951,12 @@ function totpPeriod(codes: readonly VaultTotpCode[]): number {
   const gaps = sorted.slice(1).map((code, index) => code.at - (sorted[index] as VaultTotpCode).at);
   const gap = gaps.find((value) => value > 0);
   return gap ?? DEFAULT_TOTP_PERIOD_SECONDS;
+}
+
+function namedRefs(
+  fields: Readonly<Partial<Record<FilledFieldName, string>>>,
+): readonly { readonly name: string; readonly ref: string }[] {
+  return Object.entries(fields).map(([name, ref]) => ({ name, ref }));
 }
 
 function maskValues(value: string, secrets: readonly string[]): string {
@@ -767,6 +978,17 @@ function maskValues(value: string, secrets: readonly string[]): string {
 
 function taskOf({ context, runId }: RuntimeToolInvocation): string {
   return context?.threadId ?? `run:${runId}`;
+}
+
+function ownTabFor(
+  action: ModelAction,
+  args: RuntimeToolInvocation["arguments"],
+): boolean | undefined {
+  const { account } = args;
+  if (account !== undefined && (account !== OWN_ACCOUNT || args["where"] !== undefined))
+    throw invalid("account");
+  if (action === "mail_link") return true;
+  return action === "open" ? account === OWN_ACCOUNT : undefined;
 }
 
 function pageTaken(): BrowserToolError {
@@ -903,6 +1125,7 @@ function noteOf(response: ProgramResponse, more: readonly string[] = []): Record
       : []),
     ...(response.downloads?.length ? [TOOL_RESULT_BROWSER_FILES.text] : []),
     ...(response.unfilled?.length ? [TOOL_RESULT_BROWSER_UNFILLED.text] : []),
+    ...(response.secretOnPage ? [TOOL_RESULT_BROWSER_SECRET_ON_PAGE.text] : []),
     ...more,
   ];
   return {
@@ -974,6 +1197,7 @@ export class ProductionBrowserTools {
   #restored: Promise<void> | undefined;
   readonly #cards = new SubmissionCards();
   readonly #tabs: BrowserTabs;
+  readonly #payments: BrowserPayments;
   readonly #stopping = new AsyncLocalStorage<AbortSignal | undefined>();
   readonly noticeTrouble: (state: BrowserSightReport) => void;
 
@@ -1010,6 +1234,11 @@ export class ProductionBrowserTools {
     )
       throw new Error("BROWSER_TOOL_LIMITS_INVALID");
     this.#options = options;
+    this.#payments = new BrowserPayments({
+      check: options.purchaseCheck,
+      records: options.purchases,
+      now: options.now,
+    });
     this.noticeTrouble = onceEach(options.slowAfterMs, (trouble) => options.onTrouble?.(trouble));
     this.#tabs = new BrowserTabs({
       finished: options.runFinished,
@@ -1023,11 +1252,16 @@ export class ProductionBrowserTools {
     return this.#tabs.shown(threadId, this.#deviceDeadline());
   }
 
-  async turnOf(invocation: RuntimeToolInvocation, opening: boolean): Promise<BrowserTabTurn> {
+  async turnOf(
+    invocation: RuntimeToolInvocation,
+    opening: boolean,
+    own?: boolean,
+  ): Promise<BrowserTabTurn> {
     const turn = await this.#tabs.take({
       task: taskOf(invocation),
       run: invocation.runId,
       opening,
+      ...(own === undefined ? {} : { own }),
       deadline: invocation.executionDeadlineAt as string,
     });
     if (!turn) throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
@@ -1042,9 +1276,16 @@ export class ProductionBrowserTools {
       if (error instanceof BrowserToolError && error.code === BROWSER_INPUT_INVALID) return {};
       throw error;
     });
-    const macTabs = [...this.#onMac.values()].filter((tab) => tab.task === task);
+    const macTabs: readonly BrowserTabRecord[] = [...this.#onMac.values()].filter(
+      (tab) => tab.task === task,
+    );
     const cloudTabs = (answer.tabs ?? []).filter(({ session }) => !this.#onMac.has(session));
-    return [...macTabs, ...cloudTabs].map(({ session, run, usedAt }) => ({ session, run, usedAt }));
+    return [...macTabs, ...cloudTabs].map(({ session, run, usedAt, own = false }) => ({
+      session,
+      run,
+      usedAt,
+      own,
+    }));
   }
 
   restore(): Promise<void> {
@@ -1082,7 +1323,9 @@ export class ProductionBrowserTools {
     invocation: RuntimeToolInvocation,
     refused: BrowserToolError,
   ): Promise<BrowserToolResult> {
-    const turn = await this.turnOf(invocation, false).catch(() => {
+    const { action } = invocation.arguments;
+    const own = ownTabFor(action as ModelAction, invocation.arguments);
+    const turn = await this.turnOf(invocation, false, own).catch(() => {
       throw refused;
     });
     const { session } = turn;
@@ -1127,8 +1370,14 @@ export class ProductionBrowserTools {
     if (!deadline || !Number.isFinite(Date.parse(deadline))) throw invalid("deadline");
     const request = this.#request(action, args);
     await this.restore();
-    const macAsk = action === "open" ? await this.#macAskOf(invocation, hooks) : undefined;
-    const turn = await this.turnOf(invocation, action === "open");
+    const own = ownTabFor(action, args);
+    const macAsk = action === "open" && !own ? await this.#macAskOf(invocation, hooks) : undefined;
+    const turn = await this.turnOf(invocation, action === "open" || action === "mail_link", own);
+    if (OWN_ACCOUNT_ACTIONS.includes(action) && !turn.own)
+      throw new BrowserToolError(
+        "BROWSER_OWN_ACCOUNT_WANTED",
+        TOOL_RESULT_BROWSER_OWN_ACCOUNT_WANTED.text,
+      );
     const { session } = turn;
     const onMac = action === "open" ? macAsk !== undefined : this.#onMac.has(session);
     await hooks.markPlace(onMac ? OWNER_MAC_PLACE : OWN_COMPUTER_PLACE);
@@ -1150,15 +1399,33 @@ export class ProductionBrowserTools {
       const target = siteOf(args["url"]);
       if (!target) throw invalid("url");
       sites = [target.host];
-    } else if (!OFFLINE_ACTIONS.includes(action)) {
+    } else if (action !== "mail_link" && !OFFLINE_ACTIONS.includes(action)) {
       const current = this.#sites.get(session) ?? (await this.#currentSite(turn, deadline));
       sites = current ? [current] : [];
     }
     if (!CARD_KEEPING_ACTIONS.includes(action))
       this.#cards.movedOn(session, action === "hand_over");
     if (action === "hand_over") return this.#handOver(invocation, turn, sites, hooks);
-    const step = { invocation, action, session, turn, onMac, deadline, hooks };
-    if (args["card"] !== undefined || action === "submit") return this.#submit({ ...step, sites });
+    const step: CardStep = { invocation, action, session, turn, onMac, deadline, hooks, sites };
+    this.#refusePayButton(action, args, session);
+    if (action === "pay" || action === "check_payment") {
+      if (onMac)
+        throw new BrowserToolError(
+          "BROWSER_PAYMENT_ON_MAC",
+          TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text,
+        );
+      if (sites.length === 0)
+        throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
+      try {
+        return await (action === "pay" ? this.#pay(step) : this.#checkPayment(step));
+      } catch (error) {
+        throw paymentError(error);
+      }
+    }
+    if (args["card"] !== undefined || action === "submit" || action === "sign_up")
+      return this.#submit(step);
+    if (action === "mail_code") return this.#fillMailCode(step);
+    if (action === "mail_link") return this.#openMailLink(step);
     const file = args["file"] as string | undefined;
     if (file !== undefined && onMac)
       throw new BrowserToolError("BROWSER_FILE_ON_MAC", TOOL_RESULT_BROWSER_FILE_ON_MAC.text);
@@ -1317,6 +1584,44 @@ export class ProductionBrowserTools {
     this.#allow(runId, site, onMac);
   }
 
+  #send(
+    { invocation, turn, onMac, deadline }: ReportedStep,
+    asked: Record<string, unknown>,
+  ): Promise<ProgramResponse> {
+    const limits = this.#limits(deadline);
+    const mayUse = this.#allowed(invocation.runId, onMac);
+    return this.#exec(
+      {
+        ...asked,
+        ...turn,
+        mayUse,
+        ...limits,
+        ...(onMac
+          ? { timeoutMs: limits.giveUpAfterMs, allowedHosts: this.#macHosts(invocation.runId) }
+          : {
+              keepMs: this.#options.publicKeepMs,
+              refusalKeepMs: this.#options.refusalKeepMs,
+            }),
+        maxDownloadBytes: this.#options.maxDownloadBytes,
+        stepImageQuality: this.#options.stepImageQuality,
+      },
+      deadline,
+      onMac,
+    );
+  }
+
+  async #landedOn(step: ReportedStep, response: ProgramResponse): Promise<ProgramResponse> {
+    const key = this.#stepKey(step.invocation);
+    if (!response.withheld || !response.signedInSite) {
+      this.#landed.delete(key);
+      return response;
+    }
+    this.#landed.add(key);
+    this.#arrive(step.session, response);
+    await this.#useSignIn(step, response.signedInSite);
+    return this.#act(step, { action: "read" });
+  }
+
   #mayEnter(runId: string, site: string, onMac: boolean): boolean {
     const allowed = this.#allowed(runId, onMac);
     return onMac ? allowed.some((one) => withinSite(site, one)) : allowed.includes(site);
@@ -1327,33 +1632,8 @@ export class ProductionBrowserTools {
   }
 
   async #act(step: ReportedStep, request: Record<string, unknown>): Promise<ProgramResponse> {
-    const { invocation, session, turn, onMac, deadline } = step;
+    const { invocation, session, onMac } = step;
     const key = this.#stepKey(invocation);
-    const send = (asked: Record<string, unknown>) => {
-      const limits = this.#limits(deadline);
-      const mayUse = this.#allowed(invocation.runId, onMac);
-      return this.#exec(
-        {
-          ...asked,
-          ...turn,
-          mayUse,
-          ...limits,
-          ...(onMac
-            ? {
-                timeoutMs: limits.giveUpAfterMs,
-                allowedHosts: this.#macHosts(invocation.runId),
-              }
-            : {
-                keepMs: this.#options.publicKeepMs,
-                refusalKeepMs: this.#options.refusalKeepMs,
-              }),
-          maxDownloadBytes: this.#options.maxDownloadBytes,
-          stepImageQuality: this.#options.stepImageQuality,
-        },
-        deadline,
-        onMac,
-      );
-    };
     if (onMac) {
       const site = siteOf(request["url"])?.host ?? this.#sites.get(session);
       if (site) await this.#useSignIn(step, macSiteOf(site));
@@ -1361,7 +1641,7 @@ export class ProductionBrowserTools {
     for (;;) {
       let response: ProgramResponse;
       try {
-        response = await send(this.#landed.has(key) ? { action: "read" } : request);
+        response = await this.#send(step, this.#landed.has(key) ? { action: "read" } : request);
       } catch (error) {
         const refusedHost =
           onMac && error instanceof BrowserToolError && error.code === SITE_NOT_ALLOWED
@@ -1386,13 +1666,7 @@ export class ProductionBrowserTools {
         else this.#allow(invocation.runId, error.detail);
         continue;
       }
-      if (!response.withheld || !response.signedInSite) {
-        this.#landed.delete(key);
-        return response;
-      }
-      this.#landed.add(key);
-      this.#arrive(session, response);
-      await this.#useSignIn(step, response.signedInSite);
+      return this.#landedOn(step, response);
     }
   }
 
@@ -1407,9 +1681,14 @@ export class ProductionBrowserTools {
       );
     const card = submissionCardOf(args["card"]);
     if (!card) throw invalid("card");
-    const entries = entriesOf(args["entries"] ?? []);
-    if (!entries) throw invalid("entries");
-    const press = action === "submit" ? (args["ref"] as string) : null;
+    const written = entriesOf(args["entries"] ?? []);
+    if (!written) throw invalid("entries");
+    const signUp = action === "sign_up" ? await this.#signUpOf(args, written, sites) : undefined;
+    const entries: readonly BrowserEntry[] = [
+      ...written,
+      ...(signUp?.fields.addresses.map((ref) => ({ ref, text: signUp.address })) ?? []),
+    ];
+    const press = action === "fill" ? null : (args["ref"] as string);
     const around = press ?? entries[0]?.ref;
     if (around === undefined) throw invalid("entries");
     const [site] = sites;
@@ -1417,6 +1696,8 @@ export class ProductionBrowserTools {
       throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
     const words = entries.map(wordsOf);
     const describe = [...entries.map(({ ref }) => ref), ...(press === null ? [] : [press])];
+    const locale = await this.#locale();
+    let shownCard = card;
     const exec = (request: Record<string, unknown>) => this.#act(step, request);
     const fieldsOn = ({ described }: ProgramResponse): readonly BrowserField[] => {
       if (!described)
@@ -1442,8 +1723,11 @@ export class ProductionBrowserTools {
       const finding = await judgeSubmission(
         this.#options.submissionCheck,
         {
-          card,
+          card: signUp
+            ? { ...shownCard, shares: [SIGN_UP_SHARES_ADDRESS, ...shownCard.shares] }
+            : shownCard,
           fields,
+          signsUp: signUp !== undefined,
           press: press === null ? null : (response.described?.[press] ?? null),
           filled,
           page: submissionPage(
@@ -1469,10 +1753,24 @@ export class ProductionBrowserTools {
     if (shown) await approve(shown);
     const outgoing = outgoingOf(action, args, sites);
     if (outgoing) await hooks.refuseSecrets(outgoing);
-    const before = await exec({ action: "read", describe, around });
+    const before = await exec({
+      action: "read",
+      describe,
+      around,
+      ...(signUp?.terms.length ? { hrefs: signUp.terms } : {}),
+    });
+    if (signUp)
+      shownCard = signUpCard(locale, card, {
+        address: signUp.address,
+        makesPassword: signUp.fields.passwords.password !== undefined,
+        terms: signUp.terms.map((ref) => {
+          const url = before.hrefs?.[ref];
+          if (typeof url !== "string") throw invalid("accepts");
+          return url;
+        }),
+      });
     const fields = await judge(before, entries.length === 0);
     if (!this.#cards.covers(session, runId, site, card, words)) {
-      const locale = await this.#locale();
       const threadId = invocation.context?.threadId;
       if (threadId && replacesWaitingCard(args["card"]))
         await this.#options.replaceWaitingCard?.({
@@ -1481,16 +1779,306 @@ export class ProductionBrowserTools {
           capabilityRef: BROWSER_CAPABILITY_REF,
           target: { type: BROWSER_SITE_TARGET, ref: site },
         });
-      await approve(submissionDisplay(locale, site, card, fields, press !== null));
+      const kind = signUp ? "signUp" : press === null ? "fill" : "submit";
+      const newLogin =
+        signUp?.fields.passwords.password === undefined
+          ? undefined
+          : { name: sites[0] as string, username: signUp.address };
+      await approve(submissionDisplay(locale, site, shownCard, fields, kind, newLogin));
     }
     if (entries.length > 0) {
       const filled = await exec({ action: "fill", entries, describe, around });
       if (press === null || filled.unfilled) return this.#report(step, filled);
-      await judge(filled, true);
+      if (!signUp) await judge(filled, true);
+    }
+    if (signUp) {
+      if (signUp.fields.passwords.password !== undefined)
+        await this.#fillNewPassword(step, signUp, signUpPurpose(locale, site)).catch(
+          (error: unknown) => {
+            this.#cards.movedOn(session, true);
+            throw error;
+          },
+        );
+      await judge(await exec({ action: "read", describe, around }), true);
+      await signUp.mailbox.startRegistration(signUp.site);
     }
     this.#cards.pressed(session);
     return this.#report(step, await exec({ action: "click", ref: press }), [
-      TOOL_RESULT_BROWSER_SUBMITTED.text,
+      signUp ? TOOL_RESULT_BROWSER_SIGN_UP_SENT.text : TOOL_RESULT_BROWSER_SUBMITTED.text,
+    ]);
+  }
+
+  #ownMailbox(): BrowserOwnMailbox {
+    const mailbox = this.#options.ownMailbox?.();
+    if (!mailbox)
+      throw new BrowserToolError(
+        "BROWSER_OWN_MAILBOX_UNAVAILABLE",
+        TOOL_RESULT_BROWSER_UNAVAILABLE.text,
+      );
+    return mailbox;
+  }
+
+  #siteOfPage(sites: readonly string[]): string {
+    const site = sites[0] === undefined ? null : registrableSite(sites[0]);
+    if (site === null)
+      throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
+    return site;
+  }
+
+  async #signUpOf(
+    args: RuntimeToolInvocation["arguments"],
+    written: readonly BrowserEntry[],
+    sites: readonly string[],
+  ): Promise<SignUp> {
+    const mailbox = this.#ownMailbox();
+    const fields =
+      args["fields"] === undefined
+        ? NO_SIGN_UP_FIELDS
+        : signUpFieldsOf(args["fields"], (ref) => REF.test(ref));
+    if (!fields) throw invalid("fields");
+    const filled = [
+      ...written.map(({ ref }) => ref),
+      ...fields.addresses,
+      ...Object.values(fields.passwords),
+    ];
+    if (filled.length === 0 || new Set(filled).size !== filled.length) throw invalid("entries");
+    const terms = args["accepts"] ?? [];
+    if (
+      !Array.isArray(terms) ||
+      terms.length > TERMS_LIMIT ||
+      terms.some((ref) => typeof ref !== "string" || !REF.test(ref))
+    )
+      throw invalid("accepts");
+    const site = this.#siteOfPage(sites);
+    const registering = await mailbox.addressToRegister(site);
+    if (registering.kind !== "ready") throw mailRefused(registering.kind);
+    return { mailbox, fields, site, terms, address: registering.address };
+  }
+
+  async #fillNewPassword(step: CardStep, signUp: SignUp, purpose: string): Promise<void> {
+    const vault = this.#options.vault;
+    if (!vault) throw vaultRefused("VAULT_UNAVAILABLE");
+    const { invocation, turn, deadline, sites } = step;
+    const fields = signUp.fields.passwords;
+    const { origin, pageVersion, maximumLength } = await this.#checkForm(
+      namedRefs(fields),
+      turn,
+      deadline,
+    );
+    if (registrableSite(new URL(origin).hostname) !== signUp.site)
+      throw vaultRefused("VAULT_PAGE_CHANGED");
+    const secrets = await this.#released(() =>
+      vault.service.requestNewLogin({
+        ...vault.scope,
+        runId: invocation.runId,
+        name: sites[0] as string,
+        username: signUp.address,
+        origin,
+        pageVersion,
+        purpose,
+        maximumLength,
+      }),
+    );
+    let filled = false;
+    try {
+      const made = secrets.items[0]?.fields.get("password")?.toString("utf8");
+      if (!made) throw vaultRefused("VAULT_FIELD_MISSING", "password");
+      await this.#exec(
+        {
+          action: "vault_fill",
+          fields,
+          values: Object.fromEntries(Object.keys(fields).map((name) => [name, made])),
+          origin,
+          pageVersion,
+          submit: false,
+          ...turn,
+          ...this.#limits(deadline),
+        },
+        deadline,
+      ).catch((error: unknown) => {
+        throw this.#vaultProgramError(error, [made]);
+      });
+      filled = true;
+    } finally {
+      await vault.service
+        .recordFill(vault.scope, secrets, filled ? "filled" : "failed")
+        .catch(() => undefined);
+      secrets.wipe();
+    }
+  }
+
+  async #released(ask: () => ReturnType<VaultService["requestRelease"]>) {
+    try {
+      const outcome = await ask();
+      if (outcome.kind === "ask_again") throw askAgain();
+      if (outcome.kind !== "approved")
+        throw new BrowserToolError(
+          outcome.kind === "denied" ? "VAULT_DENIED" : "VAULT_EXPIRED",
+          TOOL_RESULT_BROWSER_VAULT_DECLINED.text,
+        );
+      return outcome.secrets;
+    } catch (error) {
+      throw this.#vaultServiceError(error);
+    }
+  }
+
+  async #mailed(
+    args: RuntimeToolInvocation["arguments"],
+    kind: "code" | "link",
+    site: string | null,
+  ): Promise<string> {
+    const { mail, number } = args;
+    if (typeof mail !== "string" || mail.length === 0) throw invalid("mail");
+    if (!Number.isSafeInteger(number) || (number as number) < 1) throw invalid("number");
+    const secret = await this.#ownMailbox().siteSecret({
+      site,
+      mailId: mail,
+      kind,
+      number: number as number,
+    });
+    if (secret.kind !== "found") throw mailRefused(secret.kind);
+    return secret.value;
+  }
+
+  async #fillMailCode(step: CardStep): Promise<BrowserToolResult> {
+    const { ref, submit } = step.invocation.arguments;
+    if (typeof ref !== "string" || !REF.test(ref)) throw invalid("ref");
+    if (submit !== undefined && typeof submit !== "boolean") throw invalid("submit");
+    const args = step.invocation.arguments;
+    const code = await this.#mailed(args, "code", this.#siteOfPage(step.sites));
+    const { origin, pageVersion } = await this.#checkForm(
+      [{ name: "code", ref }],
+      step.turn,
+      step.deadline,
+    );
+    return this.#vaultFill({ code }, { code: ref }, { origin, pageVersion, submit }, step);
+  }
+
+  async #openMailLink(step: CardStep): Promise<BrowserToolResult> {
+    const link = await this.#mailed(step.invocation.arguments, "link", null);
+    if (!link.startsWith("https://") || !siteOf(link)) throw mailRefused("not_https");
+    return this.#report(step, await this.#act(step, { action: "open", url: link, secret: true }));
+  }
+
+  #refusePayButton(
+    action: ModelAction,
+    args: RuntimeToolInvocation["arguments"],
+    session: string,
+  ): void {
+    if (!PRESSING_ACTIONS.includes(action)) return;
+    const last = this.#lastPages.get(session);
+    const element = elementIn(last?.text ?? "", action === "press" ? last?.focused : args["ref"]);
+    if (last && this.#payments.isPayButton(session, last.page.url, element))
+      throw new BrowserToolError("BROWSER_PAY_BUTTON", TOOL_RESULT_BROWSER_PAY_BUTTON.text);
+  }
+
+  async #pay(step: ReportedStep): Promise<BrowserToolResult> {
+    const { invocation, session, hooks } = step;
+    const { runId, toolCallId, arguments: args } = invocation;
+    if (this.#landed.has(this.#stepKey(invocation)))
+      return this.#report(step, await this.#act(step, { action: "read" }), [
+        TOOL_RESULT_BROWSER_PAYMENT_PRESSED.text,
+      ]);
+    const claims = purchaseClaimsOf(args["purchase"]);
+    if (!claims) throw invalid("purchase");
+    const terms = args["terms"];
+    if (typeof terms !== "string" || (terms !== "" && siteOf(terms) === null))
+      throw invalid("terms");
+    if (terms.length > TERMS_URL_CHARACTERS) throw invalid("terms");
+    if (terms !== "")
+      await hooks.refuseSecrets({
+        kind: "web_address",
+        to: new URL(terms).hostname,
+        content: terms,
+      });
+    const response = await this.#payments.pay({
+      browser: session,
+      runId,
+      toolCallId,
+      ref: args["ref"] as string,
+      claims,
+      terms: terms === "" ? null : terms,
+      locale: () => this.#locale(),
+      signal: this.#stopping.getStore(),
+      exec: (request) => this.#act(step, request),
+      press: (request) => this.#send(step, request),
+      readTerms: (url) => this.#readTerms(step, url),
+      approve: (purchase, name, display) =>
+        hooks.approvePayment(purchase, name, async () => display),
+      settle: hooks.settlePayment,
+    });
+    return this.#report(step, await this.#landedOn(step, response), [
+      TOOL_RESULT_BROWSER_PAYMENT_PRESSED.text,
+    ]);
+  }
+
+  async #readTerms({ invocation, deadline }: ReportedStep, url: string): Promise<string> {
+    const read = (request: Record<string, unknown>) =>
+      this.#exec(
+        {
+          ...request,
+          session: browserSession("shop-terms"),
+          mayUse: this.#allowed(invocation.runId),
+          keepMs: this.#options.publicKeepMs,
+          refusalKeepMs: this.#options.refusalKeepMs,
+          ...this.#limits(deadline),
+        },
+        deadline,
+      );
+    let part = await read({ action: "open", url });
+    let text = part.text ?? "";
+    while (part.nextOffset !== undefined && text.length < TERMS_CHARACTERS) {
+      part = await read({ action: "read", offset: part.nextOffset });
+      text += part.text ?? "";
+    }
+    return text;
+  }
+
+  async #checkPayment(step: CardStep): Promise<BrowserToolResult> {
+    const { invocation, session, sites, hooks } = step;
+    const raw = invocation.arguments["order"];
+    const order = raw === undefined ? null : orderOf(raw);
+    if (order === undefined) throw invalid("order");
+    const record = await this.#payments.pressed(session, sites[0] as string);
+    if (!record)
+      throw new BrowserToolError(
+        "BROWSER_NO_PAYMENT_WAITING",
+        TOOL_RESULT_BROWSER_NO_PAYMENT_WAITING.text,
+      );
+    const quotes = order
+      ? [order.number, order.total, ...(order.cancel === undefined ? [] : [order.cancel])]
+      : [];
+    const seen = await this.#act(step, {
+      action: "read",
+      ...(order ? { quotes } : {}),
+    });
+    if (order === null) {
+      const outcome = await this.#payments.notPlaced(
+        record,
+        {
+          url: seen.page?.url ?? "",
+          title: seen.page?.title ?? "",
+          above: "",
+          below: seen.text ?? "",
+        },
+        this.#stopping.getStore(),
+      );
+      if (outcome !== "not_placed") throw new PaymentRefused("unconfirmed", outcome);
+      await hooks.confirmPayment(record, {
+        state: "not_done",
+        display: notPlacedDisplay(await this.#locale(), record.purchase),
+      });
+      return this.#report(step, seen, [TOOL_RESULT_BROWSER_PAYMENT_NOT_PLACED.text]);
+    }
+    const missing = quotes.filter((_, index) => !seen.quoted?.[index]);
+    if (missing.length > 0) throw new PaymentRefused("not_on_page", missing.join(" / "));
+    const { same, paid } = await this.#payments.placed(record, order);
+    const display = paidDisplay(await this.#locale(), record.purchase, paid, same);
+    await hooks.confirmPayment(record, { state: "done", display });
+    return this.#report(step, seen, [
+      same
+        ? TOOL_RESULT_BROWSER_PAYMENT_SETTLED.text
+        : `${TOOL_RESULT_BROWSER_PAYMENT_AMOUNT_DIFFERS.text}（${display.bodyPreview}）`,
     ]);
   }
 
@@ -1681,12 +2269,13 @@ export class ProductionBrowserTools {
       deadline,
     );
     if (!page) throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
-    const clears = card !== undefined && !this.#signedInAt.has(turn.session);
+    const clears = card !== undefined && !turn.own && !this.#signedInAt.has(turn.session);
     const seenAt = new Date(this.#options.now()).toISOString();
     await hooks.leaveForOwner(
       {
         browser: HAND_OVER_BROWSER,
         url: page.url,
+        ...(turn.own ? { own: turn.own } : {}),
         ...(clears ? { clears: new URL(page.url).hostname } : {}),
         ...(spot ? { spot } : {}),
         ...(signIn ? { signIn } : {}),
@@ -1706,7 +2295,7 @@ export class ProductionBrowserTools {
   }
 
   async #askOwner(
-    turn: Pick<BrowserTabTurn, "session">,
+    turn: Pick<BrowserTabTurn, "session" | "own">,
     waiting: boolean,
     deadline: string,
   ): Promise<void> {
@@ -1716,10 +2305,12 @@ export class ProductionBrowserTools {
     );
   }
 
-  async ownerDeclined({ threadId, runId }: Omit<LeftHandOver, "id">): Promise<void> {
+  async ownerDeclined({ threadId, runId, handOver }: Omit<LeftHandOver, "id">): Promise<void> {
     const deadline = this.#deviceDeadline();
-    const session = await this.#tabs.leftBy(threadId, runId, deadline);
-    if (session !== null) await this.#askOwner({ session }, false, deadline);
+    const own = handOver.own === true;
+    const session = await this.#tabs.leftBy(threadId, runId, own, deadline);
+    if (session !== null)
+      await this.#askOwner({ session, ...(own ? { own } : {}) }, false, deadline);
   }
 
   async openingAgain({ threadId, runId, handOver }: Omit<LeftHandOver, "id">): Promise<{
@@ -1728,12 +2319,18 @@ export class ProductionBrowserTools {
   }> {
     await this.restore();
     const deadline = this.#deviceDeadline();
-    const { session, run, task } = await this.#tabs.giveTabTo(runId, threadId, deadline);
+    const { session, run, task, own } = await this.#tabs.giveTabTo(
+      runId,
+      threadId,
+      handOver.own === true,
+      deadline,
+    );
     await this.#moveToCloud(session);
     const open = {
       url: handOver.url,
       run,
       task,
+      ...(own ? { own } : {}),
       place: await this.#place(),
       ...this.#stepLimits(this.#options.navigationTimeoutMs),
       maxTextChars: this.#options.maxTextChars,
@@ -1758,6 +2355,7 @@ export class ProductionBrowserTools {
     turn: BrowserTabTurn,
   ): Promise<NonNullable<ApprovalHandOver["signIn"]>> {
     const raw = invocation.arguments["fields"];
+    if (turn.own) throw invalid("fields");
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw invalid("fields");
     const entries = Object.entries(raw as Record<string, unknown>);
     if (entries.length === 0) throw invalid("fields");
@@ -1787,7 +2385,11 @@ export class ProductionBrowserTools {
     fields: readonly { readonly name: string; readonly ref: string }[],
     turn: BrowserTabTurn,
     deadline: string,
-  ): Promise<{ readonly origin: string; readonly pageVersion: string }> {
+  ): Promise<{
+    readonly origin: string;
+    readonly pageVersion: string;
+    readonly maximumLength: number | null;
+  }> {
     const checked = await this.#exec(
       {
         action: "vault_check",
@@ -1801,7 +2403,11 @@ export class ProductionBrowserTools {
     });
     const origin = vaultOrigin(checked.origin);
     if (!origin || !checked.pageVersion) throw vaultRefused("VAULT_PAGE_NOT_HTTPS");
-    return { origin, pageVersion: checked.pageVersion };
+    return {
+      origin,
+      pageVersion: checked.pageVersion,
+      maximumLength: checked.maximumLength ?? null,
+    };
   }
 
   async #formOnPage(
@@ -1871,7 +2477,7 @@ export class ProductionBrowserTools {
     const deadline = this.#deviceDeadline();
     this.#signingIn.add(left.id);
     try {
-      const turn = await this.#tabs.giveTabTo(left.runId, threadId, deadline);
+      const turn = await this.#tabs.giveTabTo(left.runId, threadId, false, deadline);
       const { session } = turn;
       const fields = await this.#formOnPage({ ...left.handOver, signIn }, turn, deadline);
       const { origin, pageVersion } = await this.#checkForm(fields, turn, deadline);
@@ -1978,8 +2584,12 @@ export class ProductionBrowserTools {
         if (!entriesOf(args["entries"])?.length) throw invalid("entries");
         return { action, entries: args["entries"] };
       case "submit":
+      case "sign_up":
         if (typeof ref !== "string" || !(REF.test(ref) || POP_UP_REF.test(ref)))
           throw invalid("ref");
+        return { action };
+      case "pay":
+        if (typeof ref !== "string" || !REF.test(ref)) throw invalid("ref");
         return { action };
       case "press":
         if (typeof key !== "string") throw invalid("key");
@@ -1996,8 +2606,9 @@ export class ProductionBrowserTools {
     }
   }
 
-  async #vaultAction(step: ReportedStep): Promise<BrowserToolResult> {
+  async #vaultAction(step: CardStep): Promise<BrowserToolResult> {
     const { invocation, action, turn, deadline, hooks } = step;
+    if (turn.own && action === "ask_code") throw invalid("action");
     const vault = this.#options.vault;
     if (!vault) throw vaultRefused("VAULT_UNAVAILABLE");
     const args = invocation.arguments;
@@ -2006,11 +2617,7 @@ export class ProductionBrowserTools {
     const submit = args["submit"];
     if (submit !== undefined && typeof submit !== "boolean") throw invalid("submit");
     const fields = this.#vaultFields(action, args);
-    const { origin, pageVersion } = await this.#checkForm(
-      Object.entries(fields).map(([name, ref]) => ({ name, ref })),
-      turn,
-      deadline,
-    );
+    const { origin, pageVersion } = await this.#checkForm(namedRefs(fields), turn, deadline);
     if (action === "ask_code") {
       hooks.tellBeforeOwnerWait();
       let outcome: Awaited<ReturnType<BrowserVault["service"]["requestCode"]>>;
@@ -2029,6 +2636,11 @@ export class ProductionBrowserTools {
     }
     const item = args["item"];
     if (typeof item !== "string" || item.length === 0) throw invalid("item");
+    if (turn.own) {
+      const username = await this.#ownMailbox().addressForSite(this.#siteOfPage(step.sites));
+      if (item !== vault.service.newLoginId({ ...vault.scope, origin, username }))
+        throw vaultRefused("VAULT_ORIGIN_NOT_ALLOWED");
+    }
     const heldKey = JSON.stringify([invocation.runId, item, origin]);
     const onlyCode = Object.keys(fields).length === 1 && fields["code"] !== undefined;
     const held = this.#heldCodes.get(heldKey);
@@ -2036,9 +2648,8 @@ export class ProductionBrowserTools {
     if (onlyCode && heldCode !== null)
       return this.#vaultFill({ code: heldCode }, fields, { origin, pageVersion, submit }, step);
     hooks.tellBeforeOwnerWait();
-    let secrets: ReleasedVaultSecrets;
-    try {
-      const outcome = await vault.service.requestRelease({
+    const secrets = await this.#released(() =>
+      vault.service.requestRelease({
         ...vault.scope,
         runId: invocation.runId,
         itemIds: [item],
@@ -2046,17 +2657,8 @@ export class ProductionBrowserTools {
         pageVersion,
         purpose,
         background: false,
-      });
-      if (outcome.kind === "ask_again") throw askAgain();
-      if (outcome.kind !== "approved")
-        throw new BrowserToolError(
-          outcome.kind === "denied" ? "VAULT_DENIED" : "VAULT_EXPIRED",
-          TOOL_RESULT_BROWSER_VAULT_DECLINED.text,
-        );
-      secrets = outcome.secrets;
-    } catch (error) {
-      throw this.#vaultServiceError(error);
-    }
+      }),
+    );
     let filled = false;
     try {
       const released = secrets.items[0];
@@ -2128,7 +2730,7 @@ export class ProductionBrowserTools {
     step: ReportedStep,
   ): Promise<BrowserToolResult> {
     const { invocation, session, turn, deadline, hooks } = step;
-    this.#allow(invocation.runId, new URL(expected.origin).hostname);
+    if (!turn.own) this.#allow(invocation.runId, new URL(expected.origin).hostname);
     const secrets = Object.values(values).filter((value): value is string => Boolean(value));
     let response: ProgramResponse;
     try {
@@ -2266,10 +2868,16 @@ export class ProductionBrowserTools {
 
   async handedBack(
     runId: string,
-    left: { readonly threadId: string; readonly runId: string; readonly url: string },
+    left: {
+      readonly threadId: string;
+      readonly runId: string;
+      readonly url: string;
+      readonly own?: boolean;
+    },
   ): Promise<void> {
-    this.#allow(runId, new URL(left.url).hostname);
-    const session = await this.#tabs.leftBy(left.threadId, left.runId, this.#deviceDeadline());
+    const { threadId, runId: leftBy, url, own = false } = left;
+    if (!own) this.#allow(runId, new URL(url).hostname);
+    const session = await this.#tabs.leftBy(threadId, leftBy, own, this.#deviceDeadline());
     if (session !== null) this.#handedBack.set(runId, session);
   }
 
@@ -2287,6 +2895,7 @@ export class ProductionBrowserTools {
     this.#macDeclined.delete(runId);
     this.#handedBack.delete(runId);
     for (const key of this.#landed) if (key.startsWith(`${runId}:`)) this.#landed.delete(key);
+    this.#payments.settled(runId);
     if (!this.#macRuns.delete(runId)) return;
     this.#options.macChrome?.release(runId, status === "completed");
   }
@@ -2480,10 +3089,13 @@ export function createConfiguredBrowserTools(
     | "timeZone"
     | "screen"
     | "vault"
+    | "ownMailbox"
     | "macChrome"
     | "macWaits"
     | "onTrouble"
     | "submissionCheck"
+    | "purchaseCheck"
+    | "purchases"
     | "replaceWaitingCard"
     | "runFinished"
   >,

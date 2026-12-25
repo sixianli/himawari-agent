@@ -6,6 +6,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "taskBrief",
   "webRequest",
   "importDuplicate",
+  "purchase",
   "runEnding",
   "runProof",
   "voiceSight",
@@ -36,16 +37,31 @@ export interface JudgmentAnswer<Choice extends string = string> {
   readonly confidence: number;
 }
 
-export interface JudgmentQuestion<Choice extends string = string> {
-  readonly kind: JudgmentKind;
+export interface JudgmentAsk<Choice extends string = string> {
   readonly instructions: string;
   readonly choices: readonly Choice[];
+}
+
+export interface JudgmentQuestion<Choice extends string = string> extends JudgmentAsk<Choice> {
+  readonly kind: JudgmentKind;
   readonly data: Readonly<Record<string, unknown>>;
 }
 
 export interface JudgmentOfEach<Choice extends string = string> extends JudgmentQuestion<Choice> {
   readonly ids: readonly string[];
 }
+
+export type JudgmentChoices = Readonly<Record<string, string>>;
+
+export interface JudgmentTogether<Choices extends JudgmentChoices = JudgmentChoices> {
+  readonly kind: JudgmentKind;
+  readonly asks: { readonly [Id in keyof Choices]: JudgmentAsk<Choices[Id]> };
+  readonly data: JudgmentQuestion["data"];
+}
+
+export type JudgmentAnswers<Choices extends JudgmentChoices> = {
+  readonly [Id in keyof Choices]: JudgmentAnswer<Choices[Id]>;
+};
 
 export const JUDGMENT_FAILURES = Object.freeze([
   "NOT_CONFIGURED",
@@ -81,4 +97,8 @@ export interface JudgmentPort {
     question: JudgmentOfEach<Choice>,
     signal?: AbortSignal,
   ): Promise<ReadonlyMap<string, JudgmentAnswer<Choice>>>;
+  judgeTogether<Choices extends JudgmentChoices>(
+    question: JudgmentTogether<Choices>,
+    signal?: AbortSignal,
+  ): Promise<JudgmentAnswers<Choices>>;
 }

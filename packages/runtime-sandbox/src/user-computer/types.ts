@@ -69,6 +69,7 @@ export interface UserComputerLiveOpening {
   readonly url: string;
   readonly run: string;
   readonly task: string;
+  readonly own?: true;
   readonly place: {
     readonly locale: string;
     readonly timeZone: string;

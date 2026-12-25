@@ -5,6 +5,7 @@ import {
   type OwnMail,
   type OwnMailAddress,
   type OwnMailboxStorePort,
+  type OwnMailRead,
   type OwnMailSender,
   ownerLocalTimestamp,
   type PayloadProtectorPort,
@@ -14,6 +15,7 @@ import {
 } from "@himawari-agent/application";
 import { hideMailLinks, parseRawMail, type RawMail } from "@himawari-agent/platform-node";
 import { OWN_MAIL_FROM_STRANGER_NOTE } from "@himawari-agent/prompt-catalog";
+import { hideMailCodes } from "@himawari-agent/sensitive-capture";
 import type { OwnMailAttachment, OwnMailFilePlacer } from "./own-mail-files.js";
 import { matchesMailQuery } from "./own-mail-query.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
@@ -37,6 +39,7 @@ const STORED_TEXT_LIMIT = 200_000;
 const CONVERSATION_LIMIT = 200;
 const SEARCH_BATCH = 100;
 const UNTOLD_BATCH = 100;
+const REGISTRATION_OPEN_MS = 24 * 60 * 60 * 1000;
 const ADDRESS_ATTEMPTS = 5;
 const SENT_LIMIT = 1000;
 const UNDELIVERED_FROM = "发信服务";
@@ -73,6 +76,21 @@ export interface OwnMailSent {
   readonly subject: string;
   readonly recipients: readonly string[];
 }
+
+export type OwnMailSiteSecret =
+  | { readonly kind: "found"; readonly value: string }
+  | {
+      readonly kind:
+        | "not_there"
+        | "another_site"
+        | "not_registering"
+        | "before_registration"
+        | "address_closed";
+    };
+
+export type OwnMailRegistrationAddress =
+  | { readonly kind: "ready"; readonly address: string }
+  | { readonly kind: "address_closed" | "mailbox_off" };
 
 export interface OwnMailToAnswer {
   readonly conversation: string;
@@ -134,6 +152,22 @@ function undeliveredText(input: { readonly address: string; readonly reason: str
         ? "收件人把信标成了垃圾邮件"
         : `发信服务没能送到（${input.reason}）`;
   return `写给 ${input.address} 的信没送到：${why}。以后写给这个地址的信，发信服务也不会再送。`;
+}
+
+function hidden(mail: OwnMail, content: StoredMail | undefined) {
+  const which = mail.site === null ? "secrets" : "all";
+  const from = hideMailLinks(content?.from ?? "", which).text;
+  const subject = hideMailLinks(content?.subject ?? "", which).text;
+  const { text, links } = hideMailLinks(content?.text ?? "", which);
+  const { parts, codes } =
+    mail.site === null ? { parts: [subject, text], codes: [] } : hideMailCodes([subject, text]);
+  return {
+    from,
+    subject: parts[0] ?? "",
+    text: content?.text ? (parts[1] ?? null) : null,
+    links,
+    codes,
+  };
 }
 
 export function isOwnMailId(id: string): boolean {
@@ -254,6 +288,11 @@ export class ProductionOwnMailbox implements MailThreadReader {
     const { store, scope } = this.#options;
     const read = new Set(await store.listRead({ ...scope, ids: mailIds, runId }));
     return mailIds.filter((id) => !read.has(id));
+  }
+
+  async readInRuns(runIds: readonly string[]): Promise<readonly OwnMailRead[]> {
+    const { store, scope } = this.#options;
+    return store.listReadInRuns({ ...scope, runIds });
   }
 
   async subject(mailId: string): Promise<string | undefined> {
@@ -526,14 +565,12 @@ export class ProductionOwnMailbox implements MailThreadReader {
 
   async #record(mail: OwnMail): Promise<MailRecord> {
     const content = await this.#content(mail);
-    const hidden = mail.site === null ? "secrets" : "all";
-    const hide = (text: string) => hideMailLinks(text, hidden).text;
-    const text = content?.text ? hide(content.text) : null;
+    const { from, subject, text } = hidden(mail, content);
     return {
       messageId: mail.id,
       threadId: mail.conversation,
-      from: hide(content?.from ?? ""),
-      subject: hide(content?.subject ?? ""),
+      from,
+      subject,
       snippet: [...(text ?? "").replace(/\s+/gu, " ")].slice(0, SNIPPET_LIMIT).join(""),
       receivedAt: mail.receivedAt,
       sentByOwner: false,
@@ -695,6 +732,58 @@ export class ProductionOwnMailbox implements MailThreadReader {
         return made;
     }
     throw new Error("OWN_MAILBOX_ADDRESS_EXHAUSTED");
+  }
+
+  async addressToRegister(site: string): Promise<OwnMailRegistrationAddress> {
+    if (await this.paused()) return { kind: "mailbox_off" };
+    const { store, scope } = this.#options;
+    const address = await this.addressForSite(site);
+    const kept = await store.readAddress({ ...scope, address });
+    return kept?.closedAt === null ? { kind: "ready", address } : { kind: "address_closed" };
+  }
+
+  async registeredAddresses(): Promise<
+    readonly { readonly site: string; readonly address: string; readonly closed: boolean }[]
+  > {
+    const { store, scope } = this.#options;
+    return (await store.listAddresses(scope)).flatMap(
+      ({ site, address, closedAt, registrationStartedAt }) =>
+        site === null || registrationStartedAt === null
+          ? []
+          : [{ site, address, closed: closedAt !== null }],
+    );
+  }
+
+  async startRegistration(site: string): Promise<void> {
+    const { store, scope, clock } = this.#options;
+    const overBefore = this.#registrationOverBefore();
+    await store.startRegistration({ ...scope, site, now: clock.now(), overBefore });
+  }
+
+  #registrationOverBefore(): string {
+    return new Date(Date.parse(this.#options.clock.now()) - REGISTRATION_OPEN_MS).toISOString();
+  }
+
+  async siteSecret(input: {
+    readonly site: string | null;
+    readonly mailId: string;
+    readonly kind: "code" | "link";
+    readonly number: number;
+  }): Promise<OwnMailSiteSecret> {
+    const { store, scope } = this.#options;
+    const mail = await store.readMail({ ...scope, id: input.mailId });
+    if (!mail) return { kind: "not_there" };
+    if (mail.site === null || mail.site !== (input.site ?? mail.site))
+      return { kind: "another_site" };
+    const address = await store.readAddress({ ...scope, address: mail.address });
+    if (address?.closedAt !== null) return { kind: "address_closed" };
+    const started = address.registrationStartedAt;
+    if (started === null || started < this.#registrationOverBefore())
+      return { kind: "not_registering" };
+    if (mail.receivedAt < started) return { kind: "before_registration" };
+    const { codes, links } = hidden(mail, await this.#content(mail));
+    const value = (input.kind === "code" ? codes : links)[input.number - 1];
+    return value === undefined ? { kind: "not_there" } : { kind: "found", value };
   }
 
   async setAddressClosed(address: string, closed: boolean): Promise<OwnMailAddress | undefined> {

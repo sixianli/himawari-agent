@@ -21,6 +21,7 @@ on:
       - apps/agent-service/src/production-browser-tools.ts
       - apps/agent-service/src/production-host-web.ts
       - apps/agent-service/src/production-mac-chrome-cards.ts
+      - apps/agent-service/src/production-purchases.ts
       - apps/agent-service/src/production-tool-actions.ts
       - packages/runtime-sandbox/computer-image/himawari-browser.mjs
       - packages/runtime-sandbox/src/network-egress.ts
@@ -28,6 +29,7 @@ on:
       - packages/runtime-sandbox/test/own-port.ts
       - test/fixtures/browser-tool-harness.ts
       - test/fixtures/chromium-launch.ts
+      - test/fixtures/no-purchases.ts
       - test/fixtures/product-path-harness.ts
       - test/fixtures/sqlite-capability-invocation-fixture.ts
       - test/integration/browser-tool-real-sites.test.ts

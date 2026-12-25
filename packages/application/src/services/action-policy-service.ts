@@ -594,6 +594,20 @@ export class ActionPolicyService {
       bodyPreview: input.bodyPreview,
       origin: input.origin,
       askedBecause: Object.freeze(askedBecause ?? { kind: "no_rule_allows" as const }),
+      ...(input.purchase
+        ? {
+            purchase: Object.freeze({
+              site: input.purchase.site,
+              page: input.purchase.page,
+              shop: input.purchase.shop,
+              items: Object.freeze(
+                input.purchase.items.map(({ what, quote }) => Object.freeze({ what, quote })),
+              ),
+              total: input.purchase.total,
+              paidWith: input.purchase.paidWith,
+            }),
+          }
+        : {}),
       ...(input.card
         ? {
             card: Object.freeze({
@@ -606,6 +620,14 @@ export class ActionPolicyService {
               ),
               confirm: input.card.confirm,
               decline: input.card.decline,
+              ...(input.card.newLogin
+                ? {
+                    newLogin: Object.freeze({
+                      name: input.card.newLogin.name,
+                      username: input.card.newLogin.username,
+                    }),
+                  }
+                : {}),
             }),
           }
         : {}),
@@ -615,6 +637,7 @@ export class ActionPolicyService {
             handOver: Object.freeze({
               browser: input.handOver.browser,
               url: input.handOver.url,
+              ...(input.handOver.own ? { own: input.handOver.own } : {}),
               ...(input.handOver.clears ? { clears: input.handOver.clears } : {}),
               ...(input.handOver.spot ? { spot: input.handOver.spot } : {}),
               ...(input.handOver.signIn

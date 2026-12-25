@@ -26,12 +26,20 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], policy: nil, permissions: [])
     }
 
+    static func demoSignUp() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.signUp, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
     static func demoAskedInLine() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.askedInLine, handled: [], recent: [], policy: nil, permissions: [])
     }
 
     static func demoBooking() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.booking, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoPayment(runId: String, changed: Bool = false) -> DeviceActionsModel {
+        DeviceActionsModel(pending: changed ? DeviceActionsDemo.changedPayment(runId: runId) : DeviceActionsDemo.payment(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
     }
 
     static func demoHandOver(runId: String) -> DeviceActionsModel {
@@ -129,6 +137,56 @@ enum DeviceActionsDemo {
                  "intentId":"always-ask:booking","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["outside_effect_unknown"]}}
     ]
     """)
+
+    static let signUp: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_sign_up","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T09:11:00.000Z","expiresAt":"2026-12-23T09:11:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"用 Himawari 的名义注册天气网站？","bodyPreview":"网站：weather.example.com","askedBecause":{"kind":"no_rule_allows"},
+                  "card":{"rows":[{"label":"显示的名字","value":"Himawari"},{"label":"用的地址","value":"k3v9q2@siyi.example"},
+                                  {"label":"密码","value":"你的 iPhone 当场生成，存进保险箱"},{"label":"价钱","value":"不花钱"},
+                                  {"label":"条款","value":"https://weather.example.com/terms"},{"label":"网站","value":"weather.example.com"}],
+                          "warnings":["注册后就算接受服务条款。"],"fields":[{"label":"Email","value":"k3v9q2@siyi.example"}],
+                          "confirm":"注册","decline":"先不注册","newLogin":{"name":"weather.example.com","username":"k3v9q2@siyi.example"}}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"sign_up","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-booking",
+                 "intentId":"always-ask:sign-up","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["outside_effect_unknown"]}}
+    ]
+    """)
+
+    static func payment(runId: String) -> [PendingApproval] {
+        payment(runId: runId, title: "付给 豆の店 ¥3,480？", total: "¥3,480", rows: "", shipping: "¥480", warnings: "")
+    }
+
+    static func changedPayment(runId: String) -> [PendingApproval] {
+        payment(
+            runId: runId,
+            title: "没付，总价变了",
+            total: "¥3,980",
+            rows: """
+            {"label":"你同意的","value":"¥3,480"},{"label":"现在","value":"¥3,980"},{"label":"差在哪","value":"运费从“¥480”变成“¥980”"},
+            """,
+            shipping: "¥980",
+            warnings: "\"没付，总价变了\""
+        )
+    }
+
+    private static func payment(runId: String, title: String, total: String, rows: String, shipping: String, warnings: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_payment","revision":1,"status":"pending","semanticSnapshotHash":"h8","finalRisk":"critical",
+           "recentAuthenticationRequired":true,"requestedAt":"2026-12-23T09:11:00.000Z","expiresAt":"2026-12-24T09:11:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"\(title)","bodyPreview":"豆の店 · mame.example","askedBecause":{"kind":"no_rule_allows"},
+                      "card":{"rows":[\(rows){"label":"东西","value":"中焙咖啡豆 200 g，2 包"},{"label":"运费","value":"\(shipping)"},
+                                      {"label":"用","value":"店里存着的 Visa ••4242"},{"label":"送到","value":"12 月 26 日，家里"},
+                                      {"label":"能不能退","value":"没拆封 8 天内能退"},{"label":"以后","value":"不会再扣钱"}],
+                              "warnings":[\(warnings)],"fields":[],"confirm":"付 \(total)","decline":"不买"},
+                      "purchase":{"site":"mame.example","page":"https://mame.example/checkout/confirm","shop":"豆の店",
+                                  "items":[{"what":"中焙咖啡豆 200 g，2 包","quote":"中煎り 200g × 2"}],"total":"\(total)","paidWith":"Visa 末尾 4242"}},
+           "intent":{"capabilityRef":"browser","operation":"pay","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)",
+                     "intentId":"always-ask:payment","actionKind":"PURCHASE_OR_FUNDS","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["owner_presence_required"]}}
+        ]
+        """)
+    }
 
     static func opensSite(runId: String) -> [PendingApproval] {
         decode("""
