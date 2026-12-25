@@ -68,6 +68,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import {
   type AcceptanceOutcomeItem,
+  type AcceptanceOutcomes,
   type AcceptanceRequirement,
   acceptanceBrief,
   type ProductionAcceptance,
@@ -75,6 +76,9 @@ import {
 import {
   lineBranchPrefix,
   type ProjectGithub,
+  type ProjectGithubPage,
+  type PullConflict,
+  type PullFix,
   type PullLook,
   type RepositoryChoice,
 } from "./production-project-github.js";
@@ -140,6 +144,8 @@ const digest = (value: unknown, length = 32) =>
 
 const dollars = (micros: number) => (micros / MICROS).toFixed(2);
 
+const programRef = (projectId: string, number: number) =>
+  `project-version-program:${digest([projectId, number])}`;
 export const projectCheckId = (threadId: string) => `acceptance:${threadId}`;
 export const projectCheckPlace = (threadId: string) => `check-${digest(threadId, 12)}`;
 
@@ -254,6 +260,13 @@ const MOST_URGENT_FIRST: readonly ProjectState[] = [
   "not_started",
 ];
 
+export interface ProjectSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly state: ProjectState;
+  readonly updatedAt: string;
+}
+
 export interface ProjectLineSummary {
   readonly threadId: string | null;
   readonly title: string;
@@ -261,6 +274,35 @@ export interface ProjectLineSummary {
   readonly after: string | null;
   readonly repairsMain: boolean;
   readonly updatedAt: string;
+}
+
+export interface ProjectLinePage extends ProjectLineSummary {
+  readonly line: ProjectLineRecord;
+  readonly requirements: ProjectPage["requirements"];
+  readonly pull: ProjectGithubPage["pull"];
+  readonly branch: string | null;
+  readonly conflict: PullConflict | null;
+  readonly fixes: readonly PullFix[];
+}
+
+export interface ProjectPage extends ProjectSummary {
+  readonly record: ProjectRecord;
+  readonly line: ProjectLineRecord | undefined;
+  readonly lines: readonly ProjectLineSummary[];
+  readonly requirements: readonly {
+    readonly text: string;
+    readonly checked: (AcceptanceOutcomeItem & { readonly checkId: string }) | undefined;
+  }[];
+  readonly versions: readonly {
+    readonly number: number;
+    readonly title: string;
+    readonly backTo: number | null;
+    readonly createdAt: string;
+    readonly program: string | null;
+    readonly threadId: string;
+  }[];
+  readonly opens: { readonly threadId: string; readonly version: number | null } | null;
+  readonly github: ProjectGithubPage | null;
 }
 
 export interface ProductionProjectWorkOptions {
@@ -508,7 +550,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       case "drop":
         return this.#drop(args, hooks.authorize);
       case "merge":
-        return this.#mergeAsked(args, hooks.authorize);
+        return this.#mergeAsked(invocation, args, hooks.authorize);
       case "auto_merge":
         return this.#autoMerge(args, hooks.authorize);
       case "change":
@@ -521,6 +563,117 @@ export class ProductionProjectWork implements ProjectRunEndings {
         await hooks.authorize();
         return { value: await this.#view(args["project"]) };
     }
+  }
+
+  async summaries(): Promise<readonly ProjectSummary[]> {
+    const projects = await this.#options.store.list(this.#scope);
+    const shown = await Promise.all(projects.map((project) => this.#summary(project)));
+    return shown.sort((one, other) => other.updatedAt.localeCompare(one.updatedAt));
+  }
+
+  async page(projectId: string, threadId?: string): Promise<ProjectPage | undefined> {
+    const record = await this.#options.store.read({ ...this.#scope, projectId });
+    if (!record) return undefined;
+    const line =
+      threadId === undefined
+        ? this.#lineOf(record)
+        : this.#makers(record).find((one) => one.threadId === threadId);
+    if (threadId !== undefined && !line) return undefined;
+    const [latest] = line ? await this.#checksOf(line, 1) : [];
+    const round = line?.requirementsRef ? await this.#round(line) : undefined;
+    const wanted = together(
+      round?.job
+        ? round.job.requirements
+        : record.order
+          ? (await this.#orderOf(record)).requirements
+          : [],
+      round?.requirements ?? [],
+    );
+    const items = judged(latest?.items ?? []).map((item) => ({
+      ...item,
+      checkId: (latest as AcceptanceOutcomes).check.id,
+    }));
+    return {
+      ...(await this.#summary(record)),
+      record,
+      line,
+      lines: await this.#lineSummaries(record),
+      requirements: together(
+        wanted,
+        items.map(({ requirement }) => requirement),
+      ).map(({ id, text }) => ({
+        text,
+        checked: items.find(({ requirement }) => requirement.id === id),
+      })),
+      versions: await Promise.all(
+        record.versions.map(async ({ number, titleRef, backTo, createdAt, lineThreadId }) => ({
+          number,
+          title: await this.#get<string>(titleRef),
+          backTo,
+          createdAt,
+          program: await this.#programOf(record.id, number),
+          threadId: lineThreadId,
+        })),
+      ),
+      opens: await this.#opens(record, line),
+      github: (await this.#options.github?.page(record.id, line?.threadId)) ?? null,
+    };
+  }
+
+  async #opens(record: ProjectRecord, line: ProjectLineRecord | undefined) {
+    const pulls = (await this.#options.github?.pulls(record.id)) ?? [];
+    const version = Math.max(
+      ...pulls.flatMap(({ merge }) => (merge?.version ? [merge.version] : [])),
+    );
+    const merged = record.versions.find(({ number }) => number === version);
+    if (merged) return { threadId: merged.lineThreadId, version };
+    return line ? { threadId: line.threadId, version: null } : null;
+  }
+
+  async line(projectId: string, threadId: string): Promise<ProjectLinePage | undefined> {
+    const { github } = this.#options;
+    const page = await this.page(projectId, threadId);
+    const summary = page?.lines.find((one) => one.threadId === threadId);
+    if (!page?.line || !summary) return undefined;
+    const pull = await github?.latest(page.line);
+    const noted = pull && (await github?.note(pull));
+    return {
+      ...summary,
+      line: page.line,
+      after: page.lines.find((one) => one.threadId === summary.after)?.title ?? null,
+      requirements: page.requirements,
+      pull: page.github?.pull ?? null,
+      branch: noted?.branch || null,
+      conflict: noted?.conflict ?? null,
+      fixes: noted?.fixes ?? [],
+    };
+  }
+
+  async evidence(projectId: string, checkId: string, number: number) {
+    const record = await this.#options.store.read({ ...this.#scope, projectId });
+    const view = await this.#options.acceptance.read(checkId);
+    if (
+      view?.check.subject.kind !== "project_line" ||
+      !record?.lines.some(({ threadId }) => threadId === view.check.subject.id)
+    )
+      return undefined;
+    return view.items.find((item) => item.number === number);
+  }
+
+  async #summary(project: ProjectRecord): Promise<ProjectSummary> {
+    const lines = await this.#lineSummaries(project);
+    return {
+      id: project.id,
+      name: project.name,
+      state: mostUrgent(lines),
+      updatedAt: [
+        project.createdAt,
+        ...lines.map(({ updatedAt }) => updatedAt),
+        ...project.versions.map(({ createdAt }) => createdAt),
+      ]
+        .sort()
+        .at(-1) as string,
+    };
   }
 
   async #lineSummaries(project: ProjectRecord): Promise<readonly ProjectLineSummary[]> {
@@ -578,6 +731,13 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if (pull && (await github?.note(pull))?.conflict?.question) return "asking";
     const [latest] = await this.#checksOf(line, 1);
     return latest?.check.passed ? "done" : "unfinished";
+  }
+
+  async #programOf(projectId: string, number: number): Promise<string | null> {
+    const ref = programRef(projectId, number);
+    return (await this.#options.payloads.get(ref as never))
+      ? await this.#get<string | null>(ref)
+      : null;
   }
 
   async settleRuns(answer: (runId: string) => Promise<string | undefined>): Promise<void> {
@@ -869,6 +1029,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
         made ?? (choice as Extract<RepositoryChoice, { kind: "existing" }>),
         made !== undefined,
       );
+    await this.#remember(project, invocation);
     const line = this.#lineOf(project);
     const text = [
       renderPrompt(PROJECT_ORDER_BRIEF, {
@@ -1113,6 +1274,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if ((await this.#options.desk.remainingMicros(line.threadId)) <= 0)
       throw new ProjectToolError("OVER_BUDGET");
     await authorize();
+    await this.#remember(project, invocation);
     const { runId, toolCallId } = invocation;
     const added = await this.#openOrPlan(
       project,
@@ -1143,6 +1305,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
   }
 
   async #mergeAsked(
+    invocation: RuntimeToolInvocation,
     args: Readonly<Record<string, unknown>>,
     authorize: (approval: ProjectApproval) => Promise<void>,
   ): Promise<{ readonly value: unknown }> {
@@ -1154,8 +1317,27 @@ export class ProductionProjectWork implements ProjectRunEndings {
       title: `合并：${title}`,
       body: `把这个 PR 合进主分支：${url}\n\n会先并上最新的主分支，检查全过才合。`,
     });
+    await this.#remember(project, invocation);
     await this.#merging?.queue(line, pull);
     return { value: { queued: true, project: project.name, pull_request: url } };
+  }
+
+  async merge(projectId: string, threadId: string, number: number, head: string): Promise<void> {
+    const project = await this.#projectById(projectId);
+    const line = this.#makers(project).find((one) => one.threadId === threadId);
+    if (!line) throw new ProjectToolError("UNKNOWN_LINE");
+    const pull = await this.#options.github?.latest(line);
+    if (pull?.number === number && pull.merge && pull.merge.state !== "asked") return;
+    const asked = await this.#askedPull(line);
+    if (asked.number !== number || asked.headCommit !== head)
+      throw new ProjectToolError("NOT_ACCEPTED");
+    await this.#merging?.queue(line, asked);
+  }
+
+  async setAutoMerge(projectId: string, on: boolean): Promise<void> {
+    const { github } = this.#options;
+    if (!(await github?.home(projectId))) throw new ProjectToolError("NEEDS_GITHUB");
+    await github?.setAutoMerge(projectId, on);
   }
 
   async #askedPull(line: ProjectLineRecord): Promise<ProjectPullRecord> {
@@ -1183,7 +1365,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
           }
         : undefined,
     );
-    await this.#options.github?.setAutoMerge(project.id, on);
+    await this.setAutoMerge(project.id, on);
     return { value: { project: project.name, auto_merge: on } };
   }
 
@@ -1261,6 +1443,11 @@ export class ProductionProjectWork implements ProjectRunEndings {
     return [renderPrompt(PROJECT_PULL_MERGED, { url: (await github.note(pull)).url })];
   }
 
+  #remember(project: ProjectRecord, { runId }: RuntimeToolInvocation): Promise<void> {
+    const now = this.#options.clock.now();
+    return this.#options.store.rememberRun({ ...this.#scope, projectId: project.id, runId, now });
+  }
+
   async #change(
     invocation: RuntimeToolInvocation,
     args: Readonly<Record<string, unknown>>,
@@ -1273,6 +1460,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if ((await this.#options.desk.remainingMicros(line.threadId)) <= 0)
       throw new ProjectToolError("OVER_BUDGET");
     await authorize();
+    await this.#remember(project, invocation);
     const key = [invocation.runId, invocation.toolCallId];
     await this.#stopCheck(project, line);
     const before = await this.#round(line);
@@ -1314,6 +1502,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       const merged = pulls.some(({ merge }) => merge?.version === version.number);
       if (!merged) throw new ProjectToolError("NOT_ACCEPTED");
       await authorize();
+      await this.#remember(project, invocation);
       const { runId, toolCallId } = invocation;
       const tag = versionTag(version.number);
       const subthread = await this.#openJob(
@@ -1352,6 +1541,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       titleRef,
       backTo: version.number,
     });
+    await this.#remember(project, invocation);
     return { value: { restored: true, project: project.name, version: added } };
   }
 
@@ -1382,6 +1572,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       raisesBudgetOnly: true,
       now: this.#options.clock.now(),
     });
+    await this.#remember(raised, invocation);
     for (const maker of this.#makers(raised)) {
       const stopped = (await this.#options.desk.line(maker.threadId))?.budgetHitAt != null;
       await this.#options.desk.setBudget(maker.threadId, this.#capOf(raised));
@@ -1874,6 +2065,12 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const { repository, onFailure } = this.#options;
     const home = await this.#options.github?.home(line.projectId);
     await repository.tag(line, number, commit, home?.defaultBranch);
+    await repository
+      .program(line)
+      .then((program) => this.#put(programRef(line.projectId, number), program))
+      .catch((error: unknown) => {
+        onFailure?.("PROJECT_PROGRAM_NOT_READ", error);
+      });
     await repository.keep(line).catch((error: unknown) => {
       onFailure?.("PROJECT_COPY_NOT_KEPT", error);
     });

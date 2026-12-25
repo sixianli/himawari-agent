@@ -48,8 +48,8 @@ export const PRODUCTION_MCP_CONNECTION_OPERATIONS = Object.freeze([
 
 export const MCP_TOOL_KINDS = Object.freeze({
   reads: MCP_READ_TOOL_NAMES,
-  memoryPushes: MCP_WRITE_TOOL_NAMES.filter((name) => name !== "propose_rule"),
-  ruleProposals: MCP_WRITE_TOOL_NAMES.filter((name) => name === "propose_rule"),
+  memoryPushes: MCP_WRITE_TOOL_NAMES,
+  ruleProposals: [],
 });
 
 const SAVED_PAGE = 100;

@@ -15,6 +15,7 @@ import {
   createAuthorityLeaseId,
   createDeploymentId,
   createIdempotencyKey,
+  createMessageId,
   createOwnerId,
   createRunExecutionLeaseId,
   createSessionId,
@@ -445,6 +446,23 @@ describe("the owner's messages go through the inbox", () => {
     const source =
       /<owner-message id="[^"]+" (source="[^"]+")/u.exec(both.text ?? "")?.[1] ?? "none";
     expect(CHAT_TASK_BOUNDARY.text).toContain(`<owner-message> 带 ${source} 的`);
+  });
+
+  it("[I-261225-f0qx] a tapped option reaches the model as Himawari's own wording, and typed words do not", async () => {
+    const f = await fixture();
+    const tapped = await f.send("tap", "从 App 导出 JSON 发我", {
+      messageId: createMessageId("message:option:export"),
+    });
+    await f.deliver();
+    const picked = await f.inputFor(tapped.message.runId as RunId);
+    expect(picked.text).toBe(
+      '<owner-message id="message:option:export" source="tapped-option">\n从 App 导出 JSON 发我\n</owner-message>',
+    );
+    expect(CHAT_TASK_BOUNDARY.text).toContain('<owner-message> 带 source="tapped-option" 的');
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", tapped.message.runId);
+    const typed = await f.send("typed", "从 App 导出 JSON 发我");
+    await f.deliver();
+    expect((await f.inputFor(typed.message.runId as RunId)).text).toBe("从 App 导出 JSON 发我");
   });
 
   it("REVERSE: a message from LINE is not slipped into an answer that goes to the App", async () => {

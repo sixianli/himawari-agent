@@ -78,7 +78,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   run_message_folds: follows("thread_messages"),
   message_urgency: follows("thread_messages"),
   ...all(
-    "run_retries run_carried_words chat_app_messages owed_requests",
+    "run_retries run_carried_words chat_app_messages owed_requests tool_recovery_waits",
     follows("thread_messages"),
   ),
   thread_search_projection: follows("thread_messages"),
@@ -121,6 +121,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   thread_checkpoint_sources: follows("thread_checkpoint_jobs"),
   ...all("project_versions project_pulls", follows("project_lines")),
   project_merges: follows("project_pulls"),
+  project_runs: taken({ ...run(), ownerFrom: "run" }),
   project_planned_lines: taken({ ...run(), ownerFrom: "run" }),
   skill_trials: taken(run(), { column: "id", holds: "skill-trial" }),
   skill_trial_grades: follows("skill_trials"),

@@ -142,6 +142,8 @@ const turnPage = (
 ) => `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>${left === 0 ? "arrived" : "on its way"}</title></head><body>
 <script>
 const drawn = ${left % 2 === 1};
+const busyFor = (ms) => { const until = performance.now() + ms; while (performance.now() < until); };
+if (!drawn) addEventListener("load", () => setTimeout(() => busyFor(250)));
 if (drawn) (function draw(turn) {
   document.body.style.background = turn % 2 ? "linear-gradient(red, blue)" : "linear-gradient(blue, red)";
   requestAnimationFrame(() => draw(turn + 1));

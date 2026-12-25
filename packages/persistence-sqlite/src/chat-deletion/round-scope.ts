@@ -99,6 +99,25 @@ export function readRoundScope(
       [...runs],
     ) as { runId: string }[];
     for (const { runId } of reported) runs.add(runId);
+    const probed = listed(
+      `SELECT place.id AS threadId, event.run_id AS runId
+      FROM thread_messages message JOIN tool_recovery_waits wait ON wait.message_id = message.id
+      LEFT JOIN trials trial ON trial.owner_id = wait.owner_id AND trial.agent_id = wait.agent_id
+        AND trial.kind = 'tool-recovery' AND trial.subject_ref = wait.id
+      LEFT JOIN subthreads bench ON bench.thread_id = trial.thread_id
+      LEFT JOIN threads place ON place.id IN (trial.thread_id, bench.parent_thread_id)
+      LEFT JOIN inbox_events event ON event.owner_id = wait.owner_id
+        AND event.agent_id = wait.agent_id AND event.source_kind = 'tool_recovered'
+        AND event.source_ref = wait.id
+      WHERE wait.owner_id = @ownerId AND wait.agent_id = @agentId
+        AND (message.id IN (SELECT value FROM json_each(@values))
+          OR message.run_id IN (SELECT value FROM json_each(@values)))`,
+      [...input.messageIds, ...runs],
+    ) as { threadId: string | null; runId: string | null }[];
+    for (const { threadId, runId } of probed) {
+      if (threadId !== null) threads.add(threadId);
+      if (runId !== null) runs.add(runId);
+    }
     const reporting = listed(
       `SELECT e.subthread_id AS threadId, s.opened_by_run_id AS openedBy, (
           SELECT r.id FROM runs r

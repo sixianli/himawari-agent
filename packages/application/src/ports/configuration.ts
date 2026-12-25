@@ -240,8 +240,6 @@ export interface ProactiveConfiguration {
   readonly intervalMs: number;
   readonly perCheckMs: number;
   readonly dailyCostMicros: number;
-  readonly ruleReplayDays: number;
-  readonly ruleReplayMailsPerOutcome: number;
   readonly reviewBudgetSeconds: number;
   readonly reviewSecondsPerItem: number;
   readonly reviewSilentSharePermille: number;

@@ -316,9 +316,10 @@ struct DiffLinesList: View {
     }
 }
 
-private struct DiffLineRow: View {
+struct DiffLineRow: View {
     let line: OwnerFileDiff.Line
     let digits: Int
+    var selectable = true
     @ScaledMetric(relativeTo: .footnote) private var digitWidth = DesignTokens.Her.diffDigitWidth
 
     var body: some View {
@@ -328,9 +329,11 @@ private struct DiffLineRow: View {
             Text(sign)
                 .foregroundStyle(signColor)
                 .frame(width: digitWidth, alignment: .center)
-            Text(attributed)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
+            if selectable {
+                content.textSelection(.enabled)
+            } else {
+                content
+            }
         }
         .font(.system(.footnote, design: .monospaced))
         .padding(.vertical, 2)
@@ -340,6 +343,11 @@ private struct DiffLineRow: View {
         .accessibilityLabel(M.diffLineSpoken(line))
         .accessibilityAddTraits(.isStaticText)
         .accessibilityRespondsToUserInteraction(false)
+    }
+
+    private var content: some View {
+        Text(attributed)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func number(_ value: Int?) -> some View {

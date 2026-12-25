@@ -205,6 +205,14 @@ export class ChatDeletionStore {
             ],
           },
           {
+            table: "inbox_events",
+            where: `owner_id = ? AND agent_id = ? AND run_id IS NULL
+              AND source_kind = 'tool_recovered' AND source_ref IN (
+                SELECT id FROM tool_recovery_waits
+                WHERE message_id IN (SELECT value FROM json_each(?)))`,
+            parameters: [input.ownerId, input.agentId, JSON.stringify(scope.messageIds)],
+          },
+          {
             table: "memory_history_events",
             where: "rowid IN (SELECT value FROM json_each(?))",
             parameters: [JSON.stringify(input.memories.dropEventIds)],

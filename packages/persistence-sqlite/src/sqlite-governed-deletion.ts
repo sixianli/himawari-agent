@@ -942,6 +942,15 @@ export class SqliteGovernedDeletionAdapter {
         this.#detachThreadTasks(database, objectId);
         payloadRefs.push(...this.#removeDeviceActions(database, runIds));
         payloadRefs.push(...this.#removeOwedThings(database, objectId));
+        payloadRefs.push(
+          ...this.#values(
+            database,
+            `DELETE FROM tool_recovery_waits
+            WHERE message_id IN (SELECT id FROM thread_messages WHERE thread_id = ?)
+            RETURNING content_ref`,
+            [objectId],
+          ),
+        );
         database.prepare("DELETE FROM runs WHERE thread_id = ?").run(objectId);
         if (triggerIds.length > 0) {
           database

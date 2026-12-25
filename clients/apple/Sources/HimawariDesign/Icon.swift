@@ -68,6 +68,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case fingerprint
     case folder
     case folderSymlink = "folder-symlink"
+    case gitPullRequest = "git-pull-request"
     case handStop = "hand-stop"
     case heartbeat
     case heartbeatLarge = "heartbeat-large"
@@ -206,6 +207,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .fingerprint: "touchid"
         case .folder: "folder"
         case .folderSymlink: "folder.badge.person.crop"
+        case .gitPullRequest: "arrow.triangle.pull"
         case .handStop: "hand.raised"
         case .heartbeat: "waveform.path.ecg"
         case .heartbeatLarge: "waveform.path.ecg"

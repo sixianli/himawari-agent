@@ -6,11 +6,10 @@ type Input<TName extends keyof OwnerRuleStorePort> = Parameters<OwnerRuleStorePo
 
 const OWNER_RULE_PREFIX = "owner:";
 const OWNER_RULE_ID = /^owner:[A-Za-z0-9_-]{1,58}$/u;
-const MEMORY_ID = /^[\x21-\x7e]{1,128}$/u;
 const MAX_PARAMETERS = 16_384;
 const MAX_LISTED = 200;
 
-const columns = `rule_id AS ruleId, revision, status, source, source_memory_id AS sourceMemoryId,
+const columns = `rule_id AS ruleId, revision, status, source,
   parameters, updated_at AS updatedAt`;
 
 interface Row {
@@ -18,7 +17,6 @@ interface Row {
   revision: number;
   status: StoredOwnerRule["status"];
   source: string;
-  sourceMemoryId: string | null;
   parameters: string;
   updatedAt: string;
 }
@@ -34,7 +32,6 @@ function fromRow(row: Row): StoredOwnerRule {
     revision: row.revision,
     status: row.status,
     source: row.source,
-    sourceMemoryId: row.sourceMemoryId,
     parameters: JSON.parse(row.parameters) as unknown,
     updatedAt: row.updatedAt,
   });
@@ -118,8 +115,6 @@ export class SqliteOwnerRuleOperations {
     this.assertDiskHeadroom();
     const ruleId = this.ruleId(input.ruleId);
     if (!valid(input.now)) this.invalid("Owner rule time is invalid");
-    if (typeof input.sourceMemoryId !== "string" || !MEMORY_ID.test(input.sourceMemoryId))
-      this.invalid("Owner rule memory id is invalid");
     if (typeof input.source !== "string" || input.source.length < 1 || input.source.length > 256)
       this.invalid("Owner rule source is invalid");
     if (
@@ -133,33 +128,22 @@ export class SqliteOwnerRuleOperations {
     return this.database.transaction((): "created" | "replayed" => {
       const existing = this.database
         .prepare(
-          "SELECT parameters, source_memory_id AS sourceMemoryId FROM rule_book_rules WHERE owner_id = ? AND agent_id = ? AND rule_id = ?",
+          "SELECT parameters FROM rule_book_rules WHERE owner_id = ? AND agent_id = ? AND rule_id = ?",
         )
-        .get(input.ownerId, input.agentId, ruleId) as
-        | { parameters: string; sourceMemoryId: string | null }
-        | undefined;
+        .get(input.ownerId, input.agentId, ruleId) as { parameters: string } | undefined;
       if (existing) {
-        if (existing.parameters !== parameters || existing.sourceMemoryId !== input.sourceMemoryId)
+        if (existing.parameters !== parameters)
           this.fail("PORT_CONFLICT", "Owner rule id already holds a different rule");
         return "replayed";
       }
       this.database
         .prepare(
           `INSERT INTO rule_book_rules (
-            owner_id, agent_id, rule_id, revision, parameters, status, source, source_memory_id,
-            updated_at
-          ) VALUES (?, ?, ?, 1, ?, 'active', ?, ?, ?)`,
+            owner_id, agent_id, rule_id, revision, parameters, status, source, updated_at
+          ) VALUES (?, ?, ?, 1, ?, 'active', ?, ?)`,
         )
-        .run(
-          input.ownerId,
-          input.agentId,
-          ruleId,
-          parameters,
-          input.source,
-          input.sourceMemoryId,
-          input.now,
-        );
-      this.history(input.ownerId, input.agentId, ruleId, "owner_sentence");
+        .run(input.ownerId, input.agentId, ruleId, parameters, input.source, input.now);
+      this.history(input.ownerId, input.agentId, ruleId, "owner_setting");
       return "created";
     })();
   }

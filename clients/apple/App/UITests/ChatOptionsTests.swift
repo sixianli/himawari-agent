@@ -44,6 +44,22 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertFalse(app.buttons["先记进日历"].firstMatch.exists, "the options of an answered choice are still shown")
     }
 
+    func testAProjectHasOneCardUnderItsLatestAnswerThatSaysHowFarItReallyIs() throws {
+        let done = DemoApp.launch("next-19-chat-project-done")
+        let title = done.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "家庭账本做好了"))
+        XCTAssertTrue(title.firstMatch.waitForExistence(timeout: 10), "a finished project has no card in the chat")
+        XCTAssertEqual(done.buttons.matching(NSPredicate(format: "label == %@", "看项目")).count, 1, "one project has more than one card")
+        XCTAssertTrue(done.buttons["打开"].exists, "a finished web project's card has no Open button")
+        done.terminate()
+        let lacking = DemoApp.launch("next-19-chat-project-lacking")
+        XCTAssertTrue(lacking.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "照片整理工具还差 1 条")).firstMatch.waitForExistence(timeout: 10), "an unfinished project's card does not say how many are missing")
+        XCTAssertFalse(lacking.buttons["打开"].exists, "an unfinished project with nothing to open offers Open")
+        lacking.terminate()
+        let working = DemoApp.launch("next-19-chat-project-working")
+        XCTAssertTrue(working.buttons["看做到哪了"].waitForExistence(timeout: 10), "a project in progress has no card")
+        XCTAssertFalse(working.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "做好了")).allElementsBoundByIndex.contains { $0.label.contains("旅行地图") }, "a project in progress says it is done")
+    }
+
     func testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot() {
         let app = DemoApp.launch("next-13-chat-memory-notice")
         XCTAssertTrue(app.buttons["顺带改了 2 条记忆，1 条可能要改"].firstMatch.waitForExistence(timeout: 10), "the reply does not say the cascade changed memories")

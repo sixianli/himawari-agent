@@ -5,6 +5,7 @@ export default defineConfig({
     environment: "node",
     include: [
       "scripts/evals/owner-rule-live.eval.ts",
+      "scripts/evals/standing-request-live.eval.ts",
       "scripts/evals/owner-intent-live.eval.ts",
       "scripts/evals/signed-in-site-live.eval.ts",
       "scripts/evals/browser-step-live.eval.ts",

@@ -67,6 +67,7 @@ import {
   SUBTHREAD_CONTINUE_EVENT_KIND,
   SUBTHREAD_EVENT_KIND,
 } from "./production-subthreads.js";
+import { TOOL_RECOVERED_EVENT_KIND } from "./production-tool-recovery.js";
 import { UNTOLD_RESULTS_EVENT_KIND } from "./production-untold-results.js";
 
 type Admission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
@@ -79,6 +80,7 @@ const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 const OWN_QUESTION_KINDS: ReadonlySet<string> = new Set([
   REVIEW_EVENT_KIND,
   OWED_EVENT_KIND,
+  TOOL_RECOVERED_EVENT_KIND,
   OWED_LOOKBACK_EVENT_KIND,
 ]);
 const POLL_MS = 1_000;

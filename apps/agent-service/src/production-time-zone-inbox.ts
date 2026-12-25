@@ -96,6 +96,7 @@ export class ProductionTimeZoneInbox {
   }
 
   async moved(move: OwnerTimeZoneMove): Promise<void> {
+    if (move.from === null) return;
     const inbox = this.#inbox;
     if (!inbox) throw new Error("TIME_ZONE_INBOX_NOT_READY");
     const device = move.deviceId ? await this.#options.deviceName(move.deviceId) : undefined;
@@ -104,7 +105,7 @@ export class ProductionTimeZoneInbox {
       sourceRef: `${move.to}@${move.effectiveFrom}`,
       sourceVersion: "1",
       summary: renderPrompt(TIME_ZONE_CHANGED_EVENT, {
-        from: move.from ?? UNKNOWN,
+        from: move.from,
         to: move.to,
         device: device ?? UNKNOWN,
         at: ownerLocalTimestamp(move.effectiveFrom, move.to),

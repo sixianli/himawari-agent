@@ -45,7 +45,7 @@ export async function applyOwnerPolicyAuthorization(input: {
   readonly appendAudit: (record: AuditRecord) => Promise<void>;
 }): Promise<void> {
   const { store, clock, ids, intent } = input;
-  let approval = (await store.findApprovalByIntent(intent.id)) as
+  const approval = (await store.findApprovalByIntent(intent.id)) as
     | GovernedApprovalRequest
     | undefined;
   if (approval?.policyAuthorization && approval.status === "approved") {
@@ -68,8 +68,9 @@ export async function applyOwnerPolicyAuthorization(input: {
       approval.policyAuthorization.revision !== input.revision)
   )
     return;
-  if (!approval)
-    approval = (await store.createApproval({
+  const request =
+    approval ??
+    ({
       id: ids.next("policy-authorization"),
       revision: 1,
       ownerId: intent.ownerId,
@@ -88,11 +89,11 @@ export async function applyOwnerPolicyAuthorization(input: {
       recentAuthenticationRequired: false,
       recentAuthenticationRef: null,
       policyAuthorization,
-    } as GovernedApprovalRequest)) as GovernedApprovalRequest;
+    } satisfies GovernedApprovalRequest);
   const grant = new GrantService({ store, clock, ids }).create({
     kind: "one_time",
     intent,
-    approvalRequestId: approval.id,
+    approvalRequestId: request.id,
     expiresAt: intent.expiresAt,
     maxUses: 1,
     maxTotalCostMicros: 0,
@@ -112,19 +113,23 @@ export async function applyOwnerPolicyAuthorization(input: {
       credentialOrAccessChange: false,
     },
   });
-  approval = await new ApprovalService({ store, clock }).respond({
-    approvalRequestId: approval.id,
-    expectedRevision: approval.revision,
-    semanticSnapshotHash: approval.semanticSnapshotHash,
-    response: { decision: "approved", grant, recentAuthenticationRef: null },
-  });
+  const approvals = new ApprovalService({ store, clock });
+  const settled = approval
+    ? await approvals.respond({
+        approvalRequestId: approval.id,
+        expectedRevision: approval.revision,
+        semanticSnapshotHash: approval.semanticSnapshotHash,
+        response: { decision: "approved", grant, recentAuthenticationRef: null },
+      })
+    : await store.createApproval(request, approvals.approvedOnCreation(request, grant));
+  if (settled.id !== request.id) return;
   await input.appendAudit({
     id: input.auditId,
     ownerId: intent.ownerId,
     agentId: intent.agentId,
     action: input.auditAction,
-    targetRef: approval.id,
+    targetRef: settled.id,
     outcome: "completed",
-    occurredAt: approval.decidedAt ?? clock.now(),
+    occurredAt: settled.decidedAt ?? clock.now(),
   });
 }

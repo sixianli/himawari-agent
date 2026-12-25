@@ -10,10 +10,8 @@ import {
   type MemoryExtractionAuditRecord,
   type MemoryProviderProjectionPort,
   OwnerProfileService,
-  type ProactiveModelInvoker,
   type ProductMemoryRecord,
   PushGate,
-  RuleReviewService,
   type RuntimeRequest,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
@@ -27,7 +25,6 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
-import { TOOL_RESULT_RULE_ASK_OWNER } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.ts";
@@ -41,10 +38,7 @@ import {
   ProductionMemoryWriter,
   ProductionMemoryWriteTools,
 } from "../../apps/agent-service/src/production-memory-write.ts";
-import {
-  ProductionOwnerRuleTools,
-  ProductionOwnerRuleWriter,
-} from "../../apps/agent-service/src/production-owner-rules.ts";
+import { ProductionQuietHours } from "../../apps/agent-service/src/production-quiet-hours.ts";
 import { ProductionQuietHoursControl } from "../../apps/agent-service/src/production-quiet-hours-control.ts";
 import {
   ProductionReminderTools,
@@ -289,19 +283,6 @@ describe("memory page, reminders and rules", () => {
       }) as unknown as RuntimeRequest;
     await turn("owner", message, "run-memory-capture");
     const clock = { value: T0 };
-    const ownerChose = { value: false };
-    const ruleWriter = new ProductionOwnerRuleWriter({
-      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      rules: repository.ownerRules(),
-      reviews: repository.ruleReviews(),
-      memory,
-      memories: repository.productMemoryState(),
-      book: repository.memoryBook(),
-      threads: repository.threadRepository(),
-      payloads,
-      protector: adapters.payloadProtector,
-      clock: { now: () => clock.value },
-    });
     const actionRules = {
       list: vi.fn(async () => [
         {
@@ -362,8 +343,7 @@ describe("memory page, reminders and rules", () => {
       unitOfWork: repository.unitOfWork(),
       memory,
       reminders: repository.memoryReminders(),
-      ownerRules: ruleWriter,
-      reviews: { memories: repository.memoryReviews(), rules: repository.ruleReviews() },
+      reviews: repository.memoryReviews(),
       ledger: repository.decisionLedger(),
       book: repository.memoryBook(),
       profile: new OwnerProfileService({
@@ -460,9 +440,6 @@ describe("memory page, reminders and rules", () => {
       control,
       actionRules,
       reminderTools,
-      ruleTools: new ProductionOwnerRuleTools(ruleWriter, async () => ownerChose.value),
-      ruleWriter,
-      ownerChose,
       protector: adapters.payloadProtector,
       protect,
       request: requestFor("run-memory-capture"),
@@ -1372,344 +1349,145 @@ describe("memory page, reminders and rules", () => {
     expect((await reminders.read(thought.reminderId))?.createdBy).toBe("self");
   });
 
-  it("[P2-3] [I-129] keeps a standing sentence that carries a card number or a password as an enforced rule, its quote ordinary because passwords are masked on the way to any model", async () => {
-    const sentence = "尾号 6222 0212 3456 7890 的扣款邮件以后必须通知我";
-    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
-    await context.turn("owner", sentence, null);
-    const created = (await context.ruleTools.run({
-      runId: createRunId("run-rule-card"),
-      toolCallId: "call-card",
-      capabilityRef: "rule.set",
-      capabilityHandleRef: null,
-      arguments: {
-        quote: sentence,
-        inferred: false,
-        standing: true,
-        type: "mail_must_notify",
-        summary: "银行扣款邮件一律提醒",
-        params: { phrases: ["扣款"] },
-      },
-      dataClassification: "private",
-      context: { threadId: THREAD_ID },
-    } as never)) as Record<string, unknown>;
-    expect(created).toMatchObject({ status: "active", type: "mail_must_notify" });
-    const ruleMemory = await context.repository
-      .productMemoryState()
-      .read(created["memoryId"] as never);
-    expect(ruleMemory).toMatchObject({ status: "active", dataClassification: "private" });
-    expect(await context.plaintext(ruleMemory?.contentRef ?? null)).toContain(sentence);
-    const password = "网银密码是 Abc12345 的那个账户的邮件以后必须通知我";
-    await context.turn("owner", password, null);
-    const withPassword = (await context.ruleTools.run({
-      runId: createRunId("run-rule-password"),
-      toolCallId: "call-password",
-      capabilityRef: "rule.set",
-      capabilityHandleRef: null,
-      arguments: {
-        quote: password,
-        inferred: false,
-        standing: true,
-        type: "mail_must_notify",
-        summary: "网银账户的邮件一律提醒",
-        params: { phrases: ["网银"] },
-      },
-      dataClassification: "private",
-      context: { threadId: THREAD_ID },
-    } as never)) as Record<string, unknown>;
-    expect(withPassword).toMatchObject({ status: "active", type: "mail_must_notify" });
-    expect(
-      await context.repository.productMemoryState().read(withPassword["memoryId"] as never),
-    ).toMatchObject({ status: "active", dataClassification: "private" });
-  });
-
-  it('[HR-4] turns "夜里别提醒我" into an enforced push_quiet_hours rule through the rule tool, and refuses periods that are not times', async () => {
-    const sentence = "夜里别提醒我";
-    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
-    await context.turn("owner", sentence, null);
-    const set = (args: Record<string, unknown>, id: string) =>
-      context.ruleTools.run({
-        runId: createRunId("run-rule-tool"),
-        toolCallId: id,
-        capabilityRef: "rule.set",
-        capabilityHandleRef: null,
-        arguments: {
-          inferred: false,
-          standing: true,
-          type: "push_quiet_hours",
-          summary: "夜里 23 点到早上 7 点，任务完成和邮件提醒等到早上再推",
-          quote: sentence,
-          ...args,
-        },
-        dataClassification: "private",
-        context: { threadId: THREAD_ID },
-      } as never) as Promise<Record<string, unknown>>;
-    const night = { periods: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }] };
-    const created = await set({ params: night }, "call-night");
-    expect(created).toMatchObject({ status: "active", type: "push_quiet_hours", replayed: false });
-    expect((created["trials"] as { hit: boolean }[]).some(({ hit }) => hit)).toBe(true);
-    expect((created["trials"] as { hit: boolean }[]).some(({ hit }) => !hit)).toBe(true);
-    const stored = await context.repository.ownerRules().read({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      ruleId: created["ruleId"] as string,
-    } as never);
-    expect(stored).toMatchObject({ status: "active" });
-    expect((stored?.parameters as { params: unknown }).params).toEqual(night);
-    await expect(
-      set({ params: { periods: [{ days: [0], start: "25:00", end: "07:00" }] } }, "call-bad-time"),
-    ).rejects.toMatchObject({ code: "RULE_PARAMETERS_INVALID" });
-    await expect(set({ params: { periods: [] } }, "call-no-period")).rejects.toMatchObject({
-      code: "RULE_PARAMETERS_INVALID",
+  function quietHoursPage(context: Awaited<ReturnType<typeof setup>>, now: () => string) {
+    const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
+    const quietHours = new ProductionQuietHours({
+      configuration: scope,
+      rules: context.repository.ownerRules(),
+      clock: { now },
     });
-  });
-
-  it("[SAID-5] reads and changes the owner's quiet hours from the notifications page as the same rule the conversation sets", async () => {
-    const sentence = "夜里别提醒我";
-    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
-    await context.turn("owner", sentence, null);
     const control = new ProductionQuietHoursControl({
-      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      rules: context.ruleWriter,
-      clock: { now: () => "2026-11-25T00:00:00.000Z" },
+      configuration: scope,
+      quietHours,
+      clock: { now },
     });
-    const read = async () =>
-      (
-        await control.query({
-          kind: "query",
-          type: "quiet_hours.read",
-          payload: {},
-        } as never)
-      ).payload as unknown as {
-        version: string;
-        editable: boolean;
-        enabled: boolean;
-        start: string | null;
-        end: string | null;
-        classes: string[];
-        rules: { ruleId: string }[];
-      };
-    const set = (payload: Record<string, unknown>) =>
-      control.execute({
-        kind: "command",
-        type: "quiet_hours.set",
-        actor: { actorType: "owner", actorId: "owner" },
-        scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-        payload,
+    const read = async () => {
+      const snapshot = await control.query({
+        ...envelope,
+        kind: "query",
+        type: "quiet_hours.read",
+        payload: {},
       } as never);
-    const empty = await read();
-    expect(empty).toMatchObject({ editable: true, enabled: false, start: null, rules: [] });
+      if (snapshot.type !== "quiet_hours.snapshot") throw new Error("snapshot");
+      const { idempotencyKey: _, ...parsable } = snapshot as Record<string, unknown>;
+      gatewayV2MessageSchema.parse(parsable);
+      return snapshot.payload;
+    };
+    const set = (payload: Record<string, unknown>) =>
+      control.execute({ ...envelope, kind: "command", type: "quiet_hours.set", payload } as never);
+    const enforced = async () =>
+      (
+        await context.repository.ownerRules().list({ ...scope, includeRetired: false } as never)
+      ).flatMap((row) => {
+        const rule = enforceableOwnerRule(row);
+        return rule?.gate === "push_delivery" ? [rule] : [];
+      });
+    const stored = () =>
+      context.repository.ownerRules().list({ ...scope, includeRetired: true } as never);
+    return { read, set, enforced, stored };
+  }
+  const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
-    await context.ruleTools.run({
-      runId: createRunId("run-rule-tool"),
-      toolCallId: "call-night",
-      capabilityRef: "rule.set",
-      capabilityHandleRef: null,
-      arguments: {
-        inferred: false,
-        standing: true,
-        type: "push_quiet_hours",
-        summary: "夜里 23 点到早上 7 点不推",
-        quote: sentence,
-        params: { periods: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }] },
-      },
-      dataClassification: "private",
-      context: { threadId: THREAD_ID },
-    } as never);
-    const fromChat = await read();
-    expect(fromChat).toMatchObject({
+  it("[SAID-5][ADR-0374] turns quiet hours on, moves them and turns them off as one setting that never writes a memory", async () => {
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
+    const memories = (await overview(context.control)).memories.map(({ memoryId }) => memoryId);
+    const { read, set, enforced, stored } = quietHoursPage(
+      context,
+      () => "2026-11-25T00:00:00.000Z",
+    );
+    const every = (start: string, end: string) => [{ days: EVERY_DAY, start, end }];
+    const empty = await read();
+    expect(empty).toMatchObject({
+      editable: true,
+      enabled: false,
+      start: null,
+      periods: [],
+      rules: [],
+    });
+    await set({ expectedVersion: empty.version, enabled: true, periods: every("23:00", "07:00") });
+    const on = await read();
+    expect(on).toMatchObject({
       editable: true,
       enabled: true,
       start: "23:00",
       end: "07:00",
-      classes: ["mail_reminder", "run_result", "her_words"],
+      periods: every("23:00", "07:00"),
+      rules: [{ summary: "每天 23:00 到 07:00 不推送，要你同意的事照常推送" }],
     });
     await expect(
-      set({ expectedVersion: empty.version, enabled: true, start: "22:00", end: "06:30" }),
+      set({ expectedVersion: empty.version, enabled: true, periods: every("22:00", "06:30") }),
     ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
 
     const racing = await Promise.allSettled([
-      set({ expectedVersion: fromChat.version, enabled: true, start: "22:00", end: "06:30" }),
-      set({ expectedVersion: fromChat.version, enabled: true, start: "21:00", end: "06:00" }),
+      set({ expectedVersion: on.version, enabled: true, periods: every("22:00", "06:30") }),
+      set({ expectedVersion: on.version, enabled: true, periods: every("21:00", "06:00") }),
     ]);
     expect(racing.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
     expect(racing[1]).toMatchObject({ reason: { code: "PORT_CONFLICT" } });
     const changed = await read();
-    expect(changed).toMatchObject({
-      editable: true,
-      enabled: true,
-      start: "22:00",
-      end: "06:30",
-      classes: ["mail_reminder", "run_result", "her_words"],
-    });
+    expect(changed).toMatchObject({ enabled: true, start: "22:00", end: "06:30" });
     expect(changed.rules).toHaveLength(1);
-    expect(changed.rules[0]?.ruleId).not.toBe(fromChat.rules[0]?.ruleId);
-    const enforced = (
-      await context.repository.ownerRules().list({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        includeRetired: false,
-      } as never)
-    ).flatMap((row) => {
-      const rule = enforceableOwnerRule(row);
-      return rule?.gate === "push_delivery" ? [rule] : [];
-    });
-    expect(enforced).toHaveLength(1);
+    expect(changed.rules[0]?.ruleId).not.toBe(on.rules[0]?.ruleId);
+
     const gate = new PushGate();
+    const rules = await enforced();
+    expect(rules).toHaveLength(1);
     const decide = (pushClass: "her_words" | "approval", now: string) =>
-      gate.decide({ pushClass, now, timeZone: "Asia/Tokyo", rules: enforced }).action;
+      gate.decide({ pushClass, now, timeZone: "Asia/Tokyo", rules }).action;
     expect(decide("her_words", "2026-11-25T13:30:00.000Z")).toBe("defer");
     expect(decide("her_words", "2026-11-25T12:30:00.000Z")).toBe("deliver");
     expect(decide("approval", "2026-11-25T13:30:00.000Z")).toBe("deliver");
 
-    await set({ expectedVersion: changed.version, enabled: false, start: "22:00", end: "06:30" });
+    await set({
+      expectedVersion: changed.version,
+      enabled: false,
+      periods: every("22:00", "06:30"),
+    });
     const off = await read();
     expect(off).toMatchObject({ enabled: false, rules: [] });
-    await set({ expectedVersion: off.version, enabled: true, start: "23:30", end: "07:00" });
-    expect(await read()).toMatchObject({
-      enabled: true,
-      start: "23:30",
-      classes: ["scheduled_reminder", "run_result", "mail_reminder", "her_words"],
-    });
+    await set({ expectedVersion: off.version, enabled: true, periods: every("23:00", "07:00") });
+    expect((await read()).rules[0]?.ruleId).toBe(on.rules[0]?.ruleId);
+    expect((await stored()).map(({ status }) => status).sort()).toEqual(["active", "retired"]);
     await expect(
-      set({ expectedVersion: (await read()).version, enabled: true, start: "07:00", end: "07:00" }),
+      set({
+        expectedVersion: (await read()).version,
+        enabled: true,
+        periods: every("07:00", "07:00"),
+      }),
     ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
-  });
-
-  it("[SAID-5] REVERSE: keeps the kinds a chat rule names when the page only moves its hours, and does not show a suspended rule as on", async () => {
-    const sentence = "以后夜里别推邮件提醒";
-    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
-    await context.turn("owner", sentence, null);
-    const created = (await context.ruleTools.run({
-      runId: createRunId("run-rule-tool"),
-      toolCallId: "call-mail",
-      capabilityRef: "rule.set",
-      capabilityHandleRef: null,
-      arguments: {
-        inferred: false,
-        standing: true,
-        type: "push_quiet_hours",
-        summary: "夜里 23 点到早上 7 点不推邮件提醒",
-        quote: sentence,
-        params: {
-          periods: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }],
-          classes: ["mail_reminder"],
-        },
-      },
-      dataClassification: "private",
-      context: { threadId: THREAD_ID },
-    } as never)) as Record<string, unknown>;
-    const control = new ProductionQuietHoursControl({
-      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      rules: context.ruleWriter,
-      clock: { now: () => "2026-11-25T00:00:00.000Z" },
-    });
-    const read = async () =>
-      (await control.query({ kind: "query", type: "quiet_hours.read", payload: {} } as never))
-        .payload as unknown as {
-        version: string;
-        editable: boolean;
-        enabled: boolean;
-        start: string | null;
-        classes: string[];
-        rules: { ruleId: string; summary: string }[];
-      };
-    expect(created).toMatchObject({ status: "active" });
-    const before = await read();
-    expect(before).toMatchObject({ enabled: true, classes: ["mail_reminder"] });
-    await control.execute({
-      kind: "command",
-      type: "quiet_hours.set",
-      actor: { actorType: "owner", actorId: "owner" },
-      scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      payload: { expectedVersion: before.version, enabled: true, start: "22:00", end: "07:00" },
-    } as never);
-    const moved = await read();
-    expect(moved).toMatchObject({ enabled: true, start: "22:00", classes: ["mail_reminder"] });
-    expect(moved.rules[0]?.summary).toBe("每天 22:00 到 07:00 不推送邮件提醒");
-    expect(moved.rules[0]?.ruleId).not.toBe(created["ruleId"]);
-
-    context.sql((database) =>
-      database
-        .prepare(
-          "UPDATE rule_book_rules SET status = 'suspended', suspend_reason = 'source_removed' WHERE rule_id = ?",
-        )
-        .run(moved.rules[0]?.ruleId),
+    expect((await overview(context.control)).memories.map(({ memoryId }) => memoryId)).toEqual(
+      memories,
     );
-    expect(await read()).toMatchObject({
-      enabled: false,
-      editable: true,
-      start: null,
-      rules: [{ ruleId: moved.rules[0]?.ruleId }],
-    });
   });
 
-  it("[SAID-5] REVERSE: shows quiet hours with more than one period as read-only and refuses to change them from the page", async () => {
-    const sentence = "工作日夜里和周末早上别提醒我";
-    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
-    await context.turn("owner", sentence, null);
-    await context.ruleTools.run({
-      runId: createRunId("run-rule-tool"),
-      toolCallId: "call-two",
-      capabilityRef: "rule.set",
-      capabilityHandleRef: null,
-      arguments: {
-        inferred: false,
-        standing: true,
-        type: "push_quiet_hours",
-        summary: "工作日夜里和周末早上不推",
-        quote: sentence,
-        params: {
-          periods: [
-            { days: [1, 2, 3, 4, 5], start: "23:00", end: "07:00" },
-            { days: [0, 6], start: "07:00", end: "10:00" },
-          ],
-        },
+  it("[ADR-0374] keeps different quiet hours for weekdays and weekends and holds pushes by the day they fall on", async () => {
+    const context = await setup("工作日夜里别推，周末到九点");
+    const { read, set, enforced } = quietHoursPage(context, () => "2026-11-25T00:00:00.000Z");
+    const periods = [
+      { days: [0, 6], start: "00:00", end: "09:00" },
+      { days: [1, 2, 3, 4, 5], start: "00:00", end: "07:00" },
+    ];
+    await set({ expectedVersion: (await read()).version, enabled: true, periods });
+    const state = await read();
+    expect(state).toMatchObject({ enabled: true, editable: false, start: null, periods });
+    expect(state.rules).toMatchObject([
+      {
+        summary: "周六日 00:00 到 09:00、周一二三四五 00:00 到 07:00 不推送，要你同意的事照常推送",
       },
-      dataClassification: "private",
-      context: { threadId: THREAD_ID },
-    } as never);
-    const control = new ProductionQuietHoursControl({
-      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      rules: context.ruleWriter,
-      clock: { now: () => "2026-11-25T00:00:00.000Z" },
-    });
-    const state = (
-      await control.query({ kind: "query", type: "quiet_hours.read", payload: {} } as never)
-    ).payload as unknown as {
-      version: string;
-      editable: boolean;
-      enabled: boolean;
-      start: string | null;
-    };
-    expect(state).toMatchObject({ editable: false, enabled: true, start: null });
-    await expect(
-      control.execute({
-        kind: "command",
-        type: "quiet_hours.set",
-        actor: { actorType: "owner", actorId: "owner" },
-        scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-        payload: { expectedVersion: state.version, enabled: false, start: "23:00", end: "07:00" },
-      } as never),
-    ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
-    expect(
-      await context.repository.ownerRules().list({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        includeRetired: false,
-      } as never),
-    ).toHaveLength(1);
+    ]);
+    const rules = await enforced();
+    const decide = (now: string) =>
+      new PushGate().decide({ pushClass: "her_words", now, timeZone: "Asia/Tokyo", rules }).action;
+    expect(decide("2026-11-27T23:30:00.000Z")).toBe("defer");
+    expect(decide("2026-11-26T23:30:00.000Z")).toBe("deliver");
+    await set({ expectedVersion: state.version, enabled: false, periods });
+    expect(await read()).toMatchObject({ enabled: false, periods: [], rules: [] });
   });
 
-  it("[ADR-0257] marks a reminder and a rule written with external content in context, and keeps the reminder's source readable", async () => {
-    const sentence = "以后扣款邮件必须通知我";
+  it("[ADR-0257] marks a reminder written with external content in context, and keeps the reminder's source readable", async () => {
     const context = await setup("请记住，我最喜欢的颜色是蓝色。");
     await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
-    await context.turn("owner", sentence, null);
     const invocation = (capabilityRef: string, toolCallId: string, args: unknown) =>
       ({
         runId: createRunId("run-external-marks"),
@@ -1744,33 +1522,6 @@ describe("memory page, reminders and rules", () => {
       }),
     ).toBe("reminder");
 
-    const rule = (await context.ruleTools.run(
-      invocation("rule.set", "call-external-rule", {
-        quote: sentence,
-        inferred: false,
-        standing: true,
-        type: "mail_must_notify",
-        summary: "扣款邮件一律提醒",
-        params: { phrases: ["扣款"] },
-      }),
-      provenance,
-    )) as Record<string, unknown>;
-    expect(rule).toMatchObject({ status: "active" });
-    const stored = await context.repository.ownerRules().read({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      ruleId: rule["ruleId"] as string,
-    } as never);
-    expect(stored?.source).toBe(
-      `external-content:background_task_output,web_fetch|chat:${THREAD_ID}`,
-    );
-    const ruleMemory = await context.repository
-      .productMemoryState()
-      .read(rule["memoryId"] as never);
-    expect(ruleMemory?.sourceRefs).toContain(
-      `external-content:${ruleMemory?.id}|background_task_output`,
-    );
-
     const plain = (await context.reminderTools.run(
       invocation("reminder.set", "call-plain", { text: "交周报", due: "2026-10-30T16:00" }),
     )) as Record<string, unknown>;
@@ -1778,36 +1529,6 @@ describe("memory page, reminders and rules", () => {
       .productMemoryState()
       .read((plain["reminderId"] as string).replace(/^reminder:/u, "") as never);
     expect(plainMemory?.sourceRefs).toEqual([expect.stringMatching(/^memory-content:reminder:/u)]);
-
-    const longOrigins = [
-      `external_event:${"a".repeat(128)}`,
-      `external_event:${"b".repeat(128)}`,
-      "web_fetch",
-    ];
-    const longRule = (await context.ruleTools.run(
-      invocation("rule.set", "call-long-origins", {
-        quote: sentence,
-        inferred: false,
-        standing: true,
-        type: "mail_must_notify",
-        summary: "退款邮件一律提醒",
-        params: { phrases: ["退款"] },
-      }),
-      { externalOrigins: longOrigins },
-    )) as Record<string, unknown>;
-    expect(longRule).toMatchObject({ status: "active" });
-    const longSource = (
-      await context.repository.ownerRules().read({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        ruleId: longRule["ruleId"] as string,
-      } as never)
-    )?.source;
-    expect(longSource?.length).toBeLessThanOrEqual(256);
-    expect(longSource).toMatch(
-      /^external-content:external_event:a+,external_event:b+~[0-9a-f]{16}\|/u,
-    );
-    expect(longSource?.endsWith(`|chat:${THREAD_ID}`)).toBe(true);
   });
 
   it("[ADR-0257] shows the built-in action rules on the rule list and switches one through the rule command", async () => {
@@ -1851,376 +1572,7 @@ describe("memory page, reminders and rules", () => {
     expect(context.actionRules.setAskFirst).toHaveBeenCalledTimes(2);
   });
 
-  it("[P2-3] turns the owner's standing sentence into an enforced rule, asks the owner about inferred ones, enforces one the owner chose, and undoes one from the page", async () => {
-    const sentence = "日本入管局相关的邮件以后必须通知我";
-    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
-    await context.turn("owner", sentence, null);
-    await context.turn("owner", "日本入管局相关的邮件\n以后必须通知我", null);
-    const immigration = { senderDomains: ["isa.go.jp"], phrases: ["在留資格"] };
-    const tool = (capabilityRef: string, args: Record<string, unknown>, id: string) =>
-      context.ruleTools.run({
-        runId: createRunId("run-rule-tool"),
-        toolCallId: id,
-        capabilityRef,
-        capabilityHandleRef: null,
-        arguments: args,
-        dataClassification: "private",
-        context: { threadId: THREAD_ID },
-      } as never) as Promise<Record<string, unknown>>;
-    const set = (args: Record<string, unknown>, id: string) =>
-      tool(
-        "rule.set",
-        {
-          inferred: false,
-          standing: true,
-          type: "mail_must_notify",
-          summary: "入管局的邮件一律提醒",
-          ...args,
-        },
-        id,
-      );
-    const listed = async () => {
-      const snapshot = await context.control.query({
-        ...envelope,
-        kind: "query",
-        type: "memory.rules.read",
-        payload: {},
-      } as never);
-      if (snapshot.type !== "memory.rules.snapshot") throw new Error("snapshot");
-      const { idempotencyKey: _, ...parsable } = snapshot as Record<string, unknown>;
-      gatewayV2MessageSchema.parse(parsable);
-      return snapshot.payload.rules;
-    };
-
-    const created = await set({ quote: sentence, params: immigration }, "call-1");
-    expect(created).toMatchObject({ status: "active", type: "mail_must_notify", replayed: false });
-    expect(created["ruleId"]).toMatch(/^owner:[0-9a-f]{24}$/u);
-    expect((created["trials"] as unknown[]).length).toBeGreaterThanOrEqual(3);
-    const detail = (await listed()).find(({ ruleId }) => ruleId === created["ruleId"]);
-    expect(detail).toMatchObject({ quote: sentence, changes: 0, lastUsed: null });
-    await context.repository.decisionLedger().append({
-      id: "rule-review-1",
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      kind: "rule_review",
-      decidedAt: "2026-11-11T09:00:00.000Z",
-      outcome: "needs_review",
-      reasonCode: "source_memory_changed",
-      subjectRef: null,
-      inputs: { memoryIds: [], ruleIds: [created["ruleId"]] },
-      reasonRef: null,
-      contentRef: null,
-      costMicros: 0,
-      durationMs: 0,
-    } as never);
-    expect(
-      (await listed()).find(({ ruleId }) => ruleId === created["ruleId"])?.lastUsed,
-    ).toBeNull();
-    const recordUse = (id: string, checkedAt: string) =>
-      context.repository.proactive().record({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        decision: {
-          id,
-          scenario: "gmail",
-          checkedAt,
-          counts: {
-            fetched: 0,
-            skipped: 0,
-            judged: 0,
-            act: 0,
-            know: 0,
-            check: 0,
-            ignore: 0,
-            floorRaised: 0,
-            pushed: 0,
-          },
-          verdict: "silent",
-          reasonCode: "nothing_new",
-          pushSourceKey: null,
-          costMicros: 0,
-          durationMs: 1,
-          ownerRating: null,
-          ratedAt: null,
-        },
-        inputs: {
-          ruleIds: [`${created["ruleId"]}@1`],
-          sourceIds: [],
-          floorHits: {},
-          memoryInjected: false,
-          memoryIds: [],
-          usedMemoryIds: [],
-          tentativeMemoryIds: [],
-          memoryByMail: {},
-          memoryRecall: "off",
-        },
-        modelPayloads: [],
-        processed: [],
-        insights: [],
-        repliedThreads: [],
-        push: null,
-        cursor: null,
-      } as never);
-    await recordUse("rule-used-1", "2026-11-11T08:00:00.000Z");
-    expect((await listed()).find(({ ruleId }) => ruleId === created["ruleId"])?.lastUsed).toEqual({
-      at: "2026-11-11T08:00:00.000Z",
-      kind: "proactive",
-      decisionId: "rule-used-1",
-    });
-    await recordUse("-1", "2026-11-11T10:00:00.000Z");
-    expect(
-      (await listed()).find(({ ruleId }) => ruleId === created["ruleId"])?.lastUsed,
-    ).toBeNull();
-    const ruleMemory = await context.repository
-      .productMemoryState()
-      .read(created["memoryId"] as never);
-    expect(ruleMemory).toMatchObject({ status: "active", attributes: { category: "rule" } });
-    expect(await context.plaintext(ruleMemory?.contentRef ?? null)).toContain(sentence);
-    expect(await set({ quote: sentence, params: immigration }, "call-1")).toMatchObject({
-      ruleId: created["ruleId"],
-      replayed: true,
-    });
-    expect(await set({ quote: sentence, params: immigration }, "call-again")).toMatchObject({
-      ruleId: created["ruleId"],
-      replayed: true,
-    });
-
-    await context.turn("owner", "这封必须提醒我，别的不用", null);
-    for (const [name, args] of [
-      ["not said", { quote: "订阅相关的以后必须提醒我" }],
-      ["fragment of a one-off sentence", { quote: "必须提醒我", standing: false }],
-      ["whole one-off clause", { quote: "这封必须提醒我", standing: false }],
-      ["the model judged it not standing", { quote: sentence, standing: false }],
-      ["inferred", { quote: sentence, inferred: true }],
-    ] as const) {
-      const asked = await set(
-        { ...args, params: { senderDomains: ["moj.go.jp"] } },
-        `call-${name}`,
-      );
-      expect(asked, name).toMatchObject({
-        status: "ask_owner",
-        ruleId: null,
-        proposalId: null,
-        note: TOOL_RESULT_RULE_ASK_OWNER.text,
-      });
-    }
-    await expect(
-      set({ quote: sentence, summary: "入管局\n一律提醒", params: immigration }, "call-newline"),
-    ).rejects.toMatchObject({ code: "RULE_PARAMETERS_INVALID" });
-    expect((await listed()).map(({ ruleId }) => ruleId)).toEqual([created["ruleId"]]);
-    const chosen = async (id: string) => {
-      context.ownerChose.value = true;
-      try {
-        return await set(
-          { quote: sentence, inferred: true, params: { phrases: ["在留カード"] } },
-          id,
-        );
-      } finally {
-        context.ownerChose.value = false;
-      }
-    };
-    expect(await chosen("call-chosen-1")).toMatchObject({ status: "active" });
-    expect(await listed()).toHaveLength(2);
-    const confirmed = (await listed()).find(({ ruleId }) => ruleId !== created["ruleId"]);
-    await command(
-      context.control,
-      "memory.rule.respond",
-      { target: confirmed?.ruleId, action: "undo" },
-      "undo-confirmed",
-    );
-    expect(await listed()).toHaveLength(1);
-    const reChosen = await chosen("call-chosen-2");
-    expect(reChosen).toMatchObject({ status: "active" });
-    expect((await listed()).find(({ ruleId }) => ruleId === reChosen["ruleId"])?.status).toBe(
-      "active",
-    );
-    const revived = await context.repository.ownerRules().read({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      ruleId: reChosen["ruleId"] ?? "",
-    } as never);
-    expect(
-      await context.repository.productMemoryState().read(revived?.sourceMemoryId as never),
-    ).toMatchObject({ status: "active" });
-    await context.memory.archive(
-      revived?.sourceMemoryId as never,
-      (await context.repository.memoryBook().latestGeneration({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-      } as never)) as never,
-    );
-    expect((await listed()).find(({ ruleId }) => ruleId === reChosen["ruleId"])?.status).toBe(
-      "needs_review",
-    );
-    expect(await chosen("call-chosen-3")).toMatchObject({ status: "active" });
-    expect((await listed()).find(({ ruleId }) => ruleId === reChosen["ruleId"])?.status).toBe(
-      "active",
-    );
-    expect(
-      await context.repository.productMemoryState().read(revived?.sourceMemoryId as never),
-    ).toMatchObject({ status: "active" });
-
-    const soft = await tool(
-      "rule.set",
-      {
-        quote: sentence,
-        inferred: false,
-        standing: false,
-        type: "soft",
-        summary: "提醒时语气简短",
-      },
-      "call-soft",
-    );
-    expect(soft).toMatchObject({ status: "soft", ruleId: null });
-    await expect(
-      tool(
-        "rule.set",
-        {
-          quote: sentence,
-          inferred: true,
-          standing: false,
-          type: "soft",
-          summary: "主人喜欢长篇回答",
-        },
-        "call-soft-inferred",
-      ),
-    ).rejects.toMatchObject({ code: "RULE_NOT_EXPLICIT" });
-    expect(
-      await context.repository.productMemoryState().read(soft["memoryId"] as never),
-    ).toMatchObject({ attributes: { category: "preference" } });
-    expect(await listed()).toHaveLength(2);
-
-    await expect(
-      set({ quote: sentence, type: "mail_unknown", params: immigration }, "call-unknown"),
-    ).rejects.toMatchObject({ code: "RULE_TYPE_UNKNOWN" });
-    await expect(
-      set({ quote: sentence, params: { regex: [".*"] } }, "call-regex"),
-    ).rejects.toMatchObject({ code: "RULE_PARAMETERS_INVALID" });
-
-    const generation = await context.repository.memoryBook().latestGeneration({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-    } as never);
-    await context.memory.archive(created["memoryId"] as never, generation as never);
-    expect((await listed()).find(({ ruleId }) => ruleId === created["ruleId"])).toMatchObject({
-      status: "needs_review",
-      enforced: true,
-    });
-    await command(
-      context.control,
-      "memory.rule.respond",
-      { target: created["ruleId"], action: "reconfirm" },
-      "reconfirm-1",
-    );
-    expect((await listed()).find(({ ruleId }) => ruleId === created["ruleId"])?.status).toBe(
-      "active",
-    );
-    expect(
-      await context.repository.productMemoryState().read(created["memoryId"] as never),
-    ).toMatchObject({ status: "active" });
-
-    await context.memory.archive(
-      created["memoryId"] as never,
-      (await context.repository.memoryBook().latestGeneration({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-      } as never)) as never,
-    );
-    expect((await listed()).find(({ ruleId }) => ruleId === created["ruleId"])?.status).toBe(
-      "needs_review",
-    );
-    expect(
-      await set(
-        { quote: sentence, summary: "入管局来信要提醒", params: immigration },
-        "call-same-params",
-      ),
-    ).toMatchObject({ status: "active", ruleId: created["ruleId"], replayed: true });
-    expect((await listed()).find(({ ruleId }) => ruleId === created["ruleId"])?.status).toBe(
-      "active",
-    );
-    expect(
-      await context.repository.productMemoryState().read(created["memoryId"] as never),
-    ).toMatchObject({ status: "active" });
-
-    await command(
-      context.control,
-      "memory.rule.respond",
-      { target: created["ruleId"], action: "undo" },
-      "undo-1",
-    );
-    expect((await listed()).map(({ ruleId }) => ruleId)).not.toContain(created["ruleId"]);
-    expect(
-      await context.repository.productMemoryState().read(created["memoryId"] as never),
-    ).toMatchObject({ status: "archived" });
-    expect(
-      (await tool("rule.list", {}, "call-list"))["rules"] as { ruleId: string }[],
-    ).toHaveLength(1);
-    const listedRules = (await tool("rule.list", {}, "call-list-shape"))["rules"] as Record<
-      string,
-      unknown
-    >[];
-    expect(Object.keys(listedRules[0] ?? {})).not.toEqual(expect.arrayContaining(["revision"]));
-    expect(Object.keys(listedRules[0] ?? {})).not.toContain("sourceMemoryId");
-    const multiline = await set(
-      { quote: "日本入管局相关的邮件\n以后必须通知我", params: immigration },
-      "call-multiline",
-    );
-    const multilineDetail = (await listed()).find(({ ruleId }) => ruleId === multiline["ruleId"]);
-    expect(multilineDetail?.quote).toBe("日本入管局相关的邮件 以后必须通知我");
-    await context.memory.delete(
-      multiline["memoryId"] as never,
-      (await context.repository.memoryBook().latestGeneration({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-      } as never)) as never,
-    );
-    const afterDelete = (await listed()).find(({ ruleId }) => ruleId === multiline["ruleId"]);
-    expect(afterDelete).toMatchObject({ status: "needs_review", quote: null });
-    const undone = (
-      await tool("rule.undo", { ruleId: multiline["ruleId"] }, "call-undo-multiline")
-    )["undone"] as Record<string, unknown>;
-    expect(undone).toMatchObject({ ruleId: multiline["ruleId"], status: "retired" });
-    expect(Object.keys(undone)).not.toContain("revision");
-    expect(Object.keys(undone)).not.toContain("sourceMemoryId");
-    await expect(
-      command(
-        context.control,
-        "memory.rule.respond",
-        { target: "owner:missing", action: "undo" },
-        "undo-missing",
-      ),
-    ).rejects.toThrow("RULE_NOT_FOUND");
-
-    await command(
-      context.control,
-      "memory.rule.respond",
-      { target: reChosen["ruleId"], action: "undo" },
-      "undo-confirmed-again",
-    );
-    await context.memory.delete(
-      revived?.sourceMemoryId as never,
-      (await context.repository.memoryBook().latestGeneration({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-      } as never)) as never,
-    );
-    expect(
-      (await context.repository.productMemoryState().read(revived?.sourceMemoryId as never))
-        ?.status,
-    ).toBe("deletion_pending");
-    expect(await listed()).toEqual([]);
-    const afterDeleteChoice = await chosen("call-chosen-after-delete");
-    expect(afterDeleteChoice).toMatchObject({ status: "active" });
-    expect(afterDeleteChoice["memoryId"]).not.toBe(revived?.sourceMemoryId);
-    expect(
-      (await context.repository.productMemoryState().read(revived?.sourceMemoryId as never))
-        ?.status,
-    ).toBe("deletion_pending");
-    expect((await listed()).map(({ ruleId }) => ruleId)).toEqual([afterDeleteChoice["ruleId"]]);
-  });
-
-  it("[P4-1][ADR-0318-rules] flags a three-level chain after an edit, leaves an unrelated memory alone, applies the owner's edit to the reminder-only rule whose source changed and counts what the Owner agreed with", async () => {
+  it("[P4-1] flags a three-level chain after an edit, leaves an unrelated memory alone and counts what the Owner agreed with", async () => {
     const context = await setup("请记住，我最喜欢的颜色是蓝色。");
     await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
     const texts = {
@@ -2376,247 +1728,7 @@ describe("memory page, reminders and rules", () => {
       agreed: 1,
       missed: 1,
       openMemories: 2,
-      openRules: 0,
     });
-
-    const sentence = "日本入管局相关的邮件以后必须通知我";
-    await context.turn("owner", sentence, null);
-    const created = (await context.ruleTools.run({
-      runId: createRunId("run-rule-p41"),
-      toolCallId: "call-p41",
-      capabilityRef: "rule.set",
-      capabilityHandleRef: null,
-      arguments: {
-        inferred: false,
-        standing: true,
-        type: "mail_must_notify",
-        summary: "入管局的邮件一律提醒",
-        quote: sentence,
-        params: { senderDomains: ["isa.go.jp"] },
-      },
-      dataClassification: "private",
-      context: { threadId: THREAD_ID },
-    } as never)) as Record<string, unknown>;
-    const ruleId = created["ruleId"] as string;
-    const rules = async () => {
-      const snapshot = await context.control.query({
-        ...envelope,
-        kind: "query",
-        type: "memory.rules.read",
-        payload: {},
-      } as never);
-      if (snapshot.type !== "memory.rules.snapshot") throw new Error("snapshot");
-      return snapshot.payload.rules;
-    };
-    const ruleMemory = await context.repository
-      .productMemoryState()
-      .read(created["memoryId"] as never);
-    if (!ruleMemory) throw new Error("rule memory");
-    context.clock.value = "2026-10-28T00:00:00.000Z";
-    await context.protect("payload-rule-p41", "日本和韩国入管局相关的邮件以后必须通知我");
-    await mutate(
-      context.control,
-      ruleMemory.id,
-      ruleMemory.revision,
-      "correct",
-      "payload-rule-p41",
-    );
-    expect(await rules()).toMatchObject([{ ruleId, status: "needs_review", enforced: true }]);
-
-    const prompts: string[] = [];
-    const answer = JSON.stringify({
-      standing: true,
-      type: "mail_must_notify",
-      summary: "日本和韩国入管局的邮件一律提醒",
-      params: { senderDomains: ["isa.go.jp", "moj.go.kr"] },
-    });
-    const model: ProactiveModelInvoker = {
-      modelRef: "stub-flash",
-      model: {
-        listAvailable: async () => [],
-        async *invoke(request) {
-          yield {
-            type: "model.output",
-            invocationId: request.invocationId,
-            sequence: 0,
-            payloadRef: "out-p41" as never,
-            occurredAt: context.clock.value,
-          };
-          yield {
-            type: "model.completed",
-            invocationId: request.invocationId,
-            inputTokens: 1,
-            outputTokens: 1,
-            costMicros: 1,
-            latencyMs: 1,
-            occurredAt: context.clock.value,
-          };
-        },
-      },
-      async prepare({ prompt }) {
-        prompts.push(prompt);
-        return {
-          runId: "run-p41-review" as never,
-          inputRef: "in-p41",
-          allowedDisclosureRef: "in-p41",
-          secretHandleRefs: [],
-          release: async () => undefined,
-        };
-      },
-      readOutput: async () => answer,
-      release: async () => undefined,
-    };
-    const reviewer = new RuleReviewService({
-      scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      clock: { now: () => context.clock.value },
-      store: context.repository.ruleReviews(),
-      memories: context.repository.productMemoryState(),
-      readMemoryText: async (record) => (await context.plaintext(record.contentRef)) ?? "",
-      model,
-      nextInvocationId: () => `rule-review-${prompts.length}`,
-    });
-    expect(await reviewer.run()).toEqual([{ ruleId, outcome: "updated" }]);
-    expect(prompts[0]).toContain("日本和韩国入管局相关的邮件以后必须通知我");
-    expect(await rules()).toMatchObject([{ ruleId, status: "active", enforced: true }]);
-    expect((await review()).rules).toEqual([]);
-    const stored = await context.repository
-      .ownerRules()
-      .read({ ownerId: OWNER_ID, agentId: AGENT_ID, ruleId } as never);
-    expect(stored?.parameters).toMatchObject({
-      summary: "日本和韩国入管局的邮件一律提醒",
-      params: { senderDomains: ["isa.go.jp", "moj.go.kr"] },
-    });
-    expect(await reviewer.run()).toEqual([]);
-    expect((await review()).agreement).toEqual({
-      handled: 2,
-      agreed: 1,
-      missed: 1,
-      openMemories: 2,
-      openRules: 0,
-    });
-  });
-
-  it("[iOS] 规则引用的记忆后来被新记忆取代时，照样给出引用并标明，给出最新那条记忆；归档的不标", async () => {
-    const sentence = "日本入管局相关的邮件以后必须通知我";
-    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
-    await context.turn("owner", sentence, null);
-    const created = (await context.ruleTools.run({
-      runId: createRunId("run-rule-superseded"),
-      toolCallId: "call-superseded",
-      capabilityRef: "rule.set",
-      capabilityHandleRef: null,
-      arguments: {
-        quote: sentence,
-        inferred: false,
-        standing: true,
-        type: "mail_must_notify",
-        summary: "入管局的邮件一律提醒",
-        params: { senderDomains: ["isa.go.jp"] },
-      },
-      dataClassification: "private",
-      context: { threadId: THREAD_ID },
-    } as never)) as Record<string, unknown>;
-    const state = context.repository.productMemoryState();
-    const sourceId = created["memoryId"] as never;
-    const newer = (await state.listActive(OWNER_ID, AGENT_ID)).find(({ id }) => id !== sourceId);
-    if (!newer) throw new Error("newer memory");
-    const listed = async () => {
-      const snapshot = await context.control.query({
-        ...envelope,
-        kind: "query",
-        type: "memory.rules.read",
-        payload: {},
-      } as never);
-      if (snapshot.type !== "memory.rules.snapshot") throw new Error("snapshot");
-      const { idempotencyKey: _, ...parsable } = snapshot as Record<string, unknown>;
-      gatewayV2MessageSchema.parse(parsable);
-      return snapshot.payload.rules.find(({ ruleId }) => ruleId === created["ruleId"]);
-    };
-    const generation = async () =>
-      (await context.repository.memoryBook().latestGeneration({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-      } as never)) as never;
-    const revise = async (memoryId: never, change: Record<string, unknown>) =>
-      context.memory.revise({
-        memoryId,
-        expectedRevision: (await state.read(memoryId))?.revision ?? 0,
-        generationId: await generation(),
-        ...change,
-      } as never);
-
-    expect(await listed()).toMatchObject({
-      quote: sentence,
-      quoteSuperseded: false,
-      quoteLatestMemoryId: null,
-      sourceMemoryId: sourceId,
-    });
-    await revise(sourceId, { attributes: { supersededBy: newer.id } });
-    expect(await listed()).toMatchObject({
-      quote: sentence,
-      quoteSuperseded: true,
-      quoteLatestMemoryId: newer.id,
-    });
-    await revise(newer.id as never, { status: "archived" });
-    expect(await listed()).toMatchObject({
-      quote: sentence,
-      quoteSuperseded: true,
-      quoteLatestMemoryId: null,
-    });
-    await revise(newer.id as never, { status: "active" });
-    await revise(newer.id as never, { attributes: { supersededBy: sourceId } });
-    expect(await listed()).toMatchObject({ quoteSuperseded: true, quoteLatestMemoryId: null });
-    await revise(newer.id as never, { attributes: { supersededBy: null } });
-    await revise(sourceId, { status: "archived" });
-    expect(await listed()).toMatchObject({
-      quote: sentence,
-      quoteSuperseded: false,
-      quoteLatestMemoryId: null,
-    });
-    await revise(sourceId, { status: "active" });
-    const chain: string[] = [];
-    for (let index = 1; index <= 9; index += 1) {
-      await context.protect(`payload-chain-${index}`, `主人的第 ${index} 版说法`);
-      await context.control.execute({
-        ...envelope,
-        idempotencyKey: `chain-${index}`,
-        kind: "command",
-        type: "memory.create",
-        payload: {
-          contentRef: `payload-chain-${index}`,
-          category: "preference",
-          subCategory: "其他",
-          pinned: false,
-        },
-      } as never);
-      chain.push(`memory:owner:chain-${index}`);
-    }
-    await revise(sourceId, { attributes: { supersededBy: chain[0] } });
-    for (let index = 0; index < 8; index += 1)
-      await revise(chain[index] as never, { attributes: { supersededBy: chain[index + 1] } });
-    expect(await listed()).toMatchObject({ quoteSuperseded: true, quoteLatestMemoryId: null });
-    await revise(chain[7] as never, { attributes: { supersededBy: null } });
-    expect(await listed()).toMatchObject({ quoteSuperseded: true, quoteLatestMemoryId: chain[7] });
-    context.sql((database) =>
-      database
-        .prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('agent-other', ?, 0)")
-        .run(OWNER_ID),
-    );
-    await context.protect("payload-other-agent", "主人的另一版说法", "private", "agent-other");
-    const foreign = await state.save(
-      {
-        ...((await state.read(newer.id as never)) as object),
-        contentRef: "payload-other-agent",
-        sourceThreadId: null,
-        id: "memory:other-agent-latest",
-        agentId: "agent-other",
-        revision: 1,
-      } as never,
-      null,
-    );
-    await revise(sourceId, { attributes: { supersededBy: foreign.id } });
-    expect(await listed()).toMatchObject({ quoteSuperseded: true, quoteLatestMemoryId: null });
   });
 
   it("[FIRST] lets a brand-new account set a reminder and tells the model when the reminder list is cut off", async () => {

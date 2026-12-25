@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Server as SocketServer } from "node:net";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type PlanRelay, planRelay } from "../../scripts/operations/browser-walk/plan-relay.mjs";
@@ -47,6 +48,8 @@ let computer: ComputerOnThisMachine;
 let pages: Server;
 let computers: SocketServer;
 let magpie: Server;
+const REFUSED_AFTER_MS = 1_000;
+
 let magpieUrl = "";
 let plans: Record<string, string> = {};
 let looked: (string | undefined)[] = [];
@@ -104,8 +107,10 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
   };
   asked.push({ at: request.url, model: body.model, headers: request.headers, body });
   if (refusal) {
-    response.writeHead(refusal.status, { "content-type": "application/json" });
-    response.end(JSON.stringify({ error: { message: refusal.message } }));
+    const { status, message } = refusal;
+    await delay(REFUSED_AFTER_MS);
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: { message } }));
     return;
   }
   if (request.url === "/judge/v1/systemone") {

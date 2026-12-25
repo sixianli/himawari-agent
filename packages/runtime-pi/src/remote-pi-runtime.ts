@@ -52,8 +52,13 @@ export interface RemotePi {
 export interface RemotePiToolResult {
   readonly toolCallId: string;
   readonly toolName: string;
+  readonly args: unknown;
   readonly result: unknown;
   readonly isError: boolean;
+}
+
+export interface RemotePiToolProgress extends RemotePiToolResult {
+  readonly phase: "started" | "updated" | "ended";
 }
 
 export interface RemotePiContinuation {
@@ -88,6 +93,7 @@ export interface RemotePiRuntimeDependencies {
     request: RuntimeRequest,
     progress: RuntimeToolCallProgress,
   ) => void;
+  readonly onToolProgress?: (request: RuntimeRequest, progress: RemotePiToolProgress) => void;
   readonly onToolResult?: (request: RuntimeRequest, result: RemotePiToolResult) => Promise<void>;
   readonly onRunEvent?: (event: RuntimeEvent) => Promise<void>;
   readonly onFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
@@ -333,14 +339,18 @@ export class RemotePiRuntime implements AgentRuntimePort {
         if (line.length === 0) continue;
         const fresh = offset > start.from;
         for (const step of session.accept(decoder.decode(line))) {
-          if (step.kind === "tool" && step.phase === "ended")
-            await this.#dependencies.onToolResult?.(request, {
+          if (step.kind === "tool") {
+            const called: RemotePiToolResult = {
               toolCallId: step.toolCallId,
               toolName: step.toolName,
+              args: step.args,
               result: step.result,
               isError: step.isError === true,
-            });
-          if (!fresh) continue;
+            };
+            this.#dependencies.onToolProgress?.(request, { ...called, phase: step.phase });
+            if (step.phase === "ended") await this.#dependencies.onToolResult?.(request, called);
+          }
+          if (!fresh || (step.kind === "tool" && step.phase === "updated")) continue;
           const now = this.#dependencies.now();
           this.#show(request, step);
           if (step.kind === "message" && step.phase === "ended") {

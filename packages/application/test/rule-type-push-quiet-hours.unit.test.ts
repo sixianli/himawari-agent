@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { assertRuleExamples } from "../src/rules/rule-book.js";
+import { assertRuleExamples, assertRuleShape, ruleIsEnforced } from "../src/rules/rule-book.js";
 import { RuleJudge } from "../src/rules/rule-judge.js";
 import {
   ownerRuleRecord,
   parseOwnerRuleParameters,
   RuleTypeError,
+  ruleType,
   unreadablePushRule,
-  writableRuleType,
 } from "../src/rules/rule-types.js";
 import { PushGate, pushClassOf, pushDeliveryFacts } from "../src/services/web-push-gate.js";
 
@@ -36,13 +36,53 @@ function judge(pushClass: string, at: string, rule = record()) {
 }
 
 describe("[rule-type:push_quiet_hours]", () => {
-  it("is registered with a test file and defers on the push gate", () => {
-    const definition = writableRuleType("push_quiet_hours");
+  it("is the only rule type the owner's settings can store, and it defers on the push gate", () => {
+    const definition = ruleType("push_quiet_hours");
     expect(definition.gate).toBe("push_delivery");
     expect(definition.outcome).toBe("defer_to_quiet_hours");
-    expect(definition.tests).toBe(
-      "packages/application/test/rule-type-push-quiet-hours.unit.test.ts",
+    expect(() => ruleType("mail_must_notify")).toThrow(RuleTypeError);
+  });
+
+  it("[HR-1] carries the revision of the rule that hit, keeps running one that waits for review and never a retired one", () => {
+    const night = "2026-11-11T14:30:00.000Z";
+    const hits = [{ id: "owner:night", revision: 3, outcome: "defer_to_quiet_hours" }];
+    expect(judge("run_result", night).hits).toEqual(hits);
+    expect(judge("run_result", night, { ...record(), status: "needs_review" }).hits).toEqual(hits);
+    expect(judge("run_result", night, { ...record(), status: "retired" }).hits).toEqual([]);
+    expect(["active", "needs_review", "suspended", "retired"].map(ruleIsEnforced as never)).toEqual(
+      [true, true, false, false],
     );
+  });
+
+  it("[HR-1] REVERSE: refuses an example that is wrong and an outcome of another gate", () => {
+    const rule = record();
+    expect(() =>
+      assertRuleExamples({
+        ...rule,
+        examples: rule.examples.map((example) => ({ ...example, hit: !example.hit })),
+      }),
+    ).toThrow(/例子不符/u);
+    expect(() => assertRuleShape({ ...rule, outcome: "refuse" })).toThrow(/闸门/u);
+  });
+
+  it("[ADR-0374] keeps a different night for each weekday: until nine at the weekend, until seven on workdays", () => {
+    const rule = record({
+      type: "push_quiet_hours",
+      summary: "周一至周五 7 点前、周末 9 点前不推",
+      params: {
+        periods: [
+          { days: [0, 1, 2, 3, 4], start: "23:00", end: "07:00" },
+          { days: [5, 6], start: "23:00", end: "09:00" },
+        ],
+      },
+    });
+    assertRuleExamples(rule);
+    const quietAt = (at: string) => judge("run_result", at, rule).hits.length === 1;
+    expect(quietAt("2026-12-11T14:30:00.000Z")).toBe(true);
+    expect(quietAt("2026-12-11T23:30:00.000Z")).toBe(true);
+    expect(quietAt("2026-12-12T00:00:00.000Z")).toBe(false);
+    expect(quietAt("2026-12-13T21:30:00.000Z")).toBe(true);
+    expect(quietAt("2026-12-13T22:30:00.000Z")).toBe(false);
   });
 
   it("defaults to run results and mail reminders, and its own examples reproduce under the judge", () => {
@@ -170,7 +210,7 @@ describe("[rule-type:push_quiet_hours]", () => {
     expect(named.params).toMatchObject({ classes: ["run_result", "mail_reminder"] });
   });
 
-  it("[HR-4] tells a stored push rule it cannot read from a healthy one, a retired one and a mail rule", () => {
+  it("[HR-4] tells a stored push rule it cannot read from a healthy one, a retired one and a rule of another kind", () => {
     const row = (parameters: unknown, status: "active" | "retired" = "active") => ({
       ruleId: "owner:night",
       revision: 1,

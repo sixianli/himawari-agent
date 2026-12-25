@@ -1,5 +1,5 @@
 import type { FileDiffConfiguration } from "@himawari-agent/application";
-import { diffWords, structuredPatch } from "diff";
+import { diffWords, type StructuredPatchHunk, structuredPatch } from "diff";
 
 export type FileDiffLineChange = "context" | "added" | "removed";
 
@@ -138,9 +138,19 @@ export function lineDiff(
     timeout: options.timeoutMilliseconds,
   });
   if (!patch) return null;
+  return {
+    ...pairedHunks(patch.hunks),
+    beforeLineCount: lineCount(before),
+    afterLineCount: lineCount(after),
+  };
+}
+
+export function pairedHunks(
+  patched: readonly StructuredPatchHunk[],
+): Pick<FileLineDiff, "added" | "removed" | "hunks"> {
   let added = 0;
   let removed = 0;
-  const hunks = patch.hunks.map((hunk) => {
+  const hunks = patched.map((hunk) => {
     const lines: FileDiffLine[] = [];
     let oldNumber = hunk.oldStart;
     let newNumber = hunk.newStart;
@@ -194,13 +204,7 @@ export function lineDiff(
       lines,
     };
   });
-  return {
-    added,
-    removed,
-    beforeLineCount: lineCount(before),
-    afterLineCount: lineCount(after),
-    hunks,
-  };
+  return { added, removed, hunks };
 }
 
 export interface FileByteDiff extends FileLineDiff {

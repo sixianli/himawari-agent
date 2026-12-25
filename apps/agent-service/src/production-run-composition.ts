@@ -134,6 +134,7 @@ import {
 } from "./production-run-timing.js";
 import { ProductionThreadTitles } from "./production-thread-titles.js";
 import { createProductionTitledRuntime } from "./production-titled-runtime.js";
+import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import { ProductionUploadedFiles } from "./production-uploaded-files.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
 
@@ -262,8 +263,15 @@ export interface ProductionRunCompositionOptions {
   readonly onProjectPiFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
   readonly projects?: Pick<
     ProductionProjects,
-    "remote" | "runtime" | "lineOf" | "lastModelResponse" | "toolResult" | "runEnded"
+    | "remote"
+    | "runtime"
+    | "lineOf"
+    | "lastModelResponse"
+    | "toolProgress"
+    | "toolResult"
+    | "runEnded"
   >;
+  readonly recovery?: Pick<ProductionToolRecovery, "runtime">;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onRunAbandoned?: (runId: string) => void;
   readonly onRunFailed?: (runId: RuntimeRequest["runId"]) => void;
@@ -726,7 +734,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.modelFallback ? { modelFallback: options.modelFallback } : {}),
     ...(options.modelUsage ? { usage: options.modelUsage } : {}),
   });
-  const runtime: AgentRuntimePort = options.projects
+  const workRuntime: AgentRuntimePort = options.projects
     ? options.projects.runtime(
         chatRuntime,
         new RemotePiRuntime({
@@ -734,6 +742,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...liveProgress,
           remote: (request) =>
             (options.projects as NonNullable<typeof options.projects>).remote(request),
+          onToolProgress: (request, progress) =>
+            (options.projects as NonNullable<typeof options.projects>).toolProgress(
+              request,
+              progress,
+            ),
           onToolResult: (request, result) =>
             (options.projects as NonNullable<typeof options.projects>).toolResult(request, result),
           projection,
@@ -749,6 +762,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }),
       )
     : chatRuntime;
+  const runtime = options.recovery?.runtime(workRuntime, options.tools, projection) ?? workRuntime;
   const titles = options.generateTitle
     ? new ProductionThreadTitles({
         threads: repository.threadRepository(),
@@ -839,7 +853,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...cascadeOptions,
           store: memoryBatchStore,
           state: repository.productMemoryState(),
-          rules: repository.ownerRules(),
           book: repository.memoryBook(),
           timeZone: memoryCaptureOptions.timeZone,
           payloads,

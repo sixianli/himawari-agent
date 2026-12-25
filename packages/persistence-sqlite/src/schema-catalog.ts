@@ -1168,6 +1168,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its project",
   ),
   entry(
+    "project_runs",
+    "ProjectStorePort",
+    "one row per run of the main conversation that ordered, changed, restored or re-budgeted a project, so the answer of that run can show the project",
+    "metadata_only",
+    "cascade with its project or its run",
+  ),
+  entry(
     "project_versions",
     "ProjectStorePort",
     "one row per saved version of a project: its number, commit id, the finished check that accepted it, a reference to its encrypted title and, for a restore, the version it went back to",
@@ -1313,6 +1320,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per ability this Himawari has ever had (a tool, a skill, a connected app and its tools, a device action, a mail account, a setting, a command, the model), keyed by the name the program reads live from each source, with the order in which it first appeared and in which its description last changed; whether it is available right now is read live and never stored",
     "metadata_only",
     "cascade with Owner or Agent",
+  ),
+  entry(
+    "tool_recovery_waits",
+    "ToolRecoveryStorePort",
+    "one row per thing the owner asked for that stopped because a tool was broken and is waiting for it to work again: which tool, the owner's message that asked, until when it is still useful, how many times the failed read was tried again and when next, and whether it recovered, expired or was cancelled; what was asked and the exact step to try stay in one protected payload the row points to",
+    "payload_reference",
+    "cascade with Owner or Agent, or with the owner's message that asked",
   ),
   entry(
     "owed_things",

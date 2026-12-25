@@ -239,6 +239,7 @@ import {
   type ProductionMemorySearchOptions,
 } from "./production-memory-search.js";
 import { threadMessageFilesReader } from "./production-message-files.js";
+import { messageProjectsReader } from "./production-message-projects.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
 import type { ProductionOwed } from "./production-owed.js";
@@ -253,7 +254,6 @@ import {
   PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
   ProductionOwnerPreferencesControl,
 } from "./production-owner-preferences-control.js";
-import { ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { recordingOwnerStops } from "./production-owner-stops.js";
 import {
@@ -267,10 +267,17 @@ import {
   type ProductionProactive,
 } from "./production-proactive.js";
 import type { ProjectGithub } from "./production-project-github.js";
+import { ProductionQuietHours } from "./production-quiet-hours.js";
+import {
+  PRODUCTION_PROJECT_OPERATIONS,
+  ProductionProjectsControl,
+  type ProductionProjectsControlOptions,
+} from "./production-projects-control.js";
 import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
 } from "./production-quiet-hours-control.js";
+import type { ProductionRealJobs } from "./production-real-jobs.js";
 import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import type { ProductionReviews } from "./production-reviews.js";
 import { ProductionRoundRetry } from "./production-round-retry.js";
@@ -319,6 +326,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
+import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import type { ProductionUntoldResults } from "./production-untold-results.js";
 import { PRODUCTION_WAITING_OPERATIONS, ProductionWaitingControl } from "./production-waiting.js";
@@ -433,6 +441,7 @@ export interface ProductionHttpCompositionOptions {
     | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
+  readonly projects?: Omit<ProductionProjectsControlOptions, "clock" | "configuration">;
   readonly projectGithub?: Pick<ProjectGithub, "onHeard" | "receive">;
   readonly projectProgram?: DeviceProgramPort;
   readonly deviceNotifications?: {
@@ -507,8 +516,10 @@ export interface ProductionHttpCompositionOptions {
       readonly reminders?: ProductionReminderInbox;
       readonly reviews?: ProductionReviews;
       readonly owed?: ProductionOwed;
+      readonly recovery?: ProductionToolRecovery;
       readonly trials?: Pick<ProductionTrials, "registerSource" | "attach" | "wake">;
       readonly skillTrials?: Pick<SkillTrialServices, "trials" | "reports">;
+      readonly realJobs?: Pick<ProductionRealJobs, "wake">;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
@@ -900,6 +911,7 @@ function routeOptions(
   actionsAvailable: boolean,
   skillsAvailable: boolean,
   mailboxAvailable: boolean,
+  projectsAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
   const operatorInstance = configuration.runPolicy?.operator === true;
@@ -942,6 +954,7 @@ function routeOptions(
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
         ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
+        ...(projectsAvailable ? PRODUCTION_PROJECT_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
       deploymentId: configuration.deploymentId,
@@ -1133,6 +1146,7 @@ export async function createProductionHttpComposition(
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
     ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
+    messageProjects: messageProjectsReader(repository.projects()),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     chatAppTitle,
     messageFiles,
@@ -1409,6 +1423,12 @@ export async function createProductionHttpComposition(
     reviews.attach(inbox.inbox);
     reviews.start();
   }
+  const recovery = mainThreadInbox?.recovery;
+  if (recovery) {
+    recovery.registerSource(inbox.inbox.sources);
+    recovery.attach(inbox.inbox);
+    recovery.start();
+  }
   const owed = mainThreadInbox?.owed;
   if (owed) {
     owed.registerSource(inbox.inbox.sources);
@@ -1596,6 +1616,7 @@ export async function createProductionHttpComposition(
     skillTrials.reports.attach(inbox.inbox);
     skillTrials.trials.wake();
   }
+  mainThreadInbox?.realJobs?.wake();
   const proactive = options.proactive;
   if (proactive) {
     inbox.inbox.sources.register({
@@ -1618,21 +1639,11 @@ export async function createProductionHttpComposition(
     ownMailbox.registerSources(inbox.inbox.sources);
     await ownMailbox.attachInbox(inbox.inbox);
   }
-  const ownerRuleWriter = options.memory
-    ? new ProductionOwnerRuleWriter({
+  const quietHours = options.memory
+    ? new ProductionQuietHours({
         configuration,
         rules: repository.ownerRules(),
-        reviews: repository.ruleReviews(),
-        memory: options.memory.service,
-        memories: repository.productMemoryState(),
-        book: repository.memoryBook(),
-        threads,
-        payloads: memoryPayloads,
-        protector: payloadProtector,
         clock: { now: clock },
-        ...(options.proactive
-          ? { replay: (rule) => options.proactive?.replayRule(rule) ?? Promise.reject(rule) }
-          : {}),
       })
     : undefined;
   const agentNames = () => mcpAgentNames(repository.mcpConnections(), { ownerId, agentId });
@@ -1676,8 +1687,7 @@ export async function createProductionHttpComposition(
               : Promise.resolve(),
         },
         reminders: repository.memoryReminders(),
-        ...(ownerRuleWriter ? { ownerRules: ownerRuleWriter } : {}),
-        reviews: { memories: repository.memoryReviews(), rules: repository.ruleReviews() },
+        reviews: repository.memoryReviews(),
         book: repository.memoryBook(),
         ledger: repository.decisionLedger(),
         ...(options.memory.actionRules ? { actionRules: options.memory.actionRules } : {}),
@@ -1845,7 +1855,6 @@ export async function createProductionHttpComposition(
         agentId,
         provider: options.memory.search.provider,
         state: repository.productMemoryState(),
-        ...(ownerRuleWriter ? { rules: ownerRuleWriter } : {}),
         readText: async (record) => {
           const payload = await memoryPayloads.get(record.contentRef);
           if (!payload || payload.contentType !== "text/plain") return undefined;
@@ -2065,11 +2074,11 @@ export async function createProductionHttpComposition(
     }),
     ...(options.proactive ? { proactiveControl: options.proactive } : {}),
     ...(options.decisionEmail ? { decisionEmailControl: options.decisionEmail } : {}),
-    ...(ownerRuleWriter
+    ...(quietHours
       ? {
           quietHoursControl: new ProductionQuietHoursControl({
             configuration,
-            rules: ownerRuleWriter,
+            quietHours,
             clock: { now: clock },
           }),
         }
@@ -2271,6 +2280,15 @@ export async function createProductionHttpComposition(
       }),
       clock: { now: clock },
     }),
+    ...(options.projects
+      ? {
+          projectsControl: new ProductionProjectsControl({
+            configuration,
+            ...options.projects,
+            clock: { now: clock },
+          }),
+        }
+      : {}),
     loginDevicesControl: new ProductionLoginDevicesControl({
       configuration,
       state: repository.sessionDeviceState(),
@@ -2316,6 +2334,7 @@ export async function createProductionHttpComposition(
       Boolean(options.actionControl),
       Boolean(options.skillControl),
       Boolean(ownMailbox),
+      Boolean(options.projects),
     ),
     gatewayV2,
     files,

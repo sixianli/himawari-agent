@@ -9,6 +9,7 @@ import {
 import {
   type ConversationLine,
   type ConversationTurnService,
+  conversationSpeaker,
   type EmbedWithin,
   localDay,
   requestedTimeScope,
@@ -154,7 +155,7 @@ export class ProductionConversationTools {
     return {
       ...(line.role === "owner" ? { message: line.messageId } : {}),
       sequence: line.sequence,
-      speaker: line.role === "owner" ? "用户" : "你",
+      speaker: conversationSpeaker(line),
       time: line.committedAt,
       text: shown.text,
       ...(shown.truncated ? { truncated: true } : {}),

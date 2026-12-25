@@ -34,7 +34,8 @@ struct ApprovalCard: View {
                     ConsentHeading(
                         title: approval.title,
                         lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [],
-                        origin: origin
+                        origin: origin,
+                        wholeLines: approval.ordersProject
                     )
                 }
             }

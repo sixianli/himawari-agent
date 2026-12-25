@@ -50,6 +50,11 @@ interface FrozenRunInput {
 }
 
 export const PHONE_VOICE_SOURCE_ATTRIBUTE = 'source="phone-voice"';
+export const OPTION_CHOICE_MESSAGE_PREFIX = "message:option:";
+
+export function tappedOption(messageId: string): boolean {
+  return messageId.startsWith(OPTION_CHOICE_MESSAGE_PREFIX);
+}
 
 export function ownerMessagesPrompt(
   messages: readonly {
@@ -62,7 +67,7 @@ export function ownerMessagesPrompt(
 ): string {
   const blocks = messages.map(
     ({ id, text, viaPhoneVoice, chatApp }) =>
-      `<owner-message id="${id}"${viaPhoneVoice ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}` : ""}${chatApp ? ` source="chat-app" app="${chatApp}"` : ""}>\n${text.replaceAll("</owner-message>", "‹/owner-message›")}\n</owner-message>`,
+      `<owner-message id="${id}"${tappedOption(id) ? ' source="tapped-option"' : ""}${viaPhoneVoice ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}` : ""}${chatApp ? ` source="chat-app" app="${chatApp}"` : ""}>\n${text.replaceAll("</owner-message>", "‹/owner-message›")}\n</owner-message>`,
   );
   if (messages.some(({ viaTalk }) => viaTalk)) blocks.push(CHAT_OWNER_SPOKEN_TURN.text);
   return blocks.join("\n\n");
@@ -330,7 +335,8 @@ export class RunExecutionInputService {
       !source.viaPhoneVoice &&
       !source.viaTalk &&
       !source.chatApp &&
-      !source.retryOf
+      !source.retryOf &&
+      !tappedOption(source.sourceId)
     )
       return undefined;
     const read = async (ref: string) => {

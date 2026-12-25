@@ -446,3 +446,25 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
     expect(text).toContain("self 是你自己想到、用户没开口要的");
   });
 });
+
+describe("[ADR-0400] what the model is told when a real request is done over", () => {
+  const spoken = [
+    catalog.REAL_JOB_BACKGROUND,
+    catalog.REAL_JOB_DONE_WHEN,
+    catalog.REAL_JOB_AVOID,
+    catalog.REAL_JOB_DELIVER,
+    catalog.REAL_JOB_GOAL,
+  ];
+
+  it("lists every one of them for review", () => {
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      expect.arrayContaining(spoken.map(({ id }) => id)),
+    );
+  });
+
+  it("sends their fixed words to the model unmasked", () => {
+    const written = catalog.trustedPromptTexts(spoken);
+    expect(written.join("\n")).toContain("停在这一步算做到了，不要因为没有真的提交记成没过。");
+    expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(expect.arrayContaining([...written]));
+  });
+});

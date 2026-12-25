@@ -90,6 +90,10 @@ export class SqliteProjectOperations {
         return this.readBudget(payload as Input<"readBudget">);
       case "project.resumeLine":
         return this.resumeLine(payload as Input<"resumeLine">);
+      case "project.rememberRun":
+        return this.rememberRun(payload as Input<"rememberRun">);
+      case "project.projectsOfRuns":
+        return this.projectsOfRuns(payload as Input<"projectsOfRuns">);
       case "project.listEndedRuns":
         return this.listEndedRuns(payload as Input<"listEndedRuns">);
       case "project.markReported":
@@ -147,6 +151,44 @@ export class SqliteProjectOperations {
         );
       return this.read({ ownerId, agentId, name }) ?? this.fail("PORT_CONFLICT", "PROJECT_MISSING");
     })();
+  }
+
+  private rememberRun(input: Input<"rememberRun">): void {
+    if (!validTime(input.now)) this.fail("PORT_INVALID_OPERATION", "Project run is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO project_runs (project_id, run_id, created_at)
+         SELECT project.id, run.id, ? FROM projects project JOIN runs run ON run.id = ?
+         WHERE project.id = ? AND project.owner_id = ? AND project.agent_id = ?
+         ON CONFLICT (project_id, run_id) DO NOTHING`,
+      )
+      .run(input.now, input.runId, input.projectId, input.ownerId, input.agentId);
+  }
+
+  private projectsOfRuns(
+    input: Input<"projectsOfRuns">,
+  ): readonly { readonly runId: string; readonly projectId: string }[] {
+    return this.database
+      .prepare(
+        `SELECT remembered.run_id AS runId, project.id AS projectId
+         FROM projects project JOIN project_runs remembered ON remembered.project_id = project.id
+         WHERE project.owner_id = @ownerId AND project.agent_id = @agentId AND project.kind = 'project'
+           AND remembered.run_id IN (SELECT value FROM json_each(@runIds))
+         UNION
+         SELECT event.run_id AS runId, project.id AS projectId
+         FROM projects project
+         JOIN project_lines line ON line.project_id = project.id
+         JOIN inbox_events event ON event.subthread_id = line.thread_id
+         WHERE project.owner_id = @ownerId AND project.agent_id = @agentId AND project.kind = 'project'
+           AND event.run_id IN (SELECT value FROM json_each(@runIds))
+         ORDER BY runId, projectId`,
+      )
+      .all({
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        runIds: JSON.stringify(input.runIds),
+      }) as { runId: string; projectId: string }[];
   }
 
   private read(input: Input<"read">): ProjectRecord | undefined {

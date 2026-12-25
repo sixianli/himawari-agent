@@ -33,7 +33,6 @@ export interface CorrectionAgreementCounts {
   readonly agreed: number;
   readonly missed: number;
   readonly openMemories: number;
-  readonly openRules: number;
 }
 
 export interface MemoryReviewStorePort {

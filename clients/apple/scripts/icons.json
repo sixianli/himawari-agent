@@ -55,6 +55,7 @@
   "fingerprint": 1.5,
   "folder": 1.5,
   "folder-symlink": 1.5,
+  "git-pull-request": 1.5,
   "hand-stop": 1.5,
   "heartbeat": 1.5,
   "heartbeat@large": 1.3,
