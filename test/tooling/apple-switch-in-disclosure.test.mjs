@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { findSwitchesInsideDisclosures } from "../../clients/apple/scripts/check-design.mjs";
+import { findSwitchesInsideDisclosures } from "../../clients/apple/scripts/check-switch-in-disclosure.mjs";
 
 it("catches a switch that VoiceOver cannot name because it sits in the label of a disclosure", () => {
   const file = "Sources/HimawariManage/ChatDeletion/ChatDeletionSheet.swift";
