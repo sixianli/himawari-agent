@@ -615,7 +615,7 @@
       ]
     },
     {
-      "feature": "技能：列表、详情、版本、看改动、换回、停用、删除，和聊天里“存成了技能”一行",
+      "feature": "技能：列表、详情、用它、导出、版本、看改动、换回、停用、删除，和聊天里“存成了技能”一行",
       "scenes": [
         "next-20-her-skills",
         "next-20-her-skill",
@@ -624,10 +624,11 @@
         "next-20-her-skill-changes",
         "next-20-chat-skill-saved"
       ],
-      "checks": "列表分“你的”和“自带”，只有停用的那个写“已停用”；你的技能写学自哪几句话、读过几次；自带的没有删除、没有“换回自带的”、没有“用起来怎么样”；看改动能换回上一版，换回后提供的是另一版；删除先说不能恢复，删完回到列表、那一行没了；存了技能的回答下面有一行，普通回答没有（右上角加号和“在对话里改”会离开这一页去对话，演示里不验证）",
+      "checks": "列表分“你的”和“自带”，只有停用的那个写“已停用”；你的技能写学自哪几句话、读过几次；自带的没有删除、没有“换回自带的”、没有“用起来怎么样”；看改动能换回上一版，换回后提供的是另一版；删除先说不能恢复，删完回到列表、那一行没了；存了技能的回答下面有一行，普通回答没有（启用着的才有“用它”，导出能选技能或插件包；右上角加号、“用它”和“在对话里改”会离开这一页去对话，演示里不验证）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheSkillsPageListsYoursAndBuiltInAndABuiltInOneCannotBeDeleted",
         "HimawariUITests/SettingsPagesTests/testASkillShowsWhatAVersionChangedAndGoesBackToTheOneBefore",
+        "HimawariUITests/SettingsPagesTests/testASkillCanBeNamedInTheChatAndTakenOutInTwoFormatsAndOneThatIsOffCannotBeNamed",
         "HimawariUITests/SettingsPagesTests/testDeletingASkillAsksFirstAndTakesItOffTheList",
         "HimawariUITests/ChatOptionsTests/testAReplyThatSavedASkillSaysWhichOneAndAnOrdinaryReplyDoesNot"
       ]
@@ -655,6 +656,19 @@
         "HimawariUITests/SettingsPagesTests/testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine",
         "HimawariUITests/SettingsPagesTests/testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
+      "feature": "输入框打 / 点名用一个技能",
+      "scenes": [
+        "next-21-chat-skill-offers",
+        "next-21-chat-skill-named",
+        "next-21-chat-skill-sent"
+      ],
+      "checks": "输入框只有一个 / 时列出启用着的技能；点一个，输入框里出现它的名字、列表收起、可以发送；点这个名字就去掉；打“/usr/bin”这种路径不列技能；发出去的消息里写着用了哪个技能，看不到标签原文",
+      "tests": [
+        "HimawariUITests/ChatOptionsTests/testASlashOffersTheSkillsAndPickingOnePutsItInTheComposer",
+        "HimawariUITests/ChatOptionsTests/testAMessageThatNamedASkillShowsItAndNeverTheTag"
       ]
     },
     {
@@ -704,6 +718,22 @@
         "HimawariUITests/SettingsPagesTests/testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap",
         "HimawariUITests/SettingsPagesTests/testFileVersionsLinkEachLaterVersionToItsChangesAndTheFirstToNothing",
         "HimawariUITests/SettingsPagesTests/testFilesThatCannotBeComparedByLineShowNoLineRows"
+      ]
+    },
+    {
+      "feature": "能上网的电脑：步骤里的一行、记录页、放文件和发布的同意卡（ADR 0376）",
+      "scenes": [
+        "online-computer-round",
+        "online-computer",
+        "online-computer-blocked",
+        "online-computer-file-card",
+        "online-computer-submit-card"
+      ],
+      "checks": "一轮的步骤里有“能上网的电脑”一行，点开写送进去的、连过的网站、拦下的、拿回来的；没有拦下东西就没有“拦下的”一段；放了你文件的写明只许连卡上的网站；放文件的卡和发布到网上的卡各有自己的说明行和按钮，不会串",
+      "tests": [
+        "HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsWhatWentInWhereItWentAndWhatCameBack",
+        "HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsTheOwnersFileAndWhatWasBlocked",
+        "HimawariUITests/BackgroundWorkTests/testTheOnlineComputerConsentCardsSayWhereAndOfferTheirOwnButtons"
       ]
     },
     {
