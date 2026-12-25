@@ -108,7 +108,9 @@ struct SkillDetailPage: View {
                     if skill.origin == .owner {
                         Section {
                             if let trial = detail.trial { trialRow(trial) }
-                            LabeledContent(M.skillReads, value: M.skillReads(detail.reads, last: detail.lastReadAt, now: now()))
+                            LabeledContent(M.skillReads) {
+                                Text(M.skillReads(detail.reads, last: detail.lastReadAt, now: now())).foregroundStyle(Color.hmMuted)
+                            }
                         } header: {
                             header(M.skillUse)
                         }

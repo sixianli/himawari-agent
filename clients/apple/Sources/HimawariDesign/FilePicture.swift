@@ -21,7 +21,7 @@ public struct FilePicture: View {
 
     public var body: some View {
         Color.hmFill
-            .overlay {
+            .overlay(alignment: isPhoto ? .center : .top) {
                 #if os(iOS)
                 if let image {
                     Image(uiImage: image)
@@ -43,6 +43,10 @@ public struct FilePicture: View {
                 image = await FileThumbnails.image(of: url, playsInWebView: playsInWebView, size: CGSize(width: side, height: side), scale: scale)
             }
             #endif
+    }
+
+    private var isPhoto: Bool {
+        mediaType?.hasPrefix("image/") ?? false
     }
 
     private var kind: some View {

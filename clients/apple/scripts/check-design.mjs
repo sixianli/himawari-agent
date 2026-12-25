@@ -134,6 +134,10 @@ const RULES = [
     pattern: /\.frame\(height:\s*(?:DesignTokens\.Size|DeveloperLayout)\.\w*[cC]hartHeight\b/u,
   },
   {
+    code: "system-secondary-text",
+    pattern: /\bLabeledContent\([^{]*\bvalue:/u,
+  },
+  {
     code: "system-secondary-description",
     pattern: /\bdescription:\s*Text\((?!.*\.foregroundStyle\()/u,
   },

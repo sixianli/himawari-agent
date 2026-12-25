@@ -125,10 +125,12 @@ it("rejects the system secondary text colours, which nearly fail contrast on the
     "Text(detail).font(.subheadline).foregroundStyle(.secondary)",
     "label.foregroundColor(.tertiary)",
     ".foregroundStyle(.quaternary)",
+    "LabeledContent(M.skillReads, value: M.skillReads(detail.reads, last: detail.lastReadAt, now: now()))",
   ]) {
     expect(findViolations(line, "X.swift").map((v) => v.code)).toContain("system-secondary-text");
   }
   expect(findViolations("Text(detail).foregroundStyle(Color.hmMuted)", "X.swift")).toEqual([]);
+  expect(findViolations("LabeledContent(M.lastUsed) {", "X.swift")).toEqual([]);
   expect(findViolations(".foregroundStyle(.secondaryAccent)", "X.swift")).toEqual([]);
 });
 
