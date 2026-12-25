@@ -145,16 +145,6 @@
     "why": "去掉 RootView 的字号上限后，最大无障碍字号下这些文字被截断（之前被上限挡住没量到）；交 iPhone 编码线程按第 73 条改成能换行或改排版"
   },
   {
-    "key": "18-memory-more-1-edit|light|dynamicType",
-    "count": 1,
-    "why": "导航栏“存”是系统确认按钮，字号由系统和 RootView 的动态字体上限（accessibility2）决定，和她的页面各场景导航栏“完成”同一原因（运行 50234263121 报 A11Y_AUDIT_NOT_SCALED 存 @(341,66,41,36)）；交 iPhone 编码线程按第 73 条改"
-  },
-  {
-    "key": "18-memory-more-1-edit|light|textClipped",
-    "count": 1,
-    "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）"
-  },
-  {
     "key": "18-memory-more-3-rule-detail|dark|contrast",
     "count": 3,
     "why": "第一次真正在深色下量出来的（之前“深色”那一遍其实在浅色下跑，事故 I-121）：浅灰小字在深色底上对比度不够；协调者 2026-11-27 定按实测登记，PR 745 合并后在本线程把深色灰字调亮修掉"
@@ -713,11 +703,6 @@
     "key": "next-8-background-exchanges|light|textClipped",
     "count": 2,
     "why": "去掉 RootView 的字号上限后，最大无障碍字号下这些文字被截断（之前被上限挡住没量到）；交 iPhone 编码线程按第 73 条改成能换行或改排版"
-  },
-  {
-    "key": "next-8-background-quiet|light|dynamicType",
-    "count": 3,
-    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改"
   },
   {
     "key": "next-8-background-quiet|light|hitRegion",

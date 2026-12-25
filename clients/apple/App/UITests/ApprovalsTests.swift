@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class ApprovalsTests: XCTestCase {
-    private static let readableContrast = 3.0
+    private static let readableContrast = 4.5
     private let module = "HimawariManage"
     private let agentCardTitle = "Claude Code 送来 3 条记忆"
     private let projectAsk = "Claude Code 想放一个项目的笔记进来"

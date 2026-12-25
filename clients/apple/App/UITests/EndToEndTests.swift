@@ -636,7 +636,9 @@ final class EndToEndTests: XCTestCase {
         guard app.waitFor(90, { reveal(takeOver) }) else {
             return XCTFail("no hand-over card in the chat while Himawari waits for the owner")
         }
-        XCTAssertTrue(app.texts(containing: AppStrings.text("handOver.caption")).firstMatch.exists, "the hand-over card does not say Himawari needs the owner")
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "Himawari kept working instead of ending the round with the card left in the chat")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.handOverLeft), "the answer does not say the card is left for the owner")
+        XCTAssertTrue(reveal(takeOver), "the hand-over card went away once the round had ended")
         XCTAssertFalse(app.buttons.matching(identifier: "handOver.signIn").firstMatch.exists, "a hand-over in the public browser offers to type a login, which only the owner's browser can take")
         attachScreenshot("hand-over card in the chat", app: app)
         takeOver.tap()
@@ -665,9 +667,8 @@ final class EndToEndTests: XCTestCase {
         }
         giveBack.tap()
         app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
-        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after giving the browser back")
-        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.handedBack)verified"), "after giving it back the answer does not show the page the owner's drag changed")
-        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.bookingParty) \(answers.bookingDay)"), "after giving it back the page does not have what the owner chose on the phone")
+        XCTAssertTrue(app.waitFor(90) { laterAnswer(to: text, saying: "\(answers.handedBack)verified \(answers.bookingParty) \(answers.bookingDay)").exists }, "after giving it back no new answer shows the page the owner's drag and choices changed")
+        XCTAssertFalse(takeOver.exists, "the hand-over card is still there after the browser was given back")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.map(\.status), ["approved"], "the server did not record exactly one approved hand-over for this step")
     }
@@ -713,23 +714,36 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(question.waitForNonExistence(timeout: 10), "the alert stayed after the answer")
     }
 
-    func testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage() async throws {
+    func testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite() async throws {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
-        let text = "\(answers.handOverRequest) \(UUID().uuidString.prefix(6))"
+        let text = "\(answers.cartRequest) \(UUID().uuidString.prefix(6))"
         send(text)
-        let decline = app.buttons.matching(identifier: "handOver.decline").firstMatch
+        let clear = app.buttons.matching(identifier: "handOver.decline").firstMatch
         dismissKeyboard()
-        guard app.waitFor(90, { reveal(decline) }) else {
-            return XCTFail("no hand-over card with a not-now button in the chat")
+        guard app.waitFor(90, { reveal(clear) }) else {
+            return XCTFail("no card for the cart left in the public browser")
         }
-        decline.tap()
-        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish after not now")
-        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "browser.live.close").firstMatch.exists, "not now opened the live browser")
-        XCTAssertTrue(shownAnswer(to: text).contains(answers.handOverDeclined), "after not now the answer does not say it stopped")
-        XCTAssertFalse(shownAnswer(to: text).contains(answers.handedBack), "after not now the answer says the owner gave the browser back")
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "Himawari kept working instead of ending the round with the cart left")
+        XCTAssertTrue(app.texts(containing: answers.cartTitle).firstMatch.exists, "the card does not say the cart is waiting for payment")
+        XCTAssertTrue(app.texts(containing: answers.cartHost).firstMatch.exists, "the card does not say which site it stopped at")
+        attachScreenshot("cart card in the chat", app: app)
+        openPasswords()
+        let kept = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.keptSite.clear", answers.cartHost)).firstMatch
+        XCTAssertTrue(app.waitFor(20) { reveal(kept) }, "the passwords page does not list the site holding the cart")
+        XCTAssertTrue(app.texts(containing: AppStrings.manage("browserKeptTitle")).firstMatch.exists, "the site is not under the heading for sites holding things without a sign-in")
+        attachScreenshot("passwords page listing the site holding the cart", app: app)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.waitFor(20) { reveal(clear) }, "the cart card is gone after coming back to the chat")
+        clear.tap()
+        XCTAssertTrue(app.waitFor(90) { laterAnswer(to: text, saying: answers.cartCleared).exists }, "after clearing no new answer says the cart was cleared")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "browser.live.close").firstMatch.exists, "clearing opened the live browser")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
-        XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one declined hand-over for this step")
+        XCTAssertEqual(approvals.last?.status, "denied", "the server did not record the cart as not wanted")
+        openPasswords()
+        XCTAssertFalse(app.waitFor(5) { kept.exists }, "the cleared site is still listed on the passwords page")
     }
 
     func testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted() async throws {
@@ -810,10 +824,10 @@ final class EndToEndTests: XCTestCase {
         passwordField.typeText(login.password)
         attachScreenshot("login form filled", app: app)
         app.buttons.matching(identifier: "browserSignIn.fill").firstMatch.tap()
-        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after filling the login from the phone")
-        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.signedInFromApp)"), "after filling from the phone the answer does not say the owner filled it")
-        XCTAssertTrue(shownAnswer(to: text).contains("/secure"), "after filling from the phone the cloud browser is not on the signed-in page")
-        XCTAssertFalse(shownAnswer(to: text).contains(login.password), "the password the owner typed reached the answer")
+        let filled = laterAnswer(to: text, saying: "/secure")
+        XCTAssertTrue(app.waitFor(90) { filled.exists }, "after filling from the phone no new answer shows the cloud browser on the signed-in page")
+        XCTAssertTrue([filled.label, filled.value as? String ?? ""].joined().contains(answers.signedInFromApp), "after filling from the phone the answer does not say the owner filled it")
+        XCTAssertFalse(app.texts(containing: login.password).firstMatch.exists, "the password the owner typed reached the chat")
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "browser.live.driving").firstMatch.exists, "typing the login opened the live browser in the owner's control")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.last?.status, "approved", "the server did not record the hand-over as done after the login was filled")
@@ -835,21 +849,8 @@ final class EndToEndTests: XCTestCase {
         }
         giveBack.tap()
         app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
-        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after giving the browser back")
-
-        let himawariPage = AppStrings.text("chat.herPage")
-        app.buttons[himawariPage].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
-        let settings = app.himawariPageList.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))
-        ).firstMatch
-        guard settings.waitForExistence(timeout: 10) else { return XCTFail("the Himawari page has no settings row") }
-        settings.tap()
-        let passwords = app.collectionViews.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultTitle"))
-        ).firstMatch
-        guard passwords.waitForExistence(timeout: 10) else { return XCTFail("the settings page has no passwords row") }
-        passwords.tap()
+        XCTAssertTrue(app.waitFor(90) { app.texts(containing: "（\(text)）\(answers.ending)").firstMatch.exists }, "no new answer after giving the browser back")
+        openPasswords()
         let signOut = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch
         guard app.waitFor(20, { reveal(signOut) }) else {
             return XCTFail("the passwords page does not list the site the owner signed into in the cloud browser")
@@ -858,6 +859,27 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("passwords page listing a site signed in to in the cloud browser", app: app)
         signOut.tap()
         XCTAssertTrue(app.waitFor(30) { !signOut.exists }, "signing out did not take the site off the passwords page")
+    }
+
+    private func laterAnswer(to text: String, saying said: String) -> XCUIElement {
+        app.texts(containing: "\(said)（\(text)）").firstMatch
+    }
+
+    private func openPasswords() {
+        let himawariPage = AppStrings.text("chat.herPage")
+        app.buttons[himawariPage].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
+        let settings = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))
+        ).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Himawari page has no settings row")
+        settings.tap()
+        let passwords = app.collectionViews.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultTitle"))
+        ).firstMatch
+        XCTAssertTrue(passwords.waitForExistence(timeout: 10), "the settings page has no passwords row")
+        passwords.tap()
+        XCTAssertTrue(app.navigationBars[AppStrings.manage("vaultTitle")].waitForExistence(timeout: 10), "the passwords page did not open")
     }
 
     private func agreeToSites(until target: XCUIElement) -> Bool {

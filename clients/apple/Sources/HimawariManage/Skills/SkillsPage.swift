@@ -89,6 +89,8 @@ struct SkillDetailPage: View {
     let back: () -> Void
     var now: () -> Date = Date.init
     @State private var deleting = false
+    @State private var exportFailed = false
+    @State private var choosingFormat = false
     @State private var changeFailed = false
 
     var body: some View {
@@ -126,6 +128,7 @@ struct SkillDetailPage: View {
             Text(detail?.hasBundled == true ? M.skillDeleteOverBundledWarning : M.skillDeleteWarning)
         }
         .alert(M.skillChangeFailed, isPresented: $changeFailed) {}
+        .alert(M.skillExportFailed, isPresented: $exportFailed) {}
     }
 
     @ViewBuilder
@@ -143,6 +146,10 @@ struct SkillDetailPage: View {
                 await change(skill, on ? .enable : .disable)
             } label: {
                 Text(M.skillEnabled)
+            }
+            if let named = NamedSkill(skill) {
+                Button(M.skillNameInChat) { talk(NamedSkill.compose(named, text: "")) }
+                    .foregroundStyle(Color.hmText)
             }
         } footer: {
             if skill.broken { Text(M.skillBrokenDetail).foregroundStyle(Color.hmMuted) }
@@ -180,6 +187,15 @@ struct SkillDetailPage: View {
         Section {
             Button(M.skillEdit) { talk(M.skillEditDraft(skill.title)) }
                 .foregroundStyle(Color.hmText)
+            if !skill.broken {
+                Button(M.skillExport) { choosingFormat = true }
+                    .foregroundStyle(Color.hmText)
+                    .confirmationDialog(M.skillExport, isPresented: $choosingFormat) {
+                        ForEach(OwnerSkillArchive.Format.allCases, id: \.self) { format in
+                            Button(M.skillExport(format)) { export(format) }
+                        }
+                    }
+            }
             if skill.origin == .owner, detail?.hasBundled == true {
                 Button(M.skillReturn(.bundled)) { Task { await change(skill, .restore) } }
                     .foregroundStyle(Color.hmText)
@@ -196,6 +212,16 @@ struct SkillDetailPage: View {
 
     private func change(_ skill: OwnerSkill, _ action: OwnerSkill.Action) async {
         changeFailed = !(await store.change(name, action, reason: M.skillReason(action, skill.title)))
+    }
+
+    private func export(_ format: OwnerSkillArchive.Format) {
+        Task {
+            guard let file = await store.export(name, as: format) else {
+                exportFailed = true
+                return
+            }
+            SystemShare.present([file])
+        }
     }
 
     private func delete() {

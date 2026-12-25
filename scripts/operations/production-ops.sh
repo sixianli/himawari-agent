@@ -65,6 +65,16 @@ refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
+
+start_time_in_utc() {
+  [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || return 1
+  if [[ "$1" == *Z ]]; then
+    printf '%s\n' "$1"
+  else
+    date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null
+  fi
+}
+
 if [[ "$action" == masking-gap ]]; then
   [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
   rules_at=""
@@ -108,7 +118,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -409,6 +419,17 @@ if [[ "$action" == testflight-daily-install ]]; then
   exit 0
 fi
 
+if [[ "$action" == phone-line-install || "$action" == phone-line-status ]]; then
+  phone_line="$(mktemp -d)"
+  trap 'rm -rf "$phone_line"' EXIT
+  git -C "$mirror" archive main scripts/phone-line 2> /dev/null | tar -x -C "$phone_line" 2> /dev/null || refuse PHONE_LINE_SCRIPT_MISSING "main in $mirror has no scripts/phone-line" 70
+  phone_line_work=(status)
+  [[ "$action" == phone-line-status ]] || phone_line_work=(install --secrets "$state_root/state/secrets" --owner "$service_account")
+  bash "$phone_line/scripts/phone-line/install-phone-line.sh" "${phone_line_work[@]}" 2>&1 | sed -u 's/^PHONE_LINE_/OPS_PHONE_LINE_/' || exit "${PIPESTATUS[0]}"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
 if [[ "$action" == projects-github-key-install ]]; then
   secrets_dir="$state_root/state/secrets"
   key_file="$secrets_dir/projects-github.v1"
@@ -460,7 +481,7 @@ if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-thi
   if [[ "$action" == run-trace ]]; then
     IFS= read -r -t 2 trace_since || true
     trace_since="${trace_since//[[:space:]]/}"
-    [[ "$trace_since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse RUN_TRACE_AT_INVALID "run-trace needs at, like 2026-12-15T09:00Z"
+    trace_since="$(start_time_in_utc "$trace_since")" || refuse RUN_TRACE_AT_INVALID "run-trace needs at, like 2026-12-15T09:00Z or 2026-12-15T18:00+09:00"
   fi
   releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
   serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
@@ -3543,7 +3564,7 @@ if [[ "$action" == tool-context ]]; then
   tool_context_since=""
   IFS= read -r -t 2 tool_context_since || true
   tool_context_since="${tool_context_since//[[:space:]]/}"
-  [[ -z "$tool_context_since" || "$tool_context_since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse TOOLCTX_SINCE_INVALID "the time to start from must look like 2026-12-20T01:15Z"
+  [[ -z "$tool_context_since" ]] || tool_context_since="$(start_time_in_utc "$tool_context_since")" || refuse TOOLCTX_SINCE_INVALID "the time to start from must look like 2026-12-20T01:15Z or 2026-12-20T10:15+09:00"
   tool_context_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
@@ -3754,7 +3775,7 @@ if [[ "$action" == run-timeline ]]; then
   timeline_at=""
   IFS= read -r -t 2 timeline_at || true
   timeline_at="${timeline_at//[[:space:]]/}"
-  [[ -z "$timeline_at" || "$timeline_at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse TIMELINE_AT_INVALID "the time to start from must look like 2026-12-07T00:00Z"
+  [[ -z "$timeline_at" ]] || timeline_at="$(start_time_in_utc "$timeline_at")" || refuse TIMELINE_AT_INVALID "the time to start from must look like 2026-12-07T00:00Z or 2026-12-07T09:00+09:00"
   run_timeline_report
   [[ -z "$timeline_at" ]] || window_failures_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"

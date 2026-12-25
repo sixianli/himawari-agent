@@ -2,6 +2,7 @@ import { MAIL_INBOX_SOURCE_KIND } from "@himawari-agent/application";
 import type { DeveloperWakeFact } from "@himawari-agent/application/developer-metrics";
 import { ACTION_TRY_UNDO_EVENT_KIND } from "../production-action-control.js";
 import { APPROVAL_ANSWER_EVENT_KIND } from "../production-approval-answers.js";
+import { BROWSER_HAND_OVER_EVENT_KIND } from "../production-browser-hand-overs.js";
 import {
   DEVICE_LATE_READ_EVENT_KIND,
   DEVICE_LATE_READ_UNASKED_EVENT_KIND,
@@ -10,6 +11,7 @@ import { MEMORY_SAVED_EVENT_KIND } from "../production-memory-inbox.js";
 import { OWED_EVENT_KIND } from "../production-owed.js";
 import { OWN_MAIL_EVENT_KIND, OWN_MAIL_OWNER_EVENT_KIND } from "../production-own-mailbox.js";
 import { PERCEPTION_EPISODE_EVENT_KIND } from "../production-perception-inbox.js";
+import { PHONE_CALL_EVENT_KIND } from "../production-phone-call-results.js";
 import { REMINDER_EVENT_KIND } from "../production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "../production-reviews.js";
 import {
@@ -30,10 +32,12 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [OWN_MAIL_EVENT_KIND]: "它自己的邮箱来了信",
   [OWN_MAIL_OWNER_EVENT_KIND]: "你发给它一封信",
   [OWED_EVENT_KIND]: "欠着的事差的本事有了",
+  [PHONE_CALL_EVENT_KIND]: "替你打的电话打完了",
   [REMINDER_EVENT_KIND]: "你定的事到点",
   [REVIEW_EVENT_KIND]: "自己回顾",
   [ACTION_TRY_UNDO_EVENT_KIND]: "你点了撤回",
   [APPROVAL_ANSWER_EVENT_KIND]: "你答了它的请示",
+  [BROWSER_HAND_OVER_EVENT_KIND]: "你处理了它留下的浏览器卡片",
   [DEVICE_LATE_READ_EVENT_KIND]: "设备上读的结果晚到了",
   [DEVICE_LATE_READ_UNASKED_EVENT_KIND]: "设备上读的结果晚到了",
   [MEMORY_SAVED_EVENT_KIND]: "存下了新记忆",

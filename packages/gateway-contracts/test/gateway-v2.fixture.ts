@@ -734,6 +734,14 @@ export const governanceMessages = [
     ],
     generatedAt: "2026-12-22T00:31:00.000Z",
   }),
+  fixture("query", "skills.export.read", { name: "expense-report", format: "plugin" }),
+  fixture("snapshot", "skills.export.snapshot", {
+    name: "expense-report",
+    format: "plugin",
+    fileName: "expense-report-plugin.zip",
+    archiveBase64: "UEsFBg==",
+    generatedAt: "2026-12-22T00:31:00.000Z",
+  }),
   fixture("query", "skills.diff.read", { name: "expense-report", version: 2 }),
   fixture("snapshot", "skills.diff.snapshot", {
     name: "expense-report",
@@ -2064,12 +2072,6 @@ export const governanceMessages = [
     capabilityRef: "capability-01",
     expectedRevision: 8,
     reasonCode: "owner-rollback",
-    recentAuthenticationRef: "recent-auth-01",
-  }),
-  fixture("command", "capability.reactivate", {
-    capabilityRef: "capability-01",
-    expectedRevision: 9,
-    reasonCode: "owner-reactivate",
     recentAuthenticationRef: "recent-auth-01",
   }),
   fixture("query", "approval.detail", { approvalRequestId: "approval-01" }),

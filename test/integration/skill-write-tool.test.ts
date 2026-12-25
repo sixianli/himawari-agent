@@ -10,6 +10,7 @@ import {
 } from "@himawari-agent/application";
 import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { strFromU8, unzipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import { actionThingReaders } from "../../apps/agent-service/src/action-things.ts";
 import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.js";
@@ -194,7 +195,7 @@ async function setup(limits?: { readonly maximumBytes: number }) {
     toolActions: registry,
     clock,
   });
-  const offered = await tools.listAuthorized(RUN_ID, []);
+  const offered = await tools.listAuthorized(RUN_ID);
   const call = (capabilityRef: string, toolCallId: string, args: Record<string, unknown>) =>
     tools.execute({
       runId: RUN_ID,
@@ -287,6 +288,7 @@ async function setup(limits?: { readonly maximumBytes: number }) {
         subject: "报销表",
         body: "见附件",
       }),
+    named: (name: string) => composed.tools.readNamedSkill({ name, runId: RUN_ID }),
     book: composed.book,
     writer: composed.writer,
     control: composed.control,
@@ -629,6 +631,45 @@ describe("[ADR-0368] the skills page", () => {
     expect((await s.read("call:off", "expense-report")).errorCode).toBe("SKILL_UNKNOWN");
   });
 
+  it("takes a skill out as a zip of the skill, or as a package in the open Agent Plugins format", async () => {
+    const s = await setup();
+    await s.write("call:create", {
+      ...report,
+      files: [{ path: "scripts/check.py", content: "print(1)\n" }],
+    });
+    const exported = async (name: string, format: string) => {
+      const { payload } = await s.control.query(request("skills.export.read", { name, format }));
+      const { fileName, archiveBase64 } = payload as unknown as Record<string, string>;
+      const files = unzipSync(new Uint8Array(Buffer.from(archiveBase64 ?? "", "base64")));
+      return { fileName, files, text: (file: string) => strFromU8(files[file] as Uint8Array) };
+    };
+    const skill = await exported("expense-report", "skill");
+    expect(skill.fileName).toBe("expense-report.zip");
+    expect(Object.keys(skill.files).sort()).toEqual([
+      "expense-report/SKILL.md",
+      "expense-report/scripts/check.py",
+    ]);
+    expect(skill.text("expense-report/SKILL.md")).toContain("日期写成 2026/12/22 这种格式。");
+    const plugin = await exported("expense-report", "plugin");
+    expect(plugin.fileName).toBe("expense-report-plugin.zip");
+    expect(Object.keys(plugin.files).sort()).toEqual([
+      "expense-report/plugin.json",
+      "expense-report/skills/expense-report/SKILL.md",
+      "expense-report/skills/expense-report/scripts/check.py",
+    ]);
+    expect(JSON.parse(plugin.text("expense-report/plugin.json"))).toEqual({
+      $schema: "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+      name: "expense-report",
+      version: "1.0.0",
+      displayName: "做报销表",
+      description: report.description,
+    });
+    expect(Object.keys((await exported("documents", "skill")).files)).toContain(
+      "documents/SKILL.md",
+    );
+    await expect(exported("never-existed", "skill")).rejects.toThrow("SKILL_NOT_FOUND");
+  });
+
   it("deletes a skill with every version for good, brings the bundled copy back under it, and refuses everyone but the owner", async () => {
     const s = await setup();
     await s.write("call:create", report);
@@ -762,5 +803,27 @@ describe("[ADR-0368] the skills page", () => {
       version: null,
     });
     expect(await enabled()).toBe(false);
+  });
+});
+
+describe("[ADR-0368] a skill the owner names is attached by the program", () => {
+  it("hands over the version in effect and counts one read per run, however often the run is prepared", async () => {
+    const f = await setup();
+    await f.write("call-create", report);
+    const named = await f.named("expense-report");
+    expect(named?.text).toContain("日期写成 2026/12/22 这种格式。");
+    expect(named?.files).toEqual([]);
+    await f.named("expense-report");
+    expect((await f.book.reads()).find(({ name }) => name === "expense-report")?.reads).toBe(1);
+    expect((await f.named("documents"))?.text).toContain("name: documents");
+  });
+
+  it("REVERSE: hands over nothing and counts nothing for a disabled or unknown skill", async () => {
+    const f = await setup();
+    await f.write("call-create", report);
+    await f.undo("call-create");
+    expect(await f.named("expense-report")).toBeUndefined();
+    expect(await f.named("never-existed")).toBeUndefined();
+    expect(await f.book.reads()).toEqual([]);
   });
 });

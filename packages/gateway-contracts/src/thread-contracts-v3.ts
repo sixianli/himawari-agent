@@ -48,12 +48,12 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.execution_snapshot",
   "thread.execution_state",
   "thread.execution_state_snapshot",
-  "thread.execution_environment",
-  "thread.execution_environment_snapshot",
   "thread.background_work",
   "thread.background_work_snapshot",
   "thread.task_tree",
   "thread.task_tree_snapshot",
+  "thread.online_computer",
+  "thread.online_computer_snapshot",
   "thread.rounds",
   "thread.rounds_snapshot",
   "thread.search",
@@ -864,33 +864,6 @@ const threadExecutionStateSnapshotSchema = object({
   }),
 });
 
-export const threadExecutionEnvironmentSchema = object({
-  mode: enumeration(["srt", "strict"]),
-  programs: array(
-    object({
-      threadId: nullable(machineString),
-      kind: enumeration(["background", "service"]),
-      toolName: machineString,
-      startedAt: timestamp,
-    }),
-  ),
-  unavailableTools: array(
-    object({
-      toolName: machineString,
-      reasonCode: enumeration(["SANDBOX_OPERATION_SRT_ONLY", "SANDBOX_BINDING_SRT_ONLY"]),
-    }),
-  ),
-});
-export type ThreadExecutionEnvironment = InferSchema<typeof threadExecutionEnvironmentSchema>;
-const threadExecutionEnvironmentQuerySchema = object({
-  ...envelope("query", "thread.execution_environment"),
-  payload: object({}),
-});
-const threadExecutionEnvironmentSnapshotSchema = object({
-  ...envelope("snapshot", "thread.execution_environment_snapshot"),
-  payload: object({ environment: threadExecutionEnvironmentSchema, generatedAt: timestamp }),
-});
-
 export const threadBackgroundWorkSchema = object({
   matters: array(
     object({
@@ -903,6 +876,7 @@ export const threadBackgroundWorkSchema = object({
           forMessageId: nullable(machineString),
           openedByStepId: nullable(machineString),
           layer: integer(2),
+          onlineComputer: booleanValue,
           waitingApproval: booleanValue,
           doing: nullable(object({ text: nullable(displayText), icon: displayText })),
           status: enumeration(["open", "returned", "stopped"]),
@@ -1027,6 +1001,53 @@ const threadTaskTreeSnapshotSchema = object({
   }),
 });
 
+const onlineSiteName = codePointString(300);
+export const threadOnlineComputerSchema = object({
+  putAway: booleanValue,
+  onlyTheseSites: array(onlineSiteName),
+  files: array(
+    object({
+      name: codePointString(1024),
+      sizeBytes: integer(0),
+      because: enumeration(["agreed", "attached", "from_online"]),
+    }),
+  ),
+  traffic: nullable(
+    object({
+      sites: array(object({ host: onlineSiteName, submitted: booleanValue, agreed: booleanValue })),
+      blocked: array(
+        object({
+          host: onlineSiteName,
+          method: nullable(codePointString(32)),
+          path: nullable(codePointString(300)),
+          reason: enumeration([
+            "LEAVES_SOMETHING_BEHIND",
+            "NOT_JUDGED",
+            "BODY_NOT_SHOWN",
+            "SITE_NOT_ALLOWED",
+          ]),
+        }),
+      ),
+      more: booleanValue,
+    }),
+  ),
+  back: array(object({ path: codePointString(4096), sizeBytes: integer(0) })),
+  left: array(object({ name: codePointString(1024), reason: codePointString(300) })),
+});
+export type ThreadOnlineComputer = InferSchema<typeof threadOnlineComputerSchema>;
+const threadOnlineComputerQuerySchema = object({
+  ...envelope("query", "thread.online_computer"),
+  payload: object({ subthreadId: machineString }),
+});
+const threadOnlineComputerSnapshotSchema = object({
+  ...envelope("snapshot", "thread.online_computer_snapshot"),
+  payload: object({
+    subthreadId: machineString,
+    computer: threadOnlineComputerSchema,
+    generatedAt: timestamp,
+  }),
+});
+
 const threadRoundsQuerySchema = object({
   ...envelope("query", "thread.rounds"),
   payload: object({ runIds: array(machineString) }),
@@ -1045,6 +1066,8 @@ const threadRoundsSnapshotSchema = object({
 });
 
 const schemasByType = {
+  "thread.online_computer": threadOnlineComputerQuerySchema,
+  "thread.online_computer_snapshot": threadOnlineComputerSnapshotSchema,
   "thread.rounds": threadRoundsQuerySchema,
   "thread.rounds_snapshot": threadRoundsSnapshotSchema,
   "thread.background_work": threadBackgroundWorkQuerySchema,
@@ -1056,8 +1079,6 @@ const schemasByType = {
   "thread.execution": threadExecutionQuerySchema,
   "thread.execution_state": threadExecutionStateQuerySchema,
   "thread.execution_state_snapshot": threadExecutionStateSnapshotSchema,
-  "thread.execution_environment": threadExecutionEnvironmentQuerySchema,
-  "thread.execution_environment_snapshot": threadExecutionEnvironmentSnapshotSchema,
   "thread.execution_snapshot": threadExecutionSnapshotSchema,
   "thread.create": createThreadV3CommandSchema,
   "thread.message.submit": submitThreadMessageV3CommandSchema,

@@ -33,6 +33,26 @@ import Testing
         #expect(back.hasContent)
     }
 
+    @Test func aNamedSkillIsStillThereAfterTheAppWasKilledAndGoneOnceItWasSent() async {
+        let skill = NamedSkill(name: "expense-report", title: "做报销表")
+        let keeper = DraftKeeper(store: store, files: nil)
+        let draft = keeper.draft(in: thread)
+        draft.name(skill)
+        await keeper.settled()
+        #expect(await relaunched().skill == skill)
+
+        draft.skill = nil
+        await keeper.settled()
+        #expect(await relaunched().skill == nil)
+    }
+
+    @Test func aDraftKeptBeforeSkillsCouldBeNamedStillOpens() async throws {
+        try store.write(DraftDisk.wordsName, Data(#"{"thread-main":{"text":"周五去大阪","attachments":[]}}"#.utf8))
+        let back = await relaunched()
+        #expect(back.text == "周五去大阪")
+        #expect(back.skill == nil)
+    }
+
     @Test func whatWasSentDoesNotComeBack() async {
         let keeper = DraftKeeper(store: store, files: nil)
         let draft = keeper.draft(in: thread)

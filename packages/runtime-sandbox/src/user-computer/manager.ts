@@ -67,6 +67,7 @@ import {
   TRUST_MOUNT,
 } from "./egress-authority.ts";
 import { type EgressReviewChannel, EgressReviewDesk } from "./egress-review.ts";
+import { type EgressTraffic, EgressTrafficLog } from "./egress-traffic.ts";
 import type { ComputerFirewall } from "./firewall.ts";
 import {
   attachKeptCommand,
@@ -108,6 +109,7 @@ import {
   COMPUTER_RUNTIME,
   computerCommandUnknown,
   isTrialDraft,
+  type ProjectLineLimit,
   USER_COMPUTER_KINDS,
   type UserComputerAttachInput,
   type UserComputerCommandRef,
@@ -149,7 +151,7 @@ const LABEL = "io.himawari.computer";
 const POLICY_LABEL = `${LABEL}.policy`;
 const RUNTIME_LABEL = `${LABEL}.runtime`;
 const WORKSPACE_DIRECTORY = "workspace";
-const STOP_EXEC_SCRIPT = `for round in 1 2 3; do for process in /proc/[0-9]*; do case "$(tr '\\0' '\\n' < "$process/environ" 2>/dev/null)" in *"${EXEC_ID_VARIABLE}=$0"*) kill -KILL "\${process#/proc/}" 2>/dev/null;; esac; done; done`;
+const STOP_EXEC_SCRIPT = `for signal in STOP KILL KILL KILL; do for process in /proc/[0-9]*; do case "$(tr '\\0' '\\n' < "$process/environ" 2>/dev/null)" in *"${EXEC_ID_VARIABLE}=$0"*) kill "-$signal" "\${process#/proc/}" 2>/dev/null;; esac; done; done`;
 const RESERVED_VARIABLES = new Set([
   EXEC_ID_VARIABLE,
   "HOME",
@@ -245,6 +247,7 @@ interface Entry {
   egressHost: string | null;
   lock: Promise<unknown>;
   browserDataMoved: boolean;
+  traffic: EgressTrafficLog | null;
 }
 
 interface ComputerState {
@@ -260,11 +263,24 @@ interface ProjectState {
   readonly line: ProjectLine;
   readonly image: UserComputerConfig["image"];
   readonly egressToken: string;
+  readonly sites?: readonly string[];
 }
 
 interface ProjectBase {
   readonly image: UserComputerConfig["image"];
   readonly keptAt: string;
+}
+
+function limitedSites(sites: unknown): readonly string[] {
+  if (!Array.isArray(sites) || !sites.every((site) => typeof site === "string"))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "sites");
+  try {
+    const wanted = normalizeAllowedDomains(sites);
+    if (!wanted.includes(ANY_PUBLIC_SITE)) return wanted;
+  } catch {
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "sites");
+  }
+  throw new UserComputerError("COMPUTER_REQUEST_INVALID", "sites");
 }
 
 async function resolveUnder(roots: readonly string[], candidate: string): Promise<string | null> {
@@ -408,6 +424,8 @@ export function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLive
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "profile");
   if (input.session !== undefined && typeof input.session !== "string")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "session");
+  if (input.open !== undefined && typeof input.open?.url !== "string")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "open");
   for (const name of [
     "maxWidth",
     "maxHeight",
@@ -421,6 +439,7 @@ export function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLive
   return {
     profile: input.profile,
     ...(input.session === undefined ? {} : { session: input.session }),
+    ...(input.open === undefined ? {} : { open: input.open }),
     maxWidth: input.maxWidth,
     maxHeight: input.maxHeight,
     quality: input.quality,
@@ -775,7 +794,7 @@ export class UserComputerManager
     try {
       const running = await this.withLock(entry, async () => {
         const container = await this.inspect(names.container);
-        if (!container?.State.Running) return null;
+        if (!container?.State.Running && first.open === undefined) return null;
         return this.ensureRunning(
           { key: ownerKey, networkKey: ownerKey, home: null, line: null },
           entry,
@@ -789,6 +808,7 @@ export class UserComputerManager
           stream.end(`${JSON.stringify({ type: "end", reason: "BROWSER_NO_PAGE" })}\n`);
         return;
       }
+      if (first.open !== undefined) opened.release = egress.allowlist.open([ANY_PUBLIC_SITE]);
       const execId = randomUUID();
       const environment: Record<string, string> = {
         [EXEC_ID_VARIABLE]: execId,
@@ -1322,6 +1342,32 @@ export class UserComputerManager
     });
   }
 
+  async limitProjectLine({
+    sites,
+    ...line
+  }: ProjectLineLimit): Promise<{ readonly sites: readonly string[] }> {
+    const target = this.projectLine(line);
+    const wanted = limitedSites(sites);
+    const entry = this.entry(target.key);
+    return this.withLock(entry, async () => {
+      await this.admitDisk(line, target.key);
+      const state = await this.lineState(target.key, line);
+      if (state.sites && wanted.some((site) => !state.sites?.includes(site)))
+        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "已经限定的网站只能减少");
+      await entry.egress?.close();
+      entry.egress = null;
+      await this.writeState(target.key, { project: { ...state, sites: wanted } });
+      return { sites: wanted };
+    });
+  }
+
+  async readProjectTraffic(line: ProjectLine): Promise<EgressTraffic> {
+    const { key } = this.projectLine(line);
+    const log =
+      this.entries.get(key)?.traffic ?? (await EgressTrafficLog.open(this.trafficFile(key)));
+    return log.read();
+  }
+
   async closeProjectLine(line: ProjectLine): Promise<{ readonly closed: boolean }> {
     const target = this.projectLine(line);
     if (!(await this.readState(target.key))) return { closed: false };
@@ -1432,31 +1478,36 @@ export class UserComputerManager
     return key;
   }
 
+  private async lineState(key: string, line: ProjectLine): Promise<ProjectState> {
+    const existing = (await this.readState(key))?.project;
+    if (existing) return existing;
+    const settings = this.projects;
+    const files = computerDiskPaths(this.config.stateDirectory, key);
+    const baseKey = projectKey(computerOwnerKey(line.ownerId), line.project);
+    const base = this.config.disk.mode === "loop" ? await this.readBase(baseKey) : null;
+    if (this.config.disk.mode === "loop") {
+      await mkdir(path.dirname(files.image), { recursive: true, mode: 0o700 });
+      if (base) {
+        const partial = `${files.image}.base-partial`;
+        await copyDisk(this.baseFiles(baseKey).disk, partial);
+        await rename(partial, files.image);
+      }
+    }
+    const state: ProjectState = {
+      line,
+      image: base?.image ?? settings.image,
+      egressToken: newEgressToken(),
+    };
+    await this.writeState(key, { project: state });
+    return state;
+  }
+
   private async prepareLine(target: ComputerTarget & { readonly line: ProjectLine }) {
     const { line, key } = target;
     const settings = this.projects;
-    const files = computerDiskPaths(this.config.stateDirectory, key);
-    let state = (await this.readState(key))?.project;
     try {
       await this.admitDisk(line, key);
-      if (!state) {
-        const baseKey = projectKey(computerOwnerKey(line.ownerId), line.project);
-        const base = this.config.disk.mode === "loop" ? await this.readBase(baseKey) : null;
-        if (this.config.disk.mode === "loop") {
-          await mkdir(path.dirname(files.image), { recursive: true, mode: 0o700 });
-          if (base) {
-            const partial = `${files.image}.base-partial`;
-            await copyDisk(this.baseFiles(baseKey).disk, partial);
-            await rename(partial, files.image);
-          }
-        }
-        state = {
-          line,
-          image: base?.image ?? settings.image,
-          egressToken: newEgressToken(),
-        };
-        await this.writeState(key, { project: state });
-      }
+      const state = await this.lineState(key, line);
       const disk = await this.prepareDisk(key, settings.disk.sizeBytes);
       const system = await this.projectSystem(state.image);
       const mounts = await mountProjectSystem({
@@ -1593,6 +1644,7 @@ export class UserComputerManager
       await entry.egress?.close();
       entry.egress = null;
       entry.egressHost = null;
+      await entry.traffic?.close();
       await this.command(["container", "rm", "--force", names.container]);
       await this.command(["network", "rm", names.network]);
       await unmountProjectSystem(
@@ -1651,6 +1703,7 @@ export class UserComputerManager
         egressHost: null,
         lock: Promise.resolve(),
         browserDataMoved: false,
+        traffic: null,
       };
       this.entries.set(ownerKey, entry);
     }
@@ -1856,7 +1909,8 @@ export class UserComputerManager
       },
     );
     entry.egressHost = gateway;
-    if (line) entry.egress.allowlist.open([ANY_PUBLIC_SITE]);
+    if (line)
+      entry.egress.allowlist.open((await this.readState(key))?.project?.sites ?? [ANY_PUBLIC_SITE]);
   }
 
   private egressAuthority(): Promise<EgressAuthority> {
@@ -1891,15 +1945,21 @@ export class UserComputerManager
     return this.reviews.attach(ownerId, channel);
   }
 
+  private trafficFile(key: string) {
+    return path.join(this.config.stateDirectory, "computers", key, "traffic.jsonl");
+  }
+
   private async projectEgress(key: string, entry: Entry, line: ProjectLine) {
     const token = (await this.readState(key))?.project?.egressToken;
     if (!token) throw new UserComputerError("COMPUTER_START_FAILED", "项目电脑没有出口凭据");
+    entry.traffic ??= await EgressTrafficLog.open(this.trafficFile(key));
     return {
       port: this.projects.network.proxyPort,
       token,
       line,
       authority: (await this.egressAuthority()).authority,
       review: this.reviews.review,
+      traffic: entry.traffic,
       github: this.reviews.githubAccess,
       relay: projectRelay({
         line,

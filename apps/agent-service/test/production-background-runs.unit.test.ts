@@ -82,10 +82,6 @@ function harness(
   const order: string[] = [];
   const failures: unknown[] = [];
   const renew = vi.fn(async () => ({ ...lease, replayed: false }));
-  const stopRun = vi.fn(async () => {
-    order.push("stop");
-    return { released: true };
-  });
   const assertActive = vi.fn(async () => undefined);
   const runs = new ProductionBackgroundRuns({
     ownerId,
@@ -103,7 +99,6 @@ function harness(
       },
       listBackgroundRuns: async () => records,
     },
-    resources: { stopRun },
     storeNotice: async (input) => {
       notices.push(input);
     },
@@ -116,7 +111,6 @@ function harness(
     onFailure: (_runId, error) => failures.push(error),
     renewalIntervalMs: 5,
     finishRetryMs: 1,
-    releaseRetryMs: 1,
   });
   const receipt = async () => ({ ref: "receipt" });
   return {
@@ -128,7 +122,6 @@ function harness(
     failures,
     renew,
     assertActive,
-    stopRun,
     receipt,
   };
 }
@@ -155,7 +148,7 @@ function done(modelContent: string): RuntimeToolExecutionResult {
 }
 
 describe("ProductionBackgroundRuns", () => {
-  it("[BG-3] keeps the lease alive, then stops the sandbox and starts the notice turn", async () => {
+  it("[BG-3] keeps the lease alive, then finishes the Run and starts the notice turn", async () => {
     const h = harness();
     const command = controlled();
     await h.commands.run(bash, undefined, command.execute, h.receipt, async (text) => ({
@@ -168,7 +161,7 @@ describe("ProductionBackgroundRuns", () => {
     command.resolve(done("Tests 42 passed"));
     await h.runs.drain();
     expect(h.failures).toEqual([]);
-    expect(h.order).toEqual(["stop", "finish"]);
+    expect(h.order).toEqual(["finish"]);
     expect(h.finished[0]).toMatchObject({
       runId,
       authority: { leaseId: lease.authorityLeaseId, fencingToken: lease.fencingToken },
@@ -196,21 +189,6 @@ describe("ProductionBackgroundRuns", () => {
     expect(h.finished[0]?.outcomes).toEqual([expect.objectContaining({ outcome: "stopped" })]);
     expect(h.notices[0]?.text).toContain("已被停止");
     expect(await h.runs.cancel(runId)).toBe(false);
-  });
-
-  it("[BG-3] keeps the owner's stop when the sandbox takes a while to release", async () => {
-    const h = harness();
-    h.stopRun.mockResolvedValueOnce({ released: false }).mockResolvedValueOnce({ released: false });
-    const command = controlled();
-    await h.commands.run(bash, undefined, command.execute, h.receipt);
-    h.runs.adopt(lease);
-    expect(await h.runs.cancel(runId)).toBe(true);
-    await h.runs.drain();
-    expect(h.failures).toEqual([]);
-    expect(h.stopRun).toHaveBeenCalledTimes(3);
-    expect(h.finished[0]?.outcomes).toEqual([expect.objectContaining({ outcome: "stopped" })]);
-    expect(h.notices[0]?.text).toContain("已被停止");
-    expect(h.notices[0]?.text).not.toContain("重启");
   });
 
   it("[ADR-0369] 只是租约断了、这个进程还管着：命令照跑，做完后照实报结果", async () => {
@@ -249,7 +227,6 @@ describe("ProductionBackgroundRuns", () => {
     h.runs.adopt(lease);
     await h.runs.drain();
     expect(command.execute.mock.calls[0]?.[0].aborted).toBe(false);
-    expect(h.stopRun).not.toHaveBeenCalled();
     expect(h.finished).toEqual([]);
     expect(h.failures).toHaveLength(1);
   });
@@ -274,10 +251,9 @@ describe("ProductionBackgroundRuns", () => {
     expect(await h.runs.recover()).toBe(0);
     await vi.waitFor(() => expect(command.execute).toHaveBeenCalledTimes(1));
     expect(h.runs.holding(runId)).toBe(true);
-    expect(h.stopRun).not.toHaveBeenCalled();
     command.resolve(done("Tests 42 passed"));
     await h.runs.drain();
-    expect(h.order).toEqual(["stop", "finish"]);
+    expect(h.order).toEqual(["finish"]);
     expect(h.finished[0]?.outcomes).toEqual([
       expect.objectContaining({ taskRef, outcome: "completed" }),
     ]);
@@ -336,7 +312,6 @@ describe("ProductionBackgroundRuns", () => {
       },
     ]);
     expect(await h.runs.recover()).toBe(1);
-    expect(h.stopRun).toHaveBeenCalledWith(runId, "run_finished");
     expect(h.finished).toHaveLength(1);
     expect(h.finished[0]).toMatchObject({
       authority: { fencingToken: 4 },
@@ -346,27 +321,5 @@ describe("ProductionBackgroundRuns", () => {
     });
     expect(h.finished[0]?.executionLease).toBeUndefined();
     expect(h.notices[0]?.text).toContain("重启");
-  });
-
-  it("[BG-4] waits for the sandbox to be released before finishing an interrupted Run", async () => {
-    const h = harness([
-      {
-        runId,
-        threadId: "thread-background",
-        holds: [
-          {
-            taskRef: "background-command:dddddddddddddddddddddddd",
-            startedAt: "2026-10-27T00:00:00.000Z",
-            deadlineAt: "2026-10-27T00:30:00.000Z",
-          },
-        ],
-        runStatus: "running",
-        leaseLive: false,
-        resourcesReleased: false,
-      },
-    ]);
-    h.stopRun.mockResolvedValueOnce({ released: false });
-    expect(await h.runs.recover()).toBe(0);
-    expect(h.finished).toEqual([]);
   });
 });

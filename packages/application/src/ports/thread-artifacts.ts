@@ -104,6 +104,11 @@ export interface ThreadArtifactPage {
   readonly nextCursor: string | null;
 }
 
+export interface HandedBackArtifact {
+  readonly toRunId: string;
+  readonly artifact: ThreadArtifact;
+}
+
 export interface ThreadArtifactStorePort {
   register(
     input: ThreadArtifactScope & { readonly artifact: ThreadArtifactRegistration },
@@ -116,6 +121,9 @@ export interface ThreadArtifactStorePort {
     input: ThreadArtifactScope & { readonly threadId: string; readonly path: string },
   ): Promise<readonly ThreadArtifact[]>;
   list(input: ThreadArtifactListQuery): Promise<ThreadArtifactPage>;
+  handedBack(
+    input: ThreadArtifactScope & { readonly runIds: readonly string[] },
+  ): Promise<readonly HandedBackArtifact[]>;
   markDeleted(
     input: ThreadArtifactScope & {
       readonly threadId: string;

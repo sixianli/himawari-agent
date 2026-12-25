@@ -168,6 +168,9 @@ export interface ProductThreadGatewayAdapterDependencies {
       readonly work: import("@himawari-agent/gateway-contracts").ThreadBackgroundWork;
       readonly runs: import("@himawari-agent/gateway-contracts").ThreadTaskTreeRuns;
     }>;
+    onlineComputer?(
+      subthreadId: string,
+    ): Promise<import("@himawari-agent/gateway-contracts").ThreadOnlineComputer | undefined>;
     rounds?(
       runIds: readonly string[],
     ): Promise<import("@himawari-agent/gateway-contracts").ThreadRounds>;
@@ -182,12 +185,6 @@ export interface ProductThreadGatewayAdapterDependencies {
     readonly sessionId: ReturnType<typeof createSessionId>;
     readonly resultRef: ThreadMutationReceipt["resultRef"];
   }) => ReturnType<ThreadCommandService["admitOwnerMessage"]>;
-  readonly executionEnvironment?: {
-    read(input: {
-      ownerId: string;
-      agentId: string;
-    }): Promise<import("@himawari-agent/gateway-contracts").ThreadExecutionEnvironment>;
-  };
   readonly validateModelSelection?: (
     selection: { modelRef: string; thinkingLevel: string | null },
     classification: string,
@@ -527,6 +524,17 @@ export class ProductThreadGatewayAdapter
           payload: { runId: query.payload.runId, work, runs, generatedAt },
         });
       }
+      case "thread.online_computer": {
+        const computer = await this.#dependencies.backgroundWork?.onlineComputer?.(
+          query.payload.subthreadId,
+        );
+        if (!computer)
+          throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_ONLINE_COMPUTER");
+        return parseResult({
+          ...responseEnvelope(query, "snapshot", "thread.online_computer_snapshot"),
+          payload: { subthreadId: query.payload.subthreadId, computer, generatedAt },
+        });
+      }
       case "thread.rounds": {
         const rounds = this.#dependencies.backgroundWork?.rounds;
         if (!rounds)
@@ -542,21 +550,6 @@ export class ProductThreadGatewayAdapter
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.rounds_snapshot"),
           payload: { rounds: await rounds(query.payload.runIds), generatedAt },
-        });
-      }
-      case "thread.execution_environment": {
-        if (!this.#dependencies.executionEnvironment)
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-            "THREAD_EXECUTION_ENVIRONMENT_NOT_INSTALLED",
-          );
-        const environment = await this.#dependencies.executionEnvironment.read({
-          ownerId,
-          agentId,
-        });
-        return parseResult({
-          ...responseEnvelope(query, "snapshot", "thread.execution_environment_snapshot"),
-          payload: { environment, generatedAt },
         });
       }
       case "thread.execution": {

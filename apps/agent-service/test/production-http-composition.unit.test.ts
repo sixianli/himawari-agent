@@ -272,12 +272,6 @@ describe("production HTTP composition", () => {
         secretSources: secretSources(),
         now: () => new Date(NOW),
         onCommandAccepted: (path) => acceptedCommandPaths.push(path),
-        executionEnvironment: {
-          mode: "strict",
-          unavailableTools: async () => [
-            { toolName: "bash", reasonCode: "SANDBOX_OPERATION_SRT_ONLY" },
-          ],
-        },
       });
       try {
         const mcpRead = await composition.app.inject({
@@ -445,19 +439,6 @@ describe("production HTTP composition", () => {
           await repository.authorizationStore().listGrants(config.ownerId, config.agentId),
         ).toHaveLength(1);
 
-        const environment = await threadQuery("thread.execution_environment", {});
-        expect(environment.statusCode, environment.body).toBe(200);
-        expect(environment.json()).toMatchObject({
-          type: "thread.execution_environment_snapshot",
-          payload: {
-            environment: {
-              mode: "strict",
-              programs: [],
-              unavailableTools: [{ toolName: "bash", reasonCode: "SANDBOX_OPERATION_SRT_ONLY" }],
-            },
-          },
-        });
-
         await composition.close();
         await repository.close();
         repository = await SqliteProductStateRepository.open({
@@ -491,9 +472,6 @@ describe("production HTTP composition", () => {
         expect(restartedDetail.json()).toMatchObject({
           payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
         });
-        const environmentNotInstalled = await threadQuery("thread.execution_environment", {});
-        expect(environmentNotInstalled.statusCode).not.toBe(200);
-        expect(environmentNotInstalled.body).not.toContain("programs");
       } finally {
         await composition.close();
         await repository.close();

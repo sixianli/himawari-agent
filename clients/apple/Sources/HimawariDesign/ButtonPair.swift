@@ -1,18 +1,11 @@
 import SwiftUI
 
 public struct ButtonPair<Main: View, Other: View>: View {
-    public enum MainSide {
-        case leading
-        case trailing
-    }
-
-    private let mainSide: MainSide
     private let main: Main
     private let other: Other
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    public init(mainSide: MainSide = .trailing, @ViewBuilder main: () -> Main, @ViewBuilder other: () -> Other) {
-        self.mainSide = mainSide
+    public init(@ViewBuilder main: () -> Main, @ViewBuilder other: () -> Other) {
         self.main = main()
         self.other = other()
     }
@@ -25,9 +18,8 @@ public struct ButtonPair<Main: View, Other: View>: View {
             }
         } else {
             HStack(spacing: ButtonPairLayout.gap) {
-                if mainSide == .leading { wide(main) }
                 wide(other)
-                if mainSide == .trailing { wide(main) }
+                wide(main)
             }
         }
     }

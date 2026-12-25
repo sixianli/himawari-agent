@@ -44,6 +44,14 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: waiting ? DeviceActionsDemo.opensSite(runId: runId) : [], handled: [], recent: [], policy: nil, permissions: [])
     }
 
+    static func demoOnlineFile() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.onlineFile, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoOnlineSubmit() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.onlineSubmit, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
     static var demoPermission: PermissionState { DeviceActionsDemo.permissions[0] }
     static var demoDeniedPermission: PermissionState { DeviceActionsDemo.permissions[2] }
 }
@@ -137,12 +145,38 @@ enum DeviceActionsDemo {
         [
           {"approvalRequestId":"apr_demo_hand_over","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
            "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
-           "display":{"displayTitle":"请你接手浏览器","bodyPreview":"保险箱里没有这个网站，请你在手机上输入账号密码。","askedBecause":{"kind":"no_rule_allows"},
+           "display":{"displayTitle":"需要你来一下","bodyPreview":"保险箱里没有这个网站，请你在手机上输入账号密码。","askedBecause":{"kind":"no_rule_allows"},
+                      "card":{"rows":[{"label":"停在","value":"登录 · sign-in.example.com"},{"label":"当时看到的时间","value":"12月15日 18:11"}],
+                              "warnings":[],"fields":[],"confirm":"我来操作","decline":"先不用"},
                       "handOver":{"browser":"owner","signIn":{"host":"sign-in.example.com","fields":["username","password"]}}},
            "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
         ]
         """)
     }
+
+    static let onlineFile: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_online_file","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T01:00:00.000Z","expiresAt":"2026-12-23T01:00:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"把“想读的书.xlsx”放进能上网的电脑？","bodyPreview":"拿去做什么：按书名查能不能借\\n只能连：library.example.jp\\n做完以后：电脑和里面的文件一起删掉",
+                  "askedBecause":{"kind":"no_rule_allows"},"origin":null,
+                  "card":{"rows":[{"label":"拿去做什么","value":"按书名查能不能借"},{"label":"只能连","value":"library.example.jp"},{"label":"做完以后","value":"电脑和里面的文件一起删掉"}],"warnings":[],"fields":[],"confirm":"放进去","decline":"不要"}},
+       "intent":{"capabilityRef":"owner.online-computer.use","operation":"use","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:online-consent",
+                 "intentId":"always-ask:online-file","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
+
+    static let onlineSubmit: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_online_submit","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"high",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T01:00:00.000Z","expiresAt":"2026-12-23T01:00:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"发布到网上？","bodyPreview":"发到：example-pages.com\\n谁能看：任何有链接的人\\n内容：一张图和数据来源",
+                  "askedBecause":{"kind":"no_rule_allows"},"origin":null,
+                  "card":{"rows":[{"label":"发到","value":"example-pages.com"},{"label":"谁能看","value":"任何有链接的人"},{"label":"内容","value":"一张图和数据来源"}],"warnings":[],"fields":[],"confirm":"发布","decline":"先不发"}},
+       "intent":{"capabilityRef":"owner.online-computer.use","operation":"use","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:online-consent",
+                 "intentId":"always-ask:online-submit","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
 
     static let handled: [PendingApproval] = decode("""
     [
