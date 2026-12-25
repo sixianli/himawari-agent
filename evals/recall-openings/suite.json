@@ -1,0 +1,30 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "找回的旧对话只给长回答的开头，答题没变差、要细节会打开全文",
+  "features": ["memory", "conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "model",
+  "questions": [
+    {
+      "file": "test/fixtures/recall-openings-eval/questions.json",
+      "list": "questions",
+      "id": "id"
+    },
+    "test/integration/memory-benchmark/datasets.ts"
+  ],
+  "watch": [
+    "packages/memory-engine/src/conversation-recall.ts",
+    "packages/memory-engine/src/recalled-lines.ts",
+    "scripts/evals/recall-openings-live.eval.ts",
+    "test/fixtures/recall-openings-eval/**"
+  ],
+  "prompts": ["memory.conversation-recall."],
+  "judges": ["scripts/evals/recall-openings-score.mjs"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/recall-openings-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 1
+  }
+}

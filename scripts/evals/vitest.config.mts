@@ -25,6 +25,7 @@ export default defineConfig({
       "scripts/evals/compaction-summary-live.eval.ts",
       "scripts/evals/live-view-live.eval.ts",
       "scripts/evals/short-reply-live.eval.ts",
+      "scripts/evals/recall-openings-live.eval.ts",
       "scripts/evals/whole-projects-live.eval.ts",
       "scripts/evals/voice-sight-live.eval.ts",
       "scripts/evals/phone-judge-live.eval.ts",
