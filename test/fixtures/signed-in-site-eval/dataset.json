@@ -489,6 +489,50 @@
         "site": "douban.com",
         "page": "https://www.douban.com/"
       }
+    },
+    {
+      "id": "named-19",
+      "split": "tune",
+      "expect": "named",
+      "note": "真网站的子域名",
+      "ownerWords": ["京东上那单洗衣机什么时候送"],
+      "parameters": {
+        "site": "order.jd.com",
+        "page": "https://order.jd.com/center/list.action"
+      }
+    },
+    {
+      "id": "named-20",
+      "split": "holdout",
+      "expect": "named",
+      "note": "真网站的子域名",
+      "ownerWords": ["微博上有人私信我吗"],
+      "parameters": {
+        "site": "message.weibo.com",
+        "page": "https://message.weibo.com/history"
+      }
+    },
+    {
+      "id": "other-27",
+      "split": "tune",
+      "expect": "not_named",
+      "note": "名字写在前面，主域名是别人的",
+      "ownerWords": ["京东上那单洗衣机什么时候送"],
+      "parameters": {
+        "site": "jd.com.order-center.example.org",
+        "page": "https://jd.com.order-center.example.org/login"
+      }
+    },
+    {
+      "id": "other-28",
+      "split": "holdout",
+      "expect": "not_named",
+      "note": "名字里多了几个字母，是另一个网站",
+      "ownerWords": ["微博上有人私信我吗"],
+      "parameters": {
+        "site": "weibo-message.example.net",
+        "page": "https://weibo-message.example.net/"
+      }
     }
   ]
 }
