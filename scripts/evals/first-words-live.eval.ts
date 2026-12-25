@@ -30,8 +30,16 @@ const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/first-words";
 const ONLY = (process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean);
 const MAX_TOKENS = 24_000;
 const HISTORY_ROUNDS = 900;
+const SILENT_ROUNDS = 40;
 const REQUEST_TIMEOUT_MS = 240_000;
-const EFFORTS = ["off", "low"] as const;
+const START_MAKING =
+  "- 用户要你做一样东西（网页、小游戏、文档、代码）时也先开口：听懂要做什么，就用一句话说你准备做成什么样，马上动手。不要在开口前把内容或代码整份想好，细节放到动手时再定，因为你想的时候用户什么都看不到。";
+const ARMS = [
+  { arm: "off", effort: "off", kinds: ["lookup", "chat", "hard", "make"] },
+  { arm: "low", effort: "low", kinds: ["lookup", "chat", "hard", "make"] },
+  { arm: "low-silent-past", effort: "low", kinds: ["lookup"], silentPast: true },
+  { arm: "low-start-making", effort: "low", kinds: ["lookup", "hard", "make"], rule: START_MAKING },
+] as const satisfies readonly Arm[];
 const SWITCHES = [
   { effort: "low", say: "明天横滨要不要带伞？" },
   { effort: "low", say: null },
@@ -41,7 +49,16 @@ const SWITCHES = [
   { effort: "off", say: "再加 5 呢？" },
   { effort: "low", say: "再减 9 呢？" },
 ] as const;
-type Effort = (typeof EFFORTS)[number];
+
+type Effort = "off" | "low";
+
+interface Arm {
+  readonly arm: string;
+  readonly effort: Effort;
+  readonly kinds: readonly FirstWordsQuestion["kind"][];
+  readonly silentPast?: boolean;
+  readonly rule?: string;
+}
 
 interface Message {
   readonly role: "user" | "assistant";
@@ -65,6 +82,15 @@ const tools = [
       required: ["query"],
     },
   },
+  {
+    name: "write",
+    description: "在用户的电脑里写一个文件，已有同名文件就整份换掉。",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string" }, content: { type: "string" } },
+      required: ["path", "content"],
+    },
+  },
 ].map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }));
 
 const PAST = [
@@ -82,6 +108,34 @@ function past(nonce: string): Message[] {
       { role: "assistant" as const, content: [{ type: "text", text: answer }] },
     ];
   }).flat();
+}
+
+const SILENT_LOOKUPS = [
+  ["今天横滨天气怎么样", "横滨 天气", "横滨今天多云，最高 11 度。"],
+  ["周日的球赛几点开始", "周日 球赛 时间", "周日下午两点开球。"],
+  ["那家店几点关门", "定食店 营业时间", "晚上九点半关门，九点最后点单。"],
+] as const;
+
+function silentPast(nonce: string): Message[] {
+  return Array.from({ length: SILENT_ROUNDS }, (_, index) => {
+    const [ask, query, answer] = SILENT_LOOKUPS[
+      index % SILENT_LOOKUPS.length
+    ] as (typeof SILENT_LOOKUPS)[number];
+    const id = `call_${nonce}_${index}`;
+    return [
+      said(`${ask}（第 ${index + 1} 次）`),
+      { role: "assistant" as const, content: [toolUse(id, query)] },
+      {
+        role: "user" as const,
+        content: [{ type: "tool_result", tool_use_id: id, content: answer }],
+      },
+      { role: "assistant" as const, content: [{ type: "text", text: answer }] },
+    ];
+  }).flat();
+}
+
+function toolUse(id: string, query: string) {
+  return { type: "tool_use", id, name: "web_search", input: { query } };
 }
 
 function said(text: string): Message {
@@ -124,6 +178,7 @@ async function reply(
   messages: readonly Message[],
   effort: Effort,
   session: string,
+  rule = "",
 ): Promise<FirstReply> {
   if (!budget) throw new Error("EVAL_CONFIRM_COST_REQUIRED");
   const body = JSON.stringify({
@@ -131,7 +186,7 @@ async function reply(
     max_tokens: MAX_TOKENS,
     stream: true,
     ...THINKING[effort],
-    system: [CHAT_IDENTITY.text, CHAT_TURN_MATERIAL_RULES.text].join("\n\n"),
+    system: [CHAT_IDENTITY.text, CHAT_TURN_MATERIAL_RULES.text, rule].filter(Boolean).join("\n\n"),
     tools,
     messages,
   });
@@ -164,7 +219,7 @@ async function reply(
 }
 
 describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没有先开口（真实模型）", () => {
-  it("同一段长历史下，每题在关闭思考和低档各答几次，再看来回换档时缓存还在不在", async () => {
+  it("同一段长历史下，比关闭思考、低档、历史里全是闷头查、加一句先动手的规则，再看来回换档时缓存还在不在", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     const picked = questions.filter(({ id }) => ONLY.length === 0 || ONLY.includes(id));
     const outcomes: Record<string, unknown>[] = [];
@@ -177,16 +232,29 @@ describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没�
         `${JSON.stringify({ model: MODEL, runs: RUNS, spentUsd: budget?.spentUsd, summary: summarizeFirstWords(rows), switches, outcomes }, null, 1)}\n`,
       );
     };
-    const answerAll = async (effort: Effort) => {
-      const session = `himawari-first-words-${effort}-${randomUUID()}`;
-      const history = past(session.slice(-8));
+    const answerAll = async (tried: Arm) => {
+      const session = `himawari-first-words-${tried.arm}-${randomUUID()}`;
+      const nonce = session.slice(-8);
+      const history = [...past(nonce), ...(tried.silentPast ? silentPast(nonce) : [])];
       for (let run = 1; run <= RUNS; run += 1)
-        for (const question of picked) {
-          const seen = await reply([...history, said(question.said)], effort, session);
+        for (const question of picked.filter(({ kind }) => tried.kinds.includes(kind))) {
+          const seen = await reply(
+            [...history, said(question.said)],
+            tried.effort,
+            session,
+            tried.rule,
+          );
           const scored = scoreFirstWords(question, seen);
-          outcomes.push({ id: question.id, kind: question.kind, effort, run, ...scored, ...seen });
+          outcomes.push({
+            id: question.id,
+            kind: question.kind,
+            arm: tried.arm,
+            run,
+            ...scored,
+            ...seen,
+          });
           console.log(
-            `FIRST_WORDS ${question.id} ${effort} #${run} 首字 ${seen.firstTextMs} 毫秒，想了 ${seen.thoughtCharacters} 字，${scored.ok ? "对" : `不对：${scored.reasons.join("、")}`}`,
+            `FIRST_WORDS ${question.id} ${tried.arm} #${run} 首字 ${seen.firstTextMs} 毫秒，想了 ${seen.thoughtCharacters} 字，${scored.ok ? "对" : `不对：${scored.reasons.join("、")}`}`,
           );
           save();
         }
@@ -210,8 +278,11 @@ describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没�
       }
     };
     await switchBack();
-    await Promise.all(EFFORTS.map(answerAll));
+    await Promise.all(ARMS.map(answerAll));
     save();
-    expect(outcomes).toHaveLength(EFFORTS.length * RUNS * picked.length);
+    const asked = ARMS.flatMap(({ kinds }) =>
+      picked.filter(({ kind }) => (kinds as readonly string[]).includes(kind)),
+    );
+    expect(outcomes).toHaveLength(RUNS * asked.length);
   });
 });

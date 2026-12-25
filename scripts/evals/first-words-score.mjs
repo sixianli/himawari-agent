@@ -85,8 +85,9 @@ export async function firstReplyFrom(stream, elapsedMs) {
 
 export function scoreFirstWords(question, reply) {
   const reasons = [];
-  if (question.kind === "lookup") {
-    if (!question.tools.some((name) => reply.toolNames.includes(name))) reasons.push("没去查");
+  if (question.kind === "lookup" || question.kind === "make") {
+    if (!question.tools.some((name) => reply.toolNames.includes(name)))
+      reasons.push(question.kind === "make" ? "没动手" : "没去查");
     if (!reply.spokeBeforeTool) reasons.push("没先开口");
   } else {
     if (reply.text.trim() === "") reasons.push("没回答");
@@ -107,12 +108,12 @@ function slowest(values) {
 }
 
 export function summarizeFirstWords(rows) {
-  const groups = Map.groupBy(rows, ({ effort, kind }) => `${effort} ${kind}`);
+  const groups = Map.groupBy(rows, ({ arm, kind }) => `${arm} ${kind}`);
   return [...groups.values()].map((group) => {
-    const { effort, kind } = group[0];
+    const { arm, kind } = group[0];
     const called = group.filter(({ toolNames }) => toolNames.length > 0);
     return {
-      effort,
+      arm,
       kind,
       answers: group.length,
       right: group.filter(({ ok }) => ok).length,

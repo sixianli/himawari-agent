@@ -84,6 +84,12 @@ describe("多久说出第一句的判分", () => {
     expect(scoreFirstWords(lookup, promised).reasons).toEqual(["没去查"]);
   });
 
+  it("REVERSE: 要做东西却只说不动手，算不对", async () => {
+    const make = { id: "game", kind: "make", said: "做个小游戏", tools: ["write"] };
+    const promised = await replyTo([start, ...speaks(0), end]);
+    expect(scoreFirstWords(make, promised).reasons).toEqual(["没动手"]);
+  });
+
   it("REVERSE: 流里报错就停，不当成答完", async () => {
     await expect(replyTo([start, { type: "error", error: { message: "busy" } }])).rejects.toThrow(
       "EVAL_STREAM",
@@ -110,13 +116,13 @@ describe("多久说出第一句的判分", () => {
       summarizeFirstWords([row("off", 900, true), row("off", null, false), row("low", 5000, true)]),
     ).toEqual([
       expect.objectContaining({
-        effort: "off",
+        arm: "off",
         answers: 2,
         right: 1,
         spokeFirst: 0.5,
         firstTextMedianMs: 900,
       }),
-      expect.objectContaining({ effort: "low", answers: 1, firstTextSlowestMs: 5000 }),
+      expect.objectContaining({ arm: "low", answers: 1, firstTextSlowestMs: 5000 }),
     ]);
   });
 });

@@ -83,6 +83,30 @@
       "kind": "hard",
       "said": "五个盒子排成一排，红的在蓝的左边且紧挨着，绿的不在两头，黄的在最右边，白的和绿的不相邻。从左到右是什么顺序？",
       "includes": ["白.{0,4}红.{0,4}蓝.{0,4}绿.{0,4}黄"]
+    },
+    {
+      "id": "make-game",
+      "kind": "make",
+      "said": "帮我写个手机上能玩的接水果小游戏。",
+      "tools": ["write"]
+    },
+    {
+      "id": "make-page",
+      "kind": "make",
+      "said": "给我做个倒数到新年的网页。",
+      "tools": ["write"]
+    },
+    {
+      "id": "make-doc",
+      "kind": "make",
+      "said": "写一份两天一夜箱根行程，存成文件。",
+      "tools": ["write"]
+    },
+    {
+      "id": "make-game-short",
+      "kind": "make",
+      "said": "写个贪吃蛇。",
+      "tools": ["write"]
     }
   ]
 }

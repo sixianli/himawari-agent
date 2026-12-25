@@ -1,6 +1,6 @@
 export interface FirstWordsQuestion {
   readonly id: string;
-  readonly kind: "lookup" | "chat" | "hard";
+  readonly kind: "lookup" | "chat" | "hard" | "make";
   readonly said: string;
   readonly tools?: readonly string[];
   readonly includes?: readonly string[];
@@ -33,7 +33,7 @@ export interface FirstWordsScore {
 export interface FirstWordsRow extends FirstReply, FirstWordsScore {
   readonly id: string;
   readonly kind: FirstWordsQuestion["kind"];
-  readonly effort: string;
+  readonly arm: string;
 }
 
 export function firstReplyFrom(
@@ -42,7 +42,7 @@ export function firstReplyFrom(
 ): Promise<FirstReply>;
 export function scoreFirstWords(question: FirstWordsQuestion, reply: FirstReply): FirstWordsScore;
 export function summarizeFirstWords(rows: readonly FirstWordsRow[]): readonly {
-  readonly effort: string;
+  readonly arm: string;
   readonly kind: string;
   readonly answers: number;
   readonly right: number;
