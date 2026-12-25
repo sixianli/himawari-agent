@@ -3,20 +3,37 @@ import { connect } from "node:net";
 
 const LOOPBACK = "127.0.0.1";
 const HTTP_PORT = 80;
+const UNREACHED = "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n";
 
-export async function openProxyWithoutPassword({ server, username, password = "" }) {
+function wayTo({ server, username, password = "" }) {
   const { hostname, port } = new URL(server);
-  const upstream = { host: hostname, port: Number(port) || HTTP_PORT };
-  const authorization = `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
+  return {
+    upstream: { host: hostname, port: Number(port) || HTTP_PORT },
+    authorization: username
+      ? `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`
+      : null,
+  };
+}
+
+export async function openWayOut() {
+  let way = null;
   const sockets = new Set();
 
   const relay = createServer({ requestTimeout: 0 }, (incoming, answer) => {
+    if (!way) {
+      answer.writeHead(502, { Connection: "close" });
+      answer.end();
+      return;
+    }
     const onward = send({
-      ...upstream,
+      ...way.upstream,
       agent: false,
       method: incoming.method,
       path: incoming.url,
-      headers: [...incoming.rawHeaders, "Proxy-Authorization", authorization],
+      headers: [
+        ...incoming.rawHeaders,
+        ...(way.authorization ? ["Proxy-Authorization", way.authorization] : []),
+      ],
     });
     onward.on("response", (response) => {
       answer.writeHead(response.statusCode, response.statusMessage, response.rawHeaders);
@@ -35,11 +52,17 @@ export async function openProxyWithoutPassword({ server, username, password = ""
   });
 
   relay.on("connect", (incoming, client, head) => {
+    client.on("error", () => client.destroy());
+    if (!way) {
+      client.end(UNREACHED);
+      return;
+    }
+    const { upstream, authorization } = way;
     let reached = false;
     const onward = connect({ ...upstream, allowHalfOpen: true, noDelay: true }, () => {
       reached = true;
       onward.write(
-        `CONNECT ${incoming.url} HTTP/1.1\r\nHost: ${incoming.url}\r\nProxy-Authorization: ${authorization}\r\n\r\n`,
+        `CONNECT ${incoming.url} HTTP/1.1\r\nHost: ${incoming.url}\r\n${authorization ? `Proxy-Authorization: ${authorization}\r\n` : ""}\r\n`,
       );
       onward.write(head);
       onward.pipe(client);
@@ -47,7 +70,7 @@ export async function openProxyWithoutPassword({ server, username, password = ""
     });
     onward.on("error", () => {
       if (reached) client.destroy();
-      else client.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
+      else client.end(UNREACHED);
     });
     onward.on("close", () => {
       if (reached) client.destroy();
@@ -62,6 +85,9 @@ export async function openProxyWithoutPassword({ server, username, password = ""
   });
   return {
     server: `http://${LOOPBACK}:${relay.address().port}`,
+    leadTo: (proxy) => {
+      way = wayTo(proxy);
+    },
     close: async () => {
       const closed = new Promise((resolve) => relay.close(resolve));
       for (const socket of sockets) socket.destroy();

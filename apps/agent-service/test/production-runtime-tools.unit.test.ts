@@ -1566,11 +1566,11 @@ it("[I-261223-74o2] refuses to wait for Face ID while there are untold results, 
     ...f.options,
     browser: {
       run: async (call, hooks) => {
-        await hooks.authorizeSites(["shop.example.com"], async () => ({
-          displayTitle: "登录",
-          bodyPreview: "登录",
-          origin: null,
-        }));
+        await hooks.authorizeSites(
+          ["shop.example.com"],
+          async () => ({ displayTitle: "登录", bodyPreview: "登录", origin: null }),
+          { signedIn: false, givesFile: false, parameters: {} },
+        );
         hooks.tellBeforeOwnerWait();
         waited.push(call.toolCallId);
         return { value: { filled: ["password"] } };

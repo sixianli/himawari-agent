@@ -25,6 +25,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [实现说明](#implementation-notes)
 - [放弃的做法](#options)
 - [后果和验收](#consequences)
@@ -85,12 +86,29 @@ flowchart LR
 8. **不绕。** 不伪装云端浏览器。网站写明不许 AI 代办的，不换到 Mac，交给你自己办。Mac 上也被拒绝或要人机验证的，停下告诉你。
 9. **第 6、7 条先试再做。** 用已经做好的扩展，在你的 Mac 上只读打开前提 6 的五个网站各一次。至少三个能正常看到内容才写代码；不到三个就不做，把结果告诉你。第 1 到 5 条不等这个试验。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 登录过的店放进你账号的购物车，已经写进浏览器工具的说明（`packages/prompt-catalog/src/tools.ts`），没登录的走第 2 到 4 条。差：没有一条测试或考题盯着模型真会这样选，由做购物车的线程补 | 2027-01-05 |
+| 2 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] still has the cart after the computer was turned off, even one the shop kept only until the browser closes」；`test/integration/browser-kept.test.ts`「[ADR-0381] forgets a site nobody used for the number of days it was told, and keeps one used since」 | |
+| 3 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] is one browser for every conversation, each with its own page」；`test/integration/browser-kept.test.ts`「[ADR-0381] goes back to the page a conversation was on, and asks for a fresh look before a number from the old page is used」 | |
+| 4 | 已做 | `test/integration/browser-hand-over.test.ts`「[ADR-0381] leaves a card with no deadline that says where it stopped, and tells the model to end this turn instead of waiting」；`test/integration/browser-hand-over.test.ts`「[ADR-0381] loads the page again from the card after the computer was turned off, lets the owner work on it, and queues what happened for Himawari to read」；`test/integration/browser-card-outlives-turn.test.ts`「tells the model the page was shut in between, instead of doing the step blind」；`clients/apple/App/UITests/EndToEndTests.swift`「testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite」 | |
+| 5 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] empties one site the owner cleared and leaves the others as they were」；`clients/apple/Tests/HimawariCoreTests/BrowserLiveTests.swift`「theOwnerSeesWhichSitesKeepThingsAndClearsOneOrAllOfThem」 | |
+| 6 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+| 7 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+| 8 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+| 9 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+
 <a id="implementation-notes"></a>
 
 ## 实现说明
 
 第 1 到 5 条已按下面做；第 6、7 条等第 9 条的试验，还没写。
 
+- **只剩一个浏览器。** 公开、登录两个浏览器已由 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes) 第 3 步合成一个，下面写的“公开浏览器”都指它：资料搬到 `~/.himawari/browser/profile` 和 `owner-pages.json`，天数和清理照旧；你登录着的网站不按天数清。
 - **资料放哪。** 公开浏览器的资料在浏览器电脑的 `~/.himawari/browser/public-kept`，旁边的 `public-kept.json` 记哪些网站停留过、什么时候用过、“关浏览器就失效”的 cookie、每个对话停在哪一页（`packages/runtime-sandbox/computer-image/browser-place.mjs`）。只记经过公开网址检查的主页面。天数是配置 `browser.publicKeepDays`（生产 30）。主人浏览器收起、电脑关机后，也按同样的办法回到停下的那一页。
 - **重新打开的页面。** 页面重新加载后，之前读到的元素编号作废：这时按旧编号点或填会报 `BROWSER_PAGE_REOPENED`，让模型先读一遍，不会点错地方。
 - **没有时限的卡。** `hand_over` 发卡后就返回，这一轮结束；卡里记着网址、当时看到的时间和（登录时）那两格的叫法，网址只在服务器上用，不经设备接口给出。你答完卡由 `apps/agent-service/src/production-browser-hand-overs.ts` 送进收件箱开新的一轮；分身留的卡回到那个分身，分身已经收起就回主对话，还有卡没答的分身不收起。卡发出后画面上写着在等你，你点“先不用”就不再这样写。
