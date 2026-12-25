@@ -3,10 +3,10 @@ import HimawariDesign
 import SwiftUI
 
 public struct ProjectLinks {
-    let say: @MainActor (String) -> Void
+    let say: (String) -> Void
     let steps: (@MainActor (_ threadId: String) -> AnyView?)?
 
-    public init(say: @escaping @MainActor (String) -> Void, steps: (@MainActor (_ threadId: String) -> AnyView?)? = nil) {
+    public init(say: @escaping (String) -> Void, steps: (@MainActor (_ threadId: String) -> AnyView?)? = nil) {
         self.say = say
         self.steps = steps
     }
