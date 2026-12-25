@@ -7,6 +7,7 @@ import type {
   OwnerRuleScope,
   PayloadProtectorPort,
   PayloadStorePort,
+  RunEndingWait,
   RuntimeCustomToolDescriptor,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
@@ -262,6 +263,12 @@ export class ProductionConditionTasks {
         timer: await this.#timer(task),
       });
     return views;
+  }
+
+  async waitingFor(threadId: string): Promise<readonly RunEndingWait[]> {
+    return (await this.#waiting())
+      .filter((task) => task.threadId === threadId)
+      .map(({ title }) => ({ kind: "condition", title }));
   }
 
   async planUndoCreate(runId: string, toolCallId: string): Promise<ActionUndoPlan> {
