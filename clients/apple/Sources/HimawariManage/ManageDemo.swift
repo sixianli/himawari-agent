@@ -158,6 +158,7 @@ public struct ManageDemoView: View {
     let senses: HerSenses?
     let opening: SenseItem?
     var doing = HerNow(mood: { .working }, runningRounds: { 1 })
+    @State private var calendarActions = DeviceActionsModel.demo(calendarAllowed: true)
 
     public init(_ screen: ManageDemoScreen, senses: HerSenses? = nil) {
         self.screen = screen
@@ -207,7 +208,7 @@ public struct ManageDemoView: View {
         case .herAgentMemories:
             her([.dataAndApps, .agent(WaitingDemo.agentId), .agentMemories(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
         case .herCalendar, .herCalendarIntro:
-            her([.dataAndApps, .sense(.calendar)], actions: .demo(calendarAllowed: true), senses: senses)
+            her([.dataAndApps, .sense(.calendar)], actions: calendarActions, senses: senses)
                 .task { await senses?.refresh() }
         case .herReminders:
             her([.dataAndApps, .permission("reminders")])
