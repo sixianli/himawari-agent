@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fixedTimeZone } from "@himawari-agent/application";
+import { fixedTimeZone, type ModelCostDescriptor } from "@himawari-agent/application";
 import {
   type DeveloperBlock,
   type DeveloperRow,
@@ -19,6 +19,7 @@ import type { ReleaseHistory } from "../../src/developer-screens/release-history
 import {
   contextLimitsOf,
   ProductionDeveloperControl,
+  type ProductionDeveloperControlOptions,
 } from "../../src/production-developer-control.js";
 
 const MINUTE = 60_000;
@@ -36,6 +37,7 @@ export interface RunSeed {
   readonly failure?: string;
   readonly costMicros?: number;
   readonly unconfirmedMicros?: number;
+  readonly pricedAs?: { readonly model: string; readonly price: ModelCostDescriptor };
   readonly tools?: readonly {
     readonly tool: string;
     readonly outcome?: string;
@@ -72,7 +74,12 @@ export async function developerWorld(now: string) {
   };
   let scenes = 0;
 
-  const scene = (settings: { readonly endingsGoOn?: boolean } = {}) => {
+  const scene = (
+    settings: {
+      readonly endingsGoOn?: boolean;
+      readonly models?: ProductionDeveloperControlOptions["models"];
+    } = {},
+  ) => {
     scenes += 1;
     const owner = `o${scenes}`;
     const agent = `a${scenes}`;
@@ -95,11 +102,68 @@ export async function developerWorld(now: string) {
     insert("main_threads", { ...scope, thread_id: main, created_at: "2026-10-01T00:00:00.000Z" });
     const later = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 
-    const spend = (runId: string, at: string, actual: number | null, estimated: number) =>
+    const priced = (
+      runId: string,
+      at: string,
+      actual: number | null,
+      estimated: number,
+      { model, price }: NonNullable<RunSeed["pricedAs"]>,
+    ) => {
+      const invocation = next("priced");
+      insert("model_invocation_identities", {
+        ...scope,
+        run_id: runId,
+        logical_slot: invocation,
+        sequence: 1,
+        invocation_id: invocation,
+        model_ref: "m",
+        provider: "magpie",
+        model,
+        data_classification: "private",
+        source: "agent-stream",
+        ordinal: 1,
+        pricing_input: price.input,
+        pricing_output: price.output,
+        pricing_cache_read: price.cacheRead,
+        pricing_cache_write: price.cacheWrite,
+        pricing_fingerprint: "f",
+        estimated_cost_micros: estimated,
+        budget_account_id: `run:${runId}`,
+        budget_operation_key: `model-invocation:${invocation}`,
+        authority_lease_id: "lease",
+        authority_deployment_id: "deployment",
+        authority_epoch: 1,
+        authority_fencing_token: 1,
+        execution_lease_id: "exec",
+        execution_expected_lease_revision: 0,
+        execution_authority_lease_id: "lease",
+        execution_authority_fencing_token: 1,
+        execution_deployment_id: "deployment",
+        execution_authority_epoch: 1,
+        execution_fencing_token: 1,
+        execution_consumer_id: "consumer",
+        status: actual === null ? "unknown" : "settled",
+        reserved_at: at,
+        started_at: at,
+        settled_at: actual === null ? null : at,
+        observed_at: actual === null ? at : null,
+        reason_code: actual === null ? "provider_unresolved" : null,
+        actual_cost_micros: actual,
+      });
+      return `model-invocation:${invocation}`;
+    };
+
+    const spend = (
+      runId: string,
+      at: string,
+      actual: number | null,
+      estimated: number,
+      pricedAs: RunSeed["pricedAs"],
+    ) =>
       insert("model_budget_allocations", {
         ...scope,
         account_id: `run:${runId}`,
-        operation_key: next("spend"),
+        operation_key: pricedAs ? priced(runId, at, actual, estimated, pricedAs) : next("spend"),
         model_ref: "m",
         data_classification: "private",
         estimated_cost_micros: estimated,
@@ -216,8 +280,10 @@ export async function developerWorld(now: string) {
           status: "active",
           revision: 0,
         });
-        if (seed.costMicros !== undefined) spend(id, seed.at, seed.costMicros, seed.costMicros);
-        if (seed.unconfirmedMicros !== undefined) spend(id, seed.at, null, seed.unconfirmedMicros);
+        if (seed.costMicros !== undefined)
+          spend(id, seed.at, seed.costMicros, seed.costMicros, seed.pricedAs);
+        if (seed.unconfirmedMicros !== undefined)
+          spend(id, seed.at, null, seed.unconfirmedMicros, seed.pricedAs);
       }
       if (seed.input !== undefined)
         usage(id, later(seed.at, SECOND), "chat", seed.input, seed.cacheRead ?? 0);
@@ -454,6 +520,7 @@ export async function developerWorld(now: string) {
       clock: { now: () => now },
       question: async (ref) => texts.get(ref) ?? null,
       contextLimits: contextLimitsOf([]),
+      models: [],
       ...settings,
     });
 
