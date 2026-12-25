@@ -17,7 +17,7 @@ readbacks = {}
 head = '__PKT_COMMIT__'
 reviewed_ref = 'round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed'
 workspace_plan = {'decisionRef': 'G90', 'routeKey': 'coding', 'grantId': 'directory:himawari-prod-workspace-20261015', 'canonicalPath': '/var/lib/himawari/workspace', 'subdirectories': ['files', 'repos']}
-history_tables = ['runs', 'threads', 'thread_gateway_events', 'run_coordination_checkpoints', 'model_budget_accounts', 'model_budget_allocations', 'model_invocation_identities', 'run_payload_artifacts', 'capability_invocation_receipts', 'sandbox_execution_records', 'sandbox_release_receipts', 'sandbox_reservation_release_receipts']
+history_tables = ['runs', 'threads', 'thread_gateway_events', 'run_coordination_checkpoints', 'model_budget_accounts', 'model_budget_allocations', 'model_invocation_identities', 'run_payload_artifacts']
 
 def require(condition, message):
     if not condition:
@@ -206,7 +206,7 @@ require(set(s0['identity']) == set(binding['identity']) == identity_keys and all
 for key, value in [('deploymentId', 'himawari-prod-deployment'), ('hostId', 'himawari-prod-host'), ('ownerId', 'owner:first-production'), ('agentId', 'agent:first-production')]:
     require(s0['identity'][key] == value, '__PKT_LABEL_UPPER___S0_TARGET_CHANGED')
 require(set(s0['authority']) == set(binding['authority']) == authority_keys and binding['authority'] == s0['authority'] and all(s0['authority'][field] == s0['identity'][field] for field in ['ownerId', 'agentId', 'deploymentId']) and s0['authority']['status'] == 'active' and positive(s0['authority']['authorityEpoch']) and positive(s0['authority']['fencingToken']), '__PKT_LABEL_UPPER___S0_AUTHORITY_SET_DIFFERENT')
-require(all(type(value) is int for value in s0['schema'].values()) and {**s0['schema'], 'minimumWriter': __PKT_CURRENT_SCHEMA__} == {'current': __PKT_CURRENT_SCHEMA__, 'minimumWriter': __PKT_CURRENT_SCHEMA__, 'ledgerCount': __PKT_CURRENT_SCHEMA__, 'ledgerMax': __PKT_CURRENT_SCHEMA__} and 0 < s0['schema'].get('minimumWriter', 0) <= __PKT_CURRENT_SCHEMA__ and set(s0['gate']) == {'oldReservedCount', 'unresolvedReservedCount', 'nonTerminalRunCount'} and all(type(value) is int for value in s0['gate'].values()) and s0['gate']['oldReservedCount'] >= 0 and s0['gate']['nonTerminalRunCount'] >= 0 and s0['gate']['unresolvedReservedCount'] == 0, '__PKT_LABEL_UPPER___S0_INITIAL_STATE_CHANGED')
+require(all(type(value) is int for value in s0['schema'].values()) and {**s0['schema'], 'minimumWriter': __PKT_CURRENT_SCHEMA__} == {'current': __PKT_CURRENT_SCHEMA__, 'minimumWriter': __PKT_CURRENT_SCHEMA__, 'ledgerCount': __PKT_CURRENT_SCHEMA__, 'ledgerMax': __PKT_CURRENT_SCHEMA__} and 0 < s0['schema'].get('minimumWriter', 0) <= __PKT_CURRENT_SCHEMA__ and set(s0['gate']) == {'nonTerminalRunCount'} and all(type(value) is int for value in s0['gate'].values()) and s0['gate']['nonTerminalRunCount'] >= 0, '__PKT_LABEL_UPPER___S0_INITIAL_STATE_CHANGED')
 require(all(text(binding['approvals'][key]) for key in ['qualificationRule', 'executionMethod']), '__PKT_LABEL_UPPER___HOST_ACCEPTANCE_DECISION_REQUIRED')
 require('configurationChange' not in binding, '__PKT_LABEL_UPPER___CONFIGURATION_CHANGE_NOT_ALLOWED')
 authorization(s0, binding)

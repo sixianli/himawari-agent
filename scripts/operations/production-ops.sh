@@ -135,7 +135,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -1162,7 +1162,7 @@ const read = (file) => {
 };
 const main = read(process.argv[2]);
 const policy = main.runPolicy ?? {};
-console.log(`OPS_COMPUTERS_RUN_POLICY ${JSON.stringify(main.error ? { error: main.error } : { capabilityDeployment: Boolean(main.capabilityDeployment), coding: Boolean(policy.coding), userComputers: policy.userComputers ?? null, browser: policy.browser ?? null })}`);
+console.log(`OPS_COMPUTERS_RUN_POLICY ${JSON.stringify(main.error ? { error: main.error } : { coding: Boolean(policy.coding), userComputers: policy.userComputers ?? null, browser: policy.browser ?? null })}`);
 const computers = read(process.argv[3]);
 console.log(`OPS_COMPUTERS_CONFIG ${JSON.stringify(computers.error ? { error: computers.error } : { schemaVersion: computers.schemaVersion ?? null, image: computers.image ?? null, runtime: computers.runtime ?? null, resources: computers.resources ?? null, disk: computers.disk ?? null, idle: computers.idle ?? null })}`);
 if (typeof computers.stateDirectory === "string") {
@@ -2398,7 +2398,7 @@ deploy_host_report() {
     echo "OPS_DEPLOY_SYSCTL $key=$(cat "/proc/sys/$key" 2>/dev/null || echo missing)"
   done
   local program
-  for program in /usr/bin/bwrap /usr/local/libexec/bubblewrap-0.11.2/bwrap /usr/bin/socat /usr/bin/rg /usr/bin/setpriv /usr/sbin/runuser; do
+  for program in /usr/bin/setpriv /usr/sbin/runuser; do
     if [[ -e "$program" ]]; then
       echo "OPS_DEPLOY_PROGRAM $program $(stat -c '%U:%G %a' "$program") real=$(realpath "$program") version=$("$program" --version 2>/dev/null | head -1 | cut -c1-80)"
     else
@@ -2407,7 +2407,7 @@ deploy_host_report() {
   done
   echo "OPS_DEPLOY_DOCKER_RUNSC path=$("$docker_bin" info --format '{{with index .Runtimes "runsc"}}{{.Path}}{{end}}' 2>/dev/null || echo unavailable)"
   local target
-  for target in "$config_directory" "$config" "$config.next" /etc/apparmor.d/bwrap /etc/apparmor.d/bwrap-0.11.2 "$state_root" "$state_root/state" "$state_root/state/data" "$state_root/state/deployment" "$state_root/state/secrets" "$state_root/state/runtime" "$state_root/state/authority.json" "$state_root/jobs" "$state_root/workspace" "$state_root/qualification" "$install_root" "$install_root/releases" "$install_root/operations" "$install_root/node" /run/himawari /var/log/himawari; do
+  for target in "$config_directory" "$config" "$config.next" "$state_root" "$state_root/state" "$state_root/state/data" "$state_root/state/deployment" "$state_root/state/secrets" "$state_root/state/runtime" "$state_root/state/authority.json" "$state_root/jobs" "$state_root/workspace" "$state_root/qualification" "$install_root" "$install_root/releases" "$install_root/operations" "$install_root/node" /run/himawari /var/log/himawari; do
     deploy_path "$target"
   done
   for target in "$config_directory" "$state_root" "$state_root/state" "$state_root/state/deployment" "$state_root/qualification" "$install_root" "$install_root/releases" "$install_root/operations"; do
@@ -2601,8 +2601,6 @@ for (const run of runs) {
   }
   console.log(`OPS_TIMELINE_MODEL_USAGE ${JSON.stringify(shape(start, all("SELECT * FROM model_usage_observations WHERE run_id = ? ORDER BY occurred_at", run.id)))}`);
   console.log(`OPS_TIMELINE_MODEL_CALLS ${JSON.stringify(shape(start, all("SELECT * FROM model_invocation_identities WHERE run_id = ? ORDER BY sequence", run.id)))}`);
-  console.log(`OPS_TIMELINE_CAPABILITIES ${JSON.stringify(shape(start, all("SELECT capability_ref, operation, requested_at FROM capability_invocation_receipts WHERE run_id = ? ORDER BY requested_at", run.id)))}`);
-  console.log(`OPS_TIMELINE_SANDBOX ${JSON.stringify(shape(start, all("SELECT sequence, json_extract(plan_json, '$.identity.toolCallId') AS tool_call_id, started_at FROM sandbox_execution_records WHERE run_id = ? ORDER BY started_at", run.id)))}`);
   console.log(`OPS_TIMELINE_PAYLOADS ${JSON.stringify(all("SELECT a.purpose, CASE WHEN a.operation_key LIKE 'runtime:%' THEN substr(a.operation_key, length('runtime:') + length(a.run_id) + 2, instr(substr(a.operation_key, length('runtime:') + length(a.run_id) + 2), ':') - 1) ELSE '' END AS kind, count(*) AS n, sum(length(p.ciphertext)) AS bytes, max(length(p.ciphertext)) AS max_bytes FROM run_payload_artifacts a JOIN payloads p ON p.ref = a.payload_ref WHERE a.run_id = ? GROUP BY 1, 2 ORDER BY bytes DESC", run.id))}`);
   console.log(`OPS_TIMELINE_THREAD ${JSON.stringify(all("SELECT count(*) AS runs, (SELECT count(*) FROM trace_events t WHERE t.thread_id = ?) AS trace_events, (SELECT count(*) FROM thread_messages m WHERE m.thread_id = ?) AS messages FROM runs WHERE thread_id = ?", run.thread_id, run.thread_id, run.thread_id))}`);
   console.log(`OPS_TIMELINE_PROMPT_BUNDLES ${JSON.stringify(shape(start, all("SELECT generation, origin, created_at, superseded_at, created_by_run_id = ? AS by_this_run, substr(system_prompt_sha256, 1, 12) AS system_sha, substr(tools_sha256, 1, 12) AS tools_sha, json_extract(identity_json, '$.modelRef') AS model_ref, json_extract(identity_json, '$.thinkingLevel') AS thinking_level, json_extract(identity_json, '$.answerLocale') AS answer_locale, json_array_length(identity_json, '$.toolNames') AS tool_count, json_extract(identity_json, '$.compactionId') IS NOT NULL AS compacted, substr(json_extract(identity_json, '$.promptCatalogVersion'), 1, 12) AS catalog FROM thread_prompt_bundles WHERE thread_id = ? ORDER BY generation DESC LIMIT 6", run.id, run.thread_id)))}`);
@@ -2626,12 +2624,6 @@ else
     const start = Date.parse(run.created_at);
     console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), answer_ms: offset(start, run.answer_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, conversation_recoveries: run.conversation_recoveries, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [], ...stood(start, run) })}`);
   }
-const instants = (start, value, prefix = "", found = {}) => {
-  if (typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/u.test(value) && /(At|_at)$/u.test(prefix)) found[prefix] = Date.parse(value) - start;
-  else if (value && typeof value === "object" && !Array.isArray(value))
-    for (const [key, inner] of Object.entries(value)) instants(start, inner, prefix ? `${prefix}.${key}` : key, found);
-  return found;
-};
 const parsed = (text) => {
   try {
     return JSON.parse(text);
@@ -2679,18 +2671,6 @@ else {
   });
   for (const row of rows.sort((a, b) => b.mean - a.mean).slice(0, 80)) console.log(`OPS_CONTEXT_PART ${row.key} mean=${row.mean} median=${row.median}`);
 }
-const jobs = all(
-  "SELECT s.job_id, s.run_id, s.started_at, s.facts_json, (SELECT json_group_array(o.facts_json) FROM sandbox_execution_observations o WHERE o.job_id = s.job_id) AS observations, c.requested_at, t.tool, t.duration_ms, t.occurred_at FROM sandbox_execution_records s JOIN runs r ON r.id = s.run_id LEFT JOIN capability_invocation_receipts c ON c.receipt_ref = s.receipt_ref LEFT JOIN tool_call_observations t ON t.run_id = s.run_id AND t.tool_call_id = json_extract(s.plan_json, '$.identity.toolCallId') WHERE r.created_at > ? ORDER BY coalesce(c.requested_at, s.started_at) DESC LIMIT 40",
-  new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
-);
-if (!Array.isArray(jobs)) console.log(`OPS_TIMELINE_SANDBOX_PHASE ${JSON.stringify(jobs)}`);
-else
-  for (const job of jobs) {
-    const start = job.occurred_at && job.duration_ms !== null ? Date.parse(job.occurred_at) - job.duration_ms : Date.parse(job.requested_at ?? job.started_at);
-    const facts = instants(start, parsed(job.facts_json));
-    (parsed(job.observations) ?? []).forEach((text, index) => Object.assign(facts, instants(start, parsed(text), `o${index + 1}`)));
-    console.log(`OPS_TIMELINE_SANDBOX_PHASE ${JSON.stringify({ run: job.run_id.slice(0, 22), tool: job.tool ?? null, duration_ms: job.duration_ms ?? null, requested_ms: offset(start, job.requested_at), started_ms: offset(start, job.started_at), facts })}`);
-  }
 JS
   ) 2>&1 | cut -c1-12000
   echo "OPS_TIMELINE_JOURNAL $("$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"run\.timing".*' | grep -oE '"(runId|totalMs|terminalStatus)":"?[^,"]*"?|"(model\.admission|tool\.execute|pi\.next_event|pi\.consumer|trace\.record|db\.run|context\.form|memory\.search|runtime\.first_event)\.(n|ms|max)":[0-9]+' | tr '\n' ' ' | cut -c1-6000)"
@@ -3034,34 +3014,6 @@ for (const run of cancelled) {
   const account = all("SELECT status, reserved_cost_micros AS reserved_micros, spent_cost_micros AS spent_micros FROM model_budget_accounts WHERE run_id = ?", run.id);
   console.log(`OPS_BUDGET_CANCELLED ${JSON.stringify({ created_at: run.created_at, updated_at: run.updated_at, account, allocations, observations })}`);
 }
-JS
-  ) 2>&1 | cut -c1-12000
-}
-
-sandbox_operations_report() {
-  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
-    echo "OPS_SANDBOX unavailable node=$node_bin database=$database"
-    return
-  fi
-  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
-const { DatabaseSync } = require("node:sqlite");
-const database = new DatabaseSync(process.argv[2], { readOnly: true });
-const all = (sql, ...values) => {
-  try {
-    return database.prepare(sql).all(...values);
-  } catch (error) {
-    return `ERROR ${error.message}`;
-  }
-};
-console.log(`OPS_SANDBOX_RECORDS ${JSON.stringify(all("SELECT json_extract(r.plan_json, '$.operation') AS operation, json_extract(r.plan_json, '$.operationContract.kind') AS contract_kind, json_extract(r.plan_json, '$.operationContract.version') AS contract_version, r.preparation_state, EXISTS (SELECT 1 FROM sandbox_workspace_occupancy o WHERE o.job_id = r.job_id AND o.released_at IS NULL) AS occupying, count(*) AS n, min(r.started_at) AS first_started_at, max(r.started_at) AS last_started_at FROM sandbox_execution_records r GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5"))}`);
-console.log(`OPS_SANDBOX_LEGACY_JOBS ${JSON.stringify(all("SELECT json_extract(plan_json, '$.operation') AS operation, json_extract(observation_json, '$.state') AS state, count(*) AS n FROM sandbox_jobs GROUP BY 1, 2 ORDER BY 1, 2"))}`);
-console.log(`OPS_SANDBOX_COPY_STATE ${JSON.stringify(all("SELECT CASE WHEN key LIKE 'host-workspace:file-operation:%' THEN 'host-workspace:file-operation' WHEN key LIKE 'host-workspace:host-trash:%' THEN 'host-workspace:host-trash' WHEN key LIKE 'workspace-copy-selection:%' THEN 'workspace-copy-selection' ELSE 'workspace-copy' END AS kind, json_extract(value_json, '$.workspaceRef') IS NOT NULL AS selects_copy, count(*) AS n FROM product_state_records WHERE key LIKE 'host-workspace:%' OR key LIKE 'workspace-copy%' GROUP BY 1, 2 ORDER BY 1, 2"))}`);
-const commands = [];
-for (const table of ["command_results", "governance_mutation_receipts", "thread_command_receipts"]) {
-  const rows = all(`SELECT command_type, count(*) AS n FROM ${table} WHERE command_type LIKE 'workspace.copy.%' GROUP BY 1 ORDER BY 1`);
-  commands.push({ table, rows });
-}
-console.log(`OPS_SANDBOX_COPY_COMMANDS ${JSON.stringify(commands)}`);
 JS
   ) 2>&1 | cut -c1-12000
 }
@@ -3609,12 +3561,6 @@ fi
 
 if [[ "$action" == action-ledger ]]; then
   action_ledger_report
-  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  exit 0
-fi
-
-if [[ "$action" == sandbox-operations ]]; then
-  sandbox_operations_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
