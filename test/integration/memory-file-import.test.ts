@@ -13,11 +13,10 @@ import {
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { actionThingReaders } from "../../apps/agent-service/src/action-things.js";
@@ -82,8 +81,7 @@ describe("[ADR-0378] a file the owner says to keep becomes one batch of memories
   beforeAll(async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-file-import-template-"));
     migrated = path.join(directory, "product.sqlite");
-    const database = openQualifiedDatabase(migrated);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(migrated);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

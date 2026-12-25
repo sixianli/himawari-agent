@@ -11,11 +11,10 @@ import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import type { MemoryOriginName } from "@himawari-agent/gateway-contracts";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { externalContentSourceRefs } from "../../apps/agent-service/src/context-external-content.js";
@@ -69,8 +68,7 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
   beforeAll(async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-recheck-template-"));
     migrated = path.join(directory, "product.sqlite");
-    const database = openQualifiedDatabase(migrated);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(migrated);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
