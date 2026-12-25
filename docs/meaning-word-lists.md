@@ -51,6 +51,7 @@ Andy 在 2026-11-12 定的原则（[ADR 0249](adr/0249-the-model-judges-meaning-
 | `packages/application/src/services/thread-prompt-bundle-service.ts` | `SCHEMA_VALUE_KEYWORDS` | 格式解析 | 同上 | |
 | `packages/application/src/services/thread-prompt-bundle-service.ts` | `SCHEMA_MAP_KEYWORDS` | 格式解析 | 同上 | |
 | `packages/runtime-pi/src/turn-material.ts` | `METADATA_MARKERS` | 格式解析 | 认出我们自己写进资料块的标记行，取出里面的种类，判断这份资料以前附过没有（ADR 0361） | |
+| `apps/agent-service/src/production-chat-files.ts` | `CARD_PLACES` | 格式解析 | 从我们自己写的附件说明里取出文件在电脑里的位置，删聊天时照着删（ADR 0375） | |
 | `packages/runtime-pi/src/provider-refusal.ts` | `GATEWAY_NAME_BEFORE_WORDS` | 格式解析 | 认出 Magpie 在供应商报错前面加的“名字: ”，去掉后再和同文件 `UNTYPED_QUOTA_OPENINGS` 里供应商固定的额度用完回执比开头；读的是机器回执，不是用户的话（ADR 0363 第 1 条） | |
 | `packages/application/src/services/phone-call-run.ts` | `FIXED_PHRASES` | 格式解析 | 电话里由程序放出来的几句固定日语（道谢、道歉、请再说一遍），开打前先合成好声音；只往外说，不拿来比对任何人的话（ADR 0402） | |
 | `clients/apple/scripts/check-swift-names.mjs` | `SWIFT_KEYWORDS` | 格式解析 | Swift 语言的保留字，读我们自己的源代码时跳过它们，不是用户的话 | |

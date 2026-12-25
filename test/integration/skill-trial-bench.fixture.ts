@@ -465,13 +465,21 @@ export async function skillTrialBench(input: {
       await handled;
       return true;
     }
-    const run = await vi.waitFor(() => {
-      const found = query<{ id: string; thread_id: string }>(
-        "SELECT id, thread_id FROM runs WHERE status = 'accepted' AND thread_id IN (SELECT thread_id FROM trials)",
-      )[0];
-      if (!found) throw new Error("no run");
-      return found;
-    });
+    let closed = false;
+    const run = await Promise.race([
+      handled.then(() => {
+        closed = true;
+        return undefined;
+      }),
+      vi.waitFor(() => {
+        const found = query<{ id: string; thread_id: string }>(
+          "SELECT id, thread_id FROM runs WHERE status = 'accepted' AND thread_id IN (SELECT thread_id FROM trials)",
+        )[0];
+        if (!found && !closed) throw new Error("no run");
+        return found;
+      }),
+    ]);
+    if (!run) return true;
     const report = await trials.read(run.thread_id);
     if (!report) throw new Error("not a trial");
     const said = query<{ content_ref: string }>(
@@ -501,14 +509,24 @@ export async function skillTrialBench(input: {
       `run:${run.id}`,
       run.id,
     );
-    await subthreads.run(
-      call(
-        run.id,
-        "owner.subthread.subthread_return",
-        { conclusion, criteria: ["照要求做完"] },
-        `return-${next()}`,
-      ),
-    );
+    const returned = await subthreads
+      .run(
+        call(
+          run.id,
+          "owner.subthread.subthread_return",
+          { conclusion, criteria: ["照要求做完"] },
+          `return-${next()}`,
+        ),
+      )
+      .then(() => true)
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.message === "SUBTHREAD_CLOSED") return false;
+        throw error;
+      });
+    if (!returned) {
+      await handled;
+      return true;
+    }
     const thread = await threads.read(OWNER_ID, AGENT_ID, run.thread_id as never);
     const turn = query<{ id: string }>("SELECT id FROM turns WHERE run_id = ?", run.id)[0];
     await write(`answer:${run.id}`, "好");

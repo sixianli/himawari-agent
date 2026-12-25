@@ -122,6 +122,14 @@ enum DemoScene: String, CaseIterable {
     case herExport = "next-20-her-export"
     case herExportReady = "next-20-her-export-ready"
     case herExportFailed = "next-20-her-export-failed"
+    case chatDeleteRounds = "next-21-chat-delete-rounds"
+    case chatDeleteOffered = "next-21-chat-delete-offered"
+    case chatPickRounds = "next-21-chat-pick-rounds"
+    case herChatDays = "next-21-her-chat-days"
+    case herChatDaysEmpty = "next-21-her-chat-days-empty"
+    case herChatTrash = "next-21-her-chat-trash"
+    case herChatTrashEmpty = "next-21-her-chat-trash-empty"
+    case herTrashedChat = "next-21-her-trashed-chat"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
     case herServerStatusModelDown = "next-10-her-server-status-model-down"
@@ -359,6 +367,13 @@ struct DemoSceneView: View {
         case .chatMemoryNotice:
             chat(DemoChatFixtures.memoryNoticed())
                 .environment(\.chatOpensMemoryBatch, { _ in })
+        case .chatDeleteRounds:
+            DemoDeletableChat()
+        case .chatDeleteOffered:
+            DemoDeletableChat(offersDeletion: true)
+        case .chatPickRounds:
+            DemoDeletableChat()
+                .environment(\.chatStartsPicking, [DemoChatFixtures.middleRunId])
         case .chatSkillSaved:
             chat(DemoChatFixtures.skillSaved())
                 .environment(\.chatOpensSkill, { _ in })
@@ -656,7 +671,7 @@ struct DemoSceneView: View {
             EmptyView()
         case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsUnread, .herAgent, .herAgentMemories, .herPersonalization, .herVoice, .herDataAndApps, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herExport, .herExportFailed, .herExportReady, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork:
+        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsUnread, .herAgent, .herAgentMemories, .herPersonalization, .herVoice, .herDataAndApps, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herExport, .herExportFailed, .herExportReady, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork, .herChatTrash, .herChatTrashEmpty, .herTrashedChat, .herChatDays, .herChatDaysEmpty:
             EmptyView()
         }
     }
@@ -730,6 +745,49 @@ struct DemoHeldFileChat: View {
             })
             .environment(\.chatApprovalRuns, actions.runsToShow)
             .environment(\.heldFileStore, files)
+    }
+}
+
+struct DemoDeletableChat: View {
+    private let offersDeletion: Bool
+    @State private var store: ChatStore
+    @State private var gone = Set<String>()
+    @State private var removals = 0
+    private let client = ChatDeletionClient.demo()
+
+    init(offersDeletion: Bool = false) {
+        self.offersDeletion = offersDeletion
+        _store = State(initialValue: ChatStore.demo(DemoChatFixtures.severalRounds(offersDeletion: offersDeletion)))
+    }
+
+    var body: some View {
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatRoundDeletion, deletion)
+    }
+
+    private var deletion: ChatRoundDeletion {
+        let real = ChatRoundDeletionLink.make(client: client)
+        return ChatRoundDeletion(
+            sheet: { pick, chooseMore, close, deleted in
+                real.sheet(pick, chooseMore, close) { rounds in
+                    let messages = store.messages(in: DemoChatFixtures.osakaThreadId)
+                    let picked = messages.filter { rounds.pick.messageIds.contains($0.messageId) }
+                    read(without: gone.union(picked.map(ChatRounds.id)))
+                    deleted(rounds)
+                }
+            },
+            putBack: { deletionId in
+                try await real.putBack(deletionId)
+                read(without: [])
+            }
+        )
+    }
+
+    private func read(without rounds: Set<String>) {
+        gone = rounds
+        removals += 1
+        let state = DemoChatFixtures.severalRounds(removals: removals, without: rounds, offersDeletion: offersDeletion)
+        Task { await store.demoRead(state) }
     }
 }
 

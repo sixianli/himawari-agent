@@ -30,6 +30,7 @@ import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import { TOOL_RESULT_RULE_ASK_OWNER } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BudgetedModel } from "../../apps/agent-service/src/budgeted-model.js";
 import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
@@ -319,20 +320,22 @@ describe("memory page, reminders and rules", () => {
     const classifyPrompts: string[] = [];
     const classifyFailures: unknown[] = [];
     const classifier = new ProductionMemoryClassifier({
-      model: {
-        estimateMicros: () => 10,
-        generate: async ({ prompt }) => {
-          classifyPrompts.push(prompt);
-          const output = classifyOutputs.shift();
-          if (output === undefined) throw new Error("MODEL_NOT_COMPLETED");
-          return { output, costMicros: 10 };
+      model: new BudgetedModel({
+        model: {
+          estimateMicros: () => 10,
+          generate: async ({ prompt }) => {
+            classifyPrompts.push(prompt);
+            const output = classifyOutputs.shift();
+            if (output === undefined) throw new Error("MODEL_NOT_COMPLETED");
+            return { output, costMicros: 10 };
+          },
         },
-      },
-      dailyLimitMicros: 1_000,
+        dailyLimitMicros: 1_000,
+        timeZone: fixedTimeZone("Asia/Shanghai"),
+        now: () => clock.value,
+      }),
       batchCharacters: 6000,
       outputTokensPerItem: 60,
-      timeZone: fixedTimeZone("Asia/Shanghai"),
-      now: () => clock.value,
       newId: () => "classify",
       onFailure: (error) => classifyFailures.push(error),
     });

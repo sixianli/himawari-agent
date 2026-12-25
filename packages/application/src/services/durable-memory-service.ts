@@ -313,6 +313,33 @@ export class DurableMemoryService {
     );
   }
 
+  async withdrawWording(input: {
+    readonly memoryId: MemoryId;
+    readonly contentRef: string;
+    readonly stance: string | null;
+    readonly generationId: MemoryGenerationId;
+  }): Promise<ProductMemoryRecord> {
+    const current = requireRecord(await this.options.state.read(input.memoryId), input.memoryId);
+    if (current.contentRef === input.contentRef) return current;
+    if (current.status !== "active" && current.status !== "archived")
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        `Memory ${input.memoryId} cannot be reworded from ${current.status}`,
+      );
+    const attributes = current.attributes ?? DEFAULT_MEMORY_ATTRIBUTES;
+    return this.saveWithProjection(
+      nextRecord(
+        current,
+        { contentRef: input.contentRef, attributes: { ...attributes, stance: input.stance } },
+        this.options.now(),
+      ),
+      current.revision,
+      current.status === "active" ? "upsert" : "delete",
+      input.generationId,
+      { kind: "restored", sourceThreadId: null },
+    );
+  }
+
   async confirm(
     memoryId: MemoryId,
     generationId: MemoryGenerationId,

@@ -232,6 +232,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Offering choices",
     ja: "選択肢を出す",
   }),
+  chat_deletion_offer: entry("list-check", {
+    "zh-CN": "找出要删的聊天",
+    en: "Finding the chats to delete",
+    ja: "削除するチャットを探す",
+  }),
   proposal_outcome_record: entry("list-check", {
     "zh-CN": "记下你对提案的回应",
     en: "Recording your answer to a proposal",

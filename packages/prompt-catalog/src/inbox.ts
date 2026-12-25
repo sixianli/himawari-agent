@@ -480,6 +480,15 @@ export const OPTION_LAUNCH_CONNECT_GMAIL_LABEL = fixedPrompt({
   text: "授权发邮件",
 });
 
+export const OPTION_LAUNCH_DELETE_CHATS_LABEL = fixedPrompt({
+  id: "options.launch.delete-chats-label",
+  purpose: "用户说要删聊天时，挂在回答下的按钮上的字，点了打开删除单子",
+  usedBy: ["apps/agent-service/src/production-message-options.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "看看会删掉什么",
+});
+
 export const TOOL_RESULT_RULE_ASK_OWNER = fixedPrompt({
   id: "tools.result.rule-set.ask-owner",
   purpose: "rule_create 不能直接生效时给她的说明：用消息下的选项问主人",

@@ -23,6 +23,8 @@ import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../../apps/agent-service/src/owner-scope-authorization.js";
 import { ProductionAppTools } from "../../../apps/agent-service/src/production-app-tools.js";
+import { ProductionChatDays } from "../../../apps/agent-service/src/production-chat-days.js";
+import { ProductionChatDeletionOffer } from "../../../apps/agent-service/src/production-chat-deletion-offer.js";
 import {
   DEFAULT_TOOL_RESULT_SHARE,
   ProductionConversationTools,
@@ -74,6 +76,7 @@ import {
 } from "../answer-eval/context.ts";
 import type { TranscriptStep } from "../answer-eval/graders.ts";
 import type { FixtureRuntimeTools, liveConfiguration } from "../answer-eval/live-harness.ts";
+import type { PastRound } from "./questions.ts";
 
 export { RUN_ID as TOOL_USE_RUN_ID };
 
@@ -173,6 +176,58 @@ function notWired(family: string, calls: string[]) {
   };
 }
 
+const pastMessageId = (index: number, role: "owner" | "agent") => `past-${index + 1}-${role}`;
+
+function insertPastRound(
+  database: ReturnType<typeof openQualifiedDatabase>,
+  index: number,
+  { at }: PastRound,
+): void {
+  const run = `run-past-${index + 1}`;
+  const trigger = `trigger-past-${index + 1}`;
+  database
+    .prepare(
+      `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+        source_id, payload_ref, source_proof_ref, occurred_at)
+      VALUES (?, ?, ?, ?, ?, 'user_message', ?, ?, 'fixture-proof', ?)`,
+    )
+    .run(
+      trigger,
+      OWNER_ID,
+      AGENT_ID,
+      SOURCE_THREAD,
+      trigger,
+      trigger,
+      pastMessageId(index, "owner"),
+      at,
+    );
+  database
+    .prepare(
+      `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+        status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'session-past', ?, 1, 'completed', ?, ?)`,
+    )
+    .run(run, OWNER_ID, AGENT_ID, SOURCE_THREAD, trigger, at, at);
+  for (const [offset, role] of (["owner", "agent"] as const).entries())
+    database
+      .prepare(
+        `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+          content_ref, classification, committed_at, run_id, message_status)
+        VALUES (?, ?, ?, ?, 0, ?, ?, ?, 'private', ?, ?, 'committed')`,
+      )
+      .run(
+        pastMessageId(index, role),
+        OWNER_ID,
+        AGENT_ID,
+        SOURCE_THREAD,
+        index * 2 + 1 + offset,
+        role,
+        pastMessageId(index, role),
+        at,
+        run,
+      );
+}
+
 export async function openToolUseWorld(input: {
   readonly configuration: ReturnType<typeof liveConfiguration>;
   readonly steps: TranscriptStep[];
@@ -183,6 +238,7 @@ export async function openToolUseWorld(input: {
   readonly reminders: readonly SeedReminder[];
   readonly ownerMessage: string;
   readonly conversationFiles?: readonly ConversationFile[];
+  readonly pastRounds?: readonly PastRound[];
   readonly memories?: readonly CaseMemory[];
   readonly workspaceRoot?: string;
 }): Promise<ToolUseWorld> {
@@ -202,16 +258,43 @@ export async function openToolUseWorld(input: {
       createdAt: input.now,
     }),
   );
+  const pastRounds = input.pastRounds ?? [];
+  for (const [index, { at, user, assistant }] of pastRounds.entries())
+    for (const [role, text] of [
+      ["owner", user],
+      ["agent", assistant],
+    ] as const)
+      await payloads.put(
+        await protector.protect({
+          ...scope,
+          ref: pastMessageId(index, role),
+          contentType: "text/plain",
+          dataClassification: "private",
+          plaintext: new TextEncoder().encode(text),
+          createdAt: at,
+        }),
+      );
   const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
   database
     .prepare(
       `INSERT INTO thread_messages (
         id, owner_id, agent_id, thread_id, revision, sequence, role, content_ref,
         classification, committed_at, run_id, message_status
-      ) VALUES ('fixture-source', ?, ?, ?, 0, 1, 'owner', ?, 'private', ?, ?, 'committed')`,
+      ) VALUES ('fixture-source', ?, ?, ?, 0, ?, 'owner', ?, 'private', ?, ?, 'committed')`,
     )
-    .run(OWNER_ID, AGENT_ID, SOURCE_THREAD, OWNER_MESSAGE_REF, input.now, RUN_ID);
-  database.prepare("UPDATE threads SET message_watermark = 1 WHERE id = ?").run(SOURCE_THREAD);
+    .run(
+      OWNER_ID,
+      AGENT_ID,
+      SOURCE_THREAD,
+      pastRounds.length * 2 + 1,
+      OWNER_MESSAGE_REF,
+      input.now,
+      RUN_ID,
+    );
+  for (const [index, round] of pastRounds.entries()) insertPastRound(database, index, round);
+  database
+    .prepare("UPDATE threads SET message_watermark = ? WHERE id = ?")
+    .run(pastRounds.length * 2 + 1, SOURCE_THREAD);
   database
     .prepare("UPDATE triggers SET payload_ref = ? WHERE thread_id = ?")
     .run(OWNER_MESSAGE_REF, SOURCE_THREAD);
@@ -310,6 +393,7 @@ export async function openToolUseWorld(input: {
     now: clock.now,
     timeZone: fixedTimeZone(input.timeZone),
   });
+  if (pastRounds.length > 0) await turns.indexDue({ ...scope, limit: pastRounds.length });
   const writer = new ProductionReminderWriter({
     configuration: scope,
     memory,
@@ -447,6 +531,20 @@ export async function openToolUseWorld(input: {
       recordProposalOutcome: async () => ({ status: "recorded" }),
       offerLaunch: async () => false,
     },
+    chatDeletionOffer: new ProductionChatDeletionOffer({
+      configuration: scope,
+      threads: repository.threadRepository(),
+      store: repository.chatDeletions(),
+      days: new ProductionChatDays({
+        configuration: scope,
+        store: repository.chatDeletions(),
+        timeZone: fixedTimeZone(input.timeZone),
+        clock,
+      }),
+      buttons: { offerLaunch: async () => true },
+      timeZone: fixedTimeZone(input.timeZone),
+      clock,
+    }),
     memoryRecall: new ProductionMemoryRecall({
       ...scope,
       provider,

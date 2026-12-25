@@ -90,6 +90,17 @@ function defaultTimer(run: () => Promise<void>, delayMs: number): { cancel(): vo
   return { cancel: () => clearTimeout(timer) };
 }
 
+export interface CompactionPause {
+  stillWriting(runIds: readonly string[]): boolean;
+  end(): void;
+}
+
+function count(counts: Map<string, number>, key: string, change: 1 | -1): void {
+  const next = (counts.get(key) ?? 0) + change;
+  if (next > 0) counts.set(key, next);
+  else counts.delete(key);
+}
+
 type KeptRequest = Pick<CacheKeepaliveState, "threadId" | "modelRef" | "promptTokens">;
 
 interface LatestRequest {
@@ -112,9 +123,11 @@ export class ProductionCacheKeepalive {
   readonly #options: ProductionCacheKeepaliveOptions;
   readonly #timers = new Map<string, { cancel(): void }>();
   readonly #turnsRunning = new Map<string, number>();
+  readonly #runsInTurn = new Map<string, number>();
   readonly #newestTurn = new Map<string, object>();
   readonly #compacting = new Map<string, AbortController>();
   readonly #ahead = new Map<string, AheadCompaction>();
+  #pauses = 0;
   readonly #setTimer: NonNullable<ProductionCacheKeepaliveOptions["setTimer"]>;
   #started = false;
   #stopped = false;
@@ -125,20 +138,33 @@ export class ProductionCacheKeepalive {
     this.#setTimer = options.setTimer ?? defaultTimer;
   }
 
-  turnStarted(request: Pick<RuntimeRequest, "threadId">): () => void {
-    const threadId = request.threadId;
+  turnStarted(request: Pick<RuntimeRequest, "threadId" | "runId">): () => void {
+    const { threadId, runId } = request;
     if (threadId === null) return () => undefined;
-    this.#turnsRunning.set(threadId, (this.#turnsRunning.get(threadId) ?? 0) + 1);
+    count(this.#turnsRunning, threadId, 1);
+    count(this.#runsInTurn, runId, 1);
     this.#compacting.get(threadId)?.abort();
     const turn = {};
     this.#newestTurn.set(threadId, turn);
     return () => {
-      const left = (this.#turnsRunning.get(threadId) ?? 1) - 1;
-      if (left > 0) this.#turnsRunning.set(threadId, left);
-      else this.#turnsRunning.delete(threadId);
+      count(this.#turnsRunning, threadId, -1);
+      count(this.#runsInTurn, runId, -1);
       if (this.#newestTurn.get(threadId) !== turn) return;
       this.#newestTurn.delete(threadId);
       this.#swapBetweenTurns(threadId);
+    };
+  }
+
+  pauseCompaction(): CompactionPause {
+    this.#pauses += 1;
+    for (const compacting of this.#compacting.values()) compacting.abort();
+    for (const threadId of [...this.#ahead.keys()]) this.#dropAhead(threadId);
+    return {
+      stillWriting: (runIds) =>
+        this.#compacting.size > 0 || runIds.some((runId) => this.#runsInTurn.has(runId)),
+      end: () => {
+        this.#pauses -= 1;
+      },
     };
   }
 
@@ -257,7 +283,7 @@ export class ProductionCacheKeepalive {
   }
 
   #compactAhead(latest: LatestRequest): void {
-    if (this.#stopped) return;
+    if (this.#stopped || this.#pauses > 0) return;
     const { threadId, promptTokens } = latest.state;
     const writing = this.#ahead.get(threadId);
     if (writing !== undefined) {
@@ -338,8 +364,10 @@ export class ProductionCacheKeepalive {
   async #swap(ahead: AheadCompaction): Promise<void> {
     if (ahead.swapping) return;
     ahead.swapping = true;
+    const threadId = ahead.latest.state.threadId as ThreadId;
+    const abort = new AbortController();
+    this.#compacting.set(threadId, abort);
     try {
-      const threadId = ahead.latest.state.threadId as ThreadId;
       const { history, save } = this.#options.idleCompaction;
       const saved = await history(threadId);
       if (saved?.reference === undefined || this.#newestTurn.has(threadId)) return;
@@ -349,34 +377,29 @@ export class ProductionCacheKeepalive {
         return;
       }
       await this.#options.assertActive();
+      if (ahead.abort.signal.aborted) return;
       await save(saved.reference, messages);
       const { latest } = ahead;
-      const abort = new AbortController();
-      if (this.#newestTurn.has(threadId)) abort.abort();
-      this.#compacting.set(threadId, abort);
-      try {
-        const next = await this.#cacheShorter(
-          latest.state,
-          latest.dataClassification,
-          latest.request,
-          messages,
-          latest.request.keepWarm ?? true,
-          abort.signal,
-          () =>
-            this.#options.store.stop({
-              ownerId: this.#options.ownerId,
-              agentId: this.#options.agentId,
-              threadId,
-              payloadRef: latest.payloadRef,
-              at: this.#options.now(),
-              reason: "superseded",
-            }),
-        );
-        this.#observeAhead(ahead, "compacted", next ? { promptTokensAfter: next } : {});
-      } finally {
-        if (this.#compacting.get(threadId) === abort) this.#compacting.delete(threadId);
-      }
+      const next = await this.#cacheShorter(
+        latest.state,
+        latest.dataClassification,
+        latest.request,
+        messages,
+        latest.request.keepWarm ?? true,
+        abort.signal,
+        () =>
+          this.#options.store.stop({
+            ownerId: this.#options.ownerId,
+            agentId: this.#options.agentId,
+            threadId,
+            payloadRef: latest.payloadRef,
+            at: this.#options.now(),
+            reason: "superseded",
+          }),
+      );
+      this.#observeAhead(ahead, "compacted", next ? { promptTokensAfter: next } : {});
     } finally {
+      if (this.#compacting.get(threadId) === abort) this.#compacting.delete(threadId);
       ahead.swapping = false;
     }
   }
@@ -423,7 +446,8 @@ export class ProductionCacheKeepalive {
       }
     }
     const threadId = state.threadId as ThreadId;
-    if (state.warmCount === 0 && !this.#turnsRunning.has(threadId) && !this.#ahead.has(threadId)) {
+    const free = this.#pauses === 0 && !this.#turnsRunning.has(threadId);
+    if (state.warmCount === 0 && free && !this.#ahead.has(threadId)) {
       const settled = await this.#compact(
         state,
         stored.dataClassification as DataClassification,

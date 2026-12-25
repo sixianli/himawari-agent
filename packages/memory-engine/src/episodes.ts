@@ -60,6 +60,7 @@ export interface EpisodeSegment {
   readonly day: string;
   readonly firstSequence: number;
   readonly lastSequence: number;
+  readonly messageCount: number;
   readonly startedAt: string;
   readonly endedAt: string;
   readonly dataClassification: DataClassification;
@@ -188,6 +189,7 @@ export class MemoryEpisodeService {
           day,
           firstSequence: first.sequence,
           lastSequence: last.sequence,
+          messageCount: sameDay.length,
           startedAt: first.committedAt,
           endedAt: last.committedAt,
           dataClassification: highestClassification("private", included),
@@ -265,7 +267,11 @@ export class MemoryEpisodeService {
           watermark.summarizedThrough,
           MAXIMUM_SEGMENT_MESSAGES,
         )
-      ).filter(({ sequence }) => sequence > watermark.summarizedThrough);
+      ).filter(
+        ({ sequence }) =>
+          sequence > watermark.summarizedThrough &&
+          (watermark.rebuildThrough === null || sequence <= watermark.rebuildThrough),
+      );
       const first = messages[0];
       if (!first) continue;
       const day = localDay(first.committedAt, this.#options.timeZone);
@@ -349,6 +355,7 @@ export class MemoryEpisodeService {
       source: "day_summary",
       firstSequence: segment.firstSequence,
       lastSequence: segment.lastSequence,
+      messageCount: segment.messageCount,
       startedAt: segment.startedAt,
       endedAt: segment.endedAt,
       text: summary,
@@ -523,6 +530,7 @@ export class MemoryEpisodeService {
     readonly lastSequence: number;
     readonly startedAt: string;
     readonly endedAt: string;
+    readonly messageCount: number;
     readonly text: string;
     readonly dataClassification: DataClassification;
     readonly indexed: boolean;
@@ -568,6 +576,7 @@ export class MemoryEpisodeService {
     });
     await this.#options.store.upsert({
       ...episode,
+      messageCount: input.messageCount,
       terms:
         input.indexed && isModelVisible(input.dataClassification) ? indexableTerms(input.text) : [],
       embedding,

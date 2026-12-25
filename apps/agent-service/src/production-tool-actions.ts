@@ -17,6 +17,7 @@ import {
   TOOL_RESULT_RECALL_CAPABILITY_REF,
   TOOL_SEARCH_CAPABILITY_REF,
 } from "./production-context-recall.js";
+import { CHAT_DELETION_OFFER_CAPABILITY_REF } from "./production-chat-deletion-offer.js";
 import {
   CONVERSATION_OPEN_CAPABILITY_REF,
   CONVERSATION_SEARCH_CAPABILITY_REF,
@@ -609,6 +610,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-options",
     standingRuleChange: false,
     detail: detail({ zh: "给你选项", en: "Offer you choices", ja: "選択肢を出す" }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "chat_deletion_offer",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: CHAT_DELETION_OFFER_CAPABILITY_REF,
+    operation: "offer",
+    targetType: "owner-chats",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "找出要删的聊天给你看",
+      en: "Show you the chats to delete",
+      ja: "削除するチャットを見せる",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,

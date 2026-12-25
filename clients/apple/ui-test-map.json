@@ -478,6 +478,35 @@
       ]
     },
     {
+      "feature": "删几轮聊天：长按删除、单子、多选、放回",
+      "scenes": [
+        "next-21-chat-delete-rounds",
+        "next-21-chat-delete-offered",
+        "next-21-chat-pick-rounds"
+      ],
+      "checks": "长按回答选“删除”，单子写明删几轮、会一起忘几条记忆、删几个文件、几天内能放回，两个开关默认开；点删除后这一轮的问和答都不见，原处出现“删掉了 1 轮”，别的轮还在；点放回，问和答都回来、那一行消失；点“多选几轮”进多选，点一轮的问或答都算整轮，数目跟着变；取消单子或取消多选，一条都不少；没选时删不了",
+      "tests": [
+        "HimawariUITests/ChatMessageMenuTests/testAskingToDeleteOpensTheSameSheetAndOnlyTheOwnersTapDeletes",
+        "HimawariUITests/ChatMessageMenuTests/testDeletingARoundTakesBothMessagesAwayAndPuttingItBackBringsThemBack",
+        "HimawariUITests/ChatMessageMenuTests/testPickingMoreRoundsCountsWholeRoundsAndCancellingDeletesNothing"
+      ]
+    },
+    {
+      "feature": "我的数据里的回收站：列表、一次删除的详情、空的时候",
+      "scenes": [
+        "next-21-her-chat-days",
+        "next-21-her-chat-days-empty",
+        "next-21-her-chat-trash",
+        "next-21-her-chat-trash-empty",
+        "next-21-her-trashed-chat"
+      ],
+      "checks": "每次删除一行，写哪天的几轮、还剩几天；点进去写聊天几轮、记忆几条、文件几个；点放回或现在彻底删除后回到列表、那一行不见、另一行还在；空的时候说回收站是空的、没有放回按钮",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testATrashedChatCanBePutBackOrDeletedForGoodAndLeavesTheList",
+        "HimawariUITests/SettingsPagesTests/testAnEmptyTrashSaysSoAndOffersNothingToPutBack"
+      ]
+    },
+    {
       "feature": "导入记忆和服务器状态",
       "scenes": ["next-10-her-transfer", "next-10-her-import-preview"],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",

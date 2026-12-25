@@ -21,6 +21,10 @@ import { sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import {
+  chatMentionsPrompt,
+  parseChatMentions,
+} from "../../apps/agent-service/src/production-chat-mentions.ts";
+import {
   memoryClassificationPrompt,
   parseMemoryClassifications,
 } from "../../apps/agent-service/src/production-memory-classification.ts";
@@ -57,7 +61,7 @@ const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const CALL_FAILED = "调用失败：";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/background-prompts";
 const NOW = "2026-12-09T10:00:00.000Z";
-const SESSION_HEADER = { "x-opencode-session": "himawari-background-prompts-eval" };
+const SESSION_HEADER = { "x-opencode-session": "background-prompts-eval" };
 const TIME_ZONE = "Asia/Tokyo";
 
 interface Question {
@@ -231,6 +235,24 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
         },
       );
       return { reasons, answer: output };
+    } catch (error) {
+      return { reasons: [`回答解析不了：${(error as Error).message}`], answer: output };
+    }
+  },
+  "chat.mentions": async ({ input, expect: wanted }) => {
+    const deleted = input["deleted"] as string[];
+    const later = input["later"] as { id: string; text: string }[];
+    const output = await generate(chatMentionsPrompt(deleted, later));
+    try {
+      const found = [...parseChatMentions(output, later).keys()].sort();
+      const expected = [...(wanted["mentions"] as string[])].sort();
+      return {
+        reasons:
+          JSON.stringify(found) === JSON.stringify(expected)
+            ? []
+            : [`找出 ${JSON.stringify(found)}，应是 ${JSON.stringify(expected)}`],
+        answer: output,
+      };
     } catch (error) {
       return { reasons: [`回答解析不了：${(error as Error).message}`], answer: output };
     }

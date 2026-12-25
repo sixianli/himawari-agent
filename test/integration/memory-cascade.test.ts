@@ -34,6 +34,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { BudgetedModel } from "../../apps/agent-service/src/budgeted-model.js";
 import {
   type MemoryBackgroundSettings,
   type MemoryBackgroundWork,
@@ -1246,20 +1247,22 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     const splitAnswers: string[] = [];
     const comparedCandidates: string[] = [];
     const classifier = new ProductionMemoryClassifier({
-      model: {
-        estimateMicros: () => 10,
-        generate: async ({ prompt }) => {
-          splitPrompts.push(prompt);
-          const output = splitAnswers.shift();
-          if (output === undefined) throw new Error("MODEL_NOT_COMPLETED");
-          return { output, costMicros: 10 };
+      model: new BudgetedModel({
+        model: {
+          estimateMicros: () => 10,
+          generate: async ({ prompt }) => {
+            splitPrompts.push(prompt);
+            const output = splitAnswers.shift();
+            if (output === undefined) throw new Error("MODEL_NOT_COMPLETED");
+            return { output, costMicros: 10 };
+          },
         },
-      },
-      dailyLimitMicros: 1_000,
+        dailyLimitMicros: 1_000,
+        timeZone: fixedTimeZone(TIME_ZONE),
+        now: () => NOW,
+      }),
       batchCharacters: 6000,
       outputTokensPerItem: 60,
-      timeZone: fixedTimeZone(TIME_ZONE),
-      now: () => NOW,
       newId: () => "split",
       onFailure: () => {},
     });

@@ -677,14 +677,24 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         terms: ["横滨"],
         embedding: null,
       };
-      await store.upsert({ ...base, lastSequence: 4, endedAt: "2026-11-21T01:00:04.000Z" });
+      await store.upsert({
+        ...base,
+        lastSequence: 4,
+        messageCount: 2,
+        endedAt: "2026-11-21T01:00:04.000Z",
+      });
       expect(
         resource
           .turnRows()
           .filter(({ threadId, firstSequence }) => threadId === TALK && firstSequence === 3)
           .map(({ lastSequence, embedded }) => [lastSequence, embedded]),
       ).toEqual([[5, 1]]);
-      await store.upsert({ ...base, lastSequence: 5, endedAt: "2026-11-21T01:00:05.000Z" });
+      await store.upsert({
+        ...base,
+        lastSequence: 5,
+        messageCount: 3,
+        endedAt: "2026-11-21T01:00:05.000Z",
+      });
       await store.attachEmbedding({
         turnId: base.id,
         lastSequence: 4,

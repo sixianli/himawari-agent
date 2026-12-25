@@ -38,7 +38,7 @@ import Testing
     }
 
     private func detail(_ runs: [(String, String)]) throws -> ThreadDetail {
-        let thread = ThreadSummary(threadId: "t1", revision: 1, status: .active, titleRef: nil, pinOrder: nil, answerLocale: "zh-CN", messageWatermark: 0, createdAt: "", updatedAt: "")
+        let thread = ThreadSummary(threadId: "t1", revision: 1, status: .active, titleRef: nil, pinOrder: nil, answerLocale: "zh-CN", messageWatermark: 0, removalRevision: nil, createdAt: "", updatedAt: "")
         let runList = try runs.map { runId, status in
             try JSONDecoder().decode(ThreadRunSummary.self, from: Data(#"{"runId":"\#(runId)","revision":1,"status":"\#(status)"}"#.utf8))
         }

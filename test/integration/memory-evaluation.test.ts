@@ -434,6 +434,7 @@ describe("memory retrieval evaluation", () => {
             day: episode.day,
             firstSequence: index + 1,
             lastSequence: index + 1,
+            messageCount: 0,
             startedAt: at,
             endedAt: at,
             dataClassification: "private",

@@ -340,6 +340,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         dataClassification: classification,
         firstSequence: sequence,
         lastSequence: sequence,
+        messageCount: 0,
         startedAt: `${day}T01:00:00.000Z`,
         endedAt: `${day}T02:00:00.000Z`,
         createdAt: NOW,

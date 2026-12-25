@@ -86,6 +86,13 @@ type Stage = "read" | "write";
 
 const hashed = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 32);
 const versionOf = (stage: Stage, round: number) => `${stage}:${round}`;
+const keyOf = (trialId: string, version: string) => `${trialId}:${version}`;
+
+export function skillReadingKeys(trialId: string): readonly string[] {
+  return Array.from({ length: REWRITES + 1 }, (_, round) =>
+    (["read", "write"] as const).map((stage) => keyOf(trialId, versionOf(stage, round))),
+  ).flat();
+}
 
 function shuffled(input: SkillReadingInput) {
   return [
@@ -290,7 +297,7 @@ export class SkillReadingTest {
     await input.withinBudget();
     const version = versionOf(stage, round);
     await this.#options.trials.start({
-      key: `${input.trialId}:${version}`,
+      key: keyOf(input.trialId, version),
       kind: SKILL_READING_KIND,
       subject: { ref: input.trialId, version },
       title: input.title,

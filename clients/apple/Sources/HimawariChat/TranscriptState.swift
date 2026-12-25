@@ -1,4 +1,5 @@
 import Foundation
+import HimawariCore
 import HimawariDesign
 import Observation
 
@@ -18,6 +19,9 @@ final class TranscriptState {
     var closedBrowsers: Set<String> = []
     var flashing: String?
     var selecting: String?
+    var picking: RoundPicking?
+    var deleted: DeletedRounds?
+    var puttingBack = false
     private(set) var width: CGFloat = 0
     private(set) var tallest: CGFloat = 1000
     private(set) var steps = 0

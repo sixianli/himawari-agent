@@ -27,6 +27,10 @@ public struct ImageMemory: Sendable {
         while bytes > limit, oldestFirst.count > 1 { drop(oldestFirst[0]) }
     }
 
+    public mutating func forget(where unwanted: (String) -> Bool) {
+        for ref in oldestFirst.filter(unwanted) { drop(ref) }
+    }
+
     private mutating func drop(_ ref: String) {
         guard let data = images.removeValue(forKey: ref) else { return }
         oldestFirst.removeAll { $0 == ref }

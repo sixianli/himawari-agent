@@ -76,6 +76,9 @@ public struct HerPage: View {
         case developerScreen(DeveloperRoute)
         case yourData
         case exportData
+        case chatDays
+        case chatTrash
+        case trashedChat(TrashedChat)
         case importData
         case importPaste
         case importPreview
@@ -142,6 +145,9 @@ public struct HerPage: View {
             case .developerScreen: "developer-screen"
             case .yourData: "your-data"
             case .exportData: "export-data"
+            case .chatDays: "chat-days"
+            case .chatTrash: "chat-trash"
+            case .trashedChat: "trashed-chat"
             case .importData: "import-data"
             case .importPaste: "import-paste"
             case .importPreview: "import-preview"
@@ -167,6 +173,7 @@ public struct HerPage: View {
     @State private var agents: AgentsStore
     @State private var gmail: GmailStore
     @State private var dataExport: DataExportStore
+    @State private var chatTrash: ChatTrashStore
     @State private var memoryImport: MemoryImportStore
     @State private var serverStatus: ServerStatusStore
     @State private var developer: DeveloperStore
@@ -227,6 +234,7 @@ public struct HerPage: View {
         _agents = State(initialValue: AgentsStore(gateway: gateway))
         _gmail = State(initialValue: GmailStore(gateway: gateway))
         _dataExport = State(initialValue: DataExportStore(gateway: gateway, downloader: DataExportDownloader { try await api.dataExportPart(exportId: $0, offset: $1, length: $2) }))
+        _chatTrash = State(initialValue: ChatTrashStore(client: ChatDeletionClient(gateway: gateway)))
         _memoryImport = State(initialValue: MemoryImportStore(gateway: gateway))
         _serverStatus = State(initialValue: ServerStatusStore(gateway: gateway))
         _developer = State(initialValue: DeveloperStore(gateway: gateway))
@@ -285,6 +293,7 @@ public struct HerPage: View {
         _agents = State(initialValue: agents ?? AgentsStore(agents: nil))
         _gmail = State(initialValue: gmail ?? GmailStore(overview: nil))
         _dataExport = State(initialValue: DataExportStore(gateway: demoGateway, downloader: DataExportDownloader { _, _, length in Data(count: length) }))
+        _chatTrash = State(initialValue: ChatTrashStore(client: ChatDeletionClient(gateway: demoGateway)))
         _memoryImport = State(initialValue: memoryImport ?? MemoryImportStore(gateway: demoGateway))
         _serverStatus = State(initialValue: ServerStatusStore(gateway: demoGateway))
         _developer = State(initialValue: DeveloperStore(gateway: demoGateway))
@@ -424,7 +433,7 @@ public struct HerPage: View {
                 senses.screen(item) { path.leave(page) }
             }
         case .yourData:
-            YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
+            YourDataPage(trash: chatTrash, openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
         case .memory:
             MemoryRootView(
                 store: memory,
@@ -499,6 +508,15 @@ public struct HerPage: View {
             MemoryBackgroundPage(store: serverStatus) { path.leave(page) }
         case .exportData:
             DataExportPage(store: dataExport)
+        case .chatDays:
+            ChatDaysPage(client: chatTrash.client) {
+                path.leave(page)
+                path.append(.chatTrash)
+            }
+        case .chatTrash:
+            ChatTrashPage(store: chatTrash)
+        case .trashedChat(let chat):
+            TrashedChatPage(store: chatTrash, chat: chat) { path.leave(page) }
         case .importData:
             MemoryImportSourcePage(
                 importer: memoryImport,

@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   chatFileInlineTokens,
   chatFileName,
+  placedPathsOfCard,
   renderChatFileCard,
 } from "../src/production-chat-files.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "../src/production-computer-place-script.js";
@@ -233,6 +234,45 @@ describe("“照片和文件”登记用户发来的原件", () => {
       kind: "document",
       mediaType: "text/plain",
     });
+  });
+});
+
+describe("从文件卡读回文件放在电脑哪里", () => {
+  const place = (name: string, more: Partial<ProductionComputerPlacedFile>) =>
+    placedPathsOfCard(
+      renderChatFileCard({
+        grant,
+        bytes: 2048,
+        placed: {
+          path: `uploads/thread-1/${name}`,
+          textPath: null,
+          kind: "pdf",
+          encoding: null,
+          ...more,
+        },
+      }),
+      "thread-1",
+    );
+
+  it("原件和转出的文字版都认得出，全文、长文件、读不了的三种卡都一样", () => {
+    const textPath = "uploads/thread-1/a.pdf.txt";
+    expect(
+      place("a.pdf", { textPath, lines: 1, text: "你的电脑里：/uploads/thread-1/别的" }),
+    ).toEqual(["uploads/thread-1/a.pdf", textPath]);
+    expect(place("a.pdf", { textPath, lines: 9, head: "开头" })).toEqual([
+      "uploads/thread-1/a.pdf",
+      textPath,
+    ]);
+    expect(place("a (2).zip", { unreadable: "binary" })).toEqual(["uploads/thread-1/a (2).zip"]);
+  });
+
+  it("反向：没放进电脑的、别的对话的，一个都不认", () => {
+    expect(
+      placedPathsOfCard("用户发来了这个文件（1 KB），但你的电脑现在没准备好", "thread-1"),
+    ).toEqual([]);
+    expect(
+      placedPathsOfCard("这个文件完整放在你的电脑里：/w/uploads/thread-2/a，大小 1 KB", "thread-1"),
+    ).toEqual([]);
   });
 });
 

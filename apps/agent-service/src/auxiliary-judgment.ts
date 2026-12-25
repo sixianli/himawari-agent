@@ -20,3 +20,12 @@ export async function judgeWithModel<Verdict>(
   }
   throw failure;
 }
+
+export function jsonAnswer(output: string, failureCode: string): unknown {
+  const start = output.indexOf("{");
+  const end = output.lastIndexOf("}");
+  try {
+    if (start >= 0 && end > start) return JSON.parse(output.slice(start, end + 1));
+  } catch {}
+  throw new Error(failureCode);
+}

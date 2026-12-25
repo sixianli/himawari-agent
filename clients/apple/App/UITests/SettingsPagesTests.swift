@@ -85,8 +85,8 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.buttons["存到文件"].exists, "an unfinished package can be saved")
         let save = app.buttons["存到文件"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 15), "a finished package cannot be saved")
-        for name in ["打开看.html", "聊天", "照片和文件", "做过的事", "Himawari 的邮箱", "记忆和规则", "没放进去的"] {
-            XCTAssertTrue(app.staticTexts[name].firstMatch.exists, "\(name) is not listed in the package")
+        for name in ["打开看.html", "聊天", "照片和文件", "做过的事", "技能", "Himawari 的邮箱", "记忆和规则", "没放进去的"] {
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts[name].firstMatch, in: app), "\(name) is not listed in the package")
         }
         let remove = app.buttons["现在就从服务器删掉"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(remove, in: app), "the package cannot be deleted from the server")
@@ -114,6 +114,75 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["服务器上的空间不够，打不下这个包。"].firstMatch.waitForExistence(timeout: 10), "a failed export does not say why")
         XCTAssertTrue(app.buttons["导出"].firstMatch.exists, "a failed export cannot be started again")
         XCTAssertFalse(app.buttons["存到文件"].exists, "a failed export offers a file")
+    }
+
+    func testATrashedChatCanBePutBackOrDeletedForGoodAndLeavesTheList() {
+        for action in ["放回", "现在彻底删除"] {
+            let app = DemoApp.launch("next-21-her-chat-trash")
+            let first = trashRow("2 轮", in: app)
+            let second = trashRow("5 轮", in: app)
+            XCTAssertTrue(first.waitForExistence(timeout: 10), "the trash does not list the newest deletion")
+            XCTAssertTrue(second.exists, "the trash does not list the older deletion")
+            XCTAssertTrue(first.label.contains("还剩 7 天"), "the row does not say how long is left, it reads \(first.label)")
+            first.tap()
+            let button = app.buttons[action].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 5), "\(action) is not offered")
+            for detail in ["2 轮", "2 条", "1 个", "7 天后彻底删除。"] {
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", detail)).firstMatch.exists || trashRow(detail, in: app).exists, "the page does not show \(detail)")
+            }
+            button.tap()
+            XCTAssertTrue(second.waitForExistence(timeout: 5), "\(action) did not go back to the list")
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !first.exists }, "\(action) left the deletion in the list")
+            app.terminate()
+        }
+    }
+
+    func testAnEmptyTrashSaysSoAndOffersNothingToPutBack() {
+        let app = DemoApp.launch("next-21-her-chat-trash-empty")
+        XCTAssertTrue(app.staticTexts["回收站是空的"].firstMatch.waitForExistence(timeout: 10), "an empty trash does not say so")
+        XCTAssertFalse(trashRow("轮", in: app).exists, "an empty trash lists something")
+        app.terminate()
+        let trashed = DemoApp.launch("next-21-her-trashed-chat")
+        XCTAssertTrue(trashed.buttons["放回"].firstMatch.waitForExistence(timeout: 10), "a trashed chat cannot be put back")
+        XCTAssertFalse(trashed.staticTexts["回收站是空的"].exists, "a trashed chat says the trash is empty")
+    }
+
+    func testChosenDaysAreDeletedTogetherAndEndUpInTheTrash() {
+        let app = DemoApp.launch("next-21-her-chat-days")
+        let days = app.buttons.matching(identifier: "chat.days.day")
+        XCTAssertTrue(days.firstMatch.waitForExistence(timeout: 10), "the page lists no days")
+        let count = days.count
+        let delete = app.buttons["chat.days.delete"]
+        XCTAssertFalse(delete.isEnabled, "days can be deleted before any is chosen")
+        let all = app.buttons["chat.days.all"]
+        all.tap()
+        XCTAssertTrue(delete.label.contains("删除 \(count) 天"), "choosing all reads \(delete.label)")
+        all.tap()
+        XCTAssertFalse(delete.isEnabled, "nothing is chosen, yet it can be deleted")
+        let first = days.element(boundBy: 0)
+        let rounds = first.label
+        first.tap()
+        days.element(boundBy: 1).tap()
+        XCTAssertTrue(first.isSelected, "the tapped day is not marked, it reads \(rounds)")
+        delete.tap()
+        XCTAssertTrue(app.staticTexts["删除这 2 天的聊天"].firstMatch.waitForExistence(timeout: 5), "the sheet does not name the two days")
+        app.buttons["chat.deletion.confirm"].firstMatch.tap()
+        XCTAssertTrue(trashRow("13 轮", in: app).waitForExistence(timeout: 5), "the two days did not go to the trash as one deletion")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["删除聊天"].firstMatch.tap()
+        XCTAssertTrue(days.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(days.count, count - 2, "the deleted days are still offered")
+    }
+
+    func testNoDaysAreOfferedWhenThereIsNoChat() {
+        let app = DemoApp.launch("next-21-her-chat-days-empty")
+        XCTAssertTrue(app.staticTexts["没有聊天了"].firstMatch.waitForExistence(timeout: 10), "a page without chats does not say so")
+        XCTAssertFalse(app.buttons["chat.days.delete"].exists, "there is nothing to delete, yet the button is there")
+        XCTAssertFalse(app.buttons["chat.days.all"].exists)
+    }
+
+    private func trashRow(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     func testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected() throws {

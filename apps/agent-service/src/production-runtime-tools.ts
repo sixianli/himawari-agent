@@ -58,6 +58,7 @@ import {
   TOOL_RESULT_MEMORY_WRITE_PAUSED,
   TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
+  TOOL_RESULT_CHAT_DELETION_OFFER_REJECTED,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
   TOOL_RESULT_ONLINE_BRIEF_RETURNED,
   TOOL_RESULT_ONLINE_REJECTED,
@@ -135,6 +136,11 @@ import {
   toolResultRecallDescriptor,
   toolSearchDescriptor,
 } from "./production-context-recall.js";
+import {
+  ChatDeletionOfferInputError,
+  chatDeletionOfferDescriptor,
+  type ProductionChatDeletionOffer,
+} from "./production-chat-deletion-offer.js";
 import {
   ConversationToolInputError,
   conversationToolDescriptors,
@@ -745,6 +751,7 @@ export interface ProductionRuntimeToolsOptions {
     ProductionMessageOptions,
     "offer" | "offerLaunch" | "recordProposalOutcome"
   >;
+  readonly chatDeletionOffer?: Pick<ProductionChatDeletionOffer, "run">;
   readonly ownerRules?: Pick<ProductionOwnerRuleTools, "run">;
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
@@ -980,6 +987,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(phoneCallPlaceDescriptor(), phoneCallStopDescriptor());
     if (this.#options.messageOptions && kind !== "subthread")
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
+    if (this.#options.chatDeletionOffer && kind !== "subthread")
+      descriptors.push(chatDeletionOfferDescriptor());
     if (this.#options.subthreads && kind === "main")
       descriptors.push(...mainSubthreadDescriptors());
     if (this.#options.projects && kind === "main") descriptors.push(projectToolDescriptor());
@@ -1166,6 +1175,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         invocation.capabilityRef === RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF
           ? this.#recordProposalOutcome(invocation, gate)
           : this.#offerOptions(invocation, gate);
+    if (row.targetType === "owner-chats" && this.#options.chatDeletionOffer)
+      return (invocation, gate) => this.#offerChatDeletion(invocation, gate);
     if (row.targetType === "owner-rule" && this.#options.ownerRules)
       return (invocation, gate) => this.#ownerRule(invocation, gate);
     if (row.targetType === "owner-perception" && this.#options.perception)
@@ -2024,6 +2035,25 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             ? error.code
             : "OFFER_OPTIONS_UNAVAILABLE",
         note: TOOL_RESULT_OFFER_OPTIONS_REJECTED.text,
+      }),
+    );
+  }
+  async #offerChatDeletion(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const offer = this.#options.chatDeletionOffer;
+    return this.#ownerScoped(
+      invocation,
+      "options",
+      gate,
+      offer ? async (call) => ({ value: await offer.run(call) }) : undefined,
+      (error) => ({
+        errorCode:
+          error instanceof ChatDeletionOfferInputError
+            ? error.code
+            : "CHAT_DELETION_OFFER_UNAVAILABLE",
+        note: TOOL_RESULT_CHAT_DELETION_OFFER_REJECTED.text,
       }),
     );
   }

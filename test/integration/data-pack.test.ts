@@ -15,6 +15,7 @@ import {
   type DataPackPorts,
   type DataPackProgress,
 } from "../../apps/agent-service/src/data-pack/build-data-pack.ts";
+import { openSkill } from "../../apps/agent-service/src/data-pack/open-skill.ts";
 import { seedThread } from "./chat-export-fixture.ts";
 import {
   openSide,
@@ -27,8 +28,10 @@ import {
   seedAction,
   seedArtifact,
   seedMail,
+  seedOwed,
   seedPhoneCall,
   seedProject,
+  seedSkill,
   storedPayloads,
 } from "./data-pack-fixture.ts";
 
@@ -82,6 +85,7 @@ async function pack(
           bytes: await side.protector.unprotect({ ownerId, agentId, payload }),
         };
       },
+      openSkill,
       ...noComputer,
       ...ports,
     },
@@ -405,6 +409,7 @@ describe("全部导出的压缩包", () => {
     const empty = await pack(await seededSide("pack-no-mail"));
     expect(empty.text("Himawari 的邮箱/信.md")).toContain("共 0 封");
     expect(empty.text("做过的事/项目.md")).toContain("共 0 个");
+    expect(empty.text("技能/技能.md")).toContain("共 0 个");
     expect(empty.text("做过的事/打过的电话.md")).toContain("共 0 通");
     const side = await seededSide("pack-lost-mail");
     await seedMail(side, {
@@ -460,6 +465,98 @@ describe("全部导出的压缩包", () => {
     side.database.prepare("UPDATE project_orders SET content_ref = 'lost'").run();
     rmSync(path.join(side.directory, "pack.zip"));
     expect((await pack(side)).text("没放进去的.md")).toContain("项目“网站”的第 1 份开工单");
+  });
+
+  it("[ADR-0375] 自己写的技能按标准文件夹放，旧版本和改动原因另放一个文件夹，密码遮掉，读不出来的写明", async () => {
+    const side = await seededSide("pack-skills");
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    const skill = (body: string) =>
+      bytes(
+        `---\nname: weekly\ndescription: 写周报时用\nmetadata:\n  himawari-title: 写周报\n---\n\n${body}\n`,
+      );
+    const script = {
+      path: "scripts/send.sh",
+      bytes: bytes(`KEY=${SECRET_API_KEY}\necho 发出去\n`),
+    };
+    await seedSkill(
+      side,
+      "weekly",
+      [
+        [{ path: "SKILL.md", bytes: skill("旧做法") }, script],
+        [
+          { path: "SKILL.md", bytes: skill("先列三件事") },
+          script,
+          { path: "assets/logo.png", bytes: new Uint8Array(PNG) },
+        ],
+      ],
+      true,
+      ["你让存的", `上次漏了数字，钥匙是 ${SECRET_API_KEY}`],
+    );
+    await seedSkill(side, "resting", [[{ path: "SKILL.md", bytes: skill("歇着") }]], false);
+    await seedSkill(side, "changed", [[{ path: "SKILL.md", bytes: skill("原来的") }]]);
+    await putPayload(side, "skill:other", "{}", "private", "application/json");
+    side.database.exec("DROP TRIGGER owner_skill_versions_never_change");
+    side.database
+      .prepare("UPDATE owner_skill_versions SET content_ref = 'skill:other' WHERE skill_id = ?")
+      .run("changed");
+    const { files, text } = await pack(side);
+    expect([...files.keys()].filter((name) => name.startsWith("技能/")).sort()).toEqual([
+      "技能/resting/SKILL.md",
+      "技能/weekly/SKILL.md",
+      "技能/weekly/assets/logo.png",
+      "技能/weekly/scripts/send.sh",
+      "技能/技能.md",
+    ]);
+    expect([...files.keys()].filter((name) => name.startsWith("技能的旧版本/")).sort()).toEqual([
+      "技能的旧版本/changed/改动记录.md",
+      "技能的旧版本/resting/改动记录.md",
+      "技能的旧版本/weekly/改动记录.md",
+      "技能的旧版本/weekly/第 1 版/SKILL.md",
+      "技能的旧版本/weekly/第 1 版/scripts/send.sh",
+    ]);
+    expect(files.get("技能的旧版本/weekly/第 1 版/SKILL.md")).toEqual(skill("旧做法"));
+    const history = text("技能的旧版本/weekly/改动记录.md");
+    expect(history).toMatch(/第 2 版（现在用的）.*上次漏了数字/u);
+    expect(history).toMatch(/第 1 版，.*你让存的/u);
+    expect(text("技能/技能.md")).toContain("- 写周报（resting，停用了）");
+    expect(files.get("技能/weekly/SKILL.md")).toEqual(skill("先列三件事"));
+    expect(files.get("技能/weekly/assets/logo.png")).toEqual(new Uint8Array(PNG));
+    expect(text("技能/weekly/scripts/send.sh")).toContain("echo 发出去");
+    for (const content of files.values())
+      expect(new TextDecoder().decode(content)).not.toContain(SECRET_API_KEY);
+    const left = text("没放进去的.md");
+    expect(left).toContain("技能“weekly”的 scripts/send.sh");
+    expect(left).toContain("技能“changed”");
+    expect(left).not.toContain("别的版本");
+    const page = text("打开看.html");
+    for (const words of ["写周报", "先列三件事", "停用了"]) expect(page).toContain(words);
+    expect(page).not.toContain("旧做法");
+  });
+
+  it("[ADR-0375] 欠着的事写明差什么、做到哪和现在的状态；一件都没有时写明是空的", async () => {
+    const side = await seededSide("pack-owed");
+    await seedOwed(side, "o-1", "owed", {
+      what: "替我打电话订位",
+      missing: "打电话",
+      progress: `查好了号码 ${SECRET_API_KEY}`,
+      note: null,
+    });
+    await seedOwed(side, "o-2", "dropped", {
+      what: "买票",
+      missing: "付款",
+      progress: "选好了座位",
+      note: "你说不要了",
+    });
+    const { text } = await pack(side);
+    const shown = text("做过的事/欠着的事.md");
+    for (const line of ["## 替我打电话订位", "欠着", "差：打电话", "不要了", "为什么：你说不要了"])
+      expect(shown).toContain(line);
+    expect(shown).not.toContain(SECRET_API_KEY);
+    expect(text("做过的事/data/owed.jsonl").trim().split("\n")).toHaveLength(2);
+    expect(text("打开看.html")).toContain("替我打电话订位");
+    expect((await pack(await seededSide("pack-no-owed"))).text("做过的事/欠着的事.md")).toContain(
+      "共 0 件",
+    );
   });
 
   it("[P1-6] 服务器空间不够时不开始写，也不留半个包", async () => {

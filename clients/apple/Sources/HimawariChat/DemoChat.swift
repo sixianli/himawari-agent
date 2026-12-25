@@ -83,6 +83,14 @@ extension ChatStore {
         backgroundWork = BackgroundWork(matters: matters, rounds: work.rounds)
     }
 
+    public func demoRead(_ state: DemoChatState) async {
+        for (threadId, detail) in state.details {
+            await take(detail, in: threadId, acceptedBefore: []) { refs in
+                for ref in refs { texts[ref] = state.texts[ref] }
+            }
+        }
+    }
+
     public static func demo(_ state: DemoChatState, keptIn local: LocalStore = MemoryLocalStore()) -> ChatStore {
         let store = ChatStore(
             api: DeviceAPI(http: DeviceHTTPClient()),
@@ -138,9 +146,9 @@ public enum DemoChatFixtures {
         date.formatted(Date.ISO8601FormatStyle())
     }
 
-    private static func thread(_ id: String, title: String, updated: Date, revision: Int = 3) -> [String: Any] {
+    private static func thread(_ id: String, title: String, updated: Date, revision: Int = 3, removal: Int = 0) -> [String: Any] {
         [
-            "threadId": id, "revision": revision, "status": "active", "titleRef": "title:\(id)",
+            "threadId": id, "revision": revision, "removalRevision": removal, "status": "active", "titleRef": "title:\(id)",
             "answerLocale": "zh-CN", "messageWatermark": revision, "createdAt": iso(updated), "updatedAt": iso(updated),
         ]
     }
@@ -383,6 +391,49 @@ public enum DemoChatFixtures {
             runs: [],
             texts: ["text:m1": "这周买哪些水果", "text:m2": "这周的水果：\n\n" + fruits.map { "- \($0)" }.joined(separator: "\n")]
         )
+    }
+
+    public static let middleRunId = "run:fruits"
+
+    public static func severalRounds(removals: Int = 0, without gone: Set<String> = [], offersDeletion: Bool = false) -> DemoChatState {
+        let start = todayAt(14, 30)
+        let asked = [(run: "run:ask", asked: "把聊水果的那轮删掉", answered: "找到今天聊买水果的那一轮，点下面的按钮看看会删掉什么。")]
+        let said: [(run: String, asked: String, answered: String)] = [
+            ("run:osaka", question, answer),
+            (middleRunId, "这周买哪些水果", "这周买苹果、葡萄和橘子，都是当季的。"),
+            ("run:rain", "明天会下雨吗", "明天不下雨，最高 18 度。"),
+        ] + (offersDeletion ? asked : [])
+        var messages: [[String: Any]] = []
+        var texts: [String: String] = ["title:\(osakaThreadId)": "周五去大阪"]
+        for (index, round) in said.enumerated() where !gone.contains(round.run) {
+            let at = start.addingTimeInterval(Double(index) * 300)
+            for (place, line) in [("owner", round.asked), ("agent", round.answered)].enumerated() {
+                let sequence = index * 2 + place + 1
+                let offer = round.run == "run:ask" && line.0 == "agent" ? deletionOffer(gone: gone.contains(middleRunId)) : nil
+                messages.append(message("m\(sequence)", sequence, role: line.0, runId: round.run, at: at.addingTimeInterval(Double(place) * 13), options: offer))
+                texts["text:m\(sequence)"] = line.1
+            }
+        }
+        var state = DemoChatState()
+        let base = thread(osakaThreadId, title: "周五去大阪", updated: todayAt(14, 50), revision: 3 + removals, removal: removals)
+        state.threads = [decode(base)]
+        state.details[osakaThreadId] = detail(base, messages: messages, runs: said.enumerated().filter { !gone.contains($0.element.run) }.map { .done($0.element.run, for: "m\($0.offset * 2 + 1)") })
+        state.texts = texts
+        return state
+    }
+
+    private static func deletionOffer(gone: Bool) -> [String: Any] {
+        [
+            "setId": "set-deletion",
+            "items": [
+                [
+                    "optionId": "launch:delete_chats", "label": "看看会删掉什么", "reason": NSNull(), "action": NSNull(), "launch": "delete_chats",
+                    "chatDeletion": gone ? NSNull() : ["threadId": osakaThreadId, "messageIds": ["m3"], "days": NSNull()] as [String: Any],
+                    "state": gone ? "stale" : "open",
+                ],
+                ["optionId": MessageOptions.dismissId, "label": "不用了", "reason": NSNull(), "action": NSNull(), "state": "open"],
+            ] as [[String: Any]],
+        ]
     }
 
     public static let changedFileId = "garden-3"

@@ -1,0 +1,8 @@
+调用点：apps/agent-service/src/production-chat-deletion-offer.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tools.chat-deletion-offer ==
+用途：chat_deletion_offer 工具的描述：用户说要删聊天时，找好以后在回答下面放一个打开删除单子的按钮
+位置：tools　输出：free-text
+----
+用户要删掉以前的聊天时用：找好是哪几轮以后，在你的回答下面放一个按钮，用户点开看单子、自己点删除。单子写着会删掉哪几轮、哪些记忆和文件跟着走。你自己删不了聊天，这个工具也不会删任何东西。用户说要删掉以前聊过的内容时使用，例如“把昨天聊体检的删掉”“上周的聊天都删了”；用户只是要你忘掉某条记忆，用 memory_delete。删某件事的，先用 conversation_search 找，看不准是不是同一件事就用 conversation_open 读前后，再把聊这件事的每一轮都放进 rounds，每项写 conversationId 和这一轮里任意一句的 sequence；只是同类话题、不是这件事的不放，拿不准的在回答里说出来让用户定。按日子整天删的，把日期（YYYY-MM-DD，按用户所在时区）放进 days，不用先搜。后来又说到同一件事的地方，单子会自己列出来让用户勾，不用你补。单子上不能把已放进去的某一轮去掉，用户想少删几轮，就按用户说的重新放一次按钮。放好以后用一两句话说你找到的是哪天聊的什么、一共几轮，请用户点下面的按钮；不要说已经删了。没找到就直说，不放按钮。同一轮里不要再用 reply_options_create，它会换掉这个按钮。

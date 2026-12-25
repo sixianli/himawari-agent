@@ -28,6 +28,62 @@ function entry(
 
 export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
+    "chat_deletions",
+    "ChatDeletionStorePort",
+    "one row per deletion of chat rounds: in the trash until its purge time, then restored or purged",
+    "payload_reference",
+    "the sealed bundle is removed on restore or purge; ids and times stay so that a restored backup can be cleaned again",
+  ),
+  entry(
+    "chat_deletion_rounds",
+    "ChatDeletionStorePort",
+    "the runs one deletion covers",
+    "metadata_only",
+    "kept with its deletion so that a restored backup can be cleaned again",
+  ),
+  entry(
+    "chat_deletion_marks",
+    "ChatDeletionStorePort",
+    "the chat revision at the last deletion or put back, so that a phone knows when to read the whole chat again",
+    "metadata_only",
+    "one row per chat, removed with the chat",
+  ),
+  entry(
+    "chat_deletion_messages",
+    "ChatDeletionStorePort",
+    "the ids of the messages one deletion covers, so that nothing written later can cite them",
+    "metadata_only",
+    "kept with its deletion so that a restored backup can be cleaned again",
+  ),
+  entry(
+    "chat_deletion_files",
+    "ChatDeletionStorePort",
+    "files on the owner's computer that go to the trash folder there together with a deletion",
+    "metadata_only",
+    "removed once the files are put back or the deletion is purged; cascade with its deletion",
+  ),
+  entry(
+    "chat_deletion_memories",
+    "ChatDeletionStorePort",
+    "memories forgotten or put back to an earlier wording together with a deletion",
+    "metadata_only",
+    "cascade with its deletion or its memory",
+  ),
+  entry(
+    "chat_deletion_rebuilds",
+    "ChatDeletionStorePort",
+    "message ranges whose summary or search index is worked out again after a deletion or a restore",
+    "metadata_only",
+    "removed once the range is worked out again; cascade with its Thread",
+  ),
+  entry(
+    "chat_deletion_payloads",
+    "ChatDeletionStorePort",
+    "the encrypted texts only the trash still needs",
+    "payload_reference",
+    "removed when the deletion is restored or purged",
+  ),
+  entry(
     "sandbox_queue_authority_bindings",
     "SandboxExecutionPreparationPort",
     "append-only authority bindings for an immutable unadmitted request",

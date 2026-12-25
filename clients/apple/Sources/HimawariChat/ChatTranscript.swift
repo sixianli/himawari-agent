@@ -29,7 +29,7 @@ struct ChatTranscript: View, @MainActor Equatable {
         let window = state.window(minRowHeight: minRowHeight)
         let (page, models) = MainWork.shared.measure("chat-rows") {
             let page = store.rowPage(in: threadId, approvals: approvals, closedBrowsers: state.closedBrowsers, limit: window.rowLimit)
-            return (page, store.rowModels(of: page.rows, in: threadId, look: look))
+            return (page, store.rowModels(of: store.rows(on: page, marking: state.deleted, in: threadId), in: threadId, look: look))
         }
         MainThreadWatch.setContext("rows=\(page.rows.count)/\(store.messages(in: threadId).count)")
         #if DEBUG
@@ -66,12 +66,14 @@ struct ChatTranscript: View, @MainActor Equatable {
     }
 
     private var look: ChatRowLook {
-        let width = state.width
+        let width = state.picking == nil || state.width == 0 ? state.width : state.width - RoundMarkedRow<EmptyView>.column
         return ChatRowLook(
             herWidth: width > 0 ? width - 2 * DesignTokens.Chat.bubbleEdge : .infinity,
             ownerWidth: width > 0 ? width * DesignTokens.Chat.bubbleOwnerShare : DesignTokens.Size.bubbleMaxWidth,
             flashing: state.flashing,
-            selecting: state.selecting
+            selecting: state.selecting,
+            picking: state.picking,
+            puttingBack: state.puttingBack
         )
     }
 

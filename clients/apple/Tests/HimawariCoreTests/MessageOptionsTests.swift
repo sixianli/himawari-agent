@@ -37,6 +37,21 @@ import Testing
         #expect(options.items.map(\.launch) == ["connect_gmail", nil, nil])
     }
 
+    @Test func readsWhatAButtonOffersToDelete() throws {
+        let message = try decode("""
+        {\(base),"options":{"setId":"s1","items":[
+          {"optionId":"launch:delete_chats","label":"看看会删掉什么","reason":null,"action":null,"launch":"delete_chats","chatDeletion":{"threadId":"t","messageIds":["m7"],"days":null},"state":"open"},
+          {"optionId":"launch:delete_chats","label":"看看会删掉什么","reason":null,"action":null,"launch":"delete_chats","chatDeletion":{"threadId":null,"messageIds":[],"days":{"dates":["2026-12-21"],"timeZone":"Asia/Tokyo","until":"2026-12-22T01:00:00.000Z"}},"state":"open"},
+          {"optionId":"dismiss","label":"不用了","reason":null,"action":null,"launch":null,"chatDeletion":null,"state":"open"}]}}
+        """)
+        let offered = try #require(message.options).items.map(\.chatDeletion)
+        #expect(offered.map { $0?.messageIds } == [["m7"], [], nil])
+        let picks = offered.compactMap { $0 }.map { OfferedDeletionPick(offered: $0, under: message) }
+        #expect(picks.map(\.wholeDays) == [nil, ["2026-12-21"]])
+        #expect(picks.map(\.sequence) == [3, 3])
+        #expect(Set(picks.map(\.id)).count == 2)
+    }
+
     @Test func anActionOptionNeedsFaceIDOnlyWhenTheServerSaysSoAndOlderServersStaySafe() throws {
         let message = try decode("""
         {\(base),"options":{"setId":"s1","items":[

@@ -121,6 +121,12 @@
 ----
 这次没有记下，是程序这边出错。再试一次；还不行就在交回的话里写明，不要当成已经记下。
 
+== tools.result.chat-deletion-offer.rejected ==
+用途：chat_deletion_offer 没放上按钮时给模型的说明
+位置：tools　输出：free-text
+----
+按钮没有放上，什么都没删。rounds 和 days 至少填一个；conversationId 和 sequence 要照抄 conversation_search 或 conversation_open 的结果，不要自己编；days 里写的那天要真的有聊天。查清楚再调用一次；找不到就告诉用户没找到，也可以请用户到“你的数据”里的“删除聊天”按天选。
+
 == tools.result.owed.not-offered ==
 用途：因为多了新本事被叫醒时，没先给选项就要开口，拒绝时给模型的说明
 位置：tools　输出：free-text

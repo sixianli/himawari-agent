@@ -9,6 +9,7 @@ import {
   boundedString,
   ContractValidationError,
   codePointString,
+  describeSchema,
   enumeration,
   gmailMessageId,
   type InferSchema,
@@ -186,6 +187,17 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "data.export.cancel",
   "data.export.status.read",
   "data.export.status.snapshot",
+  "chat.deletion.days.read",
+  "chat.deletion.days.snapshot",
+  "chat.deletion.preview.read",
+  "chat.deletion.preview.snapshot",
+  "chat.deletion.mentions.read",
+  "chat.deletion.mentions.snapshot",
+  "chat.deletion.trash.read",
+  "chat.deletion.trash.snapshot",
+  "chat.deletion.delete",
+  "chat.deletion.restore",
+  "chat.deletion.purge",
   "files.list.read",
   "files.list.snapshot",
   "files.versions.read",
@@ -1548,6 +1560,136 @@ const fileListCursorSchema: Schema<string> = {
     return input;
   },
 };
+export const CHAT_DELETION_ID_PATTERN = /^chat-deletion:[A-Za-z0-9_-]{22}$/u;
+export const CHAT_DELETION_KEPT_KINDS = ["reminder", "rule", "timer"] as const;
+const chatDeletionIdSchema = patternString(CHAT_DELETION_ID_PATTERN, "expected a chat deletion id");
+const chatDeletionMessagesSchema: Schema<readonly string[]> = {
+  describe: () => describeSchema(array(machineString)),
+  parse(input, path = "$") {
+    const messageIds = array(machineString).parse(input, path);
+    if (messageIds.length === 0 || new Set(messageIds).size !== messageIds.length)
+      throw new ContractValidationError(path, "expected at least one message, each named once");
+    return messageIds;
+  },
+};
+const localDay = patternString(/^\d{4}-\d{2}-\d{2}$/u, "expected a calendar day");
+const chatDeletionDaysSchema = object({
+  dates: array(localDay),
+  timeZone: boundedString(64),
+  until: timestamp,
+});
+const chatDeletionRoundsShape = object({
+  threadId: nullable(machineString),
+  messageIds: array(machineString),
+  days: nullable(chatDeletionDaysSchema),
+});
+export type ChatDeletionRounds = ReturnType<typeof chatDeletionRoundsShape.parse>;
+export const chatDeletionRoundsSchema: Schema<ChatDeletionRounds> = {
+  describe: () => describeSchema(chatDeletionRoundsShape),
+  parse(input, path = "$") {
+    const rounds = chatDeletionRoundsShape.parse(input, path);
+    const { messageIds, days } = rounds;
+    if (new Set(messageIds).size !== messageIds.length)
+      throw new ContractValidationError(path, "expected each message named once");
+    if (days === null ? messageIds.length === 0 : days.dates.length === 0)
+      throw new ContractValidationError(path, "expected messages, or days");
+    return rounds;
+  },
+};
+const chatDeletionDaysQuerySchema = object({
+  ...envelope("query", "chat.deletion.days.read"),
+  payload: object({}),
+});
+const chatDeletionDaysSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.days.snapshot"),
+  payload: object({
+    days: array(object({ date: localDay, rounds: integer(1) })),
+    timeZone: boundedString(64),
+    generatedAt: timestamp,
+  }),
+});
+const chatDeletionPreviewQuerySchema = object({
+  ...envelope("query", "chat.deletion.preview.read"),
+  payload: object({ rounds: chatDeletionRoundsSchema }),
+});
+const chatDeletionPreviewSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.preview.snapshot"),
+  payload: object({
+    rounds: integer(1),
+    running: booleanValue,
+    memories: array(object({ memoryId: machineString, text: boundedString(65_536) })),
+    files: array(
+      object({
+        name: boundedString(1024),
+        kind: enumeration(FILE_LIST_KINDS),
+        sizeBytes: integer(0),
+      }),
+    ),
+    kept: array(
+      object({ kind: enumeration(CHAT_DELETION_KEPT_KINDS), text: boundedString(65_536) }),
+    ),
+    trashDays: integer(1),
+    generatedAt: timestamp,
+  }),
+});
+const chatDeletionMentionsQuerySchema = object({
+  ...envelope("query", "chat.deletion.mentions.read"),
+  payload: object({ rounds: chatDeletionRoundsSchema }),
+});
+const chatDeletionMentionsSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.mentions.snapshot"),
+  payload: object({
+    mentions: array(
+      object({
+        threadId: machineString,
+        messageIds: chatDeletionMessagesSchema,
+        saidAt: timestamp,
+        quote: boundedString(1024),
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const chatDeletionTrashQuerySchema = object({
+  ...envelope("query", "chat.deletion.trash.read"),
+  payload: object({}),
+});
+const chatDeletionTrashSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.trash.snapshot"),
+  payload: object({
+    deletions: array(
+      object({
+        deletionId: chatDeletionIdSchema,
+        threadId: machineString,
+        rounds: integer(1),
+        memories: integer(0),
+        files: integer(0),
+        saidFrom: timestamp,
+        saidUntil: timestamp,
+        deletedAt: timestamp,
+        purgeAt: timestamp,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const chatDeletionDeleteCommandSchema = object({
+  ...commandEnvelope("chat.deletion.delete"),
+  payload: object({
+    deletionId: chatDeletionIdSchema,
+    rounds: chatDeletionRoundsSchema,
+    forgetMemories: booleanValue,
+    deleteFiles: booleanValue,
+  }),
+});
+const chatDeletionRestoreCommandSchema = object({
+  ...commandEnvelope("chat.deletion.restore"),
+  payload: object({ deletionId: chatDeletionIdSchema }),
+});
+const chatDeletionPurgeCommandSchema = object({
+  ...commandEnvelope("chat.deletion.purge"),
+  payload: object({ deletionId: chatDeletionIdSchema }),
+});
 const filesListQuerySchema = object({
   ...envelope("query", "files.list.read"),
   payload: object({
@@ -1850,7 +1992,10 @@ const loginDevicesSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
-export const GATEWAY_ERROR_REASON_CODES = Object.freeze(["LOGIN_DEVICES_STILL_CHANGING"] as const);
+export const GATEWAY_ERROR_REASON_CODES = Object.freeze([
+  "LOGIN_DEVICES_STILL_CHANGING",
+  "CHAT_DELETION_ROUND_RUNNING",
+] as const);
 export type GatewayErrorReasonCode = (typeof GATEWAY_ERROR_REASON_CODES)[number];
 export const isGatewayErrorReasonCode = (value: string): value is GatewayErrorReasonCode =>
   (GATEWAY_ERROR_REASON_CODES as readonly string[]).includes(value);
@@ -3883,6 +4028,17 @@ const schemasByType = {
   "data.export.cancel": dataExportCancelCommandSchema,
   "data.export.status.read": dataExportStatusQuerySchema,
   "data.export.status.snapshot": dataExportStatusSnapshotSchema,
+  "chat.deletion.days.read": chatDeletionDaysQuerySchema,
+  "chat.deletion.days.snapshot": chatDeletionDaysSnapshotSchema,
+  "chat.deletion.preview.read": chatDeletionPreviewQuerySchema,
+  "chat.deletion.preview.snapshot": chatDeletionPreviewSnapshotSchema,
+  "chat.deletion.mentions.read": chatDeletionMentionsQuerySchema,
+  "chat.deletion.mentions.snapshot": chatDeletionMentionsSnapshotSchema,
+  "chat.deletion.trash.read": chatDeletionTrashQuerySchema,
+  "chat.deletion.trash.snapshot": chatDeletionTrashSnapshotSchema,
+  "chat.deletion.delete": chatDeletionDeleteCommandSchema,
+  "chat.deletion.restore": chatDeletionRestoreCommandSchema,
+  "chat.deletion.purge": chatDeletionPurgeCommandSchema,
   "files.list.read": filesListQuerySchema,
   "files.list.snapshot": filesListSnapshotSchema,
   "files.versions.read": filesVersionsQuerySchema,

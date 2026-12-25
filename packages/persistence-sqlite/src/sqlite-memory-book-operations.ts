@@ -10,6 +10,7 @@ import type {
 } from "@himawari-agent/application";
 import type { AgentId, MemoryGenerationId, MemoryId, OwnerId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import { NOT_IN_CHAT_TRASH } from "./chat-deletion/memory-evidence.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 interface Scope {
@@ -236,7 +237,9 @@ export class SqliteMemoryBookOperations {
     return this.database
       .prepare(
         `SELECT id FROM memory_records WHERE owner_id = ? AND agent_id = ? AND status = 'trashed'
-          AND updated_at <= ? ORDER BY updated_at, id LIMIT ?`,
+          AND updated_at <= ?
+          AND ${NOT_IN_CHAT_TRASH}
+        ORDER BY updated_at, id LIMIT ?`,
       )
       .pluck()
       .all(input.ownerId, input.agentId, input.trashedBefore, input.limit) as MemoryId[];

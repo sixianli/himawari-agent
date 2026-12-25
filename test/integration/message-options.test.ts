@@ -31,6 +31,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
 import { ProductionAbilities } from "../../apps/agent-service/src/production-abilities.ts";
+import { ProductionChatDays } from "../../apps/agent-service/src/production-chat-days.ts";
+import { ProductionChatDeletionOffer } from "../../apps/agent-service/src/production-chat-deletion-offer.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import {
   OfferOptionsInputError,
@@ -119,6 +121,12 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
   const lease = () => ({ leaseId: LEASE_ID, fencingToken: 1 });
   const registry = productionToolActionRegistry(extraRows);
   let mainId: string | undefined;
+  const chats = new ProductionChatDays({
+    configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
+    store: repository.chatDeletions(),
+    timeZone: fixedTimeZone(timeZone),
+    clock: { now },
+  });
   const owed = new ProductionOwed({
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
@@ -145,6 +153,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     runs: { get: () => undefined },
   });
   const options = new ProductionMessageOptions({
+    chats,
     timeZone: fixedTimeZone(timeZone),
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
@@ -292,6 +301,28 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
       dataClassification: "private",
       context: { threadId: main } as never,
     });
+  const offerDeletion = (
+    runId: ReturnType<typeof createRunId>,
+    args: Record<string, unknown>,
+    threadId: string | undefined = main,
+  ) =>
+    new ProductionChatDeletionOffer({
+      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
+      threads,
+      store: repository.chatDeletions(),
+      days: chats,
+      buttons: options,
+      timeZone: fixedTimeZone(timeZone),
+      clock: { now },
+    }).run({
+      runId,
+      toolCallId: "call-deletion",
+      capabilityRef: "owner.chat.deletion.offer",
+      capabilityHandleRef: null,
+      arguments: args as never,
+      dataClassification: "private",
+      ...(threadId ? { context: { threadId } as never } : {}),
+    });
   const detail = async () => {
     const result = await adapter.query({
       authentication: phone,
@@ -395,6 +426,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     ownerSays,
     answer,
     offer,
+    offerDeletion,
     offerLaunch: (runId: ReturnType<typeof createRunId>, call = "call-launch") =>
       options.offerLaunch(
         {
@@ -411,6 +443,15 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     detail,
     choose,
     agentMessage,
+    forgetRound: (runId: string) => {
+      const handle = openQualifiedDatabase(file);
+      try {
+        handle.pragma("foreign_keys = OFF");
+        handle.prepare("DELETE FROM thread_messages WHERE run_id = ?").run(runId);
+      } finally {
+        handle.close();
+      }
+    },
     modelOf: async (runId: string) =>
       (await repository.runExecutionSource(OWNER_ID, AGENT_ID).read(createRunId(runId)))
         ?.modelSelection,
@@ -444,6 +485,7 @@ describe("options under her messages", () => {
         action: null,
         ownerPresence: false,
         launch: null,
+        chatDeletion: null,
         state: "open",
       },
       {
@@ -453,6 +495,7 @@ describe("options under her messages", () => {
         action: null,
         ownerPresence: false,
         launch: null,
+        chatDeletion: null,
         state: "open",
       },
       {
@@ -462,6 +505,7 @@ describe("options under her messages", () => {
         action: null,
         ownerPresence: false,
         launch: null,
+        chatDeletion: null,
         state: "open",
       },
     ]);
@@ -505,6 +549,97 @@ describe("options under her messages", () => {
     expect(await f.modelOf(tapped?.id as string)).toBeUndefined();
   });
 
+  it("[OPTIONS-LAUNCH-2] shows a button that opens the deletion sheet for the rounds it found, and deletes nothing itself", async () => {
+    const f: Fixture = await fixture();
+    const checkup = await f.ownerSays("体检报告说尿酸偏高");
+    await f.answer(checkup, "少喝啤酒。");
+    const weather = await f.ownerSays("明天几度");
+    await f.answer(weather, "十二度。");
+    const run = await f.ownerSays("把聊体检的删掉");
+    const before = await f.detail();
+    const place = (runId: string, role: string) => {
+      const found = before.find((item) => item["runId"] === runId && item["role"] === role);
+      return { conversationId: f.main, sequence: found?.["sequence"] };
+    };
+    expect(await f.offerDeletion(run, { rounds: [place(checkup, "agent")] })).toEqual({
+      shown: true,
+      rounds: 1,
+    });
+    await f.answer(run, "找到今天聊体检的那一轮，点下面的按钮看看。");
+    const message = await f.agentMessage(run);
+    expect(message.options?.items).toMatchObject([
+      {
+        optionId: "launch:delete_chats",
+        label: "看看会删掉什么",
+        action: null,
+        launch: "delete_chats",
+        chatDeletion: { threadId: f.main, days: null },
+        state: "open",
+      },
+      { optionId: "dismiss", chatDeletion: null },
+    ]);
+    const picked = message.options?.items[0]?.["chatDeletion"] as { messageIds: string[] };
+    const named = (await f.detail()).filter(({ messageId }) =>
+      picked.messageIds.includes(messageId as string),
+    );
+    expect(named.map(({ runId }) => runId)).toEqual([checkup]);
+    expect((await f.detail()).length).toBe(before.length + 1);
+    f.forgetRound(checkup);
+    expect((await f.agentMessage(run)).options?.items[0]).toMatchObject({
+      launch: "delete_chats",
+      chatDeletion: null,
+      state: "stale",
+    });
+  });
+
+  it("[OPTIONS-LAUNCH-3] takes whole days as the owner lives them, together with single rounds", async () => {
+    const f: Fixture = await fixture([], "Asia/Tokyo");
+    const first = await f.ownerSays("早上好");
+    await f.answer(first, "早。");
+    const run = await f.ownerSays("今天的都删了吧");
+    expect(await f.offerDeletion(run, { days: ["2026-11-25", "2026-11-25"] })).toEqual({
+      shown: true,
+      rounds: 2,
+    });
+    await f.answer(run, "今天两轮，点下面的按钮看看。");
+    expect((await f.agentMessage(run)).options?.items[0]).toMatchObject({
+      chatDeletion: {
+        threadId: null,
+        messageIds: [],
+        days: { dates: ["2026-11-25"], timeZone: "Asia/Tokyo", until: START },
+      },
+      state: "open",
+    });
+  });
+
+  it("[OPTIONS-LAUNCH-4][reverse] puts up no button for places that hold no chat or for a malformed ask", async () => {
+    const f: Fixture = await fixture();
+    const run = await f.ownerSays("把聊体检的删掉");
+    const refused = (args: Record<string, unknown>, code: string) =>
+      expect(f.offerDeletion(run, args)).rejects.toMatchObject({ code });
+    await refused({}, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused({ rounds: [], days: [] }, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused({ days: ["昨天"] }, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused({ rounds: "all" }, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused({ rounds: [null] }, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused(
+      { rounds: [{ conversationId: f.main, sequence: 0 }] },
+      "CHAT_DELETION_OFFER_INPUT_INVALID",
+    );
+    await refused({ days: ["2026-11-25"], all: true }, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused({ days: ["2026-11-24"] }, "CHAT_DELETION_OFFER_NOT_FOUND");
+    await refused(
+      { rounds: [{ conversationId: f.main, sequence: 99 }] },
+      "CHAT_DELETION_OFFER_NOT_FOUND",
+    );
+    await refused(
+      { rounds: [{ conversationId: "thread:elsewhere", sequence: 1 }] },
+      "CHAT_DELETION_OFFER_NOT_FOUND",
+    );
+    await f.answer(run, "没找到聊体检的。");
+    expect((await f.agentMessage(run)).options ?? null).toBeNull();
+  });
+
   it("[OPTIONS-LAUNCH-1] shows a connect-Gmail button that is not a tool action and not an owner sentence", async () => {
     const f: Fixture = await fixture();
     const run = await f.ownerSays("给田中发封邮件");
@@ -519,6 +654,7 @@ describe("options under her messages", () => {
         action: null,
         ownerPresence: false,
         launch: "connect_gmail",
+        chatDeletion: null,
         state: "open",
       },
       {
@@ -528,6 +664,7 @@ describe("options under her messages", () => {
         action: null,
         ownerPresence: false,
         launch: null,
+        chatDeletion: null,
         state: "open",
       },
     ]);

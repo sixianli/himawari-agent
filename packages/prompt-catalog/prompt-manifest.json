@@ -289,6 +289,11 @@
     "changedIn": "ADR 0369、0377、0390、0397、0400、0410",
     "reason": "七处改动合在一起：小事不再每件开子线程，按每件活的大小判断；前后相连的长活不管多久都自己做到底；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果；做事一节末尾加四句：走不通先换路，几种办法里有不用用户动手的就先做，交之前自己打开看过、跑过，小事拿不准选最合理的做完再说选了什么；做一样东西时第一次回复只说一句、建好文件夹，内容之后再想"
   },
+  "chat.mentions": {
+    "sha256": "e88a4b5d6d90f0987ba88f5ccde9ef990e6bf5dd4114ccc5d90a100a64faa10b",
+    "changedIn": "ADR 0375",
+    "reason": "新增：删几轮聊天前，从后来的对话里找出又说到同一件事的那几轮"
+  },
   "chat.named-skill.attached": {
     "sha256": "eaa4353c4cd463bd8025ee5bfaf413b03bd1e297870c5c01d2f01a56355b5edb",
     "changedIn": "ADR 0368",
@@ -1358,6 +1363,11 @@
     "sha256": "a38e8105ecc7892548d15c46b91e8b7e64deabaa1a0a45721290eeab51666368",
     "changedIn": "ADR 0311",
     "reason": "发信缺发信权限时程序挂上授权按钮，按钮上的字"
+  },
+  "options.launch.delete-chats-label": {
+    "sha256": "034c2f7e68b9668b790663e9f796d0651947d9ffb2795f7677db6f68d2d1657d",
+    "changedIn": "ADR 0375",
+    "reason": "新增：删聊天按钮上的字，写清点了是先看单子、不是直接删"
   },
   "owed.board.header": {
     "sha256": "af8b95a3cb1c647f4f042550ac84f66119953a2a5ca3e0224017d6d818ddc205",
@@ -2899,6 +2909,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.chat-deletion-offer": {
+    "sha256": "2b063da149bec39e0463bf19bc6bfc11283d3a5a59e2c73f1eb4b768daea0d84",
+    "changedIn": "ADR 0375",
+    "reason": "新增：用户说要删聊天时，先找出是哪几轮，再放一个打开删除单子的按钮；删除只由用户自己点"
+  },
   "tools.conversation-open": {
     "sha256": "a5c0c723f059b74c82c0ae45594857950aba6e9ca0f98e852053ba32b8e23c52",
     "changedIn": "ADR 0286",
@@ -3253,6 +3268,11 @@
     "sha256": "56ca3ba7a833898a54240b9ad421ba8375307b29e3b91ca0ffd8c7b441f98e47",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.result.chat-deletion-offer.rejected": {
+    "sha256": "93436f7a87020a6226d21ec8c71e565956b68316f9a66a81d1e8ab9f9045fdd2",
+    "changedIn": "ADR 0375",
+    "reason": "新增：删除按钮没放上时告诉模型怎么改，免得它说已经删了"
   },
   "tools.result.device-action.awaiting-device": {
     "sha256": "a387533eb0d1442406e9a08ceddee8a7d6a36e7473d3bb0493aa4b814b1fab03",

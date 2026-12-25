@@ -5,6 +5,13 @@ struct ThreadCacheSnapshot: Codable, Sendable {
     var threads: [ThreadSummary] = []
     var texts: [String: String] = [:]
     var details: [String: ThreadDetail] = [:]
+
+    static func current(threads: [ThreadSummary], texts: [String: String], details: [String: ThreadDetail]) -> ThreadCacheSnapshot {
+        let shown = Set(threads.compactMap(\.titleRef) + details.values.flatMap { detail in
+            [detail.thread.titleRef].compactMap { $0 } + detail.messages.map(\.contentRef)
+        })
+        return ThreadCacheSnapshot(threads: threads, texts: texts.filter { shown.contains($0.key) }, details: details)
+    }
 }
 
 struct ThreadCache: Sendable {

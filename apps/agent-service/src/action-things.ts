@@ -1,4 +1,5 @@
-import type { ActionLedgerEntry, OwedStatus } from "@himawari-agent/application";
+import type { ActionLedgerEntry } from "@himawari-agent/application";
+import { OWED_STATUS } from "./owed-status.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
@@ -147,15 +148,6 @@ const FACT = {
   progress: { zh: "做到哪了", en: "Got as far as", ja: "進み具合" },
   why: { zh: "为什么", en: "Why", ja: "理由" },
 } as const satisfies Record<string, Wording>;
-
-const OWED_STATUS: Readonly<Record<OwedStatus, Wording>> = {
-  owed: { zh: "欠着", en: "Still owed", ja: "まだできていません" },
-  asked: { zh: "能办了", en: "Ready", ja: "できるようになりました" },
-  doing: { zh: "在办", en: "In progress", ja: "対応中" },
-  done: { zh: "办成了", en: "Done", ja: "できました" },
-  dropped: { zh: "不要了", en: "Dropped", ja: "不要" },
-  outdated: { zh: "过时了", en: "Out of date", ja: "時期を過ぎました" },
-};
 
 function field(output: unknown, name: string): unknown {
   return output !== null && typeof output === "object" && !Array.isArray(output)

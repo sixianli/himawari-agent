@@ -29,6 +29,7 @@ import {
   skillCardText,
 } from "./production-skill-writer.js";
 import { skillTrialRow } from "./production-tool-actions.js";
+import { type WaitingCardScope, withdrawApprovals } from "./production-waiting-cards.js";
 
 export const SKILL_TRIAL_EVENT_KIND = "skill_trial";
 export const SKILL_TRIAL_TARGET = "skill-trial";
@@ -141,12 +142,27 @@ export function skillTrialAsker(options: {
   };
 }
 
+const askedTrial = ({ intentSnapshot }: Pick<ApprovalRequest, "intentSnapshot">) =>
+  (intentSnapshot as Partial<GovernedActionIntent>).targets?.find(
+    ({ type }) => type === SKILL_TRIAL_TARGET,
+  )?.ref;
+
+export async function withdrawSkillTrialCards(
+  scope: WaitingCardScope,
+  trialIds: readonly string[],
+): Promise<void> {
+  await withdrawApprovals(scope, (approval) => {
+    const trial = askedTrial(approval);
+    return trial !== undefined && trialIds.includes(trial);
+  });
+}
+
 export async function skillTrialAnswered(
   approval: Pick<ApprovalRequest, "status" | "intentSnapshot">,
   trials: Pick<ProductionSkillTrials, "approved">,
 ): Promise<boolean> {
-  const { capabilityRef, targets } = approval.intentSnapshot as Partial<GovernedActionIntent>;
+  const { capabilityRef } = approval.intentSnapshot as Partial<GovernedActionIntent>;
   if (approval.status !== "approved" || capabilityRef !== SKILL_WRITE_CAPABILITY_REF) return false;
-  const trial = targets?.find(({ type }) => type === SKILL_TRIAL_TARGET);
-  return trial ? trials.approved(trial.ref) : false;
+  const trial = askedTrial(approval);
+  return trial === undefined ? false : trials.approved(trial);
 }

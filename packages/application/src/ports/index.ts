@@ -13,6 +13,7 @@ export * from "./capability-invocation-results.js";
 export * from "./capability-invocations.js";
 export * from "./chat-app-adapter.js";
 export * from "./chat-apps.js";
+export * from "./chat-deletion.js";
 export * from "./common.js";
 export * from "./configuration.js";
 export * from "./context-projection.js";

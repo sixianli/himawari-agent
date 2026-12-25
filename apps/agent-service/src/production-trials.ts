@@ -64,6 +64,15 @@ const digest = (value: unknown) =>
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
+export function trialThreadsOf(kind: string, key: string) {
+  const id = digest([kind, key]);
+  return {
+    id,
+    threadId: `${TRIAL_THREAD_PREFIX}${id}`,
+    benchId: `${BENCH_THREAD_PREFIX}${id}`,
+  } as const;
+}
+
 const inWorkspace = (path: string) =>
   path.length <= PATH_CHARACTERS &&
   !path.includes("\0") &&
@@ -241,12 +250,10 @@ export class ProductionTrials {
         THREAD_ARTIFACT_COPY_LIMIT_BYTES
     )
       throw new TrialError("TRIAL_INPUT_INVALID");
-    const id = digest([input.kind, input.key]);
-    const threadId = `${TRIAL_THREAD_PREFIX}${id}`;
+    const { id, threadId, benchId } = trialThreadsOf(input.kind, input.key);
     const now = this.#options.clock.now();
     const known = await this.#options.store.read({ ...this.#scope, threadId });
     if (known) return threadId;
-    const benchId = `${BENCH_THREAD_PREFIX}${id}`;
     const briefRef = `trial-brief:${id}`;
     await this.#put(briefRef, brief);
     for (const created of [benchId, threadId])

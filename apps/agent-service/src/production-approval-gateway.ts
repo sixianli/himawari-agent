@@ -32,6 +32,10 @@ import {
 } from "./production-app-report-control.js";
 import { createProductionCapabilityLifecycle } from "./production-capability-lifecycle.js";
 import {
+  PRODUCTION_CHAT_DELETION_OPERATIONS,
+  type ProductionChatDeletionControl,
+} from "./production-chat-deletion-control.js";
+import {
   PRODUCTION_DATA_EXPORT_OPERATIONS,
   type ProductionDataExportControl,
 } from "./production-data-export.js";
@@ -161,6 +165,7 @@ export function createProductionApprovalGateway(options: {
   readonly searchControl?: Pick<ProductionSearchControl, "query">;
   readonly memorySearchControl?: Pick<ProductionMemorySearch, "query">;
   readonly dataExportControl?: ProductionDataExportControl;
+  readonly chatDeletionControl?: ProductionChatDeletionControl;
   readonly filesControl?: ProductionFilesControl;
   readonly loginDevicesControl?: ProductionLoginDevicesControl;
   readonly mcpConnectionsControl?: ProductionMcpConnectionsControl;
@@ -242,30 +247,34 @@ export function createProductionApprovalGateway(options: {
                                         : query.type.startsWith("data.export.") &&
                                             options.dataExportControl
                                           ? options.dataExportControl.query(query)
-                                          : query.type.startsWith("files.") && options.filesControl
-                                            ? options.filesControl.query(query, context)
-                                            : query.type.startsWith("device.") &&
-                                                options.deviceControl
-                                              ? options.deviceControl.query(query)
-                                              : query.type.startsWith("perception.") &&
-                                                  options.perceptionControl
-                                                ? options.perceptionControl.query(query)
-                                                : query.type.startsWith("timers.") &&
-                                                    options.timerControl
-                                                  ? options.timerControl.query(query)
-                                                  : query.type.startsWith("mailbox.") &&
-                                                      options.mailboxControl
-                                                    ? options.mailboxControl.query(query)
-                                                    : query.type.startsWith("actions.") &&
-                                                        options.actionControl
-                                                      ? options.actionControl.query(
-                                                          query,
-                                                          context?.authentication,
-                                                        )
-                                                      : query.type.startsWith("skills.") &&
-                                                          options.skillControl
-                                                        ? options.skillControl.query(query)
-                                                        : searchAuthorization.query(query),
+                                          : query.type.startsWith("chat.deletion.") &&
+                                              options.chatDeletionControl
+                                            ? options.chatDeletionControl.query(query)
+                                            : query.type.startsWith("files.") &&
+                                                options.filesControl
+                                              ? options.filesControl.query(query, context)
+                                              : query.type.startsWith("device.") &&
+                                                  options.deviceControl
+                                                ? options.deviceControl.query(query)
+                                                : query.type.startsWith("perception.") &&
+                                                    options.perceptionControl
+                                                  ? options.perceptionControl.query(query)
+                                                  : query.type.startsWith("timers.") &&
+                                                      options.timerControl
+                                                    ? options.timerControl.query(query)
+                                                    : query.type.startsWith("mailbox.") &&
+                                                        options.mailboxControl
+                                                      ? options.mailboxControl.query(query)
+                                                      : query.type.startsWith("actions.") &&
+                                                          options.actionControl
+                                                        ? options.actionControl.query(
+                                                            query,
+                                                            context?.authentication,
+                                                          )
+                                                        : query.type.startsWith("skills.") &&
+                                                            options.skillControl
+                                                          ? options.skillControl.query(query)
+                                                          : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -384,6 +393,8 @@ export function createProductionApprovalGateway(options: {
           return options.ownerPreferencesControl.execute(command);
         if (command.type.startsWith("data.export.") && options.dataExportControl)
           return options.dataExportControl.execute(command);
+        if (command.type.startsWith("chat.deletion.") && options.chatDeletionControl)
+          return options.chatDeletionControl.execute(command);
         if (
           command.type.startsWith("sensitive.interceptions.") &&
           options.sensitiveInterceptionsControl
@@ -445,6 +456,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.searchControl ? PRODUCTION_SEARCH_OPERATIONS : []),
       ...(options.memorySearchControl ? PRODUCTION_MEMORY_SEARCH_OPERATIONS : []),
       ...(options.dataExportControl ? PRODUCTION_DATA_EXPORT_OPERATIONS : []),
+      ...(options.chatDeletionControl ? PRODUCTION_CHAT_DELETION_OPERATIONS : []),
       ...(options.filesControl ? PRODUCTION_FILES_OPERATIONS : []),
       ...(options.loginDevicesControl ? PRODUCTION_LOGIN_DEVICE_OPERATIONS : []),
       ...(options.mcpConnectionsControl ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),

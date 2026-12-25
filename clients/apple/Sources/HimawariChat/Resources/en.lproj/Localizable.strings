@@ -101,6 +101,13 @@
 "chat.menu.select" = "Select Text";
 "chat.menu.why" = "Why Himawari Said This";
 "chat.menu.steps" = "View Steps";
+"chat.menu.delete" = "Delete";
+"chat.pick.count" = "%d Selected";
+"chat.pick.cancel" = "Cancel";
+"chat.pick.delete" = "Delete %d";
+"chat.deleted.line" = "Deleted: %d";
+"chat.deleted.putBack" = "Put Back";
+"chat.deleted.putBackFailed" = "It wasn't put back. Try again.";
 "chat.jumpLatest" = "Jump to Latest";
 "chat.why.conversations" = "Earlier Conversations It Used";
 "chat.why.conversations.open" = "Shows that message in the conversation";

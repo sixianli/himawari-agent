@@ -34,6 +34,12 @@ import {
   storedValuesAtMost,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import { NOT_IN_CHAT_TRASH } from "./chat-deletion/memory-evidence.ts";
+import {
+  countedMessages,
+  nextRebuildRange,
+  settleRebuild,
+} from "./chat-deletion/rebuild-ranges.ts";
 import { isKnownMemorySourceType, PERCEPTION_MEMORY_SOURCE_ID } from "./memory-source-types.ts";
 import { insertLedgerRow, validateLedgerWrite } from "./sqlite-decision-ledger-operations.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -849,6 +855,12 @@ export class SqliteMemoryOperations {
             WHERE id = ? AND owner_id = ? AND agent_id = ? AND status = 'active'`,
         )
         .pluck();
+      const deletedMessage = this.database
+        .prepare(
+          `SELECT 1 FROM chat_deletion_messages m JOIN chat_deletions d ON d.id = m.deletion_id
+            WHERE m.cited_as = ? AND d.owner_id = ? AND d.agent_id = ? AND d.state <> 'restored'`,
+        )
+        .pluck();
       const sourceTypes = input.memory.sourceTypes ?? {};
       for (const sourceRef of Object.keys(sourceTypes))
         if (!input.memory.sourceRefs.includes(sourceRef))
@@ -865,6 +877,11 @@ export class SqliteMemoryOperations {
           !perceptionRecord.get(sourceRef, input.memory.ownerId, input.memory.agentId)
         )
           this.fail("PORT_INVALID_OPERATION", "Perception memory source does not exist");
+        if (
+          deletedMessage.get(sourceRef, input.memory.ownerId, input.memory.agentId) &&
+          !recordedSource.get(input.memory.id, sourceType, sourceRef)
+        )
+          this.fail("PORT_CONFLICT", "Memory source is a message the owner deleted");
         insertSource.run(input.memory.id, sourceType, sourceRef);
       }
       return this.read(input.memory.id) as ProductMemoryRecord;
@@ -1050,6 +1067,7 @@ export class SqliteMemoryOperations {
       .prepare(
         `${memorySelect} WHERE owner_id = ? AND agent_id = ?
           AND (status = 'archived' OR (status = 'trashed' AND updated_at > ?))
+          AND ${NOT_IN_CHAT_TRASH}
         ORDER BY updated_at DESC, id LIMIT ?`,
       )
       .all(input.ownerId, input.agentId, input.trashedAfter, input.limit) as MemoryRow[];
@@ -1383,6 +1401,8 @@ export class SqliteMemoryOperations {
     ) {
       this.fail("PORT_INVALID_OPERATION", `Memory episode ${document.id} is invalid`);
     }
+    if (this.dropOutdatedSummary(document))
+      this.fail("PORT_CONFLICT", "Memory episode messages changed while it was being written");
     this.database
       .transaction(() => {
         const payload = this.database
@@ -1433,8 +1453,27 @@ export class SqliteMemoryOperations {
           this.database
             .prepare("INSERT INTO memory_episode_terms (rowid, terms) VALUES (?, ?)")
             .run(inserted.lastInsertRowid, document.terms.join(" "));
+        if (document.source === "day_summary")
+          settleRebuild(this.database, document, "summary", {
+            first: document.firstSequence,
+            last: document.lastSequence,
+          });
       })
       .immediate();
+  }
+
+  private dropOutdatedSummary(document: MemoryEpisodeDocument): boolean {
+    if (document.source !== "day_summary") return false;
+    const range = { first: document.firstSequence, last: document.lastSequence };
+    if (countedMessages(this.database, document.threadId, range) === document.messageCount)
+      return false;
+    this.database
+      .prepare(
+        `DELETE FROM payloads WHERE ref = ? AND owner_id = ? AND agent_id = ?
+          AND NOT EXISTS (SELECT 1 FROM memory_episodes WHERE content_ref = payloads.ref)`,
+      )
+      .run(document.contentRef, document.ownerId, document.agentId);
+    return true;
   }
 
   private episodeFromRow(row: EpisodeRow): MemoryEpisode {
@@ -1680,10 +1719,15 @@ export class SqliteMemoryOperations {
     return this.database
       .prepare(
         `SELECT t.id AS threadId,
-          COALESCE((SELECT max(e.last_sequence) FROM memory_episodes e
-            WHERE e.thread_id = t.id AND e.source = 'day_summary'), 0) AS summarizedThrough,
+          CASE WHEN rebuild.first_sequence IS NULL THEN COALESCE(s.through, 0)
+            ELSE min(COALESCE(s.through, 0), rebuild.first_sequence - 1)
+          END AS summarizedThrough,
+          rebuild.last_sequence AS rebuildThrough,
           m.last_sequence AS lastSequence, m.last_committed_at AS lastCommittedAt
         FROM threads t
+        LEFT JOIN (SELECT thread_id, max(last_sequence) AS through FROM memory_episodes
+          WHERE source = 'day_summary' GROUP BY thread_id) s ON s.thread_id = t.id
+        LEFT JOIN (${nextRebuildRange("summary")}) rebuild ON rebuild.thread_id = t.id
         JOIN (SELECT thread_id, max(sequence) AS last_sequence,
             max(committed_at) AS last_committed_at
           FROM thread_messages WHERE owner_id = @ownerId AND agent_id = @agentId
@@ -1691,8 +1735,9 @@ export class SqliteMemoryOperations {
           GROUP BY thread_id) m ON m.thread_id = t.id
         WHERE t.owner_id = @ownerId AND t.agent_id = @agentId AND t.status = 'open'
           AND t.origin = 'owner'
-          AND m.last_sequence > summarizedThrough
-          AND (@activeSince IS NULL OR m.last_committed_at >= @activeSince)
+          AND (rebuild.thread_id IS NOT NULL
+            OR (m.last_sequence > COALESCE(s.through, 0)
+              AND (@activeSince IS NULL OR m.last_committed_at >= @activeSince)))
         ORDER BY m.last_committed_at, t.id LIMIT @limit`,
       )
       .all({

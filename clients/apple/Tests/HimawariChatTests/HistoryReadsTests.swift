@@ -12,6 +12,8 @@ struct HistoryReadsTests {
         private let lock = NSLock()
         private var count: Int
         private var revision = 1
+        private var removal = 0
+        private var gone: Set<Int> = []
         private var asked: [String] = []
         private var heldHistory: [CheckedContinuation<Void, Never>] = []
         private var holdsHistory = false
@@ -23,6 +25,14 @@ struct HistoryReadsTests {
         var requests: [String] { lock.withLock { asked } }
         var posts: Int { requests.filter { $0 == "POST messages" }.count }
         var starts: [Int] { requests.compactMap { $0.hasPrefix("history ") ? Int($0.dropFirst(8)) : nil } }
+
+        func delete(_ sequences: Set<Int>) { lock.withLock { change(gone.union(sequences)) } }
+        func putBack() { lock.withLock { change([]) } }
+        private func change(_ left: Set<Int>) {
+            gone = left
+            revision += 1
+            removal = revision
+        }
 
         func forget() { lock.withLock { asked = [] } }
         func holdHistory() { lock.withLock { holdsHistory = true } }
@@ -70,10 +80,10 @@ struct HistoryReadsTests {
 
         private func page(after: Int) -> String {
             let last = min(count, after + 200)
-            let messages = after >= last ? "" : ((after + 1)...last).map {
+            let messages = after >= last ? "" : ((after + 1)...last).filter { !gone.contains($0) }.map {
                 #"{"messageId":"m\#($0)","sequence":\#($0),"role":"owner","contentRef":"c\#($0)","status":"committed","committedAt":"2026-12-22T01:00:00Z"}"#
             }.joined(separator: ",")
-            return #"{"type":"thread.detail_snapshot","payload":{"thread":{"threadId":"t","revision":\#(revision),"status":"active","titleRef":null,"pinOrder":null,"answerLocale":"zh-Hans","messageWatermark":\#(count),"createdAt":"2026-12-22T00:00:00Z","updatedAt":"2026-12-22T00:00:00Z"},"messages":[\#(messages)],"runs":[],"nextSequence":\#(last < count ? String(last) : "null")}}"#
+            return #"{"type":"thread.detail_snapshot","payload":{"thread":{"threadId":"t","revision":\#(revision),"status":"active","titleRef":null,"pinOrder":null,"answerLocale":"zh-Hans","messageWatermark":\#(count),"removalRevision":\#(removal),"createdAt":"2026-12-22T00:00:00Z","updatedAt":"2026-12-22T00:00:00Z"},"messages":[\#(messages)],"runs":[],"nextSequence":\#(last < count ? String(last) : "null")}}"#
         }
     }
 
@@ -132,6 +142,25 @@ struct HistoryReadsTests {
         server.forget()
         #expect(await reopened.load("t"))
         #expect(server.starts == [420])
+    }
+
+    @Test func aRoundDeletedFarBackLeavesThePhoneAndComesBackWhenPutBack() async throws {
+        let server = LongHistory(messages: 460)
+        let chat = try chat(server)
+        #expect(await chat.load("t"))
+        chat.texts["c11"] = "删掉的那句"
+        server.delete([11, 12])
+        server.forget()
+        #expect(await chat.load("t"))
+        #expect(server.starts == [420, 0, 200, 400])
+        #expect(chat.messages(in: "t").map(\.sequence) == Array(1...460).filter { $0 != 11 && $0 != 12 })
+        #expect(chat.texts["c11"] == nil)
+        server.forget()
+        #expect(await chat.load("t"))
+        #expect(server.starts == [420], "the whole history is read again although nothing was deleted since")
+        server.putBack()
+        #expect(await chat.load("t"))
+        #expect(chat.messages(in: "t").map(\.sequence) == Array(1...460))
     }
 
     @Test func messagesMissedWhileAwayAreReadToTheEndFromTheLastOneHeld() async throws {

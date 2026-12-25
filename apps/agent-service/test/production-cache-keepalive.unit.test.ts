@@ -125,6 +125,7 @@ async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
   const saved: { base: RuntimeHistoryReference; messages: readonly unknown[] }[] = [];
   const observed: IdleCompactionObservation[] = [];
   const conversation = { messages: HISTORY as readonly unknown[], reference: HEAD };
+  const beforeHistory: { wait?: () => Promise<void> } = {};
   const store = repository.cacheKeepalive();
   const create = () =>
     new ProductionCacheKeepalive({
@@ -163,7 +164,10 @@ async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
         return outcome;
       },
       idleCompaction: {
-        history: async () => ({ ...conversation, coveredRunIds: [] }),
+        history: async () => {
+          await beforeHistory.wait?.();
+          return { ...conversation, coveredRunIds: [] };
+        },
         compact: async (input) => {
           compactions.push(input);
           return idle.compact ? idle.compact(input) : { outcome: "not_needed" };
@@ -191,6 +195,7 @@ async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
       ownerId: OWNER,
       agentId: AGENT,
       threadId,
+      runId: "run-later",
       dataClassification: "private",
     }) as unknown as RuntimeRequest;
   const due = () => timers.filter(({ cancelled }) => !cancelled);
@@ -211,6 +216,7 @@ async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
     due,
     fire,
     clock,
+    beforeHistory,
     compactions,
     saved,
     observed,
@@ -416,6 +422,48 @@ describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
     expect(f.warms).toEqual([]);
     expect(f.observed).toMatchObject([{ outcome: "abandoned" }]);
     expect(f.failures).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("[ADR-0375-D6] stops for a deletion, says when nothing is being written, and compacts again after", async () => {
+    let started: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let giveUp: () => void = () => undefined;
+    const f = await fixture([{ outcome: "stop", reason: "failed", costMicros: 1 }], {
+      compact: () =>
+        new Promise((resolve) => {
+          giveUp = () => resolve(compactedOutcome());
+          started();
+        }),
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    const firing = f.fire(minutesAfter(SENT, 54));
+    await running;
+    const pause = keepalive.pauseCompaction();
+    expect(pause.stillWriting([])).toBe(true);
+    giveUp();
+    await firing;
+    expect(pause.stillWriting([])).toBe(false);
+    expect(f.saved).toEqual([]);
+    const ended = keepalive.turnStarted(f.request(MAIN));
+    expect(pause.stillWriting(["run-later"])).toBe(true);
+    expect(pause.stillWriting(["run-elsewhere"])).toBe(false);
+    ended();
+    expect(pause.stillWriting(["run-later"])).toBe(false);
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(f.compactions).toHaveLength(1);
+    pause.end();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    const again = f.fire(minutesAfter(SENT, 54));
+    await Promise.resolve();
+    await expect.poll(() => f.compactions.length).toBe(2);
+    giveUp();
+    await again;
     await keepalive.stop();
   });
 
@@ -692,6 +740,52 @@ describe("[ADR-0410-D3] the main thread is summarized behind the chat, which nev
     await f.talk("换上以后的一句")(large({ promptTokens: 90_000, compactAhead: false }));
     await new Promise((resolve) => setImmediate(resolve));
     expect(f.saved).toHaveLength(2);
+    await f.keepalive.stop();
+  });
+
+  it("[ADR-0375-D6] a deletion throws away what was being summarized, finished or not, and starts none until it is over", async () => {
+    const f = await writing();
+    await f.talk("第一句")(large());
+    await expect.poll(() => f.summaries.length).toBe(1);
+    const first = f.keepalive.pauseCompaction();
+    expect(f.summaries[0]?.signal?.aborted).toBe(true);
+    await f.talk("删除时说的一句")(large());
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(f.summaries).toHaveLength(1);
+    first.end();
+    const next = f.talk("第二句");
+    await f.keepalive.remember(f.request(MAIN), large());
+    await expect.poll(() => f.summaries.length).toBe(2);
+    f.summaries[1]?.finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    f.keepalive.pauseCompaction().end();
+    await next(undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(f.saved).toEqual([]);
+    expect(f.failures).toEqual([]);
+    await f.keepalive.stop();
+  });
+
+  it("[ADR-0375-D6] a deletion stops a finished summary on its way in, and waits until it let go", async () => {
+    const f = await writing();
+    await f.talk("第一句")(large());
+    await expect.poll(() => f.summaries.length).toBe(1);
+    let read: () => void = () => undefined;
+    let reading = false;
+    f.beforeHistory.wait = () => {
+      reading = true;
+      return new Promise<void>((resolve) => {
+        read = resolve;
+      });
+    };
+    f.summaries[0]?.finish();
+    await expect.poll(() => reading).toBe(true);
+    const pause = f.keepalive.pauseCompaction();
+    expect(pause.stillWriting([])).toBe(true);
+    read();
+    await expect.poll(() => pause.stillWriting([])).toBe(false);
+    expect(f.saved).toEqual([]);
+    pause.end();
     await f.keepalive.stop();
   });
 

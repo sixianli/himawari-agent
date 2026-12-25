@@ -3,6 +3,7 @@ import { fixedTimeZone } from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
+import * as mentions from "../src/production-chat-mentions.js";
 import * as capture from "../src/production-memory-candidates.js";
 import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
@@ -42,6 +43,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseSupportVerdict: capture.parseSupportVerdict,
   parseMemoryClassifications: classification.parseMemoryClassifications,
   parseImportSplit: classification.parseImportSplit,
+  parseChatMentions: mentions.parseChatMentions,
   parseCascade: cascade.parseCascade,
   parseDream: dream.parseDream,
   parseJudgment: application.parseJudgment,
@@ -80,6 +82,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.submission-unsaid-question",
         "authorization.task-brief-question",
         "authorization.web-request-question",
+        "chat.mentions",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
@@ -375,6 +378,31 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         ?.candidates,
     ).toEqual([]);
     expect(application.parsePerceptionExtraction("没有值得记的。", 12)).toBeNull();
+  });
+
+  it("later mentions: keeps only rounds it was shown and quotes that were really said", () => {
+    const later = [
+      { id: "1", text: "围巾到货了，颜色比照片深" },
+      { id: "2", text: "今天东京几度" },
+    ];
+    const answer = (found: unknown) => JSON.stringify({ mentions: found });
+    const read = (output: string) => [...mentions.parseChatMentions(output, later)];
+    expect(read(`\`\`\`json\n${answer([{ id: "1", quote: "围巾到货了" }])}\n\`\`\``)).toEqual([
+      ["1", "围巾到货了"],
+    ]);
+    expect(
+      read(
+        answer([
+          { id: "1", quote: "围巾是红的" },
+          { id: "1", quote: "围巾到货了" },
+          { id: "3", quote: "没有这一轮" },
+          "不成形",
+        ]),
+      ),
+    ).toEqual([["1", "围巾到货了，颜色比照片深"]]);
+    expect(read(answer([]))).toEqual([]);
+    expect(() => read("一轮都没有")).toThrow("CHAT_MENTIONS_RESPONSE_INVALID");
+    expect(() => read('{"found":[]}')).toThrow("CHAT_MENTIONS_RESPONSE_INVALID");
   });
 });
 

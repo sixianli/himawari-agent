@@ -442,6 +442,34 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(JSON.parse(outputs[2] ?? "{}")).toHaveProperty("turns");
   });
 
+  it("[TOOL-USE-29] 删聊天走真实实现：搜得到以前的几轮，放得上按钮，多带一轮就算错", async () => {
+    const asked = question("chat-delete-topic");
+    const pick = (sequences: readonly number[]) =>
+      trial(asked, (current) => {
+        const [found, offered] = current.toolResults;
+        if (found === undefined)
+          return { kind: "tool", name: "conversation_search", arguments: { query: "体检 尿酸" } };
+        const { turns } = JSON.parse(found) as { turns: { conversationId: string }[] };
+        return offered === undefined
+          ? {
+              kind: "tool",
+              name: "chat_deletion_offer",
+              arguments: {
+                rounds: sequences.map((sequence) => ({
+                  conversationId: turns[0]?.conversationId,
+                  sequence,
+                })),
+              },
+            }
+          : { kind: "text", text: "找到两轮，点下面的按钮看看。" };
+      });
+    const right = await pick([1, 5]);
+    expect(right.result.verdict).toEqual({ passed: true, failures: [] });
+    expect(right.seen.at(-1)?.toolResults[1]).toContain('"rounds":2');
+    const oneTooMany = await pick([1, 5, 7]);
+    expect(oneTooMany.result.verdict.passed).toBe(false);
+  });
+
   it("[TOOL-USE-8] 题目带的前几轮对话按顺序进到模型看到的对话里，判分能按工具参数核对", async () => {
     const base = question("reminder-set-tomorrow");
     const withHistory: ToolUseQuestion = {

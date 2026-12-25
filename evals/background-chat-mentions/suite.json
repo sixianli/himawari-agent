@@ -1,0 +1,31 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "删聊天前找出后来又说到同一件事的对话：换了说法、换了语言要找到，只是同类话题或同一个人的别的事不列",
+  "features": ["memory"],
+  "set": "regression",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/background-prompts-eval/questions.json",
+      "list": "questions",
+      "id": "id",
+      "where": {
+        "prompt": ["chat.mentions"]
+      }
+    }
+  ],
+  "watch": [
+    "apps/agent-service/src/production-chat-mentions.ts",
+    "scripts/evals/background-prompts-live.eval.ts",
+    "test/fixtures/background-prompts-eval/**"
+  ],
+  "prompts": ["chat.mentions"],
+  "judges": ["scripts/evals/background-prompts-live.eval.ts"],
+  "weekly": false,
+  "run": {
+    "command": "EVAL_PROMPT=chat.mentions npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/background-prompts-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.05
+  }
+}

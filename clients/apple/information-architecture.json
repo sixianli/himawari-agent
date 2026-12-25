@@ -140,7 +140,7 @@
       "id": "yourData",
       "group": "guarding",
       "goal": "G7",
-      "why": "把全部数据带走、导入、删掉记录都是“我的数据归我”，ChatGPT 的导出也放在“数据控制”；页里先是带走，再是删",
+      "why": "把全部数据带走、导入、删掉记录、放回删掉的聊天都是“我的数据归我”，ChatGPT 的导出也放在“数据控制”；页里先是带走，再是删和回收站",
       "benchmark": [
         "https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data"
       ]

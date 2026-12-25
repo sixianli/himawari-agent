@@ -149,6 +149,10 @@ describe("[第11批] 客户端能力表", () => {
       "files.list.read",
       "files.versions.read",
       "data.export.status.read",
+      "chat.deletion.days.read",
+      "chat.deletion.preview.read",
+      "chat.deletion.mentions.read",
+      "chat.deletion.trash.read",
       "home.read",
     ])
       expect(tiers(type), type).toBe("read");
@@ -157,9 +161,12 @@ describe("[第11批] 客户端能力表", () => {
       "login.device.revoke",
       "login.devices.revoke_others",
       "data.export.start",
+      "chat.deletion.delete",
+      "chat.deletion.purge",
     ])
       expect(tiers(type), type).toBe("change");
     expect(tiers("data.export.cancel")).toBe("routine");
+    expect(tiers("chat.deletion.restore")).toBe("routine");
     expect(tiers("timers.change")).toBe("routine");
   });
 

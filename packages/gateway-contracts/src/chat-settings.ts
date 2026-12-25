@@ -66,6 +66,7 @@ const ACTS_ON_ONE_ITEM =
 const MEMORY_CONTENT = "改的是记忆内容，不是设置；记忆走记忆工具";
 const OPERATIONS = "装、停、回滚能力是运维操作，只在设置页做";
 const EXPORT_FILE = "导出的文件要在设置页下载，读回要带导出编号；聊天里先不做";
+const CHAT_DELETION = "删聊天要看过单子再刷脸，不是设置；开口让它删时它只准备同一张单子";
 const PAGE_SIGNAL = "设置页自己发的“看过了”信号，不是设置";
 const APP_REPORT = "App 自己上报的闪退、卡死、连不上和打开用时，不是设置";
 const APP_SCROLL = "App 自己上报的滚动掉帧比例，不是设置";
@@ -258,6 +259,9 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("mcp.grant.deny", ANSWERS_A_CARD),
   notSetting("data.export.start", EXPORT_FILE),
   notSetting("data.export.cancel", EXPORT_FILE),
+  notSetting("chat.deletion.delete", CHAT_DELETION),
+  notSetting("chat.deletion.restore", CHAT_DELETION),
+  notSetting("chat.deletion.purge", CHAT_DELETION),
   notSetting("memory.import.commit", MEMORY_CONTENT),
   notSetting("memory.import.paste", MEMORY_CONTENT),
   notSetting("memory.import.undo", MEMORY_CONTENT),

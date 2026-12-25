@@ -1,6 +1,15 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import type {
   AgentId,
@@ -77,6 +86,14 @@ interface UploadState {
   readonly image?: true;
   readonly done?: DeviceChatFile;
   readonly placedPaths?: readonly string[];
+}
+
+export interface StoredChatFile {
+  readonly uploadId: string;
+  readonly ref: string;
+  readonly threadId: string;
+  readonly bytes: number;
+  readonly sha256: string;
 }
 
 export interface ProductionChatFilesOptions {
@@ -200,6 +217,18 @@ export function renderChatFileCard(input: {
     tokens: String(placed.tokens ?? 0),
     head: placed.head ?? "",
     outline: headings.length ? headings.join("\n") : ATTACHED_FILE_NO_HEADINGS.text,
+  });
+}
+
+const CARD_PLACES =
+  /^[^：\n]*你的电脑里：([^\n]+?)(?:，转出的文字版在 ([^\n]+?)（行号按文字版算）)?(?:。全文如下：|。大小 |，大小 )/u;
+
+export function placedPathsOfCard(card: string, threadId: string): readonly string[] {
+  const match = CARD_PLACES.exec(card);
+  const folder = `/${path.posix.join("uploads", threadId)}/`;
+  return (match?.slice(1) ?? []).flatMap((place) => {
+    const at = place?.indexOf(folder) ?? -1;
+    return place === undefined || at < 0 ? [] : [place.slice(at + 1)];
   });
 }
 
@@ -356,6 +385,45 @@ export class ProductionChatFiles implements DeviceChatFiles {
         }),
       );
     });
+  }
+
+  async stored(refs: readonly string[]): Promise<readonly StoredChatFile[]> {
+    const wanted = new Set(refs);
+    const found: StoredChatFile[] = [];
+    for (const [uploadId, state] of await this.#states())
+      if (state.done && wanted.has(state.done.ref))
+        found.push({
+          uploadId,
+          ref: state.done.ref,
+          threadId: state.threadId,
+          bytes: state.bytes,
+          sha256: state.sha256,
+        });
+    return found;
+  }
+
+  async forget(refs: readonly string[]): Promise<void> {
+    for (const { uploadId } of await this.stored(refs))
+      await this.#serial(uploadId, async () => {
+        const { state, part } = this.#paths(uploadId);
+        await rm(part, { force: true });
+        await rm(state, { force: true });
+      });
+  }
+
+  async #states(): Promise<readonly (readonly [string, UploadState])[]> {
+    const names = await readdir(this.#options.directory).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [] as string[];
+      throw error;
+    });
+    const states: (readonly [string, UploadState])[] = [];
+    for (const name of names) {
+      if (!name.endsWith(".json")) continue;
+      const uploadId = name.slice(0, -".json".length);
+      const state = await this.#read(uploadId);
+      if (state) states.push([uploadId, state]);
+    }
+    return states;
   }
 
   async keep(input: {

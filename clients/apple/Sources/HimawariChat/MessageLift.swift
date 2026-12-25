@@ -352,7 +352,7 @@ private struct MessageLiftMenu: View {
                             .font(.body)
                         Spacer(minLength: 0)
                     }
-                    .foregroundStyle(Color.hmText)
+                    .foregroundStyle(entry.destructive ? Color.hmDanger : Color.hmText)
                 }
                 .buttonStyle(MessageLiftRowStyle(row: row))
                 .accessibilityLabel(Text(entry.title))

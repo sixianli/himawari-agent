@@ -1136,6 +1136,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "app_action",
     "background_job_tell",
     "browser",
+    "chat_deletion_offer",
     "condition_task_cancel",
     "condition_task_create",
     "condition_task_update",
@@ -1175,7 +1176,9 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(61);
+  expect(
+    builtin.filter(({ authorization }) => !["read", "owner_scope"].includes(authorization)),
+  ).toEqual([]);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {

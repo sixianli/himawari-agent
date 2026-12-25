@@ -233,6 +233,7 @@ export class ConversationTurnService {
           input.agentId,
           watermark.threadId,
           Math.max(0, watermark.indexedFrom - 1),
+          watermark.rebuildThrough,
         );
         const turns = groupTurns(messages);
         for (const turn of reachedEnd ? turns : turns.slice(0, -1)) {
@@ -240,7 +241,11 @@ export class ConversationTurnService {
           const first = turn.messages[0];
           const last = turn.messages.at(-1);
           if (!first || !last) continue;
-          if (last.sequence <= watermark.indexedThrough && first.sequence !== watermark.indexedFrom)
+          if (
+            watermark.rebuildThrough === null &&
+            last.sequence <= watermark.indexedThrough &&
+            first.sequence !== watermark.indexedFrom
+          )
             continue;
           await this.#index(
             input.ownerId,
@@ -263,6 +268,7 @@ export class ConversationTurnService {
     agentId: AgentId,
     threadId: ThreadId,
     afterSequence: number,
+    throughSequence: number | null,
   ): Promise<{ readonly messages: ProductThreadMessage[]; readonly reachedEnd: boolean }> {
     const messages: ProductThreadMessage[] = [];
     let cursor = afterSequence;
@@ -274,7 +280,11 @@ export class ConversationTurnService {
         cursor,
         MESSAGES_PER_READ,
       );
-      messages.push(...page);
+      const wanted = page.filter(
+        ({ sequence }) => throughSequence === null || sequence <= throughSequence,
+      );
+      messages.push(...wanted);
+      if (wanted.length < page.length) return { messages, reachedEnd: true };
       const last = page.at(-1);
       if (!last || page.length < MESSAGES_PER_READ) return { messages, reachedEnd: true };
       if (messages.slice(1).filter((message) => message.role === "owner").length >= 2)
@@ -310,6 +320,7 @@ export class ConversationTurnService {
       day: localDay(first.committedAt, this.#options.timeZone),
       firstSequence: first.sequence,
       lastSequence: last.sequence,
+      messageCount: turn.messages.length,
       dataClassification,
       startedAt: first.committedAt,
       endedAt: last.committedAt,

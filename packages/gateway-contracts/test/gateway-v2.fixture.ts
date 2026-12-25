@@ -348,6 +348,76 @@ export const governanceMessages = [
     },
     generatedAt: "2026-11-12T00:00:03.000Z",
   }),
+  fixture("query", "chat.deletion.days.read", {}),
+  fixture("snapshot", "chat.deletion.days.snapshot", {
+    days: [
+      { date: "2026-12-22", rounds: 4 },
+      { date: "2026-12-20", rounds: 1 },
+    ],
+    timeZone: "Asia/Tokyo",
+    generatedAt: "2026-12-22T00:00:00.000Z",
+  }),
+  fixture("query", "chat.deletion.preview.read", {
+    rounds: {
+      threadId: null,
+      messageIds: ["message-9"],
+      days: {
+        dates: ["2026-12-20"],
+        timeZone: "Asia/Tokyo",
+        until: "2026-12-22T00:00:00.000Z",
+      },
+    },
+  }),
+  fixture("snapshot", "chat.deletion.preview.snapshot", {
+    rounds: 1,
+    running: false,
+    memories: [{ memoryId: "memory-1", text: "主人对花生过敏" }],
+    files: [{ name: "清单.pdf", kind: "pdf", sizeBytes: 2048 }],
+    kept: [{ kind: "timer", text: "每天早上看天气" }],
+    trashDays: 7,
+    generatedAt: "2026-12-22T00:00:00.000Z",
+  }),
+  fixture("query", "chat.deletion.mentions.read", {
+    rounds: { threadId: "thread-1", messageIds: ["message-1"], days: null },
+  }),
+  fixture("snapshot", "chat.deletion.mentions.snapshot", {
+    mentions: [
+      {
+        threadId: "thread-1",
+        messageIds: ["message-9"],
+        saidAt: "2026-12-21T23:30:00.000Z",
+        quote: "那家店的花生酱我还是不能吃",
+      },
+    ],
+    generatedAt: "2026-12-22T00:00:01.000Z",
+  }),
+  fixture("query", "chat.deletion.trash.read", {}),
+  fixture("snapshot", "chat.deletion.trash.snapshot", {
+    deletions: [
+      {
+        deletionId: "chat-deletion:AAAAAAAAAAAAAAAAAAAAAA",
+        threadId: "thread-1",
+        rounds: 2,
+        memories: 1,
+        files: 1,
+        saidFrom: "2026-12-21T23:00:00.000Z",
+        saidUntil: "2026-12-21T23:10:00.000Z",
+        deletedAt: "2026-12-22T00:00:00.000Z",
+        purgeAt: "2026-12-29T00:00:00.000Z",
+      },
+    ],
+    generatedAt: "2026-12-22T00:00:01.000Z",
+  }),
+  fixture("command", "chat.deletion.delete", {
+    deletionId: "chat-deletion:AAAAAAAAAAAAAAAAAAAAAA",
+    rounds: { threadId: "thread-1", messageIds: ["message-1"], days: null },
+    forgetMemories: true,
+    deleteFiles: true,
+  }),
+  fixture("command", "chat.deletion.restore", {
+    deletionId: "chat-deletion:AAAAAAAAAAAAAAAAAAAAAA",
+  }),
+  fixture("command", "chat.deletion.purge", { deletionId: "chat-deletion:AAAAAAAAAAAAAAAAAAAAAA" }),
   fixture("query", "perception.status.read", {}),
   fixture("snapshot", "perception.status.snapshot", {
     state: "paused",
