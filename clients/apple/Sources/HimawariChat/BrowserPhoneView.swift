@@ -99,6 +99,7 @@ struct BrowserPhoneView: View {
                 .accessibilityIdentifier("browser.phone.give")
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .overlay(alignment: .top) { RowSeparator() }
