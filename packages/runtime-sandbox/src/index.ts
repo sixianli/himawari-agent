@@ -1,4 +1,3 @@
-export * from "./execution-backend/docker-command.ts";
 export { UserComputerClient } from "./user-computer/client.ts";
 export {
   parseUserComputerConfig,
@@ -6,6 +5,7 @@ export {
   type UserComputerConfig,
 } from "./user-computer/config.ts";
 export { computerDiskPaths } from "./user-computer/disk.ts";
+export * from "./user-computer/docker-command.ts";
 export { draftKey } from "./user-computer/drafts.ts";
 export type { EgressReview, EgressSubmission } from "./user-computer/egress-review.ts";
 export {
