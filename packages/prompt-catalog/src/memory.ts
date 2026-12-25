@@ -397,18 +397,6 @@ export const CONVERSATION_RECALL_TURN = templatePrompt({
   ],
 });
 
-export const CONVERSATION_TAPPED_OPTION_SPEAKER = fixedPrompt({
-  id: "memory.conversation.tapped-option-speaker",
-  purpose: "旧对话里用户点选项的那句话，说话人一栏写的字：字是 Himawari 写的，不是用户打的",
-  usedBy: [
-    "packages/memory-engine/src/conversation-recall.ts",
-    "apps/agent-service/src/production-conversation-tools.ts",
-  ],
-  layer: "last-user-message",
-  output: "free-text",
-  text: "用户点了你给的选项",
-});
-
 export const CONVERSATION_RECALL_LINE_DAY = templatePrompt({
   id: "memory.conversation-recall.line-day",
   purpose: "自动带上的旧对话里，和这一段开头不是同一天的那句话前面标的它自己的日期",

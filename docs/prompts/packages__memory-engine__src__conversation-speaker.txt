@@ -1,0 +1,8 @@
+调用点：packages/memory-engine/src/conversation-speaker.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== memory.conversation.tapped-option-speaker ==
+用途：旧对话里用户点选项的那句话，说话人一栏写的字：字是 Himawari 写的，不是用户打的
+位置：last-user-message　输出：free-text
+----
+用户点了你给的选项
