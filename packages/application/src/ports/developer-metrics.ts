@@ -1,4 +1,5 @@
 import type { ModelRequestPart, ModelToolLoading, ModelUsagePurpose } from "./model-usage.js";
+import type { RunEndingGap, RunEndingKind } from "./run-endings.js";
 
 export interface ServiceReleaseStart {
   readonly ownerId: string;
@@ -101,6 +102,16 @@ export interface DeveloperFactsInput {
   readonly actionsSince: string;
 }
 
+export interface DeveloperRunEnding {
+  readonly kind: RunEndingKind;
+  readonly stepsSucceeded: number;
+  readonly stepsFailed: number;
+  readonly waiting: number;
+  readonly wentOn: number;
+  readonly wouldGoOn: boolean;
+  readonly firstGap: RunEndingGap | null;
+}
+
 export interface DeveloperRunFact {
   readonly id: string;
   readonly createdAt: string;
@@ -117,6 +128,7 @@ export interface DeveloperRunFact {
   readonly failureCode: string | null;
   readonly questionRef: string | null;
   readonly subthreadTitle: string | null;
+  readonly ending: DeveloperRunEnding | null;
 }
 
 export interface DeveloperCallFact {

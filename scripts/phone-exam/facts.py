@@ -18,6 +18,8 @@ SMALL = {"十": 10, "百": 100, "千": 1000}
 KANJI = "〇零一二三四五六七八九十百千万"
 NUMBER = re.compile(rf"[0-9{KANJI}]+")
 FACT = re.compile(r"(\d+)(時\d+分|時間|時|月\d+日|月|日|人|円|分|泊|歳)")
+FASTEST_LETTERS_PER_SECOND = 15
+SHORTEST_WORD_SECONDS = 0.8
 SPOKEN = (("ひとり", "1人"), ("ふたり", "2人"), ("お一人", "1人"))
 
 
@@ -70,3 +72,11 @@ def compare(expected: list[str], heard: str) -> dict[str, list[str]]:
             missing.append(fact)
     known = set(expected)
     return {"missing": missing, "invented": [fact for fact in left if fact not in known]}
+
+
+def heard_clearly(seconds: float, first: str, *others: str) -> bool:
+    if not first.strip():
+        return seconds < SHORTEST_WORD_SECONDS
+    if len(first) > FASTEST_LETTERS_PER_SECOND * max(seconds, 1):
+        return False
+    return all(sorted(facts(first)) == sorted(facts(other)) for other in others)

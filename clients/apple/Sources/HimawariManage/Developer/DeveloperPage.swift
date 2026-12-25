@@ -649,6 +649,13 @@ struct DeveloperBarLayout: Layout {
 struct DeveloperRowView: View {
     let row: DeveloperRow
     let opens: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var arrangement: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SL.rowTextGap))
+            : AnyLayout(HStackLayout(spacing: SL.rowGap))
+    }
 
     var body: some View {
         HStack(alignment: row.bar == nil ? .center : .top, spacing: SL.rowGap) {
@@ -678,15 +685,17 @@ struct DeveloperRowView: View {
                     .frame(width: DesignTokens.Size.swatchDot, height: DesignTokens.Size.swatchDot)
                     .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                Text(row.title).foregroundStyle(row.titleTone.color)
-                if let detail = row.detail {
-                    Text(detail).font(.footnote).foregroundStyle(row.detailTone.color)
+            arrangement {
+                VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                    Text(row.title).foregroundStyle(row.titleTone.color)
+                    if let detail = row.detail {
+                        Text(detail).font(.footnote).foregroundStyle(row.detailTone.color)
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let value = row.value {
-                Text(value).monospacedDigit().foregroundStyle(row.valueTone.color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let value = row.value {
+                    Text(value).monospacedDigit().foregroundStyle(row.valueTone.color)
+                }
             }
         }
     }

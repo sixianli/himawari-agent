@@ -10,12 +10,14 @@ import * as filesEntries from "./files.js";
 import * as inboxEntries from "./inbox.js";
 import * as judgmentEntries from "./judgment.js";
 import * as memoryEntries from "./memory.js";
+import * as onlineEntries from "./online.js";
 import * as owedEntries from "./owed.js";
 import * as perceptionEntries from "./perception.js";
 import * as phoneEntries from "./phone.js";
 import * as proactiveEntries from "./proactive.js";
 import * as projectsEntries from "./projects.js";
 import * as reviewEntries from "./review.js";
+import * as runEndingEntries from "./run-ending.js";
 import * as runtimeEntries from "./runtime.js";
 import * as settingsEntries from "./settings.js";
 import * as sitePostEntries from "./site-post.js";
@@ -51,12 +53,14 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(inboxEntries),
         ...Object.values(judgmentEntries),
         ...Object.values(memoryEntries),
+        ...Object.values(onlineEntries),
         ...Object.values(owedEntries),
         ...Object.values(perceptionEntries),
         ...Object.values(phoneEntries),
         ...Object.values(proactiveEntries),
         ...Object.values(projectsEntries),
         ...Object.values(reviewEntries),
+        ...Object.values(runEndingEntries),
         ...Object.values(runtimeEntries),
         ...Object.values(settingsEntries),
         ...Object.values(sitePostEntries),

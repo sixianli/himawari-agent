@@ -58,6 +58,16 @@ function seed(database: SqliteDatabase): void {
     approval("ap-denied", "o", "r-first", "denied");
     approval("ap-approved", "o", "r-first", "approved");
     approval("ap-other", "o2", "r-other", "denied");
+    const ending = (owner: string, runId: string, kind: string) =>
+      database
+        .prepare(
+          `INSERT INTO run_ending_observations (owner_id, agent_id, run_id, ending, confidence,
+             steps_succeeded, steps_failed, waiting, went_on, would_go_on, first_gap, recorded_at)
+           VALUES (?, ?, ?, ?, 900, 3, 1, 0, 1, 0, 'unproven', ?)`,
+        )
+        .run(owner, agentOf(owner), runId, kind, SINCE);
+    ending("o", "r-first", "done");
+    ending("o2", "r-other", "untried");
     const usage = (owner: string, runId: string, invocation: string, at: string) =>
       database
         .prepare(
@@ -253,6 +263,15 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           failureCode: null,
           questionRef: "p",
           subthreadTitle: null,
+          ending: {
+            kind: "done",
+            stepsSucceeded: 3,
+            stepsFailed: 1,
+            waiting: 0,
+            wentOn: 1,
+            wouldGoOn: false,
+            firstGap: "unproven",
+          },
         },
         {
           id: "r-inbox",
@@ -270,6 +289,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           failureCode: null,
           questionRef: "p",
           subthreadTitle: null,
+          ending: null,
         },
       ]);
       expect(facts.calls.map((call) => call.invocationId)).toEqual([

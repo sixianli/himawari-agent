@@ -166,6 +166,7 @@ import {
 } from "./production-developer-control.js";
 import {
   type DeviceChatModelAvailability,
+  type DeviceChatModelJobs,
   deviceChatModels,
 } from "./production-device-chat-models.js";
 import {
@@ -363,6 +364,7 @@ export interface ProductionHttpCompositionOptions {
     refresh?(): Promise<void>;
   };
   readonly modelAvailability?: DeviceChatModelAvailability;
+  readonly modelJobs?: DeviceChatModelJobs;
   readonly live?: Pick<
     ExecutionLiveFeed,
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
@@ -951,6 +953,7 @@ export async function createProductionHttpComposition(
     configuration,
     preferences: repository.ownerPreferences(),
     ...(options.modelAvailability ? { availability: options.modelAvailability } : {}),
+    ...(options.modelJobs ? { modelJobs: options.modelJobs } : {}),
   });
   const speech = createProductionSpeech(configuration, (ref, version) =>
     secretSources.provider.resolve(ref, version),
@@ -1073,6 +1076,7 @@ export async function createProductionHttpComposition(
             read: () => backgroundWork.backgroundWork(),
             roundsInBackground: () => backgroundWork.roundsInBackground(),
             taskTree: (runId: string) => backgroundWork.taskTree(runId),
+            onlineComputer: (subthreadId: string) => backgroundWork.onlineComputer(subthreadId),
             rounds: (runIds: readonly string[]) => backgroundWork.rounds(runIds),
             stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
               backgroundWork.stopByOwner(input),
@@ -1094,7 +1098,8 @@ export async function createProductionHttpComposition(
       );
       if (
         !model ||
-        !model.thinkingLevels.includes(selection.thinkingLevel) ||
+        (selection.thinkingLevel !== null &&
+          !model.thinkingLevels.includes(selection.thinkingLevel)) ||
         !descriptor ||
         !isModelVisible(classification)
       )
@@ -2026,6 +2031,7 @@ export async function createProductionHttpComposition(
             ...(configuration.runPolicy?.developerJudgement
               ? { judgement: configuration.runPolicy.developerJudgement }
               : {}),
+            endingsGoOn: configuration.runPolicy?.runEndings?.goOn === true,
             ...(configuration.runPolicy?.dailySpendBudgetMicros === undefined
               ? {}
               : { dailySpendBudgetMicros: configuration.runPolicy.dailySpendBudgetMicros }),

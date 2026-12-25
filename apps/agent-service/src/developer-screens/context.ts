@@ -13,7 +13,7 @@ import { CACHE_KEEPALIVE_SPEND } from "@himawari-agent/application/developer-met
 import type { MissCallInput } from "./cache.js";
 import type { FrameResolver } from "./call-stack.js";
 import type { EvalRound } from "./eval-rounds.js";
-import { localParts } from "./format.js";
+import { DAY_MS, localParts } from "./format.js";
 import type { Tally } from "./judge.js";
 import { commitOfRelease, type ReleaseHistory } from "./release-history.js";
 import type { RunScreenInput } from "./run.js";
@@ -35,6 +35,7 @@ export interface ScreenContext {
   readonly facts: DeveloperFacts;
   readonly earlier: DeveloperFacts | null;
   readonly judgement: DeveloperJudgementConfiguration;
+  readonly endingsGoOn: boolean;
   readonly actionsFrom: number;
   readonly errandName: (capabilityRef: string) => string | null;
   readonly toolName: (tool: string) => string;
@@ -220,7 +221,11 @@ export function keepaliveSpend(
   );
 }
 
-export function spendIn(context: ScreenContext, from: number, to: number): number {
+export interface SpendRecord {
+  readonly facts: Pick<ScreenContext["facts"], "spend">;
+}
+
+export function spendIn(context: SpendRecord, from: number, to: number): number {
   return context.facts.spend
     .filter((spend) => spend.confirmed && within(spend.at, from, to))
     .reduce((sum, spend) => sum + spend.costMicros, 0);
@@ -253,4 +258,13 @@ export function runVersion(context: ScreenContext, run: DeveloperRunFact): strin
 
 export function runDurationMs(run: DeveloperRunFact): number {
   return Date.parse(run.updatedAt) - Date.parse(run.createdAt);
+}
+
+export function repeatedWithin(context: ScreenContext, moments: readonly string[]): boolean {
+  const { repeatedFailures, repeatedFailureDays } = context.judgement;
+  const times = moments.map((at) => Date.parse(at)).sort((left, right) => left - right);
+  return times.some((at, index) => {
+    const nth = times[index + repeatedFailures - 1];
+    return nth !== undefined && nth - at <= repeatedFailureDays * DAY_MS;
+  });
 }
