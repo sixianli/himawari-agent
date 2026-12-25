@@ -846,7 +846,7 @@ export class SqliteDeveloperMetricsOperations {
     const appReports = this.database
       .prepare(
         `SELECT entry_id AS entryId, kind, occurred_at AS occurredAt, duration_ms AS durationMs,
-                app_version AS appVersion, app_build AS appBuild, call_stack AS callStack
+                platform, app_version AS appVersion, app_build AS appBuild, call_stack AS callStack
            FROM app_reports
           WHERE owner_id = @ownerId AND agent_id = @agentId
             AND occurred_at >= @since AND occurred_at < @until
@@ -857,7 +857,7 @@ export class SqliteDeveloperMetricsOperations {
       .prepare(
         `SELECT source, screen, period_start AS periodStart, period_end AS periodEnd,
                 scroll_ms AS scrollMs, hitch_ms AS hitchMs,
-                hitch_ratio_ms_per_s AS hitchRatioMsPerS, app_version AS appVersion,
+                hitch_ratio_ms_per_s AS hitchRatioMsPerS, platform, app_version AS appVersion,
                 app_build AS appBuild
            FROM app_scroll_hitches
           WHERE owner_id = @ownerId AND agent_id = @agentId

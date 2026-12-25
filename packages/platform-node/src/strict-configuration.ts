@@ -1520,6 +1520,7 @@ function parseDeveloperJudgement(value: unknown): DeveloperJudgementConfiguratio
     followUpMinutes: limit("followUpMinutes", 1, 1440),
     waitedForOthersSeconds: limit("waitedForOthersSeconds", 1, 600),
     endingsToReview: limit("endingsToReview", 1, 1000),
+    scrollSecondsToJudge: limit("scrollSecondsToJudge", 1, 3600),
   });
 }
 

@@ -495,6 +495,7 @@ export interface DeveloperJudgementConfiguration {
   readonly followUpMinutes: number;
   readonly waitedForOthersSeconds: number;
   readonly endingsToReview: number;
+  readonly scrollSecondsToJudge: number;
 }
 
 export const DEVELOPER_JUDGEMENT_DEFAULTS: DeveloperJudgementConfiguration = Object.freeze({
@@ -508,6 +509,7 @@ export const DEVELOPER_JUDGEMENT_DEFAULTS: DeveloperJudgementConfiguration = Obj
   followUpMinutes: 60,
   waitedForOthersSeconds: 8,
   endingsToReview: 50,
+  scrollSecondsToJudge: 20,
 });
 
 export const FILE_DIFF_CONFIGURATION_DEFAULTS: FileDiffConfiguration = Object.freeze({
