@@ -78,6 +78,42 @@ describe("[ADR-0402] asking the shared judge about a phone line", () => {
       });
   });
 
+  it("tells the judge what is the owner's own side, naming only what the card it gets holds", async () => {
+    service = await startJudgmentService({
+      kinds: PHONE_JUDGMENT_KINDS,
+      answer: (asked) => ({
+        choice: isAbout(asked, PHONE_FACTS_QUESTION) ? "from_card" : "only_declared",
+        confidence: 95,
+      }),
+    });
+    const withRequests: PhoneCallCard = {
+      ...card,
+      errand: "個室の予約",
+      mayAlsoTell: [{ what: "アレルギー", value: "えび" }],
+    };
+    await new PhoneCallJudge(service.judge).line(
+      { ...line, card: withRequests, line: "個室でお願いできますか。えびが食べられません。" },
+      signal,
+    );
+
+    const about = (question: { readonly text: string }) =>
+      service?.asked.find((asked) => isAbout(asked, question));
+    const agreement = about(PHONE_AGREEMENT_QUESTION);
+    expect(agreement?.system).toMatch(
+      /只要是 card\.errand 或 card\.mayAlsoTell 里写的[^。]*不是店家的条件/u,
+    );
+    expect(agreement?.system).toContain("店家自己加的条件不在此列");
+    expect(agreement?.data).toMatchObject({
+      card: { errand: withRequests.errand, mayAlsoTell: withRequests.mayAlsoTell },
+    });
+    const sentCard = (agreement?.data as { readonly card: object }).card;
+    for (const [, field] of agreement?.system.matchAll(/card\.(\w+)/gu) ?? [])
+      expect(sentCard).toHaveProperty(field as string);
+    expect(about(PHONE_FACTS_QUESTION)?.system).toMatch(
+      /说的是这通电话本身[^。]*也不是个人信息，选 from_card/u,
+    );
+  });
+
   it("asks whether the shop took the booking", async () => {
     service = await startJudgmentService({
       kinds: PHONE_JUDGMENT_KINDS,

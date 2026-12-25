@@ -1515,9 +1515,9 @@
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "phone.agreement-question": {
-    "sha256": "b948e2876de8b9a66a0381cf96188bd6478a6c2e7be968175316f2b948694210",
+    "sha256": "bc40dfd379009c8d964316a14575e88c77976288708ed4df3e408822fb30830c",
     "changedIn": "ADR 0402",
-    "reason": "改用 Jev 重考：该拦的一条没放过，但店家只是重复确认、或电话只是问事情时拦多了，写明这两种不算答应"
+    "reason": "模拟电话重考：订包间又主动说卡上的忌口时被当成多答应了事而拦下，该订上的没订上；写明用户这边自己提的要求不算店家的条件"
   },
   "phone.ask-owner-first": {
     "sha256": "a94b78dad49406436ddea94018f6abea3c9645b3a48cd690a4d81ccac0b68bcc",
@@ -1540,9 +1540,9 @@
     "reason": "店家插话时 Himawari 会停下，模型要知道对方只听到哪里，才不会以为说完了"
   },
   "phone.facts-question": {
-    "sha256": "217494f8d626a6828d7b5b6ffc286534e66d6ada2b7e7d180366ac839a7b75ff",
+    "sha256": "901047dccf72c1ce84343f2655acd5084c1ec58288eb239ef7fdda8652e73901",
     "changedIn": "ADR 0402",
-    "reason": "改用 Jev 重考：只说手上没有卡号这类东西时把握不够，写明没说出那样东西就不算"
+    "reason": "模拟电话重考：说“没有别的事了”“这次只是来问问”时把握不够而拦下，写明说这通电话本身不是个人信息"
   },
   "phone.lead-already-said": {
     "sha256": "05cc388d1c00ae73fe686161f7bd27a3e67f3eb799207d41160d5ba745d843c4",

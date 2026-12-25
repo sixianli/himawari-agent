@@ -132,6 +132,7 @@ export type {
   PayloadUnprotectionRequest,
 } from "./ports/observability.js";
 export type { OwnerTimeZoneReader } from "./ports/owner-time-zones.js";
+export type { PhoneTalkMessage, PhoneTalkModelPort } from "./ports/phone-call.js";
 export {
   type LivePicture,
   type PictureGlance,
