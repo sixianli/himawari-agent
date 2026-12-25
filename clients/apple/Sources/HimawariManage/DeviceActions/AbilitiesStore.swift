@@ -35,11 +35,10 @@ public final class AbilitiesStore {
         let started = changes
         guard
             let deviceId = thisDevice(),
-            let data = try? await gateway.read(.v2, Self.readType),
-            let read = try? JSONDecoder().decode(Snapshot<DeviceAbilityList>.self, from: data),
+            let read = try? await gateway.snapshot(.v2, Self.readType, as: DeviceAbilityList.self),
             started == changes
         else { return }
-        abilities = read.payload.abilities.filter { $0.deviceId == deviceId }
+        abilities = read.abilities.filter { $0.deviceId == deviceId }
     }
 
     public func choose(_ ability: DeviceAbility, _ choice: DeviceAbilityChoice) async {

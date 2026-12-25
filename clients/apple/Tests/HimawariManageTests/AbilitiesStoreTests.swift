@@ -131,11 +131,11 @@ final class AbilitiesStoreTests: XCTestCase {
     func testAbilitiesShowOnTheCalendarPageOnlyOnceTheSystemAllowsCalendar() async {
         let allowed = DeviceActionsModel.demo(calendarAllowed: true)
         await allowed.refresh()
-        XCTAssertEqual(allowed.usableAbilities(under: "calendar").map(\.action), ["calendar.create", "calendar.update", "calendar.delete"])
+        XCTAssertEqual(allowed.usableAbilities(under: "calendar").map(\.action), ["calendar.read", "calendar.create", "calendar.update", "calendar.delete"])
         let waiting = DeviceActionsModel.demo()
         await waiting.refresh()
         XCTAssertEqual(waiting.usableAbilities(under: "calendar"), [])
-        XCTAssertEqual(waiting.abilities(under: "calendar").count, 3)
+        XCTAssertEqual(waiting.abilities(under: "calendar").count, 4)
         XCTAssertEqual(waiting.abilitiesWithoutPermission, [])
     }
 }

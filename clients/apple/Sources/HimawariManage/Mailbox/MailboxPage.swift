@@ -75,7 +75,6 @@ struct MailboxPage: View {
             } label: {
                 Text(mailbox.paused ? M.mailboxTurnOn : M.mailboxTurnOff)
                     .foregroundStyle(mailbox.paused ? Color.hmText : Color.hmDanger)
-                    .frame(maxWidth: .infinity)
             }
             .disabled(store.changing)
             .accessibilityIdentifier("mailbox-power")
@@ -152,7 +151,6 @@ struct MailboxListPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, SL.rowTextGap)
         }
         .accessibilityIdentifier("mailbox-mail-\(mail.mailId)")
     }

@@ -17,16 +17,23 @@ public struct PerceptionDeletionView: View {
 
     public var body: some View {
         NavigationStack(path: $path) {
-            SenseSheet(title: L.text("delete.title"), closes: true, back: close) {
-                VStack(spacing: DesignTokens.Senses.listGap) {
-                    Picker(L.text("delete.title"), selection: $model.segment) {
-                        ForEach(PerceptionDeletionSegment.allCases, id: \.self) { segment in
-                            Text(L.text("delete.segment.\(segment.rawValue)")).tag(segment)
-                        }
+            GroupedPage(L.text("delete.title")) {
+                Picker(L.text("delete.title"), selection: $model.segment) {
+                    ForEach(PerceptionDeletionSegment.allCases, id: \.self) { segment in
+                        Text(L.text("delete.segment.\(segment.rawValue)")).tag(segment)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    content
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                content
+            }
+            .refreshable { await reload() }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L.text("senses.close"), systemImage: "xmark", action: close)
                 }
             }
             .navigationDestination(for: String.self) { episodeId in
@@ -61,6 +68,14 @@ public struct PerceptionDeletionView: View {
         }
     }
 
+    private func reload() async {
+        switch model.segment {
+        case .episodes: await model.loadEpisodes()
+        case .days: await model.loadDays(reset: true)
+        case .kinds: break
+        }
+    }
+
     private var notice: String? { model.notice ?? model.senses.notice }
 
     private func clearNotice() {
@@ -77,29 +92,27 @@ public struct PerceptionDeletionView: View {
         }
     }
 
+    @ViewBuilder
     private var episodes: some View {
-        GroupedPage {
-            switch model.groupsLoad {
-            case .loading where model.groups.isEmpty:
-                PerceptionDeletionStatusRow(text: L.text("delete.loading"), busy: true)
-            case .failed where model.groups.isEmpty:
-                PerceptionDeletionStatusRow(text: L.text("delete.loadFailed"))
-            default:
-                if model.groups.allSatisfy({ $0.rows.isEmpty }) {
-                    PerceptionDeletionStatusRow(text: L.text("delete.nothingRecent"))
-                }
-                ForEach(model.groups.filter { !$0.rows.isEmpty }) { group in
-                    Section {
-                        ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
-                            episodeRow(row)
-                        }
-                    } header: {
-                        SenseListHeader(text: PerceptionDeletionText.dayTitle(group.day, today: model.today))
+        switch model.groupsLoad {
+        case .loading where model.groups.isEmpty:
+            PerceptionDeletionStatusRow(text: L.text("delete.loading"), busy: true)
+        case .failed where model.groups.isEmpty:
+            PerceptionDeletionStatusRow(text: L.text("delete.loadFailed"))
+        default:
+            if model.groups.allSatisfy({ $0.rows.isEmpty }) {
+                PerceptionDeletionStatusRow(text: L.text("delete.nothingRecent"))
+            }
+            ForEach(model.groups.filter { !$0.rows.isEmpty }) { group in
+                Section {
+                    ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
+                        episodeRow(row)
                     }
+                } header: {
+                    SenseListHeader(text: PerceptionDeletionText.dayTitle(group.day, today: model.today))
                 }
             }
         }
-        .refreshable { await model.loadEpisodes() }
     }
 
     @ViewBuilder
@@ -112,66 +125,71 @@ public struct PerceptionDeletionView: View {
                 deleteButton { confirming = PendingDeletion(target: .episode(episode.id), title: L.format("delete.confirmEpisode", PerceptionDeletionText.title(episode))) }
             }
         } else if let record = row.record {
-            PerceptionDeletionRow(title: PerceptionDeletionText.title(record), detail: PerceptionDeletionText.detail(record))
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    deleteButton { Task { await model.delete(.records([record.id]), reason: L.text("delete.reasonRecord")) } }
-                }
+            let title = PerceptionDeletionText.title(record)
+            askingRow(PendingDeletion(target: .records([record.id]), title: L.format("delete.confirmRecord", title))) {
+                PerceptionDeletionRow(title: title, detail: PerceptionDeletionText.detail(record))
+            }
         }
     }
 
+    @ViewBuilder
     private var days: some View {
-        GroupedPage {
-            switch model.daysLoad {
-            case .loading where model.days.isEmpty:
-                PerceptionDeletionStatusRow(text: L.text("delete.loading"), busy: true)
-            case .failed where model.days.isEmpty:
-                PerceptionDeletionStatusRow(text: L.text("delete.loadFailed"))
-            default:
-                Section {
-                    if model.days.isEmpty {
-                        PerceptionDeletionStatusRow(text: L.format("delete.nothingInDays", model.daysReached))
-                    }
-                    ForEach(model.days) { day in
-                        PerceptionDeletionRow(
-                            title: PerceptionDeletionText.dayTitle(day.day, today: model.today),
-                            detail: nil,
-                            value: L.format("delete.count", day.total)
-                        )
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            deleteButton {
-                                confirming = PendingDeletion(target: .day(day.day, deviceId: nil), title: L.format("delete.confirmDay", PerceptionDeletionText.dayTitle(day.day, today: model.today)))
-                            }
-                        }
-                    }
-                    if model.hasEarlierDays {
-                        Button {
-                            Task { await model.loadDays() }
-                        } label: {
-                            Text(L.text("delete.earlier"))
-                                .hmType(DesignTokens.TypeScale.body)
-                                .foregroundStyle(Color.hmLink)
-                        }
+        switch model.daysLoad {
+        case .loading where model.days.isEmpty:
+            PerceptionDeletionStatusRow(text: L.text("delete.loading"), busy: true)
+        case .failed where model.days.isEmpty:
+            PerceptionDeletionStatusRow(text: L.text("delete.loadFailed"))
+        default:
+            Section {
+                if model.days.isEmpty {
+                    PerceptionDeletionStatusRow(text: L.format("delete.nothingInDays", model.daysReached))
+                }
+                ForEach(model.days) { day in
+                    let title = PerceptionDeletionText.dayTitle(day.day, today: model.today)
+                    askingRow(PendingDeletion(target: .day(day.day, deviceId: nil), title: L.format("delete.confirmDay", title))) {
+                        PerceptionDeletionRow(title: title, detail: nil, value: L.format("delete.count", day.total))
                     }
                 }
+                if model.hasEarlierDays {
+                    Button(L.text("delete.earlier")) {
+                        Task { await model.loadDays() }
+                    }
+                    .foregroundStyle(Color.hmText)
+                }
+            } footer: {
+                Text(L.text("delete.confirmBody")).foregroundStyle(Color.hmMuted)
             }
         }
-        .refreshable { await model.loadDays(reset: true) }
     }
 
     private var kinds: some View {
-        GroupedPage {
-            Section {
-                ForEach(SenseItem.allCases.filter { !$0.recordTypes.isEmpty }, id: \.self) { item in
-                    Button {
-                        if model.canDelete { confirmingKind = item }
-                    } label: {
-                        SenseRow(icon: item.icon, title: item.name, detail: item.text("records"), status: "", showsChevron: false)
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        deleteButton { confirmingKind = item }
+        Section {
+            ForEach(SenseItem.allCases.filter { !$0.recordTypes.isEmpty }, id: \.self) { item in
+                Button {
+                    confirmingKind = item
+                } label: {
+                    Label {
+                        PerceptionDeletionRow(title: item.name, detail: item.text("records"))
+                    } icon: {
+                        RowIcon(item.icon)
                     }
                 }
+                .disabled(!model.canDelete || model.working)
             }
+        } footer: {
+            Text(L.text("delete.confirmBody")).foregroundStyle(Color.hmMuted)
+        }
+    }
+
+    private func askingRow(_ pending: PendingDeletion, @ViewBuilder label: () -> some View) -> some View {
+        Button {
+            confirming = pending
+        } label: {
+            label()
+        }
+        .disabled(!model.canDelete || model.working)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            deleteButton { confirming = pending }
         }
     }
 
@@ -195,45 +213,44 @@ struct PerceptionEpisodeDeletionView: View {
     @State private var snapshot: PerceptionEpisodeSnapshot?
     @State private var failed = false
     @State private var confirming = false
+    @State private var confirmingRecord: PerceptionRecordView?
 
     var body: some View {
-        SenseSheet(title: snapshot?.episode.map(PerceptionDeletionText.title) ?? L.text("delete.episode"), back: back) {
-            GroupedPage {
-                if let snapshot {
-                    Section {
-                        ForEach(snapshot.records) { record in
+        GroupedPage(snapshot?.episode.map(PerceptionDeletionText.title) ?? L.text("delete.episode")) {
+            if let snapshot {
+                Section {
+                    ForEach(snapshot.records) { record in
+                        Button {
+                            confirmingRecord = record
+                        } label: {
                             PerceptionDeletionRow(title: PerceptionDeletionText.title(record), detail: PerceptionDeletionText.detail(record))
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) {
-                                        Task { await deleteRecord(record) }
-                                    } label: {
-                                        Text(L.text("delete.swipe"))
-                                    }
-                                    .disabled(!model.canDelete || model.working)
-                                }
                         }
-                    } header: {
-                        if let episode = snapshot.episode {
-                            SenseListHeader(text: PerceptionDeletionText.detail(episode))
+                        .disabled(!model.canDelete || model.working)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(L.text("delete.swipe"), role: .destructive) { confirmingRecord = record }
+                                .disabled(!model.canDelete || model.working)
                         }
                     }
-                    if model.canDelete, snapshot.episode != nil {
-                        Section {
-                            Button(role: .destructive) { confirming = true } label: {
-                                Text(L.text("delete.wholeEpisode"))
-                                    .hmType(DesignTokens.TypeScale.body)
-                                    .foregroundStyle(Color.hmDanger)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .disabled(model.working)
-                        }
+                } header: {
+                    if let episode = snapshot.episode {
+                        SenseListHeader(text: PerceptionDeletionText.detail(episode))
                     }
-                } else if failed {
-                    PerceptionDeletionStatusRow(text: L.text("delete.loadFailed"))
-                } else {
-                    PerceptionDeletionStatusRow(text: L.text("delete.loading"), busy: true)
                 }
+                if model.canDelete, snapshot.episode != nil {
+                    Section {
+                        Button(role: .destructive) { confirming = true } label: {
+                            Text(L.text("delete.wholeEpisode")).foregroundStyle(Color.hmDanger)
+                        }
+                        .disabled(model.working)
+                    } footer: {
+                        Text(L.text("delete.confirmBody")).foregroundStyle(Color.hmMuted)
+                    }
                 }
+            } else if failed {
+                PerceptionDeletionStatusRow(text: L.text("delete.loadFailed"))
+            } else {
+                PerceptionDeletionStatusRow(text: L.text("delete.loading"), busy: true)
+            }
         }
         .task { await ReadRetry.keepTrying { await loadOnce() } }
         .confirmationDialog(L.text("delete.confirmThisEpisode"), isPresented: $confirming, titleVisibility: .visible) {
@@ -245,6 +262,21 @@ struct PerceptionEpisodeDeletionView: View {
         } message: {
             Text(L.text("delete.confirmBody"))
         }
+        .confirmationDialog(
+            confirmingRecord.map { L.format("delete.confirmRecord", PerceptionDeletionText.title($0)) } ?? "",
+            isPresented: asksAboutRecord,
+            titleVisibility: .visible,
+            presenting: confirmingRecord
+        ) { record in
+            Button(L.text("detail.delete"), role: .destructive) { Task { await deleteRecord(record) } }
+            Button(L.text("detail.cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(L.text("delete.confirmBody"))
+        }
+    }
+
+    private var asksAboutRecord: Binding<Bool> {
+        Binding(get: { confirmingRecord != nil }, set: { if !$0 { confirmingRecord = nil } })
     }
 
     private func loadOnce() async -> Bool {
@@ -273,24 +305,14 @@ struct PerceptionDeletionRow: View {
     var value: String? = nil
 
     var body: some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
-            VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
-                Text(title)
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                    .lineLimit(1)
-                if let detail {
-                    Text(detail)
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        LabeledContent {
             if let value {
-                Text(value)
-                    .hmType(DesignTokens.TypeScale.secondary)
-                    .foregroundStyle(Color.hmMuted)
+                Text(value).foregroundStyle(Color.hmMuted)
+            }
+        } label: {
+            Text(title).foregroundStyle(Color.hmText)
+            if let detail {
+                Text(detail).foregroundStyle(Color.hmMuted)
             }
         }
         .contentShape(Rectangle())
@@ -302,10 +324,7 @@ struct SenseListHeader: View {
     let text: String
 
     var body: some View {
-        Text(text)
-            .hmType(DesignTokens.TypeScale.secondary)
-            .foregroundStyle(Color.hmMuted)
-            .textCase(nil)
+        Text(text).foregroundStyle(Color.hmMuted)
     }
 }
 
@@ -316,9 +335,7 @@ struct PerceptionDeletionStatusRow: View {
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
             if busy { ProgressView() }
-            Text(text)
-                .hmType(DesignTokens.TypeScale.body)
-                .foregroundStyle(Color.hmMuted)
+            Text(text).foregroundStyle(Color.hmMuted)
         }
     }
 }

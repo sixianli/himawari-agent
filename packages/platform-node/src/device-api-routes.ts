@@ -364,7 +364,11 @@ export interface DeviceConnection {
   readonly account: string | null;
   readonly connectedAt: string | null;
   readonly added: boolean;
+  readonly mark: { readonly light: string; readonly dark: string | null } | null;
+  readonly access: readonly DeviceConnectionAccess[] | null;
 }
+
+export type DeviceConnectionAccess = "read" | "change" | "send";
 
 export type DeviceConnectionAddOutcome =
   | { readonly outcome: "added"; readonly connection: DeviceConnection }

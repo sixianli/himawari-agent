@@ -49,7 +49,7 @@ verified_at: 5ac1c5c5c1182c3b6183e9fd261b0fdd12b566d4
 | 1 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testTheAvatarAtTheTopShowsWhatHimawariIsDoing」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theFaceIsRepaintedOnlyWhenItVisiblyChanges」 | |
 | 2 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theChatPicksTheMoodFromWhatIsHappening」 | |
 | 3 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「idleIsNeverFrozenYetStaysDarkAndOnTheGround」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theMouthKeepsMovingWhileWritingAnAnswer」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「iconsUseOnlyWhiteAndTheirDarkOutline」 | |
-| 4 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「onScreenTheFlowerStopsWhenPagesCoverItAndMovesAgainWhenTheyClose」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「drawingStopsOnlyAfterTheStillFrameIsOnScreen」 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「onScreenTheFlowerStopsWhenCoveredOrScrolledAndMovesAgainAfterwards」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「drawingStopsOnlyAfterTheStillFrameIsOnScreen」 | |
 | 5 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theSameSeedMovesTheSameWay」 | |
 
 <a id="options"></a>

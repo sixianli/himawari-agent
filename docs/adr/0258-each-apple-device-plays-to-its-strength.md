@@ -149,7 +149,7 @@ implementation: in_progress
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | iPhone 和 Mac 两端已做，Mac 主窗口就是聊天（`clients/apple/Sources/HimawariMacUI/MacMainView.swift`）。差：Apple Watch 没有 App（main 上没有 watchOS 目标），随身麦克风的配对页没有。PRD v0.4 把 Apple Watch 排到下一版（`docs/prd-v0.4.md`：“以后要做，排到下一版”），开下一版时再改到期日 | 2027-01-05 |
-| 2 | 已做 | 网页整个删掉了：不再出现「control-center、webapp」；App 里的“感知到的”页：`clients/apple/App/UITests/SensesPageTests.swift`「testEveryRowOnTheSensesPageOpensAPageYouCanGoBackFrom」 | |
+| 2 | 已做 | 网页整个删掉了：不再出现「control-center、webapp」；App 里感知到的内容放在“数据和应用”页：`clients/apple/App/UITests/SensesPageTests.swift`「testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom」 | |
 | 3 | 已做 | `test/tooling/client-parity.test.ts`「Swift 的消息清单和原生页清单由能力表生成，没有手改」；代码和文件夹那组操作：不再出现「host-workspaces」。服务器状态后来放进 App 的开发者入口（ADR 0327 决定 6） | |
 | 4 | 已做 | `test/integration/perception-extraction.test.ts`「puts the episode in the inbox once, with its id, time and kinds but none of what was heard」；`test/integration/perception-extraction.test.ts`「hands next-step proposals and finished to-dos to the proposal port without acting on them」 | |
 | 5 | 已做 | `npm run check:proactive-sources` | |

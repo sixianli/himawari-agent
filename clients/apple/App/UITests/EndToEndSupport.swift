@@ -324,7 +324,7 @@ extension XCUIApplication {
     }
 
     var himawariPageList: XCUIElement {
-        collectionViews.containing(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("personalizationTitle"))).firstMatch
+        collectionViews.containing(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))).firstMatch
     }
 
     func shows(_ element: XCUIElement) -> Bool {

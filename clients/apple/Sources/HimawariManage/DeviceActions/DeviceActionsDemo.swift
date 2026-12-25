@@ -15,6 +15,7 @@ public extension DeviceActionsModel {
             permissions: DeviceActionsDemo.permissions(calendar: calendarAllowed ? .authorized : .notDetermined),
             sourceNames: DeviceActionsDemo.sourceNames,
             permissionOfAction: DeviceActionsDemo.permissionOfAction,
+            readOnlyActions: ["calendar.read", "device_reminder.read"],
             allowanceDays: 7,
             send: { _, approved, _, _ in
                 if offline { throw URLError(.notConnectedToInternet) }
@@ -216,9 +217,11 @@ enum DeviceActionsDemo {
 
     static let abilities: [DeviceAbility] = decode("""
     [
+      {"abilityId":"dev_demo:calendar.read","deviceId":"dev_demo","action":"calendar.read","title":{"zh-CN":"看日历","en":"Look at the calendar","ja":"カレンダーを見る"},"choice":"do","choices":["do","ask","never"],"until":null},
       {"abilityId":"dev_demo:calendar.create","deviceId":"dev_demo","action":"calendar.create","title":{"zh-CN":"在日历里加事","en":"Add calendar events","ja":"カレンダーに予定を追加"},"choice":"do","choices":["do","ask","never"],"until":null},
       {"abilityId":"dev_demo:calendar.update","deviceId":"dev_demo","action":"calendar.update","title":{"zh-CN":"改日历里的事","en":"Change calendar events","ja":"カレンダーの予定を変更"},"choice":"do","choices":["do","ask","never"],"until":"2026-12-25T03:00:00.000Z"},
       {"abilityId":"dev_demo:calendar.delete","deviceId":"dev_demo","action":"calendar.delete","title":{"zh-CN":"删日历里的事","en":"Delete calendar events","ja":"カレンダーの予定を削除"},"choice":"ask","choices":["ask","never"],"until":null},
+      {"abilityId":"dev_demo:device_reminder.read","deviceId":"dev_demo","action":"device_reminder.read","title":{"zh-CN":"看提醒事项","en":"Look at reminders","ja":"リマインダーを見る"},"choice":"do","choices":["do","ask","never"],"until":null},
       {"abilityId":"dev_demo:device_reminder.create","deviceId":"dev_demo","action":"device_reminder.create","title":{"zh-CN":"在提醒事项里加一条","en":"Add reminders","ja":"リマインダーを追加"},"choice":"do","choices":["do","ask","never"],"until":null},
       {"abilityId":"dev_demo:contact.update","deviceId":"dev_demo","action":"contact.update","title":{"zh-CN":"改通讯录里的电话和邮箱","en":"Edit contact phones and emails","ja":"連絡先の電話とメールを変更"},"choice":"do","choices":["do","ask","never"],"until":null},
       {"abilityId":"dev_demo:home.control","deviceId":"dev_demo","action":"home.control","title":{"zh-CN":"开关家里的灯和设备","en":"Control home devices","ja":"家のデバイスを操作"},"choice":"ask","choices":["do","ask","never"],"until":null},
@@ -227,9 +230,11 @@ enum DeviceActionsDemo {
     """)
 
     static let permissionOfAction: [String: String] = [
+        "calendar.read": "calendar",
         "calendar.create": "calendar",
         "calendar.update": "calendar",
         "calendar.delete": "calendar",
+        "device_reminder.read": "reminders",
         "device_reminder.create": "reminders",
         "contact.update": "contacts",
         "home.control": "home",

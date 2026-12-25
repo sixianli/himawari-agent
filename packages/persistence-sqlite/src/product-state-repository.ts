@@ -31,6 +31,7 @@ import type {
   DeviceActionStorePort,
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
+  FileLabelStorePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
@@ -915,6 +916,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerPreferences(): OwnerPreferencesStorePort {
     return this.durable.ownerPreferences();
+  }
+
+  fileLabels(): FileLabelStorePort {
+    return this.durable.fileLabels();
   }
 
   threadArtifacts(): ThreadArtifactStorePort {

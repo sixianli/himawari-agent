@@ -1,55 +1,112 @@
 {
   "goals": [
-    { "id": "G1", "text": "找对话里发过的照片、文件" },
+    {
+      "id": "G1",
+      "text": "找对话里发过的照片、文件"
+    },
     {
       "id": "G2",
       "text": "告诉 Himawari 我是谁、要它怎么做事；看和改它记住了我什么，或让它别再记"
     },
-    { "id": "G3", "text": "管 Himawari 什么时候来找我" },
-    { "id": "G4", "text": "用声音和 Himawari 说话" },
-    { "id": "G5", "text": "管 Himawari 能碰我哪些数据和账号" },
-    { "id": "G6", "text": "看和管 Himawari 替我保管的密码" },
-    { "id": "G7", "text": "把我的数据带走、导入，或删掉" },
-    { "id": "G8", "text": "看登录了哪些设备、断开" },
-    { "id": "G9", "text": "看版本" },
-    { "id": "G10", "text": "收回我点过的“以后都行”" },
-    { "id": "G11", "text": "看 Himawari 每一轮替我做了哪些步骤、分出了哪些子任务" },
+    {
+      "id": "G3",
+      "text": "管 Himawari 什么时候来找我"
+    },
+    {
+      "id": "G4",
+      "text": "用声音和 Himawari 说话"
+    },
+    {
+      "id": "G5",
+      "text": "管 Himawari 能碰我哪些数据和账号"
+    },
+    {
+      "id": "G6",
+      "text": "看和管 Himawari 替我保管的密码"
+    },
+    {
+      "id": "G7",
+      "text": "把我的数据带走、导入，或删掉"
+    },
+    {
+      "id": "G8",
+      "text": "看登录了哪些设备、断开"
+    },
+    {
+      "id": "G9",
+      "text": "看版本"
+    },
+    {
+      "id": "G10",
+      "text": "收回我点过的“以后都行”"
+    },
+    {
+      "id": "G11",
+      "text": "看 Himawari 每一轮替我做了哪些步骤、分出了哪些子任务"
+    },
     {
       "id": "G12",
       "text": "运营者看服务跑得怎么样：任务、先问你、模型花费、记忆这些合计数，和服务器状态；调后台任务的层数和花费上限"
     },
-    { "id": "G13", "text": "看和管我让 Himawari 到点或到条件时去做的事" },
-    { "id": "G14", "text": "看 Himawari 替我做过的事、凭什么做的，把能撤的撤回" },
-    { "id": "G15", "text": "把信转给 Himawari，看它的邮箱收到了什么，不想让它收信时停掉" }
+    {
+      "id": "G13",
+      "text": "看和管我让 Himawari 到点或到条件时去做的事"
+    },
+    {
+      "id": "G14",
+      "text": "看 Himawari 替我做过的事、凭什么做的，把能撤的撤回"
+    },
+    {
+      "id": "G15",
+      "text": "找一项不常改的设置"
+    },
+    {
+      "id": "G16",
+      "text": "把信转给 Himawari，看它的邮箱收到了什么，不想让它收信时停掉"
+    }
   ],
   "groups": [
     {
-      "id": "files",
-      "why": "照片和文件、每一轮做了什么、交给它以后做的事，都是这段对话自己的东西，和信息、WhatsApp 一样放在最上面一组，不和设置混在一组"
+      "id": "own",
+      "why": "Himawari 自己的东西：它记住的、它收着的文件、它正在做和做过的、它以后要做的。点它的形象进来，先看见的就该是这些（Andy 2026-12-22 选“甲，全部照这套做”，ADR 0385）"
+    },
+    {
+      "id": "more",
+      "why": "不常碰的收成一行“设置”，总页一屏看完；开发者只给运营者看，紧挨着设置，普通用户的实例没有这个接口，这一行不出现"
     },
     {
       "id": "using",
-      "why": "用 Himawari 时会想调的：它怎么待我、什么时候找我、怎么跟它说话、它能看到什么"
+      "why": "在“设置”里。用 Himawari 时会想调的：它怎么待我、什么时候找我、怎么跟它说话、它能看到什么"
     },
     {
       "id": "guarding",
-      "why": "管住它、保护自己的：密码、收回授权、带走或删掉数据、断开这台 iPhone"
+      "why": "在“设置”里，标题是“安全和隐私”。管住它、保护自己的：密码、收回授权、带走或删掉数据、断开这台 iPhone"
     },
     {
       "id": "about",
-      "why": "版本和服务器有没有问题，和 iOS 设置里“关于”一样放在人人都有的几组最后"
-    },
-    {
-      "id": "developer",
-      "why": "只给运营者看的开发者数据，照 iOS 设置里“开发者”单独一组放在最后；普通用户的实例没有这个接口，整组不出现"
+      "why": "在“设置”最后。版本和服务器有没有问题，和 iOS 设置里“关于”一样放在最后"
     }
   ],
   "entries": [
     {
+      "id": "memory",
+      "group": "own",
+      "goal": "G2",
+      "why": "它记住了我什么、我立的规矩，是 Himawari 最要紧的东西，放总页第一行；原来在“个性化”里，要多点一层才看得到",
+      "benchmark": ["https://help.openai.com/en/articles/8590148-memory-faq"]
+    },
+    {
+      "id": "skills",
+      "group": "own",
+      "goal": "G2",
+      "why": "你教 Himawari 的做法和它自带的做法，紧跟在记忆下面；有技能才显示（ADR 0368 定内容，ADR 0385 决定 2 把入口从“个性化”挪到总页第一组）",
+      "benchmark": ["https://support.google.com/gemini/answer/17094296"]
+    },
+    {
       "id": "files",
-      "group": "files",
+      "group": "own",
       "goal": "G1",
-      "why": "用户想找发过的东西时会去对话的资料页，不会去设置",
+      "why": "用户想找发过的东西时会去对话的资料页，不会去设置；下面直接放最近三样的预览，刚做好的东西不用再点一层",
       "benchmark": [
         "https://support.apple.com/guide/iphone/share-content-iphb66cfeaad/ios",
         "https://faq.whatsapp.com/842274731791640/"
@@ -57,7 +114,7 @@
     },
     {
       "id": "tasks",
-      "group": "files",
+      "group": "own",
       "goal": "G11",
       "why": "每一轮做了什么是这段对话自己的记录，和照片、文件一样放在对话资料这一组；对话里不放入口，保持和聊天软件一样干净（Andy 2026-12-03 定）",
       "benchmark": [
@@ -67,22 +124,22 @@
     },
     {
       "id": "doneActions",
-      "group": "files",
+      "group": "own",
       "goal": "G14",
       "why": "做过的事和“任务”一样是 Himawari 替我办的事的记录，紧挨着“任务”放在第一组（Andy 2026-12-12 同意原型）；Gmail 的“撤消发送”同样是发出前等几秒、等的时候能撤回，等待秒数在设置里调",
       "benchmark": ["https://support.google.com/mail/answer/2819488"]
     },
     {
       "id": "timers",
-      "group": "files",
+      "group": "own",
       "goal": "G13",
       "why": "定时提醒是我交给 Himawari 的、以后才做的事，和“任务”一样是要它做的事，不是它什么时候来找我；ChatGPT 把定时任务单独放在“任务”页",
       "benchmark": ["https://help.openai.com/en/articles/10291617-tasks-in-chatgpt"]
     },
     {
       "id": "mailbox",
-      "group": "files",
-      "goal": "G15",
+      "group": "own",
+      "goal": "G16",
       "why": "这是 Himawari 自己的地址和它收到的信，和它做过的事一样是它办事留下的东西；我自己的 Gmail 是让它看的，仍在“数据和应用”（ADR 0382 决定 13）",
       "benchmark": [
         "https://techcrunch.com/2026/09/09/viral-ai-assistant-instinct-now-has-its-own-email-address/",
@@ -90,11 +147,30 @@
       ]
     },
     {
+      "id": "settings",
+      "group": "more",
+      "goal": "G15",
+      "why": "不常改的全收进这一行，每样还是只有一个入口；苹果要求设置尽量少、别挤占常用内容",
+      "benchmark": ["https://developer.apple.com/design/human-interface-guidelines/settings"]
+    },
+    {
+      "id": "developer",
+      "group": "more",
+      "goal": "G12",
+      "why": "服务器认定是运营者才显示（ADR 0327）；它是运营者常看的数据，不是设置，所以留在总页、紧挨着“设置”（ADR 0385）；服务器状态页从“关于”挪到这里，“关于”只留一行正常或有问题；后台任务的层数和花费上限是调服务的参数，也放这里",
+      "benchmark": [
+        "https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device",
+        "https://docs.smith.langchain.com/observability/how_to_guides/dashboards"
+      ]
+    },
+    {
       "id": "personalization",
       "group": "using",
       "goal": "G2",
-      "why": "称呼、模型、记忆（你立的规矩也在记忆页里，ADR 0357）和技能（你教它的做法，紧跟记忆，ADR 0368）都是“让它更懂我”，ChatGPT 把自定义指令和记忆放在同一处“个性化”；后台任务的层数和花费上限不是“懂我”，挪到“开发者”",
-      "benchmark": ["https://help.openai.com/en/articles/8590148-memory-faq"]
+      "why": "称呼、模型、外观和气泡颜色都是“按我的喜好来”；记忆挪到总页第一行，它记住了你什么比称呼和颜色要紧（ADR 0385）",
+      "benchmark": [
+        "https://support.apple.com/guide/iphone/customize-the-home-screen-iph385473442/ios"
+      ]
     },
     {
       "id": "notifications",
@@ -158,16 +234,6 @@
       "goal": "G9",
       "why": "版本号和服务有没有问题没人天天看，照 iOS“通用 > 关于”放最后",
       "benchmark": ["https://support.apple.com/HT201685"]
-    },
-    {
-      "id": "developer",
-      "group": "developer",
-      "goal": "G12",
-      "why": "服务器认定是运营者才显示（ADR 0327），所以不和人人都有的“关于”放一组；服务器状态页从“关于”挪到这里，“关于”只留一行正常或有问题；后台任务的层数和花费上限是调服务的参数，也放这里",
-      "benchmark": [
-        "https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device",
-        "https://docs.smith.langchain.com/observability/how_to_guides/dashboards"
-      ]
     }
   ]
 }

@@ -5,19 +5,20 @@ import SwiftUI
 public struct SenseEntryLabel: View {
     private let model: SensesModel
     private let item: SenseItem
+    private let access: String?
 
-    public init(model: SensesModel, item: SenseItem) {
+    public init(model: SensesModel, item: SenseItem, access: String?) {
         self.model = model
         self.item = item
+        self.access = access
     }
 
     public var body: some View {
-        let state = model.state(item)
         LabeledContent {
-            Text(state.label)
+            Text(access ?? model.state(item).label).foregroundStyle(Color.hmMuted)
         } label: {
             Label {
-                Text(item.name)
+                Text(item.name).foregroundStyle(Color.hmText)
             } icon: {
                 RowIcon(item.icon)
             }
@@ -43,22 +44,6 @@ public struct SenseEntryScreen: View {
             .alert(model.notice ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
                 Button(L.text("detail.ok")) { model.notice = nil }
             }
-    }
-}
-
-public struct SenseHandoverSection<Rows: View>: View {
-    private let rows: Rows
-
-    public init(@ViewBuilder rows: () -> Rows) {
-        self.rows = rows()
-    }
-
-    public var body: some View {
-        Section {
-            rows
-        } header: {
-            Text(L.text("senses.handedOver")).foregroundStyle(Color.hmMuted)
-        }
     }
 }
 

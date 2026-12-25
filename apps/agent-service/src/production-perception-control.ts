@@ -34,6 +34,9 @@ export const PRODUCTION_PERCEPTION_OPERATIONS = Object.freeze([
   "perception.episode.read",
   "perception.usage.read",
   "perception.health.read",
+  "perception.places.read",
+  "perception.place_days.read",
+  "perception.place.name",
   "perception.settings.change",
   "perception.deletion.plan",
   "perception.deletion.read",
@@ -314,6 +317,30 @@ export class ProductionPerceptionControl {
           },
         };
       }
+      case "perception.places.read": {
+        const found = await service.dayPlaces(scope, query.payload.day);
+        const at = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+        return {
+          ...head,
+          type: "perception.places.snapshot",
+          payload: {
+            day: found.day,
+            places: found.places.map(({ arrivedAtMs, departedAtMs, ...place }) => ({
+              ...place,
+              arrivedAt: at(arrivedAtMs),
+              departedAt: at(departedAtMs),
+            })),
+            route: found.route,
+            generatedAt,
+          },
+        };
+      }
+      case "perception.place_days.read":
+        return {
+          ...head,
+          type: "perception.place_days.snapshot",
+          payload: { ...(await service.placeDays(scope, query.payload.before)), generatedAt },
+        };
       case "perception.usage.read": {
         const [usage, settings] = await Promise.all([
           service.usage(scope),
@@ -362,6 +389,15 @@ export class ProductionPerceptionControl {
           });
         return { resultRef: `perception-settings:${settings.revision}`, replayed: false };
       }
+      case "perception.place.name":
+        await this.#options.perception
+          .namePlace(scope, command.payload.recordIds, command.payload.name)
+          .catch((error: unknown) => {
+            if (error instanceof PairedDeviceError)
+              throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, error.code);
+            throw error;
+          });
+        return { resultRef: `perception-place:${command.messageId}`, replayed: false };
       case "perception.records.delete": {
         const deletion = await this.#options.perception.deleteRecords(
           scope,

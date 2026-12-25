@@ -318,7 +318,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(step.waitForExistence(timeout: 10), "the step of the round that used a tool cannot be opened")
         step.tap()
         XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.output")).firstMatch.waitForExistence(timeout: 10), "the opened step does not show what came back")
-        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.input")).firstMatch.exists, "the opened step does not show what the tool was given")
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.input")).firstMatch.waitForExistence(timeout: 5), "the opened step does not show what the tool was given")
         attachScreenshot("one step opened", app: app)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(step.waitForExistence(timeout: 10), "going back from a step did not return to the round")
@@ -518,10 +518,15 @@ final class EndToEndTests: XCTestCase {
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
         XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
-        let personalization = app.himawariPageList.buttons.matching(
+        let settings = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))
+        ).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Himawari page has no settings row")
+        settings.tap()
+        let personalization = app.collectionViews.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("personalizationTitle"))
         ).firstMatch
-        XCTAssertTrue(personalization.waitForExistence(timeout: 10), "the Himawari page has no personalization row")
+        XCTAssertTrue(personalization.waitForExistence(timeout: 10), "the settings page has no personalization row")
         personalization.tap()
         let name = app.collectionViews.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("nameRow"))
@@ -535,10 +540,15 @@ final class EndToEndTests: XCTestCase {
             app.waitFor(15) { name.exists && name.label.contains(second) },
             "after coming back, the open page still shows \"\(name.exists ? name.label : "no name row")\" instead of the name saved on another device"
         )
-        let memory = app.collectionViews.buttons.matching(
+        for left in [AppStrings.manage("personalizationTitle"), AppStrings.manage("settingsTitle")] {
+            let bar = app.navigationBars[left]
+            XCTAssertTrue(bar.waitForExistence(timeout: 10), "the page \"\(left)\" is not open")
+            bar.buttons.firstMatch.tap()
+        }
+        let memory = app.himawariPageList.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("memoryTitle"))
         ).firstMatch
-        XCTAssertTrue(memory.waitForExistence(timeout: 10), "the personalization page has no memory row")
+        XCTAssertTrue(memory.waitForExistence(timeout: 10), "the Himawari page has no memory row")
         memory.tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "the memory page has no search field")
@@ -725,6 +735,7 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("passwords page listing the site holding the cart", app: app)
         app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.waitFor(20) { reveal(clear) }, "the cart card is gone after coming back to the chat")
         clear.tap()
         XCTAssertTrue(app.waitFor(90) { laterAnswer(to: text, saying: answers.cartCleared).exists }, "after clearing no new answer says the cart was cleared")
@@ -840,10 +851,15 @@ final class EndToEndTests: XCTestCase {
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
         XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
-        let passwords = app.himawariPageList.buttons.matching(
+        let settings = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))
+        ).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Himawari page has no settings row")
+        settings.tap()
+        let passwords = app.collectionViews.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultTitle"))
         ).firstMatch
-        XCTAssertTrue(passwords.waitForExistence(timeout: 10), "the Himawari page has no passwords row")
+        XCTAssertTrue(passwords.waitForExistence(timeout: 10), "the settings page has no passwords row")
         passwords.tap()
         XCTAssertTrue(app.navigationBars[AppStrings.manage("vaultTitle")].waitForExistence(timeout: 10), "the passwords page did not open")
     }
@@ -865,8 +881,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(20) { reveal(add) }, "the passwords page has no way to add an item")
         add.tap()
         XCTAssertTrue(app.texts(containing: AppStrings.manage("vaultWebsitesOnly")).firstMatch.waitForExistence(timeout: 10), "adding does not say that only website passwords belong here")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultManual"))).firstMatch.tap()
-        XCTAssertTrue(app.navigationBars[AppStrings.manage("vaultManual")].waitForExistence(timeout: 10), "the form did not open")
+        XCTAssertTrue(app.navigationBars[AppStrings.manage("vaultAdd")].exists, "the form did not open")
         XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5), "the form has no password field")
         XCTAssertEqual(app.segmentedControls.count, 0, "the form still offers a second kind of item")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "API key")).firstMatch.exists, "the form still offers to store an API key")

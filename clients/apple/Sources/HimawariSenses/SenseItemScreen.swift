@@ -14,9 +14,10 @@ struct SenseItemScreen: View {
     var body: some View {
         switch model.screen(item) {
         case .intro: SenseIntroView(model: model, item: item, abilities: abilities, back: back)
-        case .denied: SenseDeniedView(item: item, back: back)
+        case .denied: SenseDeniedView(item: item)
         case .detail where item == .health: HealthDetailView(model: model)
-        case .detail: SenseDetailView(model: model, item: item, abilities: abilities, back: back)
+        case .detail where item == .location: LocationPage(model: model)
+        case .detail: SenseDetailView(model: model, item: item, abilities: abilities)
         }
     }
 }
@@ -29,34 +30,13 @@ struct SenseIntroView: View {
     @Environment(\.senseOpensAutomatically) private var opensAutomatically
 
     var body: some View {
-        SenseSheet(title: item.name, back: back) {
-            ScrollView {
-                VStack(spacing: DesignTokens.Senses.introGap) {
-                    VStack(spacing: DesignTokens.Senses.introTitleGap) {
-                        Icon(item.largeIcon, size: DesignTokens.Senses.introIcon)
-                            .foregroundStyle(Color.hmText)
-                        Text(item.text("headline"))
-                            .hmType(DesignTokens.TypeScale.senseTitle)
-                            .foregroundStyle(Color.hmText)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(.top, DesignTokens.Senses.introTop)
-                    VStack(alignment: .leading, spacing: DesignTokens.Senses.factGap) {
-                        SenseFact(icon: .eye, label: L.text("intro.records"), value: item.text("records"))
-                        if let keepText { SenseFact(icon: .clock, label: L.text("intro.keep"), value: keepText) }
-                        SenseFact(icon: .server, label: L.text("intro.where"), value: L.text("intro.whereValue"))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .himawariCard(padding: EdgeInsets(
-                        top: DesignTokens.Senses.factPadding,
-                        leading: DesignTokens.Senses.factPadding,
-                        bottom: DesignTokens.Senses.factPadding,
-                        trailing: DesignTokens.Senses.factPadding
-                    ))
-                    if let abilities { abilities }
-                }
+        GroupedPage(item.name) {
+            SenseHeadline(item: item, text: item.text("headline"))
+            Section {
+                DetailText(L.text("intro.records"), item.text("records"))
+                if let keepText { DetailText(L.text("intro.keep"), keepText) }
+                DetailText(L.text("intro.where"), L.text("intro.whereValue"))
             }
-            .scrollIndicators(.hidden)
             SenseActions(
                 primary: L.format("intro.open", item.name),
                 secondary: L.text("intro.later"),
@@ -82,82 +62,71 @@ struct SenseIntroView: View {
     }
 }
 
-struct SenseFact: View {
-    let icon: IconName
-    let label: String
-    let value: String
+private struct SenseHeadline: View {
+    let item: SenseItem
+    let text: String
+    var detail: String?
 
     var body: some View {
-        HStack(alignment: .top, spacing: DesignTokens.Size.rowGap) {
-            RowIcon(icon)
-            VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
-                Text(label)
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-                Text(value)
-                    .hmType(DesignTokens.TypeScale.body)
+        Section {
+            VStack(spacing: DesignTokens.Senses.introTitleGap) {
+                Icon(item.largeIcon, size: DesignTokens.Senses.introIcon)
                     .foregroundStyle(Color.hmText)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(text)
+                    .font(.title2.bold())
+                    .foregroundStyle(Color.hmText)
+                if let detail {
+                    Text(detail)
+                        .font(.body)
+                        .foregroundStyle(Color.hmMuted)
+                }
             }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
-struct SenseActions: View {
+private struct SenseActions: View {
     let primary: String
-    let secondary: String
+    let secondary: String?
     let busy: Bool
     let primaryAction: () -> Void
     let secondaryAction: () -> Void
 
     var body: some View {
-        VStack(spacing: DesignTokens.Senses.actionGap) {
-            Button(action: primaryAction) {
-                Text(primary)
+        Section {
+            VStack(spacing: DesignTokens.Senses.actionGap) {
+                Button(primary, action: primaryAction)
+                    .prominentButton(.bordered)
+                    .allowsHitTesting(!busy)
+                if let secondary {
+                    Button(secondary, action: secondaryAction)
+                        .prominentButton(.secondary)
+                }
             }
-            .prominentButton(.bordered)
             .controlSize(.large)
             .buttonSizing(.flexible)
-            .allowsHitTesting(!busy)
-            Button(action: secondaryAction) {
-                Text(secondary)
-            }
-            .prominentButton(.secondary)
-            .controlSize(.large)
-            .buttonSizing(.flexible)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
         }
-        .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
     }
 }
 
 struct SenseDeniedView: View {
     let item: SenseItem
-    let back: () -> Void
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        SenseSheet(title: item.name, back: back) {
-            VStack(spacing: DesignTokens.Senses.introTitleGap) {
-                Icon(item.largeIcon, size: DesignTokens.Senses.introIcon)
-                    .foregroundStyle(Color.hmText)
-                Text(item.text("denied"))
-                    .hmType(DesignTokens.TypeScale.senseTitle)
-                    .foregroundStyle(Color.hmText)
-                    .multilineTextAlignment(.center)
-                Text(L.text("denied.body") + "\n" + item.text("deniedDetail"))
-                    .hmType(DesignTokens.TypeScale.secondary)
-                    .foregroundStyle(Color.hmMuted)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.top, DesignTokens.Senses.introTop)
-            Spacer()
+        GroupedPage(item.name) {
+            SenseHeadline(item: item, text: item.text("denied"), detail: L.text("denied.body") + "\n" + item.text("deniedDetail"))
             SenseActions(
                 primary: L.text("denied.openSettings"),
-                secondary: L.text("denied.skip"),
+                secondary: nil,
                 busy: false,
                 primaryAction: openSettings,
-                secondaryAction: back
+                secondaryAction: {}
             )
         }
     }

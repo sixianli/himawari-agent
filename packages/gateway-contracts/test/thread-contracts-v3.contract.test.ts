@@ -727,6 +727,7 @@ describe("displayable execution records", () => {
     output: "",
     activity: "",
     activityIcon: "",
+    fields: [],
     occurredAt: "2026-09-14T00:00:00.000Z",
   };
   it("preserves empty and bounded display content without treating it as a machine identifier", () => {

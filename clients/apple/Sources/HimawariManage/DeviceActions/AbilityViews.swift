@@ -54,54 +54,15 @@ struct AbilitiesListSection: View {
     }
 }
 
-struct AbilitiesCard: View {
-    let model: DeviceActionsModel
-    let abilities: [DeviceAbility]
+struct AbilityProblemRow: View {
+    let store: AbilitiesStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Senses.factGap) {
-            GroupedSection(Text(L.text("abilities.title"))) {
-                ForEach(Array(abilities.enumerated()), id: \.element.id) { index, ability in
-                    if index > 0 { RowSeparator() }
-                    AbilityCardRow(model: model, ability: ability)
-                }
-            }
-            note(L.text("abilities.outsideNote"), Color.hmMuted)
-            if let problem = model.abilityStore.problem {
-                note(problem, Color.hmDanger)
-            }
+        if let problem = store.problem {
+            Text(problem)
+                .font(.footnote)
+                .foregroundStyle(Color.hmDanger)
+                .outsideRowCard()
         }
-    }
-
-    private func note(_ text: String, _ color: Color) -> some View {
-        Text(text)
-            .hmType(DesignTokens.TypeScale.caption)
-            .foregroundStyle(color)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, DesignTokens.Senses.footnotePaddingX)
-    }
-}
-
-private struct AbilityCardRow: View {
-    let model: DeviceActionsModel
-    let ability: DeviceAbility
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap))
-            : AnyLayout(HStackLayout(spacing: DesignTokens.Size.rowGap))
-        layout {
-            VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
-                AbilityLabel(ability: ability)
-            }
-            .hmType(DesignTokens.TypeScale.body)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityHidden(true)
-            AbilityPicker(model: model, ability: ability) { AbilityLabel(ability: ability) }
-                .labelsHidden()
-                .tint(Color.hmMuted)
-        }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
     }
 }
