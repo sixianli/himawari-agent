@@ -3418,6 +3418,20 @@ console.log("key " + entry.key);
       expect(child.stdout).not.toContain("never-printed");
     });
 
+    it("given nothing while a group or no model is chosen, shows what each provider offers instead of failing", () => {
+      for (const chosen of ["magpie:group/himawari-main", "deepseek-primary"]) {
+        const { ask, calls } = setting(chosen);
+        const child = ask("\n");
+        expect(child.stderr).toBe("");
+        expect(child.status).toBe(0);
+        expect(line(child, "no-provider-in-use")).toEqual({
+          providers: [{ provider: "claude-2", offered: ["small-model-1", "middle-model-1"] }],
+        });
+        expect(calls()).toEqual([]);
+        expect(child.stdout).not.toContain("never-printed");
+      }
+    });
+
     it("REVERSE: changes nothing for a model the provider does not list, for odd input, or when no provider is chosen", () => {
       const unlisted = setting();
       expect(unlisted.ask("claude-nope\n")).toMatchObject({
