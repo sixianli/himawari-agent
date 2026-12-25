@@ -437,7 +437,7 @@ describe("[MODELS] the model the owner picks on the phone", () => {
       await h.repository.close();
     });
 
-    it("REVERSE: a malformed request, a rate limit or a provider outage never greys a model out and checks nothing", async () => {
+    it("REVERSE: a rate limit or a provider outage never greys a model out and checks nothing, and a malformed request is checked once and stays available", async () => {
       const probed: string[] = [];
       const h: H = await harness({
         chatModels: {
@@ -447,9 +447,10 @@ describe("[MODELS] the model the owner picks on the phone", () => {
             probed.push(modelRef);
             await h.modelAvailability?.observe({
               modelRef,
-              status: 403,
+              status: 200,
               provider: null,
-              refusal: { reason: "refused", words: REFUSAL },
+              refusal: null,
+              smallestRequest: true,
             });
           },
         },
@@ -457,8 +458,8 @@ describe("[MODELS] the model the owner picks on the phone", () => {
       const client = await pairAndConfirm(h);
       const availability = h.modelAvailability;
       if (!availability) throw new Error("availability missing");
-      for (const status of [400, 408, 429, 500, 503])
-        await availability.observe({
+      const answered = (status: number) =>
+        availability.observe({
           modelRef: "deepseek-flash",
           status,
           provider: "opencode-go",
@@ -467,11 +468,50 @@ describe("[MODELS] the model the owner picks on the phone", () => {
             words: "messages.1.content.0.type: Input should be 'thinking'",
           },
         });
+      for (const status of [408, 429, 500, 503]) await answered(status);
       await availability.idle();
       expect(probed).toEqual([]);
+      await answered(400);
+      await availability.idle();
+      expect(probed).toEqual(["deepseek-flash"]);
       expect(unavailableRefs(await models(h, client))).toEqual([]);
       expect(unavailableRefs(await recheck(h, client, "not-offered"))).toEqual([]);
-      expect(probed).toEqual([]);
+      expect(probed).toEqual(["deepseek-flash"]);
+      await h.repository.close();
+    });
+
+    it("lists a model as unavailable with the provider's words when an unexplained 400 also comes back for the smallest request", async () => {
+      const words = "Every provider serving this model trains on request data.";
+      const h: H = await harness({
+        chatModels: {
+          ...MODELS,
+          owners: { "deepseek-flash": "opencode-go" },
+          probe: async (modelRef) => {
+            await h.modelAvailability?.observe({
+              modelRef,
+              status: 400,
+              provider: "opencode-go",
+              refusal: { reason: null, words },
+              smallestRequest: true,
+            });
+          },
+        },
+      });
+      const client = await pairAndConfirm(h);
+      const availability = h.modelAvailability;
+      if (!availability) throw new Error("availability missing");
+      await availability.observe({
+        modelRef: "deepseek-flash",
+        status: 400,
+        provider: "opencode-go",
+        refusal: { reason: null, words },
+      });
+      await availability.idle();
+      const listed = await models(h, client);
+      expect(unavailableRefs(listed)).toEqual(["deepseek-flash"]);
+      expect(listed.options.find(({ ref }) => ref === "deepseek-flash")?.unavailable).toMatchObject(
+        { provider: "opencode-go", reason: "refused", httpStatus: 400, detail: words },
+      );
       await h.repository.close();
     });
   });

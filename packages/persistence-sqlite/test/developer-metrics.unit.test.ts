@@ -366,6 +366,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           kind: "crash",
           occurredAt: "2026-12-02T00:00:00.000Z",
           durationMs: null,
+          platform: "ios",
           appVersion: "1.0",
           appBuild: "1",
           callStack: null,
@@ -613,6 +614,13 @@ describe("[ADR-0327] one run read for the developer run page", () => {
               ["nowhere", "x", "x", 1, "d-bad"],
             ]),
           );
+        database
+          .prepare(
+            `INSERT INTO model_request_tool_loading (owner_id, agent_id, run_id, invocation_id,
+               opening, deferred, appended, reloads)
+             VALUES ('o', 'a', 'r-first', 'call-in', '["web_search"]', '[["calendar_read",300]]', 0, 2)`,
+          )
+          .run();
       } finally {
         database.close();
       }
@@ -627,6 +635,22 @@ describe("[ADR-0327] one run read for the developer run page", () => {
         durationMs: 700,
         occurredAt: "2026-12-01T00:00:04.000Z",
       });
+      for (const [toolCallId, tool, occurredAt] of [
+        ["u1", "calendar_read", "2026-11-20T00:00:00.000Z"],
+        ["u2", "calendar_read", "2026-11-20T00:00:01.000Z"],
+        ["u3", "browser_open", "2026-10-20T00:00:00.000Z"],
+      ] as const)
+        await repository.runObservations().recordToolCall({
+          ownerId: "o" as never,
+          agentId: "a" as never,
+          runId: "r-inbox" as never,
+          toolCallId,
+          tool,
+          outcome: "succeeded",
+          errorCode: null,
+          durationMs: 1,
+          occurredAt,
+        });
       const metrics = repository.developerMetrics();
       const run = await metrics.readRun({ ownerId: "o", agentId: "a", runId: "r-first" });
       expect(run).toMatchObject({ id: "r-first", createdAt: SINCE, answerRef: null });
@@ -651,12 +675,23 @@ describe("[ADR-0327] one run read for the developer run page", () => {
             digest: "d-summary",
           },
         ],
+        toolLoading: {
+          opening: ["web_search"],
+          deferred: [{ name: "calendar_read", weight: 300 }],
+          appended: false,
+          reloads: 2,
+        },
       });
+      expect(run?.sizeSamples).toEqual([
+        expect.objectContaining({ definitionWeight: 40, otherWeight: 31, inputTokens: 2000 }),
+      ]);
+      expect(run?.toolRuns).toEqual({ calendar_read: 1 });
       expect(run?.calls[1]).toMatchObject({
         inputTokens: null,
         reasonCode: "provider_unresolved",
         costMicros: null,
         parts: null,
+        toolLoading: null,
       });
       expect(run?.tools).toEqual([
         {
@@ -776,6 +811,7 @@ describe("scroll hitches the owner's App reported", () => {
           scrollMs: null,
           hitchMs: null,
           hitchRatioMsPerS: 6.2,
+          platform: "ios",
           appVersion: "2026.1212.1",
           appBuild: "490",
         },
@@ -787,6 +823,7 @@ describe("scroll hitches the owner's App reported", () => {
           scrollMs: 4000,
           hitchMs: 18,
           hitchRatioMsPerS: 4.5,
+          platform: "ios",
           appVersion: "2026.1212.1",
           appBuild: "490",
         },
@@ -970,6 +1007,7 @@ const NOTHING_USED = {
   undoneMemoryBatches: [],
   reconnects: [],
   proposals: [],
+  skillTrials: [],
 };
 
 describe("machine load and feature use read for the developer server and feature pages", () => {
@@ -1101,6 +1139,28 @@ describe("machine load and feature use read for the developer server and feature
       proposal("proposal:p-0000000002", inside, true, null);
       proposal("proposal:p-0000000003", outside, false, null);
       proposal("proposal-run:x", inside, false, null);
+      for (const [id, owner, createdAt] of [
+        ["trial-in", "o", inside],
+        ["trial-out", "o", outside],
+        ["trial-other", "o2", inside],
+      ] as const)
+        database
+          .prepare(
+            `INSERT INTO skill_trials (id, owner_id, agent_id, name, source, content_ref, digest,
+               plan_ref, evidence_ref, run_id, tool_call_id, state, created_at)
+             VALUES (?, ?, 'a', 'expense-report', 'self_proposed', 'p', ?, 'p', 'p', 'run-sent', ?, 'running', ?)`,
+          )
+          .run(id, owner, "0".repeat(64), id, createdAt);
+      for (const [arm, spent] of [
+        ["candidate", 400],
+        ["baseline", 300],
+      ] as const)
+        database
+          .prepare(
+            `INSERT INTO skill_trial_grades (trial_id, task_id, arm, grade_ref, spent_micros, graded_at)
+             VALUES ('trial-in', 'task', ?, 'p', ?, ?)`,
+          )
+          .run(arm, spent, inside);
       database.close();
       const facts = await repository.developerMetrics().readFacts({
         ownerId: "o",
@@ -1115,6 +1175,16 @@ describe("machine load and feature use read for the developer server and feature
         undoneMemoryBatches: [{ id: "b-in", kind: "dream", undoneAt: inside, runId: "run-dream" }],
         reconnects: [{ name: "gmail", since: inside }],
         proposals: [{ runId: "run-proposal:p-0000000001", createdAt: inside, outcome: "accepted" }],
+        skillTrials: [
+          {
+            name: "expense-report",
+            source: "self_proposed",
+            state: "running",
+            createdAt: inside,
+            runId: "run-sent",
+            spentMicros: 700,
+          },
+        ],
       });
     } finally {
       if (database.open) database.close();

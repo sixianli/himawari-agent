@@ -38,6 +38,7 @@ export interface SkillEvidence {
   }[];
   readonly externalOrigins: readonly string[];
   readonly before: SkillState | null;
+  readonly untried?: string;
 }
 
 export function parseSkillEvidence(stored: string): SkillEvidence {

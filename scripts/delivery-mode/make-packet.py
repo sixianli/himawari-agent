@@ -424,8 +424,8 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'handOver'}
-BROWSER_HAND_OVER_KEYS = {'waitSeconds', 'controlSeconds', 'warnSeconds'}
+BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'publicKeepDays', 'handOver'}
+BROWSER_HAND_OVER_KEYS = {'controlSeconds', 'warnSeconds'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
 
 
@@ -609,7 +609,7 @@ def computers_target(target):
     if not isinstance(browser, dict) or set(browser) != BROWSER_TARGET_KEYS or any(type(browser[key]) is not int or browser[key] < 0 for key in browser if key != 'handOver'):
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     hand_over = browser['handOver']
-    if not isinstance(hand_over, dict) or set(hand_over) != BROWSER_HAND_OVER_KEYS or any(type(hand_over[key]) is not int for key in hand_over) or not (hand_over['waitSeconds'] > 0 and 0 <= hand_over['warnSeconds'] < hand_over['controlSeconds']):
+    if not isinstance(hand_over, dict) or set(hand_over) != BROWSER_HAND_OVER_KEYS or any(type(hand_over[key]) is not int for key in hand_over) or not 0 <= hand_over['warnSeconds'] < hand_over['controlSeconds'] or browser['publicKeepDays'] < 1:
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     paths = json.loads(COMPUTERS_SETTINGS.read_text())['paths']
     computers = {'socketPath': paths['socket'], 'projectModelSocketPath': paths['projectRelaySocket']}
@@ -936,16 +936,6 @@ def python_material_sha(commit, arch):
     return artifact['sha256']
 
 
-FD_PINS = HERE / 'fd-pins.json'
-
-
-def fd_parameters(arch):
-    platform = json.loads(FD_PINS.read_text())['platforms'].get(arch)
-    if not isinstance(platform, dict) or not all(re.fullmatch(pattern, str(platform.get(key))) for key, pattern in (('triple', r'[a-z0-9_]+-unknown-linux-musl'), ('archiveSha256', r'[0-9a-f]{64}'), ('binarySha256', r'[0-9a-f]{64}'))):
-        refuse('PACKET_FD_NOT_PINNED', arch)
-    return {'FD_TRIPLE': platform['triple'], 'FD_ARCHIVE_SHA256': platform['archiveSha256'], 'FD_BINARY_SHA256': platform['binarySha256']}
-
-
 def builder_parameters(commit, discovered, settings):
     builder_hostname = settings['hostname']
     separate = builder_hostname != discovered['HOSTNAME']
@@ -953,7 +943,6 @@ def builder_parameters(commit, discovered, settings):
         'PYTHON_SHA256': python_material_sha(commit, discovered['NODE_ARCH']),
         'PYTHON_VERSION': python_material_version(commit),
         'PYTHON_ARCHIVE_NAME': python_archive_name(python_material_version(commit)),
-        **fd_parameters(discovered['NODE_ARCH']),
         'BUILDER_HOSTNAME': builder_hostname,
         'REHEARSAL_HOSTNAME': builder_hostname if separate else '',
     }

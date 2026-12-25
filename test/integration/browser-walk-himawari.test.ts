@@ -28,7 +28,8 @@ const LIMITS = {
   slowAfterMs: 5_000,
   reopenAfterMs: 2_000,
   giveUpAfterMs: 4_000,
-  handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+  publicKeepDays: 30,
+  handOver: { controlSeconds: 600, warnSeconds: 60 },
 };
 
 type Asked = { model: string; key: string | undefined; body: Record<string, unknown> };
