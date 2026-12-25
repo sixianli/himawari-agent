@@ -17,6 +17,7 @@ import {
   type ModelInvocationAdmissionResolver,
   ModelInvocationAdmissionService,
   modelVisibleCeiling,
+  type NamedSkillPort,
   OwnerProfileService,
   type PayloadProtectorPort,
   type PayloadRef,
@@ -208,6 +209,7 @@ export interface ProductionRunCompositionOptions {
   readonly protector: PayloadProtectorPort;
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversationRecall?: ContextConversationRecallPort;
+  readonly namedSkills?: NamedSkillPort;
   readonly tools: RuntimeToolPort;
   readonly backgroundCommands?: ProductionBackgroundCommands;
   readonly resumeBackgroundCommands?: ProductionBackgroundRunsOptions["resume"];
@@ -432,6 +434,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       protector,
       clock,
       ids,
+      ...(options.namedSkills ? { skills: options.namedSkills } : {}),
     }),
     {
       resolveProjection: "pi.resolve_projection",

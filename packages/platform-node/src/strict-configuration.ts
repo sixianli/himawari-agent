@@ -1518,6 +1518,7 @@ function parseDeveloperJudgement(value: unknown): DeveloperJudgementConfiguratio
     repeatedFailureDays: limit("repeatedFailureDays", 1, 90),
     followUpMinutes: limit("followUpMinutes", 1, 1440),
     waitedForOthersSeconds: limit("waitedForOthersSeconds", 1, 600),
+    endingsToReview: limit("endingsToReview", 1, 1000),
   });
 }
 

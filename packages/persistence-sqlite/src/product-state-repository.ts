@@ -67,6 +67,7 @@ import type {
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
+  PhoneCallStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProductStateRepositoryPort,
@@ -725,6 +726,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   mailAllowance(): MailAllowanceStorePort {
     return this.durable.mailAllowance();
+  }
+
+  phoneCalls(): PhoneCallStorePort {
+    return this.durable.phoneCalls();
   }
 
   ownMailbox(): OwnMailboxStorePort {

@@ -65,6 +65,7 @@ import {
   TOOL_RESULT_OWED_REJECTED,
   TOOL_RESULT_OUTBOUND_CONTENT_RETURNED,
   TOOL_RESULT_OUTBOUND_SECRET,
+  TOOL_RESULT_PHONE_CALL_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
   TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
@@ -199,6 +200,14 @@ import {
   perceptionReadUnavailable,
   perceptionToolDescriptors,
 } from "./production-perception-tools.js";
+import {
+  PHONE_CALL_PLACE_CAPABILITY_REF,
+  type PhoneCallAccess,
+  PhoneCallInputError,
+  type ProductionPhoneCallTool,
+  phoneCallPlaceDescriptor,
+  phoneCallStopDescriptor,
+} from "./production-phone-call-tool.js";
 import {
   type ProductionProjectWork,
   type ProjectApproval,
@@ -524,6 +533,21 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
   };
 }
 
+function phoneCallApproval(access: PhoneCallAccess): OwnerScopeIntentExtras {
+  return {
+    targets: [{ type: "phone-number", ref: access.number }],
+    askUntil: access.askUntil,
+    display: async () => ({
+      displayTitle: `打电话给${access.shop}`,
+      bodyPreview: approvalBodyPreview(
+        access.preview,
+        MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+      ),
+      origin: null,
+    }),
+  };
+}
+
 function skillApproval(approval: SkillWriteApproval): OwnerScopeIntentExtras {
   const { name, title, body, askFor } = approval;
   return {
@@ -710,6 +734,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
   readonly mailSend?: Pick<ProductionMailSend, "run">;
+  readonly phoneCalls?: Pick<ProductionPhoneCallTool, "place" | "stop">;
   readonly messageOptions?: Pick<
     ProductionMessageOptions,
     "offer" | "offerLaunch" | "recordProposalOutcome"
@@ -941,6 +966,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.tellOwner && kind !== "subthread") descriptors.push(tellOwnerDescriptor());
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
     if (this.#options.mailSend) descriptors.push(mailSendDescriptor());
+    if (this.#options.phoneCalls && kind !== "subthread")
+      descriptors.push(phoneCallPlaceDescriptor(), phoneCallStopDescriptor());
     if (this.#options.messageOptions && kind !== "subthread")
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
     if (this.#options.subthreads && kind === "main")
@@ -1102,6 +1129,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#mailRead(invocation, gate);
     if (row.targetType === "owner-mail-send" && this.#options.mailSend)
       return (invocation, gate) => this.#mailSend(invocation, gate);
+    if (row.targetType === "owner-phone-call" && this.#options.phoneCalls)
+      return (invocation, gate) => this.#phoneCall(invocation, gate);
     if (row.targetType === "owner-subthread" && this.#options.subthreads)
       return (invocation, gate, gateFor) => {
         const derived = subthreadLedgerRow(invocation, row);
@@ -1899,6 +1928,36 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       }),
     );
   }
+  async #phoneCall(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const phoneCalls = this.#options.phoneCalls;
+    const places = invocation.capabilityRef === PHONE_CALL_PLACE_CAPABILITY_REF;
+    return this.#ownerScoped(
+      invocation,
+      "phone",
+      places ? undefined : gate,
+      phoneCalls
+        ? async (call) => ({
+            value: places
+              ? await phoneCalls.place(call, {
+                  authorize: async (access) => {
+                    if (!gate) reject();
+                    const stopped = await gate(phoneCallApproval(access));
+                    if (stopped) throw new OwnerScopeStop(stopped);
+                  },
+                })
+              : await phoneCalls.stop(call),
+            contentClassification: "private",
+          })
+        : undefined,
+      (error) => ({
+        errorCode: error instanceof PhoneCallInputError ? error.code : "PHONE_CALL_UNAVAILABLE",
+        note: TOOL_RESULT_PHONE_CALL_REJECTED.text,
+      }),
+    );
+  }
   async #offerOptions(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1952,6 +2011,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "review"
       | "owed"
       | "mail"
+      | "phone"
       | "options"
       | "subthread"
       | "project"
@@ -2003,6 +2063,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "review"
       | "owed"
       | "mail"
+      | "phone"
       | "options"
       | "subthread"
       | "project"

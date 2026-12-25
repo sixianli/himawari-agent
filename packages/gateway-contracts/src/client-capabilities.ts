@@ -171,6 +171,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "skills.read"),
   query("v2", "skills.detail.read"),
   query("v2", "skills.diff.read"),
+  query("v2", "skills.export.read"),
   routine("v2", "skills.change"),
   query("v2", "sensitive.interceptions.read"),
   change("v2", "sensitive.interceptions.clear"),

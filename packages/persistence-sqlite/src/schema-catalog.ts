@@ -1224,6 +1224,27 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "removed when the service refuses the mail; the row loses its Owner and Agent when they are deleted because the bill is shared",
   ),
   entry(
+    "phone_calls",
+    "PhoneCallStorePort",
+    "one row per phone call Himawari placed or answered: when it is to be dialled, has been running since or ended, how many times it was tried, what it cost and when the inbox was told how it ended; the number, what the owner agreed to and every word said stay in the protected payload the row points to",
+    "payload_reference",
+    "cascade with Owner or Agent; keeps no conversation once that conversation is deleted",
+  ),
+  entry(
+    "phone_shops_refusing_ai",
+    "PhoneCallStorePort",
+    "one row per shop that said it takes no calls from an AI: its public number, its name and when it said so",
+    "metadata_only",
+    "cascade with Owner or Agent; removed when the owner says the shop may be called again",
+  ),
+  entry(
+    "phone_settings",
+    "PhoneCallStorePort",
+    "present once the owner switched Himawari's phone off or chose how much its calls may cost a month",
+    "none",
+    "cascade with Owner or Agent",
+  ),
+  entry(
     "missed_records",
     "MissedRecordStorePort",
     "one row per thing Himawari noticed she should have told the owner earlier: the run that noted it, how many of the owner's messages and memories it cites, and when; what the thing was, the cited words and memory numbers, and when she should have said it stay in one protected payload the row points to",

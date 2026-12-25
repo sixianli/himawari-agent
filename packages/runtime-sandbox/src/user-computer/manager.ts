@@ -151,7 +151,7 @@ const LABEL = "io.himawari.computer";
 const POLICY_LABEL = `${LABEL}.policy`;
 const RUNTIME_LABEL = `${LABEL}.runtime`;
 const WORKSPACE_DIRECTORY = "workspace";
-const STOP_EXEC_SCRIPT = `for round in 1 2 3; do for process in /proc/[0-9]*; do case "$(tr '\\0' '\\n' < "$process/environ" 2>/dev/null)" in *"${EXEC_ID_VARIABLE}=$0"*) kill -KILL "\${process#/proc/}" 2>/dev/null;; esac; done; done`;
+const STOP_EXEC_SCRIPT = `for signal in STOP KILL KILL KILL; do for process in /proc/[0-9]*; do case "$(tr '\\0' '\\n' < "$process/environ" 2>/dev/null)" in *"${EXEC_ID_VARIABLE}=$0"*) kill "-$signal" "\${process#/proc/}" 2>/dev/null;; esac; done; done`;
 const RESERVED_VARIABLES = new Set([
   EXEC_ID_VARIABLE,
   "HOME",

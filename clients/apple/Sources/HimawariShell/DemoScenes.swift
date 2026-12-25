@@ -103,6 +103,9 @@ enum DemoScene: String, CaseIterable {
     case herSkillVersions = "next-20-her-skill-versions"
     case herSkillChanges = "next-20-her-skill-changes"
     case chatSkillSaved = "next-20-chat-skill-saved"
+    case chatSkillOffers = "next-21-chat-skill-offers"
+    case chatSkillNamed = "next-21-chat-skill-named"
+    case chatSkillSent = "next-21-chat-skill-sent"
     case herFileVersions = "next-18-her-file-versions"
     case herFileChanges = "next-18-her-file-changes"
     case herFileChangesImage = "next-18-her-file-changes-image"
@@ -345,6 +348,13 @@ struct DemoSceneView: View {
         case .chatSkillSaved:
             chat(DemoChatFixtures.skillSaved())
                 .environment(\.chatOpensSkill, { _ in })
+        case .chatSkillOffers:
+            chat(DemoChatFixtures.skillSaved(), draft: "/")
+                .environment(\.chatNamableSkills, { DemoChatFixtures.namableSkills })
+        case .chatSkillNamed:
+            chat(DemoChatFixtures.skillSaved(), draft: NamedSkill.compose(DemoChatFixtures.namableSkills.first, text: ""))
+        case .chatSkillSent:
+            chat(DemoChatFixtures.skillNamed())
         case .chatHeld:
             chat(DemoChatFixtures.held())
         case .chatLive:

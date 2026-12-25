@@ -603,13 +603,20 @@ export class SqliteDeveloperMetricsOperations {
                   COALESCE(m.content_ref, t.payload_ref) AS questionRef,
                   (SELECT COALESCE(s.title, s.matter) FROM subthreads s
                     WHERE s.thread_id = r.thread_id AND s.owner_id = r.owner_id
-                      AND s.agent_id = r.agent_id) AS subthreadTitle
+                      AND s.agent_id = r.agent_id) AS subthreadTitle,
+                  CASE WHEN e.run_id IS NOT NULL THEN json_object(
+                    'kind', e.ending, 'stepsSucceeded', e.steps_succeeded,
+                    'stepsFailed', e.steps_failed, 'waiting', e.waiting, 'wentOn', e.went_on,
+                    'wouldGoOn', json(CASE e.would_go_on WHEN 1 THEN 'true' ELSE 'false' END),
+                    'firstGap', e.first_gap) END AS ending
              FROM runs r JOIN triggers t ON t.id = r.trigger_id
              LEFT JOIN run_starts start ON start.run_id = r.id
              LEFT JOIN run_first_text_observations f
                ON f.owner_id = r.owner_id AND f.agent_id = r.agent_id AND f.run_id = r.id
              LEFT JOIN run_coordination_checkpoints k
                ON k.owner_id = r.owner_id AND k.agent_id = r.agent_id AND k.run_id = r.id
+             LEFT JOIN run_ending_observations e
+               ON e.owner_id = r.owner_id AND e.agent_id = r.agent_id AND e.run_id = r.id
              LEFT JOIN thread_messages m
                ON t.source_type = 'user_message' AND m.id = t.source_id
               AND m.owner_id = r.owner_id AND m.agent_id = r.agent_id
@@ -617,14 +624,22 @@ export class SqliteDeveloperMetricsOperations {
               AND r.created_at >= @since AND r.created_at < @until
             ORDER BY r.created_at`,
         )
-        .all(scope) as (Omit<DeveloperFacts["runs"][number], "stopped" | "waitedForOthers"> & {
+        .all(scope) as (Omit<
+        DeveloperFacts["runs"][number],
+        "stopped" | "waitedForOthers" | "ending"
+      > & {
         stopped: number;
         waitedForOthers: number;
+        ending: string | null;
       })[]
     ).map((run) => ({
       ...run,
       stopped: run.stopped === 1,
       waitedForOthers: run.waitedForOthers === 1,
+      ending:
+        run.ending === null
+          ? null
+          : (JSON.parse(run.ending) as DeveloperFacts["runs"][number]["ending"]),
     }));
     const calls = (
       this.database
