@@ -182,6 +182,7 @@ export interface DeveloperAppReportFact {
   readonly kind: string;
   readonly occurredAt: string;
   readonly durationMs: number | null;
+  readonly platform: "ios" | "macos";
   readonly appVersion: string;
   readonly appBuild: string;
   readonly callStack: string | null;
@@ -195,6 +196,7 @@ export interface DeveloperAppScrollFact {
   readonly scrollMs: number | null;
   readonly hitchMs: number | null;
   readonly hitchRatioMsPerS: number;
+  readonly platform: "ios" | "macos";
   readonly appVersion: string;
   readonly appBuild: string;
 }
