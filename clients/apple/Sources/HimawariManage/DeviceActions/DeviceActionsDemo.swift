@@ -17,9 +17,9 @@ public extension DeviceActionsModel {
             permissionOfAction: DeviceActionsDemo.permissionOfAction,
             readOnlyActions: ["calendar.read", "device_reminder.read"],
             allowanceDays: 7,
-            send: { _, approved, _, _ in
+            send: { _, answer, _, _ in
                 if offline { throw URLError(.notConnectedToInternet) }
-                return .recorded(status: approved ? "approved" : "denied")
+                return .recorded(status: answer.rawValue)
             }
         )
     }
@@ -54,6 +54,10 @@ public extension DeviceActionsModel {
 
     static func demoOnlineSubmit() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.onlineSubmit, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoMacChrome(away: Bool) -> DeviceActionsModel {
+        DeviceActionsModel(pending: away ? DeviceActionsDemo.macChromeAway : DeviceActionsDemo.macChromeConnected, handled: [], recent: [], policy: nil, permissions: [])
     }
 
     static var demoPermission: PermissionState { DeviceActionsDemo.permissions[0] }
@@ -194,6 +198,36 @@ enum DeviceActionsDemo {
                   "card":{"rows":[{"label":"发到","value":"example-pages.com"},{"label":"谁能看","value":"任何有链接的人"},{"label":"内容","value":"一张图和数据来源"}],"warnings":[],"fields":[],"confirm":"发布","decline":"先不发"}},
        "intent":{"capabilityRef":"owner.online-computer.use","operation":"use","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:online-consent",
                  "intentId":"always-ask:online-submit","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
+
+    static let macChromeConnected: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_mac","revision":1,"status":"pending","semanticSnapshotHash":"apr_demo_mac","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-24T09:11:00.000Z","expiresAt":"2026-12-25T09:11:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"用你 Mac 的 Chrome 打开 jal.example？","bodyPreview":"这个网站不让云端浏览器进。","askedBecause":{"kind":"no_rule_allows"},
+                  "origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪"},
+                  "macChrome":{"state":"connected","site":"jal.example","url":"https://www.jal.example/flights"},
+                  "card":{"rows":[{"label":"要做","value":"查 12 月 29 日东京到大阪的航班"},
+                                  {"label":"会用到","value":"你家的网络，你在这个网站的登录"},
+                                  {"label":"会留下","value":"Chrome 的历史记录"}],
+                          "warnings":[],"fields":[],"confirm":"只这一次","decline":"不用"}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"sign_in","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-mac-chrome",
+                 "intentId":"owner-scope:mac-chrome","actionKind":"READ","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
+
+    static let macChromeAway: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_mac_away","revision":1,"status":"pending","semanticSnapshotHash":"apr_demo_mac_away","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-24T09:11:00.000Z","expiresAt":"9999-12-31T23:59:59.999Z","decidedAt":null,
+       "display":{"displayTitle":"这个网站要用你的 Mac，但它现在没连着","bodyPreview":"jal.example 不让云端浏览器进。","askedBecause":{"kind":"no_rule_allows"},
+                  "origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪"},
+                  "macChrome":{"state":"away","site":"jal.example","url":"https://www.jal.example/flights"},
+                  "card":{"rows":[{"label":"要做","value":"查 12 月 29 日东京到大阪的航班"}],
+                          "warnings":[],"fields":[],"confirm":"Mac 连上后接着办","decline":"不用"}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"mac_away","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-mac-chrome",
+                 "intentId":"always-ask:mac-chrome-away","actionKind":"READ","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
     ]
     """)
 

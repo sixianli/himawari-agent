@@ -45,6 +45,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   approvalMatchesIntent,
+  approvalOutlivesRun,
   isApprovalResolutionReplay,
 } from "@himawari-agent/application/action-intent-snapshot";
 import type {
@@ -2204,7 +2205,7 @@ export class SqliteDurableOperations {
         const { display, intentSnapshot } = current as GovernedApprovalRequest;
         if (
           !run ||
-          (!display?.handOver &&
+          (!approvalOutlivesRun(display) &&
             terminalRunStatuses(intentSnapshot.capabilityRef ?? "").includes(run.status))
         )
           this.fail(
@@ -2238,6 +2239,7 @@ export class SqliteDurableOperations {
         ...(input.recentAuthenticationRef !== undefined
           ? { recentAuthenticationRef: input.recentAuthenticationRef }
           : {}),
+        ...(input.ownerOpens ? { ownerOpens: input.ownerOpens } : {}),
       };
       if (input.grant) this.insertGrant(input.grant);
       this.database

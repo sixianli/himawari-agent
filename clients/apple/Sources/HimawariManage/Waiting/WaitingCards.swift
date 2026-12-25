@@ -12,14 +12,12 @@ enum ConsentPlace {
     case page
 }
 
-struct ConsentCard<Heading: View, Extra: View>: View {
+struct ConsentFrame<Heading: View, Extra: View, Answers: View>: View {
     var place = ConsentPlace.page
-    let busy: Bool
     let notice: String?
-    let decline: ConsentChoice
-    let confirm: ConsentChoice
     @ViewBuilder let heading: Heading
     @ViewBuilder let extra: Extra
+    @ViewBuilder let answers: Answers
 
     var body: some View {
         switch place {
@@ -39,12 +37,32 @@ struct ConsentCard<Heading: View, Extra: View>: View {
         heading
         extra
         if let notice { FailureNote(notice) }
-        ButtonPair {
-            Button(confirm.label, action: confirm.action).prominentButton()
-        } other: {
-            Button(decline.label, action: decline.action).buttonStyle(.glass)
+        answers
+    }
+}
+
+struct ConsentCard<Heading: View, Extra: View>: View {
+    var place = ConsentPlace.page
+    let busy: Bool
+    let notice: String?
+    let decline: ConsentChoice
+    let confirm: ConsentChoice
+    @ViewBuilder let heading: Heading
+    @ViewBuilder let extra: Extra
+
+    var body: some View {
+        ConsentFrame(place: place, notice: notice) {
+            heading
+        } extra: {
+            extra
+        } answers: {
+            ButtonPair {
+                Button(confirm.label, action: confirm.action).prominentButton()
+            } other: {
+                Button(decline.label, action: decline.action).buttonStyle(.glass)
+            }
+            .disabled(busy)
         }
-        .disabled(busy)
     }
 }
 

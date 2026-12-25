@@ -3,6 +3,7 @@ import type {
   OwedAsk,
   OwedAskResult,
   OwedChangeRecord,
+  OwedKeepResult,
   OwedRequest,
   OwedReviewRecord,
   OwedSettleResult,
@@ -68,6 +69,8 @@ export class SqliteOwedOperations {
         return this.syncAbilities(payload as Input<"syncAbilities">);
       case "owed.record":
         return this.record(payload as Input<"record">);
+      case "owed.keep":
+        return this.keep(payload as Input<"keep">);
       case "owed.change":
         return this.change(payload as Input<"change">);
       case "owed.undo":
@@ -273,6 +276,49 @@ export class SqliteOwedOperations {
       );
       for (const messageId of messageIds)
         request.run(id, messageId, input.changeKey, input.runId, now);
+      return { outcome: "written", thing: this.required(ownerId, agentId, id) };
+    })();
+  }
+
+  private keep(input: Input<"keep">): OwedKeepResult {
+    this.assertDiskHeadroom();
+    const now = this.time(input.now);
+    const { ownerId, agentId, id, changeKey, approvalId } = input;
+    return this.database.transaction((): OwedKeepResult => {
+      const current = this.fetch(ownerId, agentId, id);
+      if (current) return { outcome: "written", thing: current };
+      const approval = this.database
+        .prepare(
+          `SELECT run_id AS runId FROM approval_requests
+           WHERE id = ? AND owner_id = ? AND agent_id = ? AND status = 'approved'`,
+        )
+        .get(approvalId, ownerId, agentId) as { runId: string } | undefined;
+      if (!approval) return { outcome: "not_agreed" };
+      this.database
+        .prepare(
+          `INSERT INTO owed_things (id, owner_id, agent_id, status, seen_seq, revision,
+             created_at, updated_at) VALUES (?, ?, ?, 'owed', ?, 1, ?, ?)`,
+        )
+        .run(id, ownerId, agentId, this.latestSeq(ownerId, agentId), now, now);
+      this.append({
+        owedId: id,
+        revision: 1,
+        changeKey,
+        runId: approval.runId,
+        status: "owed",
+        contentRef: input.contentRef,
+        ownerMessageId: null,
+        now,
+      });
+      this.database
+        .prepare(
+          `INSERT INTO owed_requests (owed_id, message_id, change_key, run_id, recorded_at)
+           SELECT ?, id, ?, run_id, ? FROM thread_messages
+           WHERE run_id = ? AND owner_id = ? AND agent_id = ? AND role = 'owner' AND internal = 0
+             AND message_status = 'committed'
+             AND thread_id NOT IN (SELECT thread_id FROM subthreads)`,
+        )
+        .run(id, changeKey, now, approval.runId, ownerId, agentId);
       return { outcome: "written", thing: this.required(ownerId, agentId, id) };
     })();
   }

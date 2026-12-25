@@ -435,7 +435,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { app.shows(lastSeeded) }, "the newest old message is not on screen after opening a \(total)-message conversation")
         for _ in 0..<40 { app.swipeDown(velocity: .fast) }
         let jump = app.buttons["chat.jumpLatest"].firstMatch
-        XCTAssertTrue(jump.waitForExistence(timeout: 30), "scrolling up the long chat did not bring up the jump-to-latest button")
+        XCTAssertTrue(app.waitFor(30) { jump.isHittable }, "scrolling up the long chat did not bring up the jump-to-latest button")
         let started = Date()
         jump.tap()
         XCTAssertTrue(app.waitFor(30) { app.shows(lastSeeded) }, "the newest message did not come back within 30 seconds after jumping to the latest")
@@ -744,6 +744,49 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(approvals.last?.status, "denied", "the server did not record the cart as not wanted")
         openPasswords()
         XCTAssertFalse(app.waitFor(5) { kept.exists }, "the cleared site is still listed on the passwords page")
+    }
+
+    func testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain() async throws {
+        try await backend.disconnectMac()
+        let before = Set(try await backend.approvals().map(\.id))
+        let text = "\(answers.refusingRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let wait = app.buttons.matching(identifier: "macChrome.confirm").firstMatch
+        dismissKeyboard()
+        guard app.waitFor(90, { reveal(wait) }) else { return XCTFail("no card says the site needs the Mac") }
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "Himawari kept working instead of ending the round with the card left")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.macAway), "the answer does not say the Mac is not connected")
+        XCTAssertTrue(app.buttons.matching(identifier: "macChrome.openMyself").firstMatch.exists, "the card does not offer opening the site yourself")
+        XCTAssertFalse(app.buttons.matching(identifier: "macChrome.always").firstMatch.exists, "a Mac that is away offers to always use it")
+        attachScreenshot("the site needs the Mac and the Mac is away", app: app)
+        wait.tap()
+        XCTAssertTrue(app.waitFor(60) { laterAnswer(to: text, saying: answers.macWaits).exists }, "after choosing to wait no answer says it is noted")
+        try await backend.connectMac()
+        XCTAssertTrue(app.waitFor(90) { laterAnswer(to: text, saying: "\(answers.macBack)\(answers.seatsFound)。").exists }, "the Mac connected but Himawari did not finish by itself")
+        attachScreenshot("finished on the Mac without asking again", app: app)
+        let cards = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(cards.map(\.status), ["approved"], "the owner was asked more than once")
+    }
+
+    func testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt() async throws {
+        try await backend.connectMac()
+        let before = Set(try await backend.approvals().map(\.id))
+        let text = "\(answers.refusingRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let no = app.buttons.matching(identifier: "macChrome.decline").firstMatch
+        dismissKeyboard()
+        guard app.waitFor(90, { reveal(no) }) else { return XCTFail("no card asks to open the refused site on the Mac") }
+        XCTAssertTrue(app.texts(containing: answers.refusingSite).firstMatch.exists, "the card does not name the site")
+        XCTAssertTrue(app.buttons.matching(identifier: "macChrome.confirm").firstMatch.exists, "the card does not offer once")
+        XCTAssertTrue(app.buttons.matching(identifier: "macChrome.always").firstMatch.exists, "the card does not offer to always use the Mac for this site")
+        attachScreenshot("three answers for a site that refuses the cloud", app: app)
+        no.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the round did not end after a no")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.macNotUsed), "after a no the answer does not say the site was left alone")
+        attachScreenshot("a no leaves the site alone", app: app)
+        let cards = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(cards.map(\.status), ["denied"], "a no did not end it with that one card")
+        try await backend.disconnectMac()
     }
 
     func testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted() async throws {

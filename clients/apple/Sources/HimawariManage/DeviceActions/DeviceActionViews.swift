@@ -277,6 +277,8 @@ public struct ApprovalsView: View {
                         } decline: {
                             Task { await model.respond(approval, approved: false) }
                         }
+                    } else if let macChrome = approval.display?.macChrome {
+                        MacChromeCard(model: model, approval: approval, macChrome: macChrome)
                     } else {
                         ApprovalCard(approval: approval, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { open(approval) }) { approved, allowFor in
                             Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
@@ -419,6 +421,8 @@ public struct InlineApprovalCard: View {
             } decline: {
                 Task { await model.respond(approval, approved: false) }
             }
+        } else if let macChrome = approval.display?.macChrome {
+            MacChromeCard(place: .chat, model: model, approval: approval, macChrome: macChrome)
         } else {
             ApprovalCard(
                 place: .chat,
@@ -525,7 +529,9 @@ public struct ApprovalDetailView: View {
         if waits || notice != nil {
             VStack(spacing: DesignTokens.Allowance.actionsGap) {
                 if let notice { FailureNote(notice.text) }
-                if waits {
+                if waits, let macChrome = approval.display?.macChrome {
+                    MacChromeActions(model: model, approval: approval, macChrome: macChrome, answered: back)
+                } else if waits {
                     if approval.display?.handOver == nil {
                         AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                     }

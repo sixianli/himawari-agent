@@ -196,6 +196,7 @@ import {
   ProductionLoginDevicesControl,
 } from "./production-login-devices-control.js";
 import type { MacChromeBridge, MacChromeIdentity } from "./production-mac-chrome.js";
+import { type MacChromeCards, macBackTo } from "./production-mac-chrome-cards.js";
 import {
   PRODUCTION_MAILBOX_OPERATIONS,
   ProductionMailboxControl,
@@ -400,6 +401,7 @@ export interface ProductionHttpCompositionOptions {
   readonly skillNotices?: ThreadSkillNoticesPort;
   readonly threadSignals?: ThreadSignalHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
+  readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
     ProductionBrowserTools,
@@ -411,6 +413,7 @@ export interface ProductionHttpCompositionOptions {
     | "signInFromApp"
     | "onMac"
     | "handedBack"
+    | "macBack"
     | "noticeTrouble"
     | "openingAgain"
     | "ownerDeclined"
@@ -1349,7 +1352,10 @@ export async function createProductionHttpComposition(
           : {}),
         wakeRuns: mainThreadInbox.wakeRuns,
         ...(options.browserTools
-          ? { handedBack: handedBackTo(repository.authorizationStore(), options.browserTools) }
+          ? {
+              handedBack: handedBackTo(repository.authorizationStore(), options.browserTools),
+              macBack: macBackTo(repository.authorizationStore(), options.browserTools),
+            }
           : {}),
       })
     : undefined;
@@ -1477,6 +1483,14 @@ export async function createProductionHttpComposition(
   if (mainThreadInbox && lateReads) {
     lateReads.registerSources(inbox.inbox.sources);
     lateReads.attach({ inbox: inbox.inbox, mainThread });
+  }
+  const macChromeCards = mainThreadInbox && options.macChromeCards;
+  if (macChromeCards) {
+    macChromeCards.registerSource(inbox.inbox.sources);
+    macChromeCards.attach(inbox.inbox, {
+      mainThread,
+      openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
+    });
   }
   if (mainThreadInbox && options.actionTryUndo) {
     options.actionTryUndo.registerSource(inbox.inbox.sources);
@@ -1908,11 +1922,13 @@ export async function createProductionHttpComposition(
     ...(options.deviceActions ||
     approvalAnswers ||
     browserHandOvers ||
+    macChromeCards ||
     options.heldFiles ||
     skillTrials
       ? {
           onApprovalResolved: async (approval) => {
             if (await browserHandOvers?.answered(approval)) return;
+            if (await macChromeCards?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
             await options.deviceActions?.service.reconcile(approval.id);
             await options.heldFiles?.(approval);

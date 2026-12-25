@@ -144,6 +144,7 @@ import type {
   FileReadExecutionContext,
   ProductionFileReadServices,
 } from "./production-file-read-workflow.js";
+import { APPROVAL_DENIED, macAwayAsk } from "./production-mac-chrome-cards.js";
 import {
   MailReadInputError,
   mailReadDescriptor,
@@ -267,6 +268,7 @@ import {
 import {
   browserCardRow,
   browserHandOverRow,
+  browserMacAwayRow,
   browserSignInRow,
   browserStepRow,
   onlineFilesRow,
@@ -1183,6 +1185,15 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           gateFor?.(browserHandOverRow(row)),
           (signedIn) => gateFor?.(browserCardRow(row, signedIn)),
           (onMac) => gateFor?.(browserSignInRow(row, onMac)),
+          {
+            awayGate: gateFor?.(browserMacAwayRow(row)),
+            stands: async (call, site) =>
+              (await this.#options.ownerScope?.coveredByAllowance?.(
+                call,
+                browserSignInRow(row, true),
+                browserSignInAsk({ site, onMac: true }),
+              )) === true,
+          },
           signal,
           tellFirst,
           webHistory,
@@ -1361,6 +1372,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     handOverGate: OwnerScopeGate,
     cardGate: (signedIn: boolean) => OwnerScopeGate,
     signInGate: (onMac: boolean) => OwnerScopeGate,
+    mac: {
+      readonly awayGate: OwnerScopeGate;
+      readonly stands: (invocation: RuntimeToolInvocation, site: string) => Promise<boolean>;
+    },
     signal?: AbortSignal,
     tellFirst?: TellFirst,
     webHistory?: RuntimeWebHistory,
@@ -1387,7 +1402,16 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   display,
                   intentParameters: parameters,
                 });
+                if (signIn.onMac && stopped?.errorCode === APPROVAL_DENIED) return "declined";
                 if (stopped) throw new OwnerScopeStop(stopped);
+                return undefined;
+              },
+              standsOnMac: (site) => mac.stands(call, site),
+              waitForMac: async (site, display) => {
+                if (!mac.awayGate) reject();
+                const stopped = await mac.awayGate({ ...macAwayAsk(site), display });
+                if (stopped && stopped.outcome !== "awaiting_approval")
+                  throw new OwnerScopeStop(stopped);
               },
               approveCard: async (site, signedIn, display) => {
                 const chosen = cardGate(signedIn);

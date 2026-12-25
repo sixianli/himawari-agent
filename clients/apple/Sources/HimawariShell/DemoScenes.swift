@@ -69,6 +69,8 @@ enum DemoScene: String, CaseIterable {
     case chatHandOverLive = "next-20-chat-hand-over-live"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
     case chatBrowserStarts = "next-20-chat-browser-starts"
+    case chatMacCard = "next-21-chat-mac-card"
+    case chatMacAwayCard = "next-21-chat-mac-away-card"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -451,6 +453,10 @@ struct DemoSceneView: View {
             DemoHandOverChat(stepLeavesWaiting: true)
         case .chatBrowserStarts:
             DemoBrowserStartsChat()
+        case .chatMacCard:
+            DemoMacChromeChat(away: false)
+        case .chatMacAwayCard:
+            DemoMacChromeChat(away: true)
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -864,6 +870,24 @@ struct DemoJobsChat: View {
     private var waiting: Set<String> {
         let ended = Set((store.details[DemoChatFixtures.osakaThreadId]?.runs ?? []).filter(\.hasEnded).map(\.runId))
         return Set(actions.pending.map(\.intent.runId)).subtracting(ended)
+    }
+}
+
+struct DemoMacChromeChat: View {
+    let away: Bool
+    @State private var actions: DeviceActionsModel
+
+    init(away: Bool) {
+        self.away = away
+        _actions = State(initialValue: .demoMacChrome(away: away))
+    }
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.macChrome(away: away)), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
     }
 }
 

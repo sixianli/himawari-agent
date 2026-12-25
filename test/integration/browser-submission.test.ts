@@ -315,7 +315,17 @@ describe("[ADR-0383] what stands between the yes and the site", () => {
           },
         },
       });
-      await approveThenUse(step({ action: "open", where: "mac", url: page.url }), undefined, onMac);
+      await approveThenUse(
+        step({
+          action: "open",
+          where: "mac",
+          because: "asked",
+          purpose: "填表",
+          url: page.url,
+        }),
+        undefined,
+        onMac,
+      );
       const entries = [{ ref: "e1", text: "Osaka" }];
       await expect(
         use(step({ action: "submit", entries, ref: "e2", card: CARD }), onMac),

@@ -56,7 +56,8 @@ function browserTools(options: Partial<ProductionBrowserToolsOptions> = {}) {
     screen: { current: () => undefined },
     settleMs: 200,
     maxDownloadBytes: 1024 * 1024,
-    leftHandOvers: { waiting: async () => [] },
+    leftHandOvers: { waiting: async () => [], waitingForMac: async () => [] },
+    macWaits: { again: async () => undefined },
     publicKeepMs: 30 * 86_400_000,
     refusalKeepMs: 6 * 3_600_000,
     runFinished: async () => true,
@@ -84,6 +85,10 @@ const allowed = {
   tellBeforeOwnerWait: () => undefined,
   refuseSecrets: async () => undefined,
   approveCard: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_CARD");
+  },
+  standsOnMac: async () => false,
+  waitForMac: async (): Promise<never> => {
     throw new Error("UNEXPECTED_CARD");
   },
   useSignIn: async () => undefined,
@@ -367,7 +372,13 @@ describe("the owner's own Chrome on the Mac", () => {
       },
     };
     await browserTools({ memory, macChrome }).run(
-      step({ action: "open", where: "mac", url: `${SIGN_IN_SITE}/login` }),
+      step({
+        action: "open",
+        where: "mac",
+        because: "asked",
+        purpose: "看有没有新消息",
+        url: `${SIGN_IN_SITE}/login`,
+      }),
       allowed,
     );
     const restarted = browserTools({ memory, macChrome });

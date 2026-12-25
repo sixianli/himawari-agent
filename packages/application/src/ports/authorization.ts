@@ -219,6 +219,17 @@ export interface ApprovalHandOver {
   };
 }
 
+export const APPROVAL_MAC_CHROME_STATES = ["connected", "away"] as const;
+export const APPROVAL_MAC_AWAY_TARGET = "mac-chrome-away";
+
+export interface ApprovalMacChrome {
+  readonly state: (typeof APPROVAL_MAC_CHROME_STATES)[number];
+  readonly site: string;
+  readonly url: string;
+  readonly task: string;
+  readonly standingTitle: string;
+}
+
 export interface ApprovalCardRow {
   readonly label: string;
   readonly value: string;
@@ -239,12 +250,14 @@ export interface ApprovalDisplay {
   readonly askedBecause: ApprovalAskedBecause;
   readonly origin: ApprovalDisplayOrigin | null;
   readonly handOver?: ApprovalHandOver;
+  readonly macChrome?: ApprovalMacChrome;
   readonly card?: ApprovalCard;
 }
 
 export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;
 
 export interface GovernedApprovalRequest extends ApprovalRequest {
+  readonly ownerOpens?: true;
   readonly display?: ApprovalDisplay;
   readonly intentSnapshot: GovernedActionIntent;
   readonly finalRisk: ActionRiskLevel;
@@ -260,6 +273,7 @@ export interface ResolveApprovalInput {
   readonly decidedAt: string;
   readonly grant: GrantRecord | null;
   readonly recentAuthenticationRef?: string | null;
+  readonly ownerOpens?: true;
 }
 
 export interface ConsumeGrantInput {
