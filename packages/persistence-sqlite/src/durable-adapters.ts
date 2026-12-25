@@ -58,6 +58,7 @@ import type {
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
+  PhoneCallStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProjectGithubStorePort,
@@ -1148,6 +1149,10 @@ export class SqliteDurableAdapters {
       setReminders: (input) => this.context.write("project.setReminders", input),
       addVersion: (input) => this.context.write("project.addVersion", input),
       openLine: (input) => this.context.write("project.openLine", input),
+      openOnline: (input) => this.context.write("project.openOnline", input),
+      setComputer: (input) => this.context.write("project.setComputer", input),
+      listLeftOnline: (input) => this.context.read("project.listLeftOnline", input),
+      closeOnline: (input) => this.context.write("project.closeOnline", input),
       readBudget: (input) => this.context.read("project.readBudget", input),
       readLine: (input) => this.context.read("project.readLine", input),
       resumeLine: (input) => this.context.write("project.resumeLine", input),
@@ -1258,6 +1263,30 @@ export class SqliteDurableAdapters {
       reserve: (input) => this.context.write("mailAllowance.reserve", input),
       used: (input) => this.context.read("mailAllowance.used", input),
       release: (input) => this.context.write("mailAllowance.release", input),
+    });
+  }
+
+  phoneCalls(): PhoneCallStorePort {
+    return Object.freeze<PhoneCallStorePort>({
+      add: (input) => this.context.write("phoneCalls.add", input),
+      read: (input) => this.context.read("phoneCalls.read", input),
+      list: (input) => this.context.read("phoneCalls.list", input),
+      listDue: (input) => this.context.read("phoneCalls.listDue", input),
+      nextCallAt: (input) => this.context.read("phoneCalls.nextCallAt", input),
+      listRunning: (input) => this.context.read("phoneCalls.listRunning", input),
+      start: (input) => this.context.write("phoneCalls.start", input),
+      tryAgainAt: (input) => this.context.write("phoneCalls.tryAgainAt", input),
+      finish: (input) => this.context.write("phoneCalls.finish", input),
+      listUntold: (input) => this.context.read("phoneCalls.listUntold", input),
+      markTold: (input) => this.context.write("phoneCalls.markTold", input),
+      yenHundredthsBetween: (input) => this.context.read("phoneCalls.yenHundredthsBetween", input),
+      shopRefusedAi: (input) => this.context.write("phoneCalls.shopRefusedAi", input),
+      forgetRefusal: (input) => this.context.write("phoneCalls.forgetRefusal", input),
+      refusal: (input) => this.context.read("phoneCalls.refusal", input),
+      listRefusals: (input) => this.context.read("phoneCalls.listRefusals", input),
+      settings: (input) => this.context.read("phoneCalls.settings", input),
+      setPaused: (input) => this.context.write("phoneCalls.setPaused", input),
+      setMostYenAMonth: (input) => this.context.write("phoneCalls.setMostYenAMonth", input),
     });
   }
 
@@ -1810,6 +1839,7 @@ export class SqliteDurableAdapters {
       get: (input) => this.context.read("threadArtifact.get", input),
       versions: (input) => this.context.read("threadArtifact.versions", input),
       list: (input) => this.context.read("threadArtifact.list", input),
+      handedBack: (input) => this.context.read("threadArtifact.handedBack", input),
       markDeleted: (input) => this.context.write("threadArtifact.markDeleted", input),
       hold: (input) => this.context.write("threadArtifact.hold", input),
       held: (input) => this.context.read("threadArtifact.held", input),

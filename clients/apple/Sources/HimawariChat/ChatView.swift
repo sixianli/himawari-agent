@@ -277,6 +277,7 @@ public struct ChatView: View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 heldBar
+                skillOffers
                 if let replyingTo {
                     ReplyComposerBar(quote: store.quote(of: replyingTo)) { draft.quoting = nil }
                         .padding(.horizontal, Self.edge)
@@ -303,6 +304,7 @@ public struct ChatView: View {
     private var bottomBar: some View {
         VStack(spacing: 0) {
             heldBar
+            skillOffers
             composer
                 .chatTextSetting()
                 .padding(.horizontal, Self.edge)
@@ -333,6 +335,14 @@ public struct ChatView: View {
             .padding(.horizontal, Self.edge)
             .padding(.bottom, DesignTokens.Chat.listMarkerGap)
             .transition(reduceMotion ? .identity : .opacity)
+        }
+    }
+
+    @ViewBuilder
+    private var skillOffers: some View {
+        if !dictating {
+            SkillOffers(draft: draft) { inputFocused = true }
+                .padding(.horizontal, Self.edge)
         }
     }
 
@@ -896,14 +906,16 @@ public struct ChatView: View {
     @discardableResult
     private func deliver(_ text: String, fromComposer: Bool = true) -> Bool {
         let carried = fromComposer ? draft.attachments : []
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !carried.isEmpty, !store.isPreparing(in: threadId) else { return false }
+        let naming = fromComposer ? draft.skill : nil
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !carried.isEmpty || naming != nil, !store.isPreparing(in: threadId) else { return false }
         Haptics.shared.report(.messageSent)
         let handingBack = fromComposer ? closeLive() : nil
         let written = text
         let replyTo = fromComposer ? replyingTo?.messageId : nil
-        let text = MessageReply.compose(replyingTo: replyTo, text: text)
+        let text = MessageReply.compose(replyingTo: replyTo, text: NamedSkill.compose(naming, text: text))
         if fromComposer {
             draft.quoting = nil
+            draft.skill = nil
             draft.text = ""
         }
         transcriptState.goToLatest()
@@ -924,6 +936,7 @@ public struct ChatView: View {
                 draft.putBack(carried)
                 if draft.text.isEmpty {
                     draft.text = written
+                    if draft.skill == nil { draft.skill = naming }
                     if draft.quoting == nil { draft.quoting = replyTo }
                 }
                 if let problem = error as? ChatAttachmentProblem { show(problem) }
@@ -1327,11 +1340,12 @@ struct OwnerBubble: View {
     var body: some View {
         let shown = MessageAttachments.shown(text)
         let attachments = SentAttachment.all(in: text)
+        let skill = NamedSkill.inMessage(text)
         VStack(alignment: .trailing, spacing: DesignTokens.Chat.listGap) {
             if !attachments.isEmpty {
                 SentAttachmentGrid(attachments: attachments, width: maxWidth)
             }
-            if quote != nil || !shown.text.isEmpty {
+            if quote != nil || skill != nil || !shown.text.isEmpty {
                 words(shown.text, lifted: false)
                     .bubble(.owner, menu: selecting ? nil : menu, lifted: AnyView(words(shown.text, lifted: true)))
                     .frame(maxWidth: maxWidth, alignment: .trailing)
@@ -1356,6 +1370,9 @@ extension OwnerBubble {
                     ReplyQuoteView(quote: quote, lines: 2, onInk: true)
                         .padding(.bottom, DesignTokens.Chat.listGap)
                 }
+            }
+            if let skill = NamedSkill.inMessage(text) {
+                BubbleSkillTag(title: skill.title)
             }
             if !shown.isEmpty {
                 if lifted {

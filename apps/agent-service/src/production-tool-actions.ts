@@ -12,8 +12,8 @@ import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import {
-  RUNTIME_CONTEXT_EXECUTOR,
   OWNER_TELL_CAPABILITY_REF,
+  RUNTIME_CONTEXT_EXECUTOR,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
   TOOL_SEARCH_CAPABILITY_REF,
 } from "./production-context-recall.js";
@@ -35,6 +35,7 @@ import {
 } from "./production-memory-write.js";
 import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
 import { MISSED_RECORD_CAPABILITY_REF } from "./production-missed-records.js";
+import { ONLINE_CAPABILITY_REF } from "./production-online-work.js";
 import { OWED_RECORD_CAPABILITY_REF, OWED_UPDATE_CAPABILITY_REF } from "./production-owed.js";
 import {
   RULE_LIST_CAPABILITY_REF,
@@ -45,6 +46,10 @@ import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
 } from "./production-perception-tools.js";
+import {
+  PHONE_CALL_PLACE_CAPABILITY_REF,
+  PHONE_CALL_STOP_CAPABILITY_REF,
+} from "./production-phone-call-tool.js";
 import { PROJECT_CAPABILITY_REF } from "./production-project-work.js";
 import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
@@ -393,6 +398,37 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     detail: detail({ zh: "发邮件", en: "Send an email", ja: "メールを送る" }, "subject"),
   },
   {
+    tool: "phone_call_place",
+    undo: "none",
+    family: "builtin",
+    capabilityRef: PHONE_CALL_PLACE_CAPABILITY_REF,
+    operation: "call",
+    actionKind: "CREATE_OR_UPDATE",
+    reversible: false,
+    sideEffect: "irreversible",
+    targetType: "owner-phone-call",
+    disclosure: "named_recipients",
+    ownerPresenceRequired: false,
+    standingRuleChange: false,
+    resultOrigin: "owner_data",
+    mayFollowExternalContent: true,
+    authorization: "owner_scope",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail({ zh: "打电话", en: "Make a phone call", ja: "電話をかける" }, "shop"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "phone_call_stop",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: PHONE_CALL_STOP_CAPABILITY_REF,
+    operation: "stop",
+    targetType: "owner-phone-call",
+    standingRuleChange: false,
+    detail: detail({ zh: "停下电话", en: "Stop a phone call", ja: "電話を止める" }),
+  },
+  {
     ...OWNER_WRITE_DEFAULTS,
     tool: "user_notify",
     undo: "not_listed",
@@ -526,6 +562,24 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-project",
     standingRuleChange: false,
     detail: detail({ zh: "管理项目", en: "Manage a project", ja: "プロジェクトを管理" }, "project"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "online_computer",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: ONLINE_CAPABILITY_REF,
+    operation: "use",
+    targetType: "owner-online-computer",
+    standingRuleChange: false,
+    detail: detail(
+      {
+        zh: "用能上网的电脑做一件活",
+        en: "Do a piece of work on an online computer",
+        ja: "ネットにつながるパソコンで作業する",
+      },
+      "title",
+    ),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -1127,6 +1181,37 @@ export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
       en: "Act on a page in the public browser",
       ja: "公開ブラウザでページを操作する",
     }),
+  };
+}
+
+export function onlineFilesRow(row: ToolActionRow): ToolActionRow {
+  const { himawariSideOnly: _side, ...rest } = row;
+  return {
+    ...rest,
+    outsideEffect: "certain",
+    detail: detail({
+      zh: "把你的文件放进能上网的电脑",
+      en: "Put your files on an online computer",
+      ja: "あなたのファイルをネットにつながるパソコンに入れる",
+    }),
+  };
+}
+
+export function onlineSubmitRow(row: ToolActionRow): ToolActionRow {
+  const { himawariSideOnly: _side, ...rest } = row;
+  return {
+    ...rest,
+    reversible: false,
+    sideEffect: "irreversible",
+    undo: "none",
+    detail: detail(
+      {
+        zh: "用能上网的电脑提交到网上",
+        en: "Submit something online from an online computer",
+        ja: "ネットにつながるパソコンからネットに送信する",
+      },
+      "publish_what",
+    ),
   };
 }
 

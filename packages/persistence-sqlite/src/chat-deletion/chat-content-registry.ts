@@ -161,7 +161,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ...kept(
     "done-for-the-owner",
     `scheduled_jobs projects project_repositories project_orders own_mails own_mail_files
-    owner_skills owed_things owed_changes`,
+    owner_skills owed_things owed_changes phone_calls phone_shops_refusing_ai`,
   ),
   ...kept(
     "deletion-record",
@@ -190,7 +190,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     "settings",
     `owner_preferences owner_time_zone_changes memory_settings proactive_settings
     own_mail_pauses proactive_source_settings perception_settings device_policies web_push_account_kinds
-    product_state_records mcp_sync_limits`,
+    product_state_records mcp_sync_limits phone_settings`,
   ),
   ...kept(
     "accounts-and-keys",

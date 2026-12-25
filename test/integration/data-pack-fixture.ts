@@ -1,4 +1,4 @@
-import type { PayloadRecord } from "@himawari-agent/application";
+import type { PayloadRecord, PhoneCallPapers } from "@himawari-agent/application";
 import type { OwedContent } from "../../apps/agent-service/src/production-owed.ts";
 import {
   encodeSkillFiles,
@@ -247,6 +247,35 @@ export async function seedOwed(
         owner_message_id, changed_at) VALUES (?, 1, 'call', 'run', ?, ?, NULL, ?)`,
     )
     .run(id, status, ref, T0);
+}
+
+export async function seedPhoneCall(
+  side: Side,
+  seed: {
+    readonly id: string;
+    readonly papers: PhoneCallPapers;
+    readonly callAt?: string;
+    readonly createdAt: string;
+  },
+): Promise<void> {
+  const ref = `phone-call:${seed.id}`;
+  await putPayload(side, ref, JSON.stringify(seed.papers), "private", "application/json");
+  side.database
+    .prepare(
+      `INSERT INTO phone_calls (id, owner_id, agent_id, direction, content_ref, tries,
+        tries_allowed, yen_hundredths, held_yen_hundredths, call_at, ended_at, created_at)
+      VALUES (?, ?, ?, 'placed', ?, ?, 2, 1056, 0, ?, ?, ?)`,
+    )
+    .run(
+      seed.id,
+      side.ownerId,
+      side.agentId,
+      ref,
+      seed.papers.tries.length,
+      seed.callAt ?? null,
+      seed.callAt ? null : seed.createdAt,
+      seed.createdAt,
+    );
 }
 
 export async function seedProject(

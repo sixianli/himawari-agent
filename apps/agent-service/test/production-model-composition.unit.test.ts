@@ -887,6 +887,15 @@ describe("Run capability notice", () => {
     expect(environment).toContain("抓取网页：本轮没有。");
   });
 
+  it("[ADR-0376] says what each of the two computers can do when an online computer can be opened, instead of only that downloads fail", () => {
+    const notice = runCapabilityNotice({ coding: true, online: true });
+    expect(notice).toContain("online_computer");
+    expect(notice).toContain("一直断着网");
+    expect(notice).not.toContain("不用尝试");
+    expect(runCapabilityNotice({ coding: true })).not.toContain("online_computer");
+    expect(runCapabilityNotice({ coding: false, online: true })).not.toContain("一直断着网");
+  });
+
   it("states in the runtime environment that the workspace is gone after the grant expires", () => {
     const environment = runtimeEnvironmentNotice({ coding: true, workspaceRoot: null });
     expect(environment).toContain("工作目录：本轮没有。");

@@ -573,6 +573,25 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.buttons["换回第 1 版"].exists, "version 1 is still offered after going back to it")
     }
 
+    func testASkillCanBeNamedInTheChatAndTakenOutInTwoFormatsAndOneThatIsOffCannotBeNamed() throws {
+        let app = DemoApp.launch("next-20-her-skill")
+        let use = app.buttons["用它"].firstMatch
+        XCTAssertTrue(use.waitForExistence(timeout: 10), "a skill that is on cannot be named in the chat from its page")
+        let export = app.buttons["导出"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(export, in: app), "the skill cannot be taken out")
+        export.tap()
+        XCTAssertTrue(app.buttons["技能（zip）"].waitForExistence(timeout: 5), "exporting does not offer the skill by itself")
+        XCTAssertTrue(app.buttons["插件包（zip）"].exists, "exporting does not offer a plugin package")
+        app.terminate()
+
+        let list = DemoApp.launch("next-20-her-skills")
+        let off = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "写技能")).firstMatch
+        XCTAssertTrue(off.waitForExistence(timeout: 10), "the skill that is off is not listed")
+        off.tap()
+        XCTAssertTrue(list.switches["启用"].firstMatch.waitForExistence(timeout: 5), "the skill page did not open")
+        XCTAssertFalse(list.buttons["用它"].exists, "a skill that is off can still be named")
+    }
+
     func testDeletingASkillAsksFirstAndTakesItOffTheList() throws {
         let app = DemoApp.launch("next-20-her-skill")
         let page = app.collectionViews.firstMatch

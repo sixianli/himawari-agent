@@ -40,6 +40,7 @@ export interface PackReaderData {
   readonly projects: readonly PackReaderEntry[];
   readonly owed: readonly PackReaderEntry[];
   readonly skills: readonly PackReaderFiledEntry[];
+  readonly phoneCalls: readonly PackReaderEntry[];
   readonly mails: readonly PackReaderFiledEntry[];
   readonly memories: readonly PackReaderEntry[];
   readonly rules: readonly PackReaderEntry[];
@@ -221,6 +222,7 @@ const TABS = [
   ...(pack.projects.length ? [{ name: "项目", count: pack.projects.length, rows: cards(pack.projects) }] : []),
   ...(pack.owed.length ? [{ name: "欠着的事", count: pack.owed.length, rows: cards(pack.owed) }] : []),
   ...(pack.skills.length ? [{ name: "技能", count: pack.skills.length, rows: cards(pack.skills) }] : []),
+  ...(pack.phoneCalls.length ? [{ name: "打过的电话", count: pack.phoneCalls.length, rows: cards(pack.phoneCalls) }] : []),
   ...(pack.mails.length ? [{ name: "Himawari 的邮箱", count: pack.mails.length, rows: cards(pack.mails) }] : []),
   { name: "记忆", count: pack.memories.length, rows: cards(pack.memories) },
   { name: "规则", count: pack.rules.length, rows: cards(pack.rules) },

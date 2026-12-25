@@ -1,4 +1,8 @@
-import type { ThreadArtifact, ThreadArtifactStorePort } from "@himawari-agent/application";
+import type {
+  HandedBackArtifact,
+  ThreadArtifact,
+  ThreadArtifactStorePort,
+} from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import { threadMessageFilesReader } from "../src/production-message-files.js";
 
@@ -24,9 +28,14 @@ const artifact = (
   ...patch,
 });
 
-const storeOf = (items: readonly ThreadArtifact[]): ThreadArtifactStorePort =>
+const storeOf = (
+  items: readonly ThreadArtifact[],
+  handedBack: readonly HandedBackArtifact[] = [],
+): ThreadArtifactStorePort =>
   ({
     list: async () => ({ items, nextCursor: null }),
+    handedBack: async ({ runIds }: { runIds: readonly string[] }) =>
+      handedBack.filter(({ toRunId }) => runIds.includes(toRunId)),
   }) as unknown as ThreadArtifactStorePort;
 
 const message = (
@@ -63,6 +72,33 @@ const filesUnder = async (
 const at = (time: string) => `2026-11-29T${time}.000Z`;
 
 describe("回答下面的文件", () => {
+  it("[ADR-0376] 能上网的电脑做好的文件，挂在主对话告诉用户结果的那句话下面，不挂在别的轮次", async () => {
+    const thread = [
+      message("m1", 1, "run-asked", "agent", at("16:00:00")),
+      message("m2", 2, "run-told", "agent", at("16:05:00")),
+    ];
+    const result = await threadMessageFilesReader(
+      storeOf(
+        [],
+        [
+          {
+            toRunId: "run-told",
+            artifact: artifact({
+              id: "rent",
+              path: "downloads/房租.csv",
+              threadId: "thread-online",
+              runId: "run-online",
+              createdAt: at("16:04:00"),
+            }),
+          },
+        ],
+      ),
+      answersOf(thread),
+    ).files({ ...scope, messages: thread });
+    expect([...result.keys()]).toEqual(["m2"]);
+    expect(result.get("m2")?.map(({ name }) => name)).toEqual(["房租.csv"]);
+  });
+
   it("[I-261216-dq00] 文件只挂在写完它之后这一轮说的第一句话下面；先发出去的无关提醒不挂（生产 12-15 那两轮原样重放）", async () => {
     const thread = [
       message("m817", 817, "run:inbox:5daa", "agent", "2026-12-15T06:26:41.067Z"),
@@ -174,6 +210,7 @@ describe("回答下面的文件", () => {
         origin = query.origin;
         return { items: [], nextCursor: null };
       },
+      handedBack: async () => [],
     } as unknown as ThreadArtifactStorePort;
     const thread = [message("m1", 1, "run-1")];
     await threadMessageFilesReader(spying, answersOf(thread)).files({ ...scope, messages: thread });

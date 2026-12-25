@@ -774,6 +774,17 @@ function typesGone(files, onceDeclared) {
   );
 }
 
+function builtFor(platform, file) {
+  if (file.startsWith("App/")) return (platform === "macOS") === file.startsWith("App/macOS/");
+  return platform === "macOS" || !file.startsWith("Tests/");
+}
+
+function typesMissingOn(platform, files, declaredAnywhere) {
+  return typesGone(files, declaredAnywhere)
+    .filter(({ file }) => builtFor(platform, file))
+    .map((problem) => ({ ...problem, kind: `not_on_${platform}` }));
+}
+
 const ENUM_CASES_ADDED = /^\+[ \t]*(?:indirect\s+)?case\s+(?!let\b|var\b)(`?[a-z][^\n]*)$/gmu;
 const LEADING_DOT_NAME = /(?<![\w.)\]}?!>"`])\.`?([a-z]\w*)/gu;
 
@@ -889,10 +900,17 @@ export function findSwiftNameProblems(sources, { onceDeclared = [], onceCases = 
       problem,
     ]),
   );
+  const declaredAnywhere = new Set(
+    read.flatMap(({ code }) =>
+      typeBodies(code).flatMap(({ kind, name }) => (kind === "extension" ? [] : [name])),
+    ),
+  );
   for (const platform of PLATFORMS) {
-    for (const problem of problemsIn(
-      read.map(({ file, code }) => ({ file, code: codeOn(platform, code) })),
-    )) {
+    const files = read.map(({ file, code }) => ({ file, code: codeOn(platform, code) }));
+    for (const problem of [
+      ...problemsIn(files),
+      ...typesMissingOn(platform, files, declaredAnywhere),
+    ]) {
       found.set(`${problem.file}:${problem.line} ${problem.text}`, problem);
     }
   }
@@ -916,6 +934,8 @@ const WHAT_IT_MEANS = {
   pattern: "这里拆开的个数和这个枚举项现在声明的不一样（多半是别的 PR 给它加了或减了一项）",
   gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",
   case: "这个枚举项以前在这里声明过，现在没有一处声明它，这个 switch 别的项都还在（多半是别的 PR 删了它，合并时又带了回来）",
+  not_on_iOS: "这个类型只写在 iPhone 编不到的 #if 里，用它的地方 iPhone 也要编",
+  not_on_macOS: "这个类型只写在 Mac 编不到的 #if 里，用它的地方 Mac 也要编",
   scope: "这个名字在这个类型里看不见（可能挪走了，或属于另一个类型）",
 };
 
