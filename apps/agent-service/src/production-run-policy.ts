@@ -27,6 +27,7 @@ import {
   CHAT_CAPABILITIES_SANDBOX_COMMANDS,
   CHAT_CAPABILITIES_SANDBOX_OFFLINE,
   CHAT_CAPABILITIES_SEARCH,
+  CHAT_CAPABILITIES_TWO_COMPUTERS,
   CHAT_CAPABILITIES_WORKSPACE,
   CHAT_CAPABILITIES_WORKSPACE_COMMANDS,
   CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS,
@@ -74,6 +75,7 @@ export function createProductionRunPolicy(options: {
   readonly unhandledBoard?: (threadId: string) => Promise<string | undefined>;
   readonly missedBoard?: (threadId: string) => Promise<string | undefined>;
   readonly reviewBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly onlineComputers?: boolean;
   readonly owedBoard?: (threadId: string) => Promise<string | undefined>;
   readonly skillIndex?: (
     contextWindow: number | undefined,
@@ -122,6 +124,7 @@ export function createProductionRunPolicy(options: {
       : undefined;
     const capabilities = runCapabilityNotice({
       coding: policy.coding !== undefined,
+      online: options.onlineComputers === true,
       ...(skillIndex === undefined ? {} : { skillIndex }),
     });
     const board =
@@ -283,6 +286,7 @@ export const HIMAWARI_IDENTITY = CHAT_IDENTITY.text;
 
 export function runCapabilityNotice(input: {
   readonly coding: boolean;
+  readonly online?: boolean;
   readonly skillIndex?: string;
 }): string {
   return [
@@ -290,7 +294,7 @@ export function runCapabilityNotice(input: {
     CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT.text,
     ...(input.coding
       ? [
-          CHAT_CAPABILITIES_SANDBOX_OFFLINE.text,
+          (input.online ? CHAT_CAPABILITIES_TWO_COMPUTERS : CHAT_CAPABILITIES_SANDBOX_OFFLINE).text,
           CHAT_CAPABILITIES_SANDBOX_COMMANDS.text,
           CHAT_CAPABILITIES_WORKSPACE.text,
           CHAT_CAPABILITIES_WORKSPACE_COMMANDS.text,

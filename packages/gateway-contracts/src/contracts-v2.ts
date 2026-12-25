@@ -169,6 +169,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "skills.detail.snapshot",
   "skills.diff.read",
   "skills.diff.snapshot",
+  "skills.export.read",
+  "skills.export.snapshot",
   "skills.change",
   "server.status.read",
   "server.status.snapshot",
@@ -1659,6 +1661,7 @@ const filesDiffSnapshotSchema = object({
   }),
 });
 export const SKILL_ORIGINS = ["owner", "bundled"] as const;
+export const SKILL_ARCHIVE_FORMATS = ["skill", "plugin"] as const;
 export const SKILL_CHANGE_ACTIONS = ["enable", "disable", "restore", "delete"] as const;
 const skillItemFields = {
   name: machineString,
@@ -1725,6 +1728,27 @@ const skillsDiffSnapshotSchema = object({
         ...fileDiffLineFields,
       }),
     ),
+    generatedAt: timestamp,
+  }),
+});
+const base64String: Schema<string> = {
+  parse(input, path = "$") {
+    if (typeof input !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/u.test(input))
+      throw new ContractValidationError(path, "expected base64");
+    return input;
+  },
+};
+const skillsExportQuerySchema = object({
+  ...envelope("query", "skills.export.read"),
+  payload: object({ name: machineString, format: enumeration(SKILL_ARCHIVE_FORMATS) }),
+});
+const skillsExportSnapshotSchema = object({
+  ...envelope("snapshot", "skills.export.snapshot"),
+  payload: object({
+    name: machineString,
+    format: enumeration(SKILL_ARCHIVE_FORMATS),
+    fileName: codePointString(200),
+    archiveBase64: base64String,
     generatedAt: timestamp,
   }),
 });
@@ -3746,6 +3770,8 @@ const schemasByType = {
   "skills.detail.snapshot": skillsDetailSnapshotSchema,
   "skills.diff.read": skillsDiffQuerySchema,
   "skills.diff.snapshot": skillsDiffSnapshotSchema,
+  "skills.export.read": skillsExportQuerySchema,
+  "skills.export.snapshot": skillsExportSnapshotSchema,
   "skills.change": skillsChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,

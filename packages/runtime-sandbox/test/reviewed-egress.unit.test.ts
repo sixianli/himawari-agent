@@ -19,6 +19,7 @@ import {
   EgressReviewDesk,
   type EgressSubmission,
 } from "../src/user-computer/egress-review.ts";
+import { EgressTrafficLog } from "../src/user-computer/egress-traffic.ts";
 import { serveUserComputers } from "../src/user-computer/protocol.ts";
 import { openReviewedEgress, publicAddressesOnly } from "../src/user-computer/reviewed-egress.ts";
 
@@ -76,6 +77,8 @@ async function door(
   const site = await website(options.answer);
   const state = await directory();
   const { authority, trustDirectory } = await openEgressAuthority(state, Date.now());
+  const trafficFile = path.join(state, "traffic.jsonl");
+  const traffic = await EgressTrafficLog.open(trafficFile);
   const proxy = await openReviewedEgress({
     host: "127.0.0.1",
     port: 0,
@@ -84,6 +87,7 @@ async function door(
     authority,
     allows: options.allows ?? (() => true),
     review,
+    traffic,
     relay: null,
     lookup: options.lookup ?? toThisMachine,
     upstreamAuthorities: site.roots,
@@ -110,7 +114,14 @@ async function door(
     const at = stdout.lastIndexOf("\n");
     return { body: stdout.slice(0, at), status: stdout.slice(at + 1) };
   };
-  return { ...site, curl, proxy, certificate: path.join(trustDirectory, "himawari-egress.crt") };
+  return {
+    ...site,
+    curl,
+    proxy,
+    traffic,
+    trafficFile,
+    certificate: path.join(trustDirectory, "himawari-egress.crt"),
+  };
 }
 
 const judged = (seen: EgressSubmission[], action: "allow" | "deny"): EgressReview => {
@@ -159,6 +170,60 @@ describe("[ADR-0376] 能上网的电脑的出口看得见每个请求", () => {
     const { curl, received } = await door(judged(seen, "allow"));
     expect((await curl(["-X", "GET", "-d", "hidden"])).status).toBe("403/200");
     expect(received).toEqual([]);
+  });
+
+  it("记下连过哪些网站、拦下了什么，同样的只记一次；网址里问号后面的不记，重开以后还在", async () => {
+    const seen: EgressSubmission[] = [];
+    let allowed = true;
+    const { curl, port, traffic, trafficFile } = await door(
+      async (submission) => {
+        seen.push(submission);
+        return allowed
+          ? { action: "allow" }
+          : { action: "deny", reason: "LEAVES_SOMETHING_BEHIND" };
+      },
+      { allows: (target) => target.startsWith(`${SITE}:`) },
+    );
+    const site = `${SITE}:${port}`;
+    const at = (place: string) => `https://${site}${place}`;
+    await curl([], at("/data?month=11"));
+    await curl([], at("/other"));
+    expect(await traffic.read()).toEqual({
+      sites: [{ host: site, submitted: false }],
+      blocked: [],
+      more: false,
+    });
+    await curl(["-d", "q=1"], at("/search"));
+    allowed = false;
+    await curl(["-d", "x=1"], at("/orders?secret=1"));
+    await curl(["-d", "x=2"], at("/orders?secret=2"));
+    await curl([], "https://elsewhere.example/?d=secret");
+    const expected = {
+      sites: [{ host: site, submitted: true }],
+      blocked: [
+        { host: site, method: "POST", path: "/orders", reason: "LEAVES_SOMETHING_BEHIND" },
+        { host: "elsewhere.example", method: null, path: null, reason: "SITE_NOT_ALLOWED" },
+      ],
+      more: false,
+    };
+    expect(await traffic.read()).toEqual(expected);
+    expect(await (await EgressTrafficLog.open(trafficFile)).read()).toEqual(expected);
+    expect(await readFile(trafficFile, "utf8")).not.toContain("secret");
+  });
+
+  it("记录写到上限就停，并标明没有记全；收掉以后不再写", async () => {
+    const file = path.join(await directory(), "line/traffic.jsonl");
+    const log = await EgressTrafficLog.open(file);
+    for (let number = 0; number < 1200; number += 1)
+      log.visited({ host: `site-${number}.example`, submitted: false });
+    const { sites, more } = await log.read();
+    expect(more).toBe(true);
+    expect(sites).toHaveLength(1000);
+    await log.close();
+    await rm(path.dirname(file), { recursive: true });
+    log.visited({ host: "late.example", submitted: false });
+    await log.read();
+    expect(await stat(file).catch(() => null)).toBeNull();
   });
 
   it("大文件只拿开头去判断，放行后整份送到；不是文字的标明不是文字", async () => {
@@ -278,7 +343,8 @@ describe("[ADR-0376] 能上网的电脑的出口看得见每个请求", () => {
 
 describe("[ADR-0376] 电脑开出来的出口", () => {
   it("没放行的网站连不上；放行以后，提交要先问过才送", async () => {
-    const { authority, trustDirectory } = await openEgressAuthority(await directory(), Date.now());
+    const state = await directory();
+    const { authority, trustDirectory } = await openEgressAuthority(state, Date.now());
     const seen: EgressSubmission[] = [];
     const egress = await openComputerEgress("127.0.0.1", "127.0.0.0/8", null, {
       port: 0,
@@ -286,6 +352,7 @@ describe("[ADR-0376] 电脑开出来的出口", () => {
       line: LINE,
       authority,
       review: judged(seen, "deny"),
+      traffic: await EgressTrafficLog.open(path.join(state, "traffic.jsonl")),
       github: async () => null,
       relay: { host: "models.example", handle: (_request, response) => response.end() },
     });

@@ -776,10 +776,19 @@ export function onceDrawn(limitMs) {
   });
 }
 
+export function onceDrawnAgain(limitMs) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, limitMs);
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
 export function insideFrame(element) {
   const box = element.getBoundingClientRect();
   const style = getComputedStyle(element);
+  const sized = (shown, own) => Math.abs(shown - own) < 1;
   return {
+    asDrawn: sized(box.width, element.offsetWidth) && sized(box.height, element.offsetHeight),
     x: box.x + element.clientLeft + Number.parseFloat(style.paddingLeft),
     y: box.y + element.clientTop + Number.parseFloat(style.paddingTop),
   };
@@ -826,8 +835,8 @@ export function holdPickers(element) {
   };
   addEventListener("pointercancel", scrolls, true);
   held.undo.push(() => removeEventListener("pointercancel", scrolls, true));
-  const felt = () => {
-    held.felt = true;
+  const felt = ({ clientX: x, clientY: y }) => {
+    held.felt = { x, y };
   };
   addEventListener("pointerdown", felt, true);
   held.undo.push(() => removeEventListener("pointerdown", felt, true));
@@ -869,11 +878,15 @@ export function scrollsThePage(held) {
 }
 
 export function feltWithin(held, limitMs) {
-  if (held.felt) return true;
+  if (held.felt) return held.felt;
   return new Promise((resolve) => {
-    addEventListener("pointerdown", () => resolve(true), { capture: true, once: true });
+    addEventListener("pointerdown", () => resolve(held.felt), { capture: true, once: true });
     setTimeout(() => resolve(held.felt), limitMs);
   });
+}
+
+export function feelAfresh(held) {
+  Object.assign(held, { felt: false, scrolls: false, moved: false });
 }
 
 export function movedByNow(held) {

@@ -582,7 +582,10 @@ export class ProductionProjectWork implements ProjectRunEndings {
 
   async settleRuns(answer: (runId: string) => Promise<string | undefined>): Promise<void> {
     const failures: unknown[] = [];
-    for (const run of await this.#options.store.listEndedRuns(this.#scope))
+    for (const run of await this.#options.store.listEndedRuns({
+      ...this.#scope,
+      kind: "project",
+    }))
       try {
         await this.#ended(run, answer);
         await this.#options.store.markReported({
@@ -1529,7 +1532,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if (run.failuresInARow < FAILURES_BEFORE_STUCK)
       return this.#options.desk.continueAfterFailure(run.threadId, run.runId);
     if (line.checksThreadId === null)
-      return this.#options.desk.stuck(run.threadId, run.runId, run.failuresInARow);
+      return this.#options.desk.stuck(run.threadId, run.runId, run.failuresInARow, PROJECT_TOOL);
     await this.#checkBroke(line, run.runId, said, PROJECT_NOT_CHECKED_BROKE_OFF.text);
   }
 
