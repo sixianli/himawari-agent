@@ -21,6 +21,7 @@ public final class SkillsStore {
     @ObservationIgnored private let read: () async throws -> SkillsSnapshot
     @ObservationIgnored private let readDetail: (String) async throws -> OwnerSkillDetail
     @ObservationIgnored private let readDiff: (String, Int) async throws -> OwnerSkillDiff
+    @ObservationIgnored private let readTrial: (String) async throws -> OwnerSkillTrialWork
     @ObservationIgnored private let readArchive: (String, OwnerSkillArchive.Format) async throws -> OwnerSkillArchive
     @ObservationIgnored private let send: (String, OwnerSkill.Action, Int?, String) async throws -> Void
 
@@ -33,6 +34,9 @@ public final class SkillsStore {
         }
         readDiff = { name, version in
             try await gateway.read(.v2, "skills.diff.read", payload: ["name": .string(name), "version": .number(Double(version))], decode: OwnerSkillDiff.decode)
+        }
+        readTrial = { name in
+            try await gateway.read(.v2, "skills.trial.read", payload: ["name": .string(name)], decode: OwnerSkillTrialWork.decode)
         }
         readArchive = { name, format in
             try await gateway.read(.v2, "skills.export.read", payload: ["name": .string(name), "format": .string(format.rawValue)], decode: OwnerSkillArchive.decode)
@@ -63,6 +67,10 @@ public final class SkillsStore {
         readDiff = { name, version in
             guard let diff = shelf?.diffs.first(where: { $0.name == name && $0.version == version }) else { throw ManageGatewayError.malformedResponse }
             return diff
+        }
+        readTrial = { name in
+            guard let work = shelf?.trials.first(where: { $0.name == name }) else { throw ManageGatewayError.malformedResponse }
+            return work
         }
         readArchive = { name, _ in
             guard shelf?.details[name] != nil else { throw ManageGatewayError.malformedResponse }
@@ -108,6 +116,10 @@ public final class SkillsStore {
 
     public func diff(_ name: String, version: Int) async throws -> OwnerSkillDiff {
         try await readDiff(name, version)
+    }
+
+    public func trial(_ name: String) async throws -> OwnerSkillTrialWork {
+        try await readTrial(name)
     }
 
     public func export(_ name: String, as format: OwnerSkillArchive.Format) async -> URL? {

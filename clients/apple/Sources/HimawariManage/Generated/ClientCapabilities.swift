@@ -109,6 +109,7 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "skills.detail.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "skills.diff.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "skills.export.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "skills.trial.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "skills.change", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "sensitive.interceptions.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "sensitive.interceptions.clear", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),

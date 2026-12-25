@@ -69,7 +69,6 @@ import {
   type SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
-  type ActionHoldHub,
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
   type AppConnectionProfiles,
@@ -110,6 +109,7 @@ import {
   sealUnixSocket,
   ThreadSearchBackgroundIndexer,
   ThreadSearchProjector,
+  type ThreadSignalHub,
   type UnixSocketIdentity,
   type UtterancePrefetchPort,
 } from "@himawari-agent/platform-node";
@@ -138,7 +138,11 @@ import {
   PRODUCTION_APPROVAL_OPERATIONS,
   PRODUCTION_CAPABILITY_OPERATIONS,
 } from "./production-approval-gateway.js";
-import { leftHandOvers, ProductionBrowserHandOvers } from "./production-browser-hand-overs.js";
+import {
+  handedBackTo,
+  leftHandOvers,
+  ProductionBrowserHandOvers,
+} from "./production-browser-hand-overs.js";
 import {
   deviceBrowser,
   deviceBrowserLive,
@@ -277,10 +281,12 @@ import {
   type OwnerSettingsGatewayPort,
   ProductionOwnerSettingsGateway,
 } from "./production-settings-gateway.js";
+import type { SkillTrialServices } from "./production-skill-composition.js";
 import {
   PRODUCTION_SKILL_OPERATIONS,
   type ProductionSkillControl,
 } from "./production-skill-control.js";
+import { skillTrialAnswered } from "./production-skill-trial-reports.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
@@ -391,7 +397,7 @@ export interface ProductionHttpCompositionOptions {
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
   readonly skillNotices?: ThreadSkillNoticesPort;
-  readonly actionHolds?: ActionHoldHub;
+  readonly threadSignals?: ThreadSignalHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
@@ -402,7 +408,8 @@ export interface ProductionHttpCompositionOptions {
     | "clearKeptSite"
     | "clearAllKeptSites"
     | "signInFromApp"
-    | "ownerOnMac"
+    | "onMac"
+    | "handedBack"
     | "noticeTrouble"
     | "openingAgain"
     | "ownerDeclined"
@@ -482,6 +489,7 @@ export interface ProductionHttpCompositionOptions {
       readonly reviews?: ProductionReviews;
       readonly owed?: ProductionOwed;
       readonly trials?: Pick<ProductionTrials, "registerSource" | "attach" | "wake">;
+      readonly skillTrials?: Pick<SkillTrialServices, "trials" | "reports">;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
@@ -1338,6 +1346,9 @@ export async function createProductionHttpComposition(
             }
           : {}),
         wakeRuns: mainThreadInbox.wakeRuns,
+        ...(options.browserTools
+          ? { handedBack: handedBackTo(repository.authorizationStore(), options.browserTools) }
+          : {}),
       })
     : undefined;
   if (mainInboxDelivery) ownerSpoke = () => mainInboxDelivery.ownerSpoke();
@@ -1544,6 +1555,12 @@ export async function createProductionHttpComposition(
     trials.registerSource(inbox.inbox.sources);
     trials.attach(inbox.inbox);
     trials.wake();
+  }
+  const skillTrials = mainThreadInbox?.skillTrials;
+  if (skillTrials) {
+    skillTrials.reports.registerSource(inbox.inbox.sources);
+    skillTrials.reports.attach(inbox.inbox);
+    skillTrials.trials.wake();
   }
   if (options.proactive) {
     inbox.inbox.sources.register({
@@ -1884,13 +1901,18 @@ export async function createProductionHttpComposition(
     recentAuthentication,
     clock: { now: clock },
     authority: options.authority,
-    ...(options.deviceActions || approvalAnswers || browserHandOvers || options.heldFiles
+    ...(options.deviceActions ||
+    approvalAnswers ||
+    browserHandOvers ||
+    options.heldFiles ||
+    skillTrials
       ? {
           onApprovalResolved: async (approval) => {
             if (await browserHandOvers?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
             await options.deviceActions?.service.reconcile(approval.id);
             await options.heldFiles?.(approval);
+            if (skillTrials) await skillTrialAnswered(approval, skillTrials.trials);
           },
         }
       : {}),
@@ -2077,6 +2099,7 @@ export async function createProductionHttpComposition(
               payloads: memoryPayloads,
               protector: payloadProtector,
             }),
+            models: configuration.modelDescriptors,
             contextLimits: contextLimitsOf(
               configuration.modelDescriptors.map((descriptor) => ({
                 provider: descriptor.provider,
@@ -2221,7 +2244,7 @@ export async function createProductionHttpComposition(
                 limitMs: configuration.runPolicy.browser.handOver.controlSeconds * 1000,
                 warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
               },
-              ownerOnMac: () => options.browserTools?.ownerOnMac() === true,
+              onMac: options.browserTools.onMac.bind(options.browserTools),
               noticeTrouble: options.browserTools.noticeTrouble,
               shownSession: options.browserTools.shownSession.bind(options.browserTools),
             }),
@@ -2242,7 +2265,7 @@ export async function createProductionHttpComposition(
             },
           }
         : {}),
-      ...(options.actionHolds ? { holds: options.actionHolds } : {}),
+      ...(options.threadSignals ? { threadSignals: options.threadSignals } : {}),
       ...(options.deviceActions
         ? {
             actions: {

@@ -16,6 +16,8 @@ struct SkillPages: View {
         case .skillFile(let name, let path): SkillFilePage(store: store, name: name, path: path)
         case .skillVersions(let name): SkillVersionsPage(store: store, name: name)
         case .skillVersion(let name, let version): SkillDiffPage(store: store, name: name, version: version)
+        case .skillTrial(let name): SkillTrialPage(store: store, name: name)
+        case .skillTrialWork(let name): SkillTrialWorkPage(store: store, name: name)
         default: EmptyView()
         }
     }
@@ -105,6 +107,7 @@ struct SkillDetailPage: View {
                     }
                     if skill.origin == .owner {
                         Section {
+                            if let trial = detail.trial { trialRow(trial) }
                             LabeledContent(M.skillReads, value: M.skillReads(detail.reads, last: detail.lastReadAt, now: now()))
                         } header: {
                             header(M.skillUse)
@@ -180,6 +183,24 @@ struct SkillDetailPage: View {
                     HerLinkLabel(title: M.skillVersions, value: skill.version.map(M.fileVersion))
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func trialRow(_ trial: OwnerSkillTrial) -> some View {
+        let label = VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            Text(M.skillTrial)
+                .hmType(SL.rowValue)
+                .foregroundStyle(Color.hmText)
+            Text(M.skillTrialSummary(trial))
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(Color.hmMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if trial.checks.isEmpty {
+            label
+        } else {
+            NavigationLink(value: HerPage.Page.skillTrial(name)) { label }
         }
     }
 

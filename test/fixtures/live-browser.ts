@@ -6,7 +6,6 @@ import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { chromiumEnv, PROGRAM } from "./browser-tool-harness.ts";
 
 export const WATCH = {
-  profile: "owner",
   maxWidth: 640,
   maxHeight: 480,
   quality: 50,
@@ -92,7 +91,7 @@ export class Live {
       if (index >= 0) return this.messages.splice(index, 1)[0] as LiveMessage;
       if (Date.now() > deadline)
         throw new Error(
-          `no matching message in ${JSON.stringify(this.messages.map((m) => m.type))}`,
+          `no matching message in ${JSON.stringify(this.messages.map((m) => [m.type, m.reason ?? m.state?.phase]))}`,
         );
       await new Promise<void>((resolve) => {
         this.#waiters.push(resolve);
@@ -132,6 +131,21 @@ export class Live {
   }
 }
 
+export function withLimits(request: Record<string, unknown>): Record<string, unknown> {
+  const timeoutMs = typeof request["timeoutMs"] === "number" ? request["timeoutMs"] : 30_000;
+  return {
+    timeoutMs,
+    navigationTimeoutMs: timeoutMs,
+    actionTimeoutMs: Math.min(timeoutMs, 5_000),
+    settleMs: Math.min(timeoutMs, 200),
+    slowAfterMs: timeoutMs,
+    reopenAfterMs: timeoutMs,
+    giveUpAfterMs: timeoutMs * 2,
+    maxTextChars: 2000,
+    ...request,
+  };
+}
+
 export class LiveBrowser {
   #home = "";
   #pages: Server | null = null;
@@ -167,7 +181,15 @@ export class LiveBrowser {
     return readFile(path.join(this.#home, ".himawari", "browser", "daemon.log"), "utf8");
   }
 
+  freeze() {
+    this.#signal("browser", "SIGSTOP");
+  }
+
   kill(part: "browser" | "renderer") {
+    this.#signal(part, "SIGKILL");
+  }
+
+  #signal(part: "browser" | "renderer", signal: NodeJS.Signals) {
     const processes = execFileSync("ps", ["-eo", "pid=,ppid=,args="], { encoding: "utf8" })
       .split("\n")
       .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line))
@@ -183,7 +205,7 @@ export class LiveBrowser {
       if (
         part === "browser" ? pid === main?.pid : family.has(pid) && args.includes("--type=renderer")
       )
-        process.kill(Number(pid), "SIGKILL");
+        process.kill(Number(pid), signal);
   }
 
   environment(proxyPassword?: string) {
@@ -213,29 +235,18 @@ export class LiveBrowser {
       child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
       child.once("error", reject);
       child.once("close", () => resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
-      const timeoutMs = typeof request["timeoutMs"] === "number" ? request["timeoutMs"] : 30_000;
-      child.stdin.end(
-        JSON.stringify({
-          profile: "owner",
-          timeoutMs,
-          navigationTimeoutMs: timeoutMs,
-          actionTimeoutMs: Math.min(timeoutMs, 5_000),
-          settleMs: Math.min(timeoutMs, 200),
-          slowAfterMs: timeoutMs,
-          reopenAfterMs: timeoutMs,
-          giveUpAfterMs: timeoutMs * 2,
-          maxTextChars: 2000,
-          ...request,
-        }),
-      );
+      child.stdin.end(JSON.stringify(withLimits(request)));
     });
   }
 
-  async titleBecomes(expected: string): Promise<string> {
+  async titleBecomes(expected: string, session?: string): Promise<string> {
     const deadline = Date.now() + 15_000;
     let title = "";
     while (Date.now() < deadline) {
-      const status = (await this.act({ action: "status" })) as { page?: { title?: string } };
+      const status = (await this.act({
+        action: "status",
+        ...(session ? { session } : {}),
+      })) as { page?: { title?: string } };
       title = status.page?.title ?? "";
       if (title === expected) return title;
       await new Promise((resolve) => setTimeout(resolve, 200));

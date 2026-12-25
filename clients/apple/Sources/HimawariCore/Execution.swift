@@ -203,7 +203,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var output: String? = nil
     public var outputFields: [JSONField] = []
     public var imageSequence: Int? = nil
-    public var browser: BrowserProfile? = nil
+    public var usesBrowser: Bool
     public var showsPage: Bool
     public var place: BrowserPlace?
     public var titleOnOwnerMac: String?
@@ -223,7 +223,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
         output: String? = nil,
         outputFields: [JSONField] = [],
         imageSequence: Int? = nil,
-        browser: BrowserProfile? = nil,
+        usesBrowser: Bool = false,
         showsPage: Bool = false,
         place: BrowserPlace? = nil,
         titleOnOwnerMac: String? = nil
@@ -242,7 +242,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
         self.output = output
         self.outputFields = outputFields
         self.imageSequence = imageSequence
-        self.browser = browser
+        self.usesBrowser = usesBrowser
         self.showsPage = showsPage
         self.place = place
         self.titleOnOwnerMac = titleOnOwnerMac
@@ -251,10 +251,11 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var isOnOwnerMac: Bool { place == .ownerMac }
 
     public var hasPageOnHimawarisComputer: Bool {
-        switch (browser, place) {
-        case (nil, _), (_, .ownerMac): false
-        case (.owner, nil): phase == .completed || phase == .failed
-        case (.some, _): true
+        guard usesBrowser else { return false }
+        return switch place {
+        case .ownerMac: false
+        case .ownComputer: true
+        case nil: phase == .completed || phase == .failed
         }
     }
 }
@@ -378,7 +379,7 @@ public extension ProcessStep {
                 output: last.output,
                 outputFields: outputFields[itemId] ?? [],
                 imageSequence: images[itemId],
-                browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil,
+                usesBrowser: last.name == Self.browserToolName,
                 showsPage: last.name == Self.browserToolName && Self.showsPage(input: last.input),
                 place: places[itemId]?.place,
                 titleOnOwnerMac: macTitles[itemId]
@@ -388,15 +389,6 @@ public extension ProcessStep {
 
     static let writeToolName = "write"
     static let browserToolName = "browser"
-
-    internal static func browserProfile(input: String?) -> BrowserProfile {
-        struct Arguments: Decodable { let browser: String? }
-        guard let data = input?.data(using: .utf8),
-              let named = (try? JSONDecoder().decode(Arguments.self, from: data))?.browser,
-              let profile = BrowserProfile(rawValue: named)
-        else { return .public }
-        return profile
-    }
 
     internal static func showsPage(input: String?) -> Bool {
         struct Arguments: Decodable { let show: Bool? }
@@ -424,7 +416,7 @@ public extension ProcessStep {
 
 public extension [ProcessStep] {
     var stoppedInBrowser: ProcessStep? {
-        guard let last, last.browser != nil, !last.title.isEmpty else { return nil }
+        guard let last, last.usesBrowser, !last.title.isEmpty else { return nil }
         return last
     }
 }

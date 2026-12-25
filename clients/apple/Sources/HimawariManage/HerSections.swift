@@ -265,7 +265,7 @@ public struct HerSectionView: View {
             AgentMemoriesPage(store: workspace.agents, agentId: id)
         case .memoryItem(let id):
             MemoryItemPage(store: workspace.memory, memoryId: id) { path.leave(page) }
-        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork:
             SkillPages(store: workspace.skills, page: page, talk: talk) { path.leave(page) }
         case .timers:
             TimersPage(store: workspace.timers)

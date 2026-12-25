@@ -1,5 +1,4 @@
 name: Apple
-run-name: ${{ inputs.nightly && '每晚准点触发' || '' }}
 on:
   pull_request:
     types:
@@ -7,8 +6,6 @@ on:
       - synchronize
       - reopened
       - ready_for_review
-  schedule:
-    - cron: "0 18 * * *"
   workflow_dispatch:
     inputs:
       only:
@@ -16,10 +13,6 @@ on:
         type: choice
         default: all
         options: [all, scroll, audit]
-      nightly:
-        description: 生产机每天 02:45（东京时间）带上它，当成每晚那次审计和测速；手动跑不用选
-        type: boolean
-        default: false
       scenes:
         description: 只审这些示例场景（逗号分隔，留空审全部）；配合 only=audit 可以几分钟出结果
         type: string
@@ -47,7 +40,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: apple-${{ github.event_name }}${{ inputs.nightly && '-nightly' || '' }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
+  group: apple-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 defaults:
   run:
@@ -80,17 +73,15 @@ jobs:
         run: echo "sha=$(git cat-file -p HEAD | sed -n 's/^parent //p' | head -n 1)" >> "$GITHUB_OUTPUT"
       - name: 记下这次运行测的是哪个提交，之后同一个 PR 的运行拿它比对改了什么
         run: echo "::notice title=apple-tested::APPLE_TESTED $GITHUB_SHA"
-      - name: PR 只有碰到 App 代码、App 测试、工程文件或这台 Mac 上要跑的脚本才占 Mac，和同一个 PR 上次通过的运行比没再碰就不重跑；每晚的审计和测速从上次审计过的提交算起；手动运行都跑
+      - name: PR 只有碰到 App 代码、App 测试、工程文件或这台 Mac 上要跑的脚本才占 Mac，和同一个 PR 上次通过的运行比没再碰就不重跑；手动运行都跑
         id: scope
         env:
           PR_BASE: ${{ steps.pr-base.outputs.sha || '' }}
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
           GH_TOKEN: ${{ github.token }}
-          STARTED_BY: ${{ inputs.nightly && 'nightly' || github.event_name }}
         run: |
-          case "$STARTED_BY" in
+          case "$GITHUB_EVENT_NAME" in
             pull_request) node scripts/ci/apple-scope.mjs --pull-request "$PR_BASE" "$GITHUB_SHA" ;;
-            schedule | nightly) node scripts/ci/apple-scope.mjs --since-audit "$GITHUB_SHA" ;;
             *) echo client=true ;;
           esac >> "$GITHUB_OUTPUT"
       - name: 挑出这个 PR 新增或改动的界面测试和端到端测试，按 main 上量到的每条用时装进 8 分钟；装不下的留给合并后的整套测试
@@ -109,7 +100,7 @@ jobs:
         env:
           PR_BASE: ${{ steps.pr-base.outputs.sha }}
         run: node scripts/ci/apple-screens.mjs "$PR_BASE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-      - name: 每晚全量审计按场景数分几份，每份 45 分钟内审得完；手动运行可以指定场景
+      - name: 手动审全部场景时按场景数分几份，每份 45 分钟内审得完；也可以指定场景（每晚那次在 main-iphone.yml）
         id: audit-scenes
         if: ${{ github.event_name != 'pull_request' }}
         env:
@@ -258,7 +249,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.nightly && 2 || 1 }}
+      max-parallel: 1
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.audit_shards) }}
     steps:
@@ -270,13 +261,9 @@ jobs:
           name: ${{ needs.iphone-accessibility-build.outputs.artifact }}
           path: ${{ runner.temp }}
       - name: 解开同一次运行编译好的 App 和测试
-        id: build
         run: |
           mkdir -p "$RUNNER_TEMP/dd/Build"
           tar -C "$RUNNER_TEMP/dd/Build" -xzf "$RUNNER_TEMP/accessibility-build.tgz"
-          xctestrun="$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 1 -name 'Himawari_*.xctestrun' | head -1)"
-          test -n "$xctestrun"
-          echo "xctestrun=$xctestrun" >> "$GITHUB_OUTPUT"
       - name: 选一台最新系统的 iPhone 模拟器
         id: simulator
         run: |
@@ -306,72 +293,23 @@ jobs:
         env:
           AUDIT_SHARD: ${{ matrix.shard }}
           AUDIT_SCENES: ${{ inputs.scenes || '' }}
-          XCTESTRUN: ${{ steps.build.outputs.xctestrun }}
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
-          set +e
-          failed=0
-          index=0
-          : > accessibility-audit.log
           if [ -n "$AUDIT_SCENES" ]; then
-            chunks="$(node scripts/ci/apple-audit-chunks.mjs "$AUDIT_SCENES")"
+            node scripts/ci/apple-audit-chunks.mjs "$AUDIT_SCENES" > accessibility-audit-chunks.txt
           else
-            chunks="$(node scripts/ci/apple-audit-chunks.mjs --shard "$AUDIT_SHARD")"
+            node scripts/ci/apple-audit-chunks.mjs --shard "$AUDIT_SHARD" > accessibility-audit-chunks.txt
           fi
-          printf '%s\n' "$chunks" > accessibility-audit-chunks.txt
-          while IFS= read -r chunk; do
-            index=$((index + 1))
-            for attempt in 1 2; do
-              echo "第 $index 批（第 $attempt 次）：$chunk"
-              TEST_RUNNER_HIMAWARI_AUDIT_ONLY="$chunk" xcodebuild test-without-building \
-                -xctestrun "$XCTESTRUN" \
-                -destination "id=$SIMULATOR_UDID" \
-                -only-testing:HimawariUITests/AccessibilityAuditTests \
-                -resultBundlePath "accessibility-audit-$index-$attempt.xcresult" < /dev/null 2>&1 \
-                | tee "chunk.log" \
-                | tee -a accessibility-audit.log \
-                | grep --line-buffered -E 'A11Y_AUDIT_|error:|Test Case .* (passed|failed)|\*\* TEST'
-              status="${PIPESTATUS[0]}"
-              if [ "$status" -eq 0 ]; then break; fi
-              if grep -q "accessibility issues, App/UITests/accessibility-baseline.json allows" chunk.log; then failed=1; break; fi
-              echo "A11Y_AUDIT_INFRASTRUCTURE_FAILURE 第 $index 批没有审出问题就中断了（模拟器卡住或截图超时），$([ "$attempt" = 1 ] && echo 重启模拟器再试一次 || echo 记为失败)"
-              if [ "$attempt" = 2 ]; then failed=1; fi
-              xcrun simctl shutdown "$SIMULATOR_UDID"
-              xcrun simctl bootstatus "$SIMULATOR_UDID" -b
-              clients/apple/scripts/pause-simulator-push-daemon.sh "$SIMULATOR_UDID"
-            done
-          done <<< "$chunks"
-          exit $failed
+          clients/apple/scripts/audit-scenes.sh "$RUNNER_TEMP/dd" "$SIMULATOR_UDID" accessibility-audit-chunks.txt
       - name: 列出没审完的场景和最慢的场景
         if: ${{ always() && steps.nightly-audit.outcome != 'skipped' }}
         run: node scripts/ci/apple-audit-chunks.mjs --report accessibility-audit.log accessibility-audit-chunks.txt
-      - name: 列出这次审计发现的问题，超出登记表的留给认领那一步分给改了那一页的 PR
+      - name: 列出这次审计发现的问题
         if: ${{ always() }}
-        run: |
-          grep -E 'A11Y_AUDIT_' accessibility-audit.log | sort -u || true
-          grep -E ' accessibility issues, ' accessibility-audit.log | sort -u > accessibility-over-baseline.txt || true
-      - name: 保存超出登记表的问题清单
-        if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: accessibility-over-baseline-${{ strategy.job-index }}
-          path: accessibility-over-baseline.txt
-          retention-days: 7
-          overwrite: true
-          if-no-files-found: ignore
+        run: grep -E 'A11Y_AUDIT_' accessibility-audit.log | sort -u || true
       - name: 测试没跑完时打印失败原因
         if: ${{ failure() }}
-        run: |
-          for bundle in accessibility-audit-*.xcresult; do xcrun xcresulttool get test-results tests --path "$bundle" --compact | python3 -c '
-          import json, sys
-          def walk(node):
-              for child in node.get("children", []):
-                  if child.get("nodeType") == "Failure Message":
-                      print("A11Y_AUDIT_FAILURE", child.get("name", ""))
-                  walk(child)
-          for plan in json.load(sys.stdin).get("testNodes", []):
-              walk(plan)
-          '; done | sort -u | head -200 || true
+        run: clients/apple/scripts/audit-failures.sh
       - name: 保存测试结果包
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -396,22 +334,22 @@ jobs:
           COMPARE_TO: ${{ inputs.compare_to || 'origin/main' }}
         run: |
           git worktree add "$RUNNER_TEMP/main-src" "$(git rev-parse --verify "$COMPARE_TO^{commit}")"
-          xcodebuild build -project "$RUNNER_TEMP/main-src/clients/apple/App/Himawari.xcodeproj" -scheme Himawari -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-main" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES SWIFT_OPTIMIZATION_LEVEL=-O COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO -quiet
+          clients/apple/scripts/scroll-build.sh "$RUNNER_TEMP/main-src" "$RUNNER_TEMP/dd-main"
       - name: 编译开了优化的调试版 iPhone App（模拟器）
         env:
           APP_REF: ${{ inputs.app_ref }}
         run: |
-          project=clients/apple/App/Himawari.xcodeproj
+          source="$GITHUB_WORKSPACE"
           if [ -n "$APP_REF" ]; then
-            git worktree add "$RUNNER_TEMP/app-src" "$(git rev-parse --verify "$APP_REF^{commit}")"
-            project="$RUNNER_TEMP/app-src/$project"
+            source="$RUNNER_TEMP/app-src"
+            git worktree add "$source" "$(git rev-parse --verify "$APP_REF^{commit}")"
           fi
-          xcodebuild build -project "$project" -scheme Himawari -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES SWIFT_OPTIMIZATION_LEVEL=-O COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO -quiet
+          clients/apple/scripts/scroll-build.sh "$source" "$RUNNER_TEMP/dd"
       - name: 长对话上下滚动，量掉帧
         env:
           PROFILE: ${{ inputs.profile || 'realistic' }}
           RUNS: ${{ inputs.runs || '2' }}
-          LOADS: ${{ inputs.loads || 'baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background' }}
+          LOADS: ${{ inputs.loads || 'all' }}
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
@@ -434,9 +372,6 @@ jobs:
           --runs "$RUNS"
           --max-worst-ms 100000
           --out "$RUNNER_TEMP/scroll-bench/main"
-      - name: 每晚核对健康数据的种类清单和这台机器的苹果开发包；苹果加了种类时在这里红，不拦别的 PR
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
-        run: node clients/apple/scripts/make-health-catalog.mjs --check
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -447,28 +382,3 @@ jobs:
             ${{ runner.temp }}/scroll-bench/main/*.json
             ${{ runner.temp }}/scroll-bench/main/*.txt
           if-no-files-found: ignore
-  claim:
-    name: apple/claim
-    needs: [iphone-accessibility-build, iphone-accessibility, scroll]
-    if: ${{ failure() && (github.event_name == 'schedule' || inputs.nightly) && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          pattern: accessibility-over-baseline-*
-          path: ${{ runner.temp }}/over-baseline
-      - name: main 上失败时找出改了苹果客户端的 PR，审计多出来的问题只找改了那一页的 PR，在 PR 上留言请它的线程修
-        env:
-          GH_TOKEN: ${{ github.token }}
-          AUDIT_FINDINGS: ${{ runner.temp }}/over-baseline
-          NIGHTLY: ${{ inputs.nightly }}
-        run: |
-          node scripts/ci/main-claim.mjs apple.yml apple apple/iphone-accessibility-build apple/iphone-accessibility apple/scroll

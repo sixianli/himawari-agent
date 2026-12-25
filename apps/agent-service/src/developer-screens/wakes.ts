@@ -8,12 +8,13 @@ import {
   DEVICE_LATE_READ_UNASKED_EVENT_KIND,
 } from "../production-device-late-reads.js";
 import { MEMORY_SAVED_EVENT_KIND } from "../production-memory-inbox.js";
-import { OWED_EVENT_KIND } from "../production-owed.js";
+import { OWED_EVENT_KIND, OWED_LOOKBACK_EVENT_KIND } from "../production-owed.js";
 import { OWN_MAIL_EVENT_KIND, OWN_MAIL_OWNER_EVENT_KIND } from "../production-own-mailbox.js";
 import { PERCEPTION_EPISODE_EVENT_KIND } from "../production-perception-inbox.js";
 import { PHONE_CALL_EVENT_KIND } from "../production-phone-call-results.js";
 import { REMINDER_EVENT_KIND } from "../production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "../production-reviews.js";
+import { SKILL_TRIAL_EVENT_KIND } from "../production-skill-trial-reports.js";
 import {
   MAIN_NOTE_EVENT_KIND,
   RESULT_BOARD_EVENT_KIND,
@@ -32,6 +33,7 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [OWN_MAIL_EVENT_KIND]: "它自己的邮箱来了信",
   [OWN_MAIL_OWNER_EVENT_KIND]: "你发给它一封信",
   [OWED_EVENT_KIND]: "欠着的事差的本事有了",
+  [OWED_LOOKBACK_EVENT_KIND]: "补记以前欠着的事",
   [PHONE_CALL_EVENT_KIND]: "替你打的电话打完了",
   [REMINDER_EVENT_KIND]: "你定的事到点",
   [REVIEW_EVENT_KIND]: "自己回顾",
@@ -50,6 +52,7 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [TIMER_EVENT_KIND]: "它定的时间到了",
   [UNTOLD_RESULTS_EVENT_KIND]: "出错停下，补说已有的结果",
   [TRIAL_EVENT_KIND]: "试跑一件活",
+  [SKILL_TRIAL_EVENT_KIND]: "试完了一个技能",
 };
 
 export const SPOKEN: ReadonlySet<string> = new Set([

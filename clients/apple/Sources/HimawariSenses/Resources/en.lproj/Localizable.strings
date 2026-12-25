@@ -156,6 +156,7 @@
 "health.nothingToday" = "Read nothing for today";
 "health.nothingRead" = "Nothing read";
 "health.before" = "Earlier";
+"health.older" = "Older days";
 "health.wokeAt" = "Woke at %@";
 "health.lineSleep" = "Slept %@";
 "health.hours" = "hours";

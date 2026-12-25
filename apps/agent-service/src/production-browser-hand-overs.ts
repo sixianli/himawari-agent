@@ -15,6 +15,7 @@ import {
   BROWSER_HANDED_BACK_EVENT,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
+import type { ProductionBrowserTools } from "./production-browser-tools.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 
 export const BROWSER_HAND_OVER_EVENT_KIND = "browser_hand_over";
@@ -79,18 +80,30 @@ const WORDING: Readonly<
   },
 });
 
+function clockText(locale: Locale, at: string, timeZone: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    timeZone,
+    month: "long",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(at));
+}
+
 export function handOverDisplay(
   locale: Locale,
   left: {
     readonly reason: string;
     readonly page: { readonly url: string; readonly title: string };
     readonly seenAt: string;
+    readonly timeZone: string;
     readonly card: SubmissionCard | undefined;
     readonly clears: boolean;
   },
 ): ApprovalDisplayInput {
   const wording = WORDING[locale];
-  const { reason, page, seenAt, card, clears } = left;
+  const { reason, page, seenAt, timeZone, card, clears } = left;
   const place = [page.title.trim(), new URL(page.url).hostname].filter(Boolean).join(" · ");
   return {
     displayTitle: card?.title ?? wording.title,
@@ -103,7 +116,7 @@ export function handOverDisplay(
           label: wording.page,
           value: approvalBodyPreview(place, APPROVAL_CARD_TEXT_MAX_CHARACTERS) ?? "",
         },
-        { label: wording.seenAt, value: seenAt },
+        { label: wording.seenAt, value: clockText(locale, seenAt, timeZone) },
       ],
       warnings: card ? [...card.also] : [],
       fields: [],
@@ -148,6 +161,19 @@ export function leftHandOvers(options: {
           const left = leftBy(approval);
           return left?.threadId === threadId ? [left] : [];
         }),
+  };
+}
+
+export function handedBackTo(
+  store: Pick<AuthorizationStorePort, "getApproval">,
+  browser: Pick<ProductionBrowserTools, "handedBack">,
+): (runId: string, approvalId: string) => Promise<void> {
+  return async (runId, approvalId) => {
+    const approval = await store.getApproval(approvalId);
+    const handOver = approval && handOverOf(approval);
+    if (!handOver) return;
+    const { threadId, runId: leftBy } = (approval as GovernedApprovalRequest).intentSnapshot;
+    await browser.handedBack(runId, { threadId, runId: leftBy, url: handOver.url });
   };
 }
 
@@ -202,7 +228,6 @@ export class ProductionBrowserHandOvers {
         {
           reason: display?.bodyPreview ?? "",
           leftAt: requestedAt,
-          browser: handOver.browser,
           url: handOver.url,
         },
       ),

@@ -26,6 +26,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [根因](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [每月费用](#cost)
 - [上线顺序和验收](#delivery-order)
 - [放弃的做法](#options)
@@ -129,6 +130,28 @@ flowchart LR
 13. **在 App 里，Himawari 页第一组加一行“Himawari 的邮箱”。** 里面有：地址（复制、存进通讯录）；收到和发出的信；它在哪些网站有账号（能关掉那个地址，也能重新打开）；你验证过的邮箱；信末那一行；域名哪天到期；停用邮箱（停了不收也不发，以前的信还在，能再启用）。不放进“数据和应用”，因为那里是你自己的账号，这里是它的。
 14. **任何一步都不产生费用。** 看来信只用平时聊天那份套餐里的模型，套餐用完就先存着，等恢复了再看。备份快到免费额度时，信照样备份，附件只留在服务器上，并告诉你。哪一步以后要收费了，就停下那一步来问你，不先花。
 15. **有了邮箱，回头问欠着的事。** 上线后，因为“差自己的邮箱”而欠着的事，照 ADR 0377 回来问你一次。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0382] reads the address of Himawari's own mailbox and refuses one that is not an address」 | |
+| 2 | 没做 | 地址归谁、用过不再发给别人、没发过的拒收都做了（`test/integration/own-mailbox.test.ts`「[ADR-0382] one website keeps one address, and an address is never given to someone else」）。差：注册网站时现生成一个专用地址，随自己注册那一步做，还没有 PR | 2027-01-05 |
+| 3 | 没做 | 服务器收信、加密存下已在 main（`test/integration/incoming-mail-route.test.ts`「[ADR-0382] arrives whole, with the address it was sent to」；`test/integration/own-mailbox.test.ts`「[ADR-0382] stores a stranger's mail encrypted, tells the inbox once, and reads it back」）。差：上线后手动跑工作流“Cloudflare mail”的 `open`，再用真机收一封信 | 2027-01-05 |
+| 4 | 没做 | 数封数、超了不发已在 main（`test/integration/own-mail-sending.test.ts`「[ADR-0382] REVERSE: past the free mails it does not ask, does not send, and says when it can」），发信现在关着。差：Oracle 授权、试一封账单是 0，再打开 | 2027-01-05 |
+| 5 | 已做 | `apps/agent-service/test/mailboxes.unit.test.ts`「[ADR-0382] an account picks one mailbox」；`test/integration/own-mail-sending.test.ts`「[ADR-0382] answers from the mailbox that got the mail, in the same conversation」 | |
+| 6 | 已做 | `test/integration/own-mailbox.test.ts`「[ADR-0382] a mail from the owner's verified address is marked as forwarded by the owner, and stays outside content」；`test/integration/own-mailbox.test.ts`「[ADR-0382] REVERSE: a mail that only claims the owner's address is not marked as the owner's」 | |
+| 7 | 已做 | `test/integration/own-mailbox.test.ts`「[ADR-0382] stores a stranger's mail encrypted, tells the inbox once, and reads it back」；`test/integration/own-mail-sending.test.ts`「[ADR-0382] REVERSE: without a yes nothing goes out and nothing is counted」 | |
+| 8 | 没做 | 先给全文、点了才发、末尾加一行都已在 main（`test/integration/own-mail-sending.test.ts`「[ADR-0382] shows the whole mail with its last line first, sends exactly that, and keeps it」）。差：发信还关着，等第 4 条打开 | 2027-01-05 |
+| 9 | 没做 | 只认验证过的邮箱已在 main（`test/integration/proactive-production.test.ts`「[ADR-0382] counts only the mailboxes that are connected right now as the owner's own」）。差：发信还关着，等第 4 条打开 | 2027-01-05 |
+| 10 | 没做 | 自己注册网站、代填验证码是下一步，还没有 PR。带口令的链接已经不给模型看 | 2027-01-05 |
+| 11 | 没做 | 自己注册网站、代填验证码是下一步，还没有 PR。带口令的链接已经不给模型看 | 2027-01-05 |
+| 12 | 没做 | 自己注册网站、代填验证码是下一步，还没有 PR。带口令的链接已经不给模型看 | 2027-01-05 |
+| 13 | 没做 | 地址、收到的信、停用和恢复已在 App 里（`clients/apple/App/UITests/SettingsPagesTests.swift`「testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain」）。差：网站上的账号、发出的信，随注册和打开发信做 | 2027-01-05 |
+| 14 | 没做 | 不要钱的核对和发信封数已做（`test/tooling/cloudflare-mail.test.mjs`「[ADR-0382] REVERSE: stops when any subscription has a price」）。差：备份快到免费额度时附件只留在服务器上，还没有 PR | 2027-01-05 |
+| 15 | 没做 | 自己注册网站、代填验证码是下一步，还没有 PR。带口令的链接已经不给模型看 | 2027-01-05 |
 
 <a id="cost"></a>
 

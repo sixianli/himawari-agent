@@ -26,10 +26,10 @@ bundle_name = 'source-' + fixture_head[:7] + '.bundle'
 identity = {'ownerId': 'owner:first-production', 'agentId': 'agent:first-production', 'deploymentId': 'himawari-prod-deployment', 'hostId': 'himawari-prod-host'}
 workspace_plan = {'decisionRef': 'G90', 'routeKey': 'coding', 'grantId': 'directory:himawari-prod-workspace-20261015', 'canonicalPath': '/var/lib/himawari/workspace', 'subdirectories': ['files', 'repos']}
 old_config_sha = '621bfd1aa7fd763f76ff771be4f8681a42ddcc71bbf37bd28a63b97c436434a2'
-history_tables = ['runs', 'threads', 'thread_gateway_events', 'run_coordination_checkpoints', 'model_budget_accounts', 'model_budget_allocations', 'model_invocation_identities', 'run_payload_artifacts', 'capability_invocation_receipts', 'sandbox_execution_records', 'sandbox_release_receipts', 'sandbox_reservation_release_receipts']
+history_tables = ['runs', 'threads', 'thread_gateway_events', 'run_coordination_checkpoints', 'model_budget_accounts', 'model_budget_allocations', 'model_invocation_identities', 'run_payload_artifacts']
 authority = {'authorityEpoch': 7, 'fencingToken': 9, 'ownerId': identity['ownerId'], 'agentId': identity['agentId'], 'deploymentId': identity['deploymentId'], 'status': 'active'}
 grant = {'routeKey': 'coding', 'grantId': workspace_plan['grantId'], 'capabilityRef': 'himawari.pi-coding', 'capabilityVersion': '1.0.0', 'revision': 1, 'stateRevision': 1, 'hostId': identity['hostId'], 'canonicalRootId': '1:2', 'displayPath': workspace_plan['canonicalPath'], 'device': '1', 'inode': '2', 'pathPolicy': 'same_filesystem_no_links', 'mountPolicy': 'fixed_device', 'expiresAt': '9999-01-01T00:00:00.000Z', 'revokedAt': None, 'readAllowed': True, 'hostMatchesRoute': True, 'rootMatchesSnapshot': True, 'currentlyUsable': True, 'metadataSha256': digest(b'fixture:grant')}
-s0 = {'schemaVersion': 'himawari.__PKT_LABEL__-change-s0-db.v1', 'identity': identity, 'authority': authority, 'schema': {'current': __PKT_CURRENT_SCHEMA__, 'minimumWriter': __PKT_CURRENT_SCHEMA__, 'ledgerCount': __PKT_CURRENT_SCHEMA__, 'ledgerMax': __PKT_CURRENT_SCHEMA__}, 'gate': {'oldReservedCount': 1, 'unresolvedReservedCount': 0, 'nonTerminalRunCount': 1}, 'authorization': {'directoryGrants': [grant]}, 'service': {'unitFragmentPath': '/etc/systemd/system/himawari-prod.service', 'unitFragmentSha256': digest(b'fixture third unit'), 'configurationSha256': old_config_sha, 'pairSupervisor': '__PKT_OLD_OPERATIONS__/pair-supervisor.mjs', 'pairSupervisorSha256': digest(b'fixture supervisor')}, 'workspace': {'path': workspace_plan['canonicalPath'], 'device': '1', 'inode': '2', 'uid': __PKT_SERVICE_UID__, 'gid': __PKT_SERVICE_GID__, 'mode': '0700', 'subdirectories': [{'name': name, 'device': '1', 'inode': str(index + 3), 'uid': __PKT_SERVICE_UID__, 'gid': __PKT_SERVICE_GID__, 'mode': '0700'} for index, name in enumerate(workspace_plan['subdirectories'])]}, 'history': {table: {'rows': index, 'sha256': digest(table.encode())} for index, table in enumerate(history_tables)}}
+s0 = {'schemaVersion': 'himawari.__PKT_LABEL__-change-s0-db.v1', 'identity': identity, 'authority': authority, 'schema': {'current': __PKT_CURRENT_SCHEMA__, 'minimumWriter': __PKT_CURRENT_SCHEMA__, 'ledgerCount': __PKT_CURRENT_SCHEMA__, 'ledgerMax': __PKT_CURRENT_SCHEMA__}, 'gate': {'nonTerminalRunCount': 1}, 'authorization': {'directoryGrants': [grant]}, 'service': {'unitFragmentPath': '/etc/systemd/system/himawari-prod.service', 'unitFragmentSha256': digest(b'fixture third unit'), 'configurationSha256': old_config_sha, 'pairSupervisor': '__PKT_OLD_OPERATIONS__/pair-supervisor.mjs', 'pairSupervisorSha256': digest(b'fixture supervisor')}, 'workspace': {'path': workspace_plan['canonicalPath'], 'device': '1', 'inode': '2', 'uid': __PKT_SERVICE_UID__, 'gid': __PKT_SERVICE_GID__, 'mode': '0700', 'subdirectories': [{'name': name, 'device': '1', 'inode': str(index + 3), 'uid': __PKT_SERVICE_UID__, 'gid': __PKT_SERVICE_GID__, 'mode': '0700'} for index, name in enumerate(workspace_plan['subdirectories'])]}, 'history': {table: {'rows': index, 'sha256': digest(table.encode())} for index, table in enumerate(history_tables)}}
 draft = json.loads((packet / 'inputs/bindings.draft.json').read_text())
 node_prefix = '/opt/himawari/node'
 npm_root = node_prefix + '/lib/node_modules/npm'
@@ -198,7 +198,6 @@ for field, value in [('device', '9'), ('inode', '2'), ('inode', 'x'), ('uid', 10
 test('accepts a workspace subdirectory whose mode the user widened', edit_workspace(lambda workspace: workspace['subdirectories'][0].__setitem__('mode', '0755')), verify=reviewed)
 test('rejects a missing history table digest', edit_s0(lambda value: value['history'].pop('runs')), rejected=True)
 test('rejects a malformed history digest', edit_s0(lambda value: value['history']['runs'].__setitem__('sha256', 'wrong')), rejected=True)
-test('rejects an unresolved reservation at S0', edit_s0(lambda value: value['gate'].__setitem__('unresolvedReservedCount', 1)), rejected=True)
 test('rejects an S0 readback without the non-terminal run count', edit_s0(lambda value: value['gate'].pop('nonTerminalRunCount')), rejected=True)
 
 def bound_unit(root, report):
@@ -219,7 +218,6 @@ test('freeze binds the frozen new unit SHA', args=['--freeze-reviewed-packet', r
 test('rejects a draft new unit SHA that differs from the frozen unit', edit('inputs/bindings.draft.json', lambda current: current['service'].__setitem__('newUnitSha256', '0' * 64)), rejected=True)
 test('rejects a new unit that still holds a placeholder', mutate=lambda root: (root / 'systemd/himawari-prod.service.draft').write_text('ExecStart=REPLACE_ME\n'), rejected=True)
 test('rejects a missing new unit', mutate=lambda root: (root / 'systemd/himawari-prod.service.draft').unlink(), rejected=True)
-test('permits released historical reservations with old count 3 and unresolved count 0', edit('inputs/s0-db-readback.json', lambda value: value['gate'].__setitem__('oldReservedCount', 3)), verify=reviewed)
 test('explicit reviewed approval freezes every ordinary file', args=['--freeze-reviewed-packet', 'round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed'], verify=frozen)
 def leaves_deploy_logs_unfrozen(root, report):
     frozen(root, report)
@@ -249,8 +247,7 @@ for field in s0['schema']:
 test('accepts a database that an older release may still write', edit('inputs/s0-db-readback.json', lambda value: value['schema'].__setitem__('minimumWriter', __PKT_PREVIOUS_SCHEMA__)))
 test('rejects a missing writer floor', edit('inputs/s0-db-readback.json', lambda value: value['schema'].pop('minimumWriter')), rejected=True)
 for value in [-1, '3', 3.5, True, None]:
-    test('rejects malformed old historical gate count ' + repr(value), edit('inputs/s0-db-readback.json', lambda data, item=value: data['gate'].__setitem__('oldReservedCount', item)), rejected=True)
-test('rejects absent old historical gate count', edit('inputs/s0-db-readback.json', lambda value: value['gate'].pop('oldReservedCount')), rejected=True)
+    test('rejects malformed non-terminal run count ' + repr(value), edit('inputs/s0-db-readback.json', lambda data, item=value: data['gate'].__setitem__('nonTerminalRunCount', item)), rejected=True)
 test('rejects missing old directory grants', edit('inputs/s0-db-readback.json', lambda value: value['authorization'].__setitem__('directoryGrants', [])), rejected=True)
 for field in ['readAllowed', 'hostMatchesRoute', 'rootMatchesSnapshot', 'currentlyUsable']:
     test('rejects unusable old directory grant ' + field, edit('inputs/s0-db-readback.json', lambda value, key=field: value['authorization']['directoryGrants'][0].__setitem__(key, False)), rejected=True)

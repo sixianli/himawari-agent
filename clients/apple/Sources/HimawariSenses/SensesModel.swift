@@ -195,7 +195,7 @@ public final class SensesModel {
             )
             healthOnPhone.problem = nil
             await service.shareHealth(fresh)
-        } catch is CancellationError {
+        } catch where Task.isCancelled || error is CancellationError {
         } catch {
             healthOnPhone.problem = error as? HealthPhoneProblem ?? .unreadable
         }
@@ -214,7 +214,7 @@ public final class SensesModel {
                 days: reading.days + earlier.days.filter { !known.contains($0.day) },
                 hasEarlier: earlier.hasEarlier
             )
-        } catch is CancellationError {
+        } catch where Task.isCancelled || error is CancellationError {
         } catch {
             healthOnPhone.problem = error as? HealthPhoneProblem ?? .unreadable
         }
