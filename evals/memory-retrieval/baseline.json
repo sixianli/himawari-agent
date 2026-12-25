@@ -33,11 +33,11 @@
     "conversations": {
       "datasetSha256": "2d0ad79dd7d9207e21d265710e6cbf2166c6be366e65047386fa293184ea07bf",
       "relevant": 58,
-      "hits": 56,
+      "hits": 58,
       "inferential": 9,
       "inferentialHits": 9,
-      "unrelated": 0,
-      "unrelatedBrought": 0
+      "unrelated": 54,
+      "unrelatedBrought": 2
     }
   }
 }

@@ -124,7 +124,7 @@ Andy 12-25 16:20 JST 同意：每说一句话，只附主模型还看不到、�
 | 3 | 已做 | `test/integration/context-formation.test.ts`「[ADR-0412-D3] judges the memories the list has no room for together with the old conversations, and brings only the needed ones」；`test/integration/memory-engine-index.test.ts`「[ADR-0412-D3] looks only among the memories it is given, however little they resemble the question, and REVERSE keeps the similarity floor when not told otherwise」 | |
 | 4 | 已做 | `test/integration/conversation-turns.test.ts`「[ADR-0412-D4] writes that the old conversations were not all looked through, with whatever was picked, and REVERSE says nothing of the kind when they were」；`packages/runtime-pi/test/turn-material.unit.test.ts`「[ADR-0412-D4] says every time that the old conversations were not looked through, and REVERSE does not send the same passages whole again」；毫秒数是 `test/tooling/production-ops.test.mjs` 里的 `pick_ms` | |
 | 5 | 已做 | 挑中的几段仍走 ADR 0406 的排版：`packages/memory-engine/test/conversation-recall.unit.test.ts`「放不下时先不附最不相关的」 | |
-| 6 | 没做 | 考试已改成走和真对话同一段代码，接话题 36 道写好（`evals/memory-retrieval/follow-ups.json`），判分是 `test/tooling/recall-pick-score.test.mjs`；还差开发者页改看新考试、只在相关东西变了时重考、每周一次，由这个编码线程的下一个 PR 做 | 2027-01-08 |
+| 6 | 没做 | 考试已改成走和真对话同一段代码，接话题 36 道写好（`evals/memory-retrieval/follow-ups.json`），判分是 `test/tooling/recall-pick-score.test.mjs`；112 道旧对话题仍每次合并前免费考，用考试时判断模型的真实回答（`evals/memory-retrieval/recorded-picks.json`），题目说明一改就要求重考；还差开发者页改看新考试、只在相关东西变了时重考、每周一次，由这个编码线程的下一个 PR 做 | 2027-01-08 |
 | 7 | 没做 | 没有每周抽查；由这个编码线程的第三个 PR 做 | 2027-01-08 |
 
 <a id="exam"></a>

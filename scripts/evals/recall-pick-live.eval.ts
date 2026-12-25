@@ -11,6 +11,7 @@ import {
 import { RETRIEVAL_DATASETS } from "../../test/integration/memory-retrieval-eval/evaluate.ts";
 import { findArtifact } from "../../test/integration/memory-retrieval-eval/gate.ts";
 import type { RetrievalQuery } from "../../test/integration/memory-retrieval-eval/metrics.ts";
+import { recordPicks } from "../../test/integration/memory-retrieval-eval/recorded-picks.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
 import { judgeUnderTest } from "./judge-under-test.ts";
 import {
@@ -137,6 +138,17 @@ describe.skipIf(!(CAP_USD > 0))("[ADR-0412-D6] 该附哪几段旧对话、哪几
     writeFileSync(
       path.join(OUTPUT_DIRECTORY, "result.json"),
       `${JSON.stringify({ ...tested.described(), runs: RUNS, ...result, outcomes: asked })}\n`,
+    );
+    writeFileSync(
+      path.join(OUTPUT_DIRECTORY, "recorded-picks.json"),
+      `${JSON.stringify(
+        recordPicks(
+          tested.settings.modelRef,
+          outcomes.filter(({ set, run }) => set === "conversations" && run === 1),
+        ),
+        null,
+        2,
+      )}\n`,
     );
     console.log(
       JSON.stringify(

@@ -110,7 +110,7 @@ async function seededRepository(dataset: ConversationDataset, stateRoot: string)
 
 export async function evaluateConversationRecall(
   options: RetrievalEvaluationOptions & {
-    readonly pick?: RecallPickPort;
+    readonly pick: RecallPickPort;
     readonly only?: readonly string[];
   },
 ): Promise<RetrievalRound> {
@@ -142,10 +142,7 @@ export async function evaluateConversationRecall(
     while (indexed > 0);
     const outcomes: RetrievalOutcome[] = [];
     const unanswered: string[] = [];
-    const asked = dataset.queries.filter(
-      ({ id, expected }) =>
-        (options.pick !== undefined || expected.length > 0) && (options.only?.includes(id) ?? true),
-    );
+    const asked = dataset.queries.filter(({ id }) => options.only?.includes(id) ?? true);
     for (const query of asked) {
       const { hits, complete } = await service.candidates({
         ownerId: OWNER_ID,
@@ -156,7 +153,7 @@ export async function evaluateConversationRecall(
         limit: RECALL_CANDIDATES,
       });
       if (!complete) throw new Error(`MEMORY_EVAL_CANDIDATES_INCOMPLETE ${query.id}`);
-      const picked = await options.pick?.pick({
+      const picked = await options.pick.pick({
         said: query.text,
         before: query.before ?? [],
         memories: [],
@@ -169,11 +166,11 @@ export async function evaluateConversationRecall(
           })),
         })),
       });
-      if (picked?.complete === false) unanswered.push(query.id);
+      if (!picked.complete) unanswered.push(query.id);
       outcomes.push({
         query,
         returned: hits
-          .filter(({ turn }) => picked?.turns.has(turn.id) ?? true)
+          .filter(({ turn }) => picked.turns.has(turn.id))
           .map(({ turn, score }) => ({ id: ids.get(turn.firstSequence) ?? turn.id, score })),
       });
     }
