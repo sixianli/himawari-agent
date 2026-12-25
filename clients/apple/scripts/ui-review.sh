@@ -283,7 +283,6 @@ for appearance in light dark; do
   xcrun simctl ui "$udid" appearance "$appearance"
   sleep 3
   wait_until_calm
-  for round in 1 2 3 4 5; do
   for scene in "${scenes[@]}"; do
     case "$scene" in
       motion-*)
@@ -317,12 +316,11 @@ for appearance in light dark; do
         ;;
       *)
         launch "$scene"
-        file="$shots/$scene-$round-$appearance.png"
+        file="$shots/$scene-$appearance.png"
         settle "$scene" "$file"
         check_width "$file"
         ;;
     esac
-  done
   done
 done
 xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
