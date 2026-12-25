@@ -842,7 +842,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...cascadeOptions,
           store: memoryBatchStore,
           state: repository.productMemoryState(),
-          rules: repository.ownerRules(),
           book: repository.memoryBook(),
           timeZone: memoryCaptureOptions.timeZone,
           payloads,
