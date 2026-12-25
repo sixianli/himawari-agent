@@ -146,6 +146,7 @@ import {
   cacheRetentionFromReceipt,
   cacheRewriteCostMicros,
   parseCacheKeepaliveRequest,
+  RETENTION_WHEN_UNSTATED_MS,
   replayableOptions,
   sameCacheKeepaliveModel,
 } from "./cache-keepalive.js";
@@ -1987,17 +1988,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   ): CacheKeepaliveSnapshot | undefined {
     const { binding } = kept;
     if (binding.descriptor === undefined) return undefined;
-    const retentionMs = cacheRetentionFromReceipt(kept.usage, this.#keptRetention.get(threadId));
-    if (retentionMs === undefined) return undefined;
-    this.#keptRetention.set(threadId, retentionMs);
+    const stated = cacheRetentionFromReceipt(kept.usage, this.#keptRetention.get(threadId));
+    if (stated !== undefined) this.#keptRetention.set(threadId, stated);
+    const retentionMs = stated ?? RETENTION_WHEN_UNSTATED_MS;
+    const keepWarm = stated !== undefined && cacheKeepaliveReplayable(binding.model, kept.options);
     const delayMs = cacheKeepaliveDelayMs(retentionMs);
     const promptTokens = kept.usage.input + kept.usage.cacheRead + kept.usage.cacheWrite;
-    if (
-      delayMs === undefined ||
-      promptTokens < 1 ||
-      !cacheKeepaliveReplayable(binding.model, kept.options)
-    )
-      return undefined;
+    if (delayMs === undefined || promptTokens < 1) return undefined;
     return {
       modelRef: binding.descriptor.ref,
       provider: binding.descriptor.provider,
@@ -2013,6 +2010,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         context: JSON.parse(JSON.stringify(kept.context)) as Context,
         options: replayableOptions(kept.options),
         redactionRuleset,
+        keepWarm,
       },
     };
   }

@@ -1,14 +1,18 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "527da5c2ebef"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrS9HZWzwSp48LLyyup13vy7"
+approved_at: "2026-12-25T01:46:20Z"
+approved_choice: "同意，照方案改"
 implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md, docs/adr/0361-each-round-attaches-only-new-or-changed-material-and-old-recalled-conversations-shrink-at-clearing.md"
 date: "2026-12-22"
 covers: "packages/runtime-pi/src/compaction-prefix.ts, packages/runtime-pi/src/idle-compaction.ts, apps/agent-service/src/production-cache-keepalive.ts, packages/runtime-pi/src/tool-result-clearing.ts, packages/runtime-pi/src/tool-result-segments.ts, packages/runtime-pi/src/runtime-environment-block.ts, packages/runtime-pi/src/turn-material.ts, packages/runtime-pi/src/pi-runtime-adapter.ts"
-verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
+verified_at: "c5c54404e69aa355b974b18df5ffae7e81add1a3"
 ---
 
 # ADR 0387：你不在的时候整理旧对话，你等回答的时候不整理
@@ -67,7 +71,7 @@ Claude App 付费版在接近上限时总结较早的消息，完整记录仍留
 5. Pi 判断要不要压缩时，量的是会话里存的原文：`agent-session.js` 的 `_exceedsCompactionThreshold` 用 `estimateProjectedContextTokens(projection, …)`；Himawari 给单个工具结果设的上限在 `packages/runtime-pi/src/pi-runtime-adapter.ts` 的 `capToolResults` 里，发请求前才生效，Pi 看不到。
 6. Pi 的会话对象有 `compact()`，不在一轮里也能调用（`agent-session.js`，锁定版本 1.5.0）。
 
-7. 保留时间只从回执认：`packages/runtime-pi/src/cache-keepalive.ts` 的 `cacheRetentionFromReceipt` 第一行是 `if (typeof usage.cacheWrite1h !== "number") return undefined;`。认不出时 `packages/runtime-pi/src/pi-runtime-adapter.ts` 不记下这次请求，歇时整理和续缓存都没有起点；`packages/runtime-pi/src/tool-result-clearing.ts` 的 `cacheExpired` 也永远不成立，过期后本该顺手清掉的旧工具结果同样不清。
+7. 改之前，保留时间只从回执认：`packages/runtime-pi/src/cache-keepalive.ts` 的 `cacheRetentionFromReceipt` 第一行是 `if (typeof usage.cacheWrite1h !== "number") return undefined;`。认不出时 `packages/runtime-pi/src/pi-runtime-adapter.ts` 不记下这次请求，歇时整理和续缓存都没有起点；`packages/runtime-pi/src/tool-result-clearing.ts` 的 `cacheExpired` 也永远不成立，过期后本该顺手清掉的旧工具结果同样不清。
 8. DeepSeek 官方说缓存“usually within a few hours to a few days”才清，并且“does not guarantee a 100% cache hit rate”（<https://api-docs.deepseek.com/guides/kv_cache>）。经 OpenCode Go 用到的实际情况要短得多，见下面的事实。
 
 <a id="facts"></a>
@@ -177,7 +181,7 @@ Claude App 付费版在接近上限时总结较早的消息，完整记录仍留
 3. PR 1458（续缓存）合并后做决定 1、2。验收正向：歇 54 分钟且超过歇时线，后台压缩一次，下一轮不等；反向：没到歇时线不压缩、整理途中来消息时照常回答且历史一字不变。
 4. 上线后按决定 6 读回，结果写回这份文档。第一个字的时间看每次模型调用“请求发出到收到第一个字”这一段，按输入大小分档和上线前比：ADR 0389、0390 同时上线会把整轮的第一个字提前，看总数会盖住中途线调高的影响。
 
-5. 决定 1、2 里“回执没写明保留时间”的部分：同意后先写会失败的测试再改。正向：DeepSeek 那种回执，歇 54 分钟且超过歇时线，后台压缩一次，之后不续缓存；隔 1 小时以上再来，超过清理线就清旧工具结果。反向：没到歇时线不压缩；第 53 分钟来了消息就重新计时；整理途中来消息照常回答，历史一字不变；Claude 那种回执的行为不变。上线后读回 3 天，看 DeepSeek 上歇时整理几次、你等着时压缩几次。
+5. 决定 1、2 里“回执没写明保留时间”的部分：先写会失败的测试再改。正向：DeepSeek 那种回执，歇 54 分钟且超过歇时线，后台压缩一次，之后不续缓存；隔 1 小时以上再来，超过清理线就清旧工具结果。反向：没到歇时线不压缩；第 53 分钟来了消息就重新计时；整理途中来消息照常回答，历史一字不变；Claude 那种回执的行为不变。上线后读回 3 天，看 DeepSeek 上歇时整理几次、你等着时压缩几次。
 
 编码时查清的一件：7 次压缩里有 3 次，压缩后的下一轮又只读到固定的 4.4 万缓存。根因是存盘的摘要读回来变成一条普通用户消息，清理旧工具结果时认不出它，又清了一遍刚发过的内容（事故 I-261222-cso8，已修）。
 
@@ -185,8 +189,8 @@ Claude App 付费版在接近上限时总结较早的消息，完整记录仍留
 
 | 决定 | 在哪里 | 状态 |
 | --- | --- | --- |
-| 1 歇下来时整理 | `packages/runtime-pi/src/idle-compaction.ts`、`apps/agent-service/src/production-cache-keepalive.ts` | 写明保留时间的模型已上线；没写明的没做，等 Andy 同意 |
-| 2 两条线按窗口算 | `packages/runtime-pi/src/compaction-prefix.ts` | 两条线已上线；没写明保留时间的模型隔 1 小时后清旧工具结果没做，等 Andy 同意 |
+| 1 歇下来时整理 | `packages/runtime-pi/src/idle-compaction.ts`、`apps/agent-service/src/production-cache-keepalive.ts` | 写明保留时间的模型已上线；没写明的代码已写，待上线读回：`apps/agent-service/test/production-cache-keepalive.unit.test.ts`「compacts after 54 quiet minutes, saves the shorter history and pays for nothing else」、`packages/runtime-pi/test/cache-keepalive.compat.test.ts`「compacts for a model that never says how long it keeps its cache」 |
+| 2 两条线按窗口算 | `packages/runtime-pi/src/compaction-prefix.ts` | 两条线已上线；没写明保留时间的隔 1 小时后清旧工具结果，代码已写，待上线读回：`packages/runtime-pi/test/tool-result-clearing.unit.test.ts`「[ADR-0387-D2] treats a cache whose lifetime the model never states as gone after an hour, not before」 |
 | 3 没读过的结果不清 | `packages/runtime-pi/src/tool-result-clearing.ts` | 代码已写（事故 I-261222-gcnr） |
 | 4 按实际收到的大小判断 | `packages/runtime-pi/src/pi-runtime-adapter.ts` | 代码已写（事故 I-261222-lid5） |
 | 5 环境说明按小节附 | `packages/runtime-pi/src/runtime-environment-block.ts` | 代码已写 |

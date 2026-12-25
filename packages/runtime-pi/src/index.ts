@@ -2,6 +2,7 @@ export {
   type CacheKeepaliveSnapshot,
   cacheKeepaliveDelayMs,
   cacheKeepaliveLateAfterMs,
+  parseCacheKeepaliveRequest,
 } from "./cache-keepalive.js";
 export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
