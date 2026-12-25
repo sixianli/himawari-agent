@@ -32,7 +32,6 @@ on:
           - scripts/evals/voice-sight-live.eval.ts
           - scripts/evals/browser-errands-live.eval.ts
           - scripts/evals/browser-hand-over-live.eval.ts
-          - scripts/evals/skill-trials-live.eval.ts
       model:
         description: Anthropic 模型名（照 Anthropic 文档原样填）；判断题的题集填 OpenCode Go 套餐里的模型名
         required: true
