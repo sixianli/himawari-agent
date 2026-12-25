@@ -821,24 +821,6 @@ final class EndToEndTests: XCTestCase {
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.last?.status, "approved", "the server did not record the hand-over as done after the login was filled")
         XCTAssertFalse(approvals.contains { $0.status == "denied" }, "filling the login from the phone recorded a declined step")
-    }
-
-    func testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut() async throws {
-        let text = "\(answers.ownerHandOverRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
-        dismissKeyboard()
-        let takeOver = app.buttons.matching(identifier: "handOver.takeOver").firstMatch
-        guard agreeToSites(until: takeOver) else {
-            return XCTFail("no hand-over card after agreeing to open the page in the owner's browser")
-        }
-        takeOver.tap()
-        let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
-        guard giveBack.waitForExistence(timeout: 60) else {
-            return XCTFail("taking over did not put the owner in control of the live browser")
-        }
-        giveBack.tap()
-        app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
-        XCTAssertTrue(app.waitFor(90) { app.texts(containing: "（\(text)）\(answers.ending)").firstMatch.exists }, "no new answer after giving the browser back")
         openPasswords()
         let signOut = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch
         guard app.waitFor(20, { reveal(signOut) }) else {
@@ -875,6 +857,20 @@ final class EndToEndTests: XCTestCase {
             _ = app.waitFor(2) { target.exists }
         }
         return false
+    }
+
+    func testAddingByHandTakesOnlyWebsitePasswords() {
+        openPasswords()
+        let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultAdd"))).firstMatch
+        XCTAssertTrue(app.waitFor(20) { reveal(add) }, "the passwords page has no way to add an item")
+        add.tap()
+        XCTAssertTrue(app.texts(containing: AppStrings.manage("vaultWebsitesOnly")).firstMatch.waitForExistence(timeout: 10), "adding does not say that only website passwords belong here")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultManual"))).firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[AppStrings.manage("vaultManual")].waitForExistence(timeout: 10), "the form did not open")
+        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5), "the form has no password field")
+        XCTAssertEqual(app.segmentedControls.count, 0, "the form still offers a second kind of item")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "API key")).firstMatch.exists, "the form still offers to store an API key")
+        attachScreenshot("add by hand", app: app)
     }
 
     func testWhatABackgroundRoundWritesStaysOutOfTheMainConversation() async throws {

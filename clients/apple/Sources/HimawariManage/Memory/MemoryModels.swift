@@ -46,6 +46,7 @@ public struct MemoryItem: Decodable, Sendable, Identifiable, Hashable {
     public let lastUsedAt: String?
     public let importBatchId: String?
     public let history: [History]
+    public var savedBy: String? = nil
 
     public var id: String { memoryId }
 }
@@ -203,6 +204,7 @@ public enum MemoryProvenance: Equatable, Sendable {
     case toldBy(date: Date?)
     case inferred
     case imported(source: String)
+    case savedBy(agent: String)
 }
 
 enum MemoryOrganizer {
@@ -240,6 +242,7 @@ enum MemoryOrganizer {
         if let batch = item.importBatchId, let source = imports.first(where: { $0.batchId == batch })?.source {
             return .imported(source: source)
         }
+        if let agent = item.savedBy { return .savedBy(agent: agent) }
         if item.inference { return .inferred }
         return .toldBy(date: Timestamp.parse(item.recordedAt))
     }
@@ -249,6 +252,7 @@ public enum MemoryBasis: Equatable, Sendable {
     case said(date: Date?, quote: String?)
     case inferred
     case imported(source: String)
+    case savedBy(agent: String)
 }
 
 extension MemoryOrganizer {
@@ -256,6 +260,7 @@ extension MemoryOrganizer {
         switch provenance(item, imports: imports) {
         case .imported(let source): return .imported(source: source)
         case .inferred: return .inferred
+        case .savedBy(let agent): return .savedBy(agent: agent)
         case .toldBy(let date):
             let quote = item.history.first { $0.quote?.isEmpty == false }?.quote
             return .said(date: date, quote: quote)

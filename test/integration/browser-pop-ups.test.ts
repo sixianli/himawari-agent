@@ -90,7 +90,6 @@ async function step(request: Record<string, unknown>): Promise<Answer> {
     [],
     new TextEncoder().encode(
       JSON.stringify({
-        profile: "owner",
         timeoutMs: STEP_LIMIT_MS,
         navigationTimeoutMs: PAGE_WAIT_MS,
         actionTimeoutMs: ACTION_WAIT_MS,
@@ -274,7 +273,6 @@ describe("Himawari answers the boxes a page pops up", () => {
         HOME: home,
       })).live({
         ownerId: "owner",
-        profile: "owner",
         maxWidth: 640,
         maxHeight: 640,
         quality: 50,

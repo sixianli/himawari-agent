@@ -39,6 +39,7 @@ public struct MainWorkTotals: Equatable, Sendable {
 @MainActor
 public final class MainWork {
     public static let shared = MainWork()
+    public static let jumpButtonBuilt = "jump-button-built"
 
     public private(set) var totals = MainWorkTotals()
     private var nested: [Double] = []
