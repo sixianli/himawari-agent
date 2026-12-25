@@ -14,7 +14,7 @@ public struct GatewayHeldActions: HeldActionsSource {
 
     public func held(threadId: String) async throws -> [DoneAction] {
         let payload: JSONValue = ["threadId": .string(threadId), "before": .null]
-        return try DoneActionsSnapshot.decode(try await gateway.read(.v2, "actions.read", payload: payload)).entries
+        return try await gateway.read(.v2, "actions.read", payload: payload, decode: DoneActionsSnapshot.decode).entries
     }
 
     public func withdraw(_ entryIds: [String]) async throws {

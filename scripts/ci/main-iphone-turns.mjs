@@ -261,6 +261,8 @@ export const nextRunRequest = ({ repo, ref, only }) => [
 ];
 
 export async function goOn({ store, repo, ref, afterRound, dispatch, now, api = ghApi }) {
+  const workflow = await api("GET", `repos/${repo}/actions/workflows/${SUITE_WORKFLOW}`);
+  if (workflow.state !== "active") return `not-started the workflow is ${workflow.state}`;
   const { state } = store.load();
   const last = state.rounds.at(-1);
   if (!state.current && afterRound && last) {

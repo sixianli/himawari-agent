@@ -24,6 +24,7 @@ import * as sitePost from "./site-post.js";
 import * as skillTrials from "./skill-trials.js";
 import * as skills from "./skills.js";
 import * as subthreads from "./subthreads.js";
+import * as toolRecovery from "./tool-recovery.js";
 import * as tools from "./tools.js";
 import * as trials from "./trials.js";
 import * as view from "./view.js";
@@ -57,6 +58,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     skillTrials,
     skills,
     subthreads,
+    toolRecovery,
     tools,
     trials,
     view,

@@ -13,7 +13,6 @@ on:
           - scripts/evals/compaction-summary-live.eval.ts
           - scripts/evals/short-reply-live.eval.ts
           - scripts/evals/whole-projects-live.eval.ts
-          - scripts/evals/split-projects-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/long-job-live.eval.ts
           - scripts/evals/proactive-prepare-live.eval.ts
@@ -238,51 +237,9 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 30
-  split-projects:
-    name: eval/split-projects
-    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite == 'scripts/evals/split-projects-live.eval.ts' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    env:
-      CI_NODE: 22.22.3
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 22.22.3
-      - name: 安装并核验固定工具
-        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
-      - name: 隔离安装依赖及 SQLite 探针
-        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
-      - name: 同一个项目拆开做和一条线做到底各跑一遍，模型走 OpenCode Go 套餐
-        env:
-          EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
-          EVAL_BASE_URL: https://opencode.ai/inference/go/v1
-          EVAL_MODEL: ${{ inputs.model }}
-          EVAL_MODEL_COST: ${{ inputs.cost }}
-          ONLY: ${{ inputs.only }}
-          EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
-          EVAL_OUT: ${{ github.workspace }}/.ci-output/split-projects
-          SUITE: ${{ inputs.suite }}
-        run: |
-          [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
-          if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
-          .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config scripts/evals/vitest.config.mts "$SUITE"
-      - name: 留下做出来的代码、过程和成绩（只有题集自己的题，没有用户数据）
-        if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: split-projects-${{ github.run_id }}
-          path: .ci-output/split-projects
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 30
   eval:
     name: eval/claude-manual
-    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && inputs.suite != 'scripts/evals/split-projects-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:

@@ -172,7 +172,11 @@ struct SkillPackagePage: View {
                         Text(M.skillEnabled)
                     }
                     .disabled(!store.working.isDisjoint(with: package.skills))
-                    if let version = package.version { LabeledContent(M.skillPackageVersion, value: version) }
+                    if let version = package.version {
+                        LabeledContent(M.skillPackageVersion) {
+                            Text(version).foregroundStyle(Color.hmMuted)
+                        }
+                    }
                 }
                 Section {
                     ForEach(members(package)) { member in

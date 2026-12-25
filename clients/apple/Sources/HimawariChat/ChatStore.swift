@@ -299,6 +299,10 @@ public final class ChatStore {
         message(messageId, in: threadId) != nil
     }
 
+    public func messageId(showingFile fileId: String, in threadId: String) -> String? {
+        messages(in: threadId).last { $0.files.contains { $0.fileId == fileId } }?.messageId
+    }
+
     public func reveal(messageId: String, in threadId: String) {
         let request = MessageReveal(threadId: threadId, messageId: messageId, nonce: (revealRequest?.nonce ?? 0) + 1)
         revealRequest = request

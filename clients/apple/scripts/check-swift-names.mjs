@@ -248,7 +248,8 @@ const STATIC_MEMBER = /\b(?:static|class)\s+(?:\w+(?:\(\w+\))?\s+)*?(?:var|let|f
 const NESTED_TYPE = /\b(?:struct|class|actor|enum|typealias|associatedtype)\s+(\w+)/gu;
 const DECLARES_IT =
   /\b(?:struct|class|enum|actor|extension|protocol|func|case|typealias|macro)\s+$/u;
-const BARE_NAME = /(?<![.\w$@#`\\])\$?([a-z]\w*)\b(?!`)(?!\s*:(?!:))(?!\s+`?\w+`?\s*:)/gu;
+const BARE_NAME =
+  /(?<![.\w$@#`\\])(?<!@convention\()\$?([a-z]\w*)\b(?!`)(?!\s*:(?!:))(?!\s+`?\w+`?\s*:)/gu;
 
 function enumCases(shallow) {
   return [...shallow.matchAll(/^[ \t]*(?:indirect\s+)?case\s+(.*)$/gmu)].flatMap(([, list]) =>
@@ -513,6 +514,9 @@ function wrongPatterns({ file, code }, types) {
   }
   return problems;
 }
+
+const NAMES_ADDED =
+  /^\+[ \t]*(?:(?:@\w+(?:\([^)]*\))?|\w+(?:\(set\))?)\s+)*?(?:func|var)\s+`?([a-z]\w*)/gmu;
 
 function namesOutOfScope({ file, code }, types, { everyone, globals }) {
   const local = boundNames(membersHidden(code));
@@ -904,10 +908,11 @@ export function declaredInHistory(root = appleRoot, revision = "HEAD") {
     onceCases: new Set(
       [...changes.matchAll(ENUM_CASES_ADDED)].flatMap(([, list]) => enumCasesNamed(list)),
     ),
+    onceNamed: new Set([...changes.matchAll(NAMES_ADDED)].map(([, name]) => name)),
   };
 }
 
-function problemsIn(files) {
+function problemsIn(files, onceNamed) {
   const types = describe(files);
   const parts = [...types.values()].flat();
   const entries = closureEntries(files);
@@ -915,11 +920,12 @@ function problemsIn(files) {
   const methods = methodsDeclared(files);
   for (const { payloads } of parts) for (const name of payloads.keys()) methods.delete(name);
   const everywhere = {
-    everyone: new Set(
-      parts.flatMap(({ kind, names, members }) =>
+    everyone: new Set([
+      ...onceNamed,
+      ...parts.flatMap(({ kind, names, members }) =>
         kind === "enum" ? [...names].filter((name) => !members.has(name)) : [...names],
       ),
-    ),
+    ]),
     globals: new Set(files.flatMap(({ code }) => [...namesDeclaredIn(bodyAtDepthOne(code))])),
   };
   return files.flatMap((read) =>
@@ -942,7 +948,10 @@ function problemsIn(files) {
   );
 }
 
-export function findSwiftNameProblems(sources, { onceDeclared = [], onceCases = [] } = {}) {
+export function findSwiftNameProblems(
+  sources,
+  { onceDeclared = [], onceCases = [], onceNamed = [] } = {},
+) {
   const read = sources.map(({ file, source }) => ({ file, code: codeOnly(source) }));
   const found = new Map(
     [...typesGone(read, onceDeclared), ...casesGone(read, onceCases)].map((problem) => [
@@ -958,7 +967,7 @@ export function findSwiftNameProblems(sources, { onceDeclared = [], onceCases = 
   for (const platform of PLATFORMS) {
     const files = read.map(({ file, code }) => ({ file, code: codeOn(platform, code) }));
     for (const problem of [
-      ...problemsIn(files),
+      ...problemsIn(files, onceNamed),
       ...typesMissingOn(platform, files, declaredAnywhere),
     ]) {
       found.set(`${problem.file}:${problem.line} ${problem.text}`, problem);
@@ -1004,7 +1013,7 @@ function main(root) {
       "SWIFT_NAMES_HELP 苹果代码在 Mac 上一定编不过。常见原因是合进来的另一个 PR 改了声明，git 不报冲突，或者搬家时删了旧的、没带到新文件（事故 I-112）；照现在的声明改用的地方",
     );
   console.log(
-    `SWIFT_NAMES ${problems.length === 0 ? "passed" : "failed"} files=${sources.length} once-declared=${history.onceDeclared.size} once-cases=${history.onceCases.size} errors=${problems.length}`,
+    `SWIFT_NAMES ${problems.length === 0 ? "passed" : "failed"} files=${sources.length} once-declared=${history.onceDeclared.size} once-cases=${history.onceCases.size} once-named=${history.onceNamed.size} errors=${problems.length}`,
   );
   if (problems.length > 0) process.exitCode = 1;
 }

@@ -14,6 +14,8 @@ public extension DeviceActionsModel {
             policy: DeviceActionsDemo.policy,
             permissions: DeviceActionsDemo.permissions,
             sourceNames: DeviceActionsDemo.sourceNames,
+            permissionOfAction: DeviceActionsDemo.permissionOfAction,
+            readOnlyActions: ["calendar.read", "device_reminder.read"],
             allowanceDays: 7,
             send: { _, answer, _, _ in
                 if offline { throw URLError(.notConnectedToInternet) }
@@ -307,6 +309,8 @@ enum DeviceActionsDemo {
 
     static let policy: DevicePolicyView = decode("""
     {"revision":3,"actions":[
+      {"name":"calendar.read","allowed":true,"title":{"zh-CN":"看日历","en":"Look at the calendar","ja":"カレンダーを見る"}},
+      {"name":"device_reminder.read","allowed":true,"title":{"zh-CN":"看提醒事项","en":"Look at reminders","ja":"リマインダーを見る"}},
       {"name":"calendar.create","allowed":true,"title":{"zh-CN":"在日历里加事","en":"Add calendar events","ja":"カレンダーに予定を追加"}},
       {"name":"calendar.delete","allowed":false,"title":{"zh-CN":"删日历里的事","en":"Delete calendar events","ja":"カレンダーの予定を削除"}},
       {"name":"device_reminder.create","allowed":true,"title":{"zh-CN":"在提醒事项里加一条","en":"Add reminders","ja":"リマインダーを追加"}},
@@ -323,6 +327,17 @@ enum DeviceActionsDemo {
         "device_reminder.create": "提醒事项",
         "contact.update": "通讯录",
         "home.control": "家庭",
+    ]
+
+    static let permissionOfAction: [String: String] = [
+        "calendar.read": "calendar",
+        "calendar.create": "calendar",
+        "calendar.delete": "calendar",
+        "device_reminder.read": "reminders",
+        "device_reminder.create": "reminders",
+        "contact.update": "contacts",
+        "home.control": "home",
+        "alarm.set": "alarms",
     ]
 
     static let permissions: [PermissionState] = [

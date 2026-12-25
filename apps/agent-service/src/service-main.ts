@@ -63,6 +63,7 @@ import {
 import {
   APP_CONNECTION_CLIENT_SECRET_PURPOSE,
   APPLE_PUSH_SECRET_PURPOSE,
+  AppConnectionProfiles,
   agentServiceHandoverStopMarker,
   agentServiceStandbyMarker,
   agentServiceStopPlan,
@@ -95,6 +96,7 @@ import {
   ProductionAppConnections,
   parseServiceArguments,
   portErrorSite,
+  publicAppIconFetch,
   RuntimeHealthModel,
   readAuthorityFile,
   readGmailAccount,
@@ -119,6 +121,7 @@ import {
   type PiModelBindingPort,
 } from "@himawari-agent/runtime-pi";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
+import { isPublicEgressAddress } from "@himawari-agent/runtime-sandbox/public-address";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
@@ -347,6 +350,7 @@ import { ProductionThreadTasks } from "./production-thread-tasks.js";
 import { parseThreadTitle } from "./production-thread-titles.js";
 import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
+import { ProductionToolRecovery } from "./production-tool-recovery.js";
 import { ProductionTrials } from "./production-trials.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionUntoldResults } from "./production-untold-results.js";
@@ -1019,6 +1023,7 @@ export async function startTenantRuntime(
   let reminderInbox: ProductionReminderInbox | undefined;
   let reviews: ProductionReviews | undefined;
   let owedThings: ProductionOwed | undefined;
+  let toolRecovery: ProductionToolRecovery | undefined;
   let trials: ProductionTrials | undefined;
   let skillTrials: SkillTrialServices | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
@@ -1026,6 +1031,7 @@ export async function startTenantRuntime(
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
   let proactive: ProductionProactive | undefined;
   let appConnections: ProductionAppConnections | undefined;
+  let appProfiles: AppConnectionProfiles | undefined;
   const ownerAddresses = async () => (await proactive?.connectedMailAddresses()) ?? [];
   let ownMailbox: ProductionOwnMailbox | undefined;
   let ownMailSending: ProductionOwnMailSending | undefined;
@@ -1090,6 +1096,11 @@ export async function startTenantRuntime(
   lifecycle.register({
     name: "owed-things",
     stopAccepting: () => owedThings?.stop(),
+    close: () => undefined,
+  });
+  lifecycle.register({
+    name: "tool-recovery",
+    stopAccepting: () => toolRecovery?.stop(),
     close: () => undefined,
   });
   lifecycle.register({
@@ -2495,6 +2506,25 @@ export async function startTenantRuntime(
           }),
       });
       owedThings = owed;
+      const recovery = new ProductionToolRecovery({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: repository.toolRecovery(),
+        actions: toolActions,
+        payloads,
+        protector,
+        clock: { now: () => clock.now() },
+        timeZone: ownerTimeZone,
+        mainThread: mainThreadOf,
+        backoff: inboxRetrySettings(configuration),
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "tool_recovery.failed",
+            code: stableErrorCode(error),
+          }),
+      });
+      toolRecovery = recovery;
       const macWaits = macChromeWaits(owed);
       const macChromeCards = new MacChromeCards({
         store: {
@@ -2762,6 +2792,7 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      recovery.attachTrials(trials);
       skillTrials = createSkillTrials({
         configuration,
         repository,
@@ -2960,6 +2991,7 @@ export async function startTenantRuntime(
         talkOnlyRun: (runId) => inboxRuns.talkOnly(runId),
         reviews: { schedule: reviews, missed: missedRecords },
         owed,
+        recovery,
         subthreads,
         ...(projectWork ? { projects: projectWork } : {}),
         ...(onlineWork ? { online: onlineWork } : {}),
@@ -3231,6 +3263,18 @@ export async function startTenantRuntime(
               ids,
             })
           : undefined;
+      appProfiles = new AppConnectionProfiles({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        store: repository.appConnections(),
+        fetchIcon: publicAppIconFetch(isPublicEgressAddress),
+        now: () => clock.now(),
+        onFailure: (failure) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "connection.failed",
+            ...failure,
+          }),
+      });
       const mailboxConfiguration = configuration.runPolicy?.mailbox;
       if (mailboxConfiguration && protector) {
         const mailboxFailed = (step: string, error: unknown) =>
@@ -3340,6 +3384,7 @@ export async function startTenantRuntime(
             ids,
           }),
           definitions,
+          profiles: appProfiles,
           publicOrigin: configuration.publicOrigin,
           now: () => clock.now(),
           onFailure: (failure) =>
@@ -4374,6 +4419,7 @@ export async function startTenantRuntime(
         account: (runId) => accounts.read(runId),
         reminders: async () => (await reminderWriter.list()).reminders,
         commands: (threadId) => tools.background?.waitingFor(threadId) ?? [],
+        recoveries: (threadId) => recovery.waitingFor(threadId),
         store: repository.runObservations(),
         now: () => clock.now(),
         onFailure: (error) =>
@@ -4385,6 +4431,7 @@ export async function startTenantRuntime(
       });
       runs = createProductionRunComposition({
         endings: owedThings.endings(endings),
+        recovery,
         searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
           ? {
@@ -4579,6 +4626,9 @@ export async function startTenantRuntime(
                   },
                 }),
             }
+          : {}),
+        ...(modelComposition.composition.generateFileLabels
+          ? { generateFileLabels: modelComposition.composition.generateFileLabels }
           : {}),
         onIdleCompaction: (observation) =>
           writeServiceDiagnostic(errorOutput, {
@@ -4851,6 +4901,7 @@ export async function startTenantRuntime(
             missedBoard: (threadId) => missedRecords.board(threadId),
             reviewBoard: (threadId) => requireValue(reviews).board(threadId),
             owedBoard: (threadId) => owed.board(threadId),
+            recoveryBoard: (threadId) => recovery.board(threadId),
             skillIndex: async (contextWindow, runId) =>
               skills.book.indexText(contextWindow, await trials?.skillIn(runId)),
             runsInSubthread: async (runId) =>
@@ -4999,6 +5050,7 @@ export async function startTenantRuntime(
         actionTryUndo,
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
+        appFieldTitles: (app, tool) => appConnections?.fieldTitles(app, tool) ?? {},
         untoldResults,
         webPush: {
           presence: webPushPresence,
@@ -5050,6 +5102,7 @@ export async function startTenantRuntime(
         },
         ...(proactive ? { proactive } : {}),
         ...(appConnections ? { appConnections } : {}),
+        ...(appProfiles ? { appProfiles } : {}),
         ...(protector
           ? {
               chatApps: {
@@ -5086,6 +5139,7 @@ export async function startTenantRuntime(
             ...(reminderInbox ? { reminders: reminderInbox } : {}),
             ...(reviews ? { reviews } : {}),
             owed,
+            recovery,
             ...(trials ? { trials } : {}),
             ...(skillTrials ? { skillTrials } : {}),
             ...(perceptionInbox ? { perception: perceptionInbox } : {}),
