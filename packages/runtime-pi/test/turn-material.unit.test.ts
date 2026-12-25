@@ -203,6 +203,9 @@ describe("[ADR-0361-D1] a recalled passage already in the context is pointed at 
       CONVERSATION_RECALL_UNFINISHED.text,
     );
     expect(only(unfinished, [turn(unfinished)])).toBe(sentMaterial(unfinished, TIME_ZONE));
+    const partly = found(CONVERSATION_RECALL_UNFINISHED.text, passage("c1", 5, "海南"));
+    expect(only(partly, [turn(partly)])).toContain(CONVERSATION_RECALL_UNFINISHED.text);
+    expect(only(partly, [turn(partly)])).not.toContain("海南");
     const same = found(passage("c1", 5, "海南"));
     expect(materialToAttach([same], [turn(same)], TIME_ZONE)).toEqual([]);
   });

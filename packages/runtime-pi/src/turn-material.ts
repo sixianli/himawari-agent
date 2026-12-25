@@ -11,6 +11,7 @@ import {
   CONVERSATION_RECALL_LINE_DAY,
   CONVERSATION_RECALL_MORE,
   CONVERSATION_RECALL_TURN,
+  CONVERSATION_RECALL_UNFINISHED,
   type PromptEntry,
   RECALLED_CONVERSATIONS_CLEARED,
   RECALLED_LINES_ALREADY_ATTACHED,
@@ -225,7 +226,9 @@ function alreadySays(attached: string | undefined, wanted: string | undefined): 
 }
 
 function saysOnlyThisTurn(sent: string): boolean {
-  return kindOf(identityOf(sent)) === RECALLED_KIND && recalledTurns(sent).turns.length === 0;
+  return (
+    kindOf(identityOf(sent)) === RECALLED_KIND && sent.includes(CONVERSATION_RECALL_UNFINISHED.text)
+  );
 }
 
 function recallBlocks(message: unknown): string[] {

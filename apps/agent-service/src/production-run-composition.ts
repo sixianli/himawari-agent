@@ -391,7 +391,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     new ContextFormationService({
       history,
       profile,
-      memory: timings.methods(options.memory, { search: "memory.search" }),
+      memory: {
+        search: (request) =>
+          timings.measure(request.runId, "memory.search", () => options.memory.search(request)),
+      },
       ...(recallPick
         ? { pick: timings.methods(recallPick, { pick: "recall.pick" }, currentRunId) }
         : {}),
