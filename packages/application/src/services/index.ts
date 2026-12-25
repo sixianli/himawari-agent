@@ -107,6 +107,7 @@ export * from "./session-trace-recorder.js";
 export * from "./skill-trial-steps.js";
 export * from "./skill-trial-verdict.js";
 export * from "./submission-answer.js";
+export * from "./task-brief-judgment.js";
 export * from "./task-environment-call-evidence.js";
 export * from "./task-environment-coordinator.js";
 export * from "./thinking-levels.js";
