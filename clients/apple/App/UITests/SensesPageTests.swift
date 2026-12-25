@@ -57,6 +57,31 @@ final class SensesPageTests: XCTestCase {
         XCTAssertTrue(DemoApp.tap(day, until: app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "静息心率")).firstMatch), "the day page does not list what was read that day")
     }
 
+    func testTheHealthPageKeepsOlderDaysOnTheirOwnPageSoTheRestStaysWithinReach() {
+        let app = DemoApp.launch("19-senses-8-health")
+        let steps = app.buttons["health.kind.stepCount"].firstMatch
+        XCTAssertTrue(steps.waitForExistence(timeout: 10), "the health page does not show today's steps")
+        let copy = app.buttons["health.copy"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(copy, in: app, swipes: 2), "the copy kept for when the phone cannot be read is out of reach")
+        let olderDays = app.buttons["health.older"].firstMatch
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(olderDays, in: app), "the health page has no row for older days")
+        attachScreenshot("health-older-row", app: app)
+        let title = app.navigationBars[SourceText.zh("HimawariSenses", "health.older")].firstMatch
+        XCTAssertTrue(DemoApp.tap(olderDays, until: title), "the older days page did not open")
+        let days = app.buttons.matching(identifier: "health.day")
+        XCTAssertTrue(days.firstMatch.waitForExistence(timeout: 5), "the older days page is empty")
+        let newestOlder = days.firstMatch.label
+        attachScreenshot("health-older-page", app: app)
+        let last = NSPredicate { _, _ in
+            app.swipeUp()
+            return !app.activityIndicators.firstMatch.exists && days.count > 0
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: last, evaluatedWith: nil)], timeout: 20), .completed, "scrolling to the end does not finish reading the older days")
+        XCTAssertFalse(days.allElementsBoundByIndex.contains { $0.label == newestOlder }, "the list did not scroll past the days that were read first")
+        title.buttons.firstMatch.tap()
+        XCTAssertTrue(olderDays.waitForExistence(timeout: 5), "the older days page does not go back")
+    }
+
     func testTheCopyForWhenThePhoneCannotBeReadSaysHowOldItIsAndCanBeDeleted() {
         let app = DemoApp.launch("19-senses-9-health-off")
         let copy = app.buttons["health.copy"].firstMatch
@@ -90,7 +115,7 @@ final class SensesPageTests: XCTestCase {
         let health = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "健康")).firstMatch
         XCTAssertTrue(DemoApp.tap(data, until: health), "Data and Apps has no health row")
         let used = app.staticTexts[SourceText.zh("HimawariSenses", "health.used")].firstMatch
-        XCTAssertTrue(DemoApp.tap(health, until: used), "the health page has no Where it was used section")
+        XCTAssertTrue(DemoApp.tap(health, until: app.buttons["health.kind.stepCount"].firstMatch), "the health page did not open")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(used, in: app), "the Where it was used section cannot be scrolled to")
         let asked = SourceText.zh("HimawariSenses", "demo.healthUsedAsked")
         let gone = SourceText.zh("HimawariSenses", "demo.healthUsedGone")

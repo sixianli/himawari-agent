@@ -414,6 +414,41 @@ describe("[ADR-0386] 后台的活", () => {
     ]);
     expect(verdictOf(await world.scene().read("jobs")).judgement).toBe("unsure");
   });
+
+  it("[ADR-0368] 试过的技能写结果、谁提的和花费，没过的也留着；没试过就没有这一段", async () => {
+    const scene = world.scene();
+    const run = scene.run({ at: "2026-12-20T00:00:00.000Z" });
+    const seed = { name: "expense-report", run } as const;
+    scene.trial({
+      ...seed,
+      at: "2026-12-20T00:10:00.000Z",
+      source: "self_proposed",
+      state: "not_better",
+      spentMicros: 700_000,
+    });
+    scene.trial({
+      ...seed,
+      at: "2026-12-21T00:10:00.000Z",
+      source: "owner_asked",
+      state: "running",
+    });
+    scene.trial({
+      ...seed,
+      at: "2026-12-01T00:10:00.000Z",
+      source: "owner_asked",
+      state: "better",
+    });
+    const rows = rowsUnder(await scene.read("jobs"), "试技能");
+    expect(shown(rows)).toEqual([
+      ["expense-report", "正在试", "12-21 09:10 · 你要的 · $0"],
+      ["expense-report", "没有更好", "12-20 09:10 · 自己沉淀的 · $0.70"],
+    ]);
+    expect(rows.map(({ open }) => open)).toEqual([
+      { screen: "run", target: run },
+      { screen: "run", target: run },
+    ]);
+    expect(JSON.stringify(await world.scene().read("jobs"))).not.toContain("试技能");
+  });
 });
 
 describe("[ADR-0386] 花费", () => {

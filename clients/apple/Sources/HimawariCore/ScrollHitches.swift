@@ -46,6 +46,8 @@ public struct FramePace: Sendable {
 
 public struct ScrollHitchTally: Sendable {
     public static let lateFactor = 1.5
+    public static let namedFromSeconds = 0.02
+    static let namedAtMost = 100
 
     private struct Scrolling: Sendable {
         var start: Date
@@ -76,12 +78,13 @@ public struct ScrollHitchTally: Sendable {
     private var smooth: [String: Scrolling] = [:]
     private var hitched: [ScrollHitchSample] = []
     private var order: [String] = []
+    private var late: [ScrollHitchSample] = []
 
     public init() {}
 
     public var isEmpty: Bool { order.isEmpty }
 
-    public mutating func frame(screen: String, interval: Double, expected: Double, at date: Date) {
+    public mutating func frame(screen: String, interval: Double, expected: Double, work: MainWorkTotals = MainWorkTotals(), at date: Date) {
         guard interval > 0, expected > 0 else { return }
         if !order.contains(screen) { order.append(screen) }
         let frame = Scrolling(
@@ -90,6 +93,9 @@ public struct ScrollHitchTally: Sendable {
             seconds: interval,
             hitchSeconds: interval > expected * Self.lateFactor ? interval - expected : 0
         )
+        if frame.hitchSeconds >= Self.namedFromSeconds, late.count < Self.namedAtMost, let sample = frame.sample("\(screen):late:\(work.label)") {
+            late.append(sample)
+        }
         if current[screen] == nil { current[screen] = frame } else { current[screen]?.add(frame) }
     }
 
@@ -108,7 +114,8 @@ public struct ScrollHitchTally: Sendable {
         for screen in order { stopped(screen) }
         let samples = order.flatMap { screen in
             hitched.filter { $0.screen == screen } + [smooth[screen]?.sample(screen)].compactMap(\.self)
-        }
+        } + late
+        late = []
         smooth = [:]
         hitched = []
         order = []

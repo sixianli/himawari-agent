@@ -402,6 +402,42 @@ export async function developerWorld(now: string) {
         : undefined;
     };
 
+    const trial = (seed: {
+      readonly at: string;
+      readonly name: string;
+      readonly source: "self_proposed" | "owner_asked";
+      readonly state: "running" | "better" | "not_better";
+      readonly run: string;
+      readonly spentMicros?: number;
+    }) => {
+      const id = next("trial");
+      insert("skill_trials", {
+        ...scope,
+        id,
+        name: seed.name,
+        source: seed.source,
+        content_ref: "content",
+        digest: "0".repeat(64),
+        plan_ref: "plan",
+        evidence_ref: "evidence",
+        run_id: seed.run,
+        tool_call_id: id,
+        state: seed.state,
+        result_ref: seed.state === "running" ? null : "result",
+        created_at: seed.at,
+        settled_at: seed.state === "running" ? null : seed.at,
+      });
+      if (seed.spentMicros !== undefined)
+        insert("skill_trial_grades", {
+          trial_id: id,
+          task_id: "task",
+          arm: "candidate",
+          grade_ref: "grade",
+          spent_micros: seed.spentMicros,
+          graded_at: seed.at,
+        });
+    };
+
     const release = (at: string, name: string, title: string, pr: number) => {
       const sha = name.padEnd(40, "0");
       insert("service_release_starts", {
@@ -521,6 +557,7 @@ export async function developerWorld(now: string) {
       nextReview,
       action,
       job,
+      trial,
       release,
       evalRound,
       reconnect,
