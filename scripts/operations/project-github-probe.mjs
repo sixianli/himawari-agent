@@ -172,7 +172,7 @@ async function main() {
       .replaceAll(new RegExp(repository.split("/")[0], "giu"), "OWNER");
   const verdict = (name, pass, { exitCode = null, said = "" } = {}) => {
     if (!pass) failed += 1;
-    const output = quiet(said).trim().replace(/\s+/gu, " ").slice(0, 300);
+    const output = quiet(said).trim().replace(/\s+/gu, " ").replaceAll("##[", "## [").slice(0, 300);
     console.log(
       `OPS_PROJECT_GITHUB ${name} ${pass ? "PASS" : "FAIL"} ${JSON.stringify({ exitCode, output })}`,
     );
@@ -278,7 +278,9 @@ async function main() {
 main()
   .catch((error) => {
     failed += 1;
-    const code = /^[A-Z][A-Z0-9_]*$/u.test(error?.message) ? error.message : "PROBE_BROKE";
+    const code = /^[A-Z][A-Z0-9_]*(?: HTTP \d{3})?$/u.test(error?.message)
+      ? error.message
+      : "PROBE_BROKE";
     console.log(`OPS_PROJECT_GITHUB_STOPPED ${code}`);
   })
   .finally(() => {

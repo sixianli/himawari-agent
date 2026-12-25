@@ -17,7 +17,7 @@ public struct FileViewer: View {
     @State private var opener = OpenInHandle()
     @State private var chosen: [String: FileViewerItem] = [:]
     @State private var lineages: [String: [FileViewerVersion]] = [:]
-    @State private var showingChanges = false
+    @State private var showingInfo = false
     @State private var makingPDF = false
     @State private var pdfFailedOriginal: URL?
 
@@ -50,13 +50,13 @@ public struct FileViewer: View {
                 .safeAreaInset(edge: .bottom) { modePicker.pinnedBar("file.mode") }
                 .animation(.default, value: chromeHidden)
         }
-        .sheet(isPresented: $showingChanges) {
-            if let changes = slot.changes {
+        .sheet(isPresented: $showingInfo) {
+            if let info = slot.info {
                 NavigationStack {
-                    changes()
+                    info()
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button(FileViewerText.text("close")) { showingChanges = false }
+                                Button(FileViewerText.text("close")) { showingInfo = false }
                             }
                         }
                 }
@@ -110,7 +110,7 @@ public struct FileViewer: View {
         }
         ToolbarItem(placement: .principal) {
             VStack(spacing: 0) {
-                Text(current.name)
+                Text(current.title)
                     .font(.headline)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -144,11 +144,11 @@ public struct FileViewer: View {
                 .disabled(true)
             }
             Menu {
-                if slot.changes != nil, currentVersions.count > 1 {
+                if slot.info != nil {
                     Button {
-                        showingChanges = true
+                        showingInfo = true
                     } label: {
-                        Label(FileViewerText.text("changes"), systemImage: "plus.forwardslash.minus")
+                        Label(FileViewerText.text("info"), systemImage: "info.circle")
                     }
                 }
                 if currentVersions.count > 1 {
@@ -172,7 +172,7 @@ public struct FileViewer: View {
                 } label: {
                     Label(FileViewerText.text("find"), systemImage: "magnifyingglass")
                 }
-                .disabled(currentURL == nil || !(current.kind.findsInPlace || current.kind == .markdown))
+                .disabled(currentURL == nil || !(current.kind.findsInPlace || current.kind.findsInSource))
                 Button {
                     copyAll()
                 } label: {
@@ -193,7 +193,7 @@ public struct FileViewer: View {
 
     @ViewBuilder
     private var modePicker: some View {
-        if current.kind.hasSourceToggle, currentURL != nil, !chromeHidden {
+        if current.kind.hasSourceToggle || (current.kind == .json && showsSource), currentURL != nil, !chromeHidden {
             Picker(FileViewerText.text("viewMode"), selection: Binding(
                 get: { showsSource },
                 set: { setsSource in
@@ -212,7 +212,7 @@ public struct FileViewer: View {
 
     private func startFind() {
         let id = current.id
-        if current.kind == .markdown, !sourceIDs.contains(id) {
+        if current.kind.findsInSource, !sourceIDs.contains(id) {
             sourceIDs.insert(id)
             Task {
                 try? await Task.sleep(for: .milliseconds(350))
@@ -285,11 +285,24 @@ struct LocalWebView: UIViewRepresentable {
         view.scrollView.contentInsetAdjustmentBehavior = .automatic
         view.isFindInteractionEnabled = true
         find?.register(findID) { [weak view] in presentFind(view?.findInteraction) }
-        view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        Task { [weak view] in
+            let page = await HTMLCharset.untoldPage(at: url)
+            view?.show(url, told: page)
+        }
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
+extension WKWebView {
+    fileprivate func show(_ url: URL, told page: Data?) {
+        if let page {
+            load(page, mimeType: "text/html", characterEncodingName: "utf-8", baseURL: url)
+        } else {
+            loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        }
+    }
 }
 #endif
 
@@ -315,9 +328,10 @@ public enum HTMLSnapshot {
             let page = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
             page.navigationDelegate = self
             view = page
+            let untold = await HTMLCharset.untoldPage(at: url)
             return await withCheckedContinuation { continuation in
                 self.continuation = continuation
-                page.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+                page.show(url, told: untold)
             }
         }
 

@@ -56,6 +56,7 @@ import {
   type RealEvalMode,
   type RecentAuthenticationConfiguration,
   type RunPolicyConfiguration,
+  type SkillImportConfiguration,
   type SkillsConfiguration,
   type SkillTrialsConfiguration,
   SPEECH_ADAPTERS,
@@ -1541,7 +1542,11 @@ function parseFileDiff(value: unknown): FileDiffConfiguration {
 function parseSkills(value: unknown): SkillsConfiguration {
   const field = "configuration.runPolicy.skills";
   const input = record(value, field);
-  rejectUnknown(input, ["indexWindowShare", "maximumFiles", "maximumBytes", "trials"], field);
+  rejectUnknown(
+    input,
+    ["indexWindowShare", "maximumFiles", "maximumBytes", "trials", "import"],
+    field,
+  );
   const indexWindowShare = unitInterval(input["indexWindowShare"], `${field}.indexWindowShare`);
   if (indexWindowShare <= 0 || indexWindowShare > 0.2)
     throw invalid(`${field}.indexWindowShare`, "must be greater than 0 and at most 0.2");
@@ -1552,6 +1557,18 @@ function parseSkills(value: unknown): SkillsConfiguration {
     ...(input["trials"] === undefined
       ? {}
       : { trials: parseSkillTrials(input["trials"], `${field}.trials`) }),
+    ...(input["import"] === undefined
+      ? {}
+      : { import: parseSkillImport(input["import"], `${field}.import`) }),
+  });
+}
+
+function parseSkillImport(value: unknown, field: string): SkillImportConfiguration {
+  const input = record(value, field);
+  rejectUnknown(input, ["maximumFiles", "maximumBytes"], field);
+  return Object.freeze({
+    maximumFiles: integer(input["maximumFiles"], `${field}.maximumFiles`, 1, 10_000),
+    maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1024, 64 * 1024 * 1024),
   });
 }
 

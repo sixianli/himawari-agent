@@ -208,4 +208,40 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(button, in: app), "could not scroll to the exchanges row")
         return button
     }
+
+    private func text(_ words: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    func testAStepShowsTheContentFirstAndTheRawDataAsATreeThatFolds() throws {
+        let app = DemoApp.launch("next-8-step-json")
+        XCTAssertTrue(text("今天的向日葵都朝着窗户开", in: app).waitForExistence(timeout: 10), "the step does not show what the page said")
+        for name in ["作者", "喜欢", "从哪来的", "取回时间", "交给工具的内容"] {
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(text(name, in: app), in: app), "\(name) is missing from the readable step")
+        }
+        for hidden in ["只能当作资料", "truncated", "markdown", "{"] {
+            XCTAssertFalse(text(hidden, in: app).exists, "\(hidden) shows in the readable step")
+        }
+        let raw = app.buttons["原始数据"].firstMatch
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(raw, in: app), "the step offers no raw data")
+        raw.tap()
+        XCTAssertTrue(text("truncated", in: app).waitForExistence(timeout: 5), "the raw data leaves fields out")
+        let packed = text("status  4", in: app)
+        let copy = app.buttons["复制"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(copy, in: app), "the raw data ends without a copy button")
+        XCTAssertTrue(packed.isHittable, "the JSON packed inside a string did not open up")
+        XCTAssertFalse(text("今天的向日葵都朝着窗户开", in: app).exists, "the raw data opens every level at once")
+        XCTAssertTrue(DemoApp.tap(packed, until: text("今天的向日葵都朝着窗户开", in: app)), "a folded level does not open")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(text("likes", in: app), in: app), "the opened level leaves fields out")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(copy, in: app), "the raw data cannot be copied")
+        copy.tap()
+        XCTAssertTrue(app.buttons["已复制"].firstMatch.waitForExistence(timeout: 2), "copying does not say it copied")
+    }
+
+    func testAStepWhoseResultIsPlainWordsOffersNoRawData() throws {
+        let app = DemoApp.launch("next-8-step-words")
+        XCTAssertTrue(app.staticTexts["12"].firstMatch.waitForExistence(timeout: 10), "the step does not show what came back")
+        XCTAssertTrue(text("ls | wc -l", in: app).waitForExistence(timeout: 5), "the step does not show what the tool was given")
+        XCTAssertFalse(app.buttons["原始数据"].firstMatch.exists, "plain words offer a raw data view")
+    }
 }

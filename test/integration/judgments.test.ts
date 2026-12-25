@@ -361,6 +361,25 @@ describe("[ADR-0403] whether the card the owner sees matches the page", () => {
     );
   });
 
+  it("[ADR-0382] asks about a registration in Himawari's own name with questions of its own, and REVERSE: not for anything else", async () => {
+    const opened = await submission((asked) => ({ choice: goodChoice(asked), confidence: 97 }));
+    service = opened;
+    const check = new SubmissionJudgment(service.judge);
+    const about = (words: string) =>
+      opened.asked.filter(({ system }) => system.includes(words)).length;
+
+    expect(submissionFinding(await check.check({ ...request, signsUp: true }), 900)).toBe("go");
+    expect(service.asked).toHaveLength(5);
+    expect(about("Himawari 用它自己的名义")).toBe(4);
+    expect(about("是不是只用邮箱就能做的免费注册")).toBe(1);
+    expect(about(SUBMISSION_STEP_QUESTION.text)).toBe(0);
+
+    service.asked.length = 0;
+    await check.check(request);
+    expect(about("Himawari 用它自己的名义")).toBe(0);
+    expect(about(SUBMISSION_STEP_QUESTION.text)).toBe(1);
+  });
+
   it("keeps the words nearest the button, hides a password the cut would split, and refuses a card that cannot fit", async () => {
     service = await submission((asked) => ({ choice: goodChoice(asked), confidence: 97 }));
     const check = new SubmissionJudgment(service.judge);

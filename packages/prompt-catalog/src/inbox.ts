@@ -554,6 +554,104 @@ export const INBOX_HAND_OVER_PREFACE = fixedPrompt({
   text: "以下是系统送来的事：用户处理了你留在对话里的浏览器卡片。这是用户交代的事的后续，所以这一轮你最后写的回答会直接显示给用户，不用再调 user_notify。",
 });
 
+export const INBOX_MAC_BACK_PREFACE = fixedPrompt({
+  id: "inbox.events.preface.browser-mac-back",
+  purpose:
+    "用户的 Mac 连上、接着办用户答应过的事时，事件消息的开头：这是用户交代的事的后续，这一轮最后写的回答直接显示给用户",
+  usedBy: ["apps/agent-service/src/production-inbox-delivery.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "以下是系统送来的事：用户的 Mac 连上了，接着办用户答应过的那件事。这是用户交代的事的后续，所以这一轮你最后写的回答会直接显示给用户，不用再调 user_notify。",
+});
+
+export const BROWSER_MAC_WAITING_EVENT = templatePrompt({
+  id: "inbox.browser-mac-waiting",
+  purpose:
+    "用户在“Mac 没连着”的卡片上选了连上后接着办时送进对话的那件事的正文：系统已经记下，这一轮只告诉用户",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户选了“Mac 连上后接着办”。要办的是：“"),
+    slot("task"),
+    text(
+      "”。系统已经记下，用户的 Mac 一连上就会叫你接着办，不会再问用户。这一轮不要再打开这个网站，也不要换别的办法：用一句话告诉用户记下了，Mac 连上后接着办，办好告诉用户；不要说正在办。当时的网址：",
+    ),
+    slot("url"),
+  ],
+});
+
+export const BROWSER_MAC_OWNER_OPENS_EVENT = templatePrompt({
+  id: "inbox.browser-mac-owner-opens",
+  purpose:
+    "用户在“Mac 没连着”的卡片上选了自己打开网站时送进对话的那件事的正文：网页已经在用户手里打开，接下来等用户说",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户选了自己打开这个网站，App 已经替用户打开了网页。原来要办的是：“"),
+    slot("task"),
+    text(
+      "”。你不要再打开这个网站，也不要换别的办法。用一两句告诉用户：拿到什么以后发给你，你能接着做哪一步。当时的网址：",
+    ),
+    slot("url"),
+  ],
+});
+
+export const BROWSER_MAC_DECLINED_EVENT = templatePrompt({
+  id: "inbox.browser-mac-declined",
+  purpose: "用户在“Mac 没连着”的卡片上选了不用时送进对话的那件事的正文",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户选了不用。原来要办的是：“"),
+    slot("task"),
+    text(
+      "”。这件事不办了：不要再打开这个网站、不要再请求，也不要换别的办法绕开。用一句话告诉用户停在哪里；和这个网站无关、还没做完的事可以接着做。当时的网址：",
+    ),
+    slot("url"),
+  ],
+});
+
+export const BROWSER_MAC_OWED_MISSING = fixedPrompt({
+  id: "owed.browser-mac.missing",
+  purpose: "用户在没连着的卡上选了“Mac 连上后接着办”时，欠着的事里写差哪样本事",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户 Mac 的 Chrome 连上",
+});
+
+export const BROWSER_MAC_OWED_PROGRESS = templatePrompt({
+  id: "owed.browser-mac.progress",
+  purpose: "用户在没连着的卡上选了“Mac 连上后接着办”时，欠着的事里写做到哪了",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("还没打开 "), slot("site"), text("，用户同意等 Mac 连上后用它的 Chrome 打开")],
+});
+
+export const BROWSER_MAC_BACK_EVENT = templatePrompt({
+  id: "inbox.browser-mac-back",
+  purpose: "用户答应过“Mac 连上后接着办”、现在 Mac 连上了时送进对话的那件事的正文",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户的 Mac 连上了。用户答应过连上后接着办这件事：“"),
+    slot("task"),
+    text(
+      "”。现在就办，不用再问用户要不要：用 browser 的 open，where 填 mac，because 填 refused，purpose 照上面写，打开下面的网址，系统不会再出卡。办完把结果告诉用户，并用 owed_update 把 ",
+    ),
+    slot("item"),
+    text(
+      " 标成 done。Mac 上也不让进，或者要人机验证，就停下照实告诉用户，标成 outdated 并在 note 里写明停在哪里，不要换别的办法。Mac 又断了就用一句话告诉用户，系统会接着等。网址：",
+    ),
+    slot("url"),
+  ],
+});
+
 export const BROWSER_HANDED_BACK_EVENT = templatePrompt({
   id: "inbox.browser-handed-back",
   purpose:

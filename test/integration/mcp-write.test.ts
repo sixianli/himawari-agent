@@ -1052,6 +1052,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       proposals: f.writer,
       projects: f.repository.mcpMemorySync(),
       authorization: {
+        resource: "https://himawari.example/api/mcp/v1",
         pendingGrants: async () => [],
         approve: async () => {
           throw new Error("NO_GRANT_WAITING");

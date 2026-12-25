@@ -59,7 +59,10 @@ export interface ProductionMcpConnectionsControlOptions {
   readonly store: McpConnectionStorePort;
   readonly proposals?: Pick<ProductionMcpMemoryWriter, "savedCounts" | "savedPage">;
   readonly projects?: Pick<McpMemorySyncStorePort, "overview">;
-  readonly authorization: Pick<ProductionMcpAuthorization, "pendingGrants" | "approve" | "deny">;
+  readonly authorization: Pick<
+    ProductionMcpAuthorization,
+    "resource" | "pendingGrants" | "approve" | "deny"
+  >;
   readonly minute: (connectionId: string) => {
     readonly reads: number;
     readonly hookReads: number;
@@ -184,6 +187,7 @@ export class ProductionMcpConnectionsControl {
       type: "mcp.connections.snapshot",
       actor: { actorType: "system", actorId: "agent-service" },
       payload: {
+        address: this.#options.authorization.resource,
         connections: connections.map((connection, index) => {
           const { connectionId: _connectionId, ...counts } = usage[index] as (typeof usage)[number];
           const view = mcpConnectionView(connection);

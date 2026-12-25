@@ -15,52 +15,57 @@ struct TimerDetailPage: View {
     @State private var fullResult = false
 
     var body: some View {
-        SettingsPage(title: store.timer(timerId).flatMap { $0.isShown ? $0.name : nil } ?? M.timersTitle) {
-            if let timer = store.timer(timerId), timer.isShown {
-                TimersNote(text: M.timerDetailLead(timer))
-                    .padding(.horizontal, SL.groupLabelPadding)
-                    .outsideRowCard()
+        let timer = store.timer(timerId).flatMap { $0.isShown ? $0 : nil }
+        GroupedPage(timer.map { M.timerKind($0.kind) } ?? M.timersTitle) {
+            if let timer {
+                content(timer)
                 facts(timer)
-                buttons(timer)
+                actions(timer)
             }
         }
-        .confirmationDialog(store.timer(timerId)?.name ?? "", isPresented: $cancelling, titleVisibility: .visible) {
+        .confirmationDialog(timer?.name ?? "", isPresented: $cancelling, titleVisibility: .visible) {
             Button(M.timerCancel, role: .destructive) {
-                if let timer = store.timer(timerId) { change(timer, .cancel) }
+                if let timer { change(timer, .cancel) }
             }
         } message: {
-            Text(M.timerCancelWarning)
+            Text(cancelWarning(timer))
         }
         .alert(M.timerChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
     }
 
+    private func content(_ timer: OwnerTimer) -> some View {
+        Section {
+            if let condition = timer.condition {
+                DetailText(M.conditionLabel, condition)
+            }
+            DetailText(M.timerTaskLabel, timer.task)
+        }
+    }
+
     private func facts(_ timer: OwnerTimer) -> some View {
-        let budget = timer.runBudgetMicros
-        let last = lastLine(timer)
-        return SettingsGroup(label: nil) {
+        Section {
             if timer.kind == .condition {
-                TimerFact(label: M.conditionLabel) { factText(timer.condition ?? "") }
-                TimerFact(label: M.timerTaskLabel) { factText(timer.task) }
-                TimerFact(label: M.conditionCheckLabel) { factText(TimerText.checkDetail(timer, now: now())) }
-                TimerFact(label: M.timerByLabel) { byFact(timer) }
-                TimerFact(label: M.conditionMetLabel) { factText(M.conditionMet(timer.runCount)) }
+                DetailText(M.conditionCheckLabel, TimerText.checkDetail(timer, now: now()))
+                DetailFact(M.conditionMetLabel, M.conditionMet(timer.runCount))
             } else {
-                TimerFact(label: M.timerWhenLabel) { factText(TimerText.whenDetail(timer, now: now())) }
-                TimerFact(label: M.timerTaskLabel) { factText(timer.task) }
-                TimerFact(label: M.timerByLabel) { byFact(timer) }
-                TimerFact(label: M.timerRanLabel) {
-                    factText(M.timerRanDetail(timer.runCount, timer.spentMicros))
-                }
+                DetailText(M.timerWhenLabel, TimerText.whenDetail(timer, now: now()))
             }
-            if let budget {
-                TimerFact(label: M.timerBudgetLabel) { factText(M.money(budget)) }
-            }
-            if let last {
-                TimerFact(label: M.timerLastLabel) {
+            byFact(timer)
+            if let last = lastLine(timer) {
+                DetailBlock(M.timerLastLabel) {
                     Button { fullResult.toggle() } label: {
-                        factText(last).lineLimit(fullResult ? nil : Self.shownResultLines)
+                        Text(last)
+                            .foregroundStyle(Color.hmText)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(fullResult ? nil : Self.shownResultLines)
                     }
                 }
+            }
+            if timer.kind != .condition, timer.runCount > 0 {
+                DetailFact(M.timerRanLabel, M.timerRanDetail(timer.runCount, timer.spentMicros))
+            }
+            if let budget = timer.runBudgetMicros {
+                DetailFact(M.timerBudgetLabel, M.money(budget))
             }
         }
     }
@@ -68,21 +73,17 @@ struct TimerDetailPage: View {
     private func byFact(_ timer: OwnerTimer) -> some View {
         let words = timer.ownerWordLines
         let shown = allWords ? words : Array(words.prefix(Self.shownWords))
-        return VStack(alignment: .leading, spacing: SL.rowTextGap) {
-            factText(M.timerByOn(timer.createdBy, timer.createdAt))
+        return DetailBlock(M.timerByLabel) {
+            Text(M.timerByOn(timer.createdBy, timer.createdAt))
+                .foregroundStyle(Color.hmText)
             ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
                 Text(M.quoted(line))
-                    .hmType(DesignTokens.TypeScale.secondary)
+                    .font(.subheadline)
                     .foregroundStyle(Color.hmMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !allWords, words.count > Self.shownWords {
-                Button { allWords = true } label: {
-                    Text(M.timerMoreWords(words.count - Self.shownWords))
-                        .hmType(DesignTokens.TypeScale.secondary)
-                        .foregroundStyle(Color.hmLink)
-                }
-                .buttonStyle(.pressable)
+            if shown.count < words.count {
+                Button(M.timerMoreWords(words.count - shown.count)) { allWords = true }
+                    .font(.subheadline)
             }
         }
     }
@@ -90,28 +91,26 @@ struct TimerDetailPage: View {
     private func lastLine(_ timer: OwnerTimer) -> String? {
         if let result = timer.lastResult { return TimerText.when(result.at, now: now()) + " · " + result.text }
         if timer.kind == .condition { return nil }
-        if let lastAt = timer.lastAt { return TimerText.when(lastAt, now: now()) }
-        return nil
-    }
-
-    private func factText(_ text: String) -> some View {
-        Text(text).hmType(SL.rowValue).foregroundStyle(Color.hmText)
+        return timer.lastAt.map { TimerText.when($0, now: now()) }
     }
 
     @ViewBuilder
-    private func buttons(_ timer: OwnerTimer) -> some View {
+    private func actions(_ timer: OwnerTimer) -> some View {
         let busy = store.working.contains(timer.timerId)
         if timer.canPause {
             Section {
                 Button(timer.status == .paused ? M.timerResume : M.timerPause) {
                     change(timer, timer.status == .paused ? .resume : .pause)
                 }
-                .frame(maxWidth: .infinity)
             }
             .disabled(busy)
         }
-        DestructiveRow(title: M.timerCancel) { cancelling = true }
+        DestructiveRow(title: M.timerCancel, consequence: cancelWarning(timer)) { cancelling = true }
             .disabled(busy)
+    }
+
+    private func cancelWarning(_ timer: OwnerTimer?) -> String {
+        timer?.kind == .condition ? M.conditionCancelWarning : M.timerCancelWarning
     }
 
     private func change(_ timer: OwnerTimer, _ action: OwnerTimer.Action) {
@@ -119,20 +118,5 @@ struct TimerDetailPage: View {
             await store.change(timer, action, reason: M.timerReason(action, timer.name))
             if action == .cancel, store.timer(timerId)?.isShown != true { back() }
         }
-    }
-}
-
-struct TimerFact<Value: View>: View {
-    let label: String
-    @ViewBuilder let value: Value
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: SL.rowTextGap) {
-            Text(label)
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-            value
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -88,8 +88,7 @@ public final class DataExportStore {
     public func follow() async {
         while !Task.isCancelled {
             do {
-                let data = try await gateway.read(.v2, "data.export.status.read", payload: ["exportId": .null])
-                show(try JSONDecoder().decode(Snapshot<Status>.self, from: data).payload)
+                show(try await gateway.snapshot(.v2, "data.export.status.read", payload: ["exportId": .null], as: Status.self))
             } catch {
                 if Task.isCancelled { return }
                 if phase == .loading { phase = .unreachable }

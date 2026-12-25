@@ -17,6 +17,9 @@
     "authorization.submission-unsaid-question",
     "authorization.submission-ready-question",
     "authorization.submission-step-question",
+    "authorization.submission-sign-up-note",
+    "authorization.submission-sign-up-unsaid-question",
+    "authorization.submission-sign-up-question",
     "authorization.submission-plain-question"
   ],
   "weekly": true,

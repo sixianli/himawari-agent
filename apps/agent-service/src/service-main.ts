@@ -63,6 +63,7 @@ import {
 import {
   APP_CONNECTION_CLIENT_SECRET_PURPOSE,
   APPLE_PUSH_SECRET_PURPOSE,
+  AppConnectionProfiles,
   agentServiceHandoverStopMarker,
   agentServiceStandbyMarker,
   agentServiceStopPlan,
@@ -95,6 +96,7 @@ import {
   ProductionAppConnections,
   parseServiceArguments,
   portErrorSite,
+  publicAppIconFetch,
   RuntimeHealthModel,
   readAuthorityFile,
   readGmailAccount,
@@ -119,6 +121,7 @@ import {
   type PiModelBindingPort,
 } from "@himawari-agent/runtime-pi";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
+import { isPublicEgressAddress } from "@himawari-agent/runtime-sandbox/public-address";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
@@ -202,6 +205,7 @@ import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { ProductionInboxUnhandledBoard } from "./production-inbox-unhandled-board.js";
 import { ProjectLineFiles } from "./production-line-files.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
+import { MacChromeCards, macChromeWaits } from "./production-mac-chrome-cards.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
 import {
   expandConfigurationWithMagpieModels,
@@ -278,6 +282,7 @@ import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
   productionOutboundContentGate,
   productionOwnerIntentGate,
+  productionPurchaseCheck,
   productionSubmissionCheck,
 } from "./production-owner-intent.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
@@ -299,6 +304,7 @@ import { ProjectRepository } from "./production-project-repository.js";
 import { ProductionProjectWork } from "./production-project-work.js";
 import { ProductionProjects } from "./production-projects.js";
 import { ProductionProposals } from "./production-proposals.js";
+import { purchaseRecords } from "./production-purchases.js";
 import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   createProductionRealEval,
@@ -1021,6 +1027,7 @@ export async function startTenantRuntime(
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
   let proactive: ProductionProactive | undefined;
   let appConnections: ProductionAppConnections | undefined;
+  let appProfiles: AppConnectionProfiles | undefined;
   const ownerAddresses = async () => (await proactive?.connectedMailAddresses()) ?? [];
   let ownMailbox: ProductionOwnMailbox | undefined;
   let ownMailSending: ProductionOwnMailSending | undefined;
@@ -2481,6 +2488,14 @@ export async function startTenantRuntime(
           }),
       });
       owedThings = owed;
+      const macWaits = macChromeWaits(owed);
+      const macChromeCards = new MacChromeCards({
+        store: {
+          getApproval: (id) => requireValue(repository).authorizationStore().getApproval(id),
+        },
+        waits: macWaits,
+      });
+      owed.attachResume((back) => macChromeCards.back(back));
       reviews = new ProductionReviews({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2778,6 +2793,7 @@ export async function startTenantRuntime(
             .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
         ).locale;
       const submissionCheck = productionSubmissionCheck(judge);
+      const purchaseCheck = productionPurchaseCheck(judge);
       const replaceBrowserCard = (replaced: ReplacedCard) =>
         replaceWaitingCard(
           {
@@ -2796,6 +2812,13 @@ export async function startTenantRuntime(
       const browser = createConfiguredBrowserTools(configuration, {
         replaceWaitingCard: replaceBrowserCard,
         ...(submissionCheck ? { submissionCheck } : {}),
+        ...(purchaseCheck ? { purchaseCheck } : {}),
+        purchases: purchaseRecords({
+          configuration,
+          state: requireValue(repository),
+          authority: () => invocationAuthority().lease,
+          clock,
+        }),
         runFinished: async (runId) => {
           const stored = await requireValue(repository)
             .runLifecycle(configuration.ownerId, configuration.agentId, authority)
@@ -2809,7 +2832,9 @@ export async function startTenantRuntime(
           clock,
         }),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
+        ownMailbox: () => ownMailbox,
         ...(macChrome ? { macChrome } : {}),
+        macWaits,
         leftHandOvers: leftHandOvers({
           ownerId: configuration.ownerId,
           agentId: configuration.agentId,
@@ -3195,6 +3220,18 @@ export async function startTenantRuntime(
               ids,
             })
           : undefined;
+      appProfiles = new AppConnectionProfiles({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        store: repository.appConnections(),
+        fetchIcon: publicAppIconFetch(isPublicEgressAddress),
+        now: () => clock.now(),
+        onFailure: (failure) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "connection.failed",
+            ...failure,
+          }),
+      });
       const mailboxConfiguration = configuration.runPolicy?.mailbox;
       if (mailboxConfiguration && protector) {
         const mailboxFailed = (step: string, error: unknown) =>
@@ -3304,6 +3341,7 @@ export async function startTenantRuntime(
             ids,
           }),
           definitions,
+          profiles: appProfiles,
           publicOrigin: configuration.publicOrigin,
           now: () => clock.now(),
           onFailure: (failure) =>
@@ -4473,6 +4511,9 @@ export async function startTenantRuntime(
                 }),
             }
           : {}),
+        ...(modelComposition.composition.generateFileLabels
+          ? { generateFileLabels: modelComposition.composition.generateFileLabels }
+          : {}),
         onIdleCompaction: (observation) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4887,6 +4928,7 @@ export async function startTenantRuntime(
         actionTryUndo,
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
+        appFieldTitles: (app, tool) => appConnections?.fieldTitles(app, tool) ?? {},
         untoldResults,
         webPush: {
           presence: webPushPresence,
@@ -4919,7 +4961,7 @@ export async function startTenantRuntime(
           : {}),
         ...(vault ? { vault } : {}),
         ...(browser ? { browserTools: browser } : {}),
-        ...(browser && macChrome ? { macChrome } : {}),
+        ...(browser && macChrome ? { macChrome, macChromeCards } : {}),
         ...(projects && projectParts
           ? {
               ...(projectGithub ? { projectGithub } : {}),
@@ -4938,6 +4980,7 @@ export async function startTenantRuntime(
         },
         ...(proactive ? { proactive } : {}),
         ...(appConnections ? { appConnections } : {}),
+        ...(appProfiles ? { appProfiles } : {}),
         ...(protector
           ? {
               chatApps: {

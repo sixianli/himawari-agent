@@ -1,0 +1,35 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "替你付款前，付款卡和网页对不对得上、店家条款让不让 AI 下单、付完有没有这一单",
+  "features": ["apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["scripts/evals/browser-purchase-live.eval.ts"],
+  "watch": [
+    "packages/application/src/services/purchase-answer.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": [
+    "authorization.purchase-total-question",
+    "authorization.purchase-items-question",
+    "authorization.purchase-details-question",
+    "authorization.purchase-now-question",
+    "authorization.purchase-goods-question",
+    "authorization.purchase-once-question",
+    "authorization.purchase-stored-question",
+    "authorization.purchase-open-question",
+    "authorization.purchase-plain-question",
+    "authorization.purchase-terms-question",
+    "authorization.purchase-order-question"
+  ],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/browser-purchase-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.45
+  },
+  "judges": ["scripts/evals/browser-purchase-live.eval.ts"]
+}

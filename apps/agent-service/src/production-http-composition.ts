@@ -18,6 +18,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
+  type AppFieldTitles,
   ApplicationPortError,
   type ApprovalRequest,
   approvalBodyPreview,
@@ -70,11 +71,13 @@ import {
 import {
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
+  type AppConnectionProfiles,
   assertProductionSecretSource,
   assertUnixSocketPathLength,
   BrowserTextPayloadReader,
   BrowserThreadFiles,
   buildHttpGatewayServer,
+  connectionMark,
   type DeviceActionHub,
   type DeviceConnectionsPort,
   type DeviceGatewayAuditFailure,
@@ -85,6 +88,7 @@ import {
   DeviceSignInService,
   EnvelopePayloadProtector,
   FileSetupCodeSource,
+  GMAIL_WEB_MANIFEST,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
   type HttpGatewayClosedConnections,
@@ -99,6 +103,7 @@ import {
   type ProductionAppConnections,
   prepareUnixSocketPath,
   RuntimeHealthModel,
+  readWebManifestIcons,
   removeUnixSocketFile,
   ScopedThreadSearchTokenizer,
   sealUnixSocket,
@@ -185,11 +190,13 @@ import {
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
 import { registerIncomingMailRoute } from "./production-incoming-mail-route.js";
+import { lettersInChatReader } from "./production-letters-in-chat.js";
 import {
   PRODUCTION_LOGIN_DEVICE_OPERATIONS,
   ProductionLoginDevicesControl,
 } from "./production-login-devices-control.js";
 import type { MacChromeBridge, MacChromeIdentity } from "./production-mac-chrome.js";
+import { type MacChromeCards, macBackTo } from "./production-mac-chrome-cards.js";
 import {
   PRODUCTION_MAILBOX_OPERATIONS,
   ProductionMailboxControl,
@@ -373,6 +380,7 @@ export interface ProductionHttpCompositionOptions {
     ExecutionLiveFeed,
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
   >;
+  readonly appFieldTitles?: AppFieldTitles;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
@@ -393,6 +401,7 @@ export interface ProductionHttpCompositionOptions {
   readonly skillNotices?: ThreadSkillNoticesPort;
   readonly threadSignals?: ThreadSignalHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
+  readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
     ProductionBrowserTools,
@@ -404,6 +413,7 @@ export interface ProductionHttpCompositionOptions {
     | "signInFromApp"
     | "onMac"
     | "handedBack"
+    | "macBack"
     | "noticeTrouble"
     | "openingAgain"
     | "ownerDeclined"
@@ -460,6 +470,7 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly proactive?: ProductionProactive;
   readonly appConnections?: ProductionAppConnections;
+  readonly appProfiles?: AppConnectionProfiles;
   readonly chatApps?: {
     readonly adapters: readonly ChatAppAdapter[];
     readonly transcribe: ProductionChatAppsOptions["attachments"]["transcribe"];
@@ -771,10 +782,21 @@ function authorityForConfiguration(
 function deviceConnections(
   proactive: ProductionProactive | undefined,
   apps: ProductionAppConnections | undefined,
+  profiles: AppConnectionProfiles | undefined,
 ): DeviceConnectionsPort {
+  const gmail = async (source: ProductionProactive) => {
+    const [connection, known] = await Promise.all([source.connection(), profiles?.known()]);
+    const profile = known?.get(GMAIL_SOURCE.name);
+    if (connection.status === "connected")
+      profiles?.refresh(GMAIL_SOURCE.name, profile, async (fetchIcon) => ({
+        icons: await readWebManifestIcons(new URL(GMAIL_WEB_MANIFEST), fetchIcon),
+        canChange: null,
+      }));
+    return { ...connection, mark: connectionMark(profile) };
+  };
   return {
     list: async () => [
-      ...(proactive ? [await proactive.connection()] : []),
+      ...(proactive ? [await gmail(proactive)] : []),
       ...(apps ? await apps.list() : []),
     ],
     begin: async ({ connection, ...input }) =>
@@ -1049,6 +1071,7 @@ export async function createProductionHttpComposition(
     payloads: () => repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
     ...(options.live ? { live: options.live } : {}),
+    ...(options.appFieldTitles ? { appFieldTitles: options.appFieldTitles } : {}),
     resources: {
       readInventory: async (scope) => {
         if (scope.ownerId !== ownerId || scope.agentId !== agentId)
@@ -1091,6 +1114,7 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
+    ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     chatAppTitle,
     messageFiles,
@@ -1328,7 +1352,10 @@ export async function createProductionHttpComposition(
           : {}),
         wakeRuns: mainThreadInbox.wakeRuns,
         ...(options.browserTools
-          ? { handedBack: handedBackTo(repository.authorizationStore(), options.browserTools) }
+          ? {
+              handedBack: handedBackTo(repository.authorizationStore(), options.browserTools),
+              macBack: macBackTo(repository.authorizationStore(), options.browserTools),
+            }
           : {}),
       })
     : undefined;
@@ -1456,6 +1483,14 @@ export async function createProductionHttpComposition(
   if (mainThreadInbox && lateReads) {
     lateReads.registerSources(inbox.inbox.sources);
     lateReads.attach({ inbox: inbox.inbox, mainThread });
+  }
+  const macChromeCards = mainThreadInbox && options.macChromeCards;
+  if (macChromeCards) {
+    macChromeCards.registerSource(inbox.inbox.sources);
+    macChromeCards.attach(inbox.inbox, {
+      mainThread,
+      openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
+    });
   }
   if (mainThreadInbox && options.actionTryUndo) {
     options.actionTryUndo.registerSource(inbox.inbox.sources);
@@ -1875,11 +1910,13 @@ export async function createProductionHttpComposition(
     ...(options.deviceActions ||
     approvalAnswers ||
     browserHandOvers ||
+    macChromeCards ||
     options.heldFiles ||
     skillTrials
       ? {
           onApprovalResolved: async (approval) => {
             if (await browserHandOvers?.answered(approval)) return;
+            if (await macChromeCards?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
             await options.deviceActions?.service.reconcile(approval.id);
             await options.heldFiles?.(approval);
@@ -1948,6 +1985,7 @@ export async function createProductionHttpComposition(
           mailboxControl: new ProductionMailboxControl({
             scope: { ownerId, agentId },
             mailbox: ownMailbox,
+            ...(options.vault ? { vault: options.vault } : {}),
             signature: async () => {
               const { locale } = await repository.ownerPreferences().read({ ownerId, agentId });
               return (await options.ownMailbox?.sending?.signature(locale ?? "zh-CN")) ?? null;
@@ -2091,6 +2129,7 @@ export async function createProductionHttpComposition(
     filesControl: new ProductionFilesControl({
       configuration,
       store: repository.threadArtifacts(),
+      labels: repository.fileLabels(),
       contentSearch: {
         payloads: () => repository.payloadStore(ownerId, agentId),
         protector: payloadProtector,
@@ -2275,7 +2314,7 @@ export async function createProductionHttpComposition(
         ? {
             connections: (scope: PairedDeviceScope) =>
               scope.ownerId === ownerId && scope.agentId === agentId
-                ? deviceConnections(options.proactive, options.appConnections)
+                ? deviceConnections(options.proactive, options.appConnections, options.appProfiles)
                 : undefined,
           }
         : {}),

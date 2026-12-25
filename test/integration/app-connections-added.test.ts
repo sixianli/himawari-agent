@@ -8,6 +8,7 @@ import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import {
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
+  AppConnectionProfiles,
   isAllowedAppServerUrl,
   ProductionAppConnections,
 } from "@himawari-agent/platform-node";
@@ -17,7 +18,7 @@ import {
   ManualClock,
 } from "@himawari-agent/testing";
 import Fastify from "fastify";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerAppConnectionRoutes } from "../../apps/agent-service/src/production-http-composition.ts";
 import { type LoopbackRegistration, loopbackMcpApp } from "../fixtures/loopback-mcp-app.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -45,6 +46,8 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
       readonly registration?: LoopbackRegistration;
       readonly signIn?: boolean;
       readonly title?: string;
+      readonly icons?: readonly { src: string; theme?: "light" | "dark" }[];
+      readonly readOnly?: boolean;
     } = {},
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-added-apps-"));
@@ -67,9 +70,18 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
     closers.push(() => server.stop());
     const store = repository.appConnections();
     const payloads = repository.payloadStore(OWNER_ID, AGENT_ID);
+    const profiles = new AppConnectionProfiles({
+      scope,
+      store,
+      now: () => clock.now(),
+      fetchIcon: async (url) => {
+        throw new Error(`unexpected icon request ${url.href}`);
+      },
+    });
     const connections = new ProductionAppConnections({
       scope,
       store,
+      profiles,
       seal: createProactiveSeal({
         payloads,
         protector: new DeterministicPayloadProtector(),
@@ -99,8 +111,35 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
       });
       return { started, outcome: await connections.complete({ deviceId: "device-a", state }) };
     };
-    return { server, store, payloads, connections, signIn };
+    return { server, store, payloads, connections, profiles, signIn };
   }
+
+  it("shows the app's own logo and whether it can change anything, read from the app itself, and forgets both with the app", async () => {
+    const png = `data:image/png;base64,${Buffer.from("89504e470d0a1a0a01", "hex").toString("base64")}`;
+    const night = `data:image/png;base64,${Buffer.from("89504e470d0a1a0a02", "hex").toString("base64")}`;
+    const h = await setup({
+      signIn: false,
+      icons: [
+        { src: png, theme: "light" },
+        { src: night, theme: "dark" },
+      ],
+    });
+    const added = await h.connections.add({ serverUrl: `${h.server.origin}/mcp` });
+    if (added?.outcome !== "added") throw new Error("the app was not added");
+    expect(added.connection).toMatchObject({ mark: null, access: null });
+    await h.profiles.settled();
+    expect((await h.connections.list())[0]).toMatchObject({
+      mark: { light: png, dark: night },
+      access: ["read", "change"],
+    });
+    await h.connections.remove(added.connection.name);
+    expect(await h.store.listProfiles(scope)).toEqual([]);
+
+    const plain = await setup({ signIn: false, readOnly: true });
+    await plain.connections.add({ serverUrl: `${plain.server.origin}/mcp` });
+    await plain.profiles.settled();
+    expect((await plain.connections.list())[0]).toMatchObject({ mark: null, access: ["read"] });
+  });
 
   it("registers itself dynamically once, keeps the registration sealed and reuses it on the next sign-in", async () => {
     const h = await setup({ registration: "dynamic" });
@@ -128,6 +167,11 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
     expect((await h.signIn(name)).outcome).toBe("connected");
     expect(h.server.registrations).toHaveLength(1);
     expect(new Set(h.server.authorizedClients).size).toBe(1);
+
+    await vi.waitFor(() =>
+      expect(h.connections.fieldTitles(name, "create_issue")).toEqual({ title: "Issue title" }),
+    );
+    expect(h.connections.fieldTitles(name, "get_me")).toEqual({});
 
     const tools = await h.connections.tools(name);
     expect(tools?.map(({ name: tool }) => tool)).toEqual(["create_issue", "get_me"]);

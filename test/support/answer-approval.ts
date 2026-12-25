@@ -11,6 +11,8 @@ export async function answerApproval(
   approval: GovernedApprovalRequest,
   decision: "approved" | "denied",
   next: (scope: string) => string,
+  recentAuthenticationRef: string | null = null,
+  purchase = approval.display?.purchase ?? null,
 ): Promise<void> {
   const clock = { now: () => new Date().toISOString() };
   const ids = { next };
@@ -45,6 +47,8 @@ export async function answerApproval(
     approvalRequestId: approval.id,
     expectedRevision: approval.revision,
     semanticSnapshotHash: approval.semanticSnapshotHash,
-    response: grant ? { decision, grant, recentAuthenticationRef: null } : { decision: "denied" },
+    response: grant
+      ? { decision, grant, recentAuthenticationRef, purchase }
+      : { decision: "denied" },
   } as never);
 }

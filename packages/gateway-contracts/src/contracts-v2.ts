@@ -19,6 +19,7 @@ import {
   modelRefString,
   nullable,
   object,
+  optional,
   parseJson,
   proactiveSourceName,
   type Schema,
@@ -141,6 +142,11 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "perception.usage.snapshot",
   "perception.health.read",
   "perception.health.snapshot",
+  "perception.places.read",
+  "perception.places.snapshot",
+  "perception.place_days.read",
+  "perception.place_days.snapshot",
+  "perception.place.name",
   "perception.settings.change",
   "perception.deletion.plan",
   "perception.deletion.read",
@@ -157,6 +163,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "mailbox.mail.snapshot",
   "mailbox.change",
   "mailbox.signature.change",
+  "mailbox.address.change",
   "actions.read",
   "actions.snapshot",
   "actions.change",
@@ -172,6 +179,10 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "skills.trial.read",
   "skills.trial.snapshot",
   "skills.change",
+  "skills.import.read",
+  "skills.import.snapshot",
+  "skills.import",
+  "skills.package.change",
   "server.status.read",
   "server.status.snapshot",
   "developer.screen.read",
@@ -188,7 +199,9 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "data.export.status.read",
   "data.export.status.snapshot",
   "files.list.read",
+  "files.section.read",
   "files.list.snapshot",
+  "files.section.snapshot",
   "files.versions.read",
   "files.versions.snapshot",
   "files.diff.read",
@@ -268,15 +281,34 @@ export const submitThreadMessageCommandSchema = object({
   }),
 });
 
+export const APPROVAL_PURCHASE_SITE_MAX_CHARACTERS = 253;
+export const APPROVAL_PURCHASE_PAGE_MAX_CHARACTERS = 2_048;
+export const APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS = 500;
+
+const approvalPurchaseSchema = object({
+  site: boundedString(APPROVAL_PURCHASE_SITE_MAX_CHARACTERS),
+  page: boundedString(APPROVAL_PURCHASE_PAGE_MAX_CHARACTERS),
+  shop: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+  items: array(
+    object({
+      what: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+      quote: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+    }),
+  ),
+  total: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+  paidWith: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+});
+
 export const respondApprovalV2CommandSchema = object({
   ...commandEnvelope("approval.respond"),
   payload: object({
     approvalRequestId: machineString,
     expectedRevision: integer(1),
-    decision: enumeration(["approved", "denied"]),
+    decision: enumeration(["approved", "denied", "owner_opens"]),
     semanticSnapshotHash: machineString,
     editedPayloadRef: nullable(machineString),
     recentAuthenticationRef: nullable(machineString),
+    purchase: optional(nullable(approvalPurchaseSchema)),
   }),
 });
 
@@ -854,6 +886,55 @@ const perceptionHealthSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
+export const PERCEPTION_PLACE_NAME_MAXIMUM = 64;
+const coordinateSchema = object({
+  latitude: numberInRange(-90, 90),
+  longitude: numberInRange(-180, 180),
+});
+const perceptionPlacesQuerySchema = object({
+  ...envelope("query", "perception.places.read"),
+  payload: object({ day: nullable(perceptionDaySchema) }),
+});
+const perceptionPlacesSnapshotSchema = object({
+  ...envelope("snapshot", "perception.places.snapshot"),
+  payload: object({
+    day: perceptionDaySchema,
+    places: array(
+      object({
+        recordIds: array(machineString),
+        name: nullable(boundedString(512)),
+        renamed: booleanValue,
+        latitude: numberInRange(-90, 90),
+        longitude: numberInRange(-180, 180),
+        accuracyMeters: nullable(numberInRange(0, 100_000)),
+        arrivedAt: nullable(timestamp),
+        departedAt: nullable(timestamp),
+        timeZone: nullable(boundedString(64)),
+      }),
+    ),
+    route: array(coordinateSchema),
+    generatedAt: timestamp,
+  }),
+});
+const perceptionPlaceDaysQuerySchema = object({
+  ...envelope("query", "perception.place_days.read"),
+  payload: object({ before: nullable(perceptionDaySchema) }),
+});
+const perceptionPlaceDaysSnapshotSchema = object({
+  ...envelope("snapshot", "perception.place_days.snapshot"),
+  payload: object({
+    days: array(object({ day: perceptionDaySchema, places: integer(1) })),
+    nextBefore: nullable(perceptionDaySchema),
+    generatedAt: timestamp,
+  }),
+});
+const perceptionPlaceNameCommandSchema = object({
+  ...commandEnvelope("perception.place.name"),
+  payload: object({
+    recordIds: array(machineString),
+    name: nullable(boundedString(PERCEPTION_PLACE_NAME_MAXIMUM)),
+  }),
+});
 const perceptionUsageQuerySchema = object({
   ...envelope("query", "perception.usage.read"),
   payload: object({}),
@@ -997,6 +1078,14 @@ const mailboxSnapshotSchema = object({
         line: codePointString(300),
       }),
     ),
+    accounts: array(
+      object({
+        site: codePointString(253),
+        address: codePointString(320),
+        closed: booleanValue,
+        passwordKept: booleanValue,
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });
@@ -1042,6 +1131,13 @@ const mailboxChangeCommandSchema = object({
 const mailboxSignatureChangeCommandSchema = object({
   ...commandEnvelope("mailbox.signature.change"),
   payload: object({ onBehalfOf: nullable(codePointString(MAILBOX_NAME_LIMIT)) }),
+});
+const mailboxAddressChangeCommandSchema = object({
+  ...commandEnvelope("mailbox.address.change"),
+  payload: object({
+    address: codePointString(320),
+    action: enumeration(["close", "open"]),
+  }),
 });
 export const ACTION_LIST_LIMIT = 50;
 export const ACTION_ENTRY_STATES = [
@@ -1122,11 +1218,13 @@ const actionEntrySchema = object({
     object({ label: actionWording(80), destructive: booleanValue, done: actionWording(120) }),
   ),
 });
+export const ACTION_LIST_KINDS = ["payments"] as const;
 const actionsQuerySchema = object({
   ...envelope("query", "actions.read"),
   payload: object({
     threadId: nullable(machineString),
     before: nullable(object({ createdAt: timestamp, entryId: machineString })),
+    only: optional(enumeration(ACTION_LIST_KINDS)),
   }),
 });
 const actionsSnapshotSchema = object({
@@ -1556,6 +1654,8 @@ export const FILE_LIST_KINDS = [
   "other",
 ] as const;
 export const FILE_LIST_ORIGINS = ["uploaded", "generated"] as const;
+export const FILE_LIST_SECTIONS = ["finished", "photos", "files", "working"] as const;
+export const FILE_ITEM_SECTIONS = ["photos", "files", "working"] as const;
 export const FILE_LIST_PAGE_LIMIT = 100;
 const fileListCursorSchema: Schema<string> = {
   parse(input, path = "$") {
@@ -1574,11 +1674,22 @@ const filesListQuerySchema = object({
     search: nullable(boundedString(200)),
   }),
 });
+const filesSectionQuerySchema = object({
+  ...envelope("query", "files.section.read"),
+  payload: object({
+    section: nullable(enumeration(FILE_LIST_SECTIONS)),
+    before: nullable(fileListCursorSchema),
+    limit: integer(1, FILE_LIST_PAGE_LIMIT),
+    search: nullable(boundedString(200)),
+  }),
+});
 const fileListItemSchema = object({
   fileId: machineString,
   threadId: machineString,
   threadTitle: nullable(boundedString(256)),
   name: boundedString(256),
+  title: nullable(boundedString(256)),
+  section: enumeration(FILE_ITEM_SECTIONS),
   kind: enumeration(FILE_LIST_KINDS),
   origin: enumeration(FILE_LIST_ORIGINS),
   mediaType: boundedString(128),
@@ -1590,6 +1701,14 @@ const fileListItemSchema = object({
 });
 const filesListSnapshotSchema = object({
   ...envelope("snapshot", "files.list.snapshot"),
+  payload: object({
+    files: array(fileListItemSchema),
+    nextCursor: nullable(fileListCursorSchema),
+    generatedAt: timestamp,
+  }),
+});
+const filesSectionSnapshotSchema = object({
+  ...envelope("snapshot", "files.section.snapshot"),
   payload: object({
     files: array(fileListItemSchema),
     nextCursor: nullable(fileListCursorSchema),
@@ -1655,6 +1774,15 @@ const filesDiffSnapshotSchema = object({
 });
 export const SKILL_ORIGINS = ["owner", "bundled"] as const;
 export const SKILL_ARCHIVE_FORMATS = ["skill", "plugin"] as const;
+export const SKILL_IMPORT_FORMATS = ["skill", "agent-plugins", "claude", "codex"] as const;
+export const SKILL_IMPORT_STATES = ["new", "changed", "same"] as const;
+export const SKILL_IMPORT_LEFT_OUT = [
+  "automatic-command",
+  "command",
+  "agent",
+  "interface",
+  "local-program",
+] as const;
 export const SKILL_CHANGE_ACTIONS = ["enable", "disable", "restore", "delete"] as const;
 export const SKILL_TRIAL_STATES = [
   "running",
@@ -1670,6 +1798,9 @@ const skillFileSchema = object({
   text: nullable(fileDiffTextSchema),
   sizeBytes: integer(0),
 });
+const skillConnectionsSchema = array(
+  object({ name: codePointString(200), url: codePointString(2048) }),
+);
 const skillItemFields = {
   name: machineString,
   title: codePointString(200),
@@ -1721,6 +1852,15 @@ const skillsDetailSnapshotSchema = object({
             tasks: integer(1),
           }),
         ),
+      }),
+    ),
+    package: nullable(
+      object({
+        name: codePointString(200),
+        title: codePointString(200),
+        version: nullable(codePointString(64)),
+        skills: array(machineString),
+        connections: skillConnectionsSchema,
       }),
     ),
     generatedAt: timestamp,
@@ -1799,6 +1939,48 @@ const skillsExportSnapshotSchema = object({
     archiveBase64: base64String,
     generatedAt: timestamp,
   }),
+});
+const skillsImportQuerySchema = object({
+  ...envelope("query", "skills.import.read"),
+  payload: object({ archiveBase64: base64String }),
+});
+const skillsImportSnapshotSchema = object({
+  ...envelope("snapshot", "skills.import.snapshot"),
+  payload: object({
+    digest: machineString,
+    problem: nullable(codePointString(500)),
+    package: nullable(
+      object({
+        format: enumeration(SKILL_IMPORT_FORMATS),
+        name: codePointString(200),
+        title: codePointString(200),
+        version: nullable(codePointString(64)),
+        skills: array(
+          object({
+            name: machineString,
+            title: codePointString(200),
+            description: codePointString(2000, { allowLineBreaks: true }),
+            state: enumeration(SKILL_IMPORT_STATES),
+            replaces: nullable(codePointString(200)),
+            files: array(skillFileSchema),
+            changes: array(skillFileChangeSchema),
+          }),
+        ),
+        unreadable: array(object({ name: codePointString(200), problem: codePointString(500) })),
+        connections: skillConnectionsSchema,
+        leftOut: array(object({ kind: enumeration(SKILL_IMPORT_LEFT_OUT), count: integer(1) })),
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const skillsImportCommandSchema = object({
+  ...commandEnvelope("skills.import"),
+  payload: object({ archiveBase64: base64String, digest: machineString }),
+});
+const skillsPackageChangeCommandSchema = object({
+  ...commandEnvelope("skills.package.change"),
+  payload: object({ package: codePointString(200), enabled: booleanValue }),
 });
 const skillsChangeCommandSchema = object({
   ...commandEnvelope("skills.change"),
@@ -1946,6 +2128,7 @@ const mcpConnectionsQuerySchema = object({
 const mcpConnectionsSnapshotSchema = object({
   ...envelope("snapshot", "mcp.connections.snapshot"),
   payload: object({
+    address: boundedString(2048),
     connections: array(
       object({
         id: machineString,
@@ -3480,6 +3663,7 @@ const approvalDisplayText = (maximum: number): Schema<string> => ({
 
 export const APPROVAL_DISPLAY_BODY_MAX_CHARACTERS = 20_001;
 export const APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS = 301;
+export const APPROVAL_PAGE_URL_MAX_CHARACTERS = 500;
 export const APPROVAL_CARD_LABEL_MAX_CHARACTERS = 40;
 export const APPROVAL_CARD_TEXT_MAX_CHARACTERS = 4001;
 
@@ -3517,6 +3701,7 @@ const approvalDisplaySchema = object({
       ),
       confirm: boundedString(20),
       decline: boundedString(20),
+      newLogin: nullable(object({ name: boundedString(253), username: approvalDisplayText(320) })),
     }),
   ),
   handOver: nullable(
@@ -3529,6 +3714,14 @@ const approvalDisplaySchema = object({
           fields: array(enumeration(["username", "password"])),
         }),
       ),
+    }),
+  ),
+  purchase: nullable(approvalPurchaseSchema),
+  macChrome: nullable(
+    object({
+      state: enumeration(["connected", "away"]),
+      site: boundedString(253),
+      url: boundedString(APPROVAL_PAGE_URL_MAX_CHARACTERS),
     }),
   ),
 });
@@ -3797,6 +3990,11 @@ const schemasByType = {
   "perception.usage.snapshot": perceptionUsageSnapshotSchema,
   "perception.health.read": perceptionHealthQuerySchema,
   "perception.health.snapshot": perceptionHealthSnapshotSchema,
+  "perception.places.read": perceptionPlacesQuerySchema,
+  "perception.places.snapshot": perceptionPlacesSnapshotSchema,
+  "perception.place_days.read": perceptionPlaceDaysQuerySchema,
+  "perception.place_days.snapshot": perceptionPlaceDaysSnapshotSchema,
+  "perception.place.name": perceptionPlaceNameCommandSchema,
   "perception.settings.change": perceptionSettingsChangeCommandSchema,
   "perception.deletion.plan": perceptionDeletionPlanQuerySchema,
   "perception.deletion.read": perceptionDeletionReadQuerySchema,
@@ -3813,6 +4011,7 @@ const schemasByType = {
   "mailbox.mail.snapshot": mailboxMailSnapshotSchema,
   "mailbox.change": mailboxChangeCommandSchema,
   "mailbox.signature.change": mailboxSignatureChangeCommandSchema,
+  "mailbox.address.change": mailboxAddressChangeCommandSchema,
   "actions.read": actionsQuerySchema,
   "actions.snapshot": actionsSnapshotSchema,
   "actions.change": actionsChangeCommandSchema,
@@ -3828,6 +4027,10 @@ const schemasByType = {
   "skills.trial.read": skillsTrialQuerySchema,
   "skills.trial.snapshot": skillsTrialSnapshotSchema,
   "skills.change": skillsChangeCommandSchema,
+  "skills.import.read": skillsImportQuerySchema,
+  "skills.import.snapshot": skillsImportSnapshotSchema,
+  "skills.import": skillsImportCommandSchema,
+  "skills.package.change": skillsPackageChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
   "developer.screen.read": developerScreenQuerySchema,
@@ -3844,7 +4047,9 @@ const schemasByType = {
   "data.export.status.read": dataExportStatusQuerySchema,
   "data.export.status.snapshot": dataExportStatusSnapshotSchema,
   "files.list.read": filesListQuerySchema,
+  "files.section.read": filesSectionQuerySchema,
   "files.list.snapshot": filesListSnapshotSchema,
+  "files.section.snapshot": filesSectionSnapshotSchema,
   "files.versions.read": filesVersionsQuerySchema,
   "files.versions.snapshot": filesVersionsSnapshotSchema,
   "files.diff.read": filesDiffQuerySchema,
