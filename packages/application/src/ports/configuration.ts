@@ -416,6 +416,7 @@ export interface BrowserConfiguration {
   readonly slowAfterMs: number;
   readonly reopenAfterMs: number;
   readonly giveUpAfterMs: number;
+  readonly refusalKeepHours: number;
   readonly handOver: BrowserHandOverConfiguration;
 }
 

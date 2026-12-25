@@ -801,6 +801,24 @@ export const TOOL_RESULT_BROWSER_REFUSED = fixedPrompt({
   text: "网站拒绝了云端浏览器，状态码见 browser.status。网页要用户证明自己是真人时，用 hand_over 请用户来点；不是的话照实说是哪个网站不让进，不要反复重试。用户只是要答案时，用联网搜索先把答案给他。",
 });
 
+export const TOOL_RESULT_BROWSER_REFUSED_LATELY = fixedPrompt({
+  id: "tool-result.browser-refused-lately",
+  purpose: "browser 工具：这个网站最近拒绝过云端浏览器，这次没有真去打开",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这个网站最近拒绝过云端浏览器，所以这次没有真去打开，免得用户白等。用户只是要答案时，用联网搜索先把答案给他。用户要你再试一次时，再 open 一次同一个网址，那一次会真的去打开。",
+});
+
+export const TOOL_RESULT_BROWSER_OWN_NETWORK = fixedPrompt({
+  id: "tool-result.browser-own-network",
+  purpose: "browser 工具：网站拒绝或没回应时，用户能在 App 里用自己设备的网络打开同一个网址",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "用户在 Himawari 的浏览器画面里能点“用手机打开”（在 Mac 上是“用这台 Mac 打开”），用自己设备的网络打开同一个网址。那时你看不见那一页，也不能操作；用户点“给它看这一页”以后，那一页的文字会作为用户的一条消息发给你。",
+});
+
 export const TOOL_RESULT_BROWSER_UNFINISHED = fixedPrompt({
   id: "tool-result.browser-unfinished",
   purpose: "browser 工具：点、填等动作做完了，但它引出的新页面一直没回来，浏览器停止等待",
