@@ -106,6 +106,18 @@ private actor Updates {
     func add(_ update: VoiceCallUpdate) { all.append(update) }
 }
 
+private final class MinuteHand: @unchecked Sendable {
+    private let lock = NSLock()
+    private var minutes = 0
+
+    func nextMinute() -> Date {
+        lock.withLock {
+            minutes += 1
+            return Date(timeIntervalSince1970: TimeInterval(minutes * 60))
+        }
+    }
+}
+
 private struct Rig {
     let exchange: Exchange
     let speaker = CountingSpeaker()
@@ -113,12 +125,16 @@ private struct Rig {
     let updates = Updates()
     let settles: AsyncStream<Int>
 
-    init(_ plan: [Result<Bool, Error>] = [], patience: VoiceCallPatience = VoiceCallPatience(longestPauseSeconds: 0.01, goodbyeSeconds: 0.2)) {
+    init(
+        _ plan: [Result<Bool, Error>] = [],
+        now: @escaping @Sendable () -> Date = { Date() },
+        pause: @escaping @Sendable (TimeInterval) async -> Void = { _ in await Task.yield() }
+    ) {
         let exchange = Exchange(plan)
         self.exchange = exchange
         let (settles, settle) = AsyncStream.makeStream(of: Int.self)
         self.settles = settles
-        let line = VoiceCallLine(connect: { try await exchange.dial($0) }, speaker: speaker, settle: { settle.yield($0) }, patience: patience)
+        let line = VoiceCallLine(connect: { try await exchange.dial($0) }, speaker: speaker, settle: { settle.yield($0) }, now: now, pause: pause)
         self.line = line
         let updates = updates
         Task { for await update in line.updates { await updates.add(update) } }
@@ -210,12 +226,14 @@ private struct Rig {
 
     @Test func itGivesUpWhenNothingAnswersForTooLong() async throws {
         let away = Result<Bool, Error>.failure(DeviceAPIError.server(status: 503, code: nil))
-        let rig = Rig(Array(repeating: away, count: 200), patience: VoiceCallPatience(giveUpSeconds: 0.05, longestPauseSeconds: 0.01))
+        let clock = MinuteHand()
+        let rig = Rig(Array(repeating: away, count: 200), now: { clock.nextMinute() })
         try await until { await rig.updates.all.last == .ended(.failed) }
     }
 
     @Test func endingTellsTheServerAndWaitsForItsGoodbye() async throws {
-        let rig = Rig()
+        let (goodbye, stopWaiting) = AsyncStream.makeStream(of: Void.self)
+        let rig = Rig(pause: { _ in for await _ in goodbye {} })
         let channel = try await rig.exchange.channel(0)
         try await until { !channel.frames.isEmpty }
         let ending = Task { await rig.line.hangUp() }
@@ -224,11 +242,21 @@ private struct Rig {
         channel.tell(#"{"type":"ended","reason":"owner"}"#)
         try await until { await rig.updates.all.last == .ended(.owner) }
         #expect(await rig.updates.all.contains { if case .kept = $0 { true } else { false } })
+        stopWaiting.finish()
         await ending.value
     }
 
+    @Test func endingWithoutAGoodbyeStillEndsTheCall() async throws {
+        let rig = Rig()
+        let channel = try await rig.exchange.channel(0)
+        try await until { !channel.frames.isEmpty }
+        await rig.line.hangUp()
+        try await until { await rig.updates.all.last == .ended(.owner) }
+        #expect(channel.closed)
+    }
+
     @Test func aSlowNetworkDropsOldSoundInsteadOfFallingBehind() async throws {
-        let rig = Rig([.success(true)], patience: VoiceCallPatience(longestPauseSeconds: 0.01, backlogMs: 2_000))
+        let rig = Rig([.success(true)])
         let slow = try await rig.exchange.channel(0)
         for _ in 0 ..< 10 { await rig.line.take(.sound(second)) }
         #expect(await rig.line.waitingSoundMs <= 3_000)

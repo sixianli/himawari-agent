@@ -1,6 +1,7 @@
 {
   "apps/agent-service/test/production-model-composition.unit.test.ts": 1,
   "clients/apple/Tests/HimawariCoreTests/DeviceEventStreamReconnectTests.swift": 1,
+  "clients/apple/Tests/HimawariCoreTests/LocationReadingTests.swift": 1,
   "clients/apple/Tests/HimawariListenEngineTests/BundledSpeakerModelTests.swift": 1,
   "packages/application/test/thread-execution-watch.unit.test.ts": 1,
   "packages/platform-node/test/execution-uds-transport.contract.test.ts": 1,

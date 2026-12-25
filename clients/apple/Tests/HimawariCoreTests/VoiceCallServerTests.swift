@@ -120,7 +120,6 @@ struct VoiceCallServerTests {
             connect: { try await api.voiceCall(threadId: $0, callId: $1) },
             usage: { try await api.voiceUsage() },
             gear: { gear },
-            patience: VoiceCallPatience(longestPauseSeconds: 0.1),
             lingerSeconds: 0.1
         )
         conversation.isShown = { shown.contains($0) }
