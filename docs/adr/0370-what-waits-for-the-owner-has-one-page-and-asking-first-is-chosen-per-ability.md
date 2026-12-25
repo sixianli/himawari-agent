@@ -107,13 +107,13 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
-| 2 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
-| 3 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
-| 4 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
-| 5 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
-| 6 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
-| 7 | 没做 | main 上还没有代码，在 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526)（草稿） | 2027-01-05 |
+| 1 | 已做 | `clients/apple/App/UITests/ApprovalsTests.swift`「testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain」；`clients/apple/App/UITests/ApprovalsTests.swift`「testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled」；`clients/apple/App/UITests/ApprovalsTests.swift`「testWithoutAnythingFromAgentsOnlyHimawarisOwnRequestsWait」 | |
+| 2 | 已做 | `test/integration/mcp-write.test.ts`「[P5-3][ADR 0370] one agent's waiting memories are one card the owner saves with some left out, and can undo」；`clients/apple/Tests/HimawariManageTests/WaitingStoreTests.swift`「testSavingPartOfABatchNamesWhatWasLeftOutAndAsksForFaceID」；`test/integration/mcp-write.test.ts`「[ADR 0370] a first project note is one card, and the owner can take the approval back on the agent's page」 | |
+| 3 | 已做 | `test/integration/mcp-write.test.ts`「[P5-3][ADR 0370] one agent's waiting memories are one card the owner saves with some left out, and can undo」；`clients/apple/Tests/HimawariManageTests/WaitingStoreTests.swift`「testUndoingFromHandledAsksAgain」 | |
+| 4 | 已做 | `test/integration/home-feed.test.ts`「[ADR 0370] counts one agent's waiting memories as one, the same on every surface, and leaves them out of the list」；`test/integration/push-channels.test.ts`「[ADR 0370] the badge on the iPhone follows the count up and down without an alert, once for each change」 | |
+| 5 | 已做 | `test/integration/mcp-write.test.ts`「[direct][ADR 0370] saves synced memories at once on a connection set to direct save」；`test/integration/mcp-write.test.ts`「[direct][ADR 0370] saves what was still waiting when the owner switches the connection to direct save and it is sent again」 | |
+| 6 | 已做 | `clients/apple/App/UITests/ApprovalsTests.swift`「testAnAgentsPageLeadsToWhatItSavedAndUndoingABatchEmptiesIt」；`clients/apple/App/UITests/ApprovalsTests.swift`「testAnAgentsPageSwitchesOnlyProjectsAlreadyAnswered」；`test/integration/mcp-write.test.ts`「[ADR 0370] undoing from the agent's page counts as declined, so the same text does not ask again」 | |
+| 7 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryBasisTests.swift`「testWhatAnAgentSavedNamesThatAgentInsteadOfTheOwner」 | |
 | 8 | 没做 | main 上还没有代码，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
 | 9 | 没做 | main 上还没有代码，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
 | 10 | 没做 | main 上还没有代码，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
