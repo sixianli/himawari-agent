@@ -158,7 +158,7 @@ export const SCROLL_ARGUMENTS = [
   "--max-main-cpu",
   "idle-realistic-still=30,idle-background=120",
   "--max-count",
-  "realistic.answerLayoutsBuiltWhileShowing=0,realistic.mostSizingsOfOneRow=1,sheet-memory.cellConfigures=0,sheet-memory.cellSizings=0",
+  "realistic.answerLayoutsBuiltWhileShowing=0,realistic.mostSizingsOfOneRow=1,realistic.mostRowsBuiltForOlder=2,realistic.jumpButtonsBuilt=0,sheet-memory.cellConfigures=0,sheet-memory.cellSizings=0",
 ];
 
 const CRASH_REPORTS = path.join(homedir(), "Library/Logs/DiagnosticReports");

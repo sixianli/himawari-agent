@@ -185,6 +185,7 @@ describe("runtime environment block is sent only when the model has not seen it"
       "\n[Himawari 记忆清单：由本系统从记忆库拼出，附上后一直有效；之后别处的改动见每轮的“记忆变化”]",
       "\n[记忆变化：记忆清单附上之后，别处改过下面这些记忆，以这里为准]",
       "\n[Himawari 技能清单的变化：由本系统生成，和系统提示里的技能清单不一样的地方以最近附上的这份为准]",
+      "\n[Himawari 提醒：由本系统生成，约束本轮的回复]",
     ]);
     const history = [
       sentTurn([
