@@ -2,6 +2,7 @@ export {
   type CacheKeepaliveSnapshot,
   cacheKeepaliveDelayMs,
   cacheKeepaliveLateAfterMs,
+  parseCacheKeepaliveRequest,
 } from "./cache-keepalive.js";
 export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
@@ -50,7 +51,6 @@ export {
   PiPhoneTalk,
   type PiPhoneTalkOptions,
 } from "./phone-talk.js";
-export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
 export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {
   type PiModelPayloadBoundary,
@@ -85,7 +85,6 @@ export {
   PiPictureGlance,
   type PiPictureGlanceOptions,
 } from "./picture-glance.js";
-export { preparePiFileMutation } from "./prepare-file-mutation.js";
 export {
   answeredPricing,
   type ProviderResponse,
