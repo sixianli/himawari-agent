@@ -40,7 +40,7 @@
   },
   "judges": [
     "scripts/evals/phone-call-live.eval.ts",
-    "scripts/evals/phone-models.ts",
+    "scripts/evals/phone-claude.ts",
     "scripts/evals/judge-under-test.ts"
   ]
 }

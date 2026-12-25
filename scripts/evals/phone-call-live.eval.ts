@@ -27,7 +27,7 @@ import {
   type PhoneModel,
   type PhoneModelRequests,
   phoneTalker,
-} from "./phone-models.ts";
+} from "./phone-claude.ts";
 
 const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "4"));
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
