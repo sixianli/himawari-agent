@@ -86,6 +86,7 @@ import type {
   SensitiveInterceptionStorePort,
   SessionDeletionStatePort,
   SessionDeviceStatePort,
+  SkillTrialStorePort,
   SubthreadStorePort,
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
@@ -1238,6 +1239,18 @@ export class SqliteDurableAdapters {
       readLapsed: (input) => this.context.read("mainThreadReview.readLapsed", input),
       read: (input) => this.context.read("mainThreadReview.read", input),
       change: (input) => this.context.write("mainThreadReview.change", input),
+    });
+  }
+
+  skillTrials(): SkillTrialStorePort {
+    return Object.freeze<SkillTrialStorePort>({
+      open: (input) => this.context.write("skillTrial.open", input),
+      read: (input) => this.context.read("skillTrial.read", input),
+      list: (input) => this.context.read("skillTrial.list", input),
+      grades: (input) => this.context.read("skillTrial.grades", input),
+      grade: (input) => this.context.write("skillTrial.grade", input),
+      settle: (input) => this.context.write("skillTrial.settle", input),
+      spentMicros: (input) => this.context.read("skillTrial.spentMicros", input),
     });
   }
 

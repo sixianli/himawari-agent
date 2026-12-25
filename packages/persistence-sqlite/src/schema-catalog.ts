@@ -1357,6 +1357,27 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with the trial",
   ),
   entry(
+    "skill_trial_states",
+    "SkillTrialStorePort",
+    "reference list of how the trial of a skill stands or ended; a new one is one inserted row",
+    "none",
+    "kept with the schema",
+  ),
+  entry(
+    "skill_trials",
+    "SkillTrialStorePort",
+    "one row per version of a skill that was tried before it is kept: which version it was compared with, how the comparison ended and when; the skill's files, the tasks and checks, the owner's own words they came from and the result stay in protected payloads the row points to",
+    "payload_reference",
+    "cascade with Owner or Agent; deleted with the skill, together with its payloads",
+  ),
+  entry(
+    "skill_trial_grades",
+    "SkillTrialStorePort",
+    "append-only, one row per time a task was redone with or without the skill: what it cost and a pointer to the protected payload that says which checks it met and why",
+    "payload_reference",
+    "cascade with the trial",
+  ),
+  entry(
     "result_board_entries",
     "SubthreadStorePort",
     "append-only result board of a matter: one row per version of a named result a hidden conversation wrote for its sibling conversations, with protected payload links to its one-line summary and full text, their data classification and whether the writer had read outside content",

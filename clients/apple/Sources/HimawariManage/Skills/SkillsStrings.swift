@@ -23,6 +23,51 @@ extension M {
         let day = SystemDate.day(last, now: now)
         return text("\(count) 次，上次\(day)", ja: "\(count) 回、前回\(day)", en: count == 1 ? "Once, \(day)" : "\(count) times, last \(day)")
     }
+    static var skillTrial: String { text("试跑", ja: "試し", en: "Trial") }
+    static func skillTrialSummary(_ trial: OwnerSkillTrial) -> String {
+        switch trial.state {
+        case .running: return text("正在试，结果出来写在这里", ja: "試しています。結果はここに出ます", en: "Trying it now. The result will show here")
+        case .notNeeded: return text("不带它也都做到了", ja: "なくても全部できました", en: "Everything worked without it too")
+        case .notRead: return text("该用的时候没有想起它", ja: "使うべきときに思い出しませんでした", en: "It wasn't picked up when it should have been")
+        case .better, .notBetter, .undecided: break
+        }
+        guard let score = trial.score, let candidate = score.candidate else { return text("没试出结果", ja: "結果が出ませんでした", en: "The trial had no result") }
+        return text(
+            "\(score.total) 条里，带着它做到 \(candidate) 条，不带 \(score.baseline) 条",
+            ja: "\(score.total) 件中、使うと \(candidate) 件、使わないと \(score.baseline) 件できました",
+            en: "Of \(score.total) checks, \(candidate) met with it, \(score.baseline) without"
+        )
+    }
+    static var skillTrialHeader: String { text("同样的事，带着它和不带各做一遍", ja: "同じことを、使った場合と使わない場合で試しました", en: "The Same Work, With and Without It") }
+    static var skillTrialCheck: String { text("要做到的", ja: "できてほしいこと", en: "What It Should Do") }
+    static var skillTrialWith: String { text("带着", ja: "あり", en: "With") }
+    static var skillTrialWithout: String { text("不带", ja: "なし", en: "Without") }
+    static func skillTrialCount(_ done: Int, of tasks: Int) -> String { "\(done)/\(tasks)" }
+    static func skillTrialSpoken(_ check: OwnerSkillTrial.Check) -> String {
+        let without = text("不带，\(check.tasks) 次做到 \(check.baseline) 次", ja: "なし、\(check.tasks) 回中 \(check.baseline) 回", en: "without it, \(check.baseline) of \(check.tasks)")
+        guard let candidate = check.candidate else { return "\(check.text)\(listComma)\(without)" }
+        let with = text("带着，\(check.tasks) 次做到 \(candidate) 次", ja: "あり、\(check.tasks) 回中 \(candidate) 回", en: "with it, \(candidate) of \(check.tasks)")
+        return "\(check.text)\(listComma)\(with)\(listComma)\(without)"
+    }
+    private static var listComma: String { text("，", ja: "、", en: ", ") }
+    static func skillTrialNote(tasks: Int) -> String {
+        text(
+            "\(tasks)/\(tasks) 是 \(tasks) 件事都做到。试跑不发出去、不动真文件。",
+            ja: "\(tasks)/\(tasks) は \(tasks) 件すべてでできたという意味です。試しでは何も送らず、本物のファイルも変えません。",
+            en: "\(tasks)/\(tasks) means it was met in all \(tasks) pieces of work. A trial sends nothing and never touches your real files."
+        )
+    }
+    static var skillTrialSeeWork: String { text("看两边做出来的", ja: "両方の結果を見る", en: "See What Each Made") }
+    static var skillTrialNoWork: String { text("还没有做出来的东西", ja: "まだ結果がありません", en: "Nothing Made Yet") }
+    static var skillTrialSideMissing: String { text("这一边没有做", ja: "こちらは試していません", en: "This side wasn't run") }
+    static var skillTrialFileHidden: String { text("太大或者不是文字，这里看不了", ja: "大きすぎるかテキストではないため表示できません", en: "Too large or not text, so it can't be shown here") }
+    static func skillTrialOutcome(_ outcome: OwnerSkillTrialWork.Outcome) -> String {
+        switch outcome {
+        case .passed: text("做到了", ja: "できた", en: "Met")
+        case .failed: text("没做到", ja: "できなかった", en: "Not met")
+        case .unverified: text("看不出来", ja: "判断できない", en: "Couldn't tell")
+        }
+    }
     static var skillFullText: String { text("全文和文件", ja: "全文とファイル", en: "Full Text and Files") }
     static var skillBody: String { text("全文", ja: "全文", en: "Full Text") }
     static var skillFiles: String { text("文件", ja: "ファイル", en: "Files") }

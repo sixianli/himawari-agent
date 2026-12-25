@@ -14,6 +14,7 @@ import { PERCEPTION_EPISODE_EVENT_KIND } from "../production-perception-inbox.js
 import { PHONE_CALL_EVENT_KIND } from "../production-phone-call-results.js";
 import { REMINDER_EVENT_KIND } from "../production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "../production-reviews.js";
+import { SKILL_TRIAL_EVENT_KIND } from "../production-skill-trial-reports.js";
 import {
   MAIN_NOTE_EVENT_KIND,
   RESULT_BOARD_EVENT_KIND,
@@ -52,6 +53,7 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [TIMER_EVENT_KIND]: "它定的时间到了",
   [UNTOLD_RESULTS_EVENT_KIND]: "出错停下，补说已有的结果",
   [TRIAL_EVENT_KIND]: "试跑一件活",
+  [SKILL_TRIAL_EVENT_KIND]: "试完了一个技能",
 };
 
 export const SPOKEN: ReadonlySet<string> = new Set([
