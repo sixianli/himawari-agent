@@ -424,8 +424,8 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'handOver'}
-BROWSER_HAND_OVER_KEYS = {'waitSeconds', 'controlSeconds', 'warnSeconds'}
+BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'publicKeepDays', 'handOver'}
+BROWSER_HAND_OVER_KEYS = {'controlSeconds', 'warnSeconds'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
 
 
@@ -609,7 +609,7 @@ def computers_target(target):
     if not isinstance(browser, dict) or set(browser) != BROWSER_TARGET_KEYS or any(type(browser[key]) is not int or browser[key] < 0 for key in browser if key != 'handOver'):
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     hand_over = browser['handOver']
-    if not isinstance(hand_over, dict) or set(hand_over) != BROWSER_HAND_OVER_KEYS or any(type(hand_over[key]) is not int for key in hand_over) or not (hand_over['waitSeconds'] > 0 and 0 <= hand_over['warnSeconds'] < hand_over['controlSeconds']):
+    if not isinstance(hand_over, dict) or set(hand_over) != BROWSER_HAND_OVER_KEYS or any(type(hand_over[key]) is not int for key in hand_over) or not 0 <= hand_over['warnSeconds'] < hand_over['controlSeconds'] or browser['publicKeepDays'] < 1:
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     paths = json.loads(COMPUTERS_SETTINGS.read_text())['paths']
     computers = {'socketPath': paths['socket'], 'projectModelSocketPath': paths['projectRelaySocket']}

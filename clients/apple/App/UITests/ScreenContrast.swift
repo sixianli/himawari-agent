@@ -42,6 +42,34 @@ struct ScreenPixels {
     }
 
     func weakestMark(in frame: CGRect, ignoringEdges: Bool) -> Double? {
+        guard let area = area(of: frame) else { return nil }
+        return marks(in: area, ignoringEdges: ignoringEdges).map { mark in
+            let isPatch = CGFloat(min(mark.width, mark.height)) >= Self.patchSide * scale
+                && Double(mark.pixels.count) >= Self.patchFill * Double(mark.width * mark.height)
+            let behind = isPatch ? Self.commonest(mark.pixels, light: area.light, shades: area.shades) : area.background
+            return mark.pixels.reduce(1) { max($0, Self.ratio(area.light[$1], behind)) }
+        }.min()
+    }
+
+    func tallestMark(in frame: CGRect) -> CGFloat? {
+        area(of: frame).flatMap { marks(in: $0, ignoringEdges: true).map(\.height).max() }.map { CGFloat($0) / scale }
+    }
+
+    private struct Area {
+        let columns: Int
+        let rows: Int
+        let light: [Double]
+        let shades: [Int]
+        let background: Double
+    }
+
+    private struct Mark {
+        let pixels: [Int]
+        let width: Int
+        let height: Int
+    }
+
+    private func area(of frame: CGRect) -> Area? {
         let area = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale)
             .integral
             .intersection(CGRect(x: 0, y: 0, width: width, height: height))
@@ -61,10 +89,15 @@ struct ScreenPixels {
                 shades[here] = Int(bytes[at] >> 4) << 8 | Int(bytes[at + 1] >> 4) << 4 | Int(bytes[at + 2] >> 4)
             }
         }
-        let background = Self.commonest(Array(0..<count), light: light, shades: shades)
-        var waiting = light.map { Self.ratio($0, background) >= Self.visibleContrast }
-        var weakest: Double?
-        for start in 0..<count where waiting[start] {
+        return Area(columns: columns, rows: rows, light: light, shades: shades, background: Self.commonest(Array(0..<count), light: light, shades: shades))
+    }
+
+    private func marks(in area: Area, ignoringEdges: Bool) -> [Mark] {
+        let columns = area.columns
+        let rows = area.rows
+        var waiting = area.light.map { Self.ratio($0, area.background) >= Self.visibleContrast }
+        var found: [Mark] = []
+        for start in waiting.indices where waiting[start] {
             waiting[start] = false
             var mark = [start]
             var next = 0
@@ -87,15 +120,9 @@ struct ScreenPixels {
             guard mark.count >= Self.smallestMark else { continue }
             let onEdge = minColumn == 0 || minRow == 0 || maxColumn == columns - 1 || maxRow == rows - 1
             if ignoringEdges && onEdge { continue }
-            let markWidth = maxColumn - minColumn + 1
-            let markHeight = maxRow - minRow + 1
-            let isPatch = CGFloat(min(markWidth, markHeight)) >= Self.patchSide * scale
-                && Double(mark.count) >= Self.patchFill * Double(markWidth * markHeight)
-            let behind = isPatch ? Self.commonest(mark, light: light, shades: shades) : background
-            let strongest = mark.reduce(1) { max($0, Self.ratio(light[$1], behind)) }
-            weakest = min(weakest ?? strongest, strongest)
+            found.append(Mark(pixels: mark, width: maxColumn - minColumn + 1, height: maxRow - minRow + 1))
         }
-        return weakest
+        return found
     }
 
     private static func commonest(_ indices: [Int], light: [Double], shades: [Int]) -> Double {

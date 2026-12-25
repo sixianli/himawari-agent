@@ -103,6 +103,7 @@ export interface ProductionModelCompositionOptions {
   readonly usage?: ModelUsageRecording;
   readonly egressThreadOf?: PiModelTransportOptions["egressThreadOf"];
   readonly onModelResponse?: PiModelTransportOptions["onResponse"];
+  readonly onUnpricedAnswer?: (answeredBy: string) => void;
 }
 
 export interface ModelUsageRecording {
@@ -333,6 +334,9 @@ export function createProductionModelComposition(
     descriptors: options.descriptors,
     secretSource: options.secretSource,
     ...(options.runtimeFactory === undefined ? {} : { runtimeFactory: options.runtimeFactory }),
+    ...(options.onUnpricedAnswer === undefined
+      ? {}
+      : { onUnpricedAnswer: options.onUnpricedAnswer }),
   });
   const payloadBoundary = new ProtectedPiModelPayloadBoundary({
     ownerId: options.ownerId,

@@ -9,7 +9,12 @@ import {
   TRUSTED_PROMPT_TEXTS,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
-import { boundPictureModel, ConfiguredPiModelBindingPort, PiPictureGlance } from "../src/index.js";
+import {
+  boundPictureModel,
+  ConfiguredPiModelBindingPort,
+  type ConfiguredPiModelDescriptor,
+  PiPictureGlance,
+} from "../src/index.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 
 type Body = Record<string, unknown>;
@@ -20,6 +25,7 @@ interface Part {
 }
 
 const EYE = "example/quick-eye";
+const CHEAP_EYE = "opencode-go/cheap-eye";
 const ALWAYS_THINKS = "claude-2/claude-sonnet-5-5";
 const FIRST = new Uint8Array([0xff, 0xd8, 0xff, 1]);
 const NEWEST = new Uint8Array([0xff, 0xd8, 0xff, 2]);
@@ -41,6 +47,7 @@ afterEach(async () => {
 
 async function listening(
   answer: (body: Body, write: (text: string) => void) => number | "never" | undefined,
+  answeredBy?: string,
 ) {
   const seen: Body[] = [];
   const server = createServer(async (incoming, response) => {
@@ -58,7 +65,10 @@ async function listening(
       response.end(JSON.stringify({ error: { message: "no" } }));
       return;
     }
-    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.writeHead(200, {
+      "content-type": "text/event-stream",
+      ...(answeredBy === undefined ? {} : { "x-magpie-model": answeredBy }),
+    });
     response.end(sent);
   });
   servers.push(server);
@@ -97,29 +107,32 @@ function answers(
   };
 }
 
+const listed = (baseUrl: string, name: string, cost: ConfiguredPiModelDescriptor["cost"]) => ({
+  ref: name,
+  routingClass: "primary" as const,
+  priority: 1,
+  provider: "magpie" as const,
+  model: name,
+  version: "v1",
+  name: "eye",
+  api: "openai-completions" as const,
+  nativeApi: "anthropic-messages" as const,
+  baseUrl,
+  reasoning: true,
+  input: ["text" as const, "image" as const],
+  cost,
+  contextWindow: 1_000_000,
+  maxTokens: 32_768,
+  capabilities: ["text"],
+  disclosure: "external_remote" as const,
+  secretRequirement: { secretRef: "k", secretVersion: "v1", purpose: "model-provider-auth" },
+});
+
 async function eye(baseUrl: string, timeoutMs = 5_000, name = EYE) {
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [
-      {
-        ref: name,
-        routingClass: "primary",
-        priority: 1,
-        provider: "magpie",
-        model: name,
-        version: "v1",
-        name: "eye",
-        api: "openai-completions",
-        nativeApi: "anthropic-messages",
-        baseUrl,
-        reasoning: true,
-        input: ["text", "image"],
-        cost: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
-        contextWindow: 1_000_000,
-        maxTokens: 32_768,
-        capabilities: ["text"],
-        disclosure: "external_remote",
-        secretRequirement: { secretRef: "k", secretVersion: "v1", purpose: "model-provider-auth" },
-      },
+      listed(baseUrl, name, { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }),
+      listed(baseUrl, CHEAP_EYE, { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 }),
     ],
     secretSource: { productionSuitable: true, resolve: async () => "loopback-fixture-key" },
   });
@@ -213,6 +226,14 @@ describe("the eye looks at what the phone shows", () => {
       costMicros: 3_000,
       inputTokens: 1_000,
       outputTokens: 100,
+    });
+  });
+
+  it("counts the cost at the price of the model that looked, when the group sent it on", async () => {
+    const server = await listening(answers("盒子上写的是感冒药。"), CHEAP_EYE);
+
+    expect(await (await eye(server.baseUrl)).look(ASKED, forever())).toMatchObject({
+      costMicros: 210,
     });
   });
 

@@ -390,6 +390,9 @@ import Testing
     @Test func sizesReadLikeTheServerCardAndThePrototype() {
         #expect(ChatFileSize.text(209_715_200) == "200 MB")
         #expect(ChatFileSize.text(2_537_652).hasPrefix("2.4"))
+        #expect(ChatFileSize.text(57).hasPrefix("57 "))
+        #expect(ChatFileSize.text(1023).filter(\.isNumber) == "1023")
+        #expect(ChatFileSize.text(1024) == "1 KB")
         #expect(ChatFileSize.pair(1_258_291, of: 2_516_582) == "1.2 / 2.4 MB")
         #expect(ChatFileSize.pair(0, of: 2_516_582) == "0 / 2.4 MB")
         #expect(ChatFileSize.pair(131_072, of: 524_288) == "128 / 512 KB")

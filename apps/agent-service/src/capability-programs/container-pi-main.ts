@@ -102,7 +102,6 @@ try {
     privateDirectory: PRIVATE_DIRECTORY,
     maxOutputBytes: input.maxOutputBytes,
     fitOutput: fitPiResultOutput,
-    closing: {},
     source: {
       workspace: input.workspace,
       toolCallId: input.toolCallId,

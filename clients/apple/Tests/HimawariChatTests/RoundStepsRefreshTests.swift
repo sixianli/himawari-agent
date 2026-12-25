@@ -60,4 +60,18 @@ struct RoundStepsRefreshTests {
         await chat.showExecution("run:option:a", in: "t")
         #expect(server.reads == reads)
     }
+
+    @Test func aRoundThatEndsSaysSoOnceSoCardsItLeftBehindAreLookedUp() async throws {
+        let chat = ChatStore(api: DeviceAPI(http: DeviceHTTPClient(exchange: StepsServer())), store: MemoryLocalStore(), heartbeatSeconds: { .infinity }, onSessionInvalid: {})
+        var ended = 0
+        chat.onRunEnded = { ended += 1 }
+        await chat.take(try detail("completed"), in: "seen-ended", acceptedBefore: []) { _ in }
+        #expect(ended == 0)
+        await chat.take(try detail("running"), in: "t", acceptedBefore: []) { _ in }
+        #expect(ended == 0)
+        await chat.take(try detail("completed"), in: "t", acceptedBefore: []) { _ in }
+        #expect(ended == 1)
+        await chat.take(try detail("completed"), in: "t", acceptedBefore: []) { _ in }
+        #expect(ended == 1)
+    }
 }

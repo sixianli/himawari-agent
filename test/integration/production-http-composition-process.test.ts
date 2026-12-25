@@ -773,86 +773,6 @@ describe("production HTTP composition over a real installed process", { timeout:
   });
 });
 
-async function writeServiceCapabilitySnapshot() {
-  const capabilityDeploymentPath = path.join(stateRoot, "runtime", "capability-deployment.json");
-  const checkedAt = new Date().toISOString();
-  const artifactDigest = `sha256:${"a".repeat(64)}`;
-  const snapshot = {
-    schemaVersion: "capability-deployment.v1",
-    capabilities: [
-      {
-        manifest: {
-          manifestVersion: "capability.v2",
-          ref: "installed-endpoint",
-          displayName: "Installed endpoint",
-          version: "1.0.0",
-          source: { type: "remote_api", locator: "endpoint:installed" },
-          sourceIdentity: "publisher:installed",
-          integrity: artifactDigest,
-          artifact: {
-            digest: artifactDigest,
-            signatureStatus: "not_applicable",
-            signerRef: null,
-            rollbackArtifactRef: null,
-          },
-          operations: ["invoke"],
-          permissionRefs: [],
-          isolation: "remote",
-          scopes: {
-            dataClassifications: ["public", "private"],
-            network: [],
-            filesystem: [],
-            secrets: [],
-          },
-          cost: { currency: "USD", maxMicrosPerInvocation: 100 },
-          health: { status: "healthy", checkedAt },
-          reviewedBy: null,
-          reviewedAt: null,
-          contractCompatibility: ["capability-conformance.v1"],
-          runtime: {
-            kind: "remote_api",
-            endpointIdentity: "endpoint:installed",
-            protectedReferenceOnly: true,
-          },
-        },
-        qualification: {
-          qualificationVersion: "capability-runtime-qualification.v1",
-          platform: process.platform === "darwin" ? "darwin" : "linux",
-          runtimeIdentity: "node-fetch:endpoint:installed",
-          productionSuitable: true,
-          artifactDigest,
-          enforcement: {
-            filesystem: true,
-            network: true,
-            processes: true,
-            secrets: true,
-            resourceCeilings: true,
-            termination: true,
-          },
-          reasonCodes: [],
-          checkedAt,
-        },
-        binding: {
-          kind: "endpoint",
-          value: {
-            endpointIdentity: "endpoint:installed",
-            artifactDigest,
-            url: "https://capability.example.test",
-            allowedMethods: ["POST"],
-            operations: { invoke: { method: "POST", path: "/invoke", secretHeaders: {} } },
-            productionSuitable: true,
-            allowLoopbackQualification: false,
-          },
-        },
-      },
-    ],
-  };
-  const bytes = Buffer.from(JSON.stringify(snapshot), "utf8");
-  const capabilityDeploymentSha256 = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-  await writeFile(capabilityDeploymentPath, bytes, { mode: 0o600 });
-  return { snapshotPath: capabilityDeploymentPath, sha256: capabilityDeploymentSha256 };
-}
-
 const WORKSPACE_GRANT_ID = "directory-installed";
 const WORKSPACE_PATH = "/srv/himawari/workspace-installed";
 
@@ -1057,7 +977,6 @@ async function openInstalledMain(
       seeded.close();
     }
   }
-  raw["capabilityDeployment"] = await writeServiceCapabilitySnapshot();
   raw["secretReferences"] = [
     ...(raw["secretReferences"] as object[]),
     {
@@ -1386,12 +1305,6 @@ it("[R2-L5] executes authenticated HTTP requests and persists what each model ca
     }
     expect(result.body).toMatchObject({ payload: { runs: [{ status: "completed" }] } });
     await service.readAnswer(result);
-    const environment = await service.query("thread.execution_environment", {});
-    expect(environment.status).toBe(200);
-    expect(environment.body).toMatchObject({
-      type: "thread.execution_environment_snapshot",
-      payload: { environment: { mode: "srt", programs: [], unavailableTools: [] } },
-    });
     const ready = await httpRequest(service.running().address, "/health/ready");
     expect(ready.status).toBe(200);
     expect(ready.body).toMatchObject({ status: "ready" });

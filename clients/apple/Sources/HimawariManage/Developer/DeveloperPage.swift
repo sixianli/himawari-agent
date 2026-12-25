@@ -963,13 +963,24 @@ struct DeveloperContextRows: View {
             .accessibilityValue(Text(row.spokenState))
             .id(Self.anchor(part.name))
             if expanded.contains(index) {
+                if let facts = part.facts {
+                    ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                        LabeledContent(fact.key) {
+                            Text(fact.value).monospacedDigit().foregroundStyle(Color.hmText)
+                        }
+                        .font(.footnote)
+                    }
+                }
+                if let detail = part.detail {
+                    Text(detail).font(.footnote).foregroundStyle(Color.hmMuted)
+                }
                 ForEach(Array(part.items.enumerated()), id: \.offset) { itemIndex, item in
                     let key = "\(index).\(itemIndex)"
                     if item.items.isEmpty {
                         DeveloperContextItemRow(item: item, swatch: part.swatch, depth: 1)
                     } else {
                         let row = DeveloperContextRow(
-                            swatch: nil, name: item.name, count: nil, mark: item.mark,
+                            swatch: nil, name: item.name, count: nil, detail: item.detail, mark: item.mark,
                             tokens: item.tokens, share: item.share,
                             chevron: .chevronDown, flipped: expandedItems.contains(key),
                             depth: 1, width: item.width, barSwatch: part.swatch)
@@ -1016,7 +1027,7 @@ struct DeveloperContextItemRow: View {
 
     private func row(chevron: IconName?) -> DeveloperContextRow {
         DeveloperContextRow(
-            swatch: nil, name: item.name, count: nil, mark: item.mark,
+            swatch: nil, name: item.name, count: nil, detail: item.detail, mark: item.mark,
             tokens: item.tokens, share: item.share, chevron: chevron, flipped: false,
             depth: depth, width: item.width, barSwatch: swatch)
     }
@@ -1026,6 +1037,7 @@ struct DeveloperContextRow: View {
     let swatch: String?
     let name: String
     let count: String?
+    var detail: String? = nil
     let mark: String?
     let tokens: String
     let share: String
@@ -1035,7 +1047,7 @@ struct DeveloperContextRow: View {
     var width: Double? = nil
     var barSwatch: String? = nil
 
-    var spokenName: String { M.spokenList([name, count]) }
+    var spokenName: String { M.spokenList([name, count, detail]) }
     var spokenNumbers: String {
         M.spokenList([mark.map(M.developerContextMark), M.developerContextTokens(tokens), M.developerContextShare(share)])
     }
@@ -1057,13 +1069,18 @@ struct DeveloperContextRow: View {
                 }
             }
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                HStack(alignment: .firstTextBaseline, spacing: SL.rowTextGap) {
-                    Text(name).foregroundStyle(Color.hmText)
-                    if let count {
-                        Text(count).font(.footnote).foregroundStyle(Color.hmMuted)
+                if let count {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: SL.rowTextGap) { title(count) }
+                        VStack(alignment: .leading, spacing: SL.rowTextGap) { title(count) }
                     }
+                } else {
+                    Text(name).foregroundStyle(Color.hmText)
                 }
-                if let width, let barSwatch {
+                if let detail {
+                    Text(detail).font(.footnote).foregroundStyle(Color.hmMuted)
+                }
+                if let width, width > 0, let barSwatch {
                     GeometryReader { box in
                         Capsule()
                             .fill(DeveloperSwatch.color(barSwatch))
@@ -1093,5 +1110,10 @@ struct DeveloperContextRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(spokenName))
         .accessibilityValue(Text(spokenNumbers))
+    }
+
+    @ViewBuilder private func title(_ count: String) -> some View {
+        Text(name).foregroundStyle(Color.hmText)
+        Text(count).font(.footnote).foregroundStyle(Color.hmMuted)
     }
 }

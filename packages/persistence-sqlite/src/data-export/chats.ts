@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import type { PayloadRecord } from "@himawari-agent/application";
+import { type PayloadRecord, splitLeadingTags } from "@himawari-agent/application";
 import { storedClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { canonicalJson, type JsonValue, jsonLines, sha256Hex } from "./canonical.js";
@@ -415,9 +415,8 @@ export async function buildChatExport(options: ChatExportOptions): Promise<ChatE
         continue;
       }
       const attachments: ChatMessageLine["attachments"][number][] = [];
-      const body = raw
-        .replace(/^<reply to="[^"<>\n]*"\/>\n?/u, "")
-        .replace(/^<skill name="[^"<>\s]*" title="([^"<>\n]*)"\/>\n?/u, "[技能 $1]\n")
+      const { skill, rest: written } = splitLeadingTags(raw);
+      const body = `${skill ? `[技能 ${skill.title}]\n` : ""}${written}`
         .replace(ATTACHMENT_TAG, (_match, name: string, ref: string, rest: string) => {
           const attributes = attributesOf(rest);
           const packed = options.packedFiles?.uploaded(ref, name) ?? null;

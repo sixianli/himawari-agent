@@ -72,6 +72,19 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     ]);
   });
 
+  it("模型那边把请求转给了别的型号，就按实际答的那个型号的价记账", async () => {
+    bench.answeredBy = { model: "opencode-go/cheaper", price: 0.25 };
+    bench.answer = () => ({ text: "网页做好了" });
+    const line = await bench.open({});
+    await returned(line);
+    expect(
+      bench.query(
+        "SELECT spent_cost_micros AS spent FROM model_budget_accounts WHERE run_id = ?",
+        bench.runs(line)[0]?.id,
+      ),
+    ).toEqual([{ spent: 275 }]);
+  });
+
   it("交回以后再叫它改：同一条线、同一台电脑接着做，记得上一次做过什么", async () => {
     bench.answer = () => ({ text: "第一版" });
     const line = await bench.open({});

@@ -1,6 +1,8 @@
 import { createServer, type Server } from "node:http";
+import type { ApprovalHandOver } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { LeftHandOver } from "../../apps/agent-service/src/production-browser-hand-overs.js";
 import type {
   BrowserToolHooks,
   BrowserToolResult,
@@ -49,7 +51,7 @@ const allow: BrowserToolHooks = {
   refuseSecrets: async () => undefined,
   authorizeSites: async () => undefined,
   approveCard: async () => undefined,
-  handOver: async () => "declined",
+  leaveForOwner: async () => undefined,
   markExternalContent: async () => undefined,
   saveDownload: async () => {
     throw new Error("nothing to save");
@@ -82,6 +84,7 @@ function job(name: string) {
     );
   };
   return {
+    runId,
     use,
     finish: () => {
       finished.add(runId);
@@ -90,9 +93,39 @@ function job(name: string) {
   };
 }
 
-async function ownerTakesOver(): Promise<Live> {
+async function leavesCard(earlier: ReturnType<typeof job>, args: Record<string, unknown>) {
+  const cards: ApprovalHandOver[] = [];
+  await earlier.use(
+    { ...args, action: "hand_over", reason: "sign in" },
+    {
+      leaveForOwner: async (handOver) => {
+        cards.push(handOver);
+      },
+    },
+  );
+  const [handOver] = cards;
+  if (!handOver) throw new Error("no card left");
+  return { id: `card-${++step}`, threadId: thread, runId: earlier.runId, handOver };
+}
+
+async function ownerOpens(left: LeftHandOver): Promise<void> {
+  const { session, open } = await tools.openingAgain(left);
+  const live = watchLive({
+    ...WATCH,
+    profile: left.handOver.browser,
+    ...(session === null ? {} : { session }),
+    open,
+  });
+  await live.next(({ type }) => type === "ready");
+  await live.next(
+    ({ type, state }) => type === "state" && ["shown", "needs_you"].includes(state?.phase ?? ""),
+  );
+  await live.close();
+}
+
+function watchLive(first: Record<string, unknown>): Live {
   const proxy = computer.pageProxy ?? "";
-  const live = new Live(
+  return new Live(
     {
       PATH: process.env["PATH"] ?? "",
       HOME: computer.home,
@@ -100,8 +133,12 @@ async function ownerTakesOver(): Promise<Live> {
       HTTPS_PROXY: proxy,
       ...chromiumEnv(),
     },
-    WATCH,
+    first,
   );
+}
+
+async function ownerTakesOver(): Promise<Live> {
+  const live = watchLive(WATCH);
   await live.next((message) => message.type === "ready");
   live.send({ type: "control", mode: "takeover" });
   await live.next((message) => message.type === "control" && message.mode === "takeover");
@@ -153,6 +190,42 @@ describe("[I-261223-xkg9] two jobs of one conversation in the browser Himawari s
       expect(urlOf(await earlier.use({ action: "click", ref: button }))).toBe(`${SITE}/camera`);
       await expect.poll(() => clicks).toEqual(["camera"]);
       expect(urlOf(await later.use({ action: "read" }))).toBe(`${SITE}/mail`);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "opens a card in the tab it was left in, while another job goes on in its own tab",
+    async () => {
+      const earlier = job("earlier");
+      const later = job("later");
+      await earlier.use(open("camera"));
+      const card = await leavesCard(earlier, {});
+      await later.use(open("mail"));
+      await ownerOpens(card);
+      expect(urlOf(await later.use({ action: "read" }))).toBe(`${SITE}/mail`);
+      earlier.finish();
+      expect(urlOf(await job("next").use({ action: "read" }))).toBe(`${SITE}/camera`);
+      later.finish();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "finds the tab of each job again after the computer was turned off",
+    async () => {
+      const earlier = job("earlier");
+      const later = job("later");
+      await earlier.use(open("camera"));
+      await later.use(open("mail"));
+      await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+      expect(urlOf(await earlier.use({ action: "read" }))).toBe(`${SITE}/camera`);
+      earlier.finish();
+      later.finish();
+      tools = newTools();
+      await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+      await expect.poll(async () => (await tools.shownSession(thread)).length).toBe(32);
+      expect(urlOf(await job("next").use({ action: "read" }))).toBe(`${SITE}/camera`);
     },
     CALL_MS,
   );
@@ -318,21 +391,17 @@ describe("[I-261223-xkg9] two jobs in the browser that keeps the owner signed in
   );
 
   it(
-    "leaves the page alone while another job waits there for the owner to take over",
+    "opens the page a card was left on for the owner, takes it from the job now there, and the next job reads what the owner left",
     async () => {
       const earlier = job("earlier");
       const later = job("later");
       await earlier.use(open("camera"));
-      await earlier.use(act("hand_over", { reason: "sign in" }), {
-        handOver: async () => {
-          await expect(later.use(open("mail"))).rejects.toMatchObject({
-            code: "BROWSER_USER_IN_CONTROL",
-          });
-          return "declined";
-        },
-      });
-      expect(urlOf(await later.use(open("mail")))).toBe(`${SITE}/mail`);
+      const card = await leavesCard(earlier, { browser: "owner" });
       earlier.finish();
+      expect(urlOf(await later.use(open("mail")))).toBe(`${SITE}/mail`);
+      await ownerOpens(card);
+      await expect(later.use(act("read"))).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
+      expect(urlOf(await job("next").use(act("read")))).toBe(`${SITE}/camera`);
       later.finish();
     },
     CALL_MS,

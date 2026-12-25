@@ -227,10 +227,10 @@ async function setup(
     });
   };
   let tools = build();
-  const offered = await tools.listAuthorized(RUN_ID, []);
+  const offered = await tools.listAuthorized(RUN_ID);
   const restart = async () => {
     tools = build();
-    await tools.listAuthorized(RUN_ID, []);
+    await tools.listAuthorized(RUN_ID);
   };
   const ledger = repository.actionLedger();
   const entries = () => ledger.list({ ...scope, limit: 50 });

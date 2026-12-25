@@ -32,7 +32,7 @@ public struct ChatDeletionSheet: View {
     public var body: some View {
         NavigationStack {
             GroupedPage(title) { content }
-                .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
+                .safeAreaBar(edge: .bottom, spacing: 0) { bottomBar.pinnedBar("chat.deletion") }
         }
         .task { await store.load() }
         .task { await store.findMentions() }
@@ -68,12 +68,6 @@ public struct ChatDeletionSheet: View {
                 }
             }
             mentions
-            Text(footer(preview))
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-                .padding(.horizontal, SL.groupLabelPadding)
-                .outsideRowCard()
-                .accessibilityIdentifier("chat.deletion.footer")
         }
     }
 
@@ -131,6 +125,22 @@ public struct ChatDeletionSheet: View {
         return false
     }
 
+    private var bottomBar: some View {
+        VStack(spacing: SL.rowGap) {
+            if case .ready(let preview) = store.phase {
+                Text(footer(preview))
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, SL.groupLabelPadding)
+                    .accessibilityIdentifier("chat.deletion.footer")
+            }
+            buttons
+        }
+        .scenePadding(.horizontal)
+        .padding(.vertical, SL.rowGap)
+    }
+
     private var buttons: some View {
         HStack(spacing: SL.rowGap) {
             Button {
@@ -163,8 +173,6 @@ public struct ChatDeletionSheet: View {
         .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
         .controlSize(.large)
-        .scenePadding(.horizontal)
-        .padding(.vertical, SL.rowGap)
     }
 
     private func shows(_ problem: ChatDeletionStore.Problem) -> Binding<Bool> {
@@ -210,6 +218,7 @@ private struct ChatDeletionChoice: View {
                 .labelsHidden()
                 .frame(minHeight: DesignTokens.Size.minTapTarget)
         }
+        .listRowInsets(.vertical, SL.rowTextGap)
     }
 }
 

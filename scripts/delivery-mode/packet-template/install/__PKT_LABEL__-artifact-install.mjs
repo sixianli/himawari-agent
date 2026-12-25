@@ -113,8 +113,8 @@ for (const command of ["himawari", "himawari-agent-service", "himawari-execution
 }
 installationFiles.sort((a, b) => a.path.localeCompare(b.path));
 const runtime = path.join(prefix, "lib/himawari-agent");
-const { digestSandboxRuntime } = await import(pathToFileURL(path.join(runtime, "node_modules/@himawari-agent/platform-node/dist/capabilities/sandbox-host-verifier.js")));
-const digest = await digestSandboxRuntime(prefix), expectedDigest = hash(JSON.stringify(installationFiles));
+const { collectArtifactFiles, contentDigest } = await import(pathToFileURL(path.join(checkout, "scripts/ci/artifact-files.mjs")));
+const digest = contentDigest(await collectArtifactFiles(prefix)), expectedDigest = hash(JSON.stringify(installationFiles));
 fail(digest === expectedDigest, "P5_INSTALLED_CHECKER_MISMATCH");
 writeFileSync(path.join(evidence, "installed-checker.json"), JSON.stringify({ passed: true, installedRuntime: realpathSync(runtime), prefix, digest, expectedDigest, files: installationFiles.length, checkedAt: new Date().toISOString() }, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 const prefixInfo = lstatSync(prefix);

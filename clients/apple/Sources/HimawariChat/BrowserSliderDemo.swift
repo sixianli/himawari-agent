@@ -22,7 +22,7 @@ public enum BrowserSliderDemo {
     public static func view() -> some View {
         BrowserSightDemo.DemoPage(model: BrowserLiveModel(
             opening: BrowserLiveOpening(threadId: "demo", runId: nil, browser: .public, takeOver: false),
-            connect: { _, _, _ in await BrowserSliderDemoChannel() },
+            connect: { _, _ in await BrowserSliderDemoChannel() },
             handBack: nil
         ), standing: .idle)
     }

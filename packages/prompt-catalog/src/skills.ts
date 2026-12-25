@@ -3,7 +3,7 @@ import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
 const CATALOG = "apps/agent-service/src/skill-catalog.ts";
 const WRITER = "apps/agent-service/src/production-skill-writer.ts";
 const CHANGES = "packages/runtime-pi/src/skill-changes.ts";
-const NAMED = "packages/application/src/services/named-skill-tags.ts";
+const NAMED = "packages/application/src/services/owner-message-tags.ts";
 
 export const CHAT_CAPABILITIES_SKILLS = templatePrompt({
   id: "chat.capabilities.skills",

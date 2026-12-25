@@ -207,10 +207,6 @@
         "test/integration/answer-eval/live-round.test.ts",
         "test/integration/memory-retrieval-eval/live.test.ts",
         "test/integration/memory-benchmark/live.test.ts",
-        "test/integration/container-execution-backend-qualification.test.ts",
-        "test/integration/container-runtime-restart-qualification.test.ts",
-        "test/integration/container-browser-qualification.test.ts",
-        "test/integration/container-pi-runner-qualification.test.ts",
         "test/integration/product-path-release-acceptance.test.ts",
         "test/integration/browser-tool-real-sites.test.ts",
         "test/integration/browser-vault.test.ts",
@@ -273,38 +269,10 @@
       "allowedModifiers": ["skipIf"]
     },
     {
-      "path": "test/integration/container-execution-backend-qualification.test.ts",
-      "kind": "qualification",
-      "project": "qualification-container",
-      "reason": "真实容器运行时的资格验证依赖显式 opt-in 与可用的 Docker 兼容运行时",
-      "allowedModifiers": ["skip"]
-    },
-    {
-      "path": "test/integration/container-runtime-restart-qualification.test.ts",
-      "kind": "qualification",
-      "project": "qualification-container-restart",
-      "reason": "重启容器运行时会中断同一台机器上的其他容器，只能单独 opt-in 并由调用方给出重启命令",
-      "allowedModifiers": ["skip"]
-    },
-    {
-      "path": "test/integration/container-browser-qualification.test.ts",
-      "kind": "qualification",
-      "project": "qualification-container-browser",
-      "reason": "真实浏览器测试样例需要单独构建的浏览器镜像和联网出口，只能单独 opt-in",
-      "allowedModifiers": ["skip"]
-    },
-    {
-      "path": "test/integration/container-pi-runner-qualification.test.ts",
-      "kind": "qualification",
-      "project": "qualification-container-runner",
-      "reason": "容器内 Pi runner 需要已构建的 runtime 和本机构建的 runner 镜像，只能单独 opt-in",
-      "allowedModifiers": ["skip"]
-    },
-    {
       "path": "test/integration/product-path-release-acceptance.test.ts",
       "kind": "qualification",
       "project": "qualification-release-acceptance",
-      "reason": "上线验收走设备接口，需要已构建的安装包和沙箱运行时，单次运行十几分钟，只在上线流程里单独 opt-in",
+      "reason": "上线验收走设备接口，需要已构建的安装包，单次运行十几分钟，只在上线流程里单独 opt-in",
       "allowedModifiers": ["skip"]
     },
     {

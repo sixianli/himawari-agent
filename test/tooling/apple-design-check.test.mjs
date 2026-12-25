@@ -186,10 +186,15 @@ it("rejects a main button whose words keep the color for the filled state while 
       .map((v) => v.text)
       .filter((text) => text.includes("over systemGroupedBackground ")),
   ).toEqual([
-    "light onText on a disabled button over systemGroupedBackground 1.30:1 < 4.5:1",
-    "dark onText on a disabled button over systemGroupedBackground 1.11:1 < 4.5:1",
+    "light onText on a disabled button over systemGroupedBackground 1.22:1 < 4.5:1",
+    "dark onText on a disabled button over systemGroupedBackground 1.08:1 < 4.5:1",
   ]);
-  expect(codes(follows("hmMuted"))).toEqual([]);
+  expect(
+    findDisabledLabelProblems(follows("hmMuted"), tokens)
+      .map((v) => v.text)
+      .filter((text) => text.includes("over systemGroupedBackground ")),
+  ).toEqual(["light muted on a disabled button over systemGroupedBackground 3.25:1 < 4.5:1"]);
+  expect(codes(follows("hmText"))).toEqual([]);
 });
 
 it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {

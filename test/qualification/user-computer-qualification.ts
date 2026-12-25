@@ -1440,7 +1440,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
           authorized.push([...sites]);
           return undefined;
         },
-        handOver: async () => "taken",
+        leaveForOwner: async () => undefined,
         tellBeforeOwnerWait: () => undefined,
         markExternalContent: async () => {},
         markPlace: async () => {},
@@ -1497,7 +1497,8 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       reopenAfterMs: 20_000,
       giveUpAfterMs: 30_000,
       maxDownloadBytes: 1024 * 1024,
-      handOverWaitMs: 60_000,
+      leftHandOvers: { waiting: async () => [] },
+      publicKeepMs: 30 * 86_400_000,
       runFinished: async () => false,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),
@@ -1543,9 +1544,8 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
     const opened = await use("public-open", { action: "open", url: "https://example.com/" });
     expect(authorized.length).toBe(before);
     expect((opened.value as { page: { title: string } }).page.title).toBe("Example Domain");
-    expect(await readdir(path.join(browserHome(), ".himawari/browser/public"))).toEqual([
-      expect.stringMatching(/^[0-9a-f]{32}$/u),
-    ]);
+    const data = path.join(browserHome(), ".himawari/browser");
+    expect(await readdir(data)).toEqual(expect.arrayContaining(["profile", "public-kept"]));
   }, 300_000);
 
   const watch = () => {
@@ -1654,16 +1654,20 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
     expect(decode(probe.stdout)).toBe("0\n");
   }, 300_000);
 
-  it("关机前把浏览器收好，网站数据留在主人自己的磁盘上，公开浏览器的目录删掉", async () => {
+  it("[ADR-0381] 关机前把浏览器收好，两个浏览器的网站数据都留在主人自己的磁盘上，再开机公开浏览器回到停下的那一页，主人浏览器不自己打开网站", async () => {
     const memory = (await manager.status()).map((item) => [item.ownerKey, item.memoryBytes]);
     console.log(`COMPUTER_MEMORY_BYTES ${JSON.stringify(memory)}`);
     expect([...(await manager.stopIdle())].sort()).toEqual(
       [computerKey(owner), computerKey(owner, "browser")].sort(),
     );
     const data = path.join(browserHome(), ".himawari/browser");
-    await expect(readdir(path.join(data, "public"))).rejects.toThrow();
+    expect(await readdir(path.join(data, "public-kept/Default"))).toContain("Preferences");
     expect(await readdir(path.join(data, "profile/Default"))).toContain("Preferences");
     const again = await use("again", { action: "read", browser: "owner" });
     expect((again.value as { page: { url: string } }).page.url).toBe("about:blank");
+    const publicly = await use("again-publicly", { action: "read" });
+    expect(publicly.value).toMatchObject({
+      page: { url: "https://example.com/", title: "Example Domain" },
+    });
   }, 300_000);
 });

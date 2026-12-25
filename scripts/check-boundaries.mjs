@@ -4,15 +4,16 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
   allowedInternalDependencies,
+  egressProxyDependencyOwner,
+  isComputerImportAllowed,
   isExactExternalVersion,
   isNodeImportAllowed,
   isRetiredWebInterfacePackage,
-  isSandboxImportAllowed,
   packageSpecifier,
   piDependencyOwner,
-  srtDependencyOwner,
 } from "./boundary-policy.mjs";
 
+const egressProxyPackage = "@anthropic-ai/sandbox-runtime";
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const packageRoots = [path.join(repositoryRoot, "apps"), path.join(repositoryRoot, "packages")];
@@ -69,8 +70,10 @@ function checkExactExternalDependencies(manifest, manifestLabel, workspaceNames)
   const errors = [];
 
   for (const [dependency, version] of Object.entries(dependenciesOf(manifest))) {
-    if (dependency === "@anthropic-ai/sandbox-runtime" && manifest.name !== srtDependencyOwner) {
-      errors.push(`${manifestLabel}: SRT dependency is only allowed in ${srtDependencyOwner}`);
+    if (dependency === egressProxyPackage && manifest.name !== egressProxyDependencyOwner) {
+      errors.push(
+        `${manifestLabel}: ${dependency} is only allowed in ${egressProxyDependencyOwner}`,
+      );
     }
     if (isRetiredWebInterfacePackage(dependency)) {
       errors.push(
@@ -171,15 +174,14 @@ for (const { directory, manifest, manifestPath } of workspacePackages) {
       }
 
       const importedPackage = packageSpecifier(specifier);
-      if (!isSandboxImportAllowed(packageName, specifier)) {
-        errors.push(`${fileLabel}: Agent may import only the bounded sandbox control client`);
+      if (!isComputerImportAllowed(packageName, specifier)) {
+        errors.push(
+          `${fileLabel}: agent-service may import only the listed entries of the computer package`,
+        );
       }
 
-      if (
-        importedPackage === "@anthropic-ai/sandbox-runtime" &&
-        packageName !== srtDependencyOwner
-      ) {
-        errors.push(`${fileLabel}: direct SRT import is outside packages/runtime-sandbox`);
+      if (importedPackage === egressProxyPackage && packageName !== egressProxyDependencyOwner) {
+        errors.push(`${fileLabel}: ${specifier} is outside packages/runtime-sandbox`);
       }
       if (importedPackage.startsWith("@earendil-works/pi-") && packageName !== piDependencyOwner) {
         errors.push(`${fileLabel}: direct Pi import ${specifier} is outside packages/runtime-pi`);

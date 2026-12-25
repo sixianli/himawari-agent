@@ -36,6 +36,10 @@ import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
 import {
+  type LeftHandOvers,
+  leftHandOvers,
+} from "../../apps/agent-service/src/production-browser-hand-overs.ts";
+import {
   type BrowserMemory,
   DurableBrowserMemory,
 } from "../../apps/agent-service/src/production-browser-memory.ts";
@@ -69,6 +73,7 @@ export interface ServiceForTools {
   readonly now: () => string;
   readonly browserMemory: BrowserMemory;
   readonly vaultStore: VaultStorePort;
+  readonly leftHandOvers: LeftHandOvers;
 }
 
 export interface RestartableServiceScript {
@@ -176,7 +181,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
     });
     const tools = new ProductionRuntimeTools({
       ...runtimeToolFixture().options,
-      fileReadEnabled: false,
       ownerId,
       agentId,
       peer: () => peer,
@@ -219,6 +223,7 @@ export async function openRestartableService(script: RestartableServiceScript) {
             clock,
           }),
           vaultStore: repository.vault(),
+          leftHandOvers: leftHandOvers({ ownerId, agentId, store }),
         })),
     });
     const composed = createProductionRunComposition({

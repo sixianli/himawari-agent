@@ -297,3 +297,40 @@ it("[I-261224-vj48] sends the words of an attached file to no judge", async () =
   expect(asked).toHaveLength(1);
   expect(JSON.stringify(asked)).not.toContain("医院");
 });
+
+it.each([
+  ["written in the message", `总结一下\n${POST}`, {}],
+  [
+    "inside a shared file",
+    `总结一下\n\n${attached("file:post")}`,
+    { "file:post": `推文\n${POST}` },
+  ],
+])(
+  "[I-261224-vj48] while no model answers, still opens an address the owner gave %s and stops one with anything added",
+  async (_where, said, files) => {
+    const deps = dependencies([message(1, said)], [], files);
+    let asked = 0;
+    const gate = new OutboundContentGate({
+      judge: {
+        check: {
+          check: async () => {
+            asked += 1;
+            throw new Error("MODEL_UNAVAILABLE");
+          },
+        },
+        minConfidence: 900,
+      },
+      context: () => readOutboundContext(deps, source(1)),
+      readLocale: async () => "zh-CN",
+    });
+    const judge = (content: string) =>
+      gate.judge({
+        runId: "run:a" as never,
+        outgoing: { kind: "web_address", to: "x.com", content },
+      });
+    expect(await judge(POST)).toBe("clear");
+    expect(asked).toBe(0);
+    expect(await judge(`${POST}&note=体检结果`)).toBe("carries");
+    expect(asked).toBe(1);
+  },
+);

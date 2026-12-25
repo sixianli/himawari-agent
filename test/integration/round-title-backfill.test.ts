@@ -259,6 +259,7 @@ describe("round titles of the main conversation", () => {
           outputTokens: 5,
           cacheReadTokens: 0,
           cacheWriteTokens: 0,
+          answeredPricing: null,
         });
         const round = /第 (\d+) 件事/u.exec(prompt)?.[1] ?? "最新";
         return `大阪酒店 ${round}`;
@@ -330,6 +331,7 @@ describe("round titles of the main conversation", () => {
             outputTokens: 5,
             cacheReadTokens: 0,
             cacheWriteTokens: 0,
+            answeredPricing: null,
           });
           return "大阪酒店";
         },

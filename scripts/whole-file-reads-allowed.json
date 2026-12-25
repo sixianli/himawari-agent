@@ -141,12 +141,6 @@
       "reason": "服务写的删账号记录 account-deletion.json，几百字节，读之前还限制了不超过 RECORD_MAXIMUM_BYTES（4096 字节）"
     }
   ],
-  "scripts/operations/cloud-system-tool-bindings.mjs": [
-    {
-      "call": "readFile()",
-      "reason": "系统工具的可执行文件（bwrap、git 这类），几 MB"
-    }
-  ],
   "scripts/operations/project-github-probe.mjs": [
     {
       "call": "readFileSync(file)",

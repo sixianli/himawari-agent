@@ -111,7 +111,7 @@ export interface InterruptCoordinatedRunInput {
 }
 
 export interface ExecutionInterruptionFailure {
-  readonly target: "runtime" | "worker" | "resource";
+  readonly target: "runtime" | "worker";
   readonly workerRunId?: string;
   readonly error: unknown;
 }
@@ -158,9 +158,6 @@ export interface FinishedRound {
 }
 
 export interface RunCoordinatorDependencies {
-  readonly resources?: {
-    stopRun(runId: RunId, reason: "run_finished" | "run_cancelled"): Promise<{ released: boolean }>;
-  };
   readonly clock?: ClockPort;
   readonly runs: RunLifecyclePort;
   readonly checkpoints: RunCheckpointStore;
@@ -238,36 +235,11 @@ export class RunCoordinator {
   }
 
   async execute(input: ExecuteCoordinatedRunInput): Promise<CoordinatedRunResult> {
-    if (input.runtime.knownToolResult) throw new Error("KNOWN_RESULT_REQUIRES_RECOVERY_ENTRY");
-    return this.executeOwned(input, false);
-  }
-
-  async resumeToolResult(input: ExecuteCoordinatedRunInput): Promise<CoordinatedRunResult> {
-    const saved = await this.readCheckpoint(input.runId);
-    const run = await this.requireRun(input.runId);
-    if (
-      !input.runtime.knownToolResult ||
-      input.runtime.knownToolResult.continuationRef !== input.runtime.continuationRef ||
-      run.run.status !== "running" ||
-      saved?.checkpoint.phase !== "runtime_running" ||
-      saved.checkpoint.diagnosticCode !== "RUNTIME_TOOL_RESULT_UNKNOWN" ||
-      saved.checkpoint.terminalStatus !== null ||
-      saved.checkpoint.output !== null ||
-      saved.checkpoint.contextRef === null
-    )
-      throw new Error("KNOWN_RESULT_RECOVERY_CHECKPOINT_CHANGED");
-    return this.executeOwned(input, true);
-  }
-
-  private async executeOwned(
-    input: ExecuteCoordinatedRunInput,
-    knownResultRecovery: boolean,
-  ): Promise<CoordinatedRunResult> {
     this.assertScope(input);
     const attempt = this.beginExecutionAttempt(input);
     try {
       this.startRounds(attempt, input);
-      return await this.executeAttempt(input, attempt, knownResultRecovery);
+      return await this.executeAttempt(input, attempt);
     } finally {
       clearTimeout(attempt.stallTimer);
       clearInterval(attempt.roundTimer);
@@ -339,15 +311,6 @@ export class RunCoordinator {
         }),
       );
     }
-    const resources = this.dependencies.resources;
-    if (resources)
-      cancellations.push(
-        this.requestCleanup(() => resources.stopRun(input.runId, "run_cancelled")).catch(
-          (error: unknown) => {
-            failures.push({ target: "resource", error });
-          },
-        ),
-      );
     attempt.interruption = Promise.all(cancellations).then(() => {
       attempt.interruptionResult = Object.freeze({
         runId: input.runId,
@@ -521,7 +484,6 @@ export class RunCoordinator {
   private async executeAttempt(
     input: ExecuteCoordinatedRunInput,
     attempt: ExecutionAttempt,
-    knownResultRecovery = false,
   ): Promise<CoordinatedRunResult> {
     const initialCheckpoint = await this.readCheckpoint(input.runId);
     this.assertExecutionActive(attempt);
@@ -549,14 +511,11 @@ export class RunCoordinator {
     if (isTerminalStatus(storedRun.run.status)) {
       return this.result(storedRun, storedCheckpoint.checkpoint, resumed);
     }
-    const queuedToolBatch = storedCheckpoint.queuedToolBatch;
     const handoverPause = activeHandoverPause(storedCheckpoint.checkpoint);
     const interrupted =
       storedCheckpoint.checkpoint.phase === "runtime_running" &&
       storedCheckpoint.checkpoint.terminalStatus === null &&
-      !queuedToolBatch &&
-      !handoverPause &&
-      !knownResultRecovery;
+      !handoverPause;
     const missingOutput =
       storedCheckpoint.checkpoint.terminalStatus === "completed" &&
       storedCheckpoint.checkpoint.output === null;
@@ -631,7 +590,7 @@ export class RunCoordinator {
 
     this.assertExecutionActive(attempt);
     const workerOutcome =
-      storedCheckpoint.checkpoint.terminalStatus === null && !knownResultRecovery
+      storedCheckpoint.checkpoint.terminalStatus === null
         ? await this.runWorkers(input, storedRun, storedCheckpoint, attempt)
         : { run: storedRun, checkpoint: storedCheckpoint };
     this.assertExecutionActive(attempt);
@@ -651,7 +610,7 @@ export class RunCoordinator {
         phase: "runtime_running",
       });
       this.assertExecutionActive(attempt);
-      const resumeRef = queuedToolBatch?.continuationRef ?? handoverPause?.continuationRef;
+      const resumeRef = handoverPause?.continuationRef;
       const runtimeInput = resumeRef
         ? {
             ...input,
@@ -661,13 +620,7 @@ export class RunCoordinator {
       const terminal = await this.runRuntime(runtimeInput, storedCheckpoint, attempt);
       this.assertExecutionActive(attempt);
       storedCheckpoint = terminal.checkpoint;
-      if (
-        terminal.retry &&
-        !queuedToolBatch &&
-        !handoverPause &&
-        !knownResultRecovery &&
-        !this.cancelledRuns.has(input.runId)
-      ) {
+      if (terminal.retry && !handoverPause && !this.cancelledRuns.has(input.runId)) {
         storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
           ...storedCheckpoint.checkpoint,
           phase: "runtime_running",
@@ -738,48 +691,7 @@ export class RunCoordinator {
       });
     }
     await this.dependencies.background?.stop(input.runId);
-    const resourcePort = this.dependencies.resources;
-    let resources: { readonly released: boolean } | undefined;
-    if (resourcePort) {
-      try {
-        resources = await this.requestCleanup(() =>
-          resourcePort.stopRun(input.runId, "run_finished"),
-        );
-      } catch (error: unknown) {
-        this.assertExecutionActive(attempt);
-        const recorded = await this.dependencies.trace.record({
-          ...this.traceScope(input),
-          parentEventId: storedCheckpoint.checkpoint.lastTraceEventId,
-          causationId: storedCheckpoint.checkpoint.lastTraceEventId,
-          eventType: "runtime.resource_cleanup_unconfirmed",
-          payload: {
-            reasonCode:
-              error instanceof Error && error.message === "RUN_CLEANUP_TIMEOUT"
-                ? "RUN_CLEANUP_TIMEOUT"
-                : "RUN_RESOURCE_CLEANUP_REJECTED",
-          },
-        });
-        this.assertExecutionActive(attempt);
-        storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
-          ...storedCheckpoint.checkpoint,
-          lastTraceEventId: recorded.event.id,
-        });
-        resources = { released: false };
-      }
-    }
     this.assertExecutionActive(attempt);
-    if (terminalStatus === "completed" && resources?.released === false) {
-      storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
-        ...storedCheckpoint.checkpoint,
-        phase: "reconciling_external_result",
-        terminalStatus: null,
-        diagnosticCode: "RUN_RESOURCE_CLEANUP_UNCONFIRMED",
-      });
-      this.assertExecutionActive(attempt);
-      storedRun = await this.transition(input, storedRun, "reconciling_external_result");
-      this.assertExecutionActive(attempt);
-      return this.result(storedRun, storedCheckpoint.checkpoint, resumed);
-    }
     if (terminalStatus === "completed") {
       storedRun = await this.commitCompletedOutput(input, storedCheckpoint, attempt);
     } else {
@@ -1012,13 +924,12 @@ export class RunCoordinator {
     input: Pick<CancelCoordinatedRunInput, "runId" | "reasonCode">,
     runtimeReason: RuntimeCancelReason | null,
   ): Promise<void> {
-    const { resources, background } = this.dependencies;
+    const { background } = this.dependencies;
     const stops: (() => Promise<unknown>)[] = [
       ...(background ? [() => background.stop(input.runId)] : []),
       ...(runtimeReason === null
         ? []
         : [() => this.dependencies.runtime.cancel(input.runId, runtimeReason)]),
-      ...(resources ? [() => resources.stopRun(input.runId, "run_cancelled")] : []),
       ...[...(this.activeWorkers.get(input.runId) ?? [])].map(
         (workerRunId) => () => this.requireWorkers().cancel(workerRunId, input.reasonCode),
       ),
@@ -1207,9 +1118,7 @@ export class RunCoordinator {
     let lastTraceEventId = initialCheckpoint.checkpoint.lastTraceEventId;
     const runtimeRequest: RuntimeRequest = {
       ...input.runtime,
-      ...(!input.runtime.knownToolResult &&
-      !input.runtime.continuationRef &&
-      storedCheckpoint.checkpoint.suspension
+      ...(!input.runtime.continuationRef && storedCheckpoint.checkpoint.suspension
         ? { continuationRef: storedCheckpoint.checkpoint.suspension.continuationRef }
         : {}),
       executionLease: input.executionLease,
@@ -1318,9 +1227,7 @@ export class RunCoordinator {
           ? "RUNTIME_FINAL_ANSWER_INVALID"
           : event.type === "runtime.failed"
             ? event.errorCode
-            : input.runtime.knownToolResult && !terminalStatus
-              ? "RUNTIME_TOOL_RESULT_UNKNOWN"
-              : null;
+            : null;
         if (
           !terminalStatus &&
           storedCheckpoint.checkpoint.phase === "runtime_running" &&
@@ -1348,8 +1255,7 @@ export class RunCoordinator {
       retry:
         storedCheckpoint.checkpoint.terminalStatus === "failed" &&
         !toolsStarted &&
-        runtimeRequest.continuationRef === undefined &&
-        runtimeRequest.knownToolResult === undefined
+        runtimeRequest.continuationRef === undefined
           ? retry
           : null,
       modelCalls,
@@ -1462,11 +1368,8 @@ export class RunCoordinator {
         command = input.commands.running;
         break;
     }
-    if (continuationRef || input.runtime.knownToolResult) {
+    if (continuationRef) {
       const fingerprint = threadCommandFingerprint({
-        ...(input.runtime.knownToolResult
-          ? { recoveryLease: input.executionLease.executionLeaseId }
-          : {}),
         runId: input.runId,
         continuationRef,
         nextStatus,
