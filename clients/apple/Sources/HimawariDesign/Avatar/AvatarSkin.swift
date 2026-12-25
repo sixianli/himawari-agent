@@ -5,6 +5,8 @@ import SceneKit
 
 enum AvatarSkin {
     static let throughKey = "through"
+    static let strengthKey = "strength"
+    static let screenCurve = 2.2
 
     private static let carryTint = """
     #pragma varyings
@@ -40,6 +42,22 @@ enum AvatarSkin {
         """, on: material)
         shine(0, through: material)
         return material
+    }
+
+    static func backlight(_ material: SCNMaterial) {
+        material.shaderModifiers = [.fragment: """
+        #pragma arguments
+        float \(strengthKey);
+        #pragma transparent
+        #pragma body
+        float cover = saturate(_output.color.a * \(strengthKey));
+        _output.color = float4(_output.color.rgb * \(strengthKey) * pow(cover, \(screenCurve - 1)), cover);
+        """]
+        glow(0, from: material)
+    }
+
+    static func glow(_ strength: Double, from material: SCNMaterial) {
+        material.setValue(NSNumber(value: strength), forKey: strengthKey)
     }
 
     static func shine(_ amount: Double, through material: SCNMaterial) {

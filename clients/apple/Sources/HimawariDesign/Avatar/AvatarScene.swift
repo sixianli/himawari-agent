@@ -38,9 +38,10 @@ final class AvatarScene {
     private let symbol = SCNNode()
     private let stem = SCNNode()
     private var sunRays = SCNNode()
+    private var sunMaterial = SCNMaterial()
     private var halo = SCNNode()
     private var haloMaterial = SCNMaterial()
-    private var ripples: [SCNNode] = []
+    private var ripples: [(node: SCNNode, material: SCNMaterial)] = []
     private var motes: [SCNNode] = []
     private var sunMotes: [SCNNode] = []
     private var petals: [(node: SCNNode, twist: Float)] = []
@@ -352,6 +353,12 @@ final class AvatarScene {
         return (node, material)
     }
 
+    private static func backlight(_ image: CGImage?, size: CGFloat, z: Float, order: Int, tint: CGColor? = nil) -> (node: SCNNode, material: SCNMaterial) {
+        let (node, material) = glowPlane(image, size: size, z: z, order: order, tint: tint)
+        AvatarSkin.backlight(material)
+        return (node, material)
+    }
+
     private static func sprite(_ material: SCNMaterial, size: CGFloat, order: Int = 5) -> SCNNode {
         material.lightingModel = .constant
         material.isDoubleSided = true
@@ -370,14 +377,14 @@ final class AvatarScene {
     }
 
     private func buildLight() {
-        (halo, haloMaterial) = Self.glowPlane(AvatarPainter.glowDisc(side: 256), size: 5.6, z: -0.95, order: -3, tint: AvatarLook.paper.cg())
+        (halo, haloMaterial) = Self.backlight(AvatarPainter.glowDisc(side: 256), size: 5.6, z: -0.95, order: -3, tint: AvatarLook.paper.cg())
         root.addChildNode(halo)
-        sunRays = Self.glowPlane(AvatarPainter.sun(side: 512), size: 7.2, z: -1, order: -2).0
+        (sunRays, sunMaterial) = Self.backlight(AvatarPainter.sun(side: 512), size: 7.2, z: -1, order: -2)
         root.addChildNode(sunRays)
         let ringImage = AvatarPainter.ring(side: 256)
         for _ in 0 ..< AvatarMotion.rippleCount {
-            let (ripple, _) = Self.glowPlane(ringImage, size: 3.4, z: -0.92, order: -1, tint: AvatarLook.ripple.cg())
-            root.addChildNode(ripple)
+            let ripple = Self.backlight(ringImage, size: 3.4, z: -0.92, order: -1, tint: AvatarLook.ripple.cg())
+            root.addChildNode(ripple.node)
             ripples.append(ripple)
         }
         let pollen = AvatarPainter.pollen(side: 64)
@@ -493,15 +500,15 @@ final class AvatarScene {
 
     private func show(_ light: AvatarLight, mood: AvatarMood) {
         halo.isHidden = light.halo <= 0.01
-        halo.opacity = CGFloat(light.halo)
+        AvatarSkin.glow(light.halo, from: haloMaterial)
         halo.simdScale = SIMD3(repeating: Float(light.haloScale))
         if tintedFor != mood, let tint = AvatarLook.halo(for: mood) {
             tintedFor = mood
             haloMaterial.multiply.contents = tint.cg()
         }
-        for (node, ripple) in zip(ripples, light.ripples) {
+        for ((node, material), ripple) in zip(ripples, light.ripples) {
             node.isHidden = ripple.opacity <= 0.01
-            node.opacity = CGFloat(ripple.opacity)
+            AvatarSkin.glow(ripple.opacity, from: material)
             node.simdScale = SIMD3(Float(ripple.scale), Float(ripple.scale), 1)
         }
         for (node, mote) in zip(motes, light.motes) {
@@ -510,7 +517,7 @@ final class AvatarScene {
             node.simdScale = SIMD3(Float(mote.size), Float(mote.size), 1)
         }
         sunRays.isHidden = light.sun <= 0.01
-        sunRays.opacity = CGFloat(light.sun)
+        AvatarSkin.glow(light.sun, from: sunMaterial)
         sunRays.turn(SIMD3(0, 0, Float(light.sunTurn)))
         sunRays.simdScale = SIMD3(repeating: Float(light.sunScale))
         for (node, mote) in zip(sunMotes, light.sunMotes) {
