@@ -1403,6 +1403,11 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertNotIn('ownerIntentCheck', switched['runPolicy'])
         self.assertEqual(switched['runPolicy']['importDuplicates'], {'pairsPerCall': 8})
 
+    def test_every_judgment_the_production_instance_turns_on_is_accepted(self):
+        judgments = INSTANCE['configTargets']['judgments']
+        self.assertIn('purchase', judgments)
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, judgments=judgments)), {'judgments': judgments})
+
     def test_a_judgments_target_outside_the_supported_shape_is_refused(self):
         valid = self.JUDGMENT_SETTINGS
         for candidate in (
