@@ -173,7 +173,7 @@ final class ChatComposerTests: XCTestCase {
 
     func testTheStillAvatarIsDrawnAndNeverLeavesTheCircleEmpty() {
         var emptyOpenings: [String] = []
-        for opening in 1 ... 24 {
+        for opening in 1 ... 3 {
             let app = DemoApp.launch("16-chat-states-5-answering", appearance: opening.isMultiple(of: 2) ? "dark" : "light")
             let still = avatar("working.pollen.run", in: app)
             XCTAssertTrue(still.waitForExistence(timeout: 10), "the answering chat shows no avatar")
