@@ -40,9 +40,9 @@
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "authorization.signed-in-site-question": {
-    "sha256": "518099187d539a27a47d3bda441c32435f8215c2f40a5b908f18265e91984071",
+    "sha256": "3b3e1dc91cf960246e53e2508408de90a95c8ea3224423a2aed2c7190833bfa9",
     "changedIn": "ADR 0392",
-    "reason": "只剩一个浏览器：去掉选哪个浏览器和逐个放行网站的参数，写明登录着的网站点名就直接用、没点名系统会问一次；进不去时用 where 改在 Mac 的 Chrome 里开"
+    "reason": "判断用户有没有点名这个登录着的网站；第一次考试把名字相像的别家网站当成了点名，写明只看网址结尾的主域名，问网站本身的事也不算点名"
   },
   "authorization.submission-plain-question": {
     "sha256": "f4b5a71b91c05ec224f4eb2d14141c4434524a0568114646b79275695e1102be",
