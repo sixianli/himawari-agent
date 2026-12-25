@@ -23,7 +23,6 @@ export interface PortableSnapshot {
   readonly reviews: readonly Row[];
   readonly reviewChanges: readonly Row[];
   readonly decisions: readonly Row[];
-  readonly signals: readonly Row[];
   readonly decisionPayloads: readonly Row[];
   readonly sourceInsights: readonly Row[];
   readonly processedMessages: readonly Row[];
@@ -244,11 +243,6 @@ export function readSnapshot(
         FROM decision_ledger WHERE owner_id = @ownerId AND agent_id = @agentId
         ORDER BY checked_at, id`,
       );
-      const signals = all(
-        `SELECT id, decision_id, signal, occurred_at, delay_ms, detail, source_ref, recorded_at
-        FROM decision_signals WHERE owner_id = @ownerId AND agent_id = @agentId
-        ORDER BY decision_id, occurred_at, id`,
-      );
       const decisionPayloads = withEvidence
         ? all(
             `SELECT decision_id, sequence, role, payload_ref FROM decision_ledger_payloads
@@ -382,7 +376,6 @@ export function readSnapshot(
         reviews,
         reviewChanges,
         decisions,
-        signals,
         decisionPayloads,
         sourceInsights,
         processedMessages,

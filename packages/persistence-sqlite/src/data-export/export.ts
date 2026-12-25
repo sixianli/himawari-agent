@@ -180,7 +180,6 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
       snapshot.provenance,
       snapshot.people,
       snapshot.decisions,
-      snapshot.signals,
       snapshot.rules,
       snapshot.ruleHistory,
       exportedProposals,
@@ -528,23 +527,11 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
     };
   });
 
-  const signals = group(snapshot.signals, "decision_id");
-  let decisionSignals = 0;
   const decisionLines: JsonValue[] = snapshot.decisions.map((row) => {
     const id = str(row["id"]);
     const owner = { set: withheldOwners.decisions, id };
     const reasonRef = optionalString(row["reason_ref"]);
     const contentRef = optionalString(row["content_ref"]);
-    const decisionSignalLines: JsonValue[] = (signals.get(id) ?? []).map((signal) => ({
-      id: str(signal["id"]),
-      signal: str(signal["signal"]),
-      occurredAt: str(signal["occurred_at"]),
-      delayMs: num(signal["delay_ms"]),
-      detail: safeJson(JSON.parse(str(signal["detail"])) as JsonValue),
-      sourceRef: safeString(str(signal["source_ref"])),
-      recordedAt: str(signal["recorded_at"]),
-    }));
-    decisionSignals += decisionSignalLines.length;
     return {
       id,
       kind: str(row["kind"]),
@@ -567,7 +554,6 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
       category: optionalString(row["category"]),
       confidencePermille: optionalNumber(row["confidence_permille"]),
       inferred: optionalFlag(row["inferred"]),
-      signals: decisionSignalLines,
     };
   });
 
@@ -856,7 +842,6 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
     conversationReviews: reviewLines.length,
     conversationReviewChanges,
     decisions: decisionLines.length,
-    decisionSignals,
     markdownMemories: markdown.count,
     rules: ruleLines.length,
     enforcedRules: enforcedRuleCount(ruleLines),

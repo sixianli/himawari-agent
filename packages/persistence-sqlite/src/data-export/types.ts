@@ -31,7 +31,6 @@ export interface PortableCounts {
   conversationReviews: number;
   conversationReviewChanges: number;
   decisions: number;
-  decisionSignals: number;
   markdownMemories: number;
   rules: number;
   enforcedRules: number;

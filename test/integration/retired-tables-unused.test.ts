@@ -64,6 +64,9 @@ describe("[ADR-0351] this version keeps working after the next one drops the ret
       expect.arrayContaining([
         "attention_decisions",
         "decision_prereviews",
+        "decision_signals",
+        "ledger_observation_checks",
+        "ledger_observation_start",
         "memory_capture_backlog",
         "owner_identity_bindings",
         "thread_checkpoint_jobs",

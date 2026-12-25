@@ -2059,14 +2059,14 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "decision_signals",
     "none",
-    "no longer written since the calibration report was removed; earlier rows are kept for data export and stay until Andy approves dropping the table: reminder opened, done or muted then undone, mail thread replied; timing and small codes only",
+    "reminder opened, undone or mail thread replied; nothing reads or writes it and production has no rows; a later migration drops it",
     "metadata_only",
     "cascade with the ledger row, Owner or Agent deletion; never changed or deleted on its own",
   ),
   entry(
     "ledger_observation_start",
     "none",
-    "no longer written since the observation period was removed; at most one earlier row per Agent, kept until Andy approves dropping the table: the day the period started, the service version and first start time when it was chosen",
+    "the day the observation period started; nothing reads or writes it and production has no rows; a later migration drops it",
     "metadata_only",
     "kept for the life of the Agent; removed only with Owner or Agent deletion",
   ),
@@ -2080,7 +2080,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "ledger_observation_checks",
     "none",
-    "no longer written since the observation period was removed; earlier rows stay until Andy approves dropping the table: results of the daily decision record check with row counts per decision kind",
+    "results of the daily decision record check; nothing reads or writes it and production has no rows; a later migration drops it",
     "metadata_only",
     "kept for the life of the Agent; removed only with Owner or Agent deletion",
   ),

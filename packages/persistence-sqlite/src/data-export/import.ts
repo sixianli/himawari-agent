@@ -345,7 +345,6 @@ export async function importPortableExport(
     conversationReviews: parsed.conversationReviews.length,
     conversationReviewChanges: 0,
     decisions: parsed.decisions.length,
-    decisionSignals: parsed.decisions.reduce((total, { signals }) => total + signals.length, 0),
     markdownMemories: parsed.manifest.counts.markdownMemories,
     rules: rulePlans.length,
     enforcedRules: enforcedRuleCount(rulePlans.map(({ rule }) => rule)),
@@ -663,10 +662,6 @@ export async function importPortableExport(
         `INSERT INTO decision_ledger (id, owner_id, agent_id, kind, scenario, checked_at, counts, verdict, outcome, reason_code, subject_ref, inputs, reason_ref, content_ref, push_source_key, cost_micros, duration_ms, owner_rating, rated_at, category, confidence_permille, inferred)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
-      const signal = database.prepare(
-        `INSERT INTO decision_signals (id, owner_id, agent_id, decision_id, signal, occurred_at, delay_ms, detail, source_ref, recorded_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
       for (const item of parsed.decisions) {
         const refs = decisionRefs.get(item.id) ?? { content: null, reason: null };
         decision.run(
@@ -693,19 +688,6 @@ export async function importPortableExport(
           item.confidencePermille,
           item.inferred === null ? null : item.inferred ? 1 : 0,
         );
-        for (const entry of item.signals)
-          signal.run(
-            entry.id,
-            ownerId,
-            agentId,
-            item.id,
-            entry.signal,
-            entry.occurredAt,
-            entry.delayMs,
-            JSON.stringify(entry.detail),
-            entry.sourceRef,
-            entry.recordedAt,
-          );
       }
       const ruleRow = database.prepare(
         `INSERT INTO rule_book_rules (owner_id, agent_id, rule_id, revision, parameters, status, source, source_memory_id, updated_at, suspend_reason, review_after)

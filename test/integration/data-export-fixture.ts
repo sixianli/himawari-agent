@@ -361,10 +361,6 @@ export async function seedEverything(side: Side): Promise<void> {
     );
     index += 1;
   }
-  db.prepare(
-    `INSERT INTO decision_signals (id, owner_id, agent_id, decision_id, signal, occurred_at, delay_ms, detail, source_ref, recorded_at)
-    VALUES ('sig-1', ?, ?, 'd-proactive', 'opened', '2026-11-01T00:05:00.000Z', 300000, '{"via":"push"}', 'open-1', '2026-11-01T00:05:01.000Z')`,
-  ).run(side.ownerId, side.agentId);
   const input = await putPayload(side, "payload-d-input", `{"mail":"${SECRET_MAIL_BODY}"}`);
   const output = await putPayload(side, "payload-d-output", "判断：重要");
   db.prepare(

@@ -247,15 +247,6 @@ export interface ParsedDecision {
   readonly category: string | null;
   readonly confidencePermille: number | null;
   readonly inferred: boolean | null;
-  readonly signals: readonly {
-    readonly id: string;
-    readonly signal: string;
-    readonly occurredAt: string;
-    readonly delayMs: number;
-    readonly detail: JsonValue;
-    readonly sourceRef: string;
-    readonly recordedAt: string;
-  }[];
 }
 
 export interface ParsedPortable {
@@ -478,10 +469,6 @@ export function parsePortable(
       review.changes.map(({ memoryId }) => memoryId),
       `回看对话 ${review.id} 的改动`,
     );
-  unique(
-    decisions.flatMap(({ signals }) => signals.map(({ id }) => id)),
-    "决策信号",
-  );
   const broken = (detail: string): never => {
     throw new DataExportError(DATA_EXPORT_ERROR_CODES.REFERENCE_BROKEN, detail);
   };
@@ -581,7 +568,6 @@ export function parsePortable(
       0,
     ),
     decisions: decisions.length,
-    decisionSignals: decisions.reduce((total, { signals }) => total + signals.length, 0),
     markdownMemories: manifest.counts.markdownMemories,
     rules: rules.length,
     enforcedRules: enforcedRuleCount(rules),
