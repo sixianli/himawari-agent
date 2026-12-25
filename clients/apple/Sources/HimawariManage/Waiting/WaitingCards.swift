@@ -48,26 +48,15 @@ struct ConsentCard<Heading: View, Extra: View>: View {
     }
 }
 
-struct ConsentHeading: View {
-    let title: String
-    let lines: [String]
+struct ConsentHeadingRow<Words: View>: View {
     var origin: String? = nil
     var opens = true
+    @ViewBuilder let words: Words
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .hmType(DesignTokens.TypeScale.navTitle)
-                    .foregroundStyle(Color.hmText)
-                    .multilineTextAlignment(.leading)
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line)
-                        .hmType(DesignTokens.TypeScale.secondary)
-                        .foregroundStyle(Color.hmMuted)
-                        .lineLimit(opens ? 2 : nil)
-                        .multilineTextAlignment(.leading)
-                }
+                words
                 if let origin {
                     Text(origin)
                         .hmType(DesignTokens.TypeScale.caption)
@@ -81,6 +70,29 @@ struct ConsentHeading: View {
             }
         }
         .contentShape(Rectangle())
+    }
+}
+
+struct ConsentHeading: View {
+    let title: String
+    let lines: [String]
+    var origin: String? = nil
+    var opens = true
+
+    var body: some View {
+        ConsentHeadingRow(origin: origin, opens: opens) {
+            Text(title)
+                .hmType(DesignTokens.TypeScale.navTitle)
+                .foregroundStyle(Color.hmText)
+                .multilineTextAlignment(.leading)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .hmType(DesignTokens.TypeScale.secondary)
+                    .foregroundStyle(Color.hmMuted)
+                    .lineLimit(opens ? 2 : nil)
+                    .multilineTextAlignment(.leading)
+            }
+        }
     }
 }
 

@@ -92,6 +92,8 @@ export class SqliteActionLedgerOperations {
         return this.start(payload as Input<"start">);
       case "actionLedger.settle":
         return this.settle(payload as Input<"settle">);
+      case "actionLedger.confirm":
+        return this.confirm(payload as Input<"confirm">);
       case "actionLedger.withdraw":
         return this.withdraw(payload as Input<"withdraw">);
       case "actionLedger.get":
@@ -237,6 +239,33 @@ export class SqliteActionLedgerOperations {
     return Object.freeze(rows.map(entry));
   }
 
+  private confirm(input: Input<"confirm">): ActionLedgerEntry | undefined {
+    this.assertDiskHeadroom();
+    const at = this.time(input.at);
+    if (input.state !== "done" && input.state !== "not_done")
+      this.invalid("Action ledger confirmed state is invalid");
+    const row = this.database
+      .prepare(
+        `UPDATE action_ledger
+         SET state = ?, error_code = NULL, settled_at = ?, title = ?, preview = ?
+         WHERE owner_id = ? AND agent_id = ? AND run_id = ? AND tool_call_id = ? AND step = ?
+           AND state = 'unknown'
+         RETURNING *`,
+      )
+      .get(
+        input.state,
+        at,
+        input.title,
+        input.preview,
+        input.ownerId,
+        input.agentId,
+        input.runId,
+        input.toolCallId,
+        input.step,
+      ) as Row | undefined;
+    return row ? entry(row) : undefined;
+  }
+
   private withdraw(input: Input<"withdraw">): ActionLedgerEntry | undefined {
     this.assertDiskHeadroom();
     const at = this.time(input.at);
@@ -277,6 +306,7 @@ export class SqliteActionLedgerOperations {
         `SELECT * FROM action_ledger
          WHERE owner_id = ? AND agent_id = ? AND state <> 'asked'
            AND (? IS NULL OR run_id = ?)
+           AND (? IS NULL OR substr(step, 1, length(?)) = ?)
            AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?))
          ORDER BY created_at DESC, id DESC LIMIT ?`,
       )
@@ -285,6 +315,9 @@ export class SqliteActionLedgerOperations {
         input.agentId,
         input.runId ?? null,
         input.runId ?? null,
+        input.stepPrefix ?? null,
+        input.stepPrefix ?? null,
+        input.stepPrefix ?? null,
         before?.createdAt ?? null,
         before?.createdAt ?? null,
         before?.createdAt ?? null,

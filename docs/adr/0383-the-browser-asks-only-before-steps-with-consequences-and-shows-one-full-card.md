@@ -79,6 +79,7 @@ verified_at: aa96d6e63
 
 ## 后果
 
+- 决定 4 里“付款由你自己点”已由 [ADR 0398](0398-himawari-pays-after-you-approve-each-purchase.md) 改掉：每一笔你点一次、刷一次脸，由 Himawari 付；单独注册账号仍由你自己点。
 - 第 5 条里“主人浏览器每到一个新网站仍先问”已由 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes) 第 3 步取代：只有一个浏览器，你登录着的网站点了名就直接用，没点名按网站问一次。
 - 订一次餐厅，从每一步一张卡变成提交前一张卡。
 - 一张 9 格的表一次填完。实测（本机、自己写的网页，两种做法交替各 6 次）浏览器这边中位数 2.4 秒，一格一格填是 11.4 秒；模型也从想 9 次变成想 1 次，那部分时间没有测。

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { dragsOnlyByMouse, handOn, MOUSE_TAKES_OVER_AFTER } from "./browser-hand.mjs";
 import { carryDatabases, leftOver, moveIn } from "./browser-move.mjs";
+import { OneSend } from "./browser-one-send.mjs";
 import {
   describedIn,
   describeVaultTarget,
@@ -27,6 +28,7 @@ import {
   onceDrawn,
   onElement,
   outFromUnder,
+  paymentTarget,
   pickerOf,
   pressedAfterLifting,
   releasePickers,
@@ -37,6 +39,14 @@ import {
   takesOneCharacter,
   textWindow,
 } from "./browser-page-scripts.mjs";
+import {
+  paymentOn,
+  refsOfButton,
+  samePayment,
+  timesQuoted,
+  wordsOnPage,
+  wordsSeen,
+} from "./browser-payment.mjs";
 import { Flight, MOVING_SCALE, Picture } from "./browser-picture.mjs";
 import { BrowserPlace, webHost } from "./browser-place.mjs";
 import { openWayOut } from "./browser-proxy.mjs";
@@ -71,7 +81,10 @@ const ACTIONS = new Set([
   "sign_out",
   "download",
   "upload",
+  "pay_check",
+  "pay",
 ]);
+const PAY_ACTIONS = new Set(["pay_check", "pay"]);
 const SITE_ACTIONS = new Set(["sites", "sign_out"]);
 const TABLESS_ACTIONS = new Set([...SITE_ACTIONS, "warm", "tabs"]);
 const LEAVING_ACTIONS = new Set(["open", "back"]);
@@ -852,6 +865,25 @@ const isFilling = (entries) =>
   new Set(entries.map(({ ref }) => ref)).size === entries.length;
 
 const isRunId = (run) => typeof run === "string" && run !== "" && run.length <= RUN_ID_LIMIT;
+const partOf = (frame, index, content) =>
+  index === 0 || !content ? content : `[frame f${index} ${frame.url()}]\n${content}`;
+
+const versionOf = (text) => createHash("sha256").update(wordsSeen(text)).digest("hex");
+
+const areQuotes = (quotes) =>
+  Array.isArray(quotes) &&
+  quotes.length > 0 &&
+  quotes.every((quote) => typeof quote === "string" && quote.trim() !== "");
+
+const isPaying = ({ action, ref, quotes, payment }) =>
+  areQuotes(quotes) &&
+  (payment === undefined
+    ? action === "pay_check" && isRef(ref)
+    : typeof payment === "object" &&
+      payment !== null &&
+      typeof payment.url === "string" &&
+      typeof payment.button === "string" &&
+      payment.button !== "");
 
 export function validateRequest(request) {
   if (!request || typeof request !== "object" || Array.isArray(request))
@@ -939,6 +971,10 @@ export function validateRequest(request) {
     )
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "describe");
+  if (action === "read" && request.quotes !== undefined && !areQuotes(request.quotes))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "quotes");
+  if (PAY_ACTIONS.has(action) && !isPaying(request))
+    throw new BrowserError("BROWSER_INPUT_INVALID", action);
   if (action === "press" && !KEY_PATTERN.test(String(request.key)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "key");
   if (request.session !== undefined && !SESSION_PATTERN.test(String(request.session)))
@@ -1228,7 +1264,12 @@ async function launchBrowser(directory, place, screen = DESKTOP) {
       ],
     });
     context.once("close", () => void wayOut.close());
-    return { context, leadTo: wayOut.leadTo, shapes: new Shapes(context, screen, agents) };
+    return {
+      context,
+      leadTo: wayOut.leadTo,
+      renew: wayOut.renew,
+      shapes: new Shapes(context, screen, agents),
+    };
   } catch (error) {
     await wayOut.close();
     throw error;
@@ -1285,6 +1326,7 @@ class BrowserSession {
   #screen = DESKTOP;
   #navigations = null;
   #loading = null;
+  #oneSend = null;
   #unfinished = null;
   #stillLoading = null;
   #popUps = null;
@@ -1292,6 +1334,7 @@ class BrowserSession {
   #uploads = null;
   #current = null;
   #seen = { url: "", title: "" };
+  #wholeText = "";
   #page = null;
   #blocked = new Set();
   #deniedNavigation = null;
@@ -1501,7 +1544,7 @@ class BrowserSession {
     const { action } = request;
     if (action === "open" || action === "back" || (action === "read" && !request.describe))
       this.#reopened = false;
-    else if (this.#reopened && action !== "screenshot")
+    else if (this.#reopened && action !== "screenshot" && !request.payment)
       throw new BrowserError("BROWSER_PAGE_REOPENED", hostOf(this.page().url()));
   }
 
@@ -1895,6 +1938,7 @@ class BrowserSession {
     await this.#downloads.forgetTold();
     const popUps = this.#popUps;
     const leaving = LEAVING_ACTIONS.has(request.action);
+    if (leaving || PAY_ACTIONS.has(request.action)) await this.#sendAsUsual();
     if (leaving) await this.#leavePopUps(request);
     else if (popUps.open && request.action === "read") return this.#result(request, true);
     this.#current = request;
@@ -2047,14 +2091,21 @@ class BrowserSession {
       return { ...(await this.#result(request, false)), ...checked };
     }
     if (request.action === "vault_fill") return this.#vaultFill(request);
+    if (PAY_ACTIONS.has(request.action)) return this.#pay(request);
     if (request.action === "read") {
       await this.#ready(request, Date.now());
       const result = await this.#result(request, true);
-      if (!request.hrefs) return result;
-      const hrefs = {};
-      for (const ref of request.hrefs)
-        hrefs[ref] = await (await this.#locate(this.page(), ref, request)).evaluate(hrefOf);
-      return { ...result, hrefs };
+      const more = {};
+      if (request.hrefs) {
+        more.hrefs = {};
+        for (const ref of request.hrefs)
+          more.hrefs[ref] = await (await this.#locate(this.page(), ref, request)).evaluate(hrefOf);
+      }
+      if (request.quotes) {
+        const words = wordsOnPage(this.#wholeText);
+        more.quoted = request.quotes.map((quote) => timesQuoted(words, quote));
+      }
+      return { ...result, ...more };
     }
 
     if (request.action === "screenshot") {
@@ -2315,6 +2366,88 @@ class BrowserSession {
     };
   }
 
+  async #pay(request) {
+    const { action, payment: agreed, quotes } = request;
+    if (action === "pay_check") await this.#ready(request, Date.now());
+    const page = this.page();
+    const result = await this.#result(request, true);
+    const text = this.#wholeText;
+    const ref = agreed ? refsOfButton(text, agreed.button)[0] : request.ref;
+    const found = ref ? await this.#paymentAt(page, text, ref, quotes) : null;
+    if (action === "pay_check") {
+      if (!found && !agreed) throw new BrowserError("BROWSER_REF_UNKNOWN", ref);
+      const fresh = agreed ? await this.#openedAfresh(request) : null;
+      return { ...result, payment: found, pageVersion: versionOf(text), ...(fresh ?? {}) };
+    }
+    if (!found || !samePayment(found, agreed)) return { ...result, pressed: false };
+    const pressing = { ...request, ref };
+    this.#current = pressing;
+    const ask = this.#asker(page, pressing, pressing);
+    const { problem } = await ask("inTheWay").catch((error) => ({ problem: error.detail }));
+    if (problem) return { ...result, pressed: false, problem };
+    await this.#sendOnce(page);
+    await this.#click(page, pressing, await this.#locate(page, ref, request), ask);
+    return { ...(await this.#result(pressing, true)), pressed: true };
+  }
+
+  async #sendOnce(page) {
+    await this.#sendAsUsual();
+    this.#oneSend = new OneSend(page, (host) => this.#home.renew(host));
+    await this.#oneSend.start();
+  }
+
+  async #sendAsUsual() {
+    const last = this.#oneSend;
+    this.#oneSend = null;
+    await last?.stop();
+  }
+
+  async #paymentAt(page, text, ref, quotes) {
+    const frame = this.#frameOf(page, ref);
+    const target = frame.locator(`[${REF_ATTRIBUTE}="${ref}"]`);
+    if ((await target.count()) !== 1) return null;
+    return paymentOn({
+      url: page.url(),
+      text,
+      button: describedIn(text, ref),
+      target: await target.evaluate(paymentTarget),
+      quotes,
+    });
+  }
+
+  async #openedAfresh(request) {
+    const { payment: agreed, quotes, actionTimeoutMs, navigationTimeoutMs, settleMs } = request;
+    const page = await this.#home.context.newPage();
+    try {
+      await page.goto(agreed.url, { waitUntil: "domcontentloaded", timeout: navigationTimeoutMs });
+      const until = Date.now() + actionTimeoutMs;
+      let seen = null;
+      for (;;) {
+        const text = (
+          await Promise.all(
+            page
+              .frames()
+              .map(async (frame, index) =>
+                partOf(frame, index, await this.#snapshot(frame, index, request)),
+              ),
+          )
+        )
+          .filter(Boolean)
+          .join("\n");
+        const [ref] = refsOfButton(text, agreed.button);
+        const payment = ref ? await this.#paymentAt(page, text, ref, quotes) : null;
+        if (payment) seen = { payment, text, pageVersion: versionOf(text) };
+        if ((payment && samePayment(payment, agreed)) || Date.now() >= until)
+          return seen ? { fresh: seen } : null;
+        await new Promise((resolve) => setTimeout(resolve, settleMs));
+      }
+    } catch {
+      return null;
+    } finally {
+      await page.close({ runBeforeUnload: false }).catch(() => undefined);
+    }
+  }
+
   #frameOf(page, ref) {
     const match = REF_PATTERN.exec(ref);
     const frameIndex = match?.[1] ? Number(match[1]) : 0;
@@ -2571,10 +2704,10 @@ class BrowserSession {
             continue;
           }
           const content = await this.#snapshot(frame, index, request);
-          if (content)
-            parts.push(index === 0 ? content : `[frame f${index} ${frame.url()}]\n${content}`);
+          if (content) parts.push(partOf(frame, index, content));
         }
       text = this.#hide(parts.join("\n"));
+      this.#wholeText = text;
     }
     const offset = request.around
       ? offsetAround(text, request.around, request.maxTextChars)

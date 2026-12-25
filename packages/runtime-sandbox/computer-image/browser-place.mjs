@@ -139,6 +139,10 @@ export class BrowserPlace {
     return this.#open?.shapes ?? null;
   }
 
+  async renew(host) {
+    await this.#open?.renew(host);
+  }
+
   enter(tabs, proxy, request, lost) {
     return this.#alone(() => this.#enter(tabs, proxy, request, lost));
   }
