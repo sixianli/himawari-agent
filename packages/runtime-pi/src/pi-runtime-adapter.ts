@@ -53,6 +53,7 @@ import type {
   ModelInvocationUsage,
   ModelRefusalReason,
   ModelRequestTextKeeperPort,
+  ModelToolLoading,
   ModelUsageStorePort,
   OwnerTimeZoneReader,
   PayloadRef,
@@ -1698,6 +1699,7 @@ async function admitPiStream<R extends AdmittedRequest>(
   onResponse: ((request: R, response: ModelResponse) => void) | undefined,
   runCancelled: () => boolean,
   brokenCalls: BrokenCalls,
+  toolLoadingOf: (messages: readonly { readonly role: string }[]) => ModelToolLoading | undefined,
 ): Promise<AssistantMessageEventStream> {
   let permit: ModelInvocationPermit | undefined;
   let started = false;
@@ -1854,6 +1856,7 @@ async function admitPiStream<R extends AdmittedRequest>(
       const shape = requestShape.latest();
       const parts = requestShape.latestParts();
       const texts = requestShape.latestTexts();
+      const toolLoading = toolLoadingOf(transcript.messages);
       const occurredAt = new Date().toISOString();
       const tiers = cacheReported ? await cacheFields.writeTiers() : undefined;
       try {
@@ -1875,6 +1878,7 @@ async function admitPiStream<R extends AdmittedRequest>(
           occurredAt,
           ...(shape === undefined ? {} : { requestShape: shape }),
           ...(parts === undefined ? {} : { requestParts: parts }),
+          ...(toolLoading === undefined ? {} : { toolLoading }),
           ...(firstChunkAt === undefined ? {} : { firstChunkAt }),
         });
       } catch (error) {
@@ -2084,6 +2088,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       this.#dependencies.onModelResponse,
       () => input.signal?.aborted ?? false,
       "leave_unknown",
+      () => undefined,
     );
     return stream.result();
   }
@@ -2450,6 +2455,24 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const purposes = new Map(
         frozenDefinitions.map((definition) => [definition.name, toolPurpose(definition)]),
       );
+      const deferredTools = frozenDescriptors
+        .filter(({ name }) => deferredNames.has(name))
+        .map((descriptor) => ({
+          name: descriptor.name,
+          weight: approximateTokens(JSON.stringify(providerTool(runToolDefinition(descriptor)))),
+        }));
+      const toolLoadingOf = (
+        messages: readonly { readonly role: string }[],
+      ): ModelToolLoading | undefined => {
+        if (!searchOffered) return undefined;
+        const appended = this.#toolChangeSupport.appendable(binding.model);
+        return {
+          opening: [...headNames],
+          deferred: deferredTools,
+          appended,
+          reloads: appended ? 0 : messages.slice(1).filter(isToolChange).length,
+        };
+      };
       let piToolSearch: ToolDefinition | undefined;
       let offeredNames: ReadonlySet<string> = new Set();
       const calledBeforeLoading = (name: string) =>
@@ -3084,6 +3107,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               },
               () => this.#runsCancelledForGood.has(request.runId),
               "settle_estimate",
+              toolLoadingOf,
             );
             if (keepWarm)
               void stream.result().then(
