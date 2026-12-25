@@ -71,6 +71,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperRun = "next-14-her-developer-run"
     case herDeveloperStep = "next-14-her-developer-step"
     case herDeveloperStepMaterials = "next-14-her-developer-step-materials"
+    case herDeveloperStepTools = "next-14-her-developer-step-tools"
+    case herDeveloperStepToolsMerged = "next-14-her-developer-step-tools-merged"
     case herDeveloperCache = "next-14-her-developer-cache"
     case herDeveloperCacheClean = "next-14-her-developer-cache-clean"
     case herDeveloperMiss = "next-14-her-developer-miss"
@@ -285,6 +287,12 @@ public struct ManageDemoView: View {
         case .herDeveloperStepMaterials:
             her([.developer, .developerScreen(DeveloperRoute(screen: "run", target: "run:weather")), .developerScreen(DeveloperRoute(screen: "step", target: "run:weather|3"))])
                 .environment(\.developerContextOpen, ["以前的对话", "以前各轮附的资料"])
+        case .herDeveloperStepTools:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "step", target: "run:tools-appended|5"))])
+                .environment(\.developerContextOpen, ["工具定义", "可按需加载 10 个"])
+        case .herDeveloperStepToolsMerged:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "step", target: "run:tools-merged|5"))])
+                .environment(\.developerContextOpen, ["工具定义"])
         case .herDeveloperCache:
             her([.developer, .developerScreen(DeveloperRoute(screen: "cache"))])
         case .herDeveloperCacheClean:

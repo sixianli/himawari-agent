@@ -1,3 +1,5 @@
+import { splitLeadingTags } from "./leading-tags.js";
+
 export const ATTACHMENT_CONTENT_TYPE = "text/x-himawari-attachment";
 export const IMAGE_CONTENT_TYPE = "text/x-himawari-image";
 export const UNREADABLE_ATTACHMENT = "[附件无法读取]";
@@ -53,8 +55,6 @@ export interface ShownMessageText {
   readonly files: readonly ShownMessageFile[];
 }
 
-const REPLY_PREFIX = /^<reply to="[^"<>\s]*"\/>\n?/u;
-const NAMED_SKILL_PREFIX = /^<skill name="[^"<>\s]*" title="([^"<>\n]*)"\/>\n?/u;
 const SHOWN_FILE_TAG = /<file name="([^"<>\n]*)" ref="[^"<>\s]*"((?: [a-z]+="[^"<>\n]*")*)\/>/gu;
 const SHOWN_PLACE_TAG = /<place((?: [a-z]+="[^"<>\n]*")*)\/>/gu;
 const CUT_FILE_TAG = /<file name="([^"<>\n]*)[^<>]*$/u;
@@ -70,7 +70,8 @@ function tagAttributes(source: string): ReadonlyMap<string, string> {
 export function shownMessageText(raw: string): ShownMessageText {
   const files: ShownMessageFile[] = [];
   const named = (name: string) => name.replace(/[…]$/u, "").trim();
-  let text = raw.replace(REPLY_PREFIX, "").replace(NAMED_SKILL_PREFIX, "$1 ");
+  const { skill, rest } = splitLeadingTags(raw);
+  let text = skill ? `${skill.title} ${rest}` : rest;
   text = text.replace(SHOWN_FILE_TAG, (_tag, name: string, attributes: string) => {
     const shown = named(name);
     if (shown) files.push({ name: shown, kind: tagAttributes(attributes).get("kind") ?? "text" });

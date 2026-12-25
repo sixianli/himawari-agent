@@ -134,6 +134,7 @@
       "checks": "带 2、4、10 个附件（含一个位置、一个文件）的消息，每个方块左右都在屏幕里、整组不比气泡宽（屏宽 78%）、方块一样大且是正方形；系统字号调到最大时，位置和文件各占一整行、字能换行，照片不变；最大字号下拉到顶，4 个附件全部露在顶上小圆的下面；点第 2 个全屏打开，标题“2 / 4”，左滑两次到“4 / 4”，文件页点“打开”看到文件内容，点“好”关掉；不带附件的聊天没有方块",
       "tests": [
         "HimawariUITests/ChatAttachmentsTests/testTwoAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+        "HimawariUITests/ChatAttachmentsTests/testTheWordsOnAPlaceTileSitWhereTheyAreDrawnNotOverItsWholeMap",
         "HimawariUITests/ChatAttachmentsTests/testFourAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
         "HimawariUITests/ChatAttachmentsTests/testTenAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
         "HimawariUITests/ChatAttachmentsTests/testAtTheLargestTextSizeThePlaceAndTheFileEachTakeAWholeRowSoTheirWordsFit",
@@ -484,6 +485,8 @@
         "next-14-her-developer-run",
         "next-14-her-developer-step",
         "next-14-her-developer-step-materials",
+        "next-14-her-developer-step-tools",
+        "next-14-her-developer-step-tools-merged",
         "next-14-her-developer-cache",
         "next-14-her-developer-cache-clean",
         "next-14-her-developer-miss",
@@ -502,13 +505,15 @@
         "next-14-her-developer-toolerror",
         "next-14-her-developer-toolerror-none"
       ],
-      "checks": "运营者实例显示“开发者”入口，点进去第一句直接说有几件要看，坏的每件一行、点进那一页；都正常时写“都正常，没有要看的”、一件都不列；四张小图各点进一页；“每一轮”“替你做的事”两组和服务器状态都点得开，没有“后台办事”，没有这个接口的实例不显示入口、“关于”里只有一行服务状态；右上角的时间按钮写着这一页实际的范围，能换档、能自定义，单独一轮、一步、一版没有这个按钮；快不快页点一个点在图下面出那一轮，轮数不到 20 写“还看不出来”、不标坏；花费页每天的柱子点一根，下面换成那天的、不多进一页，能换成本月累计对上限；出错页点一根柱子换成那天，按原因点进去；工具“执行出错”和“没动手就被拦下”分开写，按错误码列原因，点原因列出每一次和工具返回的报错原文第一行，没有就写“这段时间没有”；主动页写看了几件、开口几次、因为什么、回顾没开口；接应用办事页写办成几件、问过你几次、撤回没撤成；后台的活一件一行；记忆找得对不对按直接问、要联想、不相关三类写对几道；改动页写有没有让它变差；全部轮次能按谁的、按最新最慢最贵换；一轮里“过程”和“发给模型的内容”就地换，后者按哪一次、哪一部分看原文；记忆整理页列出最近几次和跳过的消息；App 页、卡死、缓存页、没命中的每一次、服务器和模型服务页照旧；每一页最大字号下能滑到最后一行",
+      "checks": "运营者实例显示“开发者”入口，点进去第一句直接说有几件要看，坏的每件一行、点进那一页；都正常时写“都正常，没有要看的”、一件都不列；四张小图各点进一页；“每一轮”“替你做的事”两组和服务器状态都点得开，没有“后台办事”，没有这个接口的实例不显示入口、“关于”里只有一行服务状态；右上角的时间按钮写着这一页实际的范围，能换档、能自定义，单独一轮、一步、一版没有这个按钮；快不快页点一个点在图下面出那一轮，轮数不到 20 写“还看不出来”、不标坏；花费页每天的柱子点一根，下面换成那天的、不多进一页，能换成本月累计对上限；出错页点一根柱子换成那天，按原因点进去；工具“执行出错”和“没动手就被拦下”分开写，按错误码列原因，点原因列出每一次和工具返回的报错原文第一行，没有就写“这段时间没有”；主动页写看了几件、开口几次、因为什么、回顾没开口；接应用办事页写办成几件、问过你几次、撤回没撤成；后台的活一件一行；记忆找得对不对按直接问、要联想、不相关三类写对几道；改动页写有没有让它变差；全部轮次能按谁的、按最新最慢最贵换；一轮里“过程”和“发给模型的内容”就地换，后者按哪一次、哪一部分看原文；记忆整理页列出最近几次和跳过的消息；App 页、卡死、缓存页、没命中的每一次、服务器和模型服务页照旧；每一页最大字号下能滑到最后一行；工具按需加载时“工具定义”写常驻几个、这一代加载几个，点开有加载方式、重写过几次、每个工具用过几轮，最后一行是可按需加载几个、点开列出是哪些",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames",
         "HimawariUITests/SettingsPagesTests/testARunPageShowsItsTimeAndWaterfallAndEachRowOpensItsStep",
         "HimawariUITests/SettingsPagesTests/testWhatWasSentOpensPartByPart",
         "HimawariUITests/SettingsPagesTests/testEarlierMaterialListsEachKindAndOpensItsText",
+        "HimawariUITests/SettingsPagesTests/testToolDefinitionsShowWhichStayAndWhichCanBeLoaded",
+        "HimawariUITests/SettingsPagesTests/testToolDefinitionsRecordedWithoutLoadingClaimNothingAboutIt",
         "HimawariUITests/SettingsPagesTests/testTheServerPageShowsReleasesAndMachineLoadAndOpensOneRelease",
         "HimawariUITests/SettingsPagesTests/testTheRecallPageSplitsQuestionsByKindAndOpensTheWrongOnes",
         "HimawariUITests/SettingsPagesTests/testTheProactiveAndErrandPagesCountWhatReallyHappened",
@@ -684,6 +689,7 @@
       "tests": [
         "HimawariUITests/SettingsPagesTests/testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysTheMailboxIsOffAndHidesItWhereThereIsNone",
+        "HimawariUITests/SettingsPagesTests/testAMailSaysWhatEachAddressIsWhenItIsReadOut",
         "HimawariUITests/SettingsPagesTests/testReceivedMailSaysWhoEachIsFromAndOnlyTheOwnersIsCalledTheirs",
         "HimawariUITests/SettingsPagesTests/testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine",
         "HimawariUITests/SettingsPagesTests/testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent",
@@ -774,6 +780,7 @@
       "checks": "列表里标明是 Himawari 想到的还是你说的；自己想到的点进去写着凭什么想到，没做完的有停止按钮、点了就停，做完的写跟你说了没有、没说的写原因；你交代的事不出现这几样",
       "tests": [
         "HimawariUITests/BackgroundWorkTests/testHimawarisOwnWorkSaysWhatItIsBasedOnAndStopsFromItsPage",
+        "HimawariUITests/BackgroundWorkTests/testWhatAJobIsDoingIsReadableAtTheLargestTextSize",
         "HimawariUITests/BackgroundWorkTests/testFinishedOwnWorkSaysWhetherTheOwnerWasToldAndWhyNot"
       ]
     },

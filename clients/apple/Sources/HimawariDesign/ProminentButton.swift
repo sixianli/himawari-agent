@@ -12,7 +12,7 @@ private struct ButtonLabelColor: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
-        content.foregroundStyle(isEnabled ? enabled : Color.hmMuted)
+        content.foregroundStyle(isEnabled ? enabled : Color.hmText)
     }
 }
 
