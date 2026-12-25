@@ -58,6 +58,11 @@
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 800,
         "timeoutMs": 10000
+      },
+      "recallPick": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 0,
+        "timeoutMs": 1000
       }
     },
     "modelRef": "deepseek-primary",
