@@ -289,6 +289,7 @@ async function developer(
       payloads,
       protector,
     }),
+    models: [],
     contextLimits: contextLimitsOf([
       { provider: "opencode", model: "deepseek", contextWindow: 131_072 },
     ]),

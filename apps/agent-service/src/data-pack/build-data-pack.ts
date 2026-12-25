@@ -19,7 +19,7 @@ import {
   legacySharedPlace,
 } from "@himawari-agent/platform-node/legacy-shared-places";
 import { hideMailLinks } from "@himawari-agent/platform-node/raw-mail";
-import { stableCodeOf } from "./data-pack-messages.js";
+import { stableCodeOf } from "./data-pack-messages.ts";
 import {
   listMailFiles,
   listMails,
@@ -31,9 +31,9 @@ import {
   mailTitle,
   type PackedMail,
   parseStoredMail,
-} from "./pack-mailbox.js";
-import { UniquePaths } from "./pack-names.js";
-import { listOwed, owedMarkdown, owedState, owedText } from "./pack-owed.js";
+} from "./pack-mailbox.ts";
+import { UniquePaths } from "./pack-names.ts";
+import { listOwed, owedMarkdown, owedState, owedText } from "./pack-owed.ts";
 import {
   listPhoneCalls,
   listShopsRefusingAi,
@@ -42,16 +42,16 @@ import {
   phoneCallNote,
   phoneCallsMarkdown,
   phoneCallText,
-} from "./pack-phone-calls.js";
-import { listProjects, projectsMarkdown, projectText } from "./pack-projects.js";
+} from "./pack-phone-calls.ts";
+import { listProjects, projectsMarkdown, projectText } from "./pack-projects.ts";
 import {
   type PackReaderChat,
   type PackReaderEntry,
   type PackReaderFile,
   type PackReaderFiledEntry,
   readerPage,
-} from "./pack-reader-page.js";
-import { PackReport, type PackReportItem, reportMarkdown } from "./pack-report.js";
+} from "./pack-reader-page.ts";
+import { PackReport, type PackReportItem, reportMarkdown } from "./pack-report.ts";
 import {
   countEarlierSkillVersions,
   listSkills,
@@ -59,10 +59,10 @@ import {
   type StoredSkill,
   skillState,
   skillsMarkdown,
-} from "./pack-skills.js";
-import { fileSource, memorySource, type PackSource } from "./pack-source.js";
-import { checkString, checkText, textSource } from "./pack-text.js";
-import { ZipFileWriter } from "./zip-file-writer.js";
+} from "./pack-skills.ts";
+import { fileSource, memorySource, type PackSource } from "./pack-source.ts";
+import { checkString, checkText, textSource } from "./pack-text.ts";
+import { ZipFileWriter } from "./zip-file-writer.ts";
 
 export const DATA_PACK_ROOT = "himawari-export";
 export const DATA_PACK_DISK_FULL = "DATA_EXPORT_DISK_FULL";

@@ -185,7 +185,7 @@ import {
   type PiToolRefusalLimits,
 } from "./pi-tool-progress-guard.js";
 import { promptCatalogVersion } from "./prompt-catalog-version.js";
-import { readProviderRefusal } from "./provider-refusal.js";
+import { readProviderRefusal, refusedWithoutReason } from "./provider-refusal.js";
 import {
   answeredPricing,
   observeAnsweringModel,
@@ -308,6 +308,7 @@ export interface PiModelBinding {
 
 export interface ModelResponse extends ProviderResponse {
   readonly modelRef: string;
+  readonly smallestRequest?: true;
 }
 
 export interface PiModelBindingPort {
@@ -862,6 +863,7 @@ const MODEL_REFUSAL_CODES: Readonly<Record<ModelRefusalReason, string>> = {
   refused: "PI_MODEL_REFUSED",
   gone: "PI_MODEL_GONE",
 };
+const PROVIDER_STATUS_CAUSE = "PROVIDER_STATUS_";
 const MODEL_REFUSAL_FAILURES: ReadonlySet<string> = new Set(Object.values(MODEL_REFUSAL_CODES));
 
 function modelRefusalOf(
@@ -873,6 +875,17 @@ function modelRefusalOf(
   return answered?.refusal != null && String(answered.status) === status
     ? answered.refusal.reason
     : readProviderRefusal(Number(status), "").reason;
+}
+
+function refusedForAnUnknownReason(
+  errorMessage: string | undefined,
+  answered: ModelResponse | undefined,
+): boolean {
+  const status = providerStatusOf(errorMessage);
+  return (
+    status !== undefined &&
+    refusedWithoutReason(Number(status), { reason: modelRefusalOf(errorMessage, answered) })
+  );
 }
 
 export function modelFailureCode(
@@ -893,7 +906,7 @@ export function modelFailureCause(errorMessage: string | undefined): {
   readonly causeCode?: string;
 } {
   const status = providerStatusOf(errorMessage);
-  return status === undefined ? {} : { causeCode: `PROVIDER_STATUS_${status}` };
+  return status === undefined ? {} : { causeCode: `${PROVIDER_STATUS_CAUSE}${status}` };
 }
 
 async function stillUnavailable(fallback: PiModelFallback, modelRef: string): Promise<boolean> {
@@ -908,7 +921,11 @@ async function withProviderWords(
   chosenModelRef: string,
   servingModelRef: string,
 ): Promise<RuntimeEvent> {
-  if (event.type !== "runtime.failed" || !MODEL_REFUSAL_FAILURES.has(event.errorCode)) return event;
+  if (event.type !== "runtime.failed") return event;
+  const unexplained =
+    event.errorCode === "PI_MODEL_ERROR" &&
+    refusedWithoutReason(Number(event.causeCode?.slice(PROVIDER_STATUS_CAUSE.length)), null);
+  if (!unexplained && !MODEL_REFUSAL_FAILURES.has(event.errorCode)) return event;
   const refusal = await fallback?.unavailable(servingModelRef);
   if (fallback === undefined || refusal === undefined) return event;
   const defaultRef = fallback.fallbackRef();
@@ -918,6 +935,7 @@ async function withProviderWords(
     (defaultRef === servingModelRef || (await fallback.unavailable(defaultRef)) !== undefined);
   return {
     ...event,
+    ...(unexplained ? { errorCode: MODEL_REFUSAL_CODES[refusal.reason] } : {}),
     refusal: defaultAlsoRefused ? { ...refusal, defaultAlsoRefused: true } : refusal,
   };
 }
@@ -3096,7 +3114,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           const first = await admit(binding, model, options, forward);
           if (fallback === undefined || startOn !== undefined) return first;
           const refusedOnce = (errorMessage: string | undefined) =>
-            modelRefusalOf(errorMessage, lastModelResponse) !== null;
+            modelRefusalOf(errorMessage, lastModelResponse) !== null ||
+            refusedForAnUnknownReason(errorMessage, lastModelResponse);
           return withFallbackOnRefusal(first, model, refusedOnce, async () => {
             const refused = await fallback.unavailable(request.modelRef);
             const fallbackRef = fallback.fallbackRef();
@@ -3738,6 +3757,15 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       agentId: request.agentId,
       since,
     });
+    const appendOutcomes = await store.toolAppendOutcomes?.({
+      ownerId: request.ownerId,
+      agentId: request.agentId,
+      since,
+      provider: model.provider,
+      model: model.id,
+      searchTool: TOOL_SEARCH_TOOL_NAME,
+    });
+    if (appendOutcomes) this.#toolChangeSupport.learnFromUsage(model, appendOutcomes);
     const always = new Set(
       descriptors
         .filter((descriptor) => "alwaysResident" in descriptor && descriptor.alwaysResident)

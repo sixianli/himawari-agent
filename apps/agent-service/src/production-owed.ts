@@ -12,6 +12,9 @@ import {
   ownerLocalDay,
   type PayloadProtectorPort,
   type PayloadStorePort,
+  type RunEndingReview,
+  type RunEndingReviewPort,
+  type RunEndingVerdict,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
@@ -19,27 +22,36 @@ import {
   OWED_ABILITY_EVENT,
   OWED_BOARD_HEADER,
   OWED_BOARD_LINE,
+  OWED_LOOKBACK_EVENT,
   OWED_MORE,
   OWED_REVIEW,
   OWED_REVIEW_BACKFILL,
   OWED_REVIEW_CHANGED,
   OWED_REVIEW_MISSED,
   OWED_REVIEW_OTHERS,
+  OWED_REVIEW_UNSETTLED,
+  OWED_REVIEW_UNSETTLED_NONE,
   OWED_STATE_ASKED,
   OWED_STATE_DOING,
   renderPrompt,
   TOOL_OWED_RECORD,
+  TOOL_OWED_REVIEW_DONE,
   TOOL_OWED_UPDATE,
 } from "@himawari-agent/prompt-catalog";
 import type { PresentAbility, ProductionAbilities } from "./production-abilities.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
+import type { InboxRunEvent, InboxRunRegistry } from "./production-inbox-delivery.js";
+import { REVIEW_EVENT_KIND } from "./production-reviews.js";
 import { localTime } from "./production-subthreads.js";
 
 export const OWED_EVENT_KIND = "owed";
+export const OWED_LOOKBACK_EVENT_KIND = "owed_lookback";
 export const OWED_RECORD_TOOL = "owed_record";
 export const OWED_UPDATE_TOOL = "owed_update";
+export const OWED_REVIEW_DONE_TOOL = "owed_review_done";
 export const OWED_RECORD_CAPABILITY_REF = "owner.owed.record";
 export const OWED_UPDATE_CAPABILITY_REF = "owner.owed.update";
+export const OWED_REVIEW_DONE_CAPABILITY_REF = "owner.owed.review-done";
 export const OWED_ID_PATTERN = /^o-[0-9a-f]{10}$/u;
 const OWED_PRIORITY = 8;
 const DEFAULT_INTERVAL_MS = 30_000;
@@ -53,6 +65,9 @@ const MESSAGE_ID_LIMIT = 256;
 const LISTED_CHARACTERS = 12_000;
 const RECORD_ARGUMENTS = ["what", "missing", "progress", "owner_messages", "item"];
 const UPDATE_ARGUMENTS = ["item", "status", "what", "missing", "progress", "note", "owner_message"];
+const REVIEW_DONE_ARGUMENTS = ["recorded", "note"];
+const REVIEW_NOTE_LIMIT = 2000;
+const LOOKBACK_REF = "past-conversations";
 const UPDATE_STATUSES = ["owed", "doing", "done", "outdated", "dropped"] as const;
 
 type Scope = Parameters<OwedStorePort["readReview"]>[0];
@@ -78,6 +93,8 @@ export class OwedInputError extends Error {
     | "OWED_REASON_REQUIRED"
     | "OWED_ABILITY_UNKNOWN"
     | "OWED_NOT_WAITING"
+    | "OWED_NOT_RECORDED"
+    | "OWED_NO_REVIEW_OPEN"
     | "OWED_ALREADY_ASKED";
 
   constructor(code: OwedInputError["code"]) {
@@ -138,6 +155,21 @@ export function owedToolDescriptors(): RuntimeToolDescriptor[] {
         additionalProperties: false,
       },
     },
+    {
+      name: OWED_REVIEW_DONE_TOOL,
+      capabilityRef: OWED_REVIEW_DONE_CAPABILITY_REF,
+      capabilityHandleRef: null,
+      description: TOOL_OWED_REVIEW_DONE.text,
+      parameters: {
+        type: "object",
+        properties: {
+          recorded: { type: "array", items: item, maxItems: OPEN_LIMIT, uniqueItems: true },
+          note: { type: "string", minLength: 1, maxLength: REVIEW_NOTE_LIMIT },
+        },
+        required: ["recorded", "note"],
+        additionalProperties: false,
+      },
+    },
   ];
 }
 
@@ -151,6 +183,7 @@ export interface ProductionOwedOptions {
   readonly clock: ClockPort;
   readonly timeZone: OwnerTimeZoneReader;
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
+  readonly runs: Pick<InboxRunRegistry, "get">;
   readonly intervalMs?: number;
   readonly onFailure?: (error: unknown) => void;
 }
@@ -212,12 +245,20 @@ function abilityLines(abilities: readonly PresentAbility[]): string {
   return listedWithin(abilities.map(({ key, label }) => `- ${key}：${label}`));
 }
 
+function latestChange(present: readonly PresentAbility[]): number {
+  return Math.max(0, ...present.map(({ changedSeq }) => changedSeq));
+}
+
+const STOP: RunEndingVerdict = Object.freeze({ goOn: null, showReply: false });
+
 export class ProductionOwed {
   readonly #options: ProductionOwedOptions;
   #inbox: Pick<ProductionInbox, "submit"> | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #running: Promise<unknown> | undefined;
   #stopped = true;
+  #lookbackSettled = false;
+  readonly #offeredSeq = new Map<string, number>();
 
   constructor(options: ProductionOwedOptions) {
     this.#options = options;
@@ -231,6 +272,14 @@ export class ProductionOwed {
     registry.register({
       kind: OWED_EVENT_KIND,
       describe: "你多了新本事，还有欠着的事",
+      externalContent: false,
+      fromOwner: false,
+      priority: OWED_PRIORITY,
+      verbatim: true,
+    });
+    registry.register({
+      kind: OWED_LOOKBACK_EVENT_KIND,
+      describe: "以前的对话还没过一遍，补上漏记的欠着的事",
       externalContent: false,
       fromOwner: false,
       priority: OWED_PRIORITY,
@@ -259,7 +308,8 @@ export class ProductionOwed {
     if (this.#stopped) return;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
-      this.#running = this.tick()
+      this.#running = this.lookBack()
+        .then(() => this.tick())
         .catch((error: unknown) => this.#fail(error))
         .finally(() => {
           this.#running = undefined;
@@ -303,10 +353,103 @@ export class ProductionOwed {
     return result.accepted ? 1 : 0;
   }
 
+  async lookBack(): Promise<boolean> {
+    const inbox = this.#inbox;
+    if (this.#lookbackSettled || !inbox || !(await this.#options.mainThread.read())) return false;
+    if (await this.#options.store.readReview(this.#scope)) {
+      this.#lookbackSettled = true;
+      return false;
+    }
+    const present = await this.#options.abilities.present();
+    if (!(await this.#options.store.spokeBeforeKeeping(this.#scope))) {
+      this.#lookbackSettled = present.length > 0;
+      return false;
+    }
+    const { accepted } = await inbox.submit({
+      sourceKind: OWED_LOOKBACK_EVENT_KIND,
+      sourceRef: LOOKBACK_REF,
+      sourceVersion: "1",
+      summary: renderPrompt(OWED_LOOKBACK_EVENT, { backfill: OWED_REVIEW_BACKFILL.text }),
+      externalContent: false,
+      threadId: null,
+    });
+    this.#lookbackSettled = true;
+    this.#offeredSeq.set(LOOKBACK_REF, latestChange(present));
+    return accepted;
+  }
+
   run(invocation: RuntimeToolInvocation): Promise<{ readonly value: unknown }> {
     if (invocation.capabilityRef === OWED_RECORD_CAPABILITY_REF) return this.#record(invocation);
     if (invocation.capabilityRef === OWED_UPDATE_CAPABILITY_REF) return this.#update(invocation);
+    if (invocation.capabilityRef === OWED_REVIEW_DONE_CAPABILITY_REF)
+      return this.#settle(invocation);
     throw new OwedInputError("OWED_INPUT_INVALID");
+  }
+
+  #reviewsIn(runId: string): readonly InboxRunEvent[] {
+    return (this.#options.runs.get(runId)?.events ?? []).filter(
+      ({ sourceKind }) =>
+        sourceKind === REVIEW_EVENT_KIND || sourceKind === OWED_LOOKBACK_EVENT_KIND,
+    );
+  }
+
+  async #settle(invocation: RuntimeToolInvocation): Promise<{ readonly value: unknown }> {
+    const args = invocation.arguments;
+    if (Object.keys(args).some((name) => !REVIEW_DONE_ARGUMENTS.includes(name)))
+      throw new OwedInputError("OWED_INPUT_INVALID");
+    const listed = args["recorded"];
+    if (!Array.isArray(listed) || listed.length > OPEN_LIMIT)
+      throw new OwedInputError("OWED_INPUT_INVALID");
+    const recorded = listed.map(itemArgument);
+    textArgument(args["note"], REVIEW_NOTE_LIMIT);
+    const reviews = this.#reviewsIn(invocation.runId);
+    const latest = reviews.toSorted((left, right) =>
+      left.createdAt < right.createdAt ? 1 : -1,
+    )[0];
+    if (!latest) throw new OwedInputError("OWED_NO_REVIEW_OPEN");
+    const outcome = await this.#options.store.settleReview({
+      ...this.#scope,
+      runId: invocation.runId,
+      recorded,
+      seq: Math.max(0, ...reviews.map(({ sourceRef }) => this.#offeredSeq.get(sourceRef) ?? 0)),
+      reviewedAt: latest.createdAt,
+    });
+    if (outcome === "not_recorded") throw new OwedInputError("OWED_NOT_RECORDED");
+    for (const { sourceRef } of reviews) this.#offeredSeq.delete(sourceRef);
+    return { value: { settled: true, recorded } };
+  }
+
+  endings(others: RunEndingReviewPort | undefined): RunEndingReviewPort {
+    return {
+      review: async (input) =>
+        (await this.#unsettled(input)) ?? (await others?.review(input)) ?? STOP,
+    };
+  }
+
+  async #unsettled(input: RunEndingReview): Promise<RunEndingVerdict | undefined> {
+    const { runId } = input.request;
+    if (this.#reviewsIn(runId).length === 0) return undefined;
+    if (input.unshownReply !== null)
+      return { goOn: null, showReply: this.#options.runs.get(runId)?.answering !== true };
+    if (input.stepsAtNote !== null) return undefined;
+    try {
+      const record = await this.#options.store.readReview(this.#scope);
+      if (record?.settledByRun === runId) return undefined;
+    } catch (error) {
+      this.#fail(error);
+      return undefined;
+    }
+    const done = new Map<string, number>();
+    for (const { name, outcome } of input.steps)
+      if (outcome === "succeeded") done.set(name, (done.get(name) ?? 0) + 1);
+    return {
+      goOn: renderPrompt(OWED_REVIEW_UNSETTLED, {
+        done:
+          done.size === 0
+            ? OWED_REVIEW_UNSETTLED_NONE.text
+            : [...done].map(([name, times]) => `${name} ${times} 次`).join("、"),
+      }),
+    };
   }
 
   async #record(invocation: RuntimeToolInvocation): Promise<{ readonly value: unknown }> {
@@ -504,8 +647,8 @@ export class ProductionOwed {
       : [OWED_BOARD_HEADER.text, listedWithin(await this.#lines(open))].join("\n");
   }
 
-  async review(): Promise<{ readonly text: string; readonly reviewed: () => Promise<void> }> {
-    const { store, abilities, clock, timeZone } = this.#options;
+  async review(sourceRef: string): Promise<string> {
+    const { store, abilities, timeZone } = this.#options;
     const [record, present, open] = await Promise.all([
       store.readReview(this.#scope),
       abilities.present(),
@@ -514,25 +657,19 @@ export class ProductionOwed {
     const changed = record
       ? present.filter(({ seq, changedSeq }) => changedSeq > record.reviewedSeq && changedSeq > seq)
       : [];
-    const latest = Math.max(
-      record?.reviewedSeq ?? 0,
-      ...present.map(({ changedSeq }) => changedSeq),
-    );
-    return {
-      text: renderPrompt(OWED_REVIEW, {
-        missed: record
-          ? renderPrompt(OWED_REVIEW_MISSED, {
-              since: localTime(record.lastReviewedAt, timeZone.current()),
-            })
-          : OWED_REVIEW_BACKFILL.text,
-        others: open.length === 0 ? "" : OWED_REVIEW_OTHERS.text,
-        changed:
-          open.length === 0 || changed.length === 0
-            ? ""
-            : renderPrompt(OWED_REVIEW_CHANGED, { abilities: abilityLines(changed) }),
-      }),
-      reviewed: () => store.noteReviewed({ ...this.#scope, seq: latest, now: clock.now() }),
-    };
+    this.#offeredSeq.set(sourceRef, latestChange(present));
+    return renderPrompt(OWED_REVIEW, {
+      missed: record
+        ? renderPrompt(OWED_REVIEW_MISSED, {
+            since: localTime(record.lastReviewedAt, timeZone.current()),
+          })
+        : OWED_REVIEW_BACKFILL.text,
+      others: open.length === 0 ? "" : OWED_REVIEW_OTHERS.text,
+      changed:
+        open.length === 0 || changed.length === 0
+          ? ""
+          : renderPrompt(OWED_REVIEW_CHANGED, { abilities: abilityLines(changed) }),
+    });
   }
 
   #written(result: Awaited<ReturnType<OwedStorePort["record"]>>): OwedThing {
