@@ -49,6 +49,7 @@ import type { PresentAbility, ProductionAbilities } from "./production-abilities
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import type { InboxRunEvent, InboxRunRegistry } from "./production-inbox-delivery.js";
 import { REVIEW_EVENT_KIND } from "./production-reviews.js";
+import { messageText } from "./production-skill-writer.js";
 import { localTime } from "./production-subthreads.js";
 
 export const OWED_EVENT_KIND = "owed";
@@ -108,6 +109,11 @@ export interface OwedContent {
 
 export interface OwedState extends OwedContent {
   readonly status: OwedStatus;
+}
+
+export interface OwedSaid {
+  readonly text: string;
+  readonly day: string;
 }
 
 export class OwedInputError extends Error {
@@ -350,6 +356,11 @@ export class ProductionOwed {
     registry.register({
       kind: OWED_LOOKBACK_EVENT_KIND,
       describe: "以前的对话还没过一遍，补上漏记的欠着的事",
+      label: {
+        zh: "回头看以前的对话时记下的",
+        en: "Noted while looking back over past chats",
+        ja: "過去の会話を見直したときに記録",
+      },
       externalContent: false,
       fromOwner: false,
       priority: OWED_PRIORITY,
@@ -628,10 +639,14 @@ export class ProductionOwed {
     return { value: { item: thing.id, status: thing.status, missing: content.missing } };
   }
 
-  async describeAction(input: {
-    readonly runId: string;
-    readonly toolCallId: string;
-  }): Promise<{ readonly now: OwedState; readonly before: OwedState | null } | undefined> {
+  async describeAction(input: { readonly runId: string; readonly toolCallId: string }): Promise<
+    | {
+        readonly now: OwedState;
+        readonly before: OwedState | null;
+        readonly said: OwedSaid | null;
+      }
+    | undefined
+  > {
     const found = await this.#options.store.readChange({
       ...this.#scope,
       changeKey: changeKey(input.runId, input.toolCallId),
@@ -642,7 +657,26 @@ export class ProductionOwed {
       return content ? { ...content, status: at.status } : null;
     };
     const now = await state(found);
-    return now ? { now, before: found.before ? await state(found.before) : null } : undefined;
+    return now
+      ? {
+          now,
+          before: found.before ? await state(found.before) : null,
+          said: await this.#said(found.owedId),
+        }
+      : undefined;
+  }
+
+  async #said(id: string): Promise<OwedSaid | null> {
+    const requests = await this.#options.store.requests({ ...this.#scope, ids: [id] });
+    const last = requests.at(-1);
+    const found = last ? await this.#plain(last.contentRef) : undefined;
+    const text = found && messageText(found.contentType, found.text);
+    return last && text
+      ? {
+          text: oneLine(text),
+          day: ownerLocalDay(last.saidAt, this.#options.timeZone.at(last.saidAt)),
+        }
+      : null;
   }
 
   async planUndo(runId: string, toolCallId: string): Promise<ActionUndoPlan> {
@@ -849,17 +883,24 @@ export class ProductionOwed {
     return ref;
   }
 
-  async #content(ref: string): Promise<OwedContent | undefined> {
+  async #plain(
+    ref: string,
+  ): Promise<{ readonly contentType: string; readonly text: string } | undefined> {
     const payload = await this.#options.payloads.get(ref as never);
     if (!payload) return undefined;
-    return JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(
-        await this.#options.protector.unprotect({
-          ownerId: this.#options.ownerId,
-          agentId: this.#options.agentId,
-          payload,
-        } as never),
-      ),
-    ) as OwedContent;
+    const plain = await this.#options.protector.unprotect({
+      ownerId: this.#options.ownerId,
+      agentId: this.#options.agentId,
+      payload,
+    } as never);
+    return {
+      contentType: payload.contentType,
+      text: new TextDecoder("utf-8", { fatal: true }).decode(plain),
+    };
+  }
+
+  async #content(ref: string): Promise<OwedContent | undefined> {
+    const found = await this.#plain(ref);
+    return found && (JSON.parse(found.text) as OwedContent);
   }
 }

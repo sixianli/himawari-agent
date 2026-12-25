@@ -2677,7 +2677,7 @@ describe("outside events in the main conversation", () => {
     const readers = actionThingReaders({ owed: f.owed });
     const shown = (capabilityRef: string, toolCallId: string) =>
       readers.get(capabilityRef)?.(
-        { runId: "run:owner-said", toolCallId } as never,
+        { runId: "run:owner-said", toolCallId, capabilityRef } as never,
         async () => ({}),
       );
     const recorded = await shown(OWED_RECORD_CAPABILITY_REF, "call-record");
@@ -2688,8 +2688,9 @@ describe("outside events in the main conversation", () => {
       open: null,
     });
     expect(recorded?.facts.map(({ label, value }) => [label.zh, value?.zh])).toEqual([
-      ["差", "连上 Notion"],
-      ["做到哪了", "会议记录已经整理好，在 meeting.md"],
+      ["你说过", "11 月 25 日“把会议记录整理进我的 Notion”"],
+      ["没办成是因为", "我还缺一样本事：连上 Notion"],
+      ["有了以后", "先来问你还要不要，不会自己动手"],
     ]);
     await f.owed.run(
       owedCall("update", "call-late", { item, status: "outdated", note: "会已经开完了" }),
