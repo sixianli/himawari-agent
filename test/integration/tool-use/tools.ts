@@ -352,7 +352,6 @@ export async function openToolUseWorld(input: {
     state: repository,
     authority: () => SERVICE_AUTHORITY.lease,
     source,
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     clock,
     ids,

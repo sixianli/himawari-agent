@@ -4,7 +4,6 @@ import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   ApprovalRequest,
-  CapabilityManifest,
   ModelInvocationAdmissionResolver,
   PayloadProtectorPort,
   ProductMemoryRecord,
@@ -126,6 +125,7 @@ import { actionThingReaders } from "./action-things.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
+import { createComputerCommands } from "./computer-commands.js";
 import { ContextExternalContent } from "./context-external-content.js";
 import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
@@ -352,10 +352,6 @@ import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
 import {
-  inspectSandboxCommands,
-  type SandboxCommandInventory,
-} from "./sandbox-command-inventory.js";
-import {
   OFFLINE_CODING_NETWORK,
   WorkspaceAutoAuthorization,
 } from "./workspace-auto-authorization.js";
@@ -435,12 +431,6 @@ export interface AgentServiceDependencies {
   readonly secretSources?: ReturnType<typeof hostModelSources>;
   readonly modelCompositionFactory?: AgentServiceModelCompositionFactory;
   readonly memoryCompositionFactory?: AgentServiceMemoryCompositionFactory;
-}
-
-let sandboxCommandInventoryOnce: Promise<SandboxCommandInventory> | undefined;
-function sandboxCommandInventory(): Promise<SandboxCommandInventory> {
-  sandboxCommandInventoryOnce ??= inspectSandboxCommands();
-  return sandboxCommandInventoryOnce;
 }
 
 function productionClock(): ClockPort {
@@ -1722,6 +1712,19 @@ export async function startTenantRuntime(
     const computer = createConfiguredComputerTools(configuration, {
       draftOf: async (runId) => (await trials?.of(runId))?.draft ?? runId,
     });
+    const readCommands = computer?.commands;
+    const computerCommands = readCommands
+      ? createComputerCommands({
+          read: (candidates, deadlineAt) =>
+            readCommands({ ownerId: configuration.ownerId, candidates, deadlineAt }),
+          onFailed: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "computer.commands_unreadable",
+              code: stableErrorCode(error),
+            }),
+        })
+      : undefined;
     let externalEgress: ReturnType<typeof createProductionModelEgress> | undefined;
     let approvalThreadTitle: ((threadId: string) => Promise<string | null>) | undefined;
     let fileChangeAsker: FileChangeAsker | undefined;
@@ -1891,7 +1894,6 @@ export async function startTenantRuntime(
         configuration.agentId,
         { product: authority, lease: authorityLease },
       );
-      const capabilities = repository.capabilityStore(configuration.ownerId, configuration.agentId);
       const judgments = configuration.runPolicy?.judgments;
       health = new RuntimeHealthModel({
         publicMode: true,
@@ -2133,10 +2135,6 @@ export async function startTenantRuntime(
         clock,
       });
       const toolActions = productionToolActionRegistry();
-      const installedCapabilities = repository.capabilityStore(
-        configuration.ownerId,
-        configuration.agentId,
-      );
       const ownerIntent = productionOwnerIntentGate({
         configuration,
         judge,
@@ -2216,15 +2214,6 @@ export async function startTenantRuntime(
         state: repository,
         authority: () => invocationAuthority().lease,
         source: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
-        installedCapabilities: {
-          inspect: async (ref) => {
-            const record = await installedCapabilities.get(ref);
-            const manifest = record?.declaration as CapabilityManifest | undefined;
-            return record && manifest?.manifestVersion === "capability.v2"
-              ? { lifecycle: record.lifecycle, manifest }
-              : undefined;
-          },
-        },
         registry: toolActions,
         ledger: announcingHolds(repository.actionLedger(), (threadId) =>
           actionHoldHub.held(threadId),
@@ -2428,7 +2417,7 @@ export async function startTenantRuntime(
                 },
               settings: chatSettingsCatalog,
               commands: async () =>
-                configuration.runPolicy?.coding ? (await sandboxCommandInventory()).available : [],
+                configuration.runPolicy?.coding ? (computerCommands?.()?.available ?? []) : [],
               networkDomains: () => workspaceNetwork?.allowedDomains ?? [],
               browserOnMac: () => macChrome?.connected() === true,
               model: () => mainConversationModel,
@@ -4470,14 +4459,6 @@ export async function startTenantRuntime(
             event: "run.timing",
             ...diagnostic,
           }),
-        onHandleTools: (request, observation) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            event: "prompt.bundle.handle_tools",
-            runId: request.runId,
-            generation: observation.generation ?? -1,
-            handleTools: observation.handleTools,
-          }),
         ...(generateTitle
           ? {
               generateTitle: (request, prompt, gate) =>
@@ -4747,11 +4728,10 @@ export async function startTenantRuntime(
               modelCatalogEntries.find(({ ref }) => ref === modelRef)?.thinkingLevels ?? [],
             artifacts,
             protector,
-            handles: capabilities,
             clock,
             ids,
             workspaceRoot: configuredWorkspaceRoot(configuration, repository, clock),
-            sandboxCommands: sandboxCommandInventory,
+            ...(computerCommands ? { computerCommands } : {}),
             onlineComputers: onlineWork !== undefined,
             statusBoard: ({ threadId, dataClassification }) =>
               subthreads.statusBoard(threadId, dataClassification),

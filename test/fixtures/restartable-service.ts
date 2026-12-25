@@ -26,12 +26,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import {
-  createReferenceAdapterSet,
-  ManualClock,
-  ScriptedWorkerRunPort,
-  testModelEgress,
-} from "@himawari-agent/testing";
+import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
@@ -203,7 +198,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
         state: repository,
         authority: () => lease,
         source,
-        installedCapabilities: { inspect: async () => undefined },
         registry,
         clock,
         ids: adapters.ids,
@@ -253,7 +247,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
       protector,
       memory: adapters.memory,
       tools,
-      workers: new ScriptedWorkerRunPort(),
       policy: async () => ({
         modelRef: model.descriptor.ref,
         systemInstructionRef: SYSTEM_REF,

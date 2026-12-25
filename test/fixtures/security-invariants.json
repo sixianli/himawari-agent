@@ -43,10 +43,6 @@
       "all": ["validateGovernedActionIntent", "freezeGovernedActionIntent"]
     },
     {
-      "path": "packages/application/src/services/execution-worker-service.ts",
-      "all": ["authorizationRef", "result_unknown", "reconciliation.reconcile", "work.reconciled"]
-    },
-    {
       "path": "packages/persistence-sqlite/src/migrations/0001_initial_product_schema.sql",
       "all": ["CREATE UNIQUE INDEX deployments_one_active_agent", "WHERE status = 'active'"]
     }

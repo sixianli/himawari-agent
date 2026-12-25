@@ -43,17 +43,7 @@ const record = (
 
 describe("backend execution state", () => {
   it.each([
-    ["WORKER_DEADLINE_EXCEEDED", "WORKER_DEADLINE_EXCEEDED"],
-    ["SANDBOX_COMMAND_EFFECT_UNVERIFIED", "SANDBOX_COMMAND_EFFECT_UNVERIFIED"],
-    ["SANDBOX_TOOL_RESULT_LOST", "SANDBOX_TOOL_RESULT_LOST"],
-    ["SANDBOX_TOOL_DEADLINE_EXCEEDED", "SANDBOX_TOOL_DEADLINE_EXCEEDED"],
-    ["SANDBOX_STRICT_MODE_UNAVAILABLE", "SANDBOX_STRICT_MODE_UNAVAILABLE"],
-    ["FILE_WRITE_NOT_STARTED", "FILE_WRITE_NOT_STARTED"],
-    ["SANDBOX_WRITE_EFFECT_UNVERIFIED", "SANDBOX_WRITE_EFFECT_UNVERIFIED"],
-    ["SANDBOX_CPU_TIME_LIMIT", "SANDBOX_CPU_TIME_LIMIT"],
-    ["SANDBOX_MEMORY_LIMIT", "SANDBOX_MEMORY_LIMIT"],
-    ["SANDBOX_RESOURCE_LIMIT", "SANDBOX_RESOURCE_LIMIT"],
-    ["SANDBOX_OUTPUT_LIMIT", "SANDBOX_OUTPUT_LIMIT"],
+    ["FILE_VERSION_CONFLICT", "FILE_VERSION_CONFLICT"],
     ["/private/host/token", "TOOL_FAILED"],
   ] as const)("projects only allowlisted tool failure reasons (%s)", (reason, expected) => {
     const state = projectThreadExecutionState(
@@ -108,271 +98,7 @@ describe("backend execution state", () => {
     });
   });
 
-  it("shows resource recovery while preserving the successful tool effect", () => {
-    const state = projectThreadExecutionState(
-      { ...run, status: "cancelled" },
-      [record(1, "saved", "completed")],
-      true,
-      {
-        revision: "resource-1",
-        allReleased: false,
-        pendingResources: true,
-        unresolvedResultItemIds: [],
-        phase: "stopping",
-        reasonCode: "RESOURCE_STOP_IN_PROGRESS",
-        lastObservedAt: at(5),
-        operations: [
-          {
-            itemId: "saved",
-            phase: "stopping",
-            reasonCode: "RESOURCE_STOP_IN_PROGRESS",
-            lastObservedAt: at(5),
-          },
-        ],
-      },
-    );
-    expect(state).toMatchObject({
-      displayPhase: "unresolved",
-      reasonCode: "RESOURCE_STOP_IN_PROGRESS",
-      lastObservedAt: at(5),
-      effectSummary: [{ itemId: "saved", outcome: "succeeded" }],
-      operations: [
-        { itemId: "saved", displayPhase: "unresolved", reasonCode: "RESOURCE_STOP_IN_PROGRESS" },
-      ],
-      availableActions: [],
-    });
-    expect(threadExecutionStateSchema.parse(state)).toEqual(state);
-  });
-  it("ends cancelled cleanup only with complete release evidence, never an empty inventory", () => {
-    const resources = {
-      revision: "resource-1",
-      allReleased: true,
-      pendingResources: false,
-      unresolvedResultItemIds: [],
-      phase: null,
-      reasonCode: "RESOURCE_RELEASE_CONFIRMED",
-      lastObservedAt: at(5),
-      operations: [
-        {
-          itemId: "saved",
-          phase: "released" as const,
-          reasonCode: "RESOURCE_RELEASE_CONFIRMED",
-          lastObservedAt: at(5),
-        },
-      ],
-    };
-    const state = projectThreadExecutionState(
-      { ...run, status: "cancelled" },
-      [record(1, "saved", "completed")],
-      true,
-      resources,
-    );
-    expect(state).toMatchObject({
-      displayPhase: "stopped",
-      availableActions: [],
-      effectSummary: [{ itemId: "saved", outcome: "succeeded" }],
-    });
-    expect(
-      projectThreadExecutionState({ ...run, status: "cancelled" }, [], true, {
-        ...resources,
-        allReleased: false,
-        operations: [],
-      }).displayPhase,
-    ).toBe("unresolved");
-  });
-  it("says a stop was not strictly confirmed when a process-group release ended the Run", () => {
-    const released = (reasonCode: string) => ({
-      itemId: "saved",
-      phase: "released" as const,
-      reasonCode,
-      lastObservedAt: at(5),
-    });
-    const resources = {
-      revision: "resource-1",
-      allReleased: true,
-      pendingResources: false,
-      unresolvedResultItemIds: [],
-      phase: null,
-      reasonCode: "RESOURCE_STOP_NOT_STRICTLY_CONFIRMED",
-      lastObservedAt: at(5),
-      operations: [released("RESOURCE_STOP_NOT_STRICTLY_CONFIRMED")],
-    };
-    const cancelled = projectThreadExecutionState(
-      { ...run, status: "cancelled" },
-      [record(1, "saved", "completed")],
-      true,
-      resources,
-    );
-    expect(cancelled).toMatchObject({
-      displayPhase: "stopped",
-      reasonCode: "RUN_STOPPED_NOT_STRICTLY_CONFIRMED",
-      availableActions: [],
-      effectSummary: [{ itemId: "saved", outcome: "succeeded" }],
-      operations: [
-        {
-          itemId: "saved",
-          displayPhase: "completed",
-          reasonCode: "RESOURCE_STOP_NOT_STRICTLY_CONFIRMED",
-        },
-      ],
-    });
-    expect(threadExecutionStateSchema.parse(cancelled)).toEqual(cancelled);
-    const strict = projectThreadExecutionState(
-      { ...run, status: "cancelled" },
-      [record(1, "saved", "completed")],
-      true,
-      { ...resources, operations: [released("RESOURCE_RELEASE_CONFIRMED")] },
-    );
-    expect(strict).toMatchObject({
-      displayPhase: "stopped",
-      reasonCode: "RUN_CANCELLED_RESOURCES_RELEASED",
-      operations: [{ itemId: "saved", displayPhase: "completed", reasonCode: "TOOL_SUCCEEDED" }],
-    });
-  });
-
-  it("shows a deleted execution record without calling the step successful or blocking the Run", () => {
-    const state = projectThreadExecutionState(
-      { ...run, status: "completed" },
-      [record(1, "old-call", "completed"), record(2, "new-call", "completed")],
-      true,
-      {
-        revision: "resource-1",
-        allReleased: true,
-        pendingResources: false,
-        unresolvedResultItemIds: [],
-        phase: null,
-        reasonCode: "RESOURCE_RELEASE_CONFIRMED",
-        lastObservedAt: at(5),
-        operations: [
-          {
-            itemId: "old-call",
-            phase: "record_deleted",
-            reasonCode: "EXECUTION_RECORD_DELETED",
-            lastObservedAt: null,
-          },
-          {
-            itemId: "new-call",
-            phase: "released",
-            reasonCode: "RESOURCE_RELEASE_CONFIRMED",
-            lastObservedAt: at(5),
-          },
-        ],
-      },
-    );
-    expect(state).toMatchObject({
-      displayPhase: "completed",
-      availableActions: [],
-      operations: [
-        { itemId: "old-call", displayPhase: "completed", reasonCode: "EXECUTION_RECORD_DELETED" },
-        { itemId: "new-call", displayPhase: "completed", reasonCode: "TOOL_SUCCEEDED" },
-      ],
-    });
-    expect(threadExecutionStateSchema.parse(state)).toEqual(state);
-  });
-
-  it("does not hide an unrendered resource behind a completed Run or a last successful tool", () => {
-    const state = projectThreadExecutionState(
-      { ...run, status: "completed" },
-      [record(1, "saved", "completed")],
-      true,
-      {
-        revision: "resource-1",
-        allReleased: false,
-        pendingResources: true,
-        unresolvedResultItemIds: [],
-        phase: "unresolved",
-        reasonCode: "RESOURCE_STATE_UNCONFIRMED",
-        lastObservedAt: at(5),
-        operations: [
-          {
-            itemId: "other",
-            phase: "unresolved",
-            reasonCode: "RESOURCE_STATE_UNCONFIRMED",
-            lastObservedAt: at(5),
-          },
-        ],
-      },
-    );
-    expect(state.displayPhase).toBe("unresolved");
-    expect(state.effectSummary).toEqual([{ itemId: "saved", outcome: "succeeded" }]);
-  });
-
-  it("does not advertise execution when resource observation contradicts a terminal Run", () => {
-    const state = projectThreadExecutionState(
-      { ...run, status: "completed" },
-      [record(1, "saved", "completed")],
-      true,
-      {
-        revision: "resource-1",
-        allReleased: false,
-        pendingResources: true,
-        unresolvedResultItemIds: [],
-        phase: "executing",
-        reasonCode: "RESOURCE_EXECUTION_OBSERVED",
-        lastObservedAt: at(5),
-        operations: [],
-      },
-    );
-    expect(state).toMatchObject({
-      displayPhase: "unresolved",
-      reasonCode: "RESOURCE_STATE_UNCONFIRMED",
-    });
-  });
-
-  it("keeps an unrendered internal result unknown after every resource has released", () => {
-    const state = projectThreadExecutionState({ ...run, status: "cancelled" }, [], true, {
-      revision: "released-unknown",
-      allReleased: true,
-      pendingResources: false,
-      phase: null,
-      reasonCode: "RESOURCE_RELEASE_CONFIRMED",
-      lastObservedAt: at(5),
-      operations: [],
-      unresolvedResultItemIds: ["missing-parent"],
-    });
-    expect(state).toMatchObject({
-      displayPhase: "unresolved",
-      reasonCode: "EXECUTION_RESULT_UNCONFIRMED",
-      availableActions: [],
-    });
-  });
-
-  it("shows a cancelled queue as not dispatched only with positive queue and tool evidence", () => {
-    const resources = {
-      revision: "queue-cancelled",
-      allReleased: false,
-      pendingResources: false,
-      unresolvedResultItemIds: [],
-      phase: null,
-      reasonCode: "RESOURCE_QUEUE_CANCELLED",
-      lastObservedAt: null,
-      operations: [
-        {
-          itemId: "queued",
-          phase: "not_dispatched" as const,
-          reasonCode: "RESOURCE_QUEUE_CANCELLED",
-          lastObservedAt: null,
-        },
-      ],
-    };
-    const records = [
-      record(1, "queued", "failed"),
-      record(2, "queued", "updated", "runtime.tool_outcome.not_dispatched"),
-    ];
-    expect(
-      projectThreadExecutionState({ ...run, status: "cancelled" }, records, true, resources),
-    ).toMatchObject({
-      displayPhase: "not_dispatched",
-      reasonCode: "RUN_CANCELLED_BEFORE_DISPATCH",
-      availableActions: [],
-    });
-    expect(
-      projectThreadExecutionState({ ...run, status: "cancelled" }, [], true, resources)
-        .displayPhase,
-    ).toBe("unresolved");
-  });
-
-  it("does not claim resource shutdown from a cancelled Run even when every tool returned", () => {
+  it("calls a cancelled Run stopped once every tool returned", () => {
     expect(
       projectThreadExecutionState(
         { ...run, status: "cancelled" },
@@ -380,10 +106,10 @@ describe("backend execution state", () => {
         true,
       ),
     ).toMatchObject({
-      displayPhase: "unresolved",
-      reasonCode: "RUN_CANCELLED_RESOURCE_STATE_UNCONFIRMED",
+      displayPhase: "stopped",
+      reasonCode: "RUN_CANCELLED_RESOURCES_RELEASED",
       effectSummary: [{ itemId: "saved", outcome: "succeeded" }],
-      availableActions: ["retry_cleanup"],
+      availableActions: [],
     });
   });
 
@@ -416,7 +142,7 @@ describe("backend execution state", () => {
       );
       expect(state.operations[0]?.displayPhase).toBe("completed");
       expect(state.effectSummary[0]?.outcome).toBe("succeeded");
-      expect(state.availableActions).toEqual(status === "completed" ? [] : ["retry_cleanup"]);
+      expect(state.availableActions).toEqual([]);
     },
   );
 
@@ -514,74 +240,6 @@ describe("execution state history read boundary", () => {
     const read = vi.spyOn(projection, "read");
     return { projection, read, listRuns };
   }
-  const resourceProjection = (readInventory: ReturnType<typeof vi.fn>) => {
-    const projection = new ThreadExecutionProjection({
-      threads: { listRuns: async () => [run] },
-      payloads: () => ({ get: async () => undefined }),
-      protector: {},
-      resources: { readInventory, now: () => at(10), digest: () => "a".repeat(64) },
-    } as unknown as ConstructorParameters<typeof ThreadExecutionProjection>[0]);
-    vi.spyOn(projection, "read").mockResolvedValue({ records: [], nextSequence: null });
-    return projection;
-  };
-  it("[R2-U3] retries a resource inventory change during the read and returns the next consistent snapshot", async () => {
-    const inventory = {
-      admissions: [],
-      queue: [],
-      legacyResourcesPending: false,
-      deletedPlans: [],
-      taskEnvironmentCalls: [],
-      executionLease: null,
-    };
-    let call = 0;
-    const readInventory = vi
-      .fn()
-      .mockImplementation(async () =>
-        call++ === 1 ? { ...inventory, legacyResourcesPending: true } : inventory,
-      );
-    await expect(resourceProjection(readInventory).readState(input)).resolves.toMatchObject({
-      runRevision: run.revision,
-    });
-  });
-  it("[R2-U3] rejects after three resource inventory changes during the read", async () => {
-    const inventory = {
-      admissions: [],
-      queue: [],
-      legacyResourcesPending: false,
-      deletedPlans: [],
-      taskEnvironmentCalls: [],
-      executionLease: null,
-    };
-    let call = 0;
-    const readInventory = vi
-      .fn()
-      .mockImplementation(async () =>
-        call++ % 2 === 0 ? inventory : { ...inventory, legacyResourcesPending: true },
-      );
-    await expect(resourceProjection(readInventory).readState(input)).rejects.toThrow(
-      "THREAD_EXECUTION_RESOURCES_CHANGED_DURING_READ",
-    );
-  });
-  it("[R2-D3] rejects a change in authoritative absence evidence during the Trace read", async () => {
-    const inventory = {
-      admissions: [],
-      queue: [],
-      legacyResourcesPending: false,
-      deletedPlans: [],
-      taskEnvironmentCalls: [],
-      executionLease: null,
-      sandboxResourcesAbsent: true,
-    };
-    let call = 0;
-    const readInventory = vi
-      .fn()
-      .mockImplementation(async () =>
-        call++ % 2 === 0 ? inventory : { ...inventory, sandboxResourcesAbsent: false },
-      );
-    await expect(resourceProjection(readInventory).readState(input)).rejects.toThrow(
-      "THREAD_EXECUTION_RESOURCES_CHANGED_DURING_READ",
-    );
-  });
   it("reads all pages so an earlier unresolved tool cannot be hidden by a later success", async () => {
     const { projection, read } = fixture();
     read.mockResolvedValueOnce({
@@ -630,7 +288,7 @@ describe("execution state history read boundary", () => {
       [
         "outer",
         {
-          toolCallId: "deadline-call",
+          toolCallId: "conflict-call",
           toolName: "write",
           outcome: toolResultOutcome({
             isError: true,
@@ -638,7 +296,7 @@ describe("execution state history read boundary", () => {
               details: {
                 dispatchState: "not_sent",
                 productOutcome: "failed",
-                errorCode: "WORKER_DEADLINE_EXCEEDED",
+                errorCode: "FILE_VERSION_CONFLICT",
                 protectedDiagnostic: "/private/host/token",
               },
               content: [],
@@ -691,7 +349,7 @@ describe("execution state history read boundary", () => {
       expect.objectContaining({
         itemId: expect.stringMatching(/^tool:/),
         displayPhase: "not_dispatched",
-        reasonCode: "WORKER_DEADLINE_EXCEEDED",
+        reasonCode: "FILE_VERSION_CONFLICT",
       }),
     ]);
     expect(JSON.stringify(state)).not.toContain("/private/host/token");
@@ -886,44 +544,25 @@ describe("execution state history read boundary", () => {
   });
 });
 
-it.each([true, false])(
-  "shows a terminal Run deadline only with authenticated resource release: %s",
-  (released) => {
-    const state = projectThreadExecutionState(
-      { ...run, status: "failed" },
-      [record(1, "unknown-tool", "updated")],
-      true,
-      {
-        revision: "deadline-resource",
-        allReleased: released,
-        pendingResources: !released,
-        unresolvedResultItemIds: ["unknown-tool"],
-        phase: released ? null : "unresolved",
-        reasonCode: released ? "RESOURCE_RELEASE_CONFIRMED" : "RESOURCE_STATE_UNCONFIRMED",
-        lastObservedAt: at(4),
-        operations: [
-          {
-            itemId: "unknown-tool",
-            phase: released ? "released" : "unresolved",
-            reasonCode: released ? "RESOURCE_RELEASE_CONFIRMED" : "RESOURCE_STATE_UNCONFIRMED",
-            lastObservedAt: at(4),
-          },
-        ],
-      },
-      {
-        phase: "failed",
-        terminalStatus: "failed",
-        diagnosticCode: "RUN_EXECUTION_DEADLINE_EXCEEDED",
-      },
-    );
-    expect(state).toMatchObject({
-      displayPhase: released ? "failed" : "unresolved",
-      reasonCode: released ? "RUN_EXECUTION_DEADLINE_EXCEEDED" : "RESOURCE_STATE_UNCONFIRMED",
-      effectSummary: [{ itemId: "unknown-tool", outcome: "unknown" }],
-    });
-    expect(state.availableActions).toEqual(released ? [] : ["retry_cleanup"]);
-  },
-);
+it("ends a Run that hit its deadline as failed, with the unfinished tool still unknown", () => {
+  const state = projectThreadExecutionState(
+    { ...run, status: "failed" },
+    [record(1, "unknown-tool", "updated")],
+    true,
+    {
+      phase: "failed",
+      terminalStatus: "failed",
+      output: null,
+      diagnosticCode: "RUN_EXECUTION_DEADLINE_EXCEEDED",
+    },
+  );
+  expect(state).toMatchObject({
+    displayPhase: "failed",
+    reasonCode: "RUN_EXECUTION_DEADLINE_EXCEEDED",
+    availableActions: [],
+    effectSummary: [{ itemId: "unknown-tool", outcome: "unknown" }],
+  });
+});
 
 async function recordsOfOneMessage(payloadValues: ReadonlyMap<string, unknown>) {
   const projection = new ThreadExecutionProjection({
@@ -1063,88 +702,43 @@ describe("streamed tool call progress", () => {
   });
 });
 
-it.each([true, false])(
-  "shows an unconfirmed command result as the reason a settled Run ended only after release: %s",
-  (released) => {
-    const state = projectThreadExecutionState(
-      { ...run, status: "failed" },
-      [record(1, "unknown-tool", "updated")],
-      true,
-      {
-        revision: "unknown-result-resource",
-        allReleased: released,
-        pendingResources: !released,
-        unresolvedResultItemIds: ["unknown-tool"],
-        phase: released ? null : "unresolved",
-        reasonCode: released ? "RESOURCE_RELEASE_CONFIRMED" : "RESOURCE_STATE_UNCONFIRMED",
-        lastObservedAt: at(4),
-        operations: [
-          {
-            itemId: "unknown-tool",
-            phase: released ? "released" : "unresolved",
-            reasonCode: released ? "RESOURCE_RELEASE_CONFIRMED" : "RESOURCE_STATE_UNCONFIRMED",
-            lastObservedAt: at(4),
-          },
-        ],
-      },
-      {
-        phase: "failed",
-        terminalStatus: "failed",
-        diagnosticCode: "RUNTIME_TOOL_RESULT_UNKNOWN",
-      },
-    );
-    expect(state).toMatchObject({
-      displayPhase: released ? "failed" : "unresolved",
-      reasonCode: released ? "RUNTIME_TOOL_RESULT_UNKNOWN" : "RESOURCE_STATE_UNCONFIRMED",
-    });
-  },
-);
-
-it("offers no cleanup for a failed Run that never touched a sandbox resource", () => {
+it("shows an unconfirmed command result as the reason a settled Run ended", () => {
   const state = projectThreadExecutionState(
     { ...run, status: "failed" },
-    [],
+    [record(1, "unknown-tool", "updated")],
     true,
     {
-      revision: "no-resources",
-      allReleased: false,
-      pendingResources: false,
-      unresolvedResultItemIds: [],
-      phase: null,
-      reasonCode: "RESOURCE_RELEASE_CONFIRMED",
-      lastObservedAt: null,
-      operations: [],
+      phase: "failed",
+      terminalStatus: "failed",
+      output: null,
+      diagnosticCode: "RUNTIME_TOOL_RESULT_UNKNOWN",
     },
-    { phase: "failed", terminalStatus: "failed", diagnosticCode: "MODEL_REQUEST_FAILED" },
-    true,
   );
+  expect(state).toMatchObject({
+    displayPhase: "failed",
+    reasonCode: "RUNTIME_TOOL_RESULT_UNKNOWN",
+    availableActions: [],
+    effectSummary: [{ itemId: "unknown-tool", outcome: "unknown" }],
+  });
+});
+
+it("offers no cleanup for a failed Run that used no tool", () => {
+  const state = projectThreadExecutionState({ ...run, status: "failed" }, [], true, {
+    phase: "failed",
+    terminalStatus: "failed",
+    diagnosticCode: "MODEL_REQUEST_FAILED",
+  });
   expect(state.displayPhase).toBe("failed");
   expect(state.availableActions).toEqual([]);
 });
 
 describe("stopping a run that only used read-only tools", () => {
-  const noSandbox = {
-    revision: "no-resources",
-    allReleased: false,
-    pendingResources: false,
-    unresolvedResultItemIds: [],
-    phase: null,
-    reasonCode: "RESOURCE_RELEASE_CONFIRMED",
-    lastObservedAt: null,
-    operations: [],
-  };
-  const cancelledWith = (
-    records: readonly ThreadExecutionRecord[],
-    sandboxResourcesAbsent = true,
-  ) =>
-    projectThreadExecutionState(
-      { ...run, status: "cancelled" },
-      records,
-      true,
-      noSandbox,
-      { phase: "cancelled", terminalStatus: "cancelled", diagnosticCode: null },
-      sandboxResourcesAbsent,
-    );
+  const cancelledWith = (records: readonly ThreadExecutionRecord[]) =>
+    projectThreadExecutionState({ ...run, status: "cancelled" }, records, true, {
+      phase: "cancelled",
+      terminalStatus: "cancelled",
+      diagnosticCode: null,
+    });
   it.each(["web_search", "web_fetch", "read", "memory_search", "reminder_list"])(
     "shows a stopped %s as stopped with nothing to clean up",
     (tool) => {
@@ -1180,10 +774,6 @@ describe("stopping a run that only used read-only tools", () => {
       }),
     ]);
   });
-  it("keeps a stopped search unresolved when sandbox resources may exist", () => {
-    const state = cancelledWith([record(1, "call", "started", "web_search")], false);
-    expect(state.displayPhase).toBe("unresolved");
-  });
   it("is stopped with no tool at all", () => {
     expect(cancelledWith([]).displayPhase).toBe("stopped");
   });
@@ -1194,18 +784,7 @@ it("shows a read-only tool cut off by a failed run as failed, not as an unconfir
     { ...run, status: "failed" },
     [record(1, "call", "started", "web_search")],
     true,
-    {
-      revision: "no-resources",
-      allReleased: false,
-      pendingResources: false,
-      unresolvedResultItemIds: [],
-      phase: null,
-      reasonCode: "RESOURCE_RELEASE_CONFIRMED",
-      lastObservedAt: null,
-      operations: [],
-    },
     { phase: "failed", terminalStatus: "failed", diagnosticCode: "MODEL_REQUEST_FAILED" },
-    true,
   );
   expect(state.displayPhase).toBe("failed");
   expect(state.availableActions).toEqual([]);

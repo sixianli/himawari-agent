@@ -9,7 +9,7 @@ import {
   fixedTimeZone,
 } from "@himawari-agent/application";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
-import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
+import { createV02Fixture, RUN_IDENTITIES } from "@himawari-agent/testing";
 import { vi } from "vitest";
 import {
   ProductionRuntimeTools,
@@ -17,20 +17,19 @@ import {
 } from "../src/production-runtime-tools.js";
 import { outboundContentGate } from "./outbound-content.fixture.js";
 
-export const identities = createBeefRestaurantFixture();
 const deploymentId = createV02Fixture().scope.authority.deploymentId;
 const leaseId = createApplicationServiceIdentityFactory().createAuthorityLease({
-  ownerId: identities.owner.id,
-  agentId: identities.agent.id,
+  ownerId: RUN_IDENTITIES.ownerId,
+  agentId: RUN_IDENTITIES.agentId,
   leaseId: "lease:tools",
   holderId: "holder:tools",
 }).id;
 export const now = "2026-09-06T00:00:00.000Z";
 export const invocation = {
-  runId: identities.runs.recommendation.id,
+  runId: RUN_IDENTITIES.runId,
   toolCallId: "call:tools",
   capabilityRef: "capability:tools",
-  capabilityHandleRef: "handle:tools",
+  capabilityHandleRef: null,
   arguments: { inputRef: "input:tools" },
   dataClassification: "private",
 } satisfies RuntimeToolInvocation;
@@ -55,8 +54,8 @@ export function runtimeToolFixture() {
   const options: ProductionRuntimeToolsOptions = {
     timeZone: fixedTimeZone("UTC"),
     outboundContent: outboundContentGate(),
-    ownerId: identities.owner.id,
-    agentId: identities.agent.id,
+    ownerId: RUN_IDENTITIES.ownerId,
+    agentId: RUN_IDENTITIES.agentId,
     peer: () => peer,
     authority: () => authority,
     assertRunActive: vi.fn(async () => {}),
@@ -78,8 +77,8 @@ export function runtimeToolFixture() {
         }
         const artifact: RunPayloadArtifact = {
           ...input,
-          ownerId: identities.owner.id,
-          agentId: identities.agent.id,
+          ownerId: RUN_IDENTITIES.ownerId,
+          agentId: RUN_IDENTITIES.agentId,
           payloadRef: input.payload.ref,
           contentDigest: input.payload.contentDigest,
           contentType: input.payload.contentType,

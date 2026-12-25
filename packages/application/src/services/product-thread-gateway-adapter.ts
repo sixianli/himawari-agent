@@ -155,10 +155,6 @@ export interface ProductThreadGatewayAdapterDependencies {
       runId: string;
       afterSequence: number;
       readTrace?: boolean;
-      known: {
-        readonly resourceRevision: string | null;
-        readonly resourcesPending: boolean;
-      } | null;
     }): Promise<ThreadExecutionObservation>;
   };
   readonly backgroundWork?: {
@@ -229,7 +225,6 @@ export interface BackgroundRounds {
 interface WatchedExecutionRun {
   readonly runRevision: number;
   readonly steps: string;
-  readonly resources: string;
   readonly observation: ThreadExecutionObservation;
   readonly settled: boolean;
   readonly checkedAt: number;
@@ -992,11 +987,7 @@ export class ProductThreadGatewayAdapter
             const prior = watched.get(run.runId);
             const revised = !prior || prior.runRevision !== run.revision;
             const now = Date.parse(this.#dependencies.clock.now());
-            const due =
-              prior?.observation.nextChangeAt !== null &&
-              prior?.observation.nextChangeAt !== undefined &&
-              Date.parse(prior.observation.nextChangeAt) <= now;
-            if (prior && !revised && !due) {
+            if (prior && !revised) {
               if (prior.settled) continue;
               if (TERMINAL_RUN_STATUSES.has(run.status) && now - prior.checkedAt < 5000) continue;
             }
@@ -1008,16 +999,7 @@ export class ProductThreadGatewayAdapter
               runId: run.runId,
               afterSequence: prior?.observation.traceSequence ?? 0,
               readTrace: !terminal || (prior !== undefined && revised),
-              known:
-                prior && !due
-                  ? {
-                      resourceRevision: prior.observation.resourceRevision,
-                      resourcesPending: prior.observation.resourcesPending,
-                    }
-                  : null,
             });
-            const settled =
-              terminal && !observation.resourcesPending && observation.nextChangeAt === null;
             const waitsFor =
               run.status === "accepted"
                 ? ((await this.#progress(ownerId, agentId, thread, [run])).get(run.runId)
@@ -1032,13 +1014,10 @@ export class ProductThreadGatewayAdapter
               checkpointRevision: observation.checkpointRevision,
               liveRevision: observation.liveRevision,
             });
-            const resources = threadCommandFingerprint({
-              resourceRevision: observation.resourceRevision,
-            });
+            const settled = terminal && (prior === undefined || prior.steps === steps);
             watched.set(run.runId, {
               runRevision: run.revision,
               steps,
-              resources,
               observation,
               settled,
               checkedAt: now,
@@ -1090,14 +1069,13 @@ export class ProductThreadGatewayAdapter
                 "thread.execution_records",
               );
             }
-            if (prior ? prior.resources === resources && !due : !terminal || settled) continue;
+            if (!prior || !revised) continue;
             yield message(
               {
                 threadId,
                 runId: run.runId,
                 runRevision: run.revision,
                 traceSequence: observation.traceSequence,
-                resourceRevision: observation.resourceRevision,
                 observedAt: this.#dependencies.clock.now(),
               },
               "thread.execution_changed",

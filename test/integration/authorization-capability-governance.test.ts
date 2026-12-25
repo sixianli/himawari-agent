@@ -8,12 +8,7 @@ import {
   type AutomaticReviewOutcome,
   actionIntentFingerprint,
   assessActionIntentCompleteness,
-  type CapabilityArtifactVerifierPort,
-  CapabilityHandleService,
-  CapabilityLifecycleService,
-  type CapabilityManifest,
   computeActionRisk,
-  ExecutionWorkerService,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   type GovernedGrantRecord,
@@ -21,7 +16,6 @@ import {
   GrantService,
   type PermissionPolicy,
   PORT_ERROR_CODES,
-  validateCapabilityManifest,
   validateGovernedActionIntent,
 } from "@himawari-agent/application";
 import {
@@ -36,13 +30,8 @@ import {
   createRunId,
 } from "@himawari-agent/domain";
 import {
-  EXECUTION_SCHEMA_VERSION,
-  type ExecuteWorkRequest,
-} from "@himawari-agent/execution-contracts";
-import {
   createReferenceAdapterSet,
   InMemoryAuthorizationStore,
-  InMemoryCapabilityRegistryStore,
   legacyClassification,
   ManualClock,
 } from "@himawari-agent/testing";
@@ -54,7 +43,6 @@ const RUN_ID = createRunId("run-governance-v2");
 const T0 = "2026-08-28T00:00:00.000Z";
 const T1 = "2026-08-28T00:01:00.000Z";
 const T2 = "2026-08-28T01:00:00.000Z";
-const HASH = `sha256:${"a".repeat(64)}`;
 
 const POLICY: PermissionPolicy = {
   version: "authorization-policy-v2",
@@ -84,70 +72,16 @@ const POLICY: PermissionPolicy = {
   ],
 };
 
-function manifest(
-  sourceType: CapabilityManifest["source"]["type"] = "tool",
-  ref = "governed-tool",
-): CapabilityManifest {
-  const runtime: CapabilityManifest["runtime"] =
-    sourceType === "tool"
-      ? { kind: "pi_tool", piBuiltinDefinition: "read" }
-      : sourceType === "skill"
-        ? { kind: "pi_resource", additionalResourcePaths: ["skill:approved/research"] }
-        : sourceType === "mcp"
-          ? {
-              kind: "mcp",
-              serverIdentity: "mcp:approved",
-              transport: "stdio:v1",
-              mappedResources: ["tool:search"],
-            }
-          : sourceType === "program"
-            ? {
-                kind: "program",
-                argv: ["program:approved", "--json"],
-                environmentKeys: ["LANG"],
-                workdirRef: "workspace:approved",
-                stdin: "protected_payload",
-                stdout: "protected_payload",
-                subprocesses: [],
-                network: ["api.example.test:443"],
-                filesystem: ["workspace:approved"],
-              }
-            : {
-                kind: sourceType === "adapter" ? "adapter" : "remote_api",
-                endpointIdentity: `${sourceType}:approved`,
-                protectedReferenceOnly: true,
-              };
-  return {
-    manifestVersion: "capability.v2",
-    ref,
-    displayName: ref,
-    version: "1.0.0",
-    source: { type: sourceType, locator: `${sourceType}:${ref}:1.0.0` },
-    sourceIdentity: `${sourceType}:trusted-publisher`,
-    integrity: HASH,
-    artifact: {
-      digest: HASH,
-      signatureStatus: sourceType === "tool" ? "not_applicable" : "verified",
-      signerRef: sourceType === "tool" ? null : "signer:trusted",
-      rollbackArtifactRef: null,
-    },
-    operations: sourceType === "tool" ? ["read", "delete"] : ["execute"],
-    permissionRefs: ["resource:approved"],
-    scopes: {
-      dataClassifications: ["private", "restricted"],
-      network: sourceType === "program" ? ["api.example.test:443"] : [],
-      filesystem: sourceType === "program" ? ["workspace:approved"] : [],
-      secrets: ["provider-token"],
-    },
-    isolation: sourceType === "remote_api" ? "remote" : "worker",
-    cost: { currency: "USD", maxMicrosPerInvocation: 1_000 },
-    health: { status: "healthy", checkedAt: T0 },
-    reviewedBy: null,
-    reviewedAt: null,
-    contractCompatibility: ["capability-conformance.v1"],
-    runtime,
-  };
-}
+const GOVERNED_TOOL = {
+  inspect: async (ref: string) =>
+    ref === "governed-tool"
+      ? {
+          version: "1.0.0",
+          operations: ["read", "delete"],
+          dataClassifications: ["private", "restricted"] as const,
+        }
+      : undefined,
+};
 
 function intent(input: {
   readonly id: string;
@@ -196,51 +130,6 @@ function intent(input: {
   return base;
 }
 
-async function activeCapability(artifacts?: CapabilityArtifactVerifierPort) {
-  const clock = new ManualClock(T0);
-  const store = new InMemoryCapabilityRegistryStore();
-  const lifecycle = new CapabilityLifecycleService({
-    store,
-    clock,
-    artifacts: artifacts ?? {
-      verify: async (candidate) => ({
-        verificationVersion: "capability-artifact-verification.v1",
-        artifactDigest: candidate.integrity,
-        signatureStatus: candidate.artifact.signatureStatus,
-        signerRef: candidate.artifact.signerRef,
-        verified: true,
-        reasonCodes: [],
-        verifiedAt: clock.now(),
-      }),
-    },
-    runtime: {
-      qualify: async (candidate) => ({
-        qualificationVersion: "capability-runtime-qualification.v1",
-        platform: "darwin",
-        runtimeIdentity: "deterministic-governance-fixture",
-        productionSuitable: true,
-        artifactDigest: candidate.integrity,
-        enforcement: {
-          filesystem: true,
-          network: true,
-          processes: true,
-          secrets: true,
-          resourceCeilings: true,
-          termination: true,
-        },
-        reasonCodes: [],
-        checkedAt: clock.now(),
-      }),
-    },
-  });
-  await lifecycle.discover(manifest());
-  await lifecycle.reviewRequired("governed-tool");
-  await lifecycle.recordSourceReview("governed-tool", { reviewer: "owner-review", reviewedAt: T0 });
-  await lifecycle.approveInstallation("governed-tool", "approval-install-governed-tool");
-  await lifecycle.activate("governed-tool");
-  return { clock, store, lifecycle };
-}
-
 describe("S4 authorization and capability governance", () => {
   it("freezes all fixed ActionKinds and raises deterministic CRITICAL floors", () => {
     expect(ACTION_KINDS).toHaveLength(11);
@@ -280,22 +169,15 @@ describe("S4 authorization and capability governance", () => {
     });
   });
 
-  it("orders active/health/scope and deterministic DENY before Grant or bounded READ ALLOW", async () => {
-    const capability = await activeCapability();
+  it("orders registration, scope and deterministic DENY before Grant or bounded READ ALLOW", async () => {
+    const clock = new ManualClock(T0);
     const authorization = new InMemoryAuthorizationStore();
     const traces: Array<{ decision: string; reasonCode: string }> = [];
     const service = new ActionPolicyService({
       store: authorization,
-      capabilities: {
-        inspect: async (ref) => {
-          const record = await capability.store.get(ref);
-          return record
-            ? { lifecycle: record.lifecycle, manifest: record.declaration as CapabilityManifest }
-            : undefined;
-        },
-      },
-      clock: capability.clock,
-      ids: createReferenceAdapterSet({ clock: capability.clock }).ids,
+      capabilities: GOVERNED_TOOL,
+      clock,
+      ids: createReferenceAdapterSet({ clock }).ids,
       policy: POLICY,
       trace: {
         record: async (record) => {
@@ -326,30 +208,22 @@ describe("S4 authorization and capability governance", () => {
       { decision: "ALLOW", reasonCode: "bounded_read_allowed" },
       { decision: "DENY", reasonCode: "account_root_denied" },
     ]);
-    await capability.lifecycle.disable("governed-tool");
     await expect(
-      service.evaluate(intent({ id: "disabled" }), {
-        uiAvailable: true,
-        approvalExpiresAt: T1,
-      }),
-    ).resolves.toMatchObject({ decision: "DENY", reasonCode: "capability_not_active" });
+      service.evaluate(
+        { ...intent({ id: "unknown-tool" }), capabilityRef: "unknown-tool" },
+        { uiAvailable: true, approvalExpiresAt: T1 },
+      ),
+    ).resolves.toMatchObject({ decision: "DENY", reasonCode: "capability_not_registered" });
   });
 
   it("persists frozen Approval, requires recent auth for CRITICAL, and consumes one-time Grant idempotently", async () => {
-    const capability = await activeCapability();
+    const clock = new ManualClock(T0);
     const store = new InMemoryAuthorizationStore();
-    const ids = createReferenceAdapterSet({ clock: capability.clock }).ids;
+    const ids = createReferenceAdapterSet({ clock }).ids;
     const policy = new ActionPolicyService({
       store,
-      capabilities: {
-        inspect: async (ref) => {
-          const record = await capability.store.get(ref);
-          return record
-            ? { lifecycle: record.lifecycle, manifest: record.declaration as CapabilityManifest }
-            : undefined;
-        },
-      },
-      clock: capability.clock,
+      capabilities: GOVERNED_TOOL,
+      clock,
       ids,
       policy: { version: "ask-only-v2", rules: [] },
     });
@@ -376,7 +250,7 @@ describe("S4 authorization and capability governance", () => {
       maxCostMicrosPerUse: action.estimatedCostMicros,
       maxFrequency: action.frequency,
     };
-    const grants = new GrantService({ store, clock: capability.clock, ids });
+    const grants = new GrantService({ store, clock, ids });
     const grant = grants.create({
       kind: "one_time",
       intent: action,
@@ -386,7 +260,7 @@ describe("S4 authorization and capability governance", () => {
       maxUses: 1,
       maxTotalCostMicros: action.estimatedCostMicros,
     });
-    const approvals = new ApprovalService({ store, clock: capability.clock });
+    const approvals = new ApprovalService({ store, clock });
     await approvals.respond({
       approvalRequestId: ask.approvalRequest.id,
       expectedRevision: ask.approvalRequest.revision,
@@ -445,480 +319,12 @@ describe("S4 authorization and capability governance", () => {
       recentAuthenticationRef: "recent-auth:owner:critical",
     });
   });
-
-  it("enforces reviewed capability lifecycle and invalidates issued Handles", async () => {
-    const { clock, store, lifecycle } = await activeCapability();
-    const ids = createReferenceAdapterSet({ clock }).ids;
-    const handles = new CapabilityHandleService({ store, clock, ids });
-    const permission = {
-      decision: "ALLOW" as const,
-      basis: { type: "grant" as const, ref: "grant-handle-v2" },
-      executionScope: {
-        capabilityRef: "governed-tool",
-        operations: ["read"],
-        exactResourceRef: "repo:approved/project",
-        resourcePrefixes: [],
-        maxDataClassification: "private" as const,
-        sideEffects: ["none" as const],
-        maxCostMicrosPerUse: 100,
-        maxFrequency: { count: 1, intervalMs: null },
-      },
-    };
-    const handle = await handles.issue({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      runId: RUN_ID,
-      authorityFence: 7,
-      capabilityRef: "governed-tool",
-      capabilityVersion: "1.0.0",
-      operation: "read",
-      permission,
-      inputRefs: ["payload:input"],
-      delegatedContextRefs: ["payload:context"],
-      secretRefs: [{ secretRef: "provider-token", secretVersion: "v1", purpose: "read" }],
-      maxUses: 1,
-      maxTotalCostMicros: 100,
-      expiresAt: T1,
-    });
-    await expect(handles.endRun(RUN_ID)).resolves.toBe(1);
-    await expect(store.getExecutionHandle(handle.ref)).resolves.toMatchObject({
-      revision: 2,
-      workerEndedAt: T0,
-    });
-    await lifecycle.disable("governed-tool");
-    await expect(store.getExecutionHandle(handle.ref)).resolves.toMatchObject({
-      revokedAt: T0,
-      workerEndedAt: T0,
-    });
-  });
-
-  it("makes the Worker revalidate active Grant, scope and current authority fence before invocation", async () => {
-    const { clock, store } = await activeCapability();
-    const authorization = new InMemoryAuthorizationStore();
-    const ids = createReferenceAdapterSet({ clock }).ids;
-    const action = intent({ id: "worker-governed-handle" });
-    await authorization.createApproval({
-      id: "approval-worker-governed",
-      revision: 1,
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      runId: RUN_ID,
-      intentId: action.id,
-      intentSnapshot: action,
-      semanticSnapshotHash: actionIntentFingerprint(action),
-      status: "pending",
-      deliveryState: "deliverable",
-      requestedAt: T0,
-      expiresAt: T2,
-      decidedAt: null,
-      grantId: null,
-    });
-    const grants = new GrantService({ store: authorization, clock, ids });
-    const grant = grants.create({
-      kind: "one_time",
-      intent: action,
-      approvalRequestId: "approval-worker-governed",
-      scope: {
-        capabilityRef: action.capabilityRef,
-        capabilityVersion: action.capabilityVersion,
-        operations: [action.operation],
-        exactResourceRef: action.resourceRef,
-        resourceIdentities: action.resourceRefs,
-        resourcePrefixes: [],
-        maxDataClassification: "private",
-        disclosure: "none",
-        sideEffects: ["none"],
-        recipients: [],
-        credentialOrAccessChange: false,
-        maxCostMicrosPerUse: 100,
-        maxFrequency: action.frequency,
-      },
-      expiresAt: T2,
-      maxUses: 1,
-      maxTotalCostMicros: 100,
-    });
-    await authorization.resolveApproval({
-      approvalRequestId: "approval-worker-governed",
-      expectedRevision: 1,
-      semanticSnapshotHash: actionIntentFingerprint(action),
-      resolution: "approved",
-      decidedAt: T0,
-      grant,
-    });
-    const handles = new CapabilityHandleService({ store, clock, ids });
-    const handle = await handles.issue({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      runId: RUN_ID,
-      authorityFence: 7,
-      capabilityRef: action.capabilityRef,
-      capabilityVersion: action.capabilityVersion,
-      operation: action.operation,
-      permission: {
-        decision: "ALLOW",
-        basis: { type: "grant", ref: grant.id },
-        executionScope: grant.scope,
-      },
-      inputRefs: ["payload:worker-input"],
-      delegatedContextRefs: [],
-      secretRefs: [],
-      maxUses: 1,
-      maxTotalCostMicros: 0,
-      expiresAt: T1,
-    });
-    const adapters = createReferenceAdapterSet({
-      clock,
-      capability: {
-        descriptors: [
-          {
-            ref: action.capabilityRef,
-            version: action.capabilityVersion,
-            integrity: HASH,
-            lifecycle: "active",
-            permissionRefs: [],
-            isolation: "worker",
-          },
-        ],
-        events: [
-          {
-            type: "capability.completed",
-            invocationId: "worker-request-governed",
-            resultRef: "payload:worker-result",
-            occurredAt: T0,
-          },
-        ],
-      },
-    });
-    let authorityFence = 7;
-    const worker = new ExecutionWorkerService({
-      handles: store,
-      capability: adapters.capability,
-      secrets: adapters.secret,
-      authorization,
-      authorityFence: () => authorityFence,
-      clock,
-      ids,
-    });
-    const request: ExecuteWorkRequest = {
-      schemaVersion: EXECUTION_SCHEMA_VERSION,
-      kind: "request",
-      type: "work.execute",
-      messageId: "worker-request-governed",
-      correlationId: "worker-correlation-governed",
-      causationId: action.id,
-      dataClassification: "private",
-      scope: {
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        runId: RUN_ID,
-        workerRunId: "worker-run-governed",
-      },
-      idempotencyKey: "worker-idempotency-governed",
-      payload: {
-        capabilityId: action.capabilityRef,
-        capabilityVersion: action.capabilityVersion,
-        operation: action.operation,
-        inputRef: "payload:worker-input",
-        capabilityHandleRef: handle.ref,
-        delegatedContextRefs: [],
-        secretRefs: [],
-        requestedAt: T0,
-        deadlineAt: T1,
-      },
-    };
-    const events = [];
-    for await (const event of worker.execute(request)) events.push(event);
-    expect(events.at(-1)).toMatchObject({ type: "work.result", payload: { outcome: "succeeded" } });
-    expect(await store.getExecutionHandle(handle.ref)).toMatchObject({ uses: 1, revision: 2 });
-
-    const stale = await handles.issue({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      runId: RUN_ID,
-      authorityFence: 7,
-      capabilityRef: action.capabilityRef,
-      capabilityVersion: action.capabilityVersion,
-      operation: action.operation,
-      permission: {
-        decision: "ALLOW",
-        basis: { type: "grant", ref: grant.id },
-        executionScope: grant.scope,
-      },
-      inputRefs: ["payload:worker-input-stale"],
-      delegatedContextRefs: [],
-      secretRefs: [],
-      maxUses: 1,
-      maxTotalCostMicros: 0,
-      expiresAt: T1,
-    });
-    authorityFence = 8;
-    await expect(
-      (async () => {
-        for await (const _event of worker.execute({
-          ...request,
-          messageId: "worker-request-stale-fence",
-          idempotencyKey: "worker-idempotency-stale-fence",
-          payload: {
-            ...request.payload,
-            inputRef: "payload:worker-input-stale",
-            capabilityHandleRef: stale.ref,
-          },
-        })) {
-        }
-      })(),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.HANDLE_REVOKED });
-  });
-
-  it.each(["tool", "skill", "mcp", "program", "remote_api", "adapter"] as const)(
-    "applies one manifest conformance contract to %s capabilities",
-    (sourceType) => {
-      expect(() =>
-        validateCapabilityManifest(manifest(sourceType, `capability-${sourceType}`)),
-      ).not.toThrow();
-    },
-  );
-
-  it("rejects undeclared program network scope and untrusted manifest integrity", () => {
-    const program = manifest("program", "unsafe-program");
-    expect(() =>
-      validateCapabilityManifest({
-        ...program,
-        runtime: { ...program.runtime, network: ["unapproved.example:443"] } as never,
-      }),
-    ).toThrowError(expect.objectContaining({ code: PORT_ERROR_CODES.INVALID_OPERATION }));
-    expect(() =>
-      validateCapabilityManifest({
-        ...manifest("mcp", "tampered-mcp"),
-        artifact: { ...manifest("mcp").artifact, signatureStatus: "invalid" },
-      }),
-    ).toThrowError(expect.objectContaining({ code: PORT_ERROR_CODES.INVALID_OPERATION }));
-  });
-
-  it("keeps current authority live during a compatible automatic update, switches atomically, and rolls back only the version", async () => {
-    const capability = await activeCapability();
-    const current = manifest();
-    const candidate: CapabilityManifest = {
-      ...current,
-      version: "1.1.0",
-      source: { ...current.source, locator: "tool:governed-tool:1.1.0" },
-      integrity: `sha256:${"b".repeat(64)}`,
-      artifact: { ...current.artifact, digest: `sha256:${"b".repeat(64)}` },
-      health: { status: "unknown", checkedAt: null },
-      reviewedBy: null,
-      reviewedAt: null,
-    };
-    const handle = await capability.store.createExecutionHandle({
-      ref: "capability-handle-before-update",
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      runId: RUN_ID,
-      capabilityRef: current.ref,
-      capabilityVersion: current.version,
-      authorization: { type: "policy", ref: "policy-compatible-update" },
-      operations: ["read"],
-      inputRefs: ["payload:update-input"],
-      delegatedContextRefs: [],
-      secretRefs: [],
-      maxDataClassification: "private",
-      issuedAt: T0,
-      expiresAt: T2,
-      revokedAt: null,
-    });
-
-    const proposed = await capability.lifecycle.proposeUpdate(current.ref, candidate, {
-      policyRef: "owner-policy-compatible-update",
-      allowAutomaticCompatibleUpdates: true,
-    });
-    expect(proposed).toMatchObject({
-      lifecycle: "update_approved",
-      declaration: { version: "1.0.0" },
-      pendingUpdateAssessment: {
-        disposition: "automatic",
-        risk: "LOW",
-        integrityChanged: true,
-        executableCodeChanged: false,
-        expansions: [],
-      },
-    });
-    await expect(capability.lifecycle.authorizedManifests()).resolves.toMatchObject([
-      { version: "1.0.0" },
-    ]);
-    await expect(capability.store.getExecutionHandle(handle.ref)).resolves.toMatchObject({
-      revokedAt: null,
-    });
-
-    const activated = await capability.lifecycle.activateUpdate(current.ref);
-    expect(activated).toMatchObject({
-      lifecycle: "active",
-      declaration: { version: "1.1.0", health: { status: "healthy" } },
-      rollbackDeclaration: { version: "1.0.0" },
-      lastVersionTransition: {
-        outcome: "activated",
-        externalEffectsRolledBack: false,
-        productStateRolledBack: false,
-      },
-    });
-    await expect(capability.store.getExecutionHandle(handle.ref)).resolves.toMatchObject({
-      revokedAt: T0,
-    });
-
-    const rolledBack = await capability.lifecycle.rollback(current.ref);
-    expect(rolledBack).toMatchObject({
-      lifecycle: "active",
-      declaration: { version: "1.0.0" },
-      rollbackDeclaration: null,
-      lastVersionTransition: {
-        fromVersion: "1.1.0",
-        toVersion: "1.0.0",
-        outcome: "rolled_back",
-        externalEffectsRolledBack: false,
-        productStateRolledBack: false,
-      },
-    });
-  });
-
-  it("requires explicit approval for scope expansion or new executable code and rejection preserves the active version", async () => {
-    const capability = await activeCapability();
-    const current = manifest();
-    const expanded: CapabilityManifest = {
-      ...current,
-      version: "1.1.0",
-      integrity: `sha256:${"b".repeat(64)}`,
-      artifact: { ...current.artifact, digest: `sha256:${"b".repeat(64)}` },
-      operations: [...current.operations, "write"],
-    };
-    const proposed = await capability.lifecycle.proposeUpdate(current.ref, expanded, {
-      policyRef: "owner-policy-compatible-update",
-      allowAutomaticCompatibleUpdates: true,
-    });
-    expect(proposed).toMatchObject({
-      lifecycle: "update_proposed",
-      declaration: { version: "1.0.0" },
-      pendingUpdateAssessment: {
-        disposition: "approval_required",
-        risk: "HIGH",
-        expansions: ["operation:write"],
-      },
-    });
-    const rejected = await capability.lifecycle.rejectUpdate(current.ref);
-    expect(rejected).toMatchObject({
-      lifecycle: "active",
-      declaration: { version: "1.0.0" },
-      pendingDeclaration: null,
-      lastVersionTransition: { outcome: "rejected" },
-    });
-
-    const executable = manifest("mcp", "executable-update");
-    const store = new InMemoryCapabilityRegistryStore();
-    const clock = new ManualClock(T0);
-    const lifecycle = new CapabilityLifecycleService({
-      store,
-      clock,
-      artifacts: {
-        verify: async (value) => ({
-          verificationVersion: "capability-artifact-verification.v1",
-          artifactDigest: value.integrity,
-          signatureStatus: value.artifact.signatureStatus,
-          signerRef: value.artifact.signerRef,
-          verified: true,
-          reasonCodes: [],
-          verifiedAt: clock.now(),
-        }),
-      },
-      runtime: {
-        qualify: async (value) => ({
-          qualificationVersion: "capability-runtime-qualification.v1",
-          platform: "linux",
-          runtimeIdentity: "mcp-fixture",
-          productionSuitable: true,
-          artifactDigest: value.integrity,
-          enforcement: {
-            filesystem: true,
-            network: true,
-            processes: true,
-            secrets: true,
-            resourceCeilings: true,
-            termination: true,
-          },
-          reasonCodes: [],
-          checkedAt: clock.now(),
-        }),
-      },
-    });
-    await lifecycle.discover(executable);
-    await lifecycle.reviewRequired(executable.ref);
-    await lifecycle.recordSourceReview(executable.ref, { reviewer: "owner", reviewedAt: T0 });
-    await lifecycle.approveInstallation(executable.ref, "approval:install-mcp");
-    await lifecycle.activate(executable.ref);
-    const executableCandidate: CapabilityManifest = {
-      ...executable,
-      version: "1.0.1",
-      integrity: `sha256:${"c".repeat(64)}`,
-      artifact: { ...executable.artifact, digest: `sha256:${"c".repeat(64)}` },
-    };
-    await expect(
-      lifecycle.proposeUpdate(executable.ref, executableCandidate, {
-        policyRef: "owner-policy-compatible-update",
-        allowAutomaticCompatibleUpdates: true,
-      }),
-    ).resolves.toMatchObject({
-      lifecycle: "update_proposed",
-      pendingUpdateAssessment: {
-        disposition: "approval_required",
-        risk: "CRITICAL",
-        integrityChanged: true,
-        executableCodeChanged: true,
-        reasonCodes: ["CAPABILITY_UPDATE_EXECUTABLE_CODE_CHANGED"],
-      },
-    });
-  });
-
-  it("fails closed before a version switch when the rollback artifact is no longer verifiable", async () => {
-    let rejectRollbackArtifact = false;
-    const capability = await activeCapability({
-      verify: async (candidate) => ({
-        verificationVersion: "capability-artifact-verification.v1",
-        artifactDigest: candidate.integrity,
-        signatureStatus: candidate.artifact.signatureStatus,
-        signerRef: candidate.artifact.signerRef,
-        verified: !(rejectRollbackArtifact && candidate.version === "1.0.0"),
-        reasonCodes:
-          rejectRollbackArtifact && candidate.version === "1.0.0"
-            ? ["CAPABILITY_ARTIFACT_DIGEST_MISMATCH"]
-            : [],
-        verifiedAt: T0,
-      }),
-    });
-    const current = manifest();
-    const candidate: CapabilityManifest = {
-      ...current,
-      version: "1.1.0",
-      integrity: `sha256:${"b".repeat(64)}`,
-      artifact: { ...current.artifact, digest: `sha256:${"b".repeat(64)}` },
-    };
-    await capability.lifecycle.proposeUpdate(current.ref, candidate, {
-      policyRef: "owner-policy-compatible-update",
-      allowAutomaticCompatibleUpdates: true,
-    });
-    rejectRollbackArtifact = true;
-    await expect(capability.lifecycle.activateUpdate(current.ref)).rejects.toMatchObject({
-      code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-    });
-    await expect(capability.store.get(current.ref)).resolves.toMatchObject({
-      lifecycle: "update_approved",
-      declaration: { version: "1.0.0" },
-      pendingDeclaration: { version: "1.1.0" },
-    });
-    await expect(capability.lifecycle.authorizedManifests()).resolves.toMatchObject([
-      { version: "1.0.0" },
-    ]);
-  });
 });
 
 async function continuityFixture(rules: PermissionPolicy["rules"] = POLICY.rules) {
-  const capability = await activeCapability();
+  const clock = new ManualClock(T0);
   const store = new InMemoryAuthorizationStore();
-  const ids = createReferenceAdapterSet({ clock: capability.clock }).ids;
+  const ids = createReferenceAdapterSet({ clock }).ids;
   const service = (
     policyRules = rules,
     automaticReview?: {
@@ -935,20 +341,13 @@ async function continuityFixture(rules: PermissionPolicy["rules"] = POLICY.rules
   ) =>
     new ActionPolicyService({
       store,
-      clock: capability.clock,
+      clock,
       ids,
       policy: { version: "continuity-policy", rules: policyRules },
       ...(automaticReview ? { automaticReview: { maximumWaitMs: 1000, ...automaticReview } } : {}),
-      capabilities: {
-        inspect: async (ref) => {
-          const record = await capability.store.get(ref);
-          return record
-            ? { lifecycle: record.lifecycle, manifest: record.declaration as CapabilityManifest }
-            : undefined;
-        },
-      },
+      capabilities: GOVERNED_TOOL,
     });
-  return { ...capability, authorization: store, ids, service };
+  return { clock, authorization: store, ids, service };
 }
 
 describe("authorization continuity", () => {
@@ -1178,11 +577,8 @@ describe("authorization selection boundaries", () => {
       policy: POLICY,
       capabilities: {
         inspect: async (ref) => {
-          const record = await f.store.get(ref);
           f.clock.set(T2);
-          return record
-            ? { lifecycle: record.lifecycle, manifest: record.declaration as CapabilityManifest }
-            : undefined;
+          return GOVERNED_TOOL.inspect(ref);
         },
       },
     });
@@ -1310,28 +706,21 @@ describe("optional automatic review entry", () => {
     expect(review).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(result)).not.toContain("private provider diagnostic");
   });
-  it.each(["expiry", "disable"] as const)(
-    "rechecks %s after review before creating human approval",
-    async (change) => {
-      const f = await continuityFixture([]);
-      const review = vi.fn(async (): Promise<AutomaticReviewOutcome | undefined> => {
-        if (change === "expiry") f.clock.set(T2);
-        else await f.lifecycle.disable("governed-tool");
-        return undefined;
-      });
-      expect(
-        await f.service([], { review }).evaluate(intent({ id: `review-${change}` }), {
-          uiAvailable: true,
-          approvalExpiresAt: T1,
-        }),
-      ).toMatchObject({
-        decision: "DENY",
-        reasonCode: change === "expiry" ? "intent_expired" : "capability_not_active",
-      });
-      expect(review).toHaveBeenCalledTimes(1);
-      expect(await f.authorization.listApprovals(OWNER_ID, AGENT_ID)).toEqual([]);
-    },
-  );
+  it("rechecks expiry after review before creating human approval", async () => {
+    const f = await continuityFixture([]);
+    const review = vi.fn(async (): Promise<AutomaticReviewOutcome | undefined> => {
+      f.clock.set(T2);
+      return undefined;
+    });
+    expect(
+      await f.service([], { review }).evaluate(intent({ id: "review-expiry" }), {
+        uiAvailable: true,
+        approvalExpiresAt: T1,
+      }),
+    ).toMatchObject({ decision: "DENY", reasonCode: "intent_expired" });
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(await f.authorization.listApprovals(OWNER_ID, AGENT_ID)).toEqual([]);
+  });
   it("keeps hard denial, existing approval and allowed reads ahead of review", async () => {
     const f = await continuityFixture();
     const review = vi.fn(async (): Promise<AutomaticReviewOutcome | undefined> => undefined);
@@ -1685,14 +1074,7 @@ it("does not return permission after cancellation during the final authority tra
     clock: f.clock,
     ids: f.ids,
     policy: POLICY,
-    capabilities: {
-      inspect: async (ref) => {
-        const record = await f.store.get(ref);
-        return record
-          ? { lifecycle: record.lifecycle, manifest: record.declaration as CapabilityManifest }
-          : undefined;
-      },
-    },
+    capabilities: GOVERNED_TOOL,
     trace: {
       record: async () => {
         controller.abort();

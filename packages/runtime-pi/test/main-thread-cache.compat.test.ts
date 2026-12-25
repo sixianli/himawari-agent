@@ -160,7 +160,7 @@ class Tools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "web-search",
-        capabilityHandleRef: "handle-web-search",
+        capabilityHandleRef: null,
         name: "web_search",
         description: "Search the web",
         parameters: {
@@ -256,8 +256,6 @@ async function turn(model: string, threadId: string) {
     modelRef: `magpie:${model}`,
     systemInstructionRef: "payload-system",
     contextEnvelopeRef: "payload-context",
-    workerResultRefs: [],
-    capabilityHandleRefs: ["handle-web-search"],
     budget: { maxTurns: 4 },
     correlationId: "correlation-cache",
     dataClassification: "private",
@@ -290,7 +288,8 @@ describe("[ADR-0339-D1-D2] the main thread asks for the long cache on the model'
     expect(request?.path).toBe("/v1/messages");
     const body = request?.body ?? {};
     const tools = body["tools"] as Record<string, unknown>[];
-    expect(tools.at(-1)?.["cache_control"]).toEqual({ type: "ephemeral", ttl: "1h" });
+    const offered = tools.filter((tool) => tool["defer_loading"] !== true);
+    expect(offered.at(-1)?.["cache_control"]).toEqual({ type: "ephemeral", ttl: "1h" });
     const system = body["system"] as Record<string, unknown>[];
     expect(system.at(-1)?.["cache_control"]).toEqual({ type: "ephemeral", ttl: "1h" });
     const messages = body["messages"] as { content: Record<string, unknown>[] }[];

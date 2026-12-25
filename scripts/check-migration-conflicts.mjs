@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LEGACY_MIGRATION_COUNT } from "./operations/workspace-lifecycle-audit.mjs";
 import {
   LEGACY_FILE,
   META_FILE,
@@ -13,6 +12,7 @@ import {
   replayAll,
 } from "./migration-conflicts/analyze.mjs";
 
+const LEGACY_MIGRATION_COUNT = 95;
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const directory = join(root, "packages/persistence-sqlite/src/migrations");
 

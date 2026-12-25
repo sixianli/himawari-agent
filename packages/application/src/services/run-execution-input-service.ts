@@ -32,7 +32,6 @@ export interface RunExecutionPolicy {
   readonly answerLocalePolicy?: ExecuteCoordinatedRunInput["context"]["answerLocalePolicy"];
   readonly capabilities: ExecuteCoordinatedRunInput["context"]["capabilities"];
   readonly runtimeEnvironmentRef?: string;
-  readonly capabilityHandleRefs: readonly string[];
   readonly memoryLimit: number;
 }
 
@@ -116,9 +115,6 @@ function assertPolicy(policy: RunExecutionPolicy): void {
     !Number.isSafeInteger(policy.memoryLimit) ||
     policy.memoryLimit < 1 ||
     policy.memoryLimit > 1000 ||
-    !Array.isArray(policy.capabilityHandleRefs) ||
-    policy.capabilityHandleRefs.some((ref) => typeof ref !== "string" || !ref) ||
-    new Set(policy.capabilityHandleRefs).size !== policy.capabilityHandleRefs.length ||
     !Array.isArray(policy.policies) ||
     !Array.isArray(policy.capabilities) ||
     (policy.runtimeEnvironmentRef !== undefined &&
@@ -240,14 +236,10 @@ export class RunExecutionInputService {
         modelRef: policy.modelRef,
         ...(policy.thinkingLevel ? { thinkingLevel: policy.thinkingLevel } : {}),
         systemInstructionRef: policy.systemInstructionRef,
-        capabilityHandleRefs: policy.capabilityHandleRefs,
         budget: {},
         correlationId,
         dataClassification,
       },
-      workers: [],
-      delegableCapabilityHandleRefs: policy.capabilityHandleRefs,
-      delegableContextRefs: [],
       commands,
     };
   }

@@ -295,8 +295,6 @@ async function startHimawari(beforeRefusalIsRecorded?: Promise<void>) {
     modelRef: "loopback-chat",
     systemInstructionRef: "system",
     contextEnvelopeRef: "context",
-    capabilityHandleRefs: [],
-    workerResultRefs: [],
     budget: { maxTurns: 2 },
     correlationId: "model-route",
     dataClassification: "private",

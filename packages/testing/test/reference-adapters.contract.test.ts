@@ -13,8 +13,6 @@ import {
   auditLedgerPortConformance,
   authorizationStorePortConformance,
   authorityLeasePortConformance,
-  capabilityPortConformance,
-  capabilityRegistryStorePortConformance,
   clockPortConformance,
   deliveryPortConformance,
   idGeneratorPortConformance,
@@ -29,7 +27,6 @@ import {
   secretPortConformance,
   stateStorePortConformance,
   traceStorePortConformance,
-  workerRunPortConformance,
 } from "@himawari-agent/testing/conformance";
 import {
   DeterministicFailureScheduler,
@@ -72,15 +69,6 @@ agentRuntimePortConformance({
 });
 runtimeToolPortConformance({
   create: (runtimeTools) => createReferenceAdapterSet({ runtimeTools }).runtimeTools,
-});
-workerRunPortConformance({
-  create: (workers) => createReferenceAdapterSet({ workers }).workers,
-});
-capabilityPortConformance({
-  create: (capability) => createReferenceAdapterSet({ capability }).capability,
-});
-capabilityRegistryStorePortConformance({
-  create: () => createReferenceAdapterSet().capabilityRegistry,
 });
 secretPortConformance({ create: () => createReferenceAdapterSet().secret });
 schedulerPortConformance({ create: () => createReferenceAdapterSet().scheduler });

@@ -590,12 +590,10 @@ it("selects trusted Run policy and binds instruction content across configuratio
     dataClassification: "private",
     occurredAt: "2026-09-10T23:04:00.000Z",
   };
-  const list = vi.fn(async () => []);
   const options = {
     configuration,
     artifacts: adapters.runPayloadArtifacts,
     protector: adapters.payloadProtector,
-    handles: { getExecutionHandle: async () => undefined, listRunExecutionHandles: list },
     clock: adapters.clock,
     ids: adapters.ids,
   };
@@ -605,7 +603,6 @@ it("selects trusted Run policy and binds instruction content across configuratio
   expect(first).toMatchObject({
     modelRef: "model-primary",
     policyVersion: "policy-v1",
-    capabilityHandleRefs: [],
   });
   const instructionText = new TextDecoder().decode(protect.mock.calls[0]?.[0].plaintext);
   expect(instructionText.startsWith(`${HIMAWARI_IDENTITY}\n\n`)).toBe(true);
@@ -624,7 +621,6 @@ it("selects trusted Run policy and binds instruction content across configuratio
     "用户本轮明确指定的语言；用户的要求里定下的语言；用户本轮提问用的语言；都没有时用简体中文。用户只是换了一种语言提问，不算明确指定。调用工具之前或之间写给用户看的说明也用这种语言",
   );
   expect(instructionText).not.toContain("沙箱没有外网");
-  expect(list).toHaveBeenCalledWith(source.runId, adapters.clock.now());
   expect((await policy(source)).systemInstructionRef).toBe(first.systemInstructionRef);
   const threadSource = {
     ...source,
@@ -678,7 +674,6 @@ it("keeps a conversation on the model the owner chose, and falls back to the def
     configuration,
     artifacts: adapters.runPayloadArtifacts,
     protector: adapters.payloadProtector,
-    handles: { listRunExecutionHandles: async () => [] },
     clock: adapters.clock,
     ids: adapters.ids,
   });
@@ -723,7 +718,6 @@ it("[ADR-0396-D3] runs “自动” on the examined model, REVERSE never touches
     mainModel: { forRun: async () => automatic },
     artifacts: adapters.runPayloadArtifacts,
     protector: adapters.payloadProtector,
-    handles: { listRunExecutionHandles: async () => [] },
     clock: adapters.clock,
     ids: adapters.ids,
   });
@@ -784,7 +778,6 @@ it("[S1] gives a subthread run its own system prompt, and REVERSE keeps the main
     configuration,
     artifacts: adapters.runPayloadArtifacts,
     protector: adapters.payloadProtector,
-    handles: { listRunExecutionHandles: async () => [] },
     clock: adapters.clock,
     ids: adapters.ids,
     runsInSubthread: async (runId) => runId === "subthread-run",
@@ -828,7 +821,6 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     configuration,
     artifacts: adapters.runPayloadArtifacts,
     protector: adapters.payloadProtector,
-    handles: { listRunExecutionHandles: async () => [] },
     clock: adapters.clock,
     ids: adapters.ids,
     proposalBoard: async (threadId) => `【提案记录】\n- for ${threadId}`,

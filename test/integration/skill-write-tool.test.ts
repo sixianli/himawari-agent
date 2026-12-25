@@ -145,7 +145,6 @@ async function setup(limits?: { readonly maximumBytes: number }) {
     state: repository,
     authority: () => SERVICE_AUTHORITY.lease,
     source,
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     ledger: repository.actionLedger(),
     clock,

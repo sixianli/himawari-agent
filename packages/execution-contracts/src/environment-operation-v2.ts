@@ -101,13 +101,6 @@ const resultSchemas = {
 export type EnvironmentOperationRequestPayload = InferSchema<
   (typeof requestBranches)[keyof typeof requestBranches]
 >;
-export type EnvironmentPrewarmRequest = Extract<
-  EnvironmentOperationRequestPayload,
-  { readonly operation: "prewarm" }
->;
-export type EnvironmentOperationResults = {
-  readonly [TOperation in EnvironmentOperation]: InferSchema<(typeof resultSchemas)[TOperation]>;
-};
 
 function operationOf(value: unknown, path: string): EnvironmentOperation {
   if (value === null || typeof value !== "object" || Array.isArray(value))

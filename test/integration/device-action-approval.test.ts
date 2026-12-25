@@ -72,7 +72,6 @@ async function setup(holdSeconds?: number) {
     state: repository,
     authority: () => SERVICE_AUTHORITY.lease,
     source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     ledger: repository.actionLedger(),
     ...(holdSeconds === undefined ? {} : { hold: { seconds: async () => holdSeconds } }),

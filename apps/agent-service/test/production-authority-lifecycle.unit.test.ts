@@ -11,7 +11,7 @@ import {
   PORT_ERROR_CODES,
   type ProductAuthorityFence,
 } from "@himawari-agent/application";
-import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
+import { createV02Fixture, RUN_IDENTITIES } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
 import {
   PRODUCTION_AUTHORITY_LIFECYCLE_ERROR_CODES,
@@ -19,9 +19,8 @@ import {
   type ProductionAuthorityMirror,
 } from "../src/production-authority-lifecycle.js";
 
-const FIXTURE = createBeefRestaurantFixture();
-const OWNER_ID = FIXTURE.owner.id;
-const AGENT_ID = FIXTURE.agent.id;
+const OWNER_ID = RUN_IDENTITIES.ownerId;
+const AGENT_ID = RUN_IDENTITIES.agentId;
 const DEPLOYMENT_ID = createV02DeploymentId();
 const NOW = "2026-09-05T00:00:00.000Z";
 

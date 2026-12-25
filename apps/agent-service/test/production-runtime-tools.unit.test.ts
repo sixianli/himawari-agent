@@ -7,8 +7,9 @@ import {
   type RuntimeToolInvocation,
   ToolActionRegistry,
 } from "@himawari-agent/application";
-import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
+import { RUN_IDENTITIES } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProductionComputerToolInput,
@@ -28,12 +29,7 @@ import { ProductionSkillBook } from "../src/production-skill-book.js";
 import { ProductionSkillTools } from "../src/production-skills.js";
 import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
 import { loadSkillCatalog } from "../src/skill-catalog.js";
-import {
-  runtimeToolFixture as fixture,
-  identities,
-  invocation,
-  now,
-} from "./runtime-tools.fixture.js";
+import { runtimeToolFixture as fixture, invocation, now } from "./runtime-tools.fixture.js";
 
 async function exposed(f: ReturnType<typeof fixture>) {
   const tool = f.tool();
@@ -1372,7 +1368,7 @@ describe("[ADR-0323] the skill tool lists and reads skills without the authoriza
     const { payloads, protector } = fixture().options;
     return new ProductionSkillTools({
       book: new ProductionSkillBook({
-        scope: { ownerId: identities.owner.id, agentId: identities.agent.id },
+        scope: { ownerId: RUN_IDENTITIES.ownerId, agentId: RUN_IDENTITIES.agentId },
         store: {
           list: async () => [],
           recordRead: async () => undefined,

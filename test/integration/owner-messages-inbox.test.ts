@@ -271,7 +271,6 @@ describe("the owner's messages go through the inbox", () => {
           policyVersion: "production-policy-v1",
           policies: [],
           capabilities: [],
-          capabilityHandleRefs: [],
           memoryLimit: 10,
         }),
         folds: threads,

@@ -108,7 +108,7 @@ function dispatch(
 async function fixture(
   options: {
     readonly migrationLimit?: number;
-    readonly contextPhase?: "accepted" | "context_formed" | "workers_running" | "runtime_running";
+    readonly contextPhase?: "accepted" | "context_formed" | "runtime_running";
     readonly status?: "accepted" | "building_context" | "running";
   } = {},
 ) {
@@ -382,7 +382,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           const checkpoint = {
             phase: "awaiting_approval" as const,
             contextRef: "payload-run-dispatch",
-            workerResults: {},
             runtimeEventCount: 3,
             lastTraceEventId: null,
             terminalStatus: null,
@@ -1186,7 +1185,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           const checkpoint = {
             phase: "runtime_running" as const,
             contextRef: "payload-run-dispatch",
-            workerResults: {},
             runtimeEventCount: 1,
             lastTraceEventId: "trace-handover-paused",
             terminalStatus: null,
@@ -1347,25 +1345,27 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       }
     });
 
-    it("does not re-dispatch ambiguous workers or checkpointless running Runs", async () => {
-      const workers = await fixture({ contextPhase: "workers_running" });
+    it("does not re-dispatch interrupted runtimes or checkpointless running Runs", async () => {
+      const interrupted = await fixture({ contextPhase: "runtime_running" });
       const checkpointless = await fixture({ status: "running" });
-      const workersDatabase = openQualifiedDatabase(workers.databasePath);
+      const interruptedDatabase = openQualifiedDatabase(interrupted.databasePath);
       const checkpointlessDatabase = openQualifiedDatabase(checkpointless.databasePath);
       try {
-        const workersDispatch = dispatch(workersDatabase, scope("consumer-workers"));
+        const interruptedDispatch = dispatch(interruptedDatabase, scope("consumer-interrupted"));
         const checkpointlessDispatch = dispatch(
           checkpointlessDatabase,
           scope("consumer-checkpointless"),
         );
-        await expect(workersDispatch.listClaimable({ now: NOW, limit: 10 })).resolves.toEqual([]);
+        await expect(interruptedDispatch.listClaimable({ now: NOW, limit: 10 })).resolves.toEqual(
+          [],
+        );
         await expect(
-          workersDispatch.listReconciliationRequired({ now: NOW, limit: 10 }),
+          interruptedDispatch.listReconciliationRequired({ now: NOW, limit: 10 }),
         ).resolves.toEqual([
           expect.objectContaining({
-            runId: workers.runId,
+            runId: interrupted.runId,
             action: "reconcile",
-            checkpointPhase: "workers_running",
+            checkpointPhase: "runtime_running",
           }),
         ]);
         await expect(
@@ -1381,7 +1381,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           }),
         ]);
       } finally {
-        workersDatabase.close();
+        interruptedDatabase.close();
         checkpointlessDatabase.close();
       }
     });
@@ -1620,7 +1620,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
     });
 
     it("rejects stale revisions and revoked authority", async () => {
-      const resource = await fixture({ contextPhase: "workers_running" });
+      const resource = await fixture({ contextPhase: "runtime_running" });
       const db = openQualifiedDatabase(resource.databasePath);
       try {
         const recovery = dispatch(db, scope("recovery"));

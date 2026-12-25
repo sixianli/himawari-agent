@@ -46,7 +46,7 @@ describe("测试里的数据库工作线程加载预先合成的一个文件", (
     const map = fileURLToPath(/^\/\/# sourceMappingURL=(file:.*)$/mu.exec(code)[1]);
     expect(existsSync(map)).toBe(true);
     expect(JSON.parse(readFileSync(map, "utf8")).sources).toEqual(
-      expect.arrayContaining([expect.stringContaining("migration-engine.ts")]),
+      expect.arrayContaining([expect.stringContaining(path.basename(fileURLToPath(sqliteWorker)))]),
     );
   });
 

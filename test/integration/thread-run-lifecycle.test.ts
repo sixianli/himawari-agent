@@ -32,8 +32,6 @@ import {
   ThreadForkService,
   ThreadQueryService,
   type TransitionRunStateInput,
-  type WorkerRunEvent,
-  type WorkerRunPort,
 } from "@himawari-agent/application";
 import { toolResultOutcome } from "@himawari-agent/application/run-observations";
 import {
@@ -71,7 +69,6 @@ import {
   legacyClassification,
   ManualClock,
   ScriptedAgentRuntime,
-  ScriptedWorkerRunPort,
   testModelEgress,
 } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -271,14 +268,10 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         threadId: setup.admitted.thread.id,
         modelRef: "deterministic-completion",
         systemInstructionRef: "payload-run-lifecycle",
-        capabilityHandleRefs: [],
         budget: {},
         correlationId: "completion-correlation",
         dataClassification: "private",
       },
-      workers: [],
-      delegableCapabilityHandleRefs: [],
-      delegableContextRefs: [],
       commands: {
         buildingContext: transition(setup.runId, "building_context", 1),
         running: transition(setup.runId, "running", 2),
@@ -317,7 +310,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       checkpoints,
       context,
       runtime,
-      workers: new ScriptedWorkerRunPort(),
       trace,
     });
     return {
@@ -410,7 +402,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           policyVersion: setup.input.context.policyVersion,
           policies: setup.input.context.policies,
           capabilities: setup.input.context.capabilities,
-          capabilityHandleRefs: [],
           memoryLimit: 10,
         }));
         const inputService = new RunExecutionInputService({
@@ -737,7 +728,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       checkpoints: setup.checkpoints,
       context,
       runtime,
-      workers: new ScriptedWorkerRunPort(),
       trace: setup.trace,
     });
     const executionLease = setup.input.executionLease;
@@ -808,7 +798,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       checkpoints: setup.checkpoints,
       context: setup.context,
       runtime,
-      workers: new ScriptedWorkerRunPort(),
       trace: setup.trace,
     });
     const executionLease = setup.input.executionLease;
@@ -901,7 +890,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       checkpoints: setup.checkpoints,
       context: setup.context,
       runtime,
-      workers: new ScriptedWorkerRunPort(),
       trace: setup.trace,
     });
     const executionLease = setup.input.executionLease;
@@ -978,7 +966,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       checkpoints,
       context: setup.context,
       runtime: setup.runtime,
-      workers: new ScriptedWorkerRunPort(),
       trace: setup.trace,
     });
 
@@ -1017,96 +1004,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     releaseSecondRead();
     await expect(next).resolves.toMatchObject({
       run: { run: { status: "completed" } },
-    });
-  });
-
-  it("attempts worker cancellation once and retains its failure diagnostic", async () => {
-    const setup = await executionFixture();
-    const workerRunId = "worker-interruption-failure";
-    const worker = {
-      workerRunId,
-      idempotencyKey: "worker-interruption-failure-command",
-      ownerId: setup.input.ownerId,
-      agentId: setup.input.agentId,
-      parentRunId: setup.runId,
-      taskRef: setup.input.context.trigger.payloadRef,
-      selectedModelRef: "model-worker-interruption",
-      allowedModelRefs: ["model-worker-interruption"],
-      outputSchema: { type: "object" },
-      delegatedContextRefs: [setup.input.context.trigger.payloadRef],
-      capabilityHandleRefs: [],
-      secretRefs: [],
-      dataClassification: "private" as const,
-      budget: { maxDurationMs: 1_000, maxCostMicros: 1_000, maxProgressEvents: 1 },
-      deadlineAt: "2026-09-04T00:01:00.000Z",
-    };
-    let workerStarted!: () => void;
-    const workerReady = new Promise<void>((resolve) => {
-      workerStarted = resolve;
-    });
-    let releaseWorker!: () => void;
-    const workerReleased = new Promise<void>((resolve) => {
-      releaseWorker = resolve;
-    });
-    let cancellations = 0;
-    const workers: WorkerRunPort = {
-      run(): AsyncIterable<WorkerRunEvent> {
-        let done = false;
-        const iterator: AsyncIterator<WorkerRunEvent> & AsyncIterable<WorkerRunEvent> = {
-          [Symbol.asyncIterator]() {
-            return this;
-          },
-          async next(): Promise<IteratorResult<WorkerRunEvent>> {
-            if (done) return { done: true, value: undefined };
-            done = true;
-            workerStarted();
-            await workerReleased;
-            return { done: true, value: undefined };
-          },
-        };
-        return iterator;
-      },
-      async cancel(cancelledWorkerRunId) {
-        expect(cancelledWorkerRunId).toBe(workerRunId);
-        cancellations += 1;
-        throw new Error("WORKER_CANCEL_FAILED");
-      },
-    };
-    const coordinator = new RunCoordinator({
-      clock,
-      runs: setup.runs,
-      checkpoints: setup.checkpoints,
-      context: setup.context,
-      runtime: setup.runtime,
-      workers,
-      trace: setup.trace,
-    });
-    const executionLease = setup.input.executionLease;
-    if (!executionLease) throw new Error("Missing execution lease claim");
-    const execution = coordinator.execute({ ...setup.input, workers: [{ request: worker }] });
-    await workerReady;
-    const interruption = coordinator.interruptExecution({
-      runId: setup.runId,
-      executionLeaseId: executionLease.executionLeaseId,
-      reasonCode: "EXECUTION_LEASE_RENEWAL_FAILED",
-    });
-    await expect(interruption).resolves.toMatchObject({
-      workerRunIds: [workerRunId],
-      failures: [{ target: "worker", workerRunId, error: { message: "WORKER_CANCEL_FAILED" } }],
-    });
-    await expect(
-      coordinator.interruptExecution({
-        runId: setup.runId,
-        executionLeaseId: executionLease.executionLeaseId,
-        reasonCode: "EXECUTION_LEASE_RENEWAL_FAILED",
-      }),
-    ).resolves.toMatchObject({
-      failures: [{ target: "worker", workerRunId, error: { message: "WORKER_CANCEL_FAILED" } }],
-    });
-    expect(cancellations).toBe(1);
-    releaseWorker();
-    await expect(execution).rejects.toMatchObject({
-      reasonCode: "EXECUTION_LEASE_RENEWAL_FAILED",
     });
   });
 
@@ -1176,7 +1073,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         checkpoints: setup.checkpoints,
         context: setup.context,
         runtime: setup.runtime,
-        workers: new ScriptedWorkerRunPort(),
         trace: setup.trace,
       });
       await expect(crashing.execute(setup.input)).rejects.toThrow("crash-before-completion");
@@ -1250,7 +1146,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       checkpoint: {
         phase: "runtime_settled",
         contextRef: null,
-        workerResults: {},
         runtimeEventCount: 1,
         lastTraceEventId: null,
         terminalStatus: "completed",
@@ -1288,7 +1183,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         checkpoints: setup.checkpoints,
         context: setup.context,
         runtime: setup.runtime,
-        workers: new ScriptedWorkerRunPort(),
         trace: setup.trace,
       });
       await expect(crashing.execute(setup.input)).rejects.toThrow(`crash-${boundary}-completion`);
@@ -1310,7 +1204,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         checkpoints: reopened.runCheckpointStore(ownerId, agentId, authority),
         context: setup.context,
         runtime: setup.runtime,
-        workers: new ScriptedWorkerRunPort(),
         trace: setup.trace,
       });
       expect((await resumed.execute(setup.input)).run.run.status).toBe("completed");
@@ -1548,7 +1441,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       checkpoint: {
         phase: "runtime_settled",
         contextRef: "payload-run-lifecycle",
-        workerResults: {},
         runtimeEventCount: 1,
         lastTraceEventId: null,
         terminalStatus: "completed",
@@ -1586,7 +1478,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         checkpoints: setup.checkpoints,
         context: setup.context,
         runtime,
-        workers: new ScriptedWorkerRunPort(),
         trace: setup.trace,
       });
       const result = await coordinator.execute(setup.input);
@@ -1628,7 +1519,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const checkpoint = {
       phase: "runtime_running" as const,
       contextRef: "payload-run-lifecycle",
-      workerResults: Object.fromEntries([["__proto__", "payload-run-lifecycle"]]),
       runtimeEventCount: 0,
       lastTraceEventId: null,
       terminalStatus: null,
@@ -1642,8 +1532,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       checkpoint,
     });
     expect(saved.revision).toBe(1);
-    expect(Object.hasOwn(saved.checkpoint.workerResults, "__proto__")).toBe(true);
-    expect(saved.checkpoint.workerResults["__proto__"]).toBe("payload-run-lifecycle");
     await expect(
       setup.checkpoints.compareAndSet({
         runId: setup.runId,
@@ -1752,7 +1640,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       checkpoints: setup.checkpoints,
       context: setup.context,
       runtime,
-      workers: new ScriptedWorkerRunPort(),
       trace: setup.trace,
     });
     const result = await coordinator.execute(setup.input);
@@ -1784,33 +1671,9 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       checkpoints: setup.checkpoints,
       context: setup.context,
       runtime: setup.runtime,
-      workers: new ScriptedWorkerRunPort(),
       trace: setup.trace,
     });
     await expect(crashing.execute(setup.input)).rejects.toThrow("crash-before-completion");
-
-    const workerPayload = await setup.protector.protect({
-      ownerId,
-      agentId,
-      ref: "payload-cancelled-worker-only",
-      dataClassification: "private",
-      contentType: "text/plain",
-      createdAt: clock.now(),
-      plaintext: new TextEncoder().encode("worker result"),
-    });
-    await setup.repository.payloadStore(ownerId, agentId).put(workerPayload);
-
-    const beforeCancellation = await setup.checkpoints.read(setup.runId);
-    if (!beforeCancellation) throw new Error("Missing pre-cancellation checkpoint");
-    await setup.checkpoints.compareAndSet({
-      runId: setup.runId,
-      expectedRevision: beforeCancellation.revision,
-      executionLease: executionLease(setup.runId),
-      checkpoint: {
-        ...beforeCancellation.checkpoint,
-        workerResults: Object.fromEntries([["__proto__", "payload-cancelled-worker-only"]]),
-      },
-    });
 
     const cancelled = await setup.coordinator.cancel({
       ownerId,
@@ -1854,9 +1717,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         .get(setup.runId),
     ).toBeUndefined();
     expect(
-      database
-        .prepare("SELECT ref FROM payloads WHERE ref IN (?, ?)")
-        .all("payload-final-answer", "payload-cancelled-worker-only"),
+      database.prepare("SELECT ref FROM payloads WHERE ref = ?").all("payload-final-answer"),
     ).toEqual([]);
     database.close();
   });
@@ -2196,7 +2057,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         ids: adapters.ids,
       }),
       runtime: new ScriptedAgentRuntime(() => clock.now(), []),
-      workers: new ScriptedWorkerRunPort(),
       trace,
     });
     const command = transition(runId, "cancelled", 1);
@@ -2377,7 +2237,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       policyVersion: "production-policy-v1",
       policies: [],
       capabilities: [],
-      capabilityHandleRefs: [],
       memoryLimit: 10,
     }));
     const options = {
@@ -2628,7 +2487,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
                   {
                     name: "uncertain_tool",
                     capabilityRef: "test-tool",
-                    capabilityHandleRef: "test-handle",
+                    capabilityHandleRef: null,
                     description: "test",
                     parameters: { type: "object", properties: {} },
                   },
@@ -2651,14 +2510,12 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             };
           },
         },
-        workers: new ScriptedWorkerRunPort(),
         policy: async () => ({
           modelRef: model.descriptor.ref,
           systemInstructionRef: "pi-system",
           policyVersion: "pi-test-policy",
           policies: [],
           capabilities: [],
-          capabilityHandleRefs: unknown || denied ? ["test-handle"] : [],
           memoryLimit: 5,
         }),
         clock,
@@ -2973,13 +2830,13 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       marker: null,
     },
     {
-      name: "strict mode refusal before dispatch",
+      name: "structured file conflict keeps its reason",
       outcome: "failed",
       dispatchState: "not_sent",
-      code: "SANDBOX_STRICT_MODE_UNAVAILABLE",
+      code: "FILE_VERSION_CONFLICT",
       phase: "failed",
       marker: "not_dispatched",
-      reasonCode: "SANDBOX_STRICT_MODE_UNAVAILABLE",
+      reasonCode: "FILE_VERSION_CONFLICT",
     },
     {
       name: "structured pre-dispatch rejection with a new reason",
@@ -4077,7 +3934,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       threadId: created.thread.id,
       executionLease: executionLease(runId),
       contextEnvelopeRef: "title-owner-text",
-      workerResultRefs: [],
     });
     await titles.stop();
     expect(failures).toEqual([]);
@@ -4161,7 +4017,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           {
             name: "uncertain_tool",
             capabilityRef: "test-tool",
-            capabilityHandleRef: "test-handle",
+            capabilityHandleRef: null,
             description: "test",
             parameters: { type: "object", properties: {} },
           },
@@ -4182,14 +4038,12 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           };
         },
       },
-      workers: new ScriptedWorkerRunPort(),
       policy: async () => ({
         modelRef: model.descriptor.ref,
         systemInstructionRef: "d3-system",
         policyVersion: "d3-policy",
         policies: [],
         capabilities: [],
-        capabilityHandleRefs: ["test-handle"],
         memoryLimit: 5,
       }),
       clock,
@@ -4223,14 +4077,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       trace: setup.repository.traceStore(),
       payloads: () => payloads,
       protector: setup.protector,
-      resources: {
-        readInventory: ({ runId }) =>
-          setup.repository
-            .sandboxExecutionPreparations(ownerId, agentId)
-            .readRunInventory({ runId }),
-        now: () => clock.now(),
-        digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
-      },
     });
     const targets: {
       runId: RunId;
@@ -4855,7 +4701,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           holds: setup.holds,
           runStatus: "running",
           leaseLive: true,
-          resourcesReleased: true,
         },
       ]);
     });
@@ -4991,7 +4836,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         checkpoints: setup.checkpoints,
         context: setup.context,
         runtime: setup.runtime,
-        workers: new ScriptedWorkerRunPort(),
         trace: setup.trace,
         background: { held: () => held, stop },
       });
@@ -5120,14 +4964,12 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           throw new Error("no tool expected");
         },
       },
-      workers: new ScriptedWorkerRunPort(),
       policy: async () => ({
         modelRef: model.descriptor.ref,
         systemInstructionRef: "mark-system",
         policyVersion: "mark-test-policy",
         policies: [],
         capabilities: [],
-        capabilityHandleRefs: [],
         memoryLimit: 5,
       }),
       clock,
@@ -5268,14 +5110,12 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           throw new Error("no tool expected");
         },
       },
-      workers: new ScriptedWorkerRunPort(),
       policy: async () => ({
         modelRef: model.descriptor.ref,
         systemInstructionRef: "cite-system",
         policyVersion: "cite-test-policy",
         policies: [],
         capabilities: [],
-        capabilityHandleRefs: [],
         memoryLimit: 5,
       }),
       clock,
@@ -5456,7 +5296,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             {
               name: "run_command",
               capabilityRef: "project.coding.bash",
-              capabilityHandleRef: "bash-handle",
+              capabilityHandleRef: null,
               description: "Run a shell command",
               parameters: {
                 type: "object",
@@ -5485,7 +5325,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         },
         backgroundCommands: background,
         ...(resume ? { resumeBackgroundCommands: resume } : {}),
-        workers: new ScriptedWorkerRunPort(),
         policy: async () => ({
           modelRef: model.descriptor.ref,
           systemInstructionRef: "bg-system",

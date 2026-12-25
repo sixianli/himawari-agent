@@ -1237,13 +1237,9 @@ export function builtInCapabilityFacts(
   const row = registry.forCapability(capabilityRef);
   if (!row || (row.family !== "builtin" && row.authorization !== "owner_scope")) return undefined;
   return Object.freeze({
-    lifecycle: "active",
-    manifest: Object.freeze({
-      version: BUILT_IN_CAPABILITY_VERSION,
-      operations: Object.freeze([row.operation]),
-      health: Object.freeze({ status: "healthy", checkedAt: null }),
-      scopes: Object.freeze({ dataClassifications: ALL_CLASSIFICATIONS }),
-    }),
+    version: BUILT_IN_CAPABILITY_VERSION,
+    operations: Object.freeze([row.operation]),
+    dataClassifications: ALL_CLASSIFICATIONS,
   });
 }
 
@@ -1261,12 +1257,8 @@ export function configuredRouteCapabilityFacts(
   const found = routes.find((entry) => entry?.route.capabilityRef === capabilityRef);
   if (!found) return undefined;
   return Object.freeze({
-    lifecycle: "active",
-    manifest: Object.freeze({
-      version: found.route.capabilityVersion,
-      operations: Object.freeze([...found.operations]),
-      health: Object.freeze({ status: "healthy", checkedAt: null }),
-      scopes: Object.freeze({ dataClassifications: ALL_CLASSIFICATIONS }),
-    }),
+    version: found.route.capabilityVersion,
+    operations: Object.freeze([...found.operations]),
+    dataClassifications: ALL_CLASSIFICATIONS,
   });
 }

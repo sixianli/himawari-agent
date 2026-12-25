@@ -4,7 +4,6 @@ import path from "node:path";
 import {
   ActionPolicyService,
   actionIntentFingerprint,
-  type CapabilityManifest,
   claimFromRunExecutionLease,
   type GovernedActionIntent,
   type ModelDescriptor,
@@ -307,34 +306,6 @@ async function fixture() {
   return { repository: reopened, protector, handles, ids, executionLease };
 }
 
-function manifest(): CapabilityManifest {
-  return {
-    manifestVersion: "capability.v2" as const,
-    ref: "file:review",
-    displayName: "Review fixture",
-    version: "1.0.0",
-    source: { type: "tool" as const, locator: "tool:file-review:1.0.0" },
-    sourceIdentity: "tool:trusted-publisher",
-    integrity: `sha256:${"a".repeat(64)}`,
-    artifact: {
-      digest: `sha256:${"a".repeat(64)}`,
-      signatureStatus: "not_applicable" as const,
-      signerRef: null,
-      rollbackArtifactRef: null,
-    },
-    operations: ["write"],
-    permissionRefs: [],
-    scopes: { dataClassifications: ["private"], network: [], filesystem: [], secrets: [] },
-    isolation: "worker" as const,
-    cost: { currency: "USD", maxMicrosPerInvocation: 0 },
-    health: { status: "healthy" as const, checkedAt: NOW },
-    reviewedBy: null,
-    reviewedAt: null,
-    contractCompatibility: ["capability-conformance.v1"],
-    runtime: { kind: "pi_tool" as const, piBuiltinDefinition: "write" },
-  };
-}
-
 function policy(
   store: ReturnType<SqliteProductStateRepository["authorizationStore"]>,
   review?: ReturnType<typeof createProductionAutomaticReview>,
@@ -342,7 +313,11 @@ function policy(
   return new ActionPolicyService({
     store,
     capabilities: {
-      inspect: async () => ({ lifecycle: "active" as const, manifest: manifest() }),
+      inspect: async () => ({
+        version: "1.0.0",
+        operations: ["write"],
+        dataClassifications: ["private"],
+      }),
     },
     policy: { version: "review-policy:1", rules: [] },
     clock: { now: () => NOW },

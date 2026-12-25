@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
-  type CapabilityExecutionHandleStorePort,
   type ClockPort,
   closestThinkingLevel,
   type DataClassification,
@@ -47,20 +46,19 @@ import {
   SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
 import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
+import type { ComputerCommands } from "./computer-commands.js";
 import type { MainModelChoice } from "./main-model.js";
-import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 
 export function createProductionRunPolicy(options: {
   readonly configuration: ProductConfiguration;
   readonly artifacts: RunPayloadArtifactPort;
   readonly protector: PayloadProtectorPort;
-  readonly handles: Pick<CapabilityExecutionHandleStorePort, "listRunExecutionHandles">;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly mainModel?: { forRun(): Promise<MainModelChoice> };
   readonly thinkingLevelsOf?: (modelRef: string) => readonly string[];
   readonly workspaceRoot?: () => Promise<string | null>;
-  readonly sandboxCommands?: () => Promise<SandboxCommandInventory>;
+  readonly computerCommands?: () => ComputerCommands | undefined;
   readonly statusBoard?: (input: {
     readonly threadId: string;
     readonly dataClassification: DataClassification;
@@ -86,12 +84,11 @@ export function createProductionRunPolicy(options: {
   const { configuration } = options;
   const policy = configuration.runPolicy;
   const primary = configuration.modelDescriptors.find(({ role }) => role === "primary");
-  if (!policy || !primary || !options.handles.listRunExecutionHandles)
+  if (!policy || !primary)
     throw new ApplicationPortError(
       PORT_ERROR_CODES.INVALID_OPERATION,
       "RUN_POLICY_CONFIGURATION_INCOMPLETE",
     );
-  const listHandles = options.handles.listRunExecutionHandles.bind(options.handles);
   return async (source) => {
     if (source.ownerId !== configuration.ownerId || source.agentId !== configuration.agentId)
       throw new ApplicationPortError(
@@ -134,6 +131,7 @@ export function createProductionRunPolicy(options: {
             dataClassification: source.dataClassification,
           })
         : undefined;
+    const commands = policy.coding ? options.computerCommands?.() : undefined;
     const modelRef = automatic?.modelRef ?? selected.ref;
     const levels = options.thinkingLevelsOf?.(modelRef) ?? [];
     const ownerLevel = selection?.thinkingLevel;
@@ -143,9 +141,7 @@ export function createProductionRunPolicy(options: {
     const notice = runtimeEnvironmentNotice({
       coding: policy.coding !== undefined,
       workspaceRoot: policy.coding && options.workspaceRoot ? await options.workspaceRoot() : null,
-      ...(policy.coding && options.sandboxCommands
-        ? { sandboxCommands: await options.sandboxCommands() }
-        : {}),
+      ...(commands ? { computerCommands: commands } : {}),
       ...(policy.publicSearch
         ? { publicSearch: { providers: policy.publicSearch.providers } }
         : {}),
@@ -251,7 +247,6 @@ export function createProductionRunPolicy(options: {
       environmentArtifact = (await options.artifacts.commit({ ...environmentIdentity, payload }))
         .artifact;
     }
-    const handles = await listHandles(source.runId, options.clock.now());
     return Object.freeze({
       modelRef,
       ...(thinkingLevel ? { thinkingLevel } : {}),
@@ -260,7 +255,6 @@ export function createProductionRunPolicy(options: {
       policies: [],
       capabilities: [],
       runtimeEnvironmentRef: environmentArtifact.payloadRef,
-      capabilityHandleRefs: handles.map(({ ref }) => ref),
       memoryLimit: policy.memoryLimit,
     });
   };
@@ -314,7 +308,7 @@ export function webProviderNames(providers: readonly WebProviderId[] | undefined
 export function runtimeEnvironmentNotice(input: {
   readonly coding: boolean;
   readonly workspaceRoot: string | null;
-  readonly sandboxCommands?: SandboxCommandInventory;
+  readonly computerCommands?: ComputerCommands;
   readonly publicSearch?: { readonly providers?: readonly WebProviderId[] | undefined };
   readonly publicFetch?: {
     readonly providers?: readonly WebProviderId[] | undefined;
@@ -323,11 +317,11 @@ export function runtimeEnvironmentNotice(input: {
 }): string {
   const lines = [CHAT_RUNTIME_ENVIRONMENT_HEADER.text];
   if (input.coding) {
-    if (input.sandboxCommands)
+    if (input.computerCommands)
       lines.push(
         renderPrompt(CHAT_RUNTIME_ENVIRONMENT_SANDBOX_COMMANDS, {
-          available: input.sandboxCommands.available.join("、"),
-          unavailable: input.sandboxCommands.unavailable.join("、"),
+          available: input.computerCommands.available.join("、"),
+          unavailable: input.computerCommands.unavailable.join("、"),
         }),
       );
     lines.push(

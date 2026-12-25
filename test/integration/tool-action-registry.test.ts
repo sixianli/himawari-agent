@@ -181,7 +181,6 @@ async function setup(
       state: options.ownerScopeState ? options.ownerScopeState(repository) : repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source,
-      installedCapabilities: { inspect: async () => undefined },
       registry,
       ledger: repository.actionLedger(),
       clock,
@@ -589,7 +588,6 @@ it("[ADR-0257] refuses a built-in tool whose capability is missing from the buil
       state: resource.repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source: resource.repository.runExecutionSource(OWNER_ID, AGENT_ID),
-      installedCapabilities: { inspect: async () => undefined },
       registry: new ToolActionRegistry(
         PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool !== "reminder_create"),
       ),

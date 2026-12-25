@@ -3,7 +3,6 @@ import {
   ApprovalService,
   actionIntentFingerprint,
   type GovernedActionIntent,
-  resolveSandboxActionGrant,
 } from "@himawari-agent/application";
 import { createIdempotencyKey } from "@himawari-agent/domain";
 import { parseProductConfiguration } from "@himawari-agent/platform-node";
@@ -181,28 +180,6 @@ it.each(["directory", "private"] as const)(
         deliveryState: "queued_no_ui",
         policyAuthorization: { revision: 2 },
       });
-      const plan = {
-        authorizationRef: grant.id,
-        capabilityRef: "search",
-        capabilityVersion: "1",
-        operation: "web_search",
-        effectiveDeadlineAt: T2,
-        identity: {
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          runId: RUN_ID,
-          threadId: intent.threadId,
-        },
-      };
-      expect(
-        (
-          await resolveSandboxActionGrant({
-            plan,
-            authorizations: resource.repository.authorizationStore(),
-            now: () => T1,
-          })
-        ).grant.id,
-      ).toBe(grant.id);
       const next = {
         ...intent,
         id: "new-search-content",
@@ -234,13 +211,6 @@ it.each(["directory", "private"] as const)(
       });
       expect(await store.listGrants(OWNER_ID, AGENT_ID)).toHaveLength(2);
       await change(false, 2, "revoke-search");
-      await expect(
-        resolveSandboxActionGrant({
-          plan,
-          authorizations: resource.repository.authorizationStore(),
-          now: () => T1,
-        }),
-      ).rejects.toThrow("owner policy revoked");
       await expect(
         resource.repository.authorizationStore().consumeGrant({
           grantId: grant.id,

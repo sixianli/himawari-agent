@@ -1,6 +1,14 @@
 {
   "removed": {
+    "capability.detail": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.disable": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.install.approve": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.list": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
     "capability.reactivate": "没有界面也没有能重新启用的沙箱能力，随 ADR 0254 一起删，见 docs/adr/0298",
+    "capability.review": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.rollback": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.snapshot": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.update.respond": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
     "delegation.detail": "第一大类 A2：自主建议、反思、委派、改进这一组的后端在 PR 621 就删了，没有页面，连约定一起删",
     "delegation.list": "第一大类 A2：自主建议、反思、委派、改进这一组的后端在 PR 621 就删了，没有页面，连约定一起删",
     "delegation.snapshot": "第一大类 A2：自主建议、反思、委派、改进这一组的后端在 PR 621 就删了，没有页面，连约定一起删",

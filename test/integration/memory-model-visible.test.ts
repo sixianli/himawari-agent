@@ -220,7 +220,6 @@ async function formedRun(
     threadId: THREAD_ID,
     systemInstructionRef: "payload-system",
     contextEnvelopeRef: formed.contextEnvelopeRef,
-    workerResultRefs: [],
     dataClassification: "private",
   };
   return { adapters, formed, projection, request };
@@ -354,8 +353,6 @@ async function runChat(input: {
     modelRef: "loopback-chat",
     systemInstructionRef: "payload-system",
     contextEnvelopeRef: "unused",
-    workerResultRefs: [],
-    capabilityHandleRefs: [],
     budget: { maxTurns: 4 },
     correlationId: "correlation-visible",
     dataClassification: "private",

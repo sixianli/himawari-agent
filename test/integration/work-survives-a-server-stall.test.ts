@@ -182,7 +182,6 @@ async function service(options: {
           checkpoint: {
             phase: "runtime_running",
             contextRef: null,
-            workerResults: {},
             runtimeEventCount: 0,
             lastTraceEventId: null,
             terminalStatus: null,

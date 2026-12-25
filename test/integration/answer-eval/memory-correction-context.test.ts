@@ -109,7 +109,6 @@ describe("Answer eval fixed today", () => {
         configuration,
         artifacts: adapters.runPayloadArtifacts,
         protector: adapters.payloadProtector,
-        handles: { listRunExecutionHandles: async () => [] },
         clock: adapters.clock,
         ids: adapters.ids,
       })(source);

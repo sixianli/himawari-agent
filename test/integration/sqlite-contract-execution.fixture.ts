@@ -17,6 +17,12 @@ function tracked(started: StartedContext[], context: SqliteExecutionContext, pat
   return context;
 }
 
+function takeWriteLockAtTransactionStart(database: ReturnType<typeof openQualifiedDatabase>) {
+  const begin = database.transaction.bind(database);
+  database.transaction = ((run: Parameters<typeof begin>[0]) =>
+    begin(run).immediate) as typeof database.transaction;
+}
+
 export function useSqliteContractExecution(execution: "worker" | "direct") {
   const startWorker = SqliteExecutionContext.start.bind(SqliteExecutionContext);
   const started: StartedContext[] = [];
@@ -44,6 +50,7 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
         throw new Error("Direct SQL contracts do not model Worker or disk qualifications");
       }
       const database = openQualifiedDatabase(configuration.databasePath);
+      takeWriteLockAtTransactionStart(database);
       let worker: Promise<SqliteExecutionContext> | undefined;
       const inWorker = new Set<Promise<undefined>>();
       const workerOwned = new Set([

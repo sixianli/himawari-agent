@@ -246,24 +246,13 @@ export class IdempotentRuntimeToolPort implements RuntimeToolPort {
     );
   }
 
-  async listAuthorized(
-    _runId: RunId,
-    capabilityHandleRefs: readonly string[],
-  ): Promise<readonly RuntimeToolDescriptor[]> {
-    const handles = new Set(capabilityHandleRefs);
-    return this.descriptors
-      .filter(
-        ({ capabilityHandleRef }) =>
-          capabilityHandleRef === null || handles.has(capabilityHandleRef),
-      )
-      .map(frozenCopy);
+  async listAuthorized(_runId: RunId): Promise<readonly RuntimeToolDescriptor[]> {
+    return this.descriptors.map(frozenCopy);
   }
 
   async preflight(invocation: RuntimeToolInvocation): Promise<RuntimeToolPreflightDecision> {
     const descriptor = this.descriptors.find(
-      ({ capabilityRef, capabilityHandleRef }) =>
-        capabilityRef === invocation.capabilityRef &&
-        capabilityHandleRef === invocation.capabilityHandleRef,
+      ({ capabilityRef }) => capabilityRef === invocation.capabilityRef,
     );
     if (!descriptor) {
       return frozenCopy({

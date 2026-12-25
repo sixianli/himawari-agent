@@ -364,8 +364,6 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
         observeRun: async () => ({
           traceSequence: 0,
           checkpointRevision: null,
-          resourceRevision: "resource",
-          resourcesPending: false,
           nextChangeAt: null,
         }),
       },
