@@ -36,6 +36,7 @@ import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
 import { MISSED_RECORD_CAPABILITY_REF } from "./production-missed-records.js";
 import { ONLINE_CAPABILITY_REF } from "./production-online-work.js";
 import {
+  ABILITY_LIST_CAPABILITY_REF,
   OWED_RECORD_CAPABILITY_REF,
   OWED_REVIEW_DONE_CAPABILITY_REF,
   OWED_UPDATE_CAPABILITY_REF,
@@ -551,6 +552,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       },
       "what",
     ),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "ability_list",
+    family: "builtin",
+    capabilityRef: ABILITY_LIST_CAPABILITY_REF,
+    operation: "list",
+    targetType: "owner-owed",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "看自己现在会什么",
+      en: "Check what it can do right now",
+      ja: "いまできることを確認",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
