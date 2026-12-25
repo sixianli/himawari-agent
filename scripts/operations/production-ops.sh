@@ -1237,6 +1237,8 @@ if (typeof computers.stateDirectory === "string") {
     } catch {}
     if (log === null) continue;
     const traceFields = ["at", "event", "action", "profile", "while", "waitedMs", "ranMs", "code", "step", "ms"];
+    const moveFields = ["at", "event", "sites", "cookiesMissing", "storageMissing", "signedInAlready", "oldCopy"];
+    const moves = [];
     const traces = [];
     const problems = {};
     for (const line of log) {
@@ -1245,12 +1247,22 @@ if (typeof computers.stateDirectory === "string") {
         entry = JSON.parse(line);
       } catch {}
       if (entry && typeof entry.event === "string") {
+        if (entry.event === "browser.moved" || entry.event === "browser.move_failed")
+          moves.push(Object.fromEntries(moveFields.filter((field) => entry[field] !== undefined).map((field) => [field, entry[field]])));
         traces.push(Object.fromEntries(traceFields.filter((field) => entry[field] !== undefined).map((field) => [field, entry[field]])));
         continue;
       }
       for (const token of line.match(/net::ERR_[A-Z_]+|Timeout \d+ms exceeded|has been closed|crash(?:ed)?|SIG[A-Z]+|E[A-Z]{3,}(?=[:\s])/g) ?? [])
         problems[token] = (problems[token] ?? 0) + 1;
     }
+    const there = (name) => {
+      try {
+        return statSync(path.join(data, name)).isDirectory();
+      } catch {
+        return false;
+      }
+    };
+    console.log(`OPS_COMPUTERS_BROWSER_MOVED ${key} ${JSON.stringify({ last: moves.at(-1) ?? null, oldProfile: there("public-kept"), oldProfileKept: there("public-kept.left") })}`);
     for (const entry of traces.slice(-120)) console.log(`OPS_COMPUTERS_BROWSER_TRACE ${key} ${JSON.stringify(entry)}`);
     console.log(`OPS_COMPUTERS_BROWSER_LOG_PROBLEMS ${key} ${JSON.stringify(problems)}`);
   }
