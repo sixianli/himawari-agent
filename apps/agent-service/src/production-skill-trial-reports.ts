@@ -9,12 +9,14 @@ import {
 } from "@himawari-agent/application";
 import {
   renderPrompt,
+  SKILL_IMPORT_REPORT_EVENT,
   SKILL_TRIAL_REPORT_EVENT,
   SKILL_TRIAL_VERDICT_BETTER,
   SKILL_TRIAL_VERDICT_NOT_BETTER,
   SKILL_TRIAL_VERDICT_NOT_NEEDED,
   SKILL_TRIAL_VERDICT_NOT_READ,
   SKILL_TRIAL_VERDICT_UNDECIDED,
+  SKILL_TRIAL_VERDICT_UNTRIED,
 } from "@himawari-agent/prompt-catalog";
 import type { OwnerScopeAuthorization } from "./owner-scope-authorization.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
@@ -43,6 +45,12 @@ const VERDICTS: Readonly<Record<Exclude<SkillTrialSettledState, "stopped">, stri
   undecided: SKILL_TRIAL_VERDICT_UNDECIDED.text,
 };
 
+function verdictOf({ state, result }: SkillTrialOutcome): string {
+  if (state === "stopped") throw new Error("SKILL_TRIAL_STOPPED");
+  if (result.untried === undefined) return VERDICTS[state];
+  return [SKILL_TRIAL_VERDICT_UNTRIED.text, result.untried].filter(Boolean).join("原因：");
+}
+
 function checkLines({ result }: SkillTrialOutcome): string {
   return result.checks
     .map(({ text, candidate, baseline, tasks }) =>
@@ -53,12 +61,24 @@ function checkLines({ result }: SkillTrialOutcome): string {
     .join("\n");
 }
 
-export function skillTrialReport(outcome: SkillTrialOutcome): string | undefined {
-  if (outcome.state === "stopped") return undefined;
-  return renderPrompt(SKILL_TRIAL_REPORT_EVENT, {
-    title: outcome.title,
-    verdict: VERDICTS[outcome.state],
-    checks: checkLines(outcome),
+export function skillTrialReport(outcomes: readonly SkillTrialOutcome[]): string | undefined {
+  const settled = outcomes.filter(({ state }) => state !== "stopped");
+  const [first] = settled;
+  if (!first) return undefined;
+  if (first.trial.source !== "imported")
+    return renderPrompt(SKILL_TRIAL_REPORT_EVENT, {
+      title: first.title,
+      verdict: verdictOf(first),
+      checks: checkLines(first),
+    });
+  return renderPrompt(SKILL_IMPORT_REPORT_EVENT, {
+    skills: settled
+      .map((outcome) =>
+        [`“${outcome.title}”：${verdictOf(outcome)}`, checkLines(outcome)]
+          .filter(Boolean)
+          .join("\n"),
+      )
+      .join("\n\n"),
   });
 }
 
@@ -68,7 +88,7 @@ export class SkillTrialReports {
   registerSource(registry: InboxSourceRegistry): void {
     registry.register({
       kind: SKILL_TRIAL_EVENT_KIND,
-      describe: "用户让你存的技能在后台试完了",
+      describe: "用户让你存的或装进来的技能在后台试完了",
       externalContent: false,
       fromOwner: false,
       priority: REPORT_PRIORITY,
@@ -80,14 +100,15 @@ export class SkillTrialReports {
     this.#inbox = inbox;
   }
 
-  async report(outcome: SkillTrialOutcome): Promise<void> {
-    const summary = skillTrialReport(outcome);
-    if (summary === undefined) return;
+  async report(outcomes: readonly SkillTrialOutcome[]): Promise<void> {
+    const summary = skillTrialReport(outcomes);
+    const last = outcomes.at(-1);
+    if (summary === undefined || !last) return;
     if (!this.#inbox) throw new Error("SKILL_TRIAL_INBOX_UNAVAILABLE");
     await this.#inbox.submit({
       sourceKind: SKILL_TRIAL_EVENT_KIND,
-      sourceRef: outcome.trial.id,
-      sourceVersion: outcome.state,
+      sourceRef: last.trial.id,
+      sourceVersion: last.state,
       summary,
       externalContent: false,
       threadId: null,
