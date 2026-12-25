@@ -311,6 +311,7 @@ import {
   type ProductionRealEval,
   RealEvalSampleExpiry,
 } from "./production-real-eval.js";
+import { createRealJobs, type ProductionRealJobs } from "./production-real-jobs.js";
 import { recordReleaseStart, runningRelease } from "./production-release-start.js";
 import { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { ProductionReminderTools, ProductionReminderWriter } from "./production-reminder-writer.js";
@@ -1023,6 +1024,7 @@ export async function startTenantRuntime(
   let toolRecovery: ProductionToolRecovery | undefined;
   let trials: ProductionTrials | undefined;
   let skillTrials: SkillTrialServices | undefined;
+  let realJobs: ProductionRealJobs | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
@@ -1104,6 +1106,11 @@ export async function startTenantRuntime(
     name: "subthread-timers",
     stopAccepting: () => timerSubthreads?.stopTimers(),
     close: () => undefined,
+  });
+  lifecycle.register({
+    name: "real-jobs",
+    stopAccepting: () => realJobs?.stopAccepting(),
+    close: () => realJobs?.close(),
   });
   lifecycle.register({
     name: "skill-trials",
@@ -2799,6 +2806,18 @@ export async function startTenantRuntime(
         registry: toolActions,
         payloads,
         protector: recallProtector,
+        clock: { now: () => clock.now() },
+        diagnostic: (event) =>
+          writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
+      });
+      realJobs = createRealJobs({
+        configuration,
+        protector: recallProtector,
+        trials,
+        checks: skillTrials.checks,
+        ownerWatching: () => webPushPresence.anyVisible(clock.now()),
+        release: () => runningRelease(),
+        timeZone: ownerTimeZone,
         clock: { now: () => clock.now() },
         diagnostic: (event) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
@@ -5065,6 +5084,7 @@ export async function startTenantRuntime(
             recovery,
             ...(trials ? { trials } : {}),
             ...(skillTrials ? { skillTrials } : {}),
+            ...(realJobs ? { realJobs } : {}),
             ...(perceptionInbox ? { perception: perceptionInbox } : {}),
             timerReminders: {
               writer: reminderWriter,
