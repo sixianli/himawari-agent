@@ -62,6 +62,8 @@ enum DemoScene: String, CaseIterable {
     case chatHandOverLive = "next-20-chat-hand-over-live"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
     case chatBrowserStarts = "next-20-chat-browser-starts"
+    case chatMacCard = "next-21-chat-mac-card"
+    case chatMacAwayCard = "next-21-chat-mac-away-card"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -110,6 +112,8 @@ enum DemoScene: String, CaseIterable {
     case herSkillChanges = "next-20-her-skill-changes"
     case herSkillTrial = "next-22-her-skill-trial"
     case herSkillTrialWork = "next-22-her-skill-trial-work"
+    case herSkillImport = "next-23-her-skill-import"
+    case herSkillPackage = "next-23-her-skill-package"
     case chatSkillSaved = "next-20-chat-skill-saved"
     case chatSkillOffers = "next-21-chat-skill-offers"
     case chatSkillNamed = "next-21-chat-skill-named"
@@ -427,6 +431,10 @@ struct DemoSceneView: View {
             DemoHandOverChat(stepLeavesWaiting: true)
         case .chatBrowserStarts:
             DemoBrowserStartsChat()
+        case .chatMacCard:
+            DemoMacChromeChat(away: false)
+        case .chatMacAwayCard:
+            DemoMacChromeChat(away: true)
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -659,7 +667,7 @@ struct DemoSceneView: View {
             EmptyView()
         case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsUnread, .herAgent, .herAgentMemories, .herPersonalization, .herVoice, .herDataAndApps, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herExport, .herExportFailed, .herExportReady, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork:
+        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsUnread, .herAgent, .herAgentMemories, .herPersonalization, .herVoice, .herDataAndApps, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herExport, .herExportFailed, .herExportReady, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork, .herSkillImport, .herSkillPackage:
             EmptyView()
         }
     }
@@ -800,6 +808,24 @@ struct DemoJobsChat: View {
     private var waiting: Set<String> {
         let ended = Set((store.details[DemoChatFixtures.osakaThreadId]?.runs ?? []).filter(\.hasEnded).map(\.runId))
         return Set(actions.pending.map(\.intent.runId)).subtracting(ended)
+    }
+}
+
+struct DemoMacChromeChat: View {
+    let away: Bool
+    @State private var actions: DeviceActionsModel
+
+    init(away: Bool) {
+        self.away = away
+        _actions = State(initialValue: .demoMacChrome(away: away))
+    }
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.macChrome(away: away)), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
     }
 }
 

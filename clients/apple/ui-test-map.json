@@ -255,6 +255,17 @@
       ]
     },
     {
+      "feature": "网站不让云端浏览器进时换到你 Mac 的 Chrome（ADR 0381 决定 6～8）",
+      "scenes": ["next-21-chat-mac-card", "next-21-chat-mac-away-card"],
+      "checks": "Mac 连着时卡上写要做什么、会用到什么、会留下什么，按钮是“只这一次”“这个网站以后都用 Mac”“不用”，没有通用的放行选择；Mac 没连着时写明没连着，按钮是“Mac 连上后接着办”“我自己打开网站”“不用”，没有“以后都用”，也没有正在办的那一行",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers",
+        "HimawariUITests/ChatComposerTests/testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking",
+        "HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+        "HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框里显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
@@ -724,6 +735,15 @@
       "checks": "技能页写“6 条里，带着它做到 6 条，不带 3 条”；点开逐条写带着和不带各做到几次；看两边做出来的，默认是带着的那边，切到不带才出现不带那边的理由；没试过的自带技能不显示试跑",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial"
+      ]
+    },
+    {
+      "feature": "装技能和插件包：先拆开看，点了才装，能整包停用",
+      "scenes": ["next-23-her-skill-import", "next-23-her-skill-package"],
+      "checks": "拆开的那一页写着里面有几个技能、要连的应用、不装的 1 条自动运行的命令；点一个技能看得到全文；点取消，技能列表里没有它们；点装上，列表里出现这两个，点进去写着正在试；插件包页关掉启用，两个都停用；自带的技能没有“来自插件包”",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked",
+        "HimawariUITests/SettingsPagesTests/testAPluginCanBeTurnedOffAsAWhole"
       ]
     },
     {

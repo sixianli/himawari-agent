@@ -188,14 +188,15 @@ extension DeviceAPI: DeviceActionTransport {
         return try decode(Snapshot.self, try await gatewayCall("memory.rules.read", [String: String]())).payload.allowanceDays
     }
 
-    public func respond(to approval: PendingApproval, approved: Bool, allowFor: ApprovalAllowFor = .once, days: Int? = nil, confirm: DeviceKeySigner?, reason: String?) async throws -> ApprovalResponse {
+    public func respond(to approval: PendingApproval, answer: ApprovalAnswer, allowFor: ApprovalAllowFor = .once, days: Int? = nil, confirm: DeviceKeySigner?, reason: String?) async throws -> ApprovalResponse {
         guard let confirm else { throw DeviceAPIError.server(status: 403, code: "CONFIRM_REQUIRED") }
+        let approved = answer == .approved
         let allowance = approved && allowFor != .once && approval.allowanceChoices(days: days).contains(allowFor) ? allowFor : nil
         let signer = allowance == nil ? confirm : confirm.held()
         let payload = RespondPayload(
             approvalRequestId: approval.id,
             expectedRevision: approval.revision,
-            decision: approved ? "approved" : "denied",
+            decision: answer.rawValue,
             semanticSnapshotHash: approval.semanticSnapshotHash
         )
         do {

@@ -588,6 +588,18 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let macChromeRunId = "run:own:demo-mac-chrome"
+
+    public static func macChrome(away: Bool) -> DemoChatState {
+        let start = todayAt(18, 2)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: macChromeRunId, at: start)]
+                + (away ? [message("m2", 2, role: "agent", runId: macChromeRunId, at: start.addingTimeInterval(14))] : []),
+            runs: [away ? .done(macChromeRunId, for: "m1") : .waiting(macChromeRunId, for: "m1")],
+            texts: ["text:m1": "查 12 月 29 日东京到大阪的航班", "text:m2": "jal.example 不让云端浏览器进，要用你 Mac 的 Chrome，但 Mac 现在没连着。"]
+        )
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {
