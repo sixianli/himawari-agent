@@ -2602,6 +2602,30 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
   });
 
+  it("[LINE-CUT] the half already shown never shrinks while the same request is written again, also when that drops too", async () => {
+    const lengths = (said: readonly { text: string }[]) => said.map(({ text }) => text.length);
+    const failed = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { text: "我先把球和板子写好", cut: true }
+          : { text: "我先", cut: true },
+    );
+    expect(failed.turnEvents[0]?.some(({ type }) => type === "runtime.failed")).toBe(true);
+    expect(failed.said.at(-1)?.text).toBe("我先把球和板子写好");
+    expect(lengths(failed.said)).toEqual(lengths(failed.said).toSorted((a, b) => a - b));
+    const finished = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { text: "我先把球和板子写好", cut: true }
+          : { text: "写好了。" },
+    );
+    expect(finished.turnEvents[0]?.at(-1)?.type).toBe("runtime.completed");
+    expect(JSON.stringify(finished.projection.saved)).not.toContain("我先把球和板子");
+    expect(JSON.stringify(finished.projection.saved)).toContain("写好了。");
+  });
+
   it("REVERSE [LINE-CUT] before any tool ran the whole turn is started over by the coordinator, so nothing is resent here", async () => {
     const { bodies, turnEvents, resent } = await lineCutConversation(() => ({
       text: "我先",

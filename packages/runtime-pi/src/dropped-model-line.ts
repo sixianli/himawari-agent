@@ -51,6 +51,29 @@ function openedAt(event: AssistantMessageEvent, timestamp: number): AssistantMes
   return { ...event, partial: { ...event.partial, timestamp } };
 }
 
+function wordsIn(message: AssistantMessage): number {
+  return message.content.reduce(
+    (sum, block) => sum + (block.type === "text" ? block.text.length : 0),
+    0,
+  );
+}
+
+function neverShorterThan(
+  half: AssistantMessage,
+): (event: AssistantMessageEvent) => AssistantMessageEvent | undefined {
+  const shown = wordsIn(half);
+  let caughtUp = shown === 0;
+  return (event) => {
+    if (event.type === "error")
+      return wordsIn(event.error) < shown
+        ? { ...event, error: { ...event.error, content: half.content } }
+        : event;
+    if (caughtUp || event.type === "done") return event;
+    caughtUp = event.type.startsWith("toolcall_") || wordsIn(event.partial) >= shown;
+    return caughtUp ? event : undefined;
+  };
+}
+
 export function resentOnceWhenCut(
   first: AssistantMessageEventStream,
   cut: (errorMessage: string | undefined) => boolean,
@@ -71,9 +94,13 @@ export function resentOnceWhenCut(
           output.push(event);
           return;
         }
+        const kept = neverShorterThan(event.error);
         for await (const next of again) {
           if (started === undefined) output.push(next);
-          else if (next.type !== "start") output.push(openedAt(next, started));
+          else if (next.type !== "start") {
+            const shown = kept(next);
+            if (shown) output.push(openedAt(shown, started));
+          }
         }
         return;
       }
