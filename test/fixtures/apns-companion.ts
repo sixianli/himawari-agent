@@ -14,7 +14,7 @@ import {
   type ProductionApplePushOptions,
   ProductionApplePush,
 } from "../../apps/agent-service/src/production-apple-push.ts";
-import { type ApnsStub, startApnsStub } from "./apns-stub.ts";
+import { type ApnsStub, type ApnsStubRequest, startApnsStub } from "./apns-stub.ts";
 
 const TOPIC = "win.siyi.himawari";
 const hex = (seed: string) => createHash("sha256").update(seed).digest("hex");
@@ -36,6 +36,7 @@ export interface ApnsCompanion {
   readonly configuration: ApplePushConfiguration;
   pairIphone(deviceId: string, locale?: WebPushLocale): Promise<string>;
   alerts(): ApnsAlert[];
+  badgeOnly(): ApnsStubRequest[];
   close(): Promise<void>;
 }
 
@@ -181,6 +182,7 @@ export async function startApnsCompanion(input: {
         };
       });
     },
+    badgeOnly: () => apns.badgeOnly(),
     async close() {
       sender.close();
       await apns.close();
