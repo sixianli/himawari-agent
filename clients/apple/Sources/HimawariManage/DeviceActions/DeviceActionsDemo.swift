@@ -26,6 +26,10 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], policy: nil, permissions: [])
     }
 
+    static func demoSignUp() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.signUp, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
     static func demoAskedInLine() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.askedInLine, handled: [], recent: [], policy: nil, permissions: [])
     }
@@ -127,6 +131,21 @@ enum DeviceActionsDemo {
                           "confirm":"提交","decline":"先不提交"}},
        "intent":{"capabilityRef":"owner.browser.public","operation":"submit","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-booking",
                  "intentId":"always-ask:booking","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["outside_effect_unknown"]}}
+    ]
+    """)
+
+    static let signUp: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_sign_up","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T09:11:00.000Z","expiresAt":"2026-12-23T09:11:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"用 Himawari 的名义注册天气网站？","bodyPreview":"网站：weather.example.com","askedBecause":{"kind":"no_rule_allows"},
+                  "card":{"rows":[{"label":"显示的名字","value":"Himawari"},{"label":"用的地址","value":"k3v9q2@siyi.example"},
+                                  {"label":"密码","value":"你的 iPhone 当场生成，存进保险箱"},{"label":"价钱","value":"不花钱"},
+                                  {"label":"条款","value":"https://weather.example.com/terms"},{"label":"网站","value":"weather.example.com"}],
+                          "warnings":["注册后就算接受服务条款。"],"fields":[{"label":"Email","value":"k3v9q2@siyi.example"}],
+                          "confirm":"注册","decline":"先不注册","newLogin":{"name":"weather.example.com","username":"k3v9q2@siyi.example"}}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"sign_up","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-booking",
+                 "intentId":"always-ask:sign-up","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["outside_effect_unknown"]}}
     ]
     """)
 

@@ -493,6 +493,20 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("booking card details", app: app)
     }
 
+    func testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree() {
+        let app = DemoApp.launch("next-20-chat-sign-up-card")
+        XCTAssertTrue(app.staticTexts["用 Himawari 的名义注册天气网站？"].waitForExistence(timeout: 10), "a website about to be registered on shows no card in the chat")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["k3v9q2@siyi.example", "你的 iPhone 当场生成，存进保险箱", "不花钱"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        let terms = app.descendants(matching: .any)["approval.link"].firstMatch
+        XCTAssertTrue(terms.exists, "the terms on the card are not a link")
+        XCTAssertGreaterThanOrEqual(terms.frame.height, 44, "the terms link is too small to tap")
+        XCTAssertTrue(app.buttons["注册"].exists && app.buttons["先不注册"].exists, "the card does not offer to register or hold off")
+        attachScreenshot("sign-up card", app: app)
+    }
+
     func testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers() {
         let app = DemoApp.launch("next-21-chat-mac-card")
         XCTAssertTrue(app.staticTexts["用你 Mac 的 Chrome 打开 jal.example？"].waitForExistence(timeout: 10), "no card asks to open the refused site on the Mac")

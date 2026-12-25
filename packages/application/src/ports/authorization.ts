@@ -210,6 +210,7 @@ export interface ApprovalHandOverInput {
 export interface ApprovalHandOver {
   readonly browser: (typeof APPROVAL_HAND_OVER_BROWSERS)[number];
   readonly url: string;
+  readonly own?: true;
   readonly clears?: string;
   readonly spot?: string;
   readonly signIn?: {
@@ -240,6 +241,7 @@ export interface ApprovalCard {
   readonly fields: readonly ApprovalCardRow[];
   readonly confirm: string;
   readonly decline: string;
+  readonly newLogin?: { readonly name: string; readonly username: string };
 }
 
 export interface ApprovalDisplay {

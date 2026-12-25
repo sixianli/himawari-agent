@@ -2,6 +2,9 @@ import {
   SUBMISSION_PLAIN_QUESTION,
   SUBMISSION_READY_QUESTION,
   SUBMISSION_SAME_QUESTION,
+  SUBMISSION_SIGN_UP_NOTE,
+  SUBMISSION_SIGN_UP_QUESTION,
+  SUBMISSION_SIGN_UP_UNSAID_QUESTION,
   SUBMISSION_STEP_QUESTION,
   SUBMISSION_UNSAID_QUESTION,
 } from "@himawari-agent/prompt-catalog";
@@ -28,6 +31,14 @@ const INSTRUCTIONS: Readonly<Record<SubmissionQuestion, string>> = Object.freeze
   unsaid: SUBMISSION_UNSAID_QUESTION.text,
   ready: SUBMISSION_READY_QUESTION.text,
   step: SUBMISSION_STEP_QUESTION.text,
+  plain: SUBMISSION_PLAIN_QUESTION.text,
+});
+const signingUp = (question: string) => `${SUBMISSION_SIGN_UP_NOTE.text}\n\n${question}`;
+const SIGN_UP_INSTRUCTIONS: Readonly<Record<SubmissionQuestion, string>> = Object.freeze({
+  same: signingUp(SUBMISSION_SAME_QUESTION.text),
+  unsaid: signingUp(SUBMISSION_SIGN_UP_UNSAID_QUESTION.text),
+  ready: signingUp(SUBMISSION_READY_QUESTION.text),
+  step: signingUp(SUBMISSION_SIGN_UP_QUESTION.text),
   plain: SUBMISSION_PLAIN_QUESTION.text,
 });
 const QUOTE_BYTES = 2;
@@ -82,12 +93,13 @@ export class SubmissionJudgment implements SubmissionCheckPort {
     signal?: AbortSignal,
   ): Promise<SubmissionCheckAnswer> {
     const data = submissionData(request);
+    const instructions = request.signsUp ? SIGN_UP_INSTRUCTIONS : INSTRUCTIONS;
     const answers = await Promise.all(
       QUESTIONS.map(async (question) => {
         const { choice, confidence } = await this.#judge.judge<string>(
           {
             kind: "browserSubmission",
-            instructions: INSTRUCTIONS[question],
+            instructions: instructions[question],
             choices: SUBMISSION_VERDICTS[question],
             data,
           },

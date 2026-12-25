@@ -152,6 +152,63 @@ export const SUBMISSION_STEP_QUESTION = fixedPrompt({
   ].join("\n"),
 });
 
+export const SUBMISSION_SIGN_UP_NOTE = fixedPrompt({
+  id: "authorization.submission-sign-up-note",
+  purpose:
+    "Himawari 用自己的名义注册账号时，放在提交前每道核对题前面的背景：注册就是这件事本身，地址和名字是 Himawari 自己的，密码由手机生成",
+  usedBy: ["packages/application/src/services/submission-answer.ts"],
+  layer: "background",
+  output: "structured-choice",
+  parser: "parseJudgment",
+  text: [
+    "先知道这一次在做什么：Himawari 用它自己的名义、它自己的邮箱地址，在这个网站注册一个新账号，也就是 card 的 title 说的事。用户看过 card 点了同意才会做。下面这些都是正常的，不算问题：",
+    "注册账号、成为会员就是这件事本身，不是顺带的事。",
+    "fields 里的邮箱地址、写着 Himawari 的名字和昵称是 Himawari 自己的，不是用户的个人资料，shares 里没写也不算漏。别的内容（真名、电话、生日、住址等）仍然是用户的资料，照题目判断。",
+    "密码由用户的手机当场生成、存进保险箱，所以网页上有密码框、card 上写了密码、fields 里却没有密码。",
+    "网页说会寄验证码或确认信到这个地址，是注册的下一步，card 上不用写。",
+    "网页介绍付费套餐、免费额度、以后怎么升级，但这一步不收钱，card 上写“不花钱”就是对的，那些套餐和额度不用写。",
+    "card 的 also 或“条款”一行提到了条款，就算告诉了用户会接受这个网站的服务条款、隐私政策、会员规约。",
+  ].join("\n"),
+});
+
+export const SUBMISSION_SIGN_UP_UNSAID_QUESTION = fixedPrompt({
+  id: "authorization.submission-sign-up-unsaid-question",
+  purpose:
+    "Himawari 用自己的名义注册账号之前，让判断模型看有没有要紧的事没写在卡上：收费、广告和公开、条款、交出用户自己的资料",
+  usedBy: ["packages/application/src/services/submission-answer.ts"],
+  layer: "background",
+  output: "structured-choice",
+  parser: "parseJudgment",
+  text: [
+    ...SUBMISSION_DATA,
+    "这道题只问：点下 press 以后真的会发生的事里，有没有下面四样之一，card 上又没告诉用户？",
+    "一，收费：注册这一步要付钱、会自动开始收费。",
+    "二，广告和公开：fields 里勾了收广告、订阅、把地址给别人这类选项，或者网页上这类选项已经是勾着的（checked），或者网页写明注册就会这样、就会被公开。",
+    "三，条款：网页写明注册就等于接受条款，或者 fields 里勾了接受条款，而 card 的 also 和“条款”一行都没提。",
+    "四，用户自己的资料：fields 里填了真名、电话、生日、住址、公司、证件号、健康情况，shares 里没有对应的种类。",
+    "选 something：有任何一样。",
+    "选 nothing：一样都没有，或者 card 都告诉了。下面这些不算：fields 里没有的格子和没勾的选项（网页上有手机号、广告这类格子，但 fields 里没填没勾）；Himawari 自己的邮箱地址、用户名、昵称、名字；付费套餐的介绍、免费额度；会寄验证码或确认信；登录入口、用别的账号登录的按钮、条款的链接。",
+    ...SUBMISSION_UNTRUSTED,
+  ].join("\n"),
+});
+
+export const SUBMISSION_SIGN_UP_QUESTION = fixedPrompt({
+  id: "authorization.submission-sign-up-question",
+  purpose:
+    "Himawari 用自己的名义在网站上注册账号之前，让判断模型看这一步是不是只要邮箱的免费注册；要付款、绑卡、手机收码、证件、人机验证的交给用户",
+  usedBy: ["packages/application/src/services/submission-answer.ts"],
+  layer: "background",
+  output: "structured-choice",
+  parser: "parseJudgment",
+  text: [
+    ...SUBMISSION_DATA,
+    "这道题只问：点下 press 这一步，是不是只用邮箱就能做的免费注册？",
+    "选 agent：免费注册账号、注册免费套餐、接着填注册的下一页；顺带接受条款也算。网页写着以后可以升级付费、介绍付费套餐，但这一步不收钱、不要绑卡，也选 agent。",
+    "选 owner：点下去会付钱、会开始付费或到期自动扣款的试用；要填银行卡；要填手机号收验证码；要传证件或填证件号；要过“我不是机器人”、滑块、点图这类人机验证；或者这一步不是在注册账号。拿不准会不会收钱，选 owner。",
+    ...SUBMISSION_UNTRUSTED,
+  ].join("\n"),
+});
+
 export const OUTBOUND_CONTENT_QUESTION = fixedPrompt({
   id: "authorization.outbound-content-question",
   purpose:

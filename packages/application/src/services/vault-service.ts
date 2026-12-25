@@ -8,6 +8,7 @@ import {
   type VaultItemKind,
   type VaultItemRecord,
   type VaultManifestRecord,
+  type VaultNewLogin,
   type VaultNotifierPort,
   type VaultReleaseRequestRecord,
   type VaultScope,
@@ -101,6 +102,11 @@ export interface VaultServiceOptions {
   readonly now: () => Date;
   readonly setTimer?: (callback: () => void, milliseconds: number) => { cancel(): void };
 }
+
+type VaultChangeInput = Pick<
+  Parameters<VaultStorePort["applyChange"]>[0],
+  "deletes" | "expectedManifestVersion" | "manifest" | "rotation" | "upserts"
+>;
 
 interface CodeWaiter {
   readonly scope: VaultScope;
@@ -199,6 +205,32 @@ function parseItem(value: unknown): VaultItemInput {
   });
 }
 
+function parseChange(body: unknown): VaultChangeInput {
+  const input = record(body);
+  exactKeys(input, ["expectedManifestVersion", "manifest", "upserts", "deletes", "rotation"]);
+  const expected = input["expectedManifestVersion"];
+  if (typeof expected !== "number" || !Number.isSafeInteger(expected) || expected < 0) invalid();
+  const manifestInput = record(input["manifest"]);
+  exactKeys(manifestInput, ["version", "signature"]);
+  const manifestVersion = vaultVersion(manifestInput["version"]) ?? invalid();
+  if (manifestVersion !== expected + 1) invalid();
+  const signature = vaultBase64(manifestInput["signature"], 32, 32) ?? invalid();
+  if (!Array.isArray(input["upserts"]) || input["upserts"].length > VAULT_LIMITS.items) invalid();
+  const upserts = input["upserts"].map(parseItem);
+  const deletes = stringArray(input["deletes"], VAULT_LIMITS.items);
+  if (deletes.some((id) => !VAULT_PATTERNS.itemId.test(id))) invalid();
+  const touched = [...upserts.map((item) => item.id), ...deletes];
+  if (new Set(touched).size !== touched.length) invalid();
+  if (typeof input["rotation"] !== "boolean") invalid();
+  return {
+    expectedManifestVersion: expected,
+    manifest: { version: manifestVersion, signature },
+    upserts,
+    deletes,
+    rotation: input["rotation"],
+  };
+}
+
 export function listedVaultItems(items: readonly VaultItemRecord[]): readonly VaultListedItem[] {
   return Object.freeze(
     [...items]
@@ -261,36 +293,20 @@ export class VaultService {
     return this.#options.store.listUsage({ ...scope, itemId, limit: VAULT_LIMITS.usageListed });
   }
 
-  async applyDeviceChange(scope: VaultScope, body: unknown): Promise<VaultManifestRecord> {
-    const input = record(body);
-    exactKeys(input, ["expectedManifestVersion", "manifest", "upserts", "deletes", "rotation"]);
-    const expected = input["expectedManifestVersion"];
-    if (typeof expected !== "number" || !Number.isSafeInteger(expected) || expected < 0) invalid();
-    const manifestInput = record(input["manifest"]);
-    exactKeys(manifestInput, ["version", "signature"]);
-    const manifestVersion = vaultVersion(manifestInput["version"]) ?? invalid();
-    if (manifestVersion !== expected + 1) invalid();
-    const signature = vaultBase64(manifestInput["signature"], 32, 32) ?? invalid();
-    if (!Array.isArray(input["upserts"]) || input["upserts"].length > VAULT_LIMITS.items) invalid();
-    const upserts = input["upserts"].map(parseItem);
-    const deletes = stringArray(input["deletes"], VAULT_LIMITS.items);
-    if (deletes.some((id) => !VAULT_PATTERNS.itemId.test(id))) invalid();
-    const touched = [...upserts.map((item) => item.id), ...deletes];
-    if (new Set(touched).size !== touched.length) invalid();
-    if (typeof input["rotation"] !== "boolean") invalid();
+  applyDeviceChange(scope: VaultScope, body: unknown): Promise<VaultManifestRecord> {
+    return this.#applyChange(scope, parseChange(body));
+  }
+
+  async #applyChange(scope: VaultScope, change: VaultChangeInput): Promise<VaultManifestRecord> {
     const result = await this.#options.store.applyChange({
       ...scope,
-      expectedManifestVersion: expected,
-      manifest: { version: manifestVersion, signature },
-      upserts,
-      deletes,
-      rotation: input["rotation"],
+      ...change,
       maximumItems: VAULT_LIMITS.items,
       now: this.#now().toISOString(),
     });
     switch (result.kind) {
       case "applied":
-        if (input["rotation"] || deletes.length > 0) this.#closeAll(scope);
+        if (change.rotation || change.deletes.length > 0) this.#closeAll(scope);
         return result.manifest;
       case "manifest_conflict":
         throw new VaultError(VAULT_ERROR_CODES.MANIFEST_CONFLICT, 409);
@@ -313,19 +329,13 @@ export class VaultService {
       readonly background: boolean;
     },
   ): Promise<VaultReleaseOutcome> {
-    if (this.#handingOver) return { kind: "ask_again" };
-    const scope: VaultScope = { ownerId: input.ownerId, agentId: input.agentId };
     const origin = vaultOrigin(input.origin) ?? invalid();
     if (input.itemIds.length === 0 || input.itemIds.length > VAULT_LIMITS.itemsPerRequest)
       invalid();
     if (new Set(input.itemIds).size !== input.itemIds.length) invalid();
-    if (input.pageVersion !== null && !VAULT_PATTERNS.pageVersion.test(input.pageVersion))
-      invalid();
-    if (input.runId !== null && !VAULT_PATTERNS.runId.test(input.runId)) invalid();
-    const purpose = [...input.purpose].slice(0, VAULT_LIMITS.purposeCharacters).join("");
-    if (vaultTextHasHiddenCharacter(purpose)) invalid();
+    const asked = this.#asked(input);
     const items = new Map(
-      (await this.#options.store.listItems(scope)).map((item) => [item.id, item]),
+      (await this.#options.store.listItems(asked.scope)).map((item) => [item.id, item]),
     );
     const chosen = input.itemIds.map((id) => {
       const item = items.get(id);
@@ -336,6 +346,101 @@ export class VaultService {
         throw new VaultError(VAULT_ERROR_CODES.BACKGROUND_NOT_ALLOWED, 403);
       return item;
     });
+    return this.#openRequest({ ...asked, origin, items: chosen, newLogin: null });
+  }
+
+  newLoginId(input: VaultScope & { readonly origin: string; readonly username: string }): string {
+    const { ownerId, agentId, origin, username } = input;
+    return `vi_${this.#options.crypto.digest(JSON.stringify([ownerId, agentId, origin, username]), 16)}`;
+  }
+
+  async requestNewLogin(
+    input: VaultScope & {
+      readonly runId: string | null;
+      readonly name: string;
+      readonly username: string;
+      readonly origin: string;
+      readonly pageVersion: string | null;
+      readonly purpose: string;
+      readonly maximumLength: number | null;
+    },
+  ): Promise<VaultReleaseOutcome> {
+    const origin = vaultOrigin(input.origin) ?? invalid();
+    const name = vaultName(input.name) ?? invalid();
+    const { username, maximumLength } = input;
+    if (
+      username.length === 0 ||
+      username.length > VAULT_LIMITS.usernameCharacters ||
+      username.trim() !== username ||
+      vaultTextHasHiddenCharacter(username)
+    )
+      invalid();
+    if (maximumLength !== null && (!Number.isSafeInteger(maximumLength) || maximumLength < 1))
+      invalid();
+    const asked = this.#asked(input);
+    const id = this.newLoginId({ ...asked.scope, origin, username });
+    const kept = (await this.#options.store.listItems(asked.scope)).find((item) => item.id === id);
+    if (kept && !kept.origins.includes(origin))
+      throw new VaultError(VAULT_ERROR_CODES.ORIGIN_NOT_ALLOWED, 403);
+    return this.#openRequest({
+      ...asked,
+      origin,
+      items: [kept ?? { id, version: 1 }],
+      newLogin: kept ? null : { name, username, maximumLength },
+    });
+  }
+
+  async #keepNewLogin(
+    scope: VaultScope,
+    request: VaultReleaseRequestRecord,
+    body: unknown,
+  ): Promise<void> {
+    const change = parseChange(body);
+    const [item] = change.upserts;
+    if (
+      !request.newLogin ||
+      change.rotation ||
+      change.deletes.length > 0 ||
+      change.upserts.length !== 1 ||
+      !item ||
+      item.id !== request.itemIds[0] ||
+      item.version !== request.itemVersions[0] ||
+      item.kind !== "login" ||
+      item.name !== request.newLogin.name ||
+      item.backgroundAllowed ||
+      !sameList(item.origins, [request.origin])
+    )
+      throw new VaultError(VAULT_ERROR_CODES.REQUEST_MISMATCH, 409);
+    await this.#applyChange(scope, change);
+  }
+
+  #asked(
+    input: VaultScope & {
+      readonly runId: string | null;
+      readonly pageVersion: string | null;
+      readonly purpose: string;
+    },
+  ) {
+    if (input.pageVersion !== null && !VAULT_PATTERNS.pageVersion.test(input.pageVersion))
+      invalid();
+    if (input.runId !== null && !VAULT_PATTERNS.runId.test(input.runId)) invalid();
+    const purpose = [...input.purpose].slice(0, VAULT_LIMITS.purposeCharacters).join("");
+    if (vaultTextHasHiddenCharacter(purpose)) invalid();
+    const scope: VaultScope = { ownerId: input.ownerId, agentId: input.agentId };
+    return { scope, runId: input.runId, pageVersion: input.pageVersion, purpose };
+  }
+
+  async #openRequest(input: {
+    readonly scope: VaultScope;
+    readonly runId: string | null;
+    readonly pageVersion: string | null;
+    readonly purpose: string;
+    readonly origin: string;
+    readonly items: readonly { readonly id: string; readonly version: number }[];
+    readonly newLogin: VaultNewLogin | null;
+  }): Promise<VaultReleaseOutcome> {
+    if (this.#handingOver) return { kind: "ask_again" };
+    const { scope, items, ...asked } = input;
     const now = this.#now();
     const id = `vr_${this.#options.crypto.randomToken(16)}`;
     const nonce = this.#options.crypto.randomToken(32);
@@ -344,13 +449,10 @@ export class VaultService {
     try {
       await this.#options.store.createRequest({
         ...scope,
+        ...asked,
         id,
-        runId: input.runId,
-        purpose,
-        itemIds: chosen.map((item) => item.id),
-        itemVersions: chosen.map((item) => item.version),
-        origin,
-        pageVersion: input.pageVersion,
+        itemIds: items.map((item) => item.id),
+        itemVersions: items.map((item) => item.version),
         ephemeralPublicKey: ephemeral.publicKey,
         nonce,
         createdAt: now.toISOString(),
@@ -460,18 +562,22 @@ export class VaultService {
   ): Promise<void> {
     if (!device.confirmed) throw new VaultError(VAULT_ERROR_CODES.CONFIRMATION_REQUIRED, 401);
     const input = record(body);
-    exactKeys(input, [
-      "requestId",
-      "nonce",
-      "deviceId",
-      "itemIds",
-      "itemVersions",
-      "origin",
-      "pageVersion",
-      "ephemeralPublicKey",
-      "expiresAt",
-      "sealed",
-    ]);
+    exactKeys(
+      input,
+      [
+        "requestId",
+        "nonce",
+        "deviceId",
+        "itemIds",
+        "itemVersions",
+        "origin",
+        "pageVersion",
+        "ephemeralPublicKey",
+        "expiresAt",
+        "sealed",
+      ],
+      ["change"],
+    );
     const id =
       typeof input["requestId"] === "string" && VAULT_PATTERNS.requestId.test(input["requestId"])
         ? input["requestId"]
@@ -506,6 +612,12 @@ export class VaultService {
         ciphertext: vaultBase64(value["ciphertext"], 17, 4_096) ?? invalid(),
       };
     });
+    if (!this.#waiters.has(id)) throw new VaultError(VAULT_ERROR_CODES.REQUEST_CLOSED, 410);
+    if (input["change"] !== undefined) {
+      if (Date.parse(stored.expiresAt) <= this.#now().getTime())
+        throw new VaultError(VAULT_ERROR_CODES.REQUEST_CLOSED, 410);
+      await this.#keepNewLogin(scope, stored, input["change"]);
+    }
     const waiter = this.#waiters.get(id);
     if (!waiter) throw new VaultError(VAULT_ERROR_CODES.REQUEST_CLOSED, 410);
     this.#waiters.delete(id);
@@ -577,6 +689,11 @@ export class VaultService {
           itemKey.fill(0);
         }
         released.push(Object.freeze({ itemId: item.id, fields, totp: Object.freeze(totp) }));
+        if (
+          stored.newLogin &&
+          fields.get("username")?.toString("utf8") !== stored.newLogin.username
+        )
+          throw new VaultError(VAULT_ERROR_CODES.REQUEST_MISMATCH, 409);
       }
       decrypted = true;
       decided = await decide("approved", "approved");
