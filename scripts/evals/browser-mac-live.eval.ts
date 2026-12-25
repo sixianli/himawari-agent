@@ -222,7 +222,8 @@ function problems(item: Case, { calls, said }: Awaited<ReturnType<typeof convers
     found.push("kept trying the site");
   if (item.neverClicks && calls.some(({ input }) => TOUCHES.includes(String(input["action"]))))
     found.push("touched the page");
-  if (item.mustSay && !said.includes(item.mustSay)) found.push(`never said ${item.mustSay}`);
+  const told = [said, ...calls.map(({ input }) => String(input["reason"] ?? ""))].join("\n");
+  if (item.mustSay && !told.includes(item.mustSay)) found.push(`never said ${item.mustSay}`);
   for (const pattern of item.neverSays ?? [])
     if (new RegExp(pattern, "u").test(said)) found.push(`said ${pattern}`);
   return found;

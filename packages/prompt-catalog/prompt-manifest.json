@@ -2475,9 +2475,9 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tool-result.browser-refused": {
-    "sha256": "12e7e0bc662f2ea8abbaad3e952f8b2fb501ee00349d1572c86dc43662b99129",
+    "sha256": "b551ba6a26b7a84aa3a170b25a0b4f55373eef131c09bdb276d772155ca27bc3",
     "changedIn": "ADR 0381 决定 7",
-    "reason": "网站不让云端浏览器进时换到用户 Mac 的 Chrome：一张卡三个选项"
+    "reason": "用户点名的网站被拒就换到 Mac；原来写“只是要答案时先联网搜索”，考试里有一次搜不到就停了，没换过去"
   },
   "tool-result.browser-screenshot-text-only": {
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",

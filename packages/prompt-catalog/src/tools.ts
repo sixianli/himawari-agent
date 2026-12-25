@@ -1014,7 +1014,7 @@ export const TOOL_RESULT_BROWSER_REFUSED = fixedPrompt({
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "网站拒绝了云端浏览器，状态码见 browser.status。网页要用户证明自己是真人时，用 hand_over 请用户来点；只是要答案时，用联网搜索先把答案给用户。非得用这个网站，网站也没有写明不许 AI 代办的，再 open 一次，where 填 mac，改在用户 Mac 的 Chrome 里打开。都不是的话照实说是哪个网站不让进，不要反复重试。",
+  text: "网站拒绝了云端浏览器，状态码见 browser.status。网页要用户证明自己是真人时，用 hand_over 请用户来点。网站写明不许 AI 代办的，照实说，由用户自己办。用户点名要用这个网站（给了网址，或者说了名字），就再 open 一次，where 填 mac，改在用户 Mac 的 Chrome 里打开，系统会先问用户。用户没点名、只是要答案的，先用联网搜索；搜不到，再照上面那样换到 Mac。不要反复重试。",
 });
 
 export const TOOL_RESULT_BROWSER_UNFINISHED = fixedPrompt({
