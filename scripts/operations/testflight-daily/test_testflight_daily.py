@@ -124,14 +124,14 @@ class DailyTest(unittest.TestCase):
     def test_audit_starts_the_accessibility_audit_and_the_scroll_test(self):
         code, out, errors, server = self.run_main("audit")
         self.assertEqual((code, errors), (0, ""))
-        self.assertEqual(out, "TESTFLIGHT_DAILY_STARTED audit apple.yml")
+        self.assertEqual(out, "TESTFLIGHT_DAILY_STARTED audit main-iphone.yml")
         self.assertEqual(
             server.dispatches,
-            [("/repos/sixianli/himawari-agent/actions/workflows/apple.yml/dispatches", {"ref": "main", "inputs": {"nightly": "true"}})],
+            [("/repos/sixianli/himawari-agent/actions/workflows/main-iphone.yml/dispatches", {"ref": "main", "inputs": {"audit": "true"}})],
         )
 
     def test_a_refused_start_at_night_fails_the_unit_and_never_alerts_the_phone(self):
-        for mode, workflows in (("nightly", ("main-iphone.yml", "mac-release.yml")), ("audit", ("apple.yml",))):
+        for mode, workflows in (("nightly", ("main-iphone.yml", "mac-release.yml")), ("audit", ("main-iphone.yml",))):
             with self.subTest(mode=mode):
                 code, out, errors, server = self.run_main(mode, dispatch_statuses=(404,))
                 self.assertEqual((code, out), (1, ""))
