@@ -32,7 +32,15 @@ const MAX_TOKENS = 24_000;
 const HISTORY_ROUNDS = 900;
 const REQUEST_TIMEOUT_MS = 240_000;
 const EFFORTS = ["off", "low"] as const;
-const SWITCHES = ["low", "low", "off", "off", "low", "off", "low"] as const;
+const SWITCHES = [
+  { effort: "low", say: "明天横滨要不要带伞？" },
+  { effort: "low", say: null },
+  { effort: "off", say: "那后天呢？" },
+  { effort: "low", say: null },
+  { effort: "off", say: "31 乘 7 是多少？直接答数。" },
+  { effort: "off", say: "再加 5 呢？" },
+  { effort: "low", say: "再减 9 呢？" },
+] as const;
 type Effort = (typeof EFFORTS)[number];
 
 interface Message {
@@ -87,6 +95,15 @@ function said(text: string): Message {
       ownerMessagesPrompt([{ id: "message:eval-said", text }]),
     ].join("\n"),
   };
+}
+
+function toolResultsFor(message: Message | undefined) {
+  if (message?.role !== "assistant" || !Array.isArray(message.content)) return [];
+  return message.content.flatMap(({ type, id }: { type: string; id?: string }) =>
+    type === "tool_use"
+      ? [{ type: "tool_result", tool_use_id: id, content: "26 日小雨，27 日晴，28 日多云。" }]
+      : [],
+  );
 }
 
 function modelPrice(): EvalPrice {
@@ -177,10 +194,16 @@ describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没�
     const switchBack = async () => {
       const session = `himawari-first-words-switch-${randomUUID()}`;
       const messages: Message[] = past(session.slice(-8));
-      for (const [index, effort] of SWITCHES.entries()) {
-        messages.push(said(`第 ${index + 1} 问：${index + 2} 乘 7 是多少？直接答数。`));
-        const { usage, content, thoughtCharacters } = await reply(messages, effort, session);
-        switches.push({ step: index + 1, effort, thoughtCharacters, usage });
+      for (const [index, { effort, say }] of SWITCHES.entries()) {
+        const results = toolResultsFor(messages.at(-1));
+        if (results.length > 0) messages.push({ role: "user", content: results });
+        if (say !== null) messages.push(said(say));
+        const { usage, content, thoughtCharacters, toolNames } = await reply(
+          messages,
+          effort,
+          session,
+        );
+        switches.push({ step: index + 1, effort, thoughtCharacters, toolNames, usage });
         console.log(`FIRST_WORDS_SWITCH ${JSON.stringify(switches.at(-1))}`);
         messages.push({ role: "assistant", content });
         save();
