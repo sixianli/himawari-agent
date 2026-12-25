@@ -26,6 +26,7 @@ implementation: in_progress
 - [出过的问题和根因](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [哪些留、哪些换、哪些删](#keep-replace-delete)
 - [四个线程正在做的事](#other-threads)
 - [上线顺序和验收](#delivery-order)
@@ -126,6 +127,23 @@ flowchart TD
 8. **一直热着。** 你常用时浏览器不因闲置 15 分钟关掉；卡死了自己重启，把标签页恢复回来。
 9. **问你的规矩。** 花钱、提交、发给别人、删改，每次都先给你一张写清楚的卡，照 ADR 0383。打开没登录的网站不问。你登录着的网站：你这句话点名了就直接用；是 Himawari 自己想用时，按网站问一次。这一句取代 ADR 0383 第 5 条里的“主人浏览器每到一个新网站仍先问”。密码、密钥、验证码不经模型。
 10. **每天替你先用一遍。** 生产机上用测试账号，从发一句话开始走到手机收到画面，看四样：画面不是空白、网站对、点一下有反应、它的回答和画面不矛盾。考题从你真正用过的网站和公开的热门网站榜现取，不写死。每次上线后和每天各走一遍，上线后没过就自动退回。你自己用的时候只要出现空白超过 8 秒、打不开或程序重启，就自动记成事故，不等你来说。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 第 3 步，本地写好了，等第 2 步在生产走通后开 PR | 2027-01-05 |
+| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/BrowserLiveTests.swift`「aPageIsPutInFrontOfTheOwnerOnlyWhenHimawariOpenedItForThemToSee」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「theSmallPictureSitsUnderTheQuestionOfTheJobThatUsesTheBrowserNotUnderTheNewestOne」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「onceTheJobIsDoneThePictureSitsAboveItsAnswerWhereverTheAnswerCameBack」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「onlyTheLatestPageIsInTheChatAndAClosedOneIsGone」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariChatTests/BrowserLiveAnswerTests.swift`「theFirstTouchTakesThePageAndReachesItInTheOrderTheFingerMoved」；`clients/apple/App/UITests/BrowserSightTests.swift`「testTouchingThePageTakesItAndLettingHimawariGoOnGivesItBack」；`test/integration/browser-hand-over.test.ts`「lets the owner's touch in at once while a step is still waiting for the page, then hands the page back to that step when the owner lets go」 | |
+| 4 | 已做 | `test/integration/browser-picture.test.ts`「opens a page in the shape of the phone, with touch and the phone version of the site, and says it is automated」；`test/integration/browser-picture.test.ts`「keeps the shape in a tab the page opens, and takes the desk shape when the next site is opened from a Mac」；`clients/apple/App/UITests/BrowserSightTests.swift`「testTheMenuTurnsThePageIntoTheComputerVersionAndBack」 | |
+| 5 | 已做 | `test/integration/browser-picture.test.ts`「sends smaller pictures while the page scrolls and one as sharp as the phone once it stands still, then nothing more」；`test/tooling/browser-picture.test.mjs`「does not pile pictures up on a narrow line, so a touch is seen soon」；`test/tooling/browser-picture.test.mjs`「does not let a far away phone slow the pictures down」 | |
+| 6 | 已做 | `test/integration/browser-state.test.ts`「says which site is opening, then that it can be seen, and sends no blank picture before that」；`test/integration/browser-state.test.ts`「opens a page in a new tab when the first try stays silent」；`test/integration/browser-state.test.ts`「tells apart a site that refuses, one that wants the owner and one that hangs up」；`test/integration/browser-state.test.ts`「says the phone shows the page once the phone received it」；`clients/apple/Tests/HimawariChatTests/BrowserSightTests.swift`「aPageThatIsOpeningNamesItsSiteAndCountsTheWaitOnceItIsSlow」；`clients/apple/Tests/HimawariChatTests/BrowserSightTests.swift`「whileTheOwnerDrivesTheTopSaysSoInsteadOfStillWaitingForThem」；`apps/agent-service/test/browser-trouble.unit.test.ts`「tells a long blank, a page that never opened and a browser that stopped, each once」 | |
+| 7 | 没做 | 第 4 步，本地写好了，等第 3 步上线走通后开 PR | 2027-01-05 |
+| 8 | 没做 | 第 3 步，本地写好了，等第 2 步在生产走通后开 PR | 2027-01-05 |
+| 9 | 没做 | 花钱、提交先给一张写清楚的卡已经做了（ADR 0383，`browser-submission.test.ts`）。差：登录着的网站点名了就直接用，在第 3 步，本地写好了 | 2027-01-05 |
+| 10 | 已做 | `test/integration/browser-walk.test.ts`「[ADR-0392] walks the sites the owner used, keeps their names out of the log, and fails on trouble he met himself」；`test/integration/browser-walk.test.ts`「[ADR-0392][reverse] fails a blank page and a silent one the machine itself can reach, and forgives one nobody can」；`test/integration/browser-walk.test.ts`「[ADR-0392][reverse] fails when the owner's touches never arrive though Himawari's do」；`test/integration/browser-walk-himawari.test.ts`「[ADR-0392] saying what he said to a second Himawari and looking at the phone」；`test/tooling/ci-deploy.test.mjs`「[ADR-0392] puts back only the browser that ran before when the new one does worse, and fails so no later deploy follows by itself」；`test/tooling/production-ops-workflow.test.mjs`「[ADR-0392] walks the browser every day without anyone starting it」 | |
 
 <a id="keep-replace-delete"></a>
 
