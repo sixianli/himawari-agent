@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
-import { realpath, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   ApprovalRequest,
@@ -37,6 +37,7 @@ import {
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
   RemoteExecutionBackend,
+  RUN_LOG_RETENTION_DAYS,
   RuleReviewService,
   RunAccountReader,
   RunLogRetentionService,
@@ -61,6 +62,7 @@ import {
   SRT_TASK_ENVIRONMENT_BACKEND_REF,
   SRT_TASK_ENVIRONMENT_GUARANTEES,
 } from "@himawari-agent/execution-contracts";
+import { chatSettingsCatalog } from "@himawari-agent/gateway-contracts";
 import { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
 import {
   inspectDeploymentAuthorityReadOnly,
@@ -124,6 +126,7 @@ import {
 } from "@himawari-agent/platform-node";
 import {
   admissionCostForConfiguredPiModel,
+  approximateTokens,
   createPiFilePreparationPool,
   getPiModelPresentation,
   type ModelResponse,
@@ -139,17 +142,28 @@ import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { COMMAND_SILENCE_CHECK_INTERVAL_MS, CommandSilenceWatch } from "./command-silence-watch.js";
 import { ContextExternalContent } from "./context-external-content.js";
+import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
+import { examCandidates, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
+import { MainModel } from "./main-model.js";
 import { ModelAvailability } from "./model-availability.js";
+import { ModelJobLog } from "./model-job-log.js";
+import { ModelJobs } from "./model-jobs.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
+import { readMonthEndSpend } from "./month-end-spend.js";
 import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
+import {
+  appAbilitySource,
+  builtInAbilitySources,
+  ProductionAbilities,
+} from "./production-abilities.js";
 import { ProductionAcceptance } from "./production-acceptance.js";
 import {
   announcingHolds,
@@ -181,7 +195,7 @@ import { retrievalDegradeRecorder } from "./production-decision-ledger.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
 import { ProductionDeviceLateReads } from "./production-device-late-reads.js";
-import { productionEgressReview } from "./production-egress-review.js";
+import { agreedOrReviewed, productionEgressReview } from "./production-egress-review.js";
 import { ProductionExecutionAdmissionHandler } from "./production-execution-admission-handler.js";
 import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
@@ -202,6 +216,7 @@ import {
 import { inboxRetrySettings } from "./production-inbox-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { ProductionInboxUnhandledBoard } from "./production-inbox-unhandled-board.js";
+import { ProjectLineFiles } from "./production-line-files.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
 import {
@@ -259,6 +274,7 @@ import { ProductionMessageOptions } from "./production-message-options.js";
 import { ProductionMissedRecords } from "./production-missed-records.js";
 import { ProductionModelCatalog } from "./production-model-catalog.js";
 import {
+  AGAIN_ON_MAIN_MODEL,
   createProductionModelCompositionFromConfiguration,
   type ProductionConfiguredModelComposition,
   type ProductionGenerationDescriptor,
@@ -271,6 +287,9 @@ import {
   productionSensitiveInterceptionRecorder,
 } from "./production-model-egress.js";
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
+import { ProductionOnlineWork } from "./production-online-work.js";
+import { onlineWorkspace } from "./production-online-workspace.js";
+import { ProductionOwed } from "./production-owed.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
@@ -312,6 +331,7 @@ import { ProductionReminderTools, ProductionReminderWriter } from "./production-
 import { ProductionReviews } from "./production-reviews.js";
 import { createProductionRunComposition } from "./production-run-composition.js";
 import { ProductionRunDispatchLoop } from "./production-run-dispatch-loop.js";
+import { productionRunEndings } from "./production-run-ending.js";
 import {
   createProductionRunMemory,
   embeddingAdmissionDescriptor,
@@ -320,6 +340,7 @@ import {
   configuredWorkspaceGrant,
   configuredWorkspaceRoot,
   createProductionRunPolicy,
+  observingRunPolicy,
 } from "./production-run-policy.js";
 import { recordInCurrentRun } from "./production-run-timing.js";
 import { ProductionRuntimeTools, recordedToolOutput } from "./production-runtime-tools.js";
@@ -333,13 +354,16 @@ import {
   ProductionSettingsTools,
   scopedSettingsChangeRecords,
 } from "./production-settings-tools.js";
-import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
+import { createProductionSkills } from "./production-skill-composition.js";
+import { skillNoticesReader } from "./production-skill-notices.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
+import { parseThreadTitle } from "./production-thread-titles.js";
 import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
+import { ProductionTrials } from "./production-trials.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionUntoldResults } from "./production-untold-results.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
@@ -563,6 +587,12 @@ async function createDefaultModelComposition(
       ...(context.onModelResponse === undefined
         ? {}
         : { onModelResponse: context.onModelResponse }),
+      onUnpricedAnswer: (answeredBy) =>
+        writeServiceDiagnostic(process.stderr, {
+          component: "agent-service",
+          event: "model-price.answer_not_listed",
+          model: answeredBy,
+        }),
       usage: {
         store: repository.modelUsage(),
         onFailure: (error) =>
@@ -1032,6 +1062,8 @@ export async function startTenantRuntime(
   let webPush: ProductionWebPush | undefined;
   let reminderInbox: ProductionReminderInbox | undefined;
   let reviews: ProductionReviews | undefined;
+  let owedThings: ProductionOwed | undefined;
+  let trials: ProductionTrials | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
@@ -1114,9 +1146,19 @@ export async function startTenantRuntime(
     close: () => undefined,
   });
   lifecycle.register({
+    name: "owed-things",
+    stopAccepting: () => owedThings?.stop(),
+    close: () => undefined,
+  });
+  lifecycle.register({
     name: "subthread-timers",
     stopAccepting: () => timerSubthreads?.stopTimers(),
     close: () => undefined,
+  });
+  lifecycle.register({
+    name: "trials",
+    stopAccepting: () => trials?.stopAccepting(),
+    close: () => trials?.close(),
   });
   lifecycle.register({
     name: "sensitive-interceptions",
@@ -1594,8 +1636,75 @@ export async function startTenantRuntime(
         }),
     });
     await availability.load();
+    const modelJobsFailed = (error: unknown) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "model_jobs.failed",
+        code: stableErrorCode(error),
+      });
+    const conversationModels = () =>
+      configuration.modelDescriptors.filter((descriptor) => descriptor.role === "primary");
+    const examinable = ({ ref, model }: { readonly ref: string; readonly model: string }) => ({
+      ref,
+      model,
+      usable: availability.unavailable(ref) === undefined,
+    });
+    const examined = {
+      log: new ModelJobLog({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        events: activeRepository.modelJobEvents(),
+        now: () => clock.now(),
+        onFailure: modelJobsFailed,
+      }),
+      rounds: () => readModelExams(path.join(configuration.stateRoot, "evals", "rounds.jsonl")),
+      catalog: () =>
+        conversationModels().map((descriptor) => ({
+          ...examinable(descriptor),
+          usesTools: true,
+          contextTokens: descriptor.contextWindow,
+        })),
+      onFailure: modelJobsFailed,
+    };
+    const modelJobs = new ModelJobs(examined);
+    const automaticModelRef =
+      configuration.modelDescriptors.find(({ role }) => role === "primary")?.ref ?? "";
+    const monthEndSpend = () =>
+      readMonthEndSpend({
+        metrics: activeRepository.developerMetrics(),
+        configuration,
+        now: Date.parse(clock.now()),
+        timeZone: ownerTimeZone.current(),
+      });
+    const mainModel = new MainModel({
+      ...examined,
+      automaticRef: () => automaticModelRef,
+      spend: monthEndSpend,
+      historyStillCached: async () => (await runs?.cacheKeepalive.historyStillCached()) ?? true,
+    });
+    const considerModels = async () => {
+      await mainModel.consider();
+      try {
+        await writeExamCandidates(
+          path.join(configuration.stateRoot, "evals"),
+          examCandidates({
+            now: clock.now(),
+            main: await mainModel.state(),
+            models: conversationModels().map((descriptor) => ({
+              ...examinable(descriptor),
+              cost: descriptor.cost,
+              thinkingLevels: descriptor.thinkingLevels ?? [],
+            })),
+            spend: await monthEndSpend(),
+          }),
+        );
+      } catch (error) {
+        modelJobsFailed(error);
+      }
+    };
+    void considerModels();
     const observeModelResponse = (response: ModelResponse) => {
       void availability.observe(response);
+      mainModel.answered(response.modelRef, response.model);
     };
     const modelAdmission: ModelInvocationAdmissionResolver = async (scope) => {
       if (scope.ownerId !== configuration.ownerId || scope.agentId !== configuration.agentId)
@@ -1701,6 +1810,18 @@ export async function startTenantRuntime(
           })
         : undefined;
     if (workspaceAuto) await workspaceAuto.sync(invocationAuthority().lease);
+    const trialDrafts =
+      workspaceNetwork && configuration.runPolicy?.coding
+        ? new WorkspaceAutoAuthorization({
+            configuration,
+            repository,
+            clock,
+            ids,
+            network: workspaceNetwork,
+            use: "trial_draft",
+          })
+        : undefined;
+    if (trialDrafts) await trialDrafts.sync(invocationAuthority().lease);
     writeStartupStep(output, "workspace-synced");
     const hostWeb = createConfiguredHostWeb({
       runPolicy: configuration.runPolicy,
@@ -1708,15 +1829,8 @@ export async function startTenantRuntime(
       onReadFailed: (failure) =>
         writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
     });
-    const computer = createConfiguredComputerTools(configuration);
-    const skillCatalog = loadSkillCatalog();
-    const skillTools = new ProductionSkillTools({
-      catalog: skillCatalog,
-      commandPath: async (directory) => {
-        if (!configuration.runPolicy?.coding) return null;
-        const real = await realpath(directory);
-        return computer?.computerPath ? computer.computerPath(real) : real;
-      },
+    const computer = createConfiguredComputerTools(configuration, {
+      draftOf: async (runId) => (await trials?.of(runId))?.draft ?? runId,
     });
     let externalEgress: ReturnType<typeof createProductionModelEgress> | undefined;
     let approvalThreadTitle: ((threadId: string) => Promise<string | null>) | undefined;
@@ -1744,6 +1858,8 @@ export async function startTenantRuntime(
       },
       ...(automaticReview ? { automaticReview } : {}),
       ...(workspaceAuto ? { workspaceAuto } : {}),
+      ...(trialDrafts ? { trialDrafts } : {}),
+      inTrial: async (runId) => (await trials?.of(runId)) !== undefined,
     });
     let workerSandboxSupport: SandboxExecutionSupport | undefined;
     const taskEnvironmentConfiguration = configuration.taskEnvironments;
@@ -2289,6 +2405,21 @@ export async function startTenantRuntime(
             }),
         }),
       };
+      const skills = createProductionSkills({
+        configuration,
+        repository,
+        threads: repository.threadRepository(),
+        payloads,
+        protector: recallProtector,
+        clock: { now: () => clock.now() },
+        computer,
+        trials: {
+          skillIn: async (runId) => trials?.skillIn(runId),
+          noteSkillRead: async (runId) => trials?.noteSkillRead(runId),
+        },
+        diagnostic: (event) =>
+          writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
+      });
       const ownerRuleWriter = new ProductionOwnerRuleWriter({
         configuration,
         rules: repository.ownerRules(),
@@ -2389,6 +2520,7 @@ export async function startTenantRuntime(
               .threadRepository()
               .readMain(configuration.ownerId, configuration.agentId),
         },
+        owed: () => owedThings,
       });
       const ownerScope = new OwnerScopeAuthorization({
         configuration,
@@ -2586,6 +2718,73 @@ export async function startTenantRuntime(
             .threadRepository()
             .readMain(configuration.ownerId, configuration.agentId),
       };
+      const pairedDevices = repository.pairedDevices();
+      const deviceActionTools = deviceActions.tools;
+      let mainConversationModel: string | undefined;
+      const owed: ProductionOwed = new ProductionOwed({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: repository.owed(),
+        abilities: new ProductionAbilities({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          store: repository.owed(),
+          sources: [
+            ...builtInAbilitySources({
+              tools: () => tools.mainConversationTools(),
+              skills: () => skills.book.usable(),
+              devices: () => pairedDevices.listDevices(perceptionScope),
+              deviceActions: () => deviceActionTools.actions(),
+              offered: (device) => deviceActionTools.offered(device),
+              mailAccounts: async () => (await proactive?.mailAccounts()) ?? [],
+              ownMailbox: () =>
+                ownMailbox && {
+                  address: ownMailbox.address,
+                  sends: configuration.runPolicy?.mailbox?.sendingService !== undefined,
+                },
+              settings: chatSettingsCatalog,
+              commands: async () =>
+                configuration.runPolicy?.coding ? (await sandboxCommandInventory()).available : [],
+              networkDomains: () => workspaceNetwork?.allowedDomains ?? [],
+              browserOnMac: () => macChrome?.connected() === true,
+              model: () => mainConversationModel,
+            }),
+            appAbilitySource({
+              connections: {
+                list: async () => (await appConnections?.list()) ?? [],
+                tools: async (name) => appConnections?.tools(name),
+              },
+              now: () => Date.parse(clock.now()),
+              onToolsFailure: (error) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "abilities.app_tools_failed",
+                  code: stableErrorCode(error),
+                }),
+            }),
+          ],
+          clock: { now: () => clock.now() },
+          onSourceFailure: (source, error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "abilities.source_failed",
+              source,
+              code: stableErrorCode(error),
+            }),
+        }),
+        payloads,
+        protector,
+        clock: { now: () => clock.now() },
+        timeZone: ownerTimeZone,
+        mainThread: mainThreadOf,
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "owed.failed",
+            code: stableErrorCode(error),
+          }),
+      });
+      owedThings = owed;
       reviews = new ProductionReviews({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2606,6 +2805,7 @@ export async function startTenantRuntime(
           (await ownerRuleWriter.list())
             .filter((rule) => rule.status === "active")
             .map((rule) => rule.summary),
+        owed,
         onFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -2655,6 +2855,7 @@ export async function startTenantRuntime(
         payloads,
         protector,
         clock: { now: () => clock.now() },
+        owed,
         messageExists: mainMessageExists,
         answersInChatApp: async (runId) =>
           (await requireValue(repository).chatApps().appOfRun({
@@ -2714,7 +2915,15 @@ export async function startTenantRuntime(
         protector,
         readCarried: (input) =>
           requireValue(repository).threadRepository().readCarriedOwnerWords(input),
+        skills: skills.tools,
       });
+      const subthreadCommands = new ThreadCommandService({
+        repository: repository.threadRepository(),
+        clock: { now: () => clock.now() },
+        authority: () => activeAuthority.authorityFence(),
+      });
+      const threadOfRun = async (runId: string) =>
+        (await runSources.read(runId as never))?.threadId;
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
         account: (runId) => accounts.read(runId as never),
         ownerId: configuration.ownerId,
@@ -2726,11 +2935,7 @@ export async function startTenantRuntime(
               .readMain(configuration.ownerId, configuration.agentId),
         },
         threads: repository.threadRepository(),
-        commands: new ThreadCommandService({
-          repository: repository.threadRepository(),
-          clock: { now: () => clock.now() },
-          authority: () => activeAuthority.authorityFence(),
-        }),
+        commands: subthreadCommands,
         store: subthreadStore,
         tasks: threadTasks,
         externalContent,
@@ -2738,7 +2943,7 @@ export async function startTenantRuntime(
           passOn: (runId, words) => steering.passOn(runId, words),
           wakeRuns: () => runs?.loop.wakeup(),
         },
-        threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
+        threadOf: threadOfRun,
         payloads,
         protector,
         clock: { now: () => clock.now() },
@@ -2822,6 +3027,28 @@ export async function startTenantRuntime(
           })
         : undefined;
       if (projectWork) subthreads.attachProjects(projectWork);
+      trials = new ProductionTrials({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: repository.trials(),
+        subthreads,
+        subthreadStore,
+        commands: subthreadCommands,
+        threadOf: threadOfRun,
+        externalOrigins: async (threadId) =>
+          (await externalContent.readThread(threadId)).map(({ origin }) => origin),
+        payloads,
+        protector,
+        clock: { now: () => clock.now() },
+        ...(computer?.files ? { files: computer.files.trials } : {}),
+        onFailure: (step, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "trial.failed",
+            step,
+            code: stableErrorCode(error),
+          }),
+      });
       void followOwnerTimeZone(
         ownerTimeZone,
         [() => reminderWriter.followOwnerTimeZone(), () => subthreads.followOwnerTimeZone()],
@@ -2893,15 +3120,19 @@ export async function startTenantRuntime(
       });
       await browser?.restore().catch(() => undefined);
       const computers = configuration.runPolicy?.userComputers;
+      let online: ProductionOnlineWork | undefined;
       if (computers)
         new UserComputerClient(computers.socketPath).reviewEgress(
           configuration.ownerId,
-          productionEgressReview(judge),
+          agreedOrReviewed(
+            async (line, url) => (await online?.maySubmit(line, url)) === true,
+            productionEgressReview(judge),
+          ),
           egressReviewing.signal,
           ...(projectGithub ? [githubAccessOf(projectGithub)] : []),
         );
-      const browserFiles =
-        browser && computer?.placeFile && fileReadServices.fileChanges
+      const workspaceFiles =
+        computer?.placeFile && fileReadServices.fileChanges
           ? new ProductionBrowserFiles({
               ownerId: configuration.ownerId,
               computer,
@@ -2918,6 +3149,40 @@ export async function startTenantRuntime(
               now: () => Date.parse(clock.now()),
             })
           : undefined;
+      const onlineWork =
+        projectParts && workspaceFiles
+          ? new ProductionOnlineWork({
+              ownerId: configuration.ownerId,
+              agentId: configuration.agentId,
+              store: repository.projects(),
+              desk: subthreads.projectDesk,
+              computers: projectParts.computers,
+              files: new ProjectLineFiles({
+                ownerId: configuration.ownerId,
+                computers: projectParts.computers,
+                now: () => clock.now(),
+              }),
+              workspace: onlineWorkspace({
+                files: workspaceFiles,
+                scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+                payloads,
+                protector,
+                now: () => clock.now(),
+              }),
+              artifacts: repository.threadArtifacts(),
+              payloads,
+              protector,
+              clock: { now: () => clock.now() },
+              onFailure: (event, error) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: `online-computer.${event.toLowerCase()}`,
+                  code: stableErrorCode(error),
+                }),
+            })
+          : undefined;
+      online = onlineWork;
+      if (onlineWork) subthreads.attachProjects(onlineWork);
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
         ...(browser ? { browser } : {}),
@@ -2930,7 +3195,8 @@ export async function startTenantRuntime(
           protector: recallProtector,
           readLocale,
         }),
-        ...(browserFiles ? { browserFiles } : {}),
+        ...(workspaceFiles ? { workspaceFiles } : {}),
+        ...(browser && workspaceFiles ? { browserFiles: workspaceFiles } : {}),
         markToolPlace: async (mark) => requireValue(runs).markToolPlace(mark),
         steering,
         memoryRecall,
@@ -2938,8 +3204,10 @@ export async function startTenantRuntime(
         quietRun: (runId) => inboxRuns.quiet(runId),
         talkOnlyRun: (runId) => inboxRuns.talkOnly(runId),
         reviews: { schedule: reviews, missed: missedRecords },
+        owed,
         subthreads,
         ...(projectWork ? { projects: projectWork } : {}),
+        ...(onlineWork ? { online: onlineWork } : {}),
         ...(configuration.deadlines.approvalWaitMs
           ? { approvalWaitMs: configuration.deadlines.approvalWaitMs }
           : {}),
@@ -2980,7 +3248,9 @@ export async function startTenantRuntime(
           },
           ...(appCode === undefined ? {} : { code: appCode }),
         }),
-        skills: skillTools,
+        skills: skills.tools,
+        skillWriter: skills.writer,
+        trials,
         vault: new ProductionVaultTools({
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
@@ -4261,6 +4531,11 @@ export async function startTenantRuntime(
               });
           }
           const swept = await runLogs.sweep();
+          await trials?.expire(
+            new Date(
+              Date.parse(clock.now()) - RUN_LOG_RETENTION_DAYS.normal * 86_400_000,
+            ).toISOString(),
+          );
           let reclaimedPages = 0;
           for (;;) {
             const reclaim = await activeRepository.reclaimFreePages(FREE_PAGES_PER_RECLAIM);
@@ -4310,6 +4585,7 @@ export async function startTenantRuntime(
           ...(response.provider === null ? {} : { provider: response.provider }),
         });
       };
+      const { generateTitle } = modelComposition.composition;
       const projects =
         projectParts && projectModelSocketPath
           ? new ProductionProjects({
@@ -4329,6 +4605,7 @@ export async function startTenantRuntime(
               egress: modelEgress,
               remainingMicros: (threadId) => subthreads.remainingMicros(threadId),
               onRunEnded: () => subthreads.projectRunEnded(),
+              ...(onlineWork ? { online: onlineWork } : {}),
               usage: {
                 store: activeRepository.modelUsage(),
                 onFailure: (error) =>
@@ -4349,7 +4626,30 @@ export async function startTenantRuntime(
               now: () => clock.now(),
             })
           : undefined;
+      const endings = productionRunEndings({
+        configuration,
+        judge,
+        threads: repository.threadRepository(),
+        runs: repository.threadRepository(),
+        payloads,
+        protector: recallProtector,
+        source: runSources,
+        inboxRuns,
+        subthreads,
+        account: (runId) => accounts.read(runId),
+        reminders: async () => (await reminderWriter.list()).reminders,
+        commands: (threadId) => tools.background?.waitingFor(threadId) ?? [],
+        store: repository.runObservations(),
+        now: () => clock.now(),
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "run_ending.review_failed",
+            code: stableErrorCode(error),
+          }),
+      });
       runs = createProductionRunComposition({
+        ...(endings ? { endings } : {}),
         searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
           ? {
@@ -4522,8 +4822,20 @@ export async function startTenantRuntime(
             generation: observation.generation ?? -1,
             handleTools: observation.handleTools,
           }),
-        ...(modelComposition.composition.generateTitle
-          ? { generateTitle: modelComposition.composition.generateTitle }
+        ...(generateTitle
+          ? {
+              generateTitle: (request, prompt, gate) =>
+                modelJobs.run({
+                  job: "thread-title",
+                  mainModelRef: request.modelRef,
+                  materialTokens: approximateTokens(prompt),
+                  ask: (modelRef, again) =>
+                    generateTitle({ ...request, modelRef }, prompt, gate, again),
+                  check: (answer) => {
+                    parseThreadTitle(answer);
+                  },
+                }),
+            }
           : {}),
         onIdleCompaction: (observation) =>
           writeServiceDiagnostic(errorOutput, {
@@ -4677,10 +4989,12 @@ export async function startTenantRuntime(
                     const generation = configuration.modelDescriptors.filter(
                       (descriptor) => descriptor.role !== "embedding",
                     );
-                    return (
+                    const chosen =
                       generation.find((descriptor) => descriptor.ref === saved.modelRef) ??
-                      generation.find((descriptor) => descriptor.role === "primary")
-                    )?.ref;
+                      generation.find((descriptor) => descriptor.role === "primary");
+                    return chosen?.ref === automaticModelRef
+                      ? (await mainModel.current()).modelRef
+                      : chosen?.ref;
                   },
                   observe: (dependency) => health?.observe(dependency),
                   ...(applePush
@@ -4707,18 +5021,25 @@ export async function startTenantRuntime(
                     code: stableErrorCode(error),
                     ...siteField(error),
                   }),
-                generate: (request, prompt, gate, purpose = "memory-capture", call) => {
+                generate: (request, prompt, gate, purpose, call) => {
                   const generateText = modelComposition?.composition.generateText;
                   if (!generateText) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
-                  return generateText(request, prompt, gate, {
-                    purpose: modelUsagePurpose(purpose),
-                    invocationId: call?.invocationId ?? `${purpose}:${request.runId}`,
-                    ...(call ? { retryToolCall: call.retryToolCall } : {}),
-                    maxOutputTokens: call?.maxOutputTokens ?? 1024,
-                    reasoningOutputTokens: 4096,
-                    disableThinking: true,
-                    requestTimeoutMs: call?.requestTimeoutMs ?? 45000,
-                    errorPrefix: "MEMORY_CAPTURE",
+                  return modelJobs.run({
+                    job: call.job,
+                    mainModelRef: request.modelRef,
+                    materialTokens: approximateTokens(prompt),
+                    check: call.check,
+                    ask: (modelRef, again) =>
+                      generateText({ ...request, modelRef }, prompt, gate, {
+                        purpose: modelUsagePurpose(purpose),
+                        invocationId: `${call.invocationId}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
+                        retryToolCall: call.retryToolCall,
+                        maxOutputTokens: call.maxOutputTokens ?? 1024,
+                        reasoningOutputTokens: 4096,
+                        disableThinking: true,
+                        requestTimeoutMs: call.requestTimeoutMs ?? 45000,
+                        errorPrefix: "MEMORY_CAPTURE",
+                      }),
                   });
                 },
               },
@@ -4780,32 +5101,49 @@ export async function startTenantRuntime(
             }
           : {}),
         tools,
-        policy: createProductionRunPolicy({
-          configuration,
-          artifacts,
-          protector,
-          handles: capabilities,
-          clock,
-          ids,
-          workspaceRoot: configuredWorkspaceRoot(configuration, repository, clock),
-          sandboxCommands: sandboxCommandInventory,
-          statusBoard: ({ threadId, dataClassification }) =>
-            subthreads.statusBoard(threadId, dataClassification),
-          proposalBoard: (threadId) => messageOptions.proposalBoard(threadId),
-          unneededBoard: (threadId) => unneededBoard.board(threadId),
-          conditionBoard: (threadId, wokenByEvent) =>
-            subthreads.conditionBoard(threadId, wokenByEvent),
-          approvalBoard: (threadId) => approvalBoard.board(threadId),
-          unhandledBoard: (threadId) => unhandledBoard.board(threadId),
-          missedBoard: (threadId) => missedRecords.board(threadId),
-          reviewBoard: (threadId) => requireValue(reviews).board(threadId),
-          skills: skillCatalog,
-          runsInSubthread: async (runId) =>
-            (await subthreads.conversation(runId))?.kind === "subthread",
-        }),
+        namedSkills: skills.tools,
+        policy: observingRunPolicy(
+          createProductionRunPolicy({
+            configuration,
+            mainModel,
+            thinkingLevelsOf: (modelRef) =>
+              modelCatalogEntries.find(({ ref }) => ref === modelRef)?.thinkingLevels ?? [],
+            artifacts,
+            protector,
+            handles: capabilities,
+            clock,
+            ids,
+            workspaceRoot: configuredWorkspaceRoot(configuration, repository, clock),
+            sandboxCommands: sandboxCommandInventory,
+            onlineComputers: onlineWork !== undefined,
+            statusBoard: ({ threadId, dataClassification }) =>
+              subthreads.statusBoard(threadId, dataClassification),
+            proposalBoard: (threadId) => messageOptions.proposalBoard(threadId),
+            unneededBoard: (threadId) => unneededBoard.board(threadId),
+            conditionBoard: (threadId, wokenByEvent) =>
+              subthreads.conditionBoard(threadId, wokenByEvent),
+            approvalBoard: (threadId) => approvalBoard.board(threadId),
+            unhandledBoard: (threadId) => unhandledBoard.board(threadId),
+            missedBoard: (threadId) => missedRecords.board(threadId),
+            reviewBoard: (threadId) => requireValue(reviews).board(threadId),
+            owedBoard: (threadId) => owed.board(threadId),
+            skillIndex: async (contextWindow, runId) =>
+              skills.book.indexText(contextWindow, await trials?.skillIn(runId)),
+            runsInSubthread: async (runId) =>
+              (await subthreads.conversation(runId))?.kind === "subthread",
+          }),
+          async (source, { modelRef }) => {
+            if (source.threadId && source.threadId === (await mainThreadOf.read()))
+              mainConversationModel = modelRef;
+          },
+        ),
         clock,
         ids,
         instanceId: agentServiceBootId,
+        mainModel: {
+          consider: considerModels,
+          afterCompaction: (compactedOn) => mainModel.afterCompaction(compactedOn),
+        },
         cwd: configuration.stateRoot,
         agentDir: path.join(configuration.cacheDirectory, "pi-agent"),
         timeZone: ownerTimeZone,
@@ -4858,6 +5196,8 @@ export async function startTenantRuntime(
         rules: ownerRuleWriter,
         tasks: subthreads,
         settings: settingsTools,
+        skills: skills.writer,
+        owed,
       });
       const actionControl = new ProductionActionControl({
         scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -4870,8 +5210,10 @@ export async function startTenantRuntime(
             reminders: reminderWriter,
             rules: ownerRuleWriter,
             tasks: subthreads,
+            owed,
             ...(deviceActions ? { devices: deviceActions.service } : {}),
             settings: settingsTools,
+            skills: skills.writer,
             ...(computer?.files
               ? {
                   files: new ProductionFileChangeUndo({
@@ -4932,6 +5274,8 @@ export async function startTenantRuntime(
         ownerTimeZone,
         judge,
         actionControl,
+        skillControl: skills.control,
+        skillNotices: skillNoticesReader(skills.book),
         ...(computer?.placeFile ? { computer } : {}),
         actionHolds: actionHoldHub,
         actionTryUndo,
@@ -5024,6 +5368,8 @@ export async function startTenantRuntime(
             subthreads,
             ...(reminderInbox ? { reminders: reminderInbox } : {}),
             ...(reviews ? { reviews } : {}),
+            owed,
+            ...(trials ? { trials } : {}),
             ...(perceptionInbox ? { perception: perceptionInbox } : {}),
             timerReminders: {
               writer: reminderWriter,
@@ -5108,6 +5454,11 @@ export async function startTenantRuntime(
           },
         },
         modelAvailability: availability,
+        modelJobs: {
+          hardMessagesThinkMore: false,
+          main: () => mainModel.state(),
+          overview: (mainModelRef) => modelJobs.overview(mainModelRef),
+        },
         modelCatalog: {
           entries: () => modelCatalogEntries,
           refresh: () => modelCatalog.refresh(),

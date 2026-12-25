@@ -98,6 +98,10 @@ async function steerWith(content: string, extra: Extra[]) {
     threads: repository.threadRepository(),
     payloads: fixture.adapters.payload,
     protector: fixture.protector,
+    skills: {
+      readNamedSkill: async ({ name }) =>
+        name === "expense-report" ? { text: "日期写成 2026/12/22。", files: [] } : undefined,
+    },
   });
   steering.subscribe(RUN_ID, (note) => {
     notes.push(note);
@@ -134,6 +138,17 @@ describe("owner follow-up sent while a run is in progress", () => {
     );
     expect(notes[0]?.images).toBeUndefined();
     expect(notes[0]?.modelContent).toContain('<file name="笔记.txt">\n会议纪要内容\n</file>');
+  });
+
+  it("[ADR-0368] attaches the skill the owner named in a follow-up", async () => {
+    const [named] = await steerWith(
+      '<skill name="expense-report" title="做报销表"/>\n再做一份上个月的',
+      [],
+    );
+    expect(named?.modelContent).toContain("日期写成 2026/12/22。\n</skill>\n\n再做一份上个月的");
+    const [gone] = await steerWith('<skill name="gone" title="旧技能"/>\n再做一份', []);
+    expect(gone?.modelContent).not.toContain("2026/12/22");
+    expect(gone?.modelContent).toContain("现在用不了");
   });
 
   it("does not hand over an image when the referenced payload is not an image", async () => {

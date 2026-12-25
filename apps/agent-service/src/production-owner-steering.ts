@@ -4,8 +4,10 @@ import {
   classificationRank,
   type DataClassification,
   expandAttachmentTags,
+  expandNamedSkills,
   highestClassification,
   isModelVisible,
+  type NamedSkillPort,
   ownerMessagesPrompt,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -28,6 +30,7 @@ export interface ProductionOwnerSteeringOptions {
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
   readonly readCarried?: ThreadRepositoryPort["readCarriedOwnerWords"];
+  readonly skills?: NamedSkillPort;
 }
 
 export type FollowUpState = "waiting" | "taking" | "taken" | "refused" | "gone";
@@ -195,7 +198,7 @@ export class ProductionOwnerSteering {
     );
     return {
       ref: `owner-follow-up:${runId}:${first.position}`,
-      modelContent: expanded.text,
+      modelContent: await expandNamedSkills(expanded.text, runId, this.#options.skills),
       ...(images.length ? { images } : {}),
     };
   }

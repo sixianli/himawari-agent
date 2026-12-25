@@ -7,6 +7,7 @@ import {
   monthStart,
   runsAcross,
   type ScreenContext,
+  type SpendRecord,
   spendIn,
   within,
 } from "./context.js";
@@ -49,7 +50,9 @@ function paidBy(context: ScreenContext, from: number, to: number): Record<Payer,
   return totals;
 }
 
-interface Month {
+export interface MonthSoFar {
+  readonly recent: { readonly from: number; readonly to: number } | null;
+  readonly perDay: number;
   readonly length: number;
   readonly days: readonly { readonly key: string; readonly start: number; readonly end: number }[];
   readonly past: number;
@@ -59,7 +62,9 @@ interface Month {
   readonly cap: number;
 }
 
-function month(context: ScreenContext): Month {
+export function monthSoFar(
+  context: Pick<ScreenContext, "now" | "timeZone" | "dailyBudgetMicros"> & SpendRecord,
+): MonthSoFar {
   const start = monthStart(context.now, context.timeZone);
   const length = daysInMonth(context.now, context.timeZone);
   const days = localDays(start, start + length * DAY_MS, context.timeZone).slice(0, length);
@@ -76,6 +81,8 @@ function month(context: ScreenContext): Month {
   const known = context.facts.spend.some((spend) => Date.parse(spend.at) < from + DAY_MS);
   const perDay = spendIn(context, from, end) / FORECAST_DAYS;
   return {
+    recent: known ? { from, to: end } : null,
+    perDay,
     length,
     days,
     past: past.length,
@@ -87,7 +94,7 @@ function month(context: ScreenContext): Month {
 }
 
 export function moneyFinding(context: ScreenContext): Finding {
-  const { forecast, cap } = month(context);
+  const { forecast, cap } = monthSoFar(context);
   const paid = paidBy(context, context.from, context.to);
   const total = paid.mine + paid.own + paid.memory;
   const facts = [
@@ -124,7 +131,7 @@ export function moneyFinding(context: ScreenContext): Finding {
 }
 
 function monthBlock(context: ScreenContext): DeveloperBlock[] {
-  const { length, days, past, spent, actual, forecast, cap } = month(context);
+  const { length, days, past, spent, actual, forecast, cap } = monthSoFar(context);
   const label = (day: { key: string } | undefined) => (day ? day.key.slice(5) : "");
   const red = forecast !== null && forecast > cap;
   return [

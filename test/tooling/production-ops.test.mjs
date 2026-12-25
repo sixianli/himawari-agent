@@ -110,6 +110,7 @@ function mirrorOfMain(directory) {
     "scripts/operations/testflight-daily",
     "scripts/delivery-mode/instances/andy-production.json",
     "scripts/voice-front/front.json",
+    "scripts/phone-line",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
       recursive: true,
@@ -1810,6 +1811,9 @@ db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, invocation_id TE
 db.exec("CREATE TABLE model_budget_allocations (model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, reserved_at TEXT, operation_key TEXT)");
 db.exec("CREATE TABLE model_request_shapes (run_id TEXT, invocation_id TEXT, shape TEXT, compared_invocation_id TEXT, miss_cause TEXT, missed_tokens INTEGER)");
 db.exec("CREATE TABLE memory_change_batches (kind TEXT, started_at TEXT, undone_at TEXT)");
+db.exec("CREATE TABLE run_ending_observations (run_id TEXT, ending TEXT, confidence INTEGER, steps_succeeded INTEGER, steps_failed INTEGER, waiting INTEGER, went_on INTEGER, would_go_on INTEGER, first_gap TEXT, unchecked_reason TEXT, recorded_at TEXT)");
+for (const row of [["run:done", "done", 910, 3, 0, 0, 1, 0, "unproven", null], ["run:chat", "chat", 960, 0, 0, 0, 0, 0, null, null], ["run:talk", "chat", 990, 0, 0, 0, 0, 0, null, null], ["run:short", "untried", 940, 0, 1, 0, 0, 1, null, null], ["run:dark", "unchecked", null, 1, 0, 0, 0, 0, null, "UNAVAILABLE"]])
+  db.prepare("INSERT INTO run_ending_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(...row, t.after);
 db.prepare("INSERT INTO service_release_starts VALUES ('old1111', ?)").run(t.old);
 db.prepare("INSERT INTO service_release_starts VALUES ('new2222', ?)").run(t.release);
 for (const [id, status, created, updated] of [["run:done", "completed", t.before, t.before], ["run:broke", "failed", t.after, t.after], ["run:stop", "cancelled", t.after, t.after], ["run:hang", "running", t.hang, t.hang]])
@@ -1941,6 +1945,13 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(child.stdout).toContain('"model_ref":"magpie:deepseek","micros":1400,"n":1}]');
     expect(child.stdout).toContain(
       'OPS_DEVELOPER_MEMORY_UNDO [{"kind":"dream","batches":1,"undone":1}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_DEVELOPER_ENDINGS [{"ending":"chat","gap":null,"unchecked":null,"runs":2,"went_on":0,"would":0},{"ending":"done","gap":"unproven","unchecked":null,"runs":1,"went_on":1,"would":0},{"ending":"unchecked","gap":null,"unchecked":"UNAVAILABLE","runs":1,"went_on":0,"would":0},{"ending":"untried","gap":null,"unchecked":null,"runs":1,"went_on":0,"would":1}]',
+    );
+    expect(child.stdout.match(/^OPS_DEVELOPER_ENDING /gmu)).toHaveLength(3);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_ENDING \{"run":"run:done","ending":"done","confidence":910,"ok":3,"bad":0,"waiting":0,"went_on":1,"would":0,"gap":"unproven","unchecked":null,"t":"[^"]+"\}/u,
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "owner:a", "OPS_SEALED"])
@@ -2634,7 +2645,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
 db.exec("CREATE TABLE health_fallback (owner_id TEXT, agent_id TEXT, switched_on INTEGER, as_of_ms INTEGER)");
 db.exec("CREATE TABLE health_fallback_days (owner_id TEXT, agent_id TEXT, day TEXT, figures TEXT)");
 db.exec("INSERT INTO health_fallback VALUES ('o', 'a', 1, 0)");
-db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)").run(JSON.stringify({ stepCount: { value: 4242, unit: "count" } }));`,
+db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)").run(JSON.stringify({ stepCount: { value: 987654321987, unit: "count" } }));`,
         database,
       ],
       { encoding: "utf8" },
@@ -2660,7 +2671,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(opened.stdout).toContain(
       '"as_of":"1970-01-01 00:00:00","days":1,"first_day":"2026-11-28"',
     );
-    expect(opened.stdout).not.toContain("4242");
+    expect(opened.stdout).not.toContain("987654321987");
   });
 
   it("collects before it restarts and confirms the service came back", () => {
@@ -2831,6 +2842,24 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(wrong.stderr).toContain("OPS_REFUSED VOICE_FRONT_KEY_INVALID");
     expect(`${wrong.stdout}${wrong.stderr}`).not.toContain("hunter2");
     expect(readFileSync(path.join(secrets, "voice-front-host.v1"), "utf8")).toBe(key);
+  });
+
+  it("[ADR-0402] asks the phone line program from main how it is doing", () => {
+    const directory = temporary();
+    const { child } = run("phone-line-status", directory, {
+      HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /^OPS_PHONE_LINE_STATUS service=\S* registration=\S* calls=\S* memory=\S*$/m,
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+
+    const missing = run("phone-line-status", directory, {
+      HIMAWARI_OPS_MIRROR: path.join(directory, "nowhere"),
+    }).child;
+    expect(missing.status).toBe(70);
+    expect(missing.stderr).toContain("OPS_REFUSED PHONE_LINE_SCRIPT_MISSING");
   });
 
   const projectKey = (bits) =>
@@ -3097,6 +3126,75 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     );
   });
 
+  it("owed-things exports through the release CLI, prints only the counts, and seals the rest to the eval key", () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-16-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(
+      cli,
+      `#!/bin/bash\necho "cli $*" >> ${JSON.stringify(path.join(directory, "calls"))}\nwhile [[ $# -gt 0 ]]; do [[ "$1" == --out ]] && out="$2"; shift; done\nmkdir -p "$out"\necho '{"ranking":[{"missing":"打电话","timesRequested":3}]}' > "$out/owed-things.json"\necho '{"command":"data.export-owed","counts":{"things":4,"wakes":1}}'\n`,
+    );
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/opt/himawari/node/bin:/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+    chmodSync(runuser, 0o755);
+    mkdirSync(path.join(directory, "eval-keys-dir"));
+    const evalKeys = keys(path.join(directory, "eval-keys-dir"));
+    const mirror = path.join(directory, "eval-mirror");
+    mkdirSync(path.join(mirror, "scripts", "operations"), { recursive: true });
+    cpSync(evalKeys.publicKey, path.join(mirror, "scripts", "operations", "eval-export.pub.pem"));
+    for (const args of [
+      ["init", "--quiet", "--initial-branch=main"],
+      ["add", "."],
+      ["commit", "--quiet", "-m", "main"],
+    ])
+      expect(
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args])
+          .status,
+      ).toBe(0);
+    const environment = {
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_MIRROR: mirror,
+      HIMAWARI_OPS_CONFIG: "/etc/himawari/config.json",
+      HIMAWARI_OPS_STATE_ROOT: "/var/lib/himawari",
+    };
+    releaseKnows(release, "export-chats", "export-run-trace");
+    const tooOld = run("owed-things", directory, environment).child;
+    expect(tooOld.status).toBe(70);
+    expect(tooOld.stderr).toContain(
+      "OPS_REFUSED RELEASE_LACKS_COMMAND: the serving release 2026-12-16-81d94d42 has no data export-owed yet",
+    );
+    expect(existsSync(path.join(directory, "calls"))).toBe(false);
+    releaseKnows(release, "export-chats", "export-owed");
+    const { child } = run("owed-things", directory, environment);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain('OPS_EVAL_CHATS "counts":{"things":4,"wakes":1}');
+    expect(child.stdout).not.toContain("打电话");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toMatch(
+      /cli data export-owed --live --config \/etc\/himawari\/config.json --secret-dir \/var\/lib\/himawari\/state\/secrets --out \S+\/chats --operator owed-things/,
+    );
+    const log = path.join(directory, "ops.log");
+    writeFileSync(log, child.stdout);
+    const opened = spawnSync("bash", [opener, log, evalKeys.privateKey]);
+    expect(opened.status).toBe(0);
+    const unpacked = path.join(directory, "unpacked");
+    mkdirSync(unpacked);
+    expect(spawnSync("tar", ["-xz", "-C", unpacked], { input: opened.stdout }).status).toBe(0);
+    expect(readFileSync(path.join(unpacked, "chats", "owed-things.json"), "utf8")).toContain(
+      "打电话",
+    );
+  });
+
   it("eval-chats names the export error code without printing what the export wrote", () => {
     const directory = temporary();
     const install = path.join(directory, "opt");
@@ -3257,12 +3355,147 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     );
   });
 
+  describe("gateway-models", () => {
+    const setting = (chosen = "magpie:claude-2/middle-model-1") => {
+      const directory = temporary();
+      const home = path.join(directory, "gateway-home");
+      const providers = path.join(home, ".config/magpie/providers.json");
+      const listed = path.join(home, ".cache/magpie/models/claude-2.json");
+      const calls = path.join(directory, "gateway-calls");
+      mkdirSync(path.dirname(providers), { recursive: true });
+      mkdirSync(path.dirname(listed), { recursive: true });
+      writeFileSync(
+        providers,
+        JSON.stringify({
+          providers: [
+            {
+              id: "claude-2",
+              key: "provider-key-never-printed",
+              models: ["small-model-1", "middle-model-1"],
+            },
+          ],
+        }),
+      );
+      writeFileSync(
+        listed,
+        JSON.stringify({
+          models: ["small-model-1", "middle-model-1", "claude-old-4", "middle-model-2"].map(
+            (ID) => ({ ID }),
+          ),
+        }),
+      );
+      const magpie = path.join(directory, "magpie");
+      writeFileSync(
+        magpie,
+        `#!${process.execPath}
+const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+const [, command, , ...values] = process.argv.slice(2);
+appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
+const state = JSON.parse(readFileSync(${JSON.stringify(providers)}, "utf8"));
+const [entry] = state.providers;
+const listed = JSON.parse(readFileSync(${JSON.stringify(listed)}, "utf8")).models.map(({ ID }) => ID);
+if (command === "auto-include") Object.assign(entry, { autoInclude: values, models: listed });
+if (command === "refresh-every") entry.refreshEvery = values[0];
+if (command === "models" && values.length > 0) entry.models = values;
+writeFileSync(${JSON.stringify(providers)}, JSON.stringify(state));
+console.log("key " + entry.key);
+`,
+      );
+      chmodSync(magpie, 0o755);
+      const runuser = path.join(directory, "runuser");
+      writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+      chmodSync(runuser, 0o755);
+      const database = path.join(directory, "product.sqlite");
+      const db = new DatabaseSync(database);
+      db.exec("CREATE TABLE owner_preferences (model_ref TEXT)");
+      db.prepare("INSERT INTO owner_preferences VALUES (?)").run(chosen);
+      db.close();
+      const ask = (input) =>
+        run(
+          "gateway-models",
+          directory,
+          {
+            HIMAWARI_OPS_NODE: process.execPath,
+            HIMAWARI_OPS_RUNUSER: runuser,
+            HIMAWARI_OPS_DATABASE: database,
+            HIMAWARI_OPS_MAGPIE: magpie,
+            HIMAWARI_OPS_MAGPIE_HOME: home,
+          },
+          input,
+        ).child;
+      return {
+        ask,
+        calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []),
+      };
+    };
+    const line = (child, stage) =>
+      JSON.parse(
+        child.stdout
+          .split("\n")
+          .find((text) => text.startsWith(`OPS_MODEL_GATEWAY ${stage} `))
+          .slice(`OPS_MODEL_GATEWAY ${stage} `.length),
+      );
+
+    it("given nothing, only shows what the provider in use offers and holds back, never its key", () => {
+      const { ask, calls } = setting();
+      const child = ask("\n");
+      expect(child.stderr).toBe("");
+      expect(child.status).toBe(0);
+      expect(line(child, "now")).toEqual({
+        provider: "claude-2",
+        offered: ["small-model-1", "middle-model-1"],
+        notOffered: ["claude-old-4", "middle-model-2"],
+        refreshEvery: null,
+        autoInclude: [],
+      });
+      expect(calls()).toEqual(["provider models claude-2"]);
+      expect(child.stdout).not.toContain("never-printed");
+    });
+
+    it("offers the models it is given, keeps old ones back, and has later new ones offered by themselves", () => {
+      const { ask } = setting();
+      const child = ask("middle-model-2\n");
+      expect(child.stderr).toBe("");
+      expect(child.status).toBe(0);
+      expect(line(child, "changed")).toEqual({
+        provider: "claude-2",
+        offered: ["small-model-1", "middle-model-1", "middle-model-2"],
+        notOffered: ["claude-old-4"],
+        refreshEvery: "1d",
+        autoInclude: ["*"],
+      });
+      expect(child.stdout).not.toContain("never-printed");
+    });
+
+    it("REVERSE: changes nothing for a model the provider does not list, for odd input, or when no provider is chosen", () => {
+      const unlisted = setting();
+      expect(unlisted.ask("claude-nope\n")).toMatchObject({
+        status: 70,
+        stderr: expect.stringContaining("GATEWAY_MODELS_NOT_LISTED"),
+      });
+      expect(unlisted.calls()).toEqual(["provider models claude-2"]);
+      const odd = setting();
+      expect(odd.ask("a;id\n")).toMatchObject({
+        status: 64,
+        stderr: expect.stringContaining("GATEWAY_MODELS_INPUT_INVALID"),
+      });
+      expect(odd.calls()).toEqual([]);
+      const group = setting("magpie:group/himawari-main");
+      expect(group.ask("middle-model-2\n")).toMatchObject({
+        status: 70,
+        stderr: expect.stringContaining("GATEWAY_MODELS_PROVIDER_UNKNOWN"),
+      });
+      expect(group.calls()).toEqual([]);
+    });
+  });
+
   it("probes the owner's model on Magpie's Anthropic endpoint twice per mark mode with a one-hour mark and never prints the key", async () => {
     const directory = temporary();
     const key = "magpie-secret-key-for-probe";
     const seen = [];
     const shapes = [];
     const inline = [];
+    const efforts = [];
     const leveled = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
@@ -3368,6 +3601,18 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
                 ? [{ type: "tool_use", id: "toolu_1", name: "probe_lookup", input: {} }]
                 : [{ type: "text", text: "OK" }],
               usage: { input_tokens: 9, cache_read_input_tokens: midSystem ? 5300 : 0 },
+            }),
+          );
+          return;
+        }
+        if (parsed.output_config !== undefined) {
+          const cached = JSON.stringify([parsed.output_config, parsed.system]);
+          const again = efforts.some((earlier) => earlier.cached === cached);
+          efforts.push({ cached, parsed, beta: request.headers["anthropic-beta"] ?? null });
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify({
+              usage: { input_tokens: 9, cache_read_input_tokens: again ? 5300 : 0 },
             }),
           );
           return;
@@ -3555,6 +3800,36 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       /OPS_CACHE_PROBE inline_beta_added \{"status":200.*"cache_read_input_tokens":5300.*"called":\["probe_lookup"\]/u,
     );
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE inline_no_beta_added \{"status":400/u);
+    expect(
+      efforts.map(({ parsed }) => [
+        parsed.output_config.effort,
+        parsed.messages.map(({ role, output_config }) => output_config?.effort ?? role),
+      ]),
+    ).toEqual([
+      ["low", ["user", "low"]],
+      ["low", ["user", "medium"]],
+      ["low", ["user", "low", "assistant", "user", "medium"]],
+      ["low", ["user"]],
+      ["medium", ["user"]],
+    ]);
+    for (const { parsed, beta } of efforts) {
+      expect(beta).toBe(
+        "mid-conversation-output-config-2026-07-01,thinking-binding-controls-2026-08-01",
+      );
+      expect(parsed.model).toBe("claude-2/claude-sonnet-5-5");
+      expect(parsed.max_tokens).toBe(64);
+    }
+    const [low, raised] = efforts.map(({ parsed }) => parsed);
+    expect({ ...raised, messages: raised.messages.slice(0, -1) }).toEqual({
+      ...low,
+      messages: low.messages.slice(0, -1),
+    });
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE effort_message_raised \{"status":200.*"cache_read_input_tokens":5300/u,
+    );
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE effort_request_raised \{"status":200.*"cache_read_input_tokens":0/u,
+    );
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
     const askedOf = (wanted) =>
       leveled
@@ -3669,11 +3944,22 @@ const [, verb, ...rest] = process.argv.slice(2);
 const file = ${JSON.stringify(providers)};
 const held = JSON.parse(readFileSync(file, "utf8"));
 appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
-if (verb === "add") held[rest[0]] = { settings: rest.slice(1), keys: [] };
-else if (verb === "keys" && rest[1] === "add") held[rest[0]].keys.push(...readFileSync(0, "utf8").split("\\n").filter(Boolean));
-else if (verb === "keys") process.stdout.write((held[rest[0]]?.keys ?? []).map((key) => key + "\\n").join(""));
+const keep = () => writeFileSync(file, JSON.stringify(held));
+const settle = (name, settings, keys) => {
+  if (keys.length === 0 && !settings.some((setting) => setting.startsWith("decide=http://localhost"))) {
+    console.error("magpie: " + name + " needs an API key");
+    process.exit(1);
+  }
+  held[name] = { settings, keys };
+  keep();
+};
+if (verb === "add") settle(rest[0], rest.slice(1), []);
+else if (verb === "set") settle(rest[0], rest.slice(1), held[rest[0]].keys);
+else if (verb === "keys" && rest[1] === "add") {
+  held[rest[0]].keys.push(...readFileSync(0, "utf8").split("\\n").filter(Boolean));
+  keep();
+} else if (verb === "keys") process.stdout.write((held[rest[0]]?.keys ?? []).map((key) => key + "\\n").join(""));
 else if (!held[verb]) process.exit(1);
-writeFileSync(file, JSON.stringify(held));
 `,
     );
     chmodSync(magpie, 0o755);
@@ -3732,7 +4018,7 @@ writeFileSync(file, JSON.stringify(held));
     expect(stdout).toMatch(/"magpie:jev\/b",.*"answered":true/u);
   });
 
-  it("gives Magpie the judge with the plan's own key, once, and never shows the key", async () => {
+  it("[I-261224-r0w5] gives Magpie, which adds no vendor without a key, the judge with the plan's own key, once, and never shows the key", async () => {
     const directory = temporary();
     const host = await judgeHost(directory, { judgments: {} });
     const magpie = magpieOnTheHost(directory, { "opencode-go": { keys: [PLAN_KEY] } });
@@ -4845,6 +5131,53 @@ writeFileSync(file, JSON.stringify(held));
       },
     ],
     ...overrides,
+  });
+
+  it("exam-candidates prints the service's list and each exam's marks, never a question or an answer", () => {
+    const directory = temporary();
+    const rounds = path.join(directory, "evals", "rounds.jsonl");
+    mkdirSync(path.dirname(rounds), { recursive: true });
+    const environment = {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_EVAL_ROUNDS: rounds,
+    };
+    const lines = (child) =>
+      child.stdout.split("\n").filter((text) => text.startsWith("OPS_EVAL_EXAM_"));
+    const early = run("exam-candidates", directory, environment).child;
+    expect(early.stderr).toBe("");
+    expect(early.status).toBe(0);
+    expect(lines(early)).toEqual([
+      "OPS_EVAL_EXAM_CANDIDATES_MISSING the service has not written its list yet",
+    ]);
+
+    const candidates = { schema: "himawari-exam-candidates.v1", models: [{ model: "small" }] };
+    writeFileSync(path.join(directory, "evals", "candidates.json"), JSON.stringify(candidates));
+    const exam = { model: "small", thinkingLevel: null, questionsInSet: 1, spentUsd: 0.2 };
+    const round = {
+      suite: "memory-dream",
+      questionsSha256: "d",
+      recordedAt: "2027-01-05T00:00:00.000Z",
+    };
+    writeFileSync(
+      rounds,
+      [
+        { ...round, questions: [{ id: "routine", ok: true }] },
+        {
+          ...round,
+          exam,
+          questions: [{ id: "q1", ok: false, usd: 0.1, ms: 9, title: "dinner", reason: "wrong" }],
+        },
+      ]
+        .map((entry) => `${JSON.stringify(entry)}\n`)
+        .join(""),
+    );
+    const { child } = run("exam-candidates", directory, environment);
+    expect(child.status).toBe(0);
+    expect(lines(child)).toEqual([
+      `OPS_EVAL_EXAM_CANDIDATES ${JSON.stringify(candidates)}`,
+      `OPS_EVAL_EXAM_ROUND ${JSON.stringify({ ...round, exam, questions: [{ id: "q1", ok: false, usd: 0.1 }] })}`,
+    ]);
+    expect(child.stdout).not.toContain("dinner");
   });
 
   it("eval-record-key makes the private key once on the server and prints only the public half", () => {

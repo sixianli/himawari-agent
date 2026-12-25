@@ -1240,6 +1240,29 @@ it("[iOS] reads the file diff limits from the run policy and rejects a partial o
   }
 });
 
+it("[ADR-0368] reads the skill limits from the run policy and rejects a partial or oversized one", () => {
+  const raw = config("/tmp/himawari-skills-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toBe(
+    undefined,
+  );
+  const skills = { indexWindowShare: 0.01, maximumFiles: 5, maximumBytes: 4096 };
+  raw["runPolicy"] = { ...policy, skills };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual(
+    skills,
+  );
+  for (const rejected of [
+    { ...skills, indexWindowShare: 0 },
+    { ...skills, indexWindowShare: 0.5 },
+    { indexWindowShare: 0.01 },
+    { ...skills, extra: 1 },
+  ]) {
+    raw["runPolicy"] = { ...policy, skills: rejected };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
 it("[DEV-budget] takes the developer page's daily spend budget as whole micro dollars", () => {
   const raw = config("/tmp/himawari-daily-spend-budget-config");
   const policy = { version: "policy-v1", memoryLimit: 10 };
@@ -2294,10 +2317,16 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
   expect(parse({})).toEqual({});
   expect(parse(valid)).toEqual(valid);
   expect(parse({ importDuplicate: small })).toEqual({ importDuplicate: small });
+  expect(parse({ runEnding: small, runProof: small })).toEqual({
+    runEnding: small,
+    runProof: small,
+  });
   const { modelRef: _modelRef, ...withoutModel } = small;
   for (const invalid of [
     { ownerIntent: small },
     { outsideEffect: small },
+    { runEnding: small },
+    { runProof: small },
     { stranger: small },
     { importDuplicate: withoutModel },
     { importDuplicate: { ...small, modelRef: "bad ref" } },
@@ -2313,6 +2342,19 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
         }),
       }),
     );
+});
+
+it("[ADR-0400] goes on after a run stopped short only when the configuration says so in full", () => {
+  const raw = config("/tmp/himawari-run-endings-config");
+  const parse = (runEndings: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, runEndings };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.runEndings;
+  };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({ goOn: true })).toEqual({ goOn: true });
+  expect(parse({ goOn: false })).toEqual({ goOn: false });
+  for (const invalid of [{}, { goOn: "yes" }, { goOn: true, times: 2 }, true])
+    expect(() => parse(invalid)).toThrow();
 });
 
 it("[ADR-0403] refuses the retired owner intent check route", () => {

@@ -20,20 +20,22 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-function runStep({ answers, attempts = 30, action = "diagnose" }) {
+function runStep({ answers, attempts = 30, action = "diagnose", payload = "sealed" }) {
   const directory = mkdtempSync(path.join(os.tmpdir(), "ops-workflow-"));
   directories.push(directory);
   const calls = path.join(directory, "calls");
+  const heard = path.join(directory, "heard");
   writeFileSync(calls, "");
   writeFileSync(
     path.join(directory, "ssh"),
     `#!/usr/bin/env bash
 echo "\${@: -1}" >> ${JSON.stringify(calls)}
+cat > ${JSON.stringify(heard)}
 n=$(wc -l < ${JSON.stringify(calls)})
 codes=(${answers.join(" ")})
 code=\${codes[$((n - 1))]:-\${codes[-1]}}
 [ "$code" = 75 ] && echo "OPS_REFUSED BUSY: a deploy holds the lock"
-[ "$code" = 0 ] && echo "OPS_DONE diagnose"
+[ "$code" = 0 ] && echo "OPS_MODEL_GATEWAY now {}" && echo "OPS_DONE diagnose"
 exit "$code"
 `,
   );
@@ -47,7 +49,7 @@ exit "$code"
       env: {
         PATH: `${directory}:${process.env.PATH}`,
         ACTION: action,
-        PAYLOAD: "sealed",
+        PAYLOAD: payload,
         TIMELINE_AT: "",
         PROD_HOST: "example.invalid",
         HEALTHCHECK_URL: "https://example.invalid/ping",
@@ -67,6 +69,7 @@ exit "$code"
     stdout: result.stdout,
     asked,
     calls: asked.length,
+    heard: readFileSync(heard, "utf8"),
     summary: readFileSync(path.join(directory, "summary"), "utf8"),
   };
 }
@@ -105,6 +108,13 @@ describe("every action the workflow offers can be run", () => {
       env: { PATH: process.env.PATH, HIMAWARI_OPS_PUBLIC_KEY: "" },
     });
     expect(onTheHost.stderr).toContain("OPS_REFUSED KEY_MISSING");
+  });
+
+  it("[ADR-0396] hands gateway-models the names to offer, nothing when only looking, and shows what the gateway offers", () => {
+    const offered = runStep({ answers: [0], action: "gateway-models", payload: "model-a model-b" });
+    expect(offered.heard).toBe("model-a model-b\n");
+    expect(offered.summary).toContain("OPS_MODEL_GATEWAY now");
+    expect(runStep({ answers: [0], action: "gateway-models", payload: "" }).heard).toBe("\n");
   });
 
   it("[ADR-0392] walks the browser every day without anyone starting it", () => {

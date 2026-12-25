@@ -694,6 +694,27 @@ export function elementAt({ x, y }) {
   }
 }
 
+export function outFromUnder(element) {
+  const inTheOpen = () => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    let shown = document.elementFromPoint(left + width / 2, top + height / 2);
+    while (shown?.shadowRoot && !element.contains(shown)) {
+      const inner = shown.shadowRoot.elementFromPoint(left + width / 2, top + height / 2);
+      if (!inner || inner === shown) break;
+      shown = inner;
+    }
+    return !!shown && (element.contains(shown) || shown.contains(element));
+  };
+  const { scrollX: x, scrollY: y } = window;
+  if (inTheOpen()) return true;
+  for (const block of ["center", "start", "end"]) {
+    element.scrollIntoView({ block, inline: "nearest", behavior: "instant" });
+    if (inTheOpen()) return true;
+  }
+  scrollTo({ left: x, top: y, behavior: "instant" });
+  return false;
+}
+
 export function seenPart() {
   const { width, height, offsetLeft, offsetTop } = visualViewport;
   return { width, height, x: offsetLeft, y: offsetTop };
@@ -728,10 +749,19 @@ export function onceDrawn(limitMs) {
   });
 }
 
+export function onceDrawnAgain(limitMs) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, limitMs);
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
 export function insideFrame(element) {
   const box = element.getBoundingClientRect();
   const style = getComputedStyle(element);
+  const sized = (shown, own) => Math.abs(shown - own) < 1;
   return {
+    asDrawn: sized(box.width, element.offsetWidth) && sized(box.height, element.offsetHeight),
     x: box.x + element.clientLeft + Number.parseFloat(style.paddingLeft),
     y: box.y + element.clientTop + Number.parseFloat(style.paddingTop),
   };
@@ -765,12 +795,24 @@ export function pickerOf(element) {
 }
 
 export function holdPickers(element) {
-  const held = { asked: null, pressed: false, scrolls: false, moved: false, undo: [] };
+  const held = {
+    asked: null,
+    felt: false,
+    pressed: false,
+    scrolls: false,
+    moved: false,
+    undo: [],
+  };
   const scrolls = () => {
     held.scrolls = true;
   };
   addEventListener("pointercancel", scrolls, true);
   held.undo.push(() => removeEventListener("pointercancel", scrolls, true));
+  const felt = ({ clientX: x, clientY: y }) => {
+    held.felt = { x, y };
+  };
+  addEventListener("pointerdown", felt, true);
+  held.undo.push(() => removeEventListener("pointerdown", felt, true));
   const moved = () => {
     held.moved = true;
   };
@@ -806,6 +848,18 @@ export function holdPickers(element) {
 
 export function scrollsThePage(held) {
   return held.scrolls;
+}
+
+export function feltWithin(held, limitMs) {
+  if (held.felt) return held.felt;
+  return new Promise((resolve) => {
+    addEventListener("pointerdown", () => resolve(held.felt), { capture: true, once: true });
+    setTimeout(() => resolve(held.felt), limitMs);
+  });
+}
+
+export function feelAfresh(held) {
+  Object.assign(held, { felt: false, scrolls: false, moved: false });
 }
 
 export function movedByNow(held) {

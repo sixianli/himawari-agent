@@ -482,6 +482,9 @@ public enum DesignTokens {
         public static let sentTileColumns: CGFloat = 4
         public static let sentTileGap: CGFloat = 6
         public static let sentTileRadius: CGFloat = 14
+        public static let skillOffersMaxHeight: CGFloat = 264
+        public static let skillTagIcon: CGFloat = 12
+        public static let skillTagOnBubbleOpacity: CGFloat = 0.18
         public static let stepFieldLines: CGFloat = 6
         public static let stepOutputLines: CGFloat = 12
         public static let stepThumbHeight: CGFloat = 40

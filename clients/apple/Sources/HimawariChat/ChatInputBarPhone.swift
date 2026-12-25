@@ -51,7 +51,7 @@ extension ChatInputBar {
     private var writing: some View {
         HStack(alignment: .bottom, spacing: 0) {
             if hasLeading, !stacked { leadingButton }
-            words
+            named(words)
                 .padding(.leading, hasLeading && !stacked ? DesignTokens.Chat.inputTextBesideButton : DesignTokens.Chat.inputTextEdge)
                 .padding(.trailing, hasTrailing && !stacked ? 0 : DesignTokens.Chat.inputTextEdge)
             if !stacked { trailingButtons }
@@ -68,6 +68,16 @@ extension ChatInputBar {
     private func tapBlank() {
         if talking?.showsBar == true { return }
         if dictating { finishDictation() } else { focused.wrappedValue = true }
+    }
+
+    private func named(_ words: some View) -> some View {
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: DesignTokens.Chat.listMarkerGap))
+        return layout {
+            skillTag
+            words
+        }
     }
 
     private var words: some View {

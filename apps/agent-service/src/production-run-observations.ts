@@ -12,7 +12,7 @@ const REMEMBERED_TOOL_CALLS = 512;
 const REMEMBERED_RUNS = 256;
 
 export interface RunObservationRecording {
-  readonly store: RunObservationStorePort;
+  readonly store: Pick<RunObservationStorePort, "recordToolCall" | "recordFirstText">;
   readonly onFailure: (error: unknown) => void;
 }
 

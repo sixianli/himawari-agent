@@ -21,7 +21,7 @@ export const RUN_THINKING_LEVELS = [
 export type RunThinkingLevel = (typeof RUN_THINKING_LEVELS)[number];
 export interface RunModelSelection {
   readonly modelRef: string;
-  readonly thinkingLevel: RunThinkingLevel;
+  readonly thinkingLevel: RunThinkingLevel | null;
   readonly inherited?: true;
 }
 

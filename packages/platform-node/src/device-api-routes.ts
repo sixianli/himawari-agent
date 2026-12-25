@@ -124,6 +124,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "passkeys/finish", signed: true },
   { method: "GET", path: "config", signed: true },
   { method: "GET", path: "models", signed: true },
+  { method: "GET", path: "models/jobs", signed: true },
   { method: "POST", path: "models/recheck", signed: true },
   { method: "GET", path: "stream", signed: true },
   { method: "POST", path: "messages", signed: true },
@@ -751,15 +752,42 @@ export interface DeviceChatModels {
   readonly options: readonly DeviceChatModel[];
 }
 
+export interface DeviceModelJobExam {
+  readonly questions: number;
+  readonly finishedAt: string;
+  readonly reason: string;
+  readonly standings: readonly {
+    readonly name: string;
+    readonly passed: number;
+    readonly medianMs: number;
+  }[];
+}
+
+export interface DeviceModelJobs {
+  readonly automatic: {
+    readonly name: string | null;
+    readonly thinkingLevel: string | null;
+    readonly hardMessagesThinkMore: boolean;
+    readonly since: string | null;
+    readonly examined: boolean;
+  };
+  readonly jobs: readonly {
+    readonly job: string;
+    readonly name: string | null;
+    readonly exam: DeviceModelJobExam | null;
+  }[];
+}
+
 export interface DeviceModelChoice {
   readonly modelRef: string;
-  readonly thinkingLevel: string;
+  readonly thinkingLevel: string | null;
 }
 
 export interface DeviceChatModelPort {
   readonly current: () => Promise<DeviceChatModels>;
   readonly refresh: () => Promise<DeviceChatModels>;
   readonly recheck: (modelRef: string) => Promise<DeviceChatModels>;
+  readonly jobs?: () => Promise<DeviceModelJobs>;
   readonly ownerChoice: (scope: PairedDeviceScope) => Promise<DeviceModelChoice | null>;
 }
 
@@ -1301,6 +1329,12 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         await authenticate(request);
         if (!options.chatModels) return options.rejectNotAllowed();
         return options.sendJson(reply, 200, await options.chatModels.refresh());
+      });
+
+      device.get("/models/jobs", async (request, reply) => {
+        await authenticate(request);
+        if (!options.chatModels?.jobs) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, await options.chatModels.jobs());
       });
 
       device.post("/models/recheck", async (request, reply) => {

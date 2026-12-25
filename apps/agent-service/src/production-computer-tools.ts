@@ -17,6 +17,7 @@ import {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
+  isTrialDraft,
   UserComputerClient,
   type UserComputerCommands,
   type UserComputerDraftApplyResult,
@@ -28,10 +29,16 @@ import {
   type UserComputerExecResult,
   type UserComputerRoom,
   type UserComputers,
+  type UserComputerTrialDraftChanges,
+  type UserComputerTrialDrafts,
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
 import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-computer.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
+import {
+  COMPUTER_PLACE_SKILL_SCRIPT,
+  COMPUTER_SKILLS_DIRECTORY,
+} from "./production-computer-skill-script.js";
 import {
   THREAD_ARTIFACT_COPY_LIMIT_BYTES,
   THREAD_ARTIFACT_SKIPPED_DIRECTORIES,
@@ -77,13 +84,15 @@ export interface ProductionComputerToolResult {
   readonly errorCode: string | null;
 }
 
+export type ComputerPlaceSource = string | Uint8Array | AsyncIterable<Uint8Array>;
+
 export interface ProductionComputerPlaceInput {
   readonly ownerId: string;
   readonly grant: HostDirectoryGrant;
   readonly uploadId: string;
   readonly directory: string;
   readonly name: string;
-  readonly source: string | Uint8Array;
+  readonly source: ComputerPlaceSource;
   readonly draft?: string;
   readonly inlineTokens: number;
   readonly deadlineAt: string;
@@ -106,11 +115,22 @@ export interface ProductionComputerPlacedFile {
   readonly text?: string;
 }
 
+export interface ProductionComputerPlaceSkillInput {
+  readonly ownerId: string;
+  readonly runId: string;
+  readonly grant: HostDirectoryGrant;
+  readonly name: string;
+  readonly digest: string;
+  readonly files: readonly { readonly path: string; readonly bytes: Uint8Array }[];
+  readonly deadlineAt: string;
+}
+
 export interface ProductionComputerTools {
   execute(input: ProductionComputerToolInput): Promise<ProductionComputerToolResult>;
   attach?(input: ProductionComputerAttachInput): Promise<ProductionComputerToolResult | undefined>;
   stopRun?(input: { readonly ownerId: string; readonly runId: string }): Promise<void>;
   placeFile?(input: ProductionComputerPlaceInput): Promise<ProductionComputerPlacedFile>;
+  placeSkill?(input: ProductionComputerPlaceSkillInput): Promise<string>;
   removePlacedFiles?(input: {
     readonly ownerId: string;
     readonly paths: readonly string[];
@@ -139,7 +159,26 @@ export interface ProductionDraftPath {
   readonly path: string;
 }
 
+export interface ProductionTrialDraft {
+  readonly ownerId: string;
+  readonly draft: string;
+}
+
+export interface ProductionTrialFiles {
+  inspect(input: ProductionTrialDraft): Promise<UserComputerTrialDraftChanges>;
+  read(
+    input: ProductionTrialDraft & { readonly path: string; readonly maxBytes: number },
+  ): Promise<Uint8Array | null>;
+  put(
+    input: ProductionTrialDraft & { readonly path: string; readonly bytes: Uint8Array | null },
+  ): Promise<void>;
+  drop(input: ProductionTrialDraft): Promise<void>;
+}
+
+export type ProductionDraftOf = (runId: string) => Promise<string>;
+
 export interface ProductionComputerFiles {
+  readonly trials: ProductionTrialFiles;
   settle(input: {
     readonly ownerId: string;
     readonly runId: string;
@@ -181,6 +220,7 @@ export const DRAFT_REPORTED_CHANGES = 200;
 const DRAFT_NEWS_PATHS = 20;
 const DRAFT_CLOSE_SETTLE_ID = "run-end";
 const WRITE_CHUNK_BYTES = 4 * 1024 * 1024;
+const TRIAL_PUT_MS = 120_000;
 
 const draftReport = Object.freeze({
   scope: path.posix.relative(COMPUTER_HOME, COMPUTER_WORKSPACE),
@@ -193,6 +233,7 @@ export const DRAFT_RUN_END_CALL = DRAFT_CLOSE_SETTLE_ID;
 
 const PLACE_CHUNK_BYTES = 4 * 1024 * 1024;
 const PLACE_CARD_SHARE = 4;
+const SKILL_DIGEST_CHARACTERS = 12;
 const PLACE_OUTPUT_BYTES_PER_TOKEN = 12;
 const PLACE_OUTPUT_OVERHEAD_BYTES = 64 * 1024;
 
@@ -211,7 +252,11 @@ export class ComputerPlaceError extends Error {
   readonly code = "COMPUTER_PLACE_FAILED";
 }
 
-async function* placeChunks(source: string | Uint8Array): AsyncGenerator<Uint8Array> {
+async function* placeChunks(source: ComputerPlaceSource): AsyncGenerator<Uint8Array> {
+  if (typeof source !== "string" && !(source instanceof Uint8Array)) {
+    yield* source;
+    return;
+  }
   if (typeof source !== "string") {
     let offset = 0;
     do {
@@ -254,6 +299,14 @@ function computerFailure(error: unknown): ProductionComputerToolResult {
   };
 }
 
+const NOTHING_SETTLED: ProductionDraftSettled = Object.freeze({
+  changes: Object.freeze([]),
+  truncated: false,
+  pendingUntil: null,
+});
+
+const ownDraft: ProductionDraftOf = async (runId) => runId;
+
 function computerToolResult(executed: UserComputerExecResult): ProductionComputerToolResult {
   const output = new TextDecoder().decode(executed.stdout);
   if (executed.truncated)
@@ -282,8 +335,11 @@ function computerToolResult(executed: UserComputerExecResult): ProductionCompute
 }
 
 export function createProductionComputerFiles(options: {
-  readonly computers: UserComputers & UserComputerDrafts;
+  readonly computers: UserComputers & UserComputerDrafts & UserComputerTrialDrafts;
+  readonly draftOf?: ProductionDraftOf;
+  readonly runtimeRoot?: () => string;
 }): ProductionComputerFiles {
+  const draftOf = options.draftOf ?? ownDraft;
   const run = (
     ownerId: string,
     deadlineAt: string,
@@ -294,8 +350,9 @@ export function createProductionComputerFiles(options: {
   ) =>
     options.computers.exec({
       ownerId,
-      ...(draft ? { draft } : {}),
+      ...(draft === undefined ? {} : { draft }),
       argv,
+      ...(draft !== undefined && options.runtimeRoot ? { runtime: options.runtimeRoot() } : {}),
       ...(stdin ? { stdin } : {}),
       cwd: COMPUTER_WORKSPACE,
       allowedDomains: [],
@@ -303,20 +360,90 @@ export function createProductionComputerFiles(options: {
       maxOutputBytes,
     });
   const heardByRun = new Map<string, Map<string, string>>();
+  const writer = (
+    ownerId: string,
+    deadlineAt: string,
+    draft?: string,
+  ): ProductionComputerFileWriter => {
+    const checked = async (argv: readonly string[], stdin?: Uint8Array, maxOutputBytes = 4096) => {
+      const executed = await run(ownerId, deadlineAt, argv, maxOutputBytes, stdin, draft);
+      if (executed.exitCode !== 0)
+        throw new ComputerPlaceError(new TextDecoder().decode(executed.stderr).trim().slice(-300));
+      return executed;
+    };
+    return {
+      async sha256(relativePath) {
+        const executed = await run(
+          ownerId,
+          deadlineAt,
+          ["sh", "-c", 'if [ -f "$1" ]; then sha256sum -- "$1"; fi', "himawari-sha", relativePath],
+          512,
+        );
+        if (executed.exitCode !== 0)
+          throw new ComputerPlaceError(new TextDecoder().decode(executed.stderr).trim());
+        const digest = new TextDecoder().decode(executed.stdout).trim().split(/\s+/)[0] ?? "";
+        return /^[a-f0-9]{64}$/.test(digest) ? digest : null;
+      },
+      async write(relativePath, bytes) {
+        const part = path.posix.join(
+          path.posix.dirname(relativePath),
+          `.${path.posix.basename(relativePath)}.himawari-restore`,
+        );
+        for (let offset = 0; offset === 0 || offset < bytes.byteLength; offset += WRITE_CHUNK_BYTES)
+          await checked(
+            [
+              "sh",
+              "-c",
+              offset === 0 ? 'mkdir -p "$(dirname "$1")" && cat > "$1"' : 'cat >> "$1"',
+              "himawari-restore",
+              part,
+            ],
+            bytes.subarray(offset, offset + WRITE_CHUNK_BYTES),
+          );
+        await checked(["mv", "-f", "--", part, relativePath]);
+      },
+      async remove(relativePath) {
+        await checked(["rm", "-f", "--", relativePath]);
+      },
+    };
+  };
   return {
-    settle: (input) =>
-      options.computers.settleDraft({
+    trials: {
+      inspect: (input) => options.computers.inspectTrialDraft({ ...input, report: draftReport }),
+      async read(input) {
+        const file = await options.computers.readTrialDraftFile({
+          ...input,
+          scope: draftReport.scope,
+        });
+        return file.content === null || file.truncated ? null : Buffer.from(file.content, "base64");
+      },
+      async put({ ownerId, draft, path: target, bytes }) {
+        const until = new Date(Date.now() + TRIAL_PUT_MS).toISOString();
+        const files = writer(ownerId, until, draft);
+        await (bytes === null ? files.remove(target) : files.write(target, bytes));
+      },
+      async drop(input) {
+        await options.computers.dropTrialDraft(input);
+      },
+    },
+    async settle(input) {
+      const draft = await draftOf(input.runId);
+      if (isTrialDraft(draft)) return NOTHING_SETTLED;
+      return options.computers.settleDraft({
         ownerId: input.ownerId,
-        draft: input.runId,
+        draft,
         settleId: input.settleId,
         report: draftReport,
         ...(input.hold ? { hold: input.hold } : {}),
-      }),
-    close: (input) => {
+      });
+    },
+    async close(input) {
       heardByRun.delete(input.runId);
+      const draft = await draftOf(input.runId);
+      if (isTrialDraft(draft)) return NOTHING_SETTLED;
       return options.computers.closeDraft({
         ownerId: input.ownerId,
-        draft: input.runId,
+        draft,
         settleId: DRAFT_CLOSE_SETTLE_ID,
         report: draftReport,
         ...(input.hold ? { hold: input.hold } : {}),
@@ -329,7 +456,7 @@ export function createProductionComputerFiles(options: {
       const { scope, skipNames } = draftReport;
       const news = await options.computers.readDraftNews({
         ownerId,
-        draft: runId,
+        draft: await draftOf(runId),
         report: { scope, skipNames, limit: DRAFT_NEWS_PATHS },
         heard: [...heard.keys()],
       });
@@ -406,65 +533,7 @@ export function createProductionComputerFiles(options: {
         },
       };
     },
-    writer(ownerId, deadlineAt) {
-      const checked = async (
-        argv: readonly string[],
-        stdin?: Uint8Array,
-        maxOutputBytes = 4096,
-      ) => {
-        const executed = await run(ownerId, deadlineAt, argv, maxOutputBytes, stdin);
-        if (executed.exitCode !== 0)
-          throw new ComputerPlaceError(
-            new TextDecoder().decode(executed.stderr).trim().slice(-300),
-          );
-        return executed;
-      };
-      return {
-        async sha256(relativePath) {
-          const executed = await run(
-            ownerId,
-            deadlineAt,
-            [
-              "sh",
-              "-c",
-              'if [ -f "$1" ]; then sha256sum -- "$1"; fi',
-              "himawari-sha",
-              relativePath,
-            ],
-            512,
-          );
-          if (executed.exitCode !== 0)
-            throw new ComputerPlaceError(new TextDecoder().decode(executed.stderr).trim());
-          const digest = new TextDecoder().decode(executed.stdout).trim().split(/\s+/)[0] ?? "";
-          return /^[a-f0-9]{64}$/.test(digest) ? digest : null;
-        },
-        async write(relativePath, bytes) {
-          const part = path.posix.join(
-            path.posix.dirname(relativePath),
-            `.${path.posix.basename(relativePath)}.himawari-restore`,
-          );
-          for (
-            let offset = 0;
-            offset === 0 || offset < bytes.byteLength;
-            offset += WRITE_CHUNK_BYTES
-          )
-            await checked(
-              [
-                "sh",
-                "-c",
-                offset === 0 ? 'mkdir -p "$(dirname "$1")" && cat > "$1"' : 'cat >> "$1"',
-                "himawari-restore",
-                part,
-              ],
-              bytes.subarray(offset, offset + WRITE_CHUNK_BYTES),
-            );
-          await checked(["mv", "-f", "--", part, relativePath]);
-        },
-        async remove(relativePath) {
-          await checked(["rm", "-f", "--", relativePath]);
-        },
-      };
-    },
+    writer: (ownerId, deadlineAt) => writer(ownerId, deadlineAt),
   };
 }
 
@@ -481,10 +550,17 @@ export function createProductionComputerTools(options: {
   readonly computers: UserComputers &
     UserComputerWorkspaces &
     UserComputerDrafts &
+    UserComputerTrialDrafts &
     Partial<UserComputerCommands & UserComputerRoom>;
   readonly runtimeRoot: () => string;
+  readonly draftOf?: ProductionDraftOf;
 }): ProductionComputerTools {
-  const files = createProductionComputerFiles({ computers: options.computers });
+  const draftOf = options.draftOf ?? ownDraft;
+  const files = createProductionComputerFiles({
+    computers: options.computers,
+    draftOf,
+    runtimeRoot: options.runtimeRoot,
+  });
   const { computers } = options;
   const attach = computers.attach?.bind(computers);
   const stopCommand = computers.stopCommand?.bind(computers);
@@ -584,6 +660,33 @@ export function createProductionComputerTools(options: {
       if (placed.exitCode !== 0 || placed.truncated) throw placeFailure(placed.stderr);
       return JSON.parse(new TextDecoder().decode(placed.stdout)) as ProductionComputerPlacedFile;
     },
+    async placeSkill(input) {
+      await seed(input.ownerId, input.grant);
+      const target = path.posix.join(
+        COMPUTER_SKILLS_DIRECTORY,
+        `${input.name}-${input.digest.slice(0, SKILL_DIGEST_CHARACTERS)}`,
+      );
+      const placed = await options.computers.exec({
+        ownerId: input.ownerId,
+        draft: await draftOf(input.runId),
+        argv: ["python3", "-I", "-c", COMPUTER_PLACE_SKILL_SCRIPT, target],
+        stdin: new TextEncoder().encode(
+          JSON.stringify({
+            files: input.files.map((file) => ({
+              path: file.path,
+              base64: Buffer.from(file.bytes).toString("base64"),
+            })),
+          }),
+        ),
+        cwd: COMPUTER_WORKSPACE,
+        allowedDomains: [],
+        deadlineAt: input.deadlineAt,
+        maxOutputBytes: 4096,
+        runtime: options.runtimeRoot(),
+      });
+      if (placed.exitCode !== 0) throw placeFailure(placed.stderr);
+      return target;
+    },
     async execute(input) {
       try {
         await seed(input.ownerId, input.grant);
@@ -625,7 +728,7 @@ export function createProductionComputerTools(options: {
       try {
         const executed = await options.computers.exec({
           ownerId: input.ownerId,
-          draft: input.runId,
+          draft: await draftOf(input.runId),
           ...(input.tool === "bash" ? { keep: input.toolCallId } : {}),
           ...(input.heard?.length ? { draftHeard: input.heard } : {}),
           argv,
@@ -648,7 +751,7 @@ export function createProductionComputerTools(options: {
               return computerToolResult(
                 await attach({
                   ownerId: input.ownerId,
-                  draft: input.runId,
+                  draft: await draftOf(input.runId),
                   keep: input.toolCallId,
                   deadlineAt: input.deadlineAt,
                   maxOutputBytes: input.maximumOutputBytes,
@@ -664,8 +767,13 @@ export function createProductionComputerTools(options: {
       : {}),
     ...(stopCommand
       ? {
-          stopRun: ({ ownerId, runId }: { readonly ownerId: string; readonly runId: string }) =>
-            stopCommand({ ownerId, draft: runId }),
+          stopRun: async ({
+            ownerId,
+            runId,
+          }: {
+            readonly ownerId: string;
+            readonly runId: string;
+          }) => stopCommand({ ownerId, draft: await draftOf(runId) }),
         }
       : {}),
     ...(roomForMore
@@ -675,7 +783,12 @@ export function createProductionComputerTools(options: {
           ) =>
             (
               await roomForMore({
-                drafts: runs.map(({ ownerId, runId }) => ({ ownerId, draft: runId })),
+                drafts: await Promise.all(
+                  runs.map(async ({ ownerId, runId }) => ({
+                    ownerId,
+                    draft: await draftOf(runId),
+                  })),
+                ),
               })
             ).more,
         }
@@ -691,14 +804,15 @@ export function installedRuntimeRoot(file: string): string | null {
 
 export function createConfiguredComputerTools(
   configuration: Pick<ProductConfiguration, "runPolicy">,
-  moduleFile: string = fileURLToPath(import.meta.url),
+  options: { readonly draftOf?: ProductionDraftOf; readonly moduleFile?: string } = {},
 ): ProductionComputerTools | undefined {
   const computers = configuration.runPolicy?.userComputers;
   if (!computers || !configuration.runPolicy?.coding) return undefined;
-  const runtimeRoot = installedRuntimeRoot(moduleFile);
+  const runtimeRoot = installedRuntimeRoot(options.moduleFile ?? fileURLToPath(import.meta.url));
   if (!runtimeRoot) throw new Error("COMPUTER_RUNTIME_UNAVAILABLE");
   return createProductionComputerTools({
     computers: new UserComputerClient(computers.socketPath),
     runtimeRoot: () => runtimeRoot,
+    ...(options.draftOf ? { draftOf: options.draftOf } : {}),
   });
 }
