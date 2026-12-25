@@ -27,6 +27,38 @@ import Testing
         #expect(changes.count == 1)
     }
 
+    @Test func aPasswordIsHeldUntilTheWordsChange() {
+        let draft = ComposerDraft(text: "Blue7River")
+        #expect(draft.holdBack(draft.text))
+        #expect(draft.held?.value == "Blue7River")
+        draft.text = "Blue7River "
+        #expect(draft.held == nil)
+        draft.text = "帮我查 RTX4090 多少钱"
+        #expect(!draft.holdBack(draft.text))
+        #expect(draft.held == nil)
+    }
+
+    @Test func takingThePasswordOutLeavesTheRestAndFindsTheNextOne() {
+        let draft = ComposerDraft(text: "旧密码是Blue7River，新密码是Green8Lake")
+        #expect(draft.holdBack(draft.text))
+        draft.takeOutHeld(standing: "（在保险箱里）")
+        #expect(draft.text == "旧密码是（在保险箱里），新密码是Green8Lake")
+        #expect(draft.held == nil)
+        #expect(draft.holdBack(draft.text))
+        #expect(draft.held?.value == "Green8Lake")
+    }
+
+    @Test func aSpokenPasswordIsHeldAndNothingTypedMeanwhileIsLost() {
+        let draft = ComposerDraft(text: "")
+        #expect(draft.holdBack("Blue7River"))
+        #expect(draft.text == "Blue7River")
+        draft.text = "周五"
+        #expect(draft.holdBack("Blue7River"))
+        #expect(draft.held?.value == "Blue7River")
+        draft.takeOutHeld(standing: "（在保险箱里）")
+        #expect(draft.text == "（在保险箱里） 周五")
+    }
+
     @Test func spacesAreNotWordsAndAnAttachmentAloneCanBeSent() {
         let draft = ComposerDraft(text: "  \n")
         #expect(!draft.hasWords)

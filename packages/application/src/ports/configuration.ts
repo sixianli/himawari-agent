@@ -474,7 +474,20 @@ export interface SkillsConfiguration {
   readonly indexWindowShare: number;
   readonly maximumFiles: number;
   readonly maximumBytes: number;
+  readonly trials?: SkillTrialsConfiguration;
 }
+
+export interface SkillTrialsConfiguration {
+  readonly attemptMicros: number;
+  readonly dailyMicros: number;
+  readonly askForDays: number;
+}
+
+export const SKILL_TRIALS_CONFIGURATION_DEFAULTS: SkillTrialsConfiguration = Object.freeze({
+  attemptMicros: 1_000_000,
+  dailyMicros: 5_000_000,
+  askForDays: 7,
+});
 
 export const SKILLS_CONFIGURATION_DEFAULTS: SkillsConfiguration = Object.freeze({
   indexWindowShare: 0.02,
@@ -493,6 +506,7 @@ export interface DeveloperJudgementConfiguration {
   readonly followUpMinutes: number;
   readonly waitedForOthersSeconds: number;
   readonly endingsToReview: number;
+  readonly scrollSecondsToJudge: number;
 }
 
 export const DEVELOPER_JUDGEMENT_DEFAULTS: DeveloperJudgementConfiguration = Object.freeze({
@@ -506,6 +520,7 @@ export const DEVELOPER_JUDGEMENT_DEFAULTS: DeveloperJudgementConfiguration = Obj
   followUpMinutes: 60,
   waitedForOthersSeconds: 8,
   endingsToReview: 50,
+  scrollSecondsToJudge: 20,
 });
 
 export const FILE_DIFF_CONFIGURATION_DEFAULTS: FileDiffConfiguration = Object.freeze({

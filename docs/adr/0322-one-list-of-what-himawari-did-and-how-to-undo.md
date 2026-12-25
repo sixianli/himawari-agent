@@ -26,6 +26,7 @@ implementation: in_progress
   - [代码一次发 20 封信](#batch)
   - [主人在哪里看到](#owner-view)
   - [程序关卡和回归测试](#gates)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -123,6 +124,36 @@ implementation: in_progress
 22. **撤回**：改日历后一键撤回，读回和改之前一致（PRD 正向验收）；目标被改过时撤回停下；撤回本身记一条并指向原记录。
 23. 账表的触发器禁止删除，测试直接尝试删除断言失败。账的写入代码加进 `ci/core-areas.json`。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0322] writes what Himawari is about to do before it runs and how it ended after, and leaves reads out」；`test/integration/tool-action-registry.test.ts`「[ADR-0322] a failed action is written down as not done with its error」；`test/integration/mail-send-tool.test.ts`「[ADR-0322] REVERSE: a restart after the hold window ended does not send again, and the entry says the result is unknown」 | |
+| 2 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0322] an action waiting for the owner stays out of the list until it is approved, then shows who allowed it」；`test/integration/device-action-approval.test.ts`「[ADR-0322] a device action approved later is written down as asked, then started by the owner's yes, with its own way to undo」 | |
+| 3 | 已做 | `test/integration/app-code-mode.test.ts`「[ADR-0322] each listed call is its own entry under the same code run, written down when the card is approved, and a refused card leaves none」 | |
+| 4 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0322] the list cannot be deleted or rewritten, only moved forward」；导出里有这份清单：`test/integration/data-pack.test.ts`「[P1-6] 聊天、文件、做过的事、记忆和规则都在一个包里，记忆那份还能导回来」 | |
+| 5 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0322] every one-tap undo in the registry has an undo handler, and a row claiming one without a handler stops the service from starting」；`packages/application/test/policy-fact-registry.unit.test.ts`「[ADR-0322] accepts every way to undo that the action allows and leaves reads out」；`test/integration/action-undo.test.ts`「[ADR-0322] trying to undo an app action asks Himawari in the main conversation to work out a fix, and an entry with a one-tap undo is refused」 | |
+| 6 | 已做 | `test/integration/mail-send-tool.test.ts`「[ADR-0322] a letter waits the owner's hold seconds after the yes and then goes out exactly once」；`test/integration/mail-send-tool.test.ts`「[ADR-0322] a restart in the middle of the hold window still sends at the end of the window, once」；`test/integration/action-undo.test.ts`「[ADR-0322] the seconds to wait before sending are saved for the owner and refused past the maximum」 | |
+| 7 | 已做 | `test/integration/action-undo.test.ts`「[ADR-0322] undo stops when the target was changed after Himawari did it, and leaves the owner's change alone」；`test/integration/action-undo.test.ts`「[ADR-0322] undoing a saved memory puts it in the trash, writes the undo as its own entry pointing back, and a second tap does nothing more」 | |
+| 8 | 已做 | `test/integration/action-undo.test.ts`「[ADR-0322] only finished one-tap entries can be undone: unknown ids, undo entries and app actions are refused」；`test/integration/action-undo.test.ts`「[ADR-0322] trying to undo an app action asks Himawari in the main conversation to work out a fix, and an entry with a one-tap undo is refused」 | |
+| 9 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0322] stopping a task tree cancels what is still waiting to be sent and says which done actions can be undone」 | |
+| 10 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-1][ADR-0322] runs model-written code in the computer with no network, first runs it as a rehearsal, asks once on one card that lists every call, and after the yes runs each listed call once」 | |
+| 11 | 没做 | 一张卡列出全部已做：`test/integration/app-code-mode.test.ts`「[CODE-1][ADR-0322] runs model-written code in the computer with no network, first runs it as a rehearsal, asks once on one card that lists every call, and after the yes runs each listed call once」。差：卡上不能去掉其中几行（同意命令 `approval.respond` 只有同意或拒绝，不带行）。先不做，见[后果](#consequences)：生产上还没出现过真实的批量同意卡，出现第一张时再做；到期时读一次生产，还没有就改日期 | 2027-01-05 |
+| 12 | 已做 | `test/integration/app-code-mode.test.ts`「[ADR-0322] a call whose arguments only become known after an earlier listed call does not ride on the card: it stops and asks on its own card」；`test/integration/app-code-mode.test.ts`「[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a call to an app that asks never goes out without a yes」 | |
+| 13 | 已做 | `test/integration/app-code-mode.test.ts`「[ADR-0322] the approved calls wait out one hold window together, and taking one back inside it keeps only that one from going out」 | |
+| 14 | 已做 | 说明理由，做法见第 11 条：`test/integration/app-code-mode.test.ts`「[CODE-1][ADR-0322] runs model-written code in the computer with no network, first runs it as a rehearsal, asks once on one card that lists every call, and after the yes runs each listed call once」 | |
+| 15 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays」；`test/integration/device-gateway.test.ts`「[ADR-0322] 手机“做过的事”经设备通道」 | |
+| 16 | 已做 | `clients/apple/App/UITests/ChatOptionsTests.swift`「testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap」 | |
+| 17 | 已做 | `test/integration/action-undo.test.ts`「[ADR-0322] the list of what Himawari did shows each entry once with whether it can be undone, and a tap undoes it」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari」 | |
+| 18 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0322] every one-tap undo in the registry has an undo handler, and a row claiming one without a handler stops the service from starting」 | |
+| 19 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0322] every registered action with consequences gets exactly one entry at the exit, and nothing else does」 | |
+| 20 | 没做 | 一张卡、同一批次、预演后改了参数的不执行都有测试（`test/integration/app-code-mode.test.ts`「[CODE-1][ADR-0322] runs model-written code in the computer with no network, first runs it as a rehearsal, asks once on one card that lists every call, and after the yes runs each listed call once」；`test/integration/app-code-mode.test.ts`「[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a call to an app that asks never goes out without a yes」）。差：“取消勾选的那封服务器收不到”，随第 11 条，出现第一张真实的批量同意卡时再做 | 2027-01-05 |
+| 21 | 已做 | `test/integration/mail-send-tool.test.ts`「[ADR-0322] taking a letter back inside the hold window means Gmail never sees it, and it cannot be taken back once sent」；`test/integration/mail-send-tool.test.ts`「[ADR-0322] a letter waits the owner's hold seconds after the yes and then goes out exactly once」；`test/integration/mail-send-tool.test.ts`「[ADR-0322] a restart in the middle of the hold window still sends at the end of the window, once」 | |
+| 22 | 已做 | `test/integration/device-actions.test.ts`「[ADR-0322] one tap in the list undoes a device change: the undo stays in progress until the device reports the reverse action, and a change with no before-image is not undone」；`test/integration/action-undo.test.ts`「[ADR-0322] undo stops when the target was changed after Himawari did it, and leaves the owner's change alone」 | |
+| 23 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0322] the list cannot be deleted or rewritten, only moved forward」；`packages/persistence-sqlite/test/schema-contract.contract.test.ts`「[ADR-0322] catalogues the list of what Himawari did as a store of its own that only moves forward」 | |
+
 <a id="options"></a>
 
 ## 放弃的做法
@@ -141,3 +172,4 @@ implementation: in_progress
 - 代价：撤不回的动作都晚 N 秒才真正发出（主人可设 0，只对他当场同意的那一次有效）；Code Mode 多预演一遍；新增一张表和一次迁移。
 - 改动范围：权限出口、登记表、Code Mode 运行器、发信、iPhone 的 Himawari 页和对话底部横条。
 - Andy 2026-12-04 11:49 JST 在决策卡上选“同意，开工编码”；ADR 0313 决定 7 已改成指向本 ADR。
+- 2026-12-22 查过生产用量后：第 11、20 条里“去掉其中几条”先不做，因为还没有出现过真实的批量同意卡，出现第一张时再做；同意后的等待窗口里已经能只撤其中几封。第 4 条的导出要做，和聊天、文件、技能的导出一起补。依据见[查用量的报告](https://claude.ai/artifact/VT94wwZ1B8vQmqiM7eLpPu)。

@@ -26,27 +26,7 @@ export const historyTables = Object.freeze([
   "model_budget_allocations",
   "model_invocation_identities",
   "run_payload_artifacts",
-  "capability_invocation_receipts",
-  "sandbox_execution_records",
-  "sandbox_release_receipts",
-  "sandbox_reservation_release_receipts",
 ]);
-
-export const unresolvedQuery = `SELECT count(*) AS count
-FROM sandbox_execution_records reservation
-WHERE json_extract(reservation.plan_json,'$.backendRef')='srt'
-  AND reservation.preparation_state='reserved' AND reservation.started_at IS NULL
-  AND NOT EXISTS (
-    SELECT 1 FROM sandbox_reservation_release_receipts released
-    WHERE released.job_id=reservation.job_id
-      AND json_extract(released.verification_json,'$.identity.jobId')=reservation.job_id
-      AND json_extract(released.verification_json,'$.stopRequestedAt')=reservation.reservation_stopped_at
-  )
-  AND NOT EXISTS (
-    SELECT 1 FROM sandbox_release_receipts released
-    WHERE released.job_id=reservation.job_id
-      AND json_extract(released.verification_json,'$.identity.jobId')=reservation.job_id
-  )`;
 
 export function one(database, sql, values = []) {
   const rows = database.prepare(sql).all(...values);
@@ -100,8 +80,6 @@ export function readS0State(database, expected, ignoredColumns = {}) {
     identity: { deploymentId: deployment.id, ownerId: expected.ownerId, agentId: expected.agentId, hostId: expected.hostId },
     authority: { deploymentId: deployment.id, ownerId: expected.ownerId, agentId: expected.agentId, status: deployment.status, authorityEpoch: deployment.authority_epoch, fencingToken: deployment.fencing_token },
     gate: {
-      oldReservedCount: one(database, "SELECT count(*) AS count FROM sandbox_execution_records WHERE json_extract(plan_json,'$.backendRef')='srt' AND preparation_state='reserved' AND started_at IS NULL").count,
-      unresolvedReservedCount: one(database, unresolvedQuery).count,
       nonTerminalRunCount: one(database, "SELECT count(*) AS count FROM runs WHERE status NOT IN ('completed','failed','cancelled')").count,
     },
     history: historyDigests(database, ignoredColumns),

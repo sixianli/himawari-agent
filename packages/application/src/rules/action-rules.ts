@@ -17,7 +17,7 @@ export const ACTION_RULE_IDS = Object.freeze({
 } as const);
 
 const OWNER_INTENT_CONFIRMED_EXPRESSION =
-  'action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && run_source == "user_message" && "context_external_content" in facts && "owner_intent_confirmed" in facts && !("outside_effect_unknown" in facts) && !("owner_presence_required" in facts) && !("standing_rule_change" in facts)';
+  'action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && run_source == "user_message" && ("context_external_content" in facts || "signed_in_site" in facts) && "owner_intent_confirmed" in facts && !("outside_effect_unknown" in facts) && !("owner_presence_required" in facts) && !("standing_rule_change" in facts)';
 
 const HIMAWARI_SIDE_EXPRESSION =
   '"himawari_side_only" in facts && action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && !("owner_presence_required" in facts) && !("standing_rule_change" in facts)';
@@ -98,14 +98,14 @@ const MAIL_TO_OWNER = Object.freeze({
 export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
   Object.freeze({
     id: ACTION_RULE_IDS.preauthorizeOwnerData,
-    revision: 2,
+    revision: 3,
     gate: "action",
     expression:
-      'action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && !("context_external_content" in facts) && !("outside_effect_unknown" in facts) && !("owner_presence_required" in facts)',
+      'action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && !("context_external_content" in facts) && !("outside_effect_unknown" in facts) && !("owner_presence_required" in facts) && !("signed_in_site" in facts)',
     outcome: "allow_preauthorized",
     origin: "built_in",
     source:
-      "ADR 0257 决定 3；ADR 0285 决定 7：花钱、发给别人、删外部数据，没读过外来内容也不直接做",
+      "ADR 0257 决定 3；ADR 0285 决定 7：花钱、发给别人、删外部数据，没读过外来内容也不直接做；ADR 0392 决定 9：你登录着的网站不在此列",
     status: "active",
     examples: Object.freeze([
       example(true, {}),
@@ -134,6 +134,10 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
           { code: "outside_effect_unknown" },
           { code: "run_source_user_message" },
         ],
+      }),
+      example(false, {
+        targets: [{ type: "owner-browser" }],
+        deterministicFacts: [{ code: "run_source_user_message" }, { code: "signed_in_site" }],
       }),
       example(false, { actionKind: "DELETE", finalRisk: "HIGH" }),
       example(false, { finalRisk: "HIGH" }),
@@ -261,13 +265,13 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
   }),
   Object.freeze({
     id: ACTION_RULE_IDS.preauthorizeOwnerIntentConfirmed,
-    revision: 2,
+    revision: 3,
     gate: "action",
     expression: OWNER_INTENT_CONFIRMED_EXPRESSION,
     outcome: "allow_preauthorized",
     origin: "built_in",
     source:
-      "ADR 0257 决定 4：读过外来内容后，主人自己明说要做的中风险、能撤销、只动自己数据的动作，核对通过就直接做；ADR 0285 决定 7：可能花钱、发给别人或改到外面的不算",
+      "ADR 0257 决定 4：读过外来内容后，主人自己明说要做的中风险、能撤销、只动自己数据的动作，核对通过就直接做；ADR 0285 决定 7：可能花钱、发给别人或改到外面的不算；ADR 0392 决定 9：你点了名的登录网站，没读过外来内容也直接用",
     status: "active",
     examples: Object.freeze([
       example(true, {
@@ -276,6 +280,18 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
           { code: "owner_intent_confirmed" },
           { code: "run_source_user_message" },
         ],
+      }),
+      example(true, {
+        targets: [{ type: "owner-browser" }],
+        deterministicFacts: [
+          { code: "owner_intent_confirmed" },
+          { code: "run_source_user_message" },
+          { code: "signed_in_site" },
+        ],
+      }),
+      example(false, {
+        targets: [{ type: "owner-browser" }],
+        deterministicFacts: [{ code: "run_source_user_message" }, { code: "signed_in_site" }],
       }),
       example(false, {
         deterministicFacts: [
@@ -487,7 +503,7 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
     outcome: "allow_preauthorized",
     origin: "built_in",
     source:
-      "ADR 0383 决定 1：公开浏览器只看这一步有没有后果，没有就直接做，不看读没读过外来网页、是不是主人明说的",
+      "ADR 0383 决定 1：在网页上操作只看这一步有没有后果，没有就直接做，不看读没读过外来网页、是不是主人明说的",
     status: "active",
     examples: Object.freeze([
       example(true, {

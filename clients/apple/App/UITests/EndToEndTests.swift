@@ -821,24 +821,6 @@ final class EndToEndTests: XCTestCase {
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.last?.status, "approved", "the server did not record the hand-over as done after the login was filled")
         XCTAssertFalse(approvals.contains { $0.status == "denied" }, "filling the login from the phone recorded a declined step")
-    }
-
-    func testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut() async throws {
-        let text = "\(answers.ownerHandOverRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
-        dismissKeyboard()
-        let takeOver = app.buttons.matching(identifier: "handOver.takeOver").firstMatch
-        guard agreeToSites(until: takeOver) else {
-            return XCTFail("no hand-over card after agreeing to open the page in the owner's browser")
-        }
-        takeOver.tap()
-        let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
-        guard giveBack.waitForExistence(timeout: 60) else {
-            return XCTFail("taking over did not put the owner in control of the live browser")
-        }
-        giveBack.tap()
-        app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
-        XCTAssertTrue(app.waitFor(90) { app.texts(containing: "（\(text)）\(answers.ending)").firstMatch.exists }, "no new answer after giving the browser back")
         openPasswords()
         let signOut = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch
         guard app.waitFor(20, { reveal(signOut) }) else {
@@ -985,6 +967,21 @@ final class EndToEndTests: XCTestCase {
         try await Task.sleep(for: .seconds(2))
         reopenWithoutAttaching()
         XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 20), "a cleared message came back into the input box after reopening")
+    }
+
+    func testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway() async throws {
+        let password = "Blue7\(UUID().uuidString.prefix(6))"
+        send(password)
+        let held = app.descendants(matching: .any)["chat.secret.held"].firstMatch
+        XCTAssertTrue(held.waitForExistence(timeout: 10), "a password on its own was not stopped")
+        attachScreenshot("password held", app: app)
+        try await Task.sleep(for: .seconds(3))
+        let early = try await backend.messages().filter { $0.text.contains(password) }
+        XCTAssertTrue(early.isEmpty, "the password reached the server before the owner chose")
+        app.buttons["chat.secret.sendAnyway"].firstMatch.tap()
+        let stored = try await waitForStored(password)
+        XCTAssertEqual(stored, 1, "send anyway did not send the message once")
+        XCTAssertFalse(held.exists, "the notice stayed after sending")
     }
 
     private func reopenWithoutAttaching() {
