@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import {
   appleSources,
+  declaredInHistory,
   findSwiftNameProblems,
 } from "../../clients/apple/scripts/check-swift-names.mjs";
 
@@ -416,4 +417,46 @@ ${body}
     let canvas = try #require(CGContext(data: nil, space: colours))`),
   ).toEqual([]);
   expect(caught("    #expect(try #require(state.items.first).key == 1)")).toEqual([]);
+});
+
+it("fails a call to a function that another branch renamed away, as 2026-12-25 on the Himawari page", () => {
+  const page = (called) => ({
+    "Sources/HimawariChat/ChatStore.swift":
+      "final class ChatStore {\n    func newestLine(in threadId: String) -> Int? { nil }\n}\n",
+    "Sources/HimawariChat/ChatPuck.swift": `extension ChatStore {\n    func herPageMood(in threadId: String) -> Int? {\n        ${called}(in: threadId)\n    }\n}\n`,
+  });
+  const history = { onceNamed: ["latestProcessLine", "newestLine"] };
+  expect(found(page("latestProcessLine"), history)).toEqual([
+    "scope Sources/HimawariChat/ChatPuck.swift:3 latestProcessLine",
+  ]);
+  expect(found(page("newestLine"), history)).toEqual([]);
+  const shadowed = page("latestProcessLine")["Sources/HimawariChat/ChatPuck.swift"].replace(
+    "Int? {\n",
+    "Int? {\n        let latestProcessLine = newestLine\n",
+  );
+  expect(
+    found({ ...page("newestLine"), "Sources/HimawariChat/ChatPuck.swift": shadowed }, history),
+  ).toEqual([]);
+});
+
+it("remembers functions and properties that were declared once, with whatever stands before them", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "swift-names-once-named-"));
+  try {
+    const git = (...args) =>
+      execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+    mkdirSync(path.join(root, "Sources"));
+    const file = path.join(root, "Sources/A.swift");
+    git("init", "-q");
+    writeFileSync(
+      file,
+      "struct A {\n    @State private var opened = false\n    public func latestLine() {}\n    let kept = 1\n}\n",
+    );
+    git("add", ".");
+    git("commit", "-qm", "one");
+    writeFileSync(file, "struct A {\n}\n");
+    git("commit", "-qam", "two");
+    expect([...declaredInHistory(root).onceNamed].sort()).toEqual(["latestLine", "opened"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
