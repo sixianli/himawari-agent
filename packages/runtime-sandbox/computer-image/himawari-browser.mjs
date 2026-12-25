@@ -6,6 +6,7 @@ import { connect, createServer } from "node:net";
 import { freemem, totalmem } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { chromium } from "playwright-core";
 import { dragsOnlyByMouse, handOn, MOUSE_TAKES_OVER_AFTER } from "./browser-hand.mjs";
 import { carryDatabases, leftOver, moveIn } from "./browser-move.mjs";
@@ -680,7 +681,7 @@ class Uploads {
   }
 }
 
-async function openPdfsAsFiles(directory) {
+async function keepChromiumOutOfTheWay(directory) {
   const file = path.join(directory, "Default", "Preferences");
   let preferences = {};
   try {
@@ -688,9 +689,13 @@ async function openPdfsAsFiles(directory) {
   } catch {
     await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   }
-  if (preferences.plugins?.always_open_pdf_externally === true) return;
-  preferences.plugins = { ...preferences.plugins, always_open_pdf_externally: true };
-  await writeFile(file, JSON.stringify(preferences), { mode: 0o600 });
+  const wanted = {
+    ...preferences,
+    plugins: { ...preferences.plugins, always_open_pdf_externally: true },
+    profile: { ...preferences.profile, password_manager_leak_detection: false },
+  };
+  if (isDeepStrictEqual(wanted, preferences)) return;
+  await writeFile(file, JSON.stringify(wanted), { mode: 0o600 });
 }
 
 function watchRequests(context) {
@@ -1239,7 +1244,7 @@ async function launchBrowser(directory, place, screen = DESKTOP) {
     await rm(path.join(directory, name), { force: true });
   for (const folder of [DOWNLOADS_FOLDER, UPLOADS_FOLDER])
     await rm(path.join(directory, folder), { recursive: true, force: true });
-  await openPdfsAsFiles(directory);
+  await keepChromiumOutOfTheWay(directory);
   const executablePath = process.env["HIMAWARI_BROWSER_EXECUTABLE"] || undefined;
   const agents = await agentsOf(executablePath ?? chromium.executablePath());
   const wayOut = await openWayOut();

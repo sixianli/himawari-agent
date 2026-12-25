@@ -134,6 +134,7 @@ import {
 } from "./production-run-timing.js";
 import { ProductionThreadTitles } from "./production-thread-titles.js";
 import { createProductionTitledRuntime } from "./production-titled-runtime.js";
+import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import { ProductionUploadedFiles } from "./production-uploaded-files.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
 
@@ -264,6 +265,7 @@ export interface ProductionRunCompositionOptions {
     ProductionProjects,
     "remote" | "runtime" | "lineOf" | "lastModelResponse" | "toolResult" | "runEnded"
   >;
+  readonly recovery?: Pick<ProductionToolRecovery, "runtime">;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onRunAbandoned?: (runId: string) => void;
   readonly onRunFailed?: (runId: RuntimeRequest["runId"]) => void;
@@ -726,7 +728,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.modelFallback ? { modelFallback: options.modelFallback } : {}),
     ...(options.modelUsage ? { usage: options.modelUsage } : {}),
   });
-  const runtime: AgentRuntimePort = options.projects
+  const workRuntime: AgentRuntimePort = options.projects
     ? options.projects.runtime(
         chatRuntime,
         new RemotePiRuntime({
@@ -749,6 +751,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }),
       )
     : chatRuntime;
+  const runtime = options.recovery?.runtime(workRuntime, options.tools, projection) ?? workRuntime;
   const titles = options.generateTitle
     ? new ProductionThreadTitles({
         threads: repository.threadRepository(),

@@ -54,6 +54,18 @@ export const TOOL_CONVERSATION_SEARCH = fixedPrompt({
   text: "搜用户和你以前对话里的原话。用户提到以前聊过的事、要找当时的原话或细节，或者记忆里查不到、要核对记忆出处时使用。query 写要找的内容，按意思和按字词都能找到；问到具体时间时填 from、to（YYYY-MM-DD，按用户所在时区）。返回按相关程度排好的几轮对话，每轮给出 conversationId、它在对话里的位置 sequence、日期和原话（太长的会截短）；一页放不下时给出 nextPage，需要时把它填进 page 再查。要看前后文或完整的原话，用 conversation_open。只查用户自己的对话，不会联网。",
 });
 
+export const CONVERSATION_TAPPED_OPTION_SPEAKER = fixedPrompt({
+  id: "memory.conversation.tapped-option-speaker",
+  purpose: "旧对话里用户点选项的那句话，说话人一栏写的字：字是 Himawari 写的，不是用户打的",
+  usedBy: [
+    "packages/memory-engine/src/conversation-speaker.ts",
+    "apps/agent-service/src/production-conversation-tools.ts",
+  ],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户点了你给的选项",
+});
+
 export const TOOL_CONVERSATION_OPEN = fixedPrompt({
   id: "tools.conversation-open",
   purpose: "conversation_open 工具的描述：怎样打开以前的对话读前后原话",

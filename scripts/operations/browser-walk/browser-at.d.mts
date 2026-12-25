@@ -1,5 +1,6 @@
 export interface WalkedBrowser {
   exec(request: Record<string, unknown>): Promise<Record<string, unknown>>;
+  step(request: Record<string, unknown>): Promise<Record<string, unknown>>;
   watch(): unknown;
 }
 export function browserAt(options: {

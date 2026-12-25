@@ -222,10 +222,13 @@ export class Sight {
     return this.#view()?.doc.loader ?? null;
   }
 
-  drew({ drawnAt, asked }) {
+  drew({ drawnAt, asked, answeredAt }) {
     const doc = this.#view()?.doc ?? UNSEEN;
     if (doc === UNSEEN) return true;
-    if (asked && doc.drawnAt === NOT_DRAWN && drawnAt >= doc.readyAt) doc.drawnAt = drawnAt;
+    if (asked && doc.drawnAt === NOT_DRAWN && drawnAt >= doc.readyAt) {
+      doc.drawnAt = answeredAt + HALF_A_FRAME_MS;
+      return true;
+    }
     return drawnAt >= doc.drawnAt - HALF_A_FRAME_MS;
   }
 
