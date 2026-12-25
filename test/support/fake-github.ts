@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createHmac, generateKeyPairSync, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -52,7 +52,12 @@ interface FakeRepository {
   readonly madeByGithub: Set<string>;
   mergeQueue: boolean;
   refuseMerge: string | null;
-  readonly hooks: { readonly id: number; config: Record<string, string>; events: string[] }[];
+  readonly hooks: {
+    readonly id: number;
+    config: Record<string, string>;
+    events: string[];
+    readonly deliveries: { readonly event: string; readonly status_code: number }[];
+  }[];
 }
 
 export interface FakeGithub {
@@ -160,6 +165,37 @@ export async function fakeGithub(): Promise<FakeGithub> {
     repository.madeByGithub.add(commit);
     return commit;
   };
+  const open = async (repository: FakeRepository, body: Record<string, unknown>) => {
+    const head = String(body["head"]);
+    const pull: FakePull = {
+      number: repository.pulls.length + 1,
+      head,
+      base: String(body["base"] ?? "main"),
+      title: String(body["title"]),
+      created_at: iso(),
+      state: "open",
+      merged_at: null,
+      merged_by: null,
+      sha: await commitOf(repository, `refs/heads/${head}`),
+      merge_commit_sha: null,
+      queued: false,
+      comments: [],
+    };
+    repository.pulls.push(pull);
+    return pull;
+  };
+  const put = async (repository: FakeRepository, file: string, body: Record<string, unknown>) => {
+    const branch = String(body["branch"]);
+    const place = path.join(root, "seed", randomUUID());
+    await run("git", ["clone", "-q", "-b", branch, repository.directory, place]);
+    await mkdir(path.dirname(path.join(place, file)), { recursive: true });
+    await writeFile(path.join(place, file), Buffer.from(String(body["content"]), "base64"));
+    const own = ["-C", place, "-c", "user.name=a", "-c", "user.email=a@a"];
+    await run("git", [...own, "add", "-A"]);
+    await run("git", [...own, "commit", "-qm", String(body["message"])]);
+    await run("git", [...own, "push", "-q", "origin", branch]);
+    return commitOf(repository, `refs/heads/${branch}`);
+  };
   const refresh = async (repository: FakeRepository, pull: FakePull) => {
     if (pull.state === "open") pull.sha = await commitOf(repository, `refs/heads/${pull.head}`);
   };
@@ -171,7 +207,7 @@ export async function fakeGithub(): Promise<FakeGithub> {
     by: FakePull["merged_by"] = { login: "himawari-projects[bot]", type: "Bot" },
   ): Promise<readonly [status: number, body?: unknown]> => {
     await refresh(repository, pull);
-    const main = await commitOf(repository, "refs/heads/main");
+    const main = await commitOf(repository, `refs/heads/${pull.base}`);
     if (tail === "update-branch") {
       if (body["expected_head_sha"] !== pull.sha) return [422, { message: "head moved" }];
       const commit = await merged(repository, pull.sha, main);
@@ -183,7 +219,7 @@ export async function fakeGithub(): Promise<FakeGithub> {
     if (body["sha"] !== pull.sha) return [409, { message: "Head branch was modified." }];
     const commit = await merged(repository, main, pull.sha);
     if (commit === null) return [405, { message: "Pull Request is not mergeable" }];
-    await inside(repository, "update-ref", "refs/heads/main", commit);
+    await inside(repository, "update-ref", `refs/heads/${pull.base}`, commit);
     pull.state = "closed";
     pull.merged_at = iso();
     pull.merged_by = by;
@@ -242,7 +278,7 @@ export async function fakeGithub(): Promise<FakeGithub> {
         },
       ];
     }
-    if (rest === "/rules/branches/main")
+    if (/^\/rules\/branches\/[^/]+$/u.test(rest))
       return [200, repository.mergeQueue ? [{ type: "merge_queue" }] : []];
     return undefined;
   };
@@ -252,7 +288,7 @@ export async function fakeGithub(): Promise<FakeGithub> {
     merge_commit_sha: pull.merge_commit_sha,
     mergeable:
       pull.state === "open"
-        ? (await merged(repository, "refs/heads/main", `refs/heads/${pull.head}`)) !== null
+        ? (await merged(repository, `refs/heads/${pull.base}`, `refs/heads/${pull.head}`)) !== null
         : null,
     title: pull.title,
     state: pull.state,
@@ -385,15 +421,60 @@ export async function fakeGithub(): Promise<FakeGithub> {
         id: repository.hooks.length + 1,
         config: body["config"] as Record<string, string>,
         events: body["events"] as string[],
+        deliveries: [],
       };
       repository.hooks.push(hook);
       return [201, hook];
     }
+    const [, hookId, hookPart] = /^\/hooks\/(\d+)(?:\/(pings|deliveries))?$/u.exec(rest) ?? [];
+    const hook = repository.hooks.find(({ id }) => String(id) === hookId);
+    if (hookId && !hook) return [404];
+    if (hook) {
+      if (hookPart === "deliveries") return [200, hook.deliveries];
+      if (hookPart === "pings") {
+        const sent = JSON.stringify({ zen: "x", repository: { full_name: repository.fullName } });
+        const answered = await fetch(String(hook.config["url"]), {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-hub-signature-256": `sha256=${createHmac("sha256", String(hook.config["secret"]))
+              .update(sent)
+              .digest("hex")}`,
+          },
+          body: sent,
+        });
+        hook.deliveries.push({ event: "ping", status_code: answered.status });
+        return [204];
+      }
+      if (method === "DELETE") {
+        repository.hooks.splice(repository.hooks.indexOf(hook), 1);
+        return [204];
+      }
+    }
+    const [, one] = /^\/git\/ref\/(.+)$/u.exec(rest) ?? [];
+    if (one && method === "GET") {
+      const sha = await commitOf(repository, `refs/${one}`).catch(() => null);
+      return sha === null ? [404] : [200, { object: { sha } }];
+    }
+    const [, starts] = /^\/git\/matching-refs\/(.+)$/u.exec(rest) ?? [];
+    if (starts) {
+      const refs = await inside(repository, "for-each-ref", "--format=%(refname)");
+      return [
+        200,
+        refs
+          .split("\n")
+          .filter((ref) => ref.startsWith(`refs/${starts}`))
+          .map((ref) => ({ ref })),
+      ];
+    }
+    const [, file] = /^\/contents\/(.+)$/u.exec(rest) ?? [];
+    if (file && method === "PUT")
+      return [201, { commit: { sha: await put(repository, file, body) } }];
     if (rest === "/git/refs" && method === "POST") {
       await inside(repository, "update-ref", String(body["ref"]), String(body["sha"]));
       return [201, {}];
     }
-    const [, gone] = /^\/git\/(refs\/heads\/.+)$/u.exec(rest) ?? [];
+    const [, gone] = /^\/git\/(refs\/(?:heads|tags)\/.+)$/u.exec(rest) ?? [];
     if (gone && method === "DELETE") {
       await inside(repository, "update-ref", "-d", decodeURIComponent(gone));
       return [204];
@@ -401,21 +482,28 @@ export async function fakeGithub(): Promise<FakeGithub> {
     const found = method === "GET" ? await about(repository, rest) : undefined;
     if (found) return found;
     for (const one of repository.pulls) await refresh(repository, one);
-    if (rest === "/pulls" && method === "GET")
-      return [
-        200,
-        await Promise.all(repository.pulls.toReversed().map((pull) => shown(repository, pull))),
-      ];
+    if (rest === "/pulls" && method === "POST")
+      return [201, { number: (await open(repository, body)).number }];
+    if (rest === "/pulls" && method === "GET") {
+      const [state, base] = ["state", "base"].map((name) => url.searchParams.get(name));
+      const wanted = repository.pulls.filter(
+        (pull) =>
+          (state === null || state === "all" || pull.state === state) &&
+          (base === null || pull.base === base),
+      );
+      return [200, await Promise.all(wanted.toReversed().map((pull) => shown(repository, pull)))];
+    }
     const [, kind, number, tail] = /^\/(pulls|issues)\/(\d+)(?:\/([\w-]+))?$/u.exec(rest) ?? [];
     const pull = repository.pulls.find((one) => String(one.number) === number);
     if (kind && !pull) return [404];
     if (pull) {
+      if (tail === undefined && method === "PATCH") pull.state = body["state"] as FakePull["state"];
       if (tail === undefined) return [200, await shown(repository, pull)];
       if (method === "PUT") return act(repository, pull, tail, body);
       if (tail === "files")
         return [
           200,
-          (await inside(repository, "diff", "--name-only", `refs/heads/main...${pull.sha}`))
+          (await inside(repository, "diff", "--name-only", `refs/heads/${pull.base}...${pull.sha}`))
             .split("\n")
             .filter(Boolean)
             .map((filename) => ({ filename })),
@@ -472,23 +560,7 @@ export async function fakeGithub(): Promise<FakeGithub> {
         if (opened) {
           const repository = repositories.get(opened.toLowerCase());
           if (!repository) return [404];
-          const head = String(body["head"]);
-          const sha = await commitOf(repository, `refs/heads/${head}`);
-          const pull: FakePull = {
-            number: repository.pulls.length + 1,
-            head,
-            base: "main",
-            title: String(body["title"]),
-            created_at: iso(),
-            state: "open",
-            merged_at: null,
-            merged_by: null,
-            sha,
-            merge_commit_sha: null,
-            queued: false,
-            comments: [],
-          };
-          repository.pulls.push(pull);
+          const pull = await open(repository, body);
           return [201, { number: pull.number }];
         }
         if (fake.down) return [503];
