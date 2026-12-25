@@ -214,7 +214,9 @@ struct MainShell: View {
             models: { openHer(.models) },
             skill: { name in openHer(.skill(name)) },
             doneActions: { openHer(.doneActions) },
-            owed: { itemIds in openHer(.owed(itemIds)) }
+            owed: { itemIds in openHer(.owed(itemIds)) },
+            doneActions: { openHer(.doneActions) },
+            project: { projectId in openHer(.project(projectId)) }
         )
     }
 
@@ -259,6 +261,15 @@ struct MainShell: View {
             passkeyCeremony: model.passkeyCeremony,
             opening: herOpening,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
+            projectLinks: (fixedThreadId ?? lookup.threadId).map { threadId in
+                ProjectLinks(
+                    say: { words in
+                        herOpen = false
+                        Task { await chat.send(words, in: threadId) }
+                    },
+                    steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) }
+                )
+            },
             doing: HerNow(
                 mood: { [chat, lookup, actions, fixedThreadId] in
                     chat.herPageMood(in: fixedThreadId ?? lookup.threadId, ownerAwaited: (actions?.waitingCount ?? 0) > 0)
@@ -300,6 +311,7 @@ struct MainChatDoors {
     let skill: @MainActor @Sendable (String) -> Void
     let doneActions: @MainActor () -> Void
     let owed: @MainActor ([String]) -> Void
+    let project: (@MainActor (String) -> Void)?
 }
 
 struct MainChat: View {
@@ -318,6 +330,7 @@ struct MainChat: View {
     @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
     @State private var mailbox: MailboxStore?
+    @State private var projects: ProjectsStore?
 
     var body: some View {
         ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
@@ -326,6 +339,7 @@ struct MainChat: View {
                 if mailbox == nil { mailbox = MailboxStore(api: model.api, confirmKey: model.confirmKey) }
                 if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
             }
+            .task { if projects == nil { projects = ProjectsStore(api: model.api, confirmKey: model.confirmKey) } }
             .environment(\.stillFrames, covered || stillFrames)
             .environment(\.chatStopRun, stopRun)
             .environment(\.chatTryAgain, tryAgain)
@@ -334,6 +348,7 @@ struct MainChat: View {
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
             .environment(\.chatApprovalCard, approvalCard)
+            .environment(\.chatProjectCard, projectCard)
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
@@ -366,6 +381,13 @@ struct MainChat: View {
                 leavePage()
                 browserSignIn = approval
             })
+        }
+    }
+
+    private var projectCard: (@MainActor (String) -> AnyView)? {
+        guard let projects, let openProject = doors.project else { return nil }
+        return { [chat] projectId in
+            AnyView(ProjectChatCard(store: projects, projectId: projectId, progress: { chat.backgroundWork?.subthread($0) }, openPage: openProject))
         }
     }
 

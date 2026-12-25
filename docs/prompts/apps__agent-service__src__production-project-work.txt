@@ -189,7 +189,7 @@ GitHub 上的检查等了 6 个小时还没有跑完。
 ----
 
 还没有合并，等用户定。⟦why⟧
-把合了会发生什么告诉用户；他明确说合并以后，才用 project_manage 的 merge。
+把合了会发生什么告诉用户；他在项目页点“合并”，或者在聊天里明确说合并以后，才用 project_manage 的 merge。
 
 == projects.pull.ask-checks ==
 用途：要用户点头才合并的原因：改了检查配置

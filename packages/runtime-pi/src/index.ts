@@ -94,6 +94,7 @@ export {
   type RemotePiPrompt,
   RemotePiRuntime,
   type RemotePiRuntimeDependencies,
+  type RemotePiToolProgress,
   type RemotePiToolResult,
 } from "./remote-pi-runtime.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";

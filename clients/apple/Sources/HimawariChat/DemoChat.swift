@@ -704,6 +704,24 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func aboutProject(_ projectId: String) -> DemoChatState {
+        let start = todayAt(14, 48)
+        var first = message("m2", 2, role: "agent", at: start.addingTimeInterval(13))
+        first["projects"] = [projectId]
+        var latest = message("m4", 4, role: "agent", at: start.addingTimeInterval(1_800))
+        latest["projects"] = [projectId]
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                first,
+                message("m3", 3, role: "owner", at: start.addingTimeInterval(1_700)),
+                latest,
+            ],
+            runs: [],
+            texts: ["text:m1": "做一个家里用的账本网页", "text:m2": "开工了，做好了告诉你。", "text:m3": "怎么样了", "text:m4": "看下面这张卡。"]
+        )
+    }
+
     public static func skillSaved() -> DemoChatState {
         let start = todayAt(14, 48)
         var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))

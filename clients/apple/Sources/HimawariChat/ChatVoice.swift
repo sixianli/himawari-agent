@@ -32,6 +32,7 @@ extension EnvironmentValues {
     @Entry public var chatPreparingProblem: (@MainActor (_ messageId: String) -> String?)? = nil
     @Entry public var chatOwnerAwaited = false
     @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void, _ leavePage: @escaping () -> Void) -> AnyView)? = nil
+    @Entry public var chatProjectCard: (@MainActor (_ projectId: String) -> AnyView)? = nil
     @Entry public var chatApprovalRuns: Set<String> = []
     @Entry public var chatBrowserHandBack: BrowserHandBack? = nil
     @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String, _ run: ThreadRunSummary) async throws -> Void)? = nil
