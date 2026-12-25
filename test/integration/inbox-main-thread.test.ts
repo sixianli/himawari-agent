@@ -131,6 +131,7 @@ describe("outside events in the main conversation", () => {
       readonly approvalWaitMs?: number;
       readonly modelOutage?: boolean;
       readonly makeWay?: boolean;
+      readonly handedBack?: (runId: string, approvalId: string) => Promise<void>;
     } = {},
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-inbox-main-"));
@@ -244,6 +245,7 @@ describe("outside events in the main conversation", () => {
       runs: repository.runLifecycle(OWNER_ID, AGENT_ID, authority),
       ledger,
       externalContent,
+      ...(options.handedBack ? { handedBack: options.handedBack } : {}),
       registry,
       searchTexts,
       payloads,
@@ -1588,7 +1590,12 @@ describe("outside events in the main conversation", () => {
   });
 
   it("[ADR-0381] starts a turn when the owner hands the browser back, and shows that turn's answer to the owner without user_notify", async () => {
-    const f = await fixture();
+    const handedBack: string[][] = [];
+    const f = await fixture({
+      handedBack: async (...told) => {
+        handedBack.push(told);
+      },
+    });
     const handOvers = new ProductionBrowserHandOvers({
       mainThread: { read: async () => f.mainThread.ensure() },
       openSubthread: async () => false,
@@ -1615,6 +1622,7 @@ describe("outside events in the main conversation", () => {
     if (!claim) throw new Error("no claim");
     const handled = f.worker.handle(claim);
     const runId = await f.admitted();
+    expect(handedBack).toEqual([[runId, "approval:cart"]]);
     const eventMessage = f.query<{ content_ref: string }>(
       "SELECT content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
       runId,

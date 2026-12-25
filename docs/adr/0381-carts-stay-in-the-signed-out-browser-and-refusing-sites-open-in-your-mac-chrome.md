@@ -91,6 +91,7 @@ flowchart LR
 
 第 1 到 5 条已按下面做；第 6、7 条等第 9 条的试验，还没写。
 
+- **只剩一个浏览器。** 公开、登录两个浏览器已由 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes) 第 3 步合成一个，下面写的“公开浏览器”都指它：资料搬到 `~/.himawari/browser/profile` 和 `owner-pages.json`，天数和清理照旧；你登录着的网站不按天数清。
 - **资料放哪。** 公开浏览器的资料在浏览器电脑的 `~/.himawari/browser/public-kept`，旁边的 `public-kept.json` 记哪些网站停留过、什么时候用过、“关浏览器就失效”的 cookie、每个对话停在哪一页（`packages/runtime-sandbox/computer-image/browser-place.mjs`）。只记经过公开网址检查的主页面。天数是配置 `browser.publicKeepDays`（生产 30）。主人浏览器收起、电脑关机后，也按同样的办法回到停下的那一页。
 - **重新打开的页面。** 页面重新加载后，之前读到的元素编号作废：这时按旧编号点或填会报 `BROWSER_PAGE_REOPENED`，让模型先读一遍，不会点错地方。
 - **没有时限的卡。** `hand_over` 发卡后就返回，这一轮结束；卡里记着网址、当时看到的时间和（登录时）那两格的叫法，网址只在服务器上用，不经设备接口给出。你答完卡由 `apps/agent-service/src/production-browser-hand-overs.ts` 送进收件箱开新的一轮；分身留的卡回到那个分身，分身已经收起就回主对话，还有卡没答的分身不收起。卡发出后画面上写着在等你，你点“先不用”就不再这样写。

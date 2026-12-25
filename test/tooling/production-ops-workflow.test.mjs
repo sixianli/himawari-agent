@@ -55,6 +55,7 @@ exit "$code"
         HEALTHCHECK_URL: "https://example.invalid/ping",
         TESTFLIGHT_DAILY_TOKEN: "unused",
         HIMAWARI_PROJECTS_APP_KEY: "unused",
+        EVAL_OPENCODE_API_KEY: "exam-key",
         OPS_BUSY_ATTEMPTS: String(attempts),
         OPS_BUSY_WAIT_SECONDS: "0",
         GITHUB_STEP_SUMMARY: path.join(directory, "summary"),
@@ -113,6 +114,14 @@ describe("every action the workflow offers can be run", () => {
     expect(offered.heard).toBe("model-a model-b\n");
     expect(offered.summary).toContain("OPS_MODEL_GATEWAY now");
     expect(runStep({ answers: [0], action: "gateway-models", payload: "" }).heard).toBe("\n");
+  });
+
+  it("[ADR-0392] hands the browser walk the exam key and nobody else", () => {
+    const walked = runStep({ answers: [0], action: "browser-walk" });
+    expect(walked.heard).toBe("exam-key\n");
+    expect(walked.stdout).not.toContain("exam-key");
+    expect(runStep({ answers: [0], action: "browser-errands" }).heard).toBe("");
+    expect(step.env.EVAL_OPENCODE_API_KEY).toMatch(/secrets\.EVAL_OPENCODE_API_KEY/u);
   });
 
   it("[ADR-0392] walks the browser every day without anyone starting it", () => {

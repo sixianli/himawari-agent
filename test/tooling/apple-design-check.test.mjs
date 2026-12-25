@@ -31,6 +31,7 @@ import {
   findUncappedLoops,
   findViolations,
   findWebViolations,
+  findWokenStills,
   findWordlessFailures,
   TEXT_CONTRAST,
 } from "../../clients/apple/scripts/check-design.mjs";
@@ -1143,6 +1144,17 @@ it("catches a looping animation that asks for every frame the screen can draw", 
             withAnimation(step.animation) { stage = step.stage }
             case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)`;
   expect(findUncappedLoops(fixed, file)).toEqual([]);
+});
+
+it("catches a page that sets still things moving again, so its screenshot never settled", () => {
+  const file = "Sources/HimawariShell/RootView.swift";
+  const shipped = "            .environment(\\.stillFrames, covered)";
+  expect(findWokenStills(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["wakes-stills", 1],
+  ]);
+  for (const kept of ["covered || stillFrames", "environment.stillFrames"])
+    expect(findWokenStills(`            .environment(\\.stillFrames, ${kept})`, file)).toEqual([]);
+  expect(findWokenStills(shipped, "Sources/HimawariShell/DemoScenes.swift")).toEqual([]);
 });
 
 it("catches a switch that jumps back until the server answers", () => {

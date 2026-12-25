@@ -237,7 +237,7 @@ public final class DeviceActionsModel {
         let left = pending.filter { $0.display?.handOver != nil }
         if let card = opening.card { return left.first { $0.id == card } }
         guard let runId = opening.runId else { return nil }
-        return left.first { $0.intent.runId == runId && $0.display?.handOver?.browser == opening.browser }
+        return left.filter { $0.intent.runId == runId }.max { $0.requestedAt < $1.requestedAt }
     }
 
     public func signIn(_ approval: PendingApproval, values: [BrowserSignInField: String]) async -> BrowserSignInOutcome? {

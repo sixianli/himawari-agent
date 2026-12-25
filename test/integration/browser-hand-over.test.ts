@@ -1,4 +1,5 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { APPROVAL_HAND_OVER_TARGET, type GovernedActionIntent } from "@himawari-agent/application";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -13,6 +14,7 @@ import {
   handOvers,
   home,
   installBrowserToolHarness,
+  ownerSignedInTo,
   PROGRAM,
   pending,
   pendingAll,
@@ -28,6 +30,7 @@ installBrowserToolHarness();
 
 const PAGE_URL = "http://hand-over-test.invalid/";
 const OTHER_PAGE_URL = "http://hand-over-elsewhere.invalid/";
+const FRONT_PAGE_URL = "http://hand-over-front.invalid/";
 const PAGE = `<!doctype html><html><head><title>slider</title><style>
 body { margin: 0 }
 #button { position: fixed; top: 0; left: 0; width: 100%; height: 100% }
@@ -35,6 +38,7 @@ body { margin: 0 }
 <button id="button" onclick="document.title = 'verified'; fetch('/tapped')">drag me</button>
 </body></html>`;
 const THREAD = "thread-capability-invocation";
+const SHORT_CALL_MS = 10_000;
 const REASON = "哔哩哔哩登录要先拖滑块验证，这一步要你本人来。";
 
 let pageServer: Server;
@@ -57,7 +61,7 @@ const cardLeft = (id: string, url: string): LeftHandOver => ({
   id,
   threadId: THREAD,
   runId: RUN_ID,
-  handOver: { browser: "owner", url },
+  handOver: { browser: "public", url },
 });
 
 async function watchCard(id: string, url: string) {
@@ -96,7 +100,7 @@ function watch(open?: Awaited<ReturnType<typeof tools.openingAgain>>["open"]): {
   const send = (message: Record<string, unknown>) =>
     child.stdin.write(`${JSON.stringify(message)}\n`);
   send({
-    profile: "owner",
+    session: createHash("sha256").update(THREAD).digest("hex").slice(0, 32),
     ...(open ? { open } : {}),
     maxWidth: 640,
     maxHeight: 480,
@@ -125,18 +129,7 @@ function watch(open?: Awaited<ReturnType<typeof tools.openingAgain>>["open"]): {
   };
 }
 
-async function approved(invocation: ReturnType<typeof call>) {
-  await expect(use(invocation)).rejects.toBeInstanceOf(Stopped);
-  await respond(await pending(), "approved");
-  return use(invocation);
-}
-
-async function openPage() {
-  const opening = call("call:open-slider", { action: "open", browser: "owner", url: PAGE_URL });
-  await expect(use(opening)).rejects.toBeInstanceOf(Stopped);
-  await respond(await pending(), "approved");
-  return use(opening);
-}
+const openPage = () => use(call("call:open-slider", { action: "open", url: PAGE_URL }));
 
 beforeAll(async () => {
   pageServer = createServer((request, response) => {
@@ -169,11 +162,11 @@ describe("Himawari asks the owner to take over the browser", () => {
     "refuses to ask before any page is open, and refuses a request without a reason",
     async () => {
       await expect(
-        use(call("call:hand-no-page", { action: "hand_over", browser: "owner", reason: REASON })),
+        use(call("call:hand-no-page", { action: "hand_over", reason: REASON })),
       ).rejects.toMatchObject({ code: "BROWSER_NO_PAGE" });
-      await expect(
-        use(call("call:hand-no-reason", { action: "hand_over", browser: "owner" })),
-      ).rejects.toMatchObject({ code: "BROWSER_INPUT_INVALID" });
+      await expect(use(call("call:hand-no-reason", { action: "hand_over" }))).rejects.toMatchObject(
+        { code: "BROWSER_INPUT_INVALID" },
+      );
       expect(await pendingCount()).toBe(0);
     },
     CALL_MS,
@@ -184,9 +177,7 @@ describe("Himawari asks the owner to take over the browser", () => {
     async () => {
       expect((await openPage()).value).toMatchObject({ page: { title: "slider" } });
       expect(await tools.signedInSites()).toEqual([]);
-      const left = await use(
-        call("call:hand-over", { action: "hand_over", browser: "owner", reason: REASON }),
-      );
+      const left = await use(call("call:hand-over", { action: "hand_over", reason: REASON }));
       expect(left.value).toMatchObject({
         outcome: "left",
         page: { url: PAGE_URL, title: "slider" },
@@ -196,7 +187,7 @@ describe("Himawari asks the owner to take over the browser", () => {
       expect(card.display).toMatchObject({
         displayTitle: "需要你来一下",
         bodyPreview: REASON,
-        handOver: { browser: "owner", url: PAGE_URL },
+        handOver: { browser: "public", url: PAGE_URL },
         card: {
           rows: [
             { label: "停在", value: "slider · hand-over-test.invalid" },
@@ -205,7 +196,7 @@ describe("Himawari asks the owner to take over the browser", () => {
         },
       });
       const intent = card.intentSnapshot as GovernedActionIntent;
-      expect(intent.targets).toContainEqual({ type: APPROVAL_HAND_OVER_TARGET, ref: "owner" });
+      expect(intent.targets).toContainEqual({ type: APPROVAL_HAND_OVER_TARGET, ref: "public" });
       expect(allowanceNotOffered(intent)).toBe("ALLOWANCE_HAND_OVER_ONCE_ONLY");
       expect(card.expiresAt).toBe("9999-12-31T23:59:59.000Z");
     },
@@ -230,8 +221,13 @@ describe("Himawari asks the owner to take over the browser", () => {
       await screen.next("control");
       screen.send({ type: "tap", x: 0.5, y: 100 / Number(frame["height"]) });
       await expect(
-        use(call("call:read-too-early", { action: "read", browser: "owner" })),
-      ).rejects.toMatchObject({ code: "BROWSER_USER_IN_CONTROL" });
+        use({
+          ...call("call:read-too-early", { action: "read" }),
+          executionDeadlineAt: new Date(Date.now() + SHORT_CALL_MS).toISOString(),
+        }),
+      ).rejects.toMatchObject({
+        code: "BROWSER_USER_IN_CONTROL",
+      });
       screen.send({ type: "control", mode: "view" });
       await screen.next("control");
       await respond(card, "approved");
@@ -240,15 +236,12 @@ describe("Himawari asks the owner to take over the browser", () => {
       expect(await handOvers.read(card.id)).toBeUndefined();
       await expect
         .poll(
-          async () =>
-            (await use(call(`call:read-back:${++looks}`, { action: "read", browser: "owner" })))
-              .value,
+          async () => (await use(call(`call:read-back:${++looks}`, { action: "read" }))).value,
           { timeout: 5_000 },
         )
         .toMatchObject({ page: { title: "verified" } });
-      expect((await tools.signedInSites()).map(({ host }) => host)).toEqual([
-        "hand-over-test.invalid",
-      ]);
+      expect(await tools.signedInSites()).toEqual([]);
+      expect((await tools.keptSites()).map(({ host }) => host)).toContain("hand-over-test.invalid");
     },
     CALL_MS * 2,
   );
@@ -256,7 +249,7 @@ describe("Himawari asks the owner to take over the browser", () => {
   it(
     "puts up a new card each time it asks, and none is waiting once the owner said not now",
     async () => {
-      await use(call("call:hand-again", { action: "hand_over", browser: "owner", reason: REASON }));
+      await use(call("call:hand-again", { action: "hand_over", reason: REASON }));
       const card = await pending();
       expect(await handOvers.waiting(THREAD)).toEqual([cardLeft(card.id, PAGE_URL)]);
       expect(await handOvers.waiting("thread-someone-else")).toEqual([]);
@@ -295,12 +288,8 @@ describe("Himawari asks the owner to take over the browser", () => {
     "lets the owner's touch in at once while a step is still waiting for the page, then hands the page back to that step when the owner lets go",
     async () => {
       if ((await pendingCount()) > 0) await respond(await pending(), "denied");
-      const opening = call("call:open-again", { action: "open", browser: "owner", url: PAGE_URL });
-      const page = (await use(opening).catch(async (error: unknown) => {
-        if (!(error instanceof Stopped)) throw error;
-        await respond(await pending(), "approved");
-        return use(opening);
-      })) as { value: { text: string } };
+      const opening = call("call:open-again", { action: "open", url: PAGE_URL });
+      const page = (await use(opening)) as { value: { text: string } };
       const ref = /\[(e\d+) link "slow"\]/u.exec(page.value.text)?.[1];
       expect(ref).toBeTruthy();
       const screen = watch();
@@ -308,8 +297,8 @@ describe("Himawari asks the owner to take over the browser", () => {
       const frame = await screen.next("frame");
       screen.send({ type: "ack" });
 
-      const clicking = call("call:click-slow", { action: "click", browser: "owner", ref });
-      const step = approved(clicking);
+      const clicking = call("call:click-slow", { action: "click", ref });
+      const step = use(clicking);
       const settled = step.then(
         () => true,
         () => true,
@@ -337,15 +326,41 @@ describe("Himawari asks the owner to take over the browser", () => {
   );
 
   it(
+    "[ADR-0392] goes on in the page the owner hands back signed in, without asking again whether it may use that site",
+    async () => {
+      await openPage();
+      await ownerSignedInTo(new URL(PAGE_URL).hostname, new URL(FRONT_PAGE_URL).hostname);
+      const card = await pendingCount();
+      const owner = watch((await tools.openingAgain(cardLeft("card-front", FRONT_PAGE_URL))).open);
+      await owner.next("frame");
+      await owner.close();
+      await tools.handedBack(RUN_ID, { threadId: THREAD, runId: RUN_ID, url: PAGE_URL });
+      await expect(use(call("call:read-front", { action: "read" }))).resolves.toMatchObject({
+        value: { page: { url: FRONT_PAGE_URL } },
+      });
+      await expect(openPage()).resolves.toMatchObject({
+        value: { page: { url: PAGE_URL } },
+      });
+      expect(await pendingCount()).toBe(card);
+    },
+    CALL_MS,
+  );
+
+  it(
     "[ADR-0381] still takes the owner's answer after the run that left the card is over, while a card asking for a step of that run is too late",
     async () => {
-      await use(call("call:hand-later", { action: "hand_over", browser: "owner", reason: REASON }));
+      await use(call("call:hand-later", { action: "hand_over", reason: REASON }));
       const left = await pending();
-      await expect(
-        use(call("call:open-late", { action: "open", browser: "owner", url: OTHER_PAGE_URL })),
-      ).rejects.toBeInstanceOf(Stopped);
+      await use(call("call:open-other", { action: "open", url: OTHER_PAGE_URL }));
+      await ownerSignedInTo(new URL(PAGE_URL).hostname, new URL(OTHER_PAGE_URL).hostname);
+      await tools.handedBack(RUN_ID, {
+        threadId: "thread-other-task",
+        runId: RUN_ID,
+        url: PAGE_URL,
+      });
+      await expect(use(call("call:read-late", { action: "read" }))).rejects.toBeInstanceOf(Stopped);
       const step = (await pendingAll()).find(({ id }) => id !== left.id);
-      if (!step) throw new Error("no card for opening another site");
+      if (!step) throw new Error("no card for the site the owner is signed in to");
       endRun();
       await expect(respond(step, "approved")).rejects.toThrow(/terminal Run/u);
       await respond(left, "approved");

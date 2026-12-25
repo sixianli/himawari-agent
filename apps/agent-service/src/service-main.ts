@@ -165,7 +165,7 @@ import { backgroundCommandLimits } from "./production-background-commands.js";
 import { ProductionBrowserFiles } from "./production-browser-files.js";
 import { leftHandOvers } from "./production-browser-hand-overs.js";
 import { DurableBrowserMemory } from "./production-browser-memory.js";
-import { createConfiguredBrowserTools } from "./production-browser-tools.js";
+import { BrowserToolError, createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
 import { createConfiguredComputerTools } from "./production-computer-tools.js";
 import { ProductionConversationRecall } from "./production-conversation-recall.js";
@@ -991,6 +991,7 @@ export async function startTenantRuntime(
   let deviceActions: ReturnType<typeof createProductionDeviceActions> | undefined;
   let deviceLateReads: ProductionDeviceLateReads | undefined;
   let vault: VaultService | undefined;
+  let warmBrowser: (() => Promise<void>) | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
@@ -2850,6 +2851,7 @@ export async function startTenantRuntime(
           egressReviewing.signal,
           ...(projectGithub ? [githubAccessOf(projectGithub)] : []),
         );
+      if (browser) warmBrowser = () => browser.warm();
       const workspaceFiles =
         computer?.placeFile && fileReadServices.fileChanges
           ? new ProductionBrowserFiles({
@@ -5355,6 +5357,13 @@ export async function startTenantRuntime(
         modelComposition?.descriptors.embedding.dimensions ??
         embedding.dimensions,
     });
+    void warmBrowser?.().catch((error: unknown) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "browser.warm_failed",
+        code: error instanceof BrowserToolError ? error.code : "BROWSER_UNAVAILABLE",
+      }),
+    );
     let stopping: Promise<void> | undefined;
     return Object.freeze({
       tenantId: input.tenantId,

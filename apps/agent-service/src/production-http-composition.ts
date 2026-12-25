@@ -133,7 +133,11 @@ import {
   PRODUCTION_APPROVAL_OPERATIONS,
   PRODUCTION_CAPABILITY_OPERATIONS,
 } from "./production-approval-gateway.js";
-import { leftHandOvers, ProductionBrowserHandOvers } from "./production-browser-hand-overs.js";
+import {
+  handedBackTo,
+  leftHandOvers,
+  ProductionBrowserHandOvers,
+} from "./production-browser-hand-overs.js";
 import {
   deviceBrowser,
   deviceBrowserLive,
@@ -398,7 +402,8 @@ export interface ProductionHttpCompositionOptions {
     | "clearKeptSite"
     | "clearAllKeptSites"
     | "signInFromApp"
-    | "ownerOnMac"
+    | "onMac"
+    | "handedBack"
     | "noticeTrouble"
     | "openingAgain"
     | "ownerDeclined"
@@ -1322,6 +1327,9 @@ export async function createProductionHttpComposition(
             }
           : {}),
         wakeRuns: mainThreadInbox.wakeRuns,
+        ...(options.browserTools
+          ? { handedBack: handedBackTo(repository.authorizationStore(), options.browserTools) }
+          : {}),
       })
     : undefined;
   if (mainInboxDelivery) ownerSpoke = () => mainInboxDelivery.ownerSpoke();
@@ -2215,7 +2223,7 @@ export async function createProductionHttpComposition(
                 limitMs: configuration.runPolicy.browser.handOver.controlSeconds * 1000,
                 warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
               },
-              ownerOnMac: () => options.browserTools?.ownerOnMac() === true,
+              onMac: options.browserTools.onMac.bind(options.browserTools),
               noticeTrouble: options.browserTools.noticeTrouble,
               shownSession: options.browserTools.shownSession.bind(options.browserTools),
             }),
