@@ -28,12 +28,14 @@ extension AvatarMood {
             return .finished
         case .failed:
             return .failed
+        case .stopped:
+            return .stopped
         default:
             return .idle
         }
     }
 
-    var passes: Bool { self == .finished || self == .failed }
+    var passes: Bool { self == .finished || self == .failed || self == .stopped }
 }
 
 extension ChatStore {
@@ -54,32 +56,19 @@ extension ChatStore {
     }
 }
 
-extension AvatarCargo {
-    static func fetched(by tool: String?) -> AvatarCargo {
-        switch tool {
-        case "web_search", "web_fetch", "web_send", "browser", "online_computer":
-            return .web
-        case "mail_read":
-            return .mail
-        case "write", "edit", "workspace_file_apply":
-            return .file
-        default:
-            return .pollen
-        }
-    }
-
-    static func chat(line: ProcessLine?, tool: String?) -> AvatarCargo {
-        guard case let .working(doing) = line, doing.activity == .step else { return .pollen }
-        return fetched(by: tool)
+extension AvatarStep {
+    static func chat(line: ProcessLine?, motion: String?) -> AvatarStep {
+        guard case let .working(doing) = line, doing.activity == .step else { return .unlisted }
+        return AvatarStep(motion: motion)
     }
 }
 
 struct ChatPuck: View {
-    static let finishedFor: Duration = .seconds(4)
+    static let passedFor: Duration = .seconds(4)
     static let failedFor: Duration = .seconds(6)
 
     let mood: AvatarMood
-    let cargo: AvatarCargo
+    let step: AvatarStep
     let open: (() -> Void)?
     @State private var passing: AvatarMood?
     @PuckSide private var side: CGFloat
@@ -105,7 +94,7 @@ struct ChatPuck: View {
         }
         .task(id: passing) {
             guard let shown = passing else { return }
-            try? await Task.sleep(for: shown == .failed ? Self.failedFor : Self.finishedFor)
+            try? await Task.sleep(for: shown == .failed ? Self.failedFor : Self.passedFor)
             if !Task.isCancelled, passing == shown { passing = nil }
         }
     }
@@ -115,11 +104,11 @@ struct ChatPuck: View {
     }
 
     private var doing: String {
-        shown == .working ? "\(shown.rawValue).\(cargo.rawValue)" : shown.rawValue
+        shown == .working ? "\(shown.rawValue).\(step.name)" : shown.rawValue
     }
 
     private var disc: some View {
-        GlassAvatar(side: side, mood: shown, cargo: cargo)
+        GlassAvatar(side: side, mood: shown, step: step)
     }
 }
 

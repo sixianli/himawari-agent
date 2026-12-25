@@ -54,11 +54,12 @@
         "16-chat-states-9-result-unconfirmed",
         "16-chat-states-10-failed"
       ],
-      "checks": "点输入栏里文字的上方、下方、左边和文字本身，每次都弹出键盘、输入框拿到焦点；打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；顶上的形象跟着状态变：安静时空闲、查东西时在办事、没连上时睡觉；顶上会动的 3D 形象不往无障碍树里放任何场景零件（正在办事的聊天里，形象范围内没有类型不明的元素）；要深色打开的演示场景真的画成深色、浅色的是浅色；字号调到最大时顶上的形象跟着变大、但最多大到默认的一倍半，聊天记录里每一行字占的面积都比默认字号大一半以上（单行短字变宽、长字换行变高）；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
+      "checks": "点输入栏里文字的上方、下方、左边和文字本身，每次都弹出键盘、输入框拿到焦点；打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；顶上的形象跟着状态变：安静时空闲、查东西时在办事、没连上时睡觉；开了“减弱动态效果”用的静止画面里向日葵一定画得出来，圆里不会一直是空的；顶上会动的 3D 形象不往无障碍树里放任何场景零件（正在办事的聊天里，形象范围内没有类型不明的元素）；要深色打开的演示场景真的画成深色、浅色的是浅色；字号调到最大时顶上的形象跟着变大、但最多大到默认的一倍半，聊天记录里每一行字占的面积都比默认字号大一半以上（单行短字变宽、长字换行变高）；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
       "tests": [
         "HimawariUITests/ChatComposerTests/testTappingAnywhereOnTheInputBarBringsUpTheKeyboard",
         "HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton",
         "HimawariUITests/ChatComposerTests/testTheAvatarAtTheTopShowsWhatHimawariIsDoing",
+        "HimawariUITests/ChatComposerTests/testTheStillAvatarIsDrawnAndNeverLeavesTheCircleEmpty",
         "HimawariUITests/ChatComposerTests/testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree",
         "HimawariUITests/ChatComposerTests/testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat",
         "HimawariUITests/ChatComposerTests/testADemoSceneAskedForTheDarkLookIsDrawnDarkWhateverTheSavedAppearance",
@@ -1056,11 +1057,12 @@
       ]
     },
     {
-      "feature": "在办事：小蜜蜂叼着当时在用的工具对应的东西飞回来",
-      "scenes": ["motion-bee-web", "motion-bee-mail", "motion-bee-file"],
-      "checks": "搜网页时顶上的形象去叼地球、不叼信封；读邮件时叼信封；改文件时叼纸、不叼地球（别的工具叼花粉球、安静时没有蜜蜂由“顶上的形象跟着状态变”那条用例查）",
+      "feature": "在办事：小蜜蜂叼着这一步在碰的东西飞回来，花照这一步的动作做；步骤一换就跟着换，点了停下会点头",
+      "scenes": ["motion-bee-web", "motion-bee-mail", "motion-bee-file", "motion-bee-round"],
+      "checks": "搜网页时顶上的形象找地球、不读信；读邮件时读信；改文件时改纸、不找地球；一轮里步骤从搜网页换到读邮件、改文件，形象跟着换；这个版本的 App 不认识的步骤叼花粉球；停下以后先显示“停下了”，几秒后回到安静（安静时没有蜜蜂由“顶上的形象跟着状态变”那条用例查）",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testTheBeeAtTheTopFetchesWhatTheToolInUseWorksOn"
+        "HimawariUITests/ChatComposerTests/testTheBeeAtTheTopFetchesWhatTheStepWorksOn",
+        "HimawariUITests/ChatComposerTests/testTheAvatarFollowsEachStepThenNodsAtAStopAndRests"
       ]
     },
     {

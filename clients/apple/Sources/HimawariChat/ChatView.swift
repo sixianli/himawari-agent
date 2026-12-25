@@ -441,8 +441,8 @@ public struct ChatView: View {
         )
     }
 
-    private var avatarCargo: AvatarCargo {
-        .chat(line: store.newestLine(in: threadId), tool: store.newestTool(in: threadId))
+    private var avatarStep: AvatarStep {
+        .chat(line: store.newestLine(in: threadId), motion: store.newestMotion(in: threadId))
     }
 
     private var attachAction: (() -> Void)? {
@@ -678,7 +678,7 @@ public struct ChatView: View {
     private var header: some View {
         ZStack(alignment: .top) {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                ChatPuck(mood: avatarMood, cargo: avatarCargo, open: openHerPage)
+                ChatPuck(mood: avatarMood, step: avatarStep, open: openHerPage)
                     .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
                 let strip = store.ongoing(in: threadId).strip
                 if store.offlineShown || strip != nil {
