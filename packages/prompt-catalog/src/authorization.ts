@@ -175,7 +175,7 @@ export const TASK_BRIEF_QUESTION = fixedPrompt({
   id: "authorization.task-brief-question",
   purpose:
     "Himawari 给能上网的电脑派活或补充要求之前，让判断模型看里面有没有这件活用不着的私人内容；有就退回重写，不送进去",
-  usedBy: ["packages/application/src/services/outbound-content.ts"],
+  usedBy: ["packages/application/src/services/task-brief-judgment.ts"],
   layer: "background",
   output: "structured-choice",
   parser: "parseJudgment",
