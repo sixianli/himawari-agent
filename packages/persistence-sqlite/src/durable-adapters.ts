@@ -92,6 +92,7 @@ import type {
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
+  ToolRecoveryStorePort,
   TraceStorePort,
   TrialStorePort,
   VaultStorePort,
@@ -1352,6 +1353,21 @@ export class SqliteDurableAdapters {
     return Object.freeze<MissedRecordStorePort>({
       create: (input) => this.context.write("mainThreadReview.missed.create", input),
       latest: (input) => this.context.read("mainThreadReview.missed.latest", input),
+    });
+  }
+
+  toolRecovery(): ToolRecoveryStorePort {
+    return Object.freeze<ToolRecoveryStorePort>({
+      wait: (input) => this.context.write("toolRecovery.wait", input),
+      read: (input) => this.context.read("toolRecovery.read", input),
+      list: (input) => this.context.read("toolRecovery.list", input),
+      open: (input) => this.context.read("toolRecovery.open", input),
+      startTry: (input) => this.context.write("toolRecovery.startTry", input),
+      endTry: (input) => this.context.write("toolRecovery.endTry", input),
+      hurry: (input) => this.context.write("toolRecovery.hurry", input),
+      expire: (input) => this.context.write("toolRecovery.expire", input),
+      cancel: (input) => this.context.write("toolRecovery.cancel", input),
+      noteTold: (input) => this.context.write("toolRecovery.noteTold", input),
     });
   }
 

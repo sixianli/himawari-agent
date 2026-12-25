@@ -143,6 +143,7 @@ import { SqliteSubthreadOperations } from "./sqlite-subthread-operations.ts";
 import { SqliteThreadArtifactOperations } from "./sqlite-thread-artifact-operations.ts";
 import { SqliteThreadOperations } from "./sqlite-thread-operations.ts";
 import { SqliteThreadPromptBundleOperations } from "./sqlite-thread-prompt-bundle-operations.ts";
+import { SqliteToolRecoveryOperations } from "./sqlite-tool-recovery-operations.ts";
 import { SqliteTrialOperations } from "./sqlite-trial-operations.ts";
 import { SqliteVaultOperations } from "./sqlite-vault-operations.ts";
 import { SqliteWebPushOperations } from "./sqlite-web-push-operations.ts";
@@ -399,6 +400,7 @@ export class SqliteDurableOperations {
   private readonly phoneCalls: SqlitePhoneCallOperations;
   private readonly mailAllowance: SqliteMailAllowanceOperations;
   private readonly owed: SqliteOwedOperations;
+  private readonly toolRecovery: SqliteToolRecoveryOperations;
   private readonly projects: SqliteProjectOperations;
   private readonly projectGithub: SqliteProjectGithubOperations;
   private readonly skillTrials: SqliteSkillTrialOperations;
@@ -525,6 +527,7 @@ export class SqliteDurableOperations {
     this.phoneCalls = new SqlitePhoneCallOperations(database, fail, assertDiskHeadroom);
     this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
     this.owed = new SqliteOwedOperations(database, fail, assertDiskHeadroom);
+    this.toolRecovery = new SqliteToolRecoveryOperations(database, fail, assertDiskHeadroom);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
     this.projectGithub = new SqliteProjectGithubOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
@@ -794,6 +797,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("owed.")) return this.owed.execute(operation, payload);
+    if (operation.startsWith("toolRecovery.")) return this.toolRecovery.execute(operation, payload);
     if (operation.startsWith("acceptance.")) return this.acceptance.execute(operation, payload);
     if (operation.startsWith("projectGithub."))
       return this.projectGithub.execute(operation, payload);

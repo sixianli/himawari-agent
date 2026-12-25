@@ -316,6 +316,7 @@ describe("[ADR-0387] after the whole note, only the sections that changed are se
         "【还在等用户回答的同意卡片】",
         "【没处理成的事】",
         "【欠着的事】",
+        "【在等工具恢复的事】",
       ].sort(),
     );
   });

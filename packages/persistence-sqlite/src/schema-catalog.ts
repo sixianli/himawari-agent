@@ -1259,6 +1259,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent",
   ),
   entry(
+    "tool_recovery_waits",
+    "ToolRecoveryStorePort",
+    "one row per thing the owner asked for that stopped because a tool was broken and is waiting for it to work again: which tool, the owner's message that asked, until when it is still useful, how many times the failed read was tried again and when next, and whether it recovered, expired or was cancelled; what was asked and the exact step to try stay in one protected payload the row points to",
+    "payload_reference",
+    "cascade with Owner or Agent, or with the owner's message that asked",
+  ),
+  entry(
     "owed_things",
     "OwedStorePort",
     "one row per thing the owner asked for that Himawari could not do for lack of an ability: whether it is still owed, asked about, being done, done, dropped or outdated, the ability order it has already been checked against and its current revision",
