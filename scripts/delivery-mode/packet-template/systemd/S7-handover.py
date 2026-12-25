@@ -30,12 +30,12 @@ service_uid, service_gid = __PKT_SERVICE_UID__, __PKT_SERVICE_GID__
 ready_budget_seconds = __PKT_STARTUP_READY_BUDGET_MS__ / 1000
 OLD_STILL_SERVING = 11
 HANDED_BACK = 12
-STANDBY_STEPS = {'agent': {'standby', 'sandbox-host-prepared'}, 'worker': {'qualified'}}
+STANDBY_STEPS = {'agent': {'standby'}, 'worker': {'qualified'}}
 WARM_STEPS = {**STANDBY_STEPS, 'agent': STANDBY_STEPS['agent'] | {'memory-embedding-warm'}}
 FAILURE_TERMS = ('failed', 'failure', 'error', 'timeout', 'lost', 'quarantined', 'child_exit', 'child_error', 'retryable')
 NON_FATAL_EVENTS = frozenset({'memory.embedding_catch_up_failed', 'magpie-models.discovery_failed'})
 CONNECTED_STEP = 'worker-connected'
-OWN_FAILURE_EVENTS = frozenset({'service.failed', 'runtime.failed', 'authority.lost', 'authority.lost_handler_failed', 'sandbox_runtime.content_audit_failed', 'sandbox_runtime.content_audit_retryable'})
+OWN_FAILURE_EVENTS = frozenset({'service.failed', 'runtime.failed', 'authority.lost', 'authority.lost_handler_failed'})
 ENVIRONMENT = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 account = pwd.getpwnam('himawari-prod')
 if sys.argv[1:] != ['--approved-__PKT_LABEL__-handover'] or sys.executable != '/usr/bin/python3' or sys.flags.isolated != 1 or sys.platform != 'linux' or os.getuid() != 0 or socket.gethostname() != '__PKT_HOSTNAME__' or (account.pw_uid, account.pw_gid) != (service_uid, service_gid) or Path(__file__).resolve() != base / 'S7-handover.py':

@@ -886,7 +886,7 @@ export async function projectLineBench(
     };
   };
   const use: ProjectLineBench["use"] = async (invocation, options = { tellFirst: false }) => {
-    await live.tools.listAuthorized(invocation.runId, []);
+    await live.tools.listAuthorized(invocation.runId);
     const result = await live.tools.execute(invocation, options);
     if (result.outcome === "succeeded") letChatAnswer();
     return result;

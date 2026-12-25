@@ -113,6 +113,8 @@ async function magpie(receipts: Receipt[], refusedModel?: string) {
       response.end(event("message_stop", {}));
       return;
     }
+    const receipt = receipts[Math.min(seen.length - 1, receipts.length - 1)] ?? WRITE_1H;
+    const prompt = receipt.read + receipt.write5m + receipt.write1h;
     const frame = (delta: Record<string, unknown>, finish?: string) =>
       `data: ${JSON.stringify({
         id: "chatcmpl",
@@ -121,14 +123,14 @@ async function magpie(receipts: Receipt[], refusedModel?: string) {
         ...(finish
           ? {
               usage: {
-                prompt_tokens: 20,
+                prompt_tokens: prompt,
                 completion_tokens: 2,
                 prompt_tokens_details: { cached_tokens: 0 },
               },
             }
           : {}),
       })}\n\n`;
-    response.write(frame({ role: "assistant", content: "好的" }));
+    response.write(frame({ role: "assistant", content: reply }));
     response.write(frame({}, "stop"));
     response.end("data: [DONE]\n\n");
   });
@@ -441,10 +443,10 @@ describe("[ADR-0339-D3] the main thread's last request is kept warm between turn
     expect(seen[1]?.body["output_config"]).toEqual(seen[0]?.body["output_config"]);
   });
 
-  it("REVERSE: a Claude that thinks on a token budget, with thinking on, is not kept warm because the replay's output limit would change the budget", async () => {
+  it("REVERSE: a Claude that thinks on a token budget, with thinking on, is remembered but not kept warm because the replay's output limit would change the budget", async () => {
     const { seen, remembered } = await setup("claude-2/claude-haiku-4-5", MAIN_THREAD, [WRITE_1H]);
     expect(seen[0]?.body["thinking"]).toMatchObject({ type: "enabled" });
-    expect(remembered).toEqual([]);
+    expect(remembered).toMatchObject([{ request: { keepWarm: false } }]);
   });
 
   it("stops when the replay wrote the cache again instead of reading it", async () => {
@@ -470,14 +472,22 @@ describe("[ADR-0339-D3] the main thread's last request is kept warm between turn
     expect(seen).toHaveLength(1);
   });
 
-  it("REVERSE: a model whose receipt does not say how long the cache is kept is not kept warm", async () => {
+  it("REVERSE: a model whose receipt does not say how long the cache is kept is remembered for an hour but not kept warm", async () => {
     const { remembered } = await setup(
       "opencode-go/deepseek-v4.1-flash",
       MAIN_THREAD,
       [WRITE_1H],
       "off",
     );
-    expect(remembered).toEqual([]);
+    expect(remembered).toMatchObject([
+      {
+        modelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+        retentionMs: 3_600_000,
+        nextAt: "2026-12-17T00:54:00.000Z",
+        promptTokens: 3_000,
+        request: { keepWarm: false },
+      },
+    ]);
   });
 
   it("REVERSE: a conversation that is not the main thread is not kept warm", async () => {
@@ -626,6 +636,27 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     const primed = contents(cached?.body);
     expect(JSON.stringify(cached?.body["messages"])).not.toContain("charlie delta");
     expect(contents(answered?.body).slice(0, primed.length)).toEqual(primed);
+  });
+
+  it("compacts for a model that never says how long it keeps its cache", async () => {
+    const f = await setup(
+      "opencode-go/deepseek-v4.1-flash",
+      MAIN_THREAD,
+      [LARGE],
+      "off",
+      longHistory,
+    );
+    const snapshot = f.remembered[0];
+    if (snapshot === undefined) throw new Error("nothing remembered");
+    const result = await f.adapter.compactWhileIdle({
+      ...f.replay(snapshot),
+      history: f.projection.saved ?? [],
+      promptTokens: snapshot.promptTokens,
+    });
+    if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
+    expect(result.messages[0]).toMatchObject({ role: "compactionSummary", summary: SUMMARY });
+    expect(JSON.stringify(result.messages)).not.toContain("旧问题0");
+    expect(f.usages.map(({ purpose }) => purpose)).toEqual(["chat", "compaction"]);
   });
 
   it("REVERSE: leaves a conversation below the idle line alone", async () => {

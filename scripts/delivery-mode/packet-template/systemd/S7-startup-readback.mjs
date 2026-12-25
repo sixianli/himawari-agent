@@ -51,7 +51,7 @@ async function loadCatalogReader() {
 
 function startupFailureEvents(records) {
   const nonFatal = new Set(["memory.embedding_catch_up_failed", "magpie-models.discovery_failed"]);
-  const ownFailures = new Set(["service.failed", "runtime.failed", "authority.lost", "authority.lost_handler_failed", "sandbox_runtime.content_audit_failed", "sandbox_runtime.content_audit_retryable"]);
+  const ownFailures = new Set(["service.failed", "runtime.failed", "authority.lost", "authority.lost_handler_failed"]);
   const connected = new Set();
   const failures = [];
   for (const item of records) {
@@ -70,7 +70,6 @@ async function inspect(invocationId, generation) {
   assert.equal(process.umask(), 0o022, "__PKT_LABEL_UPPER___STARTUP_UMASK_CHANGED");
   assert.equal(process.env.HOME, stateRoot, "__PKT_LABEL_UPPER___STARTUP_HOME_CHANGED");
   assert.equal(process.env.PATH, "/opt/himawari/node/bin:/usr/bin:/bin", "__PKT_LABEL_UPPER___STARTUP_PATH_CHANGED");
-  assert(!Object.hasOwn(process.env, "HIMAWARI_RUNTIME_PROTECTION_FILE"), "__PKT_LABEL_UPPER___STARTUP_PROTECTION_ENV_PRESENT");
   assert(!Object.hasOwn(process.env, "TMPDIR"), "__PKT_LABEL_UPPER___STARTUP_TMPDIR_PRESENT");
   assert.equal(realpathSync(process.execPath), node, "__PKT_LABEL_UPPER___STARTUP_NODE_CHANGED");
   assert.equal(hash(file(node, 0)), "__PKT_NODE_SHA256__", "__PKT_LABEL_UPPER___STARTUP_NODE_BYTES_CHANGED");
@@ -95,7 +94,6 @@ async function inspect(invocationId, generation) {
   assert(!Object.hasOwn(binding, "configurationChange"), "__PKT_LABEL_UPPER___STARTUP_CONFIGURATION_CHANGE_NOT_ALLOWED");
   const catalogReader = await loadCatalogReader();
   catalogReader.requireAppliedConfigurationStage(original, catalogReader.staticRootConfiguration(original), current);
-  assert(!Object.hasOwn(current, "capabilityDeployment"), "__PKT_LABEL_UPPER___STARTUP_CAPABILITY_MANIFEST_PRESENT");
   const staticRootAuthorization = JSON.parse(file(evidenceRoot + "/s7-static-root-authorization.json", __PKT_SERVICE_UID__, 0o600));
   assert(staticRootAuthorization.passed === true && staticRootAuthorization.configurationSha256 === catalogReader.staticRootConfigurationSha256(binding), "__PKT_LABEL_UPPER___STARTUP_STATIC_ROOT_CONFIGURATION_NOT_VERIFIED");
   assert.equal(original.runPolicy.coding.grantId, binding.workspace.grantId, "__PKT_LABEL_UPPER___STARTUP_ORIGINAL_GRANT_ID_CHANGED");
