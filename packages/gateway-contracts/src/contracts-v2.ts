@@ -277,7 +277,7 @@ export const respondApprovalV2CommandSchema = object({
   payload: object({
     approvalRequestId: machineString,
     expectedRevision: integer(1),
-    decision: enumeration(["approved", "denied"]),
+    decision: enumeration(["approved", "denied", "owner_opens"]),
     semanticSnapshotHash: machineString,
     editedPayloadRef: nullable(machineString),
     recentAuthenticationRef: nullable(machineString),
@@ -3603,6 +3603,7 @@ const approvalDisplayText = (maximum: number): Schema<string> => ({
 
 export const APPROVAL_DISPLAY_BODY_MAX_CHARACTERS = 20_001;
 export const APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS = 301;
+export const APPROVAL_PAGE_URL_MAX_CHARACTERS = 500;
 export const APPROVAL_CARD_LABEL_MAX_CHARACTERS = 40;
 export const APPROVAL_CARD_TEXT_MAX_CHARACTERS = 4001;
 
@@ -3653,6 +3654,13 @@ const approvalDisplaySchema = object({
           fields: array(enumeration(["username", "password"])),
         }),
       ),
+    }),
+  ),
+  macChrome: nullable(
+    object({
+      state: enumeration(["connected", "away"]),
+      site: boundedString(253),
+      url: boundedString(APPROVAL_PAGE_URL_MAX_CHARACTERS),
     }),
   ),
 });

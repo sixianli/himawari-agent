@@ -263,6 +263,17 @@
       ]
     },
     {
+      "feature": "网站不让云端浏览器进时换到你 Mac 的 Chrome（ADR 0381 决定 6～8）",
+      "scenes": ["next-21-chat-mac-card", "next-21-chat-mac-away-card"],
+      "checks": "Mac 连着时卡上写要做什么、会用到什么、会留下什么，按钮是“只这一次”“这个网站以后都用 Mac”“不用”，没有通用的放行选择；Mac 没连着时写明没连着，按钮是“Mac 连上后接着办”“我自己打开网站”“不用”，没有“以后都用”，也没有正在办的那一行",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers",
+        "HimawariUITests/ChatComposerTests/testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking",
+        "HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+        "HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框里显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",

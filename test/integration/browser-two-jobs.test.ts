@@ -47,6 +47,10 @@ const finished = new Set<string>();
 const allow: BrowserToolHooks = {
   sendOut: async () => ({ approved: false }),
   tellBeforeOwnerWait: () => undefined,
+  standsOnMac: async () => false,
+  waitForMac: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_CARD");
+  },
   useSignIn: async () => undefined,
   markPlace: async () => undefined,
   refuseSecrets: async () => undefined,
@@ -62,8 +66,11 @@ const allow: BrowserToolHooks = {
   },
 };
 
-function newTools(): ProductionBrowserTools {
+function newTools(
+  macChrome?: NonNullable<Parameters<typeof browserTools>[0]>["macChrome"],
+): ProductionBrowserTools {
   return browserTools({
+    ...(macChrome ? { macChrome } : {}),
     runFinished: async (runId) => finished.has(runId),
     submissionCheck: {
       check: { check: async () => MATCHES },
@@ -432,6 +439,27 @@ describe("[ADR-0382] pages with Himawari's own accounts next to the owner's", ()
       await working.use(open("lens"));
       expect(urlOf(await working.use(read))).toBe(`${SITE}/lens`);
       working.finish();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "REVERSE: a website the owner always opens on their Mac still opens Himawari's own account in the cloud browser",
+    async () => {
+      const onMac: string[] = [];
+      tools = newTools({
+        connected: () => true,
+        exec: async (request) => {
+          onMac.push(String((request as { readonly url?: unknown }).url));
+          throw new Error("MAC_ASKED");
+        },
+        release: () => undefined,
+      });
+      const always = { standsOnMac: async () => true };
+      expect(urlOf(await job("own").use(openOwn("camera"), always))).toBe(`${SITE}/camera`);
+      expect(onMac).toEqual([]);
+      await expect(job("owner").use(open("camera"), always)).rejects.toThrow();
+      expect(onMac).toEqual([`${SITE}/camera`]);
     },
     CALL_MS,
   );
