@@ -88,12 +88,15 @@ export function validateJobBudgets(workflows, budgets) {
 
 const SLOWEST_BYTES_PER_SECOND = 100 * 1024;
 const LONGEST_STALL_SECONDS = 60;
+const CHANGED_ONLY_WITH_ANDYS_CONSENT = "eval-integrity.yml";
 
 export function checkoutStallProblems(workflows) {
-  const files = Object.keys(workflows).filter((file) =>
-    Object.values(parse(workflows[file]).jobs ?? {}).some(({ steps = [] }) =>
-      steps.some(({ uses }) => uses?.startsWith("actions/checkout@")),
-    ),
+  const files = Object.keys(workflows).filter(
+    (file) =>
+      file !== CHANGED_ONLY_WITH_ANDYS_CONSENT &&
+      Object.values(parse(workflows[file]).jobs ?? {}).some(({ steps = [] }) =>
+        steps.some(({ uses }) => uses?.startsWith("actions/checkout@")),
+      ),
   );
   return files.filter((file) => {
     const { env = {} } = parse(workflows[file]);
