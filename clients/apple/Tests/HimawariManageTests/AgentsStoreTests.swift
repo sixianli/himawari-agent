@@ -8,6 +8,10 @@ private actor AgentsServer: DeviceTransport {
     var failCommands = false
     var connections = #"[{"id":"conn-1","name":"Claude","capabilities":["mcp"],"pushPolicy":"ask","status":"active","reportedClient":null,"createdAt":"2026-11-26T08:00:00.000Z","updatedAt":"2026-11-26T08:00:00.000Z","registration":"metadata_document","clientHost":"claude.ai","lastSeenAt":null,"minute":{"reads":0,"hookReads":0},"usage":{"reads":3,"readsByTool":[],"delivered":1,"empty":2,"autoReads":0,"autoDelivered":0,"modelReads":3,"memoryPushes":2,"ruleProposals":0,"ruleProposalsRateLimited":0,"failed":0,"rateLimited":0},"savedMemories":3,"projects":[{"projectId":"project-1","name":"大阪","approval":"approved","notes":4},{"projectId":"project-2","name":null,"approval":"pending","notes":1}]},{"id":"conn-2","name":"Old","capabilities":["mcp"],"pushPolicy":"ask","status":"revoked","reportedClient":null,"createdAt":"2026-11-20T08:00:00.000Z","updatedAt":"2026-11-21T08:00:00.000Z","registration":null,"clientHost":null,"lastSeenAt":null,"minute":{"reads":0,"hookReads":0},"usage":{"reads":0,"readsByTool":[],"delivered":0,"empty":0,"autoReads":0,"autoDelivered":0,"modelReads":0,"memoryPushes":0,"ruleProposals":0,"ruleProposalsRateLimited":0,"failed":0,"rateLimited":0},"savedMemories":0,"projects":[]}]"#
 
+    private let address: String?
+
+    init(address: String? = nil) { self.address = address }
+
     func failing() { failCommands = true }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -24,7 +28,7 @@ private actor AgentsServer: DeviceTransport {
         if isConfirmed { confirmed.append(type) }
         switch type {
         case "mcp.connections.read":
-            return DeviceResponse(status: 200, body: Data(#"{"payload":{"connections":\#(connections),"window":{"fromDay":"2026-11-20","toDay":"2026-11-26","days":7},"limits":[],"generatedAt":"2026-11-26T08:00:00.000Z"}}"#.utf8))
+            return DeviceResponse(status: 200, body: Data(#"{"payload":{\#(address.map { "\"address\":\"\($0)\"," } ?? "")"connections":\#(connections),"window":{"fromDay":"2026-11-20","toDay":"2026-11-26","days":7},"limits":[],"generatedAt":"2026-11-26T08:00:00.000Z"}}"#.utf8))
         case "mcp.grants.read":
             return DeviceResponse(status: 200, body: Data(#"{"payload":{"grants":[{"id":"grant-AAAAAAAAAAAAAAAAAAAAAA","clientName":"Claude","registration":"metadata_document","clientHost":"claude.ai","redirectHost":"claude.ai","localRedirect":false,"wantsWrite":true,"existingConnection":null,"createdAt":"2026-11-26T08:00:00.000Z","expiresAt":"2999-01-01T00:00:00.000Z"}],"defaults":{"pushPolicy":"ask"},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#.utf8))
         case "mcp.connection.memories.read":
@@ -52,6 +56,13 @@ final class AgentsStoreTests: XCTestCase {
         XCTAssertEqual(agents.shown.map(\.name), ["Claude"])
         XCTAssertTrue(agents.available)
         XCTAssertEqual(agents.shown.first?.usage.memoryPushes, 2)
+        XCTAssertNil(agents.address)
+    }
+
+    func testTheAddressToGiveAnAgentComesFromTheServer() async {
+        let agents = store(AgentsServer(address: "https://himawari.example/api/mcp/v1"))
+        await agents.load()
+        XCTAssertEqual(agents.address, "https://himawari.example/api/mcp/v1")
     }
 
     func testNoAccessHidesTheRow() {

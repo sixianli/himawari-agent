@@ -8,10 +8,12 @@ import UIKit
 
 enum ScrollBench {
     static let argument = "-HimawariScrollBench"
+    static let secondsKey = "HimawariScrollSeconds"
     static let resultFile = "himawari-scroll-bench.json"
     static let startedFile = "himawari-scroll-bench.started"
     static let speed: CGFloat = 2400
     static let settleSeconds = 3.0
+    static let settleChecks = 15
 
     static let sheetMemories = 120
     static let sheetModels = 40
@@ -185,6 +187,12 @@ private struct ChatScrollBench: View {
     }
 }
 
+@MainActor
+@Observable
+private final class BenchWork {
+    var rounds = 1
+}
+
 private struct SheetScrollBench: View {
     let page: ScrollBench.SheetPage
     let overChat: Bool
@@ -193,6 +201,7 @@ private struct SheetScrollBench: View {
     @State private var store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic))
     @State private var open = false
     @State private var redraws = 0
+    @State private var work = BenchWork()
 
     var body: some View {
         let redraw = redraws
@@ -205,25 +214,40 @@ private struct SheetScrollBench: View {
         }
         .environment(\.listClock, DemoChatFixtures.now)
         .sheet(isPresented: $open) {
-            StableContent(key: page) { sheet }
-                .equatable()
-                .presentationDetents([.large])
+            StableContent(key: page) {
+                sheet.presentationDetents([.large])
+            }
+            .equatable()
         }
         .task {
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
             if overChat { _ = await ScrollDriver(speed: ScrollBench.speed).run() }
+            let buildsBeforeOpening = PageBuilds.total
             open = true
-            try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+            let opening = await IdleDriver(seconds: ScrollBench.settleSeconds).run()
+            await settle(since: buildsBeforeOpening)
             let redrawing = parentRedraws
             let ticking = Task {
                 while redrawing, !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(ScrollBench.parentRedrawSeconds))
                     redraws += 1
+                    work.rounds += 1
                 }
             }
-            let report = await ScrollDriver(speed: ScrollBench.speed, inSheet: true).run()
+            var report = await ScrollDriver(speed: ScrollBench.speed, inSheet: true).run()
+            report.opening = opening.up
             ticking.cancel()
             ScrollBench.write(report, load: label)
+        }
+    }
+
+    private func settle(since before: Int) async {
+        var seen = before
+        for _ in 0 ..< ScrollBench.settleChecks {
+            let now = PageBuilds.total
+            if now == seen, now > before || page == .list { return }
+            seen = now
+            try? await Task.sleep(for: .seconds(1))
         }
     }
 
@@ -231,7 +255,7 @@ private struct SheetScrollBench: View {
         switch page {
         case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
-        case .her: ManageBench.herPage()
+        case .her: ManageBench.herPage { [work] in work.rounds }
         case .list:
             List(0..<ScrollBench.baselineRows, id: \.self) { row in
                 Text("Row \(row)")
@@ -313,10 +337,12 @@ struct CPUSpan {
     var longestLayoutSeconds: Double = 0
     var answerLayoutsBuilt = 0
     var mostSizingsOfOneRow = 0
+    var pageBuilds = 0
     var mostRowsBuiltForOlder: Int?
     var jumpButtonsBuilt = 0
     private var jumpButtonsAtStart = 0
     private var answerLayoutsAtStart = 0
+    private var pageBuildsAtStart = 0
     private var started: (main: Double, process: Double, wall: CFTimeInterval)?
     private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int, layout: Double)?
 
@@ -329,6 +355,7 @@ struct CPUSpan {
         cost.forgetOlderArrivals()
         jumpButtonsAtStart = Self.jumpButtonsSoFar
         answerLayoutsAtStart = cost.answerLayoutsBuiltWhileShowing
+        pageBuildsAtStart = PageBuilds.total
         started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
     }
 
@@ -339,6 +366,7 @@ struct CPUSpan {
         processSeconds = CPUClock.process() - started.process
         wallSeconds = CACurrentMediaTime() - started.wall
         self.started = nil
+        pageBuilds = PageBuilds.total - pageBuildsAtStart
         jumpButtonsBuilt = Self.jumpButtonsSoFar - jumpButtonsAtStart
         if let cellsAtStart {
             let cost = TranscriptCost.shared
@@ -373,6 +401,7 @@ struct CPUSpan {
             "mostSizingsOfOneRow": mostSizingsOfOneRow,
             "jumpButtonsBuilt": jumpButtonsBuilt,
             "cellLayoutMsPerS": per(layoutSeconds),
+            "pageBuilds": pageBuilds,
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]
         if let mostRowsBuiltForOlder { counted["mostRowsBuiltForOlder"] = mostRowsBuiltForOlder }
@@ -388,6 +417,7 @@ struct ScrollReport {
     var reachedBottom = false
     var contentHeight: CGFloat = 0
     var problem: String?
+    var opening: FrameLog?
 
     func json(load: String) -> [String: Any] {
         var all = FrameLog()
@@ -411,6 +441,7 @@ struct ScrollReport {
             "cpu": cpu.json,
         ]
         if let problem { object["problem"] = problem }
+        if let opening { object["opening"] = opening.json }
         return object
     }
 }
@@ -428,7 +459,7 @@ final class ScrollDriver: NSObject {
     private var finish: CheckedContinuation<ScrollReport, Never>?
     private var started: CFTimeInterval = 0
     private static let limitSeconds: CFTimeInterval = 60
-    static let minimumSeconds: CFTimeInterval = 6
+    static let minimumSeconds = max(6, UserDefaults.standard.double(forKey: ScrollBench.secondsKey))
 
     init(speed: CGFloat, inSheet: Bool = false) {
         self.speed = speed

@@ -20,6 +20,7 @@ import type {
   DeviceActionStorePort,
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
+  FileLabelStorePort,
   GatewayReadModelPort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
@@ -91,6 +92,7 @@ import type {
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
+  ToolRecoveryStorePort,
   TraceStorePort,
   TrialStorePort,
   VaultStorePort,
@@ -460,7 +462,8 @@ export class SqliteDurableAdapters {
       reserveAuthorization: (input) => this.context.write("authorization.reserve", { input }),
       releaseAuthorization: (input) => this.context.write("authorization.release", { input }),
       commitAuthorization: (input) => this.context.write("authorization.commit", { input }),
-      createApproval: (request) => this.context.write("authorization.createApproval", { request }),
+      createApproval: (request, approvedWith) =>
+        this.context.write("authorization.createApproval", { request, approvedWith }),
       findApprovalByIntent: (intentId) =>
         this.context.read("authorization.findApprovalByIntent", { intentId }),
       getApproval: (approvalRequestId) =>
@@ -1354,6 +1357,21 @@ export class SqliteDurableAdapters {
     });
   }
 
+  toolRecovery(): ToolRecoveryStorePort {
+    return Object.freeze<ToolRecoveryStorePort>({
+      wait: (input) => this.context.write("toolRecovery.wait", input),
+      read: (input) => this.context.read("toolRecovery.read", input),
+      list: (input) => this.context.read("toolRecovery.list", input),
+      open: (input) => this.context.read("toolRecovery.open", input),
+      startTry: (input) => this.context.write("toolRecovery.startTry", input),
+      endTry: (input) => this.context.write("toolRecovery.endTry", input),
+      hurry: (input) => this.context.write("toolRecovery.hurry", input),
+      expire: (input) => this.context.write("toolRecovery.expire", input),
+      cancel: (input) => this.context.write("toolRecovery.cancel", input),
+      noteTold: (input) => this.context.write("toolRecovery.noteTold", input),
+    });
+  }
+
   owed(): OwedStorePort {
     return Object.freeze<OwedStorePort>({
       syncAbilities: (input) => this.context.write("owed.syncAbilities", input),
@@ -1509,6 +1527,8 @@ export class SqliteDurableAdapters {
   }
   appConnections(): AppConnectionStorePort {
     return Object.freeze<AppConnectionStorePort>({
+      listProfiles: (input) => this.context.read("appConnections.listProfiles", input),
+      saveProfile: (input) => this.context.write("appConnections.saveProfile", input),
       read: (input) => this.context.read("appConnections.read", input),
       list: (input) => this.context.read("appConnections.list", input),
       save: (input) => this.context.write("appConnections.save", input),
@@ -1785,6 +1805,9 @@ export class SqliteDurableAdapters {
       listMirror: (input) => this.context.read("perception.listMirror", input),
       insertTrackPoints: (input) => this.context.write("perception.insertTrackPoints", input),
       countTrackPoints: (input) => this.context.read("perception.countTrackPoints", input),
+      listTrackPoints: (input) => this.context.read("perception.listTrackPoints", input),
+      latestRecordBefore: (input) => this.context.read("perception.latestRecordBefore", input),
+      namePlaces: (input) => this.context.write("perception.namePlaces", input),
       createUploadGrant: (input) => this.context.write("perception.createUploadGrant", input),
       readUploadGrant: (input) => this.context.read("perception.readUploadGrant", input),
       completeUploadGrant: (input) => this.context.write("perception.completeUploadGrant", input),
@@ -1850,6 +1873,14 @@ export class SqliteDurableAdapters {
       get: (input) => this.context.read("threadPromptBundle.get", input),
       create: (input) => this.context.write("threadPromptBundle.create", input),
       requestRebuild: (input) => this.context.write("threadPromptBundle.requestRebuild", input),
+    });
+  }
+
+  fileLabels(): FileLabelStorePort {
+    return Object.freeze<FileLabelStorePort>({
+      unlabeled: (input) => this.context.read("fileLabel.unlabeled", input),
+      record: (input) => this.context.write("fileLabel.record", input),
+      labels: (input) => this.context.read("fileLabel.labels", input),
     });
   }
 

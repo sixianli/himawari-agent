@@ -17,21 +17,11 @@ public struct TasksPage: View {
                 ContentUnavailableView(L.text("tasks.empty"), systemImage: "list.bullet")
                     .listRowBackground(Color.clear)
             } else {
-                Section {
-                    ForEach(rounds, id: \.messageId) { message in
-                        if let runId = message.runId {
-                            NavigationLink {
-                                RoundPage(store: store, threadId: threadId, runId: runId)
-                            } label: {
-                                RoundRow(
-                                    words: title(message, runId: runId),
-                                    at: BubbleDates.date(message.committedAt),
-                                    working: store.run(runId, in: threadId)?.isWorking == true,
-                                    subthreads: store.roundSummaries[runId]?.subthreadCount ?? 0
-                                )
-                            }
-                            .accessibilityIdentifier("tasks.round")
-                        }
+                ForEach(days) { day in
+                    Section {
+                        ForEach(day.rounds, id: \.messageId) { row($0) }
+                    } header: {
+                        Text(day.title).foregroundStyle(Color.hmMuted)
                     }
                 }
             }
@@ -39,6 +29,35 @@ public struct TasksPage: View {
         .task(id: rounds.compactMap(\.runId)) {
             await store.loadRoundSummaries(rounds.compactMap(\.runId))
         }
+    }
+
+    @ViewBuilder private func row(_ message: ThreadMessage) -> some View {
+        if let runId = message.runId {
+            NavigationLink {
+                RoundPage(store: store, threadId: threadId, runId: runId)
+            } label: {
+                RoundRow(
+                    words: title(message, runId: runId),
+                    at: BubbleDates.date(message.committedAt),
+                    working: store.run(runId, in: threadId)?.isWorking == true,
+                    subthreads: store.roundSummaries[runId]?.subthreadCount ?? 0
+                )
+            }
+            .accessibilityIdentifier("tasks.round")
+        }
+    }
+
+    private var days: [RoundDay] {
+        var days: [RoundDay] = []
+        for round in rounds {
+            let title = BubbleDates.date(round.committedAt).map { BubbleTime.day($0, now: Date()) } ?? ""
+            if days.last?.title == title {
+                days[days.count - 1].rounds.append(round)
+            } else {
+                days.append(RoundDay(title: title, rounds: [round]))
+            }
+        }
+        return days
     }
 
     private func title(_ message: ThreadMessage, runId: String) -> String {
@@ -50,6 +69,12 @@ public struct TasksPage: View {
     }
 }
 
+private struct RoundDay: Identifiable {
+    let title: String
+    var rounds: [ThreadMessage]
+    var id: String { rounds.first?.messageId ?? title }
+}
+
 private struct RoundRow: View {
     let words: String
     let at: Date?
@@ -59,32 +84,27 @@ private struct RoundRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
             Text(words)
-                .hmType(DesignTokens.TypeScale.body)
                 .foregroundStyle(Color.hmText)
                 .lineLimit(2)
             HStack(spacing: DesignTokens.Size.rowGap) {
                 if let at {
-                    Text(at, format: .relative(presentation: .named))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
+                    Text(at, format: .dateTime.hour().minute())
                 }
                 if subthreads > 0 {
                     HStack(spacing: DesignTokens.Chat.backgroundRowLineGap) {
                         Icon(.subtask, size: DesignTokens.IconSize.chevron)
                         Text(L.format("tasks.round.split", subthreads))
                     }
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
                     .accessibilityIdentifier("tasks.round.split")
                 }
                 if working {
                     Text(L.text("background.tag.working"))
-                        .hmType(DesignTokens.TypeScale.caption)
                         .foregroundStyle(Color.hmText)
                 }
             }
+            .font(.footnote)
+            .foregroundStyle(Color.hmMuted)
         }
-        .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
@@ -108,7 +128,6 @@ public struct RoundPage: View {
             if let words {
                 Section {
                     Text(words)
-                        .hmType(DesignTokens.TypeScale.body)
                         .foregroundStyle(Color.hmText)
                         .textSelection(.enabled)
                 } header: {
@@ -138,7 +157,6 @@ public struct RoundPage: View {
                 Section {
                     VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
                         Text(L.text("tasks.round.treeUnreadable"))
-                            .hmType(DesignTokens.TypeScale.body)
                             .foregroundStyle(Color.hmMuted)
                         Button(L.text("tasks.round.retry")) {
                             Task { await loadTree() }
@@ -165,7 +183,6 @@ public struct RoundPage: View {
             ProcessRowView(line: line)
         case .noTools:
             Text(L.text("tasks.round.noSteps"))
-                .hmType(DesignTokens.TypeScale.body)
                 .foregroundStyle(Color.hmMuted)
             ForEach(StepTreeRow.rows(runId: id, steps: [], work: tree?.work, under: nil)) { row in
                 StepTreeRowLink(store: store, row: row, threadId: threadId, work: tree?.work)
@@ -173,7 +190,6 @@ public struct RoundPage: View {
         case .unreadable:
             VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
                 Text(L.text("tasks.round.unreadable"))
-                    .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmMuted)
                 Button(L.text("tasks.round.retry")) {
                     Task { await load(id) }
@@ -210,7 +226,6 @@ public struct RoundPage: View {
 
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
-            .hmType(DesignTokens.TypeScale.caption)
             .foregroundStyle(Color.hmMuted)
     }
 
@@ -285,18 +300,16 @@ struct TreeSubthreadRow: View {
                 .foregroundStyle(Color.hmText)
             VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
                 Text(BackgroundWorkText.place(subthread))
-                    .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmText)
                 if let detail {
                     Text(detail)
-                        .hmType(DesignTokens.TypeScale.caption)
+                        .font(.footnote)
                         .foregroundStyle(Color.hmMuted)
                         .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .task(id: subthread.runs.map(\.updatedAt)) {

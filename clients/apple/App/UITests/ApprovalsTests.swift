@@ -140,8 +140,8 @@ final class ApprovalsTests: XCTestCase {
     func testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled() throws {
         let app = DemoApp.launch("next-15-her-waiting")
         let ask = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", projectAsk)).firstMatch
-        XCTAssertTrue(ask.waitForExistence(timeout: 10), "a new project's notes are not a card")
         let before = try waitingCount(in: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(ask, in: app), "a new project's notes are not a card")
         let approve = app.buttons["放进来"]
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(approve, in: app), "the project card has no button to let the notes in")
         approve.tap()
