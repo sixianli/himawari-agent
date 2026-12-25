@@ -570,7 +570,7 @@ describe("same-artifact verification", () => {
     await writeFile(path.join(payload, "artifact-record.json"), JSON.stringify(record));
     await expect(verifyExtractedArtifact(payload, { context })).rejects.toThrow(code);
   });
-  it("packages nested import-only dependencies, bundles the Pi runner and the computer tool runner and rejects missing mandatory dependencies", async () => {
+  it("packages nested import-only dependencies, bundles the computer tool runner and rejects missing mandatory dependencies", async () => {
     const temporary = await mkdtemp(path.join(os.tmpdir(), "himawari-closure-test-"));
     directories.push(temporary);
     const roots = [
@@ -614,15 +614,11 @@ describe("same-artifact verification", () => {
     }
     const runnerSource = path.join(
       temporary,
-      "compiled/apps/agent-service/src/capability-programs/pi-coding-main.js",
+      "compiled/apps/agent-service/src/capability-programs/container-pi-main.js",
     );
     await mkdir(path.dirname(runnerSource), { recursive: true });
     await writeFile(
       runnerSource,
-      'process.env.FIXTURE_ORDER = "configured";\nconst { read } = await import("outer-fixture");\nprocess.stdout.write(read());\n',
-    );
-    await writeFile(
-      path.join(path.dirname(runnerSource), "container-pi-main.js"),
       'process.env.FIXTURE_ORDER = "container";\nconst { read } = await import("outer-fixture");\nprocess.stdout.write(read());\n',
     );
     const skills = path.join(temporary, "apps/agent-service/src/skills/fixture");
@@ -675,18 +671,10 @@ describe("same-artifact verification", () => {
       output,
       "node_modules/@himawari-agent/agent-service/dist/capability-programs",
     );
-    const runner = await readFile(path.join(programs, "pi-coding-main.js"), "utf8");
+    const runner = await readFile(path.join(programs, "container-pi-main.js"), "utf8");
     expect(runner).not.toContain("outer-fixture");
     expect(runner).not.toContain("unused-fixture-export");
     expect(existsSync(path.join(output, ".pi-runner-bundle"))).toBe(false);
-    expect(
-      spawnSync(process.execPath, [path.join(programs, "pi-coding-main.js")], {
-        cwd: os.tmpdir(),
-        encoding: "utf8",
-      }).stdout,
-    ).toBe("configured:1");
-    const containerRunner = await readFile(path.join(programs, "container-pi-main.js"), "utf8");
-    expect(containerRunner).not.toContain("outer-fixture");
     expect(
       spawnSync(process.execPath, [path.join(programs, "container-pi-main.js")], {
         cwd: os.tmpdir(),
