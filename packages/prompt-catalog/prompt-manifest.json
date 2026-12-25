@@ -265,9 +265,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "46ae4af85bb5127b7aae8316447710b874fb0d117ffcfa68fd52a42301c45af2",
-    "changedIn": "ADR 0369、0377、0390、0397",
-    "reason": "五处改动合在一起：小事不再每件开子线程，按每件活的大小判断；前后相连的长活不管多久都自己做到底；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果"
+    "sha256": "96285361224e870b91a506ae9831b47f615bb1e2b56e7bec6e26421165928048",
+    "changedIn": "ADR 0369、0377、0390、0397、0400",
+    "reason": "六处改动合在一起：小事不再每件开子线程，按每件活的大小判断；前后相连的长活不管多久都自己做到底；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果；做事一节末尾加四句：走不通先换路，几种办法里有不用用户动手的就先做，交之前自己打开看过、跑过，小事拿不准选最合理的做完再说选了什么"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -378,6 +378,16 @@
     "sha256": "d52b17080ec79bc5de8e7adc2060de059a8e804a1890d16ea3354aa41c171875",
     "changedIn": "ADR 0166",
     "reason": "W-21：英文改中文（Andy 2026-11-05 定），“Run”写成“这一轮”"
+  },
+  "chat.tool-path-closed": {
+    "sha256": "2583ee98804704264f460120fa8d9f71236cfcc89a0af21f97da99fc1f244352",
+    "changedIn": "ADR 0400",
+    "reason": "新增：同一步反复没有新结果时只堵这一条路，告诉模型换工具、换来源或换查法"
+  },
+  "chat.tool-path-rejected": {
+    "sha256": "ca82f2cd02d328516fbce7a36147ab97c4c507ca78fa30bd008ce2f6590f3789",
+    "changedIn": "ADR 0400",
+    "reason": "新增：被堵的那一步又原样调用时的回答，说明只有这一条路不通、别的照常可用"
   },
   "chat.tool-snippets-header": {
     "sha256": "9112d2b1fbd7f895287a04640d1d790ee69574165fb647cf7e0d9718bc68fa6b",
@@ -1733,6 +1743,41 @@
     "sha256": "bc69f86b71bed300c90480a913df92a23d47cfc50e02b1c5331d016e6b8b1156",
     "changedIn": "ADR 0232",
     "reason": "新增：重检提示词里引用立规则说明的标题"
+  },
+  "run-ending.gap.could-start": {
+    "sha256": "d63c31e33f403b37cd91455f048ac02d5ca59a6b4e883c0127dc35943fa3786e",
+    "changedIn": "ADR 0400",
+    "reason": "新增：还有不用用户动手就能先做的，接着办时说明差在这里"
+  },
+  "run-ending.gap.promised": {
+    "sha256": "297c77003386b35386f4de125f95863cfdbe1ea1153f35caa343b4d1e450c79f",
+    "changedIn": "ADR 0400",
+    "reason": "新增：说了回头再做却什么也没挂上，接着办时说明差在这里"
+  },
+  "run-ending.gap.unproven": {
+    "sha256": "6ca1bee5907f9b25f96a679bd1645a788757c0d941e79e6d733b39e851a82458",
+    "changedIn": "ADR 0400",
+    "reason": "新增：做出来的东西没打开过、没跑过，接着办时说明差在这里"
+  },
+  "run-ending.gap.untried": {
+    "sha256": "5c105177d0527628ae0d57214dc17bc1fc59b14a8c7430c47fca11ae896a3ba7",
+    "changedIn": "ADR 0400",
+    "reason": "新增：还有没试过的路就说办不到，接着办时说明差在这里"
+  },
+  "run-ending.go-on": {
+    "sha256": "fdeb9ee66bbac6528dae275a89024c04197cdb5cfaf2fa48ffb358c74526a6f4",
+    "changedIn": "ADR 0400",
+    "reason": "新增：停下前核对不过时，追加在对话最后的接着办说明"
+  },
+  "run-ending.proof-question": {
+    "sha256": "99aa539b69e10cb3c8a30fdd6d7bced1d484cb952a5e31f67549b87ac1e33d82",
+    "changedIn": "ADR 0400",
+    "reason": "新增：问判断模型做出来的东西有没有打开看过、跑过"
+  },
+  "run-ending.question": {
+    "sha256": "a51af6879b5fdbe9209d8842e64650c23b35f1319899700c45939fa90ca7caa5",
+    "changedIn": "ADR 0400",
+    "reason": "新增：问判断模型这一轮停在四种里的哪一种"
   },
   "runtime.compaction.kept-note": {
     "sha256": "3a70e620523255d36aa4e45b5a8896008683358bdecb13aa8430efeaf5e245e6",

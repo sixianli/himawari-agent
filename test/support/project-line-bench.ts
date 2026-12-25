@@ -100,6 +100,7 @@ export interface ProjectLineBench {
   readonly checks: AskedModel[];
   answer: (asked: AskedModel, count: number) => ModelAnswer | Promise<ModelAnswer>;
   check: (asked: AskedModel, count: number) => ModelAnswer | Promise<ModelAnswer>;
+  answeredBy: { readonly model: string; readonly price: number } | null;
   open(input: Record<string, unknown>): Promise<string>;
   manage(args: Record<string, unknown>): Promise<Record<string, unknown>>;
   send(text: string, doneWhen?: readonly string[]): Promise<unknown>;
@@ -238,7 +239,10 @@ export async function projectLineBench(
                 },
               ],
             };
-      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.writeHead(200, {
+        "content-type": "text/event-stream",
+        ...(bench.answeredBy ? { "x-magpie-model": bench.answeredBy.model } : {}),
+      });
       response.write(chunk([{ index: 0, delta, finish_reason: null }]));
       response.write(
         chunk([{ index: 0, delta: {}, finish_reason: "text" in reply ? "stop" : "tool_calls" }]),
@@ -288,7 +292,13 @@ export async function projectLineBench(
     Array.from({ length: CHAT_ANSWERS }, () => "好"),
   );
   const price = options.price ?? 1;
-  const pricing = { input: price, output: price, cacheRead: price, cacheWrite: price };
+  const flatPrice = (each: number) => ({
+    input: each,
+    output: each,
+    cacheRead: each,
+    cacheWrite: each,
+  });
+  const pricing = flatPrice(price);
   const projectDescriptor = {
     ...chat.descriptor,
     ref: PROJECT_MODEL,
@@ -312,6 +322,8 @@ export async function projectLineBench(
             },
             descriptor: projectDescriptor,
             admissionCost: { pricing, estimatedCostMicros: 1 },
+            pricingOfAnswer: (model) =>
+              bench.answeredBy?.model === model ? flatPrice(bench.answeredBy.price) : null,
             resolveSecret: async () => REAL_KEY,
           }
         : chat.models.resolve(ref),
@@ -671,6 +683,7 @@ export async function projectLineBench(
     modelResponses,
     answer: () => ({ text: "做好了" }),
     check: checker({ look: "ls" }),
+    answeredBy: null,
     approvals,
     manage,
     acceptance: () => live.acceptance,

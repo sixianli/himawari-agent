@@ -384,6 +384,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
+    "model_job_events",
+    "ModelJobEventStorePort",
+    "when a kind of self-contained background job moved to another model, and when an answer failed its check; no content",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "cache_keepalive_states",
     "CacheKeepaliveStorePort",
     "one row per conversation whose prompt cache Himawari keeps warm between turns: the model, the encrypted last request, how long the provider keeps the cache, when to resend it, what resending has cost and why it stopped",
@@ -1857,6 +1864,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "run_first_text_observations",
     "RunObservationStorePort",
     "one row per run that streamed text: when the first answer text started",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
+    "run_ending_observations",
+    "RunObservationStorePort",
+    "one row per run whose ending was checked: how it stopped, how sure the check was, how many steps worked or failed, how many things were waiting, how often it was sent back to work and why the first time, or why it was not checked; no words",
     "metadata_only",
     "cascade with Owner or Agent deletion",
   ),

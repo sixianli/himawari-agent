@@ -3,6 +3,7 @@ import type { CorrelationId, DataClassification, JsonObject, PayloadRef } from "
 import type { ProductContextBlockKind } from "./context-projection.js";
 import type { MemoryDates } from "./memory-dates.js";
 import type { ModelRefusalReason } from "./model-availability.js";
+import type { ModelInvocationPricing } from "./model-invocation.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 import type { ToolResultOutcome } from "./run-observations.js";
 
@@ -127,6 +128,7 @@ export type ModelInvocationEvent =
       readonly cacheReadTokens?: number;
       readonly cacheWriteTokens?: number;
       readonly cacheReported?: boolean;
+      readonly answeredPricing?: ModelInvocationPricing;
       readonly costMicros: number;
       readonly latencyMs: number;
       readonly providerObservation?: ModelProviderObservation;
@@ -262,6 +264,7 @@ export type RuntimeEvent =
       readonly servedModel?: string;
       readonly toolCallId?: string;
       readonly toolEndedAt?: string;
+      readonly unshown?: true;
       readonly occurredAt: string;
     }
   | {

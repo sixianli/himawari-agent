@@ -220,7 +220,11 @@ export function keepaliveSpend(
   );
 }
 
-export function spendIn(context: ScreenContext, from: number, to: number): number {
+export interface SpendRecord {
+  readonly facts: Pick<ScreenContext["facts"], "spend">;
+}
+
+export function spendIn(context: SpendRecord, from: number, to: number): number {
   return context.facts.spend
     .filter((spend) => spend.confirmed && within(spend.at, from, to))
     .reduce((sum, spend) => sum + spend.costMicros, 0);
