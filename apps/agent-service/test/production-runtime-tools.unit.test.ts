@@ -8,12 +8,12 @@ import {
   type RuntimeToolInvocation,
   ToolActionRegistry,
 } from "@himawari-agent/application";
+import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import {
   piFileRecoveryOperationKey,
   SANDBOX_TOOL_MEMORY_LIMIT_BYTES,
 } from "@himawari-agent/execution-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProductionComputerToolInput,
@@ -2437,7 +2437,14 @@ it("[ADR-0257] throws instead of reporting a failed check when the run has stopp
 });
 
 it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, settings and skill read tools skip the authorization exit among the built-in tools", () => {
-  const builtin = PRODUCTION_TOOL_ACTION_ROWS.filter(({ family }) => family === "builtin");
+  const phone = PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool.startsWith("phone_call_"));
+  expect(phone.map(({ tool, authorization }) => [tool, authorization])).toEqual([
+    ["phone_call_place", "owner_scope"],
+    ["phone_call_stop", "owner_scope"],
+  ]);
+  const builtin = PRODUCTION_TOOL_ACTION_ROWS.filter(
+    (row) => row.family === "builtin" && !phone.includes(row),
+  );
   expect(
     builtin.filter(({ authorization }) => authorization === "read").map(({ tool }) => tool),
   ).toEqual([
@@ -2481,8 +2488,6 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "missed_record",
     "owed_record",
     "owed_update",
-    "phone_call_place",
-    "phone_call_stop",
     "plan_item_create",
     "plan_item_update",
     "project_manage",
@@ -2506,7 +2511,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(57);
+  expect(builtin).toHaveLength(55);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
