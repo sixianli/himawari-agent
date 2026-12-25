@@ -201,7 +201,7 @@ async function setup(limits?: { readonly maximumBytes: number }) {
     toolActions: registry,
     clock,
   });
-  const offered = await tools.listAuthorized(RUN_ID, []);
+  const offered = await tools.listAuthorized(RUN_ID);
   const call = (capabilityRef: string, toolCallId: string, args: Record<string, unknown>) =>
     tools.execute({
       runId: RUN_ID,

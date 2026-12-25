@@ -139,9 +139,6 @@ beforeAll(async () => {
         },
       }),
       commitDispatch: async () => undefined,
-      issue: async () => {
-        throw new Error("must not issue");
-      },
       hostWeb: {
         execute: async (request: { arguments: { url: string } }) => {
           fetched.push(request.arguments.url);
@@ -150,7 +147,7 @@ beforeAll(async () => {
       },
     } as never,
   });
-  await tools.listAuthorized(RUN_ID, []);
+  await tools.listAuthorized(RUN_ID);
 }, CALL_MS);
 
 afterAll(async () => {

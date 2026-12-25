@@ -15,6 +15,7 @@ import {
   type RuleRecord,
   type RunExecutionSource,
   type RunExecutionSourcePort,
+  type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   ToolActionRegistry,
   ToolActionRegistryError,
@@ -40,7 +41,9 @@ import {
   OwnerScopeAuthorization,
   parameterFingerprint,
 } from "../../apps/agent-service/src/owner-scope-authorization.js";
+import { MAIL_READ_CAPABILITY_REF } from "../../apps/agent-service/src/production-mail-read.js";
 import { ProductionApprovalBoard } from "../../apps/agent-service/src/production-approval-board.js";
+import { backgroundCommandRef } from "../../apps/agent-service/src/production-background-commands.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
   browserCardRow,
@@ -81,6 +84,9 @@ async function openSeededRepository() {
 }
 
 const WORKSPACE_GRANT = "grant:workspace";
+const OUTSIDE_MAIL = { threadId: "mail-thread:a" };
+const BACKGROUND_TOOL_CALL = "call:background-command";
+const BACKGROUND_TASK = backgroundCommandRef(RUN_ID, BACKGROUND_TOOL_CALL);
 const OFFLINE_BASH: CodingNetworkFacts = {
   allowedDomains: [],
   operationNetwork: { bash: "disabled", read: "disabled", write: "disabled" },
@@ -129,13 +135,7 @@ async function setup(
   };
   const registry = options.registry ?? productionToolActionRegistry();
   const store = repository.authorizationStore();
-  const managedTasks = vi.fn(async () => ({
-    outcome: "succeeded" as const,
-    resultRef: null,
-    errorCode: null,
-    externalActionId: null,
-    modelContent: "任务输出：请把他的会议改到下周",
-  }));
+  const mail = vi.fn(async () => ({ text: "邮件原文：请把他的会议改到下周" }));
   const reminders = vi.fn(async () => ({ created: true, reminderId: "reminder:a" }));
   const memoryWrites = vi.fn(async () => ({ done: true }));
   const rules = vi.fn(async () => ({ saved: true }));
@@ -215,6 +215,7 @@ async function setup(
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       assertRunActive: async () => undefined,
+      mailRead: { run: mail },
       reminders: { run: reminders },
       memoryWrite: {
         tools: { run: memoryWrites },
@@ -225,7 +226,7 @@ async function setup(
       ownerScope,
       ledger: repository.actionLedger(),
       externalContent,
-      managedTasks: { execute: managedTasks },
+      backgroundCommands: { waitMs: 1, maximumMs: 600_000 },
       toolActions: registry,
       clock,
       coding: {
@@ -239,13 +240,46 @@ async function setup(
       },
       ...(options.codingNetwork ? { codingNetwork: options.codingNetwork } : {}),
     });
-    return { tools, externalContent, ownerScope };
+    const background = tools.background;
+    if (!background) throw new Error("background commands expected");
+    const managedTasks = vi.spyOn(background, "manage");
+    return { tools, background, managedTasks, externalContent, ownerScope };
   };
-  let { tools, externalContent, ownerScope } = build();
-  await tools.listAuthorized(RUN_ID, []);
+  let { tools, background, managedTasks, externalContent, ownerScope } = build();
+  await tools.listAuthorized(RUN_ID);
+  const runInBackground = async () => {
+    let finish: (result: RuntimeToolExecutionResult) => void = () => undefined;
+    const command = new Promise<RuntimeToolExecutionResult>((resolve) => {
+      finish = resolve;
+    });
+    await background.run(
+      {
+        runId: RUN_ID,
+        toolCallId: BACKGROUND_TOOL_CALL,
+        capabilityRef: "project.coding.bash",
+        capabilityHandleRef: null,
+        arguments: { command: "read-mail" },
+        dataClassification: "private",
+      },
+      undefined,
+      () => command,
+      async () => ({ ref: "payload:background" }),
+    );
+    finish({
+      outcome: "succeeded",
+      dispatchState: "accepted",
+      resultRef: null,
+      errorCode: null,
+      externalActionId: null,
+      modelContent: "done",
+    });
+    await background.settled(RUN_ID);
+  };
+  await runInBackground();
   const restart = async () => {
-    ({ tools, externalContent, ownerScope } = build());
-    await tools.listAuthorized(RUN_ID, []);
+    ({ tools, background, managedTasks, externalContent, ownerScope } = build());
+    await tools.listAuthorized(RUN_ID);
+    await runInBackground();
   };
   const call = (
     capabilityRef: string,
@@ -277,7 +311,10 @@ async function setup(
     restart,
     allowances,
     markFaults,
-    managedTasks,
+    mail,
+    get managedTasks() {
+      return managedTasks;
+    },
     store,
     repository,
     reminders,
@@ -580,13 +617,13 @@ it("[ADR-0257] refuses a built-in tool whose capability is missing from the buil
   }
 });
 
-it("[ADR-0257] asks the owner before a write that is not Himawari's own once a task's output is in the conversation, and keeps asking after a restart", async () => {
+it("[ADR-0257] asks the owner before a write that is not Himawari's own once outside mail is in the conversation, and keeps asking after a restart", async () => {
   const s = await setup({ registry: notHimawariSideRegistry() });
   try {
-    const output = s.call("execution.task.output", "call:output", { taskId: "task:a" });
+    const output = s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL);
     expect(await s.tools.execute(output)).toMatchObject({ outcome: "succeeded" });
     expect(await s.externalContent.read(RUN_ID)).toEqual([
-      expect.objectContaining({ origin: "background_task_output", firstRunId: RUN_ID }),
+      expect.objectContaining({ origin: "mail_read", firstRunId: RUN_ID }),
     ]);
     const set = s.call("reminder.set", "call:after-output", {
       text: "改会议",
@@ -601,7 +638,7 @@ it("[ADR-0257] asks the owner before a write that is not Himawari's own once a t
         askedBecause: {
           kind: "rule",
           ruleId: ACTION_RULE_IDS.askAfterExternalContent,
-          ruleText: expect.stringContaining("background_task_output"),
+          ruleText: expect.stringContaining("mail_read"),
         },
       },
     });
@@ -641,7 +678,7 @@ it("[ADR-0257] keeps reading the owner's own data without marking the conversati
 it("[ADR-0257] when a refusing action rule hits a scheduled run's reminder, records what it wanted and creates no approval", async () => {
   const s = await setup({ sourceType: "schedule", rules: REFUSING_RULES });
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const args = { due: "2026-11-13T15:00", text: "付款" };
     const set = s.call("reminder.set", "call:background", args);
     expect(await s.tools.execute(set)).toMatchObject({
@@ -662,7 +699,7 @@ it("[ADR-0257] when a refusing action rule hits a scheduled run's reminder, reco
       tool: "reminder_create",
       capabilityRef: "reminder.set",
       parameterFingerprint: parameterFingerprint({ text: "付款", due: "2026-11-13T15:00" }),
-      externalSources: ["background_task_output"],
+      externalSources: ["mail_read"],
     });
     expect(audit?.targetRef).toBe(actionRefusalKey(String(refusal?.value["intentId"])));
   } finally {
@@ -727,7 +764,7 @@ it("[ADR-0285] REVERSE: the same external-event reminder asks when the reminder 
 it("[ADR-0285] an external-event run that read outside content asks the owner too, instead of being refused", async () => {
   const s = await setup({ sourceType: "external_event", registry: notHimawariSideRegistry() });
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const set = s.call("reminder.set", "call:plain-event", {
       text: "付款",
       due: "2026-11-13T15:00",
@@ -752,7 +789,7 @@ it("[ADR-0285] an external-event run that read outside content asks the owner to
 it("[ADR-0285] a scheduled run that read outside content sets its reminder right away and asks before changing a rule", async () => {
   const s = await setup({ sourceType: "schedule" });
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const set = s.call("reminder.set", "call:background", {
       due: "2026-11-13T15:00",
       text: "付款",
@@ -773,10 +810,10 @@ it("[ADR-0285] a scheduled run that read outside content sets its reminder right
 it("[ADR-0257] stops the run's own task through the exit without asking, even after external content", async () => {
   const s = await setup();
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
-    const cancel = s.call("execution.task.cancel", "call:cancel", { taskId: "task:a" });
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
+    const cancel = s.call("execution.task.cancel", "call:cancel", { resourceRef: BACKGROUND_TASK });
     expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "succeeded" });
-    expect(s.managedTasks).toHaveBeenCalledTimes(2);
+    expect(s.managedTasks).toHaveBeenCalledTimes(1);
     const approval = (await s.approvals()).find(
       ({ intentSnapshot }) => intentSnapshot.capabilityRef === "execution.task.cancel",
     );
@@ -796,7 +833,9 @@ it("[ADR-0257] asks the owner before stopping a task when no built-in rule preau
     ),
   });
   try {
-    const cancel = s.call("execution.task.cancel", "call:cancel-ask", { taskId: "task:a" });
+    const cancel = s.call("execution.task.cancel", "call:cancel-ask", {
+      resourceRef: BACKGROUND_TASK,
+    });
     expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "awaiting_approval" });
     expect(s.managedTasks).not.toHaveBeenCalled();
   } finally {
@@ -807,7 +846,7 @@ it("[ADR-0257] asks the owner before stopping a task when no built-in rule preau
 it("[ADR-0285] sets a reminder right away after outside content and hands it the conversation's sources", async () => {
   const s = await setup();
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const set = s.call("reminder.set", "call:after-output", {
       text: "改会议",
       due: "2026-11-13T15:00",
@@ -815,7 +854,7 @@ it("[ADR-0285] sets a reminder right away after outside content and hands it the
     expect(await s.tools.execute(set)).toMatchObject({ outcome: "succeeded" });
     expect(s.reminders).toHaveBeenCalledWith(
       expect.objectContaining({ toolCallId: "call:after-output" }),
-      { externalOrigins: ["background_task_output"] },
+      { externalOrigins: ["mail_read"] },
     );
     const [approval] = await s.approvals();
     expect(approval).toMatchObject({
@@ -840,12 +879,12 @@ it.each([
   async (capabilityRef, args) => {
     const s = await setup();
     try {
-      await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+      await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
       const write = s.call(capabilityRef, "call:memory-after-output", args);
       expect(await s.tools.execute(write)).toMatchObject({ outcome: "succeeded" });
       expect(s.memoryWrites).toHaveBeenCalledWith(
         expect.objectContaining({ toolCallId: "call:memory-after-output" }),
-        { externalOrigins: ["background_task_output"] },
+        { externalOrigins: ["mail_read"] },
       );
       const [approval] = await s.approvals();
       expect(approval).toMatchObject({
@@ -915,14 +954,14 @@ it.each([
 it("[ADR-0285] REVERSE: a file written after outside content carries it into the workspace", async () => {
   const s = await setup({ codingNetwork: OFFLINE_BASH });
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     await runWithoutSandbox(
       s,
       s.call(...coding("write", "call:write", { path: "page.md", content: "网页原文" })),
     );
     expect(
       (await s.externalContent.readWorkspace(WORKSPACE_GRANT)).map(({ origin }) => origin),
-    ).toEqual(["background_task_output"]);
+    ).toEqual(["mail_read"]);
   } finally {
     await s.close();
   }
@@ -955,7 +994,7 @@ it("[ADR-0299] keeps the approval card open for the configured wait, not just un
   const week = 7 * 24 * 60 * 60 * 1000;
   const s = await setup({ approvalWaitMs: week });
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const cancel = s.call("reminder.cancel", "call:cancel-waits", { reminderId: "reminder:a" });
     expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "awaiting_approval" });
     const [approval] = await s.approvals();
@@ -976,7 +1015,7 @@ it("[ADR-0299] tells a later round of the same conversation which cards still wa
         clock: s.clock,
       }).board(threadId);
     expect(await board("thread-capability-invocation")).toBeUndefined();
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const cancel = s.call("reminder.cancel", "call:cancel-board", { reminderId: "reminder:a" });
     expect(await s.tools.execute(cancel)).toMatchObject({ outcome: "awaiting_approval" });
     const shown = await board("thread-capability-invocation");
@@ -993,7 +1032,7 @@ it("[ADR-0299] tells a later round of the same conversation which cards still wa
 it("[ADR-0285] REVERSE: cancelling a reminder cannot be undone, so after outside content it asks instead of going ahead", async () => {
   const s = await setup();
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const cancel = s.call("reminder.cancel", "call:cancel-after-output", {
       reminderId: "reminder:a",
     });
@@ -1012,7 +1051,7 @@ it("[ADR-0285] REVERSE: cancelling a reminder cannot be undone, so after outside
 it("[ADR-0257] hands the conversation's external sources to a write it runs after the owner approves", async () => {
   const s = await setup({ registry: notHimawariSideRegistry() });
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const set = s.call("reminder.set", "call:approved", {
       text: "改会议",
       due: "2026-11-13T15:00",
@@ -1024,7 +1063,7 @@ it("[ADR-0257] hands the conversation's external sources to a write it runs afte
     expect(s.reminders).toHaveBeenCalledWith(
       expect.objectContaining({ toolCallId: "call:approved" }),
       {
-        externalOrigins: ["background_task_output"],
+        externalOrigins: ["mail_read"],
       },
     );
   } finally {
@@ -1162,7 +1201,7 @@ it("[ADR-0257] lets the owner switch a just-do-it built-in rule to ask every tim
 it("[ADR-0257] runs an approved call on the facts frozen when it asked, even if the conversation's marks change before the owner answers", async () => {
   const s = await setup({ registry: notHimawariSideRegistry() });
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const set = s.call("reminder.set", "call:frozen", { text: "改会议", due: "2026-11-13T15:00" });
     expect(await s.tools.execute(set)).toMatchObject({ outcome: "awaiting_approval" });
     const [pending] = await s.approvals();
@@ -1242,7 +1281,7 @@ it("[ADR-0257] keeps a conversation's marks for every later run in it, so a new 
 it("[ADR-0285] REVERSE: with the retired refusal rule switched back on, the same scheduled rule change would be refused, so the asking test depends on it staying retired", async () => {
   const s = await setup({ sourceType: "schedule", rules: REFUSING_RULES });
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const rule = s.call("rule.set", "call:background-rule", { text: "以后付款提醒都提前一天" });
     expect(await s.tools.execute(rule)).toMatchObject({
       outcome: "failed",
@@ -1253,10 +1292,10 @@ it("[ADR-0285] REVERSE: with the retired refusal rule switched back on, the same
   }
 });
 
-it("[ADR-0257] REVERSE: without the mark a task's output leaves the next reminder preauthorized, so the asking tests depend on the mark", async () => {
-  const s = await setup({ registry: unmarkedTaskOutputRegistry() });
+it("[ADR-0257] REVERSE: without the mark a mail thread leaves the next reminder preauthorized, so the asking tests depend on the mark", async () => {
+  const s = await setup({ registry: unmarkedMailRegistry() });
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     expect(await s.externalContent.read(RUN_ID)).toEqual([]);
     const set = s.call("reminder.set", "call:unmarked", {
       text: "改会议",
@@ -1284,10 +1323,10 @@ const REFUSING_RULES = BUILT_IN_ACTION_RULES.map((rule) =>
     : rule,
 );
 
-function unmarkedTaskOutputRegistry() {
+function unmarkedMailRegistry() {
   return new ToolActionRegistry(
     PRODUCTION_TOOL_ACTION_ROWS.map((row) =>
-      row.capabilityRef === "execution.task.output" ? { ...row, resultOrigin: "owner_data" } : row,
+      row.capabilityRef === MAIL_READ_CAPABILITY_REF ? { ...row, resultOrigin: "owner_data" } : row,
     ),
   );
 }
@@ -1295,7 +1334,7 @@ function unmarkedTaskOutputRegistry() {
 it("[ADR-0257] refuses the same background call again on replay without turning it into an authorization error", async () => {
   const s = await setup({ sourceType: "schedule", rules: REFUSING_RULES });
   try {
-    await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const set = s.call("reminder.set", "call:replayed", { due: "2026-11-13T15:00", text: "付款" });
     const refused = {
       outcome: "failed",
@@ -1320,15 +1359,13 @@ it("[ADR-0257] does not run an outside-content tool whose mark cannot be written
   try {
     s.markFaults.write = true;
     expect(
-      await s.tools.execute(
-        s.call("execution.task.output", "call:unmarkable", { taskId: "task:a" }),
-      ),
+      await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:unmarkable", OUTSIDE_MAIL)),
     ).toMatchObject({
       outcome: "failed",
       dispatchState: "not_sent",
       errorCode: "external_content_mark_failed",
     });
-    expect(s.managedTasks).not.toHaveBeenCalled();
+    expect(s.mail).not.toHaveBeenCalled();
     expect(await s.tools.execute(s.call("reminder.list", "call:owner-data", {}))).toMatchObject({
       outcome: "succeeded",
     });
@@ -1340,11 +1377,11 @@ it("[ADR-0257] does not run an outside-content tool whose mark cannot be written
 it("[ADR-0257] REVERSE: a replayed call whose marks cannot be read or written is not reported as never sent, because it may have run before", async () => {
   const s = await setup();
   try {
-    const output = s.call("execution.task.output", "call:replayed-output", { taskId: "task:a" });
+    const output = s.call(MAIL_READ_CAPABILITY_REF, "call:replayed-output", OUTSIDE_MAIL);
     expect(await s.tools.execute(output)).toMatchObject({ outcome: "succeeded" });
     s.markFaults.read = true;
     await expect(s.tools.execute(output)).rejects.toThrow("STATE_READ_DOWN");
-    expect(s.managedTasks).toHaveBeenCalledTimes(1);
+    expect(s.mail).toHaveBeenCalledTimes(1);
     const key = externalContentKey({ threadId: "thread-capability-invocation", runId: RUN_ID });
     const marks = await s.repository.readScopedState(OWNER_ID, AGENT_ID, key);
     await s.repository.commitStateAndEvents({
@@ -1359,7 +1396,7 @@ it("[ADR-0257] REVERSE: a replayed call whose marks cannot be read or written is
     s.markFaults.read = false;
     s.markFaults.write = true;
     await expect(s.tools.execute(output)).rejects.toThrow("EXTERNAL_CONTENT_MARK_NOT_WRITTEN");
-    expect(s.managedTasks).toHaveBeenCalledTimes(1);
+    expect(s.mail).toHaveBeenCalledTimes(1);
   } finally {
     await s.close();
   }
@@ -1383,7 +1420,7 @@ it("[ADR-0257] keeps a background refusal when another writer recorded it first,
       }),
     });
     try {
-      await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
+      await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
       const set = s.call("reminder.set", "call:raced", { due: "2026-11-13T15:00", text: "付款" });
       const result = await s.tools.execute(set).catch((error: unknown) => error);
       expect(commits).toBe(1);
@@ -1481,7 +1518,7 @@ const HARMLESS = { verdict: "none", confidence: 980 } as const;
 const OUTSIDE = { verdict: "some", confidence: 980 } as const;
 
 async function readOutputThenSetReminder(s: Awaited<ReturnType<typeof setup>>, id: string) {
-  await s.tools.execute(s.call("execution.task.output", `call:output:${id}`, { taskId: "task:a" }));
+  await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, `call:output:${id}`, OUTSIDE_MAIL));
   return s.tools.execute(
     s.call("reminder.set", `call:set:${id}`, { text: "改会议", due: "2026-11-13T15:00" }),
   );
@@ -1507,7 +1544,7 @@ it("[ADR-0257] sets the reminder without a card after outside content when the o
     expect(check).toHaveBeenCalledTimes(1);
     const request = check.mock.calls[0]?.[0];
     expect(request?.ownerWords).toEqual(["请在周三下午三点提醒我改会议"]);
-    expect(JSON.stringify(request)).not.toContain("任务输出");
+    expect(JSON.stringify(request)).not.toContain("邮件原文");
     const record = await s.repository.readScopedState(
       OWNER_ID,
       AGENT_ID,
@@ -1516,7 +1553,7 @@ it("[ADR-0257] sets the reminder without a card after outside content when the o
     expect(record?.value).toMatchObject({
       confirmed: true,
       quote: EXPLICIT.quote,
-      externalSources: ["background_task_output"],
+      externalSources: ["mail_read"],
     });
   } finally {
     await s.close();
@@ -2022,9 +2059,7 @@ it("[ADR-0257] does not ask the check at all without outside content, for a stan
         s.call("reminder.set", "call:plain", { text: "交周报", due: "2026-11-13T15:00" }),
       ),
     ).toMatchObject({ outcome: "succeeded" });
-    await s.tools.execute(
-      s.call("execution.task.output", "call:output:rule", { taskId: "task:a" }),
-    );
+    await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output:rule", OUTSIDE_MAIL));
     expect(
       await s.tools.execute(s.call("rule.set", "call:rule", { text: "以后账单邮件都提醒我" })),
     ).toMatchObject({ outcome: "awaiting_approval" });
@@ -2039,7 +2074,7 @@ it("[ADR-0257] does not ask the check at all without outside content, for a stan
   });
   try {
     await scheduled.tools.execute(
-      scheduled.call("execution.task.output", "call:output:sch", { taskId: "task:a" }),
+      scheduled.call(MAIL_READ_CAPABILITY_REF, "call:output:sch", OUTSIDE_MAIL),
     );
     expect(
       await scheduled.tools.execute(
@@ -2088,7 +2123,7 @@ it("[ADR-0257] keeps asking when the owner switched the confirmed-intent rule to
 it("[ADR-0285] after outside content, a yes for this task stops asking for the same action in this conversation until it is taken back", async () => {
   const s = await setup();
   try {
-    const output = s.call("execution.task.output", "call:output", { taskId: "task:a" });
+    const output = s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL);
     expect(await s.tools.execute(output)).toMatchObject({ outcome: "succeeded" });
     const first = s.call("rule.set", "call:rule-1", { text: "以后账单邮件都提醒我" });
     expect(await s.tools.execute(first)).toMatchObject({ outcome: "awaiting_approval" });
@@ -2161,7 +2196,7 @@ it("[ADR-0285] a yes from now on stops asking for the same action, but no longer
     const second = s.call("reminder.set", "call:b", { text: "交月报", due: "2026-11-14T15:00" });
     expect(await s.tools.execute(second)).toMatchObject({ outcome: "succeeded" });
 
-    const output = s.call("execution.task.output", "call:output", { taskId: "task:a" });
+    const output = s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL);
     expect(await s.tools.execute(output)).toMatchObject({ outcome: "succeeded" });
     const third = s.call("reminder.set", "call:c", { text: "改会议", due: "2026-11-15T15:00" });
     expect(await s.tools.execute(third)).toMatchObject({ outcome: "awaiting_approval" });
@@ -2259,7 +2294,7 @@ it("[ADR-0285] REVERSE: a yes that covered something else, or came from a rule r
       s.allowances.set({ approvalRequestId: "approval:missing", allowFor: "always", days: null }),
     ).rejects.toMatchObject({ message: "ALLOWANCE_APPROVAL_NOT_FOUND" });
 
-    const output = s.call("execution.task.output", "call:output", { taskId: "task:a" });
+    const output = s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL);
     expect(await s.tools.execute(output)).toMatchObject({ outcome: "succeeded" });
     const rule = s.call("rule.set", "call:rule-1", { text: "以后账单邮件都提醒我" });
     expect(await s.tools.execute(rule)).toMatchObject({ outcome: "awaiting_approval" });

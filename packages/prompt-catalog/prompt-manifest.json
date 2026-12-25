@@ -2264,11 +2264,6 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
-  "tool-result.background-handoff.queued": {
-    "sha256": "946b9ffb03d78ddef83fd2430598e7795a601ec347ecd496b767eff1a375e172",
-    "changedIn": "ADR 0299",
-    "reason": "命令转后台时其实还在排队等工作区，照实告诉模型，不再说“运行超过 30 秒”"
-  },
   "tool-result.background-handoff.started": {
     "sha256": "e6d82908d2511f91e5aa61dbb256414cc44bd1de198d2e7a89f6b9475dd32471",
     "changedIn": "ADR 0161",
@@ -2754,11 +2749,6 @@
     "changedIn": "ADR 0311",
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
   },
-  "tools.authorized": {
-    "sha256": "e2bf668e954070fb41a107317b84ba9f5fc433f2a1b9a37b148f62fc76787fab",
-    "changedIn": "ADR 0166",
-    "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
-  },
   "tools.browser": {
     "sha256": "490b12eceb412a566d15cd45d322b95f8e0a4da224f4ca4af409de86577145bc",
     "changedIn": "ADR 0381、ADR 0392",
@@ -2928,11 +2918,6 @@
     "sha256": "8ff7af6090d77c65ab124f2fd7b2a64c9a8caad62e18a980fbd8855fc749d7f7",
     "changedIn": "ADR 0166",
     "reason": "W-01：后台命令按对话、托管任务按本轮；写明命令还在运行时读不到输出；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线（不在后台命令模式时它是句柄工具）"
-  },
-  "tools.execution-task-start": {
-    "sha256": "67b147eab1f017a9a068bff903b6ddfb692de89f5efedf2e231d7f1dfe8897bc",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次"
   },
   "tools.execution-task-status": {
     "sha256": "7afe92964ebccae7ddf5945b6dfc1734c72d33ee2637a6cfbf54446b6fef3d02",

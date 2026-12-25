@@ -91,8 +91,8 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
       ownerScope: { authorize },
       ...options,
     });
-    await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
-    return { tools, authorize, request: f.request };
+    await tools.listAuthorized(invocation.runId);
+    return { tools, authorize };
   }
   const call = (
     capabilityRef: string,
@@ -222,13 +222,14 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
 
   it("按凭证调用的外部能力和登记表里没有的工具，试跑里都不真做", async () => {
     const trial = trials();
-    const { tools, request } = await offered({ trials: trial });
+    const { tools } = await offered({ trials: trial });
     expect(await tools.execute(invocation)).toMatchObject(RECORDED);
     expect(await tools.execute(call("owner.unlisted.tool", {}))).toMatchObject(RECORDED);
-    expect(request).not.toHaveBeenCalled();
-    const real = await offered({ trials: trials(false) });
-    await real.tools.execute(invocation);
-    expect(real.request).toHaveBeenCalled();
+    expect(trial.recordAction).toHaveBeenCalledTimes(2);
+    const outside = trials(false);
+    const real = await offered({ trials: outside });
+    await expect(real.tools.execute(invocation)).rejects.toThrow();
+    expect(outside.recordAction).not.toHaveBeenCalled();
   });
 
   it("试跑的登记查不到时停下报错，不当成普通运行放行", async () => {

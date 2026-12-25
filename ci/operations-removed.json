@@ -1,5 +1,6 @@
 {
   "removed": {
+    "capability.reactivate": "没有界面也没有能重新启用的沙箱能力，随 ADR 0254 一起删，见 docs/adr/0298",
     "delegation.detail": "第一大类 A2：自主建议、反思、委派、改进这一组的后端在 PR 621 就删了，没有页面，连约定一起删",
     "delegation.list": "第一大类 A2：自主建议、反思、委派、改进这一组的后端在 PR 621 就删了，没有页面，连约定一起删",
     "delegation.snapshot": "第一大类 A2：自主建议、反思、委派、改进这一组的后端在 PR 621 就删了，没有页面，连约定一起删",
@@ -46,6 +47,8 @@
     "task.snapshot": "P1-4 删出约定，见 docs/adr/0192",
     "thread.checkpoint": "线程蒸馏从没有写入方，这个查询只会读到空表，随蒸馏死代码一起删",
     "thread.checkpoint.request": "P1-4 删出约定，见 docs/adr/0192",
+    "thread.execution_environment": "旧任务环境（进程沙箱）的状态，沙箱删掉后没有内容可报，见 docs/adr/0298",
+    "thread.execution_environment_snapshot": "同上，见 docs/adr/0298",
     "thread.timeline": "P1-4 删出约定，见 docs/adr/0192",
     "trace.detail": "P1-4 删出约定，见 docs/adr/0192",
     "trace.snapshot": "P1-4 删出约定，见 docs/adr/0192",
