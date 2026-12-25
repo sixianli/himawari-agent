@@ -92,7 +92,8 @@ public struct ChatView: View {
     }
 
     public var body: some View {
-        withFeed
+        MainWork.shared.note("chat-view")
+        return withFeed
     }
 
     private var stage: some View {

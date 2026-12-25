@@ -247,6 +247,7 @@ struct JumpToLatestSpot: View {
                 .padding(.horizontal, edge)
                 .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                 .transition(reduceMotion ? .identity : .opacity)
+                .onAppear { MainWork.shared.note(MainWork.jumpButtonBuilt) }
         }
     }
 }
