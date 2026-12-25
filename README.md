@@ -16,10 +16,12 @@ Himawari（向日葵）是 Andy 给自己做的个人 AI agent（自己想办法
 
 **办事**
 
-- **一个主对话**：回答边写边出。几件事可以拆给后台子线程同时办，说停就整棵任务树一起停（[ADR 0320](docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md)）。
-- **自己的电脑和浏览器**：每个用户有一台隔离的电脑，用来写文件、跑命令；另有一台开着浏览器的电脑替你上网办事，手机上能看实时画面、随时接手，也能借用你 Mac 上的 Chrome（[ADR 0330](docs/adr/0330-watch-himawaris-browser-live-and-take-over-when-it-is-stuck.md)）。
-- **做一个完整的软件项目**：先给你看开工单，同意后在单独的联网电脑里写，做完由另一个从头开始的代理验收（[ADR 0366](docs/adr/0366-himawari-builds-whole-projects-on-their-own-computer.md)）。
+- **一个主对话**：回答边写边出。一件长活由它自己做到底，中途插话照样先答（[ADR 0369](docs/adr/0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md)）；互不相干的几件事可以拆给后台子线程同时办，说停就整棵任务树一起停（[ADR 0320](docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md)）。
+- **自己的电脑和浏览器**：每个用户有一台不能上网的隔离电脑，用来写文件、跑命令；要联网跑的活另开一台新电脑，做完收掉（[ADR 0376](docs/adr/0376-every-job-can-use-a-computer-that-goes-online-and-holds-nothing-private.md)）；还有一台开着浏览器的电脑替你上网办事，手机上能看实时画面、随时接手，也能借用你 Mac 上的 Chrome（[ADR 0330](docs/adr/0330-watch-himawaris-browser-live-and-take-over-when-it-is-stuck.md)）。
+- **做一个完整的软件项目**：先给你看开工单，同意后在单独的联网电脑里写，做完由另一个从头开始的代理验收；接上 GitHub 后自己推分支、开 PR、排队合并（[ADR 0366](docs/adr/0366-himawari-builds-whole-projects-on-their-own-computer.md)）。
 - **接应用**：Gmail 能读能发；其他应用走远程 MCP（让 AI 调用外部工具的公开协议），填网址就能接（[ADR 0311](docs/adr/0311-connecting-apps-through-remote-mcp.md)）。日历、通讯录、闹钟、健康、位置和家里的设备由 iPhone 执行。
+- **自己的邮箱**：能收信、读信；往外发信还没开（[ADR 0382](docs/adr/0382-himawari-has-its-own-mailbox.md)）。
+- **自己写技能**：把一类事的做法存成技能，以后照着做；每次改动留一版，能换回、停用、删除（[ADR 0368](docs/adr/0368-himawari-writes-its-own-skills-and-keeps-only-the-ones-that-prove-better.md)）。
 
 **懂你**
 
@@ -30,7 +32,7 @@ Himawari（向日葵）是 Andy 给自己做的个人 AI agent（自己想办法
 
 - **先问再做**：有后果的工具调用都走同一个授权出口，由模型之外的程序判断放行、先问还是拒绝（[ADR 0257](docs/adr/0257-consequential-tool-calls-go-through-one-authorization-exit.md)）。密码和密钥放在 iPhone 解锁的保险箱里，永远不给模型（[ADR 0288](docs/adr/0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md)）。
 - **看得见，退得回**：做过的事列在一处，写明原因，能撤的一点就撤（[ADR 0322](docs/adr/0322-one-list-of-what-himawari-did-and-how-to-undo.md)）。
-- **带得走**：App 里能导出记忆和规则；别的 agent 经 MCP 入口读写 Himawari 的记忆（[ADR 0307](docs/adr/0307-external-agents-and-the-memory-hub.md)）。
+- **带得走**：App 里一次导出聊天、文件、信、记忆和规则，密码和密钥不在里面（[ADR 0375](docs/adr/0375-take-everything-with-you-and-delete-chats-or-the-whole-account.md)）；别的 agent 经 MCP 入口读写 Himawari 的记忆（[ADR 0307](docs/adr/0307-external-agents-and-the-memory-hub.md)）。
 
 <a id="architecture"></a>
 ## 架构
