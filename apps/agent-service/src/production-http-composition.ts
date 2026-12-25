@@ -1545,7 +1545,8 @@ export async function createProductionHttpComposition(
     skillTrials.reports.attach(inbox.inbox);
     skillTrials.trials.wake();
   }
-  if (options.proactive) {
+  const proactive = options.proactive;
+  if (proactive) {
     inbox.inbox.sources.register({
       kind: MAIL_INBOX_SOURCE_KIND,
       describe: "新邮件",
@@ -1557,8 +1558,9 @@ export async function createProductionHttpComposition(
       externalContent: true,
       fromOwner: false,
       priority: 5,
+      reread: (sourceRef, signal) => proactive.rereadMailForInbox(sourceRef, signal),
     });
-    options.proactive.attachInbox(inbox.inbox);
+    proactive.attachInbox(inbox.inbox);
   }
   const ownMailbox = options.ownMailbox?.mailbox;
   if (ownMailbox) {

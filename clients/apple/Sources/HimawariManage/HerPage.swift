@@ -313,7 +313,8 @@ public struct HerPage: View {
     }
 
     public var body: some View {
-        NavigationStack(path: $path) {
+        MainWork.shared.note("her-view")
+        return NavigationStack(path: $path) {
             GroupedPage(M.herPage) {
                 if let actions, actions.waitingCount > 0 {
                     Section {
