@@ -1437,7 +1437,7 @@ db.exec("INSERT INTO command_results VALUES ('thread.create')");`,
       expect(child.stdout).not.toContain(leaked);
   });
 
-  it("inbox-requeue puts unhandled events whose content is still kept back in the queue with their tries reset, and leaves the rest alone", () => {
+  it("inbox-requeue puts unhandled events whose content is still kept, and mails that can be read again, back in the queue with their tries reset, and leaves the rest alone", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const seeded = spawnSync(
@@ -1450,6 +1450,7 @@ const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE inbox_events (id TEXT, source_kind TEXT, summary_ref TEXT, status TEXT, outcome TEXT, reason_code TEXT, run_id TEXT, failures INTEGER, not_before TEXT, updated_at TEXT)");
 db.exec("INSERT INTO inbox_events VALUES ('kept', 'mail', 'inbox-summary:kept', 'failed', NULL, 'run_failed', 'run:inbox:1', 3, NULL, '2026-12-11T12:38:00.000Z')");
 db.exec("INSERT INTO inbox_events VALUES ('swept', 'mail', NULL, 'failed', NULL, 'stalled', NULL, 3, NULL, '2026-12-11T12:38:00.000Z')");
+db.exec("INSERT INTO inbox_events VALUES ('lost', 'project', NULL, 'failed', NULL, 'stalled', NULL, 3, NULL, '2026-12-11T12:38:00.000Z')");
 db.exec("INSERT INTO inbox_events VALUES ('done', 'mail', NULL, 'done', 'silent', 'kept_silent', 'run:inbox:2', 0, NULL, '2026-12-11T12:38:00.000Z')");`,
         database,
       ],
@@ -1470,7 +1471,7 @@ db.exec("INSERT INTO inbox_events VALUES ('done', 'mail', NULL, 'done', 'silent'
     });
     expect(child.status, child.stderr).toBe(0);
     expect(child.stdout).toContain('{"source":"mail","reason":"run_failed","kept":1,"n":1}');
-    expect(child.stdout).toContain("OPS_INBOX_REQUEUED 1");
+    expect(child.stdout).toContain("OPS_INBOX_REQUEUED 2");
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       `runuser -u ${os.userInfo().username}`,
     );
@@ -1488,7 +1489,8 @@ console.log(JSON.stringify(new DatabaseSync(process.argv[1]).prepare("SELECT id,
     expect(JSON.parse(rows.stdout)).toEqual([
       { id: "done", status: "done", failures: 0, reason: "kept_silent", run: "run:inbox:2" },
       { id: "kept", status: "queued", failures: 0, reason: null, run: null },
-      { id: "swept", status: "failed", failures: 3, reason: "stalled", run: null },
+      { id: "lost", status: "failed", failures: 3, reason: "stalled", run: null },
+      { id: "swept", status: "queued", failures: 0, reason: null, run: null },
     ]);
   });
 

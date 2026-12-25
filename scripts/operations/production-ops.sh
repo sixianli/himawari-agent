@@ -3728,7 +3728,7 @@ database.exec("PRAGMA busy_timeout = 10000");
 const groups = database.prepare("SELECT source_kind AS source, COALESCE(reason_code, '"'"'unknown'"'"') AS reason, summary_ref IS NOT NULL AS kept, count(*) AS n FROM inbox_events WHERE status = '"'"'failed'"'"' GROUP BY 1, 2, 3 ORDER BY 4 DESC").all();
 console.log(`OPS_INBOX_UNHANDLED ${JSON.stringify(groups)}`);
 const now = new Date().toISOString();
-const moved = database.prepare("UPDATE inbox_events SET status = '"'"'queued'"'"', failures = 0, not_before = NULL, outcome = NULL, reason_code = NULL, run_id = NULL, updated_at = ? WHERE status = '"'"'failed'"'"' AND summary_ref IS NOT NULL").run(now).changes;
+const moved = database.prepare("UPDATE inbox_events SET status = '"'"'queued'"'"', failures = 0, not_before = NULL, outcome = NULL, reason_code = NULL, run_id = NULL, updated_at = ? WHERE status = '"'"'failed'"'"' AND (summary_ref IS NOT NULL OR source_kind = '"'"'mail'"'"')").run(now).changes;
 console.log(`OPS_INBOX_REQUEUED ${moved}`);
 ' "$database" 2>&1 | cut -c1-8000
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
