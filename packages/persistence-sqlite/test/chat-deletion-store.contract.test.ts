@@ -12,6 +12,7 @@ import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ChatDeletionStore } from "../src/chat-deletion/chat-deletion-store.ts";
 import { openQualifiedDatabase } from "../src/index.ts";
+import { SqliteActionLedgerOperations } from "../src/sqlite-action-ledger-operations.ts";
 import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const AT = "2026-12-22T00:00:00.000Z";
@@ -911,6 +912,44 @@ describe("[ADR-0375] deleting a round", () => {
     ).toThrow("CHAT_DELETION_NOT_FOUND");
     database.prepare("UPDATE runs SET status = 'running' WHERE id = 'run-live'").run();
     expect(dump()).toEqual(before);
+  });
+
+  it("does not write the words back when a payment in a deleted round is confirmed later", () => {
+    const settled = (run: string) => {
+      new SqliteActionLedgerOperations(
+        database,
+        (_code, message) => {
+          throw new Error(message);
+        },
+        () => undefined,
+      ).execute("actionLedger.confirm", {
+        ...SCOPE,
+        runId: run,
+        toolCallId: `call-${run}`,
+        step: "pay",
+        state: "done",
+        title: `付好了 ${WORD}`,
+        preview: WORD,
+        at: LATER,
+      });
+      return database
+        .prepare("SELECT state, title, preview FROM action_ledger WHERE id = ?")
+        .get(`pay-${run}`);
+    };
+    const row = database.prepare("SELECT * FROM action_ledger WHERE run_id = 'run-gone'").get();
+    for (const run of ["run-gone", "run-after"])
+      insert("action_ledger", {
+        ...(row as Record<string, string>),
+        id: `pay-${run}`,
+        run_id: run,
+        tool_call_id: `call-${run}`,
+        step: "pay",
+        state: "unknown",
+        settled_at: AT,
+      });
+    trash(["message-gone-owner"]);
+    expect(settled("run-gone")).toEqual({ state: "done", title: null, preview: null });
+    expect(settled("run-after")).toMatchObject({ state: "done", preview: WORD });
   });
 
   it("still refuses to rewrite the record of a round nobody deleted", () => {

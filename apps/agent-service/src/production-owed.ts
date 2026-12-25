@@ -34,11 +34,13 @@ import {
   OWED_REVIEW_OTHERS,
   OWED_REVIEW_UNSETTLED,
   OWED_REVIEW_UNSETTLED_NONE,
+  OWED_STATE_AGREED,
   OWED_STATE_ASKED,
   OWED_STATE_DOING,
   OWED_STATE_DONE,
   OWED_STATE_DROPPED,
   OWED_STATE_OUTDATED,
+  OWED_STATE_RESUMED,
   renderPrompt,
   TOOL_ABILITY_LIST,
   TOOL_OWED_RECORD,
@@ -65,6 +67,8 @@ export const OWED_REVIEW_DONE_CAPABILITY_REF = "owner.owed.review-done";
 export const OWED_ID_PATTERN = /^o-[0-9a-f]{10}$/u;
 const OWED_PRIORITY = 8;
 const DEFAULT_INTERVAL_MS = 30_000;
+const FIRST_RETRY_MS = 60_000;
+const LONGEST_RETRY_MS = 6 * 60 * 60_000;
 const OPEN_LIMIT = 500;
 const WHAT_LIMIT = 500;
 const MISSING_LIMIT = 60;
@@ -100,12 +104,32 @@ const UPDATE_STATUSES = ["owed", "doing", "done", "outdated", "dropped"] as cons
 type Scope = Parameters<OwedStorePort["readReview"]>[0];
 type Listed = OwedThing & { readonly content: OwedContent };
 
+export interface OwedResume {
+  readonly ability: string;
+  readonly approvalId: string;
+}
+
 export interface OwedContent {
   readonly what: string;
   readonly missing: string;
   readonly progress: string;
   readonly note: string | null;
+  readonly resume?: OwedResume;
 }
+
+export interface AgreedWait extends OwedResume {
+  readonly what: string;
+  readonly missing: string;
+  readonly progress: string;
+}
+
+export interface OwedBack {
+  readonly approvalId: string;
+  readonly item: string;
+  readonly times: number;
+}
+
+export type ResumeOwed = (back: OwedBack) => Promise<boolean>;
 
 export interface OwedState extends OwedContent {
   readonly status: OwedStatus;
@@ -127,7 +151,8 @@ export class OwedInputError extends Error {
     | "OWED_NOT_WAITING"
     | "OWED_NOT_RECORDED"
     | "OWED_NO_REVIEW_OPEN"
-    | "OWED_ALREADY_ASKED";
+    | "OWED_ALREADY_ASKED"
+    | "OWED_NOT_AGREED";
 
   constructor(code: OwedInputError["code"]) {
     super(code);
@@ -289,6 +314,16 @@ function messageArgument(value: unknown): string {
   return value;
 }
 
+function agreedItem(approvalId: string): string {
+  return `o-${digest(["agreed", approvalId], 10)}`;
+}
+
+function retryDelay(revision: number): number {
+  return revision <= 1
+    ? 0
+    : Math.min(FIRST_RETRY_MS * 2 ** Math.min(revision - 2, 20), LONGEST_RETRY_MS);
+}
+
 function listedWithin(lines: readonly string[]): string {
   const shown: string[] = [];
   let used = 0;
@@ -330,6 +365,7 @@ const STOP: RunEndingVerdict = Object.freeze({ goOn: null, showReply: false });
 export class ProductionOwed {
   readonly #options: ProductionOwedOptions;
   #inbox: Pick<ProductionInbox, "submit"> | undefined;
+  #resumeOwed: ResumeOwed | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #running: Promise<unknown> | undefined;
   #stopped = true;
@@ -370,6 +406,78 @@ export class ProductionOwed {
 
   attach(inbox: Pick<ProductionInbox, "submit">): void {
     this.#inbox = inbox;
+  }
+
+  attachResume(resume: ResumeOwed): void {
+    this.#resumeOwed = resume;
+  }
+
+  async keep({
+    approvalId,
+    ability,
+    what,
+    missing,
+    progress,
+  }: AgreedWait): Promise<{ readonly resumed: boolean }> {
+    const id = agreedItem(approvalId);
+    const key = `agreed:${digest(approvalId)}`;
+    const present = new Set((await this.#options.abilities.present()).map((one) => one.key));
+    const content: OwedContent = {
+      what: textArgument(what, WHAT_LIMIT),
+      missing: textArgument(missing, MISSING_LIMIT),
+      progress: textArgument(progress, PROGRESS_LIMIT),
+      note: null,
+      resume: { ability, approvalId },
+    };
+    const kept = await this.#options.store.keep({
+      ...this.#scope,
+      id,
+      approvalId,
+      changeKey: key,
+      runId: null,
+      contentRef: await this.#write(key, id, content),
+      now: this.#options.clock.now(),
+    });
+    if (kept.outcome !== "written") throw new OwedInputError("OWED_NOT_AGREED");
+    return { resumed: (await this.#resume([{ ...kept.thing, content }], present)) > 0 };
+  }
+
+  async again(approvalId: string): Promise<void> {
+    const thing = await this.#options.store.read({ ...this.#scope, id: agreedItem(approvalId) });
+    if (thing?.status !== "doing") return;
+    await this.#move(thing, "owed", "again");
+  }
+
+  async #resume(waiting: readonly Listed[], present: ReadonlySet<string>): Promise<number> {
+    const now = Date.parse(this.#options.clock.now());
+    let resumed = 0;
+    for (const thing of waiting) {
+      const { resume } = thing.content;
+      if (!resume || thing.status !== "owed" || !present.has(resume.ability)) continue;
+      if (now - Date.parse(thing.updatedAt) < retryDelay(thing.revision)) continue;
+      if (!this.#resumeOwed) throw new Error("OWED_RESUME_NOT_READY");
+      const going = await this.#resumeOwed({
+        approvalId: resume.approvalId,
+        item: thing.id,
+        times: thing.revision,
+      });
+      await this.#move(thing, going ? "doing" : "outdated", "resume");
+      if (going) resumed += 1;
+    }
+    return resumed;
+  }
+
+  async #move(thing: OwedThing, to: OwedStatus, why: "again" | "resume"): Promise<void> {
+    await this.#options.store.change({
+      ...this.#scope,
+      id: thing.id,
+      to,
+      changeKey: `${why}:${thing.revision}`,
+      runId: null,
+      contentRef: thing.contentRef,
+      ownerMessageId: null,
+      now: this.#options.clock.now(),
+    });
   }
 
   start(): void {
@@ -414,8 +522,11 @@ export class ProductionOwed {
     const inbox = this.#inbox;
     if (!inbox || present.length === 0) return 0;
     const waiting = await this.#listed(["owed"]);
-    const unseen = waiting.filter(({ seenSeq }) => present.some(({ seq }) => seq > seenSeq));
-    if (unseen.length === 0) return 0;
+    const resumed = await this.#resume(waiting, new Set(present.map(({ key }) => key)));
+    const unseen = waiting.filter(
+      ({ seenSeq, content }) => !content.resume && present.some(({ seq }) => seq > seenSeq),
+    );
+    if (unseen.length === 0) return resumed;
     const oldest = Math.min(...unseen.map(({ seenSeq }) => seenSeq));
     const fresh = present.filter(({ seq }) => seq > oldest);
     const latest = Math.max(...fresh.map(({ seq }) => seq));
@@ -431,7 +542,7 @@ export class ProductionOwed {
       threadId: null,
     });
     await store.markSeen({ ...this.#scope, ids: unseen.map(({ id }) => id), seq: latest });
-    return result.accepted ? 1 : 0;
+    return resumed + (result.accepted ? 1 : 0);
   }
 
   async lookBack(): Promise<boolean> {
@@ -555,11 +666,14 @@ export class ProductionOwed {
     )
       throw new OwedInputError("OWED_INPUT_INVALID");
     const messageIds = cited.map(messageArgument);
+    const existing = args["item"] !== undefined;
+    const agreed = existing ? await this.#agreed(itemArgument(args["item"])) : undefined;
     const content: OwedContent = {
       what: textArgument(args["what"], WHAT_LIMIT),
       missing: textArgument(args["missing"], MISSING_LIMIT),
       progress: textArgument(args["progress"], PROGRESS_LIMIT),
       note: null,
+      ...(agreed ? { resume: agreed } : {}),
     };
     const closest = args["closest"];
     if (!Array.isArray(closest) || closest.length === 0 || closest.length > CLOSEST_LIMIT)
@@ -568,7 +682,6 @@ export class ProductionOwed {
     textArgument(args["still_wanted"], REASON_LIMIT);
     const present = new Set((await this.#options.abilities.present()).map(({ key }) => key));
     if (closest.some((key) => !present.has(key))) throw new OwedInputError("OWED_ABILITY_UNKNOWN");
-    const existing = args["item"] !== undefined;
     const key = changeKey(invocation.runId, invocation.toolCallId);
     const id = existing ? itemArgument(args["item"]) : `o-${digest(key, 10)}`;
     const result = await this.#options.store.record({
@@ -623,6 +736,9 @@ export class ProductionOwed {
           ? before.progress
           : textArgument(args["progress"], PROGRESS_LIMIT),
       note: note ?? (to === current.status ? before.note : null),
+      ...(before.resume && (to !== "owed" || current.status === "owed")
+        ? { resume: before.resume }
+        : {}),
     };
     const key = changeKey(invocation.runId, invocation.toolCallId);
     const result = await this.#options.store.change({
@@ -704,6 +820,8 @@ export class ProductionOwed {
     const present = new Set((await this.#options.abilities.present()).map(({ key }) => key));
     if (input.asks.some(({ because }) => !present.has(because)))
       throw new OwedInputError("OWED_ABILITY_UNKNOWN");
+    for (const { item } of input.asks)
+      if (await this.#agreed(item)) throw new OwedInputError("OWED_NOT_WAITING");
     const result = await this.#options.store.ask({
       ...this.#scope,
       runId: input.runId,
@@ -792,6 +910,12 @@ export class ProductionOwed {
     });
   }
 
+  async #agreed(id: string): Promise<OwedResume | undefined> {
+    const thing = await this.#options.store.read({ ...this.#scope, id });
+    if (!thing || !OPEN_OWED_STATUSES.some((status) => status === thing.status)) return undefined;
+    return (await this.#content(thing.contentRef))?.resume;
+  }
+
   async #closed(since: string | null): Promise<string> {
     const things = (await this.#listed(CLOSED_OWED_STATUSES)).filter(
       ({ updatedAt }) => since === null || updatedAt > since,
@@ -841,21 +965,24 @@ export class ProductionOwed {
         state: this.#state(
           status,
           asks.filter(({ owedId }) => owedId === id),
+          content.resume !== undefined,
         ),
       });
     });
   }
 
-  #state(status: OwedStatus, asks: readonly OwedAsk[]): string {
+  #state(status: OwedStatus, asks: readonly OwedAsk[], agreed: boolean): string {
     switch (status) {
       case "owed":
-        return "";
+        return agreed ? OWED_STATE_AGREED.text : "";
       case "asked":
-        return renderPrompt(OWED_STATE_ASKED, {
-          abilities: asks.map(({ abilityKey }) => abilityKey).join("、"),
-        });
+        return agreed
+          ? OWED_STATE_AGREED.text
+          : renderPrompt(OWED_STATE_ASKED, {
+              abilities: asks.map(({ abilityKey }) => abilityKey).join("、"),
+            });
       case "doing":
-        return OWED_STATE_DOING.text;
+        return (agreed ? OWED_STATE_RESUMED : OWED_STATE_DOING).text;
       case "done":
         return OWED_STATE_DONE.text;
       case "dropped":

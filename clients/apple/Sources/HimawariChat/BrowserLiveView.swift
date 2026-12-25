@@ -200,24 +200,20 @@ struct BrowserLiveView: View {
             .foregroundStyle(Color.hmText)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func otherWay(_ address: URL) -> some View {
-        HStack(spacing: 10) {
-            Button(action: close) {
-                Text(L.text("browser.phone.noNeed"))
-                    .frame(maxWidth: .infinity)
-            }
-            .prominentButton(.secondary)
-            .accessibilityIdentifier("browser.phone.noNeed")
-            Button { openOnPhone(address) } label: {
-                Text(OwnDevice.text("browser.phone.open"))
-                    .frame(maxWidth: .infinity)
-            }
-            .prominentButton()
-            .accessibilityIdentifier("browser.phone.open")
+        ButtonPair {
+            Button(OwnDevice.text("browser.phone.open")) { openOnPhone(address) }
+                .prominentButton()
+                .accessibilityIdentifier("browser.phone.open")
+        } other: {
+            Button(L.text("browser.phone.noNeed"), action: close)
+                .prominentButton(.secondary)
+                .accessibilityIdentifier("browser.phone.noNeed")
         }
-        .controlSize(.large)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func goOn(_ identifier: String, _ action: @escaping () -> Void) -> some View {

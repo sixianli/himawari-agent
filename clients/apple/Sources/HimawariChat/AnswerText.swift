@@ -164,48 +164,93 @@ struct AnswerText: View {
 struct AnswerTable: View {
     let header: [String]
     let rows: [[String]]
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @State private var width: CGFloat?
+
+    private static let rounding: CGFloat = 1
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            grid
-            ScrollView(.horizontal) {
-                grid
-                    .fixedSize(horizontal: true, vertical: false)
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear
+                .frame(height: .zero)
+                .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            if let width {
+                switch shape(within: width) {
+                case let .columns(widths): columns(widths)
+                case let .records(labelWidth): records(labelWidth)
+                }
             }
-            .contentMargins(.horizontal, DesignTokens.Chat.bubbleEdge, for: .scrollContent)
-            .scrollIndicators(.hidden)
-            .padding(.horizontal, -DesignTokens.Chat.bubbleEdge)
         }
     }
 
-    private var grid: some View {
-        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-            GridRow {
-                ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                    cellView(cell)
-                        .fontWeight(.semibold)
-                        .background { Rectangle().fill(Color.hmFill) }
-                }
+    private func shape(within width: CGFloat) -> TableShape {
+        let room = max(width - Self.rounding * CGFloat(header.count), 1)
+        let style = AnswerStyle(width: room, smallScale: TextScale.ratio(for: dynamicType, style: DesignTokens.TypeScale.secondary.textStyle))
+        return AnswerLayoutEngine.tableShape(header: header, rows: rows, style: style)
+    }
+
+    private func columns(_ widths: [CGFloat]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            row(header, widths)
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.hmMuted)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, cells in
+                Divider().overlay(Color.hmSeparator)
+                row(cells, widths)
             }
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                Divider().overlay(Color.hmSeparator).gridCellUnsizedAxes(.horizontal)
-                GridRow {
-                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                        cellView(cell)
+        }
+    }
+
+    private func row(_ cells: [String], _ widths: [CGFloat]) -> some View {
+        HStack(alignment: .top, spacing: DesignTokens.Chat.tableColumnGap) {
+            ForEach(Array(zip(cells, widths).enumerated()), id: \.offset) { _, cell in
+                text(cell.0)
+                    .frame(width: cell.1 + Self.rounding, alignment: .leading)
+            }
+        }
+        .padding(.vertical, DesignTokens.Chat.tableRowPadding)
+    }
+
+    private func records(_ labelWidth: CGFloat?) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.tableRecordPadding) {
+            if rows.isEmpty {
+                ForEach(Array(header.enumerated()), id: \.offset) { _, name in label(name) }
+            }
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, cells in
+                if index > 0 { Divider().overlay(Color.hmSeparator) }
+                VStack(alignment: .leading, spacing: 0) {
+                    if let title = cells.first, !title.isEmpty { text(title).fontWeight(.semibold) }
+                    ForEach(Array(zip(header, cells).enumerated().dropFirst()), id: \.offset) { _, pair in
+                        if !pair.1.isEmpty { value(pair.1, named: pair.0, labelWidth) }
                     }
                 }
             }
         }
-        .himawariCard(padding: EdgeInsets())
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
     }
 
-    private func cellView(_ source: String) -> some View {
+    @ViewBuilder
+    private func value(_ source: String, named name: String, _ labelWidth: CGFloat?) -> some View {
+        if let labelWidth {
+            HStack(alignment: .top, spacing: DesignTokens.Chat.tableLabelGap) {
+                label(name).frame(width: labelWidth + Self.rounding, alignment: .leading)
+                text(source)
+            }
+        } else {
+            if !name.isEmpty { label(name) }
+            text(source)
+        }
+    }
+
+    private func label(_ name: String) -> some View {
+        text(name)
+            .foregroundStyle(Color.hmMuted)
+    }
+
+    private func text(_ source: String) -> some View {
         AnswerText.styled(source)
             .hmType(DesignTokens.TypeScale.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, DesignTokens.Chat.tableCellPaddingVertical)
-            .padding(.horizontal, DesignTokens.Chat.tableCellPaddingHorizontal)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

@@ -1,4 +1,5 @@
 import type {
+  ApprovalPurchase,
   AuthorizationStorePort,
   GovernedActionIntent,
   GovernedApprovalRequest,
@@ -9,13 +10,15 @@ import type { ClockPort } from "../ports/system.js";
 import { actionIntentFingerprintMatches } from "./action-intent-snapshot.js";
 import { sameClassification } from "./model-visibility.js";
 import { grantCoversIntent } from "./permission-service.js";
+import { samePurchase } from "./purchase.js";
 
 export type GovernedApprovalResponse =
-  | { readonly decision: "denied" }
+  | { readonly decision: "denied"; readonly ownerOpens?: true }
   | {
       readonly decision: "approved";
       readonly grant: GovernedGrantRecord;
       readonly recentAuthenticationRef: string | null;
+      readonly purchase?: ApprovalPurchase | null;
     };
 
 export class ApprovalService {
@@ -74,6 +77,15 @@ export class ApprovalService {
       !input.response.recentAuthenticationRef
     )
       this.fail(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "Recent Owner authentication is required");
+    if (
+      input.response.decision === "approved" &&
+      current.display?.purchase &&
+      !samePurchase(current.display.purchase, input.response.purchase ?? null)
+    )
+      this.fail(
+        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+        "The Owner's answer does not name the purchase on the card",
+      );
     if (input.response.decision === "approved") {
       this.assertGrantDoesNotExpand(current.intentSnapshot, input.response.grant);
       if (
@@ -109,6 +121,9 @@ export class ApprovalService {
       grant: input.response.decision === "approved" ? input.response.grant : null,
       recentAuthenticationRef:
         input.response.decision === "approved" ? input.response.recentAuthenticationRef : null,
+      ...(input.response.decision === "denied" && input.response.ownerOpens
+        ? { ownerOpens: input.response.ownerOpens }
+        : {}),
     }) as Promise<GovernedApprovalRequest>;
   }
 

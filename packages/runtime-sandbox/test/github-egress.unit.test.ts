@@ -13,7 +13,6 @@ import { UserComputerClient } from "../src/user-computer/client.ts";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
 import { openEgressAuthority } from "../src/user-computer/egress-authority.ts";
 import { type EgressReview, EgressReviewDesk } from "../src/user-computer/egress-review.ts";
-import { EgressTrafficLog } from "../src/user-computer/egress-traffic.ts";
 import {
   GITHUB_PLACEHOLDER_TOKEN,
   type GithubAccessOf,
@@ -22,6 +21,7 @@ import { UserComputerManager } from "../src/user-computer/manager.ts";
 import { serveUserComputers } from "../src/user-computer/protocol.ts";
 import { openReviewedEgress } from "../src/user-computer/reviewed-egress.ts";
 import { ownPort } from "./own-port.ts";
+import { trafficLogClosedAfterTest } from "./traffic-log.ts";
 
 const run = promisify(execFile);
 const LINE = { ownerId: "owner-1", project: "ledger", line: "one" };
@@ -168,7 +168,10 @@ const managed = (stateDirectory: string, executable: string, image: object, prox
 async function computer(access: GithubAccessOf, review: EgressReview = nobodyJudges) {
   const hub = await github();
   const { authority, trustDirectory } = await openEgressAuthority(await directory(), Date.now());
-  const traffic = await EgressTrafficLog.open(path.join(await directory(), "traffic.jsonl"));
+  const traffic = await trafficLogClosedAfterTest(
+    path.join(await directory(), "traffic.jsonl"),
+    cleanups,
+  );
   const proxy = await openReviewedEgress({
     host: "127.0.0.1",
     port: 0,

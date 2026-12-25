@@ -8,7 +8,7 @@
     { "id": "G3", "text": "管 Himawari 什么时候来找我" },
     { "id": "G4", "text": "用声音和 Himawari 说话" },
     { "id": "G5", "text": "管 Himawari 能碰我哪些数据和账号" },
-    { "id": "G6", "text": "看和管 Himawari 替我保管的密码" },
+    { "id": "G6", "text": "看和管 Himawari 替我保管的密码，看它替我付过什么" },
     { "id": "G7", "text": "把我的数据带走、导入，或删掉" },
     { "id": "G8", "text": "看登录了哪些设备、断开" },
     { "id": "G9", "text": "看版本" },

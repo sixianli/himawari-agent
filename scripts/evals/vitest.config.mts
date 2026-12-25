@@ -9,6 +9,7 @@ export default defineConfig({
       "scripts/evals/signed-in-site-live.eval.ts",
       "scripts/evals/browser-step-live.eval.ts",
       "scripts/evals/browser-submission-live.eval.ts",
+      "scripts/evals/browser-purchase-live.eval.ts",
       "scripts/evals/outbound-content-live.eval.ts",
       "scripts/evals/egress-submission-live.eval.ts",
       "scripts/evals/memory-time-scope-live.eval.ts",

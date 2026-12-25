@@ -165,13 +165,13 @@ describe("execution Worker service main", () => {
     const marker = agentServiceStandbyMarker(layout);
     await writeFile(marker, "1\n", { mode: 0o600 });
     const diagnostics = capture();
-    const started = Date.now();
+    let standingBy = true;
     const running = runExecutionWorkerService(
       serviceArguments(configurationPath),
       diagnostics.stream,
       diagnostics.stream,
       FAST_STARTUP_TIMING,
-    );
+    ).then((exitCode) => ({ exitCode, gaveUpWhileStandingBy: standingBy }));
     const outcome = await Promise.race([
       running,
       new Promise<"waiting">((resolve) =>
@@ -179,9 +179,9 @@ describe("execution Worker service main", () => {
       ),
     ]);
     expect(outcome).toBe("waiting");
+    standingBy = false;
     await rm(marker);
-    await expect(running).resolves.toBe(1);
-    expect(Date.now() - started).toBeGreaterThan(FAST_STARTUP_TIMING.startupWaitTimeoutMs * 5);
+    await expect(running).resolves.toEqual({ exitCode: 1, gaveUpWhileStandingBy: false });
     expect(diagnostics.failure()).toMatchObject({
       code: EXECUTION_WORKER_SERVICE_ERROR_CODES.STARTUP_TIMEOUT,
     });

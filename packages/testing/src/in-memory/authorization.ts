@@ -392,6 +392,7 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
       ...(input.recentAuthenticationRef !== undefined
         ? { recentAuthenticationRef: input.recentAuthenticationRef }
         : {}),
+      ...(input.ownerOpens ? { ownerOpens: input.ownerOpens } : {}),
     });
     if (input.grant) this.grants.set(input.grant.id, frozenCopy(input.grant));
     this.approvals.set(current.id, resolved);

@@ -127,6 +127,7 @@ export function shownToolActivity(
   readonly input: string;
   readonly activity: string;
   readonly activityIcon: string;
+  readonly motion: string;
 } {
   const {
     [TOOL_ACTIVITY_PARAMETER_NAME]: _activity,
@@ -134,6 +135,7 @@ export function shownToolActivity(
     ...rest
   } = object(value);
   const said = modelToolActivity(value, toolName);
+  const step = processStep(toolName, locale, object(value));
   return {
     input: text(
       JSON.stringify(
@@ -142,8 +144,9 @@ export function shownToolActivity(
         2,
       ),
     ),
-    activity: said.text ?? processStep(toolName, locale, object(value))?.text ?? toolName,
+    activity: said.text ?? step?.text ?? toolName,
     activityIcon: said.icon,
+    motion: step?.motion ?? "",
   };
 }
 
@@ -155,6 +158,7 @@ function toldFirstStep(toolName: string, locale: string) {
     name: toolName,
     activity: step?.text ?? "",
     activityIcon: step?.icon ?? "",
+    motion: step?.motion ?? "",
   };
 }
 
@@ -379,6 +383,7 @@ export class ThreadExecutionProjection {
         output: "",
         activity: "",
         activityIcon: "",
+        motion: "",
         occurredAt: event.occurredAt,
       };
       if (
@@ -849,6 +854,7 @@ export class ThreadExecutionProjection {
           output: "",
           activity: "",
           activityIcon: "",
+          motion: "",
           occurredAt: progress.emittedAt,
         };
         records.push({
@@ -1160,6 +1166,7 @@ export class ThreadExecutionProjection {
         output: "",
         activity: "",
         activityIcon: "",
+        motion: "",
       }));
     this.stateRecords.delete(key);
     const sequence = settled.at(-1)?.sequence;

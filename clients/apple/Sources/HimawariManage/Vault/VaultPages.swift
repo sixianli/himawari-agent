@@ -19,6 +19,10 @@ enum VaultAssembly {
         return VaultModel(session: session)
     }
 
+    static func payments(api: DeviceAPI, confirmKey: DeviceKeySigner) -> DoneActionsStore {
+        DoneActionsStore(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey)), only: .payments)
+    }
+
     static func host(_ origin: String) -> String {
         origin.hasPrefix("https://") ? String(origin.dropFirst("https://".count)) : origin
     }
@@ -44,6 +48,7 @@ public struct VaultRootView: View {
     @State private var model: VaultModel
     @State private var sites: BrowserSitesModel
     @State private var settings: SettingsStore
+    @State private var payments: DoneActionsStore
     @State private var path: [VaultRoute] = []
     private let close: () -> Void
 
@@ -51,18 +56,20 @@ public struct VaultRootView: View {
         _model = State(initialValue: VaultAssembly.model(api: api, confirmKey: confirmKey))
         _sites = State(initialValue: BrowserSitesModel(api: api))
         _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
+        _payments = State(initialValue: VaultAssembly.payments(api: api, confirmKey: confirmKey))
         self.close = close
     }
 
     public var body: some View {
         NavigationStack(path: $path) {
-            VaultRouteView(route: .list, model: model, sites: sites, settings: settings, nav: nav(.list), close: close)
+            VaultRouteView(route: .list, model: model, sites: sites, settings: settings, payments: payments, nav: nav(.list), close: close)
                 .navigationDestination(for: VaultRoute.self) { route in
-                    VaultRouteView(route: route, model: model, sites: sites, settings: settings, nav: nav(route), close: nil)
+                    VaultRouteView(route: route, model: model, sites: sites, settings: settings, payments: payments, nav: nav(route), close: nil)
                 }
         }
         .task { await model.load() }
         .task { await sites.load() }
+        .task { await payments.load() }
     }
 
     private func nav(_ route: VaultRoute) -> VaultNav {
@@ -78,13 +85,14 @@ struct VaultRouteView: View {
     let model: VaultModel
     let sites: BrowserSitesModel
     let settings: SettingsStore
+    let payments: DoneActionsStore
     let nav: VaultNav
     let close: (() -> Void)?
 
     var body: some View {
         switch route {
         case .list:
-            VaultListPage(model: model, sites: sites, open: { nav.push(.item($0)) }, add: { nav.push(.add) }, security: { nav.push(.security) }, close: close)
+            VaultListPage(model: model, sites: sites, open: { nav.push(.item($0)) }, add: { nav.push(.add) }, security: { nav.push(.security) }, payments: payments, close: close)
         case .add:
             VaultAddPage(manual: { nav.push(.manual) }, back: nav.pop)
         case .manual:
@@ -105,6 +113,7 @@ struct VaultListPage: View {
     let open: (String) -> Void
     let add: () -> Void
     let security: () -> Void
+    let payments: DoneActionsStore
     let close: (() -> Void)?
 
     var body: some View {
@@ -140,6 +149,7 @@ struct VaultListPage: View {
                     Text(M.vaultIntro).foregroundStyle(Color.hmMuted)
                 }
             }
+            PaymentsSection(store: payments)
             BrowserSitesSection(model: sites)
             if model.phase != .loading && model.phase != .failed {
                 SettingsGroup(label: nil) {
@@ -152,6 +162,7 @@ struct VaultListPage: View {
         .refreshable {
             await model.load()
             await sites.load()
+            await payments.load()
         }
     }
 
@@ -677,21 +688,15 @@ public struct VaultApprovalView: View {
     @ViewBuilder
     private func approval(_ request: VaultPendingRequest) -> some View {
         let items = request.itemIds.compactMap(model.item)
+        let made = items.isEmpty ? request.newLogin : nil
         VStack(alignment: .leading, spacing: VL.formGap) {
             ForEach(items, id: \.id) { item in
-                HStack(spacing: VL.buttonGap) {
-                    RowIcon(item.kind == .apiKey ? .key : .lock)
-                        .frame(width: VL.tile, height: VL.tile)
-                        .background(Color.hmFill, in: RoundedRectangle(cornerRadius: VL.tileRadius))
-                    VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                        Text(item.name).hmType(VL.itemTitle).foregroundStyle(Color.hmText)
-                        Text(M.vaultOnlyFor(request.origin)).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
-                    }
-                }
+                requested(item.name, icon: item.kind == .apiKey ? .key : .lock, on: request.origin)
             }
+            if let made { requested(made.name, icon: .lock, on: request.origin) }
             HStack(spacing: SL.rowTextGap) {
                 Icon(.check, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmText)
-                Text(M.vaultMatches).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
+                Text(made.map { M.vaultMakesNew($0.username) } ?? M.vaultMatches).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
             }
             Divider()
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
@@ -702,7 +707,7 @@ public struct VaultApprovalView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         VaultNote(M.vaultApproveFooter)
         ButtonPair {
-            Button { approve(items.map(\.name)) } label: {
+            Button { approve(made.map { [$0.name] } ?? items.map(\.name)) } label: {
                 HStack(spacing: VL.buttonGap) {
                     RowIcon(.faceId)
                     Text(M.vaultApprove)
@@ -715,6 +720,18 @@ public struct VaultApprovalView: View {
         }
         .disabled(busy)
         .outsideRowCard()
+    }
+
+    private func requested(_ name: String, icon: IconName, on origin: String) -> some View {
+        HStack(spacing: VL.buttonGap) {
+            RowIcon(icon)
+                .frame(width: VL.tile, height: VL.tile)
+                .background(Color.hmFill, in: RoundedRectangle(cornerRadius: VL.tileRadius))
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                Text(name).hmType(VL.itemTitle).foregroundStyle(Color.hmText)
+                Text(M.vaultOnlyFor(origin)).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
+            }
+        }
     }
 
     private func approve(_ names: [String]) {

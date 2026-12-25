@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  linkSecrets,
+  maskSecrets,
   validateLiveInput,
   validateLiveRequest,
   validateRequest,
@@ -93,6 +95,26 @@ describe("[ADR-0392] what the browser in the computer accepts", () => {
     ).toThrow(refused("url"));
   });
 
+  it("presses a pay button only when told what was read on the page before", () => {
+    const checking = { ...common, action: "pay_check", ref: "e3", quotes: ["合計 ¥3,480"] };
+    const paying = {
+      ...checking,
+      action: "pay",
+      payment: { url: "https://mame.example/", button: "button" },
+    };
+    expect(validateRequest(checking)).toEqual(checking);
+    expect(validateRequest(paying)).toEqual(paying);
+    for (const broken of [
+      { ...checking, action: "pay" },
+      { ...paying, payment: [] },
+      { ...paying, payment: { url: "https://mame.example/" } },
+      { ...paying, quotes: [] },
+      { ...paying, quotes: [" "] },
+    ])
+      expect(() => validateRequest(broken)).toThrow(refused("pay"));
+    expect(() => validateRequest({ ...checking, ref: "d1" })).toThrow(refused("pay_check"));
+  });
+
   it("lets the phone ask for the page again, and refuses a message it does not know", () => {
     expect(validateLiveInput({ type: "again" })).toEqual({ type: "again" });
     expect(() => validateLiveInput({ type: "refresh" })).toThrow(refused("type"));
@@ -114,5 +136,33 @@ describe("[ADR-0392] what the browser in the computer accepts", () => {
     );
     expect(() => validateLiveInput({ ...shaping, screen: undefined })).toThrow(refused("screen"));
     expect(() => validateLiveInput({ ...shaping, desk: undefined })).toThrow(refused("desk"));
+  });
+
+  it("[ADR-0382] opens a link from a letter as a secret only on Himawari's own side and only over https", () => {
+    const confirming = { ...opening, own: true, secret: true };
+    expect(validateRequest(confirming)).toEqual(confirming);
+    expect(() => validateRequest({ ...opening, secret: true })).toThrow(refused("secret"));
+    expect(() => validateRequest({ ...confirming, url: "http://example.com/" })).toThrow(
+      refused("secret"),
+    );
+  });
+
+  it("[ADR-0382] keeps the owner's signed-in sites out of reach of Himawari's own side, and wants a tab named for it", () => {
+    const listing = { ...common, action: "sites", session: undefined };
+    expect(validateRequest(listing)).toMatchObject({ action: "sites" });
+    expect(() => validateRequest({ ...listing, own: true })).toThrow(refused("own"));
+    expect(() => validateRequest({ ...opening, own: true, session: undefined })).toThrow(
+      refused("own"),
+    );
+    expect(() => validateRequest({ ...opening, own: "yes" })).toThrow(refused("own"));
+  });
+
+  it("[ADR-0382] hides every telling part of a link from a letter, and leaves ordinary words alone", () => {
+    const link = "https://shop.example/confirm/a1b2c3d4e5?token=Qx81mZ&lang=ja";
+    const hidden = linkSecrets(link);
+    expect(maskSecrets("open a1b2c3d4e5 with Qx81mZ", hidden)).toBe("open [hidden] with [hidden]");
+    expect(maskSecrets("please confirm at shop.example, lang ja", hidden)).toBe(
+      "please confirm at shop.example, lang ja",
+    );
   });
 });

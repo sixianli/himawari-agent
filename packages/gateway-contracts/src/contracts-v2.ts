@@ -19,6 +19,7 @@ import {
   modelRefString,
   nullable,
   object,
+  optional,
   parseJson,
   proactiveSourceName,
   type Schema,
@@ -157,6 +158,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "mailbox.mail.snapshot",
   "mailbox.change",
   "mailbox.signature.change",
+  "mailbox.address.change",
   "actions.read",
   "actions.snapshot",
   "actions.change",
@@ -283,15 +285,34 @@ export const submitThreadMessageCommandSchema = object({
   }),
 });
 
+export const APPROVAL_PURCHASE_SITE_MAX_CHARACTERS = 253;
+export const APPROVAL_PURCHASE_PAGE_MAX_CHARACTERS = 2_048;
+export const APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS = 500;
+
+const approvalPurchaseSchema = object({
+  site: boundedString(APPROVAL_PURCHASE_SITE_MAX_CHARACTERS),
+  page: boundedString(APPROVAL_PURCHASE_PAGE_MAX_CHARACTERS),
+  shop: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+  items: array(
+    object({
+      what: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+      quote: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+    }),
+  ),
+  total: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+  paidWith: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+});
+
 export const respondApprovalV2CommandSchema = object({
   ...commandEnvelope("approval.respond"),
   payload: object({
     approvalRequestId: machineString,
     expectedRevision: integer(1),
-    decision: enumeration(["approved", "denied"]),
+    decision: enumeration(["approved", "denied", "owner_opens"]),
     semanticSnapshotHash: machineString,
     editedPayloadRef: nullable(machineString),
     recentAuthenticationRef: nullable(machineString),
+    purchase: optional(nullable(approvalPurchaseSchema)),
   }),
 });
 
@@ -987,6 +1008,14 @@ const mailboxSnapshotSchema = object({
         line: codePointString(300),
       }),
     ),
+    accounts: array(
+      object({
+        site: codePointString(253),
+        address: codePointString(320),
+        closed: booleanValue,
+        passwordKept: booleanValue,
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });
@@ -1032,6 +1061,13 @@ const mailboxChangeCommandSchema = object({
 const mailboxSignatureChangeCommandSchema = object({
   ...commandEnvelope("mailbox.signature.change"),
   payload: object({ onBehalfOf: nullable(codePointString(MAILBOX_NAME_LIMIT)) }),
+});
+const mailboxAddressChangeCommandSchema = object({
+  ...commandEnvelope("mailbox.address.change"),
+  payload: object({
+    address: codePointString(320),
+    action: enumeration(["close", "open"]),
+  }),
 });
 export const ACTION_LIST_LIMIT = 50;
 export const ACTION_ENTRY_STATES = [
@@ -1112,11 +1148,13 @@ const actionEntrySchema = object({
     object({ label: actionWording(80), destructive: booleanValue, done: actionWording(120) }),
   ),
 });
+export const ACTION_LIST_KINDS = ["payments"] as const;
 const actionsQuerySchema = object({
   ...envelope("query", "actions.read"),
   payload: object({
     threadId: nullable(machineString),
     before: nullable(object({ createdAt: timestamp, entryId: machineString })),
+    only: optional(enumeration(ACTION_LIST_KINDS)),
   }),
 });
 const actionsSnapshotSchema = object({
@@ -3732,6 +3770,7 @@ const approvalDisplayText = (maximum: number): Schema<string> => ({
 
 export const APPROVAL_DISPLAY_BODY_MAX_CHARACTERS = 20_001;
 export const APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS = 301;
+export const APPROVAL_PAGE_URL_MAX_CHARACTERS = 500;
 export const APPROVAL_CARD_LABEL_MAX_CHARACTERS = 40;
 export const APPROVAL_CARD_TEXT_MAX_CHARACTERS = 4001;
 
@@ -3769,6 +3808,7 @@ const approvalDisplaySchema = object({
       ),
       confirm: boundedString(20),
       decline: boundedString(20),
+      newLogin: nullable(object({ name: boundedString(253), username: approvalDisplayText(320) })),
     }),
   ),
   handOver: nullable(
@@ -3781,6 +3821,14 @@ const approvalDisplaySchema = object({
           fields: array(enumeration(["username", "password"])),
         }),
       ),
+    }),
+  ),
+  purchase: nullable(approvalPurchaseSchema),
+  macChrome: nullable(
+    object({
+      state: enumeration(["connected", "away"]),
+      site: boundedString(253),
+      url: boundedString(APPROVAL_PAGE_URL_MAX_CHARACTERS),
     }),
   ),
 });
@@ -4065,6 +4113,7 @@ const schemasByType = {
   "mailbox.mail.snapshot": mailboxMailSnapshotSchema,
   "mailbox.change": mailboxChangeCommandSchema,
   "mailbox.signature.change": mailboxSignatureChangeCommandSchema,
+  "mailbox.address.change": mailboxAddressChangeCommandSchema,
   "actions.read": actionsQuerySchema,
   "actions.snapshot": actionsSnapshotSchema,
   "actions.change": actionsChangeCommandSchema,

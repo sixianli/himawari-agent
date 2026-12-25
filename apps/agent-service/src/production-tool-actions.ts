@@ -1284,6 +1284,23 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
   };
 }
 
+export function browserMacAwayRow(row: ToolActionRow): ToolActionRow {
+  return {
+    ...row,
+    reversible: true,
+    sideEffect: "none",
+    undo: "not_listed",
+    detail: detail(
+      {
+        zh: "等你的 Mac 连上",
+        en: "Wait for your Mac",
+        ja: "Mac がつながるのを待つ",
+      },
+      "purpose",
+    ),
+  };
+}
+
 function browserPageRow(row: ToolActionRow, signedIn: boolean): ToolActionRow {
   return {
     ...row,
@@ -1355,6 +1372,15 @@ export function browserStepRow(
   return step.givesFile
     ? { ...page, outsideEffect: "certain" }
     : { ...page, outsideEffect: "judged", asksWithCard: true };
+}
+
+export function browserPaymentRow(row: ToolActionRow): ToolActionRow {
+  return {
+    ...row,
+    actionKind: "PURCHASE_OR_FUNDS",
+    ownerPresenceRequired: true,
+    detail: detail({ zh: "付款", en: "Pay", ja: "支払う" }),
+  };
 }
 
 export function browserCardRow(row: ToolActionRow, signedIn: boolean): ToolActionRow {

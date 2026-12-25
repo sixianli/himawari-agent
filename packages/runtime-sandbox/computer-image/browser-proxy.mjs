@@ -5,6 +5,14 @@ const LOOPBACK = "127.0.0.1";
 const HTTP_PORT = 80;
 const UNREACHED = "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n";
 
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+}
+
 function wayTo({ server, username, password = "" }) {
   const { hostname, port } = new URL(server);
   return {
@@ -18,8 +26,14 @@ function wayTo({ server, username, password = "" }) {
 export async function openWayOut() {
   let way = null;
   const sockets = new Set();
+  const reaches = new Map();
+  const answering = new Set();
 
   const relay = createServer({ requestTimeout: 0 }, (incoming, answer) => {
+    const { socket } = incoming;
+    reaches.set(socket, hostOf(incoming.url));
+    answering.add(socket);
+    answer.on("close", () => answering.delete(socket));
     if (!way) {
       answer.writeHead(502, { Connection: "close" });
       answer.end();
@@ -48,10 +62,15 @@ export async function openWayOut() {
 
   relay.on("connection", (socket) => {
     sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket));
+    socket.on("close", () => {
+      sockets.delete(socket);
+      reaches.delete(socket);
+      answering.delete(socket);
+    });
   });
 
   relay.on("connect", (incoming, client, head) => {
+    reaches.set(client, hostOf(`https://${incoming.url}`));
     client.on("error", () => client.destroy());
     if (!way) {
       client.end(UNREACHED);
@@ -85,6 +104,20 @@ export async function openWayOut() {
   });
   return {
     server: `http://${LOOPBACK}:${relay.address().port}`,
+    renew: async (host) => {
+      const idle = [...sockets].filter(
+        (socket) => !answering.has(socket) && (reaches.get(socket) ?? host) === host,
+      );
+      await Promise.all(
+        idle.map(
+          (socket) =>
+            new Promise((resolve) => {
+              socket.once("close", resolve);
+              socket.destroy();
+            }),
+        ),
+      );
+    },
     leadTo: (proxy) => {
       way = wayTo(proxy);
     },
