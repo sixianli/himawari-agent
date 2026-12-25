@@ -61,6 +61,8 @@ implementation: implemented
 
 ## 同意之后改掉的一处：在办事换成小蜜蜂
 
+2026-12-25 又定了新造型和每个步骤各自的动效：下面[决定](#decision)第 1 条的样子，和这一节的四种东西，由 [ADR 0413](0413-every-step-has-its-own-motion-and-the-sunflower-gets-a-new-face.md) 取代；它做进 App 之前，App 里还是本文写的样子。
+
 [决定](#decision)第 2 条里“在办事”那一项已经不算数，其余各项照旧。2026-12-22 Andy 嫌锤子丑，15:29 JST 看过第 5 版原型（<https://claude.ai/artifact/QEry8CqvirLkfkMQs6c1Qb>，版本 `1797920860-b94c`）后选了“就这版，素底”（确认卡 cmsg_01EE1hey9cboYNfwFnBv5dgrG8w6iTobw44nAWcYk36haE）。下面的“决定”一节保留他 2026-12-17 同意时的原文，因为那一节的版本号绑着那次同意；现在“在办事”是这样：
 
 - 右上角没有图标，花瓣不起波浪，也没有沿外圈跑的亮光；身后的光调暗，花缩小一点，给蜜蜂让出地方。

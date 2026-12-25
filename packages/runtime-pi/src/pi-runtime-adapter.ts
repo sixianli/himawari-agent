@@ -101,6 +101,7 @@ import {
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
   CHAT_DEFERRED_TOOLS_HEADER,
   CHAT_EARLIER_TALK_LEFT_OUT,
+  CHAT_SPEAK_BEFORE_TOOLS,
   CHAT_TOOL_GUIDELINES_HEADER,
   CHAT_TOOL_LOOP_REJECTED,
   CHAT_TOOL_LOOP_STOPPED,
@@ -153,6 +154,7 @@ import {
 } from "./cache-keepalive.js";
 import { type CacheFieldObservation, observeCacheFields } from "./cache-usage-observation.js";
 import {
+  aheadCompactionTokens,
   approximateTokens,
   compactionModelOverrides,
   compactionTriggerTokens,
@@ -161,6 +163,7 @@ import {
   keptMessageCount,
   summaryReply,
   toolResultClearingTriggerTokens,
+  windowFullTokens,
 } from "./compaction-prefix.js";
 import { restoreModelStream, withPlaceholderLegend } from "./egress-context.js";
 import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
@@ -229,7 +232,7 @@ import {
   TOOL_RESULT_RECALL_TOOL_NAME,
 } from "./tool-result-clearing.js";
 import { capToolResults } from "./tool-result-segments.js";
-import { materialToAttach, sentMaterial } from "./turn-material.js";
+import { materialToAttach, sentMaterial, speakFirstReminder } from "./turn-material.js";
 import { webHistoryOf } from "./web-history.js";
 
 function showsWebPages(descriptor: RuntimeToolDescriptor): boolean {
@@ -271,6 +274,7 @@ export interface CacheWarmInput {
 }
 
 export interface IdleCompactionInput extends CacheWarmInput {
+  readonly ahead?: boolean;
   readonly history: readonly unknown[];
   readonly promptTokens: number;
 }
@@ -278,7 +282,11 @@ export interface IdleCompactionInput extends CacheWarmInput {
 export type IdleCompactionOutcome =
   | { readonly outcome: "not_needed" | "abandoned" }
   | { readonly outcome: "failed"; readonly reason: string }
-  | { readonly outcome: "compacted"; readonly messages: readonly unknown[] };
+  | {
+      readonly outcome: "compacted";
+      readonly messages: readonly unknown[];
+      readonly messagesLater: (history: readonly unknown[]) => readonly unknown[] | undefined;
+    };
 
 export type CacheWarmOutcome =
   | { readonly outcome: "warmed"; readonly costMicros: number }
@@ -1151,6 +1159,10 @@ function turnPrompt(
     frozen: systemPrompt,
     messages: projection.nativeHistory?.messages ?? [],
   });
+  const reminder =
+    projection.prompt.from !== "outside" && systemPrompt.includes(CHAT_SPEAK_BEFORE_TOOLS)
+      ? speakFirstReminder(projection.nativeHistory?.messages ?? [])
+      : undefined;
   return [
     "<himawari-context>",
     ...(onlyChanged ? [] : [CHAT_TURN_CONTEXT_PREFACE.text]),
@@ -1160,6 +1172,7 @@ function turnPrompt(
     ...(skills === undefined ? [] : [skills]),
     ...(changes ? [sentMaterial(changes, timeZone)] : []),
     ...(environment ? [environment] : []),
+    ...(reminder === undefined ? [] : [reminder]),
     "</himawari-context>",
     "",
     ...(projection.prompt.from === "outside"
@@ -1211,10 +1224,13 @@ function himawariSummaryContext(requested: TranscriptContext): Context | undefin
   };
 }
 
-function compactionSettings(model: Model<Api>): SettingsManager {
+function compactionSettings(model: Model<Api>, compactsAhead = false): SettingsManager {
   return SettingsManager.inMemory(
     {
-      compaction: { enabled: true, modelOverrides: compactionModelOverrides(model) },
+      compaction: {
+        enabled: true,
+        modelOverrides: compactsAhead ? {} : compactionModelOverrides(model),
+      },
       retry: { enabled: false, maxRetries: 0 },
       cacheWarming: "streaming",
       defaultTools: [],
@@ -1996,6 +2012,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       sentAt: kept.sentAt,
       nextAt: new Date(Date.parse(kept.sentAt) + delayMs).toISOString(),
       rewriteCostMicros: cacheRewriteCostMicros(binding.model, promptTokens, retentionMs),
+      compactAhead:
+        promptTokens >= (aheadCompactionTokens(binding.model.contextWindow) ?? Infinity),
       request: {
         version: CACHE_KEEPALIVE_REQUEST_VERSION,
         model: cacheKeepaliveModelIdentity(binding.model),
@@ -2097,6 +2115,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     const binding = await this.#keptBinding(input, request);
     if (binding === undefined) return { outcome: "not_needed" };
     const plan = planIdleCompaction({
+      ahead: input.ahead ?? false,
       lastRequest: request.context,
       history: input.history,
       promptTokens: input.promptTokens,
@@ -2118,7 +2137,12 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     const outcome = summaryReply(reply);
     if ("failure" in outcome)
       return { outcome: "failed", reason: loggableModelFailure(outcome.failure) };
-    return { outcome: "compacted", messages: plan.compacted(outcome.summary, reply.usage) };
+    const { summary } = outcome;
+    return {
+      outcome: "compacted",
+      messages: plan.compacted(summary, reply.usage),
+      messagesLater: (history) => plan.compactedLater(summary, reply.usage, history),
+    };
   }
 
   async cacheAfterCompaction(
@@ -2641,7 +2665,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                   .map((descriptor) => descriptor.name),
               ),
             };
-      const settingsManager = compactionSettings(binding.model);
+      const compactsAhead =
+        this.#dependencies.cacheKeepalive !== undefined &&
+        (await this.#dependencies.cacheRetention?.(request)) !== undefined;
+      const stopToCompactTokens = compactsAhead
+        ? windowFullTokens(binding.model.contextWindow)
+        : compactionLine;
+      const settingsManager = compactionSettings(binding.model, compactsAhead);
       const resultCapTokens = settingsManager.getCompactionKeepRecentTokens(binding.model);
       const resourceLoader = new DefaultResourceLoader({
         cwd: this.#dependencies.cwd,
@@ -2677,7 +2707,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                     approximateTokens(JSON.stringify(lastRequest?.context.tools ?? []));
                   if (
                     sentContextTokens(sent ?? session.messages, clearing, headTokens) <=
-                    clearing.compactionTokens
+                    (stopToCompactTokens ?? clearing.compactionTokens)
                   )
                     return { cancel: true };
                 }
