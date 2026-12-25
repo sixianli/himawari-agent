@@ -385,6 +385,40 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     expect(await store.listGrants(OWNER_ID, AGENT_ID)).toHaveLength(1);
   });
 
+  it("[I-261226-6u5i] a step a policy lets through is never listed as a card waiting for the owner", async () => {
+    const { repository, workspaceAuto, store } = await fixture({});
+    await workspaceAuto.sync(AUTHORITY);
+    const waiting: string[] = [];
+    const watched = new Proxy({} as typeof store, {
+      get(_target, name) {
+        const value = Reflect.get(store, name) as unknown;
+        if (typeof value !== "function") return value;
+        return async (...args: unknown[]) => {
+          const result: unknown = await Reflect.apply(value, store, args);
+          const listed = await store.listApprovals(OWNER_ID, AGENT_ID, { status: "pending" });
+          waiting.push(...listed.map(({ id }) => id));
+          return result;
+        };
+      },
+    });
+    const acting = new WorkspaceAutoAuthorization({
+      configuration: configuration(),
+      repository: new Proxy(repository, {
+        get(target, name) {
+          if (name === "authorizationStore") return () => watched;
+          const value = Reflect.get(target, name) as unknown;
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+      clock: { now: () => NOW },
+      ids: { next: (scope: string) => `${scope}:watched` },
+      network: OFFLINE_NETWORK,
+    });
+    await acting.authorize(intent({ operation: "read" }));
+    expect((await policyApprovals(store)).map(({ status }) => status)).toEqual(["approved"]);
+    expect(waiting).toEqual([]);
+  });
+
   it("[R2-T2] never overrides a pending or denied human approval", async () => {
     for (const status of ["pending", "denied"] as const) {
       const { workspaceAuto, store } = await fixture({});

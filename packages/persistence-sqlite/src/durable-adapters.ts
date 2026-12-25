@@ -460,7 +460,8 @@ export class SqliteDurableAdapters {
       reserveAuthorization: (input) => this.context.write("authorization.reserve", { input }),
       releaseAuthorization: (input) => this.context.write("authorization.release", { input }),
       commitAuthorization: (input) => this.context.write("authorization.commit", { input }),
-      createApproval: (request) => this.context.write("authorization.createApproval", { request }),
+      createApproval: (request, approvedWith) =>
+        this.context.write("authorization.createApproval", { request, approvedWith }),
       findApprovalByIntent: (intentId) =>
         this.context.read("authorization.findApprovalByIntent", { intentId }),
       getApproval: (approvalRequestId) =>

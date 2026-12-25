@@ -318,6 +318,11 @@ export interface ReserveAuthorizationInput {
   readonly now: string;
 }
 
+export interface ApprovedOnCreation {
+  readonly decidedAt: string;
+  readonly grant: GrantRecord;
+}
+
 export interface AuthorizationStorePort {
   getAuthorizationReservation?(id: string): Promise<AuthorizationReservation | undefined>;
   reserveAuthorization?(input: ReserveAuthorizationInput): Promise<AuthorizationReservation>;
@@ -337,7 +342,10 @@ export interface AuthorizationStorePort {
     key: string;
     revision: number;
   }): Promise<boolean>;
-  createApproval(request: ApprovalRequest): Promise<ApprovalRequest>;
+  createApproval(
+    request: ApprovalRequest,
+    approvedWith?: ApprovedOnCreation,
+  ): Promise<ApprovalRequest>;
   findApprovalByIntent(intentId: string): Promise<ApprovalRequest | undefined>;
   getApproval(approvalRequestId: string): Promise<ApprovalRequest | undefined>;
   listApprovals(

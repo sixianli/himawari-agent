@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type {
   ApprovalChangeMarker,
   ApprovalRequest,
+  ApprovedOnCreation,
   AttentionDecisionCommit,
   AttentionDecisionCommitResult,
   AttentionPolicyState,
@@ -919,7 +920,9 @@ export class SqliteDurableOperations {
         this.assertDiskHeadroom();
         return this.automaticReviews.finish((payload as { input: AutomaticReviewFinish }).input);
       case "authorization.createApproval":
-        return this.createApproval((payload as { request: ApprovalRequest }).request);
+        return this.createOwnApproval(
+          payload as { request: ApprovalRequest; approvedWith?: ApprovedOnCreation },
+        );
       case "authorization.findApprovalByIntent":
         return this.findApprovalByIntent((payload as { intentId: string }).intentId);
       case "authorization.getApproval":
@@ -2060,6 +2063,33 @@ export class SqliteDurableOperations {
         .prepare("SELECT record_json AS recordJson FROM approval_requests WHERE id = ?")
         .get(id) as JsonRow | undefined,
     );
+  }
+
+  private createOwnApproval(input: {
+    readonly request: ApprovalRequest;
+    readonly approvedWith?: ApprovedOnCreation;
+  }): ApprovalRequest {
+    const { request, approvedWith } = input;
+    if (!approvedWith) {
+      if (request.policyAuthorization)
+        this.fail("PORT_INVALID_OPERATION", "A policy approval never waits for the Owner");
+      return this.createApproval(request);
+    }
+    return this.database
+      .transaction(() => {
+        const created = this.createApproval(request);
+        if (created.id !== request.id) return created;
+        return this.resolveApproval({
+          approvalRequestId: request.id,
+          expectedRevision: request.revision,
+          semanticSnapshotHash: request.semanticSnapshotHash,
+          resolution: "approved",
+          decidedAt: approvedWith.decidedAt,
+          grant: approvedWith.grant,
+          recentAuthenticationRef: null,
+        });
+      })
+      .immediate();
   }
 
   private createApproval(request: ApprovalRequest): ApprovalRequest {

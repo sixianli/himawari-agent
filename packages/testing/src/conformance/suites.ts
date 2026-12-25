@@ -38,7 +38,11 @@ import type {
   WorkerRunEvent,
   WorkerRunPort,
 } from "@himawari-agent/application";
-import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
+import {
+  ApplicationPortError,
+  actionIntentFingerprint,
+  PORT_ERROR_CODES,
+} from "@himawari-agent/application";
 import {
   createAgent,
   createAgentAuthorityLease,
@@ -569,6 +573,42 @@ export function authorizationStorePortConformance(
             }),
           PORT_ERROR_CODES.INVALID_OPERATION,
         );
+      });
+    });
+
+    it("creates an approval already approved with its Grant, and leaves an earlier one as it was", async () => {
+      await withPort(harness, async (port) => {
+        const settled = await port.createApproval(approval, { decidedAt: T1, grant });
+        expect(settled).toMatchObject({ revision: 2, status: "approved", grantId: grant.id });
+        expect(await port.getApproval(approval.id)).toEqual(settled);
+        expect(await port.listGrants(OWNER_ID, AGENT_ID)).toEqual([grant]);
+      });
+      await withPort(harness, async (port) => {
+        const waiting = {
+          ...approval,
+          semanticSnapshotHash: actionIntentFingerprint(approval.intentSnapshot),
+        };
+        await port.createApproval(waiting);
+        const again = await port.createApproval(
+          { ...waiting, id: "approval-second" },
+          { decidedAt: T1, grant: { ...grant, sourceApprovalRequestId: "approval-second" } },
+        );
+        expect(again).toEqual(waiting);
+        expect(await port.listGrants(OWNER_ID, AGENT_ID)).toEqual([]);
+      });
+    });
+
+    it("refuses to leave a policy approval waiting for the Owner", async () => {
+      await withPort(harness, async (port) => {
+        await expectPortError(
+          () =>
+            port.createApproval({
+              ...approval,
+              policyAuthorization: { key: "policy", revision: 1 },
+            }),
+          PORT_ERROR_CODES.INVALID_OPERATION,
+        );
+        expect(await port.listApprovals(OWNER_ID, AGENT_ID)).toEqual([]);
       });
     });
 
