@@ -184,6 +184,31 @@ describe("[I-261224-1qh9] nobody can tell whether a picture is of the page befor
     expect(offered).toHaveLength(2);
     picture.stop();
   });
+
+  it("says when the one taken on purpose was asked for and when it was there", async () => {
+    const screen = new Screen();
+    const taken = [];
+    const picture = new Picture(screen, {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
+      shape: () => PHONE,
+      flight: new Flight(),
+      document: () => "page",
+      offer: (_picture, drawing) => {
+        if (drawing.asked) taken.push({ ...drawing, now: Date.now() });
+        else picture.again();
+        return drawing.asked;
+      },
+      sharp: async () => ({ data: "on purpose", tookMs: 60 }),
+      finger: untouched,
+    });
+    await picture.start();
+    screen.shows("nobody knows");
+    await expect.poll(() => taken.length).toBeGreaterThan(0);
+    const [{ drawnAt, answeredAt, now }] = taken;
+    expect(answeredAt - drawnAt).toBe(60);
+    expect(now - answeredAt).toBeLessThan(50);
+    picture.stop();
+  });
 });
 
 class Chromium {
