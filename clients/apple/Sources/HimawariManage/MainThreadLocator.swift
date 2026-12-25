@@ -21,7 +21,6 @@ public struct MainThreadLocator: Sendable {
     }
 
     public func mainThreadId() async throws -> String {
-        let data = try await gateway.read(.threadV3, "thread.main")
-        return try JSONDecoder().decode(Snapshot<Payload>.self, from: data).payload.thread.threadId
+        try await gateway.snapshot(.threadV3, "thread.main", as: Payload.self).thread.threadId
     }
 }

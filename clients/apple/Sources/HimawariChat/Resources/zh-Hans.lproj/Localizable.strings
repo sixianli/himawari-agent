@@ -95,6 +95,7 @@
 "chat.option.unreachable" = "连不上 Himawari，连上后再点一次";
 "chat.option.outdated" = "这一项过期了，直接打字告诉 Himawari";
 "chat.option.failed" = "没成功，再点一次";
+"chat.openCode" = "展开看";
 "chat.copyCode" = "复制代码";
 "chat.menu.reply" = "回复";
 "chat.menu.copy" = "复制";
@@ -194,8 +195,6 @@
 "tasks.step.running" = "还在做";
 "tasks.step.done" = "做完了";
 "tasks.step.took" = "用时 %@";
-"tasks.step.more" = "展开全部";
-"tasks.step.less" = "收起";
 "chat.memory.cascade.changed" = "顺带改了 %d 条记忆";
 "chat.memory.cascade.unsure" = "%d 条可能要改";
 "chat.memory.cascade.unsureOnly" = "有 %d 条记忆可能要改";

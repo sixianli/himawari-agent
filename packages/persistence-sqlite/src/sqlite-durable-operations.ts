@@ -91,6 +91,7 @@ import { SqliteDecisionLedgerOperations } from "./sqlite-decision-ledger-operati
 import { SqliteDeveloperMetricsOperations } from "./sqlite-developer-metrics-operations.ts";
 import { SqliteDeviceActionOperations } from "./sqlite-device-action-operations.ts";
 import { SqliteExternalMemoryProposalOperations } from "./sqlite-external-memory-proposal-operations.ts";
+import { SqliteFileLabelOperations } from "./sqlite-file-label-operations.ts";
 import { SqliteInboxOperations } from "./sqlite-inbox-operations.ts";
 import { SqliteLegacyRunStorageOperations } from "./sqlite-legacy-run-storage-operations.ts";
 import { SqliteMailAllowanceOperations } from "./sqlite-mail-allowance-operations.ts";
@@ -441,6 +442,7 @@ export class SqliteDurableOperations {
   private readonly applePush: SqliteApplePushOperations;
   private readonly perception: SqlitePerceptionOperations;
   private readonly threadArtifacts: SqliteThreadArtifactOperations;
+  private readonly fileLabels: SqliteFileLabelOperations;
   private readonly threadPromptBundles: SqliteThreadPromptBundleOperations;
   private readonly sensitiveInterceptions: SqliteSensitiveInterceptionOperations;
   private readonly memoryBook: SqliteMemoryBookOperations;
@@ -606,6 +608,7 @@ export class SqliteDurableOperations {
     this.applePush = new SqliteApplePushOperations(database, fail, assertDiskHeadroom);
     this.perception = new SqlitePerceptionOperations(database, fail, assertDiskHeadroom);
     this.threadArtifacts = new SqliteThreadArtifactOperations(database, fail, assertDiskHeadroom);
+    this.fileLabels = new SqliteFileLabelOperations(database, fail, assertDiskHeadroom);
     this.threadPromptBundles = new SqliteThreadPromptBundleOperations(
       database,
       fail,
@@ -833,6 +836,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("deviceActions."))
       return this.deviceActions.execute(operation, payload);
     if (operation.startsWith("perception.")) return this.perception.execute(operation, payload);
+    if (operation.startsWith("fileLabel.")) return this.fileLabels.execute(operation, payload);
     if (operation.startsWith("threadArtifact."))
       return this.threadArtifacts.execute(operation, payload);
     if (operation.startsWith("threadPromptBundle."))

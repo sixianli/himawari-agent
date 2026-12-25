@@ -729,6 +729,7 @@ describe("displayable execution records", () => {
     output: "",
     activity: "",
     activityIcon: "",
+    fields: [],
     motion: "",
     occurredAt: "2026-09-14T00:00:00.000Z",
   };

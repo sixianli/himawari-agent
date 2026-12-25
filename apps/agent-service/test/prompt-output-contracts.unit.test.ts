@@ -3,6 +3,7 @@ import { fixedTimeZone } from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
+import { parseFileLabels } from "../src/production-file-labels.js";
 import * as capture from "../src/production-memory-candidates.js";
 import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
@@ -52,6 +53,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parsePrereview: application.parsePrereview,
   parsePerceptionExtraction: application.parsePerceptionExtraction,
   parseRuleReviewAnswer: application.parseRuleReviewAnswer,
+  parseFileLabels,
   parsePhoneDraft: application.parsePhoneDraft,
 };
 
@@ -97,6 +99,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
+        "files.labels",
         "judgment.one-of-several",
         "memory.cascade",
         "memory.cascade.imported",
@@ -119,6 +122,16 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "voice.turn-question",
       ].sort(),
     );
+  });
+
+  it("file labels: accepts the example JSON the prompt shows, keeps only files it was asked about, and rejects plain text", () => {
+    const example = catalog.FILE_LABELS.text.match(/(\{"files":\[\{.*?\}\]\})/u)?.[1];
+    expect(example).toBeDefined();
+    expect([...parseFileLabels(`\`\`\`json\n${example}\n\`\`\``, ["..."])]).toEqual([
+      ["...", { title: "...", role: "result" }],
+    ]);
+    expect(() => parseFileLabels(example ?? "", ["other"])).toThrow("FILE_LABELS_RESPONSE_INVALID");
+    expect(() => parseFileLabels("都是成品。", ["..."])).toThrow("FILE_LABELS_RESPONSE_INVALID");
   });
 
   it("dream: accepts the example JSON the prompt shows, also inside a Markdown fence, and rejects plain text", () => {

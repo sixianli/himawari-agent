@@ -20,6 +20,7 @@ import type {
   DeviceActionStorePort,
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
+  FileLabelStorePort,
   GatewayReadModelPort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
@@ -1510,6 +1511,8 @@ export class SqliteDurableAdapters {
   }
   appConnections(): AppConnectionStorePort {
     return Object.freeze<AppConnectionStorePort>({
+      listProfiles: (input) => this.context.read("appConnections.listProfiles", input),
+      saveProfile: (input) => this.context.write("appConnections.saveProfile", input),
       read: (input) => this.context.read("appConnections.read", input),
       list: (input) => this.context.read("appConnections.list", input),
       save: (input) => this.context.write("appConnections.save", input),
@@ -1797,6 +1800,9 @@ export class SqliteDurableAdapters {
       listMirror: (input) => this.context.read("perception.listMirror", input),
       insertTrackPoints: (input) => this.context.write("perception.insertTrackPoints", input),
       countTrackPoints: (input) => this.context.read("perception.countTrackPoints", input),
+      listTrackPoints: (input) => this.context.read("perception.listTrackPoints", input),
+      latestRecordBefore: (input) => this.context.read("perception.latestRecordBefore", input),
+      namePlaces: (input) => this.context.write("perception.namePlaces", input),
       createUploadGrant: (input) => this.context.write("perception.createUploadGrant", input),
       readUploadGrant: (input) => this.context.read("perception.readUploadGrant", input),
       completeUploadGrant: (input) => this.context.write("perception.completeUploadGrant", input),
@@ -1862,6 +1868,14 @@ export class SqliteDurableAdapters {
       get: (input) => this.context.read("threadPromptBundle.get", input),
       create: (input) => this.context.write("threadPromptBundle.create", input),
       requestRebuild: (input) => this.context.write("threadPromptBundle.requestRebuild", input),
+    });
+  }
+
+  fileLabels(): FileLabelStorePort {
+    return Object.freeze<FileLabelStorePort>({
+      unlabeled: (input) => this.context.read("fileLabel.unlabeled", input),
+      record: (input) => this.context.write("fileLabel.record", input),
+      labels: (input) => this.context.read("fileLabel.labels", input),
     });
   }
 

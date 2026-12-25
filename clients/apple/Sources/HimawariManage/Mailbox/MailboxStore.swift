@@ -38,12 +38,12 @@ public final class MailboxStore {
 
     public init(gateway: ManageGateway) {
         backend = MailboxBackend(
-            mailbox: { try Mailbox.decode(try await gateway.read(.v2, "mailbox.read")) },
+            mailbox: { try await gateway.read(.v2, "mailbox.read", decode: Mailbox.decode) },
             mails: { direction, before in
-                try MailboxMails.decode(try await gateway.read(.v2, "mailbox.mails.read", payload: ["direction": .string(direction.rawValue), "before": before.map { .string($0) } ?? .null]))
+                try await gateway.read(.v2, "mailbox.mails.read", payload: ["direction": .string(direction.rawValue), "before": before.map { .string($0) } ?? .null], decode: MailboxMails.decode)
             },
             letter: { mailId in
-                try MailboxLetter.decode(try await gateway.read(.v2, "mailbox.mail.read", payload: ["mailId": .string(mailId)]))
+                try await gateway.read(.v2, "mailbox.mail.read", payload: ["mailId": .string(mailId)], decode: MailboxLetter.decode)
             },
             change: { pause in
                 _ = try await gateway.command(

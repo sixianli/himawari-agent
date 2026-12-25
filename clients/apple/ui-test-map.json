@@ -39,7 +39,7 @@
     {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
-      "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页有“最近的整理”一组，点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一组（演示里撤回不会真发出去）",
+      "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页最下面有“最近的整理”一行，点进去一批一行，再点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一行（演示里撤回不会真发出去）",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot",
         "HimawariUITests/SettingsPagesTests/testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone"
@@ -412,6 +412,7 @@
       "feature": "Himawari 页：各组入口，个性化、语音、数据和应用、你的数据、关于、名字、模型",
       "scenes": [
         "next-3-her",
+        "next-3-her-settings",
         "next-3-her-personalization",
         "next-3-her-voice",
         "next-3-her-data",
@@ -426,10 +427,11 @@
         "next-22-her-model-jobs-unexamined",
         "next-22-her-model-job"
       ],
-      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页点一下就换模型、不用按完成，推理强度只列这个模型有的档位、换到没有这一档的模型用最接近的一档、不能设的写“这个模型不能设”，按模型名或供应商名能搜到、搜不到会说没有找到，供应商拒绝的模型收成一行“暂时用不了”、点开看到原因和供应商原话、全部正常时没有这一行；选了“自动”时写出现在用的是谁，“哪种活用哪个模型”里只有考过的活带成绩、能点开看每个模型答对几道，没考过的不带；各页在最大字号下能滑到最后一行（改名字还没测）",
+      "checks": "Himawari 页最上面是形象，正在办事时形象在动手、空着时在歇着；默认字号下不用滑就能看到等你同意、记忆、照片和文件（连最近三样的预览）、任务（写正在做几件，没有在做的不写）、做过的事、定时提醒、设置、开发者；个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于都在“设置”里，评测、隐私、后台办事不再出现；Himawari 页、设置和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页点一下就换模型、不用按完成，推理强度只列这个模型有的档位、换到没有这一档的模型用最接近的一档、不能设的写“这个模型不能设”，按模型名或供应商名能搜到、搜不到会说没有找到，供应商拒绝的模型收成一行“暂时用不了”、点开看到原因和供应商原话、全部正常时没有这一行；选了“自动”时写出现在用的是谁，“哪种活用哪个模型”里只有考过的活带成绩、能点开看每个模型答对几道，没考过的不带；各页在最大字号下能滑到最后一行（改名字还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
+        "HimawariUITests/SettingsPagesTests/testTheSettingsPageHoldsTheRarelyChangedEntries",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
         "HimawariUITests/SettingsPagesTests/testOneTapOnAModelPutsItToUseAndTheStrengthFollowsWhatThatModelHas",
@@ -505,10 +507,11 @@
       ]
     },
     {
-      "feature": "额度：每天能用多少、按天查看",
-      "scenes": ["next-3-her-allowances", "next-3-her-allowances-empty"],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
+      "feature": "不用再问：按管多久分组、点进去收回、动手前等不等你",
+      "scenes": ["next-3-her-allowances", "next-3-her-allowances-empty", "next-3-her-allowance"],
+      "checks": "按“以后都行”“几天内都行”“这件事里都行”分组，行里没有撤销按钮；点进一条才有“以后先问我”，点了回到清单、只少这一条、空了的组不留标题；“发出前等几秒”在这一页，写着现在的秒数；没有时写“还没有”，不出空组；最大字号下能滑到最后一行（改天数和秒数要连真实服务器，还没测）",
       "tests": [
+        "HimawariUITests/SettingsPagesTests/testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -525,8 +528,9 @@
         "next-9-timers-condition-done",
         "next-9-her-no-timers"
       ],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
+      "checks": "先列接下来的、暂停的排最后，没有暂停的不出空组；一条自己的页面里，继续在撤销上面，撤销下面写着撤了会怎样；每一页都在最大字号下能滑到最后一行（真的暂停、撤销要连真实服务器，还没测）",
       "tests": [
+        "HimawariUITests/SettingsPagesTests/testTimersShowWhatComesNextFirstPausedOnesLastAndEveryActionSaysWhatItDoes",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -826,7 +830,7 @@
       ]
     },
     {
-      "feature": "做过的事：清单、撤回、试着撤回、发出前等几秒",
+      "feature": "做过的事：清单、撤回、试着撤回",
       "scenes": [
         "next-16-done-actions",
         "next-16-done-actions-empty",
@@ -838,7 +842,7 @@
         "next-16-done-action-memory",
         "next-18-done-action-file"
       ],
-      "checks": "清单每行写那样东西和它现在的样子（提醒写提醒时间，删了写已撤回），不写撤回状态字，最下面有发出前等几秒；详情页标题只写种类，先列东西本身（提醒时间点进提醒），再写为什么（来源、时间、原话或 Himawari 的理由），按钮写明后果（删除这个提醒），点了原地变成已删除；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文和主人原话，按钮写改回原来的样子；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回（改等待秒数要连真实服务器，还没测）",
+      "checks": "清单每行写那样东西和它现在的样子（提醒写提醒时间，删了写已撤回），不写撤回状态字，“发出前等几秒”不在这一页；详情页标题只写种类，先列东西本身（提醒时间点进提醒），再写为什么（来源、时间、原话或 Himawari 的理由），按钮写明后果（删除这个提醒），点了原地变成已删除；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文和主人原话，按钮写改回原来的样子；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays",
         "HimawariUITests/SettingsPagesTests/testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll",
@@ -848,11 +852,18 @@
       ]
     },
     {
-      "feature": "照片和文件：同一个文件只占一行，显示最新版和“第 N 版”",
-      "scenes": ["next-15-her-files"],
-      "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来；长按分享弹出系统分享面板、面板里有可点的项、关掉后列表还能用；Markdown 和网页分享先选 PDF 或原文件，选 PDF 后系统面板分享的是 PDF，图片直接出系统面板不问格式（旧版本的切换要连真实服务器，还没测）",
+      "feature": "照片和文件：分照片、文件、过程文件三段，用文件自己的标题，能搜，文件名和版本收进“文件信息”（ADR 0385）",
+      "scenes": [
+        "next-15-her-files",
+        "next-15-her-files-photos",
+        "next-15-her-files-working",
+        "next-15-her-file-info"
+      ],
+      "checks": "“文件”一段每个文件一行、写标题不写文件名，脚本和照片都不在里面；“过程文件”里有脚本、没有成品；“照片”里五张都在；从照片一段搜脚本名也能找到、写“找到 1 个”和它是过程文件，搜不到时不写“找到”；文件信息有原始文件名、第几版、回到对话和分享，点版本能打开；长按分享弹出系统分享面板、面板里有可点的项、关掉后列表还能用；Markdown 和网页分享先选 PDF 或原文件，选 PDF 后系统面板分享的是 PDF，图片直接出系统面板不问格式（旧版本的切换和真的跳回对话要连真实服务器，还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral",
+        "HimawariUITests/SettingsPagesTests/testTheFilesPageNamesFilesByTheirTitleAndKeepsWorkingFilesApart",
+        "HimawariUITests/SettingsPagesTests/testSearchingFilesLooksInEverySectionAndSaysHowManyWereFound",
+        "HimawariUITests/SettingsPagesTests/testFileInfoHoldsTheFileNameTheVersionAndTheWayBackToTheConversation",
         "HimawariUITests/SettingsPagesTests/testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList",
         "HimawariUITests/SettingsPagesTests/testSharingAMarkdownFileAsksPdfOrOriginalAndPdfReachesTheShareSheet",
         "HimawariUITests/SettingsPagesTests/testSharingAnImageGoesStraightToTheShareSheetWithoutAskingForPdf",
@@ -906,6 +917,16 @@
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"
     },
     {
+      "feature": "步骤页和聊天里的 JSON：先给看得懂的，再给能折叠的原始数据（ADR 0385）",
+      "scenes": ["next-8-step-json", "next-8-step-words", "next-8-step-failed", "next-5-chat-json"],
+      "checks": "网页步骤先出正文、作者、喜欢，“从哪来的”单独一组，给模型看的提醒和分页字段、花括号都不出现；切到“原始数据”后字段一个不少，套在字符串里的 JSON 也拆开了，点“复制”变成“已复制”；结果只是几个字的步骤没有“原始数据”；聊天里挤成一行的 JSON 自动分行，能点开看两种样子，不是 JSON 的代码块没有这个按钮",
+      "tests": [
+        "HimawariUITests/BackgroundWorkTests/testAStepShowsTheContentFirstAndTheRawDataAsATreeThatFolds",
+        "HimawariUITests/BackgroundWorkTests/testAStepWhoseResultIsPlainWordsOffersNoRawData",
+        "HimawariUITests/ChatMessageMenuTests/testJSONInAnAnswerIsLaidOutAndOpensInTheSameTwoLooks"
+      ]
+    },
+    {
       "feature": "任务列表和每一轮的过程、子任务树（ADR 0337）",
       "scenes": ["next-8-tasks", "next-8-tasks-round-split", "next-8-tasks-round-plain"],
       "checks": "任务列表每轮用模型起的标题，没起好的用原话开头，开过子任务的轮写“拆成 N 个子任务”、没开的不写；开过子任务的轮按“这一轮的步骤”和“收到…交回后”分段，子任务挂在开它的那一步下面、点进去是子任务页；没开子任务的轮只有步骤，没有子任务行和交回段",
@@ -921,10 +942,11 @@
         "next-7-delete-perception-days",
         "next-7-delete-perception-episode"
       ],
-      "checks": "左滑一段经历先问再删，取消不删、确认后报删了几条；按经历和按天能来回切；经历详情页删整段先问、确认后报删了几条",
+      "checks": "点一天或左滑一段经历都先问再删，取消不删、确认后报删了几条；按经历和按天能来回切；经历详情页删整段先问、确认后报删了几条",
       "tests": [
         "HimawariUITests/PerceptionDeletionTests/testSwipingAnEpisodeAsksFirstAndCancelKeepsIt",
         "HimawariUITests/PerceptionDeletionTests/testTheSegmentsSwitchBetweenEpisodesAndDays",
+        "HimawariUITests/PerceptionDeletionTests/testTappingADayAsksBeforeDeletingItAndCancelKeepsIt",
         "HimawariUITests/PerceptionDeletionTests/testDeletingAWholeEpisodeAsksFirst"
       ]
     },
@@ -949,19 +971,31 @@
       ]
     },
     {
-      "feature": "感知：位置详情的“一直允许”开关",
+      "feature": "感知：位置页的地图、今天去过的地方、以前的日子、一个地方的改名和删除",
       "scenes": ["19-senses-4-detail"],
-      "checks": "开关能点、采集位置时不是灰的；系统没给一直允许时不会自己变成开（真系统授权弹窗在演示里测不了）",
+      "checks": "有地图；标题写的个数和列出的行数一样，每个地方只有一行，写当地时间；没记到离开的那一次写明，记到的不写；一个地方的页面有地址，改名后页面和列表都换成新名字，删掉一次先问、删完回列表、个数跟着减、别的地方还在；以前的日子只列有记录的，写的个数和点进去的一样；“不打开 App 也记”写系统实际给没给，系统没给时点了也不会变成始终允许（真系统授权弹窗和跳去“设置”“地图”在演示里测不了）",
       "tests": [
-        "HimawariUITests/SensesPageTests/testTheLocationAlwaysAllowSwitchCanBeTappedAndFollowsTheSystemAnswer"
+        "HimawariUITests/SensesPageTests/testTheLocationPageShowsTheMapAndEveryPlaceOfTheDayOnceWithTheLocalTime",
+        "HimawariUITests/SensesPageTests/testAPlaceIsRenamedAndDeletedFromItsOwnPage",
+        "HimawariUITests/SensesPageTests/testEarlierDaysCountWhatTheirPagesList",
+        "HimawariUITests/SensesPageTests/testRecordingWhenTheAppIsClosedFollowsTheSystemAnswer"
       ]
     },
     {
-      "feature": "感知：总览",
-      "scenes": ["19-senses-1-overview"],
-      "checks": "感知页每一行点开都有页面、能回来",
+      "feature": "数据和应用：每一行写 Himawari 能看还是能改，接入一个 agent，Gmail 和外部应用的页面",
+      "scenes": [
+        "19-senses-1-overview",
+        "next-3-her-connect-agent",
+        "next-3-her-gmail",
+        "next-3-her-app"
+      ],
+      "checks": "日历、提醒事项、健康、位置、Gmail、GitHub 各写能看、能改、能发里实际给了的；没给权限或关着的通讯录、照片、剪贴板不写能看能改；授权失效的写要重新连接；每一行点开都有页面、能回来；分享和 Safari 不在这一页，在“关于”里，点得开；接入 agent 的页面有地址和三步，点复制才变成“已复制”；已经能发邮件的 Gmail 不再要发信授权，断开先问；自带的应用没有“移除”（真的去应用网站登录、断开要连真实服务器，演示里测不了）",
       "tests": [
-        "HimawariUITests/SensesPageTests/testEveryRowOnTheSensesPageOpensAPageYouCanGoBackFrom"
+        "HimawariUITests/SensesPageTests/testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom",
+        "HimawariUITests/SensesPageTests/testSharingAndSafariAreUnderAbout",
+        "HimawariUITests/SettingsPagesTests/testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithIt",
+        "HimawariUITests/SettingsPagesTests/testConnectingAnAgentShowsTheAddressAndSaysWhenItWasCopied",
+        "HimawariUITests/SettingsPagesTests/testTheAppPagesNeverOfferWhatIsAlreadyGrantedAndSayWhatDisconnectingDoes"
       ]
     },
     {
