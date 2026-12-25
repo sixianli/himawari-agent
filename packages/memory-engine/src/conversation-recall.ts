@@ -4,11 +4,13 @@ import {
   highestClassification,
   type ShownMessageFile,
   shownMessageText,
+  tappedOption,
 } from "@himawari-agent/application";
 import {
   CONVERSATION_RECALL_HEADER,
   CONVERSATION_RECALL_LINE_DAY,
   CONVERSATION_RECALL_TURN,
+  CONVERSATION_TAPPED_OPTION_SPEAKER,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type { ConversationLine, ConversationTurnHit } from "./conversation-turns.js";
@@ -41,8 +43,9 @@ function clipped(text: string, maximum: number): string {
   return all.length <= maximum ? text : `${all.slice(0, Math.max(0, maximum - 1)).join("")}…`;
 }
 
-function speaker(line: ConversationLine): string {
-  return line.role === "owner" ? "用户" : "你";
+export function conversationSpeaker(line: Pick<ConversationLine, "role" | "messageId">): string {
+  if (line.role !== "owner") return "你";
+  return tappedOption(line.messageId) ? CONVERSATION_TAPPED_OPTION_SPEAKER.text : "用户";
 }
 
 function turnText(
@@ -62,7 +65,7 @@ function turnText(
   const body = lines
     .map((line) => {
       const own = localDay(line.committedAt, timeZone);
-      const said = `${speaker(line)}：${line.text}`;
+      const said = `${conversationSpeaker(line)}：${line.text}`;
       return own === day
         ? said
         : `${renderPrompt(CONVERSATION_RECALL_LINE_DAY, { day: own })}${said}`;

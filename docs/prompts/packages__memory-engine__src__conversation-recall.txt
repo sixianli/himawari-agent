@@ -20,3 +20,9 @@
 运行时填入：day、conversationId、sequence（下面用 ⟦名字⟧ 标出）
 ----
 [⟦day⟧ 对话编号 ⟦conversationId⟧ 序号 ⟦sequence⟧]
+
+== memory.conversation.tapped-option-speaker ==
+用途：旧对话里用户点选项的那句话，说话人一栏写的字：字是 Himawari 写的，不是用户打的
+位置：last-user-message　输出：free-text
+----
+用户点了你给的选项
