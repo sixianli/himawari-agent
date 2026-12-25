@@ -445,14 +445,13 @@ private struct MailboxFact: View {
 
     var body: some View {
         LabeledContent {
-            Text(value)
-                .foregroundStyle(Color.hmMuted)
-                .accessibilityLabel(title)
-                .accessibilityValue(value)
+            Text(value).foregroundStyle(Color.hmMuted)
         } label: {
-            Text(title)
-                .foregroundStyle(Color.hmText)
-                .accessibilityHidden(true)
+            Text(title).foregroundStyle(Color.hmText)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+        .accessibilityAddTraits(.isStaticText)
     }
 }

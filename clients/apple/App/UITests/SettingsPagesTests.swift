@@ -330,6 +330,9 @@ final class SettingsPagesTests: XCTestCase {
         mine.tap()
         XCTAssertTrue(app.staticTexts["转发：山田的报价"].waitForExistence(timeout: 5), "the mail did not open")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["报价单.pdf"].firstMatch, in: app), "the mail does not list its attachment")
+        for name in ["报价单.pdf", "寄到"] {
+            XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", name)).count, 1, "VoiceOver stops at \(name) more than once")
+        }
         app.terminate()
 
         let empty = DemoApp.launch("next-20-mailbox-received-empty")
