@@ -290,6 +290,18 @@
       "red": [],
       "flaky": [],
       "unrun": 223
+    },
+    {
+      "sha": "b4f2378504a540c59bfd93bcfc774a55d404a338",
+      "base": "68bc974b99b2a9c53e68522fe5c3ca24154faa5f",
+      "state": "green",
+      "at": "2026-12-25T02:12:47.878Z",
+      "run": "https://github.com/sixianli/himawari-agent/actions/runs/51706570480",
+      "startedAt": "2026-12-25T02:08:19.926Z",
+      "units": 0,
+      "red": [],
+      "flaky": [],
+      "unrun": 0
     }
   ],
   "seconds": {},
@@ -306,32 +318,8 @@
     "51678472244",
     "51682342711",
     "51689187056",
-    "51692092588"
+    "51692092588",
+    "51706570480"
   ],
-  "current": {
-    "base": "68bc974b99b2a9c53e68522fe5c3ca24154faa5f",
-    "head": "b4f2378504a540c59bfd93bcfc774a55d404a338",
-    "units": [],
-    "known": [],
-    "id": "51706570480",
-    "nightly": false,
-    "at": "2026-12-25T02:08:19.926Z",
-    "macs": 1,
-    "claim": "",
-    "runs": [
-      "51706570480"
-    ],
-    "tasks": [
-      {
-        "id": "conclude",
-        "kind": "conclude",
-        "units": [],
-        "state": "running",
-        "run": "51706570480",
-        "failures": 0,
-        "results": null
-      }
-    ],
-    "replacedRuns": []
-  }
+  "current": null
 }
