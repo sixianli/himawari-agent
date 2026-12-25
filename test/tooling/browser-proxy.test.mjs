@@ -32,7 +32,8 @@ function oneLine(relay) {
   const agent = new Agent({ keepAlive: true, maxSockets: 1 });
   opened.push(async () => agent.destroy());
   const { port } = new URL(relay.server);
-  return (host) =>
+  let line;
+  const ask = (host) =>
     new Promise((resolve, reject) => {
       const asking = request(
         { agent, host: "127.0.0.1", port, path: `http://${host}/`, headers: { host } },
@@ -42,24 +43,31 @@ function oneLine(relay) {
         },
       );
       asking.on("error", reject);
+      asking.on("socket", (socket) => {
+        line = socket;
+      });
       asking.on("close", () => resolve(asking.reusedSocket));
       asking.end();
     });
+  const hangUp = () => new Promise((resolve) => line.once("close", resolve));
+  return { ask, hangUp };
 }
 
 describe("[ADR-0398] a payment never goes out on a line that was used before", () => {
   it("closes the shop's idle lines, so the next request opens a new one", async () => {
     const relay = await relayTo((_, answer) => answer.end("ok"));
-    const ask = oneLine(relay);
+    const { ask, hangUp } = oneLine(relay);
     await ask(SHOP);
     expect(await ask(SHOP)).toBe(true);
+    const heard = hangUp();
     await relay.renew(SHOP);
+    await heard;
     expect(await ask(SHOP)).toBe(false);
   });
 
   it("leaves another site's line alone", async () => {
     const relay = await relayTo((_, answer) => answer.end("ok"));
-    const ask = oneLine(relay);
+    const { ask } = oneLine(relay);
     await ask("other.example");
     await relay.renew(SHOP);
     expect(await ask("other.example")).toBe(true);
@@ -76,7 +84,7 @@ describe("[ADR-0398] a payment never goes out on a line that was used before", (
       answer.write("half");
       finish();
     });
-    const answered = oneLine(relay)(SHOP);
+    const answered = oneLine(relay).ask(SHOP);
     await asked;
     await relay.renew(SHOP);
     answering.end("rest");
