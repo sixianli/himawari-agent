@@ -150,7 +150,7 @@ final class AvatarScene {
         guard litFor != amount else { return }
         litFor = amount
         let stage = AvatarStage.at(amount)
-        scene.lightingEnvironment.intensity = CGFloat(stage.surroundings * AvatarStage.brightest)
+        scene.lightingEnvironment.intensity = CGFloat(stage.surroundings * AvatarStage.brightest * AvatarStage.sceneKitDims)
         Self.shine(stage.ambient, on: ambient)
         for (lamp, light, node) in lamps {
             let wanted = stage[keyPath: lamp]

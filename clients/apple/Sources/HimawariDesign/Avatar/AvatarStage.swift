@@ -21,7 +21,8 @@ struct AvatarStage: Sendable {
     var surroundings: Double
     var through: Double
 
-    static let lumensPerUnit = 1000 / Double.pi
+    static let sceneKitDims = Double.pi / 2
+    static let lumensPerUnit = 1000 / Double.pi * sceneKitDims
     static let hung: [KeyPath<AvatarStage, Lamp> & Sendable] = [\.overhead, \.key, \.rim, \.fill]
     static let castsShadows: KeyPath<AvatarStage, Lamp> & Sendable = \.key
     static let rimSpot = SIMD3(3, 2, -2.6)
