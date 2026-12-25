@@ -2771,6 +2771,7 @@ export async function startTenantRuntime(
         clock: { now: () => clock.now() },
         timeZone: ownerTimeZone,
         mainThread: mainThreadOf,
+        runs: inboxRuns,
         onFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4637,7 +4638,7 @@ export async function startTenantRuntime(
           }),
       });
       runs = createProductionRunComposition({
-        ...(endings ? { endings } : {}),
+        endings: owedThings.endings(endings),
         searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
           ? {

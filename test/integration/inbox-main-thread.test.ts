@@ -323,6 +323,7 @@ describe("outside events in the main conversation", () => {
       clock: { now },
       timeZone: fixedTimeZone("Asia/Tokyo"),
       mainThread: { read: async () => mainThread.ensure() },
+      runs: registry,
     });
     const messageOptions = new ProductionMessageOptions({
       timeZone: fixedTimeZone("Asia/Tokyo"),
@@ -2277,7 +2278,7 @@ describe("outside events in the main conversation", () => {
     return said;
   };
   const owedCall = (
-    tool: "record" | "update",
+    tool: "record" | "update" | "review-done",
     toolCallId: string,
     args: Record<string, unknown>,
     runId = "run:owner-said",
@@ -2654,19 +2655,38 @@ describe("outside events in the main conversation", () => {
     expect(await shown(OWED_UPDATE_CAPABILITY_REF, "call-nothing")).toBeUndefined();
   });
 
+  const reviewAt = async (
+    f: Awaited<ReturnType<typeof fixture>>,
+    at: string,
+    toolCallId: string,
+  ) => {
+    await f.reviews.run(call("run:owner", toolCallId, { at, basis: "看一下整体" }));
+    f.clock.value = new Date(Date.parse(at)).toISOString();
+    expect(await f.reviews.tick()).toBe(1);
+    return wokenRun(f);
+  };
+  const settle = (
+    f: Awaited<ReturnType<typeof fixture>>,
+    runId: string,
+    recorded: readonly string[] = [],
+    toolCallId = "call-review-done",
+  ) =>
+    f.owed.run(
+      owedCall("review-done", toolCallId, { recorded, note: "用三种说法查过，没有漏的" }, runId),
+    );
+
   it("[ADR-0377] the first review after the upgrade goes back over old conversations, later ones only since the last review, with changed abilities listed when something is still owed", async () => {
     const f = await fixture();
     const review = async (at: string, toolCallId: string) => {
-      await f.reviews.run(call("run:owner", toolCallId, { at, basis: "看一下整体" }));
-      f.clock.value = new Date(Date.parse(at)).toISOString();
-      expect(await f.reviews.tick()).toBe(1);
-      const woken = await wokenRun(f);
+      const woken = await reviewAt(f, at, toolCallId);
+      await settle(f, woken.runId);
       await f.finish(woken.runId, "看过了");
       await woken.handled;
       return woken.text;
     };
     const first = await review("2026-11-25T09:30:00+09:00", "call-first");
     expect(first).toContain("这是你第一次带着欠着的事回顾");
+    expect(first).toContain("用 owed_review_done 交代结果");
     expect(first).not.toContain("已经欠着的那几件");
     await calendarOwed(f);
     f.abilities.splice(0, 1, {
@@ -2681,6 +2701,75 @@ describe("outside events in the main conversation", () => {
     expect(second).toContain("- tool:web_search：工具 web_search");
     const third = await review("2026-11-25T11:30:00+09:00", "call-third");
     expect(third).not.toContain("tool:web_search");
+  });
+
+  it("[I-261225-k1df] a review that only says it wrote things down does not count, so the next one goes over the same conversations again", async () => {
+    const f = await fixture();
+    const said = await reviewAt(f, "2026-11-25T09:30:00+09:00", "call-first");
+    await f.finish(said.runId, "我还补记了 5 条欠着的事。");
+    await said.handled;
+    expect(await f.owed.board(await f.mainThread.ensure())).toBeUndefined();
+    const next = await reviewAt(f, "2026-11-25T10:30:00+09:00", "call-second");
+    expect(next.text).toContain("这是你第一次带着欠着的事回顾");
+    await settle(f, next.runId);
+    await f.finish(next.runId, "看过了");
+    await next.handled;
+    const later = await reviewAt(f, "2026-11-25T11:30:00+09:00", "call-third");
+    expect(later.text).toContain("上次回顾（2026-11-25 10:30");
+  });
+
+  it("[I-261225-k1df] a mark left by the release that never checked does not count as having gone over the old conversations", async () => {
+    const f = await fixture();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare(
+          `INSERT INTO owed_reviews (owner_id, agent_id, reviewed_seq, first_reviewed_at,
+             last_reviewed_at) VALUES (?, ?, 1, ?, ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, START, START);
+    } finally {
+      handle.close();
+    }
+    expect(await f.owed.lookBack()).toBe(true);
+    const woken = await wokenRun(f);
+    expect(woken.text).toContain("这次只做一件事：补上以前漏记的欠着的事");
+    const said = await ownerSays(f, "call", "帮我打电话订位");
+    const recorded = (await f.owed.run(
+      owedCall(
+        "record",
+        "call-late",
+        {
+          what: "打电话给饭店订位",
+          missing: "打电话",
+          progress: "店和时间都定了",
+          owner_messages: [said],
+        },
+        woken.runId,
+      ),
+    )) as { value: { recorded: string } };
+    await settle(f, woken.runId, [recorded.value.recorded]);
+    await f.finish(woken.runId, "补记了 1 件");
+    await woken.handled;
+    expect(await f.owed.lookBack()).toBe(false);
+    const later = await reviewAt(f, "2026-11-25T11:30:00+09:00", "call-later");
+    expect(later.text).not.toContain("这是你第一次带着欠着的事回顾");
+  });
+
+  it("REVERSE: a review is not settled by things it did not write down, nor by a run nobody asked to look back", async () => {
+    const f = await fixture();
+    const { item } = await calendarOwed(f);
+    await expect(settle(f, "run:owner-said")).rejects.toThrow("OWED_NO_REVIEW_OPEN");
+    const woken = await reviewAt(f, "2026-11-25T09:30:00+09:00", "call-first");
+    await expect(settle(f, woken.runId, [item])).rejects.toThrow("OWED_NOT_RECORDED");
+    await expect(settle(f, woken.runId, ["o-0123456789"])).rejects.toThrow("OWED_NOT_RECORDED");
+    await expect(
+      f.owed.run(owedCall("review-done", "call-no-note", { recorded: [] }, woken.runId)),
+    ).rejects.toThrow("OWED_INPUT_INVALID");
+    await f.finish(woken.runId, "都补好了");
+    await woken.handled;
+    const next = await reviewAt(f, "2026-11-25T10:30:00+09:00", "call-second");
+    expect(next.text).toContain("这是你第一次带着欠着的事回顾");
   });
 
   it("[ADR-0341] asks about a batch whether any one item in it matters, not whether the whole batch is worth a word", async () => {

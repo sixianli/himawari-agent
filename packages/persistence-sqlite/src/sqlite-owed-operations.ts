@@ -5,6 +5,7 @@ import type {
   OwedChangeRecord,
   OwedRequest,
   OwedReviewRecord,
+  OwedSettleResult,
   OwedStatus,
   OwedStorePort,
   OwedThing,
@@ -93,8 +94,8 @@ export class SqliteOwedOperations {
         return this.markSeen(payload as Input<"markSeen">);
       case "owed.readReview":
         return this.readReview(payload as Input<"readReview">);
-      case "owed.noteReviewed":
-        return this.noteReviewed(payload as Input<"noteReviewed">);
+      case "owed.settleReview":
+        return this.settleReview(payload as Input<"settleReview">);
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown owed operation ${operation}`);
     }
@@ -563,21 +564,40 @@ export class SqliteOwedOperations {
     return this.database
       .prepare(
         `SELECT reviewed_seq AS reviewedSeq, first_reviewed_at AS firstReviewedAt,
-           last_reviewed_at AS lastReviewedAt FROM owed_reviews
-         WHERE owner_id = ? AND agent_id = ?`,
+           last_reviewed_at AS lastReviewedAt, settled_by_run AS settledByRun FROM owed_reviews
+         WHERE owner_id = ? AND agent_id = ? AND settled_by_run IS NOT NULL`,
       )
       .get(input.ownerId, input.agentId) as OwedReviewRecord | undefined;
   }
 
-  private noteReviewed(input: Input<"noteReviewed">): void {
-    const now = this.time(input.now);
-    this.database
-      .prepare(
-        `INSERT INTO owed_reviews (owner_id, agent_id, reviewed_seq, first_reviewed_at,
-           last_reviewed_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (owner_id, agent_id) DO UPDATE SET reviewed_seq = excluded.reviewed_seq,
-           last_reviewed_at = excluded.last_reviewed_at`,
-      )
-      .run(input.ownerId, input.agentId, input.seq, now, now);
+  private settleReview(input: Input<"settleReview">): OwedSettleResult {
+    const reviewedAt = this.time(input.reviewedAt);
+    const recorded = this.ids(input.recorded);
+    return this.database.transaction((): OwedSettleResult => {
+      const written = this.database
+        .prepare(
+          `SELECT DISTINCT c.owed_id AS id FROM owed_changes c
+             JOIN owed_things t ON t.id = c.owed_id
+           WHERE t.owner_id = ? AND t.agent_id = ? AND c.run_id = ?`,
+        )
+        .all(input.ownerId, input.agentId, input.runId) as { id: string }[];
+      const known = new Set(written.map(({ id }) => id));
+      if (recorded.some((id) => !known.has(id))) return "not_recorded";
+      this.database
+        .prepare(
+          `INSERT INTO owed_reviews (owner_id, agent_id, reviewed_seq, first_reviewed_at,
+             last_reviewed_at, settled_by_run) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (owner_id, agent_id) DO UPDATE SET
+             reviewed_seq = CASE WHEN settled_by_run IS NULL THEN excluded.reviewed_seq
+               ELSE MAX(reviewed_seq, excluded.reviewed_seq) END,
+             first_reviewed_at = CASE WHEN settled_by_run IS NULL THEN excluded.first_reviewed_at
+               ELSE first_reviewed_at END,
+             last_reviewed_at = CASE WHEN settled_by_run IS NULL THEN excluded.last_reviewed_at
+               ELSE MAX(last_reviewed_at, excluded.last_reviewed_at) END,
+             settled_by_run = excluded.settled_by_run`,
+        )
+        .run(input.ownerId, input.agentId, input.seq, reviewedAt, reviewedAt, input.runId);
+      return "settled";
+    })();
   }
 }

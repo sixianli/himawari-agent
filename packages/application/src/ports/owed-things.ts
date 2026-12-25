@@ -55,7 +55,10 @@ export interface OwedReviewRecord {
   readonly reviewedSeq: number;
   readonly firstReviewedAt: string;
   readonly lastReviewedAt: string;
+  readonly settledByRun: string;
 }
+
+export type OwedSettleResult = "settled" | "not_recorded";
 
 export type OwedWriteResult =
   | { readonly outcome: "written"; readonly thing: OwedThing }
@@ -152,7 +155,12 @@ export interface OwedStorePort {
     input: OwnerRuleScope & { readonly ids: readonly string[]; readonly seq: number },
   ): Promise<void>;
   readReview(input: OwnerRuleScope): Promise<OwedReviewRecord | undefined>;
-  noteReviewed(
-    input: OwnerRuleScope & { readonly seq: number; readonly now: string },
-  ): Promise<void>;
+  settleReview(
+    input: OwnerRuleScope & {
+      readonly runId: string;
+      readonly recorded: readonly string[];
+      readonly seq: number;
+      readonly reviewedAt: string;
+    },
+  ): Promise<OwedSettleResult>;
 }

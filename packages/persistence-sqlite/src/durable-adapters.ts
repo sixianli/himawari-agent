@@ -1353,7 +1353,7 @@ export class SqliteDurableAdapters {
       chose: (input) => this.context.write("owed.chose", input),
       markSeen: (input) => this.context.write("owed.markSeen", input),
       readReview: (input) => this.context.read("owed.readReview", input),
-      noteReviewed: (input) => this.context.write("owed.noteReviewed", input),
+      settleReview: (input) => this.context.write("owed.settleReview", input),
     });
   }
 
