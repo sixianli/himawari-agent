@@ -1991,13 +1991,19 @@ if [[ "$action" == project-computers-probe ]]; then
 fi
 
 project_github_probe() {
+  local releases_pattern serving modules
   [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
   [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  [[ -n "$serving" && -d "$serving" ]] || refuse PROJECT_GITHUB_RELEASE_UNKNOWN "$unit_path names no release under $install_root/releases" 70
+  modules="$(find "$serving/" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent' 2> /dev/null | head -1)"
+  [[ -n "$modules" ]] || refuse PROJECT_GITHUB_RELEASE_INCOMPLETE "the serving release ${serving##*/} has no node_modules/@himawari-agent" 70
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  git -C "$mirror" archive main scripts/operations/project-github-probe.mjs 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+  git -C "$mirror" archive main scripts/operations/project-github-probe.mjs scripts/operations/project-merge-walk.mjs 2> /dev/null | tar -x -C "$work" 2> /dev/null \
     || refuse PROJECT_GITHUB_SCRIPT_MISSING "main in $mirror has no scripts/operations/project-github-probe.mjs" 70
-  "$node_bin" "$work/scripts/operations/project-github-probe.mjs" "$config" "$state_root/state/secrets" "$computers_socket"
+  "$node_bin" --no-warnings "$work/scripts/operations/project-github-probe.mjs" "$config" "$state_root/state/secrets" "$computers_socket" https://api.github.com "$modules"
 }
 
 if [[ "$action" == project-github-probe ]]; then
