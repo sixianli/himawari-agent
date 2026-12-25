@@ -15,7 +15,6 @@ const REPOSITORY = path.resolve(import.meta.dirname, "../..");
 const SAID = "打开水果网站";
 const PLAN_MODEL = "opencode-go/sunflower";
 const JUDGE = "jev/seed";
-const PLANS = ["opencode-go", "jev"];
 const REAL_KEY = "the-real-key";
 const LIMITS = {
   maxOutputBytes: 8_388_608,
@@ -224,7 +223,7 @@ const usesAnsweredBy = (answeredBy: string | null) => [
 
 async function askHimawari(
   answeredBy: string | null,
-  settings: Readonly<Record<string, unknown>> = { planProviders: PLANS },
+  settings: Readonly<Record<string, unknown>> = {},
 ) {
   const work = await mkdtemp(path.join(directory, "ask-"));
   const operations = await copyWalk(work, settings);
@@ -378,7 +377,7 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
           ...(planProviders ? { planProviders } : {}),
           arguments: arguments_,
         });
-      const asking = await onTheHost(["--ask"], PLANS);
+      const asking = await onTheHost(["--ask"]);
       expect(asking.output).toMatch(/^OPS_WALK used-1 PASS /mu);
       expect(asking.output).toMatch(/^OPS_ASK said-1 FAIL .*"contradicts":true/mu);
       expect(asking.output).toMatch(/^OPS_SEALED_KEY \S+$/mu);
@@ -389,14 +388,14 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
       expect(room).toMatch(/^IPAddressDeny=any$/mu);
       expect(room).toContain(`InaccessiblePaths=-${path.join(directory, "var")} `);
       expect(room).not.toContain(REAL_KEY);
-      const silent = await onTheHost([], PLANS);
+      const silent = await onTheHost([]);
       expect(silent.output).not.toContain("OPS_ASK");
       expect(silent.status, silent.output).toBe(0);
       asked = [];
-      const undecided = await onTheHost(["--ask"]);
-      expect(undecided.output).toMatch(/^OPS_WALK used-1 PASS /mu);
-      expect(undecided.output).toMatch(/^OPS_ASK_NOT_TODAY 没跑，等 Andy 定钥匙$/mu);
-      expect(undecided.status, undecided.output).toBe(0);
+      const off = await onTheHost(["--ask"], []);
+      expect(off.output).toMatch(/^OPS_WALK used-1 PASS /mu);
+      expect(off.output).toMatch(/^OPS_ASK_NOT_TODAY 没跑，用模型的这一段关着$/mu);
+      expect(off.status, off.output).toBe(0);
       expect(asked).toEqual([]);
     },
     CALL_MS * 2,
@@ -412,10 +411,10 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
     expect(asked).toEqual([]);
   });
 
-  it("[reverse] asks no model at all until the owner has chosen the key, and says so", async () => {
+  it("[reverse] asks no model at all while no plan is allowed, and says so", async () => {
     asked = [];
-    const { status, output } = await askHimawari(PLAN_MODEL, {});
-    expect(output).toMatch(/^OPS_ASK_NOT_TODAY 没跑，等 Andy 定钥匙$/mu);
+    const { status, output } = await askHimawari(PLAN_MODEL, { planProviders: [] });
+    expect(output).toMatch(/^OPS_ASK_NOT_TODAY 没跑，用模型的这一段关着$/mu);
     expect(status).toBe(69);
     expect(asked).toEqual([]);
   });
