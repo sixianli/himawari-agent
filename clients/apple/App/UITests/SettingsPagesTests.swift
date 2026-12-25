@@ -843,6 +843,31 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["原文"].firstMatch.waitForExistence(timeout: 10), "a kind of earlier material does not open its text")
     }
 
+    func testToolDefinitionsShowWhichStayAndWhichCanBeLoaded() {
+        let app = DemoApp.launch("next-14-her-developer-step-tools")
+        let element = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let definitions = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "工具定义")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(definitions, in: app), "the step has no tool definitions row")
+        XCTAssertTrue(definitions.label.contains("常驻 8 个"), "the row does not say how many tools stay: \(definitions.label)")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(element("追加在末尾"), in: app), "the row does not say how a found tool is loaded")
+        let loadable = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "可按需加载 10 个")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(loadable, in: app), "the row does not say how many tools can be loaded")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(element("rule_create"), in: app), "the loadable tools are not listed")
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(loadable, in: app), "the loadable row scrolls away")
+        loadable.tap()
+        XCTAssertFalse(element("rule_create").waitForExistence(timeout: 2), "the loadable tools do not close again")
+    }
+
+    func testToolDefinitionsRecordedWithoutLoadingClaimNothingAboutIt() {
+        let app = DemoApp.launch("next-14-her-developer-step")
+        let definitions = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "工具定义")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(definitions, in: app), "the step has no tool definitions row")
+        XCTAssertFalse(definitions.label.contains("常驻"), "a call without a loading record claims which tools stay")
+        definitions.tap()
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "web_search")).firstMatch, in: app), "the tool definitions do not open")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "可按需加载")).firstMatch.exists, "a call without a loading record offers loadable tools")
+    }
+
     func testTheCachePageSplitsMissedMoneyByCauseAndLeadsToEachMiss() {
         let app = DemoApp.launch("next-14-her-developer-cache")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }

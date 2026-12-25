@@ -2905,6 +2905,7 @@ export async function startTenantRuntime(
       const steering = new ProductionOwnerSteering({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
+        threads: repository.threadRepository(),
         payloads,
         protector,
         readCarried: (input) =>
