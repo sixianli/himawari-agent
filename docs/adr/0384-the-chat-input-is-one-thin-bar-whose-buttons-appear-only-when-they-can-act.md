@@ -91,8 +91,8 @@ Andy 2026-12-22 14:27 JST 已在语音里同意（原话：“输入框那个设
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「atTheUsualTextSizeTheRowIsFortyFourPointsAndEveryButtonCanBeTouched」；`clients/apple/App/UITests/ChatInputLayoutTests.swift`「testAnEmptyInputIsOneLineTallAndEveryButtonCanBeTouched」 | |
-| 2 | 已做 | `clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「atTheUsualTextSizeTheRowIsFortyFourPointsAndEveryButtonCanBeTouched」；`clients/apple/App/UITests/ChatComposerTests.swift`「testTappingAnywhereOnTheInputBarBringsUpTheKeyboard」 | |
+| 1 | 已做 | `clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「largerTextGrowsTheButtonsUpToTheirLimitAndTheyNeverShrinkBelowTheTouchSize」；`clients/apple/App/UITests/ChatInputLayoutTests.swift`「testAnEmptyInputIsOneLineTallAndEveryButtonCanBeTouched」 | |
+| 2 | 已做 | `clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「largerTextGrowsTheButtonsUpToTheirLimitAndTheyNeverShrinkBelowTheTouchSize」；`clients/apple/App/UITests/ChatComposerTests.swift`「testTappingAnywhereOnTheInputBarBringsUpTheKeyboard」 | |
 | 3 | 已做 | `clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「theMicrophoneIsThereOnlyWhileThereIsNothingToSend」；`clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「stopIsThereForAsLongAsItWorksWhateverIsTyped」；`clients/apple/App/UITests/ChatComposerTests.swift`「testTypingWhileItWorksKeepsStopBesideSend」 | |
 | 4 | 已做 | `clients/apple/App/UITests/ChatInputLayoutTests.swift`「testTheQuoteAndTheAttachmentsSitInsideTheInputBar」；`clients/apple/App/UITests/ChatOptionsTests.swift`「testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap」 | |
 | 5 | 已做 | `clients/apple/App/UITests/ChatInputLayoutTests.swift`「testTheInputGrowsWithItsLinesAndStopsAtSix」 | |
