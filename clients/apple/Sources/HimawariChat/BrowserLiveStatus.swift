@@ -39,6 +39,14 @@ struct BrowserLiveStatus: Equatable {
     var whole: String {
         [host, state].compactMap(\.self).joined(separator: " · ")
     }
+
+    var spokenName: String {
+        state == nil ? L.text("browser.live.title") : whole
+    }
+
+    var spokenValue: String {
+        state == nil ? host ?? "" : ""
+    }
 }
 
 struct BrowserLiveStatusLine: View {
@@ -72,6 +80,7 @@ struct BrowserLiveStatusLine: View {
                 .minimumScaleFactor(typeSize.isAccessibilitySize ? Self.smallestShareOfLargeText : 1)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(status.whole))
+        .accessibilityLabel(Text(status.spokenName))
+        .accessibilityValue(Text(status.spokenValue))
     }
 }

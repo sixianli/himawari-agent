@@ -63,6 +63,10 @@ public enum HandoverContent: Codable, Sendable, Equatable {
         }
     }
 
+    var writtenAddress: String? {
+        if case let .link(url, _) = self { url } else { nil }
+    }
+
     public static func page(from results: [String: Any]) -> HandoverContent? {
         guard let url = results["url"] as? String, let parsed = URL(string: url), let scheme = parsed.scheme?.lowercased(),
               ["http", "https"].contains(scheme) else { return nil }
@@ -99,6 +103,9 @@ public struct Handover: Codable, Sendable, Equatable, Identifiable {
     }
 
     var messageId: String { "\(id)-message" }
+    var messageText: String {
+        ([request].compactMap { $0 } + contents.compactMap(\.writtenAddress)).joined(separator: "\n")
+    }
     func attachmentRequestId(_ index: Int) -> String { "\(id)-attachment-\(index)" }
 }
 
@@ -135,7 +142,7 @@ public enum HandoverAttachment: Sendable, Equatable {
 public enum HandoverPlanner {
     public static let nameScalars = 40
 
-    public static func attachment(_ content: HandoverContent, limits: AttachmentLimits) throws -> HandoverAttachment {
+    public static func attachment(_ content: HandoverContent, limits: AttachmentLimits) throws -> HandoverAttachment? {
         let name = displayName(content)
         let text: String
         switch content {
@@ -145,8 +152,8 @@ public enum HandoverPlanner {
         case let .page(url, title, body):
             let head = [title, url].compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }.joined(separator: "\n")
             text = body.flatMap { $0.isEmpty ? nil : $0 }.map { head + "\n\n" + $0 } ?? head
-        case let .link(url, title):
-            text = [title, url].compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }.joined(separator: "\n")
+        case .link:
+            return nil
         case let .text(body):
             text = body
         }
@@ -212,22 +219,23 @@ public final class HandoverCourier: Sendable {
     public func deliver(_ handover: Handover) async -> HandoverOutcome {
         do {
             guard let limits = try await api.configuration().attachments else { return .failed(.serverOutdated) }
-            let request = handover.request ?? ""
+            let text = handover.messageText
             guard !handover.contents.isEmpty else { return .failed(.rejected) }
             guard handover.contents.count <= limits.perMessage else { return .failed(.tooMany) }
-            guard MessageAttachments.fits(text: request, attachments: [], limits: limits) else { return .failed(.tooLarge) }
+            guard MessageAttachments.fits(text: text, attachments: [], limits: limits) else { return .failed(.tooLarge) }
             let planned = try handover.contents.map { try HandoverPlanner.attachment(fitted($0, limits: limits), limits: limits) }
             let main = try await api.mainThread()
             var tags: [MessageAttachment] = []
             for (index, attachment) in planned.enumerated() {
+                guard let attachment else { continue }
                 tags.append(try await upload(attachment, of: handover, at: index, threadId: main.threadId, limits: limits))
             }
-            guard MessageAttachments.fits(text: request, attachments: tags, limits: limits) else { return .failed(.tooLarge) }
+            guard MessageAttachments.fits(text: text, attachments: tags, limits: limits) else { return .failed(.tooLarge) }
             var message = OutgoingMessage(
                 messageId: handover.messageId,
                 threadId: main.threadId,
                 expectedRevision: main.threadRevision,
-                text: MessageAttachments.compose(text: request, attachments: tags),
+                text: MessageAttachments.compose(text: text, attachments: tags),
                 createdAt: handover.createdAt
             )
             for _ in 0...Self.maximumConflictRetries {

@@ -65,6 +65,16 @@ refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
+
+start_time_in_utc() {
+  [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || return 1
+  if [[ "$1" == *Z ]]; then
+    printf '%s\n' "$1"
+  else
+    date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null
+  fi
+}
+
 if [[ "$action" == masking-gap ]]; then
   [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
   rules_at=""
@@ -471,7 +481,7 @@ if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-thi
   if [[ "$action" == run-trace ]]; then
     IFS= read -r -t 2 trace_since || true
     trace_since="${trace_since//[[:space:]]/}"
-    [[ "$trace_since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse RUN_TRACE_AT_INVALID "run-trace needs at, like 2026-12-15T09:00Z"
+    trace_since="$(start_time_in_utc "$trace_since")" || refuse RUN_TRACE_AT_INVALID "run-trace needs at, like 2026-12-15T09:00Z or 2026-12-15T18:00+09:00"
   fi
   releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
   serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
@@ -3539,7 +3549,7 @@ if [[ "$action" == tool-context ]]; then
   tool_context_since=""
   IFS= read -r -t 2 tool_context_since || true
   tool_context_since="${tool_context_since//[[:space:]]/}"
-  [[ -z "$tool_context_since" || "$tool_context_since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse TOOLCTX_SINCE_INVALID "the time to start from must look like 2026-12-20T01:15Z"
+  [[ -z "$tool_context_since" ]] || tool_context_since="$(start_time_in_utc "$tool_context_since")" || refuse TOOLCTX_SINCE_INVALID "the time to start from must look like 2026-12-20T01:15Z or 2026-12-20T10:15+09:00"
   tool_context_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
@@ -3750,7 +3760,7 @@ if [[ "$action" == run-timeline ]]; then
   timeline_at=""
   IFS= read -r -t 2 timeline_at || true
   timeline_at="${timeline_at//[[:space:]]/}"
-  [[ -z "$timeline_at" || "$timeline_at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse TIMELINE_AT_INVALID "the time to start from must look like 2026-12-07T00:00Z"
+  [[ -z "$timeline_at" ]] || timeline_at="$(start_time_in_utc "$timeline_at")" || refuse TIMELINE_AT_INVALID "the time to start from must look like 2026-12-07T00:00Z or 2026-12-07T09:00+09:00"
   run_timeline_report
   [[ -z "$timeline_at" ]] || window_failures_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"

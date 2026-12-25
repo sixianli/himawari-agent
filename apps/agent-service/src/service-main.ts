@@ -588,6 +588,12 @@ async function createDefaultModelComposition(
       ...(context.onModelResponse === undefined
         ? {}
         : { onModelResponse: context.onModelResponse }),
+      onUnpricedAnswer: (answeredBy) =>
+        writeServiceDiagnostic(process.stderr, {
+          component: "agent-service",
+          event: "model-price.answer_not_listed",
+          model: answeredBy,
+        }),
       usage: {
         store: repository.modelUsage(),
         onFailure: (error) =>
@@ -2901,6 +2907,7 @@ export async function startTenantRuntime(
       const steering = new ProductionOwnerSteering({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
+        threads: repository.threadRepository(),
         payloads,
         protector,
         readCarried: (input) =>

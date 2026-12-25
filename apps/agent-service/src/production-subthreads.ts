@@ -6,10 +6,10 @@ import type {
   AuthorizationStorePort,
   BackgroundRounds,
   CancelCoordinatedRunInput,
+  CarriedOwnerWord,
   ClockPort,
   DataClassification,
   FinishedRound,
-  FoldedOwnerMessage,
   OwnerRuleScope,
   OwnerTimeZoneReader,
   PayloadProtectorPort,
@@ -689,7 +689,7 @@ export interface ProductionSubthreadsOptions {
   >;
   readonly account?: (runId: string) => Promise<Pick<RunAccount, "said">>;
   readonly ownerWords?: {
-    passOn(runId: string, words: readonly FoldedOwnerMessage[]): Promise<boolean>;
+    passOn(runId: string, words: readonly CarriedOwnerWord[]): Promise<boolean>;
     wakeRuns(): void;
   };
   readonly commands: Pick<ThreadCommandService, "create">;

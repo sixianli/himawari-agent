@@ -94,7 +94,8 @@ public enum ChatFileSize {
     public static func text(_ bytes: Int) -> String {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .binary
-        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.allowedUnits = [.useBytes, .useKB, .useMB, .useGB]
+        formatter.allowsNonnumericFormatting = false
         return formatter.string(fromByteCount: Int64(bytes))
     }
 
