@@ -4,7 +4,28 @@ import Foundation
 import SceneKit
 import simd
 
+extension SCNNode {
+    func turn(_ angles: SIMD3<Float>) {
+        simdOrientation = simd_quatf(angle: angles.x, axis: SIMD3(1, 0, 0)) * simd_quatf(angle: angles.y, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: angles.z, axis: SIMD3(0, 0, 1))
+    }
+}
+
 final class AvatarScene {
+    private struct Eye {
+        let holder: SCNNode
+        let ball: SCNNode
+        let picture: SCNMaterial
+        let sparks: [SCNNode]
+        let upper: SCNNode
+        let lower: SCNNode
+        let brim: SCNNode
+    }
+
+    private struct Arm {
+        let shoulder: SCNNode
+        let wrist: SCNNode
+    }
+
     let scene = SCNScene()
     let camera = SCNNode()
     private let root = SCNNode()
@@ -12,11 +33,10 @@ final class AvatarScene {
     private let frontRing = SCNNode()
     private let backRing = SCNNode()
     private let head = SCNNode()
-    private let headMesh = SCNNode()
-    private let nose = SCNNode()
     private let faceMaterial = SCNMaterial()
     private let symbolMaterial = SCNMaterial()
     private let symbol = SCNNode()
+    private let stem = SCNNode()
     private var sunRays = SCNNode()
     private var halo = SCNNode()
     private var haloMaterial = SCNMaterial()
@@ -25,9 +45,14 @@ final class AvatarScene {
     private var sunMotes: [SCNNode] = []
     private var petals: [(node: SCNNode, twist: Float)] = []
     private var backPetals: [(node: SCNNode, twist: Float)] = []
+    private var expressions: [SCNMorpher] = []
+    private var eyes: [Eye] = []
+    private var arms: [Arm] = []
     private var courier: AvatarCourier?
-    private let rim = SCNLight()
-    private var eyes: [(side: Double, holder: SCNNode, scaler: SCNNode)] = []
+    private let ambient = SCNLight()
+    private let lamps: [(lamp: KeyPath<AvatarStage, AvatarStage.Lamp>, light: SCNLight, node: SCNNode)] = AvatarStage.hung.map { ($0, SCNLight(), SCNNode()) }
+    private var sunlit: [SCNMaterial] = []
+    private var litFor: Double?
     private let faceSide: Int
     private let symbolSide: Int
     private let shadowSide: Int
@@ -40,13 +65,14 @@ final class AvatarScene {
     static let faceSteps = 24.0
     static let symbolFramesPerSecond = 15.0
     static let keptFaces = 96
-    static let symbolSpot = SIMD3<Float>(1.06, 1.06, 1.4)
-    static let symbolSize: CGFloat = 1.05
+    static let symbolSpot = SIMD3<Float>(1.06, 1, 1.4)
+    static let symbolSize: CGFloat = 0.98
     static let fieldOfView = 30.0
-    static let cameraDistance: Float = 9.3
+    static let cameraDistance: Float = 10.2
+    static let cameraHeight = -0.14
+    static let cameraRise = 0.4
     static let symbolSharpness = 1.5
-    static let rimGlow = 1.6
-    static let rimGlowAtWork = 2.6
+    static let eyeSide = 512
 
     static func symbolSide(pixels: Int) -> Int {
         let depth = Double(cameraDistance - symbolSpot.z)
@@ -71,21 +97,17 @@ final class AvatarScene {
 
     private func build() {
         scene.background.contents = nil
-        scene.lightingEnvironment.contents = Self.environment()
-        scene.lightingEnvironment.intensity = 0.35
+        scene.lightingEnvironment.contents = AvatarPainter.room()
         buildCamera()
         buildLights()
         scene.rootNode.addChildNode(root)
         root.addChildNode(body)
-        body.addChildNode(backRing)
-        body.addChildNode(frontRing)
-        body.addChildNode(head)
-        head.position = SCNVector3(0, 0, 0.36)
+        for node in [backRing, frontRing, head] { body.addChildNode(node) }
+        head.simdPosition = SIMD3(0, 0, 0.36)
         buildPetals()
-        buildDisc()
         buildHead()
-        buildNose()
         buildEyes()
+        buildPlant()
         buildLight()
         buildSymbol()
     }
@@ -96,59 +118,51 @@ final class AvatarScene {
         lens.projectionDirection = .vertical
         lens.zNear = 0.1
         lens.zFar = 50
-        lens.wantsHDR = true
-        lens.wantsExposureAdaptation = false
-        lens.bloomIntensity = 0
+        lens.wantsHDR = false
         camera.camera = lens
-        camera.simdPosition = SIMD3(0, 0, Self.cameraDistance)
+        camera.simdPosition = SIMD3(0, Float(Self.cameraHeight), Self.cameraDistance)
         scene.rootNode.addChildNode(camera)
     }
 
-    static let lumensPerThreeUnit = 1000 / Double.pi
-
     private func buildLights() {
-        let ground = SCNLight()
-        ground.type = .ambient
-        ground.color = AvatarRGB(0x6A4424).cg()
-        ground.intensity = 0.75 * Self.lumensPerThreeUnit
-        let groundNode = SCNNode()
-        groundNode.light = ground
-        scene.rootNode.addChildNode(groundNode)
-        let sky = SCNLight()
-        sky.type = .directional
-        sky.color = AvatarRGB(0xFFF6E6).cg()
-        sky.intensity = 0.75 * Self.lumensPerThreeUnit
-        scene.rootNode.addChildNode(Self.aimed(sky, from: SIMD3(0, 1, 0.2)))
-        let key = SCNLight()
-        key.type = .directional
-        key.color = AvatarRGB(0xFFF3DF).cg()
-        key.intensity = 2.4 * Self.lumensPerThreeUnit
-        key.castsShadow = true
-        key.shadowMode = .forward
-        key.shadowRadius = 5
-        key.shadowSampleCount = 4
-        key.shadowMapSize = CGSize(width: shadowSide, height: shadowSide)
-        key.orthographicScale = 3
-        key.shadowColor = AvatarRGB(0x3A1E08).cg(0.38)
-        key.shadowBias = 0.02
-        scene.rootNode.addChildNode(Self.aimed(key, from: SIMD3(-2.6, 3.4, 5.2)))
-        rim.type = .directional
-        rim.color = AvatarRGB(0xFFD9A0).cg()
-        rim.intensity = Self.rimGlow * Self.lumensPerThreeUnit
-        scene.rootNode.addChildNode(Self.aimed(rim, from: SIMD3(3.2, 1.6, -2.4)))
-        let fill = SCNLight()
-        fill.type = .directional
-        fill.color = AvatarRGB(0xFFE9CF).cg()
-        fill.intensity = 0.5 * Self.lumensPerThreeUnit
-        scene.rootNode.addChildNode(Self.aimed(fill, from: SIMD3(2.5, -1.5, 4)))
+        ambient.type = .ambient
+        let everywhere = SCNNode()
+        everywhere.light = ambient
+        scene.rootNode.addChildNode(everywhere)
+        for (lamp, light, node) in lamps {
+            light.type = .directional
+            node.light = light
+            scene.rootNode.addChildNode(node)
+            guard lamp == AvatarStage.castsShadows else { continue }
+            light.castsShadow = true
+            light.shadowMode = .forward
+            light.shadowRadius = 6
+            light.shadowSampleCount = 8
+            light.shadowMapSize = CGSize(width: shadowSide, height: shadowSide)
+            light.orthographicScale = 3
+            light.shadowColor = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.3)
+            light.shadowBias = 0.02
+        }
     }
 
-    private static func aimed(_ light: SCNLight, from position: SIMD3<Float>) -> SCNNode {
-        let node = SCNNode()
-        node.light = light
-        node.simdPosition = position
-        node.simdLook(at: .zero)
-        return node
+    private func light(_ amount: Double) {
+        guard litFor != amount else { return }
+        litFor = amount
+        let stage = AvatarStage.at(amount)
+        scene.lightingEnvironment.intensity = CGFloat(stage.surroundings * AvatarStage.brightest)
+        Self.shine(stage.ambient, on: ambient)
+        for (lamp, light, node) in lamps {
+            let wanted = stage[keyPath: lamp]
+            Self.shine(wanted, on: light)
+            node.simdPosition = SIMD3<Float>(wanted.spot)
+            node.simdLook(at: .zero)
+        }
+        for material in sunlit { AvatarSkin.shine(stage.through, through: material) }
+    }
+
+    private static func shine(_ lamp: AvatarStage.Lamp, on light: SCNLight) {
+        light.color = CGColor(srgbRed: AvatarStage.shut(lamp.color.x), green: AvatarStage.shut(lamp.color.y), blue: AvatarStage.shut(lamp.color.z), alpha: 1)
+        light.intensity = CGFloat(lamp.power * AvatarStage.lumensPerUnit)
     }
 
     static func glaze(roughness: Double, coat: Double, coatRoughness: Double) -> SCNMaterial {
@@ -161,123 +175,27 @@ final class AvatarScene {
         return material
     }
 
-    private func buildPetals() {
-        let petalSkin = Self.glaze(roughness: 0.4, coat: 0.4, coatRoughness: 0.3)
-        let fronts = (0 ..< 3).map { v -> SCNGeometry in
-            let d = Double(v)
-            return Self.ray(length: 1.22 + d * 0.07, width: 0.3 - d * 0.02, cup: 0.1, puff: 0.05, curl: 0.06 + d * 0.04, seed: d + 1, colors: AvatarLook.frontPetals, shade: 1, material: petalSkin)
-        }
-        let backs = (0 ..< 2).map { v -> SCNGeometry in
-            let d = Double(v)
-            return Self.ray(length: 1.3 + d * 0.06, width: 0.29, cup: 0.08, puff: 0.04, curl: -0.04, seed: d + 5, colors: AvatarLook.backPetals, shade: AvatarLook.backShade, material: petalSkin)
-        }
-        let bract = Self.ray(length: 0.55, width: 0.2, cup: 0.06, puff: 0.04, curl: -0.06, seed: 9, colors: AvatarLook.bracts, shade: 1, material: Self.glaze(roughness: 0.55, coat: 0.3, coatRoughness: 0))
-        let count = AvatarMotion.petalCount
-        for index in 0 ..< count {
-            let angle = Float(AvatarMotion.petalAngle(index))
-            let holder = SCNNode()
-            holder.simdEulerAngles = SIMD3(0, 0, angle)
-            let pivot = SCNNode()
-            pivot.simdPosition = SIMD3(0, 1.0, 0)
-            let mesh = SCNNode(geometry: fronts[index % fronts.count])
-            mesh.castsShadow = true
-            pivot.addChildNode(mesh)
-            holder.addChildNode(pivot)
-            frontRing.addChildNode(holder)
-            petals.append((pivot, Float(AvatarMotion.petalTwist(index))))
-            let backHolder = SCNNode()
-            backHolder.simdEulerAngles = SIMD3(0, 0, angle + .pi / Float(count))
-            backHolder.simdPosition = SIMD3(0, 0, -0.16)
-            let backPivot = SCNNode()
-            backPivot.simdPosition = SIMD3(0, 0.96, 0)
-            let backMesh = SCNNode(geometry: backs[index % backs.count])
-            backMesh.castsShadow = false
-            backPivot.addChildNode(backMesh)
-            backHolder.addChildNode(backPivot)
-            backRing.addChildNode(backHolder)
-            backPetals.append((backPivot, Float(AvatarMotion.backTwist(index))))
-        }
-        for index in 0 ..< AvatarMotion.bractCount {
-            let holder = SCNNode()
-            holder.simdEulerAngles = SIMD3(0, 0, Float(index) / Float(AvatarMotion.bractCount) * .pi * 2 + 0.11)
-            holder.simdPosition = SIMD3(0, 0, -0.34)
-            let pivot = SCNNode()
-            pivot.simdPosition = SIMD3(0, 1.02, 0)
-            pivot.simdEulerAngles = SIMD3(-0.55, 0, 0)
-            let mesh = SCNNode(geometry: bract)
-            mesh.castsShadow = false
-            pivot.addChildNode(mesh)
-            holder.addChildNode(pivot)
-            backRing.addChildNode(holder)
-        }
-    }
-
-    static func ray(length: Double, width: Double, cup: Double, puff: Double, curl: Double, seed: Double, colors: [AvatarRGB], shade: Double, material: SCNMaterial) -> SCNGeometry {
-        let columns = 16
-        let rows = 30
-        let wobble = sin(seed * 12.9898) * 0.5
-        var points: [SIMD3<Float>] = []
-        var tints: [SIMD4<Float>] = []
-        for j in 0 ... rows {
-            let t = Double(j) / Double(rows)
-            let base = t < 0.08 ? 0.55 + t * 5.6 : 1
-            let half = width * pow(sin(Double.pi * min(t * 0.9 + 0.1, 1)), 0.62) * (1 - 0.1 * t) * base
-            for i in 0 ... columns {
-                let u = Double(i) / Double(columns) * 2 - 1
-                let bulge = puff * (1 - u * u) * sin(Double.pi * t)
-                let ridge = 0.012 * cos(u * Double.pi * 2.5) * sin(Double.pi * min(t * 1.1, 1))
-                let twist = wobble * 0.12 * u * t
-                let edge = 0.04 * pow(abs(u), 4) * t
-                let z = cup * u * u * (0.3 + t) + bulge + ridge + twist + edge + curl * t * t
-                points.append(SIMD3(Float(u * half), Float(t * length), Float(z)))
-                let color = AvatarLook.rayColor(colors, along: t, across: u, shade: shade)
-                tints.append(SIMD4(Float(color.red), Float(color.green), Float(color.blue), 1))
-            }
-        }
-        let geometry = mesh(points: points, colors: tints, indices: grid(columns: columns, rows: rows))
-        let skin = material.copy() as? SCNMaterial ?? material
-        skin.diffuse.contents = AvatarLook.paper.cg()
-        skin.isDoubleSided = true
-        geometry.materials = [skin]
+    static func geometry(_ mesh: AvatarMesh, _ material: SCNMaterial) -> SCNGeometry {
+        let geometry = geometry(mesh)
+        geometry.materials = [material]
         return geometry
     }
 
-    static func grid(columns: Int, rows: Int) -> [UInt16] {
-        var indices: [UInt16] = []
-        for j in 0 ..< rows {
-            for i in 0 ..< columns {
-                let a = UInt16(j * (columns + 1) + i)
-                let b = a + 1
-                let c = a + UInt16(columns + 1)
-                let d = c + 1
-                indices += [a, c, b, b, c, d]
-            }
-        }
-        return indices
+    static func part(_ mesh: AvatarMesh, _ material: SCNMaterial, order: Int = 0, castsShadow: Bool = false) -> SCNNode {
+        let node = SCNNode(geometry: geometry(mesh, material))
+        node.castsShadow = castsShadow
+        node.renderingOrder = order
+        return node
     }
 
-    static func normals(points: [SIMD3<Float>], indices: [UInt16]) -> [SIMD3<Float>] {
-        var sums = [SIMD3<Float>](repeating: .zero, count: points.count)
-        for triangle in stride(from: 0, to: indices.count, by: 3) {
-            let (a, b, c) = (Int(indices[triangle]), Int(indices[triangle + 1]), Int(indices[triangle + 2]))
-            let face = simd_cross(points[b] - points[a], points[c] - points[a])
-            sums[a] += face
-            sums[b] += face
-            sums[c] += face
-        }
-        return sums.map { simd_length($0) > 0 ? simd_normalize($0) : SIMD3(0, 0, 1) }
-    }
-
-    static func mesh(points: [SIMD3<Float>], colors: [SIMD4<Float>]? = nil, uvs: [SIMD2<Float>]? = nil, normals: [SIMD3<Float>]? = nil, indices: [UInt16]) -> SCNGeometry {
-        let normals = normals ?? Self.normals(points: points, indices: indices)
-        var sources = [
-            source(points, semantic: .vertex, components: 3),
-            source(normals, semantic: .normal, components: 3),
+    private static func geometry(_ mesh: AvatarMesh) -> SCNGeometry {
+        let sources = [
+            source(mesh.points, semantic: .vertex, components: 3),
+            source(mesh.normals, semantic: .normal, components: 3),
+            source(mesh.colors, semantic: .color, components: 4),
+            source(mesh.uvs, semantic: .texcoord, components: 2),
         ]
-        if let colors { sources.append(source(colors, semantic: .color, components: 4)) }
-        if let uvs { sources.append(source(uvs, semantic: .texcoord, components: 2)) }
-        let element = SCNGeometryElement(indices: indices, primitiveType: .triangles)
-        return SCNGeometry(sources: sources, elements: [element])
+        return SCNGeometry(sources: sources, elements: [SCNGeometryElement(indices: mesh.indices, primitiveType: .triangles)])
     }
 
     private static func source<V>(_ values: [V], semantic: SCNGeometrySource.Semantic, components: Int) -> SCNGeometrySource {
@@ -295,137 +213,127 @@ final class AvatarScene {
         )
     }
 
-    static func puffed(_ point: SIMD3<Double>, grow: Double) -> SIMD3<Double> {
-        var x = point.x / grow
-        let y = point.y / grow
-        var z = point.z / grow
-        let cheek = exp(-((y + 0.3) * (y + 0.3)) / 0.06) * max(0, z)
-        x *= 1 + 0.08 * cheek
-        z *= 1 + 0.06 * cheek
-        z *= 1 - 0.25 * max(0, -y - 0.55)
-        return SIMD3(x * grow, y * grow, z * grow)
+    private static func hang(_ child: SCNNode, in ring: SCNNode, angle: Double, depth: Float) -> SCNNode {
+        let holder = SCNNode()
+        holder.turn(SIMD3(0, 0, Float(angle)))
+        holder.simdPosition = SIMD3(0, 0, depth)
+        let pivot = SCNNode()
+        pivot.simdPosition = SIMD3(0, Float(AvatarFlower.reach), 0)
+        pivot.addChildNode(child)
+        holder.addChildNode(pivot)
+        ring.addChildNode(holder)
+        return pivot
     }
 
-    static func ball(radius: Double, around: Int, down: Int, half: Bool, puff: Bool, textured: Bool) -> SCNGeometry {
-        var points: [SIMD3<Float>] = []
-        var uvs: [SIMD2<Float>] = []
-        let sweep = half ? Double.pi : Double.pi * 2
-        for j in 0 ... down {
-            let theta = Double(j) / Double(down) * Double.pi
-            for i in 0 ... around {
-                let phi = Double(i) / Double(around) * sweep
-                let raw = SIMD3(-radius * cos(phi) * sin(theta), radius * cos(theta), radius * sin(phi) * sin(theta))
-                let point = puff ? puffed(raw, grow: radius) : raw
-                points.append(SIMD3(Float(point.x), Float(point.y), Float(point.z)))
-                uvs.append(SIMD2(Float((raw.x / radius + 1) / 2), Float(1 - (raw.y / radius + 1) / 2)))
-            }
+    private func buildPetals() {
+        let skin = AvatarSkin.sunlit(roughness: 0.34, coat: AvatarPainter.gloss(0.5) as Any, coatRoughness: 0.3)
+        skin.isDoubleSided = true
+        let dull = AvatarSkin.sunlit(roughness: 0.34, coat: 0, coatRoughness: 0.3)
+        dull.isDoubleSided = true
+        sunlit += [skin, dull]
+        let backs = (0 ..< 2).map { Self.geometry(AvatarFlower.backPetal($0), dull) }
+        for index in AvatarFlower.rays.indices {
+            let angle = AvatarMotion.petalAngle(index)
+            let petal = Self.part(AvatarFlower.petal(index), skin, castsShadow: true)
+            petals.append((Self.hang(petal, in: frontRing, angle: angle, depth: 0), Float(AvatarMotion.petalTwist(index))))
+            let back = SCNNode(geometry: backs[index % 2])
+            back.castsShadow = false
+            backPetals.append((Self.hang(back, in: backRing, angle: angle + .pi / Double(AvatarMotion.petalCount), depth: -0.14), Float(AvatarMotion.backTwist(index))))
         }
-        return mesh(points: points, uvs: textured ? uvs : nil, indices: grid(columns: around, rows: down))
+        let green = Self.glaze(roughness: 0.55, coat: 0.3, coatRoughness: 0)
+        green.isDoubleSided = true
+        backRing.addChildNode(Self.part(AvatarFlower.bracts(), green))
+        body.addChildNode(Self.part(AvatarFlower.calyx(), Self.glaze(roughness: 0.5, coat: 0.3, coatRoughness: 0)))
     }
 
-    private func buildDisc() {
-        guard let seeds = AvatarPainter.seeds(side: 512) else { return }
-        let geometry = Self.ball(radius: 1, around: 72, down: 40, half: false, puff: false, textured: true)
-        let material = Self.glaze(roughness: 0.7, coat: 0.25, coatRoughness: 0.5)
-        material.diffuse.contents = seeds
-        material.normal.contents = AvatarPainter.bumps(from: seeds, strength: 3)
-        geometry.materials = [material]
-        let disc = SCNNode(geometry: geometry)
-        let size = AvatarLook.headSize
-        let grow = AvatarLook.discGrowth
-        disc.simdScale = SIMD3(Float(size.x + grow), Float(size.y + grow), 0.36)
-        disc.simdPosition = SIMD3(0, 0, 0.08)
-        disc.castsShadow = true
-        body.addChildNode(disc)
+    private func changing(_ grow: Double = 1, front: Bool = false, material: SCNMaterial) -> SCNNode {
+        let node = Self.part(AvatarFlower.skin(grow: grow, front: front), material, castsShadow: !front)
+        let morpher = SCNMorpher()
+        morpher.targets = [Self.geometry(AvatarFlower.skin(joy: 1, grow: grow, front: front)), Self.geometry(AvatarFlower.skin(purse: 1, grow: grow, front: front))]
+        morpher.calculationMode = .normalized
+        node.morpher = morpher
+        expressions.append(morpher)
+        return node
     }
 
     private func buildHead() {
-        let size = AvatarLook.headSize
-        let shape = Self.ball(radius: 1, around: 80, down: 60, half: false, puff: true, textured: false)
-        let skin = Self.glaze(roughness: 0.52, coat: 0.35, coatRoughness: 0.32)
-        skin.diffuse.contents = AvatarLook.dome.cg()
-        skin.emission.contents = AvatarLook.domeGlow.cg()
-        skin.emission.intensity = 0.05
-        shape.materials = [skin]
-        headMesh.geometry = shape
-        headMesh.simdScale = SIMD3(Float(size.x), Float(size.y), Float(size.z))
-        headMesh.castsShadow = true
-        head.addChildNode(headMesh)
-        let decal = SCNNode(geometry: Self.ball(radius: 1.004, around: 72, down: 54, half: true, puff: true, textured: true))
+        let skin = AvatarSkin.sunlit(roughness: 0.46, coat: 0.3, coatRoughness: 0.4)
+        skin.emission.contents = AvatarLook.skinGlow.cg()
+        skin.emission.intensity = 0.06
+        sunlit.append(skin)
+        let mesh = changing(material: skin)
+        head.addChildNode(mesh)
         faceMaterial.lightingModel = .physicallyBased
         faceMaterial.metalness.contents = 0
-        faceMaterial.roughness.contents = 0.52
-        faceMaterial.clearCoat.contents = 0.35
-        faceMaterial.clearCoatRoughness.contents = 0.32
+        faceMaterial.roughness.contents = 1
         faceMaterial.transparencyMode = .aOne
         faceMaterial.blendMode = .alpha
         faceMaterial.writesToDepthBuffer = false
         faceMaterial.diffuse.wrapS = .clamp
         faceMaterial.diffuse.wrapT = .clamp
         faceMaterial.diffuse.mipFilter = .linear
-        decal.geometry?.materials = [faceMaterial]
+        let decal = changing(1.004, front: true, material: faceMaterial)
+        decal.geometry?.firstMaterial = faceMaterial
         decal.renderingOrder = 2
-        decal.castsShadow = false
-        headMesh.addChildNode(decal)
-    }
-
-    private func buildNose() {
-        let sphere = SCNSphere(radius: 1)
-        sphere.segmentCount = 24
-        let skin = Self.glaze(roughness: 0.45, coat: 0.4, coatRoughness: 0)
-        skin.diffuse.contents = AvatarLook.nose.cg()
-        skin.emission.contents = AvatarLook.noseGlow.cg()
-        skin.emission.intensity = 0.08
-        sphere.materials = [skin]
-        nose.geometry = sphere
-        nose.castsShadow = false
-        head.addChildNode(nose)
+        mesh.addChildNode(decal)
     }
 
     private func buildEyes() {
-        let ball = SCNSphere(radius: 1)
-        ball.segmentCount = 40
-        let dark = Self.glaze(roughness: 0.3, coat: 0.6, coatRoughness: 0.08)
-        dark.diffuse.contents = AvatarLook.eye.cg()
-        let iris = SCNMaterial()
-        iris.lightingModel = .physicallyBased
-        iris.metalness.contents = 0
-        iris.roughness.contents = 0.85
-        iris.diffuse.contents = AvatarPainter.iris(side: 256)
-        iris.transparencyMode = .aOne
-        iris.blendMode = .alpha
-        iris.readsFromDepthBuffer = false
-        iris.writesToDepthBuffer = false
+        let image = AvatarPainter.eye(side: Self.eyeSide)
         let shine = SCNMaterial()
         shine.lightingModel = .constant
         shine.diffuse.contents = AvatarLook.paper.cg()
-        shine.readsFromDepthBuffer = false
-        func part(_ geometry: SCNGeometry, _ material: SCNMaterial, scale: SIMD3<Float>, at position: SIMD3<Float>, order: Int = 0) -> SCNNode {
-            let copy = geometry.copy() as? SCNGeometry ?? geometry
-            copy.materials = [material]
-            let node = SCNNode(geometry: copy)
-            node.simdScale = scale
-            node.simdPosition = position
-            node.castsShadow = false
-            node.renderingOrder = order
-            return node
-        }
+        let skin = Self.glaze(roughness: 0.46, coat: 0.3, coatRoughness: 0.4)
+        skin.emission.contents = AvatarLook.skinGlow.cg()
+        skin.emission.intensity = 0.06
+        skin.isDoubleSided = true
         for side in [-1.0, 1.0] {
+            let picture = Self.glaze(roughness: 0.5, coat: 0.5, coatRoughness: 0.12)
+            picture.diffuse.contents = image
+            picture.diffuse.wrapS = .clamp
+            picture.diffuse.wrapT = .clamp
+            picture.diffuse.mipFilter = .linear
             let holder = SCNNode()
-            let scaler = SCNNode()
-            scaler.addChildNode(part(ball, dark, scale: SIMD3(0.16, 0.2, 0.095), at: .zero))
-            let disc = part(SCNPlane(width: 2, height: 2), iris, scale: SIMD3(0.115, 0.125, 1), at: SIMD3(0, -0.03, 0.09), order: 3)
-            disc.simdEulerAngles = SIMD3(-0.12, 0, 0)
-            scaler.addChildNode(disc)
-            scaler.addChildNode(part(ball, shine, scale: SIMD3(0.05, 0.055, 0.025), at: SIMD3(0.045, 0.07, 0.092), order: 4))
-            scaler.addChildNode(part(ball, shine, scale: SIMD3(0.022, 0.022, 0.014), at: SIMD3(-0.05, -0.085, 0.09), order: 4))
-            holder.addChildNode(scaler)
+            holder.simdPosition = SIMD3(Float(side * AvatarEye.spot.x), Float(AvatarEye.spot.y), Float(AvatarEye.depth()))
+            holder.turn(SIMD3(-0.12, Float(side * 0.4), Float(-side * 0.05)))
+            let ball = SCNNode()
+            ball.addChildNode(Self.part(AvatarEye.ball(), picture))
+            let sparks = AvatarEye.sparks.map { spark in
+                let node = Self.part(AvatarMesh.ball(1, 0xFFFFFF, around: 14, down: 10), shine)
+                node.simdScale = SIMD3(Float(spark.size * 1.12), Float(spark.size), 0.03)
+                return node
+            }
+            let upper = Self.part(AvatarMesh.joined([AvatarEye.shell(1.035), AvatarEye.brim(1.035, 0.045)]), skin)
+            let lower = Self.part(AvatarEye.shell(1.025).placed(0, 0, 0, turned: SIMD3(.pi, 0, 0)), skin)
+            let brim = Self.part(AvatarEye.brim(1.025, 0.022), skin)
+            lower.addChildNode(brim)
+            for node in sparks + [upper, lower] { ball.addChildNode(node) }
+            holder.addChildNode(ball)
             head.addChildNode(holder)
-            eyes.append((side, holder, scaler))
+            eyes.append(Eye(holder: holder, ball: ball, picture: picture, sparks: sparks, upper: upper, lower: lower, brim: brim))
         }
     }
 
-    private static func glowPlane(_ image: CGImage?, size: CGFloat, z: Float, order: Int, tint: CGColor? = nil) -> (SCNNode, SCNMaterial) {
+    private func buildPlant() {
+        let green = Self.glaze(roughness: 0.42, coat: 0.35, coatRoughness: 0.35)
+        green.isDoubleSided = true
+        stem.simdPosition = AvatarPlant.foot
+        stem.addChildNode(Self.part(AvatarPlant.stem(), green))
+        root.addChildNode(stem)
+        let leaf = Self.geometry(AvatarFlower.leaf(), green)
+        for side: Float in [-1, 1] {
+            let shoulder = SCNNode()
+            shoulder.addChildNode(Self.part(AvatarPlant.arm(side: side), green))
+            let wrist = SCNNode(geometry: leaf)
+            wrist.castsShadow = true
+            wrist.simdPosition = SIMD3(0, Float(AvatarArm.length - 0.05), 0)
+            shoulder.addChildNode(wrist)
+            root.addChildNode(shoulder)
+            arms.append(Arm(shoulder: shoulder, wrist: wrist))
+        }
+    }
+
+    static func glowPlane(_ image: CGImage?, size: CGFloat, z: Float, order: Int, tint: CGColor? = nil) -> (SCNNode, SCNMaterial) {
         let material = SCNMaterial()
         material.lightingModel = .constant
         material.diffuse.contents = image
@@ -462,13 +370,13 @@ final class AvatarScene {
     }
 
     private func buildLight() {
-        (halo, haloMaterial) = Self.glowPlane(AvatarPainter.glowDisc(side: 256), size: 5.6, z: -0.72, order: -3, tint: AvatarLook.paper.cg())
+        (halo, haloMaterial) = Self.glowPlane(AvatarPainter.glowDisc(side: 256), size: 5.6, z: -0.95, order: -3, tint: AvatarLook.paper.cg())
         root.addChildNode(halo)
-        sunRays = Self.glowPlane(AvatarPainter.sun(side: 512), size: 7.2, z: -0.7, order: -2).0
+        sunRays = Self.glowPlane(AvatarPainter.sun(side: 512), size: 7.2, z: -1, order: -2).0
         root.addChildNode(sunRays)
         let ringImage = AvatarPainter.ring(side: 256)
         for _ in 0 ..< AvatarMotion.rippleCount {
-            let (ripple, _) = Self.glowPlane(ringImage, size: 3.4, z: -0.68, order: -1, tint: AvatarLook.ripple.cg())
+            let (ripple, _) = Self.glowPlane(ringImage, size: 3.4, z: -0.92, order: -1, tint: AvatarLook.ripple.cg())
             root.addChildNode(ripple)
             ripples.append(ripple)
         }
@@ -504,36 +412,36 @@ final class AvatarScene {
     }
 
     private func move(to pose: AvatarPose) {
+        light(pose.stage)
+        camera.simdPosition = SIMD3(0, Float(Self.cameraHeight + Self.cameraRise * pose.rise), Self.cameraDistance)
         root.simdPosition = SIMD3(0, Float(pose.rootY), 0)
-        root.simdEulerAngles = SIMD3(Float(pose.rootRotation.x), Float(pose.rootRotation.y), 0)
+        root.turn(SIMD3(Float(pose.rootRotation.x), Float(pose.rootRotation.y), 0))
         let kept = 1 - pose.bodyShrink
         body.simdScale = SIMD3(Float(pose.bodyScale.x * kept), Float(pose.bodyScale.y * kept), Float(kept))
-        body.simdPosition = SIMD3(0, Float(pose.bodyLift), 0)
-        body.simdEulerAngles = SIMD3(Float(pose.bodyRotation.x), 0, Float(pose.bodyRotation.z))
-        frontRing.simdEulerAngles = SIMD3(0, 0, Float(pose.frontSpin))
-        backRing.simdEulerAngles = SIMD3(0, 0, Float(pose.backSpin))
-        for (petal, shape) in zip(petals, pose.petals) {
-            petal.node.simdScale = SIMD3(1, Float(shape.scale), 1)
-            petal.node.simdEulerAngles = SIMD3(Float(shape.tilt), petal.twist, 0)
+        body.simdPosition = SIMD3(Float(pose.bodyPosition.x), Float(pose.bodyPosition.y), 0)
+        body.turn(SIMD3(Float(pose.bodyRotation.x), Float(pose.bodyRotation.y), Float(pose.bodyRotation.z)))
+        frontRing.turn(SIMD3(0, 0, Float(pose.frontSpin)))
+        backRing.turn(SIMD3(0, 0, Float(pose.backSpin)))
+        for (nodes, shapes) in [(petals, pose.petals), (backPetals, pose.backPetals)] {
+            for (petal, shape) in zip(nodes, shapes) {
+                petal.node.simdScale = SIMD3(1, Float(shape.scale), 1)
+                petal.node.turn(SIMD3(Float(shape.tilt), petal.twist, Float(shape.swing)))
+            }
         }
-        for (petal, shape) in zip(backPetals, pose.backPetals) {
-            petal.node.simdScale = SIMD3(1, Float(shape.scale), 1)
-            petal.node.simdEulerAngles = SIMD3(Float(shape.tilt), petal.twist, 0)
-        }
-        head.simdEulerAngles = SIMD3(Float(pose.headRotation.x), Float(pose.headRotation.y), Float(pose.headRotation.z))
+        head.turn(SIMD3(Float(pose.headRotation.x), Float(pose.headRotation.y), Float(pose.headRotation.z)))
         head.simdPosition = SIMD3(0, 0, Float(pose.headZ))
-        let tip = Self.surface(x: pose.nose.x, y: pose.nose.y)
-        nose.simdPosition = SIMD3(Float(tip.x), Float(tip.y), Float(tip.z - 0.03))
-        nose.simdScale = SIMD3(Float(0.135 * pose.nose.width), Float(0.1 * pose.nose.height), 0.09)
-        for eye in eyes {
-            place(eye.holder, x: eye.side * 0.39 + pose.look.x * 0.06, y: 0.03 + pose.look.y * 0.055)
-            let size = Float(pose.eyeSize)
-            eye.scaler.simdScale = SIMD3(size, size * Float(pose.eyeOpenness), size)
-            eye.holder.isHidden = pose.eyeOpenness <= 0.05
+        for morpher in expressions {
+            morpher.setWeight(CGFloat(pose.cheer), forTargetAt: 0)
+            morpher.setWeight(CGFloat(pose.purse), forTargetAt: 1)
         }
+        for (eye, shape) in zip(eyes, pose.eyes) { show(shape, on: eye, size: pose.eyeSize) }
+        let tall = AvatarPlant.height + pose.stem.y
+        stem.turn(SIMD3(0, 0, Float(-atan2(pose.stem.x, tall))))
+        stem.simdScale = SIMD3(1, Float(hypot(pose.stem.x, tall) / AvatarPlant.height), 1)
+        for (arm, shape) in zip(arms, pose.arms) { show(shape, on: arm) }
         showFace(pose.face.snapped(steps: Self.faceSteps))
         show(pose.light, mood: pose.mood)
-        show(pose.errand, arrived: pose.bodyShrink / AvatarErrand.fullShrink)
+        show(pose.errand)
         symbol.isHidden = !pose.mood.showsSymbol
         if pose.mood.showsSymbol {
             let frame = Int((pose.time * Self.symbolFramesPerSecond).rounded(.down))
@@ -547,13 +455,41 @@ final class AvatarScene {
         }
     }
 
-    private func show(_ errand: AvatarErrandPose?, arrived: Double) {
+    private func show(_ shape: AvatarEyePose, on eye: Eye, size: Double) {
+        eye.holder.isHidden = shape.isHidden
+        guard !shape.isHidden else { return }
+        eye.holder.simdScale = SIMD3(repeating: Float(size))
+        let squeeze = shape.squeeze
+        eye.ball.simdScale = SIMD3(Float(AvatarEye.size.x), Float(AvatarEye.size.y), Float(AvatarEye.size.z * (1 - 0.5 * squeeze)))
+        eye.picture.diffuse.contentsTransform = SCNMatrix4MakeTranslation(SCNFloat(-shape.gaze.x / 2), SCNFloat(shape.gaze.y / 2), 0)
+        for (node, spark) in zip(eye.sparks, AvatarEye.sparks) {
+            let x = spark.x + shape.gaze.x * 0.75
+            let y = spark.y + shape.gaze.y * 0.75
+            node.isHidden = squeeze >= 0.35
+            node.simdPosition = SIMD3(Float(x), Float(y), Float(max(0.05, 1 - x * x - y * y).squareRoot() + 0.004))
+            node.turn(SIMD3(Float(-y * 0.9), Float(x * 0.9), 0))
+        }
+        eye.upper.turn(SIMD3(Float(-shape.upper), 0, Float(shape.slant)))
+        eye.lower.turn(SIMD3(Float(-shape.lower), 0, 0))
+        eye.brim.isHidden = shape.lower <= -0.7
+    }
+
+    private func show(_ shape: AvatarArmPose, on arm: Arm) {
+        arm.shoulder.simdPosition = SIMD3<Float>(shape.shoulder)
+        arm.shoulder.simdOrientation = simd_quatf(angle: Float(shape.out), axis: SIMD3(0, 0, 1)) * simd_quatf(angle: Float(shape.forward), axis: SIMD3(1, 0, 0))
+        arm.shoulder.simdScale = SIMD3(repeating: Float(shape.length))
+        arm.wrist.turn(SIMD3<Float>(shape.wrist))
+        arm.wrist.simdScale = SIMD3(repeating: Float(shape.leaf))
+    }
+
+    private func show(_ errand: AvatarErrandPose?) {
         guard errand != nil || courier?.isOut == true else { return }
         let courier = courier ?? AvatarCourier(in: root)
         self.courier = courier
         courier.apply(errand)
-        rim.intensity = AvatarErrand.mix(Self.rimGlow, Self.rimGlowAtWork, arrived) * Self.lumensPerThreeUnit
     }
+
+    var carried: AvatarThing? { courier?.carried }
 
     private func show(_ light: AvatarLight, mood: AvatarMood) {
         halo.isHidden = light.halo <= 0.01
@@ -575,7 +511,7 @@ final class AvatarScene {
         }
         sunRays.isHidden = light.sun <= 0.01
         sunRays.opacity = CGFloat(light.sun)
-        sunRays.simdEulerAngles = SIMD3(0, 0, Float(light.sunTurn))
+        sunRays.turn(SIMD3(0, 0, Float(light.sunTurn)))
         sunRays.simdScale = SIMD3(repeating: Float(light.sunScale))
         for (node, mote) in zip(sunMotes, light.sunMotes) {
             node.isHidden = mote.size <= 0.005
@@ -597,37 +533,6 @@ final class AvatarScene {
         if faces.count >= Self.keptFaces { faces.removeAll(keepingCapacity: true) }
         faces[features] = image
         faceMaterial.diffuse.contents = image
-    }
-
-    private static func surface(x: Double, y: Double) -> SIMD3<Double> {
-        let size = AvatarLook.headSize
-        let nx = x / size.x
-        let ny = y / size.y
-        return SIMD3(x, y, size.z * sqrt(max(0.02, 1 - nx * nx - ny * ny)))
-    }
-
-    private func place(_ node: SCNNode, x: Double, y: Double) {
-        let size = AvatarLook.headSize
-        let point = Self.surface(x: x, y: y)
-        let surface = SIMD3(Float(point.x), Float(point.y), Float(point.z))
-        let normal = simd_normalize(SIMD3(Float(point.x / (size.x * size.x)), Float(point.y / (size.y * size.y)), Float(point.z / (size.z * size.z))))
-        node.simdPosition = surface - normal * 0.004
-        node.simdOrientation = simd_quatf(from: SIMD3(0, 0, 1), to: normal)
-    }
-
-    static func environment() -> CGImage? {
-        let width = 256
-        let height = 128
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let gradient = CGGradient(colorsSpace: space, colors: [AvatarRGB(0xFFF8EE).cg(), AvatarRGB(0xE9D2B4).cg(), AvatarRGB(0x5A3C22).cg()] as CFArray, locations: [0, 0.5, 1]),
-              let window = CGGradient(colorsSpace: space, colors: [AvatarRGB(0xFFFFFF).cg(), AvatarRGB(0xFFFFFF).cg(0)] as CFArray, locations: [0, 1])
-        else { return nil }
-        context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: height), end: CGPoint(x: 0, y: 0), options: [])
-        for spot in [CGPoint(x: 64, y: 92), CGPoint(x: 176, y: 84)] {
-            context.drawRadialGradient(window, startCenter: spot, startRadius: 0, endCenter: spot, endRadius: 26, options: [])
-        }
-        return context.makeImage()
     }
 }
 #endif

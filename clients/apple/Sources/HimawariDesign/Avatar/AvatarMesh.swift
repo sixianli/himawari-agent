@@ -28,14 +28,89 @@ struct AvatarMesh: Sendable {
         uvs.append(uv)
     }
 
-    mutating func merge(_ other: AvatarMesh, at offset: Point = .zero, turned angle: Float = 0) {
+    mutating func paint(_ color: (Point) -> SIMD4<Float>) {
+        colors = points.map(color)
+    }
+
+    static func turned(_ point: Point, by angles: Point) -> Point {
+        var p = point
+        p = Point(p.x * cos(angles.z) - p.y * sin(angles.z), p.x * sin(angles.z) + p.y * cos(angles.z), p.z)
+        p = Point(p.x * cos(angles.y) + p.z * sin(angles.y), p.y, p.z * cos(angles.y) - p.x * sin(angles.y))
+        return Point(p.x, p.y * cos(angles.x) - p.z * sin(angles.x), p.y * sin(angles.x) + p.z * cos(angles.x))
+    }
+
+    mutating func merge(_ other: AvatarMesh, at offset: Point = .zero, turned angles: Point = .zero, scaled size: Point = Point(1, 1, 1)) {
         let base = UInt16(points.count)
-        func turn(_ p: Point) -> Point { Point(p.x * cos(angle) + p.z * sin(angle), p.y, p.z * cos(angle) - p.x * sin(angle)) }
-        points += other.points.map { turn($0) + offset }
-        normals += other.normals.map(turn)
+        points += other.points.map { Self.turned($0 * size, by: angles) + offset }
+        normals += other.normals.map { Self.unit(Self.turned($0 / size, by: angles)) }
         colors += other.colors
         uvs += other.uvs
         indices += other.indices.map { $0 + base }
+    }
+
+    static func sheet(columns: Int, rows: Int, _ at: (_ across: Double, _ along: Double) -> (point: Point, color: SIMD4<Float>)) -> AvatarMesh {
+        var mesh = AvatarMesh()
+        for row in 0 ... rows {
+            let along = Double(row) / Double(rows)
+            for column in 0 ... columns {
+                let across = Double(column) / Double(columns)
+                let spot = at(across * 2 - 1, along)
+                mesh.add(spot.point, normal: .zero, color: spot.color, uv: SIMD2(Float(across), Float(along)))
+            }
+        }
+        for row in 0 ..< rows {
+            for column in 0 ..< columns {
+                let a = UInt16(row * (columns + 1) + column)
+                let c = a + UInt16(columns + 1)
+                mesh.indices += [a, a + 1, c, a + 1, c + 1, c]
+            }
+        }
+        mesh.smooth()
+        return mesh
+    }
+
+    mutating func smooth() {
+        var sums = [Point](repeating: .zero, count: points.count)
+        for triangle in stride(from: 0, to: indices.count, by: 3) {
+            let (a, b, c) = (Int(indices[triangle]), Int(indices[triangle + 1]), Int(indices[triangle + 2]))
+            let face = Self.cross(points[b] - points[a], points[c] - points[a])
+            sums[a] += face
+            sums[b] += face
+            sums[c] += face
+        }
+        normals = sums.map(Self.unit)
+    }
+
+    static func cross(_ a: Point, _ b: Point) -> Point {
+        Point(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+    }
+
+    static func globe(around: Int, down: Int, front: Bool = false, _ at: (_ direction: SIMD3<Double>) -> (point: Point, color: SIMD4<Float>, uv: SIMD2<Float>)) -> AvatarMesh {
+        var mesh = AvatarMesh()
+        let sweep = front ? Double.pi : Double.pi * 2
+        let start = front ? 0 : -Double.pi / 2
+        for row in 0 ... down {
+            let theta = Double(row) / Double(down) * Double.pi
+            for step in 0 ... around {
+                let phi = start + Double(step) / Double(around) * sweep
+                let spot = at(SIMD3(-cos(phi) * sin(theta), cos(theta), sin(phi) * sin(theta)))
+                mesh.add(spot.point, normal: .zero, color: spot.color, uv: spot.uv)
+            }
+        }
+        mesh.grid(from: 0, columns: around, rows: down)
+        mesh.smooth()
+        guard !front else { return mesh }
+        for row in 0 ... down {
+            let first = row * (around + 1)
+            let shared = unit(mesh.normals[first] + mesh.normals[first + around])
+            mesh.normals[first] = shared
+            mesh.normals[first + around] = shared
+        }
+        return mesh
+    }
+
+    static func mixed(_ a: SIMD4<Float>, _ b: SIMD4<Float>, _ amount: Double) -> SIMD4<Float> {
+        a + (b - a) * Float(amount)
     }
 
     enum Axis { case up, along }
@@ -139,6 +214,37 @@ struct AvatarMesh: Sendable {
         grid(from: base, columns: around, rows: line.count - 1)
     }
 
+    mutating func torus(_ radius: Float, _ thickness: Float, sweep: Float, around: Int, through: Int, color: SIMD4<Float>, thinned: (Float) -> Float) {
+        let base = points.count
+        for step in 0 ... around {
+            let angle = sweep * Float(step) / Float(around)
+            let out = Point(cos(angle), sin(angle), 0)
+            let girth = thickness * thinned(angle)
+            for side in 0 ... through {
+                let phi = 2 * Float.pi * Float(side) / Float(through)
+                let normal = out * cos(phi) + Point(0, 0, sin(phi))
+                add(out * radius + normal * girth, normal: normal, color: color)
+            }
+        }
+        grid(from: base, columns: through, rows: around)
+    }
+
+    mutating func lathe(_ profile: [SIMD2<Float>], around: Int, sharp: Bool, color: SIMD4<Float>) {
+        let slopes = zip(profile, profile.dropFirst()).map { from, to in SIMD2(from.y - to.y, to.x - from.x) }
+        let rims: [(at: SIMD2<Float>, lean: SIMD2<Float>)] = sharp
+            ? zip(slopes.indices, slopes).flatMap { [(profile[$0], $1), (profile[$0 + 1], $1)] }
+            : profile.indices.map { (profile[$0], slopes[max(0, $0 - 1)] + slopes[min(slopes.count - 1, $0)]) }
+        let base = points.count
+        for rim in rims {
+            for step in 0 ... around {
+                let phi = 2 * Float.pi * Float(step) / Float(around)
+                let out = Point(-cos(phi), 0, sin(phi))
+                add(out * rim.at.x + Point(0, rim.at.y, 0), normal: Self.unit(out * rim.lean.x + Point(0, rim.lean.y, 0)), color: color)
+            }
+        }
+        grid(from: base, columns: around, rows: rims.count - 1)
+    }
+
     static func arc(radius: Float, at center: Point, from: Float, to: Float, pieces: Int) -> [Point] {
         (0 ... pieces).map { piece in
             let angle = from + (to - from) * Float(piece) / Float(pieces)
@@ -203,7 +309,7 @@ struct AvatarMesh: Sendable {
         }
     }
 
-    mutating func sheet(_ outline: [SIMD2<Float>], from hub: SIMD2<Float>, z: Float = 0, color: (SIMD2<Float>) -> AvatarRGB) {
+    mutating func foil(_ outline: [SIMD2<Float>], from hub: SIMD2<Float>, z: Float = 0, color: (SIMD2<Float>) -> AvatarRGB) {
         let middle = UInt16(points.count)
         for corner in [hub] + outline {
             add(Point(corner.x, corner.y, z), normal: Point(0, 0, 1), color: Self.linear(color(corner)))

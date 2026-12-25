@@ -963,11 +963,12 @@
       ]
     },
     {
-      "feature": "在办事：小蜜蜂叼着当时在用的工具对应的东西飞回来",
-      "scenes": ["motion-bee-web", "motion-bee-mail", "motion-bee-file"],
-      "checks": "搜网页时顶上的形象去叼地球、不叼信封；读邮件时叼信封；改文件时叼纸、不叼地球（别的工具叼花粉球、安静时没有蜜蜂由“顶上的形象跟着状态变”那条用例查）",
+      "feature": "在办事：小蜜蜂叼着这一步在碰的东西飞回来，花照这一步的动作做；步骤一换就跟着换，点了停下会点头",
+      "scenes": ["motion-bee-web", "motion-bee-mail", "motion-bee-file", "motion-bee-round"],
+      "checks": "搜网页时顶上的形象找地球、不读信；读邮件时读信；改文件时改纸、不找地球；一轮里步骤从搜网页换到读邮件、改文件，形象跟着换；这个版本的 App 不认识的步骤叼花粉球；停下以后先显示“停下了”，几秒后回到安静（安静时没有蜜蜂由“顶上的形象跟着状态变”那条用例查）",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testTheBeeAtTheTopFetchesWhatTheToolInUseWorksOn"
+        "HimawariUITests/ChatComposerTests/testTheBeeAtTheTopFetchesWhatTheStepWorksOn",
+        "HimawariUITests/ChatComposerTests/testTheAvatarFollowsEachStepThenNodsAtAStopAndRests"
       ]
     },
     {

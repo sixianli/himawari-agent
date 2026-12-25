@@ -147,28 +147,42 @@ final class ChatComposerTests: XCTestCase {
     func testTheAvatarAtTheTopShowsWhatHimawariIsDoing() {
         let idle = DemoApp.launch("04-chat")
         XCTAssertTrue(avatar("idle", in: idle).waitForExistence(timeout: 10), "the quiet chat does not show the idle avatar")
-        XCTAssertFalse(avatar("working.pollen", in: idle).exists, "the quiet chat shows the avatar at work")
+        XCTAssertFalse(avatar("working.pollen.run", in: idle).exists, "the quiet chat shows the avatar at work")
         idle.terminate()
         let working = DemoApp.launch("16-chat-states-5-answering")
-        XCTAssertTrue(avatar("working.pollen", in: working).waitForExistence(timeout: 10), "the chat that is looking up a route does not show the avatar at work")
+        XCTAssertTrue(avatar("working.pollen.run", in: working).waitForExistence(timeout: 10), "the chat that is looking up a route does not show the avatar at work")
         working.terminate()
         let offline = DemoApp.launch("16-chat-states-4-offline")
         XCTAssertTrue(avatar("offline", in: offline).waitForExistence(timeout: 10), "the chat without a connection does not show the sleeping avatar")
         XCTAssertFalse(avatar("idle", in: offline).exists, "the chat without a connection shows the idle avatar")
     }
 
-    func testTheBeeAtTheTopFetchesWhatTheToolInUseWorksOn() {
+    func testTheBeeAtTheTopFetchesWhatTheStepWorksOn() {
         let web = DemoApp.launch("motion-bee-web")
-        XCTAssertTrue(avatar("working.web", in: web).waitForExistence(timeout: 10), "searching the web does not send the bee for the globe")
-        XCTAssertFalse(avatar("working.mail", in: web).exists, "searching the web sends the bee for a letter")
+        XCTAssertTrue(avatar("working.globe.find", in: web).waitForExistence(timeout: 10), "searching the web does not send the bee for the globe")
+        XCTAssertFalse(avatar("working.letter.read", in: web).exists, "searching the web sends the bee for a letter")
         web.terminate()
         let mail = DemoApp.launch("motion-bee-mail")
-        XCTAssertTrue(avatar("working.mail", in: mail).waitForExistence(timeout: 10), "reading mail does not send the bee for a letter")
+        XCTAssertTrue(avatar("working.letter.read", in: mail).waitForExistence(timeout: 10), "reading mail does not send the bee for a letter")
         mail.terminate()
         let file = DemoApp.launch("motion-bee-file")
-        XCTAssertTrue(avatar("working.file", in: file).waitForExistence(timeout: 10), "editing a file does not send the bee for the paper")
-        XCTAssertFalse(avatar("working.web", in: file).exists, "editing a file sends the bee for the globe")
+        XCTAssertTrue(avatar("working.paper.edit", in: file).waitForExistence(timeout: 10), "editing a file does not send the bee for the paper")
+        XCTAssertFalse(avatar("working.globe.find", in: file).exists, "editing a file sends the bee for the globe")
         file.terminate()
+    }
+
+    func testTheAvatarFollowsEachStepThenNodsAtAStopAndRests() {
+        let app = DemoApp.launch("motion-bee-round")
+        for (doing, meaning) in [
+            ("working.globe.find", "searching the web"),
+            ("working.letter.read", "reading mail"),
+            ("working.paper.edit", "editing a file"),
+            ("working.pollen.run", "a step this version of the app does not know"),
+            ("stopped", "being told to stop"),
+            ("idle", "having stopped a few seconds ago"),
+        ] {
+            XCTAssertTrue(avatar(doing, in: app).waitForExistence(timeout: 20), "\(meaning) does not show \(doing)")
+        }
     }
 
     func testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat() {
@@ -227,7 +241,7 @@ final class ChatComposerTests: XCTestCase {
 
     func testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree() throws {
         let app = DemoApp.launch("16-chat-states-5-answering")
-        let disc = avatar("working.pollen", in: app)
+        let disc = avatar("working.pollen.run", in: app)
         XCTAssertTrue(disc.waitForExistence(timeout: 10), "the chat looking up a route shows no busy Himawari at the top")
         let area = disc.frame
         var inside: [String] = []

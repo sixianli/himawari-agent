@@ -578,8 +578,10 @@ public final class ChatStore {
         newestRun(in: threadId)?.progress?.line
     }
 
-    func newestTool(in threadId: String) -> String? {
-        newestRun(in: threadId).flatMap { steps(ofRun: $0.runId).last?.tool }
+    func newestMotion(in threadId: String) -> String? {
+        guard let run = newestRun(in: threadId) else { return nil }
+        let steps = steps(ofRun: run.runId)
+        return (steps.last(where: \.isUnderWay) ?? steps.last)?.motion
     }
 
     func steps(ofRun runId: String) -> [ProcessStep] {

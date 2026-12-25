@@ -821,17 +821,44 @@ public enum DemoChatFixtures {
         return state
     }
 
-    public static func working(with tool: String, activity: String, icon: String) -> DemoChatState {
+    public struct Working: Sendable {
+        let tool: String
+        let activity: String
+        let icon: String
+        let motion: String
+
+        public static let searchesTheWeb = Working(tool: "web_search", activity: "正在查周五的新干线", icon: "world-search", motion: "globe.find")
+        public static let readsMail = Working(tool: "mail_read", activity: "正在看订票邮件", icon: "mail", motion: "letter.read")
+        public static let editsAFile = Working(tool: "edit", activity: "正在改行程表", icon: "file-pencil", motion: "paper.edit")
+        public static let doesSomethingNew = Working(tool: "a_tool_added_later", activity: "正在办一件新本事", icon: "world-search", motion: "rocket.launch")
+        public static let round = [searchesTheWeb, readsMail, editsAFile, doesSomethingNew]
+    }
+
+    private static let workingRunId = "run:0e"
+
+    private static func records(_ step: Working, at start: Date) -> [ExecutionRecord] {
+        [ExecutionRecord(id: "\(workingRunId)-0", sequence: 1, itemId: step.tool, kind: .tool, phase: .started, name: step.tool, occurredAt: start, activity: step.activity, activityIcon: step.icon, motion: step.motion)]
+    }
+
+    public static func working(_ step: Working) -> DemoChatState {
         let start = now.addingTimeInterval(-6)
         var state = osaka(
             messages: [message("m1", 1, role: "owner", at: start)],
-            runs: [.step("run:0e", for: "m1", activity, icon: icon, since: start)],
+            runs: [.step(workingRunId, for: "m1", step.activity, icon: step.icon, since: start)],
             texts: ["text:m1": question]
         )
-        state.executions["run:0e"] = [
-            ExecutionRecord(id: "run:0e-0", sequence: 1, itemId: tool, kind: .tool, phase: .started, name: tool, occurredAt: start, activity: activity, activityIcon: icon),
-        ]
+        state.executions[workingRunId] = records(step, at: start)
         return state
+    }
+
+    @MainActor
+    public static func goOn(with step: Working?, in store: ChatStore) {
+        guard let step else {
+            show(DemoRun(runId: workingRunId, question: "m1", status: "cancelled", line: .stopped), in: store)
+            return
+        }
+        show(.step(workingRunId, for: "m1", step.activity, icon: step.icon, since: now), in: store)
+        store.executions[workingRunId] = records(step, at: now)
     }
 
     public static func preparing() -> DemoChatState {

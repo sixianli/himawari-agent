@@ -763,6 +763,7 @@ export const threadExecutionRecordSchema = object({
   output: displayText,
   activity: displayText,
   activityIcon: displayText,
+  motion: displayText,
   occurredAt: timestamp,
 });
 export type ThreadExecutionRecord = InferSchema<typeof threadExecutionRecordSchema>;

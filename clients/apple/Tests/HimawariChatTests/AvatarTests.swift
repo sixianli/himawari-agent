@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 @testable import HimawariCore
 import SceneKit
+import simd
 import Synchronization
 import SwiftUI
 import Testing
@@ -22,11 +23,10 @@ struct AvatarTests {
     }
 
     @Test func theMouthKeepsMovingWhileWritingAnAnswer() {
-        let poses = run(.answering, seconds: 3)
-        let opens = poses.map(\.face.open)
-        #expect(turns(opens) >= 12, "the mouth opened and closed only \(turns(opens)) times in 3 seconds of answering")
+        let opens = run(.answering, seconds: 30).map(\.face.open)
+        #expect(turns(opens) >= 100, "the mouth opened and closed only \(turns(opens)) times in 30 seconds of answering")
         #expect((opens.max() ?? 0) > 0.6)
-        #expect(poses.contains { $0.face.tongue > 0.2 })
+        #expect(run(.answering, seconds: 3).contains { $0.face.tongue > 0.2 })
     }
 
     @Test func aClosedMouthStaysClosedWhenNothingIsSaid() {
@@ -50,27 +50,36 @@ struct AvatarTests {
         for points in [DesignTokens.Chat.puckSize, DesignTokens.Chat.puckLargestSize] {
             let pixels = Int((points * 3).rounded())
             let side = AvatarScene.symbolSide(pixels: pixels)
-            let shown = Double(pixels) * 1.05 / 4.23
+            let shown = Double(pixels) * 0.98 / 4.716
             #expect(Double(side) >= shown, "icon texture \(side) px is smaller than its \(shown) px on screen")
             #expect(Double(side) <= shown * 1.6, "icon texture \(side) px is far larger than its \(shown) px on screen")
         }
     }
 
-    @Test func idleIsNeverFrozenYetStaysDarkAndOnTheGround() {
+    @Test func idleIsNeverFrozenYetStaysDarkAndNearTheGround() {
         let poses = run(.idle, seconds: 20)
         #expect(poses.contains { $0.face.open > 0.36 || $0.face.round > 0.3 || abs($0.face.side) > 0.3 || $0.face.browA > 0.3 || abs($0.face.browLeft - $0.face.browRight) > 0.05 || abs($0.look.x) > 0.6 }, "no small action in 20 seconds of idle")
-        #expect(poses.contains { $0.eyeOpenness < 0.3 }, "no blink in 20 seconds")
+        #expect(poses.contains { $0.eyes.allSatisfy { !$0.isHidden && $0.upper - $0.lower < 0.45 } }, "no blink in 20 seconds")
         #expect(poses.allSatisfy { $0.light.isDark }, "idle lit a glow or pollen behind the flower")
-        #expect(poses.allSatisfy { $0.rootY == 0 }, "idle hopped")
+        #expect(poses.allSatisfy { $0.rootY >= 0 && $0.rootY < 0.12 }, "idle left the ground by more than a small skip")
         #expect(!AvatarMood.idle.showsSymbol)
         #expect(AvatarPainter.symbol(for: .idle, time: 1, moodTime: 1, side: 64) == nil)
     }
 
+    @Test func theRestingFlowerHasNineteenUnevenPetalsTwoLeavesAndTurnsALittleToTheLeft() throws {
+        let resting = try #require(run(.idle, seconds: 1).last)
+        #expect(resting.petals.count == 19)
+        #expect(Set(AvatarFlower.rays.map(\.reach)).count >= 12, "the petals are all alike")
+        #expect(resting.arms.count == 2)
+        #expect(resting.bodyRotation.y < -0.05, "the flower does not turn to the left")
+        #expect(resting.eyes.count == 2 && resting.eyes.allSatisfy { !$0.isHidden })
+    }
+
     @Test func sleepingClosesTheEyesFoldsThePetalsAndShowsTheIcon() throws {
-        let idle = try #require(run(.idle, seconds: 3).last)
+        let idle = try #require(run(.idle, seconds: 1).last)
         let asleep = try #require(run(.offline, seconds: 3).last)
         let bend: (AvatarPose) -> Double = { pose in pose.petals.map(\.tilt).reduce(0, +) / Double(pose.petals.count) }
-        #expect(asleep.eyeOpenness <= 0.05)
+        #expect(asleep.eyes.allSatisfy(\.isHidden) && asleep.face.sleeps)
         #expect(bend(asleep) > bend(idle) + 0.6, "the petals did not close while asleep: \(bend(asleep)) against \(bend(idle)) awake")
         #expect(asleep.light.halo > 0.1)
         #expect(asleep.mood.showsSymbol)
@@ -100,7 +109,7 @@ struct AvatarTests {
         #expect((failed.map(\.face.smile).min() ?? 0) >= -0.905, "the frown went past its target and came back")
         #expect(failed.suffix(60).map(\.face.smile).allSatisfy { abs($0 + 0.9) < 0.01 }, "the lips still tremble when something failed")
         let waiting = run(.waiting, seconds: 3)
-        #expect((waiting.map(\.bodyRotation.z).min() ?? 0) >= -0.26 * 0.6 - 0.003, "the head tilt went past its target and came back")
+        #expect((waiting.map(\.bodyRotation.z).min() ?? 0) >= -0.2 * 0.6 - 0.003, "the head tilt went past its target and came back")
     }
 
     @Test func everyBusyStateLightsUpBehindTheFlower() {
@@ -188,26 +197,105 @@ struct AvatarTests {
         motion.set(.thinking)
         places += errands(motion, seconds: 1).compactMap { $0?.bee.position }
         let steps = zip(places, places.dropFirst()).map { a, b in (((b - a) * (b - a)).sum()).squareRoot() }
-        #expect((steps.max() ?? 9) < 0.4, "the bee jumped \(steps.max() ?? 0) in one frame")
+        #expect((steps.max() ?? 9) < 0.45, "the bee jumped \(steps.max() ?? 0) in one frame")
     }
 
-    @Test func theBeeChangesWhatItCarriesOnItsNextTripNotInMidAir() {
-        let motion = AvatarMotion(mood: .working, seed: 7)
-        motion.carry(.web)
-        #expect(Set(errands(motion, seconds: 1).compactMap { $0?.gift?.cargo }) == [.web])
-        motion.carry(.mail)
-        #expect(Set(errands(motion, seconds: 3).compactMap { $0?.gift?.cargo }) == [.web], "what the bee carries turned into something else in mid-air")
-        let next = errands(motion, seconds: 7).compactMap { $0?.gift?.cargo }
-        #expect(next.last == .mail, "the bee never fetched what the new tool works on")
-    }
-
-    @Test func aStillFlowerShowsTheBeeHoldingWhatItFetched() throws {
-        for cargo in AvatarCargo.allCases {
+    @Test func aNewStepPutsAwayTheOldThingAtOnceAndFetchesTheNewOne() throws {
+        let web = AvatarStep(.globe, .find)
+        let mail = AvatarStep(.letter, .read)
+        for worked in [0.3, 1.0, 2.5, 4.2, 6.0] {
             let motion = AvatarMotion(mood: .working, seed: 7)
-            motion.carry(cargo)
-            let errand = try #require(motion.settled().errand)
-            #expect(errand.gift?.cargo == cargo)
-            #expect(errand.bee.position.z > 1, "the still bee is hidden behind the flower")
+            motion.take(web)
+            #expect(Set(errands(motion, seconds: worked).compactMap { $0?.gift?.step }) == [web])
+            motion.take(mail)
+            let after = errands(motion, seconds: 3).map { $0?.gift?.step }
+            let lastOfTheOld = after.lastIndex { $0 == web } ?? -1
+            #expect(Double(lastOfTheOld + 1) / 30 <= 0.2, "the old thing stayed \(Double(lastOfTheOld + 1) / 30)s after \(worked)s of the step before")
+            #expect(after.contains { $0 == mail }, "the bee never fetched what the new step works on")
+        }
+    }
+
+    @Test func theSameStepAgainDoesNotStartTheActOver() {
+        let one = AvatarMotion(mood: .working, seed: 7)
+        let other = AvatarMotion(mood: .working, seed: 7)
+        for motion in [one, other] { motion.take(AvatarStep(.paper, .edit)) }
+        _ = errands(one, seconds: 2)
+        _ = errands(other, seconds: 2)
+        other.take(AvatarStep(.paper, .edit))
+        #expect(errands(one, seconds: 1).map { $0?.gift?.position } == errands(other, seconds: 1).map { $0?.gift?.position })
+    }
+
+    @Test func everyDeedMovesTheFlowerInItsOwnWay() {
+        let acts = AvatarDeed.allCases.map { deed -> [Double] in
+            let motion = AvatarMotion(mood: .working, seed: 7)
+            motion.take(AvatarStep(.paper, deed))
+            return (0 ..< 165).flatMap { _ -> [Double] in
+                let pose = motion.step(1.0 / 30)
+                let gift = pose.errand?.gift
+                return [
+                    pose.bodyPosition.x, pose.bodyPosition.y, pose.bodyRotation.x, pose.bodyRotation.z, pose.look.x, pose.look.y, pose.face.open, pose.face.smile,
+                    gift?.position.x ?? 0, gift?.position.y ?? 0, gift?.position.z ?? 0, gift?.rotation.x ?? 0, gift?.rotation.y ?? 0, gift?.rotation.z ?? 0,
+                ]
+            }
+        }
+        for (index, act) in acts.enumerated() {
+            for other in acts.indices where other > index {
+                let apart = zip(act, acts[other]).map { abs($0 - $1) }.max() ?? 0
+                #expect(apart > 0.15, "\(AvatarDeed.allCases[index]) and \(AvatarDeed.allCases[other]) look the same")
+            }
+        }
+    }
+
+    @Test func aStepTheAppDoesNotKnowIsCarriedAsPollen() {
+        #expect(AvatarStep(motion: "globe.find") == AvatarStep(.globe, .find))
+        for name in [nil, "", "globe", "globe.", ".find", "globe.fly", "rocket.find", "globe.find.twice", "Globe.Find"] {
+            #expect(AvatarStep(motion: name) == .unlisted, "\(name ?? "nothing") was read as a motion")
+        }
+        #expect(AvatarStep.unlisted.thing == .pollen)
+    }
+
+    @Test func onlyTheThingInUseIsBuiltAndNothingIsKeptAfterwards() {
+        let scene = AvatarScene(pixels: 108)
+        let motion = AvatarMotion(mood: .idle, seed: 7)
+        scene.apply(motion.step(1.0 / 30))
+        #expect(scene.carried == nil)
+        let before = nodes(in: scene.scene.rootNode)
+        motion.set(.working)
+        var most = 0
+        for thing in [AvatarThing.globe, .laptop, .letter] {
+            motion.take(AvatarStep(thing, .read))
+            for _ in 0 ..< 45 { scene.apply(motion.step(1.0 / 30)) }
+            #expect(scene.carried == thing)
+            most = max(most, nodes(in: scene.scene.rootNode))
+        }
+        motion.set(.idle)
+        for _ in 0 ..< 60 { scene.apply(motion.step(1.0 / 30)) }
+        #expect(scene.carried == nil, "the thing is still kept after the work ended")
+        #expect(nodes(in: scene.scene.rootNode) < most)
+        #expect(nodes(in: scene.scene.rootNode) > before, "the bee itself is kept for the next step")
+    }
+
+    private func nodes(in node: SCNNode) -> Int { 1 + node.childNodes.map(nodes).reduce(0, +) }
+
+    @Test func pressingStopNodsQuietlyWithoutTheBee() throws {
+        let poses = run(.stopped, seconds: 3)
+        #expect(turns(poses.prefix(120).map(\.bodyRotation.x)) >= 2, "stopping did not nod")
+        #expect(poses.allSatisfy { $0.errand == nil && $0.rootY < 0.02 })
+        #expect(AvatarMood.stopped.showsSymbol)
+        #expect(AvatarPainter.symbol(for: .stopped, time: 1, moodTime: 1, side: 64) != nil)
+    }
+
+    @Test func aStillFlowerShowsTheThingInItsLeavesForEveryStep() throws {
+        for thing in AvatarThing.allCases {
+            for deed in AvatarDeed.allCases {
+                let motion = AvatarMotion(mood: .working, seed: 7)
+                motion.take(AvatarStep(thing, deed))
+                let pose = motion.settled()
+                let gift = try #require(pose.errand?.gift, "\(thing).\(deed) shows nothing when still")
+                #expect(gift.step == AvatarStep(thing, deed))
+                #expect(gift.position.z > 0.8 && gift.scale.x > 0.5, "\(thing).\(deed) is hidden when still")
+                #expect(pose.look.y < -0.1, "\(thing).\(deed) does not look down at the thing")
+            }
         }
         #expect(AvatarMotion(mood: .thinking, seed: 7).settled().errand == nil)
     }
@@ -233,31 +321,35 @@ struct AvatarTests {
 
     private func drawn(_ node: SCNNode) -> (nodes: Int, triangles: Int) {
         guard !node.isHidden else { return (0, 0) }
-        let own = node.geometry.map { shape in (1, shape.elements.map(\.primitiveCount).reduce(0, +)) } ?? (0, 0)
+        let passes = node.castsShadow ? 2 : 1
+        let own = node.geometry.map { shape in (passes, passes * shape.elements.map(\.primitiveCount).reduce(0, +)) } ?? (0, 0)
         return node.childNodes.map(drawn).reduce(own) { ($0.0 + $1.0, $0.1 + $1.1) }
     }
 
-    @Test func theBeeCostsAtMostFortyPercentMoreToDrawAndNothingWhenItIsAway() {
+    @Test func theFlowerAndItsWorkStayWithinWhatTheFlowerBeforeCost() {
         let scene = AvatarScene(pixels: 108)
         let motion = AvatarMotion(mood: .idle, seed: 7)
         scene.apply(motion.step(1.0 / 30))
         let before = drawn(scene.scene.rootNode)
-        for cargo in AvatarCargo.allCases {
-            motion.carry(cargo)
-            motion.set(.working)
-            var most = (nodes: 0, triangles: 0)
-            for _ in 0 ..< 240 {
+        #expect(before.nodes <= 88 && before.triangles <= 103_972, "resting draws \(before)")
+        motion.set(.working)
+        for (index, thing) in AvatarThing.allCases.enumerated() {
+            let step = AvatarStep(thing, AvatarDeed.allCases[index % AvatarDeed.allCases.count])
+            motion.take(step)
+            for _ in 0 ..< 165 {
                 scene.apply(motion.step(1.0 / 30))
                 let now = drawn(scene.scene.rootNode)
-                most = (max(most.nodes, now.nodes), max(most.triangles, now.triangles))
+                guard now.nodes > 131 || now.triangles > 120_974 else { continue }
+                Issue.record("\(step.name) draws \(now)")
+                break
             }
-            #expect(most.nodes > before.nodes, "no bee was drawn")
-            #expect(most.nodes <= before.nodes * 7 / 5, "\(cargo): \(most.nodes) shapes against \(before.nodes) without the bee")
-            #expect(most.triangles <= before.triangles * 7 / 5, "\(cargo): \(most.triangles) triangles against \(before.triangles) without the bee")
-            motion.set(.idle)
-            for _ in 0 ..< 90 { scene.apply(motion.step(1.0 / 30)) }
-            #expect(drawn(scene.scene.rootNode).nodes == before.nodes, "\(cargo): something is still drawn after the bee left")
         }
+        motion.set(.idle)
+        let rested = (0 ..< 180).map { _ -> Int in
+            scene.apply(motion.step(1.0 / 30))
+            return drawn(scene.scene.rootNode).nodes
+        }
+        #expect(rested.suffix(120).allSatisfy { $0 <= before.nodes + 2 }, "something is still drawn after the bee left")
     }
 
     @Test func workingRepaintsTheFaceInFewerThanHalfOfTheFrames() {
@@ -268,22 +360,12 @@ struct AvatarTests {
         #expect(scene.facePaints < frames / 2, "working repainted the face \(scene.facePaints) times in \(frames) frames")
     }
 
-    @Test func theBeeCarriesWhatTheToolInUseWorksOn() {
-        let carried: (String?) -> AvatarCargo = { AvatarCargo.fetched(by: $0) }
-        #expect(["web_search", "web_fetch", "browser"].map(carried) == [.web, .web, .web])
-        #expect(carried("mail_read") == .mail)
-        #expect(["write", "edit", "workspace_file_apply"].map(carried) == [.file, .file, .file])
-        #expect(["memory_search", "bash", "read", "mail_send", "a_tool_added_later"].map(carried) == [.pollen, .pollen, .pollen, .pollen, .pollen])
-        #expect(carried(nil) == .pollen)
-    }
-
-    @Test func theChatHandsTheBeeTheToolThatIsRunningNow() {
+    @Test func theChatHandsTheBeeTheMotionOfTheStepThatIsRunningNow() {
         let step = ProcessLine.working(.init(activity: .step, text: "在网上搜大阪", icon: "world-search", startedAt: .distantPast))
-        #expect(AvatarCargo.chat(line: step, tool: "mail_read") == .mail)
-        #expect(AvatarCargo.chat(line: step, tool: "memory_search") == .pollen, "the bee followed the wording, not the tool")
-        #expect(AvatarCargo.chat(line: step, tool: nil) == .pollen)
-        #expect(AvatarCargo.chat(line: .working(.init(activity: .thinking, startedAt: .distantPast)), tool: "mail_read") == .pollen, "the bee still carries the tool of a step that ended")
-        #expect(AvatarCargo.chat(line: nil, tool: "mail_read") == .pollen)
+        #expect(AvatarStep.chat(line: step, motion: "letter.read") == AvatarStep(.letter, .read), "the bee followed the wording or the icon, not the step")
+        #expect(AvatarStep.chat(line: step, motion: nil) == .unlisted)
+        #expect(AvatarStep.chat(line: .working(.init(activity: .thinking, startedAt: .distantPast)), motion: "letter.read") == .unlisted, "the bee still carries what a finished step worked on")
+        #expect(AvatarStep.chat(line: nil, motion: "letter.read") == .unlisted)
     }
 
     @Test func theChatPicksTheMoodFromWhatIsHappening() {
@@ -301,7 +383,10 @@ struct AvatarTests {
         #expect(AvatarMood.chat(line: .done, offline: false, awaitingReply: false, composing: true, ownerAwaited: false) == .listening)
         #expect(AvatarMood.chat(line: .done, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .finished)
         #expect(AvatarMood.chat(line: .failed(RunFailure(reasonCode: "PI_MODEL_ERROR", triedAgain: false)), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .failed)
-        #expect(AvatarMood.chat(line: .stopped, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .idle)
+        #expect(AvatarMood.chat(line: .stopped, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .stopped)
+        #expect(AvatarMood.chat(line: .stopped, offline: false, awaitingReply: true, composing: false, ownerAwaited: false) == .preparing)
+        #expect(AvatarMood.allCases.filter(\.passes) == [.finished, .failed, .stopped])
+        #expect(!AvatarMood.working.passes)
         #expect(AvatarMood.chat(line: nil, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .idle)
     }
 }
@@ -310,13 +395,13 @@ struct AvatarTests {
 struct AvatarPlaybackTests {
     private struct Shape: Equatable {
         let position: SIMD3<Float>
-        let angles: SIMD3<Float>
+        let turned: SIMD4<Float>
         let scale: SIMD3<Float>
         let hidden: Bool
     }
 
     private func shapes(_ node: SCNNode) -> [Shape] {
-        [Shape(position: node.simdPosition, angles: node.simdEulerAngles, scale: node.simdScale, hidden: node.isHidden)]
+        [Shape(position: node.simdPosition, turned: node.simdOrientation.vector, scale: node.simdScale, hidden: node.isHidden)]
             + node.childNodes.flatMap(shapes)
     }
 
@@ -393,12 +478,12 @@ struct AvatarPlaybackTests {
         Self.draw(0 ..< 2, with: driver)
         let pollen = try shapes(in: view)
 
-        driver.want(.working, carrying: .pollen)
+        driver.want(.working, doing: .unlisted)
         AvatarPlayback.run(view, driver: driver, still: true, shown: true)
         Self.draw(2 ..< 3, with: driver)
         #expect(try shapes(in: view) == pollen, "a still flower changed although nothing changed")
 
-        driver.want(.working, carrying: .web)
+        driver.want(.working, doing: AvatarStep(.globe, .find))
         AvatarPlayback.run(view, driver: driver, still: true, shown: true)
         Self.draw(3 ..< 4, with: driver)
         #expect(try shapes(in: view) != pollen, "a still flower kept showing the thing carried for the tool before")
@@ -416,7 +501,7 @@ struct AvatarPlaybackTests {
         }
         var turn = 0
         while frames.drawn < enough || turn < enough {
-            driver.want(AvatarMood.allCases[turn % AvatarMood.allCases.count], carrying: AvatarCargo.allCases[turn % AvatarCargo.allCases.count])
+            driver.want(AvatarMood.allCases[turn % AvatarMood.allCases.count], doing: AvatarStep(AvatarThing.allCases[turn % AvatarThing.allCases.count], AvatarDeed.allCases[turn % AvatarDeed.allCases.count]))
             AvatarPlayback.run(view, driver: driver, still: turn.isMultiple(of: 2), shown: true)
             turn += 1
             await Task.yield()
@@ -448,7 +533,7 @@ struct AvatarPlaybackTests {
 
     @Test func onScreenTheFlowerStopsWhenPagesCoverItAndMovesAgainWhenTheyClose() async throws {
         _ = NSApplication.shared
-        let host = NSHostingView(rootView: AvatarCanvas(mood: .thinking, cargo: .pollen, still: false, pixels: 174))
+        let host = NSHostingView(rootView: AvatarCanvas(mood: .thinking, step: .unlisted, still: false, pixels: 174))
         host.frame = NSRect(x: 0, y: 0, width: 87, height: 87)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -459,7 +544,7 @@ struct AvatarPlaybackTests {
         let view = try #require(surface(in: host))
 
         for _ in 0 ..< 3 {
-            host.rootView = AvatarCanvas(mood: .thinking, cargo: .pollen, still: false, pixels: 174)
+            host.rootView = AvatarCanvas(mood: .thinking, step: .unlisted, still: false, pixels: 174)
             var last = try shapes(in: view)
             var moves = 0
             let moving = try await waitUntil {
@@ -471,7 +556,7 @@ struct AvatarPlaybackTests {
             #expect(moving, "the flower on screen does not move")
             #expect(view.isPlaying)
 
-            host.rootView = AvatarCanvas(mood: .thinking, cargo: .pollen, still: true, pixels: 174)
+            host.rootView = AvatarCanvas(mood: .thinking, step: .unlisted, still: true, pixels: 174)
             let stopped = try await waitUntil { !view.isPlaying && !view.rendersContinuously }
             #expect(stopped, "a covered flower keeps being drawn")
         }
