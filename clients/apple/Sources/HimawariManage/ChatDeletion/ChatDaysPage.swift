@@ -47,8 +47,8 @@ struct ChatDaysPage: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !store.days.isEmpty { deleteButton }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            if !store.days.isEmpty { deleteButton.pinnedBar("chat.days") }
         }
         .task { await store.load() }
         .sheet(item: $asking) { pick in
