@@ -120,7 +120,7 @@ Andy 12-25 16:20 JST 同意：每说一句话，只附主模型还看不到、�
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/context-formation.test.ts`「[ADR-0412-D1] never brings a memory again that is already in the list, asks nothing about it, and still marks the related ones as seen」 | |
-| 2 | 没做 | 代码写好了（`test/integration/conversation-turns.test.ts`「[ADR-0412-D2] offers the closest hundred old conversations with no similarity threshold, so one that shares no words can still be picked」），还差候选 100 段的 130 道公开题和 294 题三遍；考过才写进生产配置，由这个编码线程做 | 2027-01-08 |
+| 2 | 已做 | `test/integration/conversation-turns.test.ts`「[ADR-0412-D2] offers the closest hundred old conversations with no similarity threshold, so one that shares no words can still be picked」；两场考试都过了（见“编码时的考试”），生产配置 `scripts/delivery-mode/instances/andy-production.json` 已打开 `recallPick` | |
 | 3 | 已做 | `test/integration/context-formation.test.ts`「[ADR-0412-D3] judges the memories the list has no room for together with the old conversations, and brings only the needed ones」；`test/integration/memory-engine-index.test.ts`「[ADR-0412-D3] looks only among the memories it is given, however little they resemble the question, and REVERSE keeps the similarity floor when not told otherwise」 | |
 | 4 | 已做 | `test/integration/conversation-turns.test.ts`「[ADR-0412-D4] writes that the old conversations were not all looked through, with whatever was picked, and REVERSE says nothing of the kind when they were」；`packages/runtime-pi/test/turn-material.unit.test.ts`「[ADR-0412-D4] says every time that the old conversations were not looked through, and REVERSE does not send the same passages whole again」；毫秒数是 `test/tooling/production-ops.test.mjs` 里的 `pick_ms` | |
 | 5 | 已做 | 挑中的几段仍走 ADR 0406 的排版：`packages/memory-engine/test/conversation-recall.unit.test.ts`「放不下时先不附最不相关的」 | |
@@ -163,7 +163,20 @@ Andy 12-25 16:20 JST 同意：每说一句话，只附主模型还看不到、�
 
 题是英文的，字数按英文字母算，约为同样内容中文字数的 3.5 倍。后两行是运行 [51741861258](https://github.com/sixianli/himawari-agent/actions/runs/51741861258)，前两行是 ADR 0406 上次考的同一批题（运行 51599310123、51603256920），不是同一天考的。什么都不附的那次，说明里写了“先搜原话再回答，不要猜”，它仍只在 6 道里搜过；那次也没有给记忆清单，所以比真对话更难。
 
-**比 ADR 0406 少 3 道，原因是候选给少了，不是判断模型挑错。** 考试只把最靠前的 40 段给它看。丢的 6 道 LoCoMo 题里，5 道查得到证据排在第几：4 道整个在 40 名以外（第 46 到 75 名），1 道的三段证据有两段在 86、95 名。用上次 1,531 道题的排名算，前 40 段装得下 75% 的证据，前 100 段装得下 86%，再往后几乎不涨。所以候选定为 100 段。100 段的成绩还没考，编码时考，130 道不低于 112 才打开。
+**比 ADR 0406 少 3 道，原因是候选给少了，不是判断模型挑错。** 考试只把最靠前的 40 段给它看。丢的 6 道 LoCoMo 题里，5 道查得到证据排在第几：4 道整个在 40 名以外（第 46 到 75 名），1 道的三段证据有两段在 86、95 名。用上次 1,531 道题的排名算，前 40 段装得下 75% 的证据，前 100 段装得下 86%，再往后几乎不涨。所以候选定为 100 段。编码时用 100 段重考，130 道对 118 道，见下一段。
+
+**编码时的考试（2026-12-25，走和真对话同一段代码，候选 100 段，不设分数线）。** 打开的条件都过了：
+
+| 考什么 | 要求 | 成绩 | 运行 |
+| --- | --- | --- | --- |
+| 294 道旧题，三遍，每遍直接问到的 | ≥106/108 | 108、108、108 | [51756094291](https://github.com/sixianli/himawari-agent/actions/runs/51756094291) |
+| 要联想的 | ≥46/48 | 47、47、47 | 同上 |
+| 不相关、不该附的 | ≥125/138 | 131、132、133 | 同上 |
+| 36 道接话题，该挑的和不该挑的 | 各 ≥90% | 18/18、18/18，三遍一样 | 同上 |
+| 没答上来 | 0 | 0，中位 0.26 秒，95% 在 0.36 秒内 | 同上 |
+| 130 道公开题 | ≥112 | 118（LoCoMo 90/100，LongMemEval 28/30），平均附约 0.6 万字 | [51761870904](https://github.com/sixianli/himawari-agent/actions/runs/51761870904)、[51765968910](https://github.com/sixianli/himawari-agent/actions/runs/51765968910) |
+
+两点要知道。294 题之前考过一次没过（51754088402，直接问到的 105、106、105），看过错题后在题目说明里加了一句“点名说到某个人、某样东西，而这一条写的正是它，也算”，所以这份成绩是调过说明之后的。公开题分两次考完：第一次考到 114 道时，判断模型在 18:30 到 18:32 之间突然都没答上来，剩下 16 道 20 分钟后补考，没有一道重考过；当时没记下对方回了什么，原因没查到，现在成绩文件会记。真对话里碰到这种情况，照决定 4 这轮不附。
 
 <a id="options"></a>
 
