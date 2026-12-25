@@ -10,19 +10,9 @@ import {
   APPROVAL_WAIT_DEFAULT_MS,
   ApplicationPortError,
   approvalBodyPreview,
-  type CapabilityExecutionHandleStorePort,
   type CapabilityInvocationAuthority,
-  type CapabilityInvocationReceiptPort,
-  type CapabilityInvocationResultPort,
-  type CapabilityRegistryStorePort,
-  type CapabilityResourceCeiling,
   type ClockPort,
-  type ConsumeCapabilityInvocationInput,
-  capabilityLifecycleHasActiveAuthority,
-  classificationRank,
   type DataClassification,
-  type ExecutionTransportPort,
-  type GovernedCapabilityExecutionHandle,
   highestClassification,
   type IdGeneratorPort,
   localizeUtcInstants,
@@ -33,7 +23,6 @@ import {
   type PermissionDecision,
   PORT_ERROR_CODES,
   type ProductConfiguration,
-  RECOVERY_SETTLE_WAIT_MS,
   RESULTS_NOT_TOLD,
   type RunPayloadArtifactPort,
   type RuntimeBackgroundCommandNotice,
@@ -49,27 +38,14 @@ import {
   runArtifactKey,
   runCarriedAuthorities,
   runtimeToolAuthorizationResult,
-  type SandboxExecutionPreparationPort,
   storedRunArtifactKey,
   type ToolActionRegistry,
   type ToolActionRow,
   type ToolPlaceMark,
   WEB_FETCH_MAXIMUM_OFFSET,
-  type WorkerDelegationAdmissionServiceOptions,
-  WorkerDelegationService,
 } from "@himawari-agent/application";
-import { isSandboxReservationNeverStarted } from "@himawari-agent/application/sandbox-execution-projection";
+import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import {
-  EXECUTION_V2_SCHEMA_VERSION,
-  type ExecutionAdmissionPeerBinding,
-  type ExecutionV2Event,
-  type ExecutionV2Request,
-  executionV2MessageSchema,
-  piFileRecoveryOperationKey,
-} from "@himawari-agent/execution-contracts";
-import {
-  renderPrompt,
-  TOOL_AUTHORIZED,
   TOOL_RESULT_APP_ACTION_FAILED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_CONVERSATION_INPUT_INVALID,
@@ -104,7 +80,6 @@ import {
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
   TOOL_RESULT_VAULT_UNAVAILABLE,
-  TOOL_TASK_START,
   TOOL_WEB_FETCH,
   TOOL_WEB_FETCH_OFFSET,
   TOOL_WEB_SEARCH,
@@ -143,14 +118,12 @@ import {
   BROWSER_SITE_TARGET,
   type BrowserStep,
   BrowserToolError,
-  browserHandOverOutcome,
   browserToolDescriptors,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
 import { formatFileSize } from "./production-chat-files.js";
 import {
   executeProductionCodingRequest,
-  fileVersionConflictResult,
   resumeProductionComputerCommand,
 } from "./production-coding-workflow.js";
 import {
@@ -165,12 +138,9 @@ import {
   conversationToolDescriptors,
   type ProductionConversationTools,
 } from "./production-conversation-tools.js";
-import type { ProductionExecutionAdmissionParentBinding } from "./production-execution-admission-handler.js";
-import {
-  type CodingBinding,
-  type FileReadExecutionContext,
-  type ProductionFileReadServices,
-  ProductionFileReadWorkflow,
+import type {
+  FileReadExecutionContext,
+  ProductionFileReadServices,
 } from "./production-file-read-workflow.js";
 import {
   MailReadInputError,
@@ -184,11 +154,7 @@ import {
   mailSendDescriptor,
   type ProductionMailSend,
 } from "./production-mail-send.js";
-import {
-  MANAGED_TASK_ACTIONS,
-  managedTaskDescriptors,
-  type ProductionManagedTasks,
-} from "./production-managed-tasks.js";
+import { MANAGED_TASK_ACTIONS, managedTaskDescriptors } from "./production-managed-tasks.js";
 import {
   MemoryOpenInputError,
   memoryOpenDescriptor,
@@ -263,22 +229,6 @@ import {
   reviewScheduleDescriptor,
 } from "./production-reviews.js";
 import {
-  SANDBOX_TOOL_RESULT_LOST,
-  SANDBOX_TOOL_RESULT_LOST_MESSAGE,
-} from "./production-sandbox-lost-result-recovery.js";
-import {
-  failedCommandModelContent,
-  SANDBOX_HOST_COMPLETION_CONTRADICTED,
-  SANDBOX_HOST_COMPLETION_CONTRADICTED_MESSAGE,
-  SANDBOX_TOOL_DEADLINE_EXCEEDED,
-  SANDBOX_TOOL_DEADLINE_EXCEEDED_MESSAGE,
-  SANDBOX_WRITE_EFFECT_UNVERIFIED,
-  SANDBOX_WRITE_EFFECT_UNVERIFIED_MESSAGE,
-  type SandboxToolCompletion,
-  type SandboxToolDelivery,
-  sandboxCeilingExceededMessage,
-} from "./production-sandbox-tool-result.js";
-import {
   type ProductionSettingsTools,
   type SettingsAccess,
   SettingsToolError,
@@ -295,7 +245,6 @@ import {
   SkillToolError,
   skillToolDescriptors,
 } from "./production-skills.js";
-import { type StageTiming, stageTiming } from "./production-stage-timing.js";
 import {
   childSubthreadDescriptors,
   mainSubthreadDescriptors,
@@ -328,18 +277,10 @@ import {
   VaultToolInputError,
   vaultToolDescriptors,
 } from "./production-vault-tools.js";
-import { beforeDeadline } from "./production-worker-deadline.js";
-import { ProductionWorkerForwardTransport } from "./production-worker-forward-transport.js";
-import type { ProductionWorkerParentBindingRegistryWriter } from "./production-worker-parent-binding-registry.js";
 import { saveToolDisplayImage } from "./tool-display-images.js";
 import { withToolGuidelines } from "./tool-guidelines.js";
 import type { CodingNetworkFacts } from "./workspace-auto-authorization.js";
 
-type ExecuteRequest = Extract<ExecutionV2Request, { type: "work.execute" }>;
-type WorkerToolCompletion = Pick<
-  Extract<ExecutionV2Event, { type: "work.result" }>["payload"],
-  "outcome" | "outputRef" | "errorCode" | "externalActionId"
-> & { readonly processExitCode?: number; readonly resourceCeiling?: CapabilityResourceCeiling };
 type OwnerScopeGate =
   | ((extras?: OwnerScopeIntentExtras) => Promise<RuntimeToolExecutionResult | undefined>)
   | undefined;
@@ -465,17 +406,6 @@ function outboundRefusal(
   };
 }
 
-const EVENT_POLL_MS = 50;
-const AUTHORITY_STOP_WAIT_MS = 30_000;
-const unknownResult = (): RuntimeToolSettledResult => ({
-  dispatchState: "possibly_sent",
-  outcome: "result_unknown",
-  resultRef: null,
-  errorCode: "WORKER_RESULT_RECONCILIATION_REQUIRED",
-  externalActionId: null,
-  modelContent: "执行结果尚未确认，不能重新执行该操作。",
-});
-
 export function recordedToolOutput(options: {
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
@@ -522,46 +452,13 @@ function executionIdentity(
     ...stable,
     context: {
       ...context,
-      authority: {
-        deploymentId: originalAuthority?.deploymentId ?? executionLease.deploymentId,
-        authorityEpoch: originalAuthority?.authorityEpoch ?? executionLease.authorityEpoch,
-        fencingToken: originalAuthority?.fencingToken ?? executionLease.fencingToken,
+      authority: originalAuthority ?? {
+        deploymentId: executionLease.deploymentId,
+        authorityEpoch: executionLease.authorityEpoch,
+        fencingToken: executionLease.fencingToken,
       },
     },
   };
-}
-
-async function nextWithAuthority<T>(
-  next: Promise<T>,
-  deadline: number,
-  assertCurrent: () => Promise<void>,
-): Promise<T> {
-  const pending = next.then(
-    (value) => ({ kind: "event" as const, value }),
-    (error: unknown) => ({ kind: "error" as const, error }),
-  );
-  while (true) {
-    await beforeDeadline(assertCurrent(), deadline);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const result = await beforeDeadline(
-        Promise.race([
-          pending,
-          new Promise<{ kind: "check" }>((resolve) => {
-            timer = setTimeout(() => resolve({ kind: "check" }), EVENT_POLL_MS);
-          }),
-        ]),
-        deadline,
-      );
-      if (result.kind === "error") throw result.error;
-      if (result.kind === "event") {
-        await beforeDeadline(assertCurrent(), deadline);
-        return result.value;
-      }
-    } finally {
-      clearTimeout(timer);
-    }
-  }
 }
 
 function appCallTargets(access: AppCallAccess) {
@@ -804,116 +701,14 @@ function reject(): never {
   throw new ApplicationPortError(PORT_ERROR_CODES.HANDLE_REVOKED, "Runtime tool is not authorized");
 }
 
-function preDispatchFailure(error: unknown): { reasonCode: string; modelContent: string } {
-  if (error instanceof ApplicationPortError) {
-    switch (error.code) {
-      case PORT_ERROR_CODES.CONFLICT:
-        return {
-          reasonCode: "WORKER_ADMISSION_CONFLICT",
-          modelContent: "操作尚未派发：资源或请求状态发生冲突。",
-        };
-      case PORT_ERROR_CODES.HANDLE_REVOKED:
-        return {
-          reasonCode: "WORKER_AUTHORIZATION_DENIED",
-          modelContent: "操作尚未派发：执行权限已失效或不再允许本次操作。",
-        };
-      case PORT_ERROR_CODES.NOT_AUTHORITATIVE:
-        return {
-          reasonCode: "WORKER_AUTHORITY_UNAVAILABLE",
-          modelContent: "操作尚未派发：当前执行权不可用。",
-        };
-      case PORT_ERROR_CODES.NOT_FOUND:
-        return {
-          reasonCode: "WORKER_ADMISSION_RESOURCE_MISSING",
-          modelContent: "操作尚未派发：执行所需资源已不存在。",
-        };
-      case PORT_ERROR_CODES.DUPLICATE:
-        return {
-          reasonCode: "WORKER_ADMISSION_ALREADY_RECORDED",
-          modelContent: "操作尚未派发：该请求已被记录，请先检查原请求状态。",
-        };
-      case PORT_ERROR_CODES.INVALID_OPERATION:
-      case PORT_ERROR_CODES.OPERATION_NOT_INSTALLED:
-        return {
-          reasonCode: "WORKER_OPERATION_UNAVAILABLE",
-          modelContent: "操作尚未派发：当前执行方式不可用。",
-        };
-      case PORT_ERROR_CODES.PROVIDER_FAILURE:
-      case PORT_ERROR_CODES.INJECTED_FAILURE:
-        return {
-          reasonCode: "WORKER_ADMISSION_UNAVAILABLE",
-          modelContent: "操作尚未派发：执行准入服务暂不可用。",
-        };
-    }
-  }
-
-  const code = error instanceof Error ? error.message : "";
-  switch (code) {
-    case "WORKER_DEADLINE_EXCEEDED":
-      return {
-        reasonCode: code,
-        modelContent: "操作未派发：执行期限已到。请重新检查当前期限后再决定是否发起新请求。",
-      };
-    case "WORKER_RESOURCE_CEILING_CHANGED":
-      return {
-        reasonCode: code,
-        modelContent: "操作未派发：允许的资源上限已变化，请重新检查授权和资源上限。",
-      };
-    case "SANDBOX_PREPARATION_AUTHORITY_CHANGED":
-    case "SANDBOX_CHILD_SCOPE_EXCEEDED":
-      return {
-        reasonCode: "WORKER_AUTHORITY_UNAVAILABLE",
-        modelContent: "操作尚未派发：当前执行权或授权范围已变化。",
-      };
-    case "SANDBOX_DIRECTORY_GRANT_UNAVAILABLE":
-      return {
-        reasonCode: "WORKER_AUTHORIZATION_DENIED",
-        modelContent: "操作尚未派发：目录授权已失效或不可用。",
-      };
-    case "SANDBOX_STRICT_MODE_UNAVAILABLE":
-      return {
-        reasonCode: code,
-        modelContent:
-          "操作未执行：当前是严格模式，所有工具都必须在容器里运行，这个工具还不能在容器里运行，所以在严格模式下不可用。不要改用其他方式执行同样的操作，请告诉用户这个限制。",
-      };
-    default:
-      return {
-        reasonCode: "WORKER_NOT_DISPATCHED",
-        modelContent: "操作尚未派发，未开始执行。",
-      };
-  }
-}
-
-type SandboxAdmission = NonNullable<WorkerDelegationAdmissionServiceOptions["sandbox"]>;
-export type ProductionRuntimeSandbox = Omit<SandboxAdmission, "prepare"> & {
-  readonly preparations?: SandboxAdmission["preparations"] &
-    Partial<
-      Pick<SandboxExecutionPreparationPort, "readAdmissionByInvocation" | "assertResultAuthority">
-    >;
-  readonly prepare: (
-    admission: ConsumeCapabilityInvocationInput,
-    invocation: RuntimeToolInvocation,
-    parentCall?: RuntimeToolInvocation,
-    signal?: AbortSignal,
-  ) => ReturnType<SandboxAdmission["prepare"]>;
-};
-
 export interface ProductionRuntimeToolsOptions {
   readonly timeZone: OwnerTimeZoneReader;
   readonly steering?: Pick<ProductionOwnerSteering, "subscribe" | "follow"> &
     Partial<Pick<ProductionOwnerSteering, "carriedNotes">>;
-  readonly completeSandboxToolResult?: (
-    input: { runId: string; invocationId: string },
-    delivery: SandboxToolDelivery,
-  ) => Promise<SandboxToolCompletion | null | undefined>;
-
   readonly coding?: NonNullable<ProductConfiguration["runPolicy"]>["coding"];
   readonly codingNetwork?: CodingNetworkFacts;
   readonly publicSearch?: NonNullable<ProductConfiguration["runPolicy"]>["publicSearch"];
   readonly publicFetch?: NonNullable<ProductConfiguration["runPolicy"]>["publicFetch"];
-  readonly fileReadEnabled?: boolean;
-  readonly sandbox?: ProductionRuntimeSandbox;
-  readonly managedTasks?: ProductionManagedTasks;
   readonly backgroundCommands?: BackgroundCommandLimits;
   readonly memoryRecall?: Pick<ProductionMemoryRecall, "recallWithClassification">;
   readonly conversations?: Pick<ProductionConversationTools, "run">;
@@ -966,29 +761,16 @@ export interface ProductionRuntimeToolsOptions {
     ContextExternalContent,
     "mark" | "read" | "readThread" | "markWorkspace" | "readWorkspace" | "originsOfRuns"
   >;
-  readonly taskHandle?: (handle: GovernedCapabilityExecutionHandle) => Promise<boolean>;
   readonly fileRead?: ProductionFileReadServices;
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
-  readonly capabilities: Pick<CapabilityRegistryStorePort, "get"> &
-    Pick<CapabilityExecutionHandleStorePort, "getExecutionHandle"> &
-    Partial<Pick<CapabilityExecutionHandleStorePort, "revokeExecutionHandle">>;
-  readonly invocations: CapabilityInvocationReceiptPort;
-  readonly transport: ExecutionTransportPort;
-  readonly parents: ProductionWorkerParentBindingRegistryWriter;
   readonly peer: () => ExecutionAdmissionPeerBinding;
   readonly authority: () => CapabilityInvocationAuthority;
   readonly assertRunActive: (runId: RuntimeRequest["runId"]) => Promise<void>;
   readonly assertAuthority?: () => Promise<void>;
-  readonly results: Pick<CapabilityInvocationResultPort, "lookupOutput">;
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: Pick<PayloadProtectorPort, "protect" | "unprotect">;
-  readonly ceiling: CapabilityResourceCeiling;
-  readonly maximumResourceCeiling?: (
-    capabilityRef: string,
-    capabilityVersion: string,
-  ) => Promise<CapabilityResourceCeiling | undefined>;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
 }
@@ -1007,9 +789,7 @@ const NO_ONE_WAITING: RuntimeStepEnd = Object.freeze({
 
 export class ProductionRuntimeTools implements RuntimeToolPort {
   readonly #options: ProductionRuntimeToolsOptions;
-  readonly #delegation: WorkerDelegationService;
-  readonly #parents = new Map<string, ProductionExecutionAdmissionParentBinding>();
-  readonly #exposed = new Map<string, ReadonlySet<string>>();
+  readonly #exposed = new Set<string>();
   readonly #registry: ToolActionRegistry;
   readonly #inFlight = new Map<
     string,
@@ -1019,7 +799,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   constructor(options: ProductionRuntimeToolsOptions) {
     this.#options = options;
     this.#registry = options.toolActions ?? productionToolActionRegistry();
-    this.#delegation = this.#createDelegation();
     this.#background = options.backgroundCommands
       ? new ProductionBackgroundCommands({
           limits: options.backgroundCommands,
@@ -1098,63 +877,21 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     return this.#background;
   }
 
-  #createDelegation(sandbox?: SandboxAdmission) {
-    const options = this.#options;
-    return new WorkerDelegationService({
-      ...(sandbox ? { sandbox } : {}),
-      invocations: options.invocations,
-      invocationAuthority: options.authority,
-      now: () => options.clock.now(),
-      nextId: (scope) => options.ids.next(scope),
-      transport: new ProductionWorkerForwardTransport({
-        transport: options.transport,
-        parentBindingWriter: options.parents,
-        parentBindingFor: (message) => {
-          const parentId =
-            message.type === "work.execute" ? message.messageId : message.causationId;
-          const binding = parentId === null ? undefined : this.#parents.get(parentId);
-          if (!binding) throw new Error("RUNTIME_TOOL_PARENT_MISSING");
-          return binding;
-        },
-      }),
-    });
-  }
-
-  async listAuthorized(
-    runId: RuntimeRequest["runId"],
-    refs: readonly string[],
-  ): Promise<readonly RuntimeToolDescriptor[]> {
+  async listAuthorized(runId: RuntimeRequest["runId"]): Promise<readonly RuntimeToolDescriptor[]> {
     await this.#options.assertRunActive(runId);
-    if (new Set(refs).size !== refs.length) reject();
-    return this.#describe(runId, refs);
+    return this.#describe(runId);
   }
 
   mainConversationTools(): Promise<readonly RuntimeToolDescriptor[]> {
-    return this.#describe(null, []);
+    return this.#describe(null);
   }
 
   async #describe(
     runId: RuntimeRequest["runId"] | null,
-    refs: readonly string[],
   ): Promise<readonly RuntimeToolDescriptor[]> {
-    const descriptors: RuntimeToolDescriptor[] =
-      this.#options.fileReadEnabled === false
-        ? []
-        : [
-            {
-              definition: "builtin-read",
-              name: "read",
-              capabilityRef: "host.file.read",
-              capabilityHandleRef: null,
-            },
-          ];
+    const descriptors: RuntimeToolDescriptor[] = [];
     const coding = this.#options.coding;
     if (coding) {
-      if (
-        coding.enabledTools.includes("read") &&
-        descriptors[0]?.capabilityRef === "host.file.read"
-      )
-        descriptors.splice(0, 1);
       for (const name of coding.enabledTools)
         descriptors.push({
           definition: "builtin-coding",
@@ -1207,27 +944,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           additionalProperties: false,
         },
       });
-    const tasks: string[] = [];
-    for (const ref of runId === null ? [] : refs) {
-      const handle = await this.#handle(runId as RuntimeRequest["runId"], ref);
-      if (this.#options.taskHandle && (await this.#options.taskHandle(handle))) tasks.push(ref);
-      descriptors.push({
-        capabilityRef: handle.capabilityRef,
-        capabilityHandleRef: ref,
-        name: `authorized_${digest(ref).slice(0, 24)}`,
-        description: renderPrompt(TOOL_AUTHORIZED, {
-          capabilityRef: handle.capabilityRef,
-          operation: handle.operation,
-        }),
-        parameters: {
-          type: "object",
-          properties: { inputRef: { type: "string", enum: [...handle.inputRefs] } },
-          required: ["inputRef"],
-          additionalProperties: false,
-        },
-      });
-    }
-    const startable = this.#options.managedTasks !== undefined && tasks.length > 0;
     const backgroundBash =
       this.#background !== undefined &&
       descriptors.some(
@@ -1236,30 +952,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           descriptor.definition === "builtin-coding" &&
           descriptor.name === "bash",
       );
-    if (startable || backgroundBash) {
-      descriptors.push(
-        ...managedTaskDescriptors().map((descriptor) =>
-          backgroundBash ? descriptor : { ...descriptor, handleBound: true as const },
-        ),
-      );
-      if (startable)
-        descriptors.push({
-          capabilityRef: "execution.task.start",
-          capabilityHandleRef: null,
-          handleBound: true,
-          name: "background_task_start",
-          description: TOOL_TASK_START.text,
-          parameters: {
-            type: "object",
-            properties: {
-              capabilityHandleRef: { type: "string", enum: tasks },
-              inputRef: { type: "string" },
-            },
-            required: ["capabilityHandleRef", "inputRef"],
-            additionalProperties: false,
-          },
-        });
-    }
+    if (backgroundBash) descriptors.push(...managedTaskDescriptors());
     if (this.#options.memoryRecall) descriptors.push(memoryRecallDescriptor());
     if (this.#options.reminders) descriptors.push(...reminderToolDescriptors());
     if (this.#options.memoryWrite)
@@ -1301,7 +994,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.browser) descriptors.push(...browserToolDescriptors());
     if (this.#options.settings) descriptors.push(...settingsToolDescriptors());
     if (this.#options.skills) descriptors.push(...skillToolDescriptors());
-    if (runId !== null) this.#exposed.set(runId, new Set(refs));
+    if (runId !== null) this.#exposed.add(runId);
     const readOnly = runId !== null && (await this.#options.readOnlyRun?.(runId)) === true;
     const offered = this.#registry.offer(descriptors, { readOnly });
     const conversations = [
@@ -1329,29 +1022,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     );
   }
 
-  async #taskStart(invocation: RuntimeToolInvocation): Promise<RuntimeToolInvocation> {
-    if (
-      invocation.capabilityHandleRef !== null ||
-      invocation.capabilityRef !== "execution.task.start"
-    )
-      return invocation;
-    const args = invocation.arguments;
-    if (
-      typeof args["capabilityHandleRef"] !== "string" ||
-      typeof args["inputRef"] !== "string" ||
-      Object.keys(args).length !== 2 ||
-      !this.#exposed.get(invocation.runId)?.has(args["capabilityHandleRef"])
-    )
-      reject();
-    const handle = await this.#handle(invocation.runId, args["capabilityHandleRef"]);
-    if (!this.#options.taskHandle || !(await this.#options.taskHandle(handle))) reject();
-    return {
-      ...invocation,
-      capabilityRef: handle.capabilityRef,
-      capabilityHandleRef: handle.ref,
-      arguments: { inputRef: args["inputRef"] },
-    };
-  }
   #isTaskManagement(invocation: RuntimeToolInvocation) {
     return (
       invocation.capabilityHandleRef === null &&
@@ -1713,12 +1383,15 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 if (stopped) throw new OwnerScopeStop(stopped);
                 return undefined;
               },
-              handOver: async (handOver, display) => {
+              leaveForOwner: async (handOver, display) => {
                 if (!handOverGate) reject();
                 const stopped = await handOverGate({ display, handOver });
-                const outcome = browserHandOverOutcome(stopped && (stopped.errorCode ?? ""));
-                if (!outcome) throw new OwnerScopeStop(stopped as RuntimeToolExecutionResult);
-                return outcome;
+                if (
+                  stopped &&
+                  stopped.outcome !== "awaiting_approval" &&
+                  stopped.errorCode !== "approval_denied"
+                )
+                  throw new OwnerScopeStop(stopped);
               },
               tellBeforeOwnerWait: () => {
                 if (tellFirst)
@@ -2568,7 +2241,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
 
   async preflight(value: RuntimeToolInvocation) {
-    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
+    const invocation = takeActionReason(this.#registry, value);
     if (
       this.#options.talkOnlyRun?.(invocation.runId) &&
       this.#builtinRow(invocation)?.executor !== RUNTIME_CONTEXT_EXECUTOR
@@ -2582,8 +2255,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       await this.#options.assertRunActive(invocation.runId);
       return {
         allowed:
-          this.#exposed.has(invocation.runId) &&
-          (this.#background?.manages(invocation) ? true : this.#options.managedTasks !== undefined),
+          this.#exposed.has(invocation.runId) && this.#background?.manages(invocation) === true,
         permissionDecisionRef: `task-management:${digest([invocation.runId, invocation.toolCallId])}`,
         reasonCode: "TASK_RESOURCE_AUTHORITY_REQUIRED",
       };
@@ -2613,309 +2285,17 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         reasonCode: legacy.reasonCode,
       };
     }
-    if (invocation.capabilityHandleRef === null) {
-      await this.#options.assertRunActive(invocation.runId);
-      const valid =
-        this.#exposed.has(invocation.runId) &&
-        ((invocation.capabilityRef === "host.file.read" &&
-          this.#options.fileReadEnabled !== false) ||
-          this.#codingTool(invocation) !== undefined);
-      return {
-        allowed: valid && this.#options.fileRead !== undefined,
-        permissionDecisionRef: `tool-workflow:${digest([invocation.runId, invocation.toolCallId])}`,
-        reasonCode: !valid
-          ? "FILE_READ_REQUEST_INVALID"
-          : this.#options.fileRead
-            ? "FILE_READ_WORKFLOW_REQUIRED"
-            : "FILE_READ_AUTHORIZATION_UNAVAILABLE",
-      };
-    }
-    try {
-      const handle = await this.#validate(invocation);
-      return {
-        allowed: true,
-        permissionDecisionRef: handle.authorizationRef,
-        reasonCode: "GOVERNED_HANDLE_VALID",
-      };
-    } catch (error) {
-      if (
-        !(error instanceof ApplicationPortError) ||
-        error.code !== PORT_ERROR_CODES.HANDLE_REVOKED
-      )
-        throw error;
-      return {
-        allowed: false,
-        permissionDecisionRef: `tool-denied:${digest([invocation.runId, invocation.toolCallId])}`,
-        reasonCode: "GOVERNED_HANDLE_INVALID",
-      };
-    }
-  }
-
-  async recoverResult(
-    value: RuntimeToolInvocation,
-    recovery: NonNullable<RuntimeRequest["knownToolResult"]>,
-  ): Promise<RuntimeToolSettledResult> {
-    const invocation = await this.#commandDeadline(value, false);
-    const recoveryLease = invocation.context?.executionLease;
-    const recoveryDeadline = invocation.executionDeadlineAt;
-    if (
-      !recoveryLease ||
-      !recoveryDeadline ||
-      !Number.isFinite(Date.parse(recoveryDeadline)) ||
-      this.#options.clock.now() >= recoveryDeadline
-    )
-      reject();
-    if (
-      !invocation.context ||
-      invocation.toolCallId !== recovery.toolCallId ||
-      invocation.capabilityRef !== recovery.capabilityRef ||
-      invocation.context.continuationRef !== recovery.continuationRef ||
-      !recovery.invocationId.startsWith("runtime-tool:") ||
-      !this.#options.completeSandboxToolResult
-    )
-      reject();
-    const hostKey = digest([invocation.runId, invocation.toolCallId]);
-    const hostArtifact = await this.#options.artifacts.lookup({
-      runId: invocation.runId,
-      purpose: "trace",
-      operationKey: runArtifactKey("runtime-file-read", `${hostKey}:host-result`),
-    });
-    if (hostArtifact) {
-      const hostTool = this.#codingTool(invocation);
-      let savedHost: RuntimeToolSettledResult | undefined;
-      try {
-        savedHost = (await this.#readJson(hostArtifact.payloadRef)) as
-          | RuntimeToolSettledResult
-          | undefined;
-      } catch {
-        savedHost = undefined;
-      }
-      if (
-        savedHost &&
-        savedHost.outcome !== "result_unknown" &&
-        hostTool !== undefined &&
-        ["read", "ls", "find", "grep", "web_search", "web_fetch"].includes(hostTool)
-      ) {
-        await this.#options.assertRunActive(invocation.runId);
-        return savedHost;
-      }
-    }
-    const artifact = await this.#options.artifacts.lookup({
-      runId: invocation.runId,
-      purpose: "trace",
-      operationKey: runArtifactKey(
-        "runtime-tool-intent",
-        `${recovery.invocationId.slice("runtime-tool:".length)}`,
-      ),
-    });
-    if (!artifact) reject();
-    const saved = (await this.#readJson(artifact.payloadRef)) as {
-      fingerprint?: string;
-      request?: unknown;
-      recovery?: { version?: string; continuationRef?: string; toolCallId?: string };
+    await this.#options.assertRunActive(invocation.runId);
+    const valid = this.#exposed.has(invocation.runId) && this.#codingTool(invocation) !== undefined;
+    return {
+      allowed: valid && this.#options.fileRead !== undefined,
+      permissionDecisionRef: `tool-workflow:${digest([invocation.runId, invocation.toolCallId])}`,
+      reasonCode: !valid
+        ? "FILE_READ_REQUEST_INVALID"
+        : this.#options.fileRead
+          ? "FILE_READ_WORKFLOW_REQUIRED"
+          : "FILE_READ_AUTHORIZATION_UNAVAILABLE",
     };
-    const original = executionV2MessageSchema.parse(saved.request);
-    if (
-      original.kind !== "request" ||
-      original.type !== "work.execute" ||
-      original.messageId !== recovery.invocationId ||
-      original.scope.runId !== invocation.runId ||
-      original.scope.ownerId !== this.#options.ownerId ||
-      original.scope.agentId !== this.#options.agentId ||
-      saved.recovery?.version !== "tool-batch-recovery.v1" ||
-      saved.recovery.continuationRef !== recovery.continuationRef ||
-      saved.recovery.toolCallId !== invocation.toolCallId
-    )
-      reject();
-    const receive = async (child: RuntimeToolInvocation): Promise<RuntimeToolSettledResult> => {
-      const key = digest([child.runId, child.toolCallId]);
-      if (
-        `runtime-tool:${key}` !== recovery.invocationId ||
-        saved.fingerprint !== digest(executionIdentity(child, original.scope)) ||
-        original.payload.capabilityHandleRef !== child.capabilityHandleRef ||
-        original.payload.capabilityId !== child.capabilityRef ||
-        original.payload.inputRef !== child.arguments["inputRef"]
-      )
-        reject();
-      const admission = await this.#options.sandbox?.preparations?.readAdmissionByInvocation?.({
-        runId: child.runId,
-        invocationId: recovery.invocationId,
-      });
-      if (!admission) reject();
-      const plan = admission.phase === "bound" ? admission.record.plan : admission.plan;
-      if (plan.identity.jobId !== recovery.jobId) reject();
-      const assertDisclosure = async () => {
-        await this.#options.assertRunActive(child.runId);
-        if (
-          !child.context ||
-          !child.executionDeadlineAt ||
-          !Number.isFinite(Date.parse(child.executionDeadlineAt)) ||
-          this.#options.clock.now() >= child.executionDeadlineAt ||
-          plan.handleRef !== child.capabilityHandleRef ||
-          plan.inputRef !== child.arguments["inputRef"]
-        )
-          reject();
-      };
-      await assertDisclosure();
-      const completion = await this.#options.completeSandboxToolResult?.(
-        { runId: child.runId, invocationId: recovery.invocationId },
-        {
-          assertDisclosure,
-          resultRecovery: {
-            executionLease: recoveryLease,
-            deadlineAt: recoveryDeadline,
-          },
-          saveReceipt: async (value) => {
-            await this.#saveRecoveryJson(
-              child,
-              runArtifactKey("runtime-sandbox-delivery", key),
-              value,
-            );
-          },
-        },
-      );
-      if (!completion) reject();
-      const outcome = await this.#completionOutcome(
-        child,
-        key,
-        { ref: plan.handleRef, operation: plan.operation },
-        completion,
-        plan.resourceCeiling,
-        true,
-        {
-          assertDisclosure,
-          readOutput: async (ref) => {
-            await assertDisclosure();
-            const result = admission.phase === "bound" ? admission.record.facts.result : null;
-            if (
-              !result ||
-              (result.kind !== "result" && result.kind !== "error") ||
-              result.output.ref !== ref
-            )
-              reject();
-            const payload = await this.#options.payloads.get(ref);
-            if (
-              !payload ||
-              classificationRank(payload.dataClassification) >
-                classificationRank(child.dataClassification)
-            )
-              reject();
-            const bytes = await this.#options.protector.unprotect({
-              ownerId: this.#options.ownerId,
-              agentId: this.#options.agentId,
-              payload,
-            });
-            if (
-              bytes.byteLength !== result.output.byteLength ||
-              bytes.byteLength > plan.resourceCeiling.maxOutputBytes ||
-              createHash("sha256").update(bytes).digest("hex") !== result.output.digest
-            )
-              reject();
-            await assertDisclosure();
-            return { ref, text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
-          },
-        },
-      );
-      await this.#saveRecoveryJson(
-        child,
-        runArtifactKey("runtime-tool-recovered-result", key),
-        outcome,
-      );
-      return outcome;
-    };
-    if (invocation.capabilityHandleRef !== null) {
-      if (!this.#exposed.get(invocation.runId)?.has(invocation.capabilityHandleRef)) reject();
-      return receive(invocation);
-    }
-    const services = this.#options.fileRead;
-    if (!services || !this.#exposed.has(invocation.runId)) reject();
-    const key = digest([invocation.runId, invocation.toolCallId]);
-    const ctx = this.#workflowContext(invocation, key);
-    const recovering: FileReadExecutionContext = {
-      ...ctx,
-      canResumeAuthority: async (previous) =>
-        digest(previous) ===
-        digest({
-          deploymentId: original.scope.deploymentId,
-          authorityEpoch: original.scope.authorityEpoch,
-          fencingToken: original.scope.fencingToken,
-        }),
-      save: async (suffix) => {
-        const previous = await this.#options.artifacts.lookup({
-          runId: invocation.runId,
-          purpose: "trace",
-          operationKey: runArtifactKey("runtime-file-read", `${key}:${suffix}`),
-        });
-        if (!previous) reject();
-        return { ref: previous.payloadRef, value: await this.#readJson(previous.payloadRef) };
-      },
-      phase: async (handle, phase, inputRef) =>
-        receive({
-          ...invocation,
-          toolCallId: `file-phase:${digest([key, phase])}`,
-          capabilityRef: handle.capabilityRef,
-          capabilityHandleRef: handle.ref,
-          arguments: { inputRef },
-        }),
-    };
-    const readOnlyServices = {
-      ...services,
-      issue: async (): Promise<never> => {
-        throw new Error("RESULT_RECOVERY_CANNOT_ISSUE_HANDLE");
-      },
-    };
-    const coding = this.#codingTool(invocation);
-    const known = await this.#options.sandbox?.preparations?.readAdmissionByInvocation?.({
-      runId: invocation.runId,
-      invocationId: recovery.invocationId,
-    });
-    if (
-      coding &&
-      known?.phase === "reserved" &&
-      !known.workspaceBlocked &&
-      isSandboxReservationNeverStarted(known.plan, known.releaseReceipt?.verification)
-    ) {
-      const saved = (await recovering.save("handle", undefined)).value as
-        | { handle?: GovernedCapabilityExecutionHandle; inputRef?: unknown }
-        | undefined;
-      if (
-        !saved?.handle ||
-        typeof saved.inputRef !== "string" ||
-        saved.handle.ref !== known.plan.handleRef ||
-        saved.inputRef !== known.plan.inputRef
-      )
-        reject();
-      return receive({
-        ...invocation,
-        toolCallId: `file-phase:${digest([key, coding])}`,
-        capabilityRef: saved.handle.capabilityRef,
-        capabilityHandleRef: saved.handle.ref,
-        arguments: { inputRef: saved.inputRef },
-      });
-    }
-    const result = coding
-      ? await executeProductionCodingRequest(invocation, coding, readOnlyServices, recovering)
-      : await new ProductionFileReadWorkflow(readOnlyServices).execute(invocation, recovering);
-    if (result.outcome === "awaiting_approval" || result.dispatchState === "not_sent") reject();
-    return result;
-  }
-
-  async #saveRecoveryJson(
-    invocation: RuntimeToolInvocation,
-    operationKey: RunArtifactKey,
-    value: unknown,
-  ) {
-    const existing = await this.#options.artifacts.lookup({
-      runId: invocation.runId,
-      purpose: "trace",
-      operationKey,
-    });
-    if (existing) {
-      if (digest(await this.#readJson(existing.payloadRef)) !== digest(value))
-        throw new Error("RUNTIME_KNOWN_RESULT_RECEIPT_CHANGED");
-      return;
-    }
-    await this.#writeJson(invocation, operationKey, value);
   }
 
   async execute(
@@ -2940,8 +2320,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     signal?.throwIfAborted();
     const held = await this.#heldInTrial(value);
     if (held) return held;
-    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     signal?.throwIfAborted();
+    const invocation = takeActionReason(this.#registry, value);
     try {
       await this.#markExternalContent(invocation);
     } catch (error) {
@@ -2987,16 +2367,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         const stopped = await this.#ownerScopeGate(invocation, taskRow, signal, tellFirst)?.();
         if (stopped) return stopped;
       }
-      if (this.#background?.manages(invocation)) {
-        if (!this.#exposed.has(invocation.runId)) reject();
-        const key = digest([invocation.runId, invocation.toolCallId]);
-        return this.#background.manage(invocation, (value) =>
-          this.#writeJson(invocation, runArtifactKey("runtime-background-management", key), value),
-        );
-      }
-      if (!this.#exposed.has(invocation.runId) || !this.#options.managedTasks) reject();
-      await this.#claimCall(invocation, "management");
-      return this.#options.managedTasks.execute(invocation);
+      if (!this.#background?.manages(invocation) || !this.#exposed.has(invocation.runId)) reject();
+      const key = digest([invocation.runId, invocation.toolCallId]);
+      return this.#background.manage(invocation, (value) =>
+        this.#writeJson(invocation, runArtifactKey("runtime-background-management", key), value),
+      );
     }
     const row = this.#builtinRow(invocation);
     if (row) {
@@ -3013,7 +2388,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     }
     if (this.#background && this.#codingTool(invocation) === "bash") {
       const key = digest([invocation.runId, invocation.toolCallId]);
-      const command = await this.#commandDeadline(invocation, true);
+      const command = await this.#commandDeadline(invocation);
       return this.#background.run(
         command,
         signal,
@@ -3028,7 +2403,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         },
         (text) =>
           this.#writeText(command, runArtifactKey("runtime-background-command-label", key), text),
-        async () => (await this.#queuedPhase(command, key, "bash"))?.status === "queued",
       );
     }
     if (this.#codingTool(invocation) === "web_fetch") {
@@ -3154,19 +2528,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const row = named
       ? this.#registry.forTool(named)
       : this.#registry.forCapability(invocation.capabilityRef);
-    const governed =
-      row !== undefined &&
-      invocation.capabilityHandleRef === null &&
-      invocation.capabilityRef !== "execution.task.start";
-    if (governed) return undefined;
+    if (row !== undefined && invocation.capabilityHandleRef === null) return undefined;
     await this.#options.assertRunActive(invocation.runId);
     return trials.recordAction(trial, invocation, row);
   }
 
-  async #commandDeadline(
-    invocation: RuntimeToolInvocation,
-    create: boolean,
-  ): Promise<RuntimeToolInvocation> {
+  async #commandDeadline(invocation: RuntimeToolInvocation): Promise<RuntimeToolInvocation> {
     if (!this.#background || this.#codingTool(invocation) !== "bash") return invocation;
     const operationKey = runArtifactKey(
       "runtime-command-deadline",
@@ -3177,7 +2544,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       purpose: "trace",
       operationKey,
     });
-    if (!existing && !create) return invocation;
     const ref = existing
       ? existing.payloadRef
       : (
@@ -3198,7 +2564,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     tellFirst?: TellFirst,
   ): Promise<RuntimeToolExecutionResult> {
     const key = digest([invocation.runId, invocation.toolCallId]);
-    const fingerprint = digest(executionIdentity(invocation));
     const attemptFingerprint = digest(invocation);
     const active = this.#inFlight.get(key);
     if (active) {
@@ -3208,21 +2573,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         );
       return active.result;
     }
-    const result =
-      invocation.capabilityHandleRef === null && this.#options.fileRead
-        ? this.#executeRequest(invocation, key, signal, tellFirst)
-        : this.#execute(invocation, key, fingerprint, false, undefined, signal);
+    const result = this.#executeRequest(invocation, key, signal, tellFirst);
     this.#inFlight.set(key, { fingerprint: attemptFingerprint, result });
     void result.finally(() => this.#inFlight.delete(key)).catch(() => undefined);
     return result;
-  }
-
-  #queuedPhase(invocation: RuntimeToolInvocation, key: string, phase: string) {
-    const childId = `file-phase:${digest([key, phase])}`;
-    return this.#options.sandbox?.preparations?.readQueuedByInvocation?.({
-      runId: invocation.runId,
-      invocationId: `runtime-tool:${digest([invocation.runId, childId])}`,
-    });
   }
 
   async #executeRequest(
@@ -3231,17 +2585,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     signal?: AbortSignal,
     tellFirst?: TellFirst,
   ) {
-    if (!this.#exposed.has(invocation.runId) || !this.#options.fileRead) reject();
     const coding = this.#codingTool(invocation);
-    if (coding)
-      return executeProductionCodingRequest(
-        invocation,
-        coding,
-        this.#options.fileRead,
-        this.#workflowContext(invocation, key, signal, tellFirst),
-      );
-    return new ProductionFileReadWorkflow(this.#options.fileRead).execute(
+    if (!this.#exposed.has(invocation.runId) || !this.#options.fileRead || !coding) reject();
+    return executeProductionCodingRequest(
       invocation,
+      coding,
+      this.#options.fileRead,
       this.#workflowContext(invocation, key, signal, tellFirst),
     );
   }
@@ -3272,60 +2621,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       agentId: this.#options.agentId,
       now: () => this.#options.clock.now(),
       authorityFence: () => this.#options.authority().product.fencingToken,
-      canResumeAuthority: async (previous) => {
-        if (
-          (await this.#carriedAuthorities(invocation.runId)).some(
-            (authority) => digest(authority) === digest(previous),
-          )
-        )
-          return true;
-        const codingTool = this.#codingTool(invocation);
-        const phases = codingTool ? [codingTool] : ["inspect", "read"];
-        for (const phase of phases) {
-          const queued = await this.#queuedPhase(invocation, key, phase);
-          if (
-            queued?.status === "queued" &&
-            queued.bindingRevision > 0 &&
-            queued.recovery?.toolCallId === invocation.toolCallId &&
-            digest(queued.recovery.authority) === digest(previous) &&
-            digest(queued.invocation.authority) === digest(this.#options.authority()) &&
-            digest(queued.plan.executionLease) === digest(invocation.context?.executionLease)
-          )
-            return true;
-        }
-        return false;
-      },
-      restoreInspection: async (previous) => {
-        const read = async (operationKey: RunArtifactKey) => {
-          const artifact = await this.#options.artifacts.lookup({
-            runId: invocation.runId,
-            purpose: "trace",
-            operationKey,
-          });
-          return artifact ? this.#readJson(artifact.payloadRef) : undefined;
-        };
-        const saved = (await read(operationKey("inspect:handle"))) as
-          | { handle: GovernedCapabilityExecutionHandle; inputRef: string }
-          | undefined;
-        if (!saved) return undefined;
-        const child = {
-          ...invocation,
-          toolCallId: `file-phase:${digest([key, "inspect"])}`,
-          capabilityHandleRef: saved.handle.ref,
-          capabilityRef: saved.handle.capabilityRef,
-          arguments: { inputRef: saved.inputRef },
-        };
-        const childKey = digest([child.runId, child.toolCallId]);
-        const intent = (await read(runArtifactKey("runtime-tool-intent", childKey))) as
-          | { fingerprint?: string }
-          | undefined;
-        if (intent?.fingerprint !== digest(executionIdentity(child, previous))) return undefined;
-        const result = ((await read(runArtifactKey("runtime-tool-recovered-result", childKey))) ??
-          (await read(runArtifactKey("runtime-tool-result", childKey)))) as
-          | RuntimeToolExecutionResult
-          | undefined;
-        return result?.outcome === "succeeded" ? result : undefined;
-      },
+      canResumeAuthority: async (previous) =>
+        (await this.#carriedAuthorities(invocation.runId)).some(
+          (authority) => digest(authority) === digest(previous),
+        ),
       workerInstanceId: () => this.#options.peer().workerInstanceId,
       movedToBackground: () => this.#background?.movedToBackground(invocation) ?? false,
       answerNow: () => this.#background?.answerNow(invocation) ?? true,
@@ -3377,1050 +2676,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           payload,
         });
       },
-      fileConflict: async (toolCallId) => {
-        if (!toolCallId) return undefined;
-        const previousKey = digest([invocation.runId, toolCallId]);
-        const read = async (operationKey: RunArtifactKey) => {
-          const record = await this.#options.artifacts.lookup({
-            runId: invocation.runId,
-            purpose: "trace",
-            operationKey,
-          });
-          return record ? this.#readJson(record.payloadRef) : undefined;
-        };
-        const context = (await read(
-          runArtifactKey("runtime-file-read", `${previousKey}:context`),
-        )) as
-          | {
-              call?: RuntimeToolInvocation;
-              binding?: CodingBinding;
-              tool?: string;
-            }
-          | undefined;
-        if (
-          !context?.call ||
-          !context.binding ||
-          !context.tool ||
-          context.call.runId !== invocation.runId ||
-          context.call.toolCallId !== toolCallId ||
-          !["write", "edit"].includes(context.tool) ||
-          context.call.capabilityHandleRef !== null ||
-          context.call.capabilityRef !== `${context.binding.capabilityRef}.${context.tool}`
-        )
-          return undefined;
-        const childKey = digest([
-          invocation.runId,
-          `file-phase:${digest([previousKey, context.tool])}`,
-        ]);
-        const result = (await read(runArtifactKey("runtime-tool-result", childKey))) as
-          | Partial<RuntimeToolSettledResult>
-          | undefined;
-        const diagnostic = (await read(runArtifactKey("runtime-tool-diagnostic", childKey))) as
-          | { stage?: string; reasonCode?: string }
-          | undefined;
-        if (
-          result?.outcome !== "failed" ||
-          result.errorCode !== "FILE_VERSION_CONFLICT" ||
-          !["not_dispatched", "verified_no_file_effect"].includes(diagnostic?.stage ?? "") ||
-          diagnostic?.reasonCode !== "FILE_VERSION_CONFLICT"
-        )
-          return undefined;
-        const lineage = (await read(
-          runArtifactKey("runtime-file-read", `${previousKey}:conflict-lineage`),
-        )) as { depth?: number } | undefined;
-        if (context.call.fileConflictOf !== undefined && lineage?.depth === undefined)
-          return undefined;
-        return {
-          call: context.call,
-          binding: context.binding,
-          depth: lineage?.depth ?? 0,
-          dispatchState: diagnostic.stage === "verified_no_file_effect" ? "accepted" : "not_sent",
-        };
-      },
-      phase: async (handle, phase, inputRef) => {
-        signal?.throwIfAborted();
-        const live = await this.#handle(invocation.runId, handle.ref);
-        signal?.throwIfAborted();
-        if (
-          live.operation !== phase ||
-          live.capabilityVersion !== handle.capabilityVersion ||
-          live.maxUses !== 1 ||
-          live.inputRefs.length !== 1 ||
-          live.inputRefs[0] !== inputRef
-        )
-          reject();
-        if (
-          handle.operation !== phase ||
-          handle.inputRefs.length !== 1 ||
-          handle.inputRefs[0] !== inputRef ||
-          handle.maxUses !== 1 ||
-          handle.runId !== invocation.runId
-        )
-          reject();
-        const child: RuntimeToolInvocation = {
-          ...invocation,
-          toolCallId: `file-phase:${digest([key, phase])}`,
-          capabilityHandleRef: handle.ref,
-          capabilityRef: handle.capabilityRef,
-          arguments: { inputRef },
-        };
-        return this.#execute(
-          child,
-          digest([child.runId, child.toolCallId]),
-          digest(executionIdentity(child)),
-          true,
-          invocation,
-          signal,
-        );
-      },
     };
-  }
-
-  async #handle(
-    runId: RuntimeRequest["runId"],
-    ref: string,
-  ): Promise<GovernedCapabilityExecutionHandle> {
-    const handle = await this.#options.capabilities.getExecutionHandle(ref);
-    if (!handle || !("handleVersion" in handle) || handle.handleVersion !== "capability-handle.v2")
-      reject();
-    const governed = handle as GovernedCapabilityExecutionHandle;
-    const record = await this.#options.capabilities.get(handle.capabilityRef);
-    if (
-      handle.ownerId !== this.#options.ownerId ||
-      handle.agentId !== this.#options.agentId ||
-      handle.runId !== runId ||
-      handle.revokedAt !== null ||
-      governed.workerEndedAt !== null ||
-      !Number.isFinite(Date.parse(handle.expiresAt)) ||
-      !Number.isFinite(Date.parse(handle.issuedAt)) ||
-      Date.parse(handle.issuedAt) > Date.parse(this.#options.clock.now()) ||
-      Date.parse(handle.expiresAt) <= Date.parse(this.#options.clock.now()) ||
-      governed.authorityFence !== this.#options.authority().product.fencingToken ||
-      !record ||
-      !capabilityLifecycleHasActiveAuthority(record.lifecycle) ||
-      record.declaration.version !== handle.capabilityVersion
-    )
-      reject();
-    return governed;
-  }
-
-  async #validate(invocation: RuntimeToolInvocation, internal = false) {
-    await this.#options.assertRunActive(invocation.runId);
-    if (invocation.capabilityHandleRef === null) reject();
-    if (!internal && !this.#exposed.get(invocation.runId)?.has(invocation.capabilityHandleRef))
-      reject();
-    const handle = await this.#handle(invocation.runId, invocation.capabilityHandleRef);
-    if (
-      invocation.executionDeadlineAt !== undefined &&
-      (!Number.isFinite(Date.parse(invocation.executionDeadlineAt)) ||
-        Date.parse(invocation.executionDeadlineAt) <= Date.parse(this.#options.clock.now()))
-    )
-      reject();
-    const keys = Object.keys(invocation.arguments);
-    if (
-      handle.capabilityRef !== invocation.capabilityRef ||
-      keys.length !== 1 ||
-      keys[0] !== "inputRef" ||
-      typeof invocation.arguments["inputRef"] !== "string" ||
-      !handle.inputRefs.includes(invocation.arguments["inputRef"]) ||
-      classificationRank(invocation.dataClassification) >
-        classificationRank(handle.maxDataClassification)
-    )
-      reject();
-    return handle;
-  }
-
-  async #execute(
-    invocation: RuntimeToolInvocation,
-    key: string,
-    fingerprint: string,
-    internal = false,
-    parentCall?: RuntimeToolInvocation,
-    signal?: AbortSignal,
-  ): Promise<RuntimeToolExecutionResult> {
-    const timing = stageTiming("tool.dispatch.timing", {
-      runId: invocation.runId,
-      toolCallId: invocation.toolCallId,
-    });
-    const handle = await this.#validate(invocation, internal);
-    timing.mark("validate");
-    const maximum = await this.#options.maximumResourceCeiling?.(
-      handle.capabilityRef,
-      handle.capabilityVersion,
-    );
-    const configured =
-      this.#background && handle.operation === "bash"
-        ? {
-            ...this.#options.ceiling,
-            maxWallTimeMs: this.#background.maximumMs,
-            maxCpuTimeMs: this.#background.maximumMs,
-          }
-        : this.#options.ceiling;
-    const ceiling = maximum
-      ? {
-          maxWallTimeMs: Math.min(configured.maxWallTimeMs, maximum.maxWallTimeMs),
-          maxCpuTimeMs: Math.min(configured.maxCpuTimeMs, maximum.maxCpuTimeMs),
-          maxMemoryBytes: Math.min(configured.maxMemoryBytes, maximum.maxMemoryBytes),
-          maxOutputBytes: Math.min(configured.maxOutputBytes, maximum.maxOutputBytes),
-          maxProgressEvents: Math.min(configured.maxProgressEvents, maximum.maxProgressEvents),
-        }
-      : configured;
-    const intentKey = {
-      runId: invocation.runId,
-      purpose: "trace" as const,
-      operationKey: runArtifactKey("runtime-tool-intent", key),
-    };
-    const existing = await this.#options.artifacts.lookup(intentKey);
-    if (existing) {
-      const intent = (await this.#readJson(existing.payloadRef)) as {
-        fingerprint?: string;
-        request?: unknown;
-      };
-      const result = await this.#options.artifacts.lookup({
-        ...intentKey,
-        operationKey: runArtifactKey("runtime-tool-result", key),
-      });
-      const recovered = await this.#options.artifacts.lookup({
-        ...intentKey,
-        operationKey: runArtifactKey("runtime-tool-recovered-result", key),
-      });
-      const storedResult = recovered ?? result;
-      const queued = await this.#options.sandbox?.preparations?.readQueuedByInvocation?.({
-        runId: invocation.runId,
-        invocationId: `runtime-tool:${key}`,
-      });
-      if (!(await this.#isSameCall(invocation, intent.fingerprint))) {
-        const original =
-          queued && queued.bindingRevision > 0
-            ? executionV2MessageSchema.parse(intent.request)
-            : undefined;
-        if (
-          !original ||
-          original.kind !== "request" ||
-          original.type !== "work.execute" ||
-          original.messageId !== `runtime-tool:${key}` ||
-          original.payload.capabilityHandleRef !== handle.ref ||
-          digest(queued?.invocation.authority) !== digest(this.#options.authority()) ||
-          digest(queued?.plan.executionLease) !== digest(invocation.context?.executionLease) ||
-          intent.fingerprint !== digest(executionIdentity(invocation, original.scope))
-        )
-          throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
-      }
-      if (!storedResult) {
-        if (queued?.status === "queued") {
-          const original = executionV2MessageSchema.parse(intent.request);
-          if (
-            original.kind !== "request" ||
-            original.type !== "work.execute" ||
-            original.messageId !== `runtime-tool:${key}` ||
-            original.payload.capabilityHandleRef !== handle.ref ||
-            digest(queued.invocation.authority) !== digest(this.#options.authority()) ||
-            digest(queued.plan.executionLease) !== digest(invocation.context?.executionLease) ||
-            Object.entries(ceiling).some(
-              ([name, limit]) =>
-                original.payload.resourceCeiling[name as keyof CapabilityResourceCeiling] > limit,
-            )
-          )
-            throw new ApplicationPortError(
-              PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-              "Queued execution requires current authority",
-            );
-          if (intent.fingerprint !== digest(executionIdentity(invocation, original.scope)))
-            throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
-          const reboundRequest = executionV2MessageSchema.parse({
-            ...original,
-            scope: { ...original.scope, ...queued.invocation.authority.product },
-          }) as ExecuteRequest;
-          return this.#dispatch(
-            invocation,
-            key,
-            handle,
-            reboundRequest,
-            ceiling,
-            internal,
-            parentCall,
-            signal,
-          );
-        }
-      }
-      let replay = storedResult
-        ? ((await this.#readJson(storedResult.payloadRef)) as RuntimeToolExecutionResult)
-        : unknownResult();
-      if (
-        (!storedResult || replay.outcome === "result_unknown") &&
-        this.#options.completeSandboxToolResult
-      ) {
-        const completion = await this.#options.completeSandboxToolResult(
-          { runId: invocation.runId, invocationId: `runtime-tool:${key}` },
-          {
-            assertDisclosure: () => this.#assertDisclosure(invocation, key, internal),
-            saveReceipt: async (value) => {
-              await this.#writeJson(
-                invocation,
-                runArtifactKey("runtime-sandbox-delivery", key),
-                value,
-              );
-            },
-          },
-        );
-        if (completion) {
-          replay = await this.#completionOutcome(
-            invocation,
-            key,
-            handle,
-            completion,
-            ceiling,
-            internal,
-          );
-          await this.#validate(invocation, internal);
-          await this.#writeJson(
-            invocation,
-            runArtifactKey("runtime-tool-recovered-result", key),
-            replay,
-          );
-        }
-      }
-      if (replay.outcome === "succeeded") {
-        await this.#assertDisclosure(invocation, key, internal);
-        if (!replay.resultRef) reject();
-        await this.#assertOutputObserved(invocation, key, handle.ref, replay.resultRef);
-      }
-      await this.#validate(invocation, internal);
-      return replay;
-    }
-    const now = this.#options.clock.now();
-    const deadlineAt = new Date(
-      Math.min(
-        Date.parse(handle.expiresAt),
-        Date.parse(now) + ceiling.maxWallTimeMs,
-        invocation.executionDeadlineAt === undefined
-          ? Number.POSITIVE_INFINITY
-          : Date.parse(invocation.executionDeadlineAt),
-      ),
-    ).toISOString();
-    const authority = this.#options.authority();
-    const scope = {
-      ...authority.product,
-      ownerId: this.#options.ownerId,
-      agentId: this.#options.agentId,
-      runId: invocation.runId,
-      workerRunId: `runtime-worker:${key}`,
-    };
-    const request: ExecuteRequest = {
-      schemaVersion: EXECUTION_V2_SCHEMA_VERSION,
-      kind: "request",
-      type: "work.execute",
-      messageId: `runtime-tool:${key}`,
-      correlationId: `run:${invocation.runId}`,
-      causationId: invocation.runId,
-      dataClassification: invocation.dataClassification,
-      risk: "high",
-      authorizationRef: handle.authorizationRef,
-      scope,
-      idempotencyKey: `runtime-tool:${key}`,
-      payload: {
-        capabilityId: handle.capabilityRef,
-        capabilityVersion: handle.capabilityVersion,
-        operation: handle.operation,
-        inputRef: invocation.arguments["inputRef"] as string,
-        capabilityHandleRef: handle.ref,
-        delegatedContextRefs: [...handle.delegatedContextRefs],
-        secretRefs: [...handle.secretRefs],
-        resourceCeiling: ceiling,
-        requestedAt: now,
-        deadlineAt,
-      },
-    };
-    const recoveryCall = parentCall ?? invocation;
-    const continuationRef = recoveryCall.context?.continuationRef;
-    const committed = await this.#writeJson(invocation, intentKey.operationKey, {
-      fingerprint,
-      request,
-      ...(continuationRef
-        ? {
-            recovery: {
-              version: "tool-batch-recovery.v1",
-              continuationRef,
-              toolCallId: recoveryCall.toolCallId,
-            },
-          }
-        : {}),
-    });
-    if (committed.replayed)
-      return this.#execute(invocation, key, fingerprint, internal, parentCall, signal);
-    timing.mark("intent");
-    return this.#dispatch(
-      invocation,
-      key,
-      handle,
-      request,
-      ceiling,
-      internal,
-      parentCall,
-      signal,
-      timing,
-    );
-  }
-
-  async #dispatch(
-    invocation: RuntimeToolInvocation,
-    key: string,
-    handle: GovernedCapabilityExecutionHandle,
-    request: ExecuteRequest,
-    ceiling: CapabilityResourceCeiling,
-    internal: boolean,
-    parentCall?: RuntimeToolInvocation,
-    signal?: AbortSignal,
-    timing: StageTiming = stageTiming("tool.dispatch.timing", {
-      runId: invocation.runId,
-      toolCallId: invocation.toolCallId,
-    }),
-  ): Promise<RuntimeToolExecutionResult> {
-    const deadlineAt = request.payload.deadlineAt;
-    if (
-      request.scope.ownerId !== this.#options.ownerId ||
-      request.scope.agentId !== this.#options.agentId ||
-      request.scope.runId !== invocation.runId ||
-      !request.scope.workerRunId ||
-      Date.parse(deadlineAt) <= Date.parse(this.#options.clock.now())
-    )
-      reject();
-    const scope = {
-      ...request.scope,
-      ownerId: this.#options.ownerId,
-      agentId: this.#options.agentId,
-      runId: invocation.runId,
-      workerRunId: request.scope.workerRunId,
-    };
-    const authority = this.#options.authority();
-    const monotonicDeadline =
-      performance.now() +
-      Math.max(0, Date.parse(deadlineAt) - Date.parse(this.#options.clock.now()));
-    const resultRecovery =
-      this.#options.sandbox?.preparations?.readAdmissionByInvocation &&
-      invocation.context?.executionLease &&
-      invocation.executionDeadlineAt &&
-      this.#options.completeSandboxToolResult
-        ? {
-            executionLease: invocation.context.executionLease,
-            deadlineAt: invocation.executionDeadlineAt,
-          }
-        : undefined;
-    const replyDeadlineAt = resultRecovery
-      ? Math.min(
-          Date.parse(deadlineAt) + RECOVERY_SETTLE_WAIT_MS,
-          Date.parse(resultRecovery.deadlineAt),
-        )
-      : Date.parse(deadlineAt);
-    const replyMonotonicDeadline =
-      performance.now() + Math.max(0, replyDeadlineAt - Date.parse(this.#options.clock.now()));
-    const assertResultCurrent = async () => {
-      signal?.throwIfAborted();
-      if (!resultRecovery || Date.parse(this.#options.clock.now()) < Date.parse(deadlineAt))
-        return this.#assertDisclosure(invocation, key, internal);
-      await this.#options.assertRunActive(invocation.runId);
-      if (
-        Date.parse(this.#options.clock.now()) >= replyDeadlineAt ||
-        digest(this.#options.authority()) !== digest(authority)
-      )
-        reject();
-      const preparations = this.#options.sandbox?.preparations;
-      if (!preparations?.readAdmissionByInvocation || !preparations.assertResultAuthority) reject();
-      const admission = await preparations.readAdmissionByInvocation({
-        runId: invocation.runId,
-        invocationId: request.messageId,
-      });
-      if (!admission) reject();
-      const plan = admission.phase === "reserved" ? admission.plan : admission.record.plan;
-      if (plan.handleRef !== handle.ref || plan.inputRef !== request.payload.inputRef) reject();
-      await preparations.assertResultAuthority({
-        identity: plan.identity,
-        authority,
-        executionLease: resultRecovery.executionLease,
-        replyDeadlineAt: new Date(replyDeadlineAt).toISOString(),
-        now: this.#options.clock.now(),
-      });
-      signal?.throwIfAborted();
-      if (
-        Date.parse(this.#options.clock.now()) >= replyDeadlineAt ||
-        digest(this.#options.authority()) !== digest(authority)
-      )
-        reject();
-    };
-    this.#parents.set(request.messageId, {
-      parentMessageId: request.messageId,
-      parentCorrelationId: request.correlationId,
-      bindingRevision: 1,
-      bindingDigest: digest(request),
-      scope,
-      authority: this.#options.peer(),
-      dataClassification: invocation.dataClassification,
-      resourceCeiling: ceiling,
-      deadlineAt,
-      capabilityHandleRefs: [handle.ref],
-      delegatedContextRefs: [...handle.delegatedContextRefs],
-    });
-    let outcome = unknownResult();
-    let possiblySent = false;
-    let settlementError: unknown;
-    let forwardingClosed = false;
-    let authorityWithdrawn = false;
-    const assertCurrent = async () => {
-      try {
-        signal?.throwIfAborted();
-        await assertResultCurrent();
-      } catch (error) {
-        authorityWithdrawn = true;
-        throw error;
-      }
-    };
-    try {
-      await this.#options.assertRunActive(invocation.runId);
-      timing.mark("run_active");
-      const sandbox = this.#options.sandbox;
-      let dispatchPlan: Parameters<SandboxAdmission["scopes"]["read"]>[0] | undefined;
-      const delegation = sandbox
-        ? this.#createDelegation({
-            ...sandbox,
-            prepare: async (admission) => {
-              const prepared = await sandbox.prepare(admission, invocation, parentCall, signal);
-              dispatchPlan = prepared.plan;
-              return prepared;
-            },
-          })
-        : this.#delegation;
-      await beforeDeadline(
-        delegation.dispatch(request, async () => {
-          if (sandbox && dispatchPlan) await sandbox.scopes.read(dispatchPlan, request.causationId);
-          const maximum = await this.#options.maximumResourceCeiling?.(
-            handle.capabilityRef,
-            handle.capabilityVersion,
-          );
-          if (
-            maximum &&
-            Object.entries(maximum).some(
-              ([name, limit]) =>
-                request.payload.resourceCeiling[name as keyof CapabilityResourceCeiling] > limit,
-            )
-          )
-            throw new Error("WORKER_RESOURCE_CEILING_CHANGED");
-          await this.#assertDisclosure(invocation, key, internal);
-          signal?.throwIfAborted();
-          if (forwardingClosed || performance.now() >= monotonicDeadline)
-            throw new Error("WORKER_DEADLINE_EXCEEDED");
-          possiblySent = true;
-        }),
-        monotonicDeadline,
-      );
-      possiblySent = true;
-      timing.mark("dispatch");
-      let cursor: string | null = null;
-      let workerStartedAt: string | undefined;
-      while (
-        performance.now() < replyMonotonicDeadline &&
-        Date.parse(this.#options.clock.now()) < replyDeadlineAt
-      ) {
-        await this.#options.assertRunActive(invocation.runId);
-        const iterator: AsyncIterator<ExecutionV2Event> = this.#options.transport
-          .events(cursor)
-          [Symbol.asyncIterator]();
-        try {
-          while (true) {
-            const next = await nextWithAuthority(
-              iterator.next(),
-              replyMonotonicDeadline,
-              assertCurrent,
-            );
-            if (next.done) break;
-            const event = next.value;
-            cursor = event.payload.cursor;
-            if (
-              event.type === "work.progress" &&
-              event.payload.stage === "worker.execution.started" &&
-              event.payload.requestId === request.messageId &&
-              event.causationId === request.messageId &&
-              event.correlationId === request.correlationId &&
-              digest(event.scope) === digest(scope)
-            ) {
-              if (workerStartedAt === undefined) timing.mark("worker_start");
-              workerStartedAt ??= event.payload.occurredAt;
-              continue;
-            }
-            if (
-              (event.type !== "work.result" && event.type !== "work.cancelled") ||
-              event.payload.requestId !== request.messageId ||
-              event.causationId !== request.messageId ||
-              event.correlationId !== request.correlationId ||
-              digest(event.scope) !== digest(scope)
-            )
-              continue;
-            timing.mark("worker_result");
-            await assertResultCurrent();
-            let completion: WorkerToolCompletion | undefined =
-              event.type === "work.result" ? event.payload : undefined;
-            if (this.#options.completeSandboxToolResult) {
-              const verified = await nextWithAuthority(
-                this.#options.completeSandboxToolResult(
-                  { runId: invocation.runId, invocationId: request.messageId },
-                  {
-                    ...(resultRecovery ? { resultRecovery } : {}),
-                    assertDisclosure: assertResultCurrent,
-                    saveReceipt: async (value) => {
-                      await assertResultCurrent();
-                      await this.#writeJson(
-                        invocation,
-                        runArtifactKey("runtime-sandbox-delivery", key),
-                        value,
-                      );
-                    },
-                  },
-                ),
-                replyMonotonicDeadline,
-                assertCurrent,
-              );
-              if (verified !== null)
-                completion = verified ?? {
-                  outcome: "result_unknown",
-                  outputRef: null,
-                  errorCode: null,
-                  externalActionId:
-                    event.type === "work.result" ? event.payload.externalActionId : null,
-                };
-            }
-            timing.mark("complete");
-            if (event.type === "work.cancelled")
-              await this.#writeJson(invocation, runArtifactKey("runtime-tool-diagnostic", key), {
-                stage: "accepted",
-                reasonCode: "WORKER_CANCELLATION_OBSERVED",
-                operationId: key,
-                invocationId: request.messageId,
-                runId: invocation.runId,
-                authorityEpoch: authority.product.authorityEpoch,
-                occurredAt: this.#options.clock.now(),
-                cancellationReason: event.payload.reasonCode,
-              });
-            if (event.type === "work.cancelled" && !completion) {
-              outcome = {
-                ...unknownResult(),
-                dispatchState: "accepted",
-              };
-            } else {
-              outcome = await this.#completionOutcome(
-                invocation,
-                key,
-                handle,
-                completion,
-                ceiling,
-                internal,
-                resultRecovery
-                  ? {
-                      assertDisclosure: assertResultCurrent,
-                      readOutput: (ref) =>
-                        this.#readSandboxOutput(
-                          invocation,
-                          request.messageId,
-                          ref,
-                          ceiling.maxOutputBytes,
-                          assertResultCurrent,
-                        ),
-                    }
-                  : undefined,
-              );
-            }
-            timing.mark("outcome");
-            const workerEndedAt = event.type === "work.result" ? event.payload.completedAt : null;
-            if (
-              workerStartedAt &&
-              workerEndedAt &&
-              outcome.outcome !== "result_unknown" &&
-              Date.parse(workerEndedAt) >= Date.parse(workerStartedAt)
-            )
-              outcome = {
-                ...outcome,
-                executionTiming: { startedAt: workerStartedAt, endedAt: workerEndedAt },
-              };
-            await assertResultCurrent();
-            await this.#writeJson(invocation, runArtifactKey("runtime-tool-result", key), outcome);
-            await assertResultCurrent();
-            timing.finish("result_write");
-            return outcome;
-          }
-        } finally {
-          void iterator.return?.().catch(() => undefined);
-        }
-        await beforeDeadline(
-          new Promise<void>((resolve) => setTimeout(resolve, EVENT_POLL_MS)),
-          replyMonotonicDeadline,
-        );
-      }
-    } catch (error) {
-      settlementError = error;
-      forwardingClosed = true;
-      const fileConflict =
-        error instanceof Error &&
-        error.message === "SANDBOX_FILE_VERSION_CHANGED" &&
-        ["write", "edit"].includes(handle.operation);
-      const classification = preDispatchFailure(error);
-      const reasonCode = possiblySent
-        ? "WORKER_RESULT_RECONCILIATION_REQUIRED"
-        : fileConflict
-          ? "FILE_VERSION_CONFLICT"
-          : classification.reasonCode;
-      outcome = possiblySent
-        ? unknownResult()
-        : fileConflict
-          ? fileVersionConflictResult()
-          : {
-              dispatchState: "not_sent",
-              outcome: "failed",
-              resultRef: null,
-              errorCode: reasonCode,
-              externalActionId: null,
-              modelContent: classification.modelContent,
-            };
-      let stopRequest: "not_requested" | "requested" | "unconfirmed" = "not_requested";
-      let stopRequestError: string | null = null;
-      if (possiblySent && authorityWithdrawn) {
-        try {
-          await beforeDeadline(
-            this.#options.transport.request({
-              ...request,
-              type: "work.cancel",
-              messageId: `runtime-tool-stop:${key}`,
-              causationId: request.messageId,
-              idempotencyKey: `runtime-tool-stop:${key}`,
-              payload: {
-                targetRequestId: request.messageId,
-                reasonCode: "AUTHORITY_WITHDRAWN",
-                requestedAt: this.#options.clock.now(),
-              },
-            }),
-            performance.now() + AUTHORITY_STOP_WAIT_MS,
-          );
-          stopRequest = "requested";
-        } catch (stopError) {
-          stopRequest = "unconfirmed";
-          stopRequestError =
-            stopError instanceof Error ? stopError.message.slice(0, 2048) : "unknown";
-        }
-      }
-      if (possiblySent && authorityWithdrawn)
-        outcome = {
-          ...unknownResult(),
-          errorCode: "WORKER_AUTHORITY_WITHDRAWN",
-          modelContent:
-            stopRequest === "requested"
-              ? "执行许可已失效，已请求停止；已产生的效果仍需核验。"
-              : "执行许可已失效，停止尚未确认；不能重新执行该操作。",
-        };
-      let authorityWithdrawalError: string | null = null;
-      if (!possiblySent && this.#options.capabilities.revokeExecutionHandle) {
-        try {
-          await this.#options.capabilities.revokeExecutionHandle(
-            handle.ref,
-            this.#options.clock.now(),
-          );
-        } catch (withdrawalError) {
-          authorityWithdrawalError =
-            withdrawalError instanceof Error ? withdrawalError.message.slice(0, 2048) : "unknown";
-        }
-      }
-      await this.#writeJson(invocation, runArtifactKey("runtime-tool-diagnostic", key), {
-        authorityWithdrawalError,
-        authorityWithdrawn,
-        stopRequest,
-        stopRequestError,
-        stage: possiblySent ? "possibly_sent" : "not_dispatched",
-        reasonCode,
-        operationId: key,
-        invocationId: request.messageId,
-        runId: invocation.runId,
-        authorityEpoch: authority.product.authorityEpoch,
-        occurredAt: this.#options.clock.now(),
-        error:
-          error instanceof Error
-            ? { name: error.name, message: error.message.slice(0, 8192) }
-            : { name: "UnknownError" },
-      });
-    } finally {
-      forwardingClosed = true;
-    }
-    await this.#options.assertRunActive(invocation.runId);
-    await this.#writeJson(invocation, runArtifactKey("runtime-tool-result", key), outcome);
-    timing.finish("unsettled_result_write");
-    console.error(
-      JSON.stringify({
-        event: "tool.settlement_failed",
-        runId: invocation.runId,
-        invocationId: request.messageId,
-        stage: possiblySent ? "possibly_sent" : "not_dispatched",
-        errorName: settlementError instanceof Error ? settlementError.name : "UnknownError",
-        errorCode:
-          settlementError instanceof Error && "code" in settlementError
-            ? String(settlementError.code).slice(0, 64)
-            : null,
-        errorMessage:
-          settlementError instanceof Error ? settlementError.message.slice(0, 200) : null,
-        at: new Date().toISOString(),
-      }),
-    );
-    return outcome;
-  }
-
-  async #completionOutcome(
-    invocation: RuntimeToolInvocation,
-    key: string,
-    handle: { readonly ref: string; readonly operation: string },
-    completion: WorkerToolCompletion | undefined,
-    ceiling: CapabilityResourceCeiling,
-    internal: boolean,
-    recovered?: {
-      assertDisclosure(): Promise<void>;
-      readOutput(ref: string): Promise<{ ref: string; text: string }>;
-    },
-  ): Promise<RuntimeToolSettledResult> {
-    if (
-      completion?.outcome === "failed" &&
-      completion.errorCode === "FILE_VERSION_CONFLICT" &&
-      completion.outputRef
-    ) {
-      const delivered = await this.#options.artifacts.lookup({
-        runId: invocation.runId,
-        purpose: "trace",
-        operationKey: runArtifactKey("runtime-sandbox-delivery", key),
-      });
-      const receipt = delivered
-        ? ((await this.#readJson(delivered.payloadRef)) as Partial<SandboxToolCompletion>)
-        : undefined;
-      if (
-        receipt?.outcome === "failed" &&
-        receipt.errorCode === "FILE_VERSION_CONFLICT" &&
-        receipt.outputRef === completion.outputRef
-      ) {
-        await (recovered?.assertDisclosure() ?? this.#assertDisclosure(invocation, key, internal));
-        await this.#saveRecoveryJson(invocation, runArtifactKey("runtime-tool-diagnostic", key), {
-          stage: "verified_no_file_effect",
-          reasonCode: "FILE_VERSION_CONFLICT",
-          invocationId: `runtime-tool:${key}`,
-          outputRef: completion.outputRef,
-        });
-        return {
-          ...fileVersionConflictResult(),
-          dispatchState: "accepted",
-          resultRef: completion.outputRef,
-          modelContent:
-            "目标文件已变化。Worker 已结束发布检查，并核验本次未发布；候选已保留。请读取最新内容后，用新工具调用重新生成；新内容仍须经过原权限检查。",
-        };
-      }
-      return unknownResult();
-    }
-    const readOutput = (outputRef: string) =>
-      recovered
-        ? recovered.readOutput(outputRef)
-        : this.#observedOutput(
-            invocation,
-            key,
-            handle.ref,
-            outputRef,
-            ceiling.maxOutputBytes,
-            internal,
-          );
-    if (completion?.outcome === "succeeded") {
-      if (!completion.outputRef) throw new Error("WORKER_OUTPUT_MISSING");
-      const output = await readOutput(completion.outputRef);
-      return {
-        dispatchState: "accepted",
-        outcome: "succeeded",
-        resultRef: output.ref,
-        errorCode: null,
-        externalActionId: null,
-        modelContent: output.text,
-      };
-    } else if (!completion || completion.outcome === "result_unknown") {
-      return {
-        ...unknownResult(),
-        dispatchState: "accepted",
-        errorCode: completion?.errorCode ?? "WORKER_RESULT_RECONCILIATION_REQUIRED",
-        externalActionId: completion?.externalActionId ?? null,
-      };
-    } else {
-      const commandEffectUnverified = completion.errorCode === "SANDBOX_COMMAND_EFFECT_UNVERIFIED";
-      const ceilingNotice = sandboxCeilingExceededMessage(
-        completion.errorCode ?? "",
-        completion.resourceCeiling ?? ceiling,
-      );
-      if (
-        commandEffectUnverified &&
-        completion.outputRef &&
-        completion.processExitCode !== undefined
-      ) {
-        const output = await readOutput(completion.outputRef);
-        const modelContent = failedCommandModelContent(output.text, {
-          operation: handle.operation,
-          processExitCode: completion.processExitCode,
-        });
-        if (modelContent !== null)
-          return {
-            dispatchState: "accepted",
-            outcome: completion.outcome,
-            resultRef: output.ref,
-            errorCode: completion.errorCode,
-            externalActionId: completion.externalActionId,
-            modelContent,
-          };
-      }
-      if (completion.outputRef && !commandEffectUnverified) {
-        const output = await readOutput(completion.outputRef);
-        return {
-          dispatchState: "accepted",
-          outcome: completion.outcome,
-          resultRef: output.ref,
-          errorCode: completion.errorCode,
-          externalActionId: completion.externalActionId,
-          modelContent: output.text,
-        };
-      }
-      return {
-        dispatchState: "accepted",
-        outcome: completion.outcome,
-        resultRef: null,
-        errorCode: completion.errorCode,
-        externalActionId: completion.externalActionId,
-        modelContent:
-          completion.errorCode === SANDBOX_TOOL_RESULT_LOST
-            ? `${SANDBOX_TOOL_RESULT_LOST}：${SANDBOX_TOOL_RESULT_LOST_MESSAGE}`
-            : completion.errorCode === SANDBOX_TOOL_DEADLINE_EXCEEDED
-              ? `${SANDBOX_TOOL_DEADLINE_EXCEEDED}：${SANDBOX_TOOL_DEADLINE_EXCEEDED_MESSAGE}`
-              : ceilingNotice
-                ? ceilingNotice
-                : completion.errorCode === SANDBOX_HOST_COMPLETION_CONTRADICTED
-                  ? `${SANDBOX_HOST_COMPLETION_CONTRADICTED}：${SANDBOX_HOST_COMPLETION_CONTRADICTED_MESSAGE}`
-                  : completion.errorCode === "SANDBOX_TOOL_NOT_STARTED"
-                    ? "工具未启动：准备阶段失败，已确认清理完成。"
-                    : completion.errorCode === SANDBOX_WRITE_EFFECT_UNVERIFIED
-                      ? `${SANDBOX_WRITE_EFFECT_UNVERIFIED}：${SANDBOX_WRITE_EFFECT_UNVERIFIED_MESSAGE}`
-                      : commandEffectUnverified
-                        ? "命令执行失败。Himawari 没有核验这条命令是否改动了工作区；如果它会写入文件，继续前先检查目标文件。"
-                        : "操作未确认成功。",
-      };
-    }
-  }
-
-  async #readSandboxOutput(
-    invocation: RuntimeToolInvocation,
-    invocationId: string,
-    ref: string,
-    maxOutputBytes: number,
-    assertCurrent: () => Promise<void>,
-  ): Promise<{ ref: string; text: string }> {
-    await assertCurrent();
-    const admission = await this.#options.sandbox?.preparations?.readAdmissionByInvocation?.({
-      runId: invocation.runId,
-      invocationId,
-    });
-    const result = admission?.phase === "bound" ? admission.record.facts.result : null;
-    if (
-      !result ||
-      (result.kind !== "result" && result.kind !== "error") ||
-      result.output.ref !== ref
-    )
-      reject();
-    const payload = await this.#options.payloads.get(ref);
-    if (
-      !payload ||
-      classificationRank(payload.dataClassification) >
-        classificationRank(invocation.dataClassification)
-    )
-      reject();
-    const bytes = await this.#options.protector.unprotect({
-      ownerId: this.#options.ownerId,
-      agentId: this.#options.agentId,
-      payload,
-    });
-    if (
-      bytes.byteLength > maxOutputBytes ||
-      bytes.byteLength !== result.output.byteLength ||
-      createHash("sha256").update(bytes).digest("hex") !== result.output.digest
-    )
-      reject();
-    await assertCurrent();
-    return { ref, text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
-  }
-
-  async #observedOutput(
-    invocation: RuntimeToolInvocation,
-    key: string,
-    handleRef: string,
-    outputRef: string,
-    maxOutputBytes: number,
-    internal: boolean,
-  ): Promise<{ readonly ref: string; readonly text: string }> {
-    await this.#assertDisclosure(invocation, key, internal);
-    await this.#assertOutputObserved(invocation, key, handleRef, outputRef);
-    const payload = await this.#options.payloads.get(outputRef);
-    if (
-      !payload ||
-      classificationRank(payload.dataClassification) >
-        classificationRank(invocation.dataClassification)
-    )
-      reject();
-    const bytes = await this.#options.protector.unprotect({
-      ownerId: this.#options.ownerId,
-      agentId: this.#options.agentId,
-      payload,
-    });
-    if (bytes.byteLength > maxOutputBytes) throw new Error("WORKER_OUTPUT_LIMIT_EXCEEDED");
-    return { ref: payload.ref, text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
-  }
-
-  async #assertOutputObserved(
-    invocation: RuntimeToolInvocation,
-    key: string,
-    handleRef: string,
-    outputRef: string,
-  ): Promise<void> {
-    const observed = await this.#options.results.lookupOutput({
-      handleRef,
-      invocationId: `runtime-tool:${key}`,
-      authority: this.#options.authority(),
-      now: this.#options.clock.now(),
-    });
-    if (observed?.payloadRef === outputRef) return;
-    const recovered = await this.#options.artifacts.lookup({
-      runId: invocation.runId,
-      purpose: "trace",
-      operationKey: storedRunArtifactKey(
-        "trace",
-        piFileRecoveryOperationKey(`runtime-tool:${key}`),
-      ),
-    });
-    const delivered = await this.#options.artifacts.lookup({
-      runId: invocation.runId,
-      purpose: "trace",
-      operationKey: runArtifactKey("runtime-sandbox-delivery", key),
-    });
-    if (recovered?.payloadRef === outputRef && delivered) {
-      const receipt = (await this.#readJson(
-        delivered.payloadRef,
-      )) as Partial<SandboxToolCompletion>;
-      if (receipt.outcome === "succeeded" && receipt.outputRef === outputRef) return;
-    }
-    throw new Error("WORKER_OUTPUT_OBSERVATION_MISSING");
-  }
-
-  async #assertDisclosure(
-    invocation: RuntimeToolInvocation,
-    key: string,
-    internal = false,
-  ): Promise<void> {
-    const handle = await this.#validate(invocation, internal);
-    const receipt = await this.#options.invocations.read({
-      handleRef: handle.ref,
-      invocationId: `runtime-tool:${key}`,
-      authority: this.#options.authority(),
-      now: this.#options.clock.now(),
-    });
-    if (!receipt) reject();
   }
 
   async #readJson(ref: string): Promise<unknown> {

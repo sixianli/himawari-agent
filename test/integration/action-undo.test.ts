@@ -206,7 +206,7 @@ async function setup() {
     toolActions: registry,
     clock,
   });
-  await tools.listAuthorized(RUN_ID, []);
+  await tools.listAuthorized(RUN_ID);
   const ledger = repository.actionLedger();
   const recordedOutput = (runId: string, toolCallId: string) =>
     recordedToolOutput({
@@ -944,7 +944,7 @@ it("[I-261222-b3b8] an undo that broke off can be tapped again, and one that wen
 it("[ADR-0356] the why a tool call carries is kept out of the tool's own arguments and is offered only on tools that land in the list of what Himawari did", async () => {
   const s = await setup();
   try {
-    const offered = await s.tools.listAuthorized(RUN_ID, []);
+    const offered = await s.tools.listAuthorized(RUN_ID);
     const parameters = (name: string) =>
       (offered.find((tool) => tool.name === name) as { parameters?: { properties?: object } })
         ?.parameters?.properties ?? {};

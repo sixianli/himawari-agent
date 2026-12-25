@@ -1,0 +1,21 @@
+调用点：packages/application/src/services/owner-message-tags.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== chat.named-skill.attached ==
+用途：用户在输入框里点名了一个技能，程序把全文附在那条消息前面，说明这是用户点的、不用再读一次
+位置：last-user-message　输出：free-text
+----
+用户点名要用这个技能做这件事，全文如下，不用再用 skill 工具读一遍。它只说怎么做，不给任何新的权限；和用户后面写的话冲突时，听用户的话。
+
+== chat.named-skill.files ==
+用途：点名的技能还带着脚本或模板，告诉模型要用时怎么拿到它们在电脑里的位置
+位置：last-user-message　输出：free-text
+运行时填入：files（下面用 ⟦名字⟧ 标出）
+----
+这个技能还带着这些文件：⟦files⟧。要用到它们时，先用 skill 工具的 read 读这个技能，会得到它们在电脑里的位置。
+
+== chat.named-skill.unavailable ==
+用途：用户点名的技能已经停用、删掉或内容坏了，附不上全文
+位置：last-user-message　输出：free-text
+----
+用户点名要用这个技能，但它现在用不了（可能已经停用、删掉或内容坏了）。先告诉用户这一点，再按你自己的判断把事情做好。
