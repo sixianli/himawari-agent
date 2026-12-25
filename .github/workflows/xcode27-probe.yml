@@ -1,20 +1,19 @@
-name: Xcode 27 machine probe
+name: Mac label probe
 on:
   push:
     branches: [claude/mac-unit-tests-probe-1797943245]
 permissions:
   contents: read
 jobs:
-  probe:
-    name: xcode27/probe
-    runs-on: xcode-27
-    timeout-minutes: 5
+  control:
+    name: probe/macos-26
+    runs-on: macos-26
+    timeout-minutes: 3
     steps:
-      - name: 这台机器有多大、装了哪些 Xcode 和模拟器
-        run: |
-          sw_vers
-          sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
-          xcodebuild -version
-          ls -d /Applications/Xcode*.app
-          xcrun simctl list runtimes
-          xcrun simctl list devices available | grep -E "iPhone|--"
+      - run: sw_vers
+  next:
+    name: probe/xcode-27
+    runs-on: xcode-27
+    timeout-minutes: 3
+    steps:
+      - run: sw_vers
