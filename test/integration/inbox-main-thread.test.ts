@@ -1404,7 +1404,7 @@ describe("outside events in the main conversation", () => {
     expect(f.query("SELECT 1 FROM runs WHERE id LIKE 'run:inbox:%'")).toEqual([]);
   });
 
-  it("stops an outside event's run when the owner speaks and puts the event back in the inbox", async () => {
+  it("[I-261225-aehm] moves an outside event's run to the background when the owner speaks, and it goes on from where it was", async () => {
     const f = await fixture();
     await f.mail("gmail:4", "一封要慢慢看的邮件");
     const claim = await f.worker.claim();
@@ -1426,14 +1426,14 @@ describe("outside events in the main conversation", () => {
       dataClassification: "private",
       resultRef: "owner-speaks" as never,
     });
-    expect(await handled).toMatchObject({ status: "done", result: "yield" });
-    expect(f.query<{ status: string }>("SELECT status FROM runs WHERE id = ?", runId)).toEqual([
-      { status: "cancelled" },
+    await expect
+      .poll(() => f.query("SELECT run_id, reason FROM run_set_asides"))
+      .toEqual([{ run_id: runId, reason: "owner_message" }]);
+    await f.finish(runId, "看完了，不用说");
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(f.query("SELECT id, status FROM runs WHERE id LIKE 'run:inbox:%'")).toEqual([
+      { id: runId, status: "completed" },
     ]);
-    expect(f.query<{ status: string }>("SELECT status FROM inbox_events")).toEqual([
-      { status: "queued" },
-    ]);
-    expect(f.query("SELECT 1 FROM decision_ledger")).toEqual([]);
   });
 
   it("lets an outside event's run finish when the owner has not spoken", async () => {
@@ -1488,7 +1488,7 @@ describe("outside events in the main conversation", () => {
     ]);
   });
 
-  it("[ADR-0369] still stops an outside event's run for the owner when the owner spoke during the restart", async () => {
+  it("[I-261225-aehm] moves an outside event's run to the background when the owner spoke during the restart, and does not start it over", async () => {
     const f = await fixture();
     await f.mail("gmail:restart-owner", "一封要慢慢看的邮件");
     const service = new AbortController();
@@ -1517,12 +1517,15 @@ describe("outside events in the main conversation", () => {
     const next = f.newWorker();
     const again = await next.claim();
     if (!again) throw new Error("no claim after the restart");
-    expect(await next.handle(again)).toMatchObject({ status: "done", result: "yield" });
-    expect(f.query("SELECT status FROM runs WHERE id = ?", runId)).toEqual([
-      { status: "cancelled" },
-    ]);
-    expect(f.query("SELECT status, run_id, failures FROM inbox_events")).toEqual([
-      { status: "queued", run_id: null, failures: 0 },
+    const resumed = next.handle(again);
+    await expect
+      .poll(() => f.query("SELECT run_id, reason FROM run_set_asides"))
+      .toEqual([{ run_id: runId, reason: "owner_message" }]);
+    f.setRunStatus(runId, "accepted");
+    await f.finish(runId, "看完了，不用说");
+    expect(await resumed).toMatchObject({ status: "done", result: "handled" });
+    expect(f.query("SELECT id, status FROM runs WHERE id LIKE 'run:inbox:%'")).toEqual([
+      { id: runId, status: "completed" },
     ]);
   });
 
@@ -1835,30 +1838,6 @@ describe("outside events in the main conversation", () => {
       f.setRunStatus(mailRun, "accepted");
       await f.finish(mailRun, "看完了，不用说");
       expect(await reading).toMatchObject({ result: "handled" });
-    });
-
-    it("no longer stops an outside event's run for the owner's words once that run made way", async () => {
-      const { f, job, say, tryNow } = await withOldJob("running");
-      f.setRunStatus(job, "completed");
-      await f.mail("gmail:aside", "一封要慢慢看的邮件");
-      const handled = tryNow();
-      const runId = await f.admitted();
-      await f.threads.setRunAside({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        runId,
-        reason: "owner_message",
-        now: f.clock.value,
-      });
-      await say("owner-next", "今早有啥新邮件");
-      expect(
-        await Promise.race([
-          handled,
-          new Promise((resolve) => setTimeout(() => resolve("still working"), 200)),
-        ]),
-      ).toBe("still working");
-      await f.finish(runId, "看完了，不用说");
-      expect(await handled).toMatchObject({ result: "handled" });
     });
   });
 
