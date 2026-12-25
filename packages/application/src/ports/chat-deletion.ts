@@ -54,8 +54,15 @@ export interface ChatDeletionScope {
   readonly agentId: AgentId;
 }
 
+export interface SkillTrialSelection {
+  readonly ids: readonly string[];
+  readonly threadIds: readonly string[];
+  readonly payloadRefs: readonly string[];
+}
+
 export interface ChatDeletionSelection extends ChatDeletionScope {
   readonly messageIds: readonly string[];
+  readonly skillTrials?: SkillTrialSelection;
   readonly copyRefs?: readonly string[];
 }
 
@@ -78,6 +85,7 @@ export interface RoundScope {
   }[];
   readonly laterRunIds: readonly string[];
   readonly unfinishedRunIds: readonly string[];
+  readonly unfinishedTrialThreadIds: readonly string[];
   readonly roundCount: number;
 }
 

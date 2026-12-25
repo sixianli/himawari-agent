@@ -93,6 +93,18 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
       );
   proposal("p-0000000001", "2026-12-13T01:00:00.000Z", null);
   proposal("p-0000000002", "2026-12-13T02:00:00.000Z", "rejected");
+  for (const [id, source, state, at] of [
+    ["kept", "self_proposed", "better", "2026-12-14T00:10:00.000Z"],
+    ["dropped", "owner_asked", "not_better", "2026-12-14T01:10:00.000Z"],
+    ["halted", "owner_asked", "stopped", "2026-12-14T02:10:00.000Z"],
+  ] as const)
+    database
+      .prepare(
+        `INSERT INTO skill_trials (id, owner_id, agent_id, name, source, content_ref, digest, plan_ref,
+           evidence_ref, run_id, tool_call_id, state, result_ref, created_at, settled_at)
+         VALUES (?, 'o', 'a', ?, ?, 'p', ?, 'p', 'p', 'run:split', ?, ?, 'p', ?, ?)`,
+      )
+      .run(id, id, source, "0".repeat(64), id, state, at, at);
   database
     .prepare(
       `INSERT INTO app_connections (owner_id, agent_id, name, tokens_ref, status, connected_at,

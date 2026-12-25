@@ -176,6 +176,7 @@
 "health.nothingToday" = "没读到今天的数据";
 "health.nothingRead" = "没读到";
 "health.before" = "以前";
+"health.older" = "更早的日子";
 "health.wokeAt" = "%@ 醒";
 "health.lineSleep" = "睡 %@";
 "health.hours" = "小时";

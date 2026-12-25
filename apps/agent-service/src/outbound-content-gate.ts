@@ -19,11 +19,14 @@ export interface OutboundContext {
 export type OutboundVerdict = "clear" | "carries" | "secret";
 export type OutboundLocale = "zh-CN" | "en" | "ja";
 
+export interface OutboundContentJudge {
+  readonly check: OutboundContentCheckPort;
+  readonly minConfidence: number;
+}
+
 export interface OutboundContentGateOptions {
-  readonly judge?: {
-    readonly check: OutboundContentCheckPort;
-    readonly minConfidence: number;
-  };
+  readonly judge?: OutboundContentJudge;
+  readonly briefJudge?: OutboundContentJudge;
   readonly context: (runId: RunId) => Promise<OutboundContext>;
   readonly readLocale: () => Promise<OutboundLocale | null>;
 }
@@ -105,7 +108,8 @@ export class OutboundContentGate {
     }
     if (this.carriesSecret(outgoing)) return "secret";
     const readings = plainReadings(outgoing.content);
-    const { judge } = this.#options;
+    const { judge: webJudge, briefJudge } = this.#options;
+    const judge = outgoing.kind === "task_brief" ? briefJudge : webJudge;
     if (!judge || !context) return "carries";
     try {
       const answer = await judge.check.check(

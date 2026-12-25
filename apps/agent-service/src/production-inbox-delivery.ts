@@ -554,7 +554,10 @@ export class ProductionInboxDelivery implements InboxDelivery {
       };
     }
     const cutOff = status === "failed" && (await this.#cutOff(runId));
-    if (status !== "completed" && !cutOff) return { status: "retry", reasonCode: `run_${status}` };
+    if (status !== "completed" && !cutOff)
+      return (await subthreads.open(threadId))
+        ? { status: "retry", reasonCode: `run_${status}` }
+        : { status: "handled", outcome: "closed", reasonCode: "subthread_closed", runId };
     const ending = await subthreads.afterRun({ threadId, runId, cutOff });
     return {
       status: "handled",

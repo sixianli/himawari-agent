@@ -18,6 +18,7 @@ import {
   OUTSIDE_EFFECT_QUESTION,
   OWNER_INTENT_QUESTION,
   SUBMISSION_STEP_QUESTION,
+  TASK_BRIEF_QUESTION,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import Database from "better-sqlite3";
@@ -26,6 +27,7 @@ import { JudgmentMonitor } from "../../apps/agent-service/src/judgment-monitor.j
 import { ModelAvailability } from "../../apps/agent-service/src/model-availability.js";
 import { productionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.js";
 import { createProductionModelComposition } from "../../apps/agent-service/src/production-model-composition.js";
+import { productionOutboundContentGate } from "../../apps/agent-service/src/production-owner-intent.js";
 import {
   type AskedJudgment,
   HANGS_UP,
@@ -240,6 +242,39 @@ describe("[ADR-0403] whether outgoing content carries something private", () => 
     expect(shown).toEqual(earlier.slice(-shown.length));
     expect(service.asked[0]?.system).toMatch(
       /就是能直接判定的 clean；[^。]*选 carries。earlier 里[^。]*连不成一句话的，不影响判断。/u,
+    );
+  });
+});
+
+describe("[I-261225-emy9] whether a task brief may go to an online computer without asking", () => {
+  const verdicts = async (kinds: Parameters<typeof startJudgmentService>[0]["kinds"]) => {
+    service = await startJudgmentService({
+      kinds,
+      answer: () => ({ choice: "clean", confidence: 99 }),
+    });
+    const gate = productionOutboundContentGate({
+      judge: service.judge,
+      configuration: { ownerId: "owner:one", agentId: "agent:one" },
+      source: { read: async () => null },
+      readLocale: async () => "zh-CN",
+    } as unknown as Parameters<typeof productionOutboundContentGate>[0]);
+    const judge = (kind: "web_address" | "task_brief", content: string) =>
+      gate.judge({ runId: "run:a" as never, outgoing: { kind, to: "a.example", content } });
+    return {
+      address: await judge("web_address", "https://a.example/?q=osaka"),
+      brief: await judge("task_brief", "把大阪的房租画成图"),
+    };
+  };
+
+  it("asks the owner while only the web address question is turned on", async () => {
+    expect(await verdicts(["outboundContent"])).toEqual({ address: "clear", brief: "carries" });
+    expect(service?.asked).toHaveLength(1);
+  });
+
+  it("puts the brief to its own question once that one is turned on", async () => {
+    expect(await verdicts(["taskBrief"])).toEqual({ address: "carries", brief: "clear" });
+    expect(service?.asked.map(({ system }) => system.startsWith(TASK_BRIEF_QUESTION.text))).toEqual(
+      [true],
     );
   });
 });

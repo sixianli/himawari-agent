@@ -200,7 +200,10 @@ describe("Himawari asks the owner to take over the browser", () => {
         card: {
           rows: [
             { label: "停在", value: "slider · hand-over-test.invalid" },
-            { label: "当时看到的时间", value: expect.stringMatching(/\d{2}:\d{2}/u) },
+            {
+              label: "当时看到的时间",
+              value: expect.stringMatching(/^\d{1,2}月\d{1,2}日 \d{2}:\d{2}$/u),
+            },
           ],
         },
       });

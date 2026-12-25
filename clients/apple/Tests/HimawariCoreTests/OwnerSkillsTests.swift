@@ -27,6 +27,27 @@ import Testing
         #expect(detail.lastReadAt == nil)
     }
 
+    @Test func theTrialAddsUpWithAndWithoutTheSkillAndLeavesOutTheSideThatWasNotRun() throws {
+        func trial(_ json: String) throws -> OwnerSkillTrial? {
+            try OwnerSkillDetail.decode(Self.payload(#"{"name":"n","hasBundled":false,"quotes":[],"reads":0,"lastReadAt":null,"files":[],"versions":[]\#(json)}"#)).trial
+        }
+        let better = try trial(#","trial":{"state":"better","checks":[{"text":"日期用收据上的","candidate":2,"baseline":1,"tasks":2},{"text":"分类各有小计","candidate":2,"baseline":0,"tasks":2}]}"#)
+        #expect(better?.score == .init(candidate: 4, baseline: 1, total: 4))
+        let unneeded = try trial(#","trial":{"state":"not_needed","checks":[{"text":"日期用收据上的","candidate":null,"baseline":2,"tasks":2}]}"#)
+        #expect(unneeded?.state == .notNeeded)
+        #expect(unneeded?.score == .init(candidate: nil, baseline: 2, total: 2))
+        #expect(try trial(#","trial":{"state":"running","checks":[]}"#)?.score == nil)
+        #expect(try trial(#","trial":null"#) == nil)
+        #expect(try trial("") == nil)
+    }
+
+    @Test func whatEachSideMadeKeepsASideThatWasNotRunApartFromOneThatMadeNothing() throws {
+        let work = try OwnerSkillTrialWork.decode(Self.payload(#"{"name":"n","tasks":[{"objective":"整理收据","candidate":{"conclusion":null,"files":[{"path":"a.md","text":null,"sizeBytes":3}],"checks":[{"text":"日期","outcome":"unverified","reason":"没有日期"}]},"baseline":null}],"generatedAt":"2026-12-22T00:31:00.000Z"}"#))
+        #expect(work.tasks.first?.candidate?.files.first?.text == nil)
+        #expect(work.tasks.first?.candidate?.checks.first?.outcome == .unverified)
+        #expect(work.tasks.first?.baseline == nil)
+    }
+
     @Test func aVersionOffersTheOneBeforeWhenInUseAndItselfWhenNot() {
         let current = detail(versions: [(3, true), (1, false)])
         #expect(SkillReturn.offered(viewing: 3, detail: current) == .version(1))

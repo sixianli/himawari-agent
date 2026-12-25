@@ -144,7 +144,7 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 代码在第 1 个 PR（1754），上线时先不开；用 Jev 把 51 种停法考过，再把 `runEnding`、`runProof` 写进生产配置。打开后先只记不催：核对照跑，只记下“会不会接着办”。攒 50 次不该接着办的真实停法（最多 5 天）逐条看过、一次都没看错，由「照方案让 Himawari 把事情办到底」线程打开配置 `runPolicy.runEndings.goOn` | 2027-01-06 |
+| 1 | 没做 | 代码在 [PR 1754](https://github.com/sixianli/himawari-agent/pull/1754)。51 种停法 2026-12-25 用 jev-1.16 考过三遍（[运行 51718222437](https://github.com/sixianli/himawari-agent/actions/runs/51718222437)）：不该催的催了 0/93，没到头就停的接住 58/60，没答上来 0。`runEnding`、`runProof` 已写进生产配置，先只记不催：核对照跑，只记下“会不会接着办”。攒 50 次不该接着办的真实停法（最多 5 天）逐条看过、一次都没看错，而且两套题的登记进了 main（等 [PR 1780](https://github.com/sixianli/himawari-agent/pull/1780) 的评测裁判），由「照方案让 Himawari 把事情办到底」线程打开配置 `runPolicy.runEndings.goOn` | 2027-01-06 |
 | 2 | 没做 | 同决定 1 | 2027-01-06 |
 | 3 | 没做 | 同决定 1 | 2027-01-06 |
 | 4 | 没做 | 同决定 1 | 2027-01-06 |

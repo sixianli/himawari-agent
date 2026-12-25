@@ -38,6 +38,7 @@ import {
 import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-computer.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
 import {
+  COMPUTER_CHECK_SCRIPTS_SCRIPT,
   COMPUTER_PLACE_SKILL_SCRIPT,
   COMPUTER_SKILLS_DIRECTORY,
 } from "./production-computer-skill-script.js";
@@ -128,6 +129,11 @@ export interface ProductionComputerPlaceSkillInput {
   readonly deadlineAt: string;
 }
 
+export interface ProductionScriptProblem {
+  readonly path: string;
+  readonly problem: string;
+}
+
 export interface ProductionComputerTools {
   execute(input: ProductionComputerToolInput): Promise<ProductionComputerToolResult>;
   attach?(input: ProductionComputerAttachInput): Promise<ProductionComputerToolResult | undefined>;
@@ -139,6 +145,9 @@ export interface ProductionComputerTools {
     readonly paths: readonly string[];
     readonly deadlineAt: string;
   }): Promise<void>;
+  checkScripts?(
+    input: Pick<ProductionComputerPlaceSkillInput, "ownerId" | "files" | "deadlineAt">,
+  ): Promise<readonly ProductionScriptProblem[]>;
   computerPath?(hostPath: string): string | null;
   roomForMore?(
     runs: readonly { readonly ownerId: string; readonly runId: string }[],
@@ -593,6 +602,19 @@ export function computerRuntimePath(runtimeRoot: string, hostPath: string): stri
   return path.posix.join(COMPUTER_RUNTIME, ...relative.split(path.sep));
 }
 
+const SCRIPT_CHECK_OUTPUT_BYTES = 256 * 1024;
+
+function skillFilesInput(files: ProductionComputerPlaceSkillInput["files"]): Uint8Array {
+  return new TextEncoder().encode(
+    JSON.stringify({
+      files: files.map((file) => ({
+        path: file.path,
+        base64: Buffer.from(file.bytes).toString("base64"),
+      })),
+    }),
+  );
+}
+
 export function createProductionComputerTools(options: {
   readonly computers: UserComputers &
     UserComputerWorkspaces &
@@ -717,14 +739,7 @@ export function createProductionComputerTools(options: {
         ownerId: input.ownerId,
         draft: await draftOf(input.runId),
         argv: ["python3", "-I", "-c", COMPUTER_PLACE_SKILL_SCRIPT, target],
-        stdin: new TextEncoder().encode(
-          JSON.stringify({
-            files: input.files.map((file) => ({
-              path: file.path,
-              base64: Buffer.from(file.bytes).toString("base64"),
-            })),
-          }),
-        ),
+        stdin: skillFilesInput(input.files),
         cwd: COMPUTER_WORKSPACE,
         allowedDomains: [],
         deadlineAt: input.deadlineAt,
@@ -733,6 +748,19 @@ export function createProductionComputerTools(options: {
       });
       if (placed.exitCode !== 0) throw placeFailure(placed.stderr);
       return target;
+    },
+    async checkScripts(input) {
+      const checked = await options.computers.exec({
+        ownerId: input.ownerId,
+        argv: ["python3", "-I", "-c", COMPUTER_CHECK_SCRIPTS_SCRIPT],
+        stdin: skillFilesInput(input.files),
+        cwd: "/tmp",
+        allowedDomains: [],
+        deadlineAt: input.deadlineAt,
+        maxOutputBytes: SCRIPT_CHECK_OUTPUT_BYTES,
+      });
+      if (checked.exitCode !== 0 || checked.truncated) throw placeFailure(checked.stderr);
+      return JSON.parse(new TextDecoder().decode(checked.stdout)) as ProductionScriptProblem[];
     },
     async execute(input) {
       try {

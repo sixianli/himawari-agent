@@ -123,6 +123,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herSkillBundled = "next-20-her-skill-bundled"
     case herSkillVersions = "next-20-her-skill-versions"
     case herSkillChanges = "next-20-her-skill-changes"
+    case herSkillTrial = "next-22-her-skill-trial"
+    case herSkillTrialWork = "next-22-her-skill-trial-work"
 }
 
 public enum ManageDemoMemoryBackground: Sendable {
@@ -372,6 +374,10 @@ public struct ManageDemoView: View {
             her([.skills, .skill(SkillShelf.expenseName), .skillVersions(SkillShelf.expenseName)])
         case .herSkillChanges:
             her([.skills, .skill(SkillShelf.expenseName), .skillVersion(SkillShelf.expenseName, 2)])
+        case .herSkillTrial:
+            her([.skills, .skill(SkillShelf.expenseName), .skillTrial(SkillShelf.expenseName)])
+        case .herSkillTrialWork:
+            her([.skills, .skill(SkillShelf.expenseName), .skillTrial(SkillShelf.expenseName), .skillTrialWork(SkillShelf.expenseName)])
         case .herDoneActionFile:
             her([.doneActions, .doneActionFile(DoneActionsStore.demoFileId)], fileStore: FileChangesDemo.store())
         case .herFileVersions:
