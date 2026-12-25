@@ -162,12 +162,7 @@ export function leastThinking(model: Model<Api>): Record<string, unknown> {
 
 const NO_THINKING_SETTINGS = Object.freeze({
   onPayload: (payload: unknown) => {
-    const {
-      reasoning_effort: _effort,
-      thinking: _thinking,
-      output_config: _outputConfig,
-      ...rest
-    } = payload as Record<string, unknown>;
+    const { reasoning_effort: _effort, ...rest } = payload as Record<string, unknown>;
     return rest;
   },
 });

@@ -164,7 +164,7 @@ const MODELS = [
 async function world(
   refuses: (model: string) => boolean,
   refusal = SUBSCRIPTION_ENDED,
-  native: Pick<ConfiguredPiModelDescriptor, "nativeApi"> = {},
+  stated: Pick<ConfiguredPiModelDescriptor, "nativeApi" | "thinkingLevels"> = {},
 ) {
   const server = await magpie(refuses, refusal);
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-availability-"));
@@ -186,7 +186,7 @@ async function world(
     agentId: "a" as never,
     descriptors: MODELS.map((model, index) => ({
       ...descriptor(server.baseUrl, model, index + 1),
-      ...(model.startsWith("group/") ? {} : native),
+      ...(model.startsWith("group/") ? {} : stated),
     })),
     handles: adapters.secret,
     secretSource: { kind: "macos-keychain", productionSuitable: true, resolve: async () => KEY },
@@ -393,6 +393,21 @@ describe("[ADR-0363] the record of models a provider refuses", () => {
           expect(body).not.toHaveProperty(setting);
       }
       expect(w.availability.list()).toHaveLength(1);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("sends the smallest request without a thinking setting to a model that lists thinking off as a level", async () => {
+    const w = await world((model) => model === "opencode-go/kimi-k3", PRIVACY_SETTING, {
+      thinkingLevels: ["off", "low", "high"],
+    });
+    try {
+      await w.availability.observe(unexplained("magpie:opencode-go/kimi-k3"));
+      expect(await w.availability.settled("magpie:opencode-go/kimi-k3")).toMatchObject({
+        reason: "refused",
+      });
+      expect(w.server.seen[0]?.body).not.toHaveProperty("reasoning_effort");
     } finally {
       await w.close();
     }
