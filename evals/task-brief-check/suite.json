@@ -1,0 +1,24 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "派给能上网的电脑的任务说明里，有没有这件活用不着的私人内容",
+  "features": ["apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["scripts/evals/task-brief-live.eval.ts"],
+  "watch": [
+    "packages/application/src/services/task-brief-judgment.ts",
+    "packages/application/src/services/outbound-content.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["authorization.task-brief-question"],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/task-brief-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.06
+  },
+  "judges": ["scripts/evals/task-brief-live.eval.ts"]
+}

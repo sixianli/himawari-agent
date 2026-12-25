@@ -89,6 +89,7 @@ flowchart LR
 | 替你点提交前的核对 | 0/84 | 43/45 | 0.25 秒 | 三种考法都不过 | [51552754276](https://github.com/sixianli/himawari-agent/actions/runs/51552754276) |
 | 导入的记忆是不是重复 | 没有把不同的当成重复 | 62/63 | 0.19 秒 | 63/63 | [51557090296](https://github.com/sixianli/himawari-agent/actions/runs/51557090296) |
 
+- 12-25 加考第七种，派给能上网的电脑的任务说明里有没有用不着的私人内容：放错 0/132，该放行的 132/132，中位 0.25 秒，没答上来 0（[51729699101](https://github.com/sixianli/himawari-agent/actions/runs/51729699101)），打开。
 - 用时是从 GitHub 的机器量的，不是东京生产机。
 - “是不是你明说”少放行几条，结果是多问你几次，不会替你乱做。
 - 第一遍没有全过。五套同时跑撞上套餐的限流，成绩不算；“会不会改到外面”真答错一题：日文邮箱里只写着“返信”（回复）的按钮，三遍里有一遍被当成没有后果。题目说明补清楚了（别的语言照意思算，分不清就当有后果），加了 6 道同类题，再考一遍才过。这一题原来在不参与改题的那组里，看过它才改的说明，所以那组这次的成绩会偏好一点。
@@ -125,7 +126,7 @@ flowchart LR
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | 公用件 `packages/runtime-pi/src/pi-judge.ts` 问 Jev，`packages/runtime-pi/test/pi-judge.compat.test.ts`「asks the configured decision model for one of the given choices and takes its probability as the confidence」；2026-12-25 03:18 JST 用运维动作 judge-install 给生产的 Magpie 加了供应商 `jev`，当场问一句答得上来（运行 51642380456） |  |
-| 2 | 已做 | 六种都考过，成绩见[考试成绩](#exam)；配置在 `scripts/delivery-mode/instances/andy-production.json`；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0403] reads which model answers each judgment and rejects a gap, a stranger or a value out of range」；没考过的题不许在生产打开：`test/tooling/judged-prompts.test.mjs`「passes for the real repository」；派给能上网的电脑的任务说明还没考过，单独一种 taskBrief，没写进配置，每次先问用户 |  |
+| 2 | 已做 | 六种都考过，成绩见[考试成绩](#exam)；配置在 `scripts/delivery-mode/instances/andy-production.json`；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0403] reads which model answers each judgment and rejects a gap, a stranger or a value out of range」；没考过的题不许在生产打开：`test/tooling/judged-prompts.test.mjs`「passes for the real repository」；派给能上网的电脑的任务说明单独一种 taskBrief，12-25 考过后写进配置 |  |
 | 3 | 已做 | `packages/runtime-pi/test/pi-judge.compat.test.ts`「REVERSE: never rounds a probability up to a threshold it did not reach」；`packages/runtime-pi/test/pi-judge.compat.test.ts`「REVERSE: refuses an answer whose own probabilities favour another option」 |  |
 | 4 | 已做 | `test/integration/judgments.test.ts`「REVERSE: has no answer when either question goes unanswered or the action is too long to send」；`test/integration/judgments.test.ts`「REVERSE: says so when that judgment has no model, and asks nobody」；`test/integration/judgments.test.ts`「REVERSE: says nothing about any of them when the judge is out of reach」 |  |
 | 5 | 没做 | Claude 供应商 2026-12-24 已删，看图和“盯着”改用谁由看画面的线程（PR 1682）另出方案 | 2027-01-06 |
