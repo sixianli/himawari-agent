@@ -621,12 +621,16 @@ export class ActionPolicyService {
         ? {
             handOver: Object.freeze({
               browser: input.handOver.browser,
+              url: input.handOver.url,
+              ...(input.handOver.clears ? { clears: input.handOver.clears } : {}),
               ...(input.handOver.spot ? { spot: input.handOver.spot } : {}),
               ...(input.handOver.signIn
                 ? {
                     signIn: Object.freeze({
                       host: input.handOver.signIn.host,
-                      fields: Object.freeze([...input.handOver.signIn.fields]),
+                      fields: Object.freeze(
+                        input.handOver.signIn.fields.map((field) => Object.freeze({ ...field })),
+                      ),
                     }),
                   }
                 : {}),

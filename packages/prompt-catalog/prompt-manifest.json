@@ -689,6 +689,26 @@
     "changedIn": "ADR 0322 第 5 步",
     "reason": "新增“试着撤回”送进主对话的事件正文"
   },
+  "inbox.browser-hand-over-cleared": {
+    "sha256": "ad631366c3fd52c5c0a51cf8a02b0442d3477930ba5587a088302d7f3fbaea18",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+  },
+  "inbox.browser-hand-over-declined": {
+    "sha256": "54c8bfb8562eb2b8f98984bfb049d92b8727db8990d50cb61e034f22dd7e9481",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+  },
+  "inbox.browser-hand-over-not-cleared": {
+    "sha256": "fc3605fab692133088edf85a94a59b2af072251dd5837c3632ba29f91efe1e23",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+  },
+  "inbox.browser-handed-back": {
+    "sha256": "d14b170de147803e06ef3c0477a08b95bdcbb30cff22b6ec1978d4edb36232db",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+  },
   "inbox.device-late-read": {
     "sha256": "3407a1df4efaec31490d78f63d7aeeab593c343f30206acfd2c090d68e031ec0",
     "changedIn": "I-261222-gmc4",
@@ -723,6 +743,11 @@
     "sha256": "2c8da35ecb91f4ecade3654c6baea0c8e3542249a8d39a95f3d2c383bcc6a9ff",
     "changedIn": "ADR 0379",
     "reason": "Himawari 自己想到的事也能在后台先办好：要查很多的当场开到后台、不问用户要不要，要紧的开了以后照样先说、不急的先不出声；同时并入 ADR 0372 的“没着落又快来不及时再说一次”"
+  },
+  "inbox.events.preface.browser-hand-over": {
+    "sha256": "bd3b81c19f44f60d6d68d3238d74de30512ddfd5a9432dcccb9f92f16f76a2e9",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "inbox.events.preface.device-late-reads": {
     "sha256": "19791ed26814de5a285fa50f949e49b82f3212505191a2ead643c1f7b42ea836",
@@ -2264,20 +2289,10 @@
     "changedIn": "事故 I-261220-qou7",
     "reason": "事故 I-261220-qou7：点下载和打开 PDF 以前没有任何反应；现在文件存进电脑，告诉模型在哪、没存成是什么原因"
   },
-  "tool-result.browser-hand-over-declined": {
-    "sha256": "8a2c0d08e2ad2efdf7b295f1031c3e7c90c8a71c423297575e05f881271211ab",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 4 条：用户选先不接手时停在那一页、不再请求"
-  },
-  "tool-result.browser-hand-over-not-taken": {
-    "sha256": "80eba28a1c6cc8ef095be3d449da25ec81b160650c0d3e11b42c4cfa29fb3e31",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 4 条：等待到时没接手时停在那一页、不重试、不绕开验证"
-  },
-  "tool-result.browser-handed-back": {
-    "sha256": "c24c9fa7dacf46a3842e8d05510a0fcaaa4b9f4d7e59be602dd760fb66c729ea",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 2 条：用户交还后只告诉模型操作了多少秒，不给画面，要求先 read"
+  "tool-result.browser-left-for-owner": {
+    "sha256": "775caea5873ee03dbe1d7fc3bc5b8a6d9c88e6ec7869dfc14a46ef5903ab12c7",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "tool-result.browser-mac-chrome-gone": {
     "sha256": "9df212f9c806bb181f393326e2d5535f925f3856c46b3e6b17d3e7d951fb85d8",
@@ -2324,6 +2339,11 @@
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办"
   },
+  "tool-result.browser-page-reopened": {
+    "sha256": "8b2ef91555dae9129082cc15af66c6a7b0096c0bd4aa645f08351e88cb61d3d7",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+  },
   "tool-result.browser-page-taken": {
     "sha256": "5e65986c1f64e980660595e9249db924cbe9e4419894fc1a285c500439eb8aa3",
     "changedIn": "事故 I-261223-xkg9",
@@ -2353,11 +2373,6 @@
     "sha256": "a92cce552c95ba7c1e1bae5668dfae51dafed96e8bee7ff18e49c7bc309653d7",
     "changedIn": "ADR 0382",
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
-  },
-  "tool-result.browser-signed-in-from-app": {
-    "sha256": "ed4cd44224ee304ede4b666083012b2a67176662c0ee8c89427069a2ff1c2d75",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 5 步：保险箱里没有的网站，接手卡上可以让你在手机上输入账号密码，直接填进云端浏览器"
   },
   "tool-result.browser-site-not-allowed": {
     "sha256": "3575a65531ad797dabca0762bd2e73aa1b67e2fecaa1675b93abf08ffac0ee09",
@@ -2670,7 +2685,7 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "22bc035a188df5f9b9f8c915bfbcd690b43c849944625ed0c5c94c9e6dd6d10a",
+    "sha256": "77112cc4bb26937c936b79cfa66a1a84d4412f00071804cdf8e2533f2a909668",
     "changedIn": "ADR 0382",
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
@@ -2680,9 +2695,9 @@
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.card": {
-    "sha256": "593d7dabbb28128e2687f87aa358956f0a3944efe9356b88dc5f7ca6bb39bad0",
-    "changedIn": "ADR 0383",
-    "reason": "用户改了主意时，新的确认卡能换掉还在等回答的旧卡"
+    "sha256": "ad80ad6453e8cf88f2b86952e14431bb4bbe4d566fd7da86e89a9c39b0c29e91",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "tools.browser.entries": {
     "sha256": "39e181948f60439599f9c4b5e357a4ee1d1e90981b6d381e424f977cf406393d",
@@ -2730,7 +2745,7 @@
     "reason": "事故 I-261220-qou7：长网页只给前两万字、后面读不到；现在 read 用 offset 接着读，和 web_fetch 的写法一样"
   },
   "tools.browser.profile": {
-    "sha256": "dcbf7dbbefadd3033b3e084207f7d714fbce388b2ece05fe7fd2958c13fb48d2",
+    "sha256": "1b911bc3e4d1a9d0acd68f8a49bfab634ec8f4eb1adbd8cd2174edae0bc2eff4",
     "changedIn": "ADR 0382",
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
@@ -2740,9 +2755,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.reason": {
-    "sha256": "fee03104b3b8087c7df7af88fa4f210a08a8bc5a2052518ac7b679cf7b5bd0c7",
-    "changedIn": "ADR 0392",
-    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办。PR 1757：做到一半碰到人机验证当场请用户接手（I-261224-aqrx）"
+    "sha256": "955894e1dbef5cbce12dd2cbc6aa438b5ae4615a27110680b242b9d4183aabc0",
+    "changedIn": "ADR 0381、ADR 0392",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车；用户一碰网页 Himawari 就停手，交还后接着办。PR 1757：做到一半碰到人机验证当场请用户接手（I-261224-aqrx）"
   },
   "tools.browser.ref": {
     "sha256": "3eb023821a7a0a88be00be71aee5d24bcf77f8a24fb73b2b1a6c67c5a3a2c7f9",

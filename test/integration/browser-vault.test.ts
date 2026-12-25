@@ -101,7 +101,8 @@ beforeAll(async () => {
     reopenAfterMs: 20_000,
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
-    handOverWaitMs: 60_000,
+    leftHandOvers: { waiting: async () => [] },
+    publicKeepMs: 30 * 86_400_000,
     runFinished: async () => false,
     acceptsImages: () => false,
     now: () => Date.now(),
@@ -151,7 +152,7 @@ const hooks = {
     throw new Error("UNEXPECTED_CARD");
   },
   authorizeSites: async () => undefined,
-  handOver: async (): Promise<never> => {
+  leaveForOwner: async (): Promise<never> => {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
   },
   tellBeforeOwnerWait: () => undefined,

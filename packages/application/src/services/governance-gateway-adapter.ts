@@ -446,7 +446,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     signIn: approval.display.handOver.signIn
                       ? {
                           host: approval.display.handOver.signIn.host,
-                          fields: [...approval.display.handOver.signIn.fields],
+                          fields: approval.display.handOver.signIn.fields.map(({ name }) => name),
                         }
                       : null,
                   }

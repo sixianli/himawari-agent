@@ -149,10 +149,17 @@ public final class DeviceActionsModel {
         agreedLogins.take(waiting, now: Date())
     }
 
-    public func handBack(runId: String) async {
+    public func handBack(_ opening: BrowserLiveOpening) async {
         await refresh()
-        guard let approval = pending.first(where: { $0.intent.runId == runId && $0.display?.handOver != nil }) else { return }
+        guard let approval = Self.handOver(for: opening, in: pending) else { return }
         await respond(approval, approved: true)
+    }
+
+    static func handOver(for opening: BrowserLiveOpening, in pending: [PendingApproval]) -> PendingApproval? {
+        let left = pending.filter { $0.display?.handOver != nil }
+        if let card = opening.card { return left.first { $0.id == card } }
+        guard let runId = opening.runId else { return nil }
+        return left.first { $0.intent.runId == runId && $0.display?.handOver?.browser == opening.browser }
     }
 
     public func signIn(_ approval: PendingApproval, values: [BrowserSignInField: String]) async -> BrowserSignInOutcome? {

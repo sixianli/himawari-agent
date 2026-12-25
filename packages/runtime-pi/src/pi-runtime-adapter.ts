@@ -53,6 +53,7 @@ import type {
   ModelInvocationUsage,
   ModelRefusalReason,
   ModelRequestTextKeeperPort,
+  ModelToolLoading,
   ModelUsageStorePort,
   OwnerTimeZoneReader,
   PayloadRef,
@@ -146,6 +147,7 @@ import {
   cacheRetentionFromReceipt,
   cacheRewriteCostMicros,
   parseCacheKeepaliveRequest,
+  RETENTION_WHEN_UNSTATED_MS,
   replayableOptions,
   sameCacheKeepaliveModel,
 } from "./cache-keepalive.js";
@@ -185,10 +187,13 @@ import {
 import { promptCatalogVersion } from "./prompt-catalog-version.js";
 import { readProviderRefusal } from "./provider-refusal.js";
 import {
+  answeredPricing,
+  observeAnsweringModel,
   observeProviderAcceptance,
   observeProviderResponses,
   type ProviderAcceptance,
   type ProviderResponse,
+  servedModelFromHeaders,
 } from "./provider-response-observation.js";
 import { fitRebuiltHistory } from "./rebuilt-history.js";
 import { observeRequestShape } from "./request-shape-observation.js";
@@ -330,6 +335,7 @@ export interface PiModelBinding {
     readonly pricing: ModelInvocationPricing;
     readonly estimatedCostMicros: number;
   };
+  readonly pricingOfAnswer?: (answeredBy: string) => ModelInvocationPricing | null;
   readonly resolveSecret?: () => Promise<string>;
 }
 
@@ -658,18 +664,6 @@ function sameExecutionLeaseClaim(
     left.fencingToken === right.fencingToken &&
     left.consumerId === right.consumerId
   );
-}
-
-const SERVED_MODEL_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._:-]{0,94}$/i;
-
-export function servedModelFromHeaders(
-  headers: Readonly<Record<string, string>>,
-): string | undefined {
-  for (const [name, value] of Object.entries(headers)) {
-    if (name.toLowerCase() === "x-magpie-model" && SERVED_MODEL_PATTERN.test(value.trim()))
-      return value.trim();
-  }
-  return undefined;
 }
 
 function runtimeFailure(
@@ -1317,7 +1311,9 @@ function authorizedPaths(paths: readonly string[], field: string): string[] {
   return [...paths];
 }
 
-function safePiUsage(message: AssistantMessage): ModelInvocationUsage | undefined {
+type ReportedUsage = Omit<ModelInvocationUsage, "answeredPricing">;
+
+function safePiUsage(message: AssistantMessage): ReportedUsage | undefined {
   const usage = message.usage;
   const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
   const outputTokens = usage.output;
@@ -1346,12 +1342,14 @@ function safePiUsage(message: AssistantMessage): ModelInvocationUsage | undefine
 function estimatedCallUsage(
   transcript: TranscriptContext,
   partial: AssistantMessage | undefined,
+  pricing: ModelInvocationPricing | null,
 ): ModelInvocationUsage {
   return Object.freeze({
     inputTokens: estimateContextTokens(transcript).tokens,
     outputTokens: partial === undefined ? 0 : estimateMessageTokens(partial),
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
+    answeredPricing: pricing,
   });
 }
 
@@ -1533,7 +1531,7 @@ function relayAdmittedPiStream(
   model: Model<Api>,
   signal: AbortSignal | undefined,
   recordUsage: (
-    usage: ModelInvocationUsage,
+    usage: ReportedUsage,
     cacheReported: boolean,
     firstChunkAt: string | undefined,
   ) => Promise<void>,
@@ -1542,6 +1540,7 @@ function relayAdmittedPiStream(
   runCancelled: () => boolean,
   rejectedBeforeOutput: ProviderAcceptance["rejectedBeforeOutput"],
   brokenCalls: BrokenCalls,
+  pricingOfAnswer: () => ModelInvocationPricing | null,
 ): AssistantMessageEventStream {
   const output = createAssistantMessageEventStream();
   let accounted = false;
@@ -1549,7 +1548,7 @@ function relayAdmittedPiStream(
   let firstChunkAt: string | undefined;
   const settleEstimate = async (): Promise<boolean> => {
     try {
-      await permit.settle(estimatedCallUsage(transcript, partial));
+      await permit.settle(estimatedCallUsage(transcript, partial, pricingOfAnswer()));
       accounted = true;
       return true;
     } catch {
@@ -1617,7 +1616,7 @@ function relayAdmittedPiStream(
             );
           } else {
             try {
-              await permit.settle(usage);
+              await permit.settle({ ...usage, answeredPricing: pricingOfAnswer() });
               accounted = true;
               await recordUsage(usage, await cacheFields.reported(), firstChunkAt);
               output.push(event);
@@ -1701,6 +1700,7 @@ async function admitPiStream<R extends AdmittedRequest>(
   onResponse: ((request: R, response: ModelResponse) => void) | undefined,
   runCancelled: () => boolean,
   brokenCalls: BrokenCalls,
+  toolLoadingOf: (messages: readonly { readonly role: string }[]) => ModelToolLoading | undefined,
 ): Promise<AssistantMessageEventStream> {
   let permit: ModelInvocationPermit | undefined;
   let started = false;
@@ -1808,7 +1808,9 @@ async function admitPiStream<R extends AdmittedRequest>(
           : (response) => onResponse(request, { ...response, modelRef: descriptor.ref }),
       ),
     );
-    withoutAmbientApiKey.fetch = cacheFields.fetch;
+    const answering = observeAnsweringModel(cacheFields.fetch);
+    const pricingOfAnswer = () => answeredPricing(binding, answering.answeredBy());
+    withoutAmbientApiKey.fetch = answering.fetch;
     const secret = binding.resolveSecret ? await binding.resolveSecret() : undefined;
     await permit.assertActive();
     if (options?.signal?.aborted) {
@@ -1822,7 +1824,8 @@ async function admitPiStream<R extends AdmittedRequest>(
     started = true;
     const startedCall = permit;
     if (brokenCalls === "settle_estimate")
-      settleBroken = () => startedCall.settle(estimatedCallUsage(transcript, undefined));
+      settleBroken = () =>
+        startedCall.settle(estimatedCallUsage(transcript, undefined, pricingOfAnswer()));
     if (options?.signal?.aborted) {
       if (runCancelled())
         await permit.settle({
@@ -1830,6 +1833,7 @@ async function admitPiStream<R extends AdmittedRequest>(
           outputTokens: 0,
           cacheReadTokens: 0,
           cacheWriteTokens: 0,
+          answeredPricing: null,
         });
       else await permit.markUnknown("cancel_unresolved");
       return failedPiStream(model, "Model invocation was cancelled");
@@ -1845,7 +1849,7 @@ async function admitPiStream<R extends AdmittedRequest>(
     );
     const invocationId = admission.identity.invocationId;
     const recordUsage = async (
-      usage: ModelInvocationUsage,
+      usage: ReportedUsage,
       cacheReported: boolean,
       firstChunkAt: string | undefined,
     ): Promise<void> => {
@@ -1853,6 +1857,7 @@ async function admitPiStream<R extends AdmittedRequest>(
       const shape = requestShape.latest();
       const parts = requestShape.latestParts();
       const texts = requestShape.latestTexts();
+      const toolLoading = toolLoadingOf(transcript.messages);
       const occurredAt = new Date().toISOString();
       const tiers = cacheReported ? await cacheFields.writeTiers() : undefined;
       try {
@@ -1874,6 +1879,7 @@ async function admitPiStream<R extends AdmittedRequest>(
           occurredAt,
           ...(shape === undefined ? {} : { requestShape: shape }),
           ...(parts === undefined ? {} : { requestParts: parts }),
+          ...(toolLoading === undefined ? {} : { toolLoading }),
           ...(firstChunkAt === undefined ? {} : { firstChunkAt }),
         });
       } catch (error) {
@@ -1901,6 +1907,7 @@ async function admitPiStream<R extends AdmittedRequest>(
       runCancelled,
       acceptance.rejectedBeforeOutput,
       brokenCalls,
+      pricingOfAnswer,
     );
   } catch (error) {
     onAdmissionFailed?.(request, admissionFailure(error));
@@ -1987,17 +1994,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   ): CacheKeepaliveSnapshot | undefined {
     const { binding } = kept;
     if (binding.descriptor === undefined) return undefined;
-    const retentionMs = cacheRetentionFromReceipt(kept.usage, this.#keptRetention.get(threadId));
-    if (retentionMs === undefined) return undefined;
-    this.#keptRetention.set(threadId, retentionMs);
+    const stated = cacheRetentionFromReceipt(kept.usage, this.#keptRetention.get(threadId));
+    if (stated !== undefined) this.#keptRetention.set(threadId, stated);
+    const retentionMs = stated ?? RETENTION_WHEN_UNSTATED_MS;
+    const keepWarm = stated !== undefined && cacheKeepaliveReplayable(binding.model, kept.options);
     const delayMs = cacheKeepaliveDelayMs(retentionMs);
     const promptTokens = kept.usage.input + kept.usage.cacheRead + kept.usage.cacheWrite;
-    if (
-      delayMs === undefined ||
-      promptTokens < 1 ||
-      !cacheKeepaliveReplayable(binding.model, kept.options)
-    )
-      return undefined;
+    if (delayMs === undefined || promptTokens < 1) return undefined;
     return {
       modelRef: binding.descriptor.ref,
       provider: binding.descriptor.provider,
@@ -2013,6 +2016,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         context: JSON.parse(JSON.stringify(kept.context)) as Context,
         options: replayableOptions(kept.options),
         redactionRuleset,
+        keepWarm,
       },
     };
   }
@@ -2082,6 +2086,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       this.#dependencies.onModelResponse,
       () => input.signal?.aborted ?? false,
       "leave_unknown",
+      () => undefined,
     );
     return stream.result();
   }
@@ -2448,6 +2453,24 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const purposes = new Map(
         frozenDefinitions.map((definition) => [definition.name, toolPurpose(definition)]),
       );
+      const deferredTools = frozenDescriptors
+        .filter(({ name }) => deferredNames.has(name))
+        .map((descriptor) => ({
+          name: descriptor.name,
+          weight: approximateTokens(JSON.stringify(providerTool(runToolDefinition(descriptor)))),
+        }));
+      const toolLoadingOf = (
+        messages: readonly { readonly role: string }[],
+      ): ModelToolLoading | undefined => {
+        if (!searchOffered) return undefined;
+        const appended = this.#toolChangeSupport.appendable(binding.model);
+        return {
+          opening: [...headNames],
+          deferred: deferredTools,
+          appended,
+          reloads: appended ? 0 : messages.slice(1).filter(isToolChange).length,
+        };
+      };
       let piToolSearch: ToolDefinition | undefined;
       let offeredNames: ReadonlySet<string> = new Set();
       const calledBeforeLoading = (name: string) =>
@@ -3082,6 +3105,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               },
               () => this.#runsCancelledForGood.has(request.runId),
               "settle_estimate",
+              toolLoadingOf,
             );
             if (keepWarm)
               void stream.result().then(
