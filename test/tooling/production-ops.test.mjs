@@ -1311,6 +1311,49 @@ db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:d
     }
   });
 
+  it("tool-context lists, per model, how much cache was left right after a tool was appended mid-round", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
+db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+const at = (seconds) => new Date(Date.now() - 60000 + seconds * 1000).toISOString();
+const listed = ["tools", "tool", "web_search", 800, "a"];
+const loaded = ["steps", "tool", "calendar_read", 300, "b"];
+for (const [run, model, read] of [["lost", "deepseek", 8192], ["kept", "claude", 222000], ["none", "gemini", 0]])
+  for (const [step, seconds, input, cached, sent] of [[1, 0, 223000, 222000, [listed]], [2, 20, 223627, read, run === "none" ? [listed] : [listed, loaded]], [3, 30, 224000, 223600, run === "none" ? [listed] : [listed, loaded]]]) {
+    db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', ?, ?, 'chat', ?, ?, ?, ?)").run(run, run + step, model, input, cached, at(seconds));
+    db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', ?, ?, ?)").run(run, run + step, JSON.stringify(sent));
+  }`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status, seeded.stderr).toBe(0);
+    const { child } = run("tool-context", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    const appended = child.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("OPS_TOOLCTX_APPENDED "))
+      .map((line) => JSON.parse(line.slice("OPS_TOOLCTX_APPENDED ".length)));
+    expect(
+      appended.map(({ model, n, latest }) => [model, n, latest.map((row) => row.slice(1))]),
+    ).toEqual([
+      ["deepseek", 1, [[20, 223000, 223627, 8192]]],
+      ["claude", 1, [[20, 223000, 223627, 222000]]],
+    ]);
+  });
+
   it("tool-context sizes each part of main-thread requests and counts tool use per round, without conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -1366,7 +1409,7 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:b', 'c3', 'settings_
       expect(child.stdout).not.toContain(leaked);
   });
 
-  it("inbox-requeue puts unhandled events whose content is still kept back in the queue with their tries reset, and leaves the rest alone", () => {
+  it("inbox-requeue puts unhandled events whose content is still kept, and mails that can be read again, back in the queue with their tries reset, and leaves the rest alone", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const seeded = spawnSync(
@@ -1379,6 +1422,7 @@ const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE inbox_events (id TEXT, source_kind TEXT, summary_ref TEXT, status TEXT, outcome TEXT, reason_code TEXT, run_id TEXT, failures INTEGER, not_before TEXT, updated_at TEXT)");
 db.exec("INSERT INTO inbox_events VALUES ('kept', 'mail', 'inbox-summary:kept', 'failed', NULL, 'run_failed', 'run:inbox:1', 3, NULL, '2026-12-11T12:38:00.000Z')");
 db.exec("INSERT INTO inbox_events VALUES ('swept', 'mail', NULL, 'failed', NULL, 'stalled', NULL, 3, NULL, '2026-12-11T12:38:00.000Z')");
+db.exec("INSERT INTO inbox_events VALUES ('lost', 'project', NULL, 'failed', NULL, 'stalled', NULL, 3, NULL, '2026-12-11T12:38:00.000Z')");
 db.exec("INSERT INTO inbox_events VALUES ('done', 'mail', NULL, 'done', 'silent', 'kept_silent', 'run:inbox:2', 0, NULL, '2026-12-11T12:38:00.000Z')");`,
         database,
       ],
@@ -1399,7 +1443,7 @@ db.exec("INSERT INTO inbox_events VALUES ('done', 'mail', NULL, 'done', 'silent'
     });
     expect(child.status, child.stderr).toBe(0);
     expect(child.stdout).toContain('{"source":"mail","reason":"run_failed","kept":1,"n":1}');
-    expect(child.stdout).toContain("OPS_INBOX_REQUEUED 1");
+    expect(child.stdout).toContain("OPS_INBOX_REQUEUED 2");
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       `runuser -u ${os.userInfo().username}`,
     );
@@ -1417,7 +1461,8 @@ console.log(JSON.stringify(new DatabaseSync(process.argv[1]).prepare("SELECT id,
     expect(JSON.parse(rows.stdout)).toEqual([
       { id: "done", status: "done", failures: 0, reason: "kept_silent", run: "run:inbox:2" },
       { id: "kept", status: "queued", failures: 0, reason: null, run: null },
-      { id: "swept", status: "failed", failures: 3, reason: "stalled", run: null },
+      { id: "lost", status: "failed", failures: 3, reason: "stalled", run: null },
+      { id: "swept", status: "queued", failures: 0, reason: null, run: null },
     ]);
   });
 
@@ -1978,6 +2023,7 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
           ["hang", ago(3), 600, "510", null],
           ["hang", ago(2), 2400, "510", stack],
           ["launch_to_usable", ago(1), 900, "511", null],
+          ["server_unreachable", ago(0), 38000, "511", null],
           ["crash", ago(40), null, "400", stack],
         ]),
         JSON.stringify([
@@ -2002,6 +2048,9 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
     );
     expect(child.stdout).toMatch(
       /OPS_APP_REPORTS \{"platform":"ios","build":"511","kind":"launch_to_usable","n":1,"p50_ms":900,/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_APP_OFFLINE \{"at":"[^"]+","platform":"ios","build":"511","ms":38000\}/u,
     );
     expect(child.stdout).toMatch(
       /OPS_APP_SCROLL \{"platform":"ios","build":"510","source":"app","screen":"chat","n":2,"scroll_ms":10000,"hitch_ms":130,"ratio_p50":25,"ratio_max":25,/u,
@@ -2053,7 +2102,7 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
     expect(child.stdout).toMatch(
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );
-    expect(child.stdout).toContain("OPS_APP_HEALTH reports=3 scrolls=3 symbol_tables=1/2");
+    expect(child.stdout).toContain("OPS_APP_HEALTH reports=4 scrolls=3 symbol_tables=1/2");
     expect(child.stdout).not.toContain('"build":"400"');
     for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
   });
@@ -4105,9 +4154,11 @@ else if (!held[verb]) process.exit(1);
         '{"at":"2026-12-19T14:59:22.000Z","event":"request.queued","action":"open","profile":"public"}',
         "page.goto: net::ERR_TIMED_OUT at https://private-page.example/secret-path",
         '{"at":"2026-12-19T14:59:23.000Z","event":"request.done","action":"open","profile":"public","waitedMs":0,"ranMs":900,"code":"","url":"https://private-page.example/secret-path"}',
+        '{"at":"2026-12-19T14:59:24.000Z","event":"browser.moved","sites":7,"cookiesMissing":0,"storageMissing":1,"signedInAlready":2,"oldCopy":"kept","hosts":["private-page.example"]}',
         "",
       ].join("\n"),
     );
+    mkdirSync(path.join(browserHome, ".himawari", "browser", "public-kept.left"));
     writeFileSync(
       computersConfig,
       JSON.stringify({
@@ -4153,6 +4204,9 @@ else if (!held[verb]) process.exit(1);
     );
     expect(child.stdout).toContain(
       'OPS_COMPUTERS_BROWSER_TRACE abc123-browser {"at":"2026-12-19T14:59:23.000Z","event":"request.done","action":"open","profile":"public","waitedMs":0,"ranMs":900,"code":""}',
+    );
+    expect(child.stdout).toContain(
+      'OPS_COMPUTERS_BROWSER_MOVED abc123-browser {"last":{"at":"2026-12-19T14:59:24.000Z","event":"browser.moved","sites":7,"cookiesMissing":0,"storageMissing":1,"signedInAlready":2,"oldCopy":"kept"},"oldProfile":false,"oldProfileKept":true}',
     );
     expect(child.stdout).toContain(
       'OPS_COMPUTERS_BROWSER_LOG_PROBLEMS abc123-browser {"net::ERR_TIMED_OUT":1}',

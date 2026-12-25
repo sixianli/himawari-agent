@@ -50,6 +50,7 @@ public final class HerWorkspace {
     let doneActions: DoneActionsStore
     let files: OwnerFilesStore
     let personal: PersonalStore
+    let agents: AgentsStore
     let serverStatus: ServerStatusStore
     let developer: DeveloperStore
     public private(set) var vaultCount: HerVaultCount = .unknown
@@ -70,6 +71,7 @@ public final class HerWorkspace {
         doneActions = DoneActionsStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() })
+        agents = AgentsStore(gateway: gateway)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
     }
@@ -242,6 +244,20 @@ public struct HerSectionView: View {
                 rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
+        case .agent(let id):
+            AgentPage(store: workspace.agents, agentId: id) { path.leave(page) }
+        case .waitingAgent(let agent):
+            if let actions {
+                WaitingAgentItemsPage(store: actions.waiting, agent: agent) { path.leave(page) }
+            }
+        case .handledBatch(let batch):
+            if let actions {
+                HandledBatchItemsPage(store: actions.waiting, batch: batch) { path.leave(page) }
+            }
+        case .agentMemories(let id):
+            AgentMemoriesPage(store: workspace.agents, agentId: id)
+        case .memoryItem(let id):
+            MemoryItemPage(store: workspace.memory, memoryId: id) { path.leave(page) }
         case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork:
             SkillPages(store: workspace.skills, page: page, talk: talk) { path.leave(page) }
         case .timers:

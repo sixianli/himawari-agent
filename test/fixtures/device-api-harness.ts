@@ -114,6 +114,7 @@ import {
   deviceChatModels,
 } from "../../apps/agent-service/src/production-device-chat-models.ts";
 import { ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
   ProductionHttpPayloadAdmission,
   ProductionThreadGatewayAccessPolicy,
@@ -495,10 +496,17 @@ export async function harness(
     })(),
   });
   const threadAccess = new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions });
+  const listApprovals = () =>
+    repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" });
+  const waiting = new ProductionWaitingControl({
+    configuration: { ownerId, agentId },
+    listApprovals,
+    clock,
+  });
   const home = new ProductionHomeControl({
     settings: DEFAULT_HOME_FEED,
-    listApprovals: () =>
-      repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" }),
+    listApprovals,
+    waitingCount: () => waiting.count(),
     runThread: async () => null,
     threadTitle: async () => null,
     clock,
@@ -511,6 +519,7 @@ export async function harness(
       await approvalResolved.current?.();
     },
     homeControl: home,
+    waitingControl: waiting,
     configuration: { ownerId, agentId },
     repository,
     access: threadAccess,
