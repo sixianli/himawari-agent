@@ -5309,6 +5309,156 @@ else if (!held[verb]) process.exit(1);
     expect(existsSync(environment.HIMAWARI_OPS_EVAL_ROUNDS)).toBe(false);
   });
 
+  function realJobsEnvironment(directory, cliBody) {
+    const environment = evalRecordEnvironment(directory);
+    const made = run("eval-record-key", directory, environment).child;
+    const publicKey = path.join(directory, "real-jobs.pub.pem");
+    writeFileSync(
+      publicKey,
+      `${made.stdout
+        .split("\n")
+        .filter((line) => line.startsWith("OPS_EVAL_RECORD_PUBLIC "))
+        .map((line) => line.slice("OPS_EVAL_RECORD_PUBLIC ".length))
+        .join("\n")}\n`,
+    );
+    const mirror = environment.HIMAWARI_OPS_MIRROR;
+    const transport = path.resolve(operations, "real-jobs-transport.mjs");
+    cpSync(transport, path.join(mirror, "scripts/operations/real-jobs-transport.mjs"));
+    for (const args of [
+      ["add", "."],
+      ["commit", "--quiet", "-m", "real jobs"],
+    ])
+      expect(
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args])
+          .status,
+      ).toBe(0);
+    const release = path.join(directory, "opt", "releases", "2026-12-26-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(cli, `#!/bin/bash\n${cliBody}\n`);
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/usr/bin:/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const seal = (text) =>
+      spawnSync(process.execPath, [transport, "seal", publicKey], { input: text, encoding: "utf8" })
+        .stdout;
+    return {
+      release,
+      seal,
+      environment: {
+        ...environment,
+        HIMAWARI_OPS_INSTALL_ROOT: path.join(directory, "opt"),
+        HIMAWARI_OPS_UNIT_PATH: unit,
+        HIMAWARI_OPS_CONFIG: "/etc/himawari/config.json",
+      },
+    };
+  }
+
+  it("[ADR-0400] real-jobs opens the sealed list straight into the release CLI and prints only counts", () => {
+    const directory = temporary();
+    const heard = path.join(directory, "heard");
+    const { release, seal, environment } = realJobsEnvironment(
+      directory,
+      `echo "$*" > ${JSON.stringify(path.join(directory, "asked"))}\ncat > ${JSON.stringify(heard)}\necho '{"command":"data.load-real-jobs","counts":{"jobs":1,"limitMicros":4000000}}'`,
+    );
+    const sealed = seal('{"said":"东京明天要带伞吗"}');
+    expect(Buffer.from(sealed, "base64").toString("utf8")).not.toContain("带伞");
+    releaseKnows(release, "export-owed");
+    const tooOld = run("real-jobs", directory, environment, sealed).child;
+    expect(tooOld.status).toBe(70);
+    expect(tooOld.stderr).toContain("OPS_REFUSED RELEASE_LACKS_COMMAND");
+    expect(existsSync(heard)).toBe(false);
+    releaseKnows(release, "load-real-jobs");
+    const { child } = run("real-jobs", directory, environment, sealed);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(readFileSync(heard, "utf8")).toBe('{"said":"东京明天要带伞吗"}');
+    expect(readFileSync(path.join(directory, "asked"), "utf8")).toMatch(
+      /^data load-real-jobs --live --config \/etc\/himawari\/config.json --secret-dir \S+ --operator real-jobs/,
+    );
+    expect(child.stdout).toContain(
+      'OPS_REAL_JOBS_LOADED "counts":{"jobs":1,"limitMicros":4000000}',
+    );
+    expect(child.stdout).not.toContain("带伞");
+  });
+
+  it("[ADR-0400] real-jobs without a list only looks: what is waiting, how far it got, and scores without any words", () => {
+    const directory = temporary();
+    const { environment } = realJobsEnvironment(directory, "exit 9");
+    const evals = path.dirname(environment.HIMAWARI_OPS_EVAL_ROUNDS);
+    mkdirSync(evals, { recursive: true });
+    writeFileSync(path.join(evals, "real-jobs.sealed.json"), "{}");
+    writeFileSync(
+      environment.HIMAWARI_OPS_EVAL_ROUNDS,
+      `${JSON.stringify(evalRound())}\n${JSON.stringify(
+        evalRound({
+          suite: "real-jobs",
+          questions: [
+            {
+              id: "job-01",
+              title: "查天气",
+              ok: false,
+              reason: "没说带伞",
+              held: ["mail_send"],
+              usd: 0.1,
+              ms: 5,
+            },
+          ],
+        }),
+      )}\n`,
+    );
+    const journal = path.join(directory, "journalctl-real-jobs");
+    writeFileSync(
+      journal,
+      `#!/bin/bash
+echo '{"timestamp":"2026-12-26T01:00:00.000Z","component":"agent-service","event":"real-jobs.started","job":"job-01"}'
+echo '{"timestamp":"2026-12-26T01:00:01.000Z","component":"agent-service","event":"run.timing","job":"other"}'
+echo '{"timestamp":"2026-12-26T01:09:00.000Z","component":"agent-service","event":"real-jobs.finished","jobs":1,"ok":0,"spentMicros":100000}'
+`,
+    );
+    chmodSync(journal, 0o755);
+    const { child } = run(
+      "real-jobs",
+      directory,
+      { ...environment, HIMAWARI_OPS_JOURNALCTL: journal },
+      "\n",
+    );
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("OPS_REAL_JOBS_LIST waiting");
+    expect(child.stdout).toContain(
+      'OPS_REAL_JOBS_EVENT "timestamp":"2026-12-26T01:00:00.000Z" "event":"real-jobs.started" "job":"job-01"',
+    );
+    expect(child.stdout).toContain(
+      '"event":"real-jobs.finished" "jobs":1 "ok":0 "spentMicros":100000',
+    );
+    expect(child.stdout).not.toContain('"other"');
+    expect(child.stdout).toContain(
+      '"questions":[{"id":"job-01","ok":false,"usd":0.1,"ms":5,"held":1}]',
+    );
+    for (const words of ["天气", "带伞", "mail_send"]) expect(child.stdout).not.toContain(words);
+  });
+
+  it("REVERSE: [ADR-0400] real-jobs refuses a list sealed for another key and one the release turns down", () => {
+    const directory = temporary();
+    const { release, seal, environment } = realJobsEnvironment(
+      directory,
+      `body="$(cat)"\n[[ -n "$body" ]] && code=REAL_JOBS_WAITING || code=REAL_JOBS_INVALID\necho "{\\"error\\":{\\"code\\":\\"$code\\"}}" >&2\nexit 1`,
+    );
+    releaseKnows(release, "load-real-jobs");
+    const refused = run("real-jobs", directory, environment, seal("{}")).child;
+    expect(refused.status).toBe(70);
+    expect(refused.stderr).toContain(
+      "REAL_JOBS_LOAD_FAILED: the list was not loaded code=REAL_JOBS_WAITING",
+    );
+    const garbled = run("real-jobs", directory, environment, "bm90IHNlYWxlZA==").child;
+    expect(garbled.status).toBe(70);
+    expect(garbled.stderr).toContain("REAL_JOBS_LOAD_FAILED");
+  });
+
   it("refuses anything but its own actions", () => {
     const directory = temporary();
     const { child } = run("stop", directory);

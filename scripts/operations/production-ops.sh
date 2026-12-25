@@ -135,7 +135,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, real-jobs, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -1131,6 +1131,48 @@ for (const line of readFileSync(process.argv[1], "utf8").split("\n").filter(Bool
 }
 ' "$work/lines"
   echo "OPS_EVAL_ROUNDS lines=$(wc -l < "$eval_rounds" 2> /dev/null || echo unknown)"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == real-jobs ]]; then
+  [[ -x "$node_bin" ]] || refuse REAL_JOBS_NODE_MISSING "$node_bin is not executable" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  head -c "$((eval_record_limit + 1))" > "$work/in"
+  if grep -q '[^[:space:]]' "$work/in"; then
+    [[ "$(wc -c < "$work/in")" -le "$eval_record_limit" ]] || refuse REAL_JOBS_TOO_LARGE "more than $eval_record_limit bytes on standard input" 65
+    git -C "$mirror" show main:scripts/operations/real-jobs-transport.mjs > "$work/transport.mjs" 2> /dev/null && [[ -s "$work/transport.mjs" ]] \
+      || refuse REAL_JOBS_SCRIPT_MISSING "main in $mirror has no scripts/operations/real-jobs-transport.mjs" 70
+    releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+    serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+    [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse REAL_JOBS_RELEASE_UNKNOWN "$unit_path names no release with bin/himawari under $install_root/releases" 70
+    serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
+    admin_cli_dist="$(find "$serving" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent/admin-cli/dist' 2> /dev/null | head -1)"
+    [[ -n "$admin_cli_dist" ]] && grep -rqF -- '"load-real-jobs"' "$admin_cli_dist" \
+      || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} has no data load-real-jobs yet; the ops script comes from main but the command runs from the serving release, so wait for the deploy that carries it" 70
+    outcome="$("$node_bin" "$work/transport.mjs" open "$eval_record_key" < "$work/in" 2> /dev/null \
+      | "$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data load-real-jobs --live --config "$config" --secret-dir "$state_root/state/secrets" --operator real-jobs 2>&1)"
+    status=$?
+    if [[ "$status" -ne 0 ]]; then
+      code="$(printf '%s' "$outcome" | grep -oE '"error":\{"code":"[A-Z][A-Z0-9_]{0,63}"' | tail -1 | cut -d'"' -f6)"
+      refuse REAL_JOBS_LOAD_FAILED "the list was not loaded code=${code:-none}" 70
+    fi
+    echo "OPS_REAL_JOBS_LOADED $(printf '%s' "$outcome" | tail -1 | grep -oE '"counts":\{[^}]*\}')"
+  fi
+  if [[ -e "$(dirname "$eval_rounds")/real-jobs.sealed.json" ]]; then echo "OPS_REAL_JOBS_LIST waiting"; else echo "OPS_REAL_JOBS_LIST none"; fi
+  "$journalctl_bin" -u "$unit" --since "2 days ago" --no-pager -q -o cat 2> /dev/null | grep -F '"event":"real-jobs.' \
+    | grep -oE '"timestamp":"[^"]*"|"event":"real-jobs\.[a-z]+"|"job":"[a-z0-9-]+"|"(ok|jobs|spentMicros)":[0-9]+|"code":"[A-Z0-9_]+"' \
+    | awk '/^"timestamp"/ && line != "" {print "OPS_REAL_JOBS_EVENT " line; line = ""} {line = line $0 " "} END {if (line != "") print "OPS_REAL_JOBS_EVENT " line}' | tail -80
+  "$node_bin" --input-type=module -e '
+import { existsSync, readFileSync } from "node:fs";
+const file = process.argv[1];
+for (const line of existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []) {
+  const { suite, recordedAt, commit, questions } = JSON.parse(line);
+  if (suite !== "real-jobs") continue;
+  console.log(`OPS_REAL_JOBS_ROUND ${JSON.stringify({ recordedAt, commit, questions: questions.map(({ id, ok, usd, ms, held }) => ({ id, ok, usd, ms, held: held.length })) })}`);
+}
+' "$eval_rounds" || refuse REAL_JOBS_ROUNDS_UNREADABLE "$eval_rounds could not be read" 70
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
