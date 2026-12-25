@@ -157,7 +157,11 @@ export class ProductionOwnerMessages {
         return (await this.#goAhead(threadId, runId, head)) ?? null;
       const offered =
         before.head === "running"
-          ? steering?.offer(head, async () => (await this.#fold(head, runId, true)).folded)
+          ? steering?.offer({
+              threadId,
+              runId: head,
+              fold: async () => (await this.#fold(head, runId, true)).folded,
+            })
           : undefined;
       if (offered) {
         while (offered.state === "waiting" || offered.state === "taking") {
@@ -172,7 +176,9 @@ export class ProductionOwnerMessages {
       }
       if (before.head === "running" && steering?.listening(head))
         return (
-          (await this.#push(head, runId)) ?? (await this.#goAhead(threadId, runId, head)) ?? null
+          (await this.#push(threadId, head, runId)) ??
+          (await this.#goAhead(threadId, runId, head)) ??
+          null
         );
       const ahead = waitedLongEnough() ? await this.#goAhead(threadId, runId, head) : undefined;
       if (ahead !== undefined) return ahead;
@@ -180,11 +186,11 @@ export class ProductionOwnerMessages {
     }
   }
 
-  async #push(head: RunId, runId: RunId): Promise<Placement | undefined> {
+  async #push(threadId: ThreadId, head: RunId, runId: RunId): Promise<Placement | undefined> {
     const { ownerId, agentId, threads, steering } = this.#options;
     const { folded } = await this.#fold(head, runId, true);
     if (folded.length === 0) return undefined;
-    if (await steering?.deliver(head, folded).catch(() => false))
+    if (await steering?.deliver({ threadId, runId: head, folded }).catch(() => false))
       return { runId: head, outcome: "steered" };
     for (const message of folded)
       await threads.unfoldOwnerRun({ ownerId, agentId, runId: head, foldedRunId: message.runId });

@@ -25,7 +25,7 @@ struct BrowserLiveOrderTests {
         let channel = SlowStartChannel()
         let model = BrowserLiveModel(
             opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: false),
-            connect: { _, _, _ in channel },
+            connect: { _, _ in channel },
             handBack: nil
         )
         let running = Task { await model.run(size: BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)) }

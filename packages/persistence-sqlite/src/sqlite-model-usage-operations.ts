@@ -4,6 +4,7 @@ import {
   MODEL_USAGE_PURPOSES,
   type ModelRequestParts,
   type ModelRequestShape,
+  type ModelToolLoading,
   type ModelUsageObservation,
   type ModelUsageStorePort,
   type ToolUsageStats,
@@ -59,6 +60,17 @@ function validParts(parts: ModelRequestParts): boolean {
   );
 }
 
+function validToolLoading(loading: ModelToolLoading): boolean {
+  return (
+    Array.isArray(loading.opening) &&
+    loading.opening.every(label) &&
+    Array.isArray(loading.deferred) &&
+    loading.deferred.every((tool) => label(tool.name) && count(tool.weight)) &&
+    typeof loading.appended === "boolean" &&
+    count(loading.reloads)
+  );
+}
+
 function valid(input: ModelUsageObservation): boolean {
   return (
     (MODEL_USAGE_PURPOSES as readonly string[]).includes(input.purpose) &&
@@ -81,7 +93,8 @@ function valid(input: ModelUsageObservation): boolean {
     validTime(input.occurredAt) &&
     (input.requestShape === undefined || validShape(input.requestShape)) &&
     (input.firstChunkAt === undefined || validTime(input.firstChunkAt)) &&
-    (input.requestParts === undefined || validParts(input.requestParts))
+    (input.requestParts === undefined || validParts(input.requestParts)) &&
+    (input.toolLoading === undefined || validToolLoading(input.toolLoading))
   );
 }
 
@@ -240,6 +253,23 @@ export class SqliteModelUsageOperations {
         input.cacheWriteTiers?.oneHourTokens ?? null,
       );
     if (input.requestShape !== undefined) this.recordShape(input, input.requestShape);
+    if (input.toolLoading !== undefined)
+      this.database
+        .prepare(
+          `INSERT OR IGNORE INTO model_request_tool_loading (
+            owner_id, agent_id, run_id, invocation_id, opening, deferred, appended, reloads
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.ownerId,
+          input.agentId,
+          input.runId,
+          input.invocationId,
+          JSON.stringify(input.toolLoading.opening),
+          JSON.stringify(input.toolLoading.deferred.map(({ name, weight }) => [name, weight])),
+          input.toolLoading.appended ? 1 : 0,
+          input.toolLoading.reloads,
+        );
     if (input.firstChunkAt !== undefined || input.requestParts !== undefined)
       this.database
         .prepare(
