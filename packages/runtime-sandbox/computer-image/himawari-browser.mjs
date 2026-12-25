@@ -47,7 +47,7 @@ import {
 import { BrowserPlace, webHost } from "./browser-place.mjs";
 import { openWayOut } from "./browser-proxy.mjs";
 import { agentsOf, DESKTOP, deskFor, isShape, Shapes, touched } from "./browser-shape.mjs";
-import { failureReason, Sight } from "./browser-sight.mjs";
+import { failureReason, REFUSED_LATELY, Sight, siteName } from "./browser-sight.mjs";
 import {
   cookieApplies,
   cookieDomain,
@@ -125,6 +125,7 @@ const COME_BACK_AGAIN_MS = 60_000;
 const DAEMON_START_MS = 10_000;
 const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
+const LASTING_REFUSALS = new Set([403, 451]);
 const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
 const LIVE_SPOT_TIMEOUT_MS = 2000;
 const LIVE_STUCK_MS = 3_000;
@@ -987,8 +988,9 @@ export function validateRequest(request) {
     !(request.host === undefined && request.everything === true)
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "host");
-  if (request.keepMs !== undefined && (!Number.isSafeInteger(request.keepMs) || request.keepMs < 1))
-    throw new BrowserError("BROWSER_INPUT_INVALID", "keepMs");
+  for (const name of ["keepMs", "refusalKeepMs"])
+    if (request[name] !== undefined && (!Number.isSafeInteger(request[name]) || request[name] < 1))
+      throw new BrowserError("BROWSER_INPUT_INVALID", name);
   if (
     request.offset !== undefined &&
     action !== "download" &&
@@ -1308,6 +1310,7 @@ class BrowserSession {
   #running = false;
   #interrupted = [];
   #lastOpen = null;
+  #spared = null;
   #reopening = Promise.resolve();
   #sight = new Sight({
     currentPage: () => this.openPage(),
@@ -1828,6 +1831,7 @@ class BrowserSession {
     if (request.action === "open") {
       this.#lastOpen = { request, proxy };
       this.#sight.open(request);
+      await this.#spareIfRefusedLately(request);
     }
     try {
       await this.ensure(proxy, request);
@@ -1875,6 +1879,24 @@ class BrowserSession {
     this.#sight.opened();
     if (interrupted === "taken") throw new BrowserError("BROWSER_USER_IN_CONTROL");
     return this.#result(request, true);
+  }
+
+  async #spareIfRefusedLately({ url, refusalKeepMs }) {
+    const site = siteName(url);
+    const warned = this.#spared === site;
+    this.#spared = null;
+    if (warned || !refusalKeepMs) return;
+    if (!(await this.#home.refusedSince(site, Date.now() - refusalKeepMs))) return;
+    this.#spared = site;
+    this.#sight.giveUp("refused", REFUSED_LATELY);
+    throw new BrowserError("BROWSER_SITE_REFUSED_LATELY", site);
+  }
+
+  async #noteAnswer({ refusalKeepMs }) {
+    if (!refusalKeepMs) return;
+    const { phase, site, status } = this.#sight.report();
+    const refused = phase === "refused" && LASTING_REFUSALS.has(status);
+    if (refused || phase === "shown") await this.#home.noteAnswer(site, refused, refusalKeepMs);
   }
 
   #signedInSites() {
@@ -1950,12 +1972,14 @@ class BrowserSession {
         const go = (timeout) => page.goto(step.url, { waitUntil: "commit", timeout });
         await this.#navigate(page, step, go, showWithinMs);
         this.#sight.opened();
+        await this.#noteAnswer(request).catch(() => undefined);
         return await this.#result(step, true);
       } catch (error) {
         this.#hold(step);
         if (!(error instanceof NothingShown)) {
           const why = failureReason(error);
           this.#sight.giveUp(...(why === "silent" ? ["unanswered"] : ["failed", why]));
+          await this.#noteAnswer(request).catch(() => undefined);
           throw error;
         }
         if (index === tries.length - 1) {
@@ -2727,7 +2751,8 @@ class LiveView {
   }
 
   tell(state) {
-    this.#send({ type: "state", state });
+    const { address } = this.#session.sight;
+    this.#send({ type: "state", state: { ...state, ...(address ? { url: address } : {}) } });
     if (!this.#session.sight.picture) this.#showing = false;
     else this.showKept();
   }

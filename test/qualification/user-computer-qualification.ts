@@ -1507,6 +1507,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       leftHandOvers: { waiting: async () => [] },
       publicKeepMs: 30 * 86_400_000,
       runFinished: async () => false,
+      refusalKeepMs: 6 * 3_600_000,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),
     });

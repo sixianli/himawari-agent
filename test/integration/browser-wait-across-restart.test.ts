@@ -59,6 +59,7 @@ function browserTools(options: Partial<ProductionBrowserToolsOptions> = {}) {
     maxDownloadBytes: 1024 * 1024,
     leftHandOvers: { waiting: async () => [] },
     publicKeepMs: 30 * 86_400_000,
+    refusalKeepMs: 6 * 3_600_000,
     runFinished: async () => true,
     purchases: NO_PURCHASES,
     acceptsImages: () => false,
