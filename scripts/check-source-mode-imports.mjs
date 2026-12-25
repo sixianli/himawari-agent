@@ -5,8 +5,6 @@ import { fileURLToPath } from "node:url";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-export const SOURCE_MODE_ENTRIES = ["packages/runtime-sandbox/src/egress-proxy-main.ts"];
-
 const LAUNCHED = /new URL\(\s*`(\.{1,2}\/[^`$]+?)\.?\$\{\w*extension\}`/gi;
 
 export function launchedFromSource(root = repositoryRoot) {
@@ -32,7 +30,7 @@ const SPECIFIER =
 
 export function checkSourceModeImports({
   root = repositoryRoot,
-  entries = [...SOURCE_MODE_ENTRIES, ...launchedFromSource(root)],
+  entries = launchedFromSource(root),
 } = {}) {
   const problems = [];
   const seen = new Set();

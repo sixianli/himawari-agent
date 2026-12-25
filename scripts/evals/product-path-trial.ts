@@ -463,6 +463,8 @@ export async function openProductPathBench(build: {
       await device.signIn(await installation.issueSetupCode());
       const main = (await device.mainThread()).thread.threadId;
       const answerApprovals = async () => {
+        if (attending !== null && pendingApprovals(installation.databasePath).length > 0)
+          return true;
         if (!input.approves || pendingApprovals(installation.databasePath).length === 0)
           return false;
         const wanted = (await device.approvals()).filter(({ intent }) =>

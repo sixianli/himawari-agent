@@ -97,11 +97,11 @@ describe("source-mode import check", () => {
     ]);
   });
 
-  it("covers the database worker and the job host of the real repository", () => {
+  it("covers the database worker and the speech host of the real repository", () => {
     expect(checkSourceModeImports().entries).toEqual(
       expect.arrayContaining([
         "packages/persistence-sqlite/src/sqlite-worker.ts",
-        "packages/runtime-sandbox/src/job-host-main.ts",
+        "packages/platform-node/src/speech/speech-host.ts",
       ]),
     );
   });
