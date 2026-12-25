@@ -640,6 +640,7 @@ export class ActionPolicyService {
               ...(input.handOver.own ? { own: input.handOver.own } : {}),
               ...(input.handOver.clears ? { clears: input.handOver.clears } : {}),
               ...(input.handOver.spot ? { spot: input.handOver.spot } : {}),
+              ...(input.handOver.reason ? { reason: input.handOver.reason } : {}),
               ...(input.handOver.signIn
                 ? {
                     signIn: Object.freeze({

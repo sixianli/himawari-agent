@@ -233,7 +233,7 @@ final class ApprovalsTests: XCTestCase {
         let app = DemoApp.launch("next-20-chat-hand-over-live")
         let signIn = app.buttons["handOver.signIn"].firstMatch
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), "the chat shows no hand-over card offering to type the login")
-        let username = app.textFields["browserSignIn.username"].firstMatch
+        let username = app.textFields["passwordCard.username"].firstMatch
         XCTAssertFalse(username.exists, "the login form is open before anyone pressed the button")
         attachScreenshot("hand-over card before pressing", app: app)
         XCTAssertTrue(onePress(on: signIn, opens: username), "the live picture changed under the finger and the press was lost")
@@ -244,13 +244,13 @@ final class ApprovalsTests: XCTestCase {
         let app = DemoApp.launch("next-20-chat-hand-over-step-moves")
         let signIn = app.buttons["handOver.signIn"].firstMatch
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), "the chat shows no hand-over card offering to type the login")
-        XCTAssertTrue(onePress(on: signIn, opens: app.textFields["browserSignIn.username"].firstMatch), "the step left waiting under the finger and the press was lost")
+        XCTAssertTrue(onePress(on: signIn, opens: app.textFields["passwordCard.username"].firstMatch), "the step left waiting under the finger and the press was lost")
     }
 
     func testTheMainButtonStaysReadableWhileTheLoginFormIsStillEmpty() {
         for appearance in ["light", "dark"] {
             let app = DemoApp.launch("next-20-chat-hand-over-live", appearance: appearance)
-            let fill = app.buttons["browserSignIn.fill"].firstMatch
+            let fill = app.buttons["passwordCard.go"].firstMatch
             XCTAssertTrue(DemoApp.tap(app.buttons["handOver.signIn"].firstMatch, until: fill), "\(appearance): the login form did not open")
             XCTAssertFalse(fill.isEnabled, "\(appearance): the login form can be sent before anything was typed")
             XCTAssertTrue(waitUntilStill(fill), "\(appearance): the login form kept moving")
@@ -278,7 +278,7 @@ final class ApprovalsTests: XCTestCase {
     func testTheAnswerButtonsStandOnTopOfEachOtherWhenTheTextIsLargestAndSideBySideOtherwise() {
         for (size, stacked) in [(DemoApp.largestText, true), (nil, false)] {
             let app = DemoApp.launch("next-20-chat-hand-over-live", textSize: size)
-            let confirm = app.buttons["handOver.takeOver"].firstMatch
+            let confirm = app.buttons["handOver.signIn"].firstMatch
             let decline = app.buttons["handOver.decline"].firstMatch
             XCTAssertTrue(confirm.waitForExistence(timeout: 10) && decline.exists, "the hand-over card has no buttons")
             attachScreenshot("the hand-over card, text size \(size ?? "standard")", app: app)
@@ -295,7 +295,8 @@ final class ApprovalsTests: XCTestCase {
     }
 
     func testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser() {
-        let app = DemoApp.launch("next-20-chat-hand-over-live")
+        let app = DemoApp.launch("next-20-chat-hand-over-take-over")
+        XCTAssertFalse(app.buttons["handOver.signIn"].firstMatch.exists, "a step that needs no password asks for one")
         openLiveBrowser(in: app, pressing: app.buttons["handOver.takeOver"].firstMatch)
     }
 
@@ -305,8 +306,6 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(app.buttons["chat.stop"].firstMatch.isHittable, "the page offers no stop while Himawari waits for the owner")
         XCTAssertTrue(app.descendants(matching: .any)["browser.live.watching"].firstMatch.label.contains(SourceText.zh("HimawariChat", "browser.live.waiting")), "the page does not say Himawari is waiting for the owner")
         attachScreenshot("the page above the card Himawari waits on", app: app)
-        let cards = app.buttons.matching(identifier: "handOver.takeOver")
-        XCTAssertTrue(cards.allElementsBoundByIndex.contains { $0.isHittable }, "the card Himawari is waiting on is not under the page")
         XCTAssertTrue(app.buttons.matching(identifier: "handOver.signIn").allElementsBoundByIndex.contains { $0.isHittable }, "the page took away typing the login")
         let input = app.descendants(matching: .any)["chat.input"].firstMatch
         input.tap()

@@ -523,7 +523,12 @@ export interface BrowserVault {
   readonly scope: VaultScope;
   readonly service: Pick<
     VaultService,
-    "newLoginId" | "requestNewLogin" | "requestRelease" | "recordFill" | "requestCode"
+    | "newLoginId"
+    | "requestNewLogin"
+    | "requestRelease"
+    | "recordFill"
+    | "requestCode"
+    | "listForModel"
   >;
 }
 
@@ -2278,7 +2283,7 @@ export class ProductionBrowserTools {
         ...(turn.own ? { own: turn.own } : {}),
         ...(clears ? { clears: new URL(page.url).hostname } : {}),
         ...(spot ? { spot } : {}),
-        ...(signIn ? { signIn } : {}),
+        ...(signIn ? { signIn, reason } : {}),
       },
       async () =>
         handOverDisplay(await this.#locale(), {
@@ -2288,10 +2293,21 @@ export class ProductionBrowserTools {
           timeZone: this.#options.timeZone.current(),
           card,
           clears,
+          ...(signIn
+            ? { signIn: { host: signIn.host, stored: await this.#loginStored(signIn.host) } }
+            : {}),
         }),
     );
     await this.#askOwner(turn, true, deadline).catch(() => undefined);
     return { value: { outcome: "left", page, note: TOOL_RESULT_BROWSER_LEFT_FOR_OWNER.text } };
+  }
+
+  async #loginStored(host: string): Promise<boolean> {
+    const vault = this.#options.vault;
+    if (!vault) return false;
+    return (await vault.service.listForModel(vault.scope)).some(({ sites }) =>
+      sites.some((site) => new URL(site).hostname === host),
+    );
   }
 
   async #askOwner(

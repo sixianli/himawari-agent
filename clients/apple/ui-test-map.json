@@ -226,8 +226,8 @@
     },
     {
       "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数；登录表单没填完时，停用的主按钮上的字也看得清；字调到最大时，两个按钮上下排",
-      "scenes": ["next-20-chat-hand-over-live"],
-      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入账号密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；同样按“我来”和小图本身，浏览器画面打开；浅色和深色各打开一次登录表单，什么都不填，按截图量停用的主按钮上的字和底，对比度至少 3:1；最大字号下“我来操作”在上、“先不用”在下，都比自己的高度宽，普通字号下并排",
+      "scenes": ["next-20-chat-hand-over-live", "next-20-chat-hand-over-take-over"],
+      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；不要密码的那种卡上按“我来操作”，还有按小图本身，浏览器画面打开；浅色和深色各打开一次登录表单，什么都不填，按截图量停用的主按钮上的字和底，对比度至少 3:1；最大字号下“输入密码”在上、“先不给”在下，都比自己的高度宽，普通字号下并排",
       "tests": [
         "HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm",
         "HimawariUITests/ApprovalsTests/testTheAnswerButtonsStandOnTopOfEachOtherWhenTheTextIsLargestAndSideBySideOtherwise",
@@ -239,7 +239,7 @@
     {
       "feature": "聊天里请你接手的卡：手指按着按钮时，上面那一行刚好离开“等你”又回来，这一下也算数",
       "scenes": ["next-20-chat-hand-over-step-moves"],
-      "checks": "手指按住“输入账号密码”0.6 秒，按下 0.2 秒后那一步离开“等你”，再过 0.2 秒回到“等你”，松手后登录表单打开",
+      "checks": "手指按住“输入密码”0.6 秒，按下 0.2 秒后那一步离开“等你”，再过 0.2 秒回到“等你”，松手后登录表单打开",
       "tests": [
         "HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheStepLeavesWaitingOpensTheLoginForm"
       ]
@@ -701,9 +701,9 @@
       ]
     },
     {
-      "feature": "接手卡上“输入账号密码”：在手机上填，直接登进云端浏览器",
+      "feature": "登录卡上“输入密码”：在手机上填，直接登进云端浏览器",
       "scenes": [],
-      "checks": "保险箱里没有的网站，Himawari 停在登录页请你来时，卡片上有“输入账号密码”；填好点填入，回答说你在手机上填好了、页面到了登录后的地址，回答里没有你填的密码，也没打开实时画面，服务器记同意。反向：不是登录的接手卡没有这个按钮",
+      "checks": "保险箱里没有的网站，Himawari 停在登录页请你来时，卡片上有“输入密码”；填好、关掉“存进保险箱”、点“填进去”，聊天里只留一行“已经填好，没有保存”，回答说你在手机上填好了、页面到了登录后的地址，回答里没有你填的密码，也没打开实时画面，服务器记同意。反向：不是登录的接手卡没有这个按钮",
       "tests": [
         "HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
         "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
@@ -1230,22 +1230,25 @@
         "next-24-chat-password",
         "next-24-chat-password-held",
         "next-24-chat-password-inside",
-        "next-24-chat-password-card"
+        "next-24-chat-password-card",
+        "next-24-password-card-page"
       ],
-      "checks": "单独发 Blue7River 停住、聊天里没有它，点“存起来”弹出的卡里密码已经带好但看不见，没填网站不能存，存好后输入框空了、什么都没发；“密码是Blue7River，看看有没有新券”停住，存好后发出去的那句里是“（在保险箱里）”；改了字提示就消失、再发会重新看；点“照常发”原样发出；“好的”“帮我查 RTX4090 多少钱”“密码是什么时候改的？”直接发出；最大字号下两个按钮都点得到；真服务器上，点“照常发”之前服务器没收到",
+      "checks": "单独发 Blue7River 停住、聊天里没有它，点“存起来”弹出的卡里密码已经带好但看不见，没填网站不能存，存好后输入框空了、什么都没发；“密码是Blue7River，看看有没有新券”停住，存好后发出去的那句里是“（在保险箱里）”；改了字提示就消失、再发会重新看；点“照常发”原样发出；“好的”“帮我查 RTX4090 多少钱”“密码是什么时候改的？”和没有卡在等时的“sunflower”直接发出；有登录卡在等时“sunflower”也停住，按钮写“填进上面那张卡”，弹出的卡写着在等的那个网站、“存进保险箱”开着，填好后卡没了、什么都没发；点“取消”卡还在聊天里，登录页变了填不进去才多出“我来操作”，点了打开浏览器画面；最大字号下两个按钮都点得到；真服务器上，点“照常发”之前服务器没收到",
       "tests": [
         "HimawariUITests/ChatPasswordTests/testAPasswordStopsBeforeItIsSentAndGoesIntoTheVaultInstead",
         "HimawariUITests/ChatPasswordTests/testAPasswordInsideASentenceIsTakenOutAndTheRestIsSent",
         "HimawariUITests/ChatPasswordTests/testChangingTheWordsLetsGoAndSendAnywaySendsThemAsWritten",
         "HimawariUITests/ChatPasswordTests/testOrdinaryMessagesAreSentWithoutStopping",
+        "HimawariUITests/ChatPasswordTests/testAPlainWordStopsWhileACardWaitsAndGoesIntoThatCard",
+        "HimawariUITests/ChatPasswordTests/testCancellingTheCardKeepsItWaitingAndAChangedPageOffersToTakeOver",
         "HimawariUITests/ChatPasswordTests/testTheNoticeAndItsButtonsFitAtTheLargestText",
         "HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway"
       ]
     },
     {
       "feature": "密码页“手动加”：只收网站密码",
-      "scenes": [],
-      "checks": "“加一项”写明只收网站密码、Wi-Fi 这类放苹果“密码”App；“手动加”的表单有隐藏输入的密码框，没有第二种类型可选，也没有 API key",
+      "scenes": ["next-24-password-card-by-hand"],
+      "checks": "“加一项”写明只收网站密码、Wi-Fi 这类放苹果“密码”App；弹出的是同一张输入卡，有隐藏输入的密码框，没有第二种类型可选，也没有 API key",
       "tests": ["HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords"]
     }
   ]

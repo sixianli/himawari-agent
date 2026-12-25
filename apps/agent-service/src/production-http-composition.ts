@@ -244,6 +244,7 @@ import {
 } from "./production-owner-preferences-control.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { recordingOwnerStops } from "./production-owner-stops.js";
+import { passwordLines } from "./production-password-lines.js";
 import {
   PRODUCTION_PERCEPTION_OPERATIONS,
   ProductionPerceptionControl,
@@ -2200,6 +2201,20 @@ export async function createProductionHttpComposition(
         }
       : {}),
   });
+  const passwords = passwordLines({
+    ownerId,
+    agentId,
+    threads: {
+      threadVisible: execution.threadVisible.bind(execution),
+      listRuns: threads.listRuns.bind(threads),
+    },
+    commands: threadCommands,
+    payloads: repository.payloadStore(ownerId, agentId),
+    protector: payloadProtector,
+    locale: async () =>
+      (await repository.ownerPreferences().read({ ownerId, agentId })).locale ?? "zh-CN",
+    now: clock,
+  });
   const app = buildHttpGatewayServer({
     ...routeOptions(
       configuration,
@@ -2324,6 +2339,8 @@ export async function createProductionHttpComposition(
           }
         : {}),
       ...(options.projectProgram ? { program: options.projectProgram } : {}),
+      passwords: (scope: PairedDeviceScope) =>
+        scope.ownerId === ownerId && scope.agentId === agentId ? passwords : undefined,
       ...(options.browserTools
         ? (() => {
             const port = deviceBrowser({

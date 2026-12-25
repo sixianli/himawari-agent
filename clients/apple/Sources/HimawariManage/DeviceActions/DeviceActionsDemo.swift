@@ -44,8 +44,18 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: changed ? DeviceActionsDemo.changedPayment(runId: runId) : DeviceActionsDemo.payment(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
     }
 
-    static func demoHandOver(runId: String) -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.handOver(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
+    static func demoHandOver(runId: String, asksForPassword: Bool = true) -> DeviceActionsModel {
+        let model = DeviceActionsModel(
+            pending: asksForPassword ? DeviceActionsDemo.passwordAsk(runId: runId) : DeviceActionsDemo.handOver(runId: runId),
+            handled: [], recent: [], policy: nil, permissions: [],
+            send: { _, answer, _, _ in .recorded(status: answer.rawValue) }
+        )
+        model.fillsPage = { entry in
+            entry.username == "page-changed"
+                ? .refused(code: "VAULT_PAGE_CHANGED")
+                : .filled(PasswordSaid(outcome: entry.keeps ? .filledAndSaved : .filled, inChat: true))
+        }
+        return model
     }
 
     static func demoOpensSite(runId: String, waiting: Bool = true) -> DeviceActionsModel {
@@ -207,9 +217,22 @@ enum DeviceActionsDemo {
         [
           {"approvalRequestId":"apr_demo_hand_over","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
            "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
-           "display":{"displayTitle":"需要你来一下","bodyPreview":"保险箱里没有这个网站，请你在手机上输入账号密码。","askedBecause":{"kind":"no_rule_allows"},
+           "display":{"displayTitle":"需要你来一下","bodyPreview":"要拖滑块，请你来完成。","askedBecause":{"kind":"no_rule_allows"},
                       "card":{"rows":[{"label":"停在","value":"登录 · sign-in.example.com"},{"label":"当时看到的时间","value":"12月15日 18:11"}],
                               "warnings":[],"fields":[],"confirm":"我来操作","decline":"先不用"},
+                      "handOver":{"browser":"owner"}},
+           "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
+        ]
+        """)
+    }
+
+    static func passwordAsk(runId: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_password_ask","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"登录 sign-in.example.com","bodyPreview":"这个网站还没存过密码。","askedBecause":{"kind":"no_rule_allows"},
+                      "card":{"rows":[],"warnings":[],"fields":[],"confirm":"我来操作","decline":"先不给"},
                       "handOver":{"browser":"owner","signIn":{"host":"sign-in.example.com","fields":["username","password"]}}},
            "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
         ]

@@ -19,13 +19,6 @@ extension M {
             en: "This is only for website passwords. Keep things you just want to remember, like your home Wi-Fi, in Apple's Passwords app."
         )
     }
-    static var vaultEncryptedHere: String {
-        text(
-            "值在这台 iPhone 上加密后才发给服务器，存好以后任何地方都不再显示，只能换成新的。",
-            ja: "値はこの iPhone で暗号化してからサーバーに送ります。保存後はどこにも表示されず、新しい値に替えることしかできません。",
-            en: "Values are encrypted on this iPhone before they reach the server. Once stored they're never shown again; you can only replace them."
-        )
-    }
     static var vaultKeepTitle: String { text("存进保险箱", ja: "金庫に保存", en: "Save in the vault") }
     static var vaultKeepNote: String {
         #if os(iOS)
@@ -37,9 +30,7 @@ extension M {
     static var vaultKeepSitePlaceholder: String { "example.com" }
     static var vaultKindLogin: String { text("登录", ja: "ログイン", en: "Login") }
     static var vaultKindKey: String { text("API key", ja: "API key", en: "API key") }
-    static var vaultName: String { text("名字", ja: "名前", en: "Name") }
     static var vaultSite: String { text("网站", ja: "サイト", en: "Site") }
-    static var vaultSitePlaceholder: String { "https://" }
     static func vaultSiteSaved(_ origin: String) -> String { text("存成 \(origin)", ja: "\(origin) として保存", en: "Saved as \(origin)") }
     static var vaultSiteInvalid: String { text("只收 https 开头的网站", ja: "https で始まるサイトだけです", en: "Only https sites") }
     static var vaultUsername: String { text("用户名", ja: "ユーザー名", en: "Username") }

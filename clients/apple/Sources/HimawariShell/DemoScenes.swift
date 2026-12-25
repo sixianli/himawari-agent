@@ -72,6 +72,7 @@ enum DemoScene: String, CaseIterable {
     case chatPaymentChanged = "next-23-chat-payment-changed"
     case chatFileNote = "next-20-chat-file-note"
     case chatHandOverLive = "next-20-chat-hand-over-live"
+    case chatHandOverTakeOver = "next-20-chat-hand-over-take-over"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
     case chatBrowserStarts = "next-20-chat-browser-starts"
     case chatMacCard = "next-21-chat-mac-card"
@@ -261,6 +262,8 @@ enum DemoScene: String, CaseIterable {
     case chatPasswordHeld = "next-24-chat-password-held"
     case chatPasswordInside = "next-24-chat-password-inside"
     case chatPasswordCard = "next-24-chat-password-card"
+    case passwordCardPage = "next-24-password-card-page"
+    case passwordCardByHand = "next-24-password-card-by-hand"
     case chatPhotoSending = "next-19-chat-photo-sending"
     case chatPhotoOffline = "next-19-chat-photo-offline"
     case sensesOverview = "19-senses-1-overview"
@@ -485,6 +488,8 @@ struct DemoSceneView: View {
             DemoJobsChat(.several)
         case .chatHandOverLive:
             DemoHandOverChat()
+        case .chatHandOverTakeOver:
+            DemoHandOverChat(asksForPassword: false)
         case .chatHandOverStepMoves:
             DemoHandOverChat(stepLeavesWaiting: true)
         case .chatBrowserStarts:
@@ -641,7 +646,11 @@ struct DemoSceneView: View {
         case .chatPasswordInside:
             DemoPasswordChat(written: "星の映画館的密码是Blue7River，看看有没有新券")
         case .chatPasswordCard:
-            DemoPasswordChat.card(password: "Blue7River", kept: {}, close: {})
+            DemoPasswordChat.card(password: "Blue7River", kept: { _ in }, close: {})
+        case .passwordCardPage:
+            PasswordCard(use: .page(host: "sign-in.example.com", fields: [.username, .password]), close: {}) { _ in nil }
+        case .passwordCardByHand:
+            PasswordCard(use: .vaultByHand, close: {}) { _ in nil }
         case .chatSteps:
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 1)
@@ -990,8 +999,11 @@ struct DemoPasswordChat: View {
             .environment(\.chatKeepsSecret) { AnyView(Self.card(password: $0, kept: $1, close: $2)) }
     }
 
-    static func card(password: String, kept: @escaping @MainActor () -> Void, close: @escaping @MainActor () -> Void) -> some View {
-        VaultKeepSheet(password: password, kept: kept, close: close) { _ in nil }
+    static func card(password: String, kept: @escaping @MainActor (PasswordSaid) -> Void, close: @escaping @MainActor () -> Void) -> some View {
+        PasswordCard(use: .vault, password: password, close: close) { _ in
+            kept(PasswordSaid(outcome: .saved, inChat: false))
+            return nil
+        }
     }
 }
 

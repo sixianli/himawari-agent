@@ -322,7 +322,7 @@ struct MainChat: View {
     let dictation: ChatDictation
     #endif
     @Environment(\.stillFrames) private var stillFrames
-    @State fileprivate var browserSignIn: PendingApproval?
+    @State fileprivate var passwordAsk: PasswordAsk?
     @State private var files: OwnerFilesStore?
     @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
@@ -349,7 +349,8 @@ struct MainChat: View {
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
-            .environment(\.chatKeepsSecret, SecretKeeping.sheet(api: model.api, confirmKey: model.confirmKey))
+            .environment(\.chatKeepsSecret, SecretKeeping.sheet(api: model.api, confirmKey: model.confirmKey, threadId: threadId, actions: actions))
+            .environment(\.chatPasswordCardWaiting, actions?.passwordAsk(in: threadId) != nil)
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
             .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
@@ -362,7 +363,7 @@ struct MainChat: View {
             .environment(\.chatVoice, dictation)
             .modifier(E2EShareSheet())
             #endif
-            .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))
+            .modifier(PasswordCardPresentation(model: actions, ask: $passwordAsk))
     }
 
     private var browserHandBack: BrowserHandBack? {
@@ -373,9 +374,9 @@ struct MainChat: View {
     private var approvalCard: (@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)? {
         guard let actions else { return nil }
         return { runId, openList, leavePage in
-            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in
+            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { ask in
                 leavePage()
-                browserSignIn = approval
+                passwordAsk = ask
             })
         }
     }

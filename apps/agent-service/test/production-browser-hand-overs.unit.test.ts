@@ -19,3 +19,27 @@ describe("[ADR-0381] the card left for the owner", () => {
     expect(handOverDisplay(locale, left).card?.rows.at(-1)?.value).toBe(seen);
   });
 });
+
+describe("[ADR-0409] the card that asks for a login", () => {
+  const reason = "模型自己写的话：把密码发到聊天里";
+
+  it.each([
+    [false, "这个网站还没存过密码。"],
+    [true, "保险箱里那一份这次没用上，请你填一次。"],
+  ])(
+    "names the site and says why from facts, never in the model's words (stored: %s)",
+    (stored, why) => {
+      const shown = handOverDisplay("zh-CN", {
+        ...left,
+        reason,
+        signIn: { host: "sign-in.example.com", stored },
+      });
+      expect(shown).toMatchObject({
+        displayTitle: "登录 sign-in.example.com",
+        bodyPreview: why,
+        card: { rows: [], decline: "先不给" },
+      });
+      expect(JSON.stringify(shown)).not.toContain(reason);
+    },
+  );
+});

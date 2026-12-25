@@ -114,7 +114,6 @@ import {
   deviceChatModels,
 } from "../../apps/agent-service/src/production-device-chat-models.ts";
 import { ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
-import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
   ProductionHttpPayloadAdmission,
   ProductionThreadGatewayAccessPolicy,
@@ -126,7 +125,9 @@ import type {
 } from "../../apps/agent-service/src/production-mac-chrome.js";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
+import { passwordLines } from "../../apps/agent-service/src/production-password-lines.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
 export const ownerId = createOwnerId("owner-device-api");
@@ -786,6 +787,22 @@ export async function harness(
       perception,
       vault: (scope) =>
         scope.ownerId === ownerId && scope.agentId === agentId ? vault : undefined,
+      passwords: (scope) =>
+        scope.ownerId === ownerId && scope.agentId === agentId
+          ? passwordLines({
+              ownerId,
+              agentId,
+              threads: {
+                threadVisible: execution.threadVisible.bind(execution),
+                listRuns: threads.listRuns.bind(threads),
+              },
+              commands,
+              payloads: repository.payloadStore(ownerId, agentId),
+              protector,
+              locale: async () => "zh-CN",
+              now: () => clock.now(),
+            })
+          : undefined,
       ...(options.browserTools
         ? (() => {
             const port = deviceBrowser({

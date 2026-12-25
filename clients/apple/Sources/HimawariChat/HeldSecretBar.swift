@@ -3,10 +3,11 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-public typealias KeepsSecret = @MainActor (_ password: String, _ kept: @escaping @MainActor () -> Void, _ close: @escaping @MainActor () -> Void) -> AnyView
+public typealias KeepsSecret = @MainActor (_ password: String, _ kept: @escaping @MainActor (PasswordSaid) -> Void, _ close: @escaping @MainActor () -> Void) -> AnyView
 
 extension EnvironmentValues {
     @Entry public var chatKeepsSecret: KeepsSecret? = nil
+    @Entry public var chatPasswordCardWaiting = false
 }
 
 public struct SecretToKeep: Identifiable {
@@ -19,17 +20,21 @@ public struct SecretToKeep: Identifiable {
 }
 
 public enum HeldSecretWords {
-    public static var standing: String { L.text("secret.standing") }
+    public static func standing(_ outcome: PasswordOutcome) -> String {
+        L.text(outcome == .filled ? "secret.standing.filled" : "secret.standing")
+    }
     public static var kept: String { L.text("secret.kept") }
 }
 
 public struct HeldSecretBar: View {
     private let place: TypedSecret.Place
+    private let cardWaiting: Bool
     private let sendAnyway: @MainActor () -> Void
     private let keep: (@MainActor () -> Void)?
 
-    public init(place: TypedSecret.Place, sendAnyway: @escaping @MainActor () -> Void, keep: (@MainActor () -> Void)?) {
+    public init(place: TypedSecret.Place, cardWaiting: Bool = false, sendAnyway: @escaping @MainActor () -> Void, keep: (@MainActor () -> Void)?) {
         self.place = place
+        self.cardWaiting = cardWaiting
         self.sendAnyway = sendAnyway
         self.keep = keep
     }
@@ -59,7 +64,7 @@ public struct HeldSecretBar: View {
             .buttonSizing(aside)
             .accessibilityIdentifier("chat.secret.sendAnyway")
         if let keep {
-            Button(action: keep) { words(place == .whole ? "secret.keep.whole" : "secret.keep.inside") }
+            Button(action: keep) { words(cardWaiting ? "secret.keep.card" : place == .whole ? "secret.keep.whole" : "secret.keep.inside") }
                 .prominentButton(.bordered)
                 .controlSize(.large)
                 .buttonSizing(.flexible)

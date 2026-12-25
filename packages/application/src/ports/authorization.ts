@@ -213,6 +213,7 @@ export interface ApprovalHandOver {
   readonly own?: true;
   readonly clears?: string;
   readonly spot?: string;
+  readonly reason?: string;
   readonly signIn?: {
     readonly host: string;
     readonly fields: readonly ApprovalHandOverInput[];

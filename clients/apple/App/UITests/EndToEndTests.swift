@@ -893,19 +893,24 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("hand-over card offering to type the login", app: app)
         typeLogin.tap()
         let login = try await backend.appSignInLogin()
-        let username = app.textFields.matching(identifier: "browserSignIn.username").firstMatch
+        let username = app.textFields.matching(identifier: "passwordCard.username").firstMatch
         guard username.waitForExistence(timeout: 10) else { return XCTFail("tapping the card did not open the login form") }
         username.tap()
         username.typeText(login.username)
-        let passwordField = app.secureTextFields.matching(identifier: "browserSignIn.password").firstMatch
+        let passwordField = app.secureTextFields.matching(identifier: "passwordCard.password").firstMatch
         passwordField.tap()
         passwordField.typeText(login.password)
+        let keep = app.switches.matching(identifier: "passwordCard.keep").firstMatch
+        XCTAssertEqual(keep.value as? String, "1", "saving the login for next time does not start out on")
+        keep.switches.firstMatch.exists ? keep.switches.firstMatch.tap() : keep.tap()
+        XCTAssertTrue(app.waitFor(5) { keep.value as? String == "0" }, "saving the login for next time cannot be turned off")
         attachScreenshot("login form filled", app: app)
-        app.buttons.matching(identifier: "browserSignIn.fill").firstMatch.tap()
+        app.buttons.matching(identifier: "passwordCard.go").firstMatch.tap()
         let filled = laterAnswer(to: text, saying: "/secure")
         XCTAssertTrue(app.waitFor(90) { filled.exists }, "after filling from the phone no new answer shows the cloud browser on the signed-in page")
         XCTAssertTrue([filled.label, filled.value as? String ?? ""].joined().contains(answers.signedInFromApp), "after filling from the phone the answer does not say the owner filled it")
         XCTAssertFalse(app.texts(containing: login.password).firstMatch.exists, "the password the owner typed reached the chat")
+        XCTAssertTrue(app.texts(containing: "已经填好，没有保存").firstMatch.exists, "the chat does not say in one line that the login was filled in and not saved")
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "browser.live.driving").firstMatch.exists, "typing the login opened the live browser in the owner's control")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.last?.status, "approved", "the server did not record the hand-over as done after the login was filled")
@@ -959,7 +964,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(20) { reveal(add) }, "the passwords page has no way to add an item")
         add.tap()
         XCTAssertTrue(app.texts(containing: AppStrings.manage("vaultWebsitesOnly")).firstMatch.waitForExistence(timeout: 10), "adding does not say that only website passwords belong here")
-        XCTAssertTrue(app.navigationBars[AppStrings.manage("vaultAdd")].exists, "the form did not open")
+        XCTAssertTrue(app.descendants(matching: .any)["passwordCard.site"].firstMatch.exists, "the card did not open")
         XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5), "the form has no password field")
         XCTAssertEqual(app.segmentedControls.count, 0, "the form still offers a second kind of item")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "API key")).firstMatch.exists, "the form still offers to store an API key")

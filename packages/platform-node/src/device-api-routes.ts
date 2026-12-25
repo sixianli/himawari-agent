@@ -195,6 +195,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "browser/kept-sites", signed: true },
   { method: "POST", path: "browser/kept-sites/clear", signed: true },
   { method: "POST", path: "browser/sign-in", signed: true },
+  { method: "POST", path: "passwords/said", signed: true },
   { method: "GET", path: "browser/chrome", signed: true },
   { method: "POST", path: "browser/chrome/token", signed: true },
   { method: "GET", path: "browser/chrome/socket", signed: false },
@@ -423,6 +424,16 @@ export interface DeviceBrowserPort {
   }): Promise<DeviceBrowserSignIn>;
 }
 
+export const DEVICE_PASSWORD_OUTCOMES = ["filled", "filled_and_saved", "saved"] as const;
+export type DevicePasswordOutcome = (typeof DEVICE_PASSWORD_OUTCOMES)[number];
+
+export interface DevicePasswordsPort {
+  say(input: {
+    readonly threadId: string;
+    readonly outcome: DevicePasswordOutcome;
+  }): Promise<boolean>;
+}
+
 const DEVICE_BROWSER_SIGN_IN_FIELDS = ["username", "password"] as const;
 const DEVICE_BROWSER_VALUE_CHARACTERS = 4096;
 const DEVICE_BROWSER_HOST =
@@ -530,6 +541,7 @@ export interface DeviceApiRouteOptions {
   readonly perception?: PerceptionService;
   readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
   readonly browser?: (scope: PairedDeviceScope) => DeviceBrowserPort | undefined;
+  readonly passwords?: (scope: PairedDeviceScope) => DevicePasswordsPort | undefined;
   readonly program?: Pick<DeviceProgramPort, "look" | "open">;
   readonly chromeTokens?: DeviceBrowserChromeTokens;
   readonly actions?: {
@@ -2008,6 +2020,21 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         });
         if (outcome.kind === "refused") return options.sendJson(reply, 409, { code: outcome.code });
         return options.sendJson(reply, 200, { page: outcome.page, filled: outcome.filled });
+      });
+
+      device.post("/passwords/said", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["threadId", "outcome"]);
+        const { threadId, outcome } = body;
+        if (typeof threadId !== "string" || !MACHINE_STRING.test(threadId)) options.rejectBody(400);
+        const known = DEVICE_PASSWORD_OUTCOMES.find((name) => name === outcome);
+        if (!known) return options.rejectBody(400);
+        const passwords =
+          options.passwords?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+        return options.sendJson(reply, 200, {
+          said: await passwords.say({ threadId: threadId as string, outcome: known }),
+        });
       });
 
       const connections = (authenticated: AuthenticatedDeviceRequest): DeviceConnectionsPort =>

@@ -368,5 +368,7 @@
 "secret.sendAnyway" = "照常发";
 "secret.keep.whole" = "存起来";
 "secret.keep.inside" = "存起来，其余照发";
+"secret.keep.card" = "填进上面那张卡";
+"secret.standing.filled" = "（已经填好）";
 "secret.kept" = "已经存进保险箱";
 "secret.standing" = "（在保险箱里）";
