@@ -16,6 +16,8 @@ defaults:
   run:
     shell: bash
 env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
   APPLE_TEAM_ID: WS6PVS5YQP
   HIMAWARI_BUILD_NUMBER: ${{ github.run_number }}
   HIMAWARI_SERVER_ORIGIN: ${{ vars.HIMAWARI_SERVER_ORIGIN }}

@@ -129,21 +129,22 @@ describe("合并前每个作业都有时间上限 [ADR-0373]", () => {
 describe("下载代码卡住时断开重试 [I-261225-utz5]", () => {
   const settings = parseDocument(workflows["ci.yml"]).toJS().env;
 
-  it("合并前要下载代码的工作流都写了，去掉或放宽任何一个都拦下", () => {
+  it("每个要下载代码的工作流都写了，去掉或放宽任何一个都拦下", () => {
     expect(checkoutStallProblems(workflows)).toEqual([]);
-    for (const [name, value] of [
-      ["GIT_HTTP_LOW_SPEED_LIMIT", 1],
-      ["GIT_HTTP_LOW_SPEED_TIME", 600],
-    ]) {
-      const loose = parseDocument(workflows["ci.yml"]);
-      loose.setIn(["env", name], value);
-      const missing = parseDocument(workflows["ci.yml"]);
-      missing.deleteIn(["env", name]);
-      for (const changed of [loose, missing])
-        expect(() =>
-          validateCheckoutStalls({ ...workflows, "ci.yml": changed.toString() }),
-        ).toThrow("CHECKOUT_CAN_STALL");
-    }
+    for (const file of ["ci.yml", "merge-queue.yml"])
+      for (const [name, value] of [
+        ["GIT_HTTP_LOW_SPEED_LIMIT", 1],
+        ["GIT_HTTP_LOW_SPEED_TIME", 600],
+      ]) {
+        const loose = parseDocument(workflows[file]);
+        loose.setIn(["env", name], value);
+        const missing = parseDocument(workflows[file]);
+        missing.deleteIn(["env", name]);
+        for (const changed of [loose, missing])
+          expect(() =>
+            validateCheckoutStalls({ ...workflows, [file]: changed.toString() }),
+          ).toThrow("CHECKOUT_CAN_STALL");
+      }
   });
 
   it("服务器答了一半就不动时，git 按这个设置自己断开", async () => {

@@ -90,16 +90,12 @@ const SLOWEST_BYTES_PER_SECOND = 100 * 1024;
 const LONGEST_STALL_SECONDS = 60;
 
 export function checkoutStallProblems(workflows) {
-  const files = new Set(
-    preMergeJobs(workflows)
-      .filter(({ file, id }) =>
-        (parse(workflows[file]).jobs[id].steps ?? []).some(({ uses }) =>
-          uses?.startsWith("actions/checkout@"),
-        ),
-      )
-      .map(({ file }) => file),
+  const files = Object.keys(workflows).filter((file) =>
+    Object.values(parse(workflows[file]).jobs ?? {}).some(({ steps = [] }) =>
+      steps.some(({ uses }) => uses?.startsWith("actions/checkout@")),
+    ),
   );
-  return [...files].filter((file) => {
+  return files.filter((file) => {
     const { env = {} } = parse(workflows[file]);
     const seconds = Number(env.GIT_HTTP_LOW_SPEED_TIME);
     return !(
