@@ -17,6 +17,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - [背景](#context)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [比较过的方案](#options)
 - [后果](#consequences)
 - [关联文档](#references)
@@ -40,17 +41,25 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## 决定
 
-> 现状（2026-12-22）：编程命令改在每人一台的电脑里跑（[ADR 0298](0298-where-tools-run.md)），文档库和字体装在电脑镜像里（`packages/runtime-sandbox/computer-image/Dockerfile`）。第 1、2、4 条是装在生产机上的旧做法，随旧进程沙箱一起删除；第 3、5 条照旧，只是在镜像里执行。
-
-1. **在生产机上用 apt 预装文档工具**（Andy 2026-10-29 17:00 同意装库，17:25 在 Mac 线程确认“同意装文档库”，17:28 同意加装霞鹜文楷）。只用 Ubuntu 官方源：`python3-docx`、`python3-openpyxl`、`python3-pypdf`、`python3-pdfminer`、`weasyprint`（把 HTML 排成 PDF 的库）、`fonts-noto-cjk`（Noto 中日文字体）、`pandoc`（文档格式转换工具）、`python3-markdown`、`libharfbuzz-subset0`（字体裁剪库）、`fonts-lxgw-wenkai`（霞鹜文楷）。生产机上模拟安装：前 8 个包连依赖共 51 个，下载 125.4 MB，装完占 467.1 MB。python-pptx 不在 Ubuntu 官方源里，这次先不装。
-2. **沙箱放开三个只读目录**：`/usr/share`、`/etc/fonts`、`/var/cache/fontconfig`，让命令能读到字体、字体配置和字体缓存。只能读，不能写。这三个目录必须在主机上存在，因为出包时会取它们的真实路径。改动在 `cloud-seal.mjs`，随下一次出包生效。（2026-12-12 删沙箱编程路线时，命令沙箱和 cloud-seal.mjs 一起删除，编程命令改在每人一台的电脑里运行，这一条随之作废。）
-3. **用“文档技能”告诉模型怎么做**，格式和 Anthropic Agent Skills、OpenAI Skills 相同：
-   - 系统提示里只加一行，写明做 Word、Excel、PDF 时先读哪个 `SKILL.md`。这一行每轮都一样，不随问题增减，所以不影响缓存命中。
-   - 完整做法放在 `apps/agent-service/src/skills/documents/`（原来在 `document-skill/`，[ADR 0323](0323-one-skill-tool-reads-skills-written-per-kind-of-task.md) 搬进通用技能目录，改由 `skill` 工具读），随程序一起打包。目录里有 `SKILL.md`（第一句写明“库和字体都已装好，不要探测或安装，也不要手写文件格式”）、A4 模板 `a4.css`、Word 样式 `reference.docx`，以及 `make_pdf.py`。`make_pdf.py` 把 HTML 排成 PDF，再检查字体是否已嵌入、文字能否提取、中日文是否用了中日文字体，结果打印成一行 JSON。
-4. **上线前自动检查**：`scripts/delivery-mode/deploy-preflight.py` 新增 [DOCUMENT_TOOLS_INSTALLED](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/delivery-mode/deploy-preflight.py)。生产机缺少任何一个库、pandoc、Noto 中日文字体或霞鹜文楷，`deploy.sh` 就拒绝上线，并打印安装命令。这是事故 [I-26](../incidents-and-gates.md#incidents) 的门槛。
-5. **PDF 用固定版本的 WeasyPrint 70**（Andy 2026-10-29 17:58 在选择卡上选定）。Ubuntu 自带的 WeasyPrint 61.1 只能用 fontTools 裁剪字体，Noto 中日文字体一个就有约 6.5 万个字形，每份 PDF 要 20 到 22 秒；WeasyPrint 70 配 HarfBuzz 裁剪（`libharfbuzz-subset0`）后，生产机实测（2026-10-29 09:08Z 装好后）同一进程里只算渲染 0.36 秒；但每次新起进程的整条命令是 2.41、2.52、2.48 秒，其中约 2.1 秒是启动 Python、导入 WeasyPrint 和加载字体。模型每做一次 PDF 都是新起进程，所以用户实际多等约 2.5 秒（比 61.1 的 20 多秒快约 8 倍）。要不要做常驻渲染进程省掉这 2 秒，记为 [BL-20261029-004](../backlog/BL-20261029-004-pdf-render-warm-process.md)，先不做。Ubuntu 官方源里没有 70 版，所以从 PyPI 下载，装进单独的 Python 环境 `/usr/lib/himawari-document-python`（用 apt 的 `python3-venv` 建；放在 `/usr/lib` 下，沙箱能读；不碰系统 Python）。版本和每个文件的 SHA-256 都固定，安装时 pip 用 `--require-hashes --only-binary=:all:` 校验，共 14 个包、约 18 MB：weasyprint 70.0、pypdf 6.21.4、fonttools 4.68.0、pydyf 0.13.0、cffi 2.1.1、pillow 13.0.0 等。`make_pdf.py` 用这个环境的 Python 运行；Word、Excel 等其余库仍由系统 Python 和 apt 提供。上线前检查同时确认这个环境里是 70 版、并且找得到 HarfBuzz 裁剪库。
+1. **文档工具装在每人一台的电脑里。** 电脑镜像 `packages/runtime-sandbox/computer-image/Dockerfile` 装好 python-docx、openpyxl、pypdf、pdfminer、python-pptx、pandoc、Noto 中日文字体和霞鹜文楷。原来装在生产机上给命令沙箱用，2026-12-12 删沙箱编程路线后，编程命令都在电脑里跑。
+2. **用“文档技能”告诉模型怎么做。** 完整做法放在 `apps/agent-service/src/skills/documents/`，由 [ADR 0323](0323-one-skill-tool-reads-skills-written-per-kind-of-task.md) 的 `skill` 工具读，随程序一起打包：`SKILL.md`（第一句写明“库和字体都已装好，不要探测或安装，也不要手写文件格式”）、A4 模板 `a4.css`、Word 样式 `reference.docx`、`make_pdf.py`。`make_pdf.py` 把 HTML 排成 PDF，再检查字体是否已嵌入、文字能否提取、中日文是否用了中日文字体，结果打印成一行 JSON。
+3. **镜像里缺了就拦下。** CI 的电脑资格检查和上线装电脑时，都在电脑镜像里跑文档技能的自检；缺少任何一个库、pandoc 或字体就停下。这是事故 [I-26](../incidents-and-gates.md#incidents) 的门槛。
+4. **PDF 用固定版本的 WeasyPrint 70。** Ubuntu 自带的 61.1 只能用 fontTools 裁剪字体，每份 PDF 要 20 到 22 秒；70 版配 HarfBuzz 裁剪（`libharfbuzz-subset0`）后，每次新起进程约 2.5 秒。版本和每个文件的 SHA-256 都固定在 `packages/runtime-sandbox/computer-image/document-python-requirements.txt`，安装时 pip 校验。要不要做常驻渲染进程省掉启动的 2 秒，记为 [BL-20261029-004](../backlog/BL-20261029-004-pdf-render-warm-process.md)，先不做。
 
 [返回目录](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+决定 1、4 由工作流 `.github/workflows/user-computer.yml` 在造好的电脑镜像里跑文档技能的自检来证明。
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | 文档技能的自检脚本 `apps/agent-service/src/skills/documents/selftest.sh` 会导入这些包；`test/tooling/skill-selftests.test.mjs`「CI 的电脑资格作业和上线装电脑时都在镜像里跑每个技能的自检」；`test/qualification/user-computer-qualification.ts`「Word、Excel、PowerPoint、PDF 在电脑里转出文字版；旧版 .doc 照实说读不了」 | |
+| 2 | 已做 | `apps/agent-service/test/production-model-composition.unit.test.ts`「ships every file the document skill names next to it」 | |
+| 3 | 已做 | `test/tooling/skill-selftests.test.mjs`「CI 的电脑资格作业和上线装电脑时都在镜像里跑每个技能的自检」；`test/tooling/skill-selftests.test.mjs`「[I-261204-ug4w] 技能用到的命令，电脑镜像里必须都有」 | |
+| 4 | 已做 | 版本锁在 `packages/runtime-sandbox/computer-image/document-python-requirements.txt`；`test/tooling/skill-selftests.test.mjs`「文档技能的 Python 依赖锁了版本和校验和，装在电脑镜像里」 | |
 
 <a id="options"></a>
 

@@ -310,4 +310,14 @@ describe("browser tool in the owner's own computer", () => {
     expect(whole).toContain("不要先在对话里问要不要接手");
     expect(whole).toContain("前面的对话或摘要写着改用别的办法的，也以这里为准");
   });
+
+  it("tells the model to leave the owner's screen alone when the owner wants an answer rather than the page", () => {
+    const browser = browserToolDescriptors().find(({ name }) => name === "browser");
+    const { show } = (
+      browser as unknown as { parameters: { properties: { show: { description: string } } } }
+    ).parameters.properties;
+    expect(show.description).toMatch(/只是要网页，想自己看、自己用时填 true.*不填/u);
+    expect(show.description).toContain("还要你告诉什么、去查、去办、去填时不填");
+    expect(show.description).toContain("说了“用浏览器打开”也不填");
+  });
 });

@@ -341,3 +341,10 @@
 "online.more" = "记录太多，后面的没有记下";
 "online.putAway" = "这台电脑做完就收掉了。";
 "online.unreadable" = "暂时读不到这台电脑的记录";
+"secret.held.whole" = "这串像密码，还没发出去。";
+"secret.held.inside" = "这句里有密码，还没发出去。";
+"secret.sendAnyway" = "照常发";
+"secret.keep.whole" = "存起来";
+"secret.keep.inside" = "存起来，其余照发";
+"secret.kept" = "已经存进保险箱";
+"secret.standing" = "（在保险箱里）";

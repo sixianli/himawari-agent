@@ -20,6 +20,7 @@ implementation: in_progress
 - [背景](#context)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [业界怎么做](#industry)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -55,6 +56,19 @@ implementation: in_progress
 4. **这一版在服务器上填，包括银行、支付、邮箱（Andy 定）。** 浏览器在服务器的隔离沙箱里，网站按“协议+域名+端口完全一致”核对，填、提交、确认结果由保险箱程序一口气做完，这期间她被暂停。接受剩余风险：服务器被悄悄控制期间，Andy 批准过的那几项会泄露。根治要浏览器跑在 Andy 自己的设备上，以后再做。依据“用户主权”：Andy 在知道这条风险后选了它。
 5. **API key 只在出口替换，沙箱程序只拿替身。** 新写一个出口守门程序（现有代理对 https 只做隧道、看不到内容，前提 4）：沙箱只信任它的证书，它按登记的网站、方法、路径和放在哪个请求头或请求体字段，经同一个批准流程拿到真值替换；响应里出现真值就遮掉。现有把真值直接交给沙箱程序的做法（前提 5）改掉。
 6. **五道自动检查是硬门槛。** `check:vault-canary`（特殊值不出现在发给模型的请求、其他表、对话、日志、推送、沙箱输出）、`check:vault-contract`、`check:vault-approval`、`check:vault-egress`、`check:vault-recovery`，每条都有“去掉防护就必须失败”的反向用例，接进 `npm run check`；保险箱工具在所有对话里固定提供、列表排序固定、不带时间，过 `npm run check:prompt-prefix`。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 网页填密码这一路已做：`test/integration/browser-vault.test.ts`「fills username and password from the vault, submits, and never shows them to the model」。差：API key 还没进保险箱走出口替换，见第 5 条 | 2027-01-05 |
+| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/VaultSessionTests.swift`「firstItemCreatesTheMasterKeyAndASignedManifest」；`clients/apple/Tests/HimawariCoreTests/VaultSessionTests.swift`「refusesAServerThatEditsTheListOrRollsItBack」；`test/integration/vault-canary.test.ts`「upload, list, approve and release leave no copy in the database, responses, tool results or push」 | |
+| 3 | 已做 | `test/integration/vault-approval.test.ts`「releases the values once after a confirmed approval and never twice」；`test/integration/vault-approval.test.ts`「refuses an approval without the Face ID confirmation signature」；`test/integration/vault-approval.test.ts`「hands over two-step codes the phone computed without the seed」 | |
+| 4 | 已做 | `test/integration/browser-vault.test.ts`「refuses an item whose site is not this page without asking the owner」；`test/integration/browser-vault.test.ts`「fills nothing when the owner declines on the phone」 | |
+| 5 | 没做 | 没做：没有出口守门程序，`apps/execution-worker/src/program-secret-injection.ts` 仍把真值交给沙箱程序。还没派线程，协调者排在后面 | 2027-01-05 |
+| 6 | 没做 | 五道检查里有四道（`npm run check:vault-canary`、`npm run check:vault-contract`、`npm run check:vault-approval`、`npm run check:vault-recovery`）。差 `check:vault-egress`，和第 5 条一起做。还没派线程，协调者排在后面 | 2027-01-05 |
 
 <a id="industry"></a>
 
