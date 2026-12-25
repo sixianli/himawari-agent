@@ -27,6 +27,18 @@ public enum BrowserSightDemo {
 
     @MainActor
     public static func view(_ scene: Scene) -> some View {
+        page(scene)
+    }
+
+    @MainActor
+    public static func onPhone() -> some View {
+        var opened = page(.refused)
+        opened.startsOnPhone = true
+        return opened
+    }
+
+    @MainActor
+    private static func page(_ scene: Scene) -> DemoPage {
         DemoPage(model: BrowserLiveModel(
             opening: BrowserLiveOpening(threadId: "demo", runId: nil, takeOver: false),
             connect: { _, size in
@@ -40,8 +52,16 @@ public enum BrowserSightDemo {
         @State var model: BrowserLiveModel
         @State private var phone: PhoneBrowser?
         let standing: BrowserLiveStanding
+        var startsOnPhone = false
 
         var body: some View {
+            shown.task {
+                if startsOnPhone, let address = URL(string: BrowserSightDemo.address) { phone = BrowserSightDemo.ownPage(address) }
+            }
+        }
+
+        @ViewBuilder
+        private var shown: some View {
             if let phone {
                 BrowserPhoneView(browser: phone, bottomInset: DesignTokens.Size.composerBottom, close: {}, backToCloud: { self.phone = nil }, give: { _ in })
                     .ignoresSafeArea(.container, edges: .bottom)
