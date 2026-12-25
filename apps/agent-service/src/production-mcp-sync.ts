@@ -4,9 +4,11 @@ import {
   ApplicationPortError,
   type ClockPort,
   type McpConnectionEntry,
+  type McpConnectionPushPolicy,
   type McpMemorySyncStorePort,
   type McpSyncClassification,
   type McpSyncDeleteStatus,
+  type McpSyncItemResult,
   type McpSyncItemStatus,
   type McpSyncLimits,
   type McpSyncPushDelete,
@@ -25,6 +27,10 @@ import { mcpUsageDay } from "./production-mcp-connections.js";
 import {
   EXTERNAL_PROPOSAL_PENDING_CONTENT_PREFIX,
   type ExternalProposalCategory,
+  type ExternalProposalDigestCache,
+  externalDirectBatchId,
+  isProposalAlreadyDecided,
+  type ProductionMcpMemoryWriter,
 } from "./production-mcp-memory-writer.js";
 import type { McpReadCeiling } from "./production-mcp-read.js";
 
@@ -95,6 +101,8 @@ export interface ProductionMcpSyncOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly timeZone: OwnerTimeZoneReader;
+  readonly proposals: Pick<ProductionMcpMemoryWriter, "keepDirect" | "decided">;
+  readonly onFailure: (error: unknown) => void;
 }
 
 type Raw = Record<string, unknown>;
@@ -227,7 +235,11 @@ export class ProductionMcpSync {
   }
 
   async sync(
-    connection: { readonly id: string; readonly entry: McpConnectionEntry },
+    connection: {
+      readonly id: string;
+      readonly entry: McpConnectionEntry;
+      readonly pushPolicy: McpConnectionPushPolicy;
+    },
     args: unknown,
   ): Promise<McpSyncOutcome> {
     const limits = await this.limits();
@@ -305,7 +317,6 @@ export class ProductionMcpSync {
           ...scope,
           connectionId: connection.id,
           entry: connection.entry,
-          pushPolicy: "ask",
           now,
           day: mcpUsageDay(now, this.#options.timeZone.current()),
           brakePermille: limits.delete_brake_permille,
@@ -322,6 +333,11 @@ export class ProductionMcpSync {
       }
     }
     const itemResults = new Map(result.items.map((item) => [item.index, item]));
+    if (connection.pushPolicy === "direct")
+      for (const [index, status] of await this.#saveDirectly(result.items)) {
+        const item = itemResults.get(index);
+        if (item) itemResults.set(index, { ...item, status });
+      }
     const deleteResults = new Map(result.deletes.map((item) => [item.index, item]));
     const counts: Partial<Record<McpUsageCounter, number>> = {};
     const bump = (counter: McpUsageCounter) => {
@@ -353,6 +369,36 @@ export class ProductionMcpSync {
       return { index, status };
     });
     return { entries: entryOutputs, deletes: deleteOutputs, counts };
+  }
+
+  async #saveDirectly(
+    items: readonly McpSyncItemResult[],
+  ): Promise<ReadonlyMap<number, McpSyncItemStatus>> {
+    const settled = new Map<number, McpSyncItemStatus>();
+    const batchId = externalDirectBatchId(randomUUID());
+    const digestCache: ExternalProposalDigestCache = {};
+    for (const { index, status, pendingProposalId } of items) {
+      if (pendingProposalId === null) continue;
+      const saved: McpSyncItemStatus = status === "updated" ? "updated" : "saved";
+      try {
+        await this.#options.proposals.keepDirect(
+          pendingProposalId,
+          { batchId, started: Date.parse(this.#options.clock.now()) },
+          digestCache,
+        );
+        settled.set(index, saved);
+      } catch (error) {
+        if (!isProposalAlreadyDecided(error)) {
+          this.#options.onFailure(error);
+          settled.set(index, "pending");
+          continue;
+        }
+        const decided = await this.#options.proposals.decided(pendingProposalId);
+        if (decided === "kept") settled.set(index, saved);
+        else if (decided === "declined") settled.set(index, "declined_before");
+      }
+    }
+    return settled;
   }
 
   #parseEntry(

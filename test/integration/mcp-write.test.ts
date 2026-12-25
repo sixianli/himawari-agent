@@ -19,7 +19,11 @@ import {
   createOwnerId,
   createThreadId,
 } from "@himawari-agent/domain";
-import { memorySourceState } from "@himawari-agent/gateway-contracts";
+import {
+  type GatewayV2Snapshot,
+  gatewayV2MessageSchema,
+  memorySourceState,
+} from "@himawari-agent/gateway-contracts";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
   openQualifiedDatabase,
@@ -53,6 +57,11 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import Fastify from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  mcpAgentNames,
+  mcpConnectionSubject,
+} from "../../apps/agent-service/src/production-mcp-connections.ts";
+import { ProductionMcpConnectionsControl } from "../../apps/agent-service/src/production-mcp-connections-control.ts";
+import {
   EXTERNAL_PROPOSAL_MEMORY_PREFIX,
   EXTERNAL_PROPOSAL_TEXT_MAXIMUM,
   externalDirectBatchId,
@@ -80,6 +89,7 @@ import { ProductionMemoryControl } from "../../apps/agent-service/src/production
 import { ProductionMemoryRecall } from "../../apps/agent-service/src/production-memory-recall.ts";
 import { ProductionOwnerRuleWriter } from "../../apps/agent-service/src/production-owner-rules.ts";
 import { ProductionReminderWriter } from "../../apps/agent-service/src/production-reminder-writer.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { createMcpOAuth } from "../../apps/agent-service/test/fixtures/mcp-oauth.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -89,6 +99,7 @@ const AGENT_ID = createAgentId("agent-mcp-write");
 const THREAD_ID = createThreadId("thread-mcp-write");
 const GENERATION_ID = createMemoryGenerationId("generation-mcp-write");
 const CONNECTION_ID = "conn-mcp-write";
+const CONNECTION_NAME = "书房的助手";
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const NOW = "2026-11-11T03:00:00.000Z";
 const SINCE = "1970-01-01T00:00:00.000Z";
@@ -271,6 +282,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
             }
           : realLedger,
       proposals: repository.externalMemoryProposals(),
+      replaced: (proposalId) => repository.mcpMemorySync().replacedMemory({ ...scope, proposalId }),
       payloads,
       protector: adapters.payloadProtector,
       clock,
@@ -356,6 +368,8 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       protector: adapters.payloadProtector,
       clock,
       timeZone: fixedTimeZone(TIME_ZONE),
+      proposals: writer,
+      onFailure: (error) => failures.push(error),
     });
     const oauth = createMcpOAuth({
       scope,
@@ -395,6 +409,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     await app.listen({ host: "127.0.0.1", port: 0 });
     await oauth.connect({
       id: CONNECTION_ID,
+      name: CONNECTION_NAME,
       pushPolicy: options.direct ? "direct" : "ask",
     });
     const url = new URL(
@@ -525,7 +540,16 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
         database.close();
       }
     };
+    const setPushPolicy = async (pushPolicy: "ask" | "direct") => {
+      await repository.mcpConnections().change({
+        ...scope,
+        id: CONNECTION_ID,
+        updatedAt: clock.now(),
+        pushPolicy,
+      });
+    };
     return {
+      setPushPolicy,
       activeScanCount: () => activeScans,
       usage,
       hooks,
@@ -1449,19 +1473,146 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       protector: f.protector,
       clock: f.clock,
       externalProposals: f.writer,
+      agentNames: () => mcpAgentNames(f.repository.mcpConnections(), scope),
       mcpSync: f.repository.mcpMemorySync(),
       unitOfWork: f.repository.unitOfWork(),
       onAudit: () => {},
     });
-    return {
-      command: (type: string, payload: unknown, key: string) =>
-        memoryControl.execute({
+    const waitingControl = new ProductionWaitingControl({
+      configuration: scope,
+      listApprovals: async () => [],
+      agents: {
+        proposals: f.writer,
+        projects: f.repository.mcpMemorySync(),
+        names: () => mcpAgentNames(f.repository.mcpConnections(), scope),
+      },
+      clock: f.clock,
+    });
+    const connectionsControl = new ProductionMcpConnectionsControl({
+      configuration: scope,
+      store: f.repository.mcpConnections(),
+      proposals: f.writer,
+      projects: f.repository.mcpMemorySync(),
+      authorization: {
+        pendingGrants: async () => [],
+        approve: async () => {
+          throw new Error("NO_GRANT_WAITING");
+        },
+        deny: () => {
+          throw new Error("NO_GRANT_WAITING");
+        },
+      },
+      minute: () => ({ reads: 0, hookReads: 0 }),
+      hookReadsPerMinute: 1,
+      timeZone: fixedTimeZone(TIME_ZONE),
+      clock: f.clock,
+    });
+    type Payload<T extends GatewayV2Snapshot["type"]> = Extract<
+      GatewayV2Snapshot,
+      { type: T }
+    >["payload"];
+    const ask = async <T extends GatewayV2Snapshot["type"]>(
+      type: string,
+      payload: unknown,
+      expected: T,
+    ): Promise<Payload<T>> => {
+      const query = { ...envelope, kind: "query", type, payload } as never;
+      const snapshot = gatewayV2MessageSchema.parse(
+        type.startsWith("waiting.")
+          ? await waitingControl.query(query)
+          : await connectionsControl.query(query, {
+              authentication: { ownerId: OWNER_ID },
+            } as never),
+      );
+      if (snapshot.type !== expected) throw new Error("snapshot");
+      return (snapshot as unknown as { payload: Payload<T> }).payload;
+    };
+    const waiting = () => ask("waiting.read", {}, "waiting.snapshot");
+    const storeText = async (text: string, key: string) => {
+      const ref = `memory-content:owner:${key}`;
+      await f.payloads.put(
+        await f.protector.protect({
+          ...scope,
+          ref,
+          contentType: "text/plain",
+          dataClassification: "private",
+          plaintext: new TextEncoder().encode(text),
+          createdAt: f.clock.now(),
+        }),
+      );
+      return ref;
+    };
+    const command = (type: string, payload: unknown, key: string) =>
+      memoryControl.execute(
+        gatewayV2MessageSchema.parse({
           ...envelope,
           idempotencyKey: key,
           kind: "command",
           type,
           payload,
-        } as never),
+        }) as never,
+      );
+    return {
+      command,
+      waiting,
+      count: () => waitingControl.count(),
+      revision: () => waitingControl.revision(),
+      agent: (after = 0, through: number | null = null) =>
+        ask(
+          "waiting.agent.read",
+          { connectionId: CONNECTION_ID, after, through },
+          "waiting.agent.snapshot",
+        ),
+      handled: () => ask("waiting.handled.read", {}, "waiting.handled.snapshot"),
+      handledBatch: (batchId: string) =>
+        ask("waiting.batch.read", { batchId, after: 0 }, "waiting.batch.snapshot"),
+      connection: async () =>
+        (await ask("mcp.connections.read", {}, "mcp.connections.snapshot")).connections.find(
+          ({ id }) => id === CONNECTION_ID,
+        ),
+      saved: (after: unknown = null) =>
+        ask(
+          "mcp.connection.memories.read",
+          { connectionId: CONNECTION_ID, after },
+          "mcp.connection.memories.snapshot",
+        ),
+      respond: async (key: string, keep: boolean, except: readonly string[] = []) => {
+        const card = (await waiting()).agents.find(
+          ({ connectionId }) => connectionId === CONNECTION_ID,
+        );
+        if (!card) throw new Error("NOTHING_WAITING");
+        const { connectionId, through, total } = card;
+        await command(
+          "memory.external.respond",
+          { connectionId, through, total, keep, except },
+          key,
+        );
+        return externalProposalBatchId(key);
+      },
+      create: async (text: string, key: string) =>
+        command(
+          "memory.create",
+          {
+            contentRef: await storeText(text, key),
+            category: "preference",
+            subCategory: null,
+            pinned: false,
+          },
+          key,
+        ),
+      correct: async (memoryId: string, text: string, key: string) =>
+        command(
+          "memory.mutate",
+          {
+            memoryId,
+            action: "correct",
+            expectedRevision:
+              (await f.repository.productMemoryState().read(memoryId as never))?.revision ?? 0,
+            contentRef: await storeText(text, key),
+            historyId: null,
+          },
+          key,
+        ),
       overview: async () => {
         const snapshot = await memoryControl.query({
           ...envelope,
@@ -1473,6 +1624,29 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
         return snapshot.payload;
       },
     };
+  };
+  const settle = async (
+    f: Awaited<ReturnType<typeof setup>>,
+    batchId: string,
+    options: {
+      readonly keep?: boolean;
+      readonly except?: readonly string[];
+      readonly subjectRef?: string;
+    } = {},
+  ) => {
+    const subjectRef = options.subjectRef ?? mcpConnectionSubject(CONNECTION_ID);
+    const waiting = (await f.writer.waiting()).find((entry) => entry.subjectRef === subjectRef);
+    if (!waiting) throw new Error("NOTHING_WAITING");
+    return f.writer.respond(
+      {
+        subjectRef,
+        through: waiting.through,
+        total: waiting.total,
+        keep: options.keep ?? true,
+        except: options.except ?? [],
+      },
+      batchId,
+    );
   };
   const batch = async (client: Client, items: unknown[]) => {
     const result = await client.callTool({
@@ -1495,10 +1669,11 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       (await client.callTool({ name: "find_memories", arguments: { query } })).content,
     );
 
-  it("[P5-3] the owner saves, edits and rejects waiting proposals in Himawari, and can undo the batch", async () => {
+  it("[P5-3][ADR 0370] one agent's waiting memories are one card the owner saves with some left out, and can undo", async () => {
     const f = await setup();
     const web = control(f);
     const muse = await f.connect({ elicitation: false, name: "muse" });
+    expect(await web.waiting()).toMatchObject({ count: 0, agents: [], projects: [] });
     const sent = await batch(muse, [
       { text: COFFEE, category: "preference", key: "muse:memory/coffee" },
       { text: PARK },
@@ -1511,31 +1686,28 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       "pending",
       "pending",
     ]);
-    const before = await web.overview();
-    expect(before.externalProposals.total).toBe(3);
-    expect(before.externalProposals.items.map(({ text, client }) => [text, client])).toEqual([
-      [COFFEE, "muse"],
-      [PARK, "muse"],
-      [RAIN, "muse"],
+    const before = await web.waiting();
+    expect(before.count).toBe(1);
+    expect(await web.count()).toBe(1);
+    expect(before.agents).toEqual([
+      {
+        connectionId: CONNECTION_ID,
+        name: CONNECTION_NAME,
+        total: 3,
+        through: 3,
+        previews: [COFFEE, PARK],
+        receivedAt: NOW,
+      },
     ]);
+    const list = await web.agent();
+    expect(list).toMatchObject({ name: CONNECTION_NAME, total: 3, through: 3, next: null });
+    expect(list.items.map(({ text }) => text)).toEqual([COFFEE, PARK, RAIN]);
     await f.memory.runProjectionBatch(10);
     expect(await found(muse, "拿铁")).not.toContain("燕麦拿铁");
     const [coffee, park, rain] = sent.parsed.results.map(({ proposalId }) => proposalId ?? "");
-    const edited = "主人周末常去井之头恩赐公园散步";
     const firstKey = `external-batch-1-${"x".repeat(111)}`;
     const first = externalProposalBatchId(firstKey);
-    const second = externalProposalBatchId("external-batch-2");
-    await web.command(
-      "memory.external.respond",
-      {
-        items: [
-          { proposalId: coffee, decision: "keep", editedText: null },
-          { proposalId: park, decision: "keep", editedText: edited },
-          { proposalId: rain, decision: "reject", editedText: null },
-        ],
-      },
-      firstKey,
-    );
+    await web.respond(firstKey, true, [rain ?? ""]);
     const saved = await f.external();
     expect(saved.map(({ id }) => id).sort()).toEqual(
       [
@@ -1544,12 +1716,28 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       ].sort(),
     );
     expect(await Promise.all(saved.map(({ contentRef }) => f.readText(contentRef)))).toEqual(
-      expect.arrayContaining([COFFEE, edited]),
+      expect.arrayContaining([COFFEE, PARK]),
     );
-    const after = await web.overview();
-    expect(after.externalProposals.total).toBe(0);
-    expect(after.externalProposals.batches).toEqual([
-      { batchId: first, decidedAt: NOW, committed: 2, rejected: 1 },
+    expect((await web.overview()).memories.map(({ savedBy }) => savedBy)).toEqual([
+      CONNECTION_NAME,
+      CONNECTION_NAME,
+    ]);
+    expect(await web.waiting()).toMatchObject({ count: 0, agents: [] });
+    const handled = {
+      batchId: first,
+      connectionId: CONNECTION_ID,
+      name: CONNECTION_NAME,
+      saved: 2,
+      declined: 1,
+      decidedAt: NOW,
+    };
+    expect((await web.handled()).batches).toEqual([handled]);
+    const detail = await web.handledBatch(first);
+    expect(detail).toMatchObject(handled);
+    expect(detail.items.map(({ text, outcome }) => [text, outcome])).toEqual([
+      [COFFEE, "saved"],
+      [PARK, "saved"],
+      [RAIN, "declined"],
     ]);
     expect((await f.decisions()).map(({ outcome }) => outcome).sort()).toEqual([
       "discarded",
@@ -1562,72 +1750,151 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     expect((await f.propose(muse, { text: COFFEE })).text).toBe(
       MCP_PROPOSE_MEMORY_ALREADY_SAVED.text,
     );
-    await web
-      .command(
-        "memory.external.respond",
-        {
-          items: [{ proposalId: coffee, decision: "reject", editedText: null }],
-        },
-        firstKey,
-      )
-      .catch(() => undefined);
-    expect(await f.external()).toHaveLength(2);
-    await web.command("memory.external.undo", { batchId: first }, "undo-1");
+    await web.command("memory.external.undo", { batchId: first, askAgain: true }, "undo-1");
     expect(await f.external()).toEqual([]);
-    expect((await web.overview()).externalProposals.total).toBe(3);
+    expect(await web.waiting()).toMatchObject({ count: 1, agents: [{ total: 3 }] });
+    expect((await web.handled()).batches).toEqual([]);
+    const second = await web.respond("external-batch-2", false);
+    expect(await f.external()).toEqual([]);
+    expect((await web.handled()).batches).toEqual([
+      { ...handled, batchId: second, saved: 0, declined: 3 },
+    ]);
+    expect(await web.count()).toBe(0);
+    await expect(
+      web.command(
+        "memory.external.undo",
+        { batchId: "external-batch-9", askAgain: true },
+        "undo-9",
+      ),
+    ).rejects.toThrow("MEMORY_EXTERNAL_BATCH_NOT_FOUND");
+  });
+
+  it("[ADR 0370] a card that grew since it was shown decides only what the owner saw, and a card that changed is refused", async () => {
+    const f = await setup();
+    const web = control(f);
+    const muse = await f.connect({ elicitation: false, name: "muse" });
+    await batch(muse, [{ text: COFFEE, key: "drink" }, { text: PARK }]);
+    const [shown] = (await web.waiting()).agents;
+    await batch(muse, [{ text: RAIN }]);
+    const payload = { connectionId: CONNECTION_ID, through: shown?.through, total: shown?.total };
     await web.command(
       "memory.external.respond",
-      { items: [{ proposalId: coffee, decision: "keep", editedText: null }] },
-      "external-batch-2",
+      { ...payload, keep: true, except: [] },
+      "respond-shown",
     );
-    expect((await f.external()).map(({ id }) => id)).toEqual([
-      `${EXTERNAL_PROPOSAL_MEMORY_PREFIX}${coffee}:${second}`,
-    ]);
+    expect(await f.external()).toHaveLength(2);
+    expect((await web.agent()).items.map(({ text }) => text)).toEqual([RAIN]);
+    const [next] = (await web.waiting()).agents;
+    await batch(muse, [{ text: "主人讨厌下大雨天", key: "rain" }]);
+    const [grown] = (await web.waiting()).agents;
+    await batch(muse, [{ text: "主人喜欢晴天", key: "rain" }]);
+    expect(next?.total).toBe(1);
     await expect(
-      web.command("memory.external.undo", { batchId: "external-batch-9" }, "undo-9"),
-    ).rejects.toThrow("MEMORY_EXTERNAL_BATCH_NOT_FOUND");
+      web.command(
+        "memory.external.respond",
+        {
+          connectionId: CONNECTION_ID,
+          through: grown?.through,
+          total: grown?.total,
+          keep: true,
+          except: [],
+        },
+        "respond-changed",
+      ),
+    ).rejects.toThrow("MEMORY_EXTERNAL_WAITING_CHANGED");
+    expect(await f.external()).toHaveLength(2);
+    expect((await web.waiting()).agents[0]?.total).toBe(2);
+  });
+
+  it("[ADR 0370] undoing from the agent's page counts as declined, so the same text does not ask again", async () => {
+    const f = await setup({ direct: true });
+    const web = control(f);
+    const muse = await f.connect({ elicitation: false, name: "muse" });
+    await batch(muse, [{ text: COFFEE }, { text: PARK }]);
+    f.clock.advance(60_000);
+    await batch(muse, [{ text: RAIN }]);
+    expect(await web.count()).toBe(0);
+    expect((await web.handled()).batches).toEqual([]);
+    expect((await web.connection())?.savedMemories).toBe(3);
+    const page = await web.saved();
+    expect(page.next).toBeNull();
+    expect(page.items.map(({ text, batchSize }) => [text, batchSize])).toEqual([
+      [RAIN, 1],
+      [COFFEE, 2],
+      [PARK, 2],
+    ]);
+    await web.command(
+      "memory.external.undo",
+      { batchId: page.items[1]?.batchId, askAgain: false },
+      "undo-direct",
+    );
+    expect((await web.saved()).items.map(({ text }) => text)).toEqual([RAIN]);
+    expect((await web.connection())?.savedMemories).toBe(1);
+    expect(await web.count()).toBe(0);
+    expect(
+      (await batch(muse, [{ text: COFFEE }, { text: PARK }])).parsed.results.map(
+        ({ status }) => status,
+      ),
+    ).toEqual(["declined_before", "declined_before"]);
+    expect(await f.external()).toHaveLength(1);
+    expect((await f.decisions()).map(({ reasonCode }) => reasonCode)).toEqual([
+      EXTERNAL_PROPOSAL_REASON_CODES.declined,
+      EXTERNAL_PROPOSAL_REASON_CODES.declined,
+    ]);
+  });
+
+  it("[ADR 0370] pages through more than a hundred saved memories without losing or repeating one", async () => {
+    const f = await setup({ direct: true });
+    const web = control(f);
+    const muse = await f.connect({ elicitation: false, name: "muse" });
+    for (let round = 0; round < 3; round += 1)
+      await batch(
+        muse,
+        Array.from({ length: 50 }, (_unused, index) => ({
+          text: `主人第 ${round} 组的第 ${index} 条习惯`,
+        })),
+      );
+    const first = await web.saved();
+    expect(first.items).toHaveLength(100);
+    const second = await web.saved(first.next);
+    expect(second.items).toHaveLength(50);
+    expect(second.next).toBeNull();
+    expect(new Set([...first.items, ...second.items].map(({ text }) => text)).size).toBe(150);
   });
 
   it("[P5-3] links a waiting proposal to an existing memory with the same text instead of saving a copy", async () => {
     const f = await setup();
     const web = control(f);
-    const claude = await f.connect();
-    expect((await f.propose(claude, { text: COFFEE })).text).toBe(MCP_PROPOSE_MEMORY_SAVED.text);
-    const [first] = await f.external();
+    await web.create(COFFEE, "owner-coffee");
+    const active = () => f.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
+    const [own] = await active();
     const writer = f.writer;
     const { proposal } = await writer.submit({
       proposalId: "proposal-same-text",
-      text: `${COFFEE}。`,
+      text: COFFEE,
       category: "other",
       client: "muse",
-      subjectRef: "subject",
+      subjectRef: mcpConnectionSubject(CONNECTION_ID),
       sourceKey: null,
     });
     expect(proposal.status).toBe("pending");
-    await writer.respond(
-      [
-        {
-          proposalId: "proposal-same-text",
-          decision: "keep",
-          editedText: COFFEE,
-        },
-      ],
-      "external-batch-same",
-    );
-    expect((await f.external()).map(({ id }) => id)).toEqual([first?.id]);
+    const same = await web.respond("external-batch-same", true);
+    expect((await active()).map(({ id }) => id)).toEqual([own?.id]);
     expect(await writer.read("proposal-same-text")).toMatchObject({
       status: "committed",
-      memoryId: first?.id,
+      memoryId: own?.id,
     });
-    expect((await web.overview()).externalProposals.total).toBe(0);
-    await web.command("memory.external.undo", { batchId: "external-batch-same" }, "undo-same");
-    expect((await f.external()).map(({ id }) => id)).toEqual([first?.id]);
+    expect((await web.overview()).memories.map(({ savedBy }) => savedBy)).toEqual([null]);
+    expect((await web.connection())?.savedMemories).toBe(0);
+    expect(await web.count()).toBe(0);
+    await web.command("memory.external.undo", { batchId: same, askAgain: true }, "undo-same");
+    expect((await active()).map(({ id }) => id)).toEqual([own?.id]);
     expect(await writer.read("proposal-same-text")).toMatchObject({
       status: "committed",
-      memoryId: first?.id,
+      memoryId: own?.id,
       batchId: null,
     });
-    expect((await web.overview()).externalProposals.total).toBe(0);
+    expect(await web.count()).toBe(0);
   });
 
   it("[P5-3] replaces a waiting proposal when the same key brings new text, and counts each batch item on its own", async () => {
@@ -1668,16 +1935,10 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       { text: "主人的车是银色的", key: "muse:memory/car" },
     ]);
     expect(twice.parsed.results.map(({ status }) => status)).toEqual(["replaced", "pending"]);
-    await f.writer.respond(
-      [
-        {
-          proposalId: second.parsed.results[0]?.proposalId ?? "",
-          decision: "reject",
-          editedText: null,
-        },
-      ],
-      "external-batch-reject-coffee",
-    );
+    await f.writer.decline(second.parsed.results[0]?.proposalId ?? "", {
+      batchId: "external-batch-reject-coffee",
+      started: Date.parse(NOW),
+    });
     const fifty = await batch(
       muse,
       Array.from({ length: 50 }, (_unused, index) => ({
@@ -1732,15 +1993,12 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     const muse = await f.connect({ elicitation: false, name: "muse" });
     await f.propose(muse, { text: RAIN });
     const [waiting] = await f.pending();
-    await f.writer.respond(
-      [{ proposalId: waiting?.id ?? "", decision: "reject", editedText: null }],
-      "external-batch-rain",
-    );
+    await settle(f, "external-batch-rain", { keep: false });
     f.clock.advance(29 * 86_400_000);
     expect(await f.writer.dropExpiredDiscardedText()).toBe(0);
     f.clock.advance(2 * 86_400_000);
     expect(await f.writer.dropExpiredDiscardedText()).toBe(1);
-    expect(await f.writer.listBatches(10)).toEqual([]);
+    expect(await f.writer.handledBatches(10)).toEqual([]);
     const later = await f.connect({ elicitation: false, name: "muse" });
     expect(await f.writer.read(waiting?.id ?? "")).toMatchObject({
       status: "rejected",
@@ -1749,8 +2007,10 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     expect(await f.payloads.get(waiting?.contentRef ?? "")).toBeUndefined();
     expect((await f.propose(later, { text: RAIN })).text).toBe(MCP_PROPOSE_MEMORY_DECLINED.text);
     expect(await f.payloads.get(waiting?.contentRef ?? "")).toBeUndefined();
-    expect(await f.writer.undoBatch("external-batch-rain", async () => undefined)).toBeUndefined();
-    expect(await f.writer.listBatch("external-batch-rain")).toEqual([]);
+    expect(
+      await f.writer.undoBatch("external-batch-rain", "pending", async () => undefined),
+    ).toBeUndefined();
+    expect(await f.writer.batch("external-batch-rain")).toEqual([]);
   });
 
   it("[P5-3] drops the text of a replaced proposal after 30 days unless the same text is waiting again", async () => {
@@ -1788,7 +2048,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     const wide = "😀".repeat(1001);
     expect([...wide].length).toBeLessThan(2000);
     expect((await f.propose(muse, { text: wide })).text).toBe(MCP_PROPOSE_MEMORY_INVALID.text);
-    expect((await f.propose(muse, { text: "😀".repeat(1000) })).text).toContain("待确认");
+    expect((await f.propose(muse, { text: "😀".repeat(1000) })).text).toContain("等你同意");
     expect(
       (
         await f.propose(muse, {
@@ -1797,9 +2057,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
         })
       ).text,
     ).toBe(MCP_PROPOSE_MEMORY_SECRET.text);
-    const overview = await web.overview();
-    expect(overview.externalProposals.items.map(({ text }) => text)).toEqual(["😀".repeat(1000)]);
-    expect(overview.externalProposals.items.every(({ text }) => text.length <= 2000)).toBe(true);
+    expect((await web.agent()).items.map(({ text }) => text)).toEqual(["😀".repeat(1000)]);
   });
 
   it("[P5-3][I-129] keeps a waiting proposal ordinary when the same text comes back as health", async () => {
@@ -1814,82 +2072,53 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     expect(waiting?.dataClassification).toBe("private");
     expect((await f.payloads.get(waiting?.contentRef ?? ""))?.dataClassification).toBe("private");
     expect(await f.writer.readText(waiting ?? { contentRef: null })).toBe(text);
-    await f.writer.respond(
-      [{ proposalId: waiting?.id ?? "", decision: "keep", editedText: null }],
-      "external-batch-health",
-    );
+    await settle(f, "external-batch-health");
     const [saved] = await f.external();
     expect(saved?.dataClassification).toBe("private");
   });
 
-  it("[P5-3] saves one memory when two waiting proposals are edited to the same text, and the client dialog links to an existing memory too", async () => {
+  it("[P5-3] the client dialog links to an existing memory too, and keeps an overlong subject as a digest", async () => {
     const f = await setup();
-    const muse = await f.connect({ elicitation: false, name: "muse" });
-    await f.propose(muse, { text: PARK });
-    await f.propose(muse, { text: RAIN });
-    const [park, rain] = await f.pending();
-    await f.writer.respond(
-      [
-        { proposalId: park?.id ?? "", decision: "keep", editedText: COFFEE },
-        { proposalId: rain?.id ?? "", decision: "keep", editedText: COFFEE },
-      ],
-      "external-batch-same-edit",
-    );
-    const saved = await f.external();
-    expect(saved).toHaveLength(1);
-    expect(await f.writer.read(rain?.id ?? "")).toMatchObject({
-      status: "committed",
-      memoryId: saved[0]?.id,
-    });
+    const web = control(f);
+    await web.create(COFFEE, "owner-coffee");
+    const [own] = await f.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
     const claude = await f.connect();
-    await f.propose(claude, { text: `${COFFEE}。` });
+    expect((await f.propose(claude, { text: COFFEE })).text).toBe(MCP_PROPOSE_MEMORY_SAVED.text);
+    expect(await f.external()).toEqual([]);
     await f.writer.submit({
-      proposalId: "proposal-dialog-same",
-      text: "主人每天喝燕麦拿铁",
+      proposalId: "proposal-long-subject",
+      text: PARK,
       category: "preference",
       client: "claude-code",
       subjectRef: "x".repeat(300),
       sourceKey: null,
     });
-    const linked = await f.writer.keep("proposal-dialog-same", {
-      batchId: null,
-      started: Date.parse(NOW),
-      editedText: COFFEE,
-    });
-    expect(linked).toBe(saved[0]?.id);
-    expect(
-      (await f.external()).filter(({ id }) => id === "memory:mcp:proposal-dialog-same"),
-    ).toEqual([]);
-    expect((await f.writer.read("proposal-dialog-same"))?.subjectRef).toMatch(
+    expect((await f.writer.read("proposal-long-subject"))?.subjectRef).toMatch(
       /^sha256:[0-9a-f]{64}$/u,
     );
+    expect(await f.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID)).toMatchObject([
+      { id: own?.id },
+    ]);
   });
 
   it("[P5-3] tells the client what really happened when the owner decided in Himawari while the dialog was open", async () => {
     const f = await setup();
     const web = control(f);
-    const decideOnWeb = (decision: "keep" | "reject", key: string) => async () => {
+    const decideOnWeb = (keep: boolean, key: string) => async () => {
       f.hooks.afterDecided = async () => {
-        const [waiting] = await f.pending();
-        await web.command(
-          "memory.external.respond",
-          {
-            items: [{ proposalId: waiting?.id ?? "", decision, editedText: null }],
-          },
-          key,
-        );
+        await web.respond(key, keep);
       };
     };
     const declining = await f.connect({
       answer: { action: "decline" },
-      beforeAnswer: decideOnWeb("keep", "web-keep"),
+      beforeAnswer: decideOnWeb(true, "web-keep"),
     });
     expect((await f.propose(declining, { text: PARK })).text).toBe(
       MCP_PROPOSE_MEMORY_ALREADY_SAVED.text,
     );
     expect(await f.external()).toHaveLength(1);
     const accepting = await f.connect({
-      beforeAnswer: decideOnWeb("reject", "web-reject"),
+      beforeAnswer: decideOnWeb(false, "web-reject"),
     });
     expect((await f.propose(accepting, { text: RAIN })).text).toBe(
       MCP_PROPOSE_MEMORY_DECLINED.text,
@@ -1897,7 +2126,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     expect(await f.external()).toHaveLength(1);
     await web.command(
       "memory.external.undo",
-      { batchId: externalProposalBatchId("web-keep") },
+      { batchId: externalProposalBatchId("web-keep"), askAgain: true },
       "undo-web-keep",
     );
     expect(await f.external()).toEqual([]);
@@ -1910,16 +2139,12 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     const muse = await f.connect({ elicitation: false, name: "muse" });
     await f.propose(muse, { text: PARK });
     await f.propose(muse, { text: RAIN });
-    const [park, rain] = await f.pending();
+    const [park] = await f.pending();
     const cache = {};
     const started = Date.parse(NOW);
     const first = await f.writer.keep(park?.id ?? "", { batchId: "batch-a", started }, cache);
-    await web.command("memory.external.undo", { batchId: "batch-a" }, "undo-a");
-    const second = await f.writer.keep(
-      rain?.id ?? "",
-      { batchId: "batch-b", started, editedText: PARK },
-      cache,
-    );
+    await web.command("memory.external.undo", { batchId: "batch-a", askAgain: true }, "undo-a");
+    const second = await f.writer.keep(park?.id ?? "", { batchId: "batch-b", started }, cache);
     expect(second).not.toBe(first);
     expect((await f.external()).map(({ id }) => id)).toEqual([second]);
     await f.propose(muse, { text: COFFEE, key: "muse:memory/drink" });
@@ -1995,11 +2220,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     const claude = await f.connect({ elicitation: false, name: "claude-code" });
     const TEA = "主人下午喝一杯绿茶";
     await f.propose(muse, { text: COFFEE });
-    const [coffee] = await f.pending();
-    await f.writer.respond(
-      [{ proposalId: coffee?.id ?? "", decision: "keep", editedText: null }],
-      "external-batch-coffee",
-    );
+    await settle(f, "external-batch-coffee");
     await f.propose(muse, { text: TEA, key: "memory/drink" });
     await f.propose(claude, {
       text: "主人每晚喝一杯热牛奶",
@@ -2015,88 +2236,63 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
 
   it("[P5-3][I-129] a health proposal with the same text links to the memory already saved", async () => {
     const f = await setup();
+    const web = control(f);
     const text = "主人每晚十点吃降压药";
+    await web.create(text, "owner-health");
+    const [own] = await f.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
+    expect(own?.dataClassification).toBe("private");
     await f.writer.submit({
-      proposalId: "proposal-private",
+      proposalId: "proposal-health",
       text,
-      category: "other",
-      client: "muse",
-      subjectRef: "subject",
-      sourceKey: null,
-    });
-    await f.writer.respond(
-      [{ proposalId: "proposal-private", decision: "keep", editedText: null }],
-      "external-batch-private",
-    );
-    const [privateMemory] = await f.external();
-    expect(privateMemory?.dataClassification).toBe("private");
-    await f.writer.submit({
-      proposalId: "proposal-sensitive",
-      text: `${text}。`,
       category: "health",
       client: "muse",
-      subjectRef: "subject",
+      subjectRef: mcpConnectionSubject(CONNECTION_ID),
       sourceKey: null,
     });
-    await f.writer.respond(
-      [
-        {
-          proposalId: "proposal-sensitive",
-          decision: "keep",
-          editedText: text,
-        },
-      ],
-      "external-batch-sensitive",
-    );
-    const saved = await f.writer.read("proposal-sensitive");
-    expect(saved?.memoryId).toBe(privateMemory?.id);
-    expect(await f.external()).toHaveLength(1);
+    await settle(f, "external-batch-health");
+    expect((await f.writer.read("proposal-health"))?.memoryId).toBe(own?.id);
+    expect(await f.repository.productMemoryState().listActive(OWNER_ID, AGENT_ID)).toHaveLength(1);
   });
 
-  it("[P5-3] confirming items that were all decided elsewhere reports a conflict", async () => {
+  it("[P5-3] confirming a card that was decided elsewhere reports a conflict", async () => {
     const f = await setup();
     const web = control(f);
     const muse = await f.connect({ elicitation: false, name: "muse" });
     await f.propose(muse, { text: COFFEE });
-    const [coffee] = await f.pending();
-    const items = [
-      {
-        proposalId: coffee?.id ?? "",
-        decision: "reject" as const,
-        editedText: null,
-      },
-    ];
-    await web.command("memory.external.respond", { items }, "respond-first");
-    await expect(
-      web.command("memory.external.respond", { items }, "respond-second"),
-    ).rejects.toThrow("MCP_PROPOSAL_ALREADY_DECIDED");
+    const [card] = (await web.waiting()).agents;
+    const payload = {
+      connectionId: CONNECTION_ID,
+      through: card?.through,
+      total: card?.total,
+      keep: false,
+      except: [],
+    };
+    await web.command("memory.external.respond", payload, "respond-first");
+    await expect(web.command("memory.external.respond", payload, "respond-second")).rejects.toThrow(
+      "MEMORY_EXTERNAL_WAITING_CHANGED",
+    );
+    await web.command("memory.external.respond", payload, "respond-first");
+    await expect(web.agent()).rejects.toThrow("WAITING_TARGET_NOT_FOUND");
   });
 
   it("[P5-3] undoing a batch reopens every proposal hung on the memories it moves to the trash", async () => {
     const f = await setup();
+    const web = control(f);
     const muse = await f.connect({ elicitation: false, name: "muse" });
     await f.propose(muse, { text: PARK });
-    await f.propose(muse, { text: RAIN });
-    await f.propose(muse, { text: "主人周末常去公园" });
-    const [park, rain, walk] = await f.pending();
-    await f.writer.respond(
-      [
-        { proposalId: park?.id ?? "", decision: "keep", editedText: COFFEE },
-        { proposalId: rain?.id ?? "", decision: "keep", editedText: COFFEE },
-      ],
-      "external-batch-first",
-    );
-    await f.writer.respond(
-      [{ proposalId: walk?.id ?? "", decision: "keep", editedText: COFFEE }],
-      "external-batch-second",
-    );
-    expect(await f.external()).toHaveLength(1);
-    await f.writer.undoBatch("external-batch-first", async () => undefined);
-    expect((await f.pending()).map(({ id }) => id).sort()).toEqual(
-      [park?.id, rain?.id, walk?.id].sort(),
-    );
-    expect(await f.writer.listBatch("external-batch-first")).toEqual([]);
-    expect(await f.writer.listBatch("external-batch-second")).toEqual([]);
+    const [park] = await f.pending();
+    await settle(f, "external-batch-first");
+    const [saved] = await f.external();
+    await web.correct(saved?.id ?? "", COFFEE, "owner-corrects-park");
+    await f.propose(muse, { text: COFFEE });
+    const [coffee] = await f.pending();
+    await settle(f, "external-batch-second");
+    expect(await f.writer.read(coffee?.id ?? "")).toMatchObject({ memoryId: saved?.id });
+    expect((await web.saved()).items.map(({ text }) => text)).toEqual([COFFEE]);
+    await f.writer.undoBatch("external-batch-first", "pending", async () => undefined);
+    expect((await f.pending()).map(({ id }) => id).sort()).toEqual([park?.id, coffee?.id].sort());
+    expect(await f.writer.batch("external-batch-first")).toEqual([]);
+    expect(await f.writer.batch("external-batch-second")).toEqual([]);
   });
 
   it("[P5-3] text the owner reopened by undo is not replaced when its old key moves on", async () => {
@@ -2104,12 +2300,9 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     const muse = await f.connect({ elicitation: false, name: "muse" });
     await f.propose(muse, { text: PARK, key: "memory/walk" });
     const [park] = await f.pending();
-    await f.writer.respond(
-      [{ proposalId: park?.id ?? "", decision: "keep", editedText: null }],
-      "external-batch-walk",
-    );
+    await settle(f, "external-batch-walk");
     await f.propose(muse, { text: RAIN, key: "memory/walk" });
-    await f.writer.undoBatch("external-batch-walk", async () => undefined);
+    await f.writer.undoBatch("external-batch-walk", "pending", async () => undefined);
     await f.propose(muse, { text: "主人周末常去公园", key: "memory/walk" });
     const waiting = await f.pending();
     expect(waiting.map(({ id }) => id)).toContain(park?.id);
@@ -2232,29 +2425,23 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     await f.propose(muse, { text: PARK });
     await f.propose(muse, { text: RAIN });
     const [park, rain] = await f.pending();
-    await f.writer.respond(
-      [
-        { proposalId: park?.id ?? "", decision: "keep", editedText: null },
-        { proposalId: rain?.id ?? "", decision: "keep", editedText: null },
-      ],
-      "external-batch-two",
-    );
+    await settle(f, "external-batch-two");
     let calls = 0;
     await expect(
-      f.writer.undoBatch("external-batch-two", async () => {
+      f.writer.undoBatch("external-batch-two", "pending", async () => {
         calls += 1;
         if (calls === 2) throw new Error("trash failed");
       }),
     ).rejects.toThrow("trash failed");
     const waiting = await f.pending();
     expect(waiting).toHaveLength(1);
-    const left = await f.writer.listBatch("external-batch-two");
+    const left = await f.writer.batch("external-batch-two");
     expect(left).toHaveLength(1);
     expect(left[0]?.status).toBe("committed");
     expect([park?.id, rain?.id].sort()).toEqual([waiting[0]?.id, left[0]?.id].sort());
-    expect(await f.writer.undoBatch("external-batch-two", async () => undefined)).toEqual([
-      left[0]?.id,
-    ]);
+    expect(
+      await f.writer.undoBatch("external-batch-two", "pending", async () => undefined),
+    ).toEqual([left[0]?.id]);
   });
 
   it("[P5-B] counts every push call on the connection and the rejected ones as failed", async () => {
@@ -2334,7 +2521,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     expect(await f.pending()).toEqual([]);
     const asking = await setup();
     const muse = await asking.connect({ elicitation: false });
-    expect((await asking.propose(muse, { text: COFFEE })).text).toContain("待确认");
+    expect((await asking.propose(muse, { text: COFFEE })).text).toContain("等你同意");
     expect(await asking.external()).toEqual([]);
     expect(await asking.pending()).toHaveLength(1);
   });
@@ -2364,14 +2551,15 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     const [batchId] = [...batchIds];
     expect(batchId).toMatch(/^batch-direct-/);
     expect(await f.pending()).toEqual([]);
-    expect((await web.overview()).externalProposals.batches).toEqual([
-      { batchId, decidedAt: NOW, committed: 4, rejected: 0 },
-    ]);
+    expect((await web.saved()).items.map((item) => [item.batchId, item.batchSize])).toEqual(
+      Array.from({ length: 4 }, () => [batchId, 4]),
+    );
+    expect((await web.handled()).batches).toEqual([]);
     const again = await batch(muse, [{ text: PARK }]);
     expect(again.parsed.results.map(({ status }) => status)).toEqual(["already_saved"]);
-    await web.command("memory.external.undo", { batchId }, "undo-direct");
+    await web.command("memory.external.undo", { batchId, askAgain: true }, "undo-direct");
     expect(await f.external()).toEqual([]);
-    expect((await web.overview()).externalProposals.total).toBe(4);
+    expect((await web.waiting()).agents).toMatchObject([{ total: 4 }]);
   });
 
   it("[direct] scans active memories once for a whole propose_memories call", async () => {
@@ -2395,7 +2583,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     const muse = await f.connect({ elicitation: false, name: "muse" });
     await batch(muse, [{ text: PARK }]);
     await batch(muse, [{ text: PARK }]);
-    expect((await web.overview()).externalProposals.batches).toHaveLength(1);
+    expect((await web.saved()).items).toHaveLength(1);
   });
 
   it("[direct] never turns a proposed rule into a rule without the owner, even on a connection set to direct save", async () => {
@@ -2432,44 +2620,61 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       };
     };
 
-    it("shows waiting project notes in the Himawari page with their text and lets the owner approve or refuse them", async () => {
+    it("[ADR 0370] a first project note is one card, and the owner can take the approval back on the agent's page", async () => {
       const f = await setup();
       const client = await f.connect();
       const web = control(f);
       const note = "发布之前先跑 npm run check，再合并";
-      await callSync(client, {
-        entries: [{ id: "docs/release.md", text: note, kind: "project_note", project: "Himawari" }],
-      });
-      const waiting = (await web.overview()).mcpSync;
-      expect(waiting.entriesTotal).toBe(1);
-      expect(waiting.entries[0]).toMatchObject({
-        text: note,
+      const push = async (id: string, text: string) =>
+        (
+          JSON.parse(
+            (
+              await callSync(client, {
+                entries: [{ id, text, kind: "project_note", project: "Himawari" }],
+              })
+            ).text,
+          ) as SyncBody
+        ).entries.map(({ status }) => status);
+      const notes = async () =>
+        (await callFind(client, { query: "发布", project: "Himawari" })).notes;
+      expect(await push("docs/release.md", note)).toEqual(["awaiting_project_approval"]);
+      const waiting = await web.waiting();
+      expect(waiting.count).toBe(1);
+      expect(waiting.agents).toEqual([]);
+      const [project] = waiting.projects;
+      expect(project).toEqual({
+        connectionId: CONNECTION_ID,
+        connectionName: CONNECTION_NAME,
+        projectId: project?.projectId,
         projectName: "Himawari",
-        state: "awaiting_project_approval",
-        previousText: null,
-        sourceDeleted: false,
+        notes: 1,
+        createdAt: NOW,
       });
-      expect(waiting.projects).toHaveLength(1);
-      expect(await callFind(client, { query: "发布", project: "Himawari" })).toMatchObject({
-        notes: [],
-      });
-      const project = waiting.projects[0];
+      expect(await notes()).toEqual([]);
+      const target = { connectionId: CONNECTION_ID, projectId: project?.projectId };
       await web.command(
         "memory.mcpSync.projectDecide",
-        { connectionId: project?.connectionId, projectId: project?.projectId, decision: "approve" },
+        { ...target, approve: true },
         "approve-project",
       );
-      expect((await web.overview()).mcpSync.entriesTotal).toBe(0);
-      expect((await callFind(client, { query: "发布", project: "Himawari" })).notes).toHaveLength(
-        1,
+      expect(await web.count()).toBe(0);
+      expect(await notes()).toHaveLength(1);
+      expect((await web.handled()).projects).toMatchObject([
+        { projectName: "Himawari", approval: "approved", decidedAt: NOW },
+      ]);
+      expect((await web.connection())?.projects).toEqual([
+        { projectId: project?.projectId, name: "Himawari", approval: "approved", notes: 1 },
+      ]);
+      expect(await push("docs/notes.md", "发布说明写在 docs 里")).toEqual(["saved"]);
+      expect(await web.count()).toBe(0);
+      await web.command(
+        "memory.mcpSync.projectDecide",
+        { ...target, approve: false },
+        "decline-project",
       );
-      await expect(
-        web.command(
-          "memory.mcpSync.noteDecide",
-          { entryId: "entry-missing", decision: "refuse" },
-          "refuse-missing",
-        ),
-      ).rejects.toThrow("MEMORY_MCP_SYNC_TARGET_NOT_FOUND");
+      expect(await notes()).toEqual([]);
+      expect((await web.connection())?.projects).toMatchObject([{ approval: "declined" }]);
+      expect(await web.count()).toBe(0);
       await expect(
         web.command(
           "memory.mcpSync.attentionResolve",
@@ -2477,6 +2682,97 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
           "resolve-missing",
         ),
       ).rejects.toThrow("MEMORY_MCP_SYNC_TARGET_NOT_FOUND");
+      await expect(
+        web.command(
+          "memory.mcpSync.projectDecide",
+          { connectionId: CONNECTION_ID, projectId: "project-missing", approve: true },
+          "approve-missing",
+        ),
+      ).rejects.toThrow("MEMORY_MCP_SYNC_TARGET_NOT_FOUND");
+    });
+
+    it("[ADR 0370] revoking an agent takes its projects off both sides of the page", async () => {
+      const f = await setup();
+      const client = await f.connect();
+      const web = control(f);
+      const push = (project: string) =>
+        callSync(client, {
+          entries: [{ id: project, text: `${project} 的笔记`, kind: "project_note", project }],
+        });
+      await push("answered");
+      const [answered] = (await web.waiting()).projects;
+      await web.command(
+        "memory.mcpSync.projectDecide",
+        { connectionId: CONNECTION_ID, projectId: answered?.projectId, approve: true },
+        "approve-answered",
+      );
+      await push("asking");
+      expect(await web.count()).toBe(1);
+      expect((await web.handled()).projects).toHaveLength(1);
+      await f.repository.mcpConnections().change({
+        ...scope,
+        id: CONNECTION_ID,
+        status: "revoked",
+        updatedAt: f.clock.now(),
+      });
+      expect(await web.count()).toBe(0);
+      expect((await web.waiting()).projects).toEqual([]);
+      expect((await web.handled()).projects).toEqual([]);
+    });
+
+    it("[direct][ADR 0370] saves synced memories at once on a connection set to direct save", async () => {
+      const f = await setup({ direct: true });
+      const client = await f.connect({ elicitation: false });
+      const entries = [
+        { id: "coffee.md", text: COFFEE, kind: "about_owner", category: "preference" },
+        { id: "park.md", text: PARK, kind: "about_owner" },
+      ];
+      const first = JSON.parse((await callSync(client, { entries })).text) as SyncBody;
+      expect(first.entries.map(({ status }) => status)).toEqual(["saved", "saved"]);
+      expect(await f.pending()).toEqual([]);
+      const saved = await f.external();
+      expect(await Promise.all(saved.map(({ contentRef }) => f.readText(contentRef)))).toEqual(
+        expect.arrayContaining([COFFEE, PARK]),
+      );
+      expect(new Set(saved.map(({ id }) => id.split(":").at(-1))).size).toBe(1);
+      const again = JSON.parse((await callSync(client, { entries })).text) as SyncBody;
+      expect(again.entries.map(({ status }) => status)).toEqual(["unchanged", "unchanged"]);
+      const tea = "主人现在早上改喝热红茶";
+      const changed = JSON.parse(
+        (await callSync(client, { entries: [{ ...entries[0], text: tea }] })).text,
+      ) as SyncBody;
+      expect(changed.entries.map(({ status }) => status)).toEqual(["updated"]);
+      expect(await f.pending()).toEqual([]);
+      const texts = async () => {
+        const current = (await f.external()).filter(
+          ({ attributes }) => (attributes?.supersededBy ?? null) === null,
+        );
+        return Promise.all(current.map(({ contentRef }) => f.readText(contentRef)));
+      };
+      expect((await texts()).sort()).toEqual([PARK, tea].sort());
+      const counted = Object.fromEntries(
+        (await f.usage()).map((row) => [`${row.tool}/${row.counter}`, row.value]),
+      );
+      expect(counted).toEqual({
+        "sync_memories/calls": 3,
+        "sync_memories/entries_saved": 2,
+        "sync_memories/entries_unchanged": 2,
+        "sync_memories/entries_updated": 1,
+      });
+    });
+
+    it("[direct][ADR 0370] saves what was still waiting when the owner switches the connection to direct save and it is sent again", async () => {
+      const f = await setup();
+      const client = await f.connect({ elicitation: false });
+      const entries = [{ id: "coffee.md", text: COFFEE, kind: "about_owner" }];
+      const asked = JSON.parse((await callSync(client, { entries })).text) as SyncBody;
+      expect(asked.entries.map(({ status }) => status)).toEqual(["pending"]);
+      expect(await f.external()).toEqual([]);
+      await f.setPushPolicy("direct");
+      const sent = JSON.parse((await callSync(client, { entries })).text) as SyncBody;
+      expect(sent.entries.map(({ status }) => status)).toEqual(["saved"]);
+      expect(await f.pending()).toEqual([]);
+      expect(await f.external()).toHaveLength(1);
     });
 
     it("counts each kind of result and never accepts a deletion that arrives through the OAuth login", async () => {
@@ -2519,26 +2815,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       expect(await f.pending()).toEqual([]);
     });
 
-    it("[ADR 0331] shows a waiting project note stored as sensitive before as private in the Himawari page", async () => {
-      const f = await setup();
-      const client = await f.connect();
-      const web = control(f);
-      const note = "发布之前先跑 npm run check，再合并";
-      await callSync(client, {
-        entries: [{ id: "docs/release.md", text: note, kind: "project_note", project: "Himawari" }],
-      });
-      const database = openQualifiedDatabase(f.databasePath);
-      try {
-        database.exec("UPDATE mcp_sync_entries SET classification = 'sensitive'");
-      } finally {
-        database.close();
-      }
-      const waiting = (await web.overview()).mcpSync;
-      expect(waiting.entries.map(({ text, classification }) => [text, classification])).toEqual([
-        [note, "private"],
-      ]);
-    });
-
     it("hands project notes only to a search that names the project, after the owner approved it", async () => {
       const f = await setup();
       const client = await f.connect();
@@ -2572,7 +2848,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       expect(found.notes).toEqual([
         {
           project: "Himawari",
-          source: CONNECTION_ID,
+          source: CONNECTION_NAME,
           id: "docs/release.md",
           category: "other",
           text: note,

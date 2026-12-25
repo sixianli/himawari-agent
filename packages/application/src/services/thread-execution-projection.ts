@@ -820,6 +820,8 @@ export class ThreadExecutionProjection {
                       "PI_MODEL_QUOTA_EXCEEDED",
                       "PI_CONTEXT_WINDOW_EXHAUSTED",
                       "PI_MODEL_ERROR",
+                      "PI_MODEL_STREAM_CUT",
+                      "PI_MODEL_UNREACHABLE",
                       "PI_TOOL_LOOP_DETECTED",
                       "PI_FINAL_ANSWER_EMPTY",
                       "PI_FINAL_ANSWER_INCOMPLETE",

@@ -7,6 +7,36 @@
   ],
   "features": [
     {
+      "feature": "同意卡、同意详情页：两个回答按钮在最大字号下上下排",
+      "scenes": [],
+      "checks": "字号调到最大时，两个按钮上下排、各占一整行，字不会挤成一字一行；平常字号下照旧左右并排，同意在右边",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize",
+        "HimawariUITests/ApprovalsTests/testTheTwoAnswersShareARowAtTheStandardTextSize"
+      ]
+    },
+    {
+      "feature": "等你同意：别的 agent 送来的记忆和项目笔记（ADR 0370）",
+      "scenes": ["next-15-her-waiting"],
+      "checks": "一个 agent 送来的记忆是一张卡，点开逐条列出、默认全选、能去掉几条，按钮数字跟着变；存下后卡没了、“等你同意”的数字减一，“处理过的”里写存下几条、几条没要；点开能撤销，先问再撤，整张卡和数字都回来；项目笔记也是一张卡，点“放进来”后出现在“处理过的”；没有 agent 送东西时一张这样的卡都没有",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain",
+        "HimawariUITests/ApprovalsTests/testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled",
+        "HimawariUITests/ApprovalsTests/testWithoutAnythingFromAgentsOnlyHimawarisOwnRequestsWait",
+        "HimawariUITests/ApprovalsTests/testThePagesForWhatAgentsSendScrollToTheirLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
+      "feature": "agent 页：它存下的记忆、按批撤销、项目笔记开关（ADR 0370）",
+      "scenes": ["next-15-her-agent", "next-15-her-agent-memories"],
+      "checks": "“它存下的记忆”写条数，点开按批列出，没要的不列；撤销一批先问再撤，撤完是空的；回答过的项目各有一个开关，能关能开；还在等你回答的项目没有开关",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testAnAgentsPageLeadsToWhatItSavedAndUndoingABatchEmptiesIt",
+        "HimawariUITests/ApprovalsTests/testAnAgentsPageSwitchesOnlyProjectsAlreadyAnswered",
+        "HimawariUITests/ApprovalsTests/testThePagesForWhatAgentsSendScrollToTheirLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
       "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页有“最近的整理”一组，点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一组（演示里撤回不会真发出去）",
@@ -358,10 +388,26 @@
     },
     {
       "feature": "要你同意：Himawari 页里的待同意列表",
-      "scenes": ["next-3-her-approvals"],
-      "checks": "在最大字号下能滑到最后一行（同意、拒绝还没测）",
+      "scenes": [
+        "next-3-her-approvals",
+        "next-20-her-approvals-offline",
+        "next-20-her-approvals-unread"
+      ],
+      "checks": "在最大字号下能滑到最后一行；点开一件事，同意发出去后页面关掉、卡没了、数字减一；没发出去时卡和页面都留着，写明没送出去，按钮还能再点；没答过时不显示失败；读不到时写明没读出来、能再试一次，不说“没有”",
       "tests": [
+        "HimawariUITests/ApprovalsTests/testAnAnswerThatCannotBeSentStaysInTheListAndSaysWhy",
+        "HimawariUITests/ApprovalsTests/testAnAnswerThatCannotBeSentKeepsTheRequestPageOpen",
+        "HimawariUITests/ApprovalsTests/testAListThatCouldNotBeReadSaysSoInsteadOfNothingWaiting",
+        "HimawariUITests/ApprovalsTests/testAnAnswerThatWasSentClosesThePageAndTakesTheCardAway",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
+      "feature": "点“等你同意”的通知，直接打开那一件事",
+      "scenes": ["next-20-her-approval-from-push"],
+      "checks": "带着那件事的编号打开 Himawari 页，直接到那件事的详情；返回后停在“等你同意”列表，不会自己又弹开",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testANotificationOpensTheRequestItIsAboutAndGoingBackStaysOnTheList"
       ]
     },
     {
@@ -1061,6 +1107,12 @@
         "HimawariUITests/ChatPasswordTests/testTheNoticeAndItsButtonsFitAtTheLargestText",
         "HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway"
       ]
+    },
+    {
+      "feature": "密码页“手动加”：只收网站密码",
+      "scenes": [],
+      "checks": "“加一项”写明只收网站密码、Wi-Fi 这类放苹果“密码”App；“手动加”的表单有隐藏输入的密码框，没有第二种类型可选，也没有 API key",
+      "tests": ["HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords"]
     }
   ]
 }

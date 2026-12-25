@@ -85,3 +85,35 @@ export function validateJobBudgets(workflows, budgets) {
       `PRE_MERGE_JOB_OVER_BUDGET 合并前每个作业的时间有上限，超了就拆开并行，或者挪到合并后的测试里，不要把上限调大（ADR 0373 决定 6）\n${problems.join("\n")}`,
     );
 }
+
+const SLOWEST_BYTES_PER_SECOND = 100 * 1024;
+const LONGEST_STALL_SECONDS = 60;
+
+export function checkoutStallProblems(workflows) {
+  const files = new Set(
+    preMergeJobs(workflows)
+      .filter(({ file, id }) =>
+        (parse(workflows[file]).jobs[id].steps ?? []).some(({ uses }) =>
+          uses?.startsWith("actions/checkout@"),
+        ),
+      )
+      .map(({ file }) => file),
+  );
+  return [...files].filter((file) => {
+    const { env = {} } = parse(workflows[file]);
+    const seconds = Number(env.GIT_HTTP_LOW_SPEED_TIME);
+    return !(
+      Number(env.GIT_HTTP_LOW_SPEED_LIMIT) >= SLOWEST_BYTES_PER_SECOND &&
+      seconds > 0 &&
+      seconds <= LONGEST_STALL_SECONDS
+    );
+  });
+}
+
+export function validateCheckoutStalls(workflows) {
+  const files = checkoutStallProblems(workflows);
+  if (files.length > 0)
+    throw new Error(
+      `CHECKOUT_CAN_STALL 下载代码卡住时没人断开，会一直等到作业时限（事故 I-261225-utz5）：${files.join("、")}。在工作流顶层的 env 里写 GIT_HTTP_LOW_SPEED_LIMIT: ${SLOWEST_BYTES_PER_SECOND} 和 GIT_HTTP_LOW_SPEED_TIME: ${LONGEST_STALL_SECONDS}，git 会断开，actions/checkout 自己重试`,
+    );
+}

@@ -1,4 +1,4 @@
-import type { PairedDeviceScope } from "./paired-devices.js";
+import type { PairedDeviceKind, PairedDeviceScope } from "./paired-devices.js";
 import type {
   WebPushAttempt,
   WebPushAttemptStatus,
@@ -184,6 +184,7 @@ export interface ApplePushStorePort {
       readonly pushType: ApplePushType;
       readonly activityRef?: string;
       readonly deviceId?: string;
+      readonly deviceKind?: PairedDeviceKind;
     },
   ): Promise<readonly ApplePushRegistration[]>;
   markRegistration(

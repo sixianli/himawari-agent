@@ -3,9 +3,16 @@ import { readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
+import { walkProjectMerge } from "./project-merge-walk.mjs";
 
-const [configPath, secretsDirectory, socketPath, origin = "https://api.github.com"] =
-  process.argv.slice(2);
+const [
+  configPath,
+  secretsDirectory,
+  socketPath,
+  origin = "https://api.github.com",
+  releaseModules = "",
+] = process.argv.slice(2);
 const CALL_WITHIN_MS = 180_000;
 const ownerId = "ops-probe-project-github";
 const project = "ops-probe-github";
@@ -80,7 +87,13 @@ async function onlyRepository(app) {
     `/app/installations/${installations[0].id}/access_tokens`,
     {
       repositories: [name],
-      permissions: { contents: "write", pull_requests: "write", metadata: "read" },
+      permissions: {
+        actions: "read",
+        checks: "read",
+        contents: "write",
+        metadata: "read",
+        pull_requests: "write",
+      },
     },
   );
   return { repository, main, hidden, token };
@@ -130,11 +143,27 @@ async function onComputer(script) {
   };
 }
 
+async function rehearseMerge({ appId, key, publicOrigin }, about) {
+  const load = (file) => import(pathToFileURL(path.join(releaseModules, file)).href);
+  const { GithubApp } = await load("platform-node/dist/index.js");
+  const { ProjectGithub, lineBranchPrefix } = await load(
+    "agent-service/dist/production-project-github.js",
+  );
+  const app = new GithubApp({
+    appId,
+    privateKey: Buffer.from(key.export({ type: "pkcs8", format: "pem" })),
+    requestTimeoutMs: 30_000,
+    origin,
+  });
+  await walkProjectMerge({ app, ProjectGithub, lineBranchPrefix, publicOrigin, ...about });
+}
+
 let failed = 0;
 
 async function main() {
-  const { appId, key, publicOrigin } = installedApp();
-  const app = appToken({ appId, key });
+  const installed = installedApp();
+  const { publicOrigin } = installed;
+  const app = appToken(installed);
   const { repository, main: defaultBranch, hidden, token } = await onlyRepository(app);
   const quiet = (text) =>
     text
@@ -218,6 +247,14 @@ async function main() {
       exitCode: searched.exitCode,
     });
     console.log(`OPS_PROJECT_GITHUB_REPOSITORY private=${hidden}`);
+    if (releaseModules !== "")
+      await rehearseMerge(installed, {
+        repository,
+        defaultBranch,
+        verdict,
+        readFailedLog: (run) =>
+          onComputer(`gh run view ${Number(run)} --repo ${repository} --log-failed`),
+      });
   } finally {
     reviewing.destroy();
     await call("close-project", { ownerId, project }).catch(() => undefined);
