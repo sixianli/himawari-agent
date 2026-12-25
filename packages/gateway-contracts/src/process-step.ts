@@ -374,6 +374,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Noting something she should have said sooner",
     ja: "早く言うべきだったことを記録",
   }),
+  ability_list: entry("list-check", {
+    "zh-CN": "看自己现在会什么",
+    en: "Checking what it can do right now",
+    ja: "いまできることを確認",
+  }),
   owed_record: entry("list-check", {
     "zh-CN": "记下一件欠着的事",
     en: "Noting something it still owes you",
