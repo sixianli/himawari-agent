@@ -4145,9 +4145,11 @@ else if (!held[verb]) process.exit(1);
         '{"at":"2026-12-19T14:59:22.000Z","event":"request.queued","action":"open","profile":"public"}',
         "page.goto: net::ERR_TIMED_OUT at https://private-page.example/secret-path",
         '{"at":"2026-12-19T14:59:23.000Z","event":"request.done","action":"open","profile":"public","waitedMs":0,"ranMs":900,"code":"","url":"https://private-page.example/secret-path"}',
+        '{"at":"2026-12-19T14:59:24.000Z","event":"browser.moved","sites":7,"cookiesMissing":0,"storageMissing":1,"signedInAlready":2,"oldCopy":"kept","hosts":["private-page.example"]}',
         "",
       ].join("\n"),
     );
+    mkdirSync(path.join(browserHome, ".himawari", "browser", "public-kept.left"));
     writeFileSync(
       computersConfig,
       JSON.stringify({
@@ -4193,6 +4195,9 @@ else if (!held[verb]) process.exit(1);
     );
     expect(child.stdout).toContain(
       'OPS_COMPUTERS_BROWSER_TRACE abc123-browser {"at":"2026-12-19T14:59:23.000Z","event":"request.done","action":"open","profile":"public","waitedMs":0,"ranMs":900,"code":""}',
+    );
+    expect(child.stdout).toContain(
+      'OPS_COMPUTERS_BROWSER_MOVED abc123-browser {"last":{"at":"2026-12-19T14:59:24.000Z","event":"browser.moved","sites":7,"cookiesMissing":0,"storageMissing":1,"signedInAlready":2,"oldCopy":"kept"},"oldProfile":false,"oldProfileKept":true}',
     );
     expect(child.stdout).toContain(
       'OPS_COMPUTERS_BROWSER_LOG_PROBLEMS abc123-browser {"net::ERR_TIMED_OUT":1}',
