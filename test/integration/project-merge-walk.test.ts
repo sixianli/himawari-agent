@@ -74,6 +74,21 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
     expect(github.repository(REPOSITORY)?.pulls.map(({ state }) => state)).not.toContain("open");
   };
 
+  it("假 GitHub 同时收到几个开 PR 的请求，编号也不重", async () => {
+    const heads = ["one", "two", "three"];
+    for (const head of heads) await github.git(REPOSITORY, "branch", head, "main");
+    const opened = await Promise.all(
+      heads.map(async (head) => {
+        const answer = await fetch(github.openPull(REPOSITORY), {
+          method: "POST",
+          body: JSON.stringify({ head, title: head }),
+        });
+        return ((await answer.json()) as { number: number }).number;
+      }),
+    );
+    expect(opened.toSorted()).toEqual([1, 2, 3]);
+  });
+
   it("通知、检查、更新、合并、冲突都读回一遍，主分支没动，什么都不留下", async () => {
     const verdicts = await walk();
     expect(failing(verdicts)).toEqual([]);

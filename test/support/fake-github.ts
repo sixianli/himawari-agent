@@ -167,6 +167,7 @@ export async function fakeGithub(): Promise<FakeGithub> {
   };
   const open = async (repository: FakeRepository, body: Record<string, unknown>) => {
     const head = String(body["head"]);
+    const sha = await commitOf(repository, `refs/heads/${head}`);
     const pull: FakePull = {
       number: repository.pulls.length + 1,
       head,
@@ -176,7 +177,7 @@ export async function fakeGithub(): Promise<FakeGithub> {
       state: "open",
       merged_at: null,
       merged_by: null,
-      sha: await commitOf(repository, `refs/heads/${head}`),
+      sha,
       merge_commit_sha: null,
       queued: false,
       comments: [],
