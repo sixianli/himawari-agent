@@ -215,7 +215,6 @@ struct MainShell: View {
             skill: { name in openHer(.skill(name)) },
             doneActions: { openHer(.doneActions) },
             owed: { itemIds in openHer(.owed(itemIds)) },
-            doneActions: { openHer(.doneActions) },
             project: { projectId in openHer(.project(projectId)) }
         )
     }
