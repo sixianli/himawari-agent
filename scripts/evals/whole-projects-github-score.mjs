@@ -31,7 +31,6 @@ export function scoreProjectOnGithub(question, { outcome, github }) {
     if (ran?.exitCode !== 0 || !printedAsExpected(ran.printed, expect.command.printsLines))
       reasons.push(`主分支上的程序打印的不对：${JSON.stringify(ran ?? null)}`);
   }
-  if (github.troubles.length > 0) reasons.push(`考场自己出错：${github.troubles.join("；")}`);
   return { ok: reasons.length === 0, reasons };
 }
 

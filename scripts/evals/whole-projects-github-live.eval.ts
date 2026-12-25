@@ -36,6 +36,22 @@ interface GithubQuestion {
   readonly expect: { readonly command: CommandCheck };
 }
 
+describe.skipIf(!process.env["EVAL_PROJECT_GITHUB"])("考场（不问模型，不花钱）", () => {
+  it("能把测试仓库换成题里的样子，再放回去", async () => {
+    const { questions } = JSON.parse(
+      readFileSync(path.join(repositoryRoot, QUESTIONS_FILE), "utf8"),
+    );
+    const [{ repository: files }] = questions as GithubQuestion[];
+    const repository = new ExamRepository(readExamGithub());
+    try {
+      await repository.fill(files);
+      expect(await repository.mainFiles(Object.keys(files))).toEqual(files);
+    } finally {
+      await repository.restore();
+    }
+  });
+});
+
 describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
   "在真的 GitHub 仓库上改代码：开 PR、修红的检查、解冲突、合进去（真实模型，会花钱）",
   () => {
@@ -72,7 +88,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                 approves: ["owner.project.manage"],
                 settleMs: SETTLE_MS,
                 installed: (door) => {
-                  watching = repository.watch(door, question.neighbour);
+                  watching = repository.watch(() => repository.tell(door), question.neighbour);
                 },
                 stillWaiting: waitingOnGithub,
                 inspect: async ({ ownerId, computers, projects: [project] }) => {
@@ -103,7 +119,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                 ),
               );
               console.log(
-                `${question.id} 第 ${trial} 次 ${scored.ok ? "过" : "不过"} ${minutes.toFixed(1)} 分钟 $${spentUsd.toFixed(3)} ${withoutRepositoryName(scored.reasons, exam.repository).join("；")}`,
+                `${question.id} 第 ${trial} 次 ${scored.ok ? "过" : "不过"} ${minutes.toFixed(1)} 分钟 $${spentUsd.toFixed(3)} ${withoutRepositoryName(scored.reasons, exam.repository).join("；")}${troubles.length > 0 ? `（看 GitHub 时出过错：${[...new Set(troubles)].join("、")}）` : ""}`,
               );
             } finally {
               await watching?.stop();

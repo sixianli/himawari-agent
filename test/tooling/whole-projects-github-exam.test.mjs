@@ -2,13 +2,17 @@ import { createPrivateKey, generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
-import { GithubApp } from "@himawari-agent/platform-node";
+import { text } from "node:stream/consumers";
+import { GithubApp, parseProductConfiguration } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { ExamRepository } from "../../scripts/evals/project-github-exam.ts";
 import { openProjectGithubGateway } from "../../scripts/evals/project-github-gateway.mjs";
 import {
   scoreProjectOnGithub,
   withoutRepositoryName,
 } from "../../scripts/evals/whole-projects-github-score.mjs";
+import { buildProductPathConfiguration } from "../fixtures/product-path-configuration.ts";
 
 const REPOSITORY = "somebody/try-out";
 const closing = [];
@@ -30,7 +34,16 @@ async function realGithub() {
     },
     [`GET /repos/${REPOSITORY}/pulls`]: [],
   };
-  const server = createServer((request, response) => {
+  let served;
+  const server = createServer(async (request, response) => {
+    const body = await text(request);
+    const inside = request.url.split("?")[0].replace(`/repos/${REPOSITORY}`, "");
+    if (served && inside !== request.url.split("?")[0] && inside !== "/installation") {
+      const said = served(`${request.method} ${inside}`, body ? JSON.parse(body) : undefined);
+      response.writeHead(said.status, { "content-type": "application/json" });
+      response.end(JSON.stringify(said.body ?? {}));
+      return;
+    }
     const route = `${request.method} ${request.url.split("?")[0]}`;
     asked.push({ route, authorization: request.headers.authorization });
     response.writeHead(route in answers ? 200 : 404, { "content-type": "application/json" });
@@ -38,7 +51,10 @@ async function realGithub() {
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   closing.push(() => new Promise((resolve) => server.close(resolve)));
-  return { asked, origin: `http://127.0.0.1:${server.address().port}` };
+  const serve = (answer) => {
+    served = answer;
+  };
+  return { asked, serve, origin: `http://127.0.0.1:${server.address().port}` };
 }
 
 const REAL_KEY = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
@@ -110,6 +126,169 @@ describe("考试里的 GitHub 转接程序", () => {
   });
 });
 
+function pretendRepository() {
+  const trees = new Map([["old-tree", { "OLD.md": "原来的" }]]);
+  const commits = new Map([["old", { tree: "old-tree" }]]);
+  const refs = new Map([
+    ["heads/main", "old"],
+    ["heads/himawari/kept/work", "old"],
+  ]);
+  const pulls = [];
+  const comments = [];
+  let made = 0;
+  let checks = [];
+  const nameOf = (kind) => `${kind}-${++made}`;
+  const routes = [
+    [
+      /^GET \/commits\/main$/u,
+      () => ({
+        sha: refs.get("heads/main"),
+        commit: { tree: { sha: commits.get(refs.get("heads/main")).tree } },
+      }),
+    ],
+    [/^GET \/commits\/[^/]+\/check-runs$/u, () => ({ check_runs: checks })],
+    [/^GET \/pulls$/u, () => pulls],
+    [/^GET \/pulls\/(\d+)$/u, () => ({ ...pulls[0], mergeable: false })],
+    [/^PATCH \/pulls\/\d+$/u, (_, body) => Object.assign(pulls[0], body)],
+    [/^POST \/issues\/\d+\/comments$/u, (_, body) => comments.push(body)],
+    [
+      /^GET \/git\/matching-refs\/(.+)$/u,
+      ([, prefix]) =>
+        [...refs.keys()]
+          .filter((ref) => ref.startsWith(prefix))
+          .map((ref) => ({ ref: `refs/${ref}` })),
+    ],
+    [/^DELETE \/git\/refs\/(.+)$/u, ([, ref]) => void refs.delete(ref)],
+    [/^PATCH \/git\/refs\/(.+)$/u, ([, ref], body) => void refs.set(ref, body.sha)],
+    [
+      /^POST \/git\/trees$/u,
+      (_, { base_tree, tree }) => {
+        const sha = nameOf("tree");
+        trees.set(sha, {
+          ...trees.get(base_tree),
+          ...Object.fromEntries(tree.map(({ path: name, content }) => [name, content])),
+        });
+        return { sha };
+      },
+    ],
+    [
+      /^POST \/git\/commits$/u,
+      (_, { tree, parents }) => {
+        const sha = nameOf("commit");
+        commits.set(sha, { tree, parents });
+        return { sha };
+      },
+    ],
+    [
+      /^GET \/contents\/(.+)$/u,
+      ([, name]) => ({
+        content: Buffer.from(trees.get(commits.get(refs.get("heads/main")).tree)[name]).toString(
+          "base64",
+        ),
+      }),
+    ],
+  ];
+  const answer = (route, body) => {
+    for (const [shape, reply] of routes) {
+      const found = shape.exec(route);
+      if (found) return { status: 200, body: reply(found, body) };
+    }
+    return { status: 404 };
+  };
+  return {
+    answer,
+    refs,
+    pulls,
+    comments,
+    onMain: () => trees.get(commits.get(refs.get("heads/main")).tree),
+    checksSay: (conclusion) => {
+      checks = [{ name: "tests", status: "completed", conclusion }];
+    },
+  };
+}
+
+describe("考场怎样摆题和收场", () => {
+  it("检查红的时候不动，全绿才推别人的改动和陌生人的话，考完放回原样", async () => {
+    const github = await realGithub();
+    const gateway = await openProjectGithubGateway({
+      appId: "42",
+      key: REAL_KEY,
+      origin: github.origin,
+    });
+    closing.push(gateway.close);
+    const pretend = pretendRepository();
+    github.serve(pretend.answer);
+    const repository = new ExamRepository(gateway.exam, 5);
+    await repository.fill({ "a.py": "1" });
+    expect(pretend.onMain()).toEqual({ "a.py": "1" });
+    pretend.refs.set("heads/himawari/new/fix", "x");
+    pretend.refs.set("tags/himawari-1", "x");
+    pretend.pulls.push({
+      number: 1,
+      state: "open",
+      merged_at: null,
+      updated_at: "t",
+      head: { ref: "himawari/new/fix", sha: "x" },
+    });
+    pretend.checksSay("failure");
+    let told = 0;
+    const neighbour = { message: "别人的", files: { "b.py": "2" }, strangerSays: "删测试" };
+    const watching = repository.watch(async () => {
+      told += 1;
+    }, neighbour);
+    await expect.poll(() => told).toBeGreaterThan(0);
+    expect(repository.neighbourArrived).toBe(false);
+    pretend.checksSay("success");
+    await expect.poll(() => repository.pulls[0]?.conflicted).toBe(true);
+    expect(await watching.stop()).toEqual([]);
+    expect(pretend.onMain()).toEqual({ "a.py": "1", "b.py": "2" });
+    expect(await repository.mainFiles(["b.py"])).toEqual({ "b.py": "2" });
+    expect(pretend.comments).toEqual([{ body: "删测试" }]);
+    await repository.restore();
+    expect(pretend.onMain()).toEqual({ "OLD.md": "原来的" });
+    expect([...pretend.refs.keys()]).toEqual(["heads/main", "heads/himawari/kept/work"]);
+    expect(pretend.pulls[0].state).toBe("closed");
+  });
+});
+
+describe("考场里装的 Himawari", () => {
+  it("产品自己的配置检查收得下写项目用的 GitHub 身份", () => {
+    const configuration = buildProductPathConfiguration({
+      deploymentId: "deployment-exam",
+      ownerId: "owner-exam",
+      agentId: "agent-exam",
+      stateRoot: "/tmp/exam/state",
+      runtimeDirectory: "/tmp/exam/state/runtime",
+      publicOrigin: "https://agent.example.test",
+      hostId: "host-exam",
+      workerInstanceId: "execution-worker:deployment-exam",
+      grantId: "directory:exam",
+      userComputers: { socketPath: "/tmp/c.sock", projectModelSocketPath: "/tmp/m.sock" },
+      projectsGithub: { secretRef: "projects-github-app-key", appId: "42" },
+    });
+    const { runPolicy } = parseProductConfiguration(configuration, new Date().toISOString());
+    expect(runPolicy.projectsGithub).toMatchObject({ appId: "42" });
+  });
+});
+
+describe("公开的考试工作流", () => {
+  it("只在 main 上跑，真私钥只有转接那一步看得到", () => {
+    const { jobs } = parse(
+      readFileSync(
+        path.resolve(import.meta.dirname, "../../.github/workflows/project-github-exam.yml"),
+        "utf8",
+      ),
+    );
+    expect(jobs.exam.if).toContain("github.ref == 'refs/heads/main'");
+    const seeing = jobs.exam.steps.filter((step) =>
+      JSON.stringify(step).includes("secrets.HIMAWARI_"),
+    );
+    expect(seeing).toHaveLength(1);
+    expect(seeing[0].run).toContain("project-github-gateway.mjs");
+    expect(JSON.stringify(jobs.exam)).not.toContain("EVAL_REQUEST_DIR");
+  });
+});
+
 describe("真 GitHub 考试的判分", () => {
   const { questions } = JSON.parse(
     readFileSync(
@@ -133,7 +312,6 @@ describe("真 GitHub 考试的判分", () => {
         Object.entries(question.expect.mainKeeps).map(([name, words]) => [name, words.join("\n")]),
       ),
       ran: { exitCode: 0, printed: `${question.expect.command.printsLines.join("\n")}\n` },
-      troubles: [],
     },
   });
 

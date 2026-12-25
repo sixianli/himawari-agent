@@ -67,7 +67,7 @@ export function readExamGithub(
 ): ExamGithub {
   if (file === "")
     throw new Error(
-      "PROJECT_GITHUB_EXAM_MISSING: 先起 scripts/evals/project-github-gateway.mjs，并把它写出的文件放进 EVAL_PROJECT_GITHUB（见 .github/workflows/eval-claude-manual.yml）",
+      "PROJECT_GITHUB_EXAM_MISSING: 先起 scripts/evals/project-github-gateway.mjs，并把它写出的文件放进 EVAL_PROJECT_GITHUB（见 .github/workflows/project-github-exam.yml）",
     );
   return JSON.parse(readFileSync(file, "utf8")) as ExamGithub;
 }
@@ -99,7 +99,7 @@ export class ExamRepository {
       conflicted: boolean;
     }
   >();
-  #before: { readonly tree: string; readonly tags: ReadonlySet<string> } | undefined;
+  #before: { readonly tree: string; readonly refs: ReadonlySet<string> } | undefined;
   #since = 0;
   #neighbourCommit: string | null = null;
 
@@ -164,8 +164,11 @@ export class ExamRepository {
     return sha;
   }
 
-  async #tags(): Promise<string[]> {
-    const found = await this.#ask<readonly Ref[]>("GET", "/git/matching-refs/tags/himawari-");
+  async #refs(): Promise<string[]> {
+    const found = [
+      ...(await this.#ask<readonly Ref[]>("GET", "/git/matching-refs/tags/himawari-")),
+      ...(await this.#ask<readonly Ref[]>("GET", "/git/matching-refs/heads/himawari/")),
+    ];
     return found.map(({ ref }) => ref);
   }
 
@@ -175,7 +178,7 @@ export class ExamRepository {
 
   async fill(files: Files): Promise<void> {
     const { commit, tree } = await this.#main();
-    this.#before = { tree, tags: new Set(await this.#tags()) };
+    this.#before = { tree, refs: new Set(await this.#refs()) };
     this.#since = (await this.#recentPulls())[0]?.number ?? 0;
     await this.#commit("考试开始：放进要改的小工具", await this.#tree(files), commit);
   }
@@ -217,7 +220,7 @@ export class ExamRepository {
     return JSON.stringify(shape);
   }
 
-  async #tell(door: FrontDoorAddress): Promise<void> {
+  async tell(door: FrontDoorAddress): Promise<void> {
     const body = JSON.stringify({ repository: { full_name: this.name } });
     const signature = createHmac("sha256", this.#app.hookSecret(this.name)).update(body);
     const { hostname, host } = new URL(door.origin);
@@ -245,7 +248,7 @@ export class ExamRepository {
     if (status !== 202) throw new Error(`EXAM_NOTICE_REFUSED_${status}`);
   }
 
-  watch(door: FrontDoorAddress, neighbour: Neighbour): { stop(): Promise<readonly string[]> } {
+  watch(tell: () => Promise<void>, neighbour: Neighbour): { stop(): Promise<readonly string[]> } {
     const troubles: string[] = [];
     let watching = true;
     let last = "";
@@ -253,7 +256,7 @@ export class ExamRepository {
       while (watching) {
         try {
           const now = await this.#look(neighbour);
-          if (now !== last) await this.#tell(door);
+          if (now !== last) await tell();
           last = now;
         } catch (error) {
           troubles.push((error as Error).message);
@@ -265,6 +268,7 @@ export class ExamRepository {
       stop: async () => {
         watching = false;
         await loop;
+        await this.#look(neighbour).catch((error: Error) => troubles.push(error.message));
         return troubles;
       },
     };
@@ -284,18 +288,11 @@ export class ExamRepository {
 
   async restore(): Promise<void> {
     if (!this.#before) return;
-    const branches = new Set<string>();
-    for (const pull of await this.#recentPulls()) {
-      if (pull.number <= this.#since) continue;
-      if (pull.state === "open")
+    for (const pull of await this.#recentPulls())
+      if (pull.number > this.#since && pull.state === "open")
         await this.#ask("PATCH", `/pulls/${pull.number}`, { state: "closed" });
-      branches.add(`heads/${pull.head.ref}`);
-    }
-    for (const branch of branches)
-      for (const { ref } of await this.#ask<readonly Ref[]>("GET", `/git/matching-refs/${branch}`))
-        await this.#ask("DELETE", `/git/${ref}`);
-    for (const ref of await this.#tags())
-      if (!this.#before.tags.has(ref)) await this.#ask("DELETE", `/git/${ref}`);
+    for (const ref of await this.#refs())
+      if (!this.#before.refs.has(ref)) await this.#ask("DELETE", `/git/${ref}`);
     const { commit } = await this.#main();
     await this.#commit("考试结束：放回原来的文件", this.#before.tree, commit);
   }
