@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-10-29"
-covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, scripts/delivery-mode/deploy-preflight.py"
+covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-sandbox/computer-image/Dockerfile"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -31,7 +31,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - 写一份 Word 版新闻整理，一轮用了 50.4 秒。按这一轮的步骤时间线拆开（运行 `fee9ac00`，只读诊断脚本的结果存在项目共享目录 `result-20261029.txt`）：模型约 23 秒，工具约 23 秒，前后准备约 4 秒。其中约 30 秒、约 3,300 个输出 token 花在三轮多余的步骤上：先探测有没有 python-docx，发现没有，再手写一段 7.5 KB 的脚本拼 Word 的内部 XML，最后补字体。
 - 让它做一份骑行 PDF，它在沙箱里“找不到任何字体”，只能手写 PDF 坐标，用的字体也没有嵌进文件，做出来很难看。
 
-查生产机确认：Ubuntu 24.04 上 pandoc、LibreOffice、python-docx、openpyxl、python-pptx、pypdf、reportlab 都没有装。另外，模型的命令沙箱只允许读 `/usr/bin`、`/usr/lib` 等几个目录（出包脚本 scripts/delivery-mode/packet-template/signing/cloud-seal.mjs（已删） 的 `readOnlyToolchainPaths`），字体所在的 `/usr/share/fonts` 和字体配置 `/etc/fonts` 都读不到。所以就算装了字体，沙箱里的命令也看不见。
+查生产机确认：Ubuntu 24.04 上 pandoc、LibreOffice、python-docx、openpyxl、python-pptx、pypdf、reportlab 都没有装。另外，模型的命令沙箱只允许读 `/usr/bin`、`/usr/lib` 等几个目录（出包脚本 scripts/delivery-mode/packet-template/signing/cloud-seal.mjs（已删） 的 [readOnlyToolchainPaths](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/production-sandbox-control.ts)），字体所在的 `/usr/share/fonts` 和字体配置 `/etc/fonts` 都读不到。所以就算装了字体，沙箱里的命令也看不见。
 
 模型也不知道服务器上有什么。它只能先跑命令试探，每试一次就多一轮模型调用。
 
@@ -43,7 +43,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 1. **文档工具装在每人一台的电脑里。** 电脑镜像 `packages/runtime-sandbox/computer-image/Dockerfile` 装好 python-docx、openpyxl、pypdf、pdfminer、python-pptx、pandoc、Noto 中日文字体和霞鹜文楷。原来装在生产机上给命令沙箱用，2026-12-12 删沙箱编程路线后，编程命令都在电脑里跑。
 2. **用“文档技能”告诉模型怎么做。** 完整做法放在 `apps/agent-service/src/skills/documents/`，由 [ADR 0323](0323-one-skill-tool-reads-skills-written-per-kind-of-task.md) 的 `skill` 工具读，随程序一起打包：`SKILL.md`（第一句写明“库和字体都已装好，不要探测或安装，也不要手写文件格式”）、A4 模板 `a4.css`、Word 样式 `reference.docx`、`make_pdf.py`。`make_pdf.py` 把 HTML 排成 PDF，再检查字体是否已嵌入、文字能否提取、中日文是否用了中日文字体，结果打印成一行 JSON。
-3. **上线前自动检查。** `scripts/delivery-mode/deploy-preflight.py` 的 `DOCUMENT_TOOLS_INSTALLED`：生产机缺少任何一个库、pandoc 或字体，`deploy.sh` 就拒绝上线，并打印安装命令。这是事故 [I-26](../incidents-and-gates.md#incidents) 的门槛。
+3. **镜像里缺了就拦下。** CI 的电脑资格检查和上线装电脑时，都在电脑镜像里跑文档技能的自检；缺少任何一个库、pandoc 或字体就停下。这是事故 [I-26](../incidents-and-gates.md#incidents) 的门槛。
 4. **PDF 用固定版本的 WeasyPrint 70。** Ubuntu 自带的 61.1 只能用 fontTools 裁剪字体，每份 PDF 要 20 到 22 秒；70 版配 HarfBuzz 裁剪（`libharfbuzz-subset0`）后，每次新起进程约 2.5 秒。版本和每个文件的 SHA-256 都固定在 `packages/runtime-sandbox/computer-image/document-python-requirements.txt`，安装时 pip 校验。要不要做常驻渲染进程省掉启动的 2 秒，记为 [BL-20261029-004](../backlog/BL-20261029-004-pdf-render-warm-process.md)，先不做。
 
 [返回目录](#contents)
@@ -58,8 +58,8 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | --- | --- | --- | --- |
 | 1 | 已做 | 文档技能的自检脚本 `apps/agent-service/src/skills/documents/selftest.sh` 会导入这些包；`test/tooling/skill-selftests.test.mjs`「CI 的电脑资格作业和上线装电脑时都在镜像里跑每个技能的自检」；`test/qualification/user-computer-qualification.ts`「Word、Excel、PowerPoint、PDF 在电脑里转出文字版；旧版 .doc 照实说读不了」 | |
 | 2 | 已做 | `apps/agent-service/test/production-model-composition.unit.test.ts`「ships every file the document skill names next to it」 | |
-| 3 | 已做 | `scripts/delivery-mode/test_deploy.py`「test_server_without_document_libraries_or_fonts_is_refused」；`scripts/delivery-mode/test_deploy.py`「test_the_remote_program_reuses_the_preflight_checks_and_pins_every_document_package」 | |
-| 4 | 已做 | 版本锁在 `packages/runtime-sandbox/computer-image/document-python-requirements.txt`；`test/tooling/skill-selftests.test.mjs`「文档技能的 Python 依赖只锁一份，服务器和电脑镜像装的是同一份」；`scripts/delivery-mode/test_deploy.py`「test_the_remote_program_reuses_the_preflight_checks_and_pins_every_document_package」 | |
+| 3 | 已做 | `test/tooling/skill-selftests.test.mjs`「CI 的电脑资格作业和上线装电脑时都在镜像里跑每个技能的自检」；`test/tooling/skill-selftests.test.mjs`「[I-261204-ug4w] 技能用到的命令，电脑镜像里必须都有」 | |
+| 4 | 已做 | 版本锁在 `packages/runtime-sandbox/computer-image/document-python-requirements.txt`；`test/tooling/skill-selftests.test.mjs`「文档技能的 Python 依赖锁了版本和校验和，装在电脑镜像里」 | |
 
 <a id="options"></a>
 

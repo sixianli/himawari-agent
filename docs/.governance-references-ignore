@@ -85,3 +85,6 @@ AnswerFont.swift
 DoneActionTone
 doneActionBasis
 BUILT_IN_RULE_NOTES
+
+# ADR 0326 决定 3 写明已整段删掉的旧工具名，对照表用“不再出现”证明它不在代码里
+save_copy
