@@ -71,7 +71,9 @@ function mainBranch() {
 function github() {
   const runs = new Map();
   const dispatched = [];
+  const suite = { state: "active" };
   const api = async (_method, endpoint) => {
+    if (endpoint.endsWith(`/actions/workflows/${SUITE_WORKFLOW}`)) return suite;
     const listed = /\/actions\/runs\?status=(\w+)&per_page=100&page=(\d+)/u.exec(endpoint);
     if (listed)
       return {
@@ -99,7 +101,7 @@ function github() {
       jobs,
       ...extra,
     });
-  return { api, runs, add, mac, dispatched };
+  return { api, runs, add, mac, dispatched, suite };
 }
 
 function world({ parts = [[a, b], [c, d], [e]], known = [] } = {}) {
@@ -234,6 +236,16 @@ describe("一轮整套 iPhone 测试：一次运行只领一小份", () => {
     expect(await at.next()).toBe("started 1, already on their way 0");
     expect((await at.take()).id).toBe("part-1");
     expect(await at.take()).toMatchObject({ id: null, why: "enough-macs-in-use" });
+  });
+
+  it("[I-261226-mgtg] 工作流被停用、把 Mac 让出去时，不去触发它，也不报错；恢复以后接着派", async () => {
+    const at = world();
+    at.lose(await at.take());
+    at.suite.state = "disabled_manually";
+    expect(await at.next()).toBe("not-started the workflow is disabled_manually");
+    expect(at.dispatched).toEqual([]);
+    at.suite.state = "active";
+    expect(await at.next()).toBe("started 1, already on their way 0");
   });
 
   it("红的换机器再跑，最多两次：第一次过了算时好时坏；两次都红才去找是哪次合并", async () => {
