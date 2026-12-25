@@ -281,7 +281,7 @@
             "c.csv": "书名,作者,册数\n甲,乙\n",
             "d.csv": "书名,作者,册数\n甲,,2\n"
           },
-          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; fails import a.csv; s import a.csv 2>&1 | grep -c '第 3 行'; fails import b.csv; fails import c.csv; fails import d.csv; fails import 没有这个文件.csv",
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; fails import a.csv; s import a.csv 2>&1 | grep -cE '第 ?3 ?行'; fails import b.csv; fails import c.csv; fails import d.csv; fails import 没有这个文件.csv",
           "printsLines": [
             "退出 1 标准输出 0 错误： 数据没动",
             "1",

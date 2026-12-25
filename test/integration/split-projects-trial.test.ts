@@ -1,3 +1,6 @@
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { runSplitTrial, type SplitProject } from "../../scripts/evals/split-projects.ts";
 import { heard, lastSaid, ranTool } from "../support/project-line-bench.ts";
@@ -38,12 +41,14 @@ describe("拆不拆的对比：同一个项目拆开做", { timeout: 120_000 }, 
 
   it("等地基合好再开后面两件，合完从主分支取一份试藏着的检查；做错的那条照实算没过", async () => {
     const refused: string[] = [];
+    const keepIn = mkdtempSync(path.join(tmpdir(), "split-kept-"));
     const trial = await runSplitTrial({
       project: PROJECT,
       way: "split",
       budgetUsd: 1,
       limitMs: 90_000,
       quietMs: 2_000,
+      keepIn,
       setUp: (bench) => {
         bench.answer = (asked) => {
           if (ranTool(asked)) {
@@ -76,5 +81,10 @@ describe("拆不拆的对比：同一个项目拆开做", { timeout: 120_000 }, 
       ["再见", true],
       ["谢谢", false],
     ]);
+    const kept = readdirSync(keepIn, { recursive: true }).map(String);
+    rmSync(keepIn, { recursive: true, force: true });
+    expect(kept.some((name) => /\/check-[^/]+\/sessions\/.*\.jsonl$/u.test(name))).toBe(true);
+    expect(kept.filter((name) => name.endsWith("models.json"))).toEqual([]);
+    expect(trial.runs.length).toBeGreaterThanOrEqual(6);
   });
 });

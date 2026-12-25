@@ -50,6 +50,8 @@ describe.skipIf(!(CAP_USD > 0))(
           sawAnswers: false,
           sawKey: false,
         };
+        const askedAt: string[] = [];
+        const answeredAt: string[] = [];
         const relay = await startModelRelay({
           upstream: EVAL_UPSTREAM,
           apiKey: API_KEY,
@@ -61,10 +63,12 @@ describe.skipIf(!(CAP_USD > 0))(
               ...(dispatcher ? { dispatcher } : {}),
             }) as never,
           observe: (body) => {
+            askedAt.push(new Date().toISOString());
             calls.sawAnswers ||= body.includes(ANSWERS);
             calls.sawKey ||= body.includes(API_KEY);
           },
           answered: ({ usage }) => {
+            answeredAt.push(new Date().toISOString());
             calls.requests += 1;
             calls.input += usage?.input ?? 0;
             calls.cacheRead += usage?.cacheRead ?? 0;
@@ -105,7 +109,7 @@ describe.skipIf(!(CAP_USD > 0))(
             if (!ok) console.log(`  没过 ${check} ${JSON.stringify({ printed, complained })}`);
           writeFileSync(
             path.join(OUTPUT_DIRECTORY, `${name}.json`),
-            `${JSON.stringify({ upstream: EVAL_UPSTREAM, model: EVAL_MODEL.model, id, way, spentUsd, calls, overBudget: relay.refusedOverBudget?.message ?? null, ...trial }, null, 1)}\n`,
+            `${JSON.stringify({ upstream: EVAL_UPSTREAM, model: EVAL_MODEL.model, id, way, spentUsd, calls, askedAt, answeredAt, overBudget: relay.refusedOverBudget?.message ?? null, ...trial }, null, 1)}\n`,
           );
           expect(calls.sawAnswers, "写代码的代理翻到了藏着的检查，这次成绩作废").toBe(false);
         } finally {

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -81,6 +81,7 @@ export interface SplitTrial {
   readonly mainRed: number;
   readonly checks: readonly ScoredCheck[];
   readonly told: string;
+  readonly runs: readonly unknown[];
   readonly failures: readonly unknown[];
 }
 
@@ -318,6 +319,24 @@ async function sentBack(bench: ProjectLineBench): Promise<SplitTrial["sentBack"]
   };
 }
 
+async function keepable(file: string): Promise<boolean> {
+  if (/\/agent$|models\.json$/u.test(file)) return false;
+  const found = await lstat(file).catch(() => undefined);
+  return found !== undefined && (found.isFile() || found.isDirectory());
+}
+
+async function keepSessions(bench: ProjectLineBench, keepIn: string): Promise<void> {
+  const makers = bench.query<{ thread_id: string }>(
+    "SELECT thread_id FROM project_lines WHERE checks_thread_id IS NULL",
+  );
+  for (const { thread_id } of makers)
+    await cp(
+      path.join(bench.home(thread_id), ".himawari"),
+      path.join(keepIn, thread_id.slice(-12)),
+      { recursive: true, filter: keepable },
+    ).catch(() => undefined);
+}
+
 export async function runSplitTrial(input: {
   readonly project: SplitProject;
   readonly way: Way;
@@ -364,6 +383,7 @@ export async function runSplitTrial(input: {
         break;
       }
       await bench.hear(fullName);
+      if (input.keepIn) await keepSessions(bench, input.keepIn);
       await wait(LOOK_EVERY_MS);
     }
     const endedAt = quietSince ?? Date.now();
@@ -405,15 +425,7 @@ export async function runSplitTrial(input: {
     if (input.keepIn) {
       await mkdir(input.keepIn, { recursive: true });
       await cp(directory(), path.join(input.keepIn, "repository.git"), { recursive: true });
-      for (const { threadId } of lines)
-        await cp(
-          path.join(bench.home(threadId), ".himawari"),
-          path.join(input.keepIn, threadId.slice(-12)),
-          {
-            recursive: true,
-            filter: (file) => !/\/agent$|models\.json$/u.test(file),
-          },
-        ).catch(() => undefined);
+      await keepSessions(bench, input.keepIn);
     }
     return {
       ending,
@@ -428,6 +440,9 @@ export async function runSplitTrial(input: {
       mainRed,
       checks: scoreChecks(project.checks, await runChecks(directory(), head, project.checks)),
       told: (await bench.mainMessages()).slice(-20_000),
+      runs: bench.query(
+        "SELECT runs.id, thread_id, checks_thread_id, status, runs.created_at, runs.updated_at FROM runs JOIN project_lines USING (thread_id) ORDER BY runs.created_at",
+      ),
       failures: bench.failures,
     };
   } finally {
