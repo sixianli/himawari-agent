@@ -52,4 +52,25 @@ describe("[ADR-0406-D5] 新旧两种找回做法的判分", () => {
     expect(verdict(rows(100, 100, 6).slice(1)).passed).toBe(false);
     expect(verdict(rows(0, 0, 6, 0)).passed).toBe(false);
   });
+
+  const pickedRows = (right, asked = 130) =>
+    ["picked", "none"].flatMap((arm) =>
+      Array.from({ length: asked }, (_, index) => ({
+        set: index < 100 ? "locomo" : "longmemeval",
+        arm,
+        right: index < (arm === "picked" ? right : 6),
+        opened: false,
+      })),
+    );
+
+  it("[ADR-0412-D6] 点名考挑过再附时，130 道不低于 112 才算通过，并写明差几道", () => {
+    expect(verdict(pickedRows(112))).toMatchObject({ passed: true, reasons: [] });
+    expect(verdict(pickedRows(109))).toMatchObject({
+      passed: false,
+      reasons: ["挑过再附对了 109 道，要 112 道"],
+      asked: 130,
+      right: { picked: 109, none: 6 },
+    });
+    expect(verdict(pickedRows(120, 129)).reasons).toEqual(["挑过再附只答了 129 道，要 130 道"]);
+  });
 });

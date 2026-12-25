@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 export const ALLOWED_FEWER_RIGHT = 2;
 export const OPENINGS_NEEDED = 5;
+export const PICKED_ASKED = 130;
+export const PICKED_NEEDED = 112;
 
 const PUBLIC_SETS = ["locomo", "longmemeval"];
 const SECOND_HALF = "answer-in-second-half";
@@ -24,11 +26,26 @@ export function saysAll(answer, expectIn) {
   return expectIn.every((words) => words.some((word) => said.includes(plain(word))));
 }
 
+function pickedVerdict(right, asked) {
+  const reasons = [];
+  if (asked("picked") !== PICKED_ASKED)
+    reasons.push(`挑过再附只答了 ${asked("picked")} 道，要 ${PICKED_ASKED} 道`);
+  if (right("picked") < PICKED_NEEDED)
+    reasons.push(`挑过再附对了 ${right("picked")} 道，要 ${PICKED_NEEDED} 道`);
+  return {
+    passed: reasons.length === 0,
+    reasons,
+    asked: asked("picked"),
+    right: { picked: right("picked"), none: right("none") },
+  };
+}
+
 export function verdict(rows) {
   const right = (arm) =>
     rows.filter((row) => PUBLIC_SETS.includes(row.set) && row.arm === arm && row.right).length;
   const asked = (arm) =>
     rows.filter((row) => PUBLIC_SETS.includes(row.set) && row.arm === arm).length;
+  if (rows.some((row) => row.arm === "picked")) return pickedVerdict(right, asked);
   const openedAndRight = rows.filter(
     (row) => row.set === SECOND_HALF && row.arm === "openings" && row.right && row.opened,
   ).length;
