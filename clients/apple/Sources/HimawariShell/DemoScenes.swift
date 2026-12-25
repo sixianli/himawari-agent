@@ -224,6 +224,8 @@ enum DemoScene: String, CaseIterable {
     case chatThinking = "16-chat-states-12-thinking"
     case chatFormat = "next-2-chat-format"
     case chatFormatStreaming = "next-2-chat-format-streaming"
+    case chatTable = "next-2-chat-table"
+    case chatTableRecords = "next-2-chat-table-records"
     case chatRich = "next-5-chat-rich"
     case chatJSON = "next-5-chat-json"
     case chatSelectText = "next-5-chat-select-text"
@@ -492,6 +494,10 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.formatted())
         case .chatFormatStreaming:
             chat(DemoChatFixtures.formattedStreaming())
+        case .chatTable:
+            chat(DemoChatFixtures.phraseTable())
+        case .chatTableRecords:
+            chat(DemoChatFixtures.laptopTable())
         case .chatRich:
             chat(DemoChatFixtures.rich())
         case .chatSelectText:

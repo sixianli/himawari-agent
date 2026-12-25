@@ -305,9 +305,10 @@
     {
       "feature": "左滑聊天看每条消息的时间",
       "scenes": ["next-5-chat-sent-times"],
-      "checks": "没滑时屏幕右边缘没有时间露出来的笔画；滑开后每条消息右边有时间，而且没有被屏幕边切掉（手指滑动那一下还没测）",
+      "checks": "没滑时屏幕右边缘没有时间露出来的笔画；滑开后每条消息右边有时间，而且没有被屏幕边切掉；手指在正文上左滑会露出时间，在表格或代码框上左滑，消息原地不动",
       "tests": [
-        "HimawariUITests/ChatMessageMenuTests/testTheTimeOfAMessageStaysOffTheScreenUntilTheChatIsPulledAside"
+        "HimawariUITests/ChatMessageMenuTests/testTheTimeOfAMessageStaysOffTheScreenUntilTheChatIsPulledAside",
+        "HimawariUITests/ChatMessageMenuTests/testPullingATableOrACodeBlockSidewaysLeavesTheMessagesWhereTheyAre"
       ]
     },
     {
@@ -315,6 +316,8 @@
       "scenes": [
         "next-2-chat-format",
         "next-2-chat-format-streaming",
+        "next-2-chat-table",
+        "next-2-chat-table-records",
         "next-5-chat-rich",
         "next-5-chat-replied"
       ],

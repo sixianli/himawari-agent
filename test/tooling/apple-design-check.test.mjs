@@ -1108,6 +1108,21 @@ it("catches two wide buttons that share one row at every text size", () => {
   expect(findSqueezedButtons(shipped, file).map((v) => [v.code, v.line])).toEqual([
     ["squeezed-buttons", 1],
   ]);
+  const wideWords = `        HStack(spacing: 10) {
+            Button(action: close) {
+                Text(L.text("browser.phone.noNeed"))
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton(.secondary)
+            Button { openOnPhone(address) } label: {
+                Text(OwnDevice.text("browser.phone.open"))
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton()
+        }`;
+  expect(findSqueezedButtons(wideWords, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-buttons", 1],
+  ]);
   const paired = `            ButtonPair {
                 Button(confirm.label, action: confirm.action).prominentButton()
             } other: {
