@@ -196,7 +196,7 @@ export interface ApprovalDisplayOrigin {
   readonly subthread?: string | null;
 }
 
-export const APPROVAL_HAND_OVER_BROWSERS = ["owner", "public", "himawari"] as const;
+export const APPROVAL_HAND_OVER_BROWSERS = ["owner", "public"] as const;
 export const APPROVAL_HAND_OVER_SIGN_IN_FIELDS = ["username", "password"] as const;
 export const APPROVAL_HAND_OVER_TARGET = "browser-hand-over";
 export const APPROVAL_HAND_OVER_UNTIL = "9999-12-31T23:59:59.000Z";
@@ -210,6 +210,7 @@ export interface ApprovalHandOverInput {
 export interface ApprovalHandOver {
   readonly browser: (typeof APPROVAL_HAND_OVER_BROWSERS)[number];
   readonly url: string;
+  readonly own?: true;
   readonly clears?: string;
   readonly spot?: string;
   readonly signIn?: {

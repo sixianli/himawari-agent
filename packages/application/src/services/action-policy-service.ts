@@ -622,6 +622,7 @@ export class ActionPolicyService {
             handOver: Object.freeze({
               browser: input.handOver.browser,
               url: input.handOver.url,
+              ...(input.handOver.own ? { own: input.handOver.own } : {}),
               ...(input.handOver.clears ? { clears: input.handOver.clears } : {}),
               ...(input.handOver.spot ? { spot: input.handOver.spot } : {}),
               ...(input.handOver.signIn

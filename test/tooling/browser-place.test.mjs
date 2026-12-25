@@ -33,16 +33,16 @@ class Browser extends EventEmitter {
 
 let folder;
 let started;
+let ledTo;
 
-function place(keepsVisits = true) {
+function place() {
   return new BrowserPlace({
     directory: path.join(folder, "profile"),
     file: path.join(folder, "kept.json"),
-    keepsVisits,
-    launch: async (_directory, _proxy, where, screen) => {
+    launch: async (_directory, where, screen) => {
       const context = new Browser();
       started.push({ context, where, screen });
-      return { context, shapes: { screen } };
+      return { context, shapes: { screen }, leadTo: (proxy) => ledTo.push(proxy.server) };
     },
   });
 }
@@ -50,6 +50,7 @@ function place(keepsVisits = true) {
 beforeEach(async () => {
   folder = await mkdtemp(path.join(tmpdir(), "browser-place-"));
   started = [];
+  ledTo = [];
 });
 
 afterEach(() => rm(folder, { recursive: true, force: true }));
@@ -57,7 +58,7 @@ afterEach(() => rm(folder, { recursive: true, force: true }));
 describe("[ADR-0381] what a browser keeps while it is shut", () => {
   it("goes back to the page each conversation stopped at, and to the cookies that die with a browser", async () => {
     const before = place();
-    await before.start(PROXY, TOKYO);
+    await before.start(TOKYO);
     started[0].context.jar = [
       { name: "cart", value: "3", expires: -1 },
       { name: "saved-by-the-browser-itself", value: "1", expires: 2_000_000_000 },
@@ -70,7 +71,7 @@ describe("[ADR-0381] what a browser keeps while it is shut", () => {
     expect(await after.lastPage(FIRST.name)).toBe("https://shop.example.com/cart");
     expect(await after.lastPage(SECOND.name)).toBe("https://news.example.org/today");
     expect((await after.pagesOf(FIRST.task)).map(({ name }) => name)).toEqual([FIRST.name]);
-    await after.start(PROXY, TOKYO);
+    await after.start(TOKYO);
     expect(started[1].context.jar).toEqual([{ name: "cart", value: "3", expires: -1 }]);
   });
 
@@ -91,11 +92,23 @@ describe("[ADR-0381] what a browser keeps while it is shut", () => {
     expect(Object.keys((await kept.kept()).sites)).toEqual(["news.example.org"]);
   });
 
-  it("keeps no list of visited sites for the owner's own browser", async () => {
-    const own = place(false);
-    await own.remember(FIRST, showing("https://bank.example.com/"));
-    expect(await own.lastPage(FIRST.name)).toBe("https://bank.example.com/");
-    expect((await own.kept()).sites).toEqual({});
+  it("takes in the pages of the browser it replaces without losing its own", async () => {
+    const kept = place();
+    await kept.remember(FIRST, showing("https://shop.example.com/new"));
+    const at = new Date(0).toISOString();
+    await kept.takeIn({
+      tabs: {
+        [FIRST.name]: { url: "https://shop.example.com/old", at },
+        [SECOND.name]: { url: "https://bank.example.com/", at },
+      },
+      sites: { "bank.example.com": at },
+    });
+    expect(await kept.lastPage(FIRST.name)).toBe("https://shop.example.com/new");
+    expect(await kept.lastPage(SECOND.name)).toBe("https://bank.example.com/");
+    expect(Object.keys((await kept.kept()).sites).sort()).toEqual([
+      "bank.example.com",
+      "shop.example.com",
+    ]);
   });
 
   it("[ADR-0382] keeps the address it is told to keep in place of the one that carries a secret", async () => {
@@ -115,36 +128,55 @@ describe("[ADR-0381] what a browser keeps while it is shut", () => {
 
 describe("[ADR-0381] one browser for every conversation", () => {
   const entering = (where, screen) => ({ action: "open", place: where, screen });
+  const using = { lost: () => undefined, inUse: () => true };
 
   it("lets a second conversation in without starting again, whatever screen it has", async () => {
     const shared = place();
-    await shared.enter(null, PROXY, entering(TOKYO, "phone"), () => undefined);
-    await shared.enter(null, PROXY, entering(TOKYO, "desk"), () => undefined);
+    await shared.enter(null, PROXY, entering(TOKYO, "phone"), using);
+    await shared.enter(null, PROXY, entering(TOKYO, "desk"), using);
     expect(started.map(({ where, screen }) => ({ where, screen }))).toEqual([
       { where: TOKYO, screen: "phone" },
     ]);
     expect(shared.shapes).toEqual({ screen: "phone" });
+    expect(ledTo).toEqual([PROXY.server, PROXY.server]);
   });
 
   it("moves to another time zone only when no other conversation is in it", async () => {
     const shared = place();
-    const first = await shared.enter(null, PROXY, entering(TOKYO), () => undefined);
-    const second = await shared.enter(null, PROXY, entering(TOKYO), () => undefined);
-    await shared.enter(first, PROXY, entering(PARIS), () => undefined);
+    const first = await shared.enter(null, PROXY, entering(TOKYO), using);
+    const second = await shared.enter(null, PROXY, entering(TOKYO), using);
+    await shared.enter(first, PROXY, entering(PARIS), using);
     expect(started).toHaveLength(1);
     await second.close();
-    await shared.enter(first, PROXY, entering(PARIS), () => undefined);
+    await shared.enter(first, PROXY, entering(PARIS), using);
     expect(started.map(({ where }) => where)).toEqual([TOKYO, PARIS]);
     expect(started[0].context.open).toBe(false);
+  });
+
+  it("moves to another time zone when the other conversations are not using it", async () => {
+    const shared = place();
+    const first = await shared.enter(null, PROXY, entering(TOKYO), using);
+    await shared.enter(null, PROXY, entering(TOKYO), { ...using, inUse: () => false });
+    await shared.enter(first, PROXY, entering(PARIS), using);
+    expect(started.map(({ where }) => where)).toEqual([TOKYO, PARIS]);
   });
 
   it("tells every conversation when the browser is gone", async () => {
     const shared = place();
     const lost = [];
-    await shared.enter(null, PROXY, entering(TOKYO), () => lost.push("first"));
-    await shared.enter(null, PROXY, entering(TOKYO), () => lost.push("second"));
+    await shared.enter(null, PROXY, entering(TOKYO), {
+      ...using,
+      lost: (_tabs, byItself) => lost.push(["first", byItself]),
+    });
+    await shared.enter(null, PROXY, entering(TOKYO), {
+      ...using,
+      lost: (_tabs, byItself) => lost.push(["second", byItself]),
+    });
     await started[0].context.close();
-    expect(lost).toEqual(["first", "second"]);
+    expect(lost).toEqual([
+      ["first", true],
+      ["second", true],
+    ]);
     expect(shared.context).toBeNull();
     expect(shared.shapes).toBeNull();
   });

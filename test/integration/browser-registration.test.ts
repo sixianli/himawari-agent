@@ -167,7 +167,11 @@ interface Answer {
 }
 
 const step = (args: Record<string, unknown>) =>
-  call(`registration-${++steps}`, { browser: "himawari", ...args }, "model-with-images");
+  call(
+    `registration-${++steps}`,
+    { ...(args["action"] === "open" ? { account: "himawari" } : {}), ...args },
+    "model-with-images",
+  );
 
 async function act(invocation: ReturnType<typeof step>): Promise<Answer> {
   try {
@@ -301,10 +305,10 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
   );
 
   it(
-    "keeps the account in a browser of its own: still signed in after that browser stopped, and unknown to the public one",
+    "keeps the account apart from the owner's sign-ins: still signed in after the browser stopped, and unknown on the owner's side",
     async () => {
       const home = { action: "open", url: `${SIGN_UP_SITE}/home` };
-      expect((await act(step({ ...home, browser: "public" }))).text).toContain("not signed in");
+      expect((await act(step({ ...home, account: undefined }))).text).toContain("not signed in");
       await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
       expect((await act(step(home))).text).toContain("Your free plan is ready");
     },
@@ -340,10 +344,9 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
       const { threadId } = step({}).context as { readonly threadId: string };
       const [left] = await handOvers.waiting(threadId);
       if (!left) throw new Error("no card left");
-      expect(left.handOver).toMatchObject({ browser: "himawari", url: `${SIGN_UP_SITE}/` });
+      expect(left.handOver).toMatchObject({ own: true, url: `${SIGN_UP_SITE}/` });
 
       const { session, open } = await tools.openingAgain(left);
-      expect(session).toBeNull();
       const live = new Live(
         {
           PATH: process.env["PATH"] ?? "",
@@ -353,7 +356,7 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
           HIMAWARI_BROWSER_TRUSTED_SPKI: site.trustedSpki,
           ...chromiumEnv(),
         },
-        { ...WATCH, profile: "himawari", open },
+        { ...WATCH, session, open },
       );
       await live.next(({ type }) => type === "ready");
       await live.next(({ type, state }) => type === "state" && state?.phase === "needs_you");
@@ -491,13 +494,16 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
   );
 
   it(
-    "REVERSE: signing up works only in Himawari's own browser, with a card, and never with the password written by the model",
+    "REVERSE: signing up works only on Himawari's own side, with a card, and never with the password written by the model",
     async () => {
+      const mail = await newestMail();
+      await act(step({ action: "open", url: `${SIGN_UP_SITE}/`, account: undefined }));
+      const code = { action: "mail_code", mail, number: 1, ref: "e1" };
+      for (const args of [{ action: "sign_up", ref: "e1", card: CARD }, code])
+        await expect(act(step(args))).rejects.toMatchObject({ code: "BROWSER_OWN_ACCOUNT_WANTED" });
+      const both = { action: "open", url: `${SIGN_UP_SITE}/`, where: "mac" };
+      await expect(act(step(both))).rejects.toMatchObject({ code: "BROWSER_INPUT_INVALID" });
       const form = await signUpForm();
-      for (const browser of ["public", "owner"])
-        await expect(act(step({ ...form, browser }))).rejects.toMatchObject({
-          code: "BROWSER_INPUT_INVALID",
-        });
       const { card: _, ...bare } = form;
       await expect(act(step(bare))).rejects.toMatchObject({ code: "BROWSER_INPUT_INVALID" });
       await expect(

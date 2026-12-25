@@ -34,6 +34,7 @@ function validConfig(): Record<string, unknown> {
     admission: { startBytes: 512 * MIB, reserveBytes: 4096 * MIB, waitMs: 120_000, pollMs: 2000 },
     idle: {
       stopAfterMs: 900_000,
+      browserStopAfterMs: 259_200_000,
       checkIntervalMs: 60_000,
       staleAfterMs: 2_592_000_000,
       draftAbandonAfterMs: 86_400_000,
@@ -220,29 +221,26 @@ describe("浏览器电脑", () => {
     }
   }
 
-  it.each(["owner", "public", "himawari"])(
-    "实时画面 %s：请求对了才去问 Docker，Docker 用不了就说电脑不可用",
-    async (profile) => {
-      expect(
-        await watchLive({
-          ownerId: "owner-a",
-          profile,
-          maxWidth: 800,
-          maxHeight: 600,
-          quality: 60,
-          controlLimitMs: 600_000,
-          controlWarnMs: 60_000,
-          maxFileBytes: 1_000_000,
-        }),
-      ).toEqual([{ type: "end", reason: "COMPUTER_UNAVAILABLE" }]);
-    },
-  );
+  it("实时画面：请求对了才去问 Docker，Docker 用不了就说电脑不可用", async () => {
+    expect(
+      await watchLive({
+        ownerId: "owner-a",
+        session: "0".repeat(32),
+        maxWidth: 800,
+        maxHeight: 600,
+        quality: 60,
+        controlLimitMs: 600_000,
+        controlWarnMs: 60_000,
+        maxFileBytes: 1_000_000,
+      }),
+    ).toEqual([{ type: "end", reason: "COMPUTER_UNAVAILABLE" }]);
+  });
 
   it("反向：实时画面不带接手时限就拒绝，不去问 Docker", async () => {
     expect(
       await watchLive({
         ownerId: "owner-a",
-        profile: "owner",
+        session: "0".repeat(32),
         maxWidth: 800,
         maxHeight: 600,
         quality: 60,
@@ -254,7 +252,7 @@ describe("浏览器电脑", () => {
     expect(
       await watchLive({
         ownerId: "owner-a",
-        profile: "owner",
+        session: "0".repeat(32),
         maxWidth: 800,
         maxHeight: 600,
         quality: 60,
@@ -268,7 +266,7 @@ describe("浏览器电脑", () => {
     expect(
       await watchLive({
         ownerId: "owner-a",
-        profile: "someone-else",
+        session: 7,
         maxWidth: 800,
         maxHeight: 600,
         quality: 60,

@@ -196,8 +196,8 @@ flowchart TD
 - **秒数。** 多久算慢、多久重开、多久停下，在生产配置里写 8、20、30 秒（`scripts/delivery-mode/instances/andy-production.json`），上线后照实测调。浏览器程序崩溃后，下一次打开会自己重启再试。
 - **手机上。** 没有画面时，画面区写网站名、等了几秒和原因，没回应时有“再试一次”。不让进、要你本人时网页还看得见，所以提示放在画面底部的卡上，不盖住网页。
 - **不用模型的走查（决定 10）。** `scripts/operations/browser-walk.sh` 用运维测试账号开它自己的浏览器电脑，看画面不是一片空白、网站对、点一下有反应。考题每次现取：最近 30 天你在浏览器里开过、并且打开成功的网站，加上公开热门榜（Tranco）里抽的几个，成人网站用 Cloudflare 的家庭版域名查询排掉。数量在 `scripts/operations/browser-walk/settings.json`。
-- **用模型的走查（决定 10）。** 同一个脚本加 `--ask`，在生产机上用当前版本另起一个临时的 Himawari：空的数据库、随机密钥、关在只能连本机的系统服务里，跑完就没。用你最近真说过的、只需要打开和读网页的话问它，再让模型看着手机收到的画面，判断它的回答和画面有没有矛盾。模型请求经过一道只认已付套餐的转发；生产里交给小判断模型的选择题（例如网址里有没有不该送出去的内容），也由这道转发改问套餐里的模型（`scripts/operations/browser-walk/decisions.mjs`），不调按量付费的那个；额度用完、被拒绝或请求数到顶，当天就停，记“今天没走”，不算失败。
-- **什么时候跑。** 每次上线后跑不用模型的部分；每天一次两部分都跑（`.github/workflows/production-ops.yml`，日本时间 4:50）。用模型的部分不放在每次上线后，因为它和你平时聊天共用同一份套餐额度，一天上线十几次会把额度用光。GitHub 的定时触发会晚几小时，晚到不影响用处。
+- **用模型的走查（决定 10）。** 同一个脚本加 `--ask`，在生产机上用当前版本另起一个临时的 Himawari：空的数据库、随机密钥、关在只能连本机的系统服务里，跑完就没。用你最近真说过的、只需要打开和读网页的话问它，再让模型看着手机收到的画面，判断它的回答和画面有没有矛盾。模型请求经过一道转发（`scripts/operations/browser-walk/plan-relay.mjs`）：它在另一个系统服务里跑，只把 `settings.json` 里写明的套餐模型送到 OpenCode Go，别的一律拒绝；额度用完、被拒绝或请求数到顶，当天就停，记“今天没走”，不算失败。转发只用考试钥匙 `EVAL_OPENCODE_API_KEY`（Andy 2026-12-25 10:44 JST 同意考试都用它），由每天的工作流从标准输入送进来，不落盘；没带钥匙就不跑，不会退回去用生产那把。生产的钥匙只用来读一次模型清单（能不能看图、上下文多大），不花额度；每天最多 2 句话、40 次模型请求（`scripts/operations/browser-walk/settings.json`）。
+- **什么时候跑。** 每次上线后跑不用模型的部分；每天一次两部分都跑（`.github/workflows/production-ops.yml`，日本时间 4:50）。用模型的部分不放在每次上线后，因为套餐有 5 小时和每周的用量上限，一天上线十几次会把考试的额度用光。GitHub 的定时触发会晚几小时，晚到不影响用处。
 - **没过就退回。** 上一版走得过、这一版走不过的网站，才算这次上线改坏了。`ci-deploy.sh` 这时跑 `install-computers.sh go-back`，换回上一版的浏览器镜像，用同一批考题再走一遍，并把上线记为失败。只退浏览器镜像，不退 Himawari 本身和数据库：回退数据库会丢掉切换后你说的话。
 - **日志不公开你的内容。** 运维日志是公开的，里面只有编号和过没过；网址、你的原话和回答用 `scripts/operations/eval-export.pub.pem` 加密。
 - **测试。** `test/integration/browser-walk.test.ts`、`test/integration/browser-walk-himawari.test.ts`、`test/tooling/browser-walk.test.mjs`、`clients/apple/App/UITests/BrowserSightTests.swift`。
@@ -216,6 +216,20 @@ flowchart TD
 - **画面（决定 5）。** 滚动时送 603 像素宽的帧，停下补一张 1206 像素宽的；同时在路上的帧数按来回时间自动调（`browser-picture.mjs`）。
 - **键盘弹出来时** 网页不缩小：盖住的部分用手指往上推就能看到，推到底再接着滚网页。
 - **测试。** 真 Chromium：`test/integration/browser-picture.test.ts`、`test/integration/browser-hand-over.test.ts`；App：`clients/apple/Tests/HimawariChatTests/BrowserLiveAnswerTests.swift`、`clients/apple/Tests/HimawariChatTests/BrowserPagePlacementTests.swift`、`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`、`clients/apple/App/UITests/BrowserSightTests.swift`、`clients/apple/App/UITests/ApprovalsTests.swift`。
+
+### 第 3 步：合成一个，一直热着
+
+- **一个浏览器（决定 1）。** 浏览器程序里只剩一个长期开着的 Chromium（`browser-place.mjs`），每个对话一个标签页，互不等待。工具说明里没有“选哪个浏览器”和“放行哪些网站”两个参数；旧对话里还按旧说明填的，程序不看。
+- **网站随便去，内网不行。** 浏览器那台电脑的出口一直开着，能连所有公网网站的网页端口，不再按每次调用开关；内网和本机地址照旧在出口代理里拒绝。跑命令的那台电脑还是一次一放行。
+- **旧资料搬过来。** 第一次启动时，把原来不登录的那个浏览器里的 cookie（网站存在浏览器里的小段数据）、网页存储和购物车搬进来，搬完读回核对。同一个网站两边都有时，用你登录过的那份。全部对上才删旧目录；有一样对不上，旧目录改名留着，你在“密码”页点“全部清掉”时才删。
+- **哪些网站算“你登录着”（决定 9）。** 看发生了什么，不看网站名单：你自己操作时网站新发了长期有效的登录 cookie，或者你往密码、验证码框里打了字，或者用保险箱、手机卡片填过账号，才算。只是你去过，不算。
+- **点了名就直接用，没点名问一次（决定 9）。** 网页落到你登录着的网站时，浏览器程序先不给内容，只报网站名；服务器让模型看你的原话，判断你有没有要用这个网站，有就直接接着做，没有就给你一张卡，同意后这一轮里不再问，卡上也能选以后几天或一直都行。定时任务、后台的活没有你的原话，一律先问。它请你来登录、你做完交还的那一次例外：交还就是让它接着办，那一轮里看你交还的那一页不再问。从别的网站的链接跳过去、网页里嵌着的你登录过的网站，也照这条办。
+- **选过“以后都行”就不再问。** Andy 2026-12-25 10:40 JST 定：对某个登录着的网站选过“以后都行”，之后就算 Himawari 刚读过别的网页，用这个网站也不再出卡。只在他自己发的消息叫起的那一轮里算；定时任务和后台的活、只选了“几天内”的、别的网站，读过外来内容后照旧问。花钱、提交、发给别人、删改仍然每次出卡。放弃的保护：网页里的字有可能引它去看这个网站，卡上写明了。规则在 `apps/agent-service/src/owner-allowances.ts` 的 `match`，收窄了 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 7 的“长期同意在读过外来内容后不算数”。
+- **一直热着（决定 8）。** 浏览器那台电脑闲置 3 天才关（`scripts/operations/computers/settings.json` 的 `browserStopAfterMs`），服务启动时先把它热好。每 10 秒看一次浏览器还答不答话，不答就关掉重启，把你正看着的网页放回来。
+- **标签页。** 闲置 15 分钟又没人看的标签页会收起，最近用的那个留着；内存剩不到 15% 时先收最久没用的。再回到那个对话时重新打开原来的网址。没有画面的 Chromium 冻不住标签页（实测），所以只能收起。
+- **Mac 的 Chrome。** 不再“连着就自动用”。模型在 `open` 上填 `where: "mac"` 才在你 Mac 上打开，仍按网站先出一张卡，你点了名也一样（ADR 0381 决定 6），答应过云端用某个网站不算答应了 Mac；Mac 连不上时照实说，不悄悄换成云端。
+- **“点了名”判得准不准。** 用生产的判断模型测了 42 道编的题，每道问两遍，84 次全对；其中 3 道答对了但把握没到生产门槛（“谷歌”对 accounts.google.com，两道“スマートEX”），这种会多问你一次。这是一次性的小测，没有做成长期题集。
+- **测试。** 真 Chromium：`test/integration/browser-one.test.ts`、`test/integration/browser-kept.test.ts`、`test/integration/browser-tool.test.ts`；规则：`test/integration/tool-action-registry.test.ts`；交还后接着办：`test/integration/browser-hand-over.test.ts`；真扩展：`test/integration/browser-mac-chrome.test.ts`。
 
 <a id="cost"></a>
 

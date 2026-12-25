@@ -72,6 +72,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.outbound-content-question",
         "authorization.outside-effect-question",
         "authorization.owner-intent-question",
+        "authorization.signed-in-site-question",
         "authorization.submission-plain-question",
         "authorization.submission-ready-question",
         "authorization.submission-same-question",

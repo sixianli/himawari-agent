@@ -8,7 +8,6 @@ import {
 } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
 
 const common = {
-  profile: "public",
   session: "a".repeat(32),
   timeoutMs: 60_000,
   navigationTimeoutMs: 30_000,
@@ -63,24 +62,22 @@ describe("[ADR-0392] what the browser in the computer accepts", () => {
     expect(() => validateRequest({ ...listing, task: "every" })).toThrow(refused("task"));
   });
 
-  it("[ADR-0381] clears one site or everything the signed-out browser kept, and never everything of the owner's own", () => {
+  it("[ADR-0381] clears one site or everything kept from sites the owner is not signed in to, and asks which when neither is said", () => {
     const { session, ...anyone } = common;
     expect(session).toBeTruthy();
     const one = { ...anyone, action: "sign_out", host: "shop.example.com", keepMs: 1_000 };
     expect(validateRequest(one)).toEqual(one);
     const all = { ...anyone, action: "sign_out", everything: true };
     expect(validateRequest(all)).toEqual(all);
-    expect(() => validateRequest({ ...all, profile: "owner" })).toThrow(refused("host"));
     expect(() => validateRequest({ ...anyone, action: "sign_out" })).toThrow(refused("host"));
     expect(() => validateRequest({ ...one, keepMs: 0 })).toThrow(refused("keepMs"));
   });
 
   it("[ADR-0381] opens the page of a card for the phone only when told which job left it", () => {
-    const { profile, session, ...limits } = common;
+    const { session, ...limits } = common;
     const { action, ...page } = opening;
     expect(action).toBe("open");
     const looking = {
-      profile,
       session,
       maxWidth: 640,
       maxHeight: 480,
@@ -121,20 +118,23 @@ describe("[ADR-0392] what the browser in the computer accepts", () => {
     expect(() => validateLiveInput({ ...shaping, desk: undefined })).toThrow(refused("desk"));
   });
 
-  it("[ADR-0382] opens a link from a letter as a secret only in Himawari's own browser and only over https", () => {
-    const confirming = { ...opening, profile: "himawari", session: undefined, secret: true };
+  it("[ADR-0382] opens a link from a letter as a secret only on Himawari's own side and only over https", () => {
+    const confirming = { ...opening, own: true, secret: true };
     expect(validateRequest(confirming)).toEqual(confirming);
     expect(() => validateRequest({ ...opening, secret: true })).toThrow(refused("secret"));
-    expect(() => validateRequest({ ...confirming, profile: "owner" })).toThrow(refused("secret"));
     expect(() => validateRequest({ ...confirming, url: "http://example.com/" })).toThrow(
       refused("secret"),
     );
   });
 
-  it("[ADR-0382] keeps the owner's signed-in sites out of reach of Himawari's own browser", () => {
+  it("[ADR-0382] keeps the owner's signed-in sites out of reach of Himawari's own side, and wants a tab named for it", () => {
     const listing = { ...common, action: "sites", session: undefined };
-    expect(validateRequest({ ...listing, profile: "owner" })).toMatchObject({ action: "sites" });
-    expect(() => validateRequest({ ...listing, profile: "himawari" })).toThrow(refused("profile"));
+    expect(validateRequest(listing)).toMatchObject({ action: "sites" });
+    expect(() => validateRequest({ ...listing, own: true })).toThrow(refused("own"));
+    expect(() => validateRequest({ ...opening, own: true, session: undefined })).toThrow(
+      refused("own"),
+    );
+    expect(() => validateRequest({ ...opening, own: "yes" })).toThrow(refused("own"));
   });
 
   it("[ADR-0382] hides every telling part of a link from a letter, and leaves ordinary words alone", () => {

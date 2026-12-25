@@ -342,6 +342,7 @@ struct MainChat: View {
     #if os(iOS)
     let dictation: ChatDictation
     #endif
+    @Environment(\.stillFrames) private var stillFrames
     @State fileprivate var browserSignIn: PendingApproval?
     @State private var files: OwnerFilesStore?
     @State private var doneActions: DoneActionsStore?
@@ -355,7 +356,7 @@ struct MainChat: View {
                 if mailbox == nil { mailbox = MailboxStore(api: model.api, confirmKey: model.confirmKey) }
                 if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
             }
-            .environment(\.stillFrames, covered)
+            .environment(\.stillFrames, covered || stillFrames)
             .environment(\.chatStopRun, stopRun)
             .environment(\.chatTryAgain, tryAgain)
             .environment(\.chatStopBackground, stopBackground)

@@ -47,6 +47,7 @@ const finished = new Set<string>();
 const allow: BrowserToolHooks = {
   sendOut: async () => ({ approved: false }),
   tellBeforeOwnerWait: () => undefined,
+  useSignIn: async () => undefined,
   markPlace: async () => undefined,
   refuseSecrets: async () => undefined,
   authorizeSites: async () => undefined,
@@ -112,8 +113,7 @@ async function ownerOpens(left: LeftHandOver): Promise<void> {
   const { session, open } = await tools.openingAgain(left);
   const live = watchLive({
     ...WATCH,
-    profile: left.handOver.browser,
-    ...(session === null ? {} : { session }),
+    session,
     open,
   });
   await live.next(({ type }) => type === "ready");
@@ -137,8 +137,8 @@ function watchLive(first: Record<string, unknown>): Live {
   );
 }
 
-async function ownerTakesOver(): Promise<Live> {
-  const live = watchLive(WATCH);
+async function ownerTakesOver(session: string): Promise<Live> {
+  const live = watchLive({ ...WATCH, session });
   await live.next((message) => message.type === "ready");
   live.send({ type: "control", mode: "takeover" });
   await live.next((message) => message.type === "control" && message.mode === "takeover");
@@ -177,7 +177,7 @@ beforeEach(() => {
   tools = newTools();
 });
 
-describe("[I-261223-xkg9] two jobs of one conversation in the browser Himawari shares by conversation", () => {
+describe("[I-261223-xkg9] two jobs of one conversation in the one browser", () => {
   const open = (name: string) => ({ action: "open", url: `${SITE}/${name}` });
 
   it(
@@ -314,76 +314,48 @@ describe("[I-261223-xkg9] two jobs of one conversation in the browser Himawari s
   );
 });
 
-describe("[I-261223-xkg9] two jobs in the browser that keeps the owner signed in", () => {
-  const open = (name: string) => ({ action: "open", browser: "owner", url: `${SITE}/${name}` });
-  const act = (action: string, more: Record<string, unknown> = {}) => ({
-    action,
-    browser: "owner",
-    ...more,
-  });
+describe("[I-261223-xkg9] whose page it is when a job is over, waits, or was started by the service before a restart", () => {
+  const open = (name: string) => ({ action: "open", url: `${SITE}/${name}` });
 
   it(
-    "tells the earlier job its page is gone instead of clicking the later one's, and lets it reopen",
+    "refuses a click from the service before a restart in a tab a later job has taken since",
     async () => {
       const earlier = job("earlier");
       const later = job("later");
       const button = buttonOf(await earlier.use(open("camera")));
+      const before = tools;
+      finished.add(earlier.runId);
+      tools = newTools();
       await later.use(open("mail"));
-      await expect(earlier.use(act("click", { ref: button }))).rejects.toMatchObject({
+      const after = tools;
+      tools = before;
+      await expect(earlier.use({ action: "click", ref: button })).rejects.toMatchObject({
         code: "BROWSER_PAGE_TAKEN",
       });
       expect(clicks).toEqual([]);
-      expect(urlOf(await later.use(act("read")))).toBe(`${SITE}/mail`);
+      tools = after;
+      expect(urlOf(await later.use({ action: "read" }))).toBe(`${SITE}/mail`);
       later.finish();
-      const click = act("click", { ref: button });
-      await expect(earlier.use(click)).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
-      tools = newTools();
-      await expect(earlier.use(click)).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
-      expect(clicks).toEqual([]);
-      const again = buttonOf(await earlier.use(open("camera")));
-      await earlier.use(act("click", { ref: again }));
-      await expect.poll(() => clicks).toEqual(["camera"]);
-      earlier.finish();
     },
     CALL_MS,
   );
 
   it(
-    "checks again after the owner says yes, however long that took",
+    "submits what the owner agreed to in the asking job's own page, whatever another job opened meanwhile",
     async () => {
       const earlier = job("earlier");
       const later = job("later");
-      const button = buttonOf(await earlier.use(open("camera")));
-      const clicking = earlier.use(act("click", { ref: button }), {
-        authorizeSites: async () => {
-          await later.use(open("mail"));
-          return undefined;
+      const page = await earlier.use(open("camera"));
+      await earlier.use(
+        { action: "submit", ref: buttonOf(page), card: CARD },
+        {
+          approveCard: async () => {
+            await later.use(open("mail"));
+          },
         },
-      });
-      await expect(clicking).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
-      expect(clicks).toEqual([]);
-      earlier.finish();
-      later.finish();
-    },
-    CALL_MS,
-  );
-
-  it(
-    "submits what the owner agreed to on one card only while the page is still the asking job's",
-    async () => {
-      const earlier = job("earlier");
-      const later = job("later");
-      const submit = (page: BrowserToolResult) =>
-        act("submit", { ref: buttonOf(page), card: CARD });
-      const taken = earlier.use(submit(await earlier.use(open("camera"))), {
-        approveCard: async () => {
-          await later.use(open("mail"));
-        },
-      });
-      await expect(taken).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
-      expect(clicks).toEqual([]);
-      await earlier.use(submit(await earlier.use(open("camera"))));
+      );
       await expect.poll(() => clicks).toEqual(["camera"]);
+      expect(urlOf(await later.use({ action: "read" }))).toBe(`${SITE}/mail`);
       earlier.finish();
       later.finish();
     },
@@ -391,39 +363,37 @@ describe("[I-261223-xkg9] two jobs in the browser that keeps the owner signed in
   );
 
   it(
-    "opens the page a card was left on for the owner, takes it from the job now there, and the next job reads what the owner left",
+    "opens the page a card was left on for the owner without taking the page of the job now in that tab, and the next job reads what the owner left",
     async () => {
       const earlier = job("earlier");
       const later = job("later");
       await earlier.use(open("camera"));
-      const card = await leavesCard(earlier, { browser: "owner" });
+      const card = await leavesCard(earlier, {});
       earlier.finish();
       expect(urlOf(await later.use(open("mail")))).toBe(`${SITE}/mail`);
       await ownerOpens(card);
-      await expect(later.use(act("read"))).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
-      expect(urlOf(await job("next").use(act("read")))).toBe(`${SITE}/camera`);
+      expect(urlOf(await later.use({ action: "read" }))).toBe(`${SITE}/mail`);
+      expect(urlOf(await job("next").use({ action: "read" }))).toBe(`${SITE}/camera`);
       later.finish();
     },
     CALL_MS,
   );
 
   it(
-    "keeps the earlier job's page its own when a later one is refused because the owner is using it",
+    "lets a later job work in its own tab while the owner is using the earlier job's page",
     async () => {
       const earlier = job("earlier");
       const later = job("later");
       const button = buttonOf(await earlier.use(open("camera")));
-      const owner = await ownerTakesOver();
-      await expect(later.use(open("mail"))).rejects.toMatchObject({
-        code: "BROWSER_USER_IN_CONTROL",
-      });
+      const owner = await ownerTakesOver(await tools.shownSession(thread));
+      const clicking = earlier.use({ action: "click", ref: button });
+      expect(urlOf(await later.use(open("mail")))).toBe(`${SITE}/mail`);
       owner.send({ type: "control", mode: "view" });
       await owner.next((message) => message.type === "control" && message.mode === "view");
       await owner.close();
-      await expect(later.use(act("read"))).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
-      expect(urlOf(await earlier.use(act("click", { ref: button })))).toBe(`${SITE}/camera`);
-      await expect.poll(() => clicks).toEqual(["camera"]);
-      expect(urlOf(await later.use(open("mail")))).toBe(`${SITE}/mail`);
+      expect((await clicking).value).toMatchObject({ outcome: "handed_back" });
+      expect(clicks).toEqual([]);
+      expect(urlOf(await earlier.use({ action: "read" }))).toBe(`${SITE}/camera`);
       earlier.finish();
       later.finish();
     },
@@ -438,53 +408,66 @@ describe("[I-261223-xkg9] two jobs in the browser that keeps the owner signed in
       earlier.finish();
       tools = newTools();
       const later = job("later");
-      expect(urlOf(await later.use(act("read")))).toBe(`${SITE}/camera`);
-      await expect(earlier.use(act("read"))).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
+      expect(urlOf(await later.use({ action: "read" }))).toBe(`${SITE}/camera`);
       later.finish();
     },
     CALL_MS,
   );
 });
 
-describe("[ADR-0382] two jobs in the browser that keeps Himawari's own accounts", () => {
-  const open = (browser: string, name: string) => ({
-    action: "open",
-    browser,
-    url: `${SITE}/${name}`,
-  });
-  const read = (browser: string) => ({ action: "read", browser });
+describe("[ADR-0382] pages with Himawari's own accounts next to the owner's", () => {
+  const open = (name: string) => ({ action: "open", url: `${SITE}/${name}` });
+  const openOwn = (name: string) => ({ ...open(name), account: "himawari" });
+  const read = { action: "read" };
 
   it(
-    "is held apart from the owner's: a job working in one never takes the page of the other",
+    "each step goes on in the page opened last, and opening on one side leaves the page of the other as it was",
     async () => {
-      const own = job("own");
-      const forOwner = job("for-owner");
-      await own.use(open("himawari", "camera"));
-      await forOwner.use(open("owner", "mail"));
-      expect(urlOf(await own.use(read("himawari")))).toBe(`${SITE}/camera`);
-      expect(urlOf(await forOwner.use(read("owner")))).toBe(`${SITE}/mail`);
-      await expect(own.use(read("owner"))).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
-      own.finish();
-      forOwner.finish();
+      const working = job("working");
+      await working.use(open("mail"));
+      const button = buttonOf(await working.use(openOwn("camera")));
+      expect(urlOf(await working.use({ action: "click", ref: button }))).toBe(`${SITE}/camera`);
+      expect(clicks).toEqual(["camera"]);
+      expect(urlOf(await working.use(read))).toBe(`${SITE}/camera`);
+      await working.use(open("lens"));
+      expect(urlOf(await working.use(read))).toBe(`${SITE}/lens`);
+      working.finish();
     },
     CALL_MS,
   );
 
   it(
-    "tells the earlier job its page is gone, also after the service restarts",
+    "gives two jobs a page each, also after the service restarts",
     async () => {
       const earlier = job("earlier");
       const later = job("later");
-      const button = buttonOf(await earlier.use(open("himawari", "camera")));
-      await later.use(open("himawari", "mail"));
-      const click = { action: "click", browser: "himawari", ref: button };
-      await expect(earlier.use(click)).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
+      const button = buttonOf(await earlier.use(openOwn("camera")));
+      await later.use(openOwn("mail"));
       tools = newTools();
-      await expect(earlier.use(click)).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
-      expect(clicks).toEqual([]);
-      expect(urlOf(await later.use(read("himawari")))).toBe(`${SITE}/mail`);
+      expect(urlOf(await later.use(read))).toBe(`${SITE}/mail`);
+      expect(urlOf(await earlier.use({ action: "click", ref: button }))).toBe(`${SITE}/camera`);
       earlier.finish();
       later.finish();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "opens a card on Himawari's own page in that page, though the same job went on with the owner's",
+    async () => {
+      const earlier = job("earlier");
+      const next = job("next");
+      await earlier.use(openOwn("camera"));
+      const left = await leavesCard(earlier, {});
+      expect(left.handOver).toMatchObject({ own: true, url: `${SITE}/camera` });
+      await earlier.use(open("mail"));
+      const owners = await tools.shownSession(thread);
+      const { session } = await tools.openingAgain(left);
+      expect(session).not.toBe(owners);
+      earlier.finish();
+      await ownerOpens(left);
+      expect(urlOf(await next.use(read))).toBe(`${SITE}/camera`);
+      next.finish();
     },
     CALL_MS,
   );
