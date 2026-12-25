@@ -128,6 +128,12 @@ describe("every action the workflow offers can be run", () => {
     expect(step.env.EVAL_OPENCODE_API_KEY).toMatch(/secrets\.EVAL_OPENCODE_API_KEY/u);
   });
 
+  it("[ADR-0400] hands real-jobs the sealed list, and nothing when only looking", () => {
+    const sent = runStep({ answers: [0], action: "real-jobs", payload: "c2VhbGVk" });
+    expect(sent.heard).toBe("c2VhbGVk\n");
+    expect(runStep({ answers: [0], action: "real-jobs", payload: "" }).heard).toBe("\n");
+  });
+
   it("[ADR-0392] walks the browser every day without anyone starting it", () => {
     expect(workflow.on.schedule).toHaveLength(1);
     expect(step.env.ACTION).toMatch(/inputs\.action \|\| 'browser-walk'/u);
