@@ -1406,7 +1406,7 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:b', 'c3', 'settings_
       expect(child.stdout).not.toContain(leaked);
   });
 
-  it("inbox-requeue puts unhandled events whose content is still kept back in the queue with their tries reset, and leaves the rest alone", () => {
+  it("inbox-requeue puts unhandled events whose content is still kept, and mails that can be read again, back in the queue with their tries reset, and leaves the rest alone", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const seeded = spawnSync(
@@ -1419,6 +1419,7 @@ const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE inbox_events (id TEXT, source_kind TEXT, summary_ref TEXT, status TEXT, outcome TEXT, reason_code TEXT, run_id TEXT, failures INTEGER, not_before TEXT, updated_at TEXT)");
 db.exec("INSERT INTO inbox_events VALUES ('kept', 'mail', 'inbox-summary:kept', 'failed', NULL, 'run_failed', 'run:inbox:1', 3, NULL, '2026-12-11T12:38:00.000Z')");
 db.exec("INSERT INTO inbox_events VALUES ('swept', 'mail', NULL, 'failed', NULL, 'stalled', NULL, 3, NULL, '2026-12-11T12:38:00.000Z')");
+db.exec("INSERT INTO inbox_events VALUES ('lost', 'project', NULL, 'failed', NULL, 'stalled', NULL, 3, NULL, '2026-12-11T12:38:00.000Z')");
 db.exec("INSERT INTO inbox_events VALUES ('done', 'mail', NULL, 'done', 'silent', 'kept_silent', 'run:inbox:2', 0, NULL, '2026-12-11T12:38:00.000Z')");`,
         database,
       ],
@@ -1439,7 +1440,7 @@ db.exec("INSERT INTO inbox_events VALUES ('done', 'mail', NULL, 'done', 'silent'
     });
     expect(child.status, child.stderr).toBe(0);
     expect(child.stdout).toContain('{"source":"mail","reason":"run_failed","kept":1,"n":1}');
-    expect(child.stdout).toContain("OPS_INBOX_REQUEUED 1");
+    expect(child.stdout).toContain("OPS_INBOX_REQUEUED 2");
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       `runuser -u ${os.userInfo().username}`,
     );
@@ -1457,7 +1458,8 @@ console.log(JSON.stringify(new DatabaseSync(process.argv[1]).prepare("SELECT id,
     expect(JSON.parse(rows.stdout)).toEqual([
       { id: "done", status: "done", failures: 0, reason: "kept_silent", run: "run:inbox:2" },
       { id: "kept", status: "queued", failures: 0, reason: null, run: null },
-      { id: "swept", status: "failed", failures: 3, reason: "stalled", run: null },
+      { id: "lost", status: "failed", failures: 3, reason: "stalled", run: null },
+      { id: "swept", status: "queued", failures: 0, reason: null, run: null },
     ]);
   });
 
@@ -2018,6 +2020,7 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
           ["hang", ago(3), 600, "510", null],
           ["hang", ago(2), 2400, "510", stack],
           ["launch_to_usable", ago(1), 900, "511", null],
+          ["server_unreachable", ago(0), 38000, "511", null],
           ["crash", ago(40), null, "400", stack],
         ]),
         JSON.stringify([
@@ -2042,6 +2045,9 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
     );
     expect(child.stdout).toMatch(
       /OPS_APP_REPORTS \{"platform":"ios","build":"511","kind":"launch_to_usable","n":1,"p50_ms":900,/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_APP_OFFLINE \{"at":"[^"]+","platform":"ios","build":"511","ms":38000\}/u,
     );
     expect(child.stdout).toMatch(
       /OPS_APP_SCROLL \{"platform":"ios","build":"510","source":"app","screen":"chat","n":2,"scroll_ms":10000,"hitch_ms":130,"ratio_p50":25,"ratio_max":25,/u,
@@ -2093,7 +2099,7 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
     expect(child.stdout).toMatch(
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );
-    expect(child.stdout).toContain("OPS_APP_HEALTH reports=3 scrolls=3 symbol_tables=1/2");
+    expect(child.stdout).toContain("OPS_APP_HEALTH reports=4 scrolls=3 symbol_tables=1/2");
     expect(child.stdout).not.toContain('"build":"400"');
     for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
   });
