@@ -1106,7 +1106,8 @@
     "runs": [
       "51743902059",
       "51744854211",
-      "51744851298"
+      "51744851298",
+      "51754155924"
     ],
     "tasks": [
       {
@@ -1205,8 +1206,8 @@
           "ui:HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone",
           "ui:HimawariUITests/PhotoUploadTests/testAChatWithoutAPhotoOnItsWayShowsNoUploadLine"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "51754155924",
         "failures": 0,
         "results": null
       },
