@@ -565,8 +565,13 @@ function renamedIn(code) {
 function wrongCalls({ file, code }, types) {
   const renamed = renamedIn(code);
   const problems = [];
-  for (const match of code.matchAll(/(?<![\w@.])([A-Z]\w*)(?:<[^>()\n]*>)?\(/gu)) {
-    const type = renamed.has(match[1]) ? null : resolve(types, match[1], file);
+  const bodies = typeBodies(code);
+  for (const match of code.matchAll(
+    /(?<![\w@.])(?:([A-Z]\w*)(?:<[^>()\n]*>)?|self\s*\.\s*init)\(/gu,
+  )) {
+    const name =
+      match[1] ?? bodies.findLast(({ open, end }) => open < match.index && match.index < end)?.name;
+    const type = renamed.has(name) ? null : resolve(types, name, file);
     if (!type || type.kinds.has("enum") || type.kinds.has("protocol")) continue;
     if (DECLARES_IT.test(code.slice(Math.max(0, match.index - 24), match.index))) continue;
     const open = match.index + match[0].length - 1;
@@ -575,7 +580,7 @@ function wrongCalls({ file, code }, types) {
       (part) => /^`?(\w+)`?\s*:(?!:)/u.exec(part)?.[1] ?? "_",
     );
     if (labels.some((label) => GIVEN_BY_SWIFT.has(label))) continue;
-    if (inheritsUnseen(types, match[1], file) && type.inits.every((init) => init.length === 0))
+    if (inheritsUnseen(types, name, file) && type.inits.every((init) => init.length === 0))
       continue;
     const inherited = [...type.parents].flatMap(
       (parent) => resolve(types, parent, file)?.inits ?? [],
@@ -585,7 +590,7 @@ function wrongCalls({ file, code }, types) {
     problems.push({
       index: match.index,
       kind: "call",
-      text: `${match[1]}(${labels.map((label) => `${label}:`).join("")})`,
+      text: `${match[1] ? name : `${name}.self.init`}(${labels.map((label) => `${label}:`).join("")})`,
     });
   }
   return problems;

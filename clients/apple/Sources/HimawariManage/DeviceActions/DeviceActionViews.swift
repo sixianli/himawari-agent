@@ -162,7 +162,7 @@ extension BrowserLiveOpening {
 
     init?(lookingAtPaymentOf approval: PendingApproval) {
         guard approval.display?.purchase != nil else { return nil }
-        self.init(threadId: approval.intent.threadId, runId: approval.intent.runId, browser: .owner, takeOver: false)
+        self.init(threadId: approval.intent.threadId, runId: approval.intent.runId, takeOver: false)
     }
 }
 
