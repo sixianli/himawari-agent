@@ -101,7 +101,7 @@ enum ChatRow: Identifiable, Equatable {
     }
 }
 
-struct ChatRowModel: Equatable {
+struct ChatRowModel: Equatable, Sendable {
     let row: ChatRow
     let text: String?
     let quote: BubbleQuote?
@@ -155,7 +155,7 @@ struct ChatRowLook: Equatable {
     var selecting: String?
 }
 
-struct ApprovalCards: Equatable {
+struct ApprovalCards: Equatable, Sendable {
     var pending: Set<String> = []
     var shown = true
 }

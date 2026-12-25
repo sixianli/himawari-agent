@@ -1,7 +1,16 @@
 import Foundation
 import HimawariCore
+import SwiftUI
 import Testing
 @testable import HimawariChat
+
+private struct CarriedView: @unchecked Sendable {
+    let view: Any
+
+    @concurrent func canBeCompared() async -> Bool {
+        view is any Equatable
+    }
+}
 
 @MainActor
 struct TranscriptHeightsTests {
@@ -41,5 +50,16 @@ struct TranscriptHeightsTests {
         #expect(heights.height(of: "row", model: finished, fit: fit(390)) == 48)
         #expect(heights.height(of: "row", model: finished, fit: fit(390, "accessibility")) == nil)
         #expect(heights.height(of: "row", model: finished, fit: fit(390, bold: true)) == nil)
+    }
+
+    @Test func aRowCanBeComparedAwayFromTheMainThreadSoItIsNotRebuiltWithTheChat() async {
+        let actions = ChatRowActions(
+            menu: { _ in nil }, codeMenu: { _ in { _ in nil } }, copyCode: { _ in }, choose: { _ in nil }, jump: { _ in }, retry: { _ in },
+            tryAgain: nil, discard: { _ in }, showExecution: { _ in }, openFile: { _, _ in }, fileChanges: nil, openFileChanges: nil,
+            noteUndone: nil, openNoteFile: nil, openApprovals: nil, approvalCard: nil, browserPreview: nil, openSteps: { _ in },
+            streamingBubble: { _, _, _ in AnyView(EmptyView()) }, endSelect: {}
+        )
+        let row = ChatRowView(model: model(.awaiting(messageId: "m-4")), actions: actions)
+        #expect(await CarriedView(view: row).canBeCompared())
     }
 }
