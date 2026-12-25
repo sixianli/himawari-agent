@@ -24,6 +24,7 @@ on:
       - packages/runtime-sandbox/computer-image/himawari-browser.mjs
       - packages/runtime-sandbox/src/network-egress.ts
       - packages/runtime-sandbox/src/user-computer/egress.ts
+      - packages/runtime-sandbox/test/own-port.ts
       - test/fixtures/browser-tool-harness.ts
       - test/fixtures/chromium-launch.ts
       - test/fixtures/product-path-harness.ts
