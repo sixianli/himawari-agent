@@ -108,7 +108,8 @@ function seed(database: SqliteDatabase): void {
              execution_fencing_token, execution_consumer_id, status, reserved_at, started_at,
              observed_at, settled_at, released_at, actual_cost_micros, reason_code)
            VALUES (@owner, @agent, @runId, 'slot', @sequence, @id, 'm', 'opencode', 'deepseek',
-             'private', 'agent-stream', 1, 1, 1, 1, 1, 'f', 10, 'run:' || @runId, @id, 'lease',
+             'private', 'agent-stream', 1, 0.45, 1.8, 0.055, 0.45, 'f', 10, 'run:' || @runId,
+             'model-invocation:' || @id, 'lease',
              'deployment', 1, 1, 'exec', 0, 'lease', 1, 'deployment', 1, 1, 'consumer', @status,
              @reservedAt, @startedAt, @observedAt, @settledAt, @releasedAt, @cost, @reason)`,
         )
@@ -178,7 +179,15 @@ function seed(database: SqliteDatabase): void {
           status === "unknown" ? reservedAt : null,
           status === "unknown" ? "provider_unresolved" : null,
         );
-    allocation("o", "r-first", "settled", "settled", "2026-12-01T00:00:02.000Z", 900, 1200);
+    allocation(
+      "o",
+      "r-first",
+      "model-invocation:call-in",
+      "settled",
+      "2026-12-01T00:00:02.000Z",
+      900,
+      1200,
+    );
     allocation("o", "r-inbox", "unknown", "unknown", "2026-12-03T10:00:01.000Z", 700, null);
     allocation("o", "r-first", "released", "released", "2026-12-01T00:00:03.000Z", 500, null);
     allocation("o", "r-first", "last-month", "settled", "2026-11-30T14:00:00.000Z", 1, 1);
@@ -314,9 +323,9 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         comparedInvocationId: null,
         missCause: null,
         missedTokens: null,
-        inputPrice: 1,
-        cacheReadPrice: 1,
-        cacheWritePrice: 1,
+        inputPrice: 0.45,
+        cacheReadPrice: 0.055,
+        cacheWritePrice: 0.45,
       });
       expect(facts.invocations).toEqual([
         {
@@ -346,6 +355,13 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           source: "user_message",
           runId: "r-first",
           model: "m",
+          pricedAs: {
+            model: "deepseek",
+            input: 0.45,
+            output: 1.8,
+            cacheRead: 0.055,
+            cacheWrite: 0.45,
+          },
         },
         {
           at: "2026-12-03T10:00:01.000Z",
@@ -354,6 +370,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           source: "schedule",
           runId: "r-inbox",
           model: "m",
+          pricedAs: null,
         },
       ]);
       expect(facts.releases).toEqual([

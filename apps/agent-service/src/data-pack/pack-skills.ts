@@ -1,5 +1,5 @@
 import type { ExportScope, openReadOnlyDatabase } from "@himawari-agent/persistence-sqlite";
-import type { SkillFile } from "../skill-package.js";
+import type { SkillFile } from "../skill-package.ts";
 
 type Database = ReturnType<typeof openReadOnlyDatabase>;
 

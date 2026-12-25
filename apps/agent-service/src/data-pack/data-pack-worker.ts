@@ -1,6 +1,6 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { createDataExportTextPolicy } from "@himawari-agent/platform-node/export-text-policy";
-import { buildDataPack, type DataPackProgress } from "./build-data-pack.js";
+import { buildDataPack, type DataPackProgress } from "./build-data-pack.ts";
 import {
   type DataPackCallName,
   type DataPackCalls,
@@ -8,7 +8,7 @@ import {
   type FromDataPackWorker,
   stableCodeOf,
   type ToDataPackWorker,
-} from "./data-pack-messages.js";
+} from "./data-pack-messages.ts";
 
 const PROGRESS_INTERVAL_MS = 200;
 
