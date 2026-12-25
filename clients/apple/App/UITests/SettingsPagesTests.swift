@@ -337,6 +337,15 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(empty.buttons["mailbox-mail-mail-forwarded"].exists, "an empty mailbox lists a mail")
     }
 
+    func testAMailSaysWhatEachAddressIsWhenItIsReadOut() {
+        let app = DemoApp.launch("next-20-mailbox-stranger")
+        for (name, address) in [("从", "someone@example.net"), ("寄到", "himawari@example.com")] {
+            let line = app.staticTexts.matching(NSPredicate(format: "label == %@ AND value == %@", name, address)).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 10), "VoiceOver reads \(address) without saying it is \(name)")
+        }
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == %@", "someone@example.net")).firstMatch.exists, "the address is read out a second time on its own")
+    }
+
     func testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine() throws {
         let app = DemoApp.launch("next-20-mailbox-sent")
         let sent = app.buttons["mailbox-mail-mail-sent"]
