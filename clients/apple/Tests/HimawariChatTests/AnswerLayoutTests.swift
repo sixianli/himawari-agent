@@ -142,6 +142,29 @@ struct AnswerLayoutTests {
         #expect(box.frame.width == style.width)
     }
 
+    @Test func jsonWrittenOnOneLineIsLaidOutAndCanBeOpened() throws {
+        let layout = AnswerLayoutEngine.make("```\n{\"name\":\"Peashooter\",\"cost\":[100,125]}\n```", streaming: false, style: style)
+        guard case let .code(box) = try #require(layout.pieces.first) else {
+            Issue.record("expected a code block")
+            return
+        }
+        #expect(box.isJSON)
+        #expect(box.language?.spoken == "json")
+        #expect(box.source.contains("\n"))
+        #expect(box.code.lines.count > 3)
+    }
+
+    @Test func otherCodeKeepsItsOwnLinesAndHasNothingToOpen() throws {
+        let layout = AnswerLayoutEngine.make("```swift\nlet cost = [100, 125]\n```", streaming: false, style: style)
+        guard case let .code(box) = try #require(layout.pieces.first) else {
+            Issue.record("expected a code block")
+            return
+        }
+        #expect(!box.isJSON)
+        #expect(box.source == "let cost = [100, 125]")
+        #expect(box.code.lines.count == 1)
+    }
+
     @Test func theStreamingDotFollowsTheLastSentenceOrSitsOnItsOwnLineAfterAList() throws {
         let sentence = AnswerLayoutEngine.make("正在写", streaming: true, style: style)
         let last = try #require(boxes(sentence).last)

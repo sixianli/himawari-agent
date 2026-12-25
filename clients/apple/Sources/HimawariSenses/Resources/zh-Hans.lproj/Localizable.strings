@@ -1,6 +1,3 @@
-"senses.title" = "让 Himawari 感知";
-"senses.thisDevice" = "这台 iPhone";
-"senses.handedOver" = "你交给 Himawari 的";
 "senses.close" = "关闭";
 
 "item.location.name" = "位置";
@@ -66,23 +63,15 @@
 
 "denied.body" = "这一项要在 iPhone 的“设置”里打开。";
 "denied.openSettings" = "去“设置”打开";
-"denied.skip" = "不用了";
 
 "detail.today" = "今天记了 %d 件";
 "detail.todayList" = "今天记下的";
 "detail.keepSection" = "怎么留";
-"detail.track" = "走过的路线";
 "detail.days" = "%d 天";
-"detail.route" = "路线";
-"detail.routeDays" = "留 %d 天";
-"detail.places" = "到过的地方";
-"detail.placesKept" = "一直留着，直到你删";
 "detail.stopTitle" = "关掉“%@”？";
 "detail.stopBody" = "关掉以后，手机上的变化不再同步。服务器上已经存的，可以留着，也可以一起删掉；手机里的原数据不动。";
 "detail.stopKeep" = "只停同步，保留已经存的";
 "detail.stopDelete" = "停同步，并删掉服务器上的";
-"detail.always" = "一直允许";
-"detail.alwaysDetail" = "不打开 App 也记，系统会再问你一次";
 "detail.kept" = "记下的";
 "detail.loadFailed" = "现在连不上服务器，今天的记录等连上再看";
 "detail.deleteAll" = "删掉全部%@记录";
@@ -91,7 +80,6 @@
 "detail.delete" = "删掉";
 "detail.cancel" = "取消";
 "detail.deleted" = "删掉了 %d 条";
-"detail.turnOffReason" = "关掉“%@”";
 "detail.retentionReason" = "改走过的路线保留多久";
 "detail.failed" = "没改成，过一会儿再试";
 
@@ -105,19 +93,11 @@
 "row.clipboard" = "拷贝了：%@";
 
 "record.time" = "时间";
-"record.place" = "地方";
-"record.coordinate" = "位置";
-"record.accuracy" = "误差约 %@ 米";
-"record.value" = "数值";
 "record.text" = "内容";
 
 "detail.ok" = "好";
 "detail.nothingYet" = "今天还没记下什么";
-"detail.alwaysOn" = "不打开 App 也在记";
 "detail.save" = "保存";
-"detail.daysUnit" = "天";
-"detail.defaultDays" = "默认 %d 天。";
-"detail.range" = "可以填 %d 到 %d。";
 "record.what" = "记下的事";
 
 "demo.office" = "公司";
@@ -135,6 +115,7 @@
 "delete.confirmEpisode" = "删掉“%@”这段经历？";
 "delete.confirmThisEpisode" = "删掉这段经历？";
 "delete.confirmDay" = "删掉%@的全部感知记录？";
+"delete.confirmRecord" = "删掉“%@”这条记录？";
 "delete.reasonRecord" = "删掉一条感知记录";
 "delete.wholeEpisode" = "删掉整段经历";
 "delete.episode" = "一段经历";
@@ -165,7 +146,6 @@
 "detail.notOn.unsupported" = "没打开：你的 Himawari 服务器还不支持%@，更新服务器后再试。";
 "detail.notOn.off" = "没打开：服务器没有开启%@，过一会儿再试。";
 "detail.notOn.notAsked" = "没打开：iPhone 没有弹出%@的授权。请到 iPhone 的“设置”里找到 Himawari，在那里允许。";
-"detail.alwaysSettings" = "到“设置”里把位置改成“始终”";
 
 "health.readAt" = "%@ 从这台 iPhone 读到";
 "health.readLocked" = "iPhone 锁着，读不到“健康”";
@@ -199,3 +179,44 @@
 "health.usedQuote" = "“%@”";
 "health.usedNone" = "还没用到";
 "health.usedNoWords" = "这一轮没有留下对话";
+"places.today" = "今天，%d 个地方";
+"places.thatDay" = "%d 个地方";
+"places.count" = "%d 个地方";
+"places.past" = "以前的日子";
+"places.nothingToday" = "今天还没记下去过哪";
+"places.nothingThatDay" = "这天没有记录";
+"places.nothingPast" = "以前没有记录";
+"places.serverTooOld" = "更新 Himawari 服务器以后，这里会列出去过的地方";
+"places.background" = "不打开 App 也记";
+"places.always" = "始终允许";
+"places.notAlways" = "没允许";
+"places.alwaysNote" = "“始终允许”要到 iPhone 的“设置”里改。";
+"places.keepRoute" = "路线留多久";
+"places.unknownTime" = "—";
+"places.earlier" = "更早";
+"places.since" = "%@ 到的";
+"places.stayed" = "停了 %@";
+"places.departureMissing" = "几点离开没记到";
+"places.arrivalMissing" = "几点到没记到，%@ 离开";
+"places.join" = "，";
+"places.arrived" = "到";
+"places.departed" = "离开";
+"places.notRecorded" = "没记到";
+"places.inZone" = "%1$@（%2$@）";
+"places.address" = "地址";
+"places.addressUnknown" = "没查到";
+"places.rename" = "改名字";
+"places.namePrompt" = "比如：公司";
+"places.nameNote" = "以后到这里都用这个名字，Himawari 也这么叫。留空就用地图上的名字。";
+"places.openMaps" = "在“地图”里打开";
+"places.deleteOne" = "删掉这一次";
+"places.deleteOneTitle" = "删掉这一次？";
+"places.deleteOneBody" = "这个地方的这一次会删掉，由它记住的事也一起删。已经读进对话里的留在那个对话里。";
+"places.mapLabel" = "地图：%@";
+"demo.address" = "1-1 样例町
+示范区";
+"demo.station" = "大阪站";
+"demo.airport" = "关西机场";
+"demo.landing" = "桃园机场";
+"demo.tower" = "台北 101";
+"demo.castle" = "大阪城";

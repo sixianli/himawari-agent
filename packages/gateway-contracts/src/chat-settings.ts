@@ -106,6 +106,7 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Pause proactive reminders",
     ja: "先回り通知を一時停止",
   }),
+  notSetting("perception.place.name", ACTS_ON_ONE_ITEM),
   notSetting("proactive.insight.respond", ACTS_ON_ONE_ITEM),
   notSetting("proactive.decision.rate", ACTS_ON_ONE_ITEM),
   notSetting("proactive.audit.respond", ACTS_ON_ONE_ITEM),

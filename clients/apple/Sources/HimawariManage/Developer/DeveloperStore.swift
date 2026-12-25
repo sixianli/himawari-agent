@@ -451,8 +451,7 @@ public final class DeveloperStore {
 
     public func load(_ route: DeveloperRoute) async {
         do {
-            let data = try await gateway.read(.v2, "developer.screen.read", payload: payload(route))
-            let screen = try JSONDecoder().decode(Snapshot<DeveloperScreen>.self, from: data).payload
+            let screen = try await gateway.snapshot(.v2, "developer.screen.read", payload: payload(route), as: DeveloperScreen.self)
             confirmed = true
             screens[route] = .loaded(screen)
         } catch {

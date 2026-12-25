@@ -37,6 +37,14 @@ it("accepts a pushed chevron row and a sheet row without a chevron", () => {
   expect(findChevronRowsOpeningModals(source, "A.swift")).toEqual([]);
 });
 
+it("fails a row that draws the shared chevron and opens a sheet", () => {
+  const source = `
+    Button { open = true } label: { HStack { Text("x"); RowChevron() } }
+    .sheet(isPresented: $open) { Text("x") }
+`;
+  expect(findChevronRowsOpeningModals(source, "A.swift")).toHaveLength(1);
+});
+
 it("finds no chevron row that opens a modal in the Apple sources", () => {
   expect(checkChevronRows()).toEqual([]);
 });
