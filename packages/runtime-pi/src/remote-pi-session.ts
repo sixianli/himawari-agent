@@ -21,9 +21,10 @@ export type RemotePiStep =
     }
   | {
       readonly kind: "tool";
-      readonly phase: "started" | "ended";
+      readonly phase: "started" | "updated" | "ended";
       readonly toolCallId: string;
       readonly toolName: string;
+      readonly args: unknown;
       readonly result?: unknown;
       readonly isError?: boolean;
     }
@@ -58,6 +59,7 @@ export class RemotePiSession {
   readonly #messages: RemotePiMessage[] = [];
   readonly #answers: string[] = [];
   readonly #waiting = new Set<string>();
+  readonly #toolArguments = new Map<string, unknown>();
   #streaming: AssistantMessage | undefined;
   #last: AssistantMessage | undefined;
   #turn = 0;
@@ -121,8 +123,11 @@ export class RemotePiSession {
       case "message_update":
         return this.#update(event);
       case "tool_execution_start":
+        return this.#tool(event, "started");
+      case "tool_execution_update":
+        return this.#tool(event, "updated");
       case "tool_execution_end":
-        return this.#tool(event, event["type"] === "tool_execution_end");
+        return this.#tool(event, "ended");
       default:
         return [];
     }
@@ -197,16 +202,23 @@ export class RemotePiSession {
     ];
   }
 
-  #tool(event: Fields, ended: boolean): readonly RemotePiStep[] {
+  #tool(event: Fields, phase: "started" | "updated" | "ended"): readonly RemotePiStep[] {
     const { toolCallId, toolName } = event;
     if (typeof toolCallId !== "string" || typeof toolName !== "string") return [];
+    if (phase === "started") this.#toolArguments.set(toolCallId, event["args"]);
+    const args = this.#toolArguments.get(toolCallId);
+    if (phase === "ended") this.#toolArguments.delete(toolCallId);
     return [
       {
         kind: "tool",
-        phase: ended ? "ended" : "started",
+        phase,
         toolCallId,
         toolName,
-        ...(ended ? { result: event["result"], isError: event["isError"] === true } : {}),
+        args,
+        ...(phase === "updated" ? { result: event["partialResult"] } : {}),
+        ...(phase === "ended"
+          ? { result: event["result"], isError: event["isError"] === true }
+          : {}),
       },
     ];
   }

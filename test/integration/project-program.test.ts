@@ -150,12 +150,13 @@ describe("在 App 里打开项目电脑里跑着的程序", { timeout: 60_000 },
     );
   const programPath = (threadId: string, rest = "") =>
     `/api/device/v1/threads/${threadId}/program${rest}`;
-  const open = async (threadId = line) => {
+  const open = async (threadId = line, query = "") => {
     const response = await send(
       h,
       signedRequest(h, client, {
         method: "POST",
         path: programPath(threadId, "/open"),
+        query,
         body: Buffer.from("{}"),
         contentType: "application/json",
       }),
@@ -317,5 +318,50 @@ setInterval(() => undefined, 1_000);`,
     await open();
     expect(await said()).toMatch(/^fresh:/u);
     expect(await readFile(path.join(home, "work/server.mjs"), "utf8")).toContain("fresh");
+  });
+
+  it("打开以前的版本：看到的是那一版的程序，现在的代码不动；再打开现在的，又是现在的", async () => {
+    const work = path.join(home, "work");
+    const commit = async (tag?: string) => {
+      const author = ["-c", "user.name=a", "-c", "user.email=a@localhost"];
+      await run("git", ["-C", work, "add", "--all"]);
+      await run("git", ["-C", work, ...author, "commit", "-q", "-m", "x"]);
+      if (tag) await run("git", ["-C", work, "tag", tag]);
+    };
+    await write("server.mjs", PAGE("one"));
+    await launch({ name: "第一版的名字", program: "server.mjs", port });
+    await commit("himawari-1");
+    await write("server.mjs", PAGE("two"));
+    await launch({ name: "web", program: "server.mjs", port });
+    await commit("himawari-2");
+    await write("server.mjs", PAGE("now"));
+    await open();
+    expect(await said()).toMatch(/^now:/u);
+    expect((await open(line, "version=1")).body).toEqual({
+      state: "known",
+      programs: [{ name: "第一版的名字", url: `http://localhost:${port}`, state: "ready" }],
+    });
+    const first = await said();
+    expect(first).toMatch(/^one:/u);
+    await open(line, "version=1");
+    expect(await said()).toBe(first);
+    await open(line, "version=2");
+    expect(await said()).toMatch(/^two:/u);
+    expect(await readFile(path.join(work, "server.mjs"), "utf8")).toContain("now");
+    await open();
+    expect(await said()).toMatch(/^now:/u);
+  });
+
+  it("反向：没有的版本、写歪的版本号、正在做的时候打开旧版本，都不打开，也不把现在的当成旧版本给人看", async () => {
+    await write("server.mjs", PAGE("now"));
+    await launch({ name: "web", program: "server.mjs", port });
+    await open();
+    expect((await open(line, "version=9")).status).toBe(404);
+    for (const query of ["version=0", "version=1;ls", "version=himawari-1", "tag=1"])
+      expect((await open(line, query)).status).toBe(400);
+    doing = "making";
+    expect((await open(line, "version=1")).status).toBe(409);
+    doing = undefined;
+    expect(await said()).toMatch(/^now:/u);
   });
 });

@@ -2706,9 +2706,17 @@ export async function startTenantRuntime(
       });
       timerSubthreads = subthreads;
       const projectComputers = configuration.runPolicy?.userComputers;
-      const projectParts = projectComputers?.projectModelSocketPath
+      const projectMachines = projectComputers?.projectModelSocketPath
+        ? new UserComputerClient(projectComputers.socketPath)
+        : undefined;
+      const projectParts = projectMachines
         ? {
-            computers: new UserComputerClient(projectComputers.socketPath),
+            computers: projectMachines,
+            repository: new ProjectRepository({
+              ownerId: configuration.ownerId,
+              computers: projectMachines,
+              now: () => clock.now(),
+            }),
             acceptance: new ProductionAcceptance({
               ownerId: configuration.ownerId,
               agentId: configuration.agentId,
@@ -2742,11 +2750,7 @@ export async function startTenantRuntime(
             store: repository.projects(),
             desk: subthreads.projectDesk,
             acceptance: projectParts.acceptance,
-            repository: new ProjectRepository({
-              ownerId: configuration.ownerId,
-              computers: projectParts.computers,
-              now: () => clock.now(),
-            }),
+            repository: projectParts.repository,
             ledger: repository.actionLedger(),
             payloads,
             protector,
@@ -4997,9 +5001,15 @@ export async function startTenantRuntime(
         ...(vault ? { vault } : {}),
         ...(browser ? { browserTools: browser } : {}),
         ...(browser && macChrome ? { macChrome, macChromeCards } : {}),
-        ...(projects && projectParts
+        ...(projects && projectParts && projectWork
           ? {
               ...(projectGithub ? { projectGithub } : {}),
+              projects: {
+                work: projectWork,
+                ...(projectGithub ? { github: projectGithub } : {}),
+                repository: projectParts.repository,
+                lines: projects,
+              },
               projectProgram: new ProductionProjectProgram({
                 ownerId: configuration.ownerId,
                 projects,
