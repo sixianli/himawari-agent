@@ -801,14 +801,17 @@ const refuse = (code, detail) => {
   process.exit(70);
 };
 const chosen = new DatabaseSync(database, { readOnly: true }).prepare("SELECT model_ref FROM owner_preferences LIMIT 1").get()?.model_ref ?? "";
-const provider = /^magpie:([A-Za-z0-9._-]+)\//u.exec(chosen)?.[1];
-if (!provider || provider === "group") refuse("GATEWAY_MODELS_PROVIDER_UNKNOWN", "the model in use names no provider");
+const named = /^magpie:([A-Za-z0-9._-]+)\//u.exec(chosen)?.[1];
+const provider = named === "group" ? undefined : named;
+const wanted = wantedText.split(" ").filter(Boolean);
+if (!provider && wanted.length > 0) refuse("GATEWAY_MODELS_PROVIDER_UNKNOWN", "the model in use names no provider to offer more models from");
+const providersFile = () => JSON.parse(readFileSync(`${home}/.config/magpie/providers.json`, "utf8")).providers;
 const run = (...args) => {
   const child = spawnSync(runuser, ["-u", user, "--", "env", "-i", `HOME=${home}`, "PATH=/usr/bin:/bin", "DO_NOT_TRACK=1", "MAGPIE_NO_STATS=1", magpie, "provider", ...args], { encoding: "utf8", timeout: 120000 });
   if (child.status !== 0) refuse("GATEWAY_MODELS_COMMAND_FAILED", `magpie provider ${args[0]} exit=${child.status}`);
 };
 const read = () => {
-  const entry = JSON.parse(readFileSync(`${home}/.config/magpie/providers.json`, "utf8")).providers.find(({ id }) => id === provider);
+  const entry = providersFile().find(({ id }) => id === provider);
   if (!entry) refuse("GATEWAY_MODELS_PROVIDER_UNKNOWN", "the gateway does not have the provider of the model in use");
   const listed = JSON.parse(readFileSync(`${home}/.cache/magpie/models/${provider}.json`, "utf8")).models.map(({ ID }) => ID);
   return { listed, offered: entry.models ?? listed, refreshEvery: entry.refreshEvery ?? null, autoInclude: entry.autoInclude ?? [] };
@@ -816,10 +819,13 @@ const read = () => {
 const report = (stage, { listed, offered, refreshEvery, autoInclude }) => {
   say(stage, { provider, offered, notOffered: listed.filter((id) => !offered.includes(id)), refreshEvery, autoInclude });
 };
+if (!provider) {
+  say("no-provider-in-use", { providers: providersFile().map(({ id, models }) => ({ provider: id, offered: models ?? null })) });
+  process.exit(0);
+}
 run("models", provider);
 const before = read();
 report("now", before);
-const wanted = wantedText.split(" ").filter(Boolean);
 if (wanted.length === 0) process.exit(0);
 const unknown = wanted.filter((id) => !before.listed.includes(id));
 if (unknown.length > 0) refuse("GATEWAY_MODELS_NOT_LISTED", `${provider} does not list ${unknown.join(" ")}`);
