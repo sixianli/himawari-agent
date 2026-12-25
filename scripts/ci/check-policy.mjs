@@ -23,7 +23,7 @@ import {
 import { inCoverageScope } from "./coverage-model.mjs";
 import { validateDraftRounds, validateReplacedRounds } from "./draft-rounds.mjs";
 import { PIECE_MINUTES } from "./iphone-suite.mjs";
-import { limitWaitMinutes, validateJobBudgets } from "./job-budgets.mjs";
+import { limitWaitMinutes, validateCheckoutStalls, validateJobBudgets } from "./job-budgets.mjs";
 import { validateJobPackages } from "./job-packages.mjs";
 import { NIGHTLY_RUN_TITLE } from "./main-green.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
@@ -1664,6 +1664,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   validateDraftRounds(workflows);
   validateReplacedRounds(workflows);
   validateJobBudgets(workflows, readJson(path.join(root, "ci/speed-budgets.json")).preMergeMinutes);
+  validateCheckoutStalls(workflows);
 }
 
 export async function validateTestsAgainstPolicy({ root, source, proposed }) {

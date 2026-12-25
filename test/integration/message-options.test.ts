@@ -398,10 +398,13 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
       capabilityRef: "owner.owed.record",
       capabilityHandleRef: null,
       arguments: {
-        what: "立一条规则",
-        missing: "立规则",
-        progress: "写好了规则的话",
+        what: "改一件事",
+        missing: "改这件事",
+        progress: "写好了要改成什么",
         owner_messages: [said],
+        closest: [`tool:${CHANGE.tool}`],
+        why_not: "当时还没有这样本事",
+        still_wanted: "用户还想改",
       },
     } as never);
     return (recorded.value as { recorded: string }).recorded;
