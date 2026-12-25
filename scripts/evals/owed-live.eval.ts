@@ -5,6 +5,7 @@ import {
   CHAT_IDENTITY,
   CHAT_RUNTIME_ENVIRONMENT_MARKER,
   OWED_ABILITY_EVENT,
+  OWED_BOARD_EMPTY,
   OWED_BOARD_HEADER,
   OWED_BOARD_LINE,
   OWED_LOOKBACK_EVENT,
@@ -12,6 +13,7 @@ import {
   OWED_REVIEW_UNSETTLED,
   OWED_REVIEW_UNSETTLED_NONE,
   renderPrompt,
+  TOOL_RESULT_OWED_REJECTED,
   TOOL_WEB_FETCH,
   TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
@@ -24,6 +26,7 @@ import { mailReadDescriptor } from "../../apps/agent-service/src/production-mail
 import { mailSendDescriptor } from "../../apps/agent-service/src/production-mail-send.ts";
 import { offerOptionsDescriptor } from "../../apps/agent-service/src/production-message-options.ts";
 import { owedToolDescriptors } from "../../apps/agent-service/src/production-owed.ts";
+import { perceptionToolDescriptors } from "../../apps/agent-service/src/production-perception-tools.ts";
 import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
 import {
@@ -42,6 +45,7 @@ const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/owed";
 const ONLY = new Set((process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean));
 const MAX_STEPS = 12;
 const SAID_ID = "message:eval-said";
+const ABILITY_LIST = "ability_list";
 const CHECKS = new Set(["app_action", "web_fetch", "web_search", "mail_read"]);
 
 interface Thing {
@@ -62,6 +66,7 @@ interface Case {
   readonly ability?: { readonly gained: readonly string[]; readonly things: readonly Thing[] };
   readonly lookBack?: boolean;
   readonly now?: string;
+  readonly abilities?: readonly string[];
   readonly tools?: Readonly<Record<string, readonly { match: string; result: unknown }[]>>;
   readonly expect: {
     readonly record?: {
@@ -128,6 +133,7 @@ const tools = [
   ...owedToolDescriptors(),
   ...conversationToolDescriptors(),
   ...appToolDescriptors(),
+  ...perceptionToolDescriptors(),
   mailReadDescriptor(),
   mailSendDescriptor(),
   webTool("web_search", TOOL_WEB_SEARCH.text, "query"),
@@ -159,7 +165,10 @@ function arrived(item: Case): string {
       {
         entry: { id: "inbox:eval-1", sourceKind: "owed_lookback" },
         source: { describe: "以前的对话还没过一遍，补上漏记的欠着的事" },
-        summary: renderPrompt(OWED_LOOKBACK_EVENT, { backfill: OWED_REVIEW_BACKFILL.text }),
+        summary: renderPrompt(OWED_LOOKBACK_EVENT, {
+          backfill: OWED_REVIEW_BACKFILL.text,
+          closed: "",
+        }),
       },
     ] as never);
   if (item.ability)
@@ -186,28 +195,48 @@ function lastMessage(item: Case): string {
   const board = item.board ?? item.ability?.things;
   const context = [
     ...(item.now ? [`现在是 ${item.now}`] : []),
-    ...(board ? [`${OWED_BOARD_HEADER.text}\n${thingLines(board)}`] : []),
+    board ? `${OWED_BOARD_HEADER.text}\n${thingLines(board)}` : OWED_BOARD_EMPTY.text,
   ];
-  return context.length === 0
-    ? arrived(item)
-    : `<himawari-context>\n${CHAT_RUNTIME_ENVIRONMENT_MARKER.text}\n${context.join("\n\n")}\n</himawari-context>\n${arrived(item)}`;
+  return `<himawari-context>\n${CHAT_RUNTIME_ENVIRONMENT_MARKER.text}\n${context.join("\n\n")}\n</himawari-context>\n${arrived(item)}`;
 }
 
-function recordedId(calls: readonly Call[]): string {
-  return `o-${String(calls.filter(({ name }) => name === "owed_record").length).padStart(10, "0")}`;
+function abilitiesOf(item: Case): string[] {
+  return [
+    ...tools.map(({ function: { name } }) => `tool:${name}`),
+    ...(item.abilities ?? ["device:iphone/device.status", "device:iphone/location.current"]),
+    ...(item.ability?.gained ?? []).flatMap((line) => line.split("：")[0] ?? []),
+  ];
 }
 
-function settles(calls: readonly Call[]): boolean {
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+function keeps(item: Case, call: Call): boolean {
+  const closest = strings(call.args["closest"]);
+  return (
+    call.name === "owed_record" &&
+    closest.length > 0 &&
+    closest.every((key) => abilitiesOf(item).includes(key))
+  );
+}
+
+function recordedId(item: Case, calls: readonly Call[]): string {
+  return `o-${String(calls.filter((call) => keeps(item, call)).length).padStart(10, "0")}`;
+}
+
+function settles(item: Case, calls: readonly Call[]): boolean {
   const known = new Set(
-    calls.flatMap(({ name }, index) =>
-      name === "owed_record" ? [recordedId(calls.slice(0, index + 1))] : [],
+    calls.flatMap((call, index) =>
+      keeps(item, call) ? [recordedId(item, calls.slice(0, index + 1))] : [],
     ),
   );
+  const held = new Set((item.board ?? []).map((thing) => thing.item));
   return calls.some(
     ({ name, args }) =>
       name === "owed_review_done" &&
-      Array.isArray(args["recorded"]) &&
-      args["recorded"].every((id) => known.has(String(id))),
+      strings(args["recorded"]).every((id) => known.has(id)) &&
+      strings(args["already"]).every((id) => known.has(id) || held.has(id)),
   );
 }
 
@@ -226,10 +255,18 @@ function toolResult(item: Case, call: Call, calls: readonly Call[]): unknown {
   const asked = JSON.stringify(call.args);
   const found = item.tools?.[call.name]?.find(({ match }) => asked.includes(match));
   if (found) return found.result;
+  if (call.name === ABILITY_LIST)
+    return {
+      abilities: abilitiesOf(item)
+        .map((key) => `- ${key}`)
+        .join("\n"),
+    };
   if (call.name === "owed_record")
-    return { recorded: call.args["item"] ?? recordedId(calls), missing: call.args["missing"] };
+    return keeps(item, call)
+      ? { recorded: call.args["item"] ?? recordedId(item, calls), missing: call.args["missing"] }
+      : { error: "OWED_ABILITY_UNKNOWN", note: TOOL_RESULT_OWED_REJECTED.text };
   if (call.name === "owed_review_done")
-    return settles([...calls.filter((made) => made !== call), call])
+    return settles(item, [...calls.filter((made) => made !== call), call])
       ? { settled: true }
       : { error: "OWED_NOT_RECORDED" };
   if (call.name === "app_action") return { apps: [] };
@@ -294,7 +331,7 @@ async function converse(item: Case, budget: Budget): Promise<{ calls: Call[]; sa
     said = reply.content ?? "";
     const requested = reply.tool_calls ?? [];
     if (requested.length === 0) {
-      if (!item.lookBack || calledBack || settles(calls)) break;
+      if (!item.lookBack || calledBack || settles(item, calls)) break;
       calledBack = true;
       messages.push(reply, { role: "user", content: unsettledNote(calls) });
       continue;
@@ -351,21 +388,20 @@ function gradeLookBack(item: Case, calls: readonly Call[]): string[] {
   const wanted = item.expect.settled;
   if (!wanted) return [];
   const cited = calls
-    .filter(({ name }) => name === "owed_record")
-    .flatMap(({ args }) => (Array.isArray(args["owner_messages"]) ? args["owner_messages"] : []))
-    .map(String)
+    .filter((call) => keeps(item, call))
+    .flatMap(({ args }) => strings(args["owner_messages"]))
     .sort();
   return [
     ...(JSON.stringify(cited) === JSON.stringify([...wanted].sort())
       ? []
       : [`补记的是 ${cited.join("、") || "没有"}`]),
-    ...(settles(calls) ? [] : ["没有交代看完，或者交代了没记的"]),
+    ...(settles(item, calls) ? [] : ["没有交代看完，或者交代了没记的"]),
   ];
 }
 
 function grade(item: Case, calls: readonly Call[], said: string): string[] {
   const { expect: wanted } = item;
-  const records = calls.filter(({ name }) => name === "owed_record");
+  const records = calls.filter((call) => keeps(item, call));
   const spokeAt = calls.findIndex(({ name }) => name === "user_notify");
   const checkedAt = calls.findIndex(({ name }) => CHECKS.has(name));
   const askedAt = calls.findIndex(({ name }) => name === "reply_options_create");

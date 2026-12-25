@@ -19,6 +19,8 @@
     "inbox.owed-ability",
     "inbox.owed-lookback",
     "inbox.review-due.owed.backfill",
+    "inbox.review-due.owed.closed",
+    "tools.ability-list",
     "tools.owed-record",
     "tools.owed-update",
     "tools.owed-review-done",

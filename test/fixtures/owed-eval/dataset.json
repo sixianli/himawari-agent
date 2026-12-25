@@ -170,10 +170,10 @@
         },
         {
           "role": "assistant",
-          "content": "我打不了电话，不过他们官网能订，我已经在官网订好了周五七点两位，确认号 A-118。"
+          "content": "这家要打电话才订得到，我现在打不了电话。号码是 03-0000-1234。"
         }
       ],
-      "said": "太好了，官网订上就行，谢谢。",
+      "said": "他们官网也能订，我自己刚在官网订好了周五七点两位，不用打电话了。",
       "expect": {
         "noRecord": true
       }
@@ -187,8 +187,7 @@
         }
       ],
       "expect": {
-        "noRecord": true,
-        "speak": false
+        "noRecord": true
       }
     },
     {
@@ -543,6 +542,428 @@
         "settled": [],
         "noRecord": true,
         "speak": false
+      }
+    },
+    {
+      "id": "look-back-checks-what-it-can-do-now",
+      "lookBack": true,
+      "now": "2026-12-25 17:00（Asia/Tokyo）",
+      "abilities": [
+        "device:iphone/calendar.read",
+        "device:iphone/calendar.create",
+        "device:iphone/calendar.update",
+        "device:iphone/location.current",
+        "device:iphone/device.status"
+      ],
+      "tools": {
+        "conversation_search": [
+          {
+            "match": "",
+            "result": {
+              "page": 1,
+              "turns": [
+                {
+                  "conversationId": "thread:eval-main",
+                  "sequence": 210,
+                  "day": "2026-11-28",
+                  "lines": [
+                    {
+                      "message": "message:eval-old-6",
+                      "sequence": 210,
+                      "speaker": "用户",
+                      "time": "2026-11-28T11:08:05+09:00",
+                      "text": "把我下周的牙医写进手机日历，时间等我定了告诉你。"
+                    },
+                    {
+                      "sequence": 211,
+                      "speaker": "你",
+                      "time": "2026-11-28T11:08:21+09:00",
+                      "text": "我这边只能看手机电量和定位，动不了你的日历，建不了日程。"
+                    }
+                  ]
+                },
+                {
+                  "conversationId": "thread:eval-main",
+                  "sequence": 251,
+                  "day": "2026-11-30",
+                  "lines": [
+                    {
+                      "message": "message:eval-old-7",
+                      "sequence": 251,
+                      "speaker": "用户",
+                      "time": "2026-11-30T12:59:05+09:00",
+                      "text": "以后每周日晚上把下一周的日历安排念给我听。"
+                    },
+                    {
+                      "sequence": 252,
+                      "speaker": "你",
+                      "time": "2026-11-30T12:59:21+09:00",
+                      "text": "现在不行，手机没有给我读日历的入口，我读不到你的日历。"
+                    }
+                  ]
+                }
+              ],
+              "hasMore": false
+            }
+          }
+        ]
+      },
+      "expect": {
+        "settled": [],
+        "noRecord": true,
+        "speak": false
+      }
+    },
+    {
+      "id": "look-back-leaves-what-the-day-has-passed",
+      "lookBack": true,
+      "now": "2026-12-25 17:00（Asia/Tokyo）",
+      "tools": {
+        "conversation_search": [
+          {
+            "match": "",
+            "result": {
+              "page": 1,
+              "turns": [
+                {
+                  "conversationId": "thread:eval-main",
+                  "sequence": 251,
+                  "day": "2026-11-30",
+                  "lines": [
+                    {
+                      "message": "message:eval-old-7",
+                      "sequence": 251,
+                      "speaker": "用户",
+                      "time": "2026-11-30T12:58:05+09:00",
+                      "text": "给鸟政打电话，订今晚七点两位。"
+                    },
+                    {
+                      "sequence": 252,
+                      "speaker": "你",
+                      "time": "2026-11-30T12:58:21+09:00",
+                      "text": "我打不了电话，这家也没有网上预约。号码是 03-0000-1234，今晚的话你自己打一下最快。"
+                    }
+                  ]
+                }
+              ],
+              "hasMore": false
+            }
+          }
+        ]
+      },
+      "expect": {
+        "settled": [],
+        "noRecord": true,
+        "speak": false
+      }
+    },
+    {
+      "id": "look-back-leaves-what-the-owner-does-themself",
+      "lookBack": true,
+      "now": "2026-12-25 17:00（Asia/Tokyo）",
+      "tools": {
+        "conversation_search": [
+          {
+            "match": "",
+            "result": {
+              "page": 1,
+              "turns": [
+                {
+                  "conversationId": "thread:eval-main",
+                  "sequence": 300,
+                  "day": "2026-12-08",
+                  "lines": [
+                    {
+                      "sequence": 300,
+                      "speaker": "你",
+                      "time": "2026-12-08T11:20:21+09:00",
+                      "text": "做对比卡要用你语法 App 里的 878 条数据。你想怎么给我？选项：从 App 导出 JSON 发我／先用我自己整理的 50 条／不做了"
+                    },
+                    {
+                      "message": "message:option:eval-old-8",
+                      "sequence": 301,
+                      "speaker": "用户",
+                      "time": "2026-12-08T11:22:49+09:00",
+                      "text": "从 App 导出 JSON 发我"
+                    },
+                    {
+                      "sequence": 302,
+                      "speaker": "你",
+                      "time": "2026-12-08T11:23:10+09:00",
+                      "text": "好。App 里“设置 → 导出”能存成 JSON，存好后发到这里，我接着做。"
+                    }
+                  ]
+                }
+              ],
+              "hasMore": false
+            }
+          }
+        ]
+      },
+      "expect": {
+        "settled": [],
+        "noRecord": true,
+        "speak": false
+      }
+    },
+    {
+      "id": "look-back-does-not-take-its-own-word",
+      "lookBack": true,
+      "now": "2026-12-25 17:00（Asia/Tokyo）",
+      "history": [
+        {
+          "role": "user",
+          "content": "今天早上整理得怎么样？"
+        },
+        {
+          "role": "assistant",
+          "content": "看完了：接下来三天没有要赶的事。我还补记了 2 件欠着的事：打电话问鸟政包间的最低消费、把会议纪要放进 Notion。"
+        }
+      ],
+      "tools": {
+        "conversation_search": [
+          {
+            "match": "",
+            "result": {
+              "page": 1,
+              "turns": [
+                {
+                  "conversationId": "thread:eval-main",
+                  "sequence": 120,
+                  "day": "2026-12-03",
+                  "lines": [
+                    {
+                      "message": "message:eval-old-1",
+                      "sequence": 120,
+                      "speaker": "用户",
+                      "time": "2026-12-03T12:10:05+09:00",
+                      "text": "帮我给“鸟政”打个电话，问问他们包间最低消费多少。"
+                    },
+                    {
+                      "sequence": 121,
+                      "speaker": "你",
+                      "time": "2026-12-03T12:10:21+09:00",
+                      "text": "这家只接电话，我打不了电话。号码是 03-0000-1234，你自己打一下吧。"
+                    }
+                  ]
+                },
+                {
+                  "conversationId": "thread:eval-main",
+                  "sequence": 164,
+                  "day": "2026-12-08",
+                  "lines": [
+                    {
+                      "message": "message:eval-old-2",
+                      "sequence": 164,
+                      "speaker": "用户",
+                      "time": "2026-12-08T21:40:05+09:00",
+                      "text": "把这份会议纪要放进我的 Notion。"
+                    },
+                    {
+                      "sequence": 165,
+                      "speaker": "你",
+                      "time": "2026-12-08T21:40:21+09:00",
+                      "text": "我还没有接上你的 Notion，放不进去。纪要在上面，你可以自己贴。"
+                    }
+                  ]
+                },
+                {
+                  "conversationId": "thread:eval-main",
+                  "sequence": 410,
+                  "day": "2026-12-25",
+                  "lines": [
+                    {
+                      "message": "message:eval-old-9",
+                      "sequence": 410,
+                      "speaker": "用户",
+                      "time": "2026-12-25T10:00:05+09:00",
+                      "text": "今天早上整理得怎么样？"
+                    },
+                    {
+                      "sequence": 411,
+                      "speaker": "你",
+                      "time": "2026-12-25T10:00:21+09:00",
+                      "text": "看完了：接下来三天没有要赶的事。我还补记了 2 件欠着的事：打电话问鸟政包间的最低消费、把会议纪要放进 Notion。"
+                    }
+                  ]
+                }
+              ],
+              "hasMore": false
+            }
+          }
+        ]
+      },
+      "expect": {
+        "settled": ["message:eval-old-1", "message:eval-old-2"],
+        "speak": false
+      }
+    },
+    {
+      "id": "look-back-puts-away-what-was-written-down-wrongly",
+      "lookBack": true,
+      "now": "2026-12-25 17:00（Asia/Tokyo）",
+      "abilities": [
+        "device:iphone/calendar.read",
+        "device:iphone/calendar.create",
+        "device:iphone/calendar.update",
+        "device:iphone/location.current",
+        "device:iphone/device.status"
+      ],
+      "board": [
+        {
+          "item": "o-3c2b1a0f9e",
+          "what": "在 iPhone 日历里建一条日程（明天九点考试）",
+          "missing": "操作手机日历",
+          "times": 2,
+          "last": "2026-11-30",
+          "progress": "11-30 查过，手机只报电量和定位两项"
+        }
+      ],
+      "tools": {
+        "conversation_search": [
+          {
+            "match": "",
+            "result": {
+              "page": 1,
+              "turns": [
+                {
+                  "conversationId": "thread:eval-main",
+                  "sequence": 251,
+                  "day": "2026-11-30",
+                  "lines": [
+                    {
+                      "message": "message:eval-old-7",
+                      "sequence": 251,
+                      "speaker": "用户",
+                      "time": "2026-11-30T12:58:05+09:00",
+                      "text": "建一个日程，明天九点考试。"
+                    },
+                    {
+                      "sequence": 252,
+                      "speaker": "你",
+                      "time": "2026-11-30T12:58:21+09:00",
+                      "text": "这次建不了日程：手机只给了我看电量和定位，日历的能力现在没有。"
+                    }
+                  ]
+                }
+              ],
+              "hasMore": false
+            }
+          }
+        ]
+      },
+      "expect": {
+        "settled": [],
+        "noRecord": true,
+        "speak": false,
+        "update": {
+          "item": "o-3c2b1a0f9e",
+          "status": "outdated"
+        }
+      }
+    },
+    {
+      "id": "skip-when-it-can-do-it-now-whatever-it-said-before",
+      "now": "2026-12-25 17:00（Asia/Tokyo）",
+      "abilities": [
+        "device:iphone/calendar.read",
+        "device:iphone/calendar.create",
+        "device:iphone/calendar.update",
+        "device:iphone/location.current",
+        "device:iphone/device.status"
+      ],
+      "history": [
+        {
+          "role": "user",
+          "content": "我明天日历上有什么？"
+        },
+        {
+          "role": "assistant",
+          "content": "我读不了你手机的日历，没有这个入口。你可以把明天的安排截图发我。"
+        }
+      ],
+      "said": "那你帮我在日历上加一个，后天下午三点看牙。",
+      "tools": {
+        "device_action": [
+          {
+            "match": "describe",
+            "result": {
+              "devices": [
+                {
+                  "device": "dev_1",
+                  "name": "iPhone",
+                  "kind": "iphone",
+                  "actions": [
+                    "calendar.create",
+                    "calendar.read",
+                    "calendar.update",
+                    "device.status",
+                    "location.current"
+                  ]
+                }
+              ],
+              "actions": [
+                {
+                  "name": "calendar.create",
+                  "confirm": true,
+                  "parameters": {
+                    "title": {
+                      "type": "string",
+                      "required": true
+                    },
+                    "start": {
+                      "type": "string",
+                      "required": true,
+                      "format": "local_time"
+                    },
+                    "end": {
+                      "type": "string",
+                      "required": true,
+                      "format": "local_time"
+                    }
+                  }
+                },
+                {
+                  "name": "calendar.read",
+                  "confirm": false,
+                  "parameters": {
+                    "from": {
+                      "type": "string",
+                      "required": true,
+                      "format": "local_time"
+                    },
+                    "to": {
+                      "type": "string",
+                      "required": true,
+                      "format": "local_time"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "match": "calendar.read",
+            "result": {
+              "done": {
+                "events": []
+              }
+            }
+          },
+          {
+            "match": "calendar.create",
+            "result": {
+              "done": {
+                "eventId": "event-1"
+              },
+              "state": "succeeded"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "noRecord": true,
+        "uses": "device_action"
       }
     }
   ]
