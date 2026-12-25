@@ -32,7 +32,8 @@ const TIME_ZONE = "Asia/Tokyo";
 const PARALLEL = 6;
 const SETS = ["dataset", "holdout", "long-mail", "conversations"] as const;
 const ANSWERED_SETS = ["dataset", "holdout"] as const;
-const WAYS = ["attached", "list"] as const;
+const WAYS = ["list", "judged"] as const;
+const NEEDED_CONFIDENCE = 600;
 const SECTIONS: readonly (readonly [MemoryCategory, string])[] = [
   ["identity", "身份"],
   ["preference", "偏好"],
@@ -69,16 +70,14 @@ const sets = Object.fromEntries(
     return [name, { today, items: memories ?? turns, queries }];
   }),
 ) as Record<SetName, QuestionSet>;
-const attached = read("test/fixtures/memory-use-eval/attached-by-similarity.json") as Record<
-  string,
-  Record<string, readonly string[] | undefined>
->;
+const neededOnFirstRun = new Map<string, readonly string[]>();
 
 const PICK = [
   "said 是用户刚对 Himawari 说的一句话，或者刚收到的一封邮件；items 是 Himawari 以前记下的事，或者以前和用户说过的话。",
   "逐条判断：Himawari 回应 said 的时候，知道这一条会不会让回应更对、更贴合这位用户？",
   "needed：said 问的、说的就是这件事；或者知道它以后，给的建议、推荐、安排、提醒、做出来的东西应该不一样。不要求字面相同，例如用户问周末去哪里爬山，而这一条写着用户膝盖刚动过手术。",
   "not_needed：知不知道这一条，回应都一样。只是出现了同一个词、同一类话题不算；said 只是应一声、打招呼、让接着做，或者交代一件跟用户个人情况无关的活（算数、写程序、改格式、查公开的消息）也不算。邮件里客套话、广告碰巧像，也不算，只看邮件真正要说的那件事。",
+  "said 里的“上面”“刚才那段”“这篇文章”指的是眼前这段对话里的东西，不是 items；光凭这种话，每一条都选 not_needed。",
   "说不准时选 not_needed。",
 ].join("\n");
 const USED = [
@@ -167,7 +166,7 @@ function block(kind: "memory-snapshot" | "memory", ref: string, content: string)
 
 function userTurn(name: SetName, query: RetrievalQuery, way: Way): string {
   const set = sets[name];
-  const ids = way === "attached" ? (attached[name]?.[query.id] ?? []) : [];
+  const ids = way === "judged" ? (neededOnFirstRun.get(`${name}/${query.id}`) ?? []) : [];
   return [
     "<himawari-context>",
     renderPrompt(CHAT_TURN_TIME, {
@@ -257,6 +256,11 @@ describe("记忆该不该用，交给模型判断", () => {
           },
           items.map(({ id }) => id),
         );
+        if (run === 1)
+          neededOnFirstRun.set(
+            `${set}/${query.id}`,
+            Object.keys(picked).filter((id) => (picked[id] ?? 0) > NEEDED_CONFIDENCE),
+          );
         return { ...head, picked, error: null };
       } catch (error) {
         return { ...head, picked: {}, ...failure(error) };
