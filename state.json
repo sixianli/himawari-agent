@@ -1069,7 +1069,8 @@
     "claim": "",
     "runs": [
       "51710323383",
-      "51713772922"
+      "51713772922",
+      "51715067207"
     ],
     "tasks": [
       {
@@ -1101,8 +1102,8 @@
           "ui:HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeTheWordsSitAboveTheButtons",
           "ui:HimawariUITests/PhotoUploadTests/testAChatWithoutAPhotoOnItsWayShowsNoUploadLine"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "51715067207",
         "failures": 0,
         "results": null
       },
