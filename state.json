@@ -1006,7 +1006,8 @@
     "51953022396",
     "51953283376",
     "51956271463",
-    "51957314916"
+    "51957314916",
+    "51960527792"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2394,8 +2395,8 @@
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testANewQuestionThatHasToWaitSaysItIsInLineAndNotThatItIsPreparing",
           "ui:HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsTheOwnersFileAndWhatWasBlocked"
         ],
-        "state": "running",
-        "run": "51960527792",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
