@@ -3,7 +3,6 @@
 "actions.changed" = "This just changed and has been reloaded. Take another look";
 "actions.notSent" = "Couldn't send. Check the network and try again";
 "actions.needsFace" = "This step needs Face ID first";
-"actions.policyReason" = "Change what this iPhone can do for you";
 "approval.title" = "Needs your OK";
 "approval.segment.pending" = "Needs your OK %d";
 "approval.segment.handled" = "Handled";
@@ -40,6 +39,12 @@
 "result.other" = "This version of the app can't show this result";
 "result.other.update" = "You'll see it after updating the app";
 "abilities.title" = "What Himawari can do for you";
+"abilities.confirm" = "Change to “%2$@”: %1$@";
+"abilities.choice.do" = "Do it";
+"abilities.choice.ask" = "Ask me first";
+"abilities.choice.never" = "Never";
+"abilities.until" = "No need to ask until %@";
+"abilities.outsideNote" = "After reading a web page or email, changes still ask you first.";
 "permission.status.authorized" = "Allowed";
 "permission.status.notDetermined" = "Not asked yet";
 "permission.status.denied" = "Not allowed";

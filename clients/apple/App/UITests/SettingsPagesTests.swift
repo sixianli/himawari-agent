@@ -1101,6 +1101,57 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["删掉我的声纹？"].waitForExistence(timeout: 5), "tapping a recorded voiceprint did not ask before deleting it")
     }
 
+    func testTheCalendarPageOffersThreeAnswersPerAbilityAndKeepsTheOneChosen() {
+        let app = DemoApp.launch("next-15-her-calendar")
+        checkAbility("calendar.create", from: "直接做", to: "先问我", in: app)
+        checkAbility("calendar.create", from: "先问我", to: "不许", in: app)
+        let note = app.staticTexts["读过网页或邮件后，改动照样先问你。"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(note, in: app), "the calendar page does not say that outside content still asks first")
+        XCTAssertFalse(app.descendants(matching: .any)["ability-device_reminder.create"].exists, "the calendar page lists an ability of another app")
+    }
+
+    func testDeletingCalendarEventsCanNeverBeDoneWithoutAsking() {
+        let app = DemoApp.launch("next-15-her-calendar")
+        let row = ability("calendar.delete", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the calendar page has no choice for deleting events")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "the choice for deleting events can't be scrolled into view")
+        XCTAssertTrue(DemoApp.tap(row, until: app.buttons["不许"].firstMatch), "tapping the choice for deleting events did not open its menu")
+        XCTAssertTrue(app.buttons["先问我"].firstMatch.exists, "deleting events can't be set to ask first")
+        XCTAssertFalse(app.buttons["直接做"].exists, "deleting events offers to go ahead without asking")
+    }
+
+    func testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn() {
+        let app = DemoApp.launch("next-15-her-calendar-intro")
+        XCTAssertTrue(app.buttons["打开日历"].firstMatch.waitForExistence(timeout: 10), "the page is not the one shown before calendar syncing is turned on")
+        checkAbility("calendar.create", from: "直接做", to: "先问我", in: app)
+    }
+
+    func testTheRemindersPageOffersTheSameThreeAnswers() {
+        let app = DemoApp.launch("next-15-her-reminders")
+        checkAbility("device_reminder.create", from: "直接做", to: "先问我", in: app)
+        checkAbility("device_reminder.create", from: "先问我", to: "直接做", in: app)
+        XCTAssertFalse(app.descendants(matching: .any)["ability-calendar.create"].exists, "the reminders page lists an ability of another app")
+    }
+
+    private func ability(_ action: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons["ability-\(action)"].firstMatch
+    }
+
+    private func checkAbility(_ action: String, from: String, to: String, in app: XCUIApplication) {
+        let row = ability(action, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "\(action) has no choice")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "\(action) can't be scrolled into view")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { shown(row).contains(from) }, "\(action) does not start on \(from): \(shown(row))")
+        let option = app.buttons[to].firstMatch
+        XCTAssertTrue(DemoApp.tap(row, until: option), "\(action) does not offer \(to)")
+        option.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { shown(row).contains(to) }, "\(action) did not switch to \(to): \(shown(row))")
+    }
+
+    private func shown(_ row: XCUIElement) -> String {
+        row.label + " " + (row.value as? String ?? "")
+    }
+
     func testListeningThatCouldNotStartSaysWhyAndTheUntouchedIntroDoesNot() {
         let start = SourceText.zh("HimawariListenUI", "intro.start")
         let settings = SourceText.zh("HimawariListenUI", "enroll.openSettings")

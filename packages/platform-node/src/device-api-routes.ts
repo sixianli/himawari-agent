@@ -180,8 +180,6 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "notifications/settled", signed: true },
   { method: "POST", path: "actions/supported", signed: true },
   { method: "POST", path: "actions/undo", signed: true },
-  { method: "GET", path: "actions/policy", signed: true },
-  { method: "POST", path: "actions/policy", signed: true },
   { method: "GET", path: "vault", signed: true },
   { method: "GET", path: "vault/usage", signed: true },
   { method: "POST", path: "vault/change", signed: true },
@@ -2175,37 +2173,6 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         );
         if (disconnected === undefined) return options.rejectNotAllowed();
         return options.sendJson(reply, 200, { disconnected });
-      });
-
-      device.get("/actions/policy", async (request, reply) => {
-        const authenticated = await authenticate(request);
-        return options.sendJson(
-          reply,
-          200,
-          await actions(authenticated).policy(authenticated.device),
-        );
-      });
-
-      device.post("/actions/policy", async (request, reply) => {
-        const authenticated = await authenticate(request);
-        const body = json(request);
-        only(body, ["expectedRevision", "blockedActions"]);
-        const service = actions(authenticated);
-        const outcome = await service.changePolicy({
-          device: authenticated.device,
-          ownerPresent: authenticated.confirmed,
-          expectedRevision: body["expectedRevision"],
-          blockedActions: body["blockedActions"],
-        });
-        if (outcome === "invalid") options.rejectBody(400);
-        if (outcome === "owner_presence_required")
-          return options.sendJson(reply, 403, { code: "DEVICE_OWNER_PRESENCE_REQUIRED" });
-        if (outcome === "revision_conflict")
-          return options.sendJson(reply, 409, {
-            code: "DEVICE_POLICY_REVISION_CONFLICT",
-            ...(await service.policy(authenticated.device)),
-          });
-        return options.sendJson(reply, 200, await service.policy(authenticated.device));
       });
 
       const envelope = (

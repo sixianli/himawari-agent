@@ -11,6 +11,7 @@ private struct DayLoadKey: Equatable {
 struct SenseDetailView: View {
     let model: SensesModel
     let item: SenseItem
+    var abilities: AnyView? = nil
     @State private var confirming = false
     @State private var stopping = false
     @Environment(\.scenePhase) private var scenePhase
@@ -24,6 +25,7 @@ struct SenseDetailView: View {
             } footer: {
                 if let footer { Text(footer).foregroundStyle(Color.hmMuted) }
             }
+            if let abilities { abilities }
             if !item.isMirror, collecting || !lines.isEmpty { todaySection }
             if !item.isMirror {
                 Section {
