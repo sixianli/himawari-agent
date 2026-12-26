@@ -3,6 +3,7 @@ import {
   developerScreenQueryPayloadSchema,
   developerScreenSnapshotPayloadSchema,
 } from "./developer-screens.js";
+import { messageOptionsV3Schema } from "./thread-contracts-v3.js";
 import {
   array,
   booleanValue,
@@ -183,6 +184,9 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "skills.import.snapshot",
   "skills.import",
   "skills.package.change",
+  "owed.read",
+  "owed.snapshot",
+  "owed.change",
   "server.status.read",
   "server.status.snapshot",
   "developer.screen.read",
@@ -1269,6 +1273,55 @@ const actionsChangeCommandSchema = object({
 const actionsHoldSetCommandSchema = object({
   ...commandEnvelope("actions.hold.set"),
   payload: object({ seconds: integer(0) }),
+});
+export const OWED_ITEM_STATUSES = [
+  "owed",
+  "asked",
+  "doing",
+  "done",
+  "dropped",
+  "outdated",
+] as const;
+export const OWED_REQUEST_TEXT_LIMIT = 500;
+const owedItemSchema = object({
+  itemId: machineString,
+  status: enumeration(OWED_ITEM_STATUSES),
+  what: codePointString(500),
+  missing: codePointString(60),
+  progress: codePointString(1000),
+  note: nullable(codePointString(500)),
+  requests: array(
+    object({
+      messageId: machineString,
+      threadId: machineString,
+      saidAt: timestamp,
+      text: nullable(codePointString(OWED_REQUEST_TEXT_LIMIT + 1, { allowLineBreaks: true })),
+      tapped: booleanValue,
+    }),
+  ),
+  question: nullable(
+    object({
+      threadId: machineString,
+      messageId: machineString,
+      optionId: machineString,
+      options: messageOptionsV3Schema,
+    }),
+  ),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+const owedQuerySchema = object({ ...envelope("query", "owed.read"), payload: object({}) });
+const owedSnapshotSchema = object({
+  ...envelope("snapshot", "owed.snapshot"),
+  payload: object({
+    items: array(owedItemSchema),
+    more: booleanValue,
+    generatedAt: timestamp,
+  }),
+});
+const owedChangeCommandSchema = object({
+  ...commandEnvelope("owed.change"),
+  payload: object({ itemId: machineString, action: enumeration(["drop", "restore"]) }),
 });
 export const SERVER_STATUS_OVERALL = ["healthy", "degraded", "not_ready", "not_live"] as const;
 export const SERVER_STATUS_DEPENDENCY = ["healthy", "degraded", "blocked", "unavailable"] as const;
@@ -4334,6 +4387,9 @@ const schemasByType = {
   "skills.import.snapshot": skillsImportSnapshotSchema,
   "skills.import": skillsImportCommandSchema,
   "skills.package.change": skillsPackageChangeCommandSchema,
+  "owed.read": owedQuerySchema,
+  "owed.snapshot": owedSnapshotSchema,
+  "owed.change": owedChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
   "developer.screen.read": developerScreenQuerySchema,

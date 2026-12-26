@@ -131,6 +131,18 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "<skill")).count, 0, "the message shows the raw tag")
     }
 
+    func testAReplyThatOwesSomethingSaysWhatIsMissingAndAnOrdinaryReplyDoesNot() {
+        let app = DemoApp.launch("next-21-chat-owed")
+        let line = app.buttons["chat-owed-notice"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the reply does not say it owes something")
+        XCTAssertEqual(line.label, "欠着了，差：打电话")
+        XCTAssertGreaterThanOrEqual(line.frame.height, 44, "the owed line is shorter than a 44-point finger target")
+        app.terminate()
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertFalse(plain.buttons["chat-owed-notice"].exists, "an answer that recorded nothing shows an owed line")
+    }
+
     func testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap() {
         let app = DemoApp.launch("next-16-chat-held")
         let bar = app.staticTexts["held-bar"]

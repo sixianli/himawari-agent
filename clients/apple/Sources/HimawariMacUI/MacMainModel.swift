@@ -17,6 +17,7 @@ public enum MacDestination: Hashable, Sendable {
 public final class MacMainModel {
     public var selection: MacDestination? = .chat {
         didSet {
+            if selection != .her(.owed) { openedOwed = nil }
             if selection != .her(.memory) { openedMemoryBatch = nil }
             if selection != .her(.personalization) {
                 opensModels = false
@@ -27,8 +28,10 @@ public final class MacMainModel {
     private(set) var openedMemoryBatch: [String]?
     private(set) var opensModels = false
     private(set) var openedSkill: String?
+    private(set) var openedOwed: [String]?
     public private(set) var workspace: HerWorkspace?
     public private(set) var passkeys: PasskeyStore?
+    private static let openedFromChat: Set<MacDestination> = [.her(.doneActions), .her(.owed)]
     @ObservationIgnored let app: AppModel
     @ObservationIgnored private var workspaceOrigin: String?
 
@@ -99,6 +102,11 @@ public final class MacMainModel {
         selection = .her(.doneActions)
     }
 
+    func openOwed(_ itemIds: [String]) {
+        openedOwed = itemIds
+        selection = .her(.owed)
+    }
+
     func openSkill(_ name: String) {
         forgetsOpenedPage()
         openedSkill = name
@@ -131,7 +139,7 @@ public final class MacMainModel {
         passkeys = app.passkeyCeremony.map { PasskeyStore(api: app.api, ceremony: $0) }
         workspaceOrigin = origin
         await workspace.load()
-        if let selection, selection != .her(.doneActions), !destinations.contains(selection) { self.selection = .chat }
+        if let selection, !Self.openedFromChat.contains(selection), !destinations.contains(selection) { self.selection = .chat }
     }
 }
 #endif

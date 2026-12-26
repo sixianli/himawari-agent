@@ -95,7 +95,7 @@ const UPDATE_ARGUMENTS = ["item", "status", "what", "missing", "progress", "note
 const REVIEW_DONE_ARGUMENTS = ["recorded", "already", "note"];
 const REVIEW_NOTE_LIMIT = 2000;
 const LOOKBACK_REF = "past-conversations";
-const LOOKBACK_VERSION = "2";
+const FIRST_LOOKBACK = "first";
 const CLOSED_OWED_STATUSES = OWED_STATUSES.filter(
   (status) => !OPEN_OWED_STATUSES.includes(status as never),
 );
@@ -560,7 +560,7 @@ export class ProductionOwed {
     const { accepted } = await inbox.submit({
       sourceKind: OWED_LOOKBACK_EVENT_KIND,
       sourceRef: LOOKBACK_REF,
-      sourceVersion: LOOKBACK_VERSION,
+      sourceVersion: (await this.#options.store.lastReviewedAt(this.#scope)) ?? FIRST_LOOKBACK,
       summary: renderPrompt(OWED_LOOKBACK_EVENT, {
         backfill: OWED_REVIEW_BACKFILL.text,
         closed: await this.#closed(null),
@@ -711,7 +711,7 @@ export class ProductionOwed {
     const id = itemArgument(args["item"]);
     const current = await this.#options.store.read({ ...this.#scope, id });
     if (!current) throw new OwedInputError("OWED_ITEM_NOT_FOUND");
-    const before = await this.#content(current.contentRef);
+    const before = await this.content(current.contentRef);
     if (!before) throw new OwedInputError("OWED_ITEM_NOT_FOUND");
     const status = args["status"];
     if (status !== undefined && !UPDATE_STATUSES.includes(status as never))
@@ -769,7 +769,7 @@ export class ProductionOwed {
     });
     if (!found) return undefined;
     const state = async (at: OwedChangeState): Promise<OwedState | null> => {
-      const content = await this.#content(at.contentRef);
+      const content = await this.content(at.contentRef);
       return content ? { ...content, status: at.status } : null;
     };
     const now = await state(found);
@@ -913,7 +913,7 @@ export class ProductionOwed {
   async #agreed(id: string): Promise<OwedResume | undefined> {
     const thing = await this.#options.store.read({ ...this.#scope, id });
     if (!thing || !OPEN_OWED_STATUSES.some((status) => status === thing.status)) return undefined;
-    return (await this.#content(thing.contentRef))?.resume;
+    return (await this.content(thing.contentRef))?.resume;
   }
 
   async #closed(since: string | null): Promise<string> {
@@ -940,7 +940,7 @@ export class ProductionOwed {
     });
     const listed: Listed[] = [];
     for (const thing of things) {
-      const content = await this.#content(thing.contentRef);
+      const content = await this.content(thing.contentRef);
       if (content) listed.push({ ...thing, content });
     }
     return listed;
@@ -1026,7 +1026,7 @@ export class ProductionOwed {
     };
   }
 
-  async #content(ref: string): Promise<OwedContent | undefined> {
+  async content(ref: string): Promise<OwedContent | undefined> {
     const found = await this.#plain(ref);
     return found && (JSON.parse(found.text) as OwedContent);
   }

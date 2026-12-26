@@ -9,6 +9,7 @@ public struct HerOpening: Equatable, Sendable {
         case models
         case skill(String)
         case doneActions
+        case owed([String])
         case project(String)
     }
 
@@ -28,6 +29,7 @@ public struct HerOpening: Equatable, Sendable {
         case .models: [.model]
         case .skill(let name): [.skills, .skill(name)]
         case .doneActions: [.doneActions]
+        case .owed(let itemIds): [.owed] + HerPage.owedDetailPath(itemIds)
         case .project(let projectId): [.projects, .project(projectId)]
         }
     }

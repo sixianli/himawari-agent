@@ -114,7 +114,6 @@ import {
   deviceChatModels,
 } from "../../apps/agent-service/src/production-device-chat-models.ts";
 import { ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
-import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
   ProductionHttpPayloadAdmission,
   ProductionThreadGatewayAccessPolicy,
@@ -127,6 +126,7 @@ import type {
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
 export const ownerId = createOwnerId("owner-device-api");
@@ -229,6 +229,12 @@ export async function harness(
       readonly repository: SqliteProductStateRepository;
       readonly clock: ManualClock;
     }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["actionControl"]>;
+    readonly owedControl?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly clock: ManualClock;
+      readonly protector: EnvelopePayloadProtector;
+      readonly commands: ThreadCommandService;
+    }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["owedControl"]>;
     readonly files?: (input: {
       readonly repository: SqliteProductStateRepository;
       readonly protector: EnvelopePayloadProtector;
@@ -537,6 +543,9 @@ export async function harness(
       store: repository.ownerPreferences(),
       clock,
     }),
+    ...(options.owedControl
+      ? { owedControl: options.owedControl({ repository, clock, protector, commands }) }
+      : {}),
     sensitiveInterceptionsControl: new ProductionSensitiveInterceptionsControl({
       configuration: { ownerId, agentId },
       store: repository.sensitiveInterceptions(),

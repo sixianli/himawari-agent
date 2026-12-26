@@ -214,6 +214,7 @@ struct MainShell: View {
             models: { openHer(.models) },
             skill: { name in openHer(.skill(name)) },
             doneActions: { openHer(.doneActions) },
+            owed: { itemIds in openHer(.owed(itemIds)) },
             project: { projectId in openHer(.project(projectId)) }
         )
     }
@@ -308,6 +309,7 @@ struct MainChatDoors {
     let models: @MainActor () -> Void
     let skill: @MainActor @Sendable (String) -> Void
     let doneActions: @MainActor () -> Void
+    let owed: @MainActor ([String]) -> Void
     let project: (@MainActor (String) -> Void)?
 }
 
@@ -355,6 +357,7 @@ struct MainChat: View {
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)
             .environment(\.chatOpensDoneActions, doors.doneActions)
+            .environment(\.chatOpensOwed, doors.owed)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)
             .task { launchAttachments = await E2EAttachment.launched() }

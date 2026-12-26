@@ -102,6 +102,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case plus
     case point
     case qrcodeOff = "qrcode-off"
+    case receipt
     case refresh
     case scan
     case search
@@ -241,6 +242,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .plus: "plus"
         case .point: "circle.fill"
         case .qrcodeOff: "qrcode"
+        case .receipt: "list.bullet.rectangle.portrait"
         case .refresh: "arrow.clockwise"
         case .scan: "viewfinder"
         case .search: "magnifyingglass"
