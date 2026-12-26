@@ -558,6 +558,14 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func passwordFor(_ words: String) -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: handOverRunId, at: todayAt(18, 2))],
+            runs: [.waiting(handOverRunId, for: "m1", status: "awaiting_approval")],
+            texts: ["text:m1": words]
+        )
+    }
+
     private static func handOverStep(waiting: Bool) -> [ExecutionRecord] {
         [
             ExecutionRecord(id: "h0", sequence: 0, itemId: "hand-over", kind: .status, phase: .updated, name: BrowserPlace.ownComputer.recordName, occurredAt: todayAt(14, 48).addingTimeInterval(9)),

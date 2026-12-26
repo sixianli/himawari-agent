@@ -1231,9 +1231,11 @@
         "next-24-chat-password-held",
         "next-24-chat-password-inside",
         "next-24-chat-password-card",
-        "next-24-password-card-page"
+        "next-24-password-card-page",
+        "next-24-chat-password-for-file",
+        "next-24-chat-password-for-vault"
       ],
-      "checks": "单独发 Blue7River 停住、聊天里没有它，点“存起来”弹出的卡里密码已经带好但看不见，没填网站不能存，存好后输入框空了、什么都没发；“密码是Blue7River，看看有没有新券”停住，存好后发出去的那句里是“（在保险箱里）”；改了字提示就消失、再发会重新看；点“照常发”原样发出；“好的”“帮我查 RTX4090 多少钱”“密码是什么时候改的？”和没有卡在等时的“sunflower”直接发出；有登录卡在等时“sunflower”也停住，按钮写“填进上面那张卡”，弹出的卡写着在等的那个网站、“存进保险箱”开着，填好后卡没了、什么都没发；点“取消”卡还在聊天里，登录页变了填不进去才多出“我来操作”，点了打开浏览器画面；最大字号下两个按钮都点得到；真服务器上，点“照常发”之前服务器没收到",
+      "checks": "单独发 Blue7River 停住、聊天里没有它，点“存起来”弹出的卡里密码已经带好但看不见，没填网站不能存，存好后输入框空了、什么都没发；“密码是Blue7River，看看有没有新券”停住，存好后发出去的那句里是“（在保险箱里）”；改了字提示就消失、再发会重新看；点“照常发”原样发出；“好的”“帮我查 RTX4090 多少钱”“密码是什么时候改的？”和没有卡在等时的“sunflower”直接发出；有登录卡在等时“sunflower”也停住，按钮写“填进上面那张卡”，弹出的卡写着在等的那个网站、“存进保险箱”开着，填好后卡没了、什么都没发；点“取消”卡还在聊天里，登录页变了填不进去才多出“我来操作”，点了打开浏览器画面；加了密码的文件出一张只有密码一栏的卡，没有保存开关，填错留在卡上请你再填，填对卡就没了；想先存一个密码时卡上已经填好网站，点“先不给”卡就没了；最大字号下两个按钮都点得到；真服务器上，点“照常发”之前服务器没收到",
       "tests": [
         "HimawariUITests/ChatPasswordTests/testAPasswordStopsBeforeItIsSentAndGoesIntoTheVaultInstead",
         "HimawariUITests/ChatPasswordTests/testAPasswordInsideASentenceIsTakenOutAndTheRestIsSent",
@@ -1241,6 +1243,8 @@
         "HimawariUITests/ChatPasswordTests/testOrdinaryMessagesAreSentWithoutStopping",
         "HimawariUITests/ChatPasswordTests/testAPlainWordStopsWhileACardWaitsAndGoesIntoThatCard",
         "HimawariUITests/ChatPasswordTests/testCancellingTheCardKeepsItWaitingAndAChangedPageOffersToTakeOver",
+        "HimawariUITests/ChatPasswordTests/testALockedFileAsksForItsPasswordOnlyAndAWrongOneIsAskedAgain",
+        "HimawariUITests/ChatPasswordTests/testSavingAPasswordFirstAlreadyNamesTheSiteAndNotNowTakesTheCardAway",
         "HimawariUITests/ChatPasswordTests/testTheNoticeAndItsButtonsFitAtTheLargestText",
         "HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway"
       ]

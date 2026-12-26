@@ -614,7 +614,7 @@ public struct ChatView: View {
     private func secretKept(_ said: PasswordSaid) {
         keeping = nil
         draft.takeOutHeld(standing: HeldSecretWords.standing(said.outcome))
-        if !said.inChat, said.outcome != .filled { show(toast: HeldSecretWords.kept) }
+        if !said.inChat, said.outcome.isInVault { show(toast: HeldSecretWords.kept) }
         if draft.hasWords { deliver(draft.text) }
     }
 

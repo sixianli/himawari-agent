@@ -266,7 +266,7 @@ public final class DeviceActionsModel {
 
     public func passwordAsk(in threadId: String) -> PendingApproval? {
         pending
-            .filter { $0.intent.threadId == threadId && $0.display?.handOver?.signIn != nil }
+            .filter { $0.intent.threadId == threadId && $0.asksForPassword }
             .max { $0.requestedAt < $1.requestedAt }
     }
 
@@ -274,14 +274,57 @@ public final class DeviceActionsModel {
     enum PasswordFilled: Sendable {
         case filled(PasswordSaid)
         case refused(code: String)
+        case notKept(PasswordRefusal)
     }
 
-    func signIn(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
+    func fill(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
         if let fillsPage {
             let filled = await fillsPage(entry)
             if case .filled = filled { await respond(approval, approved: true) }
             return filled
         }
+        switch approval.display?.passwordAsk?.use {
+        case PendingApproval.PasswordFor.file: return await openFile(approval, entry: entry)
+        case PendingApproval.PasswordFor.vault: return await keepAsked(approval, entry: entry)
+        default: return await signIn(approval, entry: entry)
+        }
+    }
+
+    private func openFile(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
+        guard let api, !busy.contains(approval.id) else { return nil }
+        busy.insert(approval.id)
+        let opening: PasswordOpening
+        do {
+            opening = try await api.open(approvalRequestId: approval.id, with: entry.password)
+        } catch {
+            busy.remove(approval.id)
+            return nil
+        }
+        if case let .refused(code) = opening {
+            busy.remove(approval.id)
+            return .refused(code: code)
+        }
+        return await settle(approval, .opened, api: api)
+    }
+
+    private func keepAsked(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
+        guard let api, let confirm, !busy.contains(approval.id) else { return nil }
+        busy.insert(approval.id)
+        if let refusal = await PasswordKeeper.keep(entry, api: api, confirmKey: confirm) {
+            busy.remove(approval.id)
+            return .notKept(refusal)
+        }
+        return await settle(approval, .saved, api: api)
+    }
+
+    private func settle(_ approval: PendingApproval, _ outcome: PasswordOutcome, api: DeviceAPI) async -> PasswordFilled {
+        let said = await api.say(outcome, in: approval.intent.threadId)
+        busy.remove(approval.id)
+        await respond(approval, approved: true)
+        return .filled(said)
+    }
+
+    private func signIn(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
         guard let api, let signIn = approval.display?.handOver?.signIn, !busy.contains(approval.id) else { return nil }
         let values = Dictionary(uniqueKeysWithValues: signIn.fields.map { ($0, $0 == .username ? entry.username : entry.password) })
         busy.insert(approval.id)
@@ -297,10 +340,7 @@ public final class DeviceActionsModel {
             return .refused(code: code)
         }
         let saved = entry.keeps ? await save(entry) : false
-        let said = await api.say(saved ? .filledAndSaved : .filled, in: approval.intent.threadId)
-        busy.remove(approval.id)
-        await respond(approval, approved: true)
-        return .filled(said)
+        return await settle(approval, saved ? .filledAndSaved : .filled, api: api)
     }
 
     private func save(_ entry: PasswordEntry) async -> Bool {

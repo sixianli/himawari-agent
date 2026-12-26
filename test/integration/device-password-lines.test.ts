@@ -53,7 +53,7 @@ describe("[ADR-0409] the one line left in the chat after a password went into th
       text: "帮我订票",
     });
     expect(await lines(h, client, threadId)).toEqual([]);
-    for (const outcome of ["filled_and_saved", "saved", "filled"]) {
+    for (const outcome of ["filled_and_saved", "saved", "filled", "opened"]) {
       const said = await call(h, client, "passwords/said", { threadId, outcome });
       expect(said.statusCode, said.body).toBe(200);
       expect(said.json()).toEqual({ said: true });
@@ -62,6 +62,7 @@ describe("[ADR-0409] the one line left in the chat after a password went into th
       "已经填好，也存进了保险箱",
       "已经存进保险箱",
       "已经填好，没有保存",
+      "已经打开，密码没有保存",
     ]);
     await h.repository.close();
   });
@@ -83,6 +84,33 @@ describe("[ADR-0409] the one line left in the chat after a password went into th
       expect(said.json()).toEqual({ said: false });
     }
     expect(await lines(h, client, threadId)).toEqual([]);
+    await h.repository.close();
+  });
+
+  const rightOne = ["Sunny", "Test", "0401"].join("-");
+  const wrongOne = ["Rainy", "Test", "0401"].join("-");
+
+  it("hands a password only to the card it was typed on, and answers with a fixed code", async () => {
+    const given: string[] = [];
+    const h = await harness({
+      openWithPassword: async ({ approvalRequestId, password }) => {
+        given.push(approvalRequestId);
+        return password === rightOne ? "opened" : "wrong_password";
+      },
+    });
+    const client = await pairAndConfirm(h);
+    const open = (body: unknown) => call(h, client, "passwords/open", body);
+    const wrong = await open({ approvalRequestId: "approval-1", password: wrongOne });
+    expect([wrong.statusCode, wrong.json()]).toEqual([409, { code: "wrong_password" }]);
+    const right = await open({ approvalRequestId: "approval-1", password: rightOne });
+    expect([right.statusCode, right.json()]).toEqual([200, { opened: true }]);
+    for (const body of [
+      { approvalRequestId: "approval-1", password: "" },
+      { approvalRequestId: "approval 1", password: rightOne },
+      { approvalRequestId: "approval-1", password: rightOne, threadId: "t" },
+    ])
+      expect((await open(body)).statusCode).toBe(400);
+    expect(given).toEqual(["approval-1", "approval-1"]);
     await h.repository.close();
   });
 });

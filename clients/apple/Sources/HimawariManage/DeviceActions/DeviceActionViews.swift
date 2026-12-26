@@ -229,7 +229,7 @@ struct HandOverCard: View {
         if signIn == nil, let card = approval.display?.card { ApprovalCardFacts(card: card) }
         if let notice { FailureNote(notice) }
         ButtonPair {
-            Button(signIn == nil ? ApprovalWords.confirm(approval) : L.text("handOver.signIn"), action: signIn ?? takeOver)
+            Button(signIn == nil || approval.display?.passwordAsk != nil ? ApprovalWords.confirm(approval) : L.text("handOver.signIn"), action: signIn ?? takeOver)
                 .prominentButton()
                 .accessibilityIdentifier(signIn == nil ? "handOver.takeOver" : "handOver.signIn")
         } other: {
@@ -328,7 +328,11 @@ public struct ApprovalsView: View {
             if segment == 0 {
                 readState(model.pendingPhase, empty: nothingWaiting ? "approval.empty" : nil)
                 ForEach(model.pending) { approval in
-                    if let opening = BrowserLiveOpening(takingOver: approval) {
+                    if approval.display?.passwordAsk != nil {
+                        HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: { passwordAsk = PasswordAsk(approval: approval, takeOver: nil) }, takeOver: {}) {
+                            Task { await model.respond(approval, approved: false) }
+                        }
+                    } else if let opening = BrowserLiveOpening(takingOver: approval) {
                         HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: askPassword(approval, opening)) {
                             takeOver(opening)
                         } decline: {
@@ -481,7 +485,11 @@ public struct InlineApprovalCard: View {
 
     @ViewBuilder
     private func card(_ approval: PendingApproval) -> some View {
-        if let opening = BrowserLiveOpening(takingOver: approval), let openBrowserLive {
+        if approval.display?.passwordAsk != nil {
+            HandOverCard(place: .chat, approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: { enterPassword(approval) }, takeOver: {}) {
+                Task { await model.respond(approval, approved: false) }
+            }
+        } else if let opening = BrowserLiveOpening(takingOver: approval), let openBrowserLive {
             HandOverCard(place: .chat, approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: signInAction(approval) { openBrowserLive(opening) }) {
                 openBrowserLive(opening)
             } decline: {
@@ -501,6 +509,10 @@ public struct InlineApprovalCard: View {
                 Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
             }
         }
+    }
+
+    private func enterPassword(_ approval: PendingApproval) {
+        if let openSignIn { openSignIn(PasswordAsk(approval: approval, takeOver: nil)) } else { detail = approval }
     }
 
     private func signInAction(_ approval: PendingApproval, takeOver: @escaping @MainActor () -> Void) -> (() -> Void)? {
@@ -598,11 +610,13 @@ public struct ApprovalDetailView: View {
                 if waits, let macChrome = approval.display?.macChrome {
                     MacChromeActions(model: model, approval: approval, macChrome: macChrome, answered: back)
                 } else if waits {
-                    if approval.display?.handOver == nil {
+                    if approval.display?.handOver == nil, !approval.asksForPassword {
                         AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                     }
                     ButtonPair {
-                        if let opening = BrowserLiveOpening(takingOver: approval), approval.display?.handOver?.signIn != nil {
+                        if approval.display?.passwordAsk != nil {
+                            Button(ApprovalWords.confirm(approval)) { passwordAsk = PasswordAsk(approval: approval, takeOver: nil) }.prominentButton()
+                        } else if let opening = BrowserLiveOpening(takingOver: approval), approval.display?.handOver?.signIn != nil {
                             Button(L.text("handOver.signIn")) { passwordAsk = PasswordAsk(approval: approval) { takeOver(opening) } }.prominentButton()
                         } else if let opening = BrowserLiveOpening(takingOver: approval) {
                             Button(ApprovalWords.confirm(approval)) { takeOver(opening) }.prominentButton()

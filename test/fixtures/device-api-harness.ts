@@ -69,6 +69,7 @@ import {
   type DeviceChatFiles,
   type DeviceConnectionsPort,
   DeviceNotificationHub,
+  type DevicePasswordsPort,
   DevicePresence,
   type DeviceProgramPort,
   DevicePushService,
@@ -272,6 +273,7 @@ export async function harness(
     readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
+    readonly openWithPassword?: DevicePasswordsPort["open"];
     readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
     readonly browserOnMac?: Parameters<typeof deviceBrowserLive>[0]["onMac"];
     readonly chatModels?: {
@@ -789,19 +791,22 @@ export async function harness(
         scope.ownerId === ownerId && scope.agentId === agentId ? vault : undefined,
       passwords: (scope) =>
         scope.ownerId === ownerId && scope.agentId === agentId
-          ? passwordLines({
-              ownerId,
-              agentId,
-              threads: {
-                threadVisible: execution.threadVisible.bind(execution),
-                listRuns: threads.listRuns.bind(threads),
-              },
-              commands,
-              payloads: repository.payloadStore(ownerId, agentId),
-              protector,
-              locale: async () => "zh-CN",
-              now: () => clock.now(),
-            })
+          ? {
+              ...passwordLines({
+                ownerId,
+                agentId,
+                threads: {
+                  threadVisible: execution.threadVisible.bind(execution),
+                  listRuns: threads.listRuns.bind(threads),
+                },
+                commands,
+                payloads: repository.payloadStore(ownerId, agentId),
+                protector,
+                locale: async () => "zh-CN",
+                now: () => clock.now(),
+              }),
+              open: options.openWithPassword ?? (async () => "gone" as const),
+            }
           : undefined,
       ...(options.browserTools
         ? (() => {

@@ -47,6 +47,20 @@ struct DemoHandOverChat: View {
     }
 }
 
+struct DemoPasswordForChat: View {
+    @State private var chat: ChatStore
+    @State private var actions: DeviceActionsModel
+
+    init(use: String, asked: String) {
+        _chat = State(initialValue: .demo(DemoChatFixtures.passwordFor(asked)))
+        _actions = State(initialValue: .demoPasswordFor(use, runId: DemoChatFixtures.handOverRunId))
+    }
+
+    var body: some View {
+        MainShell(model: .demo(.active), chat: chat, actions: actions, threadId: DemoChatFixtures.osakaThreadId)
+    }
+}
+
 struct DemoBrowserStartsChat: View {
     @State private var chat: ChatStore
 

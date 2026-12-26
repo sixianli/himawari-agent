@@ -5,27 +5,47 @@ import SwiftUI
 
 public enum PasswordUse: Equatable, Sendable {
     case page(host: String, fields: [BrowserSignInField])
+    case file(name: String)
     case vault
     case vaultByHand
 
     fileprivate var asksForSite: Bool {
-        if case .page = self { false } else { true }
+        switch self {
+        case .page, .file: false
+        case .vault, .vaultByHand: true
+        }
     }
 
     fileprivate func asks(for field: BrowserSignInField) -> Bool {
-        if case let .page(_, fields) = self { fields.contains(field) } else { true }
+        switch self {
+        case let .page(_, fields): fields.contains(field)
+        case .file: field == .password
+        case .vault, .vaultByHand: true
+        }
     }
 
     fileprivate var title: String {
-        if case let .page(host, _) = self { M.passwordCardPageTitle(host) } else { M.vaultKeepTitle }
+        switch self {
+        case let .page(host, _): M.passwordCardPageTitle(host)
+        case let .file(name): M.passwordCardFileTitle(name)
+        case .vault, .vaultByHand: M.vaultKeepTitle
+        }
     }
 
     fileprivate var note: String {
-        if case .page = self { M.passwordCardPageNote } else { M.vaultKeepNote }
+        switch self {
+        case .page: M.passwordCardPageNote
+        case .file: M.passwordCardFileNote
+        case .vault, .vaultByHand: M.vaultKeepNote
+        }
     }
 
     fileprivate var action: String {
-        if case .page = self { M.passwordCardFill } else { M.vaultSave }
+        switch self {
+        case .page: M.passwordCardFill
+        case .file: M.passwordCardOpen
+        case .vault, .vaultByHand: M.vaultSave
+        }
     }
 }
 
@@ -115,6 +135,7 @@ public struct PasswordCard: View {
     private var codeValid: Bool { code.isEmpty || VaultTOTP.normalized(code) != nil }
 
     private var complete: Bool {
+        if case .file = use { return !password.isEmpty }
         guard origin != nil, codeValid else { return false }
         if case .page = use {
             return (!use.asks(for: .username) || !username.isEmpty) && (!use.asks(for: .password) || !password.isEmpty)
@@ -194,7 +215,7 @@ public struct PasswordCard: View {
     }
 
     private var labels: [String] {
-        (use.asksForSite ? [M.vaultSite] : []) + [M.vaultUsername, M.vaultPassword]
+        (use.asksForSite ? [M.vaultSite] : []) + (use.asks(for: .username) ? [M.vaultUsername] : []) + (use.asks(for: .password) ? [M.vaultPassword] : [])
     }
 
     private func row(_ label: String, note: String? = nil, @ViewBuilder field: () -> some View) -> some View {
@@ -310,31 +331,47 @@ public struct PasswordAsk: Identifiable {
 public struct AskedPasswordCard: View {
     private let model: DeviceActionsModel
     private let ask: PasswordAsk
-    private let signIn: PendingApproval.SignIn
+    private let use: PasswordUse
+    private let prefill: VaultFormPrefill
     private let password: String
     private let filled: @MainActor (PasswordSaid) -> Void
     private let close: @MainActor () -> Void
 
     public init?(model: DeviceActionsModel, ask: PasswordAsk, password: String = "", filled: @escaping @MainActor (PasswordSaid) -> Void = { _ in }, close: @escaping @MainActor () -> Void) {
-        guard let signIn = ask.approval.display?.handOver?.signIn else { return nil }
+        let display = ask.approval.display
+        if let signIn = display?.handOver?.signIn {
+            use = .page(host: signIn.host, fields: signIn.fields)
+            prefill = VaultFormPrefill()
+        } else if let wanted = display?.passwordAsk, wanted.use == PendingApproval.PasswordFor.file {
+            use = .file(name: wanted.name)
+            prefill = VaultFormPrefill()
+        } else if let wanted = display?.passwordAsk, wanted.use == PendingApproval.PasswordFor.vault {
+            use = .vault
+            prefill = VaultFormPrefill(site: wanted.name)
+        } else {
+            return nil
+        }
         self.model = model
         self.ask = ask
-        self.signIn = signIn
         self.password = password
         self.filled = filled
         self.close = close
     }
 
     public var body: some View {
-        PasswordCard(use: .page(host: signIn.host, fields: signIn.fields), password: password, takeOver: ask.takeOver, close: close) { entry in
-            switch await model.signIn(ask.approval, entry: entry) {
+        PasswordCard(use: use, prefill: prefill, password: password, takeOver: ask.takeOver, close: close) { entry in
+            switch await model.fill(ask.approval, entry: entry) {
             case let .filled(said):
                 filled(said)
                 return nil
+            case let .notKept(refusal):
+                return refusal
+            case let .refused(code) where ask.approval.display?.passwordAsk != nil:
+                return .failed(M.passwordCardNotOpened(code))
             case let .refused(code):
                 return code == "BROWSER_SIGN_IN_NOT_PENDING" ? .failed(M.passwordCardRefused(code)) : .pageUnfillable(M.passwordCardRefused(code))
             case nil:
-                return .failed(M.passwordCardNotSent)
+                return .failed(ask.approval.display?.passwordAsk == nil ? M.passwordCardNotSent : M.passwordCardNotReached)
             }
         }
     }
@@ -350,6 +387,30 @@ extension M {
             ja: "開いているログインページに直接入力します。モデルには見えず、チャットにも残りません。",
             en: "This goes straight into the sign-in page that's open. The model can't see it, and it isn't kept in the chat."
         )
+    }
+    static func passwordCardFileTitle(_ name: String) -> String {
+        text("打开“\(name)”", ja: "「\(name)」を開く", en: "Open “\(name)”")
+    }
+    static var passwordCardFileNote: String {
+        text(
+            "只用来打开这份文件，用完就忘。模型看不到，聊天里也不留。",
+            ja: "このファイルを開くためだけに使い、使ったら忘れます。モデルには見えず、チャットにも残りません。",
+            en: "Used only to open this file, then forgotten. The model can't see it, and it isn't kept in the chat."
+        )
+    }
+    static var passwordCardOpen: String { text("打开", ja: "開く", en: "Open") }
+    static var passwordCardNotReached: String {
+        text("没连上 Himawari，再试一次。", ja: "Himawari につながりません。もう一度試してください。", en: "Couldn't reach Himawari. Try again.")
+    }
+    static func passwordCardNotOpened(_ code: String) -> String {
+        switch code {
+        case "wrong_password":
+            text("密码不对，没有打开。再填一次。", ja: "パスワードが違うため開けませんでした。もう一度入力してください。", en: "That password didn't open it. Try again.")
+        case "gone":
+            text("这份文件或这张卡已经不在了，没有打开。", ja: "このファイルかカードがもうないため、開けませんでした。", en: "This file or this card is gone, so nothing was opened.")
+        default:
+            text("打开的时候出错了，文件可能坏了。", ja: "開く途中でエラーが起きました。ファイルが壊れているかもしれません。", en: "Something went wrong while opening it. The file may be damaged.")
+        }
     }
     static var passwordCardKeep: String {
         text("存进保险箱，下次刷脸就能用", ja: "金庫に保存して次回は Face ID で使う", en: "Save to the vault for next time with Face ID")

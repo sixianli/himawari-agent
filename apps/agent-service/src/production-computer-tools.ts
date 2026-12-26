@@ -40,6 +40,7 @@ import {
   COMPUTER_PLACE_SKILL_SCRIPT,
   COMPUTER_SKILLS_DIRECTORY,
 } from "./production-computer-skill-script.js";
+import { createLockedFiles, type ProductionLockedFiles } from "./production-locked-files.js";
 import {
   THREAD_ARTIFACT_COPY_LIMIT_BYTES,
   THREAD_ARTIFACT_SKIPPED_DIRECTORIES,
@@ -105,7 +106,7 @@ export interface ProductionComputerPlacedFile {
   readonly textPath: string | null;
   readonly kind: string;
   readonly encoding: string | null;
-  readonly unreadable?: "binary" | "old_office_format" | "convert_failed";
+  readonly unreadable?: "binary" | "needs_password" | "old_office_format" | "convert_failed";
   readonly detail?: string;
   readonly lines?: number;
   readonly characters?: number;
@@ -151,6 +152,7 @@ export interface ProductionComputerTools {
   ): Promise<number>;
   readonly files?: ProductionComputerFiles;
   dataPack?(ownerId: string): DataPackComputer;
+  readonly lockedFiles?: ProductionLockedFiles;
 }
 
 export type ProductionDraftSettled = UserComputerDraftSettleResult;
@@ -602,6 +604,7 @@ export function createProductionComputerTools(options: {
   };
   return {
     files,
+    lockedFiles: createLockedFiles({ computers, workspace: COMPUTER_WORKSPACE, draftOf }),
     dataPack: (ownerId) =>
       createDataPackComputer({
         computers: options.computers,

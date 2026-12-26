@@ -240,7 +240,7 @@ describe("文件卡的文字登记在提示词目录里", () => {
   it("文件卡模板在目录里，固定文字算 Himawari 自己写的、不被当成外来资料", () => {
     const ids = promptCatalogEntries().map((entry) => entry.id);
     expect(ids).toContain(ATTACHED_FILE_CARD.id);
-    expect(ids.filter((id) => id.startsWith("files.attached."))).toHaveLength(10);
+    expect(ids.filter((id) => id.startsWith("files.attached."))).toHaveLength(11);
     expect(TRUSTED_PROMPT_TEXTS).toContain(ATTACHED_FILE_REASON_OLD_OFFICE.text);
   });
 });

@@ -125,13 +125,13 @@ flowchart LR
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `clients/apple/App/UITests/ChatPasswordTests.swift`「testAPlainWordStopsWhileACardWaitsAndGoesIntoThatCard」 | — |
-| 2 | 没做 | 你 2026-12-25 同意，另开编码线程写 | 2027-01-15 |
-| 3 | 没做 | 登录网站时已写：卡上的网站和原因由程序填，能点“先不给”，没有时限；还差有密码的文件，和你说想先存一个密码时卡自己出来 | 2027-01-15 |
-| 4 | 没做 | 登录网站时默认打开已写；打开文件时默认关，等决定 2 的文件一起做 | 2027-01-15 |
+| 2 | 已做 | `clients/apple/App/UITests/ChatPasswordTests.swift`「testALockedFileAsksForItsPasswordOnlyAndAWrongOneIsAskedAgain」 | — |
+| 3 | 已做 | `clients/apple/App/UITests/ChatPasswordTests.swift`「testSavingAPasswordFirstAlreadyNamesTheSiteAndNotNowTakesTheCardAway」 | — |
+| 4 | 没做 | 登录网站时默认打开已写。打开文件的卡先不放这个开关：决定 6 只让保险箱收网站密码，文件密码存了也没处用；要加回开关，得先让保险箱收文件密码 | 2027-01-15 |
 | 5 | 已做 | `clients/apple/App/UITests/ChatPasswordTests.swift`「testAPasswordStopsBeforeItIsSentAndGoesIntoTheVaultInstead」 | — |
 | 6 | 已做 | `clients/apple/App/UITests/EndToEndTests.swift`「testAddingByHandTakesOnlyWebsitePasswords」 | — |
-| 7 | 没做 | 你 2026-12-25 同意，另开编码线程写 | 2027-01-15 |
-| 8 | 没做 | 遮盖本身已在生产上；“照常发”以后仍会遮，要等决定 5 一起验 | 2027-01-15 |
+| 7 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0409] says the password goes into the card on the phone, once, and nothing about it without a card」 | — |
+| 8 | 已做 | `packages/application/test/model-egress-split-passwords.unit.test.ts`「[ADR-0409] still masks what the owner chose to send anyway: %s」；打进卡里的查过模型请求、聊天记录、文件、推送、日志：`test/integration/ios-e2e-backend.test.ts`「[ADR-0409] a password typed into the card is nowhere in what the model got, the chat, the stored files, the notifications or the logs」 | — |
 
 <a id="delivery-order"></a>
 

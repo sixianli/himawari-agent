@@ -1330,6 +1330,95 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     expect(text(copy)).toContain("租期两年");
   }, 300_000);
 
+  it("加了密码的 PDF、Word 和压缩包，密码对才打开，另一个命令看不到密码", async () => {
+    const right = "Sunny-Test-0401";
+    const made = await manager.exec({
+      ownerId: owner,
+      argv: [
+        "python3",
+        "-c",
+        [
+          "import io, os, sys, subprocess, docx",
+          "from pypdf import PdfReader, PdfWriter",
+          "from reportlab.pdfgen import canvas",
+          "from msoffcrypto.format.ooxml import OOXMLFile",
+          "os.makedirs('locked', exist_ok=True); os.chdir('locked'); word = sys.argv[1]",
+          "f = io.BytesIO(); c = canvas.Canvas(f); c.drawString(100, 750, 'Net pay 412300'); c.save()",
+          "w = PdfWriter(clone_from=PdfReader(io.BytesIO(f.getvalue()))); w.encrypt(word, algorithm='AES-256'); w.write('pay.pdf')",
+          "open('plain.pdf', 'wb').write(f.getvalue())",
+          "d = docx.Document(); d.add_paragraph('Net pay 412300'); b = io.BytesIO(); d.save(b); b.seek(0)",
+          "o = open('pay.docx', 'wb'); OOXMLFile(b).encrypt(word, o); o.close()",
+          "open('note.txt', 'w').write('Net pay 412300')",
+          "subprocess.run(['7z', 'a', '-tzip', '-mem=AES256', '-p' + word, 'pay.zip', 'note.txt'], check=True, stdout=subprocess.DEVNULL)",
+        ].join("\n"),
+        right,
+      ],
+      allowedDomains: [],
+      deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+      maxOutputBytes: 64 * 1024,
+    });
+    expect(made.exitCode, new TextDecoder().decode(made.stderr)).toBe(0);
+    const files = tools.lockedFiles;
+    if (!files) throw new Error("NO_LOCKED_FILES");
+    const deadlineAt = () => new Date(Date.now() + 300_000).toISOString();
+    const inspect = (name: string) =>
+      files.inspect({
+        ownerId: owner,
+        runId: "run-locked",
+        path: `locked/${name}`,
+        deadlineAt: deadlineAt(),
+      });
+    expect(await inspect("plain.pdf")).toBe("open");
+    expect(await inspect("none.pdf")).toBe("missing");
+    expect(await inspect("note.txt")).toBe("unsupported");
+    const open = (name: string, password: string) =>
+      files.unlock(
+        { ownerId: owner, path: `locked/${name}`, password, deadlineAt: deadlineAt() },
+        async (opened) =>
+          tools.placeFile?.({
+            ownerId: owner,
+            grant: grantA,
+            uploadId: Math.random().toString(16).slice(2).padEnd(40, "0"),
+            directory: "locked",
+            name: opened.name,
+            source: opened.source,
+            inlineTokens: chatFileInlineTokens(1_000_000),
+            deadlineAt: deadlineAt(),
+          }),
+      );
+    for (const name of ["pay.pdf", "pay.docx", "pay.zip"]) {
+      expect(await inspect(name), name).toBe("locked");
+      expect(await open(name, "Rainy-Test-0401"), name).toEqual({ state: "wrong_password" });
+      const opened = await open(name, right);
+      expect(opened.state, name).toBe("opened");
+      if (opened.state === "opened" && !name.endsWith(".zip"))
+        expect(opened.value?.text, name).toContain("Net pay 412300");
+    }
+    const left = await manager.exec({
+      ownerId: owner,
+      argv: ["sh", "-c", `grep -rl "$1" /tmp /home/himawari 2>/dev/null; true`, "look", right],
+      allowedDomains: [],
+      deadlineAt: deadlineAt(),
+      maxOutputBytes: 64 * 1024,
+    });
+    expect(new TextDecoder().decode(left.stdout).trim()).toBe("");
+    const uploaded = await placeUpload(
+      "locked.pdf",
+      Buffer.from(
+        (
+          await manager.exec({
+            ownerId: owner,
+            argv: ["cat", "locked/pay.pdf"],
+            allowedDomains: [],
+            deadlineAt: deadlineAt(),
+            maxOutputBytes: 1024 * 1024,
+          })
+        ).stdout,
+      ),
+    );
+    expect(uploaded?.unreadable).toBe("needs_password");
+  }, 600_000);
+
   const deployCheck = async (runtimeRoot: string) => {
     const template = await readFile(
       path.resolve("scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs"),

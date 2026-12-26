@@ -264,6 +264,8 @@ enum DemoScene: String, CaseIterable {
     case chatPasswordCard = "next-24-chat-password-card"
     case passwordCardPage = "next-24-password-card-page"
     case passwordCardByHand = "next-24-password-card-by-hand"
+    case chatPasswordForFile = "next-24-chat-password-for-file"
+    case chatPasswordForVault = "next-24-chat-password-for-vault"
     case chatPhotoSending = "next-19-chat-photo-sending"
     case chatPhotoOffline = "next-19-chat-photo-offline"
     case sensesOverview = "19-senses-1-overview"
@@ -647,6 +649,10 @@ struct DemoSceneView: View {
             DemoPasswordChat(written: "星の映画館的密码是Blue7River，看看有没有新券")
         case .chatPasswordCard:
             DemoPasswordChat.card(password: "Blue7River", kept: { _ in }, close: {})
+        case .chatPasswordForFile:
+            DemoPasswordForChat(use: PendingApproval.PasswordFor.file, asked: "看看这份工资单，这个月比上个月多了什么")
+        case .chatPasswordForVault:
+            DemoPasswordForChat(use: PendingApproval.PasswordFor.vault, asked: "我想把图书馆网站的密码给你")
         case .passwordCardPage:
             PasswordCard(use: .page(host: "sign-in.example.com", fields: [.username, .password]), close: {}) { _ in nil }
         case .passwordCardByHand:

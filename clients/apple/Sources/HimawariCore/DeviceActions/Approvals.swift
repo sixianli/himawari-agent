@@ -44,6 +44,14 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let fields: [BrowserSignInField]
     }
 
+    public struct PasswordFor: Codable, Sendable, Equatable {
+        public static let file = "file"
+        public static let vault = "vault"
+
+        public let use: String
+        public let name: String
+    }
+
     public struct MacChrome: Codable, Sendable, Equatable {
         public static let away = "away"
         private static let webSchemes: Set<String> = ["http", "https"]
@@ -66,6 +74,7 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let askedBecause: AskedBecause
         public let origin: Origin?
         public var handOver: HandOver? = nil
+        public var passwordAsk: PasswordFor? = nil
         public var card: Card? = nil
         public var macChrome: MacChrome? = nil
         public var purchase: Purchase? = nil
@@ -136,6 +145,10 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
     public let declineLabel: LocalizedLine?
 
     public var id: String { approvalRequestId }
+
+    public var asksForPassword: Bool {
+        display?.handOver?.signIn != nil || display?.passwordAsk != nil
+    }
 
     public init(
         approvalRequestId: String,

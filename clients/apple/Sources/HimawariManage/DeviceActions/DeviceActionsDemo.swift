@@ -58,6 +58,18 @@ public extension DeviceActionsModel {
         return model
     }
 
+    static func demoPasswordFor(_ use: String, runId: String) -> DeviceActionsModel {
+        let model = DeviceActionsModel(
+            pending: DeviceActionsDemo.passwordFor(use, runId: runId), handled: [], recent: [], policy: nil, permissions: [],
+            send: { _, answer, _, _ in .recorded(status: answer.rawValue) }
+        )
+        model.fillsPage = { entry in
+            if entry.password == "wrong" { return .refused(code: "wrong_password") }
+            return .filled(PasswordSaid(outcome: use == PendingApproval.PasswordFor.file ? .opened : .saved, inChat: true))
+        }
+        return model
+    }
+
     static func demoOpensSite(runId: String, waiting: Bool = true) -> DeviceActionsModel {
         DeviceActionsModel(pending: waiting ? DeviceActionsDemo.opensSite(runId: runId) : [], handled: [], recent: [], policy: nil, permissions: [])
     }
@@ -235,6 +247,23 @@ enum DeviceActionsDemo {
                       "card":{"rows":[],"warnings":[],"fields":[],"confirm":"我来操作","decline":"先不给"},
                       "handOver":{"browser":"owner","signIn":{"host":"sign-in.example.com","fields":["username","password"]}}},
            "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
+        ]
+        """)
+    }
+
+    static func passwordFor(_ use: String, runId: String) -> [PendingApproval] {
+        let isFile = use == PendingApproval.PasswordFor.file
+        let title = isFile ? "“12 月工资单.pdf”要密码才能打开" : "把 library.example.jp 的密码存进保险箱"
+        let why = isFile ? "看这个月比上个月多了什么" : "不用打在聊天里。"
+        let name = isFile ? "12 月工资单.pdf" : "library.example.jp"
+        return decode("""
+        [
+          {"approvalRequestId":"apr_demo_password_\(use)","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T09:20:00.000Z","expiresAt":"2027-12-22T09:20:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"\(title)","bodyPreview":"\(why)","askedBecause":{"kind":"no_rule_allows"},"origin":null,
+                      "card":{"rows":[],"warnings":[],"fields":[],"confirm":"输入密码","decline":"先不给"},
+                      "passwordAsk":{"use":"\(use)","name":"\(name)"}},
+           "intent":{"capabilityRef":"owner.password.ask","operation":"use","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
         ]
         """)
     }

@@ -73,6 +73,12 @@
 ----
 没有送出去：这里面像是有密码、密钥或验证码，这些不写进网址，也不当成普通文字填进网页。去掉它再试；要登录就用 browser 的 sign_in 或请用户接手。
 
+== tool-result.password-ask-rejected ==
+用途：password_ask 参数不对时给模型的说明
+位置：tool-result　输出：free-text
+----
+没有出卡：for 填 file 时要写 path；填 vault 时要写 site，是网站地址，例如 example.com。
+
 == tool-result.recall-input-invalid ==
 用途：查记忆的参数不对时工具结果里的说明：告诉模型怎么改正后重查
 位置：tool-result　输出：free-text

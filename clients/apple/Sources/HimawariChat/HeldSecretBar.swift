@@ -21,7 +21,7 @@ public struct SecretToKeep: Identifiable {
 
 public enum HeldSecretWords {
     public static func standing(_ outcome: PasswordOutcome) -> String {
-        L.text(outcome == .filled ? "secret.standing.filled" : "secret.standing")
+        L.text(outcome.isInVault ? "secret.standing" : "secret.standing.filled")
     }
     public static var kept: String { L.text("secret.kept") }
 }
