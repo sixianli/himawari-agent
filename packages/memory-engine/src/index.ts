@@ -7,6 +7,10 @@ export * from "./fusion.js";
 export * from "./hybrid-memory-provider.js";
 export * from "./query-chunks.js";
 export * from "./query-prefetch.js";
+export {
+  conversationRecallTokens,
+  recalledTokens,
+} from "./recalled-lines.js";
 export * from "./relevance.js";
 export * from "./segmentation.js";
 export * from "./time-scope.js";

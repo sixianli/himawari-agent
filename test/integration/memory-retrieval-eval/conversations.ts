@@ -136,7 +136,7 @@ export async function evaluateConversationRecall(
         query: query.text,
         excludeThreadId: null,
         allowedClassifications: ["public", "private"],
-        maximumCharacters: Number.MAX_SAFE_INTEGER,
+        maximumTokens: Number.MAX_SAFE_INTEGER,
       });
       outcomes.push({
         query,

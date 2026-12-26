@@ -19,6 +19,7 @@ import type {
 import type { Embedder } from "./embedding.js";
 import { localDay } from "./episodes.js";
 import { queryParts } from "./query-chunks.js";
+import { ANSWER_OPENING_TOKENS, openingOf, recalledTokens } from "./recalled-lines.js";
 import { DEFAULT_RELEVANCE_TUNING, type RelevanceTuning } from "./relevance.js";
 import { indexableTerms, queryTerms } from "./segmentation.js";
 
@@ -132,8 +133,8 @@ function fuseTurns(
   return [...fused.values()];
 }
 
-function lineCharacters(lines: readonly ConversationLine[]): number {
-  return lines.reduce((sum, line) => sum + [...line.text].length, 0);
+function lineTokens(lines: readonly ConversationLine[], openingTokens: number): number {
+  return lines.reduce((sum, line) => sum + recalledTokens(openingOf(line, openingTokens).text), 0);
 }
 
 function joined(lines: readonly ConversationLine[]): string {
@@ -439,14 +440,15 @@ export class ConversationTurnService {
     readonly excludeThreadId: ThreadId | null;
     readonly excludeEndedFrom?: string | null;
     readonly allowedClassifications: readonly RecordedClassification[];
-    readonly maximumCharacters: number;
+    readonly maximumTokens: number;
+    readonly answerOpeningTokens?: number;
     readonly relevance?: RelevanceTuning;
     readonly within?: EmbedWithin;
   }): Promise<readonly ConversationTurnHit[]> {
     const embedder = this.#options.embedder;
     if (
       !embedder ||
-      input.maximumCharacters <= 0 ||
+      input.maximumTokens <= 0 ||
       input.query.trim().length === 0 ||
       !this.#options.embeddableClassifications.includes("private")
     )
@@ -496,11 +498,16 @@ export class ConversationTurnService {
     const matched: { turn: ConversationTurn; own: ConversationLine[]; score: number }[] = [];
     let used = 0;
     for (const { turn, score } of [...best.values()].sort(byRelevance)) {
-      if (used >= input.maximumCharacters) break;
+      if (used >= input.maximumTokens) break;
       const own = await this.turnLines(turn);
       if (own.length === 0) continue;
+      used += lineTokens(
+        own,
+        matched.length === 0
+          ? Number.POSITIVE_INFINITY
+          : (input.answerOpeningTokens ?? ANSWER_OPENING_TOKENS),
+      );
       matched.push({ turn, own, score });
-      used += lineCharacters(own);
     }
     const allowed = new Set(input.allowedClassifications.filter(isModelVisible));
     const hits: ConversationTurnHit[] = [];

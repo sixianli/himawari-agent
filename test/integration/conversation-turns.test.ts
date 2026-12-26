@@ -22,6 +22,7 @@ import {
   type Embedder,
   indexTerms,
   MemoryEpisodeService,
+  recalledTokens,
 } from "@himawari-agent/memory-engine";
 import {
   openQualifiedDatabase,
@@ -52,10 +53,10 @@ const POTTERY = createThreadId("thread-conversation-turns-pottery");
 const DIMENSIONS = 16;
 const RECALL_DIMENSIONS = 256;
 const ALL = ["public", "private", "sensitive"] as const;
-const HEADER_CHARACTERS = [...CONVERSATION_RECALL_HEADER.text].length;
-const CONVERSATION_RECALL_BUDGET_PROBE = HEADER_CHARACTERS + 63;
-const ROOM_FOR_TWO_TURNS = HEADER_CHARACTERS + 216;
-const ROOM_FOR_ONE_TURN = HEADER_CHARACTERS + 176;
+const HEADER_TOKENS = recalledTokens(CONVERSATION_RECALL_HEADER.text);
+const CONVERSATION_RECALL_BUDGET_PROBE = HEADER_TOKENS + 26;
+const ROOM_FOR_TWO_TURNS = HEADER_TOKENS + 135;
+const ROOM_FOR_ONE_TURN = HEADER_TOKENS + 100;
 
 type Row = readonly [
   ThreadId,
@@ -1038,7 +1039,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     }
   });
 
-  async function recallFixture(maximumCharacters = 20_000, extra: readonly Row[] = []) {
+  async function recallFixture(maximumTokens = 9_000, extra: readonly Row[] = []) {
     const resource = await fixture(RECALL_DIMENSIONS);
     resource.add(extra);
     resource.add([
@@ -1065,7 +1066,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         slots.push(`${context.slot}:${context.skipWhenSlow === true ? "skip" : "retry"}`);
         return operation();
       },
-      maximumCharacters,
+      maximumTokens,
       providerRequestMs: 30_000,
       timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => "2026-11-24T00:00:00.000Z",
@@ -1177,7 +1178,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
   ];
 
   it("[自动原话] brings the next turn along with the matched one, marks each line said on another day with its own day, and REVERSE leaves out the turn after that", async () => {
-    const { resource, ask, failures } = await recallFixture(20_000, POTTERY_ROWS);
+    const { resource, ask, failures } = await recallFixture(9_000, POTTERY_ROWS);
     try {
       const found = await ask("周末带孩子去陶艺工作室做陶艺");
       expect(failures).toEqual([]);
@@ -1205,7 +1206,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     expect(CONVERSATION_RECALL_HEADER.text).toContain(
       `${RECALL_CITATION_OPEN} abc${RECALL_CITATION_SEPARATOR}5${RECALL_CITATION_CLOSE}`,
     );
-    const { resource, ask, failures } = await recallFixture(20_000, POTTERY_ROWS);
+    const { resource, ask, failures } = await recallFixture(9_000, POTTERY_ROWS);
     try {
       const found = await ask("上次捏的狗脸杯子孩子还想再去吗");
       expect(failures).toEqual([]);
@@ -1266,7 +1267,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
   });
 
   it("[自动原话] REVERSE: a neighbouring turn still in the model's context is not brought again", async () => {
-    const { resource, ask, failures } = await recallFixture(20_000, POTTERY_ROWS);
+    const { resource, ask, failures } = await recallFixture(9_000, POTTERY_ROWS);
     try {
       const found = await ask("周末带孩子去陶艺工作室做陶艺", POTTERY, "2026-11-14T00:00:00.000Z");
       expect(failures).toEqual([]);
@@ -1283,7 +1284,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     try {
       const found = await both.ask(question);
       expect(both.failures).toEqual([]);
-      expect([...(found?.text ?? "")].length).toBeLessThanOrEqual(ROOM_FOR_TWO_TURNS);
+      expect(recalledTokens(found?.text ?? "")).toBeLessThanOrEqual(ROOM_FOR_TWO_TURNS);
       expect(
         found?.turns.map(({ conversationId, sequence }) => [conversationId, sequence]),
       ).toEqual([
@@ -1298,7 +1299,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     const one = await recallFixture(ROOM_FOR_ONE_TURN, POTTERY_ROWS);
     try {
       const found = await one.ask(question);
-      expect([...(found?.text ?? "")].length).toBeLessThanOrEqual(ROOM_FOR_ONE_TURN);
+      expect(recalledTokens(found?.text ?? "")).toBeLessThanOrEqual(ROOM_FOR_ONE_TURN);
       expect(found?.turns.map(({ conversationId }) => conversationId)).toEqual([POTTERY]);
       expect(found?.text).toContain("（2026-11-14）用户：想去，上次捏的狗脸杯子还在桌上");
     } finally {
@@ -1306,11 +1307,48 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     }
   });
 
-  it("[自动原话] keeps the recalled words within the character budget worked out from the model window", async () => {
+  it("[ADR-0406-D2] counts a long answer by the opening it will show, so the same room holds more old turns, and REVERSE counted whole it holds fewer", async () => {
+    const resource = await fixture(RECALL_DIMENSIONS);
+    const topic = "周末带孩子去陶艺工作室做陶艺";
+    const answer = `${topic}，`.repeat(30);
+    resource.add(
+      Array.from({ length: 6 }, (_, index): Row[] => {
+        const day = `2026-11-${String(index + 1).padStart(2, "0")}`;
+        return [
+          [POTTERY, index * 2 + 1, "owner", "private", `${day}T03:00:00.000Z`, topic],
+          [POTTERY, index * 2 + 2, "agent", "private", `${day}T03:00:05.000Z`, answer],
+        ];
+      }).flat(),
+    );
+    try {
+      await resource.service.indexDue({ ...resource.scope, limit: 50 });
+      const heldBy = async (maximumTokens: number, answerOpeningTokens?: number) =>
+        (
+          await resource.service.recall({
+            ...resource.scope,
+            query: topic,
+            excludeThreadId: null,
+            allowedClassifications: [...ALL],
+            maximumTokens,
+            ...(answerOpeningTokens === undefined ? {} : { answerOpeningTokens }),
+          })
+        ).length;
+      const roomForThreeWhole = 3 * recalledTokens(answer);
+      expect(await heldBy(roomForThreeWhole, Number.POSITIVE_INFINITY)).toBe(3);
+      expect(await heldBy(roomForThreeWhole)).toBe(6);
+      expect(await heldBy(1)).toBe(1);
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
+  it("[自动原话] keeps the recalled words within the token budget worked out from the model window", async () => {
     const { resource, ask } = await recallFixture(CONVERSATION_RECALL_BUDGET_PROBE);
     try {
       const found = await ask("你上次推荐的那本科幻小说叫什么");
-      expect([...(found?.text ?? "")].length).toBeLessThanOrEqual(CONVERSATION_RECALL_BUDGET_PROBE);
+      expect(recalledTokens(found?.text ?? "")).toBeLessThanOrEqual(
+        CONVERSATION_RECALL_BUDGET_PROBE,
+      );
       expect(found?.text).toContain(`[2026-11-18 对话编号 ${BOOKS} 序号 1]\n用户：推荐`);
       expect(found?.text).not.toContain("《三体》");
       expect(found?.text.endsWith("…")).toBe(true);

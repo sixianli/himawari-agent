@@ -19,6 +19,13 @@
 ----
 [Himawari 提醒：由本系统生成，约束本轮的回复]
 
+== memory.conversation-recall.more ==
+用途：自动带上的旧对话里，Himawari 自己的长回答只给了开头时接在末尾的标记：从第几条打开能看全文
+位置：last-user-message　输出：free-text
+运行时填入：sequence（下面用 ⟦名字⟧ 标出）
+----
+……（后面还有，用 conversation_open 从序号 ⟦sequence⟧ 看全文）
+
 == runtime.recalled-conversations-cleared.placeholder ==
 用途：清理较早的工具结果时，旧轮自动找回的以前对话原话一起换成这一行：写明当时找回了哪几段，按对话编号和序号用 conversation_open 再打开（ADR 0361 决定 4）
 位置：last-user-message　输出：free-text
