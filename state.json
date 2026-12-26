@@ -51,10 +51,21 @@
         "units": [
           "audit:0/10"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52006697071",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:0/10",
+            "state": "failed",
+            "scenes": [
+              "next-19-chat-model-substituted",
+              "next-20-mailbox-account",
+              "next-8-step-words"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-2",
@@ -1215,7 +1226,8 @@
     "51998553354",
     "52000585077",
     "52003633724",
-    "52002882751"
+    "52002882751",
+    "52006697071"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
