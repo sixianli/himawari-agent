@@ -8,6 +8,7 @@ import { parse } from "yaml";
 import { REQUIRED_NAME } from "../../scripts/ci/check-policy.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import { generatedFilesMarker } from "../../scripts/ci/generated-files.mjs";
+import { isRetriedCheckout } from "../../scripts/ci/job-budgets.mjs";
 import {
   blockedMarker,
   candidateTimeoutMs,
@@ -2254,7 +2255,9 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       MQ_APP_CLIENT_ID: expression("vars.MERGE_QUEUE_APP_CLIENT_ID"),
       MQ_APP_KEY_SET: expression("secrets.MERGE_QUEUE_APP_PRIVATE_KEY != ''"),
     });
-    for (const step of steps.slice(1))
+    const retry = steps.findIndex((_, index) => isRetriedCheckout(steps, index)) + 1;
+    expect(retry).toBeGreaterThan(0);
+    for (const step of steps.slice(1).filter((step) => step !== steps[retry]))
       expect(step.if).toBe(expression(`steps.${gate.id}.outputs.ready == 'true'`));
   });
 });

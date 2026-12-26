@@ -62,6 +62,7 @@ export interface ProjectModelRelayOptions {
   admit(line: ProjectLine, endpoint: ProjectModelEndpoint): Promise<ProjectModelAdmission>;
   exchange(line: ProjectLine): ModelEgressExchange;
   readonly maximumRequestBytes: number;
+  readonly silentMs?: number;
   readonly fetch?: typeof fetch;
   readonly onFailure?: (error: unknown) => void;
 }
@@ -82,6 +83,16 @@ const SENT_BYTES_PER_TOKEN = 3;
 const STREAMED_BYTES_PER_TOKEN = 40;
 const FORWARDED_RESPONSE_HEADERS = ["content-type", "retry-after"] as const;
 const HIDDEN_KEY = "[key]";
+const MODEL_SILENT_MS = 5 * 60_000;
+const HEARTBEAT_LINE = /^(?::|event:|data:\s*\{\s*"type"\s*:\s*"ping"|$)/u;
+
+export class ProjectModelSilentError extends Error {
+  readonly code = "PROJECT_MODEL_SILENT";
+  constructor() {
+    super("PROJECT_MODEL_SILENT");
+    this.name = "ProjectModelSilentError";
+  }
+}
 
 const streamedTokens = (bytes: number) => Math.ceil(bytes / STREAMED_BYTES_PER_TOKEN);
 
@@ -118,11 +129,12 @@ export class ProjectModelUsageReader {
     this.#endpoint = endpoint;
   }
 
-  push(chunk: Uint8Array): void {
+  push(chunk: Uint8Array): { readonly said: boolean } {
     this.#pending += this.#decoder.decode(chunk, { stream: true });
     const lines = this.#pending.split(/\r?\n/u);
     this.#pending = lines.pop() ?? "";
     for (const line of lines) this.#line(line);
+    return { said: lines.some((line) => !HEARTBEAT_LINE.test(line.trim())) };
   }
 
   finish(): ProjectModelUsage | null {
@@ -235,10 +247,20 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
       await settle({ kind: "refused", httpStatus: 403 });
       return refuse(response, 403, "PROJECT_MODEL_NOT_ALLOWED", `这条线只能用 ${admission.model}`);
     }
-    const stopped = new AbortController();
-    response.once("close", () => stopped.abort());
-    admission.signal.addEventListener("abort", () => stopped.abort(), { once: true });
-    if (admission.signal.aborted) stopped.abort();
+    const asking = new AbortController();
+    let answering: Readable | undefined;
+    let stopped = false;
+    const breakOff = (reason: Error) => {
+      asking.abort(reason);
+      answering?.destroy(reason);
+    };
+    const stop = () => {
+      stopped = true;
+      breakOff(new Error("PROJECT_MODEL_STOPPED"));
+    };
+    response.once("close", stop);
+    admission.signal.addEventListener("abort", stop, { once: true });
+    if (admission.signal.aborted) stop();
     const sent: Fields =
       endpoint === "chat/completions" && body["stream"] === true
         ? {
@@ -253,6 +275,12 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
     const requestText = JSON.stringify(sent);
     const sentBytes = Buffer.byteLength(requestText);
     const address = `${admission.baseUrl.replace(/\/$/u, "")}/${endpoint}`;
+    const silence = setTimeout(
+      () => breakOff(new ProjectModelSilentError()),
+      options.silentMs ?? MODEL_SILENT_MS,
+    );
+    silence.unref();
+    response.once("close", () => clearTimeout(silence));
     let upstream: Response;
     try {
       upstream = await masked(address, {
@@ -260,7 +288,7 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
         headers: upstreamHeaders(request.headers, endpoint, admission.secret),
         body: requestText,
         redirect: "error",
-        signal: stopped.signal,
+        signal: asking.signal,
       });
     } catch (error) {
       if (error instanceof ModelEgressRefusedError) {
@@ -273,8 +301,8 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
           "请求里有遮不掉的密码或密钥，没有发给模型",
         );
       }
-      await settle(stopped.signal.aborted ? estimated(sentBytes, 0) : { kind: "unreached" });
-      if (!stopped.signal.aborted) failed(error);
+      await settle(stopped ? estimated(sentBytes, 0) : { kind: "unreached" });
+      if (!stopped) failed(error);
       return refuse(response, 502, "PROJECT_MODEL_UNREACHABLE", "连不上模型服务，稍后重试");
     }
     const headers: Record<string, string> = {};
@@ -312,11 +340,11 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
     const whole: Uint8Array[] = [];
     let answerBytes = 0;
     let complete = false;
+    answering = Readable.fromWeb(upstream.body as NodeReadableStream<Uint8Array>);
+    if (asking.signal.aborted) answering.destroy(asking.signal.reason as Error);
     try {
-      for await (const chunk of Readable.fromWeb(
-        upstream.body as NodeReadableStream<Uint8Array>,
-      ) as AsyncIterable<Uint8Array>) {
-        usage.push(chunk);
+      for await (const chunk of answering as AsyncIterable<Uint8Array>) {
+        if (usage.push(chunk).said) silence.refresh();
         answerBytes += chunk.length;
         if (restorer === "whole") {
           whole.push(chunk);
@@ -334,9 +362,9 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
             response.once("close", go);
           });
       }
-      complete = !stopped.signal.aborted;
+      complete = !stopped;
     } catch (error) {
-      if (!stopped.signal.aborted) failed(error);
+      if (!stopped) failed(error);
       response.destroy();
     }
     const used = usage.finish();
