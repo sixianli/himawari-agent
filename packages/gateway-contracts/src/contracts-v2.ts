@@ -444,7 +444,8 @@ const proactiveDaysSchema: Schema<readonly number[]> = {
     items: { type: "integer", minimum: 0, maximum: 6 },
     minItems: 1,
     uniqueItems: true,
-    description: "0=Sunday … 6=Saturday",
+    description:
+      "0=Sunday … 6=Saturday, the day a period starts on: the night from Friday 23:00 to Saturday 09:00 is 5",
   }),
   parse(input, path = "$") {
     const days = array(integer(0, 6)).parse(input, path);
