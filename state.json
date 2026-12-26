@@ -1255,7 +1255,8 @@
     "52017684156",
     "52019512650",
     "52021325707",
-    "52023170131"
+    "52023170131",
+    "52018752159"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3911,8 +3912,295 @@
           "e2e:*",
           "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52018752159",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testAPlaceIsRenamedAndDeletedFromItsOwnPage",
+            "state": "failed",
+            "seconds": 16.484
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize",
+            "state": "failed",
+            "seconds": 34.951
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testSharingAndSafariAreUnderAbout",
+            "state": "failed",
+            "seconds": 22.529
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsWhatWentInWhereItWentAndWhatCameBack",
+            "state": "failed",
+            "seconds": 9.884
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheSkillsPageListsYoursAndBuiltInAndABuiltInOneCannotBeDeleted",
+            "state": "failed",
+            "seconds": 16.667
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone",
+            "state": "failed",
+            "seconds": 37.459
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testTheCopyForWhenThePhoneCannotBeReadSaysHowOldItIsAndCanBeDeleted",
+            "state": "failed",
+            "seconds": 15.027
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testTheExchangesOpenAndClose",
+            "state": "failed",
+            "seconds": 48.18
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled",
+            "state": "failed",
+            "seconds": 38.218
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testServerStatusShowsBackgroundMemoryUpkeepAndOpensWhatWaitsRetriesAndTheTidyUps",
+            "state": "failed",
+            "seconds": 45.151
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithIt",
+            "state": "failed",
+            "seconds": 169.403
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testTheCalendarSwitchTurnsOnWhenTheSystemAlreadyAllowsCalendar",
+            "state": "failed",
+            "seconds": 15.375
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testTheHealthPageShowsTodayFromThePhoneThenEarlierDaysAndOnlyKindsWithData",
+            "state": "failed",
+            "seconds": 15.161
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testEarlierDaysCountWhatTheirPagesList",
+            "state": "failed",
+            "seconds": 15.662
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testRecordingWhenTheAppIsClosedFollowsTheSystemAnswer",
+            "state": "failed",
+            "seconds": 15.168
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom",
+            "state": "failed",
+            "seconds": 21.993
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testTheHealthPageKeepsOlderDaysOnTheirOwnPageSoTheRestStaysWithinReach",
+            "state": "failed",
+            "seconds": 15.042
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAMailSaysWhatEachAddressIsWhenItIsReadOut",
+            "state": "failed",
+            "seconds": 8.809
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testTheLocationPageShowsTheMapAndEveryPlaceOfTheDayOnceWithTheLocalTime",
+            "state": "failed",
+            "seconds": 15.051
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testTheSystemAcceptsEveryKindInOnePermissionPage",
+            "state": "failed",
+            "seconds": 35.077
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage",
+            "state": "failed",
+            "seconds": 121.325
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testABigFileIsSentWholeAndTheServerKeepsEveryByte",
+            "state": "passed",
+            "seconds": 54.813
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture",
+            "state": "passed",
+            "seconds": 65.576
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite",
+            "state": "passed",
+            "seconds": 79.736
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords",
+            "state": "passed",
+            "seconds": 24.226
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAFileHimawariWroteOpensFromItsAnswer",
+            "state": "passed",
+            "seconds": 46.962
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent",
+            "state": "passed",
+            "seconds": 50.283
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish",
+            "state": "passed",
+            "seconds": 27.96
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongAnswerNeverCoversTheQuestionAndItsNewestLineStaysInViewFromTheFirstWordToTheEnd",
+            "state": "passed",
+            "seconds": 43.939
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongConversationScrollsToItsStartAndBack",
+            "state": "passed",
+            "seconds": 61.234
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAMessageWrittenOfflineIsSentOnceTheServerIsBack",
+            "state": "passed",
+            "seconds": 32.062
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testANinetyMessageConversationKeepsItsHistoryOnScreenWhileAnswering",
+            "state": "passed",
+            "seconds": 34.091
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testANoSubmitsNoBookingAndAPageThatOrdersHimawariAboutGetsNeitherTheEmailNorACard",
+            "state": "passed",
+            "seconds": 59.063
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway",
+            "state": "passed",
+            "seconds": 26.412
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage",
+            "state": "passed",
+            "seconds": 61.785
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
+            "state": "failed",
+            "seconds": 91.722
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot",
+            "state": "passed",
+            "seconds": 78.134
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+            "state": "passed",
+            "seconds": 66.586
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+            "state": "passed",
+            "seconds": 71.967
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAStopButtonShowsWhileAnsweringAndStopsTheAnswer",
+            "state": "passed",
+            "seconds": 54.986
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone",
+            "state": "passed",
+            "seconds": 29.139
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testEveryRowOnTheHimawariPageOpensAndSwipesBack",
+            "state": "passed",
+            "seconds": 43.747
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testLongPressOnAMessageOpensItsMenu",
+            "state": "passed",
+            "seconds": 30.789
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testLongPressOnAnAnswerThatUsedAToolOpensItsSteps",
+            "state": "passed",
+            "seconds": 59.403
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testOneYesOnThePaymentCardPlacesOneOrderAndANoPlacesNone",
+            "state": "passed",
+            "seconds": 104.942
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testSendingShowsTheAnswerWhileItIsStillArriving",
+            "state": "passed",
+            "seconds": 33.598
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
+            "state": "passed",
+            "seconds": 33.667
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack",
+            "state": "passed",
+            "seconds": 95.2
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTappingSendTwiceQuicklySendsTheMessageOnce",
+            "state": "passed",
+            "seconds": 27.734
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart",
+            "state": "passed",
+            "seconds": 26.529
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping",
+            "state": "passed",
+            "seconds": 31.557
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
+            "state": "passed",
+            "seconds": 64.246
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
+            "state": "passed",
+            "seconds": 92.806
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly",
+            "state": "left"
+          },
+          {
+            "unit": "e2e:*",
+            "state": "left"
+          }
+        ]
+      },
+      {
+        "id": "rerun-3",
+        "kind": "tests",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
+          "e2e:*",
+          "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
