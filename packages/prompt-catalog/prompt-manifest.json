@@ -1790,7 +1790,7 @@
     "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
   },
   "projects.pull.ask": {
-    "sha256": "7d3dc07bdc3078a4c7cc128bc0b4177705a8ffe717f5e42af98a1136e699a673",
+    "sha256": "fc2be7cc9617ec28c3c1f90f733110b0fcd44b889f9ede5da29747bbd31de31f",
     "changedIn": "ADR 0366",
     "reason": "几件事同时做、解冲突、排队合并的说明"
   },
@@ -3375,9 +3375,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-save": {
-    "sha256": "3394c7c4f34e1d5fd744c932e9c4e632e48ecd33f2c148064d2a6960dee7b980",
+    "sha256": "c3dbd40c1c28d092516e205ae4a0d7af804f78b265db95eca21ae8c2b0323a5d",
     "changedIn": "ADR 0378",
-    "reason": "source 改成写明这句话是谁说的、从哪来，程序去那个来源里核对",
+    "reason": "source 改成写明这句话是谁说的、从哪来，程序去那个来源里核对；合进 ADR 0374 的设置不存成规矩、说了记下就要真的调用、不重复存",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["“以后……一律……”", "“以后一律”"],
@@ -3955,9 +3955,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.result.settings-changed": {
-    "sha256": "2582b1f6c07405ef576ba8fd88a5b12225d4eb395cefd71e266f194fa4fb04ed",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "7991d19729d8023c6178f60c3a14a10de16919e8ab7805e009d7c071faa73bf7",
+    "changedIn": "ADR 0374",
+    "reason": "设置改好就不再另存规矩；说了记下了就要真的调用；照已有规矩办事时不重复存"
   },
   "tools.result.settings-invalid": {
     "sha256": "7cbf85b1c0b93ae1249ba2a999831ab98e5b3fd3534ef1ef7f1c4d95da6baca2",
