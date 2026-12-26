@@ -74,8 +74,8 @@
         "units": [
           "audit:1/10"
         ],
-        "state": "running",
-        "run": "52011453369",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
@@ -1228,7 +1228,8 @@
     "52000585077",
     "52003633724",
     "52002882751",
-    "52006697071"
+    "52006697071",
+    "52011453369"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
