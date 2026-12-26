@@ -13,6 +13,9 @@ permissions:
 concurrency:
   group: capacity-retry
   cancel-in-progress: false
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
   capacity-retry:
     name: capacity/retry
