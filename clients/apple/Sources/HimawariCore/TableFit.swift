@@ -86,8 +86,14 @@ public enum TableFit {
             return .columns(widths)
         }
         let label = widest((cells.first ?? []).dropFirst(), wholeWidth)
-        let value = widest(cells.dropFirst().flatMap { $0.dropFirst() }, widestWord)
-        return .records(labelWidth: label + labelGap + value <= width ? label : nil)
+        let values = cells.dropFirst().flatMap { $0.dropFirst() }
+        let beside = width - label - labelGap
+        let fits = widest(values, widestWord) <= beside && !values.contains { isStrip(lineCount($0, within: beside), width: beside, lineHeight: lineHeight) }
+        return .records(labelWidth: fits ? label : nil)
+    }
+
+    private static func isStrip(_ lines: Int, width: CGFloat, lineHeight: CGFloat) -> Bool {
+        lines > 1 && CGFloat(lines) * lineHeight > width
     }
 
     private static func widest(_ cells: some Sequence<[TableWord]>, _ measure: ([TableWord]) -> CGFloat) -> CGFloat {
@@ -128,7 +134,7 @@ public enum TableFit {
                     let count = lines[column][row]
                     tallest = max(tallest, count)
                     cost.lines += count
-                    if count > 1, CGFloat(count) * lineHeight > widths[column] { cost.strips += 1 }
+                    if isStrip(count, width: widths[column], lineHeight: lineHeight) { cost.strips += 1 }
                 }
                 cost.height += tallest
             }

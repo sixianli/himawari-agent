@@ -37,6 +37,18 @@
       ]
     },
     {
+      "feature": "日历、提醒事项页：每样能力选直接做、先问我、不许（ADR 0370）",
+      "scenes": ["next-15-her-calendar", "next-15-her-calendar-intro", "next-15-her-reminders"],
+      "checks": "日历页和提醒事项页各列自己的能力，日历还没开同步时也有，点开能选直接做、先问我、不许，选完那一行就写着新选的；删日历里的事没有“直接做”；页上写着读过网页或邮件后照样先问；别的应用的能力不出现在这一页",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersThreeAnswersPerAbilityAndKeepsTheOneChosen",
+        "HimawariUITests/SettingsPagesTests/testDeletingCalendarEventsCanNeverBeDoneWithoutAsking",
+        "HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn",
+        "HimawariUITests/SettingsPagesTests/testTheRemindersPageOffersTheSameThreeAnswers",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
       "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页最下面有“最近的整理”一行，点进去一批一行，再点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一行（演示里撤回不会真发出去）",

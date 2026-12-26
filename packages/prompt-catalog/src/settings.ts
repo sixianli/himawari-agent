@@ -80,7 +80,7 @@ export const TOOL_RESULT_SETTINGS_CHANGED = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "已经改好，并且读回确认了。before 是改之前，after 是改之后，changeId 是撤销编号。告诉用户改了什么，并说想撤销说一声就行。",
+  text: "已经改好，并且读回确认了。before 是改之前，after 是改之后，changeId 是撤销编号。这件事由设置照着做，已经办完，不要再用 memory_create 存一条意思一样的规矩。告诉用户改了什么，并说想撤销说一声就行。",
 });
 
 export const TOOL_RESULT_SETTINGS_NOT_CONFIRMED = fixedPrompt({

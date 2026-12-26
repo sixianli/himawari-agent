@@ -115,7 +115,6 @@ import {
 } from "@himawari-agent/platform-node";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import type { FastifyInstance } from "fastify";
-import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { chatDeletionListFile } from "./chat-deletion-list-file.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
@@ -267,12 +266,12 @@ import {
   type ProductionProactive,
 } from "./production-proactive.js";
 import type { ProjectGithub } from "./production-project-github.js";
-import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   PRODUCTION_PROJECT_OPERATIONS,
   ProductionProjectsControl,
   type ProductionProjectsControlOptions,
 } from "./production-projects-control.js";
+import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
@@ -479,7 +478,6 @@ export interface ProductionHttpCompositionOptions {
     >;
     readonly externalProposals?: ProductionMcpMemoryWriter;
     readonly mcpSync?: McpMemorySyncStorePort;
-    readonly actionRules?: Pick<BuiltInActionRuleSwitches, "list" | "setAskFirst">;
     readonly allowances?: Pick<OwnerAllowances, "list" | "days">;
     readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
     readonly mentions?: Pick<ProductionChatMentionsOptions, "turns" | "model">;
@@ -1690,7 +1688,6 @@ export async function createProductionHttpComposition(
         reviews: repository.memoryReviews(),
         book: repository.memoryBook(),
         ledger: repository.decisionLedger(),
-        ...(options.memory.actionRules ? { actionRules: options.memory.actionRules } : {}),
         ...(options.memory.allowances ? { allowances: options.memory.allowances } : {}),
         payloads: memoryPayloads,
         protector: payloadProtector,
@@ -2098,6 +2095,7 @@ export async function createProductionHttpComposition(
       configuration,
       devices: pairedDevices,
       deviceConfiguration: () => deviceConfiguration,
+      ...(options.deviceActions ? { abilities: options.deviceActions.service } : {}),
       clock: { now: clock },
     }),
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),

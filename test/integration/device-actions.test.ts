@@ -210,13 +210,54 @@ async function confirmablePost(
   };
 }
 
-async function changePolicy(
+let gatewayMessages = 0;
+async function gateway(
   h: Harness,
   client: PairedClient,
-  body: Record<string, unknown>,
+  type: string,
+  payload: Record<string, unknown>,
   confirmed: boolean,
 ) {
-  return confirmablePost(h, client, "actions/policy", body, confirmed);
+  gatewayMessages += 1;
+  return confirmablePost(
+    h,
+    client,
+    "gateway",
+    {
+      gateway: "v2",
+      type,
+      messageId: `ability-message-${gatewayMessages}`,
+      ...(type.endsWith(".read")
+        ? {}
+        : { idempotencyKey: `ability-idempotency-${gatewayMessages}` }),
+      dataClassification: "private",
+      risk: "low",
+      payload,
+    },
+    confirmed,
+  );
+}
+
+async function abilities(h: Harness, client: PairedClient) {
+  const read = await gateway(h, client, "device.abilities.read", {}, false);
+  expect(read.status, JSON.stringify(read.body)).toBe(200);
+  return (read.body["payload"] as { abilities: Record<string, unknown>[] }).abilities;
+}
+
+function choose(
+  h: Harness,
+  client: PairedClient,
+  action: string,
+  choice: string,
+  confirmed = true,
+) {
+  return gateway(
+    h,
+    client,
+    "device.ability.set",
+    { abilityId: `${client.deviceId}:${action}`, choice },
+    confirmed,
+  );
 }
 
 function noWaiting(h: Harness) {
@@ -296,13 +337,8 @@ describe("[iOS-9A] device_action describe is computed from the registry, the dev
       accessoryId: { type: "string", required: false, maxLength: 256 },
       room: { type: "string", required: false, maxLength: 120 },
     });
-    const changed = await changePolicy(
-      h,
-      client,
-      { expectedRevision: 0, blockedActions: ["device_reminder.create"] },
-      true,
-    );
-    expect(changed.status).toBe(200);
+    const changed = await choose(h, client, "device_reminder.create", "never");
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
     const after = (await act("run-1", { action: "describe" })) as {
       devices: { actions: string[] }[];
       actions: { name: string }[];
@@ -1981,95 +2017,107 @@ describe("[iOS-9A] every action carries the words for its confirm button", () =>
 });
 
 describe("[iOS-9A] each device has its own policy and a revoked device gets nothing", () => {
-  it("only the owner in person can change a device's policy, and the change is written to the decision ledger", async () => {
+  it("[ADR 0370] every ability has one of three answers, the choices come from the registry, and nothing that deletes offers doing it directly", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    await supports(h, client, [
+      "calendar.create",
+      "calendar.delete",
+      "contact.update",
+      "home.control",
+      "home.read",
+    ]);
+    const all = ["do", "ask", "never"];
+    const listed = await abilities(h, client);
+    expect(listed.map(({ action, choice, choices }) => [action, choice, choices])).toEqual([
+      ["calendar.create", "do", all],
+      ["calendar.delete", "ask", ["ask", "never"]],
+      ["contact.update", "do", all],
+      ["home.control", "ask", all],
+      ["home.read", "do", all],
+    ]);
+    expect(listed[0]).toEqual({
+      abilityId: `${client.deviceId}:calendar.create`,
+      deviceId: client.deviceId,
+      deviceName: expect.any(String),
+      action: "calendar.create",
+      title: DEVICE_ACTION_REGISTRY.get("calendar.create")?.title,
+      choice: "do",
+      choices: all,
+      until: null,
+    });
+    const direct = await choose(h, client, "calendar.delete", "do");
+    expect(direct.status, JSON.stringify(direct.body)).toBeGreaterThanOrEqual(400);
+    for (const missing of ["lights.explode", "alarm.set"])
+      expect((await choose(h, client, missing, "ask")).status, missing).toBe(404);
+    expect((await abilities(h, client)).map(({ choice }) => choice)).toEqual(
+      listed.map(({ choice }) => choice),
+    );
+    expect(await ledger(h)).toEqual([]);
+    await h.repository.close();
+  });
+
+  it("[ADR 0370] making an ability stricter needs no face, loosening it does, and every change is written to the decision ledger once", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
     await supports(h, client, ["home.read", "device_reminder.create"]);
-    expect((await deviceGet(h, client, "actions/policy")).body).toEqual({
-      revision: 0,
-      actions: [
-        {
-          name: "device_reminder.create",
-          title: {
-            "zh-CN": "在“提醒事项”里新建",
-            en: "Create in Reminders",
-            ja: "「リマインダー」に作成",
-          },
-          allowed: true,
-        },
-        {
-          name: "home.read",
-          title: {
-            "zh-CN": "读取家居状态",
-            en: "Read home state",
-            ja: "家の状態を読む",
-          },
-          allowed: true,
-        },
-      ],
-    });
-    const unsigned = await changePolicy(
-      h,
-      client,
-      { expectedRevision: 0, blockedActions: ["home.read"] },
-      false,
-    );
-    expect([unsigned.status, unsigned.body]).toEqual([
-      403,
-      { code: "DEVICE_OWNER_PRESENCE_REQUIRED" },
+    const answers = async () =>
+      (await abilities(h, client)).map(({ action, choice }) => [action, choice]);
+    for (const choice of ["ask", "never", "never"])
+      expect((await choose(h, client, "home.read", choice, false)).status, choice).toBe(200);
+    expect(await answers()).toEqual([
+      ["device_reminder.create", "do"],
+      ["home.read", "never"],
     ]);
-    expect((await deviceGet(h, client, "actions/policy")).body["revision"]).toBe(0);
-    expect(await ledger(h)).toEqual([]);
-    const unknown = await changePolicy(
-      h,
-      client,
-      { expectedRevision: 0, blockedActions: ["lights.explode"] },
-      true,
-    );
-    expect(unknown.status).toBe(400);
-    const written = await changePolicy(
-      h,
-      client,
-      { expectedRevision: 0, blockedActions: ["home.read"] },
-      true,
-    );
-    expect([written.status, written.body]).toEqual([
-      200,
-      {
-        revision: 1,
-        actions: [
-          expect.objectContaining({
-            name: "device_reminder.create",
-            allowed: true,
-          }),
-          expect.objectContaining({ name: "home.read", allowed: false }),
-        ],
-      },
-    ]);
-    const stale = await changePolicy(h, client, { expectedRevision: 0, blockedActions: [] }, true);
-    expect([stale.status, stale.body["code"], stale.body["revision"]]).toEqual([
-      409,
-      "DEVICE_POLICY_REVISION_CONFLICT",
-      1,
-    ]);
-    expect(await ledger(h)).toEqual([
-      {
+    const unsigned = await choose(h, client, "home.read", "do", false);
+    expect(unsigned.status, JSON.stringify(unsigned.body)).toBe(403);
+    expect((await answers())[1]).toEqual(["home.read", "never"]);
+    expect((await choose(h, client, "home.read", "do", true)).status).toBe(200);
+    expect((await answers())[1]).toEqual(["home.read", "do"]);
+    expect(await ledger(h)).toEqual(
+      Array.from({ length: 3 }, () => ({
         outcome: "policy_changed",
         reasonCode: "device_policy_owner_change",
         subjectRef: client.deviceId,
-      },
+      })),
+    );
+    for (const path of ["actions/policy"])
+      expect((await deviceGet(h, client, path)).status).toBe(404);
+    await h.repository.close();
+  });
+
+  it("[ADR 0370] the owner's choice reaches the permission check, except when the owner taps undo", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    await supports(h, client, ["device_reminder.create", "home.read", "alarm.set"]);
+    const seen: DeviceActionIntent[] = [];
+    h.actions.authorization.current = ownerIsAsked(seen);
+    noWaiting(h);
+    const { act } = setup(h);
+    await addRun(h, "run-1");
+    await act("run-1", { action: "alarm.set", arguments: { time: "2026-11-13T07:00" } });
+    await choose(h, client, "alarm.set", "do");
+    await act("run-1", { action: "alarm.set", arguments: { time: "2026-11-13T08:00" } });
+    await choose(h, client, "alarm.set", "ask");
+    await act("run-1", { action: "alarm.set", arguments: { time: "2026-11-13T09:00" } });
+    const key = `device-ability:${client.deviceId}:alarm.set`;
+    expect(seen.map(({ ownerChoice }) => ownerChoice)).toEqual([
+      null,
+      { choice: "do", key, revision: 1 },
+      { choice: "ask", key, revision: 2 },
     ]);
-    const page = await h.app.inject({
-      method: "POST",
-      url: "/api/devices/v1/actions/policy",
-      headers: await h.webHeaders(),
-      payload: JSON.stringify({
-        deviceId: client.deviceId,
-        expectedRevision: 1,
-        blockedActions: [],
-      }),
+    const device = (await h.repository.pairedDevices().listDevices(perceptionScope))[0];
+    if (!device) throw new Error("device missing");
+    await h.actions.service.request({
+      runId: "run-1",
+      toolCallId: "undo:tapped",
+      dataClassification: "private",
+      device,
+      action: "alarm.set",
+      arguments: { time: "2026-11-13T10:00" },
+      ownerTapped: true,
     });
-    expect(page.statusCode).toBe(404);
+    expect(seen.at(-1)?.ownerChoice).toBeNull();
     await h.repository.close();
   });
 
@@ -2088,15 +2136,8 @@ describe("[iOS-9A] each device has its own policy and a revoked device gets noth
       }),
     ).toMatchObject({ state: "queued" });
     h.clock.advance(1000);
-    await changePolicy(
-      h,
-      client,
-      {
-        expectedRevision: 0,
-        blockedActions: ["home.read", "device_reminder.create"],
-      },
-      true,
-    );
+    for (const action of ["home.read", "device_reminder.create"])
+      expect((await choose(h, client, action, "never")).status).toBe(200);
     const device = await connectDevice(h, client, () => ({
       outcome: "succeeded",
       readBack: true,
@@ -2201,12 +2242,12 @@ describe("[iOS-9A] device actions and policies are part of the owner's data expo
     }
   }
 
-  it("exports what was asked, what happened and the per-device policy, and exports empty files when there is none", async () => {
+  it("exports what was asked, what happened and the answer chosen per ability, and exports empty files when there is none", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
     const empty = await exported(h);
     expect(lines(empty.files, "data/device-actions.jsonl")).toEqual([]);
-    expect(lines(empty.files, "data/device-policies.jsonl")).toEqual([]);
+    expect(lines(empty.files, "data/device-abilities.jsonl")).toEqual([]);
     await supports(h, client, ["device_reminder.create", "home.read"]);
     h.actions.authorization.current = ownerAllows(false);
     const device = await connectDevice(h, client, () => ({
@@ -2221,7 +2262,7 @@ describe("[iOS-9A] device actions and policies are part of the owner's data expo
       arguments: { title: "买牛奶" },
     });
     await device.close();
-    await changePolicy(h, client, { expectedRevision: 0, blockedActions: ["home.read"] }, true);
+    await choose(h, client, "home.read", "never");
     const { files, manifest } = await exported(h);
     const [record] = await rows(h);
     const [action] = lines(files, "data/device-actions.jsonl");
@@ -2243,20 +2284,21 @@ describe("[iOS-9A] device actions and policies are part of the owner's data expo
     });
     expect(JSON.stringify(action?.["request"])).toContain("买牛奶");
     expect(JSON.stringify(action?.["result"])).toContain("r-1");
-    expect(lines(files, "data/device-policies.jsonl")).toEqual([
+    expect(lines(files, "data/device-abilities.jsonl")).toEqual([
       {
         deviceId: client.deviceId,
-        blockedActions: ["home.read"],
+        action: "home.read",
+        choice: "never",
         updatedAt: h.clock.now(),
       },
     ]);
     expect(manifest.counts).toMatchObject({
       deviceActions: 1,
-      devicePolicies: 1,
+      deviceAbilities: 1,
     });
     const parsed = parsePortable(files, LATEST_MIGRATION_SEQUENCE);
     expect(parsed.perception.deviceActions).toHaveLength(1);
-    expect(parsed.perception.devicePolicies).toHaveLength(1);
+    expect(parsed.perception.deviceAbilities).toHaveLength(1);
     await h.repository.close();
   });
 

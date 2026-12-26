@@ -426,9 +426,10 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
       asOf: row["as_of_ms"] === null ? null : instant(row["as_of_ms"]),
       figures: stored(row["figures"]),
     })),
-    devicePolicies: snapshot.perception.devicePolicies.map((row) => ({
+    deviceAbilities: snapshot.perception.deviceAbilities.map((row) => ({
       deviceId: str(row["device_id"]),
-      blockedActions: JSON.parse(str(row["blocked_actions"])) as JsonValue,
+      action: str(row["action"]),
+      choice: str(row["choice"]),
       updatedAt: str(row["updated_at"]),
     })),
     deviceActions: snapshot.perception.deviceActions.map((row) => {

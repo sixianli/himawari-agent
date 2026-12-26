@@ -177,7 +177,11 @@ struct AnswerTable: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             if let width {
                 switch shape(within: width) {
-                case let .columns(widths): columns(widths)
+                case let .columns(widths):
+                    ViewThatFits(in: .horizontal) {
+                        columnsAsTheSystemMeasuresThem
+                        columns(widths)
+                    }
                 case let .records(labelWidth): records(labelWidth)
                 }
             }
@@ -188,6 +192,29 @@ struct AnswerTable: View {
         let room = max(width - Self.rounding * CGFloat(header.count), 1)
         let style = AnswerStyle(width: room, smallScale: TextScale.ratio(for: dynamicType, style: DesignTokens.TypeScale.secondary.textStyle))
         return AnswerLayoutEngine.tableShape(header: header, rows: rows, style: style)
+    }
+
+    private var columnsAsTheSystemMeasuresThem: some View {
+        Grid(alignment: .topLeading, horizontalSpacing: DesignTokens.Chat.tableColumnGap, verticalSpacing: 0) {
+            gridRow(header)
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.hmMuted)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, cells in
+                Divider().overlay(Color.hmSeparator)
+                    .gridCellUnsizedAxes(.horizontal)
+                gridRow(cells)
+            }
+        }
+    }
+
+    private func gridRow(_ cells: [String]) -> some View {
+        GridRow {
+            ForEach(Array(cells.prefix(header.count).enumerated()), id: \.offset) { index, cell in
+                text(cell)
+                    .frame(maxWidth: index == header.count - 1 ? .infinity : nil, alignment: .leading)
+                    .padding(.vertical, DesignTokens.Chat.tableRowPadding)
+            }
+        }
     }
 
     private func columns(_ widths: [CGFloat]) -> some View {

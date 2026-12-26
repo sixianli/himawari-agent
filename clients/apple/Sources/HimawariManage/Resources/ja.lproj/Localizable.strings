@@ -3,7 +3,6 @@
 "actions.changed" = "直前に変わったので読み直しました。もう一度確認してください";
 "actions.notSent" = "送れませんでした。ネットワークを確認してもう一度";
 "actions.needsFace" = "この操作には先に Face ID が必要です";
-"actions.policyReason" = "この iPhone が代わりにできることを変更";
 "approval.title" = "あなたの同意待ち";
 "approval.segment.pending" = "同意待ち %d";
 "approval.segment.handled" = "対応済み";
@@ -38,6 +37,12 @@
 "result.other" = "このバージョンのアプリではこの結果を表示できません";
 "result.other.update" = "アプリを更新すると見られます";
 "abilities.title" = "Himawari が代わりにできること";
+"abilities.confirm" = "「%2$@」に変更：%1$@";
+"abilities.choice.do" = "そのまま実行";
+"abilities.choice.ask" = "先に確認";
+"abilities.choice.never" = "許可しない";
+"abilities.until" = "%@まで確認不要";
+"abilities.outsideNote" = "ウェブページやメールを読んだ後の変更は、これまでどおり先に確認します。";
 "permission.status.authorized" = "許可済み";
 "permission.status.notDetermined" = "まだ確認していません";
 "permission.status.denied" = "許可されていません";
