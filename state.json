@@ -1346,7 +1346,8 @@
       "51960527792",
       "51961447505",
       "51962378575",
-      "51963303976"
+      "51963303976",
+      "51966698121"
     ],
     "tasks": [
       {
@@ -2694,8 +2695,8 @@
           "ui:HimawariUITests/WaitBudgetTests/testAStalledMachineAtMostDoublesTheWait",
           "ui:HimawariUITests/WaitBudgetTests/testQuickQueriesDoNotLengthenTheWait"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "51966698121",
         "failures": 0,
         "results": null
       },
