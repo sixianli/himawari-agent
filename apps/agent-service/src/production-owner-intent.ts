@@ -105,7 +105,7 @@ export async function collectOwnerWords(
   source: RunExecutionSource,
 ): Promise<readonly string[]> {
   const current = await startingMessage(dependencies, source);
-  return wordsForJudge(await ownerMessagesUpTo(dependencies, source, current, 0));
+  return wordsForJudge(await ownerMessagesUpTo(dependencies, source, current, 0)).words;
 }
 
 export async function readOutboundContext(
@@ -123,13 +123,35 @@ export async function readOutboundContext(
   const readFile = async (ref: string) =>
     (await dependencies.readFile?.(ref).catch(() => undefined)) ?? null;
   const given = await Promise.all(
-    messages.map(async (text) => (await expandAttachmentTags(text, readFile)).text),
+    messages.map(async ({ text }) => (await expandAttachmentTags(text, readFile)).text),
   );
   return {
-    ownerWords: wordsForJudge(messages),
+    ownerWords: wordsForJudge(messages).words,
     given,
     task: task ? withinBytes(task.slice(0, MAXIMUM_WORDS_CHARACTERS), MAXIMUM_WORDS_BYTES) : null,
   };
+}
+
+export interface OwnerWordsUpToNow {
+  readonly words: readonly string[];
+  readonly newestIncluded: boolean;
+}
+
+const NOTHING_SAID: OwnerWordsUpToNow = Object.freeze({ words: [], newestIncluded: false });
+
+export async function collectOwnerWordsUpToNow(
+  dependencies: OwnerWordsDependencies,
+  source: RunExecutionSource,
+): Promise<OwnerWordsUpToNow> {
+  const current = await startingMessage(dependencies, source);
+  return current && current.internal !== true
+    ? wordsForJudge(await ownerMessagesUpTo(dependencies, source, current, 0))
+    : NOTHING_SAID;
+}
+
+interface SaidMessage {
+  readonly text: string;
+  readonly newest: boolean;
 }
 
 async function ownerMessagesUpTo(
@@ -137,7 +159,7 @@ async function ownerMessagesUpTo(
   source: RunExecutionSource,
   current: StartingMessage | undefined,
   assignedAt: number,
-): Promise<readonly string[]> {
+): Promise<readonly SaidMessage[]> {
   const { ownerId, agentId, threads, readText } = dependencies;
   const { threadId } = source;
   if (!threadId || (source.sourceType === "user_message" && !current)) return [];
@@ -178,32 +200,35 @@ async function ownerMessagesUpTo(
     )
     .toSorted((left, right) => left.sequence - right.sequence)
     .slice(-RECENT_OWNER_MESSAGES);
-  const texts = await Promise.all(
-    messages.map(async ({ contentRef }) =>
-      (await readText(contentRef).catch(() => undefined))?.trim(),
-    ),
+  const readable = await Promise.all(
+    messages.map(async ({ contentRef, sequence }) => ({
+      text: (await readText(contentRef).catch(() => undefined))?.trim() ?? "",
+      newest: sequence === lastSequence,
+    })),
   );
-  return texts.filter((text): text is string => !!text && !looksLikeCredential(text));
+  return readable.filter(({ text }) => text !== "" && !looksLikeCredential(text));
 }
 
-function wordsForJudge(messages: readonly string[]): readonly string[] {
+function wordsForJudge(messages: readonly SaidMessage[]): OwnerWordsUpToNow {
   const words: string[] = [];
+  let newestIncluded = false;
   let remainingBytes = MAXIMUM_WORDS_BYTES;
-  for (const text of messages.toReversed()) {
+  for (const { text, newest } of messages.toReversed()) {
     if (remainingBytes <= 0) break;
     const kept = withinBytes(text.slice(0, MAXIMUM_WORDS_CHARACTERS), remainingBytes);
     remainingBytes -= wireBytes(kept);
     words.unshift(kept);
+    newestIncluded ||= newest;
   }
-  return words;
+  return { words, newestIncluded };
 }
 
-export function ownerWordsDependencies(
-  options: Pick<
-    ProductionOwnerIntentOptions,
-    "configuration" | "threads" | "payloads" | "protector"
-  >,
-): OwnerWordsDependencies {
+export type OwnerWordsSources = Pick<
+  ProductionOwnerIntentOptions,
+  "configuration" | "threads" | "payloads" | "protector"
+>;
+
+export function ownerWordsDependencies(options: OwnerWordsSources): OwnerWordsDependencies {
   const { ownerId, agentId } = options.configuration;
   const readAs = (contentType: string) => async (ref: string) => {
     const payload = await options.payloads.get(ref);

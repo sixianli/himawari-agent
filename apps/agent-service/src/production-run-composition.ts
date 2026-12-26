@@ -12,6 +12,7 @@ import {
   isEarlierAuthority,
   latestRunStop,
   type MemoryPort,
+  type MessageEffortPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
   type ModelInvocationAdmissionResolver,
@@ -217,6 +218,7 @@ export interface ProductionRunCompositionOptions {
   readonly protector: PayloadProtectorPort;
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversationRecall?: ContextConversationRecallPort;
+  readonly messageEffort?: MessageEffortPort;
   readonly namedSkills?: NamedSkillPort;
   readonly tools: RuntimeToolPort;
   readonly backgroundCommands?: ProductionBackgroundCommands;
@@ -424,6 +426,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       history,
       profile,
       memory,
+      ...(options.messageEffort ? { effort: options.messageEffort } : {}),
       ...(options.conversationRecall
         ? {
             conversations: recallCitations.conversations(options.conversationRecall),

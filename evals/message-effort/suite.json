@@ -1,0 +1,31 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "难的那句多想一档：难事认得出，打招呼、问时间、查一件事不误判",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/message-effort-eval/questions.json",
+      "list": "questions",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/message-effort-answer.ts",
+    "packages/application/src/services/judgment-answer.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "scripts/evals/judge-under-test.ts",
+    "scripts/evals/message-effort-live.eval.ts",
+    "test/fixtures/message-effort-eval/**"
+  ],
+  "prompts": ["chat.message-effort-question"],
+  "judges": ["scripts/evals/message-effort-live.eval.ts"],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/message-effort-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  }
+}

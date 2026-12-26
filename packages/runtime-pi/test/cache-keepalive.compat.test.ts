@@ -442,14 +442,19 @@ describe("[ADR-0339-D3] the main thread's last request is kept warm between turn
       [WRITE_1H, READ],
       "medium",
     );
-    expect(seen[0]?.body["thinking"]).toEqual({ type: "adaptive", display: "summarized" });
-    expect(seen[0]?.body["output_config"]).toEqual({ effort: "medium" });
+    expect(seen[0]?.body["thinking"]).toMatchObject({ type: "adaptive", display: "summarized" });
+    expect((seen[0]?.body["messages"] as unknown[]).at(-1)).toEqual({
+      role: "system",
+      content: [],
+      output_config: { effort: "medium" },
+    });
     expect(remembered).toHaveLength(1);
     const snapshot = remembered[0];
     if (snapshot === undefined) throw new Error("nothing remembered");
     expect(await warm(snapshot)).toEqual({ outcome: "warmed", costMicros: 634 });
     expect(seen[1]?.body["thinking"]).toEqual(seen[0]?.body["thinking"]);
     expect(seen[1]?.body["output_config"]).toEqual(seen[0]?.body["output_config"]);
+    expect(seen[1]?.body["messages"]).toEqual(seen[0]?.body["messages"]);
   });
 
   it("REVERSE: a Claude that thinks on a token budget, with thinking on, is remembered but not kept warm because the replay's output limit would change the budget", async () => {
@@ -577,7 +582,9 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     f.projection.saved = JSON.parse(JSON.stringify(result.messages));
     await f.turn("那后天呢");
     const [, , cached, answered] = f.seen;
-    const primed = contents(cached?.body);
+    const sent = contents(cached?.body);
+    expect(sent.at(-1)).toEqual({ role: "system", content: [] });
+    const primed = sent.slice(0, -1);
     expect(primed.at(-1)?.role).toBe("user");
     expect(contents(answered?.body).slice(0, primed.length)).toEqual(primed);
     expect(answered?.body["system"]).toEqual(cached?.body["system"]);

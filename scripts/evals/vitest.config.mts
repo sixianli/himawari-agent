@@ -12,6 +12,7 @@ export default defineConfig({
       "scripts/evals/browser-submission-live.eval.ts",
       "scripts/evals/browser-purchase-live.eval.ts",
       "scripts/evals/outbound-content-live.eval.ts",
+      "scripts/evals/message-effort-live.eval.ts",
       "scripts/evals/egress-submission-live.eval.ts",
       "scripts/evals/memory-time-scope-live.eval.ts",
       "scripts/evals/proactive-live.eval.ts",

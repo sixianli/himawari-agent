@@ -207,6 +207,7 @@ describe("the eye looks at what the phone shows", () => {
     expect(body?.["thinking"]).toMatchObject({ type: "adaptive" });
     expect(body?.["output_config"]).toMatchObject({ effort: "low" });
     expect(body?.["max_tokens"]).toBeGreaterThanOrEqual(4_000);
+    expect(body?.["messages"]).toHaveLength(1);
   });
 
   it("has its words listed for the developer pages and known as our own when sensitive text is masked", () => {

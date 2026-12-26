@@ -293,8 +293,9 @@ describe("[ADR-0339-D1-D2] the main thread asks for the long cache on the model'
     expect(tools.at(-1)?.["cache_control"]).toEqual({ type: "ephemeral", ttl: "1h" });
     const system = body["system"] as Record<string, unknown>[];
     expect(system.at(-1)?.["cache_control"]).toEqual({ type: "ephemeral", ttl: "1h" });
-    const messages = body["messages"] as { content: Record<string, unknown>[] }[];
-    expect(messages.at(-1)?.content.at(-1)?.["cache_control"]).toEqual({
+    const messages = body["messages"] as { role: string; content: Record<string, unknown>[] }[];
+    expect(messages.at(-1)).toMatchObject({ role: "system", content: [] });
+    expect(messages.at(-2)?.content.at(-1)?.["cache_control"]).toEqual({
       type: "ephemeral",
       ttl: "1h",
     });

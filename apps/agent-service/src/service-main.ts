@@ -256,6 +256,7 @@ import {
   ProductionMemoryWriter,
   ProductionMemoryWriteTools,
 } from "./production-memory-write.js";
+import { modelMayThinkMore, productionMessageEffort } from "./production-message-effort.js";
 import { ProductionMessageOptions } from "./production-message-options.js";
 import { ProductionMissedRecords } from "./production-missed-records.js";
 import { ProductionModelCatalog } from "./production-model-catalog.js";
@@ -2179,6 +2180,19 @@ export async function startTenantRuntime(
         threads: repository.threadRepository(),
         payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
         protector: recallProtector,
+      });
+      const messageEffort = productionMessageEffort({
+        configuration,
+        judge,
+        source: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
+        threads: repository.threadRepository(),
+        payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
+        protector: recallProtector,
+        mayThinkMore: modelMayThinkMore({
+          automaticRef: () => automaticModelRef,
+          main: () => mainModel.current(),
+          catalog: () => modelCatalogEntries,
+        }),
       });
       const unhandledBoard = new ProductionInboxUnhandledBoard({
         ownerId: configuration.ownerId,
@@ -4860,6 +4874,7 @@ export async function startTenantRuntime(
           consider: considerModels,
           afterCompaction: (compactedOn) => mainModel.afterCompaction(compactedOn),
         },
+        ...(messageEffort ? { messageEffort } : {}),
         cwd: configuration.stateRoot,
         agentDir: path.join(configuration.cacheDirectory, "pi-agent"),
         timeZone: ownerTimeZone,
@@ -5165,7 +5180,7 @@ export async function startTenantRuntime(
         },
         modelAvailability: availability,
         modelJobs: {
-          hardMessagesThinkMore: false,
+          hardMessagesJudged: messageEffort !== undefined,
           main: () => mainModel.state(),
           overview: (mainModelRef) => modelJobs.overview(mainModelRef),
         },

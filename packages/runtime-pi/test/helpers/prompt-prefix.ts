@@ -44,12 +44,23 @@ function toolChangeOnly(message: unknown): boolean {
   );
 }
 
+function effortChangeOnly(message: unknown): boolean {
+  const { content, output_config, ...rest } = (message ?? {}) as Record<string, unknown>;
+  return (
+    Array.isArray(content) &&
+    content.length === 0 &&
+    typeof (output_config as { effort?: unknown } | undefined)?.effort === "string" &&
+    Object.keys(rest).join() === "role"
+  );
+}
+
 function midSystemMessage(body: ParsedBody): PrefixBreak | null {
   const index = body.parsed.messages.findIndex(
     (message, position) =>
       position > 0 &&
       ["system", "developer"].includes(String((message as { role?: unknown } | null)?.role)) &&
-      !toolChangeOnly(message),
+      !toolChangeOnly(message) &&
+      !effortChangeOnly(message),
   );
   return index < 0 ? null : { where: "mid-system-message", index };
 }

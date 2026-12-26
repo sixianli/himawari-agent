@@ -10,6 +10,7 @@ import * as filesEntries from "./files.js";
 import * as inboxEntries from "./inbox.js";
 import * as judgmentEntries from "./judgment.js";
 import * as memoryEntries from "./memory.js";
+import * as messageEffortEntries from "./message-effort.js";
 import * as onlineEntries from "./online.js";
 import * as owedEntries from "./owed.js";
 import * as perceptionEntries from "./perception.js";
@@ -56,6 +57,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(inboxEntries),
         ...Object.values(judgmentEntries),
         ...Object.values(memoryEntries),
+        ...Object.values(messageEffortEntries),
         ...Object.values(onlineEntries),
         ...Object.values(owedEntries),
         ...Object.values(perceptionEntries),

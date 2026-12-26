@@ -13,12 +13,15 @@ import type {
 } from "@himawari-agent/platform-node";
 import type { MainModelState } from "./main-model.js";
 import type { ModelJobState } from "./model-jobs.js";
+import { automaticLevelCanRise } from "./production-message-effort.js";
 
 export interface DeviceChatCatalogEntry {
   readonly ref: string;
   readonly name: string;
   readonly provider: string;
   readonly thinkingLevels: readonly string[];
+  readonly raisableThinkingLevels: readonly string[];
+  readonly images?: boolean;
   readonly automatic?: boolean;
   readonly price?: { readonly input: number; readonly output: number };
   readonly priceTier?: "low" | "mid" | "high";
@@ -30,7 +33,7 @@ export interface DeviceChatModelAvailability {
 }
 
 export interface DeviceChatModelJobs {
-  readonly hardMessagesThinkMore: boolean;
+  readonly hardMessagesJudged: boolean;
   main(): Promise<MainModelState>;
   overview(mainModelRef: string): Promise<readonly ModelJobState[]>;
 }
@@ -145,7 +148,9 @@ export function deviceChatModels(input: {
         automatic: Object.freeze({
           name: nameOf(main.modelRef, main.answeredBy),
           thinkingLevel: main.thinkingLevel ?? defaultLevelOf(main.modelRef),
-          hardMessagesThinkMore: modelJobs.hardMessagesThinkMore,
+          hardMessagesThinkMore:
+            modelJobs.hardMessagesJudged &&
+            automaticLevelCanRise(input.catalog?.entries() ?? [], main),
           since: main.since,
           examined: main.examined,
         }),

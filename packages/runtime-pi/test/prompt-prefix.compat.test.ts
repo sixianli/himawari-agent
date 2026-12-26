@@ -228,6 +228,8 @@ interface Turn {
   readonly systemInstruction?: string;
   readonly sessionId?: string;
   readonly threadId?: string;
+  readonly thinkingLevel?: RuntimeRequest["thinkingLevel"];
+  readonly needsMoreThought?: true;
 }
 
 class ConversationProjection implements RuntimeProjectionPort {
@@ -245,6 +247,7 @@ class ConversationProjection implements RuntimeProjectionPort {
         : {}),
       prompt: { id: "prompt", content: this.turn.prompt, occurredAt: this.turn.occurredAt ?? NOW },
       contextBlocks: this.turn.blocks ?? [],
+      ...(this.turn.needsMoreThought ? { needsMoreThought: true as const } : {}),
     };
   }
 
@@ -508,6 +511,7 @@ async function conversation(
   dependencies: Partial<PiAgentRuntimeAdapterDependencies> = {},
   expectCompleted = true,
   nativeApi?: "anthropic-messages",
+  model?: string,
 ) {
   const server = await loopback(reply);
   const models = new ConfiguredPiModelBindingPort({
@@ -517,13 +521,13 @@ async function conversation(
         routingClass: "primary",
         priority: 1,
         provider: "magpie",
-        model: "group/main",
+        model: model ?? "group/main",
         version: "v1",
         name: "loopback",
         api: "openai-completions",
         ...(nativeApi === undefined ? {} : { nativeApi }),
         baseUrl: server.baseUrl,
-        reasoning: false,
+        reasoning: model !== undefined,
         input: ["text"],
         cost:
           nativeApi === undefined
@@ -563,6 +567,7 @@ async function conversation(
       modelRef: "loopback-primary",
       ...(turn.sessionId === undefined ? {} : { sessionId: turn.sessionId }),
       ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }),
+      ...(turn.thinkingLevel === undefined ? {} : { thinkingLevel: turn.thinkingLevel }),
     } as RuntimeRequest))
       events.push(event);
     if (expectCompleted)
@@ -1912,6 +1917,103 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(
       new Set(betas.map((beta) => beta?.split(",").includes("inline-tools-2026-09-15"))),
     ).toEqual(new Set([true]));
+  });
+
+  const pickedForTheSecondTurn = (index: number) => ({
+    thinkingLevel: index === 1 ? ("high" as const) : ("medium" as const),
+  });
+
+  const judgedHardInTheSecondTurn = (index: number) => ({
+    thinkingLevel: "medium" as const,
+    ...(index === 1 ? { needsMoreThought: true as const } : {}),
+  });
+
+  const leveledConversation = (
+    model: string,
+    levels: (index: number) => Pick<Turn, "thinkingLevel" | "needsMoreThought">,
+  ) => {
+    const bundles = new FrozenPromptBundles();
+    return conversation(
+      THREE_TURNS.map((turn, index) => ({ ...turn, ...levels(index) })),
+      (index) =>
+        index === 1
+          ? { tool: "web_search", input: JSON.stringify({ query: "傍晚天气" }) }
+          : { text: `回答${index}` },
+      () => undefined,
+      { promptBundles: bundles },
+      true,
+      "anthropic-messages",
+      model,
+    ).then((result) => ({ ...result, bundles }));
+  };
+
+  const effortsOf = (body: string) =>
+    (JSON.parse(body).messages as { output_config?: { effort: string } }[]).flatMap((message) =>
+      message.output_config === undefined ? [] : [message.output_config.effort],
+    );
+
+  it.each([
+    ["claude-2/claude-sonnet-5-5", "picked", pickedForTheSecondTurn],
+    ["claude-2/claude-sonnet-5-6", "judged hard", judgedHardInTheSecondTurn],
+    ["claude-2/claude-opus-5-6", "judged hard", judgedHardInTheSecondTurn],
+  ] as const)(
+    "[ADR-0396] on %s one turn (%s) can think harder and the next go back, and every request still starts with the one before it",
+    async (model, _reason, levels) => {
+      const { bodies, betas, requestsPerTurn, bundles } = await leveledConversation(model, levels);
+      expect(requestsPerTurn).toEqual([1, 2, 1]);
+      expect(findConversationBreak(bodies)).toBeNull();
+      expect(bodies.map(effortsOf)).toEqual([
+        ["medium"],
+        ["medium", "high"],
+        ["medium", "high", "high"],
+        ["medium", "high", "high", "medium"],
+      ]);
+      expect(new Set(bodies.map((body) => JSON.stringify(JSON.parse(body).output_config)))).toEqual(
+        new Set(['{"effort":"low"}']),
+      );
+      expect(JSON.parse(bodies[0] ?? "{}").thinking).toMatchObject({
+        type: "adaptive",
+        block_binding: { prefix_mismatch_behavior: "drop_block" },
+      });
+      for (const beta of betas)
+        expect(beta?.split(",")).toEqual(
+          expect.arrayContaining([
+            "mid-conversation-output-config-2026-07-01",
+            "thinking-binding-controls-2026-08-01",
+          ]),
+        );
+      expect(new Set(bundles.resolved.map(({ identity }) => identity.thinkingLevel))).toEqual(
+        new Set(["each-message"]),
+      );
+    },
+  );
+
+  it("[ADR-0396] REVERSE: on a model that takes one level per request, a change of level is still a change of the request's head", async () => {
+    const { bodies, bundles } = await leveledConversation(
+      "claude-2/claude-sonnet-4-6",
+      pickedForTheSecondTurn,
+    );
+    expect(bodies.flatMap(effortsOf)).toEqual([]);
+    expect(findConversationBreak(bodies)).toMatchObject({ where: "field:output_config" });
+    expect(bundles.resolved.map(({ identity }) => identity.thinkingLevel)).toEqual([
+      "medium",
+      "high",
+      "medium",
+    ]);
+  });
+
+  it("[ADR-0396] REVERSE: a hard message does not raise the level on a model where that would throw the cache away", async () => {
+    const { bodies, bundles } = await leveledConversation(
+      "claude-2/claude-sonnet-4-6",
+      judgedHardInTheSecondTurn,
+    );
+    expect(findConversationBreak(bodies)).toBeNull();
+    expect(new Set(bodies.map((body) => JSON.stringify(JSON.parse(body).output_config)))).toEqual(
+      new Set(['{"effort":"medium"}']),
+    );
+    expect(new Set(bundles.resolved.map(({ identity }) => identity.thinkingLevel))).toEqual(
+      new Set(["medium"]),
+    );
   });
 
   it("[ADR-0360] a model that refuses tool changes mid-conversation gets the tool merged into its list on the same request, and is not asked again", async () => {

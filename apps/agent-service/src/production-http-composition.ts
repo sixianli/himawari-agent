@@ -171,6 +171,7 @@ import {
   releaseHistoryReader,
 } from "./production-developer-control.js";
 import {
+  type DeviceChatCatalog,
   type DeviceChatModelAvailability,
   type DeviceChatModelJobs,
   deviceChatModels,
@@ -371,20 +372,7 @@ export interface ProductionHttpCompositionOptions {
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly listenUnixSocketPath?: string;
   readonly computer?: Pick<ProductionComputerTools, "placeFile" | "dataPack">;
-  readonly modelCatalog?: {
-    entries(): readonly {
-      ref: string;
-      model: string;
-      name: string;
-      provider: string;
-      thinkingLevels: readonly string[];
-      images: boolean;
-      automatic?: boolean;
-      price?: { input: number; output: number };
-      priceTier?: "low" | "mid" | "high";
-    }[];
-    refresh?(): Promise<void>;
-  };
+  readonly modelCatalog?: DeviceChatCatalog;
   readonly modelAvailability?: DeviceChatModelAvailability;
   readonly modelJobs?: DeviceChatModelJobs;
   readonly live?: Pick<

@@ -41,6 +41,7 @@ import {
 } from "../ports/decision-ledger.js";
 import type { MemoryCandidate, MemoryPort } from "../ports/intelligence.js";
 import { isMemoryDates } from "../ports/memory-dates.js";
+import type { MessageEffortPort } from "../ports/message-effort.js";
 import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
 import type { RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
@@ -163,7 +164,10 @@ export interface ContextConversationRecallPort {
   recall(request: ContextConversationRecallRequest): Promise<ContextConversationRecall | undefined>;
 }
 
+type MessageEffortOutcome = "not_asked" | "more_thought" | "as_chosen" | "late" | "failed";
+
 export interface ContextFormationServiceDependencies {
+  readonly effort?: MessageEffortPort;
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversations?: ContextConversationRecallPort;
   readonly runtimeHistoryKeptSince?: (messages: readonly unknown[]) => string | null;
@@ -264,6 +268,7 @@ export class ContextFormationService implements ContextFormationPort {
       },
     });
 
+    const effortNow = this.judgeEffort(request);
     const composing = this.dependencies.profile
       ? this.dependencies.profile.compose({
           ownerId: request.ownerId,
@@ -298,7 +303,10 @@ export class ContextFormationService implements ContextFormationPort {
       () => this.recallConversations(request, recallSince),
       () => undefined,
     );
-    const [profile, found, recalled] = await Promise.all([composing, searched, recalling]);
+    const [profile, found, recalled] = await Promise.all([composing, searched, recalling]).finally(
+      effortNow,
+    );
+    const effort = effortNow();
     const conversationRecall =
       recalled && classificationRank(recalled.dataClassification) <= VISIBLE_RANK
         ? recalled
@@ -425,6 +433,7 @@ export class ContextFormationService implements ContextFormationPort {
       selected,
       profile,
       conversationRecall,
+      needsMoreThought: effort === "more_thought",
     });
     const contextPayloadRef = this.dependencies.ids.next("payload");
     const protectedContext = await this.dependencies.protector.protect({
@@ -470,6 +479,7 @@ export class ContextFormationService implements ContextFormationPort {
         conversationRecall: conversationRecall
           ? { payloadRef: conversationRecall.payloadRef }
           : null,
+        messageEffort: effort,
         contextEnvelopeRef: contextReceipt.ref,
         schemaVersion: envelope.schemaVersion,
         policyVersion: envelope.policyVersion,
@@ -492,6 +502,31 @@ export class ContextFormationService implements ContextFormationPort {
       ]),
       answerLocale: request.answerLocalePolicy?.locale ?? null,
     });
+  }
+
+  private judgeEffort(request: ContextFormationRequest): () => MessageEffortOutcome {
+    const { effort } = this.dependencies;
+    if (!effort || request.trigger.sourceType !== "user_message") return () => "not_asked";
+    const stop = new AbortController();
+    let outcome: MessageEffortOutcome | undefined;
+    effort
+      .needsMoreThought({
+        runId: request.runId,
+        signal: request.signal ? AbortSignal.any([request.signal, stop.signal]) : stop.signal,
+      })
+      .then(
+        (needed) => {
+          outcome ??= needed ? "more_thought" : "as_chosen";
+        },
+        () => {
+          outcome ??= "failed";
+        },
+      );
+    return () => {
+      outcome ??= "late";
+      stop.abort();
+      return outcome;
+    };
   }
 
   private async threadInContextSince(
@@ -665,6 +700,7 @@ export class ContextFormationService implements ContextFormationPort {
     readonly selected: readonly SelectedMemory[];
     readonly profile?: OwnerProfile;
     readonly conversationRecall?: ContextConversationRecall | undefined;
+    readonly needsMoreThought: boolean;
   }): ProductContextEnvelopeV1 {
     const { request, selectedHistory, selected } = input;
     const history = selectedHistory.map((message) => ({
@@ -755,6 +791,7 @@ export class ContextFormationService implements ContextFormationPort {
       }),
       systemPolicyRefs: Object.freeze(systemPolicyRefs),
       contextBlocks: Object.freeze(contextBlocks),
+      ...(input.needsMoreThought ? { needsMoreThought: true as const } : {}),
     });
   }
 
@@ -850,7 +887,8 @@ function isProductContextEnvelopeV1(value: unknown): value is ProductContextEnve
     !isProductContextSetAsides(value["setAsides"]) ||
     !isRecord(value["prompt"]) ||
     !Array.isArray(value["systemPolicyRefs"]) ||
-    !Array.isArray(value["contextBlocks"])
+    !Array.isArray(value["contextBlocks"]) ||
+    (value["needsMoreThought"] !== undefined && value["needsMoreThought"] !== true)
   ) {
     return false;
   }

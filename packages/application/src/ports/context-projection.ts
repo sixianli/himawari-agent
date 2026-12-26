@@ -116,6 +116,7 @@ export interface ProductContextEnvelopeV1 {
   readonly prompt: ProductContextPrompt;
   readonly systemPolicyRefs: readonly ProductContextSystemPolicyRef[];
   readonly contextBlocks: readonly ProductContextBlock[];
+  readonly needsMoreThought?: true;
 }
 
 function isProductContextQuestion(value: unknown): value is ProductContextQuestion {
