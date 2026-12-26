@@ -126,7 +126,7 @@ jobs:
           node-version: 22.22.3
       - name: 评测保护的裁判考试
         env:
-          EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
+          EVAL_JUDGE_CLAUDE_TOKEN: ${{ secrets.EVAL_JUDGE_CLAUDE_TOKEN }}
           EVAL_MODEL: ${{ inputs.model }}
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_ONLY: ${{ inputs.only }}

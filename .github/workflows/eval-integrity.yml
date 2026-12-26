@@ -49,6 +49,6 @@ jobs:
       - name: 把所有打开的 PR 都检查一遍，碰了评测的交给裁判判有没有改松
         env:
           GH_TOKEN: ${{ github.token }}
-          EVAL_ANTHROPIC_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
+          EVAL_JUDGE_CLAUDE_TOKEN: ${{ secrets.EVAL_JUDGE_CLAUDE_TOKEN }}
           EVAL_INTEGRITY_JUDGE_MODEL: ${{ vars.EVAL_INTEGRITY_JUDGE_MODEL }}
         run: node scripts/evals/integrity.mjs --sweep --base origin/main
