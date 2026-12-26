@@ -314,7 +314,19 @@ async function open(input: {
     service.clock.advance(milliseconds);
     await ready.recovery.tick();
   };
-  return { ...ready, ready: ready.service, service, world, failures, main, message, waits, later, deliver, say };
+  return {
+    ...ready,
+    ready: ready.service,
+    service,
+    world,
+    failures,
+    main,
+    message,
+    waits,
+    later,
+    deliver,
+    say,
+  };
 }
 
 const lastAsked = (requests: readonly unknown[]) => JSON.stringify(requests.at(-1));
