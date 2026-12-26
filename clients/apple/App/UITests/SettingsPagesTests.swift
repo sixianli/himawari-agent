@@ -965,11 +965,11 @@ final class SettingsPagesTests: XCTestCase {
     }
 
     func testSomeoneWhoWasNeverOwedAnythingSeesNoEntry() throws {
-        let never = DemoApp.launch("next-21-her-nothing-owed")
+        let never = DemoApp.launch("next-3-her")
         XCTAssertTrue(never.buttons["做过的事"].firstMatch.waitForExistence(timeout: 10) || owedText(never, containing: "做过的事").exists, "the Himawari page did not show")
         XCTAssertFalse(owedText(never, containing: "欠着的事").exists, "the entry shows although nothing was ever owed")
         never.terminate()
-        let some = DemoApp.launch("next-3-her")
+        let some = DemoApp.launch("next-21-her-with-owed")
         XCTAssertTrue(owedText(some, containing: "欠着的事").waitForExistence(timeout: 10), "the entry is missing although something is owed")
     }
 

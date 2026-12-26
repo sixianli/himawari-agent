@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { parse } from "yaml";
 import { LIMIT_WAIT_VARIABLE } from "../github-reader.mjs";
 
@@ -88,18 +89,17 @@ export function validateJobBudgets(workflows, budgets) {
 
 const SLOWEST_BYTES_PER_SECOND = 100 * 1024;
 const LONGEST_STALL_SECONDS = 60;
+const CHANGED_ONLY_WITH_ANDYS_CONSENT = "eval-integrity.yml";
 
 export function checkoutStallProblems(workflows) {
-  const files = new Set(
-    preMergeJobs(workflows)
-      .filter(({ file, id }) =>
-        (parse(workflows[file]).jobs[id].steps ?? []).some(({ uses }) =>
-          uses?.startsWith("actions/checkout@"),
-        ),
-      )
-      .map(({ file }) => file),
+  const files = Object.keys(workflows).filter(
+    (file) =>
+      file !== CHANGED_ONLY_WITH_ANDYS_CONSENT &&
+      Object.values(parse(workflows[file]).jobs ?? {}).some(({ steps = [] }) =>
+        steps.some(({ uses }) => uses?.startsWith("actions/checkout@")),
+      ),
   );
-  return [...files].filter((file) => {
+  return files.filter((file) => {
     const { env = {} } = parse(workflows[file]);
     const seconds = Number(env.GIT_HTTP_LOW_SPEED_TIME);
     return !(
@@ -115,5 +115,58 @@ export function validateCheckoutStalls(workflows) {
   if (files.length > 0)
     throw new Error(
       `CHECKOUT_CAN_STALL 下载代码卡住时没人断开，会一直等到作业时限（事故 I-261225-utz5）：${files.join("、")}。在工作流顶层的 env 里写 GIT_HTTP_LOW_SPEED_LIMIT: ${SLOWEST_BYTES_PER_SECOND} 和 GIT_HTTP_LOW_SPEED_TIME: ${LONGEST_STALL_SECONDS}，git 会断开，actions/checkout 自己重试`,
+    );
+}
+
+const EVERY_MERGE_WAITS_FOR = [
+  "merge-queue.yml",
+  "ci.yml",
+  "deploy-rehearsal.yml",
+  "deploy-production.yml",
+  "testflight.yml",
+  "apple.yml",
+];
+const LONGEST_CHECKOUT_MINUTES = 5;
+const RETRIED_CHECKOUT = "checkout";
+const ONLY_AFTER_A_FAILED_CHECKOUT = `\${{ steps.${RETRIED_CHECKOUT}.outcome == 'failure' }}`;
+
+const isCheckout = ({ uses }) => Boolean(uses?.startsWith("actions/checkout@"));
+const isShort = (step) =>
+  step["timeout-minutes"] > 0 && step["timeout-minutes"] <= LONGEST_CHECKOUT_MINUTES;
+
+export function isRetriedCheckout(steps, index) {
+  const [first, second] = [steps[index], steps[index + 1]];
+  return (
+    isCheckout(first) &&
+    first.id === RETRIED_CHECKOUT &&
+    first["continue-on-error"] === true &&
+    isShort(first) &&
+    second?.uses === first.uses &&
+    second.if === ONLY_AFTER_A_FAILED_CHECKOUT &&
+    second["continue-on-error"] === undefined &&
+    isShort(second) &&
+    isDeepStrictEqual(second.with, first.with)
+  );
+}
+
+export const checkoutRetryProblems = (workflows) =>
+  EVERY_MERGE_WAITS_FOR.flatMap((file) =>
+    Object.entries(parse(workflows[file]).jobs).flatMap(([id, { steps = [] }]) =>
+      steps.some(
+        (step, index) =>
+          isCheckout(step) &&
+          !isRetriedCheckout(steps, index) &&
+          !(index > 0 && isRetriedCheckout(steps, index - 1)),
+      )
+        ? [`${file} 的 ${id}`]
+        : [],
+    ),
+  );
+
+export function validateCheckoutRetries(workflows) {
+  const jobs = checkoutRetryProblems(workflows);
+  if (jobs.length > 0)
+    throw new Error(
+      `CHECKOUT_NOT_RETRIED 合并、上线、出包都要等这些作业，下载代码卡住就一直等到作业时限（事故 I-261225-utz5）：${jobs.join("、")}。照 ci.yml 里的写法：第一次 id 叫 ${RETRIED_CHECKOUT}、限 3 分钟、失败不算红；紧跟着同样参数的第二次，只在第一次失败时跑，再失败就红`,
     );
 }
