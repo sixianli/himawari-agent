@@ -551,6 +551,7 @@ public struct ApprovalDetailView: View {
     @State private var allowFor: ApprovalAllowFor = .once
     @Environment(\.openBrowserLive) private var openBrowserLive
     @Environment(\.heldFileStore) private var heldFiles
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(model: DeviceActionsModel, approval: PendingApproval, openThread: ((String) -> Void)? = nil, back: @escaping () -> Void) {
         self.model = model
@@ -586,40 +587,48 @@ public struct ApprovalDetailView: View {
                 reason
                 if let origin = approval.display?.origin { from(origin) }
             }
+            if asks, typeSize.isAccessibilitySize {
+                Section { answers }
+            }
         }
-        .safeAreaInset(edge: .bottom) { answers }
+        .safeAreaInset(edge: .bottom) {
+            if asks, !typeSize.isAccessibilitySize {
+                answers
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                    .background(.bar)
+                    .pinnedBar("approval.answers")
+            }
+        }
     }
 
-    @ViewBuilder
+    private var waits: Bool {
+        approval.status == ApprovalStatus.pending.rawValue && model.pending.contains { $0.id == approval.id }
+    }
+
+    private var asks: Bool { waits || model.notices[approval.id] != nil }
+
     private var answers: some View {
-        let waits = approval.status == ApprovalStatus.pending.rawValue && model.pending.contains { $0.id == approval.id }
-        let notice = model.notices[approval.id]
-        if waits || notice != nil {
-            VStack(spacing: DesignTokens.Allowance.actionsGap) {
-                if let notice { FailureNote(notice.text) }
-                if waits, let macChrome = approval.display?.macChrome {
-                    MacChromeActions(model: model, approval: approval, macChrome: macChrome, answered: back)
-                } else if waits {
-                    if approval.display?.handOver == nil {
-                        AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
+        VStack(spacing: DesignTokens.Allowance.actionsGap) {
+            if let notice = model.notices[approval.id] { FailureNote(notice.text) }
+            if waits, let macChrome = approval.display?.macChrome {
+                MacChromeActions(model: model, approval: approval, macChrome: macChrome, answered: back)
+            } else if waits {
+                if approval.display?.handOver == nil {
+                    AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
+                }
+                ButtonPair {
+                    if let opening = BrowserLiveOpening(takingOver: approval) {
+                        Button(ApprovalWords.confirm(approval)) { takeOver(opening) }.prominentButton()
+                    } else {
+                        Button(ApprovalWords.confirm(approval)) { decide(true) }.prominentButton()
                     }
-                    ButtonPair {
-                        if let opening = BrowserLiveOpening(takingOver: approval) {
-                            Button(ApprovalWords.confirm(approval)) { takeOver(opening) }.prominentButton()
-                        } else {
-                            Button(ApprovalWords.confirm(approval)) { decide(true) }.prominentButton()
-                        }
-                    } other: {
-                        Button(ApprovalWords.decline(approval)) { decide(false) }.buttonStyle(.glass)
-                    }
+                } other: {
+                    Button(ApprovalWords.decline(approval)) { decide(false) }.buttonStyle(.glass)
                 }
             }
-            .disabled(model.busy.contains(approval.id))
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            .background(.bar)
-            .pinnedBar("approval.answers")
         }
+        .disabled(model.busy.contains(approval.id))
     }
 
     private func takeOver(_ opening: BrowserLiveOpening) {
