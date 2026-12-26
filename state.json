@@ -1214,7 +1214,8 @@
     "51995522541",
     "51998553354",
     "52000585077",
-    "52003633724"
+    "52003633724",
+    "52002882751"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3521,8 +3522,90 @@
           "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52002882751",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly",
+            "state": "passed",
+            "seconds": 161.364
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture",
+            "state": "passed",
+            "seconds": 162.556
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack",
+            "state": "failed",
+            "seconds": 237.784
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongConversationScrollsToItsStartAndBack",
+            "state": "passed",
+            "seconds": 82.848
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAFileHimawariWroteOpensFromItsAnswer",
+            "state": "passed",
+            "seconds": 86.105
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationSendingKeepsTheMessagesOnScreen",
+            "state": "passed",
+            "seconds": 69.396
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone",
+            "state": "passed",
+            "seconds": 52.877
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart",
+            "state": "passed",
+            "seconds": 39.634
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+            "state": "failed",
+            "seconds": 69.727
+          }
+        ]
+      },
+      {
+        "id": "rerun-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/SensesPageTests/testAPlaceIsRenamedAndDeletedFromItsOwnPage",
+          "ui:HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize",
+          "ui:HimawariUITests/SensesPageTests/testSharingAndSafariAreUnderAbout",
+          "ui:HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsWhatWentInWhereItWentAndWhatCameBack",
+          "ui:HimawariUITests/SettingsPagesTests/testTheSkillsPageListsYoursAndBuiltInAndABuiltInOneCannotBeDeleted",
+          "ui:HimawariUITests/SettingsPagesTests/testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone",
+          "ui:HimawariUITests/SensesPageTests/testTheCopyForWhenThePhoneCannotBeReadSaysHowOldItIsAndCanBeDeleted",
+          "ui:HimawariUITests/BackgroundWorkTests/testTheExchangesOpenAndClose",
+          "ui:HimawariUITests/ApprovalsTests/testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled",
+          "ui:HimawariUITests/SettingsPagesTests/testServerStatusShowsBackgroundMemoryUpkeepAndOpensWhatWaitsRetriesAndTheTidyUps",
+          "ui:HimawariUITests/SettingsPagesTests/testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithIt",
+          "ui:HimawariUITests/SensesPageTests/testTheCalendarSwitchTurnsOnWhenTheSystemAlreadyAllowsCalendar",
+          "ui:HimawariUITests/SensesPageTests/testTheHealthPageShowsTodayFromThePhoneThenEarlierDaysAndOnlyKindsWithData",
+          "ui:HimawariUITests/SensesPageTests/testEarlierDaysCountWhatTheirPagesList",
+          "ui:HimawariUITests/SensesPageTests/testRecordingWhenTheAppIsClosedFollowsTheSystemAnswer",
+          "ui:HimawariUITests/SensesPageTests/testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom",
+          "ui:HimawariUITests/SensesPageTests/testTheHealthPageKeepsOlderDaysOnTheirOwnPageSoTheRestStaysWithinReach",
+          "ui:HimawariUITests/SettingsPagesTests/testAMailSaysWhatEachAddressIsWhenItIsReadOut",
+          "ui:HimawariUITests/SensesPageTests/testTheLocationPageShowsTheMapAndEveryPlaceOfTheDayOnceWithTheLocalTime",
+          "ui:HimawariUITests/SensesPageTests/testTheSystemAcceptsEveryKindInOnePermissionPage",
+          "ui:HimawariUITests/SettingsPagesTests/testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage",
+          "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
+          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+          "e2e:*",
+          "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack",
+          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
