@@ -907,7 +907,8 @@
     "51887156702",
     "51886814380",
     "51890383727",
-    "51892093056"
+    "51892093056",
+    "51891002861"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2733,10 +2734,96 @@
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
           "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
         ],
-        "state": "running",
+        "state": "done",
         "run": "51891002861",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly",
+            "state": "passed",
+            "seconds": 162.14
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
+            "state": "passed",
+            "seconds": 136.428
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAStopButtonShowsWhileAnsweringAndStopsTheAnswer",
+            "state": "passed",
+            "seconds": 70.521
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testABigFileIsSentWholeAndTheServerKeepsEveryByte",
+            "state": "passed",
+            "seconds": 100.798
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongConversationScrollsToItsStartAndBack",
+            "state": "passed",
+            "seconds": 99.476
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone",
+            "state": "passed",
+            "seconds": 44.9
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongAnswerNeverCoversTheQuestionAndItsNewestLineStaysInViewFromTheFirstWordToTheEnd",
+            "state": "passed",
+            "seconds": 67.301
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationSendingKeepsTheMessagesOnScreen",
+            "state": "passed",
+            "seconds": 59.594
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish",
+            "state": "passed",
+            "seconds": 47.645
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAMessageWrittenOfflineIsSentOnceTheServerIsBack",
+            "state": "passed",
+            "seconds": 47.265
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
+            "state": "passed",
+            "seconds": 38.382
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTappingSendTwiceQuicklySendsTheMessageOnce",
+            "state": "passed",
+            "seconds": 34.796
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords",
+            "state": "passed",
+            "seconds": 43.48
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway",
+            "state": "passed",
+            "seconds": 34.579
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot",
+            "state": "passed",
+            "seconds": 104.679
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+            "state": "failed",
+            "seconds": 121.419
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack",
+            "state": "passed",
+            "seconds": 117.785
+          }
+        ]
       },
       {
         "id": "part-10",
