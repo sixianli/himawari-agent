@@ -93,13 +93,22 @@ enum M {
         case .en: preset.titleEn
         }
     }
+    static var settingsTitle: String { text("设置", ja: "設定", en: "Settings") }
+    static var safetyAndPrivacyTitle: String { text("安全和隐私", ja: "安全とプライバシー", en: "Safety and Privacy") }
+    static func tasksRunning(_ count: Int) -> String {
+        text("正在做 \(count) 件", ja: "\(count) 件を実行中", en: count == 1 ? "Doing 1 thing" : "Doing \(count) things")
+    }
     static var personalizationTitle: String { text("个性化", ja: "パーソナライズ", en: "Personalization") }
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
     static var yourDataTitle: String { text("你的数据", ja: "あなたのデータ", en: "Your Data") }
     static var rememberNew: String { text("记住新的事", ja: "新しいことを覚える", en: "Remember new things") }
+    static var takeAndBring: String { text("带走和搬进来", ja: "持ち出しと取り込み", en: "Take Out and Bring In") }
+    static var removeData: String { text("删掉", ja: "削除", en: "Delete") }
     static var deleteRecords: String { text("删掉感知到的记录", ja: "感知した記録を削除", en: "Delete sensed records") }
-    static var alertsOffTitle: String { text("iPhone 的通知关着", ja: "iPhone の通知がオフです", en: "iPhone notifications are off") }
+    static var phoneAlerts: String { text("iPhone 的通知", ja: "iPhone の通知", en: "iPhone Notifications") }
+    static var phoneAlertsOn: String { text("开着", ja: "オン", en: "On") }
+    static var phoneAlertsOff: String { text("关着", ja: "オフ", en: "Off") }
     static var alertsOffDetail: String {
         text(
             "Himawari 的消息不会响，要你同意的事也收不到提醒。",
@@ -112,6 +121,17 @@ enum M {
     static var onThisIPhone: String { text("这台 iPhone 上的", ja: "この iPhone", en: "On This iPhone") }
     static var accountsAndApps: String { text("账号和应用", ja: "アカウントとアプリ", en: "Accounts and Apps") }
     static var otherAgents: String { text("其他 agent", ja: "ほかの agent", en: "Other Agents") }
+    static var accessReads: String { text("只能看", ja: "見るだけ", en: "Can view") }
+    static var accessReadsAndChanges: String { text("能看能改", ja: "見る・変更", en: "Can view and change") }
+    static var accessReadsAndSends: String { text("能看、能发", ja: "見る・送信", en: "Can view and send") }
+    static var accessChanges: String { text("只能改", ja: "変更だけ", en: "Can change") }
+    static func access(_ access: OwnerAccess) -> String? {
+        if access.reads && access.sends { return accessReadsAndSends }
+        if access.reads && access.changes { return accessReadsAndChanges }
+        if access.reads { return accessReads }
+        return access.changes ? accessChanges : nil
+    }
+    static var handItOver: String { text("把东西交给 Himawari", ja: "Himawari に渡す", en: "Hand Things to Himawari") }
     static var devicesTitle: String { text("设备", ja: "デバイス", en: "Devices") }
     static var passkeyTitle: String { text("通行密钥", ja: "パスキー", en: "Passkey") }
     static var passkeyCreate: String { text("创建通行密钥", ja: "パスキーを作成", en: "Create Passkey") }
@@ -127,14 +147,80 @@ enum M {
         return text("留空就不用称呼，最多 \(limit) 个字。", ja: "空欄なら呼び名なし。\(limit) 文字まで。", en: "Leave empty for no name. Up to \(limit) characters.")
     }
     static var nameUnset: String { text("未设置", ja: "未設定", en: "Not set") }
-    static var modelTitle: String { text("Himawari 用的模型", ja: "Himawari が使うモデル", en: "Himawari's model") }
-    static var modelFooter: String {
-        text("从下一条消息起生效。", ja: "次のメッセージから使います。", en: "Applies from your next message.")
+    static var modelSearch: String { text("搜索模型或供应商", ja: "モデルか提供元を検索", en: "Search models or providers") }
+    static func modelNotFound(_ query: String) -> String {
+        text("没有找到“\(query)”", ja: "「\(query)」は見つかりません", en: "No results for “\(query)”")
+    }
+    static var modelNotFoundDetail: String {
+        text("检查拼写，或换个模型名、供应商名试试。", ja: "つづりを確かめるか、別のモデル名や提供元で試してください。", en: "Check the spelling, or try another model or provider.")
+    }
+    static func modelPrice(_ price: ChatModel.Price) -> String {
+        "\(dollars(price.input)) / \(dollars(price.output))"
+    }
+    static func modelPriceSpoken(_ price: ChatModel.Price) -> String {
+        text("输入 \(dollars(price.input))，输出 \(dollars(price.output))", ja: "入力 \(dollars(price.input))、出力 \(dollars(price.output))", en: "Input \(dollars(price.input)), output \(dollars(price.output))")
+    }
+    private static func dollars(_ value: Double) -> String {
+        let cents = value == 0 || value >= 0.01
+        return "$" + String(format: cents ? "%.2f" : "%.2g", value)
     }
     static var priceNote: String {
-        text("价格是 Magpie 标价（美元 / 百万 token）；便宜、适中、较贵按“输入价 + 输出价”把有标价的模型平分三档。套餐内不另外扣费。", ja: "価格は Magpie の定価（米ドル / 100 万トークン）。安い・中程度・高めは「入力 + 出力」で定価のあるモデルを三等分。プラン内なら追加料金はかかりません。", en: "Magpie list prices (USD per million tokens). Cheap, Mid and Pricey split priced models into thirds by input plus output price. No extra cost inside a paid plan.")
+        text("价格是每百万 token 的标价（输入 / 输出），套餐内不另外扣费。", ja: "価格は 100 万トークンあたりの定価（入力 / 出力）。プラン内なら追加料金はかかりません。", en: "List prices per million tokens (input / output). No extra cost inside a paid plan.")
     }
-    static var thinkingTitle: String { text("思考深度", ja: "考える深さ", en: "Thinking depth") }
+    static var refusedTitle: String { text("暂时用不了", ja: "いまは使えない", en: "Unavailable for now") }
+    static func refusalReason(_ refusal: ModelRefusal) -> String {
+        switch refusal {
+        case .keyRejected: text("供应商不认这个密钥", ja: "提供元がこのキーを受け付けません", en: "The provider doesn't accept this key")
+        case .quotaExceeded: text("要付费或额度用完了", ja: "支払いが必要か、枠を使い切りました", en: "Payment is needed or the quota is used up")
+        case .refused: text("供应商拒绝使用（常见是套餐到期或没开通）", ja: "提供元が利用を拒否（よくあるのはプランの期限切れか未契約）", en: "The provider refused (often an ended or missing plan)")
+        case .gone: text("供应商已不再提供这个模型", ja: "提供元がこのモデルの提供をやめました", en: "The provider no longer offers this model")
+        }
+    }
+    static func refusalShort(_ refusal: ModelRefusal) -> String {
+        switch refusal {
+        case .keyRejected: text("密钥不对", ja: "キーが無効", en: "key rejected")
+        case .quotaExceeded: text("要付费或额度用完", ja: "支払いか枠切れ", en: "payment or quota")
+        case .refused: text("拒绝使用", ja: "利用拒否", en: "refused")
+        case .gone: text("模型已下架", ja: "提供終了", en: "model gone")
+        }
+    }
+    static func topUpAtProvider(_ provider: String) -> String {
+        text(
+            "去 \(provider) 那里充值或调高花费上限，也可以等它发下一期额度。",
+            ja: "\(provider) でチャージするか利用上限を上げてください。次の枠が付与されるのを待っても大丈夫です。",
+            en: "Add credit or raise the spend limit at \(provider), or wait for its next allowance."
+        )
+    }
+    static var fixAtProvider: String { text("去供应商那里处理", ja: "提供元で対処する", en: "Fix it with the provider") }
+    static var refusedReturns: String {
+        text("处理好以后不用做别的，它们会自己回到列表里。", ja: "対処したら何もしなくて大丈夫です。自動でリストに戻ります。", en: "Nothing else to do once it's fixed. They return to the list on their own.")
+    }
+    static func refusedNote(_ refused: ChatModel.Unavailable) -> String {
+        let what = refused.reason == .quotaExceeded && refused.link == nil ? topUpAtProvider(refused.provider) : nil
+        return [refusalReason(refused.reason) + text("。", ja: "。", en: "."), what, refusedReturns].compactMap { $0 }.joined(separator: text("", ja: "", en: " "))
+    }
+    static var modelRefused: String { text("用不了", ja: "使えません", en: "Unavailable") }
+    static var refusedStatus: String { text("状态", ja: "状態", en: "Status") }
+    static func refusedStatusValue(_ refused: ChatModel.Unavailable) -> String {
+        text(
+            "用不了 · \(refused.provider) \(refusalShort(refused.reason))（\(refused.httpStatus)）",
+            ja: "使えません・\(refused.provider) \(refusalShort(refused.reason))（\(refused.httpStatus)）",
+            en: "Unavailable · \(refused.provider) \(refusalShort(refused.reason)) (\(refused.httpStatus))"
+        )
+    }
+    static var refusedFound: String { text("发现", ja: "確認", en: "Found") }
+    static var refusedChecked: String { text("上次复查", ja: "前回の確認", en: "Last checked") }
+    static var refusedChecking: String { text("正在查…", ja: "確認中…", en: "Checking…") }
+    static var providerWords: String { text("供应商原话", ja: "提供元の原文", en: "Provider's words") }
+    static var recheckNow: String { text("现在再查一次", ja: "いまもう一度確認", en: "Check again now") }
+    static func clockTime(_ date: Date) -> String {
+        date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute().locale(locale))
+    }
+    static var thinkingTitle: String { text("推理强度", ja: "推論の強さ", en: "Reasoning effort") }
+    static var thinkingFixed: String { text("这个模型不能设", ja: "このモデルでは設定できません", en: "Can't be set for this model") }
+    static var thinkingNote: String {
+        text("只列这个模型真能设的档位。从下一条消息起生效。", ja: "このモデルで実際に設定できる段階だけを表示します。次のメッセージから使います。", en: "Only the levels this model really has. Applies from your next message.")
+    }
     static func thinkingLevel(_ level: String) -> String {
         switch level {
         case "off": text("关闭", ja: "オフ", en: "Off")
@@ -148,29 +234,63 @@ enum M {
         }
     }
     static func modelName(_ model: ChatModel) -> String {
-        model.automatic == true ? text("自动", ja: "自動", en: "Auto") : model.name
+        model.automatic == true ? automatic : model.name
     }
-    static func modelDetail(_ model: ChatModel) -> String? {
-        if model.automatic == true {
-            return text("额度用完时自动换来源", ja: "枠が尽きたら別の提供元へ切り替え", en: "Switches source when a quota runs out")
-        }
-        guard let price = model.price else { return nil }
-        func dollars(_ value: Double) -> String {
-            value == 0 ? "0" : value >= 10 ? String(format: "%.0f", value) : value >= 1 ? String(format: "%.2f", value) : String(format: "%.2g", value)
-        }
-        return text(
-            "输入 $\(dollars(price.input)) · 输出 $\(dollars(price.output)) / 百万 token",
-            ja: "入力 $\(dollars(price.input)) · 出力 $\(dollars(price.output)) / 100 万トークン",
-            en: "Input $\(dollars(price.input)) · output $\(dollars(price.output)) per million tokens"
-        )
+    static var automatic: String { text("自动", ja: "自動", en: "Auto") }
+    static func automaticNow(_ name: String) -> String {
+        text("现在用 \(name)", ja: "いまは \(name)", en: "Using \(name)")
     }
-    static func priceTier(_ tier: ChatModel.PriceTier) -> String {
-        switch tier {
-        case .low: text("便宜", ja: "安い", en: "Cheap")
-        case .mid: text("适中", ja: "中程度", en: "Mid")
-        case .high: text("较贵", ja: "高め", en: "Pricey")
+    static var modelJobsTitle: String { text("哪种活用哪个模型", ja: "どの作業にどのモデルか", en: "Which model does what") }
+    static var chatJobsTitle: String { text("接着聊天做的，都用同一个", ja: "会話の続きとしてすること：同じモデル", en: "Continuing the chat: one model for all") }
+    static var ownJobsTitle: String { text("只看一份材料做的，按成绩选", ja: "一つの資料だけでできること：成績で選択", en: "Working from one piece of material: chosen by test results") }
+    static var chatJobs: [String] {
+        [
+            text("回你的话", ja: "あなたへの返事", en: "Answering you"),
+            text("后台自己跑的事", ja: "バックグラウンドの作業", en: "Background work"),
+            text("整理旧对话", ja: "過去の会話の整理", en: "Condensing old conversation"),
+        ]
+    }
+    static func modelJob(_ job: String) -> String? {
+        switch job {
+        case "thread-title": text("起标题", ja: "タイトル付け", en: "Writing titles")
+        case "episode-summary": text("写聊天小结", ja: "会話のまとめ", en: "Summarizing chats")
+        case "memory-dream": text("整理记忆", ja: "記憶の整理", en: "Tidying memories")
+        case "memory-cascade": text("改相关的记忆", ja: "関連する記憶の更新", en: "Updating related memories")
+        case "acceptance": text("验收", ja: "仕上がりの確認", en: "Checking finished work")
+        case "research": text("分头查资料", ja: "手分けした調べもの", en: "Researching in parallel")
+        default: nil
         }
     }
+    static func examScore(_ exam: ModelJobs.Exam) -> String? {
+        exam.standings.first.map { best in
+            text("\(exam.questions) 道题答对 \(best.passed) 道", ja: "\(exam.questions) 問中 \(best.passed) 問正解", en: "\(best.passed) of \(exam.questions) right")
+        }
+    }
+    static var notExamined: String { text("还没考，跟聊天用同一个", ja: "まだ試験なし。会話と同じモデル", en: "Not tested yet. Same model as chat") }
+    static func examHeader(_ exam: ModelJobs.Exam) -> String {
+        let questions = text("\(exam.questions) 道题", ja: "\(exam.questions) 問", en: "\(exam.questions) questions")
+        guard let day = exam.finishedDate.map(shortDate) else { return questions }
+        return text("\(questions)，\(day)考的", ja: "\(questions)、\(day)に試験", en: "\(questions), tested \(day)")
+    }
+    static func standingTime(_ standing: ModelJobs.Standing) -> String {
+        let seconds = (standing.medianMs / 1000).formatted(.number.precision(.fractionLength(standing.medianMs < 10_000 ? 1 : 0)).locale(locale))
+        return text("一次约 \(seconds) 秒", ja: "1 回約 \(seconds) 秒", en: "About \(seconds) s each")
+    }
+    static func standingScore(_ standing: ModelJobs.Standing) -> String {
+        text("答对 \(standing.passed) 道", ja: "\(standing.passed) 問正解", en: "\(standing.passed) right")
+    }
+    static func examReason(_ exam: ModelJobs.Exam) -> String? {
+        guard let name = exam.standings.first?.name else { return nil }
+        return switch exam.reason {
+        case "most_right": text("\(name) 对得最多。", ja: "\(name) がいちばん多く正解しました。", en: "\(name) got the most right.")
+        case "as_right_and_faster": text("只差 1 道以内的算分不出高下，用更快的。", ja: "差が 1 問以内なら同じとみなし、速いほうを使います。", en: "Within one question counts as a tie, so the faster one is used.")
+        case "as_right_and_cheaper": text("只差 1 道以内的算分不出高下。这件活没人在等，用更省的。", ja: "差が 1 問以内なら同じとみなします。待つ人がいない作業なので、安いほうを使います。", en: "Within one question counts as a tie. Nobody is waiting on this, so the cheaper one is used.")
+        case "only_one": text("只考过这一款。", ja: "試験したのはこのモデルだけです。", en: "The only model tested so far.")
+        default: nil
+        }
+    }
+    static var whenRejected: String { text("不合格时", ja: "不合格のとき", en: "If the result fails its check") }
+    static var redoneByChatModel: String { text("换聊天用的模型重做一次", ja: "会話のモデルでやり直します", en: "Redone once by the chat model") }
     static var aboutTitle: String { text("关于", ja: "このアプリについて", en: "About") }
     static var changelogTitle: String { text("更新内容", ja: "アップデート内容", en: "What's new") }
     static var changelogEmpty: String { text("还没有更新记录", ja: "まだ記録がありません", en: "No updates yet") }
@@ -188,39 +308,56 @@ enum M {
     static var allowancesEmpty: String {
         text("同意时选“几天内”或“以后都行”，会列在这里", ja: "承認で「数日間」や「今後ずっと」を選ぶとここに並びます", en: "Choose “a few days” or “always” when you approve")
     }
-    static var allowanceDaysTitle: String { text("“几天内都行”是几天", ja: "「数日間」は何日", en: "How many days \"a few days\" lasts") }
+    static var allowanceDaysTitle: String { text("“几天内都行”按几天算", ja: "「数日間」は何日", en: "How many days \"a few days\" lasts") }
     static func allowanceDaysValue(_ days: Int) -> String { text("\(days) 天", ja: "\(days)日", en: days == 1 ? "1 day" : "\(days) days") }
     static var allowanceDaysFailed: String { text("没改成，再试一次", ja: "変更できませんでした。もう一度試してください", en: "Couldn't change it. Try again") }
-    static var revoke: String { text("撤销", ja: "取り消す", en: "Revoke") }
     static var revokeFailed: String { text("没撤掉，再试一次", ja: "取り消せませんでした。もう一度試してください", en: "Couldn't revoke. Try again") }
     static var allowancesFoot: String {
-        text("读过网页或邮件后、要花钱时，照样先问你。", ja: "ウェブやメールを読んだ後とお金を使う時は、毎回確認します。", en: "Himawari still asks after reading a web page or email, and before spending.")
+        text("要花钱时照样先问你。读过网页或邮件后也会再问，选过“以后都行”的登录网站除外。", ja: "お金を使う時は毎回確認します。ウェブやメールを読んだ後も確認しますが、「今後ずっと」を選んだログイン中のサイトは除きます。", en: "Himawari still asks before spending. It also asks after reading a web page or email, except for signed-in sites you always allow.")
     }
-    static func allowanceScope(_ allowance: OwnerAllowance) -> String {
-        let created = Timestamp.parse(allowance.createdAt)
-        let chose = created.map(pairedDay) ?? ""
-        switch allowance.allowFor {
-        case "always":
-            return text("以后都行 · \(chose)你点的", ja: "今後ずっと · \(chose)に選択", en: "Always · you chose on \(chose)")
-        case "days":
-            guard let created, let expires = allowance.expiresAt.flatMap(Timestamp.parse) else { break }
-            let days = Int((expires.timeIntervalSince(created) / 86_400).rounded())
-            let until = pairedDay(expires)
-            return text("\(days) 天内都行 · 到 \(until)", ja: "\(days)日間 · \(until)まで", en: "\(days) days · until \(until)")
-        case "this_task":
-            if let title = allowance.threadTitle {
-                return text("这件事里都行 · \(title)", ja: "この件の間 · \(title)", en: "This task · \(title)")
+    static var allowancesBeforeActing: String { text("动手前等不等你", ja: "実行前に待つか", en: "Before Acting") }
+    static var allowanceSubject: String { text("不用问你就能", ja: "聞かずにできること", en: "Can Do Without Asking") }
+    static var allowanceHowLong: String { text("管多久", ja: "いつまで", en: "Lasts") }
+    static var allowanceTask: String { text("哪件事", ja: "どの件", en: "Task") }
+    static var allowanceChosen: String { text("你点的", ja: "選択した日", en: "You chose it") }
+    static var allowanceAskAgain: String { text("以后先问我", ja: "今後は先に聞く", en: "Ask Me First From Now On") }
+    static func allowanceTerm(_ term: OwnerAllowance.Term) -> String? {
+        switch term {
+        case .always: text("以后都行", ja: "今後ずっと", en: "Always")
+        case .days: text("几天内都行", ja: "数日間", en: "For a Few Days")
+        case .thisTask: text("这件事里都行", ja: "この件の間", en: "During This Task")
+        case .other: nil
+        }
+    }
+    static func allowanceChosenOn(_ allowance: OwnerAllowance) -> String? {
+        Timestamp.parse(allowance.createdAt).map(pairedDay)
+    }
+    static func allowanceNote(_ allowance: OwnerAllowance) -> String? {
+        switch allowance.term {
+        case .days:
+            if let until = allowance.expiresAt.flatMap(Timestamp.parse).map(pairedDay) {
+                return text("到 \(until)", ja: "\(until)まで", en: "Until \(until)")
             }
-            return text("这件事里都行 · \(chose)你点的", ja: "この件の間 · \(chose)に選択", en: "This task · you chose on \(chose)")
-        default:
+        case .thisTask:
+            if let title = allowance.threadTitle { return title }
+        case .always, .other:
             break
         }
-        return text("\(chose)你点的", ja: "\(chose)に選択", en: "You chose on \(chose)")
+        return allowanceChosenOn(allowance).map { text("\($0)你点的", ja: "\($0)に選択", en: "You chose on \($0)") }
+    }
+    static func allowanceLasts(_ allowance: OwnerAllowance) -> String {
+        if allowance.term == .days, let note = allowance.expiresAt.flatMap(Timestamp.parse).map(pairedDay) {
+            return text("到 \(note)", ja: "\(note)まで", en: "Until \(note)")
+        }
+        return allowanceTerm(allowance.term) ?? allowance.allowFor
     }
 
-    static func approvalsWaiting(_ count: Int) -> String {
-        text("等你同意 · \(count) 件", ja: "あなたの同意待ち · \(count) 件", en: "Waiting for you · \(count)")
+    static var approvalsWaiting: String { text("等你同意", ja: "あなたの同意待ち", en: "Waiting for you") }
+
+    static func approvalsCount(_ count: Int) -> String {
+        text("\(count) 件", ja: "\(count) 件", en: "\(count)")
     }
+
     static func inUse(signedIn date: Date?) -> String {
         guard let date else { return text("正在使用", ja: "使用中", en: "In use") }
         return text("正在使用 · \(pairedDay(date))登录", ja: "使用中 · \(pairedDay(date))にサインイン", en: "In use · Signed in \(pairedDay(date))")
@@ -336,7 +473,7 @@ enum M {
     static var useThisVersion: String { text("用这版", ja: "この版にする", en: "Use this") }
     static var confirmRestoreVersion: String { text("把这条记忆改回以前的版本", ja: "この記憶を以前の版に戻す", en: "Change this memory back to an earlier version") }
     static var trashTitle: String { text("回收站", ja: "ごみ箱", en: "Trash") }
-    static func trashRow(_ count: Int) -> String { text("回收站 · \(count) 条", ja: "ごみ箱 · \(count) 件", en: "Trash · \(count)") }
+    static func memoryCount(_ count: Int) -> String { text("\(count) 条", ja: "\(count) 件", en: "\(count)") }
     static var recover: String { text("恢复", ja: "戻す", en: "Restore") }
     static var confirmRecover: String { text("恢复这条记忆", ja: "この記憶を戻す", en: "Restore this memory") }
     static func trashedLine(_ trashed: Date, daysLeft: Int) -> String {
@@ -424,6 +561,7 @@ enum M {
         switch basis {
         case .inferred: return text("从记录看出来的。", ja: "記録から読み取りました。", en: "Inferred from records.")
         case .imported(let source): return imported(source) + text("。", ja: "。", en: ".")
+        case .savedBy(let agent): return savedByAgent(agent) + text("。", ja: "。", en: ".")
         case .said(let date, let quote):
             let day = date.map(shortDate)
             switch (day, quote) {
@@ -441,7 +579,7 @@ enum M {
 
     static func lastUsed(_ date: Date?) -> String {
         guard let date else { return neverUsed }
-        return text("\(shortDate(date))。", ja: "\(shortDate(date))。", en: "\(shortDate(date)).")
+        return shortDate(date)
     }
 
     static func toldBy(_ date: String?) -> String {
@@ -541,7 +679,6 @@ enum M {
         SystemDate.dayAndTime(date, now: now, calendar: calendar)
     }
     static var gmailTitle: String { "Gmail" }
-    static var gmailConnectTitle: String { text("连接 Gmail，让 Himawari 帮你盯收件箱", ja: "Gmail を接続して受信箱を見てもらう", en: "Connect Gmail so Himawari keeps an eye on your inbox") }
     static var gmailConnectBody: String {
         text(
             "每 15 分钟看一次新邮件，要你处理的事和快到期的事由 Himawari 告诉你；只有要紧又快到期的才推送。你让它写信时，每封发出前都会先问你。",
@@ -551,7 +688,6 @@ enum M {
     }
     static var gmailNotConnected: String { text("没连接", ja: "未接続", en: "Not connected") }
     static var gmailConnect: String { text("连接 Gmail", ja: "Gmail を接続", en: "Connect Gmail") }
-    static var gmailSend: String { text("发邮件", ja: "メールの送信", en: "Sending email") }
     static var gmailSendDetail: String {
         text(
             "让 Himawari 替你写信、回信，每封发出前都先问你。以前连接的需要授权一次发信权限。",
@@ -583,6 +719,9 @@ enum M {
     static var gmailWatchStart: String { text("开始盯着新邮件", ja: "新着メールの見張りを始める", en: "Start watching new mail") }
     static var gmailWatchStop: String { text("不再盯着新邮件", ja: "新着メールの見張りをやめる", en: "Stop watching new mail") }
     static var connectionConnected: String { text("已连接", ja: "接続済み", en: "Connected") }
+    static var connectionState: String { text("状态", ja: "状態", en: "Status") }
+    static var connectionAccount: String { text("账号", ja: "アカウント", en: "Account") }
+    static var connectionSince: String { text("连接于", ja: "接続した日", en: "Connected on") }
     static var connectionExpired: String { text("授权失效，要重新连接", ja: "許可が切れました。再接続してください", en: "Access expired. Reconnect") }
     static func connectionConnect(_ title: String) -> String { text("连接 \(title)", ja: "\(title) を接続", en: "Connect \(title)") }
     static func connectionAbout(_ title: String) -> String {
@@ -661,6 +800,28 @@ enum M {
             en: "\(title) can’t issue Himawari an ID on its own. Create an app in its developer settings with the callback URL \(redirectUri), then remove this app and add it again with the ID under Advanced."
         )
     }
+    static var chatApps: String { text("聊天软件", ja: "チャットアプリ", en: "Chat Apps") }
+    static var chatAppsNote: String { text("在那边一对一找 Himawari。回答也发回那边。", ja: "そこで Himawari と一対一で話せます。返事もそこに届きます。", en: "Talk to Himawari one to one there. Answers go back there too.") }
+    static var chatAppOnce: String { text("只做一次", ja: "最初の一回だけ", en: "Just once") }
+    static var chatAppOpenAccount: String { text("开一个免费的官方账号", ja: "無料の公式アカウントを作る", en: "Create a free official account") }
+    static func chatAppOpenAccountDetail(_ title: String) -> String {
+        text("在 \(title) 的网站上，用你自己的 \(title) 登录", ja: "\(title) のサイトで、自分の \(title) でログインします", en: "On the \(title) website, signed in with your own \(title)")
+    }
+    static var chatAppPaste: String { text("贴在这里", ja: "ここに貼り付け", en: "Paste here") }
+    static var chatAppPasted: String { text("已贴上", ja: "貼り付け済み", en: "Pasted") }
+    static var chatAppKeysNote: String { text("这两样直接进密钥库，不进聊天，Himawari 看不到。", ja: "この 2 つは鍵の保管庫に直接入り、チャットには残らず、Himawari にも見えません。", en: "Both go straight into the key vault, never into the chat, and Himawari can’t see them.") }
+    static func chatAppOpen(_ title: String) -> String { text("打开 \(title)", ja: "\(title) を開く", en: "Open \(title)") }
+    static func chatAppRefused(_ title: String) -> String { text("\(title) 不认这两样，核对后重新贴一次", ja: "\(title) がこの 2 つを受け付けませんでした。確認して貼り直してください", en: "\(title) didn’t accept these. Check them and paste again") }
+    static func chatAppUnreachable(_ title: String) -> String { text("现在连不上 \(title)，稍后再试", ja: "いま \(title) につながりません。あとでもう一度お試しください", en: "Can’t reach \(title) right now. Try again later") }
+    static func chatAppNotReceiving(_ title: String) -> String { text("\(title) 还没把消息转过来。在 \(title) 的网站上打开“Use webhook”。", ja: "\(title) からまだメッセージが届きません。\(title) のサイトで「Webhook の利用」をオンにしてください。", en: "\(title) isn’t passing messages on yet. Turn on “Use webhook” on the \(title) website.") }
+    static var chatAppStatus: String { text("状态", ja: "状態", en: "Status") }
+    static var chatAppMessagesLeft: String { text("这个月还能主动发", ja: "今月あと送れる数", en: "Left to send this month") }
+    static func chatAppMessages(_ count: Int) -> String { text("\(count) 条", ja: "\(count) 通", en: count == 1 ? "1 message" : "\(count) messages") }
+    static func chatAppMessagesNote(_ title: String) -> String { text("条数当场从 \(title) 读。回复你不占条数，用完改成 App 通知，不会扣钱。", ja: "数は \(title) からその場で読みます。返信は数に入りません。使い切ったら App の通知に切り替わり、料金はかかりません。", en: "Read live from \(title). Replies don’t count. When they run out, you get App notifications instead, at no charge.") }
+    static var chatAppOpenChat: String { text("打开对话", ja: "トークを開く", en: "Open chat") }
+    static var chatAppDisconnect: String { text("断开", ja: "接続を解除", en: "Disconnect") }
+    static var chatAppDisconnectNote: String { text("断开就停止收发，已经在主对话里的话还在。", ja: "解除すると送受信が止まります。メインの会話にある内容は残ります。", en: "Disconnecting stops messages both ways. What is already in the main conversation stays.") }
+    static var chatAppDisconnectFailed: String { text("没断开，再试一次", ja: "解除できませんでした。もう一度お試しください", en: "Couldn’t disconnect. Try again") }
     static var gmailDisconnect: String { text("断开 Gmail", ja: "Gmail の接続を解除", en: "Disconnect Gmail") }
     static var gmailDisconnectDetail: String {
         text("Himawari 不再看你的邮件，Google 那边的授权也一并收回。", ja: "メールを読まなくなり、Google 側の許可も取り消します。", en: "Himawari stops reading your mail and the Google access is revoked.")

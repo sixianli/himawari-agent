@@ -5,7 +5,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
-  DRAFT_JOB_NAME,
   jobCondition,
   REQUIRED_GATE_COMMAND,
   REQUIRED_NAME,
@@ -13,6 +12,7 @@ import {
 } from "../../scripts/ci/check-policy.mjs";
 import { githubExpression } from "../../scripts/ci/contracts.mjs";
 import { gateLock } from "../../scripts/ci/install-gate-dependencies.mjs";
+import { isRetriedCheckout } from "../../scripts/ci/job-budgets.mjs";
 
 const usesGitHubCache = (step) => /^actions\/cache[@/]/u.test(step.uses ?? "");
 
@@ -268,13 +268,15 @@ describe("草稿和被取消的运行不占 runner", () => {
     if (marker) expect(result.stdout).toContain(marker);
     else expect(result.stdout).toBe("");
   });
-  it("草稿那一轮不红，也留不下一个能当成通过的 ci/required", () => {
+  it("草稿那一轮不红；汇总作业的名字是写死的，跳过时 GitHub 也认得出它是哪一项", () => {
     const { name, steps } = workflow.jobs.required;
     expect(name).toBe(REQUIRED_NAME);
-    expect(DRAFT_JOB_NAME).not.toBe("ci/required");
-    expect(steps.slice(1).map((step) => step.if)).toEqual(
-      steps.slice(1).map(() => REQUIRED_UNLESS_DRAFT),
+    expect(name).toBe("ci/required");
+    const afterEntry = steps.filter(
+      (_, index) => index > 0 && !isRetriedCheckout(steps, index - 1),
     );
+    expect(afterEntry).toHaveLength(steps.length - 2);
+    expect(afterEntry.map((step) => step.if)).toEqual(afterEntry.map(() => REQUIRED_UNLESS_DRAFT));
   });
 });
 

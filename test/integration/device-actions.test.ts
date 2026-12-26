@@ -428,10 +428,17 @@ describe("[ADR-0322] the device stream says when an action starts waiting so the
     const heldFrames = () => device.frames.filter((frame) => frame.includes("event: actions.held"));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(heldFrames()).toEqual([]);
-    expect(h.holds.held("thread-quote")).toBe(1);
+    expect(h.threadSignals.held("thread-quote")).toBe(1);
     for (let tries = 0; tries < 50 && heldFrames().length === 0; tries += 1)
       await new Promise((resolve) => setTimeout(resolve, 20));
     expect(heldFrames()).toEqual(['event: actions.held\ndata: {"threadId":"thread-quote"}']);
+    const noticed = () =>
+      device.frames.filter((frame) => frame.includes("event: thread.notices_changed"));
+    expect(noticed()).toEqual([]);
+    expect(h.threadSignals.noticesChanged("thread-quote")).toBe(1);
+    for (let tries = 0; tries < 50 && noticed().length === 0; tries += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(noticed()).toEqual(['event: thread.notices_changed\ndata: {"threadId":"thread-quote"}']);
     await device.close();
     await h.repository.close();
   });
@@ -2450,7 +2457,12 @@ describe("Himawari reads the owner's calendar and contacts on the device and act
       confirm: false,
       usage: TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ.text,
     });
-    expect(Object.keys(health?.parameters ?? {})).toEqual(["from", "to"]);
+    expect(health?.parameters).toMatchObject({
+      from: { type: "string", required: true },
+      to: { type: "string", required: true },
+      kinds: { type: "string_list", required: false },
+      each: { type: "string", required: false, values: ["total", "day", "hour", "sample"] },
+    });
     const read = await act("run-1", {
       action: "health.read",
       arguments: { from: "2026-12-09T00:00", to: "2026-12-09T09:30" },

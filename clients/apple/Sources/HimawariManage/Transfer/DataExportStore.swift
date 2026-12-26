@@ -1,29 +1,47 @@
 import Foundation
+import HimawariCore
 import Observation
-#if canImport(CryptoKit)
-import CryptoKit
-#endif
-
-public struct ExportedArchive: Equatable, Sendable {
-    public let fileName: String
-    public let data: Data
-    public let memories: Int
-    public let rules: Int
-    public let withheld: Int
-}
 
 @MainActor
 @Observable
 public final class DataExportStore {
+    public struct Progress: Equatable, Sendable {
+        public let stage: String
+        public let done: Int
+        public let total: Int
+    }
+
+    public struct Ready: Equatable, Sendable {
+        public let archive: DataExportArchive
+        public let expiresAt: Date?
+    }
+
     public enum Phase: Equatable {
+        case loading
+        case unreachable
         case idle
-        case running(read: Int?, total: Int?)
-        case ready(ExportedArchive)
+        case running(Progress?)
+        case ready(Ready)
         case failed(String?)
+    }
+
+    public enum Saving: Equatable {
+        case none
+        case downloading(received: Int)
+        case downloaded(URL)
+        case interrupted
+        case damaged
+        case saved
+    }
+
+    public enum Problem: Equatable {
+        case start
+        case remove
     }
 
     struct Status: Decodable {
         struct Progress: Decodable {
+            let stage: String
             let textsRead: Int
             let textsTotal: Int
         }
@@ -32,31 +50,33 @@ public final class DataExportStore {
             let fileName: String
             let sizeBytes: Int
             let sha256: String
-            let memories: Int
-            let rules: Int
-            let withheld: Int
+            let expiresAt: String
         }
 
-        let exportId: String
+        let exportId: String?
         let state: String
         let failureCode: String?
         let progress: Progress?
         let result: Result?
     }
 
-    public private(set) var phase: Phase = .idle
+    public private(set) var phase: Phase = .loading
+    public private(set) var saving: Saving = .none
+    public private(set) var problem: Problem?
+    public private(set) var round = 0
 
     @ObservationIgnored private let gateway: ManageGateway
-    @ObservationIgnored private let download: @Sendable (String) async throws -> Data
+    @ObservationIgnored private let downloader: DataExportDownloader
     @ObservationIgnored private let wait: @Sendable () async throws -> Void
+    @ObservationIgnored private var starting = false
 
     public init(
         gateway: ManageGateway,
-        download: @escaping @Sendable (String) async throws -> Data,
+        downloader: DataExportDownloader,
         wait: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(1)) }
     ) {
         self.gateway = gateway
-        self.download = download
+        self.downloader = downloader
         self.wait = wait
     }
 
@@ -65,71 +85,118 @@ public final class DataExportStore {
         return false
     }
 
-    public func reset() {
-        if !running { phase = .idle }
+    public func follow() async {
+        while !Task.isCancelled {
+            do {
+                show(try await gateway.snapshot(.v2, "data.export.status.read", payload: ["exportId": .null], as: Status.self))
+            } catch {
+                if Task.isCancelled { return }
+                if phase == .loading { phase = .unreachable }
+            }
+            guard running, (try? await wait()) != nil else { return }
+        }
+    }
+
+    public func reload() {
+        phase = .loading
+        round += 1
     }
 
     public func start(reason: String) async {
-        guard !running else { return }
-        phase = .running(read: nil, total: nil)
+        guard !running, !starting else { return }
+        starting = true
+        defer { starting = false }
+        problem = nil
         do {
-            let started = try await gateway.command(
+            _ = try await gateway.command(
                 .v2,
                 "data.export.start",
                 payload: [:],
                 options: ManageCommandOptions(risk: "medium", confirmReason: reason)
             )
-            struct Started: Decodable { let resultRef: String }
-            guard let exportId = try? JSONDecoder().decode(Started.self, from: started).resultRef else {
-                phase = .failed(nil)
-                return
+            downloader.clear()
+            saving = .none
+            phase = .running(nil)
+            round += 1
+        } catch where Self.reachedServer(error) {
+            problem = .start
+        } catch {}
+    }
+
+    public func save() async {
+        guard case .ready(let ready) = phase else { return }
+        if case .downloading = saving { return }
+        saving = .downloading(received: 0)
+        do {
+            let file = try await downloader.download(ready.archive) { [weak self] received in
+                await self?.received(received, of: ready.archive.exportId)
             }
-            while true {
-                let data = try await gateway.read(.v2, "data.export.status.read", payload: ["exportId": .string(exportId)])
-                let status = try JSONDecoder().decode(Snapshot<Status>.self, from: data).payload
-                switch status.state {
-                case "running":
-                    phase = .running(read: status.progress?.textsRead, total: status.progress?.textsTotal)
-                    try await wait()
-                case "ready":
-                    guard let result = status.result else {
-                        phase = .failed(nil)
-                        return
-                    }
-                    let archive = try await download(exportId)
-                    guard archive.count == result.sizeBytes, Self.hex(archive) == result.sha256 else {
-                        phase = .failed("DATA_EXPORT_DOWNLOAD_DAMAGED")
-                        return
-                    }
-                    phase = .ready(
-                        ExportedArchive(
-                            fileName: result.fileName,
-                            data: archive,
-                            memories: result.memories,
-                            rules: result.rules,
-                            withheld: result.withheld
-                        )
-                    )
-                    return
-                default:
-                    phase = .failed(status.failureCode ?? status.state)
-                    return
-                }
-            }
-        } catch is CancellationError {
-            phase = .idle
-        } catch let ManageGatewayError.rejected(_, code, _) {
-            phase = .failed(code)
+            guard phase == .ready(ready) else { return }
+            saving = .downloaded(file)
+        } catch DataExportDownloadError.damaged {
+            saving = .damaged
+        } catch DeviceAPIError.server(let status, _, _) where status == 404 {
+            saving = .none
+            reload()
         } catch {
-            phase = .failed(nil)
+            saving = .interrupted
         }
     }
 
-    nonisolated static func hex(_ data: Data) -> String {
-        #if canImport(CryptoKit)
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        #else
-        ""
-        #endif
+    public func saved() {
+        saving = .saved
+    }
+
+    public func removeFromServer() async {
+        guard case .ready(let ready) = phase else { return }
+        problem = nil
+        do {
+            _ = try await gateway.command(
+                .v2,
+                "data.export.cancel",
+                payload: ["exportId": .string(ready.archive.exportId)],
+                options: ManageCommandOptions(confirmReason: "")
+            )
+        } catch ManageGatewayError.rejected(let status, _, _) where status == 404 {
+            reload()
+            return
+        } catch {
+            problem = .remove
+            return
+        }
+        downloader.clear()
+        saving = .none
+        phase = .idle
+    }
+
+    private func received(_ bytes: Int, of exportId: String) {
+        guard case .ready(let ready) = phase, ready.archive.exportId == exportId, case .downloading = saving else { return }
+        saving = .downloading(received: bytes)
+    }
+
+    private func show(_ status: Status) {
+        switch status.state {
+        case "running":
+            phase = .running(status.progress.map { Progress(stage: $0.stage, done: $0.textsRead, total: $0.textsTotal) })
+        case "ready":
+            guard let exportId = status.exportId, let result = status.result else {
+                phase = .failed(nil)
+                return
+            }
+            phase = .ready(
+                Ready(
+                    archive: DataExportArchive(exportId: exportId, fileName: result.fileName, sizeBytes: result.sizeBytes, sha256: result.sha256),
+                    expiresAt: Timestamp.parse(result.expiresAt)
+                )
+            )
+        case "failed":
+            phase = .failed(status.failureCode)
+        default:
+            phase = .idle
+        }
+    }
+
+    private static func reachedServer(_ error: Error) -> Bool {
+        error is ManageGatewayError || error is DeviceAPIError || error is URLError || error is HTTPExchangeError || error is DecodingError
     }
 }

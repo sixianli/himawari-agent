@@ -19,12 +19,15 @@ import {
 } from "./device-program.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
 import type { PairedDeviceService } from "./paired-device-service.js";
-import { closeSocketsWithService } from "./service-closing-sockets.js";
+import { socketsOfService } from "./service-closing-sockets.js";
 
 export const DEVICE_BROWSER_LIVE_PATH =
   /^\/api\/device\/v1\/threads\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/browser\/live$/u;
 export const DEVICE_BROWSER_LIVE_MESSAGE_BYTES = 64 * 1024;
-const LIVE_QUERY_KEYS = ["browser", "maxHeight", "maxWidth", "quality"] as const;
+const LIVE_QUERY_KEYS = ["maxHeight", "maxWidth", "quality"] as const;
+const LIVE_CARD_KEY = "card";
+const LIVE_IGNORED_KEY = "browser";
+const LIVE_CARD = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u;
 const LIVE_SIZE = { minimum: 64, maximum: 4096 } as const;
 
 export type DeviceBrowserLiveMessage = Readonly<Record<string, unknown>>;
@@ -39,7 +42,7 @@ export interface DeviceBrowserLive {
 export interface DeviceBrowserLiveRequest {
   readonly authentication: GatewayAuthenticationContext;
   readonly threadId: string;
-  readonly browser: "owner" | "public";
+  readonly card?: string;
   readonly maxWidth: number;
   readonly maxHeight: number;
   readonly quality: number;
@@ -81,16 +84,19 @@ function whole(text: string | undefined, minimum: number, maximum: number): numb
 
 export function readBrowserLiveQuery(rawQuery: string) {
   const parameters = new URLSearchParams(rawQuery);
-  const keys = [...parameters.keys()].sort();
+  const card = parameters.get(LIVE_CARD_KEY);
+  if (card !== null && !LIVE_CARD.test(card)) throw new LiveRefused(400);
+  const keys = [...parameters.keys()]
+    .filter((key) => key !== LIVE_CARD_KEY && key !== LIVE_IGNORED_KEY)
+    .sort();
   if (
+    parameters.getAll(LIVE_CARD_KEY).length > 1 ||
     keys.length !== LIVE_QUERY_KEYS.length ||
     keys.some((key, index) => key !== LIVE_QUERY_KEYS[index])
   )
     throw new LiveRefused(400);
-  const browser = parameters.get("browser");
-  if (browser !== "owner" && browser !== "public") throw new LiveRefused(400);
   return {
-    browser: browser as "owner" | "public",
+    ...(card === null ? {} : { card }),
     maxWidth: whole(parameters.get("maxWidth") ?? undefined, LIVE_SIZE.minimum, LIVE_SIZE.maximum),
     maxHeight: whole(
       parameters.get("maxHeight") ?? undefined,
@@ -158,7 +164,7 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
     maxPayload: DEVICE_BROWSER_LIVE_MESSAGE_BYTES,
     perMessageDeflate: false,
   });
-  closeSocketsWithService(sockets, options.closing);
+  const upgrade = socketsOfService(sockets, options.closing);
   const chrome = options.chrome
     ? deviceBrowserChromeUpgrade(options.chrome, options.closing)
     : null;
@@ -226,7 +232,7 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
           live.close();
           throw new LiveRefused(503);
         }
-        sockets.handleUpgrade(request, socket, head, (connection) => bridge(connection, live));
+        upgrade(request, socket, head, (connection) => bridge(connection, live));
       } catch (error) {
         refuse(socket, statusOf(error));
       }

@@ -265,11 +265,11 @@ describe("Magpie model discovery", () => {
 
   it("leaves non-Magpie configurations alone without any request", async () => {
     calls.length = 0;
-    const gateway = configuration() as { modelDescriptors: { provider: string }[] };
+    const direct = configuration() as { modelDescriptors: { provider: string }[] };
     const original = {
-      ...gateway,
-      modelDescriptors: gateway.modelDescriptors.map((descriptor, index) =>
-        index === 0 ? { ...descriptor, provider: "vercel-ai-gateway" } : descriptor,
+      ...direct,
+      modelDescriptors: direct.modelDescriptors.map((descriptor, index) =>
+        index === 0 ? { ...descriptor, provider: "other-provider" } : descriptor,
       ),
     } as never;
     const expansion = await expandConfigurationWithMagpieModels(original, {
@@ -313,7 +313,13 @@ describe("Magpie model discovery", () => {
   it("gives every discovered model only the reasoning levels Magpie lists for it", async () => {
     const expansion = await expandConfigurationWithMagpieModels(configuration(), {
       resolveSecret: async () => "k",
-      fetch: jsonFetch(LIST),
+      fetch: jsonFetch({
+        data: [
+          ...LIST.data,
+          entry("opencode-go/hy4-flash", { reasoning_levels: ["high"] }),
+          entry("opencode-go/can-stop", { reasoning_levels: ["none", "low"] }),
+        ],
+      }),
     });
     const resolved = resolveConfiguredModelDescriptorSet(expansion.configuration);
     const pi = resolved.generation.filter(
@@ -325,14 +331,11 @@ describe("Magpie model discovery", () => {
     });
     const levels = async (ref: string) =>
       getPiModelPresentation(await port.resolve(ref)).thinkingLevels;
-    expect(await levels("model-primary")).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
-    expect(await levels("magpie:opencode-go/deepseek-v4-pro")).toEqual(["off", "high", "max"]);
-    expect(await levels("magpie:opencode-go/glm-5.3-flash")).toEqual([
-      "off",
-      "low",
-      "medium",
-      "high",
-    ]);
+    expect(await levels("model-primary")).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(await levels("magpie:opencode-go/deepseek-v4-pro")).toEqual(["high", "max"]);
+    expect(await levels("magpie:opencode-go/hy4-flash")).toEqual(["off", "high"]);
+    expect(await levels("magpie:opencode-go/can-stop")).toEqual(["off", "low"]);
+    expect(await levels("magpie:opencode-go/glm-5.3-flash")).toEqual(["low", "medium", "high"]);
     expect(await levels("magpie:opencode-go/plain")).toEqual(["off"]);
     await port.close();
   });
@@ -396,7 +399,6 @@ describe("Magpie model discovery", () => {
       secretSource: { productionSuitable: true, resolve: async () => "secret" },
     });
     expect(getPiModelPresentation(await port.resolve("model-primary")).thinkingLevels).toEqual([
-      "off",
       "low",
       "medium",
       "high",

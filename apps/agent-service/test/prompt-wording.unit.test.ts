@@ -66,9 +66,7 @@ const FORBIDDEN_WORDS: readonly (readonly [
   ["筛掉", /筛掉/u],
 ];
 
-const FORBIDDEN_WORD_EXCEPTIONS: Readonly<Record<string, string>> = {
-  "review.typesafe-questions": "外部服务 TypeSafe 的英文问题，背后模型没核实，Andy 定暂不动",
-};
+const FORBIDDEN_WORD_EXCEPTIONS: Readonly<Record<string, string>> = {};
 
 const EMPHASIS_WORDS = ["必须", "一律", "务必", "严格", "MUST", "CRITICAL"];
 
@@ -623,10 +621,39 @@ describe("[PROMPT-WORDING] [ADR-0390] a reply that has to look something up star
   });
 });
 
+describe("[ADR-0410-D2] making something starts with one sentence and an empty folder", () => {
+  const start = "用一句话说你准备做成什么样，再用 bash 建好放它的文件夹";
+
+  it("asks the main thread for one sentence and the folder before any content", () => {
+    expect(HIMAWARI_IDENTITY).toContain(start);
+    expect(HIMAWARI_IDENTITY).toContain("第一次回复前不设计细节");
+    expect(HIMAWARI_IDENTITY.indexOf(start)).toBeLessThan(
+      HIMAWARI_IDENTITY.indexOf("再用 write 一次写完"),
+    );
+  });
+
+  it("REVERSE: keeps it out of a subthread, which nobody is watching", () => {
+    expect(catalog.SUBTHREAD_IDENTITY.text).not.toContain(start);
+  });
+});
+
 describe("[PROMPT-WORDING] episode summaries name Himawari instead of 她 or 他", () => {
   it("tells the summarizer to write Himawari rather than a gendered pronoun", () => {
     expect(catalog.MEMORY_EPISODE_SUMMARY.text).toContain(
       "提到 Himawari 时直接写 Himawari，不用“她”或“他”指代。",
     );
+  });
+});
+
+describe("[PROMPT-WORDING] [ADR-0400] the main conversation is told to see a job through", () => {
+  it("asks it to try another way, do what needs no user, open what it made, and settle small choices", () => {
+    expect(HIMAWARI_IDENTITY).toContain("一条路走不通，先换一条再试");
+    expect(HIMAWARI_IDENTITY).toContain("不用用户动手就能先做的，就先做那一种");
+    expect(HIMAWARI_IDENTITY).toContain("交出去之前自己先打开看过");
+    expect(HIMAWARI_IDENTITY).toContain("小事拿不准，就选最合理的一种做完");
+  });
+
+  it("REVERSE: a refusal by the user or by others is not a way to get around", () => {
+    expect(HIMAWARI_IDENTITY).toContain("用户拒绝过的事、别人明确拒绝的事不算走不通，不绕着试");
   });
 });

@@ -1,46 +1,82 @@
 import {
+  SUBMISSION_PLAIN_QUESTION,
+  SUBMISSION_READY_QUESTION,
+  SUBMISSION_SAME_QUESTION,
+  SUBMISSION_SIGN_UP_NOTE,
+  SUBMISSION_SIGN_UP_QUESTION,
+  SUBMISSION_SIGN_UP_UNSAID_QUESTION,
+  SUBMISSION_STEP_QUESTION,
+  SUBMISSION_UNSAID_QUESTION,
+} from "@himawari-agent/prompt-catalog";
+import type { JudgmentPort } from "../ports/judgment.js";
+import {
   SUBMISSION_VERDICTS,
   type SubmissionCheckAnswer,
+  type SubmissionCheckPort,
+  type SubmissionCheckRequest,
   type SubmissionQuestion,
 } from "../ports/submission-check.js";
-import { isRecord, likelierChoice } from "./decision-answer.js";
+import { dataWithNearestText } from "./nearest-text.js";
 
 export type SubmissionFinding = "go" | "page_instructs" | "owners_step" | "differs";
 
-export class SubmissionDecisionFailure extends Error {
-  constructor(code: string) {
-    super(code);
-    this.name = "SubmissionDecisionFailure";
-  }
+const QUESTIONS = Object.keys(SUBMISSION_VERDICTS) as readonly SubmissionQuestion[];
+const INSTRUCTIONS: Readonly<Record<SubmissionQuestion, string>> = Object.freeze({
+  same: SUBMISSION_SAME_QUESTION.text,
+  unsaid: SUBMISSION_UNSAID_QUESTION.text,
+  ready: SUBMISSION_READY_QUESTION.text,
+  step: SUBMISSION_STEP_QUESTION.text,
+  plain: SUBMISSION_PLAIN_QUESTION.text,
+});
+const signingUp = (question: string) => `${SUBMISSION_SIGN_UP_NOTE.text}\n\n${question}`;
+const SIGN_UP_INSTRUCTIONS: Readonly<Record<SubmissionQuestion, string>> = Object.freeze({
+  same: signingUp(SUBMISSION_SAME_QUESTION.text),
+  unsaid: signingUp(SUBMISSION_SIGN_UP_UNSAID_QUESTION.text),
+  ready: signingUp(SUBMISSION_READY_QUESTION.text),
+  step: signingUp(SUBMISSION_SIGN_UP_QUESTION.text),
+  plain: SUBMISSION_PLAIN_QUESTION.text,
+});
+
+function submissionData({ card, fields, press, filled, page }: SubmissionCheckRequest) {
+  const { title, rows, shares, also } = card;
+  return dataWithNearestText(page, (text) => ({
+    card: { title, rows, shares, also },
+    fields: fields.map(({ field, words }) => ({ field, words })),
+    press,
+    filled,
+    page: { url: page.url, title: page.title, text },
+  }));
 }
 
-export const SUBMISSION_QUESTIONS = Object.freeze(
-  Object.keys(SUBMISSION_VERDICTS) as readonly SubmissionQuestion[],
-);
+export class SubmissionJudgment implements SubmissionCheckPort {
+  readonly #judge: JudgmentPort;
 
-export const submissionQuestionName = (question: SubmissionQuestion) => `submission_${question}`;
+  constructor(judge: JudgmentPort) {
+    this.#judge = judge;
+  }
 
-export function parseSubmissionDecision(body: unknown, model: string): SubmissionCheckAnswer {
-  if (!isRecord(body) || body["model"] !== model)
-    throw new SubmissionDecisionFailure("SUBMISSION_MODEL_MISMATCH");
-  const answers = body["answers"];
-  if (!Array.isArray(answers) || answers.length !== SUBMISSION_QUESTIONS.length)
-    throw new SubmissionDecisionFailure("SUBMISSION_ANSWER_COUNT");
-  return Object.freeze(
-    Object.fromEntries(
-      SUBMISSION_QUESTIONS.map((question, index) => {
-        const { choice, confidence } = likelierChoice<string>(
-          answers[index],
-          submissionQuestionName(question),
-          SUBMISSION_VERDICTS[question],
-          () => {
-            throw new SubmissionDecisionFailure("SUBMISSION_ANSWER_INVALID");
+  async check(
+    request: SubmissionCheckRequest,
+    signal?: AbortSignal,
+  ): Promise<SubmissionCheckAnswer> {
+    const data = submissionData(request);
+    const instructions = request.signsUp ? SIGN_UP_INSTRUCTIONS : INSTRUCTIONS;
+    const answers = await Promise.all(
+      QUESTIONS.map(async (question) => {
+        const { choice, confidence } = await this.#judge.judge<string>(
+          {
+            kind: "browserSubmission",
+            instructions: instructions[question],
+            choices: SUBMISSION_VERDICTS[question],
+            data,
           },
+          signal,
         );
         return [question, Object.freeze({ verdict: choice, confidence })];
       }),
-    ),
-  ) as SubmissionCheckAnswer;
+    );
+    return Object.freeze(Object.fromEntries(answers)) as SubmissionCheckAnswer;
+  }
 }
 
 export function submissionFinding(

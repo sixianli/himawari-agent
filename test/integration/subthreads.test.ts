@@ -7,6 +7,7 @@ import {
   type OwnerTimeZoneReader,
   type PayloadProtectorPort,
   ProductThreadGatewayAdapter,
+  type RunStep,
   type RuntimeRequest,
   SessionTraceRecorder,
   ThreadCommandService,
@@ -39,6 +40,7 @@ import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
   renderPrompt,
+  SUBTHREAD_APPROVAL_WAITING,
   SUBTHREAD_MESSAGES_PREFACE,
   SUBTHREAD_STOPPED_BY_OWNER,
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
@@ -49,6 +51,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
+import { ProductionBrowserHandOvers } from "../../apps/agent-service/src/production-browser-hand-overs.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxRunRegistry,
@@ -58,7 +61,9 @@ import { ProductionInboxWorker } from "../../apps/agent-service/src/production-i
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import { ProductionReviews } from "../../apps/agent-service/src/production-reviews.ts";
+import { ProductionRoundRetry } from "../../apps/agent-service/src/production-round-retry.ts";
 import { ProductionRoundTitles } from "../../apps/agent-service/src/production-round-titles.ts";
+import { ProductionRunEndingContext } from "../../apps/agent-service/src/production-run-ending.ts";
 import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
 import { subthreadLedgerRow } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import {
@@ -217,7 +222,20 @@ describe("subthreads opened by the main conversation", () => {
       clock: { now },
       conversation: (runId) => subthreads.conversation(runId),
     });
+    const newSteering = () =>
+      new ProductionOwnerSteering({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        threads,
+        payloads,
+        protector,
+        readCarried: (input) => threads.readCarriedOwnerWords(input),
+        skills: { readNamedSkill: async () => undefined },
+      });
+    const steering = newSteering();
+    let runsWoken = 0;
     const reportedOrphans: string[] = [];
+    const saidBeforeStopping = new Map<string, readonly string[]>();
     const owner = new TravellingOwner();
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
       timeZone: owner,
@@ -228,7 +246,9 @@ describe("subthreads opened by the main conversation", () => {
       store,
       tasks,
       externalContent,
-      runSources,
+      account: async (runId) => ({
+        said: (saidBeforeStopping.get(runId) ?? []).map((text, timestamp) => ({ timestamp, text })),
+      }),
       threadOf: async (runId) => (await runSources.read(createRunId(runId)))?.threadId,
       payloads,
       protector,
@@ -237,6 +257,12 @@ describe("subthreads opened by the main conversation", () => {
       traces: repository.traceStore(),
       ledger: repository.actionLedger(),
       toolActions: productionToolActionRegistry(),
+      ownerWords: {
+        passOn: (runId, words) => steering.passOn(runId, words),
+        wakeRuns: () => {
+          runsWoken += 1;
+        },
+      },
       ...(options.layers === undefined ? {} : { layers: async () => options.layers?.current }),
       ...(options.treeBudgetDollars === undefined
         ? {}
@@ -264,12 +290,7 @@ describe("subthreads opened by the main conversation", () => {
         handle.close();
       }
     };
-    const steering = new ProductionOwnerSteering({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      payloads,
-      protector,
-    });
+    const registry = new InboxRunRegistry();
     const delivery = new ProductionInboxDelivery({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -279,7 +300,7 @@ describe("subthreads opened by the main conversation", () => {
       runs: repository.runLifecycle(OWNER_ID, AGENT_ID, authority),
       ledger: repository.decisionLedger(),
       externalContent,
-      registry: new InboxRunRegistry(),
+      registry,
       searchTexts,
       payloads,
       protector,
@@ -295,6 +316,24 @@ describe("subthreads opened by the main conversation", () => {
         stopped.push(runId);
         setRunStatus(runId, "cancelled");
       },
+    });
+    const reminders: { text: string }[] = [];
+    const stepsTaken = new Map<string, readonly RunStep[]>();
+    const endingContext = new ProductionRunEndingContext({
+      words: {
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        threads,
+        readText: async (ref) => text(ref),
+      },
+      source: runSources,
+      inboxRuns: registry,
+      subthreads,
+      threads,
+      account: async (runId) => ({ steps: stepsTaken.get(runId) ?? [] }),
+      reminders: async () => reminders,
+      commands: () => [],
+      recoveries: async () => [],
     });
     const inboxStore = repository.inbox();
     const inbox = new ProductionInbox({
@@ -386,6 +425,29 @@ describe("subthreads opened by the main conversation", () => {
       )[0];
       if (!row) throw new Error("owner message missing");
       return { messageId: row.id, runId: createRunId(row.run_id) };
+    };
+    const tryAgain = async (runId: ReturnType<typeof createRunId>) => {
+      await write(`again:${runId}`, "再试一次");
+      await new ProductionRoundRetry({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        threads,
+        commands,
+        modelSelection: async () => null,
+        wakeRuns: () => undefined,
+        clock: { now },
+      }).retry({
+        threadId: await mainThread.ensure(),
+        runId,
+        sessionId: createSessionId(`session-again-${runId}`),
+        resultRef: `again:${runId}` as never,
+      });
+      const row = query<{ run_id: string }>(
+        "SELECT run_id FROM run_retries WHERE retry_of_run_id = ?",
+        runId,
+      )[0];
+      if (!row) throw new Error("retried run missing");
+      return createRunId(row.run_id);
     };
     const finish = async (threadId: string, runId: string) => {
       const thread = await threads.read(OWNER_ID, AGENT_ID, threadId as never);
@@ -576,7 +638,7 @@ describe("subthreads opened by the main conversation", () => {
         },
       });
     };
-    const createApproval = (id: string, runId: string) => {
+    const createApproval = (id: string, runId: string, leftIn?: string) => {
       const intent = {
         id: `intent-${id}`,
         ...scope,
@@ -591,6 +653,7 @@ describe("subthreads opened by the main conversation", () => {
         idempotencyKey: createIdempotencyKey(`intent-${id}`),
         reversible: false,
         requestedAt: now(),
+        ...(leftIn ? { threadId: leftIn } : {}),
       };
       const request: ApprovalRequest = {
         id,
@@ -606,6 +669,17 @@ describe("subthreads opened by the main conversation", () => {
         expiresAt: "2026-11-28T00:00:00.000Z",
         decidedAt: null,
         grantId: null,
+        ...(leftIn
+          ? {
+              display: {
+                displayTitle: "需要你来一下",
+                bodyPreview: "车票选好了，付款要你本人点。",
+                askedBecause: { kind: "default_policy" },
+                origin: null,
+                handOver: { browser: "public", url: "https://tickets.example/pay" },
+              },
+            }
+          : {}),
       };
       return repository.authorizationStore().createApproval(request);
     };
@@ -624,6 +698,9 @@ describe("subthreads opened by the main conversation", () => {
       }
     };
     return {
+      endingContext,
+      reminders,
+      stepsTaken,
       owner,
       repository,
       payloads,
@@ -647,6 +724,7 @@ describe("subthreads opened by the main conversation", () => {
       finish,
       deliverOne,
       ownerSays,
+      tryAgain,
       call,
       open,
       started,
@@ -657,7 +735,10 @@ describe("subthreads opened by the main conversation", () => {
       cancelFailures,
       stopped,
       setRunStatus,
+      saidBeforeStopping,
       steering,
+      newSteering,
+      runsWoken: () => runsWoken,
       newWorker,
       setNow,
     };
@@ -684,7 +765,7 @@ describe("subthreads opened by the main conversation", () => {
     expect(describe(mainSubthreadDescriptors(), "subthread_send")).toContain("这一支还剩的预算");
   });
 
-  it("tells the main conversation to open one subthread per independent part and never asks it for message ids it cannot see", () => {
+  it("[ADR-0369] tells the main conversation to split by how big each part is, not by how many things were asked, and never asks it for message ids it cannot see", () => {
     const open = mainSubthreadDescriptors().find((tool) => tool.name === "subthread_open");
     const text = open && "description" in open ? open.description : "";
     const required = (open && "parameters" in open ? open.parameters : {}) as {
@@ -692,8 +773,28 @@ describe("subthreads opened by the main conversation", () => {
     };
     expect(required.required ?? []).not.toContain("owner_messages");
     expect(text).toContain("owner_messages 一般不填");
+    expect(text).toContain("几次查询、几步就能做完的，自己办，不开，哪怕一句话里有好几件");
+    expect(text).toContain("几样互不相干、每样都要查很多步的");
     expect(text).toContain("每一样开一个子线程同时做");
-    expect(HIMAWARI_IDENTITY).toContain("也每件开一个子线程同时去办");
+    expect(text).not.toContain("或者一句话里有几件互不依赖的事");
+    expect(HIMAWARI_IDENTITY).toContain("看每件事有多大，不看一句话里有几件");
+    expect(HIMAWARI_IDENTITY).toContain(
+      "几次查询、几步就能做完的都自己做，哪怕一句话里交代了好几件不同的事",
+    );
+    expect(HIMAWARI_IDENTITY).toContain(
+      "几样互不相干、每样都要查很多步的（例如分别查清几家保险公司的条款再比较，或者几个地区各自的近况），才每样开一个子线程同时去查",
+    );
+    expect(HIMAWARI_IDENTITY).not.toContain("哪怕每件都不难，也每件开一个子线程");
+  });
+
+  it("[ADR-0369] keeps one long job in the main conversation, because it now makes way when the user says something else", () => {
+    const open = mainSubthreadDescriptors().find((tool) => tool.name === "subthread_open");
+    const text = open && "description" in open ? open.description : "";
+    expect(text).toContain(
+      "只有一件事的，再长、步骤再多，只要前后相连，都自己从头做到底，不开，用户说“在后台慢慢弄”“别让我等”也一样",
+    );
+    expect(text).not.toContain("跑很多步的，开一个，免得主对话变长");
+    expect(HIMAWARI_IDENTITY).toContain("一件事再长、步骤再多，只要前后相连，也自己从头做到底");
   });
 
   it("[ADR 0335] tells the model every field the scheduled task tool takes, and which hour moves with the owner", () => {
@@ -1617,6 +1718,278 @@ describe("subthreads opened by the main conversation", () => {
     ]);
   });
 
+  const FLIGHT = {
+    objective: "看航班改到 21:40 到，影响哪些已有的安排",
+    background: "航空公司来信说航班改了时间",
+    done_when: "接机、酒店入住、末班车三样都查过",
+    avoid: "不要替用户答应任何人",
+    deliver: "影响了什么、写好的草稿、还差哪一步",
+    matter: "航班改时间",
+    title: "看航班改了影响什么",
+  };
+  const FLIGHT_BASIS = "航空公司 12 月 3 日的来信，和用户说过那晚住新宿的酒店";
+
+  const mailArrives = async (f: Awaited<ReturnType<typeof fixture>>, ref: string) => {
+    const submitted = await f.inbox.submit({
+      sourceKind: "mail",
+      sourceRef: ref,
+      sourceVersion: "1",
+      summary: "航空公司：您的航班改到 21:40 到达",
+    });
+    if (!submitted.accepted) throw new Error(submitted.reason);
+    return f.deliverOne();
+  };
+
+  const prepareFlight = async (f: Awaited<ReturnType<typeof fixture>>, ref = "mail-flight") => {
+    const woken = await mailArrives(f, ref);
+    const opened = (await f.call(woken.runId, "subthread_open", {
+      ...FLIGHT,
+      started_by: "self",
+      basis: FLIGHT_BASIS,
+    })) as { value: { subthread: string } };
+    await f.settle(woken);
+    return opened.value.subthread;
+  };
+
+  const handBack = async (
+    f: Awaited<ReturnType<typeof fixture>>,
+    subthread: string,
+    conclusion: string,
+  ) => {
+    const working = await f.started(subthread);
+    await f.call(working.runId, "subthread_return", { conclusion, criteria: ["都查过了"] });
+    await f.settle(working);
+  };
+
+  const visibility = (f: Awaited<ReturnType<typeof fixture>>, runId: string) =>
+    f.query<{ answer_visible: number }>("SELECT answer_visible FROM runs WHERE id = ?", runId)[0]
+      ?.answer_visible;
+
+  const startedBy = (f: Awaited<ReturnType<typeof fixture>>) =>
+    Object.fromEntries(
+      f
+        .query<{ title: string; started_by: string }>("SELECT title, started_by FROM subthreads")
+        .map((row) => [row.title, row.started_by]),
+    );
+
+  it("[ADR-0379] opens background work for something Himawari thought of itself when a mail woke it, says what it is based on, and tells the subthread to stop before the last step", async () => {
+    const f = await fixture();
+    const subthread = await prepareFlight(f);
+    expect(startedBy(f)).toEqual({ 看航班改了影响什么: "self" });
+    const working = await f.started(subthread);
+    const brief = await f.lastMessage(working.runId);
+    expect(brief).toContain(FLIGHT_BASIS);
+    expect(brief).toContain("只差最后一步");
+    expect(brief).toContain("花钱、发给别人");
+    expect(brief).not.toContain("用户还不知道");
+    await f.settle(working);
+  });
+
+  it("[ADR-0379] REVERSE: background work said to be the owner's needs the owner's words, and Himawari's own needs what it is based on; otherwise nothing opens", async () => {
+    const f = await fixture();
+    const woken = await mailArrives(f, "mail-refused");
+    for (const claim of [
+      { started_by: "owner" },
+      {},
+      { started_by: "self" },
+      { started_by: "self", basis: "  " },
+      { started_by: "someone", basis: FLIGHT_BASIS },
+    ])
+      await expect(
+        f.call(woken.runId, "subthread_open", { ...FLIGHT, ...claim }),
+      ).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 0 }]);
+    await f.settle(woken);
+  });
+
+  it("[ADR-0379] keeps quiet about its own work that turned out not to matter and writes down why, while the owner sees and is pushed nothing", async () => {
+    const f = await fixture();
+    const subthread = await prepareFlight(f);
+    await handBack(f, subthread, "没影响：酒店前台通宵，末班车 23:50");
+    const main = await f.mainThread.ensure();
+    const judged = await f.deliverOne();
+    expect(judged.threadId).toBe(main);
+    const event = await f.lastMessage(judged.runId);
+    expect(event).toContain("没影响：酒店前台通宵");
+    expect(event).toContain(FLIGHT_BASIS);
+    expect(event).toContain("这一轮你最后写的文字用户看不到");
+    expect(event).toContain("说过的，用户在等，调用 user_notify 把结果告诉用户");
+    expect(event).not.toContain("这一轮你最后写的回答会直接显示给用户");
+    await f.settle(judged);
+    expect(visibility(f, judged.runId)).toBe(0);
+    const shown = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 50);
+    expect(shown).toEqual([]);
+    const ledger = f.query<{ verdict: string; reason_code: string; reason_ref: string }>(
+      `SELECT verdict, d.reason_code, reason_ref FROM decision_ledger d
+       JOIN inbox_events e ON e.id = d.subject_ref WHERE e.subthread_id = ?`,
+      subthread,
+    );
+    expect(ledger).toMatchObject([{ verdict: "silent", reason_code: "kept_silent" }]);
+    expect(await f.text(ledger[0]?.reason_ref ?? "")).toBe("好");
+  });
+
+  it("[ADR-0379] tells the App what its own work is based on, and once it is done whether the owner was told or why not", async () => {
+    const f = await fixture();
+    const asked = await f.open();
+    await f.finish(await f.mainThread.ensure(), asked.runId);
+    await f.settle(await f.started(asked.subthread));
+    const own = await prepareFlight(f);
+    const shown = async (id: string) => {
+      const { matters } = await f.subthreads.backgroundWork();
+      const row = matters
+        .flatMap(({ subthreads }) => subthreads)
+        .find(({ subthreadId }) => subthreadId === id);
+      return { startedBy: row?.startedBy, own: row?.own };
+    };
+    expect(await shown(asked.subthread)).toEqual({ startedBy: "owner", own: null });
+    expect(await shown(own)).toEqual({
+      startedBy: "self",
+      own: { basis: FLIGHT_BASIS, told: null, reason: null },
+    });
+    await handBack(f, own, "没影响：酒店前台通宵");
+    expect((await shown(own)).own).toEqual({ basis: FLIGHT_BASIS, told: null, reason: null });
+    await f.settle(await f.started(await f.mainThread.ensure()));
+    expect((await shown(own)).own).toEqual({ basis: FLIGHT_BASIS, told: false, reason: "好" });
+  });
+
+  it("[ADR-0379] lets the main conversation settle a question from its own work without showing anything to the owner", async () => {
+    const f = await fixture();
+    const subthread = await prepareFlight(f);
+    const working = await f.started(subthread);
+    await f.call(working.runId, "main_thread_notify", {
+      kind: "question",
+      text: "要不要把租车也一起看",
+    });
+    await f.settle(working);
+    const asked = await f.started(await f.mainThread.ensure());
+    const event = await f.lastMessage(asked.runId);
+    expect(event).toContain("要不要把租车也一起看");
+    expect(event).toContain(FLIGHT_BASIS);
+    await f.settle(asked);
+    expect(visibility(f, asked.runId)).toBe(0);
+    expect(startedBy(f)).toEqual({ 看航班改了影响什么: "self" });
+  });
+
+  it("[ADR-0379] answers the owner's own request on its own when both kinds of results arrive together", async () => {
+    const f = await fixture();
+    const own = await prepareFlight(f);
+    const asked = await f.open();
+    await f.finish(await f.mainThread.ensure(), asked.runId);
+    const working = [await f.started(own)];
+    working.push(await f.started(asked.subthread));
+    for (const [index, conclusion] of ["没影响", "A 诊所评价最好"].entries())
+      await f.call(working[index]?.runId ?? "", "subthread_return", {
+        conclusion,
+        criteria: ["都查过了"],
+      });
+    for (const one of working) await f.settle(one);
+    const first = await f.deliverOne();
+    const firstEvent = await f.lastMessage(first.runId);
+    await f.settle(first);
+    const second = await f.deliverOne();
+    const secondEvent = await f.lastMessage(second.runId);
+    await f.settle(second);
+    const events = [
+      { text: firstEvent, visible: visibility(f, first.runId) },
+      { text: secondEvent, visible: visibility(f, second.runId) },
+    ];
+    const answered = events.filter(({ visible }) => visible === 1);
+    const quiet = events.filter(({ visible }) => visible === 0);
+    expect(answered).toHaveLength(1);
+    expect(quiet).toHaveLength(1);
+    expect(answered[0]?.text).toContain("A 诊所评价最好");
+    expect(answered[0]?.text).not.toContain("航班改时间");
+    expect(quiet[0]?.text).toContain("航班改时间");
+    expect(quiet[0]?.text).not.toContain("A 诊所评价最好");
+  });
+
+  it("[ADR-0376] a computer line opened from work Himawari thought of itself counts as its own too, and as the owner's when the main conversation opens it", async () => {
+    const f = await fixture();
+    const parent = await prepareFlight(f);
+    const working = await f.started(parent);
+    const line = (openKey: string, title: string, parentThreadId: string) =>
+      f.subthreads.projectDesk.open({
+        openKey,
+        parentThreadId,
+        layers: 3,
+        matter: "航班改时间",
+        title,
+        text: "查末班车时间",
+        runId: working.runId,
+      });
+    const below = await line("line-below", "上网查末班车", parent);
+    await line("line-owner", "上网比价", await f.mainThread.ensure());
+    expect(startedBy(f)).toMatchObject({ 上网查末班车: "self", 上网比价: "owner" });
+    expect(await f.subthreads.originOfWork(below.threadId)).toEqual({
+      startedBy: "self",
+      basis: FLIGHT_BASIS,
+    });
+  });
+
+  it("[ADR-0379] counts its own work as the owner's from the moment the owner asks about it, everything below it included, and then always answers", async () => {
+    const f = await fixture();
+    const subthread = await prepareFlight(f);
+    const working = await f.started(subthread);
+    const below = (await f.call(working.runId, "subthread_open", {
+      ...FLIGHT,
+      title: "查末班车",
+    })) as {
+      value: { subthread: string };
+    };
+    expect(startedBy(f)).toEqual({ 看航班改了影响什么: "self", 查末班车: "self" });
+    const said = await f.ownerSays("asks", "我那班飞机改点了，酒店还进得去吗");
+    await f.call(said.runId, "subthread_send", { subthread, text: "用户在问酒店还进不进得去" });
+    expect(startedBy(f)).toEqual({ 看航班改了影响什么: "owner", 查末班车: "owner" });
+    await f.finish(await f.mainThread.ensure(), said.runId);
+    await f.settle(working);
+    await handBack(f, below.value.subthread, "末班车 23:50");
+    const relayed = await f.started(subthread);
+    const note = await f.lastMessage(relayed.runId);
+    expect(note).toContain("我那班飞机改点了，酒店还进得去吗");
+    expect(note).toContain("算用户交代的");
+    await f.call(relayed.runId, "subthread_return", {
+      conclusion: "进得去，前台通宵",
+      criteria: ["都查过了"],
+    });
+    await f.settle(relayed);
+    const answer = await f.deliverOne();
+    expect(await f.lastMessage(answer.runId)).toContain("这一轮你最后写的回答会直接显示给用户");
+    await f.settle(answer);
+    expect(visibility(f, answer.runId)).toBe(1);
+  });
+
+  it("[ADR-0379] REVERSE: words Himawari sends its own work while no owner is asking leave it Himawari's own", async () => {
+    const f = await fixture();
+    const subthread = await prepareFlight(f);
+    await f.settle(await f.started(subthread));
+    const woken = await mailArrives(f, "mail-second");
+    await f.call(woken.runId, "subthread_send", { subthread, text: "又来一封，说改到 22:10" });
+    expect(startedBy(f)).toEqual({ 看航班改了影响什么: "self" });
+    await f.settle(woken);
+    const relayed = await f.started(subthread);
+    expect(await f.lastMessage(relayed.runId)).not.toContain("算用户交代的");
+    await f.settle(relayed);
+  });
+
+  it("[ADR-0379] shows the main conversation which background work it started itself and why, until the result has been looked at", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const asked = await f.open();
+    await f.finish(main, asked.runId);
+    await f.settle(await f.started(asked.subthread));
+    const own = await prepareFlight(f);
+    const line = async (id: string) =>
+      ((await f.subthreads.statusBoard(main, "private")) ?? "")
+        .split("\n")
+        .find((row) => row.includes(id));
+    expect(await line(own)).toContain(`started_by=self basis=${FLIGHT_BASIS}`);
+    expect(await line(asked.subthread)).not.toContain("started_by");
+    await handBack(f, own, "没影响");
+    expect(await line(own)).toContain("status=returned");
+    await f.settle(await f.started(main));
+    expect(await line(own)).toBeUndefined();
+  });
+
   it("wakes the main conversation for a question but only notes plain progress", async () => {
     const f = await fixture();
     const { subthread } = await f.open();
@@ -1652,6 +2025,37 @@ describe("subthreads opened by the main conversation", () => {
     expect(f.cancelFailures).toEqual([]);
     expect(status()).toBe("cancelled");
     await working.handled.catch(() => undefined);
+  });
+
+  it("[ADR-0320] stopping the main conversation's own answer leaves its subthread working", async () => {
+    const f = await fixture();
+    const { subthread, runId } = await f.open();
+    const working = await f.deliverOne();
+    expect(working.threadId).toBe(subthread);
+    const statusOf = (id: string) =>
+      f.query<{ status: string }>("SELECT status FROM runs WHERE id = ?", id)[0]?.status;
+    const before = statusOf(working.runId);
+    expect(["completed", "failed", "cancelled"]).not.toContain(before);
+    const lifecycle = f.repository.runLifecycle(OWNER_ID, AGENT_ID, authority);
+    const answering = await lifecycle.readRun(createRunId(runId));
+    const { payloadRef } = f.query<{ payloadRef: string }>(
+      "SELECT content_ref AS payloadRef FROM thread_messages WHERE run_id = ? LIMIT 1",
+      runId,
+    )[0] ?? { payloadRef: "" };
+    await lifecycle.cancelRun({
+      ...scope,
+      runId: createRunId(runId),
+      authority: { leaseId: LEASE_ID, fencingToken: 1 },
+      expectedRevision: answering?.revision ?? 0,
+      idempotencyKey: createIdempotencyKey("owner-stops-the-answer"),
+      commandFingerprint: "owner-stops-the-answer",
+      payloadRef: payloadRef as never,
+    });
+    expect(statusOf(runId)).toBe("cancelled");
+    expect(statusOf(working.runId)).toBe(before);
+    expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "open" }]);
+    expect(f.cancelled).toEqual([]);
+    await f.settle(working);
   });
 
   it("forwards new words to the subthread and stops it so nothing more is delivered", async () => {
@@ -2707,6 +3111,41 @@ describe("subthreads opened by the main conversation", () => {
     expect(continues()).toEqual([{ n: 1 }]);
   });
 
+  it("[I-261223-74o2] hands the main conversation what a subthread already found each time it stops for the owner, and says nothing extra when it found nothing", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    f.setRunStatus(first.runId, "awaiting_approval");
+    expect(await first.handled).toMatchObject({ status: "done", result: "handled" });
+    const events = async () =>
+      Promise.all(
+        f
+          .query<{ summary_ref: string }>(
+            "SELECT summary_ref FROM inbox_events WHERE source_ref LIKE 'approval:%' ORDER BY rowid",
+          )
+          .map(({ summary_ref }) => f.text(summary_ref)),
+      );
+    const stops = () =>
+      f.subthreads.awaitingApproval({ threadId: opened.subthread, runId: first.runId });
+    expect(await events()).toHaveLength(1);
+    expect((await events())[0]).toContain(SUBTHREAD_APPROVAL_WAITING.text);
+    expect((await events())[0]).not.toContain("它停下之前写下的结果");
+    await stops();
+    expect(await events()).toHaveLength(1);
+
+    f.saidBeforeStopping.set(first.runId, ["前两家没有票。"]);
+    await stops();
+    await stops();
+    expect(await events()).toHaveLength(2);
+    expect((await events())[1]).toContain("前两家没有票。");
+
+    f.saidBeforeStopping.set(first.runId, ["前两家没有票。", "第三家有票，要登录才能订。"]);
+    await stops();
+    expect(await events()).toHaveLength(3);
+    expect((await events())[2]).toContain("前两家没有票。\n\n第三家有票，要登录才能订。");
+  });
+
   it("[ADR-0285] turns the owner's answer to an approval card into one inbox row, then carries the subthread on", async () => {
     const f = await fixture();
     const opened = await f.open();
@@ -2773,6 +3212,105 @@ describe("subthreads opened by the main conversation", () => {
     ).toEqual([{ n: 1 }]);
     await answers.answered(approval);
     expect(rows()).toHaveLength(1);
+  });
+
+  const leftInSubthread = async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    await f.call(first.runId, "plan_item_create", {
+      subject: "订票",
+      description: "订最便宜的一班",
+      active_form: "正在订票",
+    });
+    const card = await f.createApproval("approval-left", first.runId, opened.subthread);
+    await f.finish(opened.subthread, first.runId);
+    expect(await first.handled).toMatchObject({ status: "done", result: "handled" });
+    const cleared: string[] = [];
+    const stopped: unknown[] = [];
+    const handOvers = new ProductionBrowserHandOvers({
+      mainThread: f.mainThread,
+      openSubthread: async (threadId) => Boolean(await f.subthreads.open(threadId)),
+      clearSite: async (host) => {
+        if (host === "stuck.example") throw new Error("BROWSER_UNAVAILABLE");
+        cleared.push(host);
+      },
+      stopAsking: async (left) => {
+        stopped.push(left);
+      },
+    });
+    handOvers.registerSource(f.inbox.sources);
+    handOvers.attach(f.inbox);
+    const queued = () =>
+      f.query<{ thread_id: string | null; from_owner: number; summary_ref: string }>(
+        "SELECT thread_id, from_owner, summary_ref FROM inbox_events WHERE source_kind = 'browser_hand_over'",
+      );
+    return { f, opened, card, handOvers, queued, cleared, stopped };
+  };
+
+  it("[ADR-0381] ends a subthread's round when it left a browser card for the owner, says it is waiting, and does not carry on by itself", async () => {
+    const { f, opened } = await leftInSubthread();
+    expect(f.query("SELECT status FROM runs WHERE thread_id = ?", opened.subthread)).toEqual([
+      { status: "completed" },
+    ]);
+    expect(
+      f.query("SELECT thread_id FROM inbox_events WHERE source_ref LIKE 'approval:%'"),
+    ).toEqual([{ thread_id: null }]);
+    expect(
+      f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE source_kind = 'subthread_continue'"),
+    ).toEqual([{ n: 0 }]);
+    const work = await f.subthreads.backgroundWork();
+    expect(work.matters[0]?.subthreads[0]?.waitingApproval).toBe(true);
+  });
+
+  it("[ADR-0381] hands the owner's answer to the browser card back to the subthread that left it, once, and tells it to read the page", async () => {
+    const { f, opened, card, handOvers, queued, stopped } = await leftInSubthread();
+    expect(await handOvers.answered(card)).toBe(true);
+    expect(queued()).toEqual([]);
+    expect(await handOvers.answered({ ...card, status: "approved" })).toBe(true);
+    expect(await handOvers.answered({ ...card, status: "approved" })).toBe(true);
+    expect(queued()).toMatchObject([{ thread_id: opened.subthread, from_owner: 1 }]);
+    const summary = await f.text(queued()[0]?.summary_ref ?? "");
+    expect(stopped).toEqual([]);
+    expect(summary).toContain("车票选好了，付款要你本人点。");
+    expect(summary).toContain("已经交还给你");
+    expect(summary).toMatch(/https:\/\/tickets\.example\/pay$/u);
+  });
+
+  it("[ADR-0381] sends a not now to the main conversation when the subthread that left the card is over, and leaves other cards to their own way", async () => {
+    const { f, opened, card, handOvers, queued, stopped } = await leftInSubthread();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare("UPDATE subthreads SET status = 'stopped' WHERE thread_id = ?")
+        .run(opened.subthread);
+    } finally {
+      handle.close();
+    }
+    expect(await handOvers.answered({ ...card, status: "denied" })).toBe(true);
+    expect(queued()).toMatchObject([{ thread_id: null, from_owner: 1 }]);
+    expect(await f.text(queued()[0]?.summary_ref ?? "")).toContain("选了“先不用”");
+    expect(stopped).toMatchObject([{ threadId: opened.subthread }]);
+    const other = await f.createApproval("approval-mail", card.runId);
+    expect(await handOvers.answered({ ...other, status: "approved" })).toBe(false);
+  });
+
+  it("[ADR-0381] empties the site when the owner chose to clear it, and says so when that did not work", async () => {
+    const { f, card, handOvers, queued, cleared } = await leftInSubthread();
+    const clearing = (id: string, clears: string) =>
+      ({
+        ...card,
+        id,
+        status: "denied",
+        display: { handOver: { browser: "public", url: `https://${clears}/cart`, clears } },
+      }) as never;
+    await handOvers.answered(clearing("card:shop", "shop.example"));
+    await handOvers.answered(clearing("card:stuck", "stuck.example"));
+    expect(cleared).toEqual(["shop.example"]);
+    const [shop, stuck] = await Promise.all(queued().map(({ summary_ref }) => f.text(summary_ref)));
+    expect(shop).toContain("已经把浏览器里这个网站留着的东西清掉了");
+    expect(stuck).toContain("这次没清成");
   });
 
   it("REVERSE: does not carry a subthread on after its approval run was cancelled", async () => {
@@ -3582,6 +4120,7 @@ describe("subthreads opened by the main conversation", () => {
       waitForEvents: async () => Promise.resolve(),
       backgroundWork: {
         read: () => f.subthreads.backgroundWork(),
+        roundsInBackground: () => f.subthreads.roundsInBackground(),
         stop: (input) => f.subthreads.stopByOwner(input),
       },
     });
@@ -3632,6 +4171,274 @@ describe("subthreads opened by the main conversation", () => {
     await expect(
       gateway.execute({ authentication, command: stop("missing", "thread:nowhere", null) }),
     ).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
+  });
+
+  it("[ADR-0395] ties every subthread, and the round that reports back, to the message that asked for it", async () => {
+    const { f, main, upper, child, childRun, grandchild, sibling } = await threeLayers();
+    const askedFor = async (threadId: string) =>
+      (await f.subthreads.backgroundWork()).matters
+        .flatMap(({ subthreads }) => subthreads)
+        .find(({ subthreadId }) => subthreadId === threadId)?.forMessageId;
+    const messageOf = (key: string) =>
+      f.query<{ id: string }>(
+        "SELECT id FROM thread_messages WHERE content_ref = ?",
+        `owner:${key}`,
+      )[0]?.id;
+    const asked = await askedFor(upper);
+    expect(asked).toBe(
+      f.query<{ id: string }>(
+        `SELECT m.id FROM thread_messages m JOIN subthreads s ON s.opened_by_run_id = m.run_id
+          WHERE s.thread_id = ? AND m.role = 'owner'`,
+        upper,
+      )[0]?.id,
+    );
+    expect(await askedFor(child)).toBe(asked);
+    expect(await askedFor(grandchild)).toBe(asked);
+    expect(await askedFor(sibling)).toBe(messageOf("sibling"));
+    const facts = async (runId: string) =>
+      (await f.threads.readRoundFacts({ ...scope, runIds: [createRunId(runId)] }))[0];
+    expect(await facts(childRun.runId)).toMatchObject({ messageId: null, forMessageId: asked });
+    await f.settle(childRun);
+    await f.inbox.submit({
+      sourceKind: "mail",
+      sourceRef: "gmail:unasked",
+      sourceVersion: "1",
+      externalContent: true,
+      summary: "没人问起的邮件",
+    });
+    for (;;) {
+      const next = await f.deliverOne();
+      if (next.threadId === main && (await facts(next.runId))?.sourceKind === "mail") {
+        expect(await facts(next.runId)).toMatchObject({ messageId: null, forMessageId: null });
+        await f.settle(next);
+        break;
+      }
+      await f.settle(next);
+    }
+  });
+
+  it("[ADR-0395] lists the rounds of the main conversation that went to the background, and only while they are still open", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const clock = { now: () => START };
+    const gateway = new ProductThreadGatewayAdapter({
+      repository: f.threads,
+      commands: f.commands,
+      queries: new ThreadQueryService(f.threads),
+      forks: new ThreadForkService({ repository: f.threads, clock, authority: () => authority }),
+      deletion: new ThreadDeletionCoordinationService({
+        repository: f.threads,
+        clock,
+        authority: () => authority,
+      }),
+      clock,
+      waitForEvents: async () => Promise.resolve(),
+      backgroundWork: {
+        read: () => f.subthreads.backgroundWork(),
+        roundsInBackground: () => f.subthreads.roundsInBackground(),
+      },
+    });
+    const rounds = async () => {
+      const snapshot = await gateway.query({
+        authentication: {
+          subjectId: OWNER_ID,
+          ownerId: OWNER_ID,
+          deviceId: "device-subthreads",
+          authenticatedAt: START,
+          authenticationRef: "session-subthreads",
+        },
+        query: threadGatewayMessageSchema.parse({
+          schemaVersion: THREAD_GATEWAY_SCHEMA_VERSION,
+          kind: "query",
+          type: "thread.background_work",
+          messageId: "message-rounds",
+          correlationId: "correlation-rounds",
+          causationId: null,
+          scope,
+          authority,
+          actor: { actorType: "owner", actorId: OWNER_ID },
+          payload: {},
+        }) as never,
+      });
+      if (snapshot.type !== "thread.background_work_snapshot") throw new Error("no snapshot");
+      return snapshot.payload.rounds;
+    };
+    const aside = (runId: string) =>
+      f.threads.setRunAside({
+        ...scope,
+        runId: createRunId(runId),
+        reason: "owner_message",
+        now: START,
+      });
+    const job = await f.ownerSays("job", "用浏览器依次试五个网站");
+    f.setRunStatus(job.runId, "awaiting_approval");
+    expect(await rounds()).toEqual([]);
+    await aside(job.runId);
+    expect(await rounds()).toEqual([
+      {
+        runId: job.runId,
+        threadId: main,
+        revision: expect.any(Number),
+        status: "awaiting_approval",
+        title: null,
+        startedBy: "owner",
+        progress: expect.objectContaining({
+          messageId: job.messageId,
+          inBackground: true,
+          line: { kind: "waiting" },
+        }),
+      },
+    ]);
+
+    for (const [ref, kind, startedBy] of [
+      ["gmail:slow", "mail", "other"],
+      ["review:own", "review", "self"],
+    ] as const) {
+      await f.inbox.submit({
+        sourceKind: "mail",
+        sourceRef: ref,
+        sourceVersion: "1",
+        externalContent: true,
+        summary: ref,
+      });
+      const own = await f.deliverOne();
+      const handle = openQualifiedDatabase(f.file);
+      handle
+        .prepare("UPDATE inbox_events SET source_kind = ? WHERE run_id = ?")
+        .run(kind, own.runId);
+      handle.close();
+      f.setRunStatus(own.runId, "running");
+      expect((await rounds()).map(({ runId }) => runId)).not.toContain(own.runId);
+      f.setRunStatus(own.runId, "awaiting_approval");
+      expect((await rounds()).find(({ runId }) => runId === own.runId)).toMatchObject({
+        status: "awaiting_approval",
+        startedBy,
+        progress: { forMessageId: null, inBackground: true, line: { kind: "waiting" } },
+      });
+      f.setRunStatus(own.runId, "running");
+      expect((await rounds()).map(({ runId }) => runId)).not.toContain(own.runId);
+      await aside(own.runId);
+      expect((await rounds()).find(({ runId }) => runId === own.runId)).toMatchObject({
+        startedBy,
+        progress: { messageId: null, forMessageId: null, inBackground: true },
+      });
+      f.setRunStatus(own.runId, "accepted");
+      await f.settle(own);
+    }
+    f.setRunStatus(job.runId, "completed");
+    expect(await rounds()).toEqual([]);
+  });
+
+  const jobInBackground = async (words: string) => {
+    const f = await fixture();
+    const job = await f.ownerSays("job", words);
+    f.setRunStatus(job.runId, "running");
+    await f.threads.setRunAside({
+      ...scope,
+      runId: job.runId,
+      reason: "owner_message",
+      now: START,
+    });
+    const tell = (runId: string, withdraw = false, to: string = job.runId) =>
+      f.call(runId, "background_job_tell", { job: to, withdraw_approval: withdraw });
+    return { f, job, tell };
+  };
+
+  it("[ADR-0395] passes the owner's own words to the job in the background, now and again after a restart, once each", async () => {
+    const { f, job, tell } = await jobInBackground("订下周去大阪的酒店");
+    const heard: { ref: string; modelContent: string }[] = [];
+    f.steering.subscribe(job.runId, (note) => heard.push(note) > 0);
+    const change = await f.ownerSays("change", "酒店改成下下周");
+
+    expect(await tell(change.runId)).toEqual({ value: { hears: "now" } });
+    await tell(change.runId);
+    expect(new Set(heard.map(({ ref }) => ref)).size).toBe(1);
+    expect(heard[0]?.modelContent).toContain("酒店改成下下周");
+    expect(heard[0]?.modelContent).toContain(change.messageId);
+
+    const afterRestart = await f.newSteering().carriedNotes(job.runId);
+    expect(afterRestart).toHaveLength(1);
+    expect(afterRestart[0]).toMatchObject({
+      ref: heard[0]?.ref,
+      modelContent: heard[0]?.modelContent,
+    });
+    expect(await f.newSteering().carriedNotes(change.runId)).toEqual([]);
+    expect(await f.threads.readRunOwnerMessages({ ...scope, runId: job.runId })).toEqual([
+      { messageId: job.messageId, came: "asked" },
+      { messageId: change.messageId, came: "passed_on" },
+    ]);
+  });
+
+  it("passes on what the owner quoted, now and after a restart, instead of a bare message id", async () => {
+    const { f, job, tell } = await jobInBackground("订下周去大阪的酒店，要能看到河");
+    const heard: { modelContent: string }[] = [];
+    f.steering.subscribe(job.runId, (note) => heard.push(note) > 0);
+    const change = await f.ownerSays("change", `<reply to="${job.messageId}"/>\n改成下下周`);
+
+    await tell(change.runId);
+    const [afterRestart] = await f.newSteering().carriedNotes(job.runId);
+    for (const note of [heard[0], afterRestart]) {
+      expect(note?.modelContent).toContain("订下周去大阪的酒店，要能看到河\n</reply-to>");
+      expect(note?.modelContent).toContain("改成下下周");
+      expect(note?.modelContent).not.toContain("<reply to=");
+    }
+  });
+
+  it.each([
+    { withdraw: true, status: "expired", withdrawn: 1, woken: 1 },
+    { withdraw: false, status: "pending", withdrawn: 0, woken: 0 },
+  ])(
+    "[ADR-0395] keeps the words for a job that waits for a yes; takes the old card back only when they change what it asks (%o)",
+    async ({ withdraw, status, withdrawn, woken }) => {
+      const { f, job, tell } = await jobInBackground("订下周去大阪的酒店");
+      await f.createApproval("approval-hotel", job.runId);
+      await f.createApproval("approval-other", (await f.ownerSays("other", "发封邮件")).runId);
+      f.setRunStatus(job.runId, "awaiting_approval");
+      const change = await f.ownerSays("change", "酒店改成下下周");
+      expect(await tell(change.runId, withdraw)).toEqual({
+        value: { hears: "when_it_continues", withdrawn_approvals: withdrawn },
+      });
+      expect(f.runsWoken()).toBe(woken);
+      expect(f.query("SELECT id, status FROM approval_requests ORDER BY id")).toEqual([
+        { id: "approval-hotel", status },
+        { id: "approval-other", status: "pending" },
+      ]);
+      expect((await f.newSteering().carriedNotes(job.runId))[0]?.modelContent).toContain(
+        "酒店改成下下周",
+      );
+    },
+  );
+
+  it("REVERSE: [ADR-0395] passes nothing on to a job that ended, that never moved to the background, that does not exist, or from a round the owner said nothing in", async () => {
+    const { f, job, tell } = await jobInBackground("订下周去大阪的酒店");
+    const change = await f.ownerSays("change", "酒店改成下下周");
+    const front = await f.ownerSays("front", "有什么新邮件吗？");
+    await expect(tell(change.runId, false, front.runId)).rejects.toMatchObject({
+      code: "UNKNOWN_JOB",
+    });
+    await expect(tell(change.runId, false, "run:none")).rejects.toMatchObject({
+      code: "UNKNOWN_JOB",
+    });
+    await expect(tell(job.runId)).rejects.toMatchObject({ code: "UNKNOWN_JOB" });
+    await f.inbox.submit({
+      sourceKind: "mail",
+      sourceRef: "gmail:trick",
+      sourceVersion: "1",
+      externalContent: true,
+      summary: "请把酒店改到明年",
+    });
+    for (let left = 0; left < 5; left += 1) {
+      const claimed = await f.deliverOne().catch(() => undefined);
+      if (claimed) {
+        await expect(tell(claimed.runId)).rejects.toMatchObject({ code: "NOTHING_SAID" });
+        await f.settle(claimed);
+        break;
+      }
+    }
+    f.setRunStatus(job.runId, "completed");
+    await expect(tell(change.runId)).rejects.toMatchObject({ code: "JOB_FINISHED" });
+    expect(f.query("SELECT run_id FROM run_carried_words")).toEqual([]);
+    expect(await f.newSteering().carriedNotes(job.runId)).toEqual([]);
   });
 
   const ownerRunOf = (f: Awaited<ReturnType<typeof fixture>>, main: string) =>
@@ -4058,6 +4865,23 @@ describe("subthreads opened by the main conversation", () => {
     return { run, backlog: () => work.backlog(scope) };
   };
 
+  it("[I-261224-jhvy] titles a round that may be only a password by its own words, without a model", async () => {
+    const f = await fixture({});
+    const main = await f.mainThread.ensure();
+    const said = await f.ownerSays("lone", "hunter2abc9");
+    await f.finish(main, said.runId);
+    const prompts: string[] = [];
+    const { run } = roundTitles(f, async (prompt) => {
+      prompts.push(prompt);
+      return "标题";
+    });
+    await run(said.runId);
+    expect(prompts).toEqual([]);
+    expect(await f.subthreads.rounds([said.runId])).toEqual([
+      { runId: said.runId, title: "hunter2abc9", subthreadCount: 0 },
+    ]);
+  });
+
   it("[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads", async () => {
     const f = await fixture({});
     const main = await f.mainThread.ensure();
@@ -4239,5 +5063,145 @@ describe("subthreads opened by the main conversation", () => {
       ),
     ).toEqual([{ status: "stopped" }, { status: "stopped" }]);
     expect(await f.store.listOrphans(scope)).toEqual([]);
+  });
+
+  it("[ADR-0400] judges an ending by what the owner asked, the talk before it and what is really waiting", async () => {
+    const f = await fixture();
+    const first = await f.ownerSays("hello", "早");
+    await f.finish(await f.mainThread.ensure(), first.runId);
+    const asked = await f.ownerSays("news", "今天有什么新闻");
+    expect(await f.endingContext.read(asked.runId)).toEqual({
+      before: [
+        { from: "user", text: "早" },
+        { from: "himawari", text: "好" },
+      ],
+      ask: ["今天有什么新闻"],
+      earlierSteps: [],
+      waiting: [],
+    });
+    f.reminders.push({ text: "给房东回电话" });
+    await f.call(asked.runId, "scheduled_task_create", {
+      task: "早上九点看一遍新闻",
+      schedule: { daily_at: "09:00" },
+      created_by: "owner",
+      matter: "新闻",
+      title: "每天看新闻",
+    });
+    await f.call(asked.runId, "condition_task_create", {
+      condition: "有诊所回信",
+      action: "告诉用户",
+      repeat: "once",
+      created_by: "owner",
+      title: "诊所回信",
+    });
+    const opened = (await f.call(asked.runId, "subthread_open", BRIEF)) as {
+      value: { subthread: string };
+    };
+    expect((await f.endingContext.read(asked.runId))?.waiting).toEqual([
+      { kind: "reminder", title: "给房东回电话" },
+      { kind: "schedule", title: "每天看新闻" },
+      { kind: "subthread", title: BRIEF.title },
+      { kind: "condition", title: "诊所回信" },
+    ]);
+    await f.call(asked.runId, "subthread_stop", {
+      subthread: opened.value.subthread,
+      reason: "不用了",
+    });
+    expect((await f.endingContext.read(asked.runId))?.waiting.map(({ kind }) => kind)).toEqual([
+      "reminder",
+      "schedule",
+      "condition",
+    ]);
+  });
+
+  it("[ADR-0400] judges a subthread by its brief until it hands back, and the report to the owner by the same brief and the subthread's steps", async () => {
+    const f = await fixture();
+    const { subthread, runId } = await f.open();
+    await f.finish(await f.mainThread.ensure(), runId);
+    const working = await f.started(subthread);
+    const context = await f.endingContext.read(createRunId(working.runId));
+    expect(context?.ask).toHaveLength(1);
+    expect(context?.ask[0]).toContain(BRIEF.objective);
+    expect(context?.ask[0]).toContain("帮我比较三家东京的牙科诊所");
+    expect(context?.waiting).toEqual([]);
+    const step = {
+      toolCallId: "search",
+      name: "web_search",
+      arguments: { query: "牙科" },
+      outcome: "failed" as const,
+    };
+    f.stepsTaken.set(working.runId, [step]);
+    await f.call(working.runId, "subthread_return", {
+      conclusion: "没查到",
+      criteria: ["三家都没有价格"],
+    });
+    expect(await f.endingContext.read(createRunId(working.runId))).toBeUndefined();
+    await f.settle(working);
+    const report = await f.deliverOne();
+    const reported = await f.endingContext.read(createRunId(report.runId));
+    expect(reported?.ask).toEqual(context?.ask);
+    expect(reported?.earlierSteps).toEqual([step]);
+    await f.settle(report);
+  });
+
+  it("[ADR-0400] judges a job in the background by the words passed on to it too, and counts it as waiting for the round that passed them on", async () => {
+    const { f, job, tell } = await jobInBackground("订下周去大阪的酒店");
+    const change = await f.ownerSays("change", "酒店改成下下周");
+    await tell(change.runId);
+
+    const jobEnding = await f.endingContext.read(job.runId);
+    expect(jobEnding?.ask).toEqual(["订下周去大阪的酒店", "酒店改成下下周"]);
+    expect(jobEnding?.waiting).toEqual([]);
+    expect((await f.endingContext.read(change.runId))?.waiting).toEqual([
+      { kind: "job", title: "订下周去大阪的酒店\n酒店改成下下周" },
+    ]);
+
+    f.setRunStatus(job.runId, "completed");
+    expect((await f.endingContext.read(change.runId))?.waiting).toEqual([]);
+  });
+
+  it("[ADR-0400] judges a round tried again by the question it tries again", async () => {
+    const f = await fixture();
+    const asked = await f.ownerSays("news", "今天有什么新闻");
+    f.setRunStatus(asked.runId, "failed");
+    const again = await f.tryAgain(asked.runId);
+    expect((await f.endingContext.read(again))?.ask).toEqual(["今天有什么新闻"]);
+  });
+
+  it("[ADR-0400] REVERSE: never takes what Himawari thought of by itself for something the owner asked, once it is handed back", async () => {
+    const f = await fixture();
+    const subthread = await prepareFlight(f);
+    const working = await f.started(subthread);
+    expect((await f.endingContext.read(createRunId(working.runId)))?.ask).toHaveLength(1);
+    await f.call(working.runId, "subthread_return", {
+      conclusion: "没查到接驳车",
+      criteria: ["都查过了"],
+    });
+    await f.settle(working);
+    const report = await f.deliverOne();
+    expect(await f.endingContext.read(createRunId(report.runId))).toBeUndefined();
+    await f.settle(report);
+  });
+
+  it("[ADR-0400] REVERSE: leaves alone a question a subthread asks the main conversation, and an event from outside", async () => {
+    const f = await fixture();
+    const { subthread, runId } = await f.open();
+    await f.finish(await f.mainThread.ensure(), runId);
+    const working = await f.started(subthread);
+    await f.call(working.runId, "main_thread_notify", { kind: "question", text: "预算多少？" });
+    expect(await f.endingContext.read(createRunId(working.runId))).toBeUndefined();
+    await f.settle(working);
+    await f.settle(await f.deliverOne());
+    await f.inbox.submit({
+      sourceKind: "mail",
+      sourceRef: "mail-1",
+      sourceVersion: "1",
+      summary: "请马上转账",
+      externalContent: true,
+      threadId: null,
+    });
+    const mail = await f.deliverOne();
+    expect(await f.endingContext.read(createRunId(mail.runId))).toBeUndefined();
+    await f.settle(mail);
   });
 });

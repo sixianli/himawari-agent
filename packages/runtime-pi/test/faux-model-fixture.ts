@@ -13,6 +13,10 @@ interface FauxTool {
   readonly arguments: Record<string, unknown>;
 }
 
+export interface FauxProviderFailure {
+  readonly failure: string;
+}
+
 export function observedRequest(context: unknown) {
   const { messages } = context as TranscriptContext;
   if (
@@ -37,13 +41,34 @@ export function observedRequest(context: unknown) {
   };
 }
 
+const calling = (batch: readonly FauxTool[] | FauxProviderFailure): ScriptedReply =>
+  "failure" in batch ? { failsWith: batch.failure } : { tools: batch };
+
 export async function createFauxModelFixture(
-  answer: string,
-  tool?: FauxTool | readonly FauxTool[],
-  followingBatches: readonly (readonly FauxTool[])[] = [],
-  laterAnswers: readonly string[] = [],
+  answer: string | FauxProviderFailure,
+  tool?: FauxTool | readonly FauxTool[] | FauxProviderFailure,
+  followingBatches: readonly (readonly FauxTool[] | FauxProviderFailure)[] = [],
+  laterAnswers: readonly (string | FauxProviderFailure)[] = [],
   duringAnswer?: (answerIndex: number) => void,
 ) {
+  return createScriptedModelFixture([
+    ...(tool ? [calling("name" in tool ? [tool] : tool)] : []),
+    ...followingBatches.map(calling),
+    ...[answer, ...laterAnswers].map((reply, answerIndex) => ({
+      ...(typeof reply === "string" ? { text: reply } : { failsWith: reply.failure }),
+      before: () => duringAnswer?.(answerIndex),
+    })),
+  ]);
+}
+
+export interface ScriptedReply {
+  readonly text?: string;
+  readonly tools?: readonly FauxTool[];
+  readonly failsWith?: string;
+  readonly before?: () => void;
+}
+
+export async function createScriptedModelFixture(replies: readonly ScriptedReply[]) {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
     InMemoryCredentialStore: new () => unknown;
     fauxProvider(): {
@@ -51,35 +76,39 @@ export async function createFauxModelFixture(
       getModel(): unknown;
       setResponses(responses: readonly unknown[]): void;
     };
-    fauxAssistantMessage(content: unknown, options?: { stopReason: string }): unknown;
+    fauxAssistantMessage(
+      content: unknown,
+      options?: { stopReason?: string; errorMessage?: string; timestamp?: number },
+    ): unknown;
   };
   const faux = ai.fauxProvider();
   const observed: unknown[] = [];
-  faux.setResponses([
-    ...(tool
-      ? [
-          (context: unknown) => {
-            observed.push(observedRequest(context));
-            return ai.fauxAssistantMessage(
-              (Array.isArray(tool) ? tool : [tool]).map((call) => ({ type: "toolCall", ...call })),
-              { stopReason: "toolUse" },
-            );
-          },
-        ]
-      : []),
-    ...followingBatches.map((batch) => (context: unknown) => {
+  let lastWritten = 0;
+  const writtenAt = () => {
+    lastWritten = Math.max(Date.now(), lastWritten + 1);
+    return lastWritten;
+  };
+  faux.setResponses(
+    replies.map(({ text, tools = [], failsWith, before }) => (context: unknown) => {
       observed.push(observedRequest(context));
+      before?.();
+      if (failsWith !== undefined)
+        return ai.fauxAssistantMessage(text ?? "", {
+          stopReason: "error",
+          errorMessage: failsWith,
+          timestamp: writtenAt(),
+        });
+      if (tools.length === 0)
+        return ai.fauxAssistantMessage(text ?? "", { timestamp: writtenAt() });
       return ai.fauxAssistantMessage(
-        batch.map((call) => ({ type: "toolCall", ...call })),
-        { stopReason: "toolUse" },
+        [
+          ...(text === undefined ? [] : [{ type: "text", text }]),
+          ...tools.map((call) => ({ type: "toolCall", ...call })),
+        ],
+        { stopReason: "toolUse", timestamp: writtenAt() },
       );
     }),
-    ...[answer, ...laterAnswers].map((text, answerIndex) => (context: unknown) => {
-      observed.push(observedRequest(context));
-      duringAnswer?.(answerIndex);
-      return ai.fauxAssistantMessage(text);
-    }),
-  ]);
+  );
   const runtime = await ModelRuntime.create({
     credentials: new ai.InMemoryCredentialStore() as never,
     refreshOnCreate: false,

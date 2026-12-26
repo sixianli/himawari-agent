@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type ClockPort,
   type InboxEnqueueOutcome,
+  type InboxReread,
   type InboxStorePort,
   type InboxUsage,
   inboxSettingDefinition,
@@ -36,6 +37,7 @@ export interface InboxSource {
   readonly priority: number;
   readonly verbatim?: true;
   readonly contentInThread?: true;
+  readonly reread?: (sourceRef: string, signal: AbortSignal) => Promise<InboxReread>;
 }
 
 export interface InboxOptions {
@@ -59,11 +61,11 @@ export type InboxSubmitResult =
     }
   | { readonly accepted: false; readonly reason: string };
 
-const VERBATIM_LIMIT = 100_000;
+export const INBOX_VERBATIM_CHARACTERS = 100_000;
 
 function verbatim(text: string): string | undefined {
   const trimmed = text.trim();
-  return [...trimmed].length <= VERBATIM_LIMIT ? trimmed : undefined;
+  return [...trimmed].length <= INBOX_VERBATIM_CHARACTERS ? trimmed : undefined;
 }
 
 export function clip(text: string, maximum: number): string {

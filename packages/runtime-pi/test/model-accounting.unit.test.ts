@@ -106,14 +106,11 @@ function fixture(chosenModel = model) {
       provider: chosenModel.provider,
       model: chosenModel.id,
       version: "1",
-      routingClass: chosenModel.provider === "vercel-ai-gateway" ? "primary" : "local",
+      routingClass: "local",
       priority: 1,
-      disclosure: chosenModel.provider === "vercel-ai-gateway" ? "external_remote" : "local_only",
+      disclosure: "local_only",
       capabilities: ["text"],
       secretRequirement: null,
-      ...(chosenModel.provider === "vercel-ai-gateway"
-        ? { providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" as const } }
-        : {}),
     },
     admissionCost: {
       estimatedCostMicros: 10,
@@ -253,6 +250,7 @@ describe("model stream admission and uncertain accounting", () => {
       outputTokens: 2,
       cacheReadTokens: 1,
       cacheWriteTokens: 0,
+      answeredPricing: null,
     });
     expect(f.permit.markStarted).toHaveBeenCalledOnce();
     expect(f.permit.releaseReserved).not.toHaveBeenCalled();
@@ -310,7 +308,7 @@ describe("model stream admission and uncertain accounting", () => {
     },
   );
   it.each(["input", "output", "cacheRead", "cacheWrite", "missing-usage"])(
-    "does not turn invalid usage %s into a free successful response",
+    "[ADR-0405] books an estimate for invalid usage %s, never a free successful response",
     async (field) => {
       const f = fixture();
       f.original.mockImplementation(() => {
@@ -322,10 +320,9 @@ describe("model stream admission and uncertain accounting", () => {
         return stream;
       });
       failure(await f.run());
-      expect(f.permit.settle).not.toHaveBeenCalled();
-      expect(f.permit.markUnknown).toHaveBeenCalledExactlyOnceWith(
-        field === "missing-usage" ? "transport_unresolved" : "provider_unresolved",
-      );
+      expect(f.permit.settle).toHaveBeenCalledOnce();
+      expect(f.permit.settle.mock.calls[0]?.[0]?.inputTokens).toBeGreaterThan(0);
+      expect(f.permit.markUnknown).not.toHaveBeenCalled();
     },
   );
   it.each([false, true])(
@@ -382,7 +379,7 @@ describe("model stream admission and uncertain accounting", () => {
     },
   );
   it.each(["throws", "no-terminal", "provider-error"])(
-    "records an unresolved provider outcome (%s)",
+    "[ADR-0405] books an estimate for a call the provider broke off (%s), so the round can still be resumed",
     async (kind) => {
       const f = fixture();
       f.original.mockImplementation(() => {
@@ -398,101 +395,13 @@ describe("model stream admission and uncertain accounting", () => {
         return stream;
       });
       failure(await f.run());
-      expect(f.permit.markUnknown).toHaveBeenCalledExactlyOnceWith(
-        kind === "provider-error" ? "provider_unresolved" : "transport_unresolved",
-      );
-      expect(f.permit.settle).not.toHaveBeenCalled();
+      expect(f.permit.settle).toHaveBeenCalledOnce();
+      expect(f.permit.settle.mock.calls[0]?.[0]?.inputTokens).toBeGreaterThan(0);
+      expect(f.permit.markUnknown).not.toHaveBeenCalled();
       expect(f.permit.releaseReserved).not.toHaveBeenCalled();
     },
   );
 });
-
-const gatewayModel: Model<Api> = {
-  ...model,
-  id: "deepseek/deepseek-v4.1-flash",
-  api: "openai-completions",
-  provider: "vercel-ai-gateway",
-  maxTokens: 32768,
-};
-
-function gatewayFrame(cost: unknown = "0.00000019", metadataCost: unknown = cost) {
-  return {
-    model: gatewayModel.id,
-    usage: { cost },
-    choices: [
-      {
-        index: 0,
-        delta: {
-          provider_metadata: {
-            gateway: {
-              generationId: "gen-accounting-gateway",
-              cost: metadataCost,
-              routing: { finalProvider: "deepinfra" },
-            },
-          },
-        },
-      },
-    ],
-  };
-}
-
-function gatewayFixture(frames: readonly unknown[] = [gatewayFrame(), "[DONE]"]) {
-  const f = fixture(gatewayModel);
-  const payloads: unknown[] = [];
-  const fetch = vi.fn<typeof globalThis.fetch>(async (_input, init) => {
-    payloads.push(JSON.parse(String(init?.body)));
-    const body = frames
-      .map((frame) => `data: ${typeof frame === "string" ? frame : JSON.stringify(frame)}\r\n\r\n`)
-      .join("");
-    const bytes = new TextEncoder().encode(body);
-    return new Response(
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          for (let offset = 0; offset < bytes.length; offset += 7)
-            controller.enqueue(bytes.slice(offset, offset + 7));
-          controller.close();
-        },
-      }),
-      { headers: { "content-type": "text/event-stream" } },
-    );
-  });
-  let options: SimpleStreamOptions = { fetch };
-  let repeated = false;
-  let beforeDone = () => {};
-  f.setOptions(options);
-  f.original.mockImplementation(async (chosenModel, _context, current) => {
-    const payload = { model: chosenModel.id, messages: [], providerOptions: { retained: true } };
-    const replacement = await current?.onPayload?.(payload, chosenModel);
-    const send = async () => {
-      const response = await current?.fetch?.("http://127.0.0.1:1/v1/chat/completions", {
-        method: "POST",
-        body: JSON.stringify(replacement ?? payload),
-      });
-      await response?.text();
-    };
-    await send();
-    if (repeated) await send().catch(() => undefined);
-    beforeDone();
-    const stream = createAssistantMessageEventStream();
-    stream.push({ type: "done", reason: "stop", message: message(chosenModel) });
-    return stream;
-  });
-  return {
-    ...f,
-    fetch,
-    payloads,
-    setGatewayOptions(value: SimpleStreamOptions) {
-      options = { fetch, ...value };
-      f.setOptions(options);
-    },
-    repeat() {
-      repeated = true;
-    },
-    beforeDone(callback: () => void) {
-      beforeDone = callback;
-    },
-  };
-}
 
 describe("a model call stopped mid-stream", () => {
   async function stopMidStream(reason: RuntimeCancelReason) {
@@ -546,120 +455,13 @@ describe("a model call stopped mid-stream", () => {
       outputTokens: estimateMessageTokens(said),
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      answeredPricing: null,
     });
     expect(f.permit.markUnknown).not.toHaveBeenCalled();
   });
 
   it("keeps the outcome unresolved when the execution is only interrupted", async () => {
     const { f } = await stopMidStream("execution_interrupted");
-    expect(f.permit.settle).not.toHaveBeenCalled();
-    expect(f.permit.markUnknown).toHaveBeenCalledExactlyOnceWith("cancel_unresolved");
-  });
-});
-
-describe("[R2-L5] Agent Loop gateway billing", () => {
-  it.each([
-    { cost: "0", micros: 0 },
-    { cost: "0.00000019", micros: 1 },
-    { cost: "0.000077", micros: 77 },
-  ])("settles the observed $cost USD before publishing done", async ({ cost, micros }) => {
-    const f = gatewayFixture([gatewayFrame(cost), "[DONE]"]);
-    expect((await f.run()).at(-1)).toMatchObject({ type: "runtime.completed" });
-    expect(f.permit.settle).toHaveBeenCalledExactlyOnceWith({
-      inputTokens: 4,
-      outputTokens: 2,
-      cacheReadTokens: 1,
-      cacheWriteTokens: 0,
-      reportedCostMicros: micros,
-    });
-    expect(f.fetch).toHaveBeenCalledOnce();
-    expect(f.permit.markUnknown).not.toHaveBeenCalled();
-    expect(f.terminals).toEqual(["done"]);
-  });
-
-  it.each([
-    { name: "missing billing", frames: [{ model: gatewayModel.id, choices: [] }, "[DONE]"] },
-    { name: "missing stream terminator", frames: [gatewayFrame()] },
-    { name: "invalid usage fee", frames: [gatewayFrame(-1), "[DONE]"] },
-    { name: "invalid metadata fee", frames: [gatewayFrame("0.00000019", "bad"), "[DONE]"] },
-    {
-      name: "different fees with equal rounded values",
-      frames: [gatewayFrame("0.0000001", "0.0000002"), "[DONE]"],
-    },
-    {
-      name: "conflicting terminal frames",
-      frames: [gatewayFrame(), gatewayFrame("0.0000002"), "[DONE]"],
-    },
-    { name: "invalid before valid", frames: [gatewayFrame(-1), gatewayFrame(), "[DONE]"] },
-    {
-      name: "different model",
-      frames: [{ ...gatewayFrame(), model: "unsupported-text-model" }, "[DONE]"],
-    },
-    { name: "data after terminator", frames: [gatewayFrame(), "[DONE]", gatewayFrame()] },
-  ])("retains unknown without resending when $name", async ({ frames }) => {
-    const f = gatewayFixture(frames);
-    failure(await f.run());
-    expect(f.permit.settle).not.toHaveBeenCalled();
-    expect(f.permit.markUnknown).toHaveBeenCalledExactlyOnceWith("provider_unresolved");
-    expect(f.fetch).toHaveBeenCalledOnce();
-    expect(f.terminals).toEqual(["error"]);
-  });
-
-  it("applies configured routing after a caller payload hook", async () => {
-    const f = gatewayFixture();
-    const hook = vi.fn(async (payload: unknown) => ({
-      ...(payload as Record<string, unknown>),
-      temperature: 0,
-      providerOptions: {
-        retained: true,
-        gateway: { order: ["unapproved"], disallowPromptTraining: true },
-      },
-    }));
-    f.setGatewayOptions({ onPayload: hook });
-    await f.run();
-    expect(hook).toHaveBeenCalledOnce();
-    expect(f.payloads).toEqual([
-      {
-        model: gatewayModel.id,
-        messages: [],
-        temperature: 0,
-        providerOptions: {
-          retained: true,
-          gateway: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
-        },
-      },
-    ]);
-    expect(f.original.mock.calls[0]?.[2]).toMatchObject({ maxRetries: 2, maxRetryDelayMs: 10_000 });
-  });
-
-  it.each([32769, 0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
-    "rejects invalid maxTokens %s before contacting the provider",
-    async (maxTokens) => {
-      const f = gatewayFixture();
-      f.setGatewayOptions({ maxTokens });
-      failure(await f.run());
-      expect(f.fetch).not.toHaveBeenCalled();
-      expect(f.original).not.toHaveBeenCalled();
-      expect(f.permit.markStarted).not.toHaveBeenCalled();
-    },
-  );
-
-  it("does not permit a second physical request even if the provider catches rejection", async () => {
-    const f = gatewayFixture();
-    f.repeat();
-    failure(await f.run());
-    expect(f.fetch).toHaveBeenCalledOnce();
-    expect(f.permit.settle).not.toHaveBeenCalled();
-    expect(f.permit.markUnknown).toHaveBeenCalledExactlyOnceWith("provider_unresolved");
-  });
-
-  it("retains cancellation uncertainty when cancellation arrives before terminal publication", async () => {
-    const f = gatewayFixture();
-    const controller = new AbortController();
-    f.setGatewayOptions({ signal: controller.signal });
-    f.beforeDone(() => controller.abort());
-    failure(await f.run());
-    expect(f.fetch).toHaveBeenCalledOnce();
     expect(f.permit.settle).not.toHaveBeenCalled();
     expect(f.permit.markUnknown).toHaveBeenCalledExactlyOnceWith("cancel_unresolved");
   });

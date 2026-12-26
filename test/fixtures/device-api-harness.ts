@@ -21,6 +21,7 @@ import {
   type ExecutionLiveFeed,
   type GatewayAuthenticationContext,
   type OwnerIdentityStatePort,
+  OwnerScreenBook,
   OwnerTimeZoneBook,
   type PayloadProtectorPort,
   PERCEPTION_CONFIGURATION_DEFAULTS,
@@ -28,6 +29,7 @@ import {
   ProductThreadGatewayAdapter,
   ReadOnlyDeviceActionAuthorization,
   RecentAuthenticationGuard,
+  RunAccountReader,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
   ThreadExecutionProjection,
@@ -60,10 +62,10 @@ import {
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
-  ActionHoldHub,
   BrowserTextPayloadReader,
   buildHttpGatewayServer,
   DeviceActionHub,
+  type DeviceChatAppsPort,
   type DeviceChatFiles,
   type DeviceConnectionsPort,
   DeviceNotificationHub,
@@ -81,6 +83,7 @@ import {
   type PerceptionLimitWarning,
   PerceptionService,
   ScopedThreadSearchTokenizer,
+  ThreadSignalHub,
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
@@ -94,7 +97,12 @@ import {
 import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
+import {
+  ModelAvailability,
+  type ModelProbe,
+} from "../../apps/agent-service/src/model-availability.ts";
 import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
+import { leftHandOvers } from "../../apps/agent-service/src/production-browser-hand-overs.js";
 import {
   deviceBrowser,
   deviceBrowserLive,
@@ -102,9 +110,11 @@ import {
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
   type DeviceChatCatalogEntry,
+  type DeviceChatModelJobs,
   deviceChatModels,
 } from "../../apps/agent-service/src/production-device-chat-models.ts";
 import { ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
   ProductionHttpPayloadAdmission,
   ProductionThreadGatewayAccessPolicy,
@@ -169,6 +179,7 @@ export interface Harness {
   readonly perception: PerceptionService;
   readonly perceptionConfiguration: { current: PerceptionConfiguration };
   readonly timeZone: OwnerTimeZoneBook;
+  readonly screens: OwnerScreenBook;
   readonly voiceGates: { current: VoiceGates };
   readonly prefetch: QueryPrefetch;
   readonly prefetchLimits: { current: QueryPrefetchLimits };
@@ -192,7 +203,8 @@ export interface Harness {
   };
   readonly vault: VaultService;
   readonly vaultNotified: string[];
-  readonly holds: ActionHoldHub;
+  readonly threadSignals: ThreadSignalHub;
+  readonly modelAvailability: ModelAvailability | undefined;
 }
 
 export async function harness(
@@ -203,6 +215,7 @@ export async function harness(
     readonly revokeHookFails?: "prepare" | "wipe";
     readonly withoutNotifications?: boolean;
     readonly connections?: DeviceConnectionsPort;
+    readonly chatApps?: DeviceChatAppsPort;
     readonly indexTermLimit?: number;
     readonly indexReadText?: (
       contentRef: string,
@@ -227,6 +240,9 @@ export async function harness(
       readonly repository: SqliteProductStateRepository;
     }) => ThreadMessageFilesPort;
     readonly cancelRun?: ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["cancelRun"];
+    readonly onApprovalResolved?: Parameters<
+      typeof createProductionApprovalGateway
+    >[0]["onApprovalResolved"];
     readonly backgroundWork?: (input: {
       readonly repository: SqliteProductStateRepository;
       readonly protector: PayloadProtectorPort;
@@ -250,15 +266,22 @@ export async function harness(
       readonly now: () => Date;
     }) => DeviceChatFiles;
     readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
+    readonly browserOpeningAgain?: Parameters<typeof deviceBrowserLive>[0]["openingAgain"];
     readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
     readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
     readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
-    readonly browserOwnerOnMac?: () => boolean;
+    readonly browserOnMac?: Parameters<typeof deviceBrowserLive>[0]["onMac"];
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
+      readonly owners?: Readonly<Record<string, string>>;
+      readonly probe?: ModelProbe;
+      readonly recheckWaitMs?: number;
+      readonly catalogWaitMs?: number;
+      readonly refreshCatalog?: () => Promise<void>;
+      readonly jobs?: DeviceChatModelJobs;
     };
   } = {},
 ): Promise<Harness> {
@@ -310,6 +333,26 @@ export async function harness(
     minimumFreeBytes: 0,
     now: () => clock.now(),
   });
+  const chatModelOptions = options.chatModels;
+  const modelAvailability = chatModelOptions
+    ? new ModelAvailability({
+        scope: { ownerId, agentId },
+        store: repository.modelAvailability(),
+        catalog: () =>
+          chatModelOptions.catalog.map((entry) => ({
+            ref: entry.ref,
+            provider: chatModelOptions.owners?.[entry.ref] ?? null,
+          })),
+        probe: chatModelOptions.probe ?? (async () => undefined),
+        now: () => clock.now(),
+        redact: (text) => text,
+        onChanged: () => undefined,
+        onFailure: (error) => {
+          throw error;
+        },
+      })
+    : undefined;
+  await modelAvailability?.load();
   const vaultNotified: string[] = [];
   const vault = new VaultService({
     store: repository.vault(),
@@ -396,6 +439,13 @@ export async function harness(
     protector,
     ...(options.live ? { live: options.live } : {}),
   });
+  const accounts = new RunAccountReader({
+    ownerId,
+    agentId,
+    trace: repository.traceStore(),
+    payloads: repository.payloadStore(ownerId, agentId),
+    protector,
+  });
   const threadGateway = new AgentThreadGatewayService({
     access: new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions }),
     ...(() => {
@@ -421,6 +471,7 @@ export async function harness(
             }
           : {}),
         waitForEvents: async () => new Promise((resolve) => setTimeout(resolve, 20)),
+        saidWords: async (runId) => (await accounts.read(runId)).answered,
         ...(options.live ? { live: options.live } : {}),
         ...(options.messageFiles ? { messageFiles: options.messageFiles({ repository }) } : {}),
         ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
@@ -445,10 +496,17 @@ export async function harness(
     })(),
   });
   const threadAccess = new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions });
+  const listApprovals = () =>
+    repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" });
+  const waiting = new ProductionWaitingControl({
+    configuration: { ownerId, agentId },
+    listApprovals,
+    clock,
+  });
   const home = new ProductionHomeControl({
     settings: DEFAULT_HOME_FEED,
-    listApprovals: () =>
-      repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" }),
+    listApprovals,
+    waitingCount: () => waiting.count(),
     runThread: async () => null,
     threadTitle: async () => null,
     clock,
@@ -456,17 +514,19 @@ export async function harness(
   });
   const approvalResolved: { current: (() => Promise<void>) | undefined } = { current: undefined };
   const gatewayV2 = createProductionApprovalGateway({
-    onApprovalResolved: async () => {
+    onApprovalResolved: async (approval) => {
+      await options.onApprovalResolved?.(approval);
       await approvalResolved.current?.();
     },
     homeControl: home,
+    waitingControl: waiting,
     configuration: { ownerId, agentId },
     repository,
     access: threadAccess,
     recentAuthentication,
     clock,
     authority: () => authority,
-    executionAuthority: () => authority as never,
+    executionAuthority: () => authorityLease,
     ...(options.searchControl ? { searchControl: options.searchControl } : {}),
     ...(options.memorySearch ? { memorySearchControl: options.memorySearch({ repository }) } : {}),
     ...(options.actionControl
@@ -513,6 +573,7 @@ export async function harness(
   const perceptionConfiguration = {
     current: { ...PERCEPTION_CONFIGURATION_DEFAULTS, actionReconnectSeconds: 0 },
   };
+  const screens = new OwnerScreenBook();
   const timeZone = await OwnerTimeZoneBook.open({
     store: repository.ownerTimeZones(),
     scope: { ownerId, agentId },
@@ -556,7 +617,7 @@ export async function harness(
   });
   await perception.prepareDirectories();
   const hub = new DeviceActionHub();
-  const holds = new ActionHoldHub();
+  const threadSignals = new ThreadSignalHub();
   const notifications = {
     hub: new DeviceNotificationHub(),
     presence: new DevicePresence(),
@@ -644,6 +705,7 @@ export async function harness(
     },
     devices: {
       timeZones: timeZone,
+      screens,
       home: { resolveAction: (input) => home.resolveAction(input) },
       ...(options.browserComputers
         ? {
@@ -652,8 +714,18 @@ export async function harness(
               agentId,
               threads: execution,
               computers: options.browserComputers,
+              leftHandOvers: leftHandOvers({
+                ownerId,
+                agentId,
+                store: repository.authorizationStore(),
+              }),
+              openingAgain:
+                options.browserOpeningAgain ??
+                (async () => {
+                  throw new Error("BROWSER_OPENING_AGAIN_NOT_CONFIGURED");
+                }),
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
-              ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
+              ...(options.browserOnMac ? { onMac: options.browserOnMac } : {}),
               ...(options.browserShownSession ? { shownSession: options.browserShownSession } : {}),
             }),
           }
@@ -739,12 +811,18 @@ export async function harness(
                 : undefined,
           }
         : {}),
+      ...(options.chatApps
+        ? {
+            chatApps: (scope) =>
+              scope.ownerId === ownerId && scope.agentId === agentId ? options.chatApps : undefined,
+          }
+        : {}),
       actions: {
         service: (scope) =>
           scope.ownerId === ownerId && scope.agentId === agentId ? actions.service : undefined,
         hub,
       },
-      holds,
+      threadSignals,
       ...(options.withoutNotifications
         ? {}
         : {
@@ -787,18 +865,29 @@ export async function harness(
         if (!options.chatModels) return {};
         const models = options.chatModels;
         const port = deviceChatModels({
-          catalog: models.catalog,
+          ...(modelAvailability ? { availability: modelAvailability } : {}),
+          ...(models.recheckWaitMs === undefined ? {} : { recheckWaitMs: models.recheckWaitMs }),
+          ...(models.catalogWaitMs === undefined ? {} : { catalogWaitMs: models.catalogWaitMs }),
+          catalog: {
+            entries: () => models.catalog,
+            ...(models.refreshCatalog ? { refresh: models.refreshCatalog } : {}),
+          },
           configuration: {
             ownerId,
             agentId,
-            modelDescriptors: models.catalog.map((entry) => ({
-              ref: entry.ref,
-              role: entry.ref === models.primaryRef ? "primary" : "specialist",
-            })) as unknown as Parameters<
-              typeof deviceChatModels
-            >[0]["configuration"]["modelDescriptors"],
+            get modelDescriptors() {
+              return models.catalog
+                .toSorted(
+                  (one, other) =>
+                    Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
+                )
+                .map(({ ref }) => ({ ref, model: ref, role: "primary" })) as unknown as Parameters<
+                typeof deviceChatModels
+              >[0]["configuration"]["modelDescriptors"];
+            },
           },
           preferences: repository.ownerPreferences(),
+          ...(models.jobs ? { modelJobs: models.jobs } : {}),
         });
         return port ? { chatModels: port } : {};
       })(),
@@ -822,6 +911,7 @@ export async function harness(
   options.beforeReady?.(app);
   await app.ready();
   return {
+    modelAvailability,
     origin: publicOrigin,
     app,
     repository,
@@ -843,6 +933,7 @@ export async function harness(
     perception,
     perceptionConfiguration,
     timeZone,
+    screens,
     voiceGates,
     prefetch,
     prefetchLimits,
@@ -855,7 +946,7 @@ export async function harness(
     vault,
     vaultNotified,
     notifications,
-    holds,
+    threadSignals,
     readText: async (contentRef) => {
       const payload = await repository.payloadStore(ownerId, agentId).get(contentRef);
       if (!payload) return undefined;

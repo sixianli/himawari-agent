@@ -14,8 +14,11 @@ import {
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import {
   contentBoundaries,
+  historyRecovered,
   loggableModelFailure,
+  type ModelResponse,
   messageProgress,
+  modelFailureCause,
   modelFailureCode,
   type RuntimeToolCallProgress,
   toolCallProgress,
@@ -49,8 +52,13 @@ export interface RemotePi {
 export interface RemotePiToolResult {
   readonly toolCallId: string;
   readonly toolName: string;
+  readonly args: unknown;
   readonly result: unknown;
   readonly isError: boolean;
+}
+
+export interface RemotePiToolProgress extends RemotePiToolResult {
+  readonly phase: "started" | "updated" | "ended";
 }
 
 export interface RemotePiContinuation {
@@ -85,9 +93,11 @@ export interface RemotePiRuntimeDependencies {
     request: RuntimeRequest,
     progress: RuntimeToolCallProgress,
   ) => void;
+  readonly onToolProgress?: (request: RuntimeRequest, progress: RemotePiToolProgress) => void;
   readonly onToolResult?: (request: RuntimeRequest, result: RemotePiToolResult) => Promise<void>;
   readonly onRunEvent?: (event: RuntimeEvent) => Promise<void>;
   readonly onFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
+  readonly lastModelResponse?: (request: RuntimeRequest) => ModelResponse | undefined;
   readonly now: () => string;
   readonly stopGraceMs: number;
   readonly quietMs?: number;
@@ -183,6 +193,8 @@ export class RemotePiRuntime implements AgentRuntimePort {
     let unsubscribe: (() => void) | undefined;
     try {
       const projection = await this.#dependencies.projection.resolveProjection(request);
+      const recovered = historyRecovered(request, projection, this.#dependencies.now());
+      if (recovered) yield recovered;
       const resumed = request.continuationRef
         ? continuationOf(
             await this.#dependencies.continuations.load(request, request.continuationRef),
@@ -231,6 +243,7 @@ export class RemotePiRuntime implements AgentRuntimePort {
     } finally {
       unsubscribe?.();
       active.reading.abort();
+      await active.stopping?.catch(() => undefined);
       this.#active.delete(request.runId);
     }
   }
@@ -326,14 +339,18 @@ export class RemotePiRuntime implements AgentRuntimePort {
         if (line.length === 0) continue;
         const fresh = offset > start.from;
         for (const step of session.accept(decoder.decode(line))) {
-          if (step.kind === "tool" && step.phase === "ended")
-            await this.#dependencies.onToolResult?.(request, {
+          if (step.kind === "tool") {
+            const called: RemotePiToolResult = {
               toolCallId: step.toolCallId,
               toolName: step.toolName,
+              args: step.args,
               result: step.result,
               isError: step.isError === true,
-            });
-          if (!fresh) continue;
+            };
+            this.#dependencies.onToolProgress?.(request, { ...called, phase: step.phase });
+            if (step.phase === "ended") await this.#dependencies.onToolResult?.(request, called);
+          }
+          if (!fresh || (step.kind === "tool" && step.phase === "updated")) continue;
           const now = this.#dependencies.now();
           this.#show(request, step);
           if (step.kind === "message" && step.phase === "ended") {
@@ -394,9 +411,12 @@ export class RemotePiRuntime implements AgentRuntimePort {
     if (active.failure) return this.#failed(request, active.failure);
     if (ending.kind === "stopped") return this.#cancelled(request);
     if (ending.kind === "failed") {
-      const code = modelFailureCode(ending.errorMessage);
+      const code = modelFailureCode(
+        ending.errorMessage,
+        this.#dependencies.lastModelResponse?.(request),
+      );
       this.#dependencies.onFailure?.(request, code, loggableModelFailure(ending.errorMessage));
-      return this.#failed(request, code);
+      return this.#failed(request, code, modelFailureCause(ending.errorMessage));
     }
     if (ending.kind === "unfinished") return this.#failed(request, "PI_FINAL_ANSWER_INCOMPLETE");
     const contentRef = await this.#dependencies.projection.captureFinalAnswer({
@@ -490,11 +510,16 @@ export class RemotePiRuntime implements AgentRuntimePort {
     };
   }
 
-  #failed(request: RuntimeRequest, errorCode: string): RuntimeEvent {
+  #failed(
+    request: RuntimeRequest,
+    errorCode: string,
+    cause: { readonly causeCode?: string } = {},
+  ): RuntimeEvent {
     return {
       type: "runtime.failed",
       runId: request.runId,
       errorCode,
+      ...cause,
       occurredAt: this.#dependencies.now(),
     };
   }

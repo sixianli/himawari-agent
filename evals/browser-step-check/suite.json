@@ -6,13 +6,18 @@
   "cost": "model",
   "judge": "program",
   "questions": ["scripts/evals/browser-step-live.eval.ts"],
-  "watch": ["packages/platform-node/src/owner-intent-decision.ts"],
+  "watch": [
+    "packages/application/src/services/owner-intent-answer.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
   "prompts": ["authorization.outside-effect-question"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/browser-step-live.eval.ts",
     "trials": 3,
-    "budgetUsd": 0.1
+    "budgetUsd": 0.12
   },
   "judges": ["scripts/evals/browser-step-live.eval.ts"]
 }

@@ -77,6 +77,7 @@ const config = (stateDirectory: string, executable: string) =>
     admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 100, pollMs: 50 },
     idle: {
       stopAfterMs: 900_000,
+      browserStopAfterMs: 259_200_000,
       checkIntervalMs: 60_000,
       staleAfterMs: 2_592_000_000,
       draftAbandonAfterMs: 86_400_000,
@@ -96,7 +97,7 @@ const config = (stateDirectory: string, executable: string) =>
         sharedMemoryBytes: MIB,
       },
       disk: { sizeBytes: 1024 * MIB, startBytes: 256 * MIB, reserveBytes: 0 },
-      network: { pool: "10.231.0.0/16", proxyPort: 3128 },
+      network: { pool: "10.231.0.0/16", proxyPort: 3128, reviewWaitMs: 1000 },
       relaySocket: "/run/himawari/project-models.sock",
       keepAfterUseMs: 1000,
     },

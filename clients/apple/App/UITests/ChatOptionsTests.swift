@@ -44,6 +44,22 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertFalse(app.buttons["先记进日历"].firstMatch.exists, "the options of an answered choice are still shown")
     }
 
+    func testAProjectHasOneCardUnderItsLatestAnswerThatSaysHowFarItReallyIs() throws {
+        let done = DemoApp.launch("next-19-chat-project-done")
+        let title = done.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "家庭账本做好了"))
+        XCTAssertTrue(title.firstMatch.waitForExistence(timeout: 10), "a finished project has no card in the chat")
+        XCTAssertEqual(done.buttons.matching(NSPredicate(format: "label == %@", "看项目")).count, 1, "one project has more than one card")
+        XCTAssertTrue(done.buttons["打开"].exists, "a finished web project's card has no Open button")
+        done.terminate()
+        let lacking = DemoApp.launch("next-19-chat-project-lacking")
+        XCTAssertTrue(lacking.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "照片整理工具还差 1 条")).firstMatch.waitForExistence(timeout: 10), "an unfinished project's card does not say how many are missing")
+        XCTAssertFalse(lacking.buttons["打开"].exists, "an unfinished project with nothing to open offers Open")
+        lacking.terminate()
+        let working = DemoApp.launch("next-19-chat-project-working")
+        XCTAssertTrue(working.buttons["看做到哪了"].waitForExistence(timeout: 10), "a project in progress has no card")
+        XCTAssertFalse(working.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "做好了")).allElementsBoundByIndex.contains { $0.label.contains("旅行地图") }, "a project in progress says it is done")
+    }
+
     func testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot() {
         let app = DemoApp.launch("next-13-chat-memory-notice")
         XCTAssertTrue(app.buttons["顺带改了 2 条记忆，1 条可能要改"].firstMatch.waitForExistence(timeout: 10), "the reply does not say the cascade changed memories")
@@ -52,6 +68,67 @@ final class ChatOptionsTests: XCTestCase {
         let plain = DemoApp.launch("04-chat")
         XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
         XCTAssertEqual(plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", "条记忆")).count, 0, "an answer that changed no memory shows a memory line")
+    }
+
+    func testAnAnswerToAForwardedLetterOpensThatLetterAndAnOrdinaryAnswerOffersNone() {
+        let app = DemoApp.launch("next-20-chat-letter")
+        let line = app.buttons["chat.letters"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the answer does not lead to the letter it was written from")
+        XCTAssertEqual(line.label, "你转来的信")
+        line.tap()
+        XCTAssertTrue(app.staticTexts["转发：山田的报价"].firstMatch.waitForExistence(timeout: 10), "the letter did not open")
+        app.buttons["关闭"].firstMatch.tap()
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "closing the letter did not lead back to the chat")
+        app.terminate()
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertFalse(plain.buttons["chat.letters"].exists, "an answer written without a letter offers one")
+    }
+
+    func testAReplyThatSavedASkillSaysWhichOneAndAnOrdinaryReplyDoesNot() {
+        let app = DemoApp.launch("next-20-chat-skill-saved")
+        XCTAssertTrue(app.buttons["存成了技能“做报销表”"].firstMatch.waitForExistence(timeout: 10), "the reply does not say which skill it saved")
+        app.terminate()
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertEqual(plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", "技能")).count, 0, "an answer that saved no skill shows a skill line")
+    }
+
+    func testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot() {
+        let app = DemoApp.launch("next-20-chat-from-line")
+        XCTAssertTrue(app.staticTexts["来自 LINE"].firstMatch.waitForExistence(timeout: 10), "a message from LINE does not say where it came from")
+        XCTAssertEqual(app.staticTexts.matching(identifier: "来自 LINE").count, 2, "not every message from LINE says so")
+        XCTAssertTrue(app.staticTexts["发回了 LINE"].firstMatch.exists, "the answer sent to LINE does not say so")
+        let asked = NSPredicate(format: "label CONTAINS %@", "你在 LINE 里要的")
+        XCTAssertTrue(app.descendants(matching: .any).matching(asked).firstMatch.waitForExistence(timeout: 5), "the approval card does not say it was asked in LINE")
+        app.terminate()
+        let plain = DemoApp.launch("next-19-chat-held-file")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertEqual(plain.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "LINE")).count, 0, "a chat that never used LINE names it")
+    }
+
+    func testASlashOffersTheSkillsAndPickingOnePutsItInTheComposer() {
+        let app = DemoApp.launch("next-21-chat-skill-offers")
+        let offered = app.buttons["chat.skill.expense-report"].firstMatch
+        XCTAssertTrue(offered.waitForExistence(timeout: 10), "a slash in the composer offers no skills")
+        XCTAssertTrue(app.buttons["chat.skill.documents"].firstMatch.exists, "a built-in skill is not offered")
+        XCTAssertGreaterThanOrEqual(offered.frame.height, 44, "a skill row is shorter than a 44-point finger target")
+        offered.tap()
+        let tag = app.buttons["chat.skillTag"].firstMatch
+        XCTAssertTrue(tag.waitForExistence(timeout: 5), "the picked skill does not show in the composer")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !offered.exists }, "the skills are still offered after one was picked")
+        XCTAssertTrue(app.buttons["chat.send"].firstMatch.exists, "a named skill cannot be sent")
+        tag.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !tag.exists }, "tapping the skill in the composer does not take it out")
+        app.descendants(matching: .any)["chat.input"].firstMatch.tap()
+        app.typeText("/usr/bin")
+        XCTAssertFalse(offered.exists, "a path is taken for a skill")
+    }
+
+    func testAMessageThatNamedASkillShowsItAndNeverTheTag() {
+        let app = DemoApp.launch("next-21-chat-skill-sent")
+        XCTAssertTrue(app.staticTexts["用了技能 做报销表"].firstMatch.waitForExistence(timeout: 10), "the message does not say which skill it named")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "<skill")).count, 0, "the message shows the raw tag")
     }
 
     func testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap() {

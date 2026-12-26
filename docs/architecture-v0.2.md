@@ -34,7 +34,7 @@ verified_at: "a0f2206a344b39eaf527a74fef8720def92a5d8a"
 - **外部 agent。** 别的 agent 经 MCP（模型上下文协议）入口 `/api/mcp/v1` 读记忆、提议记忆和规则，授权走 `/api/mcp-auth/v1` 的 OAuth（[ADR 0307](adr/0307-external-agents-and-the-memory-hub.md)）。
 - **生产机。** 一台 Oracle 东京的 ARM 机（linux-arm64）。服务 `himawari-prod.service` 运行成对启动程序 `pair-supervisor.mjs`，它同时拉起两个进程，任一个退出就一起重启：
   - Agent 服务（`apps/agent-service`）：HTTP 网关、模型循环、授权、记忆、收件箱、提醒和系统主动提醒，以及对 SQLite 的全部写入。
-  - 执行进程（`apps/execution-worker`）：在 SRT 沙箱里真正运行有副作用的程序（[ADR 0298](adr/0298-where-tools-run.md)）。
+  - 执行进程（`apps/execution-worker`）：现在一个工具都没有，只剩启动、握手和存活检查（[ADR 0298 的“进程和历史”](adr/0298-where-tools-run.md#process)）。
 
   同一台机上还有：模型路由 `magpie.service`；以 root 运行的电脑宿主服务 `himawari-computers.service`（管理每人一台电脑）；每小时备份、心跳、每日 TestFlight 触发等 systemd 定时器。
 - **每人一台电脑。** 每个用户一个长期 Docker 容器，用 gVisor（`runsc`，给容器一个用户态内核）隔离，带自己的磁盘和出口代理（`packages/runtime-sandbox/src/user-computer/`）。七个编码工具在主人自己的电脑里跑（`apps/agent-service/src/production-computer-tools.ts`）；浏览器在同一套机制的第二台“浏览器电脑”里跑 Chromium，手机能看实时画面、卡住时主人接手（`apps/agent-service/src/production-browser-tools.ts`，[ADR 0298 的“每人一台电脑”](adr/0298-where-tools-run.md#user-computers)、[ADR 0330](adr/0330-watch-himawaris-browser-live-and-take-over-when-it-is-stuck.md)）。
@@ -67,7 +67,7 @@ execution-worker   → application、execution-contracts、platform-node、runti
 admin-cli          → application、persistence-sqlite、platform-node
 ```
 
-几条额外限制，同样由 `scripts/check-boundaries.mjs` 拦：`@earendil-works/pi-*` 只能出现在 `packages/runtime-pi`；沙箱运行库只能由 `packages/runtime-sandbox` 依赖；`domain`、各 contracts 包和 `application` 不能导入 `node:` 模块。
+几条额外限制，同样由 `scripts/check-boundaries.mjs` 拦：`@earendil-works/pi-*` 只能出现在 `packages/runtime-pi`；`domain`、各 contracts 包和 `application` 不能导入 `node:` 模块。
 
 各包做什么：
 
@@ -80,8 +80,8 @@ admin-cli          → application、persistence-sqlite、platform-node
 | `persistence-sqlite` | SQLite 上的全部存储、迁移、恢复点、导出 |
 | `memory-engine` | 自研记忆引擎：写入校验、检索、整理 |
 | `runtime-pi` | Pi 适配器：把产品状态拼成模型请求，把 Pi 事件映射回产品记录 |
-| `runtime-sandbox` | 工具的隔离运行：SRT 模式的 Job Host、可选容器、每人一台电脑 |
-| `platform-node` | HTTP 网关、设备接口、严格配置读取、网页搜索和读取、Gmail、能力部署检查 |
+| `runtime-sandbox` | 每人一台电脑：开关机、磁盘、出口代理、在电脑里执行命令 |
+| `platform-node` | HTTP 网关、设备接口、严格配置读取、网页搜索和读取、Gmail |
 | `prompt-catalog` | 发给模型的固定文案和提示清单 |
 | `sensitive-capture` | 密钥识别和遮盖 |
 | `calibration` | 判断门槛和校准 |
@@ -109,7 +109,7 @@ admin-cli          → application、persistence-sqlite、platform-node
 1. **主人发一句话。** App 经设备接口把消息交给 Agent 服务；服务把消息、触发记录写进收件箱（[ADR 0285](adr/0285-one-main-thread-subthreads-and-one-inbox.md)），调度器取出后开一次 Run。同时执行的对话数由配置 `totalRuns` 定。提醒、计时器、条件任务、子任务回报、新邮件、感知、同意答复也都先写进这个收件箱。
 2. **拼上下文、调模型。** 固定内容在前、本轮会变的内容在后，按“只追加”规则拼请求（[ADR 0303](adr/0303-what-the-model-is-sent.md)、[KV 缓存规范](kv-cache-guide.md)）；经 Pi 发给 Magpie。主模型自己用记忆工具读写记忆。
 3. **拆子任务。** 主对话可以开子任务，子任务还能再开；层数默认 3，设置里可改 2 到 10；停一个，它下面整棵树一起停（[ADR 0320](adr/0320-subthreads-form-a-task-tree-that-stops-together.md)）。要做一个能用的程序时，子任务在自己的一台联网电脑（项目电脑）里由完整的官方 Pi（编程代理）一直做到完：服务只负责派活、插话、叫停、收过程和按线记账，服务换版本时它不停；模型请求从电脑出口转回服务，在那里换上真钥匙。
-4. **调工具。** 每次工具调用先由模型之外的授权判为 `ALLOW`、`ASK` 或 `DENY`（[ADR 0299](adr/0299-tool-calls-and-command-lifecycle.md)）。要问主人的，Run 停在 `awaiting_approval`，App 上出同意卡片；放行的，有副作用的程序交给执行进程在 SRT 沙箱里跑，编码工具和浏览器交给主人自己的电脑（[ADR 0298](adr/0298-where-tools-run.md)）。效果没确认的外部动作只对账，不自动重做。
+4. **调工具。** 每次工具调用先由模型之外的授权判为 `ALLOW`、`ASK` 或 `DENY`（[ADR 0299](adr/0299-tool-calls-and-command-lifecycle.md)）。要问主人的，Run 停在 `awaiting_approval`，App 上出同意卡片；放行的，编码工具和浏览器交给主人自己的电脑（[ADR 0298](adr/0298-where-tools-run.md)）。效果没确认的外部动作只对账，不自动重做。
 5. **回答和推送。** 回答流式写回对话，App 不在前台时经 APNs 推送；后台子线程、提醒和系统主动提醒也走同一个收件箱，由主模型决定要不要开口。
 6. **外部 agent。** 别的 agent 经 `/api/mcp/v1` 搜记忆、提议记忆或规则；接入由主人建，写入同样经过校验（[ADR 0307](adr/0307-external-agents-and-the-memory-hub.md)）。
 
@@ -121,7 +121,6 @@ admin-cli          → application、persistence-sqlite、platform-node
 
 这些设计已经定了，代码还在写，以对应 ADR 为准：
 
-- 去掉网页（[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）：网页前端已删，App 已用通行密钥登录；还没收尾的有网页聊天的 [ADR 0295](adr/0295-web-chat-interface.md)，按 ADR 0309 在最后一步删。
 - 密码和密钥放进手机解锁的保险箱（[ADR 0288](adr/0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md)）。
 - 主对话的提示缓存保活和压缩改法（[ADR 0339](adr/0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md)），旧对话在你歇下来时才整理（[ADR 0387](adr/0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md)）。
 - 苹果客户端各自发挥设备长处（[ADR 0247](adr/0247-apple-clients-are-fully-native-with-a-capability-table.md)、[ADR 0258](adr/0258-each-apple-device-plays-to-its-strength.md)），感知记录见 [ADR 0230](adr/0230-perception-records-and-memories-inferred-from-perception.md)。
@@ -141,5 +140,5 @@ admin-cli          → application、persistence-sqlite、platform-node
 - 规则手册：[ADR 0301](adr/0301-the-owners-rule-book.md)；决策记录和校准：[ADR 0302](adr/0302-decision-records-and-calibration.md)
 - 数据库读写和并发：[ADR 0306](adr/0306-database-access-and-concurrent-conversations.md)；导出：[ADR 0304](adr/0304-data-and-chat-export.md)；密钥识别：[ADR 0305](adr/0305-recognizing-and-masking-secrets.md)
 - 外部 agent：[ADR 0307](adr/0307-external-agents-and-the-memory-hub.md)；接应用：[ADR 0311](adr/0311-connecting-apps-through-remote-mcp.md)、[ADR 0312](adr/0312-add-any-mcp-app-by-url.md)
-- 客户端：[ADR 0229](adr/0229-native-apple-clients-and-device-api.md)、[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)、[ADR 0295](adr/0295-web-chat-interface.md)（网页，待删）
+- 客户端：[ADR 0229](adr/0229-native-apple-clients-and-device-api.md)、[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)
 - CI 和上线：[ADR 0292](adr/0292-how-ci-runs-now.md)、[ADR 0293](adr/0293-how-production-deploys-work.md)

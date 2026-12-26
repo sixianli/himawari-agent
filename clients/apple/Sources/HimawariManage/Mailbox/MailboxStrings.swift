@@ -3,6 +3,7 @@ import HimawariCore
 
 extension M {
     static var mailboxTitle: String { text("Himawari 的邮箱", ja: "Himawari のメール", en: "Himawari's Mailbox") }
+    static var mailboxAddress: String { text("邮箱地址", ja: "メールアドレス", en: "Email Address") }
     static var mailboxPaused: String { text("停用了", ja: "停止中", en: "Off") }
     static var mailboxCopy: String { text("复制地址", ja: "アドレスをコピー", en: "Copy Address") }
     static var mailboxCopied: String { text("复制好了", ja: "コピーしました", en: "Copied") }
@@ -47,6 +48,26 @@ extension M {
     }
     static var mailboxOwnersNote: String {
         text("从这里的邮箱来信，才会认成“你转来的”。这份名单 Himawari 改不了。", ja: "ここにあるメールから届いたものだけを「あなたが転送した」と認めます。この一覧は Himawari には変更できません。", en: "Only mail from these addresses counts as forwarded by you. Himawari can't change this list.")
+    }
+    static var mailboxAccounts: String { text("网站上的账号", ja: "サイトのアカウント", en: "Website Accounts") }
+    static var mailboxAccountsNote: String {
+        text("它用自己的名义注册过的网站，一个网站一行。", ja: "Himawari が自分の名義で登録したサイトです。サイトごとに一行です。", en: "Websites it registered on under its own name, one row for each.")
+    }
+    static var mailboxAccountsEmpty: String { text("还没有注册过网站", ja: "登録したサイトはまだありません", en: "No Accounts Yet") }
+    static var mailboxAccountsEmptyDetail: String {
+        text("要办的事得先注册网站时，它会先出一张卡问你", ja: "用事のためにサイトへの登録が必要なときは、先に確認カードを出します", en: "When something needs a website account, it asks you with a card first")
+    }
+    static var mailboxAccountClosed: String { text("地址关了", ja: "アドレス停止中", en: "Address closed") }
+    static var mailboxAccountAddress: String { text("专用地址", ja: "専用アドレス", en: "Address for This Site") }
+    static var mailboxAccountPassword: String { text("密码", ja: "パスワード", en: "Password") }
+    static var mailboxAccountPasswordKept: String { text("在保险箱里", ja: "金庫の中", en: "In the vault") }
+    static var mailboxAccountClose: String { text("关掉这个地址", ja: "このアドレスを停止", en: "Close This Address") }
+    static var mailboxAccountOpen: String { text("重新打开", ja: "再開", en: "Reopen") }
+    static var mailboxAccountOpenNote: String {
+        text("哪个网站漏了地址、开始来垃圾信，就关掉这一个，别的不受影响。", ja: "サイトからアドレスが漏れて迷惑メールが届き始めたら、ここだけ停止できます。ほかには影響しません。", en: "If a site leaks this address and junk starts arriving, close just this one. Nothing else is affected.")
+    }
+    static var mailboxAccountClosedNote: String {
+        text("关掉以后，寄到这个地址的信一律拒收。", ja: "停止中は、このアドレス宛てのメールをすべて受け取りません。", en: "While it's closed, all mail to this address is turned away.")
     }
     static func mailboxDomainExpiry(_ domain: String) -> String { text("\(domain) 到期", ja: "\(domain) の期限", en: "\(domain) expires") }
     static var mailboxTurnOff: String { text("停用邮箱", ja: "メールを停止", en: "Turn Off Mailbox") }

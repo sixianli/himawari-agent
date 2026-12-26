@@ -24,6 +24,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
   - [只传变了的东西](#transfer)
   - [失败时怎么办](#failure)
   - [清理上线留下的东西](#cleanup)
+- [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
 
@@ -38,6 +39,16 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 <a id="decision"></a>
 
 ## 决定
+
+七条决定的编号和要点如下，细节、起因和日期在下面对应的小节：
+
+1. **上线包由生成器按参数生成，全部检查在出包时跑。** 不从上一次复制，也不手改。
+2. **上线包按目标机器的架构生成，在目标机器的构建账号里构建。**
+3. **数据库升级先拿旧版本数据试一遍，历史表不许被悄悄改写。** 历史数据只在服务停着时比较。
+4. **能在停服之前查的都在停服之前查，停服后只留必要的几步。**
+5. **只传变了的东西。** 源码走增量包，大材料走按摘要的缓存。
+6. **失败时能退回，上一次没成功就刹住自动上线。**
+7. **上线留下的东西按机器当时的状态清理，宁可少删。**
 
 <a id="generate"></a>
 
@@ -93,7 +104,7 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 - 上一次上线没成功（失败或被取消）时，合并触发的自动上线不跑：工作流先用 `scripts/delivery-mode/deploy-brake.mjs` 向 GitHub 读上一次真正跑过上线步骤的运行，结论不是成功就在摘要里写明是哪次运行并跳过上线（`DEPLOY_BRAKE_ON`）。跳过的这次运行本身记为失败，标题写 `DEPLOY_BRAKED`：刹住时运行若显示成功，看的人会以为改动已上线（[I-261209-4it5](../incidents/I-261209-4it5.md)）；记为失败后它也进“main 上没认领的失败运行”清单，修好原因的那个提交要认领。手动上线（`workflow_dispatch`）不受影响，成功一次后自动上线恢复。
 - 上一次失败留下的东西不挡下一次：出包时自动选的版本名已被残留目录占用，就往后取下一个（`PACKET_LABEL_TAKEN`）；上线入口拿到上线锁后，清掉被取消的上线留下、还占着出包锁的进程（`DEPLOY_ENTRY_BUILDER_ORPHAN_CLEARED`）。
 - 自动上线（`scripts/delivery-mode/ci-deploy.sh`）在服务读回就绪后，以 root 运行 `scripts/operations/computers/install-computers.sh ensure`，装好或更新每人一台电脑的系统服务（见 [ADR 0298](0298-where-tools-run.md#user-computers)）。这一步失败不回退主服务，上线结果记为失败（`COMPUTERS_FAILED`）。这一步失败后，再跑一次同一个提交的上线就会补装：`ci-deploy.sh` 从服务器读到正在运行的已经是这个提交时，跳过出包和切换（`CI_DEPLOY_SKIPPED already-running`），但仍然执行这一步；调用方自己用 `since` 指明“已经在跑”时不执行。
-- 电脑装好以后，`ci-deploy.sh` 用 `scripts/operations/browser-walk.sh` 走一遍浏览器（[ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes)）。上一版走得过、这一版走不过时，换回上一版的浏览器镜像、用同一批考题再走一遍，上线记为失败（`BROWSER_WENT_BACK`；换回去也走不过或没有上一版就是 `BROWSER_BROKEN`）；主服务和数据库不回退。两版都走不过的网站只打印 `CI_DEPLOY_BROWSER_SITES_FAILED`，不算上线失败。走查自己没跑成记 `BROWSER_NOT_CHECKED`。
+- 电脑装好以后，`ci-deploy.sh` 用 `scripts/operations/browser-walk.sh` 走一遍浏览器（[ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes)）。上一版走得过、这一版走不过时，换回上一版的浏览器镜像、用同一批考题再走一遍，上线记为失败（`BROWSER_WENT_BACK`；换回去也走不过或没有上一版就是 `BROWSER_BROKEN`）；主服务和数据库不回退。这次上线没有换浏览器镜像时（`COMPUTERS_BROWSER_UNCHANGED`）没有可换回的，用同一份浏览器、同一批考题再走一遍：过了就算上线成功，还不过记 `BROWSER_BROKEN`。两版都走不过的网站只打印 `CI_DEPLOY_BROWSER_SITES_FAILED`，不算上线失败。走查自己没跑成记 `BROWSER_NOT_CHECKED`。
 - 被强制结束的版本来不及关数据库，会留下一行没释放的占用标记（`authority_leases` 表里的租约，30 秒到期）。回退时 `rollback-remote.py` 先等占用标记到期（最多 60 秒）再启动旧版本，否则旧版本会以 `PORT_CONFLICT` 启动失败。旁边的 `-wal`、`-shm` 文件不用处理，下一个打开数据库的版本会自己并回主文件。
 - 每次上线都量 App 能感觉到的断线（[ADR 0351](0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md#decision) 决定 5）：`ci-deploy.sh` 在调 `deploy.sh` 之前在生产机上起 `scripts/delivery-mode/handoff_probe.py`（探针，不停向服务的监听端口发 `/health/ready`，并挂一条 `/health/stream` 长连接），读回就绪或上线失败后停下，日志写一行 `HANDOFF_GAP`：失败请求数、最长等待、长连接断了多久、断前有没有收到 `device.reconnect`。门槛是没有失败请求、长连接重连短于 App 显示“正在重连”前的宽限（从 `OfflineNotice.swift` 的 `graceSeconds` 读出）；请求在门口等得久只记进 `recordedOnly`，因为连接没断，App 不会显示断线；请求的等待上限取实例文件 `handoffProbe.cloudflareOriginTimeoutSeconds`（Cloudflare 回源超时，官方文档给的数）。超线、或者探针没量到东西，都以 `HANDOFF_GAP_OVER` 让这次上线记为失败，之后的自动上线刹住；探针起不来就不开始上线（`HANDOFF_PROBE_NOT_STARTED`）。测试 `scripts/delivery-mode/test_handoff_probe.py`（`npm run check:delivery-handoff`）。
 - 服务不再直接听 `127.0.0.1:8400`（ADR 0351 第 2 步）：Cloudflare 隧道转到的端口由门口 `himawari-door.service`（Caddy）听，门口转到 Unix 套接字 `/run/himawari/active.sock`，上线时服务停开的那几十秒请求在门口排队重试、不报错。端口由 `himawari-door.socket` 拿着交给 Caddy，门口自己重启时新连接也在内核里排队。`ci-deploy.sh` 在起探针前跑 `scripts/operations/door/door.py install`（按实例文件 `door` 写 Caddyfile 和单元，版本不够就从 Caddy 官方 apt 源装，失败记 `DOOR_INSTALL_FAILED`），`deploy.sh` 成功后跑 `door.py start`（门口没开起来记 `DOOR_NOT_OPEN`），读回改走门口。出包时 `staticRootConfiguration` 把 `http.listenPort` 换成 `http.listenSocketPath`，启动读回按 `/proc/net/unix` 核对套接字归服务账号。回滚到还听 8400 的旧版本时，`rollback-remote.py` 先停门口让出端口；回滚到听套接字的版本时确保门口开着。测试 `scripts/operations/door/test_door.py`（`npm run check:door`）。
@@ -110,6 +121,20 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 - `/tmp` 里的验收现场：上线前那次清理留 1 份，上线成功后留 0 份，失败后留 1 份。只删名字、类型、权限、属主都符合、且没有进程在用的目录；测试 `test_release_cleanup.py` 核对清理和验收用的是同一套名字规则。
 - 上次失败留在目标路径上的残留由清理自己处理：属于正在服务的版本、回退目标、被进程或数据库引用的、或是符号链接的，保留并报 `CLEANUP_TARGET_PATH_LEFT`，其余先把小文件复制到 `release-cleanup/failed-attempts/` 再删。失败现场最多留 2 份，总量超过 200 MB 时只留最新一份。清理后仍有路径被占用，`deploy.sh` 在预检前以 `target-paths-left` 停下。Andy 同意这作为长期规则，不再逐次授权。
 - 宁可少删也不误删：单元文件或 `/etc/himawari/` 提到的、任何进程在用的、数据库里出现的路径都保留；读不出正在服务的版本、发现上线步骤正在运行、服务不是 active 时什么都不删；同一时间只允许一次清理。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_a_missing_parameter_is_refused」；`scripts/delivery-mode/test_make_packet.py`「test_discovery_refuses_a_production_state_the_template_does_not_fit」；`scripts/delivery-mode/test_deploy.py`「test_refused_packet_touches_nothing_on_the_server」；`npm run check:delivery-packet` | |
+| 2 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_the_template_and_the_builder_scripts_carry_no_machine_values」；`scripts/delivery-mode/test_make_packet.py`「test_cleanup_removes_the_rebuildable_copies_and_keeps_logs_and_reports」 | |
+| 3 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_a_migration_that_rewrites_preserved_history_is_refused_before_any_build」；`scripts/delivery-mode/test_make_packet.py`「test_the_new_release_migrates_a_copy_and_the_running_one_opens_it_before_and_after」；`scripts/delivery-mode/test_make_packet.py`「test_a_migration_that_changes_what_was_there_stops_the_deploy」 | |
+| 4 | 已做 | `scripts/delivery-mode/test_deploy.py`「test_root_without_room_for_the_install_is_refused」；`scripts/delivery-mode/test_deploy.py`「test_restart_after_freeze_is_refused_before_anything_changes」；`scripts/delivery-mode/test_make_packet.py`「test_the_s6_step_is_the_computer_check_and_no_script_names_the_old_runtime_protection」；`npm run check:delivery-deploy` | |
+| 5 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_an_incremental_bundle_needs_only_its_base_and_is_smaller」；`scripts/delivery-mode/test_deploy.py`「test_an_incremental_bundle_whose_base_the_cache_lacks_is_refused_before_the_upload」；`scripts/delivery-mode/test_make_packet.py`「test_material_cache_settings_come_from_the_instance_file」 | |
+| 6 | 已做 | `scripts/delivery-mode/test_deploy.py`「test_failure_before_the_handover_does_not_roll_back」；`scripts/delivery-mode/test_deploy.py`「test_failure_during_the_handover_restores_the_old_release」；`npm run check:delivery-rollback`；`test/tooling/deploy-brake.test.mjs`「[I-120] 上一次上线失败时，自动上线不跑」；`test/tooling/deploy-brake.test.mjs`「[I-120] 被取消的上线也算没成功」 | |
+| 7 | 已做 | `scripts/delivery-mode/test_release_cleanup.py`「test_after_a_failed_attempt_only_the_serving_and_rollback_releases_and_the_rollback_packet_remain」；`scripts/delivery-mode/test_release_cleanup.py`「test_an_unknown_serving_release_deletes_nothing」；`scripts/delivery-mode/test_release_cleanup.py`「test_a_running_release_step_stops_the_cleanup_before_anything_is_deleted」；`npm run check:delivery-cleanup` | |
 
 <a id="rejected"></a>
 

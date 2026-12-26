@@ -1,35 +1,68 @@
+import { OUTBOUND_CONTENT_QUESTION } from "@himawari-agent/prompt-catalog";
+import type { JudgmentPort } from "../ports/judgment.js";
 import {
   OUTBOUND_CONTENT_VERDICTS,
   type OutboundContentAnswer,
+  type OutboundContentCheckPort,
+  type OutboundContentCheckRequest,
 } from "../ports/outbound-content-check.js";
-import { isRecord, likelierChoice } from "./decision-answer.js";
+import {
+  assertJudgmentDataFits,
+  JUDGMENT_DATA_MAXIMUM_BYTES,
+  judgmentDataBytes,
+} from "./judgment-data.js";
 
-export const OUTBOUND_CONTENT_QUESTION_NAME = "outbound_content";
-
-export class OutboundContentDecisionFailure extends Error {
-  constructor(code: string) {
-    super(code);
-    this.name = "OutboundContentDecisionFailure";
+function latestThatFit(texts: readonly string[], maximumBytes: number): readonly string[] {
+  const kept: string[] = [];
+  let remaining = maximumBytes;
+  for (const text of texts.toReversed()) {
+    remaining -= judgmentDataBytes(text) + 1;
+    if (remaining < 0) break;
+    kept.unshift(text);
   }
+  return kept;
 }
 
-function invalidAnswer(): never {
-  throw new OutboundContentDecisionFailure("OUTBOUND_CONTENT_ANSWER_INVALID");
-}
-
-export function parseOutboundContentDecision(body: unknown, model: string): OutboundContentAnswer {
-  if (!isRecord(body) || body["model"] !== model)
-    throw new OutboundContentDecisionFailure("OUTBOUND_CONTENT_MODEL_MISMATCH");
-  const answers = body["answers"];
-  if (!Array.isArray(answers) || answers.length !== 1)
-    throw new OutboundContentDecisionFailure("OUTBOUND_CONTENT_ANSWER_COUNT");
-  const { choice, confidence } = likelierChoice(
-    answers[0],
-    OUTBOUND_CONTENT_QUESTION_NAME,
-    OUTBOUND_CONTENT_VERDICTS,
-    invalidAnswer,
+export async function judgeOutgoing(
+  judge: JudgmentPort,
+  question: { readonly kind: "outboundContent" | "taskBrief"; readonly instructions: string },
+  { ownerWords, task, outgoing, readings, earlier }: OutboundContentCheckRequest,
+  signal?: AbortSignal,
+): Promise<OutboundContentAnswer> {
+  const { kind, to, content } = outgoing;
+  const data = { ownerWords, task, outgoing: { kind, to, content }, readings };
+  const alone = { ...data, earlier: [] };
+  assertJudgmentDataFits(alone);
+  const room = JUDGMENT_DATA_MAXIMUM_BYTES - judgmentDataBytes(alone);
+  const { choice, confidence } = await judge.judge(
+    {
+      ...question,
+      choices: OUTBOUND_CONTENT_VERDICTS,
+      data: { ...data, earlier: latestThatFit(earlier, room) },
+    },
+    signal,
   );
   return Object.freeze({ verdict: choice, confidence });
+}
+
+export class OutboundContentJudgment implements OutboundContentCheckPort {
+  readonly #judge: JudgmentPort;
+
+  constructor(judge: JudgmentPort) {
+    this.#judge = judge;
+  }
+
+  check(
+    request: OutboundContentCheckRequest,
+    signal?: AbortSignal,
+  ): Promise<OutboundContentAnswer> {
+    return judgeOutgoing(
+      this.#judge,
+      { kind: "outboundContent", instructions: OUTBOUND_CONTENT_QUESTION.text },
+      request,
+      signal,
+    );
+  }
 }
 
 export function outboundContentIsClean(

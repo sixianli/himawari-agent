@@ -20,6 +20,7 @@ struct PlaceTile: View {
                     .frame(maxWidth: .infinity)
                     .background(.regularMaterial)
             }
+            .accessibilityElement(children: .contain)
     }
 }
 
@@ -49,7 +50,6 @@ struct PlacePage: View {
             PlaceMap(place: place)
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
-                .accessibilityHidden(true)
             Text(L.text("place.title"))
                 .hmType(DesignTokens.TypeScale.body)
                 .fontWeight(.semibold)
@@ -91,6 +91,7 @@ struct PlaceMap: View {
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
         #else
         Color.hmFill
         #endif

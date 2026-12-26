@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   DurableMemoryService,
   fixedTimeZone,
+  type OwnerTimeZoneReader,
   type RuntimeRequest,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
@@ -16,7 +17,10 @@ import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import { MEMORY_DREAM } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { MemoryModelNotChargedError } from "../../apps/agent-service/src/production-memory-candidates.ts";
+import {
+  type MemoryCaptureCall,
+  MemoryModelNotChargedError,
+} from "../../apps/agent-service/src/production-memory-candidates.ts";
 import {
   DEFAULT_DREAM_SETTINGS,
   type DreamSettings,
@@ -25,6 +29,7 @@ import {
 } from "../../apps/agent-service/src/production-memory-dream.ts";
 import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.ts";
 import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
+import { unreportedTimeZone } from "../fixtures/unreported-time-zone.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-memory-dream");
@@ -54,7 +59,10 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
-  async function fixture(settings: Partial<DreamSettings> = {}) {
+  async function fixture(
+    settings: Partial<DreamSettings> = {},
+    timeZone: OwnerTimeZoneReader = fixedTimeZone(TIME_ZONE),
+  ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-dream-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
@@ -138,6 +146,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       ledger: repository.decisionLedger(),
     });
     const prompts: string[] = [];
+    const calls: MemoryCaptureCall[] = [];
     let answer = '{"changes":[]}';
     let failures = 0;
     let refusals = 0;
@@ -161,12 +170,13 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       payloads,
       protector,
       clock,
-      timeZone: fixedTimeZone(TIME_ZONE),
+      timeZone,
       assertActive: async () => {},
       claimant: () => "lease:memory-dream-fixture",
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
-      generate: async (_request, prompt) => {
+      generate: async (_request, prompt, call) => {
         prompts.push(prompt);
+        calls.push(call);
         if (refusals > 0) {
           refusals -= 1;
           throw new MemoryModelNotChargedError(new Error("AI_GATEWAY_AUTH_REJECTED"));
@@ -211,6 +221,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       writer,
       dream,
       prompts,
+      calls,
       setAnswer: (value: object) => {
         answer = JSON.stringify(value);
       },
@@ -266,8 +277,8 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     };
   }
 
-  async function withOldMemories() {
-    const world = await fixture();
+  async function withOldMemories(timeZone?: OwnerTimeZoneReader) {
+    const world = await fixture({}, timeZone);
     await world.addMessage("owner", OLD_WORDS, EARLIER);
     const seed = { runId: "run-seed", threadId: THREAD_ID, ownerTexts: [OLD_WORDS] };
     const osaka = await world.writer.save({
@@ -326,6 +337,18 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     const result = await world.dream.runDue(world.request);
     expect(result?.written).toEqual({ created: 1, updated: 1, trashed: 1 });
     expect(result?.skipped).toEqual({ INVALID: 1, MEMORY_WRITE_QUOTE_NOT_OWNER: 2 });
+    const [call] = world.calls;
+    expect(call?.job).toBe("memory-dream");
+    const judged = async (...changes: object[]) => call?.check(JSON.stringify({ changes }));
+    const cat = { action: "save", text: "主人养了一只叫Mika的猫", category: "relationship" };
+    await expect(judged({ ...cat, quote: "我养了一只叫Mika的猫" })).resolves.toBeUndefined();
+    await expect(judged({ ...cat, quote: "我在京都上班" })).rejects.toThrow(
+      "MEMORY_DREAM_ANSWER_UNFIT",
+    );
+    await expect(
+      judged({ action: "forget", number: 999, duplicateOf: world.coffee.number }),
+    ).rejects.toThrow("MEMORY_DREAM_ANSWER_UNFIT");
+    await expect(call?.check("说不好")).rejects.toThrow("MEMORY_DREAM_RESPONSE_INVALID");
     const [prompt] = world.prompts;
     expect(prompt?.startsWith(MEMORY_DREAM.text)).toBe(true);
     expect(prompt).toContain(NEW_WORDS);
@@ -423,7 +446,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       ({ action }) => action === "created",
     );
     const undone = await world.undo(batchId);
-    expect(undone).toEqual({ undone: 3, skipped: [], rulesUndone: 0, skippedRules: [] });
+    expect(undone).toEqual({ undone: 3, skipped: [] });
     expect((await world.textOf(world.osaka.number)).text).toBe("主人住在大阪");
     expect((await world.textOf(world.coffeeAgain.number)).record?.status).toBe("active");
     expect((await world.state.read(created?.memoryId as never))?.status).toBe("trashed");
@@ -518,6 +541,17 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       world.prompts.filter((prompt) => prompt.includes(NEW_WORDS) && prompt.includes(later)),
     ).toEqual([]);
     expect(world.prompts.at(-1)).toContain(later);
+  });
+
+  it("[ADR-0335] says the owner's time zone is not known yet when no device has reported one, and names it when one has", async () => {
+    const lastWords = async (timeZone?: OwnerTimeZoneReader) => {
+      const world = await withOldMemories(timeZone);
+      await world.dream.runDue(world.request);
+      return world.prompts.at(-1) ?? "";
+    };
+    const unknown = await lastWords(await unreportedTimeZone(scope));
+    expect(unknown).toContain("（主人所在时区 还不知道，这里的时间都按 UTC 给）");
+    expect(await lastWords()).toContain(`（主人所在时区 ${TIME_ZONE}）`);
   });
 
   it("keeps a dream waiting through a long outage of refused model calls, then dreams the same messages once the model answers", async () => {

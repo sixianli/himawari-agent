@@ -78,7 +78,9 @@ public struct PasskeySection: View {
             }
         case .created:
             Section {
-                LabeledContent(M.passkeyTitle, value: M.passkeyCreated)
+                LabeledContent(M.passkeyTitle) {
+                    Text(M.passkeyCreated).foregroundStyle(Color.hmMuted)
+                }
                     .accessibilityIdentifier("passkey.created")
             } header: {
                 Text(M.passkeyTitle).foregroundStyle(Color.hmMuted)

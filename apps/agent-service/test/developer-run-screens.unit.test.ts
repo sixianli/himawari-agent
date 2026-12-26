@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fixedTimeZone } from "@himawari-agent/application";
-import type { ModelRequestPart } from "@himawari-agent/application/model-usage";
+import type { ModelRequestPart, ModelToolLoading } from "@himawari-agent/application/model-usage";
 import {
   type DeveloperBlock,
   type DeveloperScreen,
@@ -179,7 +179,16 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
     .run(RUN, at(3_500), at(4_500));
 }
 
-async function developer() {
+interface Sent {
+  readonly prefix: readonly Text[];
+  readonly steps: readonly Text[];
+  readonly toolLoading?: ModelToolLoading;
+}
+
+async function developer(
+  before: (database: ReturnType<typeof openQualifiedDatabase>) => void = () => undefined,
+  { prefix, steps, toolLoading }: Sent = { prefix: PREFIX, steps: STEPS },
+) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-run-"));
   directories.push(stateRoot);
   await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
@@ -190,6 +199,7 @@ async function developer() {
     database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
     database.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
     seed(database);
+    before(database);
   } finally {
     database.close();
   }
@@ -247,6 +257,7 @@ async function developer() {
       occurredAt: at(first + 500),
       firstChunkAt: at(first),
       requestParts: parts(sent),
+      ...(toolLoading === undefined ? {} : { toolLoading }),
     });
     await texts.keep({
       ownerId,
@@ -258,8 +269,8 @@ async function developer() {
       })),
     });
   };
-  await record("m1", PREFIX, 9_000, 1_800);
-  await record("m2", [...PREFIX, ...STEPS], 9_900, 7_000);
+  await record("m1", prefix, 9_000, 1_800);
+  await record("m2", [...prefix, ...steps], 9_900, 7_000);
   const releases = path.join(stateRoot, "releases");
   await mkdir(releases);
   const control = new ProductionDeveloperControl({
@@ -278,6 +289,7 @@ async function developer() {
       payloads,
       protector,
     }),
+    models: [],
     contextLimits: contextLimitsOf([
       { provider: "opencode", model: "deepseek", contextWindow: 131_072 },
     ]),
@@ -318,6 +330,26 @@ function block<K extends DeveloperBlock["kind"]>(
 }
 
 describe("[ADR-0327] developer run, step and text screens", () => {
+  it("[ADR-0410-D3] says a subthread is still summarized at its own line", async () => {
+    const { read, close } = await developer((database) => {
+      database
+        .prepare(
+          `INSERT INTO subthreads (thread_id, owner_id, agent_id, parent_thread_id, matter, open_key,
+             opened_by_run_id, brief_ref, classification, status, title, created_at, updated_at)
+           VALUES ('th', 'o', 'a', 'main', 'weather', 'open', 'run:parent', 'brief', 'private',
+             'open', '查天气', ?, ?)`,
+        )
+        .run(at(0), at(0));
+    });
+    try {
+      const context = block(await read("run", `${RUN}|sent|5`), "context");
+      expect(context.total).toContain("/ 11.5 万");
+      expect(context.lines[1]).toEqual({ key: "到这个数，自动压缩成摘要", value: "11.5 万" });
+    } finally {
+      await close();
+    }
+  });
+
   it("opens a run from the list and shows its question, answer, time split, waterfall, money and context", async () => {
     const { read, close } = await developer();
     try {
@@ -327,9 +359,32 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         open: { screen: "run", target: RUN },
       });
       const run = await read("run", RUN);
-      expect(run).toMatchObject({ title: "这一轮", range: null });
-      expect(run.blocks.slice(0, 2)).toEqual([
-        { kind: "text", label: "问题", body: QUESTION, style: "answer", mark: null },
+      expect(run).toMatchObject({ title: "回你的一轮", range: null });
+      expect(run.blocks.slice(0, 4)).toEqual([
+        {
+          kind: "text",
+          label: "你说的 · 12-14 10:00",
+          body: QUESTION,
+          style: "answer",
+          mark: null,
+        },
+        {
+          kind: "verdict",
+          judgement: "good",
+          title: "7.0 秒开口，用了 1 次工具",
+          detail: "一多半在等模型，花了不到 $0.01",
+        },
+        {
+          kind: "picker",
+          options: [
+            { label: "过程", selected: true, open: { screen: "run", target: RUN } },
+            {
+              label: "发给模型的内容",
+              selected: false,
+              open: { screen: "run", target: `${RUN}|sent` },
+            },
+          ],
+        },
         { kind: "text", label: "结果 · 完成", body: ANSWER, style: "answer", mark: null },
       ]);
       expect(block(run, "stack")).toMatchObject({
@@ -409,7 +464,26 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         "95%",
         "1,100 token",
       ]);
-      const context = block(run, "context");
+      const sent = await read("run", `${RUN}|sent`);
+      expect(
+        block(sent, "card").rows.map(({ title, titleTone, value, open }) => [
+          title,
+          titleTone,
+          value,
+          open?.target,
+        ]),
+      ).toEqual([
+        ["模型 第 1 次", "ink", "1 万", `${RUN}|sent|3`],
+        ["模型 第 2 次", "sub", "1 万", `${RUN}|sent|5`],
+      ]);
+      expect(block(sent, "context").parts.map((part) => [part.name, part.mark])).toEqual([
+        ["工具定义", "hit"],
+        ["系统提示", "hit"],
+        ["以前的对话", "partial"],
+        ["这一轮附上的资料", "full"],
+        ["这一轮说的话", "full"],
+      ]);
+      const context = block(await read("run", `${RUN}|sent|5`), "context");
       expect(context.parts.map((part) => [part.name, part.mark])).toEqual([
         ["工具定义", "hit"],
         ["系统提示", "hit"],
@@ -420,7 +494,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       ]);
       expect(context.lines).toEqual([
         { key: "超过这个数，先清掉较早的工具结果", value: "3.8 万" },
-        { key: "到这个数，自动压缩成摘要", value: "11.5 万" },
+        { key: "答完时到了这个数，在后台写摘要", value: "9.2 万" },
         { key: "这个对话上次压缩", value: "还没压缩过" },
       ]);
     } finally {
@@ -432,7 +506,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
     const { read, close } = await developer();
     try {
       const tool = await read("step", `${RUN}|4`);
-      expect(tool.title).toBe("web_search");
+      expect(tool.title).toBe("联网搜索");
       expect(block(tool, "pairs").pairs).toEqual([
         { key: "类型", value: "工具调用", valueTone: "ink" },
         { key: "开始于", value: "第 3.0 秒", valueTone: "ink" },
@@ -518,6 +592,111 @@ describe("[ADR-0327] developer run, step and text screens", () => {
     }
   });
 
+  const definition = (name: string, size: number): Text => ({
+    section: "tools",
+    kind: "tool",
+    name,
+    text: `{"name":"${name}"}`.repeat(size),
+  });
+  const RESIDENT = [definition("web_search", 40), definition("tool_search", 10)];
+  const CONVERSATION = PREFIX.filter(({ section }) => section !== "tools");
+  const DEFERRED = [
+    { name: "calendar_read", weight: 300 },
+    { name: "browser_open", weight: 900 },
+  ];
+  const LAST_CALL = `${RUN}|sent|5`;
+  const definitionsRow = (screen: DeveloperScreen) => {
+    const row = block(screen, "context").parts.find((part) => part.name === "工具定义");
+    if (!row) throw new Error("no tool definitions row");
+    return row;
+  };
+
+  it("[ADR-0360] shows how many tools stay in the list, how many can be loaded and which ones, for a model that takes tools appended at the end", async () => {
+    const appended: Text = {
+      section: "steps",
+      kind: "tool",
+      name: "calendar_read",
+      text: '{"name":"calendar_read"}'.repeat(12),
+    };
+    const { read, close } = await developer(undefined, {
+      prefix: [...RESIDENT, definition("__pi_deferred_placeholder__", 1), ...CONVERSATION],
+      steps: [...STEPS, appended],
+      toolLoading: {
+        opening: ["web_search", "tool_search"],
+        deferred: DEFERRED,
+        appended: true,
+        reloads: 0,
+      },
+    });
+    try {
+      const run = await read("run", LAST_CALL);
+      const tools = definitionsRow(run);
+      expect(tools.count).toBe("常驻 2 个");
+      expect(tools.facts).toEqual([
+        { key: "加载方式", value: "追加在末尾" },
+        { key: "这一代因加载重写过", value: "0 次" },
+      ]);
+      expect(tools.detail).toContain("开头的工具列表不动");
+      expect(tools.items.map(({ name, detail }) => [name, detail])).toEqual([
+        ["web_search", "30 天里 1 轮用过"],
+        ["tool_search", "找工具，永远常驻"],
+        ["给追加工具留的占位", "模型看不到"],
+        ["可按需加载 2 个", "不占上下文"],
+      ]);
+      const deferred = tools.items.at(-1);
+      expect(deferred).toMatchObject({ share: "0%", width: 0, mark: null, open: null });
+      expect(deferred?.items.map(({ name, detail }) => [name, detail])).toEqual([
+        ["browser_open", "30 天里 0 轮用过"],
+        ["calendar_read", "30 天里 0 轮用过"],
+      ]);
+      const steps = block(run, "context").parts.find((part) => part.name === "这一轮里前几步");
+      expect(steps?.items.map(({ name }) => name)).toContain("加载进来的工具 calendar_read");
+    } finally {
+      await close();
+    }
+  });
+
+  it("[ADR-0360] for a model whose tool list has to be rewritten, the tools this generation loaded are counted apart and leave the loadable list", async () => {
+    const { read, close } = await developer(undefined, {
+      prefix: [...RESIDENT, definition("calendar_read", 12), ...CONVERSATION],
+      steps: STEPS,
+      toolLoading: {
+        opening: ["web_search", "tool_search"],
+        deferred: DEFERRED,
+        appended: false,
+        reloads: 1,
+      },
+    });
+    try {
+      const tools = definitionsRow(await read("run", LAST_CALL));
+      expect(tools.count).toBe("常驻 2 个 + 这一代加载 1 个");
+      expect(tools.facts).toEqual([
+        { key: "加载方式", value: "并进列表" },
+        { key: "这一代因加载重写过", value: "1 次" },
+      ]);
+      expect(tools.items.map(({ name, detail }) => [name, detail])).toEqual([
+        ["web_search", "30 天里 1 轮用过"],
+        ["tool_search", "找工具，永远常驻"],
+        ["calendar_read", "这一代加载 · 30 天里 0 轮用过"],
+        ["可按需加载 1 个", "不占上下文"],
+      ]);
+      expect(tools.items.at(-1)?.items.map(({ name }) => name)).toEqual(["browser_open"]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("[ADR-0360] REVERSE: a call recorded without tool loading only counts the tools it carried and claims nothing about loading", async () => {
+    const { read, close } = await developer();
+    try {
+      const tools = definitionsRow(await read("run", LAST_CALL));
+      expect(tools).toMatchObject({ count: "1 个", facts: [], detail: null });
+      expect(tools.items.map(({ name }) => name)).toEqual(["web_search"]);
+    } finally {
+      await close();
+    }
+  });
+
   it("opens every row reachable from home, and every row leads to a page that is built", async () => {
     const { read, close } = await developer();
     try {
@@ -562,6 +741,74 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       await close();
     }
   }, 30_000);
+
+  it("[ADR-0395] shows the wait for an earlier job on its own line, names that job, and counts only what follows as preparing", async () => {
+    const { read, close } = await developer((database) => {
+      database
+        .prepare(
+          `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+             source_id, payload_ref, source_proof_ref, occurred_at)
+           VALUES ('t-report', 'o', 'a', 'th', 'k-report', 'user_message', 'question',
+             'question-ref', 'proof', ?)`,
+        )
+        .run(at(-60_000));
+      database
+        .prepare(
+          `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+             status, created_at, updated_at)
+           VALUES ('run:report', 'o', 'a', 'th', 'session', 't-report', 0, 'running', ?, ?)`,
+        )
+        .run(at(-60_000), at(0));
+      database
+        .prepare(
+          `INSERT INTO run_starts (run_id, owner_id, agent_id, waited_for_run_id, started_at)
+           VALUES (?, 'o', 'a', 'run:report', ?)`,
+        )
+        .run(RUN, at(700));
+    });
+    try {
+      const run = await read("run", RUN);
+      const rows = block(run, "waterfall").rows;
+      expect(rows.slice(0, 2).map(({ name, sub, label }) => ({ name, sub, label }))).toEqual([
+        { name: "排队", sub: "在等“明天适合去镰仓吗？”", label: "700 毫秒" },
+        { name: "准备", sub: null, label: "300 毫秒" },
+      ]);
+      const legend = block(run, "stack").legend;
+      expect(legend).toContainEqual({ swatch: "wait", label: "排队 700 毫秒" });
+      expect(legend).toContainEqual({ swatch: "prep", label: "准备 300 毫秒" });
+      const step = await read("step", `${RUN}|0`);
+      expect(step.title).toBe("排队");
+      expect(block(step, "pairs").pairs).toContainEqual({
+        key: "原因",
+        value: "在等“明天适合去镰仓吗？”",
+        valueTone: "ink",
+      });
+    } finally {
+      await close();
+    }
+  });
+
+  it("REVERSE: [ADR-0395] shows no line for waiting when the run started at once", async () => {
+    const { read, close } = await developer((database) => {
+      database
+        .prepare(
+          `INSERT INTO run_starts (run_id, owner_id, agent_id, waited_for_run_id, started_at)
+           VALUES (?, 'o', 'a', NULL, ?)`,
+        )
+        .run(RUN, at(20));
+    });
+    try {
+      const run = await read("run", RUN);
+      expect(block(run, "waterfall").rows.map((row) => row.name)).not.toContain("排队");
+      expect(block(run, "stack").legend.map((entry) => entry.label)).toEqual([
+        "模型 5.0 秒",
+        "工具 1.5 秒",
+        "准备 1.0 秒",
+      ]);
+    } finally {
+      await close();
+    }
+  });
 
   it("says the run is gone instead of failing when the run is not recorded", async () => {
     const { read, close } = await developer();

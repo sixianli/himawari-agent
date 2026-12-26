@@ -7,6 +7,9 @@ import HimawariManage
 import HimawariSenses
 import HimawariShare
 import SwiftUI
+#if os(iOS)
+import UserNotifications
+#endif
 
 public struct HimawariRootView: View {
     @State private var model = AppModel.launched
@@ -88,6 +91,12 @@ public struct HimawariRootView: View {
             }
             if phase == .background { model.movedToBackground() }
         }
+        #if os(iOS)
+        .onChange(of: model.badgeCount, initial: true) { _, count in
+            guard let count else { return }
+            Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
+        }
+        #endif
     }
 }
 
@@ -107,10 +116,7 @@ struct MainShell: View {
     @State private var listening: ListeningController?
     @State private var herOpen: Bool
     @State private var herListenOpen = false
-    @State private var herOpensDevices = false
-    @State private var herOpensMemoryBatch: [String]?
-    @State private var herOpensDoneActions = false
-    @State private var herHighlightsDevice: String?
+    @State private var herOpening: HerOpening?
     @State private var herVoiceprintOpen = false
     #if os(iOS)
     @State private var dictation = ChatDictation()
@@ -152,10 +158,12 @@ struct MainShell: View {
             }
         }
         .sheet(isPresented: $herOpen) {
-            StableContent(key: herSheetKey) { herPage }
-                .equatable()
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+            StableContent(key: herSheetKey) {
+                herPage
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+            .equatable()
         }
         #if os(iOS)
         .hmCover(isPresented: Binding(get: { listening?.recordingKitOpen ?? false }, set: { listening?.recordingKitOpen = $0 })) {
@@ -174,17 +182,10 @@ struct MainShell: View {
         .onChange(of: chat.revealRequest) { _, request in
             if request != nil { herOpen = false }
         }
-        .onChange(of: NotificationRouter.shared.approvalsRequested, initial: true) { _, requested in
-            guard requested else { return }
-            NotificationRouter.shared.approvalsRequested = false
-            herOpen = true
-        }
-        .onChange(of: NotificationRouter.shared.devicesRequested, initial: true) { _, requested in
-            guard requested else { return }
-            NotificationRouter.shared.devicesRequested = false
-            herHighlightsDevice = NotificationRouter.shared.signedInDeviceId
-            NotificationRouter.shared.signedInDeviceId = nil
-            herOpensDevices = true
+        .onChange(of: NotificationRouter.shared.opening, initial: true) { _, asked in
+            guard let asked else { return }
+            NotificationRouter.shared.opening = nil
+            herOpening = asked
             herOpen = true
         }
         .agentGrantPrompt(
@@ -197,6 +198,7 @@ struct MainShell: View {
         .vaultPrompt(
             api: model.api,
             confirmKey: model.confirmKey,
+            actions: actions,
             requested: NotificationRouter.shared.vaultRequested
         ) {
             NotificationRouter.shared.vaultRequested = false
@@ -207,16 +209,18 @@ struct MainShell: View {
     private var doors: MainChatDoors {
         MainChatDoors(
             herPage: { herOpen = true },
-            approvals: { herOpen = true },
-            memoryBatch: { batchIds in
-                herOpensMemoryBatch = batchIds
-                herOpen = true
-            },
-            doneActions: {
-                herOpensDoneActions = true
-                herOpen = true
-            }
+            approvals: { openHer(.approvals(approvalId: nil)) },
+            memoryBatch: { batchIds in openHer(.memoryBatch(batchIds)) },
+            models: { openHer(.models) },
+            skill: { name in openHer(.skill(name)) },
+            doneActions: { openHer(.doneActions) },
+            project: { projectId in openHer(.project(projectId)) }
         )
+    }
+
+    private func openHer(_ target: HerOpening.Target) {
+        herOpening = HerOpening(target)
+        herOpen = true
     }
 
     private var herSheetKey: HerSheetKey {
@@ -225,10 +229,7 @@ struct MainShell: View {
             actions: actions.map(ObjectIdentifier.init),
             senses: model.senses.map(ObjectIdentifier.init),
             passkeys: model.passkeyCeremony != nil,
-            opensDevices: herOpensDevices,
-            highlightsDevice: herHighlightsDevice,
-            opensMemoryBatch: herOpensMemoryBatch,
-            opensDoneActions: herOpensDoneActions,
+            opening: herOpening,
             threadId: fixedThreadId ?? lookup.threadId
         )
     }
@@ -241,16 +242,7 @@ struct MainShell: View {
             actions: actions,
             openListening: { herListenOpen = true },
             openVoiceprint: { herVoiceprintOpen = true },
-            senses: model.senses.map { senses in
-                HerSenses(
-                    items: senses.items,
-                    opens: { senses.opens($0) },
-                    label: { AnyView(SenseEntryLabel(model: senses, item: $0)) },
-                    screen: { item, back in AnyView(SenseEntryScreen(model: senses, item: item, back: back)) },
-                    refresh: { await senses.refresh() },
-                    handover: AnyView(SenseHandoverSection { HandoverEntryRows(separated: false) })
-                )
-            },
+            senses: model.senses.map { HerSenses($0) },
             perceptionDeletion: model.senses.map { senses in
                 { (close: @escaping () -> Void) -> AnyView in AnyView(PerceptionDeletionView(model: PerceptionDeletionModel(senses: senses), close: close)) }
             },
@@ -265,21 +257,34 @@ struct MainShell: View {
             },
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
-            opensDevices: herOpensDevices,
-            highlightsDevice: herHighlightsDevice,
-            opensMemoryBatch: herOpensMemoryBatch,
-            opensDoneActions: herOpensDoneActions,
+            opening: herOpening,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
+            projectLinks: (fixedThreadId ?? lookup.threadId).map { threadId in
+                ProjectLinks(
+                    say: { words in
+                        herOpen = false
+                        Task { await chat.send(words, in: threadId) }
+                    },
+                    steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) }
+                )
+            },
+            doing: HerNow(
+                mood: { [chat, lookup, actions, fixedThreadId] in
+                    chat.herPageMood(in: fixedThreadId ?? lookup.threadId, ownerAwaited: (actions?.waitingCount ?? 0) > 0)
+                },
+                runningRounds: { [chat, lookup, fixedThreadId] in chat.runningRounds(in: fixedThreadId ?? lookup.threadId) }
+            ),
             messageOpener: { [chat] threadId, messageId in
                 guard chat.canReveal(messageId: messageId, in: threadId) else { return nil }
                 return { chat.reveal(messageId: messageId, in: threadId) }
             }
         )
+        .environment(\.findsFileInChat) { [chat] file in
+            guard let messageId = chat.messageId(showingFile: file.fileId, in: file.threadId) else { return nil }
+            return { chat.reveal(messageId: messageId, in: file.threadId) }
+        }
         .onDisappear {
-            herOpensDevices = false
-            herHighlightsDevice = nil
-            herOpensMemoryBatch = nil
-            herOpensDoneActions = false
+            herOpening = nil
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {
@@ -300,7 +305,10 @@ struct MainChatDoors {
     let herPage: (() -> Void)?
     let approvals: () -> Void
     let memoryBatch: @MainActor ([String]) -> Void
+    let models: @MainActor () -> Void
+    let skill: @MainActor @Sendable (String) -> Void
     let doneActions: @MainActor () -> Void
+    let project: (@MainActor (String) -> Void)?
 }
 
 struct MainChat: View {
@@ -313,28 +321,39 @@ struct MainChat: View {
     #if os(iOS)
     let dictation: ChatDictation
     #endif
+    @Environment(\.stillFrames) private var stillFrames
     @State fileprivate var browserSignIn: PendingApproval?
     @State private var files: OwnerFilesStore?
     @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
+    @State private var mailbox: MailboxStore?
+    @State private var projects: ProjectsStore?
 
     var body: some View {
         ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
             .task {
                 if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) }
+                if mailbox == nil { mailbox = MailboxStore(api: model.api, confirmKey: model.confirmKey) }
                 if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
             }
-            .environment(\.stillFrames, covered)
+            .task { if projects == nil { projects = ProjectsStore(api: model.api, confirmKey: model.confirmKey) } }
+            .environment(\.stillFrames, covered || stillFrames)
             .environment(\.chatStopRun, stopRun)
+            .environment(\.chatTryAgain, tryAgain)
             .environment(\.chatStopBackground, stopBackground)
             .environment(\.chatChooseOption, chooseOption)
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
             .environment(\.chatApprovalCard, approvalCard)
+            .environment(\.chatProjectCard, projectCard)
             .environment(\.heldFileStore, files)
-            .environment(\.chatApprovalRuns, Set(actions?.pending.map(\.intent.runId) ?? []))
+            .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
+            .environment(\.chatKeepsSecret, SecretKeeping.sheet(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
+            .modifier(OpensLetters(mailbox: mailbox))
+            .environment(\.chatOpensModels, doors.models)
+            .environment(\.chatOpensSkill, doors.skill)
             .environment(\.chatOpensDoneActions, doors.doneActions)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)
@@ -348,13 +367,23 @@ struct MainChat: View {
 
     private var browserHandBack: BrowserHandBack? {
         guard let actions else { return nil }
-        return { runId in await actions.handBack(runId: runId) }
+        return { opening in await actions.handBack(opening) }
     }
 
-    private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {
+    private var approvalCard: (@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)? {
         guard let actions else { return nil }
-        return { runId, openList in
-            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in browserSignIn = approval })
+        return { runId, openList, leavePage in
+            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in
+                leavePage()
+                browserSignIn = approval
+            })
+        }
+    }
+
+    private var projectCard: (@MainActor (String) -> AnyView)? {
+        guard let projects, let openProject = doors.project else { return nil }
+        return { [chat] projectId in
+            AnyView(ProjectChatCard(store: projects, projectId: projectId, progress: { chat.backgroundWork?.subthread($0) }, openPage: openProject))
         }
     }
 
@@ -369,6 +398,11 @@ struct MainChat: View {
     private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
         let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
         return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
+    }
+
+    private var tryAgain: @Sendable (String, String) async throws -> Void {
+        let retrier = ThreadRoundRetrier(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, runId in try await retrier.tryAgain(threadId: threadId, runId: runId) }
     }
 
     private var stopBackground: @MainActor @Sendable (String, String?) async throws -> Void {

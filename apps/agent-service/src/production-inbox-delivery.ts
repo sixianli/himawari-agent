@@ -8,18 +8,27 @@ import type {
   PayloadStorePort,
   RunCheckpointStore,
   RunLifecyclePort,
+  StoredInboxEvent,
   ThreadCommandService,
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import { INBOX_LOOP_DEFAULTS, threadCommandFingerprint } from "@himawari-agent/application";
-import { storedClassification } from "@himawari-agent/application/runtime-port";
+import { chatAppProof, storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   INBOX_DEVICE_LATE_READS_PREFACE,
   INBOX_EVENT_ENTRY,
   INBOX_EVENTS_ASK_BATCH,
   INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
+  INBOX_HAND_OVER_PREFACE,
+  INBOX_MAC_BACK_PREFACE,
+  INBOX_OWN_WORK_ASK,
+  INBOX_OWN_WORK_SOURCE,
+  INBOX_OWNER_MAIL_AGAIN,
+  INBOX_OWNER_MAIL_PREFACE,
+  INBOX_PHONE_CALL_PREFACE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
+  INBOX_UNTOLD_RESULTS_PREFACE,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import {
@@ -29,21 +38,37 @@ import {
 } from "./context-external-content.js";
 import { putPayloadOnce } from "./payload-once.js";
 import { isApprovalAnswerEvent } from "./production-approval-answers.js";
+import { BROWSER_HAND_OVER_EVENT_KIND } from "./production-browser-hand-overs.js";
 import { DEVICE_LATE_READ_EVENT_KIND } from "./production-device-late-reads.js";
+import type { MakeWayAfter } from "./production-inbox-composition.js";
 import type {
   InboxDelivery,
   InboxDeliveryEvent,
   InboxDeliveryResult,
 } from "./production-inbox-worker.js";
+import {
+  BROWSER_MAC_AWAY_EVENT_KIND,
+  BROWSER_MAC_BACK_EVENT_KIND,
+} from "./production-mac-chrome-cards.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
+import { OWED_EVENT_KIND, OWED_LOOKBACK_EVENT_KIND } from "./production-owed.js";
+import { OWN_MAIL_OWNER_EVENT_KIND } from "./production-own-mailbox.js";
+import type { ProductionOwnerLetters } from "./production-owner-letters.js";
 import { isOwnerMessageEvent, type ProductionOwnerMessages } from "./production-owner-messages.js";
-import { isReminderEvent, type ProductionReminderInbox } from "./production-reminder-inbox.js";
+import { PHONE_CALL_EVENT_KIND } from "./production-phone-call-results.js";
+import {
+  isReminderEvent,
+  type ProductionReminderInbox,
+  REMINDER_EVENT_KIND,
+} from "./production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "./production-reviews.js";
 import {
   type ProductionSubthreads,
   SUBTHREAD_CONTINUE_EVENT_KIND,
   SUBTHREAD_EVENT_KIND,
 } from "./production-subthreads.js";
+import { TOOL_RECOVERED_EVENT_KIND } from "./production-tool-recovery.js";
+import { UNTOLD_RESULTS_EVENT_KIND } from "./production-untold-results.js";
 
 type Admission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
 type OwnerId = Admission["ownerId"];
@@ -52,8 +77,15 @@ type ThreadId = Admission["threadId"];
 type RunId = NonNullable<Admission["runId"]>;
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
+const OWN_QUESTION_KINDS: ReadonlySet<string> = new Set([
+  REVIEW_EVENT_KIND,
+  OWED_EVENT_KIND,
+  TOOL_RECOVERED_EVENT_KIND,
+  OWED_LOOKBACK_EVENT_KIND,
+]);
 const POLL_MS = 1_000;
 const ADMIT_ATTEMPTS = 3;
+const LETTER_UNOPENED = "letter_unopened";
 const INBOX_RUN_PREFIX = "run:inbox:";
 const DAY_MS = 86_400_000;
 const REMINDER_GRACE_MS = 90_000;
@@ -70,6 +102,7 @@ export interface InboxRun {
   readonly threadId: string;
   readonly runId: string;
   readonly events: readonly InboxRunEvent[];
+  readonly answering?: boolean;
 }
 
 export class InboxRunRegistry {
@@ -86,6 +119,20 @@ export class InboxRunRegistry {
   get(runId: string): InboxRun | undefined {
     return this.#runs.get(runId);
   }
+
+  quiet(runId: string): boolean {
+    const run = this.#runs.get(runId);
+    return run !== undefined && run.answering !== true;
+  }
+
+  talkOnly(runId: string): boolean {
+    const run = this.#runs.get(runId);
+    return run?.events.every(isUntoldResults) ?? false;
+  }
+}
+
+function isUntoldResults({ sourceKind }: { readonly sourceKind: string }): boolean {
+  return sourceKind === UNTOLD_RESULTS_EVENT_KIND;
 }
 
 function searchTextOf(events: readonly InboxDeliveryEvent[]): string {
@@ -118,28 +165,46 @@ function names(events: readonly InboxDeliveryEvent[], earlier: RunId | undefined
   return { key, runId, contentRef: `inbox-message:${key}` };
 }
 
-export function answersOwner(events: readonly InboxDeliveryEvent[]): boolean {
-  return events.some(
-    ({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND || isLateReadForOwner(entry),
+type OwnWork = ReadonlyMap<string, { readonly basis: string }>;
+
+const ANSWERED_KINDS: readonly { readonly kind: string; readonly preface: string }[] = [
+  { kind: SUBTHREAD_EVENT_KIND, preface: INBOX_SUBTHREAD_RESULTS_PREFACE.text },
+  { kind: BROWSER_HAND_OVER_EVENT_KIND, preface: INBOX_HAND_OVER_PREFACE.text },
+  { kind: BROWSER_MAC_AWAY_EVENT_KIND, preface: INBOX_HAND_OVER_PREFACE.text },
+  { kind: BROWSER_MAC_BACK_EVENT_KIND, preface: INBOX_MAC_BACK_PREFACE.text },
+  { kind: OWN_MAIL_OWNER_EVENT_KIND, preface: INBOX_OWNER_MAIL_PREFACE.text },
+  { kind: PHONE_CALL_EVENT_KIND, preface: INBOX_PHONE_CALL_PREFACE.text },
+  { kind: DEVICE_LATE_READ_EVENT_KIND, preface: INBOX_DEVICE_LATE_READS_PREFACE.text },
+  { kind: UNTOLD_RESULTS_EVENT_KIND, preface: INBOX_UNTOLD_RESULTS_PREFACE.text },
+];
+
+function answeredPrefaces(events: readonly InboxDeliveryEvent[], own: OwnWork): readonly string[] {
+  const asked = new Set(
+    events.filter(({ entry }) => !own.has(entry.id)).map(({ entry }) => entry.sourceKind),
   );
+  return [
+    ...new Set(ANSWERED_KINDS.filter(({ kind }) => asked.has(kind)).map(({ preface }) => preface)),
+  ];
 }
 
-function isLateReadForOwner({ sourceKind }: { readonly sourceKind: string }): boolean {
-  return sourceKind === DEVICE_LATE_READ_EVENT_KIND;
-}
+const isOwnerLetter = ({ entry }: InboxDeliveryEvent): boolean =>
+  entry.sourceKind === OWN_MAIL_OWNER_EVENT_KIND;
 
-function eventsPreface(events: readonly InboxDeliveryEvent[], answering: boolean): string {
-  if (!answering) return INBOX_EVENTS_PREFACE.text;
-  return events.some(({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND)
-    ? INBOX_SUBTHREAD_RESULTS_PREFACE.text
-    : INBOX_DEVICE_LATE_READS_PREFACE.text;
+export function answersOwner(
+  events: readonly InboxDeliveryEvent[],
+  own: OwnWork = new Map(),
+): boolean {
+  return answeredPrefaces(events, own).length > 0;
 }
 
 export function inboxEventsMessage(
   events: readonly InboxDeliveryEvent[],
   answering = false,
+  own: OwnWork = new Map(),
 ): string {
-  const outside = events.filter(({ entry }) => entry.sourceKind !== REVIEW_EVENT_KIND);
+  const outside = events.filter(
+    ({ entry }) => !OWN_QUESTION_KINDS.has(entry.sourceKind) && !own.has(entry.id),
+  );
   const ask = answering
     ? undefined
     : outside.length > 1
@@ -148,15 +213,23 @@ export function inboxEventsMessage(
         ? INBOX_EVENTS_ASK_ONE.text
         : undefined;
   return [
-    eventsPreface(events, answering),
+    ...(answering ? answeredPrefaces(events, own) : [INBOX_EVENTS_PREFACE.text]),
     ...(ask ? [ask] : []),
-    ...events.map((event) =>
-      renderPrompt(INBOX_EVENT_ENTRY, {
+    ...(own.size > 0 ? [INBOX_OWN_WORK_ASK.text] : []),
+    ...events.map((event) => {
+      const thought = own.get(event.entry.id);
+      return renderPrompt(INBOX_EVENT_ENTRY, {
         eventId: event.entry.id,
-        source: neutralized(event.source.describe),
-        summary: neutralized(event.summary),
-      }),
-    ),
+        source: neutralized(
+          thought ? renderPrompt(INBOX_OWN_WORK_SOURCE, thought) : event.source.describe,
+        ),
+        summary: neutralized(
+          isOwnerLetter(event) && event.entry.failures > 0
+            ? `${INBOX_OWNER_MAIL_AGAIN.text}\n${event.summary}`
+            : event.summary,
+        ),
+      });
+    }),
   ].join("\n\n");
 }
 
@@ -164,11 +237,16 @@ export interface InboxDeliveryOptions {
   readonly ownerId: string;
   readonly agentId: string;
   readonly mainThread: Pick<ProductionMainThread, "ensure">;
-  readonly threads: Pick<ThreadRepositoryPort, "read" | "listRuns" | "readRunThought">;
+  readonly threads: Pick<
+    ThreadRepositoryPort,
+    "read" | "listRuns" | "readRunThought" | "makeWay" | "listSetAside" | "setRunAside"
+  >;
   readonly commands: Pick<ThreadCommandService, "admitOwnerMessage">;
   readonly runs: Pick<RunLifecyclePort, "readRun">;
   readonly ledger: Pick<DecisionLedgerPort, "recordSpoken">;
   readonly externalContent: Pick<ContextExternalContent, "mark">;
+  readonly handedBack?: (runId: RunId, approvalId: string) => Promise<void>;
+  readonly macBack?: (runId: RunId, approvalId: string) => Promise<void>;
   readonly registry: InboxRunRegistry;
   readonly searchTexts: Pick<Map<string, string>, "set" | "delete">;
   readonly payloads: PayloadStorePort;
@@ -186,6 +264,7 @@ export interface InboxDeliveryOptions {
     | "awaitingApproval"
     | "listAwaitingApproval"
     | "approvalSettled"
+    | "originOfWork"
     | "isProjectLine"
     | "settleProjectRuns"
   >;
@@ -194,7 +273,11 @@ export interface InboxDeliveryOptions {
   readonly reminders?: Pick<ProductionReminderInbox, "ensureTold">;
   readonly reminderGraceMs?: number;
   readonly approvalWaitMs?: number;
+  readonly makeWayAfter?: MakeWayAfter;
+  readonly eventsHeldBack?: () => boolean;
+  readonly madeWay?: () => void;
   readonly ownerMessages?: Pick<ProductionOwnerMessages, "deliver">;
+  readonly ownerLetters?: Pick<ProductionOwnerLetters, "unopened" | "tellUndone">;
   readonly wakeRuns: () => void;
   readonly pollMs?: number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -214,6 +297,9 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
     signal.addEventListener("abort", stop, { once: true });
   });
 }
+
+const inTheWay = (run: { readonly status: string; readonly setAside: boolean }): boolean =>
+  !TERMINAL.has(run.status) && !run.setAside;
 
 const projectLineMessage = (events: readonly InboxDeliveryEvent[]): string =>
   events.map(({ summary }) => summary).join("\n\n");
@@ -279,12 +365,16 @@ export class ProductionInboxDelivery implements InboxDelivery {
     const earlier = await this.#earlierRun(events);
     if (earlier === undefined) {
       const busy = await this.#options.threads.listRuns(ownerId, agentId, main);
-      if (busy.some((run) => !TERMINAL.has(run.status))) return { status: "yield" };
+      if (busy.some(inTheWay)) return { status: "yield" };
     }
     const { key, runId, contentRef } = names(events, earlier);
+    const own = await this.#ownWork(events);
+    const results = answersOwner(events, own);
+    const answering = results || input.fromOwner;
     const run: InboxRun = {
       threadId: main,
       runId,
+      answering,
       events: events.map(({ entry }) => ({
         entryId: entry.id,
         sourceKind: entry.sourceKind,
@@ -293,16 +383,16 @@ export class ProductionInboxDelivery implements InboxDelivery {
         createdAt: entry.createdAt,
       })),
     };
-    const answering = answersOwner(events) || input.fromOwner;
     this.#options.registry.open(run);
     this.#options.searchTexts.set(runId, searchTextOf(events));
     try {
       if (earlier === undefined) {
         const classification = await this.#writeMessage(
           contentRef,
-          inboxEventsMessage(events, answersOwner(events)),
+          inboxEventsMessage(events, results, own),
         );
         await noteRun(runId);
+        await this.#continueHandOver(runId, events);
         await this.#admit(main, key, events, runId, contentRef, classification, true, answering);
       }
       await this.#markOutside(runId, events);
@@ -316,7 +406,6 @@ export class ProductionInboxDelivery implements InboxDelivery {
         await this.#remind(run).catch(() => undefined);
         throw error;
       }
-      if (status === "yielded") return { status: "yield" };
       const reminded = await this.#remind(run);
       if (status !== "completed") {
         if (reminded && run.events.every(isReminderEvent))
@@ -326,10 +415,23 @@ export class ProductionInboxDelivery implements InboxDelivery {
             reasonCode: `run_${status}`,
             runId,
           };
-        return { status: "retry", reasonCode: `run_${status}` };
+        if (run.events.every(isUntoldResults))
+          return { status: "handled", outcome: "untold", reasonCode: `run_${status}`, runId };
+        return { status: "retry", reasonCode: `run_${status}`, runId };
       }
+      const unopened = await this.#unopenedLetters(runId, events);
+      if (unopened.length === events.length)
+        return { status: "retry", reasonCode: LETTER_UNOPENED, runId };
       if (answering)
-        return { status: "handled", outcome: "answered", reasonCode: "answered_owner", runId };
+        return {
+          status: "handled",
+          outcome: "answered",
+          reasonCode: "answered_owner",
+          runId,
+          ...(unopened.length > 0
+            ? { unfinished: { entryIds: unopened, reasonCode: LETTER_UNOPENED } }
+            : {}),
+        };
       const told = await this.#recordSilence(run);
       return {
         status: "handled",
@@ -341,6 +443,42 @@ export class ProductionInboxDelivery implements InboxDelivery {
       this.#options.registry.close(runId);
       this.#options.searchTexts.delete(runId);
     }
+  }
+
+  async #unopenedLetters(
+    runId: RunId,
+    events: readonly InboxDeliveryEvent[],
+  ): Promise<readonly string[]> {
+    const letters = events.filter(isOwnerLetter);
+    if (letters.length === 0 || !this.#options.ownerLetters) return [];
+    const unopened = new Set(
+      await this.#options.ownerLetters.unopened(
+        runId,
+        letters.map(({ entry }) => entry.sourceRef),
+      ),
+    );
+    return letters
+      .filter(({ entry }) => unopened.has(entry.sourceRef))
+      .map(({ entry }) => entry.id);
+  }
+
+  async gaveUp(input: { readonly entry: StoredInboxEvent; readonly runId: string }): Promise<void> {
+    if (input.entry.sourceKind !== OWN_MAIL_OWNER_EVENT_KIND) return;
+    await this.#options.ownerLetters?.tellUndone({
+      threadId: await this.#options.mainThread.ensure(),
+      runId: input.runId,
+      mailId: input.entry.sourceRef,
+    });
+  }
+
+  async #ownWork(events: readonly InboxDeliveryEvent[]): Promise<OwnWork> {
+    const own = new Map<string, { readonly basis: string }>();
+    for (const { entry } of events) {
+      if (entry.sourceKind !== SUBTHREAD_EVENT_KIND || entry.subthreadId === null) continue;
+      const origin = await this.#options.subthreads?.originOfWork(entry.subthreadId);
+      if (origin?.startedBy === "self") own.set(entry.id, { basis: origin.basis });
+    }
+    return own;
   }
 
   async #remind(run: InboxRun): Promise<boolean> {
@@ -408,6 +546,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
             : subthreads.subthreadMessage(subthreadEvents(events)),
         );
         await noteRun(runId);
+        await this.#continueHandOver(runId, events);
         await this.#admit(threadId, key, events, runId, contentRef, classification, false, false);
       }
       await this.#markOutside(runId, events);
@@ -509,7 +648,29 @@ export class ProductionInboxDelivery implements InboxDelivery {
     };
   }
 
-  async sweep(): Promise<void> {
+  async sweep(): Promise<number | null> {
+    const nextInMs = await this.#makeWay();
+    await this.#sweepSubthreads();
+    return nextInMs;
+  }
+
+  async #makeWay(): Promise<number | null> {
+    const after = this.#options.makeWayAfter;
+    if (!after) return null;
+    const { setAside, nextInMs } = await this.#options.threads.makeWay({
+      ownerId: this.#options.ownerId as OwnerId,
+      agentId: this.#options.agentId as AgentId,
+      mainThreadId: await this.#options.mainThread.ensure(),
+      now: this.#options.clock.now(),
+      ...after,
+      reminderKinds: [REMINDER_EVENT_KIND],
+      eventsHeldBack: this.#options.eventsHeldBack?.() ?? false,
+    });
+    if (setAside.length > 0) this.#options.madeWay?.();
+    return nextInMs;
+  }
+
+  async #sweepSubthreads(): Promise<void> {
     const subthreads = this.#options.subthreads;
     if (!subthreads) return;
     for (const subthread of await subthreads.listAwaitingApproval()) {
@@ -557,6 +718,14 @@ export class ProductionInboxDelivery implements InboxDelivery {
     return stored?.checkpoint.diagnosticCode === "RUN_EXECUTION_DEADLINE_EXCEEDED";
   }
 
+  async #continueHandOver(runId: RunId, events: readonly InboxDeliveryEvent[]): Promise<void> {
+    for (const { entry } of events)
+      if (entry.sourceKind === BROWSER_HAND_OVER_EVENT_KIND && entry.sourceVersion === "approved")
+        await this.#options.handedBack?.(runId, entry.sourceRef);
+      else if (entry.sourceKind === BROWSER_MAC_BACK_EVENT_KIND)
+        await this.#options.macBack?.(runId, entry.sourceRef);
+  }
+
   async #markOutside(runId: RunId, events: readonly InboxDeliveryEvent[]): Promise<void> {
     for (const kind of new Set(
       events.filter(({ entry }) => entry.externalContent).map(({ entry }) => entry.sourceKind),
@@ -596,6 +765,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     const agentId = this.#options.agentId as AgentId;
     const kind = events[0]?.entry.sourceKind ?? "inbox";
     const outside = events.some(({ entry }) => entry.externalContent);
+    const chatApp = internal ? events[0]?.entry.chatApp : undefined;
     let lastError: unknown;
     for (let attempt = 0; attempt < ADMIT_ATTEMPTS; attempt += 1) {
       const thread = await this.#options.threads.read(ownerId, agentId, threadId);
@@ -612,7 +782,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
           sessionId: `session:inbox:${key}` as Admission["sessionId"],
           idempotencyKey: `inbox-run:${key}`,
           contentRef: contentRef as never,
-          sourceProofRef: `inbox:${key}`,
+          sourceProofRef: chatApp ? chatAppProof(chatApp, `inbox:${key}`) : `inbox:${key}`,
           dataClassification,
           resultRef: contentRef as never,
           messageId: `${INBOX_EVENT_MESSAGE_PREFIX}${kind}:${key}` as NonNullable<
@@ -636,7 +806,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     runId: RunId,
     contentRef: string,
     signal: AbortSignal,
-    yieldToOwner: boolean,
+    forMain: boolean,
     parkOnApproval = false,
     whenSlow?: () => Promise<unknown>,
   ): Promise<string> {
@@ -669,18 +839,13 @@ export class ProductionInboxDelivery implements InboxDelivery {
       const stored = await this.#options.runs.readRun(runId);
       if (stored && TERMINAL.has(stored.run.status)) return stored.run.status;
       if (parkOnApproval && stored?.run.status === "awaiting_approval") return stored.run.status;
-      if (
-        yieldToOwner &&
-        this.#options.cancelRun &&
-        (await this.#ownerWaiting(threadId)) &&
-        (await cancel())
-      )
-        return "yielded";
+      if (forMain && (await this.#ownerWaiting(threadId)) && !(await this.#madeWay(runId)))
+        await this.#makeWayForOwner(runId);
       if (approval.tooLong(stored?.run.status)) {
         await cancel();
         return "approval_overdue";
       }
-      if (yieldToOwner) await this.#pause(this.#options.pollMs ?? POLL_MS, signal);
+      if (forMain) await this.#pause(this.#options.pollMs ?? POLL_MS, signal);
       else await sleep(this.#options.pollMs ?? POLL_MS, signal);
     }
   }
@@ -700,13 +865,33 @@ export class ProductionInboxDelivery implements InboxDelivery {
     };
   }
 
+  async #madeWay(runId: RunId): Promise<boolean> {
+    const aside = await this.#options.threads.listSetAside({
+      ownerId: this.#options.ownerId as OwnerId,
+      agentId: this.#options.agentId as AgentId,
+      runIds: [runId],
+    });
+    return aside.length > 0;
+  }
+
+  async #makeWayForOwner(runId: RunId): Promise<void> {
+    const setAside = await this.#options.threads.setRunAside({
+      ownerId: this.#options.ownerId as OwnerId,
+      agentId: this.#options.agentId as AgentId,
+      runId,
+      reason: "owner_message",
+      now: this.#options.clock.now(),
+    });
+    if (setAside) this.#options.madeWay?.();
+  }
+
   async #ownerWaiting(main: ThreadId): Promise<boolean> {
     const runs = await this.#options.threads.listRuns(
       this.#options.ownerId as OwnerId,
       this.#options.agentId as AgentId,
       main,
     );
-    return runs.some((run) => !TERMINAL.has(run.status));
+    return runs.some(inTheWay);
   }
 
   async #recordSilence(run: InboxRun): Promise<boolean> {

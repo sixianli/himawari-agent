@@ -1,12 +1,21 @@
 {
+  "phone": {
+    "locale": "zh-CN",
+    "timeZone": "Asia/Tokyo",
+    "screen": { "width": 402, "height": 720, "scale": 3, "mobile": true }
+  },
   "usedWithinDays": 30,
+  "walkWithinMs": 420000,
   "usedSites": 6,
   "popularSites": 3,
   "popularAmongTop": 1000,
   "popularList": "https://tranco-list.eu/api/lists/date/latest",
   "familyFilter": "https://family.cloudflare-dns.com/dns-query",
   "answerWithinMs": 15000,
-  "planProviders": ["claude-2"],
+  "plans": {
+    "opencode-go": "https://opencode.ai/inference/go/v1",
+    "jev": "https://opencode.ai/inference/go/systemone/v1"
+  },
   "sentencesPerDay": 2,
   "modelRequestsPerDay": 40,
   "readyWithinMs": 90000

@@ -1,34 +1,76 @@
 import Foundation
 
 extension M {
-    static var transferTitle: String { text("导出和导入", ja: "エクスポートとインポート", en: "Export and import") }
-
-    static var exportGroup: String { text("导出", ja: "エクスポート", en: "Export") }
-    static var exportAction: String { text("导出记忆和规则", ja: "記憶とルールをエクスポート", en: "Export memories and rules") }
+    static var exportAction: String { text("导出我的数据", ja: "自分のデータをエクスポート", en: "Export My Data") }
+    static var exportLead: String {
+        text(
+            "聊天、照片和文件、做过的事、记忆和规则，放进一个压缩包。换台电脑双击就能看和搜。",
+            ja: "チャット、写真とファイル、やったこと、記憶とルールを 1 つの ZIP にまとめます。別のコンピューターでもダブルクリックで見たり検索したりできます。",
+            en: "Chats, photos and files, things done, memories and rules, all in one ZIP. Double-click it on any computer to read and search."
+        )
+    }
+    static var exportStart: String { text("导出", ja: "エクスポート", en: "Export") }
     static var exportNote: String {
         text(
-            "得到一个压缩包：逐条的数据，加上能直接读的 Markdown。密码、证件号等机密只留占位符，其余是明文，请妥善保管。",
-            ja: "ZIP ファイルになります。項目ごとのデータと、そのまま読める Markdown が入っています。パスワードや身分証番号などの機密はプレースホルダーだけを残し、それ以外は平文なので大切に保管してください。",
-            en: "You get a ZIP file with item-by-item data and readable Markdown. Passwords, ID numbers and other secrets are left as placeholders; everything else is plain text, so keep it safe."
+            "不含密码和密钥。照片、扫描件里拍到的查不出来，发给别人前请自己看一眼。",
+            ja: "パスワードやキーは含まれません。写真やスキャンに写り込んだものは確認できないので、人に渡す前に自分で見てください。",
+            en: "Passwords and keys are left out. Anything captured in photos or scans can't be checked, so take a look before sharing it."
         )
     }
-    static var exportWorking: String { text("正在生成导出文件……", ja: "エクスポートファイルを作成しています……", en: "Preparing the export…") }
-    static func exportProgress(read: Int, total: Int) -> String {
-        text("已读 \(read) / \(total) 段文字", ja: "\(total) 件中 \(read) 件を読み込み済み", en: "Read \(read) of \(total) texts")
+    static var exportWorking: String { text("正在打包", ja: "まとめています", en: "Packing") }
+    static func exportStage(_ stage: String, done: Int, total: Int) -> String? {
+        let name: String
+        switch stage {
+        case "files": name = text("照片和文件", ja: "写真とファイル", en: "Photos and files")
+        case "chats": name = text("聊天", ja: "チャット", en: "Chats")
+        case "actions": name = text("做过的事", ja: "やったこと", en: "Things done")
+        case "memory": name = text("记忆和规则", ja: "記憶とルール", en: "Memories and rules")
+        case "finishing": return text("最后收尾", ja: "仕上げ中", en: "Finishing up")
+        default: return nil
+        }
+        return total > 0 ? "\(name) \(done) / \(total)" : name
     }
-    static func exportDone(memories: Int, rules: Int, withheld: Int) -> String {
-        text(
-            "已导出 \(memories) 条记忆、\(rules) 条正在执行的规则；\(withheld) 处机密只留了占位符。",
-            ja: "記憶 \(memories) 件と実行中のルール \(rules) 件をエクスポートしました。機密 \(withheld) か所はプレースホルダーだけです。",
-            en: "Exported \(memories) memories and \(rules) active rules; \(withheld) secrets were left as placeholders."
-        )
+    static var exportLeave: String { text("可以离开这页，好了会通知你。", ja: "このページを離れても大丈夫です。できたらお知らせします。", en: "You can leave this page. You'll be notified when it's ready.") }
+    static var exportContents: String { text("包里有", ja: "中身", en: "What's inside") }
+    static var exportContentRows: [String] {
+        [
+            text("打开看.html", ja: "打开看.html（これを開く）", en: "打开看.html (open this)"),
+            text("聊天", ja: "聊天（チャット）", en: "聊天 (chats)"),
+            text("照片和文件", ja: "照片和文件（写真とファイル）", en: "照片和文件 (photos and files)"),
+            text("做过的事", ja: "做过的事（やったこと）", en: "做过的事 (things done)"),
+            text("Himawari 的邮箱", ja: "Himawari 的邮箱（Himawari のメール）", en: "Himawari 的邮箱 (Himawari's mail)"),
+            text("记忆和规则", ja: "记忆和规则（記憶とルール）", en: "记忆和规则 (memories and rules)"),
+            text("没放进去的", ja: "没放进去的（入れなかったもの）", en: "没放进去的 (left out)"),
+        ]
     }
-    static var exportSave: String { text("存到文件", ja: "ファイルに保存", en: "Save to Files") }
-    static var exportSaved: String { text("已保存", ja: "保存しました", en: "Saved") }
-    static var exportFailed: String { text("导出失败，请稍后再试。", ja: "エクスポートできませんでした。しばらくしてからもう一度お試しください。", en: "The export failed. Try again later.") }
-    static var confirmExport: String { text("导出记忆和规则", ja: "記憶とルールをエクスポート", en: "Export memories and rules") }
+    static func exportKeptUntil(_ date: Date, now: Date) -> String {
+        let moment = statusMoment(date, now: now)
+        return text("服务器上的这份 \(moment) 删掉。", ja: "サーバー上のコピーは \(moment) に削除されます。", en: "The copy on the server is deleted at \(moment).")
+    }
+    static var exportSave: String { text("存到文件", ja: "“ファイル”に保存", en: "Save to Files") }
+    static func exportDownloading(received: Int, total: Int) -> String {
+        let style = ByteCountFormatter.CountStyle.file
+        let done = ByteCountFormatter.string(fromByteCount: Int64(received), countStyle: style)
+        let all = ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: style)
+        return text("正在下载 \(done) / \(all)", ja: "ダウンロード中 \(done) / \(all)", en: "Downloading \(done) of \(all)")
+    }
+    static var exportSaved: String { text("已存到文件", ja: "保存しました", en: "Saved") }
+    static var exportInterrupted: String { text("下载断了。再点一次，从断的地方接着下。", ja: "ダウンロードが途切れました。もう一度タップすると続きから再開します。", en: "The download was interrupted. Tap again to pick up where it stopped.") }
+    static var exportDamaged: String { text("下载到的文件不完整，已经丢掉。再点一次重新下载。", ja: "ダウンロードしたファイルが壊れていたため破棄しました。もう一度タップしてやり直してください。", en: "The downloaded file was damaged and has been discarded. Tap again to download it anew.") }
+    static var exportRemove: String { text("现在就从服务器删掉", ja: "今すぐサーバーから削除", en: "Delete from the Server Now") }
+    static var exportRemoveFailed: String { text("没删成，请再试一次。", ja: "削除できませんでした。もう一度お試しください。", en: "It wasn't deleted. Try again.") }
+    static var exportStartFailed: String { text("没能开始，请再试一次。", ja: "開始できませんでした。もう一度お試しください。", en: "It couldn't start. Try again.") }
+    static func exportFailed(_ code: String?) -> String {
+        switch code {
+        case "DATA_EXPORT_DISK_FULL": text("服务器上的空间不够，打不下这个包。", ja: "サーバーの空き容量が足りず、まとめられませんでした。", en: "The server doesn't have enough space for this ZIP.")
+        case "DATA_EXPORT_INTERRUPTED": text("打包时服务器几次重启，没有打完。请再试一次。", ja: "途中でサーバーが何度か再起動し、まとめきれませんでした。もう一度お試しください。", en: "The server restarted several times and packing didn't finish. Try again.")
+        default: text("上次没有打包成功，请再试一次。", ja: "前回はまとめられませんでした。もう一度お試しください。", en: "Last time it couldn't be packed. Try again.")
+        }
+    }
+    static var exportUnreachable: String { text("读不到导出的情况", ja: "エクスポートの状況を読み込めません", en: "Can't load your export") }
 
     static var importGroup: String { text("导入记忆", ja: "記憶をインポート", en: "Import memories") }
+    static var importFrom: String { text("从哪来", ja: "どこから", en: "From") }
     static func importSource(_ source: MemoryImportSource) -> String {
         switch source {
         case .codex: text("Codex 的记忆文件", ja: "Codex の記憶ファイル", en: "Codex memory files")
@@ -131,6 +173,7 @@ extension M {
         switch name {
         case "service": text("主程序", ja: "メインプログラム", en: "Main program")
         case "model-provider": text("模型连接", ja: "モデルへの接続", en: "Model connection")
+        case "judgment": text("自动判断", ja: "自動判断", en: "Automatic checks")
         case "worker": text("后台执行程序", ja: "バックグラウンド実行プログラム", en: "Background runner")
         case "memory-embedding": text("记忆检索", ja: "記憶の検索", en: "Memory search")
         case "memory-persistence": text("记忆存储", ja: "記憶の保存", en: "Memory storage")
@@ -158,6 +201,11 @@ extension M {
         case "MODEL_ROUTE_TIMEOUT": return text("模型路由 3 秒内没回应", ja: "モデルのルーターが 3 秒以内に応答しません", en: "The model router didn't answer within 3 seconds")
         case "MODEL_ROUTE_KEY_NOT_CONFIGURED", "MODEL_ROUTE_KEY_EMPTY": return text("没配模型路由的密钥", ja: "モデルのルーターの鍵が設定されていません", en: "No key set for the model router")
         case "MODEL_ROUTE_NOT_CONFIGURED": return text("没配模型路由", ja: "モデルのルーターが設定されていません", en: "No model router set up")
+        case "JUDGMENT_TIMED_OUT": return text("连着三次没按时答完", ja: "3 回続けて時間内に答えが返りませんでした", en: "No answer in time, three times in a row")
+        case "JUDGMENT_MODEL_MISSING": return text("模型列表里找不到用来判断的模型", ja: "判断に使うモデルがモデル一覧にありません", en: "The model used for these checks isn't in the model list")
+        case "JUDGMENT_NOT_SENT": return text("内容含密钥，没有发出去", ja: "内容に鍵が含まれるため送信しませんでした", en: "Not sent because the content contains a key")
+        case "JUDGMENT_ANSWER_INVALID": return text("连着三次没给出能用的答案", ja: "3 回続けて使える答えが返りませんでした", en: "No usable answer, three times in a row")
+        case "MODEL_SERVICE_QUOTA_EXCEEDED": return text("模型供应商说额度用完了，要去它那里充值或调高花费上限", ja: "モデルの提供元が枠を使い切ったと言っています。チャージするか利用上限を上げてください", en: "The model provider says the quota is used up. Add credit or raise the spend limit there")
         case "MODEL_SERVICE_REFUSED": return text("模型服务拒绝了请求", ja: "モデルサービスがリクエストを拒否しました", en: "The model service refused the request")
         default:
             if code.hasPrefix("MODEL_SERVICE_REFUSED_"), let status = Int(code.dropFirst("MODEL_SERVICE_REFUSED_".count)) {

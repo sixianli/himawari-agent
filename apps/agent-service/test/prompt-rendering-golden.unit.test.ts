@@ -6,7 +6,7 @@ import {
   embeddingDocumentText,
   embeddingQueryText,
   JINA_V5_SMALL_INT8_PROFILE,
-  QWEN3_EMBEDDING_8B_PROFILE,
+  QWEN3_EMBEDDING_0_6B_INT8_PROFILE,
 } from "@himawari-agent/application";
 import { episodeSummaryPrompt } from "@himawari-agent/memory-engine";
 import * as catalog from "@himawari-agent/prompt-catalog";
@@ -25,7 +25,7 @@ import {
   runCapabilityNotice,
   runtimeEnvironmentNotice,
 } from "../src/production-run-policy.js";
-import { loadSkillCatalog } from "../src/production-skills.js";
+import { loadSkillCatalog, skillIndexText } from "../src/skill-catalog.js";
 
 const GOLDEN_DIRECTORY = fileURLToPath(new URL("./__prompt_golden__/", import.meta.url));
 
@@ -57,6 +57,10 @@ const SANDBOX = {
   unavailable: ["git", "curl"],
 };
 
+const BUNDLED_SKILL_INDEX = skillIndexText(
+  loadSkillCatalog().map((skill) => ({ ...skill, version: null })),
+);
+
 describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves into the catalog", () => {
   it("keeps exactly the golden files rendered from the code before the move", () => {
     expect(
@@ -82,10 +86,10 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
 
   it("keeps every capability notice variant", async () => {
     await expect(
-      runCapabilityNotice({ coding: false, skills: loadSkillCatalog() }),
+      runCapabilityNotice({ coding: false, skillIndex: BUNDLED_SKILL_INDEX }),
     ).toMatchFileSnapshot(golden("chat.capabilities.plain"));
     await expect(
-      runCapabilityNotice({ coding: true, skills: loadSkillCatalog() }),
+      runCapabilityNotice({ coding: true, skillIndex: BUNDLED_SKILL_INDEX }),
     ).toMatchFileSnapshot(golden("chat.capabilities.coding"));
   });
 
@@ -190,10 +194,12 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
   });
 
   it("[P3-1] each embedding profile turns a query and a document into exactly the bytes its stored vectors were made from", () => {
-    expect(embeddingQueryText(QWEN3_EMBEDDING_8B_PROFILE, "晚饭")).toBe(
+    expect(embeddingQueryText(QWEN3_EMBEDDING_0_6B_INT8_PROFILE, "晚饭")).toBe(
       "Instruct: Given a question from the owner of a personal assistant, retrieve the remembered facts about the owner that help answer it\nQuery:晚饭",
     );
-    expect(embeddingDocumentText(QWEN3_EMBEDDING_8B_PROFILE, "主人爱吃面")).toBe("主人爱吃面");
+    expect(embeddingDocumentText(QWEN3_EMBEDDING_0_6B_INT8_PROFILE, "主人爱吃面")).toBe(
+      "主人爱吃面",
+    );
     expect(embeddingQueryText(JINA_V5_SMALL_INT8_PROFILE, "晚饭")).toBe("Query: 晚饭");
     expect(embeddingDocumentText(JINA_V5_SMALL_INT8_PROFILE, "主人爱吃面")).toBe(
       "Document: 主人爱吃面",

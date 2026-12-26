@@ -1,9 +1,11 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: provider metadata is parsed as an untrusted record
 import type {
+  Api,
   AssistantMessage,
   AssistantMessageEvent,
   Context,
   FetchFunction,
+  Model,
 } from "@earendil-works/pi-ai";
 import {
   type ClockPort,
@@ -21,8 +23,13 @@ import {
 } from "@himawari-agent/application/runtime-port";
 import { observeCacheFields } from "./cache-usage-observation.js";
 import { backgroundModelContext } from "./egress-context.js";
-import { gatewayPayload, observeGatewayFetch } from "./gateway-observation.js";
-import type { PiModelBindingPort } from "./pi-runtime-adapter.js";
+import { leastThinkingLevel } from "./model-presentation.js";
+import type { ModelResponse, PiModelBindingPort } from "./pi-runtime-adapter.js";
+import {
+  answeredPricing,
+  readProviderResponse,
+  servedModelFromHeaders,
+} from "./provider-response-observation.js";
 
 export interface PiModelPayloadBoundary {
   readText(payloadRef: string): Promise<string>;
@@ -114,10 +121,12 @@ export interface PiModelTransportOptions {
   readonly requestTimeoutMs?: number;
   readonly temperature?: number;
   readonly disableThinking?: boolean;
+  readonly omitThinking?: boolean;
   readonly egressContext?: ModelEgressContext;
   readonly egressThreadOf?: (
     runId: ModelInvocationRequest["runId"],
   ) => Promise<ModelEgressContext["threadId"]>;
+  readonly onResponse?: (response: ModelResponse) => void;
 }
 
 export interface PiModelTransportObservation {
@@ -131,15 +140,42 @@ export interface PiModelTransportObservation {
   readonly costMicros: number;
 }
 
-const REJECTION_DETAIL_LIMIT = 400;
+const THINKING_TOKENS = 4_096;
 
-function thinkingOff(api: string): Record<string, unknown> {
-  if (api === "anthropic-messages") return { thinkingEnabled: false };
+export function leastThinking(model: Model<Api>): Record<string, unknown> {
+  if (model.api === "anthropic-messages") {
+    const least = leastThinkingLevel(model);
+    return least === "off"
+      ? { thinkingEnabled: false }
+      : {
+          thinkingEnabled: true,
+          effort: model.thinkingLevelMap?.[least] ?? (least === "minimal" ? "low" : least),
+        };
+  }
   return {
     onPayload: (payload: unknown) => ({
       ...(payload as Record<string, unknown>),
       reasoning_effort: "none",
     }),
+  };
+}
+
+const NO_THINKING_SETTINGS = Object.freeze({
+  onPayload: (payload: unknown) => {
+    const { reasoning_effort: _effort, ...rest } = payload as Record<string, unknown>;
+    return rest;
+  },
+});
+
+export function leastThinkingWithin(
+  model: Model<Api>,
+  answerTokens: number,
+): Record<string, unknown> & { readonly maxTokens: number } {
+  const least = leastThinking(model);
+  const thinks = least["thinkingEnabled"] === true;
+  return {
+    ...least,
+    maxTokens: Math.min(answerTokens + (thinks ? THINKING_TOKENS : 0), model.maxTokens),
   };
 }
 
@@ -189,7 +225,7 @@ function textOf(message: AssistantMessage): string {
     .join("");
 }
 
-function pricedCostMicros(
+export function pricedCostMicros(
   usage: AssistantMessage["usage"],
   pricing: ModelInvocationPricing | undefined,
 ): number | undefined {
@@ -217,6 +253,8 @@ export class PiModelTransport {
   readonly #requestTimeoutMs: number;
   readonly #temperature: number | undefined;
   readonly #disableThinking: boolean;
+  readonly #omitThinking: boolean;
+  readonly #onResponse: ((response: ModelResponse) => void) | undefined;
   readonly #observations: PiModelTransportObservation[] = [];
 
   constructor(options: PiModelTransportOptions) {
@@ -251,6 +289,8 @@ export class PiModelTransport {
     this.#requestTimeoutMs = requestTimeoutMs;
     this.#temperature = options.temperature;
     this.#disableThinking = options.disableThinking === true;
+    this.#omitThinking = options.omitThinking === true;
+    this.#onResponse = options.onResponse;
   }
 
   observations(): readonly PiModelTransportObservation[] {
@@ -292,8 +332,7 @@ export class PiModelTransport {
       invocationId: request.invocationId,
       occurredAt: now(),
     });
-    const gatewayed = descriptor.provider === "vercel-ai-gateway";
-    if ((!gatewayed && descriptor.provider !== "magpie") || request.modelRef !== descriptor.ref) {
+    if (descriptor.provider !== "magpie" || request.modelRef !== descriptor.ref) {
       yield failed(
         request,
         "AI_GATEWAY_PROVIDER_MISMATCH",
@@ -364,6 +403,7 @@ export class PiModelTransport {
     const exchange = this.#egress.exchange(await this.#egressContextFor(request));
     const redactingFetch = exchange.wrapFetch(this.#fetch);
     const upstreamHeaders: Record<string, string> = {};
+    let answeredBy: string | undefined;
     let rejectionDetail = "";
     const logRequestRejected = (code: string) =>
       console.error(
@@ -389,25 +429,19 @@ export class PiModelTransport {
       }
       responseStatus = response.status;
       if (response.ok) responseAccepted = true;
-      else
-        rejectionDetail = (
-          await response
-            .clone()
-            .text()
-            .catch(() => "")
-        )
-          .replace(/[^\x20-\x7e]/gu, "?")
-          .slice(0, REJECTION_DETAIL_LIMIT);
+      answeredBy = response.ok ? servedModelFromHeaders(response.headers) : undefined;
+      const observed = await readProviderResponse(fetchInput, response);
+      rejectionDetail = observed.detail;
       for (const name of ["x-magpie-model", "x-magpie-provider"]) {
         const value = response.headers.get(name);
         if (value) upstreamHeaders[name] = value.slice(0, 128);
       }
+      try {
+        this.#onResponse?.({ ...observed, modelRef: request.modelRef });
+      } catch {}
       return response;
     };
     const cacheFields = observeCacheFields(statusFetch);
-    const observed = gatewayed
-      ? observeGatewayFetch(cacheFields.fetch, descriptor.model)
-      : undefined;
 
     const rejectedBeforeOutput = () =>
       !responseAccepted && !request.signal?.aborted && isFailureStatus(responseStatus)
@@ -439,13 +473,10 @@ export class PiModelTransport {
       request.signal?.throwIfAborted();
       const stream = binding.modelRuntime.stream(binding.model, context, {
         apiKey: secret,
-        fetch: observed?.fetch ?? cacheFields.fetch,
-        ...(gatewayed
-          ? { onPayload: (payload: unknown) => gatewayPayload(payload, descriptor.providerRouting) }
-          : {
-              sessionId: request.runId,
-              ...(this.#disableThinking ? thinkingOff(binding.model.api) : {}),
-            }),
+        fetch: cacheFields.fetch,
+        sessionId: request.runId,
+        ...(this.#disableThinking ? leastThinking(binding.model) : {}),
+        ...(this.#omitThinking ? NO_THINKING_SETTINGS : {}),
         maxTokens: Math.min(this.#maxOutputTokens, binding.model.maxTokens),
         maxRetries: 0,
         timeoutMs: this.#requestTimeoutMs,
@@ -591,37 +622,16 @@ export class PiModelTransport {
     }
 
     const usage = terminalMessage.usage;
-    let observation: { provider: string; model: string; generationId: string; costMicros: number };
-    if (observed !== undefined) {
-      const observedResponse = await observed.result();
-      if (observedResponse.status !== "verified") {
-        yield failed(
-          request,
-          "AI_GATEWAY_PROVIDER_METADATA_MISSING",
-          false,
-          Date.now() - startedAt,
-          now(),
-        );
-        return;
-      }
-      observation = observedResponse.billing;
-    } else {
-      const costMicros = pricedCostMicros(usage, binding.admissionCost?.pricing);
-      if (costMicros === undefined) {
-        yield failed(request, "MODEL_PRICING_UNAVAILABLE", false, Date.now() - startedAt, now());
-        return;
-      }
-      observation = {
-        provider: descriptor.provider,
-        model: descriptor.model,
-        generationId: request.invocationId,
-        costMicros,
-      };
+    const pricing = answeredPricing(binding, answeredBy);
+    const costMicros = pricedCostMicros(usage, pricing ?? binding.admissionCost?.pricing);
+    if (costMicros === undefined) {
+      yield failed(request, "MODEL_PRICING_UNAVAILABLE", false, Date.now() - startedAt, now());
+      return;
     }
     const providerObservation = Object.freeze({
-      provider: observation.provider,
-      model: observation.model,
-      generationId: observation.generationId,
+      provider: descriptor.provider,
+      model: descriptor.model,
+      generationId: request.invocationId,
     });
     this.#observations.push(
       Object.freeze({
@@ -632,7 +642,7 @@ export class PiModelTransport {
         responseModel: providerObservation.model,
         inputTokens: usage.input + usage.cacheRead + usage.cacheWrite,
         outputTokens: usage.output,
-        costMicros: observation.costMicros,
+        costMicros,
       }),
     );
     yield Object.freeze({
@@ -643,7 +653,8 @@ export class PiModelTransport {
       cacheReadTokens: usage.cacheRead,
       cacheWriteTokens: usage.cacheWrite,
       cacheReported: await cacheFields.reported(),
-      costMicros: observation.costMicros,
+      ...(pricing === null ? {} : { answeredPricing: pricing }),
+      costMicros,
       latencyMs: Date.now() - startedAt,
       providerObservation,
       occurredAt: now(),

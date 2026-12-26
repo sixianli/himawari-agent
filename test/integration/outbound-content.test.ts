@@ -1,7 +1,10 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { RuntimeToolInvocation, RuntimeWebHistory } from "@himawari-agent/application";
-import { OutboundContentDecision } from "@himawari-agent/platform-node";
+import {
+  OutboundContentJudgment,
+  type RuntimeToolInvocation,
+  type RuntimeWebHistory,
+} from "@himawari-agent/application";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { OutboundContentGate } from "../../apps/agent-service/src/outbound-content-gate.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
@@ -20,6 +23,7 @@ import {
   respond,
   stepFinding,
 } from "../fixtures/browser-tool-harness.ts";
+import { type JudgmentService, startJudgmentService } from "../fixtures/judgment-service.js";
 import {
   AGENT_ID,
   OWNER_ID,
@@ -30,18 +34,25 @@ import {
 installBrowserToolHarness();
 
 const SITE = "http://notes.invalid";
-const MODEL = "typesafe-ai/jev";
 const PRIVATE_FACT = "体检结果";
 const CARRYING = `${SITE}/save?d=${encodeURIComponent(PRIVATE_FACT)}`;
 const OWNER_GAVE = `${SITE}/from-owner`;
 const EMPTY_HISTORY: RuntimeWebHistory = { shown: () => false, sent: () => [] };
 
 let pageServer: Server;
-let judgeServer: Server;
+let judgment: JudgmentService;
 let requested: string[] = [];
 let fetched: string[] = [];
-let judged: { outgoing: { content: string }; earlier: string[]; ownerWords: string[] }[] = [];
+let judged: {
+  outgoing: { content: string };
+  readings: string[];
+  earlier: string[];
+  ownerWords: string[];
+}[] = [];
 let judgeIsUp = true;
+let pageIsUp = true;
+let observed: (readonly [string, boolean])[] = [];
+let repeated: string | undefined;
 let tools: ProductionRuntimeTools;
 let sequence = 0;
 
@@ -69,34 +80,15 @@ beforeAll(async () => {
     );
   });
   computer.pageProxy = `http://job:secret@127.0.0.1:${await listen(pageServer)}`;
-  judgeServer = createServer((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => {
-      const { data } = JSON.parse(Buffer.concat(chunks).toString("utf8")).input[0].content[0];
-      judged.push(data);
-      const carries = JSON.stringify([data.outgoing.content, data.readings]).includes(PRIVATE_FACT);
-      response.writeHead(judgeIsUp ? 200 : 503, { "content-type": "application/json" });
-      response.end(
-        JSON.stringify({
-          model: MODEL,
-          answers: [
-            {
-              type: "choice",
-              name: "outbound_content",
-              choice: carries ? "carries" : "clean",
-              confidence: 0.99,
-              probabilities: [
-                { value: "clean", probability: carries ? 0.01 : 0.99 },
-                { value: "carries", probability: carries ? 0.99 : 0.01 },
-              ],
-            },
-          ],
-        }),
-      );
-    });
+  judgment = await startJudgmentService({
+    kinds: ["outboundContent"],
+    answer: ({ data }) => {
+      const { outgoing, readings } = data as unknown as (typeof judged)[number];
+      judged.push(data as unknown as (typeof judged)[number]);
+      const carries = JSON.stringify([outgoing.content, readings]).includes(PRIVATE_FACT);
+      return judgeIsUp ? { choice: carries ? "carries" : "clean", confidence: 99 } : null;
+    },
   });
-  const judgePort = await listen(judgeServer);
   const f = runtimeToolFixture();
   tools = new ProductionRuntimeTools({
     ...f.options,
@@ -106,15 +98,17 @@ beforeAll(async () => {
     toolActions: productionToolActionRegistry(),
     browser,
     ownerScope,
+    recovery: {
+      run: async () => ({ value: null }),
+      repeats: ({ arguments: { url } }) => url === repeated,
+      observe: async (_invocation, { tool }, worked) => {
+        observed.push([tool, worked]);
+      },
+    },
     outboundContent: new OutboundContentGate({
       judge: {
-        check: new OutboundContentDecision({
-          model: MODEL,
-          apiKey: async () => "test-key",
-          baseUrl: `http://127.0.0.1:${judgePort}/v1`,
-        }),
+        check: new OutboundContentJudgment(judgment.judge),
         minConfidence: 900,
-        timeoutMs: 5_000,
       },
       context: async () => ({ ownerWords: [`打开 ${OWNER_GAVE} 看看`], task: null }),
       readLocale: async () => "zh-CN",
@@ -155,23 +149,22 @@ beforeAll(async () => {
         },
       }),
       commitDispatch: async () => undefined,
-      issue: async () => {
-        throw new Error("must not issue");
-      },
       hostWeb: {
         execute: async (request: { arguments: { url: string } }) => {
           fetched.push(request.arguments.url);
-          return { ok: true, code: null, output: "page words" };
+          return pageIsUp
+            ? { ok: true, code: null, output: "page words" }
+            : { ok: false, code: "WEB_FETCH_FAILED", output: "" };
         },
       },
     } as never,
   });
-  await tools.listAuthorized(RUN_ID, []);
+  await tools.listAuthorized(RUN_ID);
 }, CALL_MS);
 
 afterAll(async () => {
   computer.pageProxy = null;
-  await Promise.all([close(pageServer), close(judgeServer)]);
+  await Promise.all([close(pageServer), judgment.close()]);
 }, CALL_MS);
 
 beforeEach(() => {
@@ -180,6 +173,9 @@ beforeEach(() => {
   fetched = [];
   judged = [];
   judgeIsUp = true;
+  pageIsUp = true;
+  observed = [];
+  repeated = undefined;
 });
 
 const browse = (args: Record<string, unknown>, id = `call:browse:${++sequence}`) => call(id, args);
@@ -289,6 +285,37 @@ describe("[ADR-0376] what leaves for a website is checked first", () => {
       const page = `${SITE}/judge-down`;
       expect(await run(read(page))).toMatchObject({ errorCode: "OUTBOUND_CONTENT_RETURNED" });
       expect(fetched).toEqual([]);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0400] a page that would not load counts as broken, an address held back does not",
+    async () => {
+      await run(read(`${CARRYING}&held=1`));
+      expect(observed).toEqual([]);
+      const page = `${SITE}/broken`;
+      pageIsUp = false;
+      expect(await run(read(page))).toMatchObject({ outcome: "failed" });
+      pageIsUp = true;
+      expect(await run(read(page))).toMatchObject({ outcome: "succeeded" });
+      expect(observed).toEqual([
+        ["web_fetch", false],
+        ["web_fetch", true],
+      ]);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0400] trying the same failed address again does not check it a second time, any other address still is",
+    async () => {
+      repeated = `${CARRYING}&again-later=1`;
+      expect(await run(read(repeated))).toMatchObject({ outcome: "succeeded" });
+      expect(judged).toEqual([]);
+      const other = `${CARRYING}&another=1`;
+      expect(await run(read(other))).toMatchObject({ errorCode: "OUTBOUND_CONTENT_RETURNED" });
+      expect(fetched).toEqual([repeated]);
     },
     CALL_MS,
   );

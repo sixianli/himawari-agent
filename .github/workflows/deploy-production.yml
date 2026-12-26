@@ -25,6 +25,9 @@ concurrency:
 defaults:
   run:
     shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
   deploy:
     name: deploy/production
@@ -34,6 +37,17 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
         with:
           ref: main
           fetch-depth: 0
@@ -148,6 +162,7 @@ jobs:
           DEPLOY_WORKFLOW_FILE: deploy-production.yml
         run: node scripts/delivery-mode/deploy-brake.mjs
       - name: 让服务器自己出包、上线、读回验证（失败自动回滚）
+        id: deploy
         if: ${{ steps.keys.outputs.ready == 'true' && steps.brake.outputs.braked != 'true' }}
         env:
           PROD_HOST: ${{ vars.PROD_HOST }}
@@ -162,10 +177,14 @@ jobs:
           fi
           force=0
           [ "$FORCE" = 1 ] && force=1
-          ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=20 "himawari-deploy@$PROD_HOST" "deploy $COMMIT ${since:--} $force" 2>&1 | tee deploy.log
-          exit "${PIPESTATUS[0]}"
+          status=0
+          ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=20 "himawari-deploy@$PROD_HOST" "deploy $COMMIT ${since:--} $force" 2>&1 | tee deploy.log || status="${PIPESTATUS[0]}"
+          if [ "$status" = 0 ] || grep -q "^CI_DEPLOY_READY $COMMIT$" deploy.log; then
+            echo "serving=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: 把 App 用的路径从 Cloudflare 门禁放行
-        if: ${{ steps.keys.outputs.ready == 'true' && steps.brake.outputs.braked != 'true' }}
+        if: ${{ !cancelled() && steps.brake.outputs.braked != 'true' && steps.deploy.outputs.serving == 'true' }}
         env:
           CLOUDFLARE_ACCESS_TOKEN: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN }}
         run: |

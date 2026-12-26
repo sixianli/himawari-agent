@@ -212,9 +212,7 @@ function workflow() {
               uses: `actions/checkout@${checkout.sha}`,
               with: { "persist-credentials": false },
             },
-            ...(["static", "tests", "tooling"].includes(check.id)
-              ? [{ run: chromiumInstall }]
-              : []),
+            ...(["build", "tests", "tooling"].includes(check.id) ? [{ run: chromiumInstall }] : []),
             {
               ...(check.id === "required" ? { if: REQUIRED_UNLESS_DRAFT } : {}),
               run:
@@ -338,7 +336,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(18);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(14);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -422,7 +420,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(18);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(14);
   });
   it.each([
     [
@@ -674,9 +672,11 @@ describe("CI policy contract", () => {
       },
     ],
     [
-      "required skipped on a draft round under the name GitHub waits for",
+      "required named by an expression, which GitHub leaves unread on a skipped draft round",
       (value) => {
-        value.jobs.required.name = "ci/required";
+        value.jobs.required.name = githubExpression(
+          "github.event.pull_request.draft == true && 'ci/draft' || 'ci/required'",
+        );
       },
     ],
     [
@@ -874,7 +874,7 @@ describe("CI policy contract", () => {
     value.jobs.required.permissions = { contents: "read", actions: "read" };
     expect(() => validateWorkflow(policy, stringify(value), lock)).not.toThrow();
   });
-  it.each(["static", "tests", "tooling"])(
+  it.each(["build", "tests", "tooling"])(
     "rejects a %s job that runs browser tests without installing Chromium",
     (id) => {
       const value = workflow();
@@ -945,6 +945,15 @@ describe("CI policy contract", () => {
       "import * as v from 'vitest'; const { test: check } = v; const { each } = check; each([1])('normal', () => { v.expect(1).toBe(1); });";
     expect(inspectTestSource(source, "a.test.ts").modifiers).toEqual([]);
     expect(inspectTestSource(source, "a.test.ts").declarations).toBe(1);
+  });
+
+  it("counts a test that ends with its own time limit, so a file of such tests is not refused as empty", () => {
+    const source = `it("a", async () => { expect(1).toBe(1); }, 30_000); it.each([1])("b %i", function () { expect(1).toBe(1); }, 30_000);`;
+    expect(inspectTestSource(source, "a.test.ts").declarations).toBe(2);
+    expect(inspectTestSource(`describe("a", () => {}, 30_000);`, "a.test.ts").emptySuites).toEqual([
+      1,
+    ]);
+    expect(inspectTestSource(`it("a", { timeout: 30_000 });`, "a.test.ts").declarations).toBe(0);
   });
   it("resolves lexical bindings so local report objects do not become Vitest globals", () => {
     const source =
@@ -1171,13 +1180,13 @@ describe("CI policy contract", () => {
   it("rejects tests inside production coverage before collecting coverage", () => {
     const coverage = readJson(path.join(repositoryRoot, "ci/coverage-policy.json"));
     expect(() =>
-      validateTestPlacement(["apps/execution-worker/src/product-job-host.unit.test.ts"], coverage),
+      validateTestPlacement(["apps/execution-worker/src/service-main.unit.test.ts"], coverage),
     ).toThrow("Test file overlaps production coverage");
     expect(() =>
       validateTestPlacement(
         [
-          "apps/execution-worker/src/product-job-host.ts",
-          "apps/execution-worker/test/product-job-host.unit.test.ts",
+          "apps/execution-worker/src/service-main.ts",
+          "apps/execution-worker/test/service-main.unit.test.ts",
           "packages/runtime-pi/test/example.compat.test.ts",
         ],
         coverage,
@@ -1228,6 +1237,16 @@ describe("[ADR-0373] 每套服务器测试只跑一次，所有作业同时开�
     expect(running("workflow_dispatch").sort()).toEqual(
       [...queueOnly, "static/default", "tests/others"].sort(),
     );
+  });
+
+  it("仓库里的 ci.yml 让 build 作业跑 static 略过的撤回测试，两边不会都不跑", () => {
+    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/ci.yml"), "utf8");
+    const running = Object.entries(parse(text).jobs)
+      .filter(([, { steps }]) =>
+        steps.some(({ run }) => /run\.mjs --check .* --core-change-tests run$/u.test(run ?? "")),
+      )
+      .map(([id]) => id);
+    expect(running).toEqual(["build"]);
   });
 
   it("仓库里的 ci.yml 照策略写：PR 上不起集成测试，候选上起齐每一片", () => {
@@ -1626,8 +1645,13 @@ describe("GitHub 托管机器白名单", () => {
   const job = (runsOn, extra = {}) => ({
     jobs: { only: { "runs-on": runsOn, steps: [], ...extra } },
   });
-  it("只用三种免费标准机器的工作流通过，仓库里的全部工作流都通过", () => {
-    expect(hostedRunnerLabels).toEqual(["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26"]);
+  it("只用四种免费标准机器的工作流通过，仓库里的全部工作流都通过", () => {
+    expect(hostedRunnerLabels).toEqual([
+      "ubuntu-24.04",
+      "ubuntu-24.04-arm",
+      "macos-26",
+      "xcode-27",
+    ]);
     for (const label of hostedRunnerLabels)
       expect(() => validateHostedRunners({ "a.yml": stringify(job(label)) })).not.toThrow();
     expect(() =>
@@ -1663,6 +1687,7 @@ describe("GitHub 托管机器白名单", () => {
     ["self-hosted 数组", ["self-hosted", "linux"]],
     ["larger runner", "ubuntu-24.04-16core"],
     ["会收费的 xlarge", "macos-26-xlarge"],
+    ["Xcode 27 会收费的 xlarge", "xcode-27-xlarge"],
     ["浮动标签", "ubuntu-latest"],
     ["表达式", githubExpression("inputs.runner")],
     ["分组", { group: "paid" }],

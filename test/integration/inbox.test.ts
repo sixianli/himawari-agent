@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { InboxReread } from "@himawari-agent/application";
 import {
   createAgentId,
   createAuthorityLeaseId,
@@ -9,6 +10,7 @@ import {
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
+  SqlitePersistenceError,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
@@ -345,6 +347,41 @@ describe("inbox", () => {
     expect(claim?.entries).toHaveLength(3);
   });
 
+  it("[I-261224-2kai] writes which database error stopped a look, not only that one did", async () => {
+    const { store, payloads, protector, clock } = await fixture();
+    const events: Record<string, string>[] = [];
+    const wired = productionInbox({
+      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID } as never,
+      repository: {
+        inbox: () =>
+          ({
+            ...store,
+            claimBatch: async () => {
+              throw new SqlitePersistenceError(
+                "SQLITE_WORKER_OPERATION_FAILED",
+                "database is locked",
+                { workerCode: "SQLITE_BUSY_SNAPSHOT", operation: "inbox.claimBatch" },
+              );
+            },
+          }) as never,
+      },
+      payloads,
+      protector,
+      clock: () => clock.value,
+      delivery: recorder().delivery,
+      onDiagnostic: (event) => events.push(event),
+    });
+    wired.loop?.start();
+    await expect.poll(() => events).not.toHaveLength(0);
+    await wired.loop?.stop();
+    expect(events[0]).toEqual({
+      event: "inbox.loop_failed",
+      error: "SqlitePersistenceError",
+      code: "SQLITE_BUSY_SNAPSHOT",
+      operation: "inbox.claimBatch",
+    });
+  });
+
   it("never mixes the owner's messages with outside events, and takes the owner's first", async () => {
     const { make, worker, clock } = await fixture();
     const inbox = make();
@@ -432,6 +469,51 @@ describe("inbox", () => {
     });
     expect(calls).toHaveLength(0);
     expect(rows()[0]).toMatchObject({ status: "failed" });
+  });
+
+  it("[I-261212-hijf] an event whose stored words are gone is read from its source again, one the source no longer has is closed, and one that cannot be read now is tried again", async () => {
+    const { make, worker, rows, file } = await fixture();
+    const inbox = make();
+    const reread: Record<string, InboxReread> = {
+      still: { kind: "found", summary: "重新取来的信" },
+      deleted: { kind: "gone" },
+      offline: { kind: "unreadable" },
+    };
+    const asked: string[] = [];
+    inbox.sources.register({
+      kind: "mail",
+      describe: "新邮件",
+      externalContent: true,
+      fromOwner: false,
+      priority: 5,
+      reread: async (sourceRef) => {
+        asked.push(sourceRef);
+        return reread[sourceRef] ?? { kind: "gone" };
+      },
+    });
+    for (const ref of ["still", "deleted", "offline", "kept"])
+      await inbox.submit(mail(ref, { sourceKind: "mail" }));
+    await inbox.submit(mail("no-source"));
+    const handle = openQualifiedDatabase(file);
+    handle.exec("UPDATE inbox_events SET summary_ref = NULL WHERE source_ref <> 'kept'");
+    handle.close();
+    const { calls, delivery } = recorder();
+    const work = worker(inbox, delivery);
+    await work.handle((await work.claim()) as never);
+    expect(asked.sort()).toEqual(["deleted", "offline", "still"]);
+    expect(calls.map(({ summaries }) => [...summaries].sort())).toEqual([
+      ["重新取来的信", "邮件 kept 的简要"].sort(),
+    ]);
+    expect(
+      Object.fromEntries(rows().map((row) => [row.ref, [row.status, row.reasonCode]])),
+    ).toEqual({
+      still: ["done", "nothing_new"],
+      kept: ["done", "nothing_new"],
+      deleted: ["done", "source_gone"],
+      offline: ["queued", null],
+      "no-source": ["failed", "summary_missing"],
+    });
+    expect(rows().find(({ ref }) => ref === "offline")).toMatchObject({ failures: 1 });
   });
 
   it("[ADR-0369] keeps an event this process is still working on, however long it takes, and still takes back one whose process died", async () => {
@@ -644,6 +726,37 @@ describe("inbox", () => {
     expect(handled).toEqual(["busy", "behind"]);
   });
 
+  it("[ADR-0395] looks again as soon as something may make way, not at the next regular check", async () => {
+    let looked = 0;
+    let lookAgainInMs: number | null = null;
+    let done: () => void = () => undefined;
+    const third = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    const loop = new InboxLoop({
+      worker: {
+        get lookAgainInMs() {
+          return lookAgainInMs;
+        },
+        lookAgain: async () => undefined,
+        claim: async () => {
+          looked += 1;
+          lookAgainInMs = looked < 3 ? 5 : null;
+          if (looked === 3) done();
+          return undefined;
+        },
+        handle: async () => ({ status: "done", entryIds: [], result: "handled" }),
+      },
+      intervalMs: 86_400_000,
+      onFailure: () => undefined,
+    });
+    loop.start();
+    await third;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await loop.stop();
+    expect(looked).toBe(3);
+  });
+
   it("hands messages over while a finished project is still being settled, and settles once more if asked meanwhile", async () => {
     const { make, worker } = await fixture();
     const inbox = make();
@@ -750,5 +863,37 @@ describe("inbox", () => {
     await second;
     await loop.stop();
     expect(failures).toHaveLength(1);
+  });
+
+  it("[I-261224-2kai] looks again within seconds after a failed look, not at the next regular check, and waits longer each time it keeps failing", async () => {
+    vi.useFakeTimers();
+    try {
+      const failing = [true, true, false, true, false];
+      const looked: number[] = [];
+      const loop = new InboxLoop({
+        worker: {
+          claim: async () => {
+            looked.push(Date.now());
+            if (failing[looked.length - 1]) throw new Error("database is locked");
+            return undefined;
+          },
+          handle: async () => ({ status: "done", entryIds: [], result: "handled" }),
+        },
+        intervalMs: 60_000,
+        onFailure: () => undefined,
+      });
+      loop.start();
+      await vi.advanceTimersByTimeAsync(120_000);
+      await loop.stop();
+      const waited = looked.slice(1, 5).map((at, index) => at - (looked[index] ?? 0));
+      expect(waited).toHaveLength(4);
+      expect(waited[0]).toBeLessThanOrEqual(1_200);
+      expect(waited[1]).toBeGreaterThanOrEqual(2_000);
+      expect(waited[1]).toBeLessThanOrEqual(2_400);
+      expect(waited[2]).toBe(60_000);
+      expect(waited[3]).toBeLessThanOrEqual(1_200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

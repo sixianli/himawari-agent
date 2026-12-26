@@ -1,103 +1,69 @@
-import type { ImportDuplicateConfiguration } from "../ports/configuration.js";
+import { MEMORY_IMPORT_DUPLICATE_QUESTION } from "@himawari-agent/prompt-catalog";
+import type { ImportDuplicateSettings } from "../ports/configuration.js";
+import type { JudgmentPort } from "../ports/judgment.js";
 
 export const IMPORT_DUPLICATE_NONE = "none";
-export const IMPORT_DUPLICATE_CANDIDATE_NAME_PREFIX = "c";
 
 export type ImportDuplicateVerdict = "same" | "unsure" | "different" | "skipped";
 
 export interface ImportDuplicateAnswer {
   readonly matchKey: string | null;
-  readonly probabilityPermille: number;
-}
-
-export class ImportDuplicateDecisionFailure extends Error {
-  readonly code: string;
-  constructor(code: string) {
-    super(code);
-    this.name = "ImportDuplicateDecisionFailure";
-    this.code = code;
-  }
+  readonly confidence: number;
 }
 
 export interface ImportDuplicateDecisionPort {
   decide(input: {
     readonly existing: readonly { readonly key: string; readonly text: string }[];
     readonly candidates: readonly { readonly text: string }[];
-    readonly signal: AbortSignal;
+    readonly signal?: AbortSignal;
   }): Promise<readonly (ImportDuplicateAnswer | undefined)[]>;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+const candidateId = (index: number) => `c${index}`;
 
-function failure(code: string): never {
-  throw new ImportDuplicateDecisionFailure(code);
-}
+export class ImportDuplicateJudgment implements ImportDuplicateDecisionPort {
+  readonly #judge: JudgmentPort;
 
-export function importDuplicateCandidateName(index: number): string {
-  return `${IMPORT_DUPLICATE_CANDIDATE_NAME_PREFIX}${index}`;
-}
-
-function permille(probability: unknown): number {
-  if (
-    typeof probability !== "number" ||
-    !Number.isFinite(probability) ||
-    probability < 0 ||
-    probability > 1
-  )
-    return failure("IMPORT_DUPLICATE_ANSWER_INVALID");
-  return Math.round(probability * 1000);
-}
-
-function answerFor(value: unknown, name: string, keys: ReadonlySet<string>): ImportDuplicateAnswer {
-  if (!isRecord(value) || value["name"] !== name || value["type"] !== "choice")
-    return failure("IMPORT_DUPLICATE_ANSWER_INVALID");
-  const options = value["probabilities"];
-  if (Array.isArray(options)) {
-    let best: ImportDuplicateAnswer = { matchKey: null, probabilityPermille: 0 };
-    for (const option of options as readonly unknown[]) {
-      if (!isRecord(option) || typeof option["value"] !== "string")
-        return failure("IMPORT_DUPLICATE_ANSWER_INVALID");
-      const probability = permille(option["probability"]);
-      if (option["value"] === IMPORT_DUPLICATE_NONE) continue;
-      if (!keys.has(option["value"])) return failure("IMPORT_DUPLICATE_ANSWER_INVALID");
-      if (probability > best.probabilityPermille)
-        best = { matchKey: option["value"], probabilityPermille: probability };
-    }
-    return best;
+  constructor(judge: JudgmentPort) {
+    this.#judge = judge;
   }
-  const choice = value["choice"];
-  if (typeof choice !== "string") return failure("IMPORT_DUPLICATE_ANSWER_INVALID");
-  if (choice === IMPORT_DUPLICATE_NONE) return { matchKey: null, probabilityPermille: 0 };
-  if (!keys.has(choice)) return failure("IMPORT_DUPLICATE_ANSWER_INVALID");
-  return { matchKey: choice, probabilityPermille: permille(value["confidence"]) };
-}
 
-export function parseImportDuplicateAnswers(
-  body: unknown,
-  model: string,
-  candidateCount: number,
-  existingKeys: readonly string[],
-): readonly (ImportDuplicateAnswer | undefined)[] {
-  if (!isRecord(body) || body["model"] !== model) return failure("IMPORT_DUPLICATE_MODEL_MISMATCH");
-  const answers = body["answers"];
-  if (!Array.isArray(answers) || answers.length !== candidateCount)
-    return failure("IMPORT_DUPLICATE_ANSWER_COUNT");
-  const keys = new Set(existingKeys);
-  return (answers as readonly unknown[]).map((answer, index) => {
-    if (isRecord(answer) && answer["type"] === "refusal") return undefined;
-    return answerFor(answer, importDuplicateCandidateName(index), keys);
-  });
+  async decide({
+    existing,
+    candidates,
+    signal,
+  }: Parameters<ImportDuplicateDecisionPort["decide"]>[0]) {
+    const ids = candidates.map((_, index) => candidateId(index));
+    const answers = await this.#judge.judgeEach(
+      {
+        kind: "importDuplicate",
+        instructions: MEMORY_IMPORT_DUPLICATE_QUESTION.text,
+        choices: [...existing.map(({ key }) => key), IMPORT_DUPLICATE_NONE],
+        ids,
+        data: {
+          existing: existing.map(({ key, text }) => ({ id: key, text })),
+          candidates: candidates.map(({ text }, index) => ({ id: candidateId(index), text })),
+        },
+      },
+      signal,
+    );
+    return ids.map((id) => {
+      const answer = answers.get(id);
+      return (
+        answer && {
+          matchKey: answer.choice === IMPORT_DUPLICATE_NONE ? null : answer.choice,
+          confidence: answer.confidence,
+        }
+      );
+    });
+  }
 }
 
 export function importDuplicateVerdict(
   answer: ImportDuplicateAnswer | undefined,
-  thresholds: Pick<ImportDuplicateConfiguration, "yesAtLeastPermille" | "noAtMostPermille">,
+  { minConfidence }: Pick<ImportDuplicateSettings, "minConfidence">,
 ): ImportDuplicateVerdict {
   if (answer === undefined) return "skipped";
   if (answer.matchKey === null) return "different";
-  if (answer.probabilityPermille >= thresholds.yesAtLeastPermille) return "same";
-  if (answer.probabilityPermille > thresholds.noAtMostPermille) return "unsure";
-  return "different";
+  return answer.confidence >= minConfidence ? "same" : "unsure";
 }

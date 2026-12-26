@@ -1,9 +1,9 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { appPaths } from "../../clients/apple/scripts/testflight-notes.mjs";
-import { appleInputFilter } from "./apple-scope.mjs";
+import { APPLE_ROOT, appleBuildRoots, appleInputFilter } from "./apple-scope.mjs";
 import { roundFor } from "./full-suite-status.mjs";
-import { getJson, getPages } from "./main-green.mjs";
+import { getJson, getPages, markFromAnyAttempt } from "./main-green.mjs";
 import { gitIn } from "./main-iphone.mjs";
 import { createStateStore } from "./main-iphone-state.mjs";
 
@@ -16,25 +16,30 @@ export const packageMark = (commit) =>
   `::notice title=${PACKAGE_TITLE}::TESTFLIGHT_COMMIT ${commit}`;
 
 export async function packagedCommit({ repo, run, pages = getPages }) {
-  const jobs = await pages(
-    `repos/${repo}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
-    (page) => page.jobs,
+  const mark = await markFromAnyAttempt({
+    repo,
+    runId: run.id,
+    job: CHOOSING_JOB,
+    pages,
+    read: (notes) =>
+      notes
+        .filter((note) => note.title === PACKAGE_TITLE)
+        .map((note) => PACKAGE_MARK.exec(String(note.message ?? "").trim())?.[1])
+        .find(Boolean),
+  });
+  return mark ?? run.head_sha;
+}
+
+const TEST_SOURCES = /\/(?:Tests|UITests)\//u;
+
+function appFileFilter({ root, listed }) {
+  const roots = appleBuildRoots(listed(["ls-files", "-z", "--", APPLE_ROOT]), (file) =>
+    readFileSync(path.join(root, file), "utf8"),
   );
-  const newestFirst = jobs
-    .filter(({ name }) => name === CHOOSING_JOB)
-    .sort((one, other) => other.id - one.id);
-  for (const job of newestFirst) {
-    const notes = await pages(
-      `repos/${repo}/check-runs/${job.id}/annotations?per_page=100`,
-      (page) => page,
-    );
-    const mark = notes
-      .filter((note) => note.title === PACKAGE_TITLE)
-      .map((note) => PACKAGE_MARK.exec(String(note.message ?? "").trim())?.[1])
-      .find(Boolean);
-    if (mark) return mark;
-  }
-  return run.head_sha;
+  const compiled = roots.length > 0 ? roots : [APPLE_ROOT];
+  return (file) =>
+    !TEST_SOURCES.test(file) &&
+    compiled.some((each) => (each.endsWith("/") ? file.startsWith(each) : file === each));
 }
 
 const RECENT_MS = 24 * 3600 * 1000;
@@ -92,8 +97,12 @@ export async function preparePackage({
   const git = gitIn(root);
   const succeeds = (args) => git(args, { allowFail: true }).status === 0;
   const contains = (older, newer) => succeeds(["merge-base", "--is-ancestor", older, newer]);
+  const listed = (args) => git(args).split("\0").filter(Boolean);
+  const isInTheApp = appFileFilter({ root, listed });
   const changed = (from, to) =>
-    git(["log", "--format=%H", `${from}..${to}`, "--", ...appPaths]) !== "";
+    listed(["diff", "--name-only", "--no-renames", "-z", from, to, "--", APPLE_ROOT]).some(
+      isInTheApp,
+    );
   const { workflow_runs: runs } = await readJson(
     `repos/${repo}/actions/workflows/${PACKAGE_WORKFLOW}/runs?status=success&branch=main&per_page=1`,
   );

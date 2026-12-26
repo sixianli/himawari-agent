@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseProductConfiguration } from "@himawari-agent/platform-node";
 import { describe, expect, it } from "vitest";
@@ -19,7 +20,6 @@ const input = (
   hostId: "host-product-path",
   workerInstanceId: "worker-product-path",
   grantId: "grant-product-path",
-  capabilityDeployment: undefined,
   ...extra,
 });
 
@@ -75,6 +75,25 @@ describe("[I-74] the product path test configuration is one the product accepts"
       maxTokens: 32_768,
       cost: { input: 0.15, output: 0.6 },
     });
+  });
+
+  it("gives an errand evaluation the browser with the limits production runs on", () => {
+    const { browser } = JSON.parse(
+      readFileSync(
+        path.resolve(
+          import.meta.dirname,
+          "../../scripts/delivery-mode/instances/andy-production.json",
+        ),
+        "utf8",
+      ),
+    ).configTargets.computers;
+    const parsed = parseProductConfiguration(
+      buildProductPathConfiguration(
+        input({ userComputers: { socketPath: "/run/computers.sock" }, browser }),
+      ),
+      LOADED_AT,
+    );
+    expect(parsed.runPolicy?.browser).toEqual(browser);
   });
 
   it("REVERSE: keeps the small scripted-model window when no live model is named", () => {

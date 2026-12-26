@@ -129,7 +129,9 @@ describe("[I-261219-0hdp] PR 检查重跑时测合在最新 main 上的代码", 
     expect(git(runner, "rev-parse", "HEAD")).toBe(firstMerge);
   });
 
-  it("每个 PR 触发的工作流里，会在 PR 上跑的 Mac 作业没指定 ref 的检出后面紧跟这一步", () => {
+  it("每个 PR 触发的工作流里，会在 PR 上跑的 Mac 作业没指定 ref 的检出（连同失败后再来的那次）后面紧跟这一步", () => {
+    const checksOutTheMerge = (step) =>
+      String(step.uses ?? "").startsWith("actions/checkout@") && !step.with?.ref;
     const missing = [];
     let macJobs = 0;
     for (const name of readdirSync(workflowsDir).filter((file) => /\.ya?ml$/u.test(file))) {
@@ -145,8 +147,9 @@ describe("[I-261219-0hdp] PR 检查重跑时测合在最新 main 上的代码", 
         macJobs += 1;
         const steps = definition.steps ?? [];
         steps.forEach((step, index) => {
-          if (!String(step.uses ?? "").startsWith("actions/checkout@") || step.with?.ref) return;
+          if (!checksOutTheMerge(step)) return;
           const next = steps[index + 1] ?? {};
+          if (checksOutTheMerge(next)) return;
           if (
             next.run !== "node scripts/ci/pr-rerun-merge.mjs" ||
             next.if !== undefined ||

@@ -7,9 +7,7 @@ export type FailureSource =
   | "run_execution"
   | "run_reconciliation"
   | "run_claim"
-  | "tool_result_recovery"
   | "record_failure"
-  | "sandbox_resource_recovery"
   | "memory_projection";
 
 export interface IsolatedFailure {
@@ -22,6 +20,7 @@ export interface IsolatedFailure {
 export interface FailureIsolationOptions {
   readonly sharedResourcesHealthy: () => Promise<void>;
   readonly maximumFailures: number;
+  readonly mostRunsAtOnce?: () => number;
   readonly windowMs: number;
   readonly nowMs: () => number;
   readonly onIsolated?: (failure: IsolatedFailure) => void;
@@ -83,14 +82,17 @@ export class FailureIsolation {
     this.#recent.push(this.#options.nowMs());
     const recent = this.#recent.length;
     this.#report();
-    if (recent > this.#options.maximumFailures)
-      throw new IsolatedFailureBudgetExhaustedError(error);
+    const maximum = Math.max(
+      this.#options.maximumFailures,
+      (this.#options.mostRunsAtOnce?.() ?? 0) + 1,
+    );
+    if (recent > maximum) throw new IsolatedFailureBudgetExhaustedError(error);
     try {
       this.#options.onIsolated?.({
         source,
         code: machineFailureCode(error) ?? "UNCLASSIFIED",
         recent,
-        maximum: this.#options.maximumFailures,
+        maximum,
       });
     } catch {}
   }

@@ -9,7 +9,7 @@ import {
   type RuntimeToolInvocation,
   windowMailBody,
 } from "@himawari-agent/application";
-import { TOOL_MAIL_READ } from "@himawari-agent/prompt-catalog";
+import { ownerTimeZoneForModel, TOOL_MAIL_READ } from "@himawari-agent/prompt-catalog";
 
 export const MAIL_READ_CAPABILITY_REF = "owner.mail.read";
 const THREAD_ID_LIMIT = 256;
@@ -80,6 +80,8 @@ export interface MailThreadReader {
   ): Promise<MailSearch>;
 }
 
+export type MailOpened = (runId: string, mailIds: readonly string[]) => Promise<void>;
+
 export function mailReadDescriptor(): RuntimeToolDescriptor {
   return {
     name: "mail_read",
@@ -101,13 +103,28 @@ export function mailReadDescriptor(): RuntimeToolDescriptor {
   };
 }
 
+export function mailReadGaveOut(value: Readonly<Record<string, unknown>>): boolean {
+  const unavailable = value["unavailableAccounts"];
+  return (
+    value["status"] === "failed" ||
+    value["userMailbox"] === "failed" ||
+    (Array.isArray(unavailable) && unavailable.length > 0)
+  );
+}
+
 export class ProductionMailRead {
   readonly #reader: () => MailThreadReader | undefined;
   readonly #timeZone: OwnerTimeZoneReader;
+  readonly #opened: MailOpened;
 
-  constructor(reader: () => MailThreadReader | undefined, timeZone: OwnerTimeZoneReader) {
+  constructor(
+    reader: () => MailThreadReader | undefined,
+    timeZone: OwnerTimeZoneReader,
+    opened: MailOpened,
+  ) {
     this.#reader = reader;
     this.#timeZone = timeZone;
+    this.#opened = opened;
   }
 
   async run(invocation: RuntimeToolInvocation): Promise<Record<string, unknown>> {
@@ -147,11 +164,15 @@ export class ProductionMailRead {
       left.receivedAt.localeCompare(right.receivedAt),
     );
     const kept = sorted.slice(-MAIL_LIMIT);
+    await this.#opened(
+      invocation.runId,
+      kept.map(({ messageId }) => messageId),
+    );
     return {
       status: "thread",
       account: read.account,
       threadId: threadId.trim(),
-      timeZone: this.#timeZone.current(),
+      timeZone: ownerTimeZoneForModel(this.#timeZone),
       total: sorted.length,
       ...(kept.length < sorted.length ? { omittedEarlier: sorted.length - kept.length } : {}),
       mails: kept.map((mail) => mailView(mail, this.#timeZone.current())),
@@ -197,7 +218,7 @@ export class ProductionMailRead {
       ...(query !== undefined ? { query } : {}),
       ...(after ? { after: after.text } : {}),
       ...(before ? { before: before.text } : {}),
-      timeZone: this.#timeZone.current(),
+      timeZone: ownerTimeZoneForModel(this.#timeZone),
       searchedAccounts: found.searchedAccounts,
       ...(found.ownerMailbox ? { userMailbox: found.ownerMailbox } : {}),
       ...(found.unavailableAccounts.length > 0

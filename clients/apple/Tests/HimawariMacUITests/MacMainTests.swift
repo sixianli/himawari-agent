@@ -31,11 +31,41 @@ import Testing
         main.openApprovals()
         #expect(main.selection == .her(.approvals))
         main.openMemoryBatch(["batch-1", "batch-2"])
-        #expect(main.selection == .her(.personalization))
+        #expect(main.selection == .her(.memory))
         #expect(main.openedMemoryBatch == ["batch-1", "batch-2"])
         main.openDoneActions()
         #expect(main.selection == .her(.doneActions))
         #expect(main.openedMemoryBatch == nil)
+    }
+
+    @Test func theChatOpensTheModelPageAndLeavingItForgetsThat() {
+        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        main.selection = .her(.personalization)
+        #expect(!main.opensModels)
+        main.selection = .chat
+        main.openModels()
+        #expect(main.selection == .her(.personalization))
+        #expect(main.opensModels)
+        main.selection = .chat
+        #expect(!main.opensModels)
+    }
+
+    @Test func theChatOpensOneSkillAndLeavingForgetsIt() {
+        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        main.openMemoryBatch(["batch-1"])
+        main.openSkill("expense-report")
+        #expect(main.selection == .her(.personalization))
+        #expect(main.openedSkill == "expense-report")
+        #expect(main.openedMemoryBatch == nil)
+        main.openMemoryBatch(["batch-1"])
+        #expect(main.openedSkill == nil)
+        main.openSkill("expense-report")
+        main.openModels()
+        #expect(main.openedSkill == nil)
+        main.openSkill("expense-report")
+        #expect(!main.opensModels)
+        main.selection = .chat
+        #expect(main.openedSkill == nil)
     }
 
     @Test func aPageThatIsNotInTheSidebarStaysOpenWhenTheSidebarHasNothingSelected() {

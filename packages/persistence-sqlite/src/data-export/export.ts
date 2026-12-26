@@ -35,16 +35,16 @@ import {
   DATA_EXPORT_ERROR_CODES,
   DataExportError,
   type ExportScope,
+  type ExportTextDependencies,
   type ExportTextPolicy,
   type PortableCounts,
   type PortableFiles,
   type PortableManifest,
-  type PortableTextDependencies,
   SHORT_TEXT_OMISSION_LABEL,
   WITHHELD_PLACEHOLDER,
 } from "./types.js";
 
-export interface ExportOptions extends PortableTextDependencies {
+export interface ExportOptions extends ExportTextDependencies {
   readonly database: Database.Database;
   readonly scope: ExportScope;
   readonly migrationSequence: number;
@@ -420,6 +420,11 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
       periodStart: str(row["period_start"]),
       deviceId: str(row["device_id"]) === "" ? null : str(row["device_id"]),
       used: num(row["used"]),
+    })),
+    healthFallbackDays: snapshot.perception.healthFallbackDays.map((row) => ({
+      day: str(row["day"]),
+      asOf: row["as_of_ms"] === null ? null : instant(row["as_of_ms"]),
+      figures: stored(row["figures"]),
     })),
     devicePolicies: snapshot.perception.devicePolicies.map((row) => ({
       deviceId: str(row["device_id"]),

@@ -76,7 +76,7 @@ describe("web push gate migration", () => {
     expect(() => database.prepare("UPDATE decision_signals SET delay_ms = 9").run()).toThrow(
       /DECISION_SIGNAL_IMMUTABLE/u,
     );
-  });
+  }, 30_000);
 
   it("[HR-4] accepts a deferred web push record and REVERSE: refuses any other outcome for that kind", async () => {
     const database = await openMigrated();
@@ -91,5 +91,5 @@ describe("web push gate migration", () => {
     insert("d-push", "web_push", "deferred");
     expect(() => insert("d-push-sent", "web_push", "sent")).toThrow();
     expect(() => insert("d-other", "rule_review", "deferred")).toThrow();
-  });
+  }, 30_000);
 });

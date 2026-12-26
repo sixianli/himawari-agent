@@ -102,7 +102,7 @@ export async function quality({
       report.commands.push({ name, ...result });
       if (result.exitCode !== 0) throw new Error(`CI_QUALITY_COMMAND_FAILED:${name}`);
     };
-    if (check === "scale" || check === "thread-scale" || check === "container") {
+    if (check === "scale" || check === "thread-scale") {
       const tests = path.join(directory, "tests.json");
       const evidence = path.join(directory, "measurement.json");
       await run(
@@ -120,7 +120,7 @@ export async function quality({
           "--reporter=json",
           `--outputFile=${tests}`,
         ],
-        qualificationEnvironment(check, evidence, env),
+        qualificationEnvironment(check, evidence),
       );
       report.observations.push({
         counts: vitestCounts(readJson(tests)),
@@ -203,25 +203,7 @@ export async function quality({
   return report;
 }
 
-function qualificationEnvironment(check, evidence, env) {
-  if (check === "container") {
-    const runtime = {
-      HIMAWARI_CONTAINER_DOCKER_CLI: env.HIMAWARI_CONTAINER_DOCKER_CLI,
-      HIMAWARI_CONTAINER_DOCKER_HOST: env.HIMAWARI_CONTAINER_DOCKER_HOST,
-      HIMAWARI_CONTAINER_RUNNER_IMAGE_ID: env.HIMAWARI_CONTAINER_RUNNER_IMAGE_ID,
-    };
-    if (Object.values(runtime).some((value) => !value))
-      throw new Error("CI_QUALITY_CONTAINER_RUNTIME_REQUIRED");
-    return {
-      HIMAWARI_CONTAINER_QUALIFICATION: "1",
-      HIMAWARI_LIVE_SANDBOX_PROBE: "1",
-      HIMAWARI_CONTAINER_EVIDENCE_PATH: evidence,
-      ...runtime,
-      ...(env.HIMAWARI_CONTAINER_WORK_ROOT
-        ? { HIMAWARI_CONTAINER_WORK_ROOT: env.HIMAWARI_CONTAINER_WORK_ROOT }
-        : {}),
-    };
-  }
+function qualificationEnvironment(check, evidence) {
   const prefix = check === "scale" ? "HIMAWARI_SCALE" : "HIMAWARI_THREAD_SCALE";
   return {
     [`${prefix}_QUALIFICATION`]: "1",

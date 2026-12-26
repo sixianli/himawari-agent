@@ -18,6 +18,58 @@
       "domain": "siyi.win",
       "incomingTokenSha256": "4ad6989d34607ccd4db0ccc8166041c2f00aebef49b666ebec07ea648e1cac82"
     },
+    "judgments": {
+      "ownerIntent": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 6000
+      },
+      "outsideEffect": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 6000
+      },
+      "webRequest": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 6000
+      },
+      "importDuplicate": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 700,
+        "timeoutMs": 30000
+      },
+      "standingRequest": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 6000
+      },
+      "purchase": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 15000
+      },
+      "outboundContent": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
+      "browserSubmission": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
+      "runEnding": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 800,
+        "timeoutMs": 10000
+      },
+      "runProof": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 800,
+        "timeoutMs": 10000
+      }
+    },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,
     "maxTokens": 32768,
@@ -59,11 +111,12 @@
         "navigationTimeoutMs": 60000,
         "actionTimeoutMs": 5000,
         "settleMs": 500,
+        "publicKeepDays": 30,
         "slowAfterMs": 8000,
         "reopenAfterMs": 20000,
         "giveUpAfterMs": 30000,
+        "refusalKeepHours": 6,
         "handOver": {
-          "waitSeconds": 600,
           "controlSeconds": 600,
           "warnSeconds": 60
         }
@@ -82,6 +135,13 @@
         "trustsReadOnlyLabels": true
       }
     ],
+    "projectsGithub": {
+      "appId": "6334477",
+      "secret": {
+        "ref": "projects-github",
+        "version": "v1"
+      }
+    },
     "applePush": {
       "teamId": "WS6PVS5YQP",
       "keyId": "BG737TB8TB",

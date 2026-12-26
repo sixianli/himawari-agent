@@ -27,7 +27,7 @@ PLACEHOLDER = re.compile(r'__PKT_[A-Z0-9_]+?__')
 SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4']
 FIRST_INSTALL_LABEL = 'firstinstall'
 LABEL_SHAPE = re.compile(r'[a-z][a-z0-9]{2,39}')
-RETIRED_CONFIGURATION = {'http': ['previewOrigin', 'maximumStaticAssetBytes', 'sessionCookieName'], 'memory': ['adapter'], 'runPolicy': ['webPush', 'museIntake', 'homeUrgency', 'mcpRead', 'maxMemoryClassification', 'deliveryTiming', 'maxSelectedMemories', 'voiceAddressee', 'systemInstruction', 'timeZone'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail']}
+RETIRED_CONFIGURATION = {'http': ['previewOrigin', 'maximumStaticAssetBytes', 'sessionCookieName'], 'memory': ['adapter'], 'runPolicy': ['webPush', 'museIntake', 'homeUrgency', 'mcpRead', 'maxMemoryClassification', 'deliveryTiming', 'maxSelectedMemories', 'voiceAddressee', 'systemInstruction', 'timeZone', 'ownerIntentCheck'], 'runPolicy.importDuplicates': ['model', 'secretRef', 'yesAtLeastPermille', 'noAtMostPermille', 'requestTimeoutMs'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail']}
 MIGRATIONS = 'packages/persistence-sqlite/src/migrations'
 MIGRATION_ENGINE = 'packages/persistence-sqlite/src/migration-engine.ts'
 MIGRATION_COMPARED_TABLES = ('capability_declarations', 'product_state_records', 'execution_environment_release_receipts')
@@ -393,9 +393,8 @@ def interpret_discovery(facts, instance, label=None):
 
 SPEECH_TARGET_KEYS = {'adapter', 'magpieModelRef', 'provider', 'model', 'voice', 'languageType', 'firstAudioTimeoutMs', 'maximumCharacters'}
 SPEECH_ADAPTERS = ('dashscope-qwen-tts',)
-EMBEDDING_TARGET_KEYS = {'ref', 'role', 'provider', 'model', 'version', 'disclosure', 'secretRef', 'capabilities', 'cost', 'dimensions'}
+EMBEDDING_TARGET_KEYS = {'ref', 'role', 'provider', 'model', 'version', 'disclosure', 'secretRef', 'capabilities', 'cost', 'dimensions', 'artifactSha256'}
 EMBEDDING_PROFILES = {
-    ('vercel-ai-gateway', 'alibaba/qwen3-embedding-8b'): (4096, 1024),
     ('local-onnx', 'jina-embeddings-v5-text-small-retrieval-int8'): (1024,),
     ('local-onnx', 'qwen3-embedding-0.6b-int8'): (1024,),
 }
@@ -425,8 +424,8 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'handOver'}
-BROWSER_HAND_OVER_KEYS = {'waitSeconds', 'controlSeconds', 'warnSeconds'}
+BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'publicKeepDays', 'refusalKeepHours', 'handOver'}
+BROWSER_HAND_OVER_KEYS = {'controlSeconds', 'warnSeconds'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
 
 
@@ -493,8 +492,28 @@ def apple_push_target(target):
     return policy, [{'ref': secret['ref'], 'version': secret['version'], 'purpose': APPLE_PUSH_SECRET_PURPOSE, 'scope': APPLE_PUSH_SECRET_SCOPE}]
 
 
-def secret_references_target(app_connections, apple_push=None):
-    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1]
+PROJECTS_GITHUB_SECRET_PURPOSE = 'projects-github'
+PROJECTS_GITHUB_SECRET_SCOPE = 'agent'
+
+
+def projects_github_target(target):
+    if target is None:
+        return None, []
+    reference = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
+    secret = target.get('secret') if isinstance(target, dict) else None
+    valid = (
+        isinstance(target, dict) and set(target) == {'appId', 'secret'}
+        and isinstance(target['appId'], str) and re.fullmatch(r'[1-9][0-9]{0,18}', target['appId'])
+        and isinstance(secret, dict) and set(secret) == {'ref', 'version'}
+        and all(isinstance(secret[key], str) and reference.fullmatch(secret[key]) for key in ('ref', 'version'))
+    )
+    if not valid:
+        refuse('PACKET_PROJECTS_GITHUB_TARGET_INVALID', target)
+    return {'secretRef': secret['ref'], 'appId': target['appId']}, [{'ref': secret['ref'], 'version': secret['version'], 'purpose': PROJECTS_GITHUB_SECRET_PURPOSE, 'scope': PROJECTS_GITHUB_SECRET_SCOPE}]
+
+
+def secret_references_target(app_connections, apple_push=None, projects_github=None):
+    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1]
     if len({secret['ref'] for secret in secrets}) != len(secrets):
         refuse('PACKET_SECRET_REFERENCE_DUPLICATE', secrets)
     return json.dumps(secrets, separators=(',', ':'), ensure_ascii=False)
@@ -524,12 +543,58 @@ def mailbox_target(target):
     return {**{key: target[key] for key in MAILBOX_TARGET_SHAPE}, **sending}
 
 
-def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None):
+JUDGMENT_KINDS_SOURCE = REPO / 'packages/application/src/ports/judgment.ts'
+JUDGMENT_SETTINGS = {
+    'modelRef': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}', value),
+    'minConfidence': lambda value: type(value) is int and 0 <= value <= 1000,
+    'timeoutMs': lambda value: type(value) is int and 500 <= value <= 60000,
+}
+
+
+def judgment_kinds():
+    declared = re.search(r'export const JUDGMENT_KINDS = Object\.freeze\(\[(.*?)\] as const\);', JUDGMENT_KINDS_SOURCE.read_text(), re.S)
+    kinds = re.findall(r'"([A-Za-z]+)"', declared.group(1)) if declared else []
+    if not kinds:
+        refuse('PACKET_JUDGMENT_KINDS_UNREADABLE', str(JUDGMENT_KINDS_SOURCE))
+    return frozenset(kinds)
+
+
+def judgments_used_together():
+    declared = re.search(r'export const JUDGMENTS_USED_TOGETHER\b.*?Object\.freeze\(\[(.*?)\]\);', JUDGMENT_KINDS_SOURCE.read_text(), re.S)
+    pairs = re.findall(r'\["([A-Za-z]+)", "([A-Za-z]+)"\]', declared.group(1)) if declared else []
+    if not pairs:
+        refuse('PACKET_JUDGMENT_PAIRS_UNREADABLE', str(JUDGMENT_KINDS_SOURCE))
+    return pairs
+
+
+def judgments_target(target):
+    if target is None:
+        return None
+    if not isinstance(target, dict) or not target or not set(target) <= judgment_kinds() or any((one in target) != (other in target) for one, other in judgments_used_together()):
+        refuse('PACKET_JUDGMENTS_TARGET_INVALID', target)
+    for kind, settings in target.items():
+        if not isinstance(settings, dict) or set(settings) != set(JUDGMENT_SETTINGS) or not all(accept(settings[key]) for key, accept in JUDGMENT_SETTINGS.items()):
+            refuse('PACKET_JUDGMENTS_TARGET_INVALID', {kind: settings})
+    return target
+
+
+def run_endings_target(target):
+    if target is None:
+        return None
+    if not isinstance(target, dict) or set(target) != {'goOn'} or type(target['goOn']) is not bool:
+        refuse('PACKET_RUN_ENDINGS_TARGET_INVALID', target)
+    return dict(target)
+
+
+def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None, projects_github=None, run_endings=None):
     optional = {
         'appConnections': app_connections_target(app_connections)[0],
         'applePush': apple_push_target(apple_push)[0],
         'operator': operator_target(operator),
         'mailbox': mailbox_target(mailbox),
+        'judgments': judgments_target(judgments),
+        'projectsGithub': projects_github_target(projects_github)[0],
+        'runEndings': run_endings_target(run_endings),
     }
     additions = {**computers_target(target), **{key: value for key, value in optional.items() if value is not None}}
     return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
@@ -544,7 +609,7 @@ def computers_target(target):
     if not isinstance(browser, dict) or set(browser) != BROWSER_TARGET_KEYS or any(type(browser[key]) is not int or browser[key] < 0 for key in browser if key != 'handOver'):
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     hand_over = browser['handOver']
-    if not isinstance(hand_over, dict) or set(hand_over) != BROWSER_HAND_OVER_KEYS or any(type(hand_over[key]) is not int for key in hand_over) or not (hand_over['waitSeconds'] > 0 and 0 <= hand_over['warnSeconds'] < hand_over['controlSeconds']):
+    if not isinstance(hand_over, dict) or set(hand_over) != BROWSER_HAND_OVER_KEYS or any(type(hand_over[key]) is not int for key in hand_over) or not 0 <= hand_over['warnSeconds'] < hand_over['controlSeconds'] or min(browser['publicKeepDays'], browser['refusalKeepHours']) < 1:
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     paths = json.loads(COMPUTERS_SETTINGS.read_text())['paths']
     computers = {'socketPath': paths['socket'], 'projectModelSocketPath': paths['projectRelaySocket']}
@@ -560,8 +625,7 @@ def embedding_target(target):
     reference = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}')
     if not isinstance(target, dict) or target.get('role') != 'embedding' or not all(isinstance(target.get(key), str) and reference.fullmatch(target[key]) for key in ('ref', 'provider', 'model', 'version')):
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
-    local = target['provider'] == 'local-onnx'
-    if set(target) != EMBEDDING_TARGET_KEYS | ({'artifactSha256'} if local else set()):
+    if set(target) != EMBEDDING_TARGET_KEYS:
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
     dimensions = EMBEDDING_PROFILES.get((target['provider'], target['model']))
     if dimensions is None or type(target['dimensions']) is not int or target['dimensions'] not in dimensions:
@@ -571,13 +635,9 @@ def embedding_target(target):
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
     if not isinstance(capabilities, list) or 'embedding' not in capabilities or not all(isinstance(value, str) and reference.fullmatch(value) for value in capabilities) or len(set(capabilities)) != len(capabilities):
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
-    if target['disclosure'] not in ('local_only', 'trusted_remote', 'external_remote'):
+    if target['disclosure'] != 'local_only' or target['secretRef'] is not None or any(value != 0 for value in cost.values()):
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
-    if target['secretRef'] is not None and not (isinstance(target['secretRef'], str) and reference.fullmatch(target['secretRef'])):
-        refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
-    if local and (target['disclosure'] != 'local_only' or target['secretRef'] is not None or any(value != 0 for value in cost.values()) or not isinstance(target['artifactSha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', target['artifactSha256']) or set(target['artifactSha256']) == {'0'}):
-        refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
-    if target['provider'] == 'vercel-ai-gateway' and target['secretRef'] is None:
+    if not isinstance(target['artifactSha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', target['artifactSha256']) or set(target['artifactSha256']) == {'0'}:
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
     encoded = json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
     if "'" in encoded or '\\' in encoded:
@@ -629,8 +689,8 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_PUBLIC_FETCH_BYTES': targets['publicFetchMaximumBytes'],
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
-        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox')),
-        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush')),
+        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings')),
+        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance, git('show', commit + ':' + WORKER_SERVICE_MAIN)),
@@ -876,16 +936,6 @@ def python_material_sha(commit, arch):
     return artifact['sha256']
 
 
-FD_PINS = HERE / 'fd-pins.json'
-
-
-def fd_parameters(arch):
-    platform = json.loads(FD_PINS.read_text())['platforms'].get(arch)
-    if not isinstance(platform, dict) or not all(re.fullmatch(pattern, str(platform.get(key))) for key, pattern in (('triple', r'[a-z0-9_]+-unknown-linux-musl'), ('archiveSha256', r'[0-9a-f]{64}'), ('binarySha256', r'[0-9a-f]{64}'))):
-        refuse('PACKET_FD_NOT_PINNED', arch)
-    return {'FD_TRIPLE': platform['triple'], 'FD_ARCHIVE_SHA256': platform['archiveSha256'], 'FD_BINARY_SHA256': platform['binarySha256']}
-
-
 def builder_parameters(commit, discovered, settings):
     builder_hostname = settings['hostname']
     separate = builder_hostname != discovered['HOSTNAME']
@@ -893,7 +943,6 @@ def builder_parameters(commit, discovered, settings):
         'PYTHON_SHA256': python_material_sha(commit, discovered['NODE_ARCH']),
         'PYTHON_VERSION': python_material_version(commit),
         'PYTHON_ARCHIVE_NAME': python_archive_name(python_material_version(commit)),
-        **fd_parameters(discovered['NODE_ARCH']),
         'BUILDER_HOSTNAME': builder_hostname,
         'REHEARSAL_HOSTNAME': builder_hostname if separate else '',
     }
@@ -902,7 +951,7 @@ def builder_parameters(commit, discovered, settings):
 class Hermes:
     def __init__(self, run, settings):
         self.settings = settings
-        self.poll_seconds = float(os.environ.get('HIMAWARI_HERMES_POLL_SECONDS', '15'))
+        self.poll_seconds = float(os.environ.get('HIMAWARI_HERMES_POLL_SECONDS', '2'))
         self.run_id = run
         self.work = self.settings['workRoot'] + '/' + run
         self.scripts = self.settings['scriptRoot'] + '/' + run
@@ -982,6 +1031,10 @@ class Hermes:
         remote_bundle = self.work + '-inputs/' + bundle.name
         self.upload(bundle, remote_bundle)
         self.start('build', 'bash ' + shlex.quote(self.scripts + '/build-candidate.sh') + ' ' + shlex.quote(remote_bundle) + ' ' + commit + ' ' + self.run_id)
+
+    def print_build_times(self):
+        for line in self.ssh('grep ^BUILD_STEP ' + shlex.quote(self.work + '/summary') + ' || true').decode().splitlines():
+            print(line.replace('BUILD_STEP', 'PACKET_BUILD_STEP', 1), flush=True)
 
     def fetch_materials(self, materials):
         sums = self.ssh('cat ' + shlex.quote(self.work + '/SHA256SUMS')).decode()
@@ -1287,6 +1340,7 @@ def build_packet(arguments, instance, commit, date, parameters, hermes, work, st
         step('bundle', started)
         hermes.build(builder_bundle, commit)
         hermes.wait('build')
+        hermes.print_build_times()
         step('hermes-build', started)
         hermes.fetch_materials(materials)
         step('fetch-materials', started)

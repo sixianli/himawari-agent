@@ -11,13 +11,27 @@ const NEEDED = [
   "packages/testing/src/device-test-client.ts",
   "packages/testing/src/passkey-authenticator.ts",
 ];
-const SYSTEMD_RUN = `printf '%s\\n' "$@" > "$0.asked"
+const SYSTEMD_RUN = `printf '%s\\n' "$@" >> "$0.asked"
 while [ "$1" != -- ]; do
   case "$1" in BindReadOnlyPaths=*) pair="\${1#*=}"; mkdir -p "$(dirname "\${pair#*:}")"; ln -sfn "\${pair%%:*}" "\${pair#*:}";; esac
   shift
 done
 shift
 exec "$@"`;
+
+export async function copyWalk(
+  directory: string,
+  changes: Readonly<Record<string, unknown>>,
+): Promise<string> {
+  const code = path.join(directory, "code");
+  for (const part of NEEDED)
+    await cp(path.join(REPOSITORY, part), path.join(code, part), { recursive: true });
+  const operations = path.join(code, "scripts/operations");
+  const settingsPath = path.join(operations, "browser-walk", "settings.json");
+  const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+  await writeFile(settingsPath, JSON.stringify({ ...settings, ...changes }));
+  return operations;
+}
 
 export async function walkOnTheHost(options: {
   readonly directory: string;
@@ -27,15 +41,17 @@ export async function walkOnTheHost(options: {
   readonly journal?: string;
   readonly arguments?: readonly string[];
   readonly release?: string;
+  readonly walkWithinMs?: number;
+  readonly plans?: Readonly<Record<string, string>>;
+  readonly examKey?: string;
 }) {
   const { directory } = options;
-  const code = path.join(directory, "code");
-  for (const part of NEEDED)
-    await cp(path.join(REPOSITORY, part), path.join(code, part), { recursive: true });
-  const operations = path.join(code, "scripts/operations");
-  const settingsPath = path.join(operations, "browser-walk", "settings.json");
-  const settings = JSON.parse(await readFile(settingsPath, "utf8"));
-  await writeFile(settingsPath, JSON.stringify({ ...settings, popularList: options.popularList }));
+  const { popularList, walkWithinMs, plans, examKey } = options;
+  const operations = await copyWalk(directory, {
+    popularList,
+    ...(walkWithinMs ? { walkWithinMs } : {}),
+    ...(plans ? { plans } : {}),
+  });
   const serving = path.join(directory, "opt", "releases", "2026-12-22-abcdef0");
   await rm(serving, { recursive: true, force: true });
   await mkdir(path.join(serving, "bin"), { recursive: true });
@@ -80,6 +96,7 @@ export async function walkOnTheHost(options: {
         },
       },
     );
+    child.stdin.end(examKey === undefined ? "" : `${examKey}\n`);
     let output = "";
     for (const stream of [child.stdout, child.stderr])
       stream.on("data", (chunk) => {

@@ -6,7 +6,7 @@
     {
       "id": "static",
       "needs": [],
-      "timeoutMinutes": 60,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",
@@ -22,7 +22,7 @@
     {
       "id": "build",
       "needs": [],
-      "timeoutMinutes": 60,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "linux-x64",
@@ -39,7 +39,7 @@
     {
       "id": "tests",
       "needs": [],
-      "timeoutMinutes": 90,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "others",
@@ -134,7 +134,7 @@
     {
       "id": "tooling",
       "needs": [],
-      "timeoutMinutes": 60,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",
@@ -152,7 +152,7 @@
     {
       "id": "security",
       "needs": [],
-      "timeoutMinutes": 60,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",
@@ -170,7 +170,7 @@
     {
       "id": "required",
       "needs": ["static", "build", "tests", "tooling", "security"],
-      "timeoutMinutes": 80,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",
@@ -204,17 +204,13 @@
       "exclude": [
         "test/integration/scale-qualification.test.ts",
         "test/integration/thread-scale-qualification.test.ts",
-        "test/integration/openrouter-embedding-live.test.ts",
         "test/integration/answer-eval/live-round.test.ts",
         "test/integration/memory-retrieval-eval/live.test.ts",
         "test/integration/memory-benchmark/live.test.ts",
-        "test/integration/container-execution-backend-qualification.test.ts",
-        "test/integration/container-runtime-restart-qualification.test.ts",
-        "test/integration/container-browser-qualification.test.ts",
-        "test/integration/container-pi-runner-qualification.test.ts",
         "test/integration/product-path-release-acceptance.test.ts",
         "test/integration/browser-tool-real-sites.test.ts",
-        "test/integration/browser-vault.test.ts"
+        "test/integration/browser-vault.test.ts",
+        "test/integration/web-fetch-real-sites.test.ts"
       ],
       "fileParallelism": true,
       "workerLimits": {
@@ -273,59 +269,31 @@
       "allowedModifiers": ["skipIf"]
     },
     {
-      "path": "test/integration/openrouter-embedding-live.test.ts",
-      "kind": "qualification",
-      "project": "qualification-embedding-live",
-      "reason": "真实向量 provider 需要单独凭据与授权",
-      "allowedModifiers": ["skipIf"]
-    },
-    {
-      "path": "test/integration/container-execution-backend-qualification.test.ts",
-      "kind": "qualification",
-      "project": "qualification-container",
-      "reason": "真实容器运行时的资格验证依赖显式 opt-in 与可用的 Docker 兼容运行时",
-      "allowedModifiers": ["skip"]
-    },
-    {
-      "path": "test/integration/container-runtime-restart-qualification.test.ts",
-      "kind": "qualification",
-      "project": "qualification-container-restart",
-      "reason": "重启容器运行时会中断同一台机器上的其他容器，只能单独 opt-in 并由调用方给出重启命令",
-      "allowedModifiers": ["skip"]
-    },
-    {
-      "path": "test/integration/container-browser-qualification.test.ts",
-      "kind": "qualification",
-      "project": "qualification-container-browser",
-      "reason": "真实浏览器测试样例需要单独构建的浏览器镜像和联网出口，只能单独 opt-in",
-      "allowedModifiers": ["skip"]
-    },
-    {
-      "path": "test/integration/container-pi-runner-qualification.test.ts",
-      "kind": "qualification",
-      "project": "qualification-container-runner",
-      "reason": "容器内 Pi runner 需要已构建的 runtime 和本机构建的 runner 镜像，只能单独 opt-in",
-      "allowedModifiers": ["skip"]
-    },
-    {
       "path": "test/integration/product-path-release-acceptance.test.ts",
       "kind": "qualification",
       "project": "qualification-release-acceptance",
-      "reason": "上线验收走设备接口，需要已构建的安装包和沙箱运行时，单次运行十几分钟，只在上线流程里单独 opt-in",
+      "reason": "上线验收走设备接口，需要已构建的安装包，单次运行十几分钟，只在上线流程里单独 opt-in",
       "allowedModifiers": ["skip"]
     },
     {
       "path": "test/integration/browser-tool-real-sites.test.ts",
       "kind": "qualification",
       "project": "qualification-browser-real-sites",
-      "reason": "浏览器工具访问 en.wikipedia.org、example.com 等真实外网，外网慢或改版会让和本 PR 无关的合并被拦；只在 main 推送后由 real-sites.yml 跑，失败在合进来的 PR 上留言认领",
+      "reason": "浏览器工具访问 en.wikipedia.org、example.com 等真实外网，外网慢或改版会让和本 PR 无关的合并被拦；由 real-sites.yml 在 main 推送后跑、失败在合进来的 PR 上留言认领，改到浏览器工具的 PR 上也跑一遍但不拦合并",
       "allowedModifiers": []
     },
     {
       "path": "test/integration/browser-vault.test.ts",
       "kind": "qualification",
       "project": "qualification-browser-vault-real-sites",
-      "reason": "浏览器工具用保险箱在真实网站 the-internet.herokuapp.com 上登录和填验证码，外网慢或改版会让和本 PR 无关的合并被拦；只在 main 推送后由 real-sites.yml 跑，失败在合进来的 PR 上留言认领",
+      "reason": "浏览器工具用保险箱在真实网站 the-internet.herokuapp.com 上登录和填验证码，外网慢或改版会让和本 PR 无关的合并被拦；由 real-sites.yml 在 main 推送后跑、失败在合进来的 PR 上留言认领，改到浏览器工具的 PR 上也跑一遍但不拦合并",
+      "allowedModifiers": []
+    },
+    {
+      "path": "test/integration/web-fetch-real-sites.test.ts",
+      "kind": "qualification",
+      "project": "qualification-web-fetch-real-sites",
+      "reason": "用真的抓取服务 Exa 读一个 60 多 KB 的固定网页，核对没读完时不说读完了；外网慢或服务改规则会让和本 PR 无关的合并被拦；只在 main 推送后由 real-sites.yml 跑，失败在合进来的 PR 上留言认领",
       "allowedModifiers": []
     },
     {

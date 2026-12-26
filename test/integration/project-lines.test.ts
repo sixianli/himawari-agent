@@ -72,6 +72,19 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     ]);
   });
 
+  it("模型那边把请求转给了别的型号，就按实际答的那个型号的价记账", async () => {
+    bench.answeredBy = { model: "opencode-go/cheaper", price: 0.25 };
+    bench.answer = () => ({ text: "网页做好了" });
+    const line = await bench.open({});
+    await returned(line);
+    expect(
+      bench.query(
+        "SELECT spent_cost_micros AS spent FROM model_budget_accounts WHERE run_id = ?",
+        bench.runs(line)[0]?.id,
+      ),
+    ).toEqual([{ spent: 275 }]);
+  });
+
   it("交回以后再叫它改：同一条线、同一台电脑接着做，记得上一次做过什么", async () => {
     bench.answer = () => ({ text: "第一版" });
     const line = await bench.open({});
@@ -82,6 +95,18 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     expect(bench.runs(line).map((run) => run.status)).toEqual(["completed", "completed"]);
     expect(lastSaid(bench.asked.at(-1) as never)).toContain("改成蓝色");
     expect(heard(bench.asked.at(-1) as never)).toContain("第一版");
+  });
+
+  it("[ADR-0379] 项目要用户看过开工单、同意了才开，所以一律算用户交代的，做完一定交回", async () => {
+    bench.answer = () => ({ text: "第一版" });
+    const line = await bench.open({});
+    await returned(line);
+    expect(
+      bench.query(
+        "SELECT started_by AS startedBy, basis_ref AS basisRef FROM subthreads WHERE thread_id = ?",
+        line,
+      ),
+    ).toEqual([{ startedBy: "owner", basisRef: null }]);
   });
 
   it("两条线都在做的时候，主对话照样马上有人回，不用等它们让位", async () => {
@@ -205,6 +230,37 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     await bench.until(async () => (await bench.mainMessages()).includes("补完了"));
   });
 
+  it.each([
+    {
+      name: "余额用完时回的 400 认成额度用完，连同模型和供应商原话交出去",
+      body: {
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message: "Your credit balance is too low to access the Anthropic API.",
+        },
+      },
+      reason: "quota_exceeded",
+      code: "PI_MODEL_QUOTA_EXCEEDED",
+    },
+    {
+      name: "普通的 400 不当成额度用完",
+      body: { type: "error", error: { type: "invalid_request_error", message: "bad request" } },
+      reason: null,
+      code: "PI_MODEL_ERROR",
+    },
+  ])("[ADR-0363-D1] 项目线的模型请求被拒：$name", async ({ body, reason, code }) => {
+    bench.answer = () => ({ status: 400, body });
+    await bench.open({});
+    await bench.until(() => bench.failures.length > 0);
+    expect(bench.modelResponses[0]).toMatchObject({
+      modelRef: "magpie:project-model",
+      status: 400,
+      refusal: { reason, words: body.error.message },
+    });
+    expect(bench.failures[0]).toMatchObject({ code });
+  });
+
   it("模型那边一直出错：自己接着试两次，还不行就停下说没做完", async () => {
     bench.answer = () => ({ status: 400 });
     const line = await bench.open({});
@@ -219,5 +275,17 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(bench.runs(line)).toHaveLength(3);
     await bench.until(async () => (await bench.mainMessages()).includes("没有做完"));
+  });
+
+  it("模型那边只报平安、一个字不答：到时限就断开重问，同一次里接着做完，不用等人叫停", async () => {
+    await bench.close();
+    bench = await projectLineBench({ modelSilentMs: 1_000, quietMs: 20_000 });
+    bench.answer = (_asked, count) =>
+      count === 1 ? { heartbeat: ": keep-alive\n\n" } : { text: "网页做好了" };
+    const line = await bench.open({});
+    await returned(line);
+    expect(bench.asked).toHaveLength(2);
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["completed"]);
+    expect(bench.failures.join("\n")).toContain("PROJECT_MODEL_SILENT");
   });
 });

@@ -12,6 +12,7 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
     let main: MacMainModel
     let updater: MacUpdater?
     private var controller: MenuBarController?
+    private var visibility: MacWindowVisibility?
     private var openWindow: OpenWindowAction?
     private var openSettingsAction: OpenSettingsAction?
 
@@ -43,6 +44,9 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
         }
         self.controller = controller
         updater?.mover?.offer(.launch)
+        let visibility = MacWindowVisibility { [weak self] seen in self?.menu.app.windowSeen(seen) }
+        visibility.start()
+        self.visibility = visibility
     }
 
     func register(_ openWindow: OpenWindowAction, _ openSettings: OpenSettingsAction) {
@@ -63,6 +67,7 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidBecomeActive(_ notification: Notification) {
         menu.app.becameActive()
+        Task { await main.workspace?.rereadSettings() }
         menu.settings.refreshPermissions()
     }
 

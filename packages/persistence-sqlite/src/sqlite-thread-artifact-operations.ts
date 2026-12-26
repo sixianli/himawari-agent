@@ -1,4 +1,5 @@
 import {
+  type HandedBackArtifact,
   HELD_FILE_CHANGE_STATES,
   type HeldFileChange,
   type HeldFileChangeRegistration,
@@ -6,17 +7,19 @@ import {
   THREAD_ARTIFACT_KINDS,
   THREAD_ARTIFACT_LIST_LIMIT,
   THREAD_ARTIFACT_ORIGINS,
+  THREAD_ARTIFACT_SECTIONS,
   THREAD_ARTIFACT_SOURCES,
   type ThreadArtifact,
   type ThreadArtifactListQuery,
   type ThreadArtifactPage,
   type ThreadArtifactRegistration,
   type ThreadArtifactScope,
+  type ThreadArtifactSection,
 } from "@himawari-agent/application/thread-artifacts";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
-const columns = `a.id, a.thread_id AS threadId, a.run_id AS runId, a.tool_call_id AS toolCallId,
+export const threadArtifactColumns = `a.id, a.thread_id AS threadId, a.run_id AS runId, a.tool_call_id AS toolCallId,
   a.source, a.path, a.kind, a.media_type AS mediaType, a.size_bytes AS sizeBytes, a.sha256,
   a.version, a.copy_ref AS copyRef, a.overlapped, a.created_at AS createdAt, a.deleted_at AS deletedAt,
   a.deleted_run_id AS deletedRunId, a.deleted_tool_call_id AS deletedToolCallId,
@@ -24,7 +27,24 @@ const columns = `a.id, a.thread_id AS threadId, a.run_id AS runId, a.tool_call_i
      AND earlier.agent_id = run.agent_id AND earlier.thread_id = run.thread_id
      AND (earlier.created_at < run.created_at OR (earlier.created_at = run.created_at AND earlier.id <= run.id))
    WHERE run.id = a.run_id AND run.owner_id = a.owner_id AND run.agent_id = a.agent_id) AS turn`;
+const columns = threadArtifactColumns;
 const source = "thread_artifacts a";
+export const latestVersion = `a.version = (SELECT max(newest.version) FROM thread_artifacts newest
+  WHERE newest.owner_id = a.owner_id AND newest.agent_id = a.agent_id
+    AND newest.thread_id = a.thread_id AND newest.path = a.path)`;
+const working = `EXISTS (SELECT 1 FROM file_labels label JOIN thread_artifacts labelled ON labelled.id = label.artifact_id
+  WHERE label.role = 'working' AND labelled.owner_id = a.owner_id AND labelled.agent_id = a.agent_id
+    AND labelled.thread_id = a.thread_id AND labelled.path = a.path
+    AND labelled.version = (SELECT max(judged.version) FROM file_labels known
+      JOIN thread_artifacts judged ON judged.id = known.artifact_id
+      WHERE judged.owner_id = a.owner_id AND judged.agent_id = a.agent_id
+        AND judged.thread_id = a.thread_id AND judged.path = a.path AND judged.version <= a.version))`;
+const sections: Readonly<Record<ThreadArtifactSection, string>> = Object.freeze({
+  finished: `NOT ${working}`,
+  photos: `a.kind = 'image' AND NOT ${working}`,
+  files: `a.kind != 'image' AND NOT ${working}`,
+  working,
+});
 const heldColumns = `id, thread_id AS threadId, run_id AS runId, tool_call_id AS toolCallId,
   approval_id AS approvalId, path, kind, before_artifact_id AS beforeArtifactId,
   sha256_before AS sha256Before, sha256_after AS sha256After, size_bytes AS sizeBytes,
@@ -32,9 +52,13 @@ const heldColumns = `id, thread_id AS threadId, run_id AS runId, tool_call_id AS
   expires_at AS expiresAt, settled_at AS settledAt`;
 const SHA256 = /^[0-9a-f]{64}$/;
 
-type Row = Omit<ThreadArtifact, "overlapped"> & { readonly overlapped: number };
+export type ThreadArtifactRow = Omit<ThreadArtifact, "overlapped"> & {
+  readonly overlapped: number;
+};
 
-function fromRow(row: Row): ThreadArtifact {
+type Row = ThreadArtifactRow;
+
+export function threadArtifactFromRow(row: Row): ThreadArtifact {
   return Object.freeze({ ...row, overlapped: row.overlapped === 1 });
 }
 
@@ -93,6 +117,10 @@ export class SqliteThreadArtifactOperations {
         );
       case "threadArtifact.list":
         return this.list(payload as ThreadArtifactListQuery);
+      case "threadArtifact.handedBack":
+        return this.handedBack(
+          payload as ThreadArtifactScope & { readonly runIds: readonly string[] },
+        );
       case "threadArtifact.markDeleted":
         return this.markDeleted(
           payload as ThreadArtifactScope & {
@@ -147,7 +175,7 @@ export class SqliteThreadArtifactOperations {
           .get(input.ownerId, input.agentId, artifact.runId, artifact.toolCallId, artifact.path) as
           | Row
           | undefined;
-        if (replayed) return { artifact: fromRow(replayed), created: false };
+        if (replayed) return { artifact: threadArtifactFromRow(replayed), created: false };
         const latest = this.latest({
           ownerId: input.ownerId,
           agentId: input.agentId,
@@ -349,7 +377,7 @@ export class SqliteThreadArtifactOperations {
          ORDER BY a.version DESC LIMIT 1`,
       )
       .get(input.ownerId, input.agentId, input.threadId, input.path) as Row | undefined;
-    return row ? fromRow(row) : null;
+    return row ? threadArtifactFromRow(row) : null;
   }
 
   private get(input: ThreadArtifactScope & { readonly id: string }): ThreadArtifact | null {
@@ -358,7 +386,7 @@ export class SqliteThreadArtifactOperations {
         `SELECT ${columns} FROM ${source} WHERE a.owner_id = ? AND a.agent_id = ? AND a.id = ?`,
       )
       .get(input.ownerId, input.agentId, input.id) as Row | undefined;
-    return row ? fromRow(row) : null;
+    return row ? threadArtifactFromRow(row) : null;
   }
 
   private versions(
@@ -372,7 +400,45 @@ export class SqliteThreadArtifactOperations {
            ORDER BY a.version`,
         )
         .all(input.ownerId, input.agentId, input.threadId, input.path) as Row[]
-    ).map(fromRow);
+    ).map(threadArtifactFromRow);
+  }
+
+  private handedBack(
+    input: ThreadArtifactScope & { readonly runIds: readonly string[] },
+  ): readonly HandedBackArtifact[] {
+    const rows = this.database
+      .prepare(
+        `WITH RECURSIVE result AS (
+           SELECT id, run_id, subthread_id, created_at FROM inbox_events
+           WHERE owner_id = @ownerId AND agent_id = @agentId AND subthread_id IS NOT NULL
+             AND run_id IN (SELECT value FROM json_each(@runIds))
+             AND source_ref LIKE 'result:%'
+         ), below (event_id, thread_id) AS (
+           SELECT id, subthread_id FROM result
+           UNION
+           SELECT below.event_id, child.thread_id FROM subthreads child
+           JOIN below ON child.parent_thread_id = below.thread_id
+         )
+         SELECT result.run_id AS toRunId, ${columns} FROM result
+         JOIN below ON below.event_id = result.id
+         JOIN project_lines line ON line.thread_id = below.thread_id
+         JOIN projects project ON project.id = line.project_id AND project.kind = 'online'
+         JOIN ${source} ON a.thread_id = line.thread_id AND a.created_at <= result.created_at
+         WHERE NOT EXISTS (
+           SELECT 1 FROM inbox_events before
+           WHERE before.owner_id = @ownerId AND before.agent_id = @agentId
+             AND before.subthread_id = result.subthread_id AND before.source_ref LIKE 'result:%'
+             AND before.id <> result.id
+             AND before.created_at >= a.created_at AND before.created_at < result.created_at
+         )
+         ORDER BY a.created_at, a.id`,
+      )
+      .all({
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        runIds: JSON.stringify(input.runIds),
+      }) as (Row & { readonly toRunId: string })[];
+    return rows.map(({ toRunId, ...row }) => ({ toRunId, artifact: threadArtifactFromRow(row) }));
   }
 
   private list(input: ThreadArtifactListQuery): ThreadArtifactPage {
@@ -381,7 +447,8 @@ export class SqliteThreadArtifactOperations {
       input.limit < 1 ||
       input.limit > THREAD_ARTIFACT_LIST_LIMIT ||
       (input.kind !== null && !THREAD_ARTIFACT_KINDS.includes(input.kind)) ||
-      (input.origin != null && !THREAD_ARTIFACT_ORIGINS.includes(input.origin))
+      (input.origin != null && !THREAD_ARTIFACT_ORIGINS.includes(input.origin)) ||
+      (input.section != null && !THREAD_ARTIFACT_SECTIONS.includes(input.section))
     )
       return this.fail("PORT_INVALID_OPERATION", "Thread artifact list query is invalid");
     const cursor = input.before === null ? null : decodeCursor(input.before);
@@ -399,12 +466,8 @@ export class SqliteThreadArtifactOperations {
     }
     if (input.origin != null)
       conditions.push(input.origin === "uploaded" ? "a.source = 'upload'" : "a.source != 'upload'");
-    if (input.latestOnly === true)
-      conditions.push(
-        `a.version = (SELECT max(newest.version) FROM thread_artifacts newest
-           WHERE newest.owner_id = a.owner_id AND newest.agent_id = a.agent_id
-             AND newest.thread_id = a.thread_id AND newest.path = a.path)`,
-      );
+    if (input.latestOnly === true) conditions.push(latestVersion);
+    if (input.section != null) conditions.push(sections[input.section]);
     const search = input.search?.trim();
     if (search) {
       conditions.push("a.path LIKE ? ESCAPE '\\'");
@@ -420,7 +483,7 @@ export class SqliteThreadArtifactOperations {
          ORDER BY a.created_at DESC, a.id DESC LIMIT ?`,
       )
       .all(...parameters, input.limit + 1) as Row[];
-    const items = rows.slice(0, input.limit).map(fromRow);
+    const items = rows.slice(0, input.limit).map(threadArtifactFromRow);
     const last = items.at(-1);
     return Object.freeze({
       items,

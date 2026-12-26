@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { findCrashes } from "../../clients/apple/scripts/app-crashes.mjs";
 import {
   allUnits,
@@ -18,6 +19,7 @@ import {
   sampleBusyApp,
   splitUnits,
   stream,
+  suiteReport,
   testOutcomes,
   trackedAppleFiles,
 } from "../../scripts/ci/iphone-suite.mjs";
@@ -108,7 +110,11 @@ describe("整套 iPhone 测试的清单", () => {
       "realistic.answerLayoutsBuiltWhileShowing=0",
       "sheet-memory.cellConfigures=0",
       "sheet-memory.cellSizings=0",
+      "sheet-memory.pageBuilds=0",
+      "sheet-her.pageBuilds=0",
       "realistic.mostSizingsOfOneRow=1",
+      "realistic.mostRowsBuiltForOlder=2",
+      "realistic.jumpButtonsBuilt=0",
     ])
       expect(joined).toContain(count);
     for (const measured of ["--max-over-baseline", "--max-main-cpu", "--max-worst-ms"])
@@ -408,4 +414,42 @@ it("e2e.sh 能直接用编好的测试包，也能一次点名好几条", () => 
   const script = readFileSync(path.join(root, "clients/apple/scripts/e2e.sh"), "utf8");
   expect(script).toContain('tested=(-xctestrun "$HIMAWARI_E2E_XCTESTRUN")');
   expect(script).toContain('selected+=("-only-testing:$each")');
+});
+
+describe("只红了已知等修的几条，也要留下能查的结果包", () => {
+  const unit = (name) => `e2e:HimawariUITests/EndToEndTests/${name}`;
+  const known = new Set([unit("testKnown")]);
+  const step = (name) =>
+    parse(
+      readFileSync(path.join(root, ".github/workflows/main-iphone.yml"), "utf8"),
+    ).jobs.tests.steps.find((each) => each.name?.startsWith(name));
+
+  it("已知的红了：这一份不算红，但照样报出红了几条", () => {
+    const report = suiteReport({
+      results: [
+        { unit: unit("testKnown"), state: "failed", why: "没等到回答" },
+        { unit: unit("testFine"), state: "passed" },
+      ],
+      known,
+    });
+    expect(report).toMatchObject({ failed: 1, exitCode: 0 });
+    expect(report.lines[0]).toContain("（已知，等修）");
+  });
+
+  it("新红的这一份算红；全过的报 0 条", () => {
+    const results = [{ unit: unit("testNew"), state: "failed" }];
+    expect(suiteReport({ results, known })).toMatchObject({ failed: 1, exitCode: 1 });
+    expect(
+      suiteReport({ results: [{ unit: unit("testFine"), state: "passed" }], known }),
+    ).toMatchObject({ failed: 0, exitCode: 0 });
+  });
+
+  it("工作流按红了几条决定留不留，不看这一步成没成功", () => {
+    const suite = step("跑领到的这一份");
+    expect(suite.run).toContain("scripts/ci/iphone-suite.mjs");
+    const keep = step("红了就保存测试结果包和日志");
+    expect(keep.if).toContain("!cancelled()");
+    expect(keep.if).toContain(`steps.${suite.id}.outputs.failed != '0'`);
+    expect(keep.with.path).toMatch(/\/suite$/u);
+  });
 });

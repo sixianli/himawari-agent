@@ -1,4 +1,5 @@
 import {
+  type ApprovalCard,
   type ApprovalDisplayInput,
   approvalBodyPreview,
   MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
@@ -29,7 +30,6 @@ export interface BrowserField {
 export interface BrowserSubmissionCheck {
   readonly check: SubmissionCheckPort;
   readonly minConfidence: number;
-  readonly timeoutMs: number;
 }
 
 export type SubmissionLocale = "zh-CN" | "en" | "ja";
@@ -43,7 +43,10 @@ interface SubmissionWording {
   readonly ticks: readonly [string, string];
   readonly submit: readonly [confirm: string, decline: string];
   readonly fill: readonly [confirm: string, decline: string];
+  readonly signUp: readonly [confirm: string, decline: string];
 }
+
+export type SubmissionStep = "fill" | "submit" | "signUp";
 
 const WORDING: Readonly<Record<SubmissionLocale, SubmissionWording>> = Object.freeze({
   "zh-CN": {
@@ -55,6 +58,7 @@ const WORDING: Readonly<Record<SubmissionLocale, SubmissionWording>> = Object.fr
     ticks: ["勾上", "不勾"],
     submit: ["提交", "先不提交"],
     fill: ["填写", "先不填"],
+    signUp: ["注册", "先不注册"],
   },
   en: {
     site: "Site",
@@ -65,6 +69,7 @@ const WORDING: Readonly<Record<SubmissionLocale, SubmissionWording>> = Object.fr
     ticks: ["ticked", "not ticked"],
     submit: ["Submit", "Not now"],
     fill: ["Fill in", "Not now"],
+    signUp: ["Sign up", "Not now"],
   },
   ja: {
     site: "サイト",
@@ -75,6 +80,7 @@ const WORDING: Readonly<Record<SubmissionLocale, SubmissionWording>> = Object.fr
     ticks: ["チェックする", "チェックしない"],
     submit: ["送信する", "今はしない"],
     fill: ["入力する", "今はしない"],
+    signUp: ["登録する", "今はしない"],
   },
 });
 
@@ -128,10 +134,11 @@ export function submissionDisplay(
   site: string,
   card: SubmissionCard,
   fields: readonly BrowserField[],
-  presses: boolean,
+  step: SubmissionStep,
+  newLogin?: ApprovalCard["newLogin"],
 ): ApprovalDisplayInput {
   const wording = WORDING[locale];
-  const [confirm, decline] = presses ? wording.submit : wording.fill;
+  const [confirm, decline] = wording[step];
   const rows = [
     ...card.rows,
     ...(card.shares.length > 0
@@ -158,7 +165,14 @@ export function submissionDisplay(
       MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
     ),
     origin: null,
-    card: { rows, warnings: [...card.also], fields: filled, confirm, decline },
+    card: {
+      rows,
+      warnings: [...card.also],
+      fields: filled,
+      confirm,
+      decline,
+      ...(newLogin ? { newLogin } : {}),
+    },
   };
 }
 
@@ -177,13 +191,8 @@ export async function judgeSubmission(
   signal: AbortSignal | undefined,
 ): Promise<SubmissionFinding | "not_checked"> {
   if (!judge) return "not_checked";
-  const timeout = AbortSignal.timeout(judge.timeoutMs);
   try {
-    const answer = await judge.check.check(
-      request,
-      signal ? AbortSignal.any([signal, timeout]) : timeout,
-    );
-    return submissionFinding(answer, judge.minConfidence);
+    return submissionFinding(await judge.check.check(request, signal), judge.minConfidence);
   } catch {
     signal?.throwIfAborted();
     return "not_checked";

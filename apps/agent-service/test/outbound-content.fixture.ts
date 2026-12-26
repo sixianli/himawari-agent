@@ -10,15 +10,16 @@ export function outboundContentGate(
     readonly context?: OutboundContext;
   } = {},
 ): OutboundContentGate {
-  return new OutboundContentGate({
-    judge: {
-      check: {
-        check: async (request) =>
-          options.answer?.(request) ?? { verdict: "clean", confidence: 1000 },
-      },
-      minConfidence: 900,
-      timeoutMs: 1_000,
+  const judge = {
+    check: {
+      check: async (request: OutboundContentCheckRequest) =>
+        options.answer?.(request) ?? { verdict: "clean" as const, confidence: 1000 },
     },
+    minConfidence: 900,
+  };
+  return new OutboundContentGate({
+    judge,
+    briefJudge: judge,
     context: async () => options.context ?? { ownerWords: [], task: null },
     readLocale: async () => "zh-CN",
   });

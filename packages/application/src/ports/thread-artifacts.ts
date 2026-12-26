@@ -1,4 +1,5 @@
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
+import type { DataClassification } from "./common.js";
 
 export const THREAD_ARTIFACT_SOURCES = ["write", "edit", "bash", "upload", "undo"] as const;
 export type ThreadArtifactSource = (typeof THREAD_ARTIFACT_SOURCES)[number];
@@ -16,6 +17,12 @@ export type ThreadArtifactKind = (typeof THREAD_ARTIFACT_KINDS)[number];
 
 export const THREAD_ARTIFACT_ORIGINS = ["uploaded", "generated"] as const;
 export type ThreadArtifactOrigin = (typeof THREAD_ARTIFACT_ORIGINS)[number];
+
+export const THREAD_ARTIFACT_SECTIONS = ["finished", "photos", "files", "working"] as const;
+export type ThreadArtifactSection = (typeof THREAD_ARTIFACT_SECTIONS)[number];
+
+export const FILE_ROLES = ["result", "working"] as const;
+export type FileRole = (typeof FILE_ROLES)[number];
 
 export const THREAD_ARTIFACT_LIST_LIMIT = 200;
 
@@ -55,6 +62,7 @@ export interface ThreadArtifactListQuery extends ThreadArtifactScope {
   readonly kind: ThreadArtifactKind | null;
   readonly origin?: ThreadArtifactOrigin | null;
   readonly latestOnly?: boolean;
+  readonly section?: ThreadArtifactSection | null;
   readonly search: string | null;
   readonly before: string | null;
   readonly limit: number;
@@ -96,6 +104,11 @@ export interface ThreadArtifactPage {
   readonly nextCursor: string | null;
 }
 
+export interface HandedBackArtifact {
+  readonly toRunId: string;
+  readonly artifact: ThreadArtifact;
+}
+
 export interface ThreadArtifactStorePort {
   register(
     input: ThreadArtifactScope & { readonly artifact: ThreadArtifactRegistration },
@@ -108,6 +121,9 @@ export interface ThreadArtifactStorePort {
     input: ThreadArtifactScope & { readonly threadId: string; readonly path: string },
   ): Promise<readonly ThreadArtifact[]>;
   list(input: ThreadArtifactListQuery): Promise<ThreadArtifactPage>;
+  handedBack(
+    input: ThreadArtifactScope & { readonly runIds: readonly string[] },
+  ): Promise<readonly HandedBackArtifact[]>;
   markDeleted(
     input: ThreadArtifactScope & {
       readonly threadId: string;
@@ -130,4 +146,30 @@ export interface ThreadArtifactStorePort {
       readonly settledAt: string;
     },
   ): Promise<HeldFileChange | null>;
+}
+
+export interface FileLabel {
+  readonly artifactId: string;
+  readonly titleRef: string | null;
+  readonly role: FileRole;
+}
+
+export interface UnlabeledFile {
+  readonly artifact: ThreadArtifact;
+  readonly askedRef: string | null;
+  readonly askedClassification: DataClassification | null;
+}
+
+export const FILE_LABEL_QUERY_LIMIT = 200;
+
+export interface FileLabelStorePort {
+  unlabeled(
+    input: ThreadArtifactScope & { readonly limit: number },
+  ): Promise<readonly UnlabeledFile[]>;
+  record(
+    input: ThreadArtifactScope & { readonly label: FileLabel; readonly now: string },
+  ): Promise<void>;
+  labels(
+    input: ThreadArtifactScope & { readonly artifactIds: readonly string[] },
+  ): Promise<readonly FileLabel[]>;
 }

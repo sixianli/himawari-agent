@@ -21,6 +21,7 @@ import {
   cacheKeepaliveLateAfterMs,
   type IdleCompactionInput,
   type IdleCompactionOutcome,
+  parseCacheKeepaliveRequest,
 } from "@himawari-agent/runtime-pi";
 
 type OwnerId = RuntimeRequest["ownerId"];
@@ -41,6 +42,7 @@ const UNMETERED_PERMIT = Object.freeze({
 
 export interface IdleCompactionObservation {
   readonly runId: string;
+  readonly when: "idle" | "ahead";
   readonly outcome: "compacted" | "abandoned" | "failed";
   readonly promptTokens: number;
   readonly promptTokensAfter?: number;
@@ -74,6 +76,10 @@ export interface ProductionCacheKeepaliveOptions {
     ) => Promise<CacheKeepaliveSnapshot | undefined>;
     readonly onOutcome: (observation: IdleCompactionObservation) => void;
   };
+  readonly mainModel?: {
+    consider(): Promise<void>;
+    afterCompaction(compactedOn: string): Promise<boolean>;
+  };
   readonly onFailure: (error: unknown) => void;
   readonly setTimer?: (run: () => Promise<void>, delayMs: number) => { cancel(): void };
 }
@@ -84,11 +90,31 @@ function defaultTimer(run: () => Promise<void>, delayMs: number): { cancel(): vo
   return { cancel: () => clearTimeout(timer) };
 }
 
+type KeptRequest = Pick<CacheKeepaliveState, "threadId" | "modelRef" | "promptTokens">;
+
+interface LatestRequest {
+  readonly state: KeptRequest;
+  readonly payloadRef: string;
+  readonly dataClassification: DataClassification;
+  readonly request: CacheKeepaliveSnapshot["request"];
+}
+
+interface AheadCompaction {
+  readonly abort: AbortController;
+  readonly runId: string;
+  readonly promptTokens: number;
+  latest: LatestRequest;
+  swapping: boolean;
+  messagesLater?: (history: readonly unknown[]) => readonly unknown[] | undefined;
+}
+
 export class ProductionCacheKeepalive {
   readonly #options: ProductionCacheKeepaliveOptions;
   readonly #timers = new Map<string, { cancel(): void }>();
   readonly #turnsRunning = new Map<string, number>();
+  readonly #newestTurn = new Map<string, object>();
   readonly #compacting = new Map<string, AbortController>();
+  readonly #ahead = new Map<string, AheadCompaction>();
   readonly #setTimer: NonNullable<ProductionCacheKeepaliveOptions["setTimer"]>;
   #started = false;
   #stopped = false;
@@ -104,10 +130,15 @@ export class ProductionCacheKeepalive {
     if (threadId === null) return () => undefined;
     this.#turnsRunning.set(threadId, (this.#turnsRunning.get(threadId) ?? 0) + 1);
     this.#compacting.get(threadId)?.abort();
+    const turn = {};
+    this.#newestTurn.set(threadId, turn);
     return () => {
       const left = (this.#turnsRunning.get(threadId) ?? 1) - 1;
       if (left > 0) this.#turnsRunning.set(threadId, left);
       else this.#turnsRunning.delete(threadId);
+      if (this.#newestTurn.get(threadId) !== turn) return;
+      this.#newestTurn.delete(threadId);
+      this.#swapBetweenTurns(threadId);
     };
   }
 
@@ -121,6 +152,15 @@ export class ProductionCacheKeepalive {
       (state) => state.threadId === request.threadId,
     );
     return kept === undefined ? undefined : Date.parse(kept.sentAt) + kept.retentionMs;
+  }
+
+  async historyStillCached(): Promise<boolean> {
+    if (this.#turnsRunning.size > 0) return true;
+    const { ownerId, agentId, store, now } = this.#options;
+    const at = Date.parse(now());
+    return (await store.active({ ownerId, agentId })).some(
+      ({ sentAt, retentionMs }) => Date.parse(sentAt) + retentionMs > at,
+    );
   }
 
   async remember(
@@ -154,6 +194,18 @@ export class ProductionCacheKeepalive {
       payload,
     });
     if (this.#started) await this.#reschedule();
+    const latest: LatestRequest = {
+      state: {
+        threadId: request.threadId,
+        modelRef: snapshot.modelRef,
+        promptTokens: snapshot.promptTokens,
+      },
+      payloadRef: payload.ref,
+      dataClassification: request.dataClassification,
+      request: snapshot.request,
+    };
+    if (snapshot.compactAhead) this.#compactAhead(latest);
+    else this.#dropAhead(request.threadId);
   }
 
   async start(): Promise<void> {
@@ -167,6 +219,7 @@ export class ProductionCacheKeepalive {
     for (const timer of this.#timers.values()) timer.cancel();
     this.#timers.clear();
     for (const compacting of this.#compacting.values()) compacting.abort();
+    for (const { abort } of this.#ahead.values()) abort.abort();
     await Promise.allSettled([...this.#pending]);
   }
 
@@ -187,13 +240,145 @@ export class ProductionCacheKeepalive {
       state.threadId,
       this.#setTimer(() => {
         this.#timers.delete(state.threadId);
-        const work = this.#fire(state)
-          .catch(this.#options.onFailure)
-          .finally(() => this.#pending.delete(work));
-        this.#pending.add(work);
-        return work;
+        return this.#track(this.#fire(state));
       }, delayMs),
     );
+  }
+
+  #track(started: Promise<void>): Promise<void> {
+    const work = started.catch(this.#options.onFailure).finally(() => this.#pending.delete(work));
+    this.#pending.add(work);
+    return work;
+  }
+
+  #dropAhead(threadId: string): void {
+    this.#ahead.get(threadId)?.abort.abort();
+    this.#ahead.delete(threadId);
+  }
+
+  #compactAhead(latest: LatestRequest): void {
+    if (this.#stopped) return;
+    const { threadId, promptTokens } = latest.state;
+    const writing = this.#ahead.get(threadId);
+    if (writing !== undefined) {
+      writing.latest = latest;
+      return;
+    }
+    const input = this.#idleRequest(
+      "idle-compaction",
+      latest.state,
+      latest.dataClassification,
+      latest.request,
+    );
+    const ahead: AheadCompaction = {
+      abort: new AbortController(),
+      runId: input.runId,
+      promptTokens,
+      latest,
+      swapping: false,
+    };
+    this.#ahead.set(threadId, ahead);
+    void this.#track(
+      this.#writeAhead(ahead, input).catch((error: unknown) => {
+        this.#forget(ahead);
+        throw error;
+      }),
+    );
+  }
+
+  #forget(ahead: AheadCompaction): void {
+    const { threadId } = ahead.latest.state;
+    if (this.#ahead.get(threadId) === ahead) this.#ahead.delete(threadId);
+  }
+
+  #observeAhead(
+    { runId, promptTokens }: AheadCompaction,
+    outcome: IdleCompactionObservation["outcome"],
+    details: Pick<IdleCompactionObservation, "promptTokensAfter" | "reason"> = {},
+  ): void {
+    this.#options.idleCompaction.onOutcome({
+      runId,
+      when: "ahead",
+      outcome,
+      promptTokens,
+      ...details,
+    });
+  }
+
+  async #writeAhead(ahead: AheadCompaction, input: CacheWarmInput): Promise<void> {
+    const { history, compact } = this.#options.idleCompaction;
+    const saved = await history(input.threadId);
+    if (saved?.reference === undefined) {
+      this.#forget(ahead);
+      return;
+    }
+    const result = await compact({
+      ...input,
+      signal: ahead.abort.signal,
+      ahead: true,
+      history: saved.messages,
+      promptTokens: ahead.promptTokens,
+    });
+    if (result.outcome === "compacted" && !ahead.abort.signal.aborted) {
+      ahead.messagesLater = result.messagesLater;
+      if (!this.#newestTurn.has(input.threadId)) await this.#swap(ahead);
+      return;
+    }
+    this.#forget(ahead);
+    if (result.outcome === "failed") this.#observeAhead(ahead, "failed", { reason: result.reason });
+    else if (result.outcome !== "not_needed") this.#observeAhead(ahead, "abandoned");
+  }
+
+  #swapBetweenTurns(threadId: string): void {
+    const ahead = this.#ahead.get(threadId);
+    if (ahead?.messagesLater === undefined || this.#stopped) return;
+    void this.#track(this.#swap(ahead));
+  }
+
+  async #swap(ahead: AheadCompaction): Promise<void> {
+    if (ahead.swapping) return;
+    ahead.swapping = true;
+    try {
+      const threadId = ahead.latest.state.threadId as ThreadId;
+      const { history, save } = this.#options.idleCompaction;
+      const saved = await history(threadId);
+      if (saved?.reference === undefined || this.#newestTurn.has(threadId)) return;
+      const messages = ahead.messagesLater?.(saved.messages);
+      if (messages === undefined) {
+        this.#forget(ahead);
+        return;
+      }
+      await this.#options.assertActive();
+      await save(saved.reference, messages);
+      const { latest } = ahead;
+      const abort = new AbortController();
+      if (this.#newestTurn.has(threadId)) abort.abort();
+      this.#compacting.set(threadId, abort);
+      try {
+        const next = await this.#cacheShorter(
+          latest.state,
+          latest.dataClassification,
+          latest.request,
+          messages,
+          latest.request.keepWarm ?? true,
+          abort.signal,
+          () =>
+            this.#options.store.stop({
+              ownerId: this.#options.ownerId,
+              agentId: this.#options.agentId,
+              threadId,
+              payloadRef: latest.payloadRef,
+              at: this.#options.now(),
+              reason: "superseded",
+            }),
+        );
+        this.#observeAhead(ahead, "compacted", next ? { promptTokensAfter: next } : {});
+      } finally {
+        if (this.#compacting.get(threadId) === abort) this.#compacting.delete(threadId);
+      }
+    } finally {
+      ahead.swapping = false;
+    }
   }
 
   async #fire(state: CacheKeepaliveState): Promise<void> {
@@ -208,16 +393,7 @@ export class ProductionCacheKeepalive {
         at: this.#options.now(),
         reason,
       });
-    const lateAfterMs = cacheKeepaliveLateAfterMs(state.retentionMs);
-    const now = this.#options.now();
-    if (lateAfterMs === undefined || Date.parse(now) > Date.parse(state.sentAt) + lateAfterMs) {
-      await stop("expired");
-      return;
-    }
-    if (state.spentMicros >= state.rewriteCostMicros) {
-      await stop("spent_more_than_a_rewrite");
-      return;
-    }
+    await this.#options.mainModel?.consider();
     await this.#options.assertActive();
     const stored = await this.#options.payloads.get(payloadRef);
     if (stored === undefined || !isModelVisible(stored.dataClassification)) {
@@ -233,15 +409,33 @@ export class ProductionCacheKeepalive {
         }),
       ),
     ) as unknown;
+    const keepWarm = parseCacheKeepaliveRequest(request).keepWarm ?? true;
+    if (keepWarm) {
+      const lateAfterMs = cacheKeepaliveLateAfterMs(state.retentionMs);
+      const now = this.#options.now();
+      if (lateAfterMs === undefined || Date.parse(now) > Date.parse(state.sentAt) + lateAfterMs) {
+        await stop("expired");
+        return;
+      }
+      if (state.spentMicros >= state.rewriteCostMicros) {
+        await stop("spent_more_than_a_rewrite");
+        return;
+      }
+    }
     const threadId = state.threadId as ThreadId;
-    if (state.warmCount === 0 && !this.#turnsRunning.has(threadId)) {
+    if (state.warmCount === 0 && !this.#turnsRunning.has(threadId) && !this.#ahead.has(threadId)) {
       const settled = await this.#compact(
         state,
         stored.dataClassification as DataClassification,
         request,
+        keepWarm,
         () => stop("superseded"),
       );
       if (settled) return;
+    }
+    if (!keepWarm) {
+      await stop("cannot_replay");
+      return;
     }
     let outcome: CacheWarmOutcome;
     try {
@@ -282,10 +476,11 @@ export class ProductionCacheKeepalive {
     state: CacheKeepaliveState,
     dataClassification: DataClassification,
     request: unknown,
+    keepWarm: boolean,
     stopKeeping: () => Promise<boolean>,
   ): Promise<boolean> {
     const threadId = state.threadId as ThreadId;
-    const { history, compact, save, cache, onOutcome } = this.#options.idleCompaction;
+    const { history, compact, save, onOutcome } = this.#options.idleCompaction;
     const abort = new AbortController();
     this.#compacting.set(threadId, abort);
     try {
@@ -295,7 +490,14 @@ export class ProductionCacheKeepalive {
       const observed = (
         outcome: IdleCompactionObservation["outcome"],
         details: Pick<IdleCompactionObservation, "promptTokensAfter" | "reason"> = {},
-      ) => onOutcome({ runId: input.runId, outcome, promptTokens: state.promptTokens, ...details });
+      ) =>
+        onOutcome({
+          runId: input.runId,
+          when: "idle",
+          outcome,
+          promptTokens: state.promptTokens,
+          ...details,
+        });
       const result = await compact({
         ...input,
         signal: abort.signal,
@@ -313,35 +515,60 @@ export class ProductionCacheKeepalive {
       }
       await this.#options.assertActive();
       await save(saved.reference, result.messages);
-      const next = abort.signal.aborted
-        ? undefined
-        : await cache({
-            ...this.#idleRequest("cache-keepalive", state, dataClassification, request),
-            signal: abort.signal,
-            history: result.messages,
-          });
-      observed("compacted", next ? { promptTokensAfter: next.promptTokens } : {});
-      if (abort.signal.aborted) return true;
-      if (next === undefined) await stopKeeping();
-      else
-        await this.remember(
-          {
-            ownerId: this.#options.ownerId,
-            agentId: this.#options.agentId,
-            threadId,
-            dataClassification,
-          },
-          next,
-        );
+      const next = await this.#cacheShorter(
+        state,
+        dataClassification,
+        request,
+        result.messages,
+        keepWarm,
+        abort.signal,
+        stopKeeping,
+      );
+      observed("compacted", next ? { promptTokensAfter: next } : {});
       return true;
     } finally {
       if (this.#compacting.get(threadId) === abort) this.#compacting.delete(threadId);
     }
   }
 
+  async #cacheShorter(
+    state: KeptRequest,
+    dataClassification: DataClassification,
+    request: unknown,
+    messages: readonly unknown[],
+    keepWarm: boolean,
+    signal: AbortSignal,
+    stopKeeping: () => Promise<boolean>,
+  ): Promise<number | undefined> {
+    const switched =
+      !signal.aborted &&
+      ((await this.#options.mainModel?.afterCompaction(state.modelRef)) ?? false);
+    const next =
+      signal.aborted || switched || !keepWarm
+        ? undefined
+        : await this.#options.idleCompaction.cache({
+            ...this.#idleRequest("cache-keepalive", state, dataClassification, request),
+            signal,
+            history: messages,
+          });
+    if (signal.aborted) return next?.promptTokens;
+    if (next === undefined) await stopKeeping();
+    else
+      await this.remember(
+        {
+          ownerId: this.#options.ownerId,
+          agentId: this.#options.agentId,
+          threadId: state.threadId as ThreadId,
+          dataClassification,
+        },
+        next,
+      );
+    return next?.promptTokens;
+  }
+
   #idleRequest(
     purpose: "cache-keepalive" | "idle-compaction",
-    state: CacheKeepaliveState,
+    state: KeptRequest,
     dataClassification: DataClassification,
     request: unknown,
   ): CacheWarmInput {

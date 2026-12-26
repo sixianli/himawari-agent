@@ -38,7 +38,11 @@ import type {
   WorkerRunEvent,
   WorkerRunPort,
 } from "@himawari-agent/application";
-import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
+import {
+  ApplicationPortError,
+  actionIntentFingerprint,
+  PORT_ERROR_CODES,
+} from "@himawari-agent/application";
 import {
   createAgent,
   createAgentAuthorityLease,
@@ -569,6 +573,42 @@ export function authorizationStorePortConformance(
             }),
           PORT_ERROR_CODES.INVALID_OPERATION,
         );
+      });
+    });
+
+    it("creates an approval already approved with its Grant, and leaves an earlier one as it was", async () => {
+      await withPort(harness, async (port) => {
+        const settled = await port.createApproval(approval, { decidedAt: T1, grant });
+        expect(settled).toMatchObject({ revision: 2, status: "approved", grantId: grant.id });
+        expect(await port.getApproval(approval.id)).toEqual(settled);
+        expect(await port.listGrants(OWNER_ID, AGENT_ID)).toEqual([grant]);
+      });
+      await withPort(harness, async (port) => {
+        const waiting = {
+          ...approval,
+          semanticSnapshotHash: actionIntentFingerprint(approval.intentSnapshot),
+        };
+        await port.createApproval(waiting);
+        const again = await port.createApproval(
+          { ...waiting, id: "approval-second" },
+          { decidedAt: T1, grant: { ...grant, sourceApprovalRequestId: "approval-second" } },
+        );
+        expect(again).toEqual(waiting);
+        expect(await port.listGrants(OWNER_ID, AGENT_ID)).toEqual([]);
+      });
+    });
+
+    it("refuses to leave a policy approval waiting for the Owner", async () => {
+      await withPort(harness, async (port) => {
+        await expectPortError(
+          () =>
+            port.createApproval({
+              ...approval,
+              policyAuthorization: { key: "policy", revision: 1 },
+            }),
+          PORT_ERROR_CODES.INVALID_OPERATION,
+        );
+        expect(await port.listApprovals(OWNER_ID, AGENT_ID)).toEqual([]);
       });
     });
 
@@ -1476,6 +1516,26 @@ export function authorityLeasePortConformance(harness: AuthorityLeasePortHarness
         clock.set(T1);
         expect(await port.current(AGENT_ID)).toBeUndefined();
         expect((await port.claim(secondLease, 1000)).fencingToken).toBe(2);
+      } finally {
+        await harness.dispose?.(port);
+      }
+    });
+
+    it("lets a holder renew past expiry until another holder claims", async () => {
+      const clock = new SuiteClock(T0);
+      const port = await harness.create(clock);
+      try {
+        await port.claim(firstLease, 1000);
+        clock.set(T1);
+        expect(await port.renew(firstLease.id, 1000)).toMatchObject({
+          fencingToken: 1,
+          acquiredAt: T0,
+          expiresAt: T2,
+        });
+        clock.set(T2);
+        await port.claim(secondLease, 1000);
+        await expectPortError(() => port.renew(firstLease.id, 1000), PORT_ERROR_CODES.NOT_FOUND);
+        expect((await port.current(AGENT_ID))?.lease.id).toBe(secondLease.id);
       } finally {
         await harness.dispose?.(port);
       }

@@ -51,7 +51,15 @@ async function loadCatalogReader() {
 
 function startupFailureEvents(records) {
   const nonFatal = new Set(["memory.embedding_catch_up_failed", "magpie-models.discovery_failed"]);
-  return records.filter((item) => !nonFatal.has(item.event) && /(?:failed|failure|error|timeout|lost|quarantined|child_exit|child_error|retryable)/i.test(String(item.event))).map((item) => String(item.event));
+  const ownFailures = new Set(["service.failed", "runtime.failed", "authority.lost", "authority.lost_handler_failed"]);
+  const connected = new Set();
+  const failures = [];
+  for (const item of records) {
+    if (item.event === "startup.step" && item.step === "worker-connected") connected.add(item._PID);
+    if (nonFatal.has(item.event) || !/(?:failed|failure|error|timeout|lost|quarantined|child_exit|child_error|retryable)/i.test(String(item.event))) continue;
+    if (!connected.has(item._PID) || ownFailures.has(item.event)) failures.push(String(item.event));
+  }
+  return failures;
 }
 
 async function inspect(invocationId, generation) {
@@ -62,7 +70,6 @@ async function inspect(invocationId, generation) {
   assert.equal(process.umask(), 0o022, "__PKT_LABEL_UPPER___STARTUP_UMASK_CHANGED");
   assert.equal(process.env.HOME, stateRoot, "__PKT_LABEL_UPPER___STARTUP_HOME_CHANGED");
   assert.equal(process.env.PATH, "/opt/himawari/node/bin:/usr/bin:/bin", "__PKT_LABEL_UPPER___STARTUP_PATH_CHANGED");
-  assert(!Object.hasOwn(process.env, "HIMAWARI_RUNTIME_PROTECTION_FILE"), "__PKT_LABEL_UPPER___STARTUP_PROTECTION_ENV_PRESENT");
   assert(!Object.hasOwn(process.env, "TMPDIR"), "__PKT_LABEL_UPPER___STARTUP_TMPDIR_PRESENT");
   assert.equal(realpathSync(process.execPath), node, "__PKT_LABEL_UPPER___STARTUP_NODE_CHANGED");
   assert.equal(hash(file(node, 0)), "__PKT_NODE_SHA256__", "__PKT_LABEL_UPPER___STARTUP_NODE_BYTES_CHANGED");
@@ -87,7 +94,6 @@ async function inspect(invocationId, generation) {
   assert(!Object.hasOwn(binding, "configurationChange"), "__PKT_LABEL_UPPER___STARTUP_CONFIGURATION_CHANGE_NOT_ALLOWED");
   const catalogReader = await loadCatalogReader();
   catalogReader.requireAppliedConfigurationStage(original, catalogReader.staticRootConfiguration(original), current);
-  assert(!Object.hasOwn(current, "capabilityDeployment"), "__PKT_LABEL_UPPER___STARTUP_CAPABILITY_MANIFEST_PRESENT");
   const staticRootAuthorization = JSON.parse(file(evidenceRoot + "/s7-static-root-authorization.json", __PKT_SERVICE_UID__, 0o600));
   assert(staticRootAuthorization.passed === true && staticRootAuthorization.configurationSha256 === catalogReader.staticRootConfigurationSha256(binding), "__PKT_LABEL_UPPER___STARTUP_STATIC_ROOT_CONFIGURATION_NOT_VERIFIED");
   assert.equal(original.runPolicy.coding.grantId, binding.workspace.grantId, "__PKT_LABEL_UPPER___STARTUP_ORIGINAL_GRANT_ID_CHANGED");
@@ -105,7 +111,7 @@ async function inspect(invocationId, generation) {
   assert(/^[a-f0-9]{32}$/.test(invocationId), "__PKT_LABEL_UPPER___STARTUP_INVOCATION_INVALID");
   const journal = readFileSync(0, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
   assert(journal.every((item) => item._SYSTEMD_INVOCATION_ID === invocationId), "__PKT_LABEL_UPPER___STARTUP_JOURNAL_INVOCATION_CHANGED");
-  const records = journal.map((item) => { try { return JSON.parse(item.MESSAGE); } catch { return null; } }).filter((item) => item && typeof item === "object");
+  const records = journal.map((item) => { try { const message = JSON.parse(item.MESSAGE); return message && typeof message === "object" ? { ...message, _PID: item._PID } : null; } catch { return null; } }).filter(Boolean);
   assert.deepEqual(startupFailureEvents(records), [], "__PKT_LABEL_UPPER___STARTUP_FAILURE_EVENT_OBSERVED");
   const configuration = await new platform.JsonFileConfigurationPort(configurationPath).load();
   assert.equal(configuration.stateRoot, stateRoot, "__PKT_LABEL_UPPER___STARTUP_LOADED_STATE_ROOT_CHANGED");

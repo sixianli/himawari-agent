@@ -23,13 +23,15 @@ defaults:
   run:
     shell: bash
 env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
   HIMAWARI_GENERATED_FILES: ${{ github.event_name == 'pull_request' && 'left-to-queue' || 'sent-to-queue' }}
 jobs:
   static:
     name: static
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 12
     outputs:
       default: ${{ steps.report.outputs.default }}
     env:
@@ -39,6 +41,92 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 算出本周的缓存周号
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: 取 main 存的工具下载缓存
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/himawari-ci/downloads
+          key: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/toolchain-lock.json') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的依赖和浏览器下载缓存
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cache/himawari-ci/npm
+            ~/.cache/himawari-ci/native
+            .ci-output/browsers
+          key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的 Ubuntu 软件包
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/himawari-ci/apt
+          key: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/prepare-hosted.sh', 'scripts/ci/saved-packages.sh') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 安装并核验固定工具
+        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
+      - name: 隔离安装依赖及 SQLite 探针
+        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
+      - name: 准备 GitHub 托管机器上的系统包和浏览器依赖
+        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
+      - name: 执行共享检查
+        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check static --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
+      - name: 自动生成的文件对不上时，把该有的内容打进日志，由合并队列补上再测一次
+        if: ${{ failure() && github.event_name == 'workflow_dispatch' }}
+        run: node scripts/ci/generated-files.mjs
+      - name: 核验公开输出白名单
+        env:
+          HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
+        run: .ci-output/tools/bin/node scripts/ci/publish.mjs --input .ci-output/check --output .ci-output/public --tools .ci-output/tools
+        if: always()
+        id: publish
+      - name: 把本次结果作为作业输出交给汇总作业
+        id: report
+        if: ${{ always() && steps.publish.outcome == 'success' }}
+        run: .ci-output/tools/bin/node scripts/ci/member-report.mjs --from .ci-output/public/reports --output-key "$CI_MATRIX"
+      - name: 把失败诊断写进作业摘要
+        if: ${{ always() && steps.publish.outcome == 'success' }}
+        run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "static/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
+  build:
+    name: build / linux-x64
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CI_NODE: 22.22.3
+      CI_MATRIX: linux-x64
+      CI_BASE: ${{ inputs.base_sha || '' }}
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -78,65 +166,7 @@ jobs:
       - name: 安装核心改动测试检查要跑的浏览器测试用的 Chromium（完整版）
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
       - name: 执行共享检查
-        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check static --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
-      - name: 自动生成的文件对不上时，把该有的内容打进日志，由合并队列补上再测一次
-        if: ${{ failure() && github.event_name == 'workflow_dispatch' }}
-        run: node scripts/ci/generated-files.mjs
-      - name: 核验公开输出白名单
-        env:
-          HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
-        run: .ci-output/tools/bin/node scripts/ci/publish.mjs --input .ci-output/check --output .ci-output/public --tools .ci-output/tools
-        if: always()
-        id: publish
-      - name: 把本次结果作为作业输出交给汇总作业
-        id: report
-        if: ${{ always() && steps.publish.outcome == 'success' }}
-        run: .ci-output/tools/bin/node scripts/ci/member-report.mjs --from .ci-output/public/reports --output-key "$CI_MATRIX"
-      - name: 把失败诊断写进作业摘要
-        if: ${{ always() && steps.publish.outcome == 'success' }}
-        run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "static/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
-  build:
-    name: build / linux-x64
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      CI_NODE: 22.22.3
-      CI_MATRIX: linux-x64
-      CI_BASE: ${{ inputs.base_sha || '' }}
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 22.22.3
-      - name: 算出本周的缓存周号
-        id: week
-        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-      - name: 取 main 存的工具下载缓存
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: ~/.cache/himawari-ci/downloads
-          key: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/toolchain-lock.json') }}-${{ steps.week.outputs.week }}
-          restore-keys: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-
-      - name: 取 main 存的依赖和浏览器下载缓存
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: |
-            ~/.cache/himawari-ci/npm
-            ~/.cache/himawari-ci/native
-            .ci-output/browsers
-          key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
-          restore-keys: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-
-      - name: 安装并核验固定工具
-        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
-      - name: 隔离安装依赖及 SQLite 探针
-        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
-      - name: 执行共享检查
-        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check build --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
+        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check build --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check --core-change-tests run
       - name: 核验公开输出白名单
         env:
           HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
@@ -156,7 +186,7 @@ jobs:
     name: tests / ${{ matrix.key }}
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 73
     outputs:
       integration-1: ${{ steps.report.outputs.integration-1 }}
       integration-2: ${{ steps.report.outputs.integration-2 }}
@@ -177,6 +207,16 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -211,7 +251,7 @@ jobs:
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
       - name: 隔离安装依赖及 SQLite 探针
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
-      - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
+      - name: 准备 GitHub 托管机器上的系统包和浏览器依赖
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
       - name: 装内核信号跟踪工具，测试子进程被谁杀掉时留下证据（装不上就不跟踪，不影响测试）
         if: ${{ matrix.key != 'others' }}
@@ -254,7 +294,7 @@ jobs:
     name: tooling
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 12
     outputs:
       default: ${{ steps.report.outputs.default }}
     env:
@@ -264,6 +304,16 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -304,7 +354,7 @@ jobs:
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
       - name: 隔离安装依赖及 SQLite 探针
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
-      - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
+      - name: 准备 GitHub 托管机器上的系统包和浏览器依赖
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
       - name: 安装工具测试用的 Chromium
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
@@ -330,7 +380,7 @@ jobs:
     name: security
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 12
     outputs:
       default: ${{ steps.report.outputs.default }}
     env:
@@ -340,6 +390,16 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -386,7 +446,7 @@ jobs:
         if: ${{ always() && steps.publish.outcome == 'success' }}
         run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "security/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
   required:
-    name: ${{ github.event.pull_request.draft == true && 'ci/draft' || 'ci/required' }}
+    name: ci/required
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft != true) }}
     runs-on: ubuntu-24.04-arm
     needs:
@@ -395,7 +455,7 @@ jobs:
       - tests
       - tooling
       - security
-    timeout-minutes: 80
+    timeout-minutes: 73
     permissions:
       contents: read
       pull-requests: read
@@ -417,7 +477,17 @@ jobs:
           if [ "$CI_DRAFT" != false ]; then echo "CI_DRAFT_UNKNOWN 看不出这一轮是不是草稿，不能算通过"; exit 1; fi
           if [ "$CI_CANCELLED" != false ]; then echo "CI_UPSTREAM_CANCELLED 上游作业被取消，这一轮不算数"; exit 1; fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
         if: ${{ steps.entry.outputs.draft != 'true' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -451,6 +521,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/adr-number-claims.mjs; fi
+      - name: 手机上装着的 TestFlight 包还在用的返回格式不许删或改（I-261224-a864）
+        if: ${{ steps.entry.outputs.draft != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-shipped-app-contracts.mjs
       - name: 算出本周的缓存周号
         if: ${{ steps.entry.outputs.draft != 'true' }}
         id: week

@@ -29,6 +29,8 @@ struct MailboxPage: View {
                 .hmType(SL.rowValue)
                 .foregroundStyle(Color.hmText)
                 .textSelection(.enabled)
+                .accessibilityLabel(M.mailboxAddress)
+                .accessibilityValue(mailbox.address)
                 .accessibilityIdentifier("mailbox-address")
             Button(copied ? M.mailboxCopied : M.mailboxCopy) { copy(mailbox.address) }
                 .accessibilityIdentifier("mailbox-copy")
@@ -52,6 +54,11 @@ struct MailboxPage: View {
                     Text(M.mailboxSent).foregroundStyle(Color.hmText)
                 }
             }
+            if mailbox.accounts != nil {
+                NavigationLink(value: HerPage.Page.mailboxAccounts) {
+                    Text(M.mailboxAccounts).foregroundStyle(Color.hmText)
+                }
+            }
             NavigationLink(value: HerPage.Page.mailboxOwners) {
                 MailboxFact(title: M.mailboxOwners, value: mailbox.ownerMailboxes.count.formatted())
             }
@@ -73,7 +80,6 @@ struct MailboxPage: View {
             } label: {
                 Text(mailbox.paused ? M.mailboxTurnOn : M.mailboxTurnOff)
                     .foregroundStyle(mailbox.paused ? Color.hmText : Color.hmDanger)
-                    .frame(maxWidth: .infinity)
             }
             .disabled(store.changing)
             .accessibilityIdentifier("mailbox-power")
@@ -139,30 +145,41 @@ struct MailboxListPage: View {
 
     private func row(_ mail: MailboxMail) -> some View {
         NavigationLink(value: HerPage.Page.mailboxLetter(mail.mailId)) {
-            VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                Text(mail.subject ?? M.mailboxNoSubject)
-                    .hmType(SL.rowValue)
-                    .foregroundStyle(Color.hmText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text((direction == .sent ? mail.to : M.mailboxSender(mail.sender)) + " · " + M.dayAndTime(mail.receivedAt, now: now()))
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, SL.rowTextGap)
+            MailboxMailLabel(title: mail.subject, detail: direction == .sent ? mail.to : M.mailboxSender(mail.sender), at: mail.receivedAt, now: now)
         }
         .accessibilityIdentifier("mailbox-mail-\(mail.mailId)")
+    }
+}
+
+struct MailboxMailLabel: View {
+    let title: String?
+    let detail: String
+    let at: Date
+    var now: () -> Date = Date.init
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            Text(title ?? M.mailboxNoSubject)
+                .hmType(SL.rowValue)
+                .foregroundStyle(Color.hmText)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(detail + " · " + M.dayAndTime(at, now: now()))
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(Color.hmMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 struct MailboxLetterPage: View {
     let store: MailboxStore
     let mailId: String
+    var close: (() -> Void)?
     var now: () -> Date = Date.init
 
     var body: some View {
-        SettingsPage(title: title) {
+        SettingsPage(title: title, close: close) {
             switch store.letter(mailId) {
             case .loading:
                 EmptyView()
@@ -263,7 +280,10 @@ struct MailboxOwnersPage: View {
                 Section {
                     ForEach(owners) { owner in
                         VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                            Text(owner.address).foregroundStyle(Color.hmText)
+                            Text(owner.address)
+                                .foregroundStyle(Color.hmText)
+                                .accessibilityLabel(M.mailboxAddress)
+                                .accessibilityValue(owner.address)
                             Text(M.mailboxOwnerConnected).font(.footnote).foregroundStyle(Color.hmMuted)
                         }
                     }
@@ -277,6 +297,73 @@ struct MailboxOwnersPage: View {
                     Text(M.mailboxOwnersNote).foregroundStyle(Color.hmMuted)
                 }
             }
+        }
+    }
+}
+
+struct MailboxAccountsPage: View {
+    let store: MailboxStore
+
+    var body: some View {
+        SettingsPage(title: M.mailboxAccounts) {
+            if let accounts = store.mailbox?.accounts, !accounts.isEmpty {
+                Section {
+                    ForEach(accounts) { account in
+                        NavigationLink(value: HerPage.Page.mailboxAccount(account.address)) {
+                            if account.closed {
+                                MailboxFact(title: account.site, value: M.mailboxAccountClosed)
+                            } else {
+                                Text(account.site).foregroundStyle(Color.hmText)
+                            }
+                        }
+                        .accessibilityIdentifier("mailbox-account-\(account.site)")
+                    }
+                } footer: {
+                    Text(M.mailboxAccountsNote).foregroundStyle(Color.hmMuted)
+                }
+            } else {
+                Section {
+                    EmptyState(title: M.mailboxAccountsEmpty, systemImage: "globe", detail: M.mailboxAccountsEmptyDetail)
+                }
+            }
+        }
+        .refreshable { await store.load() }
+        .task { await store.load() }
+    }
+}
+
+struct MailboxAccountPage: View {
+    let store: MailboxStore
+    let address: String
+
+    var body: some View {
+        SettingsPage(title: store.account(address)?.site ?? "") {
+            if let account = store.account(address) {
+                SettingsGroup(label: nil) {
+                    MailboxFact(title: M.mailboxAccountAddress, value: account.address)
+                        .textSelection(.enabled)
+                    if account.passwordKept {
+                        MailboxFact(title: M.mailboxAccountPassword, value: M.mailboxAccountPasswordKept)
+                    }
+                }
+                power(account)
+            }
+        }
+        .alert(M.mailboxChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
+    }
+
+    private func power(_ account: Mailbox.Account) -> some View {
+        Section {
+            Button(role: account.closed ? nil : .destructive) {
+                Task { await store.setAccountClosed(account.address, !account.closed) }
+            } label: {
+                Text(account.closed ? M.mailboxAccountOpen : M.mailboxAccountClose)
+                    .foregroundStyle(account.closed ? Color.hmText : Color.hmDanger)
+            }
+            .disabled(store.changing)
+            .accessibilityIdentifier("mailbox-account-power")
+        } footer: {
+            Text(account.closed ? M.mailboxAccountClosedNote : M.mailboxAccountOpenNote).foregroundStyle(Color.hmMuted)
         }
     }
 }
@@ -359,5 +446,9 @@ private struct MailboxFact: View {
         } label: {
             Text(title).foregroundStyle(Color.hmText)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+        .accessibilityAddTraits(.isStaticText)
     }
 }

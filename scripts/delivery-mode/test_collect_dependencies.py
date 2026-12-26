@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / 'packet-template'
 COLLECTOR = TEMPLATE / 'acceptance/helpers/collect-installer-dependencies.mjs'
 PINNED_NODE = 'v22.22.3'
+LOCKED_PYTHON = '3.12.10'
 
 
 def git(root, *arguments):
@@ -86,6 +87,107 @@ class CollectedDependenciesTest(unittest.TestCase):
         child, output = self.collect('stray')
         self.assertNotEqual(child.returncode, 0)
         self.assertIn('P5_MODULE_UNEXPECTED_ENTRY:node_modules/stray', child.stderr)
+
+
+FAKE_NODE = r"""#!/bin/bash
+root="${0%/tools/bin/node}"
+case "$*" in
+  *local.mjs*)
+    echo build-started > "$root/build.started"
+    for _ in $(seq 100); do [[ -e "$root/collect.started" ]] && break; sleep 0.05; done
+    [[ -e "$root/collect.started" ]] || { echo "dependencies were not being packed while the build ran" >&2; exit 9; }
+    [[ ! -e "$root/break-build" ]] || exit 1
+    output="${@: -1}"
+    exec /usr/bin/python3 -I "$root/fake-build.py" "$output" "$(git rev-parse HEAD)"
+    ;;
+  *capture-build-source-inputs.mjs*) echo '{}' > "$(dirname "$1")/source-build-inputs.json" ;;
+  *collect-installer-dependencies.mjs*)
+    echo $$ > "$root/collect.started"
+    [[ ! -e "$root/break-collect" ]] || exit 1
+    [[ ! -e "$root/slow-collect" ]] || { trap 'kill "$!"; sleep 1; exit 143' TERM; sleep 30 & wait "$!"; }
+    while [[ "$#" -gt 0 ]]; do [[ "$1" == --output ]] && output="$2"; shift; done
+    mkdir -p "$output"
+    for name in node-modules.tar.gz node-modules.json npm-ls.json; do echo "$name" > "$output/$name"; done
+    ;;
+esac
+"""
+FAKE_BUILD = r"""
+import hashlib, json, pathlib, sys
+output, revision = pathlib.Path(sys.argv[1]), sys.argv[2]
+report = output / 'build-linux-arm64'
+(report / 'build').mkdir(parents=True)
+archive = report / ('linux-arm64-abi127-' + revision + '-local-1.tar.gz')
+archive.write_bytes(b'archive')
+context = {'testedSha': revision}
+(report / 'context.json').write_text(json.dumps(context))
+(output / 'local-summary.json').write_text(json.dumps({'context': context, 'checks': [{'checkId': 'build', 'status': 'passed'}], 'publicationFailures': []}))
+(report / 'build/build.json').write_text(json.dumps({'status': 'passed', 'archiveSha256': hashlib.sha256(b'archive').hexdigest(), 'archiveBytes': 7, 'manifest': {'context': context, 'sourceTreeSha256': 'a' * 64}}))
+"""
+
+
+class BuildCandidateTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name).resolve()
+        self.source = self.root / 'source'
+        (self.source / 'ci').mkdir(parents=True)
+        (self.source / 'scripts/ci').mkdir(parents=True)
+        for name in ('verify-artifact.mjs', 'source-inputs.mjs'):
+            (self.source / 'scripts/ci' / name).write_text('export {};\n')
+        (self.source / 'ci/toolchain-lock.json').write_text(json.dumps({'python': {'version': LOCKED_PYTHON}}))
+        (self.source / 'package-lock.json').write_text('{}')
+        (self.source / '.gitignore').write_text('node_modules\n.ci-output\n')
+        git(self.source, 'init', '-q')
+        git(self.source, 'add', '.')
+        git(self.source, 'commit', '-q', '-m', 'probe')
+        self.head = git(self.source, 'rev-parse', 'HEAD')
+        git(self.source, 'bundle', 'create', '-q', str(self.root / 'source.bundle'), 'HEAD')
+        (self.source / 'node_modules').mkdir()
+        (self.source / '.ci-output').mkdir()
+        (self.source / '.ci-output/installed-package-lock.sha256').write_text(hashlib.sha256(b'{}').hexdigest())
+        scripts = self.root / 'scripts'
+        shutil.copytree(HERE / 'hermes', scripts)
+        shutil.copy(COLLECTOR, scripts / COLLECTOR.name)
+        node = self.root / 'tools/bin/node'
+        node.parent.mkdir(parents=True)
+        node.write_text(FAKE_NODE)
+        node.chmod(0o755)
+        (self.root / 'fake-build.py').write_text(FAKE_BUILD)
+        (self.root / 'python.tar.gz').write_text('python')
+        (self.root / 'evidence').mkdir()
+        settings = json.loads((HERE / 'hermes/builder-arm64.json').read_text())
+        settings.update(hostname=os.uname().nodename, workRoot=str(self.root / 'work'), lockFile=str(self.root / 'builder.lock'), source=str(self.source), evidenceRoot=str(self.root / 'evidence'), tools=str(self.root / 'tools'), browsers=str(self.root / 'browsers'), pythonMaterial=str(self.root / 'python.tar.gz'))
+        (scripts / 'builder.json').write_text(json.dumps(settings))
+        self.script = scripts / 'build-candidate.sh'
+        self.work = self.root / 'work/run-1'
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def build(self, timeout=20):
+        return subprocess.run(['bash', str(self.script), str(self.root / 'source.bundle'), self.head, 'run-1'], capture_output=True, text=True, timeout=timeout)
+
+    def test_the_dependencies_are_packed_while_the_build_runs_and_every_part_reports_its_time(self):
+        child = self.build()
+        self.assertEqual(child.returncode, 0, child.stderr + (self.work / 'build.log').read_text())
+        self.assertEqual(sorted(path.name for path in (self.work / 'materials').iterdir()), ['context.json', 'linux-arm64-abi127-' + self.head + '-local-1.tar.gz', 'node-modules.json', 'node-modules.tar.gz', 'npm-ls.json', 'python-' + LOCKED_PYTHON + '.tar.gz', 'source-build-inputs.json'])
+        steps = [line.split()[1] for line in (self.work / 'summary').read_text().splitlines() if line.startswith('BUILD_STEP ')]
+        self.assertEqual(steps, ['dependencies', 'build', 'source-inputs', 'installed-dependencies-in-parallel', 'waited-for-dependencies', 'materials'])
+
+    def test_a_failed_packing_fails_the_whole_build(self):
+        (self.root / 'break-collect').write_text('')
+        child = self.build()
+        self.assertEqual(child.returncode, 4)
+        self.assertIn('HERMES_BUILD_FAILED COLLECT_FAILED', child.stderr)
+
+    def test_a_failed_build_stops_the_packing_and_leaves_the_builder_free(self):
+        for name in ('break-build', 'slow-collect'):
+            (self.root / name).write_text('')
+        child = self.build(timeout=15)
+        self.assertEqual(child.returncode, 8)
+        self.assertEqual(subprocess.run(['flock', '-n', str(self.root / 'builder.lock'), 'true']).returncode, 0)
+        packing = (self.root / 'collect.started').read_text().strip()
+        self.assertFalse(Path('/proc/' + packing).exists())
 
 
 if __name__ == '__main__':

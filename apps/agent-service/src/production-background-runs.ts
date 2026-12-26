@@ -23,6 +23,7 @@ import {
   BACKGROUND_OUTCOME_TIMED_OUT,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
+import { LeaseReplacedError, provesLeaseLost } from "./lease-loss.js";
 import type {
   BackgroundCommandResult,
   ProductionBackgroundCommands,
@@ -34,17 +35,14 @@ const RENEWAL_INTERVAL_MS = 10_000;
 const LEASE_DURATION_MS = 30_000;
 const FINISH_ATTEMPTS = 5;
 const FINISH_RETRY_MS = 2_000;
-const RELEASE_RETRY_MS = 2_000;
 
 export interface ProductionBackgroundRunsOptions {
   readonly ownerId: RunExecutionLease["ownerId"];
   readonly agentId: RunExecutionLease["agentId"];
   readonly commands: ProductionBackgroundCommands;
+  readonly resume?: (runId: RunId, taskRefs: readonly string[]) => Promise<void>;
   readonly dispatch: Pick<RunDispatchPort, "renew">;
   readonly runs: Pick<RunLifecyclePort, "finishBackgroundRun" | "listBackgroundRuns">;
-  readonly resources?: {
-    stopRun(runId: RunId, reason: "run_finished" | "run_cancelled"): Promise<{ released: boolean }>;
-  };
   readonly storeNotice: (input: {
     readonly ref: string;
     readonly text: string;
@@ -57,7 +55,6 @@ export interface ProductionBackgroundRunsOptions {
   readonly renewalIntervalMs?: number;
   readonly leaseDurationMs?: number;
   readonly finishRetryMs?: number;
-  readonly releaseRetryMs?: number;
 }
 
 export class ProductionBackgroundRuns {
@@ -88,23 +85,36 @@ export class ProductionBackgroundRuns {
 
   adopt(lease: RunExecutionLease): void {
     if (this.#held.has(lease.runId)) return;
-    const work = this.#hold(lease)
-      .catch((error: unknown) => this.#options.onFailure?.(lease.runId, error))
-      .finally(() => this.#held.delete(lease.runId));
-    this.#held.set(lease.runId, work);
+    this.#keep(lease.runId, this.#hold(lease));
+  }
+
+  #keep(runId: RunId, work: Promise<void>): void {
+    this.#held.set(
+      runId,
+      work
+        .catch((error: unknown) => this.#options.onFailure?.(runId, error))
+        .finally(() => this.#held.delete(runId)),
+    );
   }
 
   async drain(): Promise<void> {
     await Promise.allSettled([...this.#held.values()]);
   }
 
-  async recover(): Promise<number> {
+  async recover(executing: ReadonlySet<string>): Promise<number> {
+    const handledWhenListed = new Set([...executing, ...this.#held.keys()]);
     const records = (await this.#options.runs.listBackgroundRuns?.()) ?? [];
     let finished = 0;
     for (const record of records) {
-      if (this.#held.has(record.runId) || record.leaseLive) continue;
+      if (handledWhenListed.has(record.runId) || record.leaseLive) continue;
+      const { resume } = this.#options;
+      if (resume && record.runStatus === "running") {
+        this.#keep(record.runId, this.#follow(record, resume));
+        continue;
+      }
       try {
-        if (await this.#recoverOne(record)) finished += 1;
+        await this.#recoverOne(record);
+        finished += 1;
       } catch (error) {
         this.#options.onFailure?.(record.runId, error);
       }
@@ -112,12 +122,24 @@ export class ProductionBackgroundRuns {
     return finished;
   }
 
-  async #recoverOne(record: BackgroundRunRecord): Promise<boolean> {
-    if (record.runStatus === "running" && !record.resourcesReleased) {
-      const stopped = await this.#options.resources?.stopRun(record.runId, "run_finished");
-      if (stopped && !stopped.released) return false;
-    }
-    const results = record.holds.map(
+  async #follow(
+    record: BackgroundRunRecord,
+    resume: NonNullable<ProductionBackgroundRunsOptions["resume"]>,
+  ): Promise<void> {
+    await resume(
+      record.runId,
+      record.holds.map(({ taskRef }) => taskRef),
+    );
+    await this.#options.commands.settled(record.runId);
+    await this.#finish(record.runId, this.#resultsOf(record), undefined);
+  }
+
+  async #recoverOne(record: BackgroundRunRecord): Promise<void> {
+    await this.#finish(record.runId, this.#resultsOf(record), undefined);
+  }
+
+  #resultsOf(record: BackgroundRunRecord): readonly BackgroundCommandResult[] {
+    return record.holds.map(
       (hold): BackgroundCommandResult =>
         this.#options.commands.result(hold.taskRef) ?? {
           taskRef: hold.taskRef,
@@ -129,8 +151,6 @@ export class ProductionBackgroundRuns {
           delivered: false,
         },
     );
-    await this.#finish(record.runId, results, undefined);
-    return true;
   }
 
   async #hold(lease: RunExecutionLease): Promise<void> {
@@ -152,12 +172,17 @@ export class ProductionBackgroundRuns {
           ).toISOString(),
         });
         if (renewed.releasedAt !== null || renewed.executionLeaseId !== current.executionLeaseId)
-          throw new Error("BACKGROUND_RUN_LEASE_LOST");
+          throw new LeaseReplacedError();
         current = renewed;
       })()
-        .catch((error: unknown) => {
+        .catch(async (error: unknown) => {
+          if (!provesLeaseLost(error)) return;
           renewalFailure = error;
-          void this.#options.commands.stopRun(current.runId);
+          const stillOurs = await this.#options.assertActive().then(
+            () => true,
+            (refusal: unknown) => !provesLeaseLost(refusal),
+          );
+          if (!stillOurs) this.#options.commands.leaveRun(current.runId);
         })
         .finally(() => {
           renewing = undefined;
@@ -170,26 +195,12 @@ export class ProductionBackgroundRuns {
       const results = settled.filter((result) => held.has(result.taskRef) || !result.delivered);
       if (renewing) await renewing;
       if (renewalFailure) throw renewalFailure;
-      await this.#release(lease.runId, () => renewalFailure);
       clearInterval(interval);
       if (renewing) await renewing;
       if (renewalFailure) throw renewalFailure;
       await this.#finish(lease.runId, results, current);
     } finally {
       clearInterval(interval);
-    }
-  }
-
-  async #release(runId: RunId, failure: () => unknown): Promise<void> {
-    const resources = this.#options.resources;
-    if (!resources) return;
-    for (;;) {
-      if ((await resources.stopRun(runId, "run_finished")).released) return;
-      const lost = failure();
-      if (lost) throw lost;
-      await new Promise((resolve) =>
-        setTimeout(resolve, this.#options.releaseRetryMs ?? RELEASE_RETRY_MS),
-      );
     }
   }
 

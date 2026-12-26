@@ -1,4 +1,5 @@
 import {
+  INBOX_LOOP_DEFAULTS,
   OWNER_INBOX_PRIORITY,
   OWNER_MESSAGE_INBOX_KIND,
   type ThreadRepositoryPort,
@@ -37,9 +38,13 @@ export interface ProductionOwnerMessagesOptions {
   readonly agentId: Scope["agentId"];
   readonly threads: Pick<
     ThreadRepositoryPort,
-    "listRuns" | "readCommittedMessagesByIds" | "foldOwnerRuns" | "unfoldOwnerRun"
+    "listRuns" | "readCommittedMessagesByIds" | "foldOwnerRuns" | "unfoldOwnerRun" | "setRunAside"
   >;
-  readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver">;
+  readonly steering?: Pick<
+    ProductionOwnerSteering,
+    "listening" | "deliver" | "offer" | "finishingAnswer"
+  >;
+  readonly waitMs?: number;
   readonly limit: () => number;
   readonly clock: { now(): string };
   readonly released?: (threadId: string) => void;
@@ -110,7 +115,7 @@ export class ProductionOwnerMessages {
         continue;
       }
       if (target === undefined) {
-        const joined = await this.#join(runId, input.signal);
+        const joined = await this.#join(threadId, runId, entry.createdAt, input.signal);
         if (joined) {
           placements.set(entry.id, joined);
           continue;
@@ -134,32 +139,91 @@ export class ProductionOwnerMessages {
     };
   }
 
-  async #join(runId: RunId, signal: AbortSignal): Promise<Placement | null> {
-    const { ownerId, agentId, threads } = this.#options;
-    const sleep = this.#options.sleep ?? defaultSleep;
+  async #join(
+    threadId: ThreadId,
+    runId: RunId,
+    saidAt: string,
+    signal: AbortSignal,
+  ): Promise<Placement | null> {
+    const { clock, steering } = this.#options;
+    const waitMs = this.#options.waitMs ?? INBOX_LOOP_DEFAULTS.ownerWaitSeconds * 1000;
+    const waitedLongEnough = () => Date.parse(clock.now()) - Date.parse(saidAt) >= waitMs;
     for (;;) {
       const before = await this.#fold(undefined, runId, false);
       const head = before.runId;
-      if (head === null) return null;
+      if (head === null || (!before.fromOwner && before.head === "closed")) return null;
       if (before.folded.length > 0) return { runId: head, outcome: "folded" };
-      if (before.head === "closed" || before.head === "open") return null;
-      if (before.head === "running" && this.#options.steering?.listening(head)) {
-        const during = await this.#fold(head, runId, true);
-        if (during.folded.length > 0) {
-          if (await this.#options.steering.deliver(head, during.folded).catch(() => false))
-            return { runId: head, outcome: "steered" };
-          for (const message of during.folded)
-            await threads.unfoldOwnerRun({
-              ownerId,
-              agentId,
+      if (before.waitedForOwner || before.head === "closed" || before.head === "open")
+        return (await this.#goAhead(threadId, runId, head)) ?? null;
+      const offered =
+        before.head === "running"
+          ? steering?.offer({
+              threadId,
               runId: head,
-              foldedRunId: message.runId,
-            });
-          return null;
+              fold: async () => (await this.#fold(head, runId, true)).folded,
+            })
+          : undefined;
+      if (offered) {
+        while (offered.state === "waiting" || offered.state === "taking") {
+          if (waitedLongEnough() && !steering?.finishingAnswer(head) && offered.withdraw())
+            return (await this.#goAhead(threadId, runId, head)) ?? null;
+          await this.#pause(signal, () => offered.withdraw());
         }
-        if (during.head === "running") return null;
+        if (offered.state === "taken") return { runId: head, outcome: "steered" };
+        if (offered.state === "refused")
+          return (await this.#goAhead(threadId, runId, head)) ?? null;
+        continue;
       }
-      await sleep(this.#options.pollMs ?? POLL_MS, signal);
+      if (before.head === "running" && steering?.listening(head))
+        return (
+          (await this.#push(threadId, head, runId)) ??
+          (await this.#goAhead(threadId, runId, head)) ??
+          null
+        );
+      const ahead = waitedLongEnough() ? await this.#goAhead(threadId, runId, head) : undefined;
+      if (ahead !== undefined) return ahead;
+      await this.#pause(signal);
+    }
+  }
+
+  async #push(threadId: ThreadId, head: RunId, runId: RunId): Promise<Placement | undefined> {
+    const { ownerId, agentId, threads, steering } = this.#options;
+    const { folded } = await this.#fold(head, runId, true);
+    if (folded.length === 0) return undefined;
+    if (await steering?.deliver({ threadId, runId: head, folded }).catch(() => false))
+      return { runId: head, outcome: "steered" };
+    for (const message of folded)
+      await threads.unfoldOwnerRun({ ownerId, agentId, runId: head, foldedRunId: message.runId });
+    return undefined;
+  }
+
+  async #goAhead(
+    threadId: ThreadId,
+    runId: RunId,
+    head: RunId,
+  ): Promise<Placement | null | undefined> {
+    const { ownerId, agentId, threads, clock } = this.#options;
+    const own = (await threads.listRuns(ownerId, agentId, threadId)).find(
+      (run) => run.runId === runId,
+    );
+    if (own?.status !== "accepted")
+      return { runId, outcome: own?.status === "completed" ? "folded" : "cancelled" };
+    const madeWay = await threads.setRunAside({
+      ownerId,
+      agentId,
+      runId: head,
+      reason: "owner_message",
+      now: clock.now(),
+    });
+    return madeWay ? null : undefined;
+  }
+
+  async #pause(signal: AbortSignal, stopped?: () => void): Promise<void> {
+    try {
+      await (this.#options.sleep ?? defaultSleep)(this.#options.pollMs ?? POLL_MS, signal);
+    } catch (error) {
+      stopped?.();
+      throw error;
     }
   }
 

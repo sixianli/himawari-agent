@@ -17,11 +17,13 @@ import {
 } from "../fixtures/device-api-harness.ts";
 import {
   atOffset,
-  healthDay,
+  devicePost,
   ingest,
   perceptionScope,
   power,
+  saveHealth,
   utterance,
+  visit,
 } from "../fixtures/perception-test-client.ts";
 
 afterEach(removeDeviceHarnessDirectories);
@@ -79,56 +81,193 @@ function change(h: Harness, payload: Record<string, unknown>, actorType = "owner
 }
 
 describe("perception gateway operations", () => {
-  it("lists one row per day with its workouts, newest first, and says how long sleep has been missing", async () => {
+  it("says how far the health copy on the server reaches and how long it is kept", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
-    const hours = 3600;
-    const day = (hoursAgo: number, evidence: Record<string, number>) => ({
-      ...healthDay(h, -hoursAgo * hours),
-      evidence,
-    });
-    const yesterday = day(21, { steps: 9000, restingHeartRate: 57 });
-    const earlier = day(45, { asleepMinutes: 420, steps: 7000 });
-    const workout = {
-      ...healthDay(h, -20 * hours),
-      type: "health.sample",
-      evidence: { subtype: "workout", value: 30, unit: "min", workoutType: "running" },
-    };
-    const outside = day(24 * 40, { steps: 1 });
-    await ingest(h, client, [yesterday, earlier, workout, outside]);
+    const kept = h.perceptionConfiguration.current.healthFallbackDays;
+    const empty = await read(h, "perception.health.read", "perception.health.snapshot");
+    expect(empty.fallback).toEqual({ switchedOn: true, asOf: null, keptDays: kept });
+    expect(empty.uses).toEqual([]);
 
-    const overview = await read(h, "perception.health.read", "perception.health.snapshot");
-    expect(overview.days.map(({ day: shown }) => shown)).toEqual(["2026-11-11", "2026-11-10"]);
-    expect(overview.days[0]).toMatchObject({
-      steps: 9000,
-      restingHeartRate: 57,
-      asleepMinutes: null,
-      workouts: [{ recordId: workout.id, minutes: 30, workoutType: "running" }],
-    });
-    expect([...(overview.days[0]?.recordIds ?? [])].sort()).toEqual(
-      [yesterday.id, workout.id].sort(),
-    );
-    expect(overview.days[1]).toMatchObject({ asleepMinutes: 420, steps: 7000, workouts: [] });
-    expect(overview.latestDay).toBe("2026-11-11");
-    expect(overview.shownDays).toBe(h.perceptionConfiguration.current.healthShownDays);
-    expect(overview.sleepMissingDays).toBeNull();
-
-    h.perceptionConfiguration.current = {
-      ...h.perceptionConfiguration.current,
-      healthSleepMissingDays: 1,
-    };
-    const strict = await read(h, "perception.health.read", "perception.health.snapshot");
-    expect(strict.sleepMissingDays).toBe(1);
+    await saveHealth(h, client, [
+      { day: "2026-11-12", figures: { stepCount: { value: 3120, unit: "count" } } },
+    ]);
+    const saved = await read(h, "perception.health.read", "perception.health.snapshot");
+    expect(saved.fallback).toEqual({ switchedOn: true, asOf: h.clock.now(), keptDays: kept });
   });
 
-  it("shows nothing and full missing sleep when no health data ever arrived", async () => {
+  function visitAt(
+    h: Harness,
+    hoursAgo: number,
+    stayedHours: number,
+    placeName: string,
+    latitude: number,
+  ) {
+    const arrivedAtMs = Date.parse(atOffset(h, -hoursAgo * 3600));
+    return {
+      ...visit(h, -hoursAgo * 3600),
+      evidence: {
+        latitude,
+        longitude: 139.76,
+        placeName,
+        arrivedAtMs,
+        departedAtMs: arrivedAtMs + stayedHours * 3_600_000,
+        timeZone: "Asia/Tokyo",
+      },
+    };
+  }
+
+  it("lists the places of a day once each with the route, and the earlier days with the same count", async () => {
     const h = await harness();
-    await pairAndConfirm(h);
+    const client = await pairAndConfirm(h);
+    const today = (await read(h, "perception.status.read", "perception.status.snapshot")).day;
+    const first = visitAt(h, 30, 1, "Station", 35.68);
+    const again = visitAt(h, 28.5, 1, "Station", 35.6801);
+    const office = visitAt(h, 26, 1, "Office", 35.7);
+    const old = visitAt(h, 24 * 200, 1, "Beach", 35.3);
+    await ingest(h, client, [office, again, first, old]);
+    const track = await devicePost(h, client, "track", {
+      points: [
+        {
+          occurredAt: atOffset(h, -27 * 3600),
+          latitude: 35.69,
+          longitude: 139.8,
+          accuracyMeters: 20,
+        },
+      ],
+    });
+    expect(track.status, JSON.stringify(track.body)).toBe(200);
+
+    const days = await read(h, "perception.place_days.read", "perception.place_days.snapshot", {
+      before: today,
+    });
+    expect(days.days).toHaveLength(1);
+    const day = days.days[0]?.day as string;
+    const places = await read(h, "perception.places.read", "perception.places.snapshot", { day });
+    expect(places.places.map(({ name, recordIds }) => [name, recordIds])).toEqual([
+      ["Station", [first.id, again.id]],
+      ["Office", [office.id]],
+    ]);
+    expect(days.days[0]?.places).toBe(places.places.length);
+    expect(places.places[0]).toMatchObject({ renamed: false, timeZone: "Asia/Tokyo" });
+    expect(places.route).toEqual([
+      { latitude: 35.68, longitude: 139.76 },
+      { latitude: 35.69, longitude: 139.8 },
+      { latitude: 35.7, longitude: 139.76 },
+    ]);
+
+    expect(days.nextBefore).not.toBeNull();
+    const older = await read(h, "perception.place_days.read", "perception.place_days.snapshot", {
+      before: days.nextBefore,
+    });
+    expect(older.days).toHaveLength(1);
+    expect(older.nextBefore).toBeNull();
+
+    const nothing = await read(h, "perception.places.read", "perception.places.snapshot", {
+      day: null,
+    });
+    expect([nothing.day, nothing.places, nothing.route]).toEqual([today, [], []]);
+  });
+
+  it("calls every visit at a renamed spot by the Owner's name until the name or the last visit is gone", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const first = visitAt(h, 50, 1, "Block 2", 35.68);
+    const second = visitAt(h, 26, 1, "Block 2", 35.6802);
+    const elsewhere = visitAt(h, 24, 1, "Block 9", 35.75);
+    await ingest(h, client, [first, second, elsewhere]);
+    const name = (recordIds: readonly string[], value: string | null, actor = "owner") =>
+      control(h).execute(
+        message(
+          "command",
+          "perception.place.name",
+          { recordIds, name: value },
+          actor,
+        ) as GatewayV2Command,
+      );
+    const names = async () => {
+      const { days } = await read(
+        h,
+        "perception.place_days.read",
+        "perception.place_days.snapshot",
+        { before: null },
+      );
+      const found = await Promise.all(
+        days.map(({ day }) =>
+          read(h, "perception.places.read", "perception.places.snapshot", { day }),
+        ),
+      );
+      return found.flatMap(({ places }) => places.map((place) => [place.name, place.renamed]));
+    };
+    const block2 = ["Block 2", false];
+    const block9 = ["Block 9", false];
+    expect((await names()).sort()).toEqual([block2, block2, block9]);
+
+    await name([first.id], " 公司 ");
+    expect((await names()).sort()).toEqual([block9, ["公司", true], ["公司", true]]);
+    expect(
+      (await h.perception.search({ scope: perceptionScope, query: "公司", limit: 5 })).map(
+        ({ id }) => id,
+      ),
+    ).toEqual(expect.arrayContaining([first.id, second.id]));
+
+    await expect(name([first.id], "  ")).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
+    await expect(name([`perception:${"f".repeat(32)}`], "别处")).rejects.toMatchObject({
+      code: "PORT_NOT_FOUND",
+    });
+    await expect(name([first.id], "别的", "client")).rejects.toMatchObject({
+      code: "PORT_NOT_AUTHORITATIVE",
+    });
+
+    await name([second.id], null);
+    expect((await names()).sort()).toEqual([block2, block2, block9]);
+
+    await name([first.id], "公司");
+    const plan = await h.perception.planDeletion(perceptionScope, {
+      kind: "records",
+      ids: [first.id, second.id],
+      episodeId: null,
+      day: null,
+      deviceId: null,
+      types: [],
+    });
+    await h.perception.deleteRecords(perceptionScope, plan.id);
+    const fresh = visitAt(h, 20, 1, "Block 2", 35.68);
+    await ingest(h, client, [fresh]);
+    expect((await names()).sort()).toEqual([block2, block9]);
+  });
+
+  it("[I-261224-a864] still answers the TestFlight build on the owner's phone with day summaries, taken from the kept copy", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const empty = await read(h, "perception.health.read", "perception.health.snapshot");
+    expect(empty).toMatchObject({ days: [], latestDay: null, sleepMissingDays: null });
+
+    await saveHealth(h, client, [
+      { day: "2026-11-12", figures: { bodyMass: { value: 60, unit: "kg" } } },
+      {
+        day: "2026-11-11",
+        figures: {
+          sleepAnalysis: { value: 421.4, unit: "min" },
+          stepCount: { value: 3120, unit: "count" },
+          restingHeartRate: { value: 58.6, unit: "count/min" },
+        },
+      },
+      {
+        day: "2026-11-10",
+        figures: {
+          sleepAnalysis: { value: 7, unit: "hr" },
+          stepCount: { value: 9, unit: "count" },
+        },
+      },
+    ]);
     const overview = await read(h, "perception.health.read", "perception.health.snapshot");
-    expect(overview.days).toEqual([]);
-    expect(overview.uses).toEqual([]);
-    expect(overview.latestDay).toBeNull();
-    expect(overview.sleepMissingDays).toBe(overview.shownDays);
+    const without = { recordIds: [], bedAt: null, wakeAt: null, workouts: [] };
+    expect(overview.days).toEqual([
+      { ...without, day: "2026-11-11", asleepMinutes: 421, steps: 3120, restingHeartRate: 59 },
+      { ...without, day: "2026-11-10", asleepMinutes: null, steps: 9, restingHeartRate: null },
+    ]);
+    expect(overview).toMatchObject({ latestDay: "2026-11-11", shownDays: 30 });
   });
 
   it("reports status with the count the day list returns, and both drop when a row is removed", async () => {

@@ -1,4 +1,4 @@
-import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
+import type { AgentId, OwnerId, RunId, ThreadId } from "@himawari-agent/domain";
 
 export const MODEL_USAGE_PURPOSES = [
   "chat",
@@ -11,6 +11,7 @@ export const MODEL_USAGE_PURPOSES = [
   "action-review",
   "review-prereview",
   "home-urgency",
+  "judgment",
   "rule-review",
   "cache-keepalive",
   "project",
@@ -18,6 +19,8 @@ export const MODEL_USAGE_PURPOSES = [
 ] as const;
 
 export type ModelUsagePurpose = (typeof MODEL_USAGE_PURPOSES)[number];
+
+export const ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER = 2;
 
 export interface ModelCacheWriteTiers {
   readonly fiveMinuteTokens: number;
@@ -45,6 +48,14 @@ export interface ModelUsageObservation {
   readonly requestShape?: ModelRequestShape;
   readonly firstChunkAt?: string;
   readonly requestParts?: ModelRequestParts;
+  readonly toolLoading?: ModelToolLoading;
+}
+
+export interface ModelToolLoading {
+  readonly opening: readonly string[];
+  readonly deferred: readonly { readonly name: string; readonly weight: number }[];
+  readonly appended: boolean;
+  readonly reloads: number;
 }
 
 export const MODEL_REQUEST_PART_SECTIONS = [
@@ -115,6 +126,21 @@ export interface ToolUsageStats {
 
 export const TOOL_USAGE_WINDOW_DAYS = 30;
 
+export interface ToolAppendOutcomes {
+  readonly kept: number;
+  readonly lost: number;
+}
+
+export interface ToolAppendCall {
+  readonly inputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheReported: boolean;
+  readonly occurredAt: string;
+  readonly appendedTools: number;
+}
+
+const CACHE_SURELY_ALIVE_MS = 4 * 60 * 1000;
+
 export interface ModelUsageStorePort {
   record(observation: ModelUsageObservation): Promise<void>;
   toolUsageStats?(input: {
@@ -122,6 +148,19 @@ export interface ModelUsageStorePort {
     readonly agentId: AgentId;
     readonly since: string;
   }): Promise<ToolUsageStats>;
+  toolAppendOutcomes?(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly since: string;
+    readonly provider: string;
+    readonly model: string;
+    readonly searchTool: string;
+  }): Promise<ToolAppendOutcomes>;
+  toolsCalledSinceEarlierCompaction?(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly threadId: ThreadId;
+  }): Promise<readonly string[]>;
   isFollowUpTurn?(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -141,6 +180,27 @@ export function lowCacheHitRate(observation: ModelUsageObservation): number | nu
     return null;
   const rate = observation.cacheReadTokens / observation.inputTokens;
   return rate < FOLLOW_UP_CACHE_HIT_FLOOR ? rate : null;
+}
+
+export function toolAppendOutcomes(calls: readonly ToolAppendCall[]): ToolAppendOutcomes {
+  let kept = 0;
+  let lost = 0;
+  calls.forEach((call, index) => {
+    const previous = calls[index - 1];
+    if (
+      previous === undefined ||
+      call.appendedTools <= previous.appendedTools ||
+      !previous.cacheReported ||
+      !call.cacheReported ||
+      previous.inputTokens < MINIMUM_CACHEABLE_INPUT_TOKENS ||
+      call.inputTokens < previous.inputTokens ||
+      Date.parse(call.occurredAt) - Date.parse(previous.occurredAt) > CACHE_SURELY_ALIVE_MS
+    )
+      return;
+    if (call.cacheReadTokens >= previous.inputTokens * FOLLOW_UP_CACHE_HIT_FLOOR) kept += 1;
+    else lost += 1;
+  });
+  return { kept, lost };
 }
 
 function firstChangedMessage(

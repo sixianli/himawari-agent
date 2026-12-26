@@ -1,6 +1,7 @@
 export const ANSWER_OPENING = "好的，我收到了";
 export const ANSWER_ENDING = "这就是全部回答。";
 export const ANSWER_TOKENS_PER_SECOND = 4;
+export const NOBODY_WATCHES_TOKENS_PER_SECOND = 400;
 export const LONG_REQUEST = "请写长回答";
 export const LONG_ANSWER_LINES = 40;
 export const STOP_REQUEST = "请写一段等我叫停的长回答";
@@ -17,6 +18,12 @@ export const APPROVAL_REQUEST = "请帮我发邮件";
 export const APPROVAL_TOOL = "mail_send";
 export const SENT = "邮件发出去了。";
 export const NOT_SENT = "邮件没有发出去。";
+export const ERRAND_REQUEST = "请依次看这几个网站";
+export const ERRAND_SILENT = "闷头做";
+export const ERRAND_STUBBORN = "怎么说都不开口";
+export const ERRAND_BROKEN = "最后断线";
+export const ERRAND_FOUND = ["甲站能正常打开。", "乙站拒绝访问。", "丙站能正常打开。"] as const;
+export const ERRAND_DONE = "几个网站都看完了。";
 export const FILE_REQUEST = "请写个文件";
 export const FILE_TOOL = "e2e_write_file";
 export const WRITE_FILE_ACTIVITY = "在写文件";
@@ -34,16 +41,16 @@ export const HAND_OVER_REASON = "登录要先过一个人机验证，这一步�
 export const BOOKING_PARTY = "4 人";
 export const BOOKING_DAY = "2027-03-10";
 export const BOOKING_QUESTION = `确认预约 ${BOOKING_PARTY}，${BOOKING_DAY}？`;
-export const HAND_OVER_PAGE = `<!doctype html><html><head><title>slider</title><style>
-body { margin: 0; width: 1280px; height: 720px }
-#track { position: absolute; left: 640px; top: 420px; width: 600px; height: 60px; background: #eef0f5 }
+export const HAND_OVER_PAGE = `<!doctype html><html><head><title>slider</title><meta name="viewport" content="width=device-width"><style>
+body { margin: 0; height: 100vh; overflow: hidden }
+body > * { position: absolute; left: 5%; width: 90%; height: 60px; margin: 0; box-sizing: border-box; font-size: 28px }
+h1 { top: 20px }
+#track { top: 100px; background: #eef0f5; touch-action: none }
 #knob { position: absolute; left: 0; top: 0; width: 60px; height: 60px; background: #4e6ef2 }
-h1, select, input, button { position: absolute; left: 640px; width: 600px; height: 60px; margin: 0; box-sizing: border-box; font-size: 28px }
-h1 { top: 170px }
-select { top: 300px }
-#day { top: 500px }
-#papers { top: 580px }
-button { top: 650px }
+select { top: 180px }
+#day { top: 260px }
+#papers { top: 340px }
+button { top: 420px }
 </style></head><body>
 <h1>向日葵餐厅</h1>
 <select aria-label="人数"><option>请选择</option><option>2 人</option><option>${BOOKING_PARTY}</option></select>
@@ -54,13 +61,14 @@ button { top: 650px }
 <script>
 let start = null;
 const knob = document.getElementById("knob");
-knob.addEventListener("mousedown", (event) => { start = event.clientX; });
-addEventListener("mousemove", (event) => {
-  if (start !== null && event.buttons === 1) knob.style.left = Math.max(0, Math.min(540, event.clientX - start)) + "px";
+const reach = () => knob.parentElement.clientWidth - knob.clientWidth;
+knob.addEventListener("pointerdown", (event) => { start = event.clientX; });
+addEventListener("pointermove", (event) => {
+  if (start !== null) knob.style.left = Math.max(0, Math.min(reach(), event.clientX - start)) + "px";
 });
-addEventListener("mouseup", (event) => {
+addEventListener("pointerup", (event) => {
   if (start === null) return;
-  if (event.clientX - start > 300) document.title = "verified";
+  if (event.clientX - start > reach() / 2) document.title = "verified";
   start = null;
 });
 document.querySelector("button").addEventListener("click", () => {
@@ -111,6 +119,30 @@ export const BOOK_SUBMIT = "提交";
 export const BOOK_KEEP = "先不提交";
 export const BOOKED = "订好了，页面标题：";
 export const NOT_BOOKED = "预约没有提交。";
+export const PAY_REQUEST = "请在测试商店买两包咖啡豆";
+export const SHOP_URL = "http://shop-e2e.invalid/";
+export const SHOP_NAME = "豆の店";
+export const SHOP_TOTAL = "¥3,480";
+export const SHOP_ORDER = "B-20931";
+export const SHOP_PAGE = `<!doctype html><title>ご注文内容の確認</title><h1>${SHOP_NAME}</h1>
+<p>中煎り 200g × 2</p><p>送料 ¥480</p><p>合計（税込） ${SHOP_TOTAL}</p><p>お支払い：Visa 末尾 4242</p>
+<form method="post" action="/order"><button>注文を確定する</button></form><a href="/terms">利用規約</a>`;
+export const SHOP_ORDERED_PAGE = `<!doctype html><title>ご注文完了</title><p>注文番号 ${SHOP_ORDER}</p><p>お支払い ${SHOP_TOTAL}</p>`;
+export const SHOP_TERMS_PAGE =
+  "<!doctype html><title>利用規約</title><p>本規約は当店の利用条件を定めます。</p>";
+export const SHOP_PURCHASE = {
+  shop: SHOP_NAME,
+  items: [{ what: "中焙咖啡豆 200 g，2 包", quote: "中煎り 200g × 2" }],
+  total: `合計（税込） ${SHOP_TOTAL}`,
+  paidWith: { what: "店里存着的 Visa ••4242", quote: "Visa 末尾 4242" },
+  shipping: { what: "¥480，已算在内", quote: "送料 ¥480" },
+};
+export const PAY_CARD = `付给 ${SHOP_NAME} ${SHOP_TOTAL}？`;
+export const PAY_CONFIRM = `付 ${SHOP_TOTAL}`;
+export const PAY_DECLINE = "不买";
+export const PAID = `付好了，订单号 ${SHOP_ORDER}。`;
+export const NOT_PAID = "没有付款。";
+export const PAID_ENTRY = `付好了：${SHOP_NAME} ${SHOP_TOTAL}`;
 export const FILL_REQUEST = "请在测试网站上看看这一页";
 export const FILL_PAGE_URL = "http://fill-e2e.invalid/";
 export const OWNER_EMAIL = "owner-e2e@example.com";
@@ -128,18 +160,43 @@ export const FILL_CARD = {
 export const FILLED = "邮箱填进去了。";
 export const NOT_FILLED = "邮箱没有填。";
 export const HAND_OVER_DECLINED = "好，这次先不登录。";
-export const HAND_OVER_NOT_TAKEN = "你没有接手，这件事先停在登录页。";
-export const OWNER_HAND_OVER_REQUEST = "请在我自己的浏览器里接手这个网页";
-export const SIGNED_IN_HOST = "hand-over-e2e.invalid";
+export const HAND_OVER_LEFT = "停在这一步，卡片留着，你有空再来。";
+export const CART_REQUEST = "请把帐篷放进购物车";
+export const CART_PAGE_URL = "http://cart-e2e.invalid/";
+export const CART_HOST = "cart-e2e.invalid";
+export const CART_PAGE =
+  "<!doctype html><html><head><title>cart</title></head><body><p>帐篷 1 顶，24,800 日元</p></body></html>";
+export const CART_CARD = {
+  title: "购物车放好了，等你付款",
+  rows: [
+    { label: "东西", value: "双人帐篷 1 顶" },
+    { label: "合计", value: "24,800 日元" },
+  ],
+  shares: [],
+  also: [],
+};
+export const CART_CLEARED = "清掉了。";
 export const APP_SIGN_IN_REQUEST = "请用手机帮我登录测试站";
 export { SIGN_IN_SITE as APP_SIGN_IN_SITE } from "../fixtures/sign-in-site.ts";
-export const APP_SIGN_IN_REASON = "保险箱里没有这个网站，请你在手机上输入账号密码。";
 export const SIGNED_IN_FROM_APP = "你在手机上填好了，我接着办。页面地址：";
 export const MAC_CHROME_READ_ACTIVITY = "看看登录以后的页面";
 export const MAC_CHROME_REQUEST = "请在我 Mac 的 Chrome 里登录测试站";
 export const MAC_CHROME_STOP_REQUEST = "请在我 Mac 的 Chrome 里打开测试站，等我叫停";
 export const MAC_CHROME_SIGN_IN_REASON = "请你在 Mac 的 Chrome 里登录。";
 export const MAC_CHROME_DONE = "Mac 上的 Chrome 办完了：";
+export const REFUSING_REQUEST = "请查一下明天的空位";
+export const REFUSING_SITE = "refuses-cloud-e2e.invalid";
+export const REFUSING_PAGE_URL = `http://www.${REFUSING_SITE}/seats`;
+export const REFUSED_PAGE =
+  "<!doctype html><html><head><title>Access Denied</title></head><body><p>Access Denied. You don't have permission to access this server.</p></body></html>";
+export const SEATS_FOUND = "13:00 还有 2 个空位";
+export const SEATS_PAGE = `<!doctype html><html><head><title>seats</title></head><body><p>${SEATS_FOUND}</p></body></html>`;
+export const MAC_AWAY_SAID = "这个网站要用你的 Mac，现在没连着。";
+export const MAC_WAITS_SAID = "记下了，Mac 连上后接着办。";
+export const MAC_OPENED_BY_OWNER_SAID = "网页给你打开了，看到什么发给我就行。";
+export const MAC_NOT_USED_SAID = "好，这个网站先不查了。";
+export const MAC_BACK_SAID = "Mac 连上了，查到了：";
+export const ON_MAC_SAID = "在你 Mac 上查到了：";
 
 const DEFAULT_BODY = [
   "我先把要点说清楚。",
@@ -151,12 +208,81 @@ const DEFAULT_BODY = [
 export type ToolOutcome = "none" | "succeeded" | "failed";
 
 export function handOverAnswer(result: string): string {
-  if (result.includes('"filledFromApp"'))
-    return `${SIGNED_IN_FROM_APP}${/"url":"([^"]*)"/u.exec(result)?.[1] ?? ""}。`;
-  if (result.includes('"handed_back"'))
-    return `${HANDED_BACK}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。`;
-  if (result.includes('"declined"')) return HAND_OVER_DECLINED;
-  return HAND_OVER_NOT_TAKEN;
+  return result.includes('"left"') ? HAND_OVER_LEFT : "";
+}
+
+export function handOverReason(asked: string): string {
+  return `${HAND_OVER_REASON}（${asked}）`;
+}
+
+export interface HandOverEvent {
+  readonly asked: string;
+  readonly answered: "handed_back" | "declined" | "cleared";
+}
+
+export function handOverEvent(text: string): HandOverEvent | null {
+  const asked = /请用户来，是因为：“[^”]*（([^）]*)）”/u.exec(text)?.[1];
+  if (!asked) return null;
+  const answered = text.includes("已经交还给你")
+    ? "handed_back"
+    : text.includes("清掉了。")
+      ? "cleared"
+      : "declined";
+  return { asked, answered };
+}
+
+export interface MacChromeEvent {
+  readonly task: string;
+  readonly said: "waits" | "owner_opens" | "declined" | "back";
+  readonly item: string | null;
+}
+
+export function macChromeEvent(text: string): MacChromeEvent | null {
+  const openings = [
+    ["waits", "用户选了“Mac 连上后接着办”。要办的是：“"],
+    ["owner_opens", "用户选了自己打开这个网站，App 已经替用户打开了网页。原来要办的是：“"],
+    ["declined", "用户选了不用。原来要办的是：“"],
+    ["back", "用户的 Mac 连上了。用户答应过连上后接着办这件事：“"],
+  ] as const;
+  for (const [said, opening] of openings) {
+    const at = text.indexOf(opening);
+    if (at < 0) continue;
+    const task = text.slice(at + opening.length).split("”")[0] ?? "";
+    return { task, said, item: /o-[0-9a-f]{10}/u.exec(text)?.[0] ?? null };
+  }
+  return null;
+}
+
+export function macChromeEventAnswer({ task, said }: MacChromeEvent, result: string): string {
+  const words = {
+    waits: MAC_WAITS_SAID,
+    owner_opens: MAC_OPENED_BY_OWNER_SAID,
+    declined: MAC_NOT_USED_SAID,
+    back: result.includes(SEATS_FOUND) ? `${MAC_BACK_SAID}${SEATS_FOUND}。` : MAC_AWAY_SAID,
+  };
+  return `${words[said]}（${task}）${ANSWER_ENDING}`;
+}
+
+export function refusingSiteAnswer(owner: string, result: string): string {
+  const said = result.includes(SEATS_FOUND)
+    ? `${ON_MAC_SAID}${SEATS_FOUND}。`
+    : result.includes('"left"')
+      ? MAC_AWAY_SAID
+      : MAC_NOT_USED_SAID;
+  return `${ANSWER_OPENING}“${owner}”。${said}${ANSWER_ENDING}`;
+}
+
+export function handOverEventAnswer({ asked, answered }: HandOverEvent, result: string): string {
+  const found = (name: string) => new RegExp(`"${name}":"([^"]*)"`, "u").exec(result)?.[1] ?? "";
+  const said =
+    answered === "cleared"
+      ? CART_CLEARED
+      : answered === "declined"
+        ? HAND_OVER_DECLINED
+        : asked.startsWith(APP_SIGN_IN_REQUEST)
+          ? `${SIGNED_IN_FROM_APP}${found("url")}`
+          : `${HANDED_BACK}${found("title")}`;
+  return `${said}（${asked}）${ANSWER_ENDING}`;
 }
 
 export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result = ""): string {
@@ -165,11 +291,13 @@ export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result 
     return `${ANSWER_OPENING}“${text}”。${SEARCH_DONE}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。${ANSWER_ENDING}`;
   if (text.startsWith(BOOK_REQUEST) || text.startsWith(REBOOK_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? `${BOOKED}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。` : NOT_BOOKED}${ANSWER_ENDING}`;
+  if (text.startsWith(PAY_REQUEST))
+    return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? PAID : NOT_PAID}${ANSWER_ENDING}`;
   if (text.startsWith(FILL_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? FILLED : NOT_FILLED}${ANSWER_ENDING}`;
   if (
     text.startsWith(HAND_OVER_REQUEST) ||
-    text.startsWith(OWNER_HAND_OVER_REQUEST) ||
+    text.startsWith(CART_REQUEST) ||
     text.startsWith(APP_SIGN_IN_REQUEST)
   )
     return `${ANSWER_OPENING}“${text}”。${handOverAnswer(result)}${ANSWER_ENDING}`;

@@ -22,6 +22,7 @@ import {
   type WebPushLocale,
   type WebPushOutboxItem,
 } from "@himawari-agent/application";
+import { approvalOutlivesRun } from "@himawari-agent/application/action-intent-snapshot";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import { notificationActionHash } from "@himawari-agent/platform-node";
 import {
@@ -33,6 +34,7 @@ import {
   isBackgroundWorkFinished,
   isBackgroundWorkLive,
 } from "./background-work-activity.js";
+import { DATA_EXPORT_RETENTION_MS } from "./data-pack/data-export-jobs.js";
 import type { ModelRouteAnnouncement } from "./model-route-monitor.js";
 import type { MemoryBackgroundAnnouncement } from "./production-memory-background-status.js";
 import {
@@ -45,6 +47,8 @@ const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000] as const;
 const RATE_LIMIT_DELAY_MS = 60_000;
 const PAYLOAD_BYTES = 4_096;
 const WIDGET_EXPIRY_SECONDS = 3_600;
+const BADGE_EXPIRY_SECONDS = 30 * 86_400;
+const BADGE_COLLAPSE_ID = "himawari-badge";
 const ACTIVITY_BATCH = 20;
 const ACTIVITY_READ_BATCH = 500;
 const BACKGROUND_END_LINGER_SECONDS = 30;
@@ -57,6 +61,7 @@ const TERMINAL_PHASES: ReadonlySet<AppleLiveActivityPhase> = new Set([
 
 const MODEL_REFUSAL_TEXT = {
   "zh-CN": {
+    quota: "模型供应商说额度用完了，要去它那里充值或调高花费上限",
     key: (status: number) => `模型服务拒绝了请求（HTTP ${status}），多半是密钥失效或套餐到期`,
     limit: (status: number) => `模型服务在限流（HTTP ${status}）`,
     server: (status: number) => `模型服务出错（HTTP ${status}）`,
@@ -64,6 +69,8 @@ const MODEL_REFUSAL_TEXT = {
       status === null ? "模型服务拒绝了请求" : `模型服务拒绝了请求（HTTP ${status}）`,
   },
   en: {
+    quota:
+      "The model provider says the quota is used up; add credit or raise the spend limit there",
     key: (status: number) =>
       `The model service refused the request (HTTP ${status}), most likely an invalid key or an ended plan`,
     limit: (status: number) => `The model service is rate limiting (HTTP ${status})`,
@@ -74,6 +81,8 @@ const MODEL_REFUSAL_TEXT = {
         : `The model service refused the request (HTTP ${status})`,
   },
   ja: {
+    quota:
+      "モデルの提供元が枠を使い切ったと言っています。提供元でチャージするか上限を上げてください",
     key: (status: number) =>
       `モデルサービスがリクエストを拒否しました（HTTP ${status}）。キーの失効かプランの期限切れの可能性が高いです`,
     limit: (status: number) => `モデルサービスがレート制限中です（HTTP ${status}）`,
@@ -85,8 +94,17 @@ const MODEL_REFUSAL_TEXT = {
   },
 } as const satisfies Record<WebPushLocale, unknown>;
 
-function modelRefusal(locale: WebPushLocale, status: number | null): string {
+interface RefusedCall {
+  readonly httpStatus: number | null;
+  readonly quotaExceeded: boolean;
+}
+
+function modelRefusal(
+  locale: WebPushLocale,
+  { httpStatus: status, quotaExceeded }: RefusedCall,
+): string {
   const text = MODEL_REFUSAL_TEXT[locale];
+  if (quotaExceeded) return text.quota;
   if (status === 401 || status === 402 || status === 403) return text.key(status);
   if (status === 429) return text.limit(status);
   if (status !== null && status >= 500) return text.server(status);
@@ -110,9 +128,13 @@ export const APPLE_PUSH_TEXT = {
     mcpGrantBody: (name: string, host: string) =>
       `「${name}」（${host}）。点开后用面容 ID 批准或拒绝`,
     signedInTitle: "新设备已登录",
+    exportReadyTitle: "你的数据打包好了",
+    exportReadyBody: (hours: number) => `${hours} 小时内存到手机上，之后服务器上的这份会删掉。`,
+    exportFailedTitle: "数据没有打包成功",
+    exportFailedBody: "点开可以再试一次。",
     modelDownTitle: "Himawari 调不通模型了",
-    modelDownBody: (httpStatus: number | null) =>
-      `${modelRefusal("zh-CN", httpStatus)}，对话和记忆整理都会失败。恢复后会再通知你`,
+    modelDownBody: (refused: RefusedCall) =>
+      `${modelRefusal("zh-CN", refused)}，对话和记忆整理都会失败。恢复后会再通知你`,
     modelUpTitle: "Himawari 的模型已恢复",
     modelUpBody: (minutes: number) =>
       `从第一次被拒到恢复，约 ${minutes < 60 ? `${minutes} 分钟` : `${Math.round(minutes / 60)} 小时`}`,
@@ -139,9 +161,14 @@ export const APPLE_PUSH_TEXT = {
     mcpGrantBody: (name: string, host: string) =>
       `“${name}” (${host}). Open to approve or decline with Face ID`,
     signedInTitle: "New device signed in",
+    exportReadyTitle: "Your data is ready",
+    exportReadyBody: (hours: number) =>
+      `Save it within ${hours} hours. After that the copy on the server is deleted.`,
+    exportFailedTitle: "Your data couldn't be packed",
+    exportFailedBody: "Open to try again.",
     modelDownTitle: "Himawari can't reach its model",
-    modelDownBody: (httpStatus: number | null) =>
-      `${modelRefusal("en", httpStatus)}, so chats and memory upkeep will fail. You'll hear again when it recovers.`,
+    modelDownBody: (refused: RefusedCall) =>
+      `${modelRefusal("en", refused)}, so chats and memory upkeep will fail. You'll hear again when it recovers.`,
     modelUpTitle: "Himawari's model is back",
     modelUpBody: (minutes: number) =>
       `About ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`} from the first refusal to recovery`,
@@ -168,9 +195,14 @@ export const APPLE_PUSH_TEXT = {
     mcpGrantBody: (name: string, host: string) =>
       `「${name}」（${host}）。開いて Face ID で承認または拒否`,
     signedInTitle: "新しいデバイスがログインしました",
+    exportReadyTitle: "データの準備ができました",
+    exportReadyBody: (hours: number) =>
+      `${hours} 時間以内に保存してください。その後サーバー上のコピーは削除されます。`,
+    exportFailedTitle: "データをまとめられませんでした",
+    exportFailedBody: "開いてもう一度お試しください。",
     modelDownTitle: "Himawari がモデルを呼び出せません",
-    modelDownBody: (httpStatus: number | null) =>
-      `${modelRefusal("ja", httpStatus)}。会話も記憶の整理も失敗します。復旧したらまたお知らせします`,
+    modelDownBody: (refused: RefusedCall) =>
+      `${modelRefusal("ja", refused)}。会話も記憶の整理も失敗します。復旧したらまたお知らせします`,
     modelUpTitle: "Himawari のモデルが復旧しました",
     modelUpBody: (minutes: number) =>
       `最初の拒否から復旧まで約 ${minutes < 60 ? `${minutes} 分` : `${Math.round(minutes / 60)} 時間`}`,
@@ -214,6 +246,7 @@ export function applePushAlertPayload(input: {
   readonly navigate: string;
   readonly tag: string;
   readonly kind: WebPushOutboxItem["kind"];
+  readonly approvalRequestId?: string | undefined;
   readonly badge?: number | undefined;
   readonly actions: readonly ApplePushAction[];
   readonly urgency?: MessageUrgency | undefined;
@@ -240,6 +273,9 @@ export function applePushAlertPayload(input: {
         tag: input.tag,
         kind: input.kind,
         navigate: input.navigate,
+        ...(input.approvalRequestId === undefined
+          ? {}
+          : { approvalRequestId: input.approvalRequestId }),
         actions: input.actions,
       },
     });
@@ -303,6 +339,31 @@ export function applePushDeviceSignedInPayload(input: {
       kind: DEVICE_SIGNED_IN_PUSH_KIND,
       navigate: "/devices",
       deviceId: input.deviceId,
+      actions: [],
+    },
+  });
+}
+
+export const DATA_EXPORT_PUSH_KIND = "data_export" as const;
+
+export function applePushDataExportPayload(input: {
+  readonly title: string;
+  readonly body: string;
+  readonly exportId: string;
+}): string {
+  return JSON.stringify({
+    aps: {
+      alert: { title: input.title, body: input.body },
+      sound: "default",
+      "thread-id": DATA_EXPORT_PUSH_KIND,
+      "interruption-level": "active",
+      category: "himawari.plain",
+    },
+    himawari: {
+      v: 1,
+      tag: input.exportId,
+      kind: DATA_EXPORT_PUSH_KIND,
+      navigate: "/data-export",
       actions: [],
     },
   });
@@ -489,6 +550,10 @@ export class ProductionApplePush implements PushCompanionChannel {
   >();
   readonly #backgroundLiveSince = new Map<string, number>();
   readonly #backgroundIdleSince = new Map<string, number>();
+  readonly #badges = new Map<
+    string,
+    { readonly shown?: number; readonly attempts: number; readonly notBefore: number }
+  >();
   #widgetsDirtyForAll = true;
   #homeDigest: string | undefined;
 
@@ -605,6 +670,43 @@ export class ProductionApplePush implements PushCompanionChannel {
             title: text.signedInTitle,
             body: device.name,
             deviceId: device.id,
+          }),
+        });
+        await this.#applyRegistrationOutcome(registration, result, now);
+      }
+    } catch (error) {
+      this.#options.onFailure(error);
+    }
+  }
+
+  async announceDataExport(outcome: {
+    readonly exportId: string;
+    readonly state: "ready" | "failed";
+  }): Promise<void> {
+    try {
+      const registrations = (
+        await this.#options.store.listRegistrations({ ...this.#scope(), pushType: "alert" })
+      ).filter(
+        (registration) => registration.status === "active" && this.#configured(registration),
+      );
+      const now = this.#options.now();
+      const ready = outcome.state === "ready";
+      for (const registration of registrations) {
+        const text = APPLE_PUSH_TEXT[registration.locale];
+        const result = await this.#transmit("alert", DATA_EXPORT_PUSH_KIND, {
+          token: registration.token,
+          environment: registration.environment,
+          topic: registration.topic,
+          pushType: "alert",
+          priority: 10,
+          expiresAtSeconds: Math.floor(Date.parse(now) / 1_000) + DATA_EXPORT_RETENTION_MS / 1_000,
+          collapseId: outcome.exportId,
+          payload: applePushDataExportPayload({
+            title: ready ? text.exportReadyTitle : text.exportFailedTitle,
+            body: ready
+              ? text.exportReadyBody(DATA_EXPORT_RETENTION_MS / 3_600_000)
+              : text.exportFailedBody,
+            exportId: outcome.exportId,
           }),
         });
         await this.#applyRegistrationOutcome(registration, result, now);
@@ -793,7 +895,7 @@ export class ProductionApplePush implements PushCompanionChannel {
             ? {
                 state: "down",
                 title: text.modelDownTitle,
-                body: text.modelDownBody(announcement.httpStatus),
+                body: text.modelDownBody(announcement),
               }
             : {
                 state: "up",
@@ -913,7 +1015,8 @@ export class ProductionApplePush implements PushCompanionChannel {
     approval: ApprovalRequest | undefined,
   ): Promise<readonly ApplePushAction[]> {
     if (entry.item.kind !== "approval" || !approval) return [];
-    if ((approval as GovernedApprovalRequest).display?.handOver) return [];
+    const { display } = approval as GovernedApprovalRequest;
+    if (approvalOutlivesRun(display) || display?.purchase) return [];
     const ownerPresence =
       (approval as ApprovalRequest & { recentAuthenticationRequired?: boolean })
         .recentAuthenticationRequired === true;
@@ -995,12 +1098,15 @@ export class ProductionApplePush implements PushCompanionChannel {
           : "/",
         tag,
         kind: item.kind,
+        approvalRequestId: approval?.id,
         badge,
         urgency,
         actions: await this.#actions(entry, now, locale, approval),
       }),
     });
     const attempts = (attempt?.attempts ?? 0) + 1;
+    if (result.kind === "sent" && badge !== undefined)
+      this.#badges.set(registration.id, { shown: badge, attempts: 0, notBefore: 0 });
     if (result.kind === "sent") await this.#record(entry, now, "sent", null, attempts);
     else if (result.kind === "gone") await this.#record(entry, now, "gone", result.code, attempts);
     else if (result.kind === "rejected" || result.kind === "too_large")
@@ -1057,9 +1163,52 @@ export class ProductionApplePush implements PushCompanionChannel {
       this.#homeDigest = digest;
       this.#widgetsDirtyForAll = true;
     }
+    await this.#refreshBadges(input.now, input.badge);
     await this.#refreshWidgets(input.now);
     await this.#updateActivities(input.now, input.accountLocale, input.visible);
     await this.#updateBackgroundActivities(input.now, input.accountLocale, input.visible);
+  }
+
+  async #refreshBadges(now: string, count: () => Promise<number | undefined>): Promise<void> {
+    const registrations = (
+      await this.#options.store.listRegistrations({
+        ...this.#scope(),
+        pushType: "alert",
+        deviceKind: "iphone",
+      })
+    ).filter((registration) => registration.status === "active" && this.#configured(registration));
+    const registered = new Set(registrations.map(({ id }) => id));
+    for (const id of this.#badges.keys()) if (!registered.has(id)) this.#badges.delete(id);
+    if (registrations.length === 0) return;
+    const badge = await count();
+    if (badge === undefined) return;
+    const at = Date.parse(now);
+    for (const registration of registrations) {
+      const last = this.#badges.get(registration.id);
+      if (last && (last.shown === badge || at < last.notBefore)) continue;
+      const result = await this.#transmit("alert", "badge", {
+        token: registration.token,
+        environment: registration.environment,
+        topic: registration.topic,
+        pushType: "alert",
+        priority: 5,
+        expiresAtSeconds: Math.floor(at / 1_000) + BADGE_EXPIRY_SECONDS,
+        collapseId: BADGE_COLLAPSE_ID,
+        payload: JSON.stringify({ aps: { badge } }),
+      });
+      if (result.kind === "sent")
+        this.#badges.set(registration.id, { shown: badge, attempts: 0, notBefore: 0 });
+      else {
+        const attempts = (last?.attempts ?? 0) + 1;
+        const delay = RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length) - 1] ?? 0;
+        this.#badges.set(registration.id, {
+          ...(last?.shown === undefined ? {} : { shown: last.shown }),
+          attempts,
+          notBefore: at + delay,
+        });
+      }
+      await this.#applyRegistrationOutcome(registration, result, now);
+    }
   }
 
   async #refreshWidgets(now: string): Promise<void> {
@@ -1218,7 +1367,7 @@ export class ProductionApplePush implements PushCompanionChannel {
     }
     const live = [...bySubthread.values()].filter(({ subthread }) => {
       const since = this.#backgroundLiveSince.get(subthread.subthreadId);
-      return since !== undefined && at - since >= startAfter;
+      return subthread.startedBy === "owner" && since !== undefined && at - since >= startAfter;
     });
     if (starters.length === 0 || visible || live.length === 0) {
       this.#pruneBackgroundStarts(starters, live);

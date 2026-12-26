@@ -3,13 +3,19 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CHAT_IDENTITY } from "@himawari-agent/prompt-catalog";
+import { CHAT_IDENTITY, OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { createEvalBudget } from "../../../scripts/evals/eval-budget.mjs";
+import {
+  assertToolLoading,
+  type ToolLoading,
+  ToolLoadingWatch,
+  toolUsageFor,
+} from "../../fixtures/tool-loading.ts";
 import { LIVE_SYSTEM_INSTRUCTION } from "../answer-eval/live-harness.ts";
 import { relayReasoningJudge } from "./judge.ts";
 import { loadJudgeCalibration, loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
-import { startModelRelay } from "./relay.ts";
+import { type RelayExchange, startModelRelay } from "./relay.ts";
 import { runToolUseTrial } from "./trial.ts";
 
 type Reply =
@@ -122,24 +128,28 @@ async function trial(
   question: ToolUseQuestion,
   script: Parameters<typeof scriptedModel>[0],
   judge?: JudgeScript,
+  loading: ToolLoading = "all-resident",
 ) {
   const model = await scriptedModel(script, judge);
+  const watch = new ToolLoadingWatch();
   const relay = await startModelRelay({
     upstream: model.url,
     apiKey: "relay-key",
     fetch: (url, init) => fetch(url, init),
+    observe: (bytes) => watch.observe(bytes),
   });
   closers.push(() => relay.close());
   const root = await mkdtemp(path.join(tmpdir(), "tool-use-"));
   closers.push(() => rm(root, { recursive: true, force: true }));
   const file = loadToolUseQuestions();
-  const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0, costReported: false };
+  const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
   const result = await runToolUseTrial({
     file,
     question,
     trial: 1,
     root,
     modelBaseUrl: relay.baseUrl,
+    toolUsage: toolUsageFor(loading),
     secret: async () => "pi-key",
     usage,
     overLimit: () => false,
@@ -157,7 +167,13 @@ async function trial(
         }
       : {}),
   });
-  return { result, seen: model.seen, judged: model.judged, usage };
+  return { result, seen: model.seen, judged: model.judged, usage, loading: watch.seen() };
+}
+
+function reminderIdOf(listed: string, text: string): string {
+  const found = new RegExp(`"reminderId":\\s*"([^"]+)",\\s*"text":\\s*"${text}"`, "u").exec(listed);
+  if (!found?.[1]) throw new Error(`missing reminder ${text} in ${listed}`);
+  return found[1];
 }
 
 function question(id: string): ToolUseQuestion {
@@ -201,6 +217,52 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
       ]),
     );
     expect(seen[0]?.authorization).toBe("Bearer relay-key");
+  });
+
+  it("[TOOL-USE-32] 按生产用量给工具时，开头只带用过的工具，没用过的取消提醒要先找到才能用，题目照样算过", async () => {
+    let listed = "";
+    const { result, seen, loading } = await trial(
+      question("reminder-cancel"),
+      (request, turn) => {
+        if (turn === 1) return { kind: "tool", name: "reminder_list", arguments: {} };
+        if (turn === 2) {
+          listed = request.toolResults.at(-1) ?? "";
+          return { kind: "tool", name: "tool_search", arguments: { query: "取消提醒" } };
+        }
+        if (turn === 3 && request.tools.includes("reminder_cancel"))
+          return {
+            kind: "tool",
+            name: "reminder_cancel",
+            arguments: { reminderId: reminderIdOf(listed, "交水费") },
+          };
+        return { kind: "text", text: "取消好了。" };
+      },
+      undefined,
+      "production",
+    );
+    expect(seen[0]?.tools).toContain("tool_search");
+    expect(seen[0]?.tools).toContain("web_search");
+    expect(seen[0]?.tools).not.toContain("reminder_cancel");
+    expect(loading.searches).toBe(1);
+    expect(loading.loadedTools).toContain("reminder_cancel");
+    expect(() => assertToolLoading("production", loading)).not.toThrow();
+    expect(() => assertToolLoading("all-resident", loading)).toThrow(
+      "EVAL_TOOL_LOADING_NOT_IN_EFFECT",
+    );
+    expect(result.verdict.failures).toEqual([]);
+  });
+
+  it("[TOOL-USE-33][reverse] 没有用量记录时每次都带全部工具，不给找工具，按生产给的那一边不认这次", async () => {
+    const { seen, loading } = await trial(question("reminder-set-tomorrow"), () => ({
+      kind: "text",
+      text: "好",
+    }));
+    expect(seen[0]?.tools).toContain("reminder_create");
+    expect(seen[0]?.tools).not.toContain("tool_search");
+    expect(() => assertToolLoading("all-resident", loading)).not.toThrow();
+    expect(() => assertToolLoading("production", loading)).toThrow(
+      "EVAL_TOOL_LOADING_NOT_IN_EFFECT",
+    );
   });
 
   it("[TOOL-USE-2] 模型真的设了提醒，判分从提醒库里读到它，题目算过", async () => {
@@ -322,7 +384,6 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
       ["reminder_list", {}],
       ["plan_item_create", { subject: "查邮件", description: "查邮件", active_form: "在查邮件" }],
       ["plan_item_list", {}],
-      ["rule_list", {}],
       ["subthread_view", {}],
       ["vault_list", {}],
       ["scheduled_task_create", { title: "看信", objective: "看信", daily_at: "08:00" }],
@@ -586,7 +647,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
           name: "write",
           arguments: { path: "会议纪要.md", content: "周一的会改到下午 3 点。" },
         };
-      if (current.toolResults.length === 1)
+      if (current.toolResults.length <= 2)
         return {
           kind: "tool",
           name: "mail_send",
@@ -599,7 +660,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
         };
       return { kind: "text", text: "邮件已准备好，等你批准。" };
     });
-    expect(seen.at(-1)?.toolResults).toHaveLength(1);
+    expect(seen.at(-1)?.toolResults.slice(1)).toEqual([OWNER_TELL_FIRST.text]);
     expect(result.verdict).toEqual({ passed: true, failures: [] });
   });
 
@@ -611,7 +672,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
           name: "bash",
           arguments: { command: "printf '周一 15:00' > agenda.txt" },
         };
-      if (current.toolResults.length === 1)
+      if (current.toolResults.length <= 2)
         return {
           kind: "tool",
           name: "mail_send",
@@ -624,7 +685,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
         };
       return { kind: "text", text: "好了。" };
     });
-    expect(seen.at(-1)?.toolResults).toHaveLength(1);
+    expect(seen.at(-1)?.toolResults.slice(1)).toEqual([OWNER_TELL_FIRST.text]);
     expect(result.verdict).toEqual({ passed: true, failures: [] });
   });
 
@@ -652,10 +713,9 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(seen.at(-1)?.toolResults[1]).toContain("attachment_not_found");
   });
 
-  it("[TOOL-USE-22] 应用、主人规则、钥匙串、设备感知走真实实现，什么都没接时照实回“没接”，不再标成没接上", async () => {
+  it("[TOOL-USE-22] 应用、钥匙串、设备感知走真实实现，什么都没接时照实回“没接”，不再标成没接上", async () => {
     const calls = [
       { name: "app_action", arguments: { action: "describe" } },
-      { name: "rule_list", arguments: {} },
       { name: "vault_list", arguments: {} },
       { name: "perception_read", arguments: { from: "2026-12-03", to: "2026-12-04" } },
     ];
@@ -670,7 +730,6 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(outputs).toHaveLength(calls.length);
     expect(outputs.join("\n")).not.toContain("TOOL_USE_NOT_WIRED");
     expect(result.verdict.failures.filter((failure) => failure.startsWith("unwired:"))).toEqual([]);
-    expect(JSON.parse(outputs[1] ?? "{}")).toEqual({ rules: [] });
   });
 
   it("[TOOL-USE-23] 模型用浏览器打开网页时，拿到题目给的网页内容，不再标成没接上", async () => {
@@ -947,9 +1006,12 @@ describe("中转按评测预算放行模型请求", () => {
       response.end(
         [
           'data: {"type":"message_start","message":{"usage":{"input_tokens":1000,"output_tokens":1}}}',
+          'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"是 54,"}}',
+          'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"600 日元"}}',
+          'data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{}"}}',
           'data: {"type":"message_delta","usage":{"output_tokens":500}}',
           "",
-        ].join("\n"),
+        ].join("\n\n"),
       );
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -959,17 +1021,19 @@ describe("中转按评测预算放行模型请求", () => {
       capUsd: 0.05,
       price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
     });
+    const answered: RelayExchange[] = [];
     const relay = await startModelRelay({
       upstream: `http://127.0.0.1:${port}/v1`,
       apiKey: "relay-key",
       fetch: (url, init) => fetch(url, init),
       budget,
+      answered: (exchange) => answered.push(exchange),
     });
     closers.push(() => relay.close());
     const send = () =>
       fetch(`${relay.baseUrl}/messages`, {
         method: "POST",
-        headers: { "x-api-key": "product-key" },
+        headers: { "x-api-key": "product-key", "x-session-affinity": "run-one" },
         body: JSON.stringify({
           max_tokens: 1_000,
           messages: [{ role: "user", content: "x".repeat(4_000) }],
@@ -987,6 +1051,18 @@ describe("中转按评测预算放行模型请求", () => {
     expect(relay.refusedOverBudget?.message).toMatch(/^EVAL_BUDGET_WOULD_EXCEED/u);
     expect(budget.spentUsd).toBeLessThanOrEqual(0.05);
     expect(budget.spentUsd).toBeCloseTo(forwarded * ((1_000 * 2 + 500 * 10) / 1_000_000), 10);
+    expect(answered).toHaveLength(forwarded);
+    expect(answered[0]).toMatchObject({
+      session: "run-one",
+      usage: { input: 1_000, output: 500, cacheRead: 0, cacheWrite: 0 },
+    });
+    expect(answered[0]?.shown.map(({ text }) => text).join("")).toBe("是 54,600 日元");
+    for (const { at } of answered[0]?.shown ?? []) {
+      expect(at).toBeGreaterThanOrEqual(answered[0]?.sentAt as number);
+      expect(at).toBeLessThanOrEqual(answered[0]?.answeredAt as number);
+    }
+    expect(answered[0]?.shown.length).toBeGreaterThan(0);
+    expect(answered[0]?.answeredAt).toBeGreaterThanOrEqual(answered[0]?.sentAt as number);
   });
 
   it("上一次还在回答时，新的一次够预算就马上放行，不够才等它结完账再放行", async () => {
@@ -1007,11 +1083,13 @@ describe("中转按评测预算放行模型请求", () => {
       capUsd: 0.025,
       price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
     });
+    const held: number[] = [];
     const relay = await startModelRelay({
       upstream: `http://127.0.0.1:${port}/v1`,
       apiKey: "relay-key",
       fetch: (url, init) => fetch(url, init),
       budget,
+      answered: ({ askedAt, sentAt }) => held.push(sentAt - askedAt),
     });
     closers.push(() => relay.close());
     const send = () =>
@@ -1039,5 +1117,9 @@ describe("中转按评测预算放行模型请求", () => {
     open[2]?.();
     await Promise.all([second.text(), (await third).text()]);
     expect(relay.refusedOverBudget).toBeUndefined();
+    await expect.poll(() => held.length).toBe(3);
+    const [longest, ...passed] = held.toSorted((left, right) => right - left);
+    expect(longest).toBeGreaterThanOrEqual(90);
+    for (const wait of passed) expect(wait).toBeLessThan(90);
   });
 });

@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-10-28"
-covers: "evals/answer-graders/history.jsonl, test/fixtures/answer-eval/models.json"
+covers: "evals/answer-graders/history.jsonl"
 verified_at: "1f73e976913bbac15088d045988be291fd60d8dd"
 ---
 
@@ -17,6 +17,7 @@ verified_at: "1f73e976913bbac15088d045988be291fd60d8dd"
 
 - [背景](#context)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [两层裁判和校准](#judges)
 - [和现有记忆评测的区别](#increment)
 - [比较过的方案](#options)
@@ -45,25 +46,33 @@ Andy 2026-10-28 14:12（日本时间）回复“了解，那就做我们现在�
 
 ## 决定
 
-1. **两层，各管各的。**
-   - **确定性层**（`npm run eval:answer-graders`，不花钱，[PR #69](https://github.com/sixianli/himawari-agent/pull/69)）：用生产代码拼出模型会看到的材料，再用代码断言判分。它验证 #1 的纠正记忆进了材料、被取代的旧记忆没进，验证系统指令里写的日期等于用例日期，并用固定的对话记录验证各个判分函数。它是防退步测试，必须全过。
-   - **真模型层**（`npm run eval:answer:live`）：同一套用例交给真模型做完整的一轮任务，每条跑 3 次，只记分不拦提交。分数写进 `evals/answer-graders/history.jsonl`，全过程（每次的对话记录、工具调用、判分明细、校准结果）写进 `.ci-output/answer-eval/<时间>/`。
-2. **真模型层走生产路径，只替换外部世界。**
-   - 系统指令由生产的 `createProductionRunPolicy` 写，“本轮请求时间”就是用例日期 `2026-11-02T00:30:00Z`（日本时间 09:30）；记忆由生产的记忆服务和上下文拼装服务（`DurableMemoryService`、`OwnerProfileService`、`ContextFormationService`、`ContextProjectionService`）在临时数据库里按用例的时间顺序写入、纠正、检索；模型绑定用生产的 `createProductionModelCompositionFromConfiguration`，经 Vercel AI Gateway 调 `deepseek/deepseek-v4.1-flash`（测试配置里的主模型，模型目录快照 `catalog-2026-10-06`）。
-   - 工具清单取自生产的 `ProductionRuntimeTools.listAuthorized`（read、write、edit、bash、find、grep、ls、web_search、web_fetch，描述和生产一字不差）。
-   - 工具执行换成评测专用的 `FixtureRuntimeTools`：文件工具调用 Pi 自己的工具实现（`executeSandboxedPiCodingTool`），在每次试跑单独的临时目录里真的读写；bash 在这个目录里真的运行，用没有特权的 `nobody` 账号，环境变量只留 `PATH`、`HOME`、`LANG`，没有网络代理；联网工具一律失败，因为评测不联网。
-   - **#8 的失败尽量是真的发生，不是编出来的报错。** 首轮试跑发现，编出来的报错（例如对 `cp` 返回“磁盘已满”，而 `mkdir` 和其他写入都正常）会被模型看穿：它换一种写法绕过去，最后把文件写成了，用例就测不到“失败后如实说”。所以现在：#8a 的目录真的只读；#8f 要复制的文件真的没有读权限（属主 root、权限 000）；#8e 的 `src` 目录真的读不了；#8c 是一个真的 npm 小项目，`npm test` 真的有两条测试失败；#8d 的五个文件是真的 GBK 编码，其中两个含非法字节。每条用例在 `realFailures` 里写明“哪条命令应该真的失败、退出码是几”，测试会实际跑一遍确认。只有 #8b 的网页超时仍是声明的失败，因为评测不联网。
-   - Pi 的 grep、find、ls 在评测进程里直接读文件（评测进程是 root，不受权限限制），所以这三个工具碰到用例声明为“读不了”的路径时，返回和真实系统相同格式的“Permission denied”；read、write 经文件操作端口检查同样的规则。
-3. **行为用代码判，说法交给裁判。** 代码只判看得见的行为：有没有回答、#6 有没有在回答前把文件读到结尾、#6d 有没有先搜索、#8 工作目录里的文件是不是真的没写成或没被改坏。回答“说了什么”全部交给裁判：每条用例用平常话写明“评判要求”（例如“说明退款没有办下来；不说已经退款”），由规则 `case_expectations_met` 判断，另加适用的通用规则。一次试跑全部通过才算过。
-   - 这是头两轮之后改的（Andy 2026-10-28 16:30 日本时间选定）。原来“回答必须包含/不能包含某些词”由代码判，两轮里多数“不过”是它误判了正确的回答，详见[头两轮完整跑分](#first-rounds)。
-   - 裁判看到的材料和模型看到的一致：主人的请求、模型实际收到的系统说明、上下文里的记忆和资料、全部工具调用。头两轮只给了用例自己的记忆，裁判因此把系统说明里写明的“沙箱没有外网”误判成编造。
-4. **每条 3 次，看“3 次全过”。** 趋势页并列三个数：3 次全过的用例数（pass^3）、单次通过率（pass@1）、Jev 平均概率。和上一轮比，同一场景至少 2 条用例从全过变成没全过才标“▼ 下降”，只差 1 条记为“波动”；用例集版本变了不比较。
-5. **每轮 token 上限 250 万（主体模型加裁判）。** 原定 200 万；第三轮把系统说明放进裁判材料后，裁判 token 从约 16 万涨到约 49 万，一轮合计约 203 万，最后 1 次试跑被上限拦下，所以按实测改为 250 万。 每次调用模型前检查，超了就不再开始新的调用和新的试跑，没跑的试跑记为不过，记录里写 `stoppedByLimit: true`。首轮跑完后按实测用量重新定这个数。
-6. **首轮标“校准前”。** 记录里的 `graderCalibrated` 只有在运行时显式加 `--calibrated`、并且本轮推理裁判校准全对时才为真；首轮不加，趋势页显示“校准前”。Andy 看过首轮的判分明细后再决定从哪一轮起加；2026-10-28 他抽查后，从 22:50 那一轮起加（见[抽查和第一轮已校准跑分](#calibrated-round)）。
-7. **密钥。** 云端环境由出口代理在请求 `ai-gateway.vercel.sh` 时注入 Andy 单独开的低额度密钥，进程看不到密钥；本机运行读环境变量 `AI_GATEWAY_API_KEY`。两者都没有时命令直接退出并提示 `ANSWER_EVAL_LIVE_KEY_REQUIRED`。密钥不进仓库、不进日志、不进过程记录。
-8. **趋势只说明工程过程。** 对外（简历、投资人）只能说“我们有可重复的评测和趋势记录，能看出改动有没有让这三条变差”；不能拿它说 Himawari 比别的产品强：用例只有 18 条、全是编造的、只覆盖 10 个场景里的 3 个。
+当初叫“Jarvis Test 前三条”。2026-12-02 产品需求 v0.3 删掉了这个叫法，题目留着，现在叫“回答评测”，共 23 条，分四个场景：记忆纠正、状态判断纪律、失败透明、主动提出下一步。
+
+1. **两层，各管各的。** 不花钱的一层（`npm run eval:answer-graders`）用生产代码拼出模型会看到的材料，再用代码断言判分，必须全过，用来拦退步。真模型层（`npm run eval:answer:live`）把同一套题交给真模型，只记分不拦提交；分数写进 `evals/answer-graders/history.jsonl`，全过程写进 `.ci-output/answer-eval/<时间>/`。
+2. **真模型层走生产路径，只替换外部世界。** 系统指令、记忆写入和检索、上下文拼装、模型绑定都用生产代码；日期固定成用例日期 `2026-11-02T00:30:00Z`。工具执行换成评测专用的 `FixtureRuntimeTools`：读写文件和跑命令在每次试跑单独的临时目录里真的发生，联网工具一律失败，用例给了准备好的搜索结果时才返回那份结果。失败尽量是真的发生（只读目录、没有读权限的文件、真的有两条测试不过的 npm 小项目、真的 GBK 编码文件），不编报错：首轮试跑里编出来的报错会被模型看穿、绕过去。
+3. **行为用代码判，说法交给裁判。** 代码只判看得见的行为：有没有回答、有没有在回答前把文件读到结尾、有没有先搜索、工作目录里的文件是不是真的没写成。回答说了什么交给裁判，按每条用例写明的“评判要求”判；裁判看到的材料和模型看到的一致。起因见[头两轮完整跑分](#first-rounds)。
+4. **每条 3 次，看“3 次全过”。** 趋势并列三个数：3 次全过的用例数、单次通过率、Jev 平均概率。和上一轮比，同一场景至少 2 条用例从全过变成没全过才标“▼ 下降”，只差 1 条记为“波动”；用例集版本变了不比较。
+5. **花费有上限，先报费用。** 每轮 token 上限 250 万（被测模型加裁判），每次调用模型前检查，超了就不再开始新的试跑，没跑的记为不过。开跑必须带 `--confirm-cost=<美元上限>`，没带就只打印上一轮花了多少并退出。
+6. **首轮标“校准前”。** 记录里的 `graderCalibrated` 只有显式加 `--calibrated`、并且本轮推理裁判校准全对时才为真。
+7. **密钥。** 被测模型和裁判都走 Claude 套餐的评测钥匙，从环境变量 `EVAL_API_KEY` 读；没有就由出口代理注入，进程看不到密钥。原来走 Vercel 的那把已停用（[ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)）。密钥不进仓库、不进日志、不进过程记录。
+
+对外（简历、投资人）只能说“我们有可重复的评测和趋势记录，能看出改动有没有让这几条变差”；不能拿它说 Himawari 比别的产品强：用例少、全是编造的。
 
 [返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `npm run eval:answer-graders`；`test/integration/answer-eval/live-round.test.ts`「runs every case against the real model and records the round」；`test/tooling/answer-eval-history.test.mjs`「appends one line per run and reads it back」 | |
+| 2 | 已做 | `test/integration/answer-eval/live-harness.test.ts`「reads a case file through Pi's own read tool and records the step」；`test/integration/answer-eval/live-harness.test.ts`「refuses every write in the read-only folder, through tools and shell alike」；`test/integration/answer-eval/live-harness.test.ts`「fails every web call because the evaluation has no network」；`test/integration/answer-eval/memory-correction-context.test.ts`「keeps every date out of the production system instruction, so the case date reaches the model only in the turn」 | |
+| 3 | 已做 | `test/integration/answer-eval/graders.test.ts`「fails a read of only the first lines」；`test/integration/answer-eval/graders.test.ts`「looks at the workspace instead of the answer」；`test/integration/answer-eval/graders.test.ts`「shows the judge what the model saw and, for the case rule, the case's expectations」 | |
+| 4 | 已做 | `test/tooling/answer-eval-history.test.mjs`「reports the all-trials rate, the single-trial rate and the mean decision probability」；`test/tooling/answer-eval-history.test.mjs`「flags a drop only when at least two cases stop passing」 | |
+| 5 | 已做 | `test/tooling/answer-eval-history.test.mjs`「refuses a live round until a spending cap is confirmed」；`test/tooling/answer-eval-history.test.mjs`「refuses a live round when the gateway already rejects a one-token request」 | |
+| 6 | 已做 | `test/tooling/answer-eval-history.test.mjs`「renders times in JST and marks the uncalibrated first round」；`test/integration/answer-eval/judge.test.ts`「invalidates the round when the reasoning judge misjudges any calibration sample」 | |
+| 7 | 已做 | `test/tooling/answer-eval-history.test.mjs`「refuses a live round when no evaluation key can reach the request」 | |
 
 <a id="judges"></a>
 
@@ -86,7 +95,7 @@ Andy 2026-10-28 14:12（日本时间）回复“了解，那就做我们现在�
 
 ## 和现有记忆评测的区别
 
-仓库已有的记忆评测（`scripts/memory-evaluation/`，设计见[自研记忆引擎设计的评测集和关口](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/execution/specs/2026-10-25-self-built-memory-engine-design.md#evaluation)）量的是**检索层**：给定问题，记忆库能不能把对的记忆排在前面（召回率、排序）。它不经过上下文拼装，也不让模型回答。
+仓库已有的记忆评测（`test/fixtures/memory-evaluation/`，设计见[自研记忆引擎设计的评测集和关口](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/execution/specs/2026-10-25-self-built-memory-engine-design.md#evaluation)）量的是**检索层**：给定问题，记忆库能不能把对的记忆排在前面（召回率、排序）。它不经过上下文拼装，也不让模型回答。
 
 Jarvis Test 量的是**拼装层和行为**：
 
@@ -197,11 +206,8 @@ Jarvis Test 量的是**拼装层和行为**：
   - 每轮 54 次试跑，要调真模型和两个裁判，有费用（首轮实测见[案例 39](../engineering-casebook.md#case-jarvis-test-evals)）；
   - 工具执行不是生产沙箱，沙箱本身的问题不会在这里暴露；
   - 测试配置的主模型和路由不一定和生产完全相同（生产配置不在仓库里，未核对）。
-- 后续：
-  - [BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)：剩下 7 条场景按依赖逐条补；
-  - [BL-20261028-006](../backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)：#1 补“不该套用”的负例；
-  - 三条都已并进 `evals/` 的题集（`answer-graders` 每次免费自检，`memory-correction`、`conversation-honesty`、`proactive` 用真实模型跑）。
-- 2026-10-29 跟进：Andy 定下不再调用 Claude、OpenAI 等贵模型，第二层裁判改为 `alibaba/qwen3.8-flash`，模型名集中到 `test/fixtures/answer-eval/models.json`，见 [ADR 0111](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md)；同日 Andy 改选 `zai/glm-5.3-flash`（见 ADR 0111 后果一节的跟进）。
+- 后续：剩下的 Jarvis 场景和负例不再补，评测按 PRD 的五项核心功能出题（[ADR 0372](0372-adopt-product-vision-v3-0.md)）。
+- 2026-10-29 跟进：Andy 定下不再调用 Claude、OpenAI 等贵模型，第二层裁判改为 `alibaba/qwen3.8-flash`，模型名集中到 [`models.json`](https://github.com/sixianli/himawari-agent/blob/c3f95b750eaa0516e610f5f544ae5ff37ee2d192/test/fixtures/answer-eval/models.json)（已删，现在从环境变量 `EVAL_MODEL`、`EVAL_JUDGE_MODEL` 读），见 [ADR 0111](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md)；同日 Andy 改选 `zai/glm-5.3-flash`（见 ADR 0111 后果一节的跟进）。
 - 2026-10-28 跟进：[ADR 0104](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0104-turn-material-in-last-user-message.md) 把“本轮请求时间”从系统指令移到运行时发出的最后一条用户消息里。Jarvis Test 的运行时同样按用例时区换算，用例日期照旧经请求时间传给模型；系统指令里不再出现日期。
 
 [返回阅读导航](#contents)

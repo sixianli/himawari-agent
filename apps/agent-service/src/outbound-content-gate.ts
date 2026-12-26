@@ -13,17 +13,20 @@ import { containsCredential } from "@himawari-agent/sensitive-capture";
 export interface OutboundContext {
   readonly ownerWords: readonly string[];
   readonly task: string | null;
+  readonly given?: readonly string[];
 }
 
 export type OutboundVerdict = "clear" | "carries" | "secret";
 export type OutboundLocale = "zh-CN" | "en" | "ja";
 
+export interface OutboundContentJudge {
+  readonly check: OutboundContentCheckPort;
+  readonly minConfidence: number;
+}
+
 export interface OutboundContentGateOptions {
-  readonly judge?: {
-    readonly check: OutboundContentCheckPort;
-    readonly minConfidence: number;
-    readonly timeoutMs: number;
-  };
+  readonly judge?: OutboundContentJudge;
+  readonly briefJudge?: OutboundContentJudge;
   readonly context: (runId: RunId) => Promise<OutboundContext>;
   readonly readLocale: () => Promise<OutboundLocale | null>;
 }
@@ -32,33 +35,42 @@ export interface OutboundContentInput {
   readonly runId: RunId;
   readonly outgoing: OutgoingContent;
   readonly webHistory?: RuntimeWebHistory;
+  readonly earlier?: readonly string[];
   readonly signal?: AbortSignal;
 }
 
 interface OutboundWording {
   readonly title: (to: string) => string;
-  readonly address: string;
-  readonly text: string;
+  readonly web_address: string;
+  readonly typed_text: string;
+  readonly task_brief: string;
+  readonly onlineComputer: string;
   readonly decoded: string;
 }
 
 const WORDING: Readonly<Record<OutboundLocale, OutboundWording>> = Object.freeze({
   "zh-CN": {
     title: (to: string) => `把这些内容发给 ${to}？`,
-    address: "要打开的网址：",
-    text: "要填进网页的字：",
+    web_address: "要打开的网址：",
+    typed_text: "要填进网页的字：",
+    task_brief: "要交代的话：",
+    onlineComputer: "能上网的电脑",
     decoded: "解开编码后：",
   },
   en: {
     title: (to: string) => `Send this to ${to}?`,
-    address: "Address to open: ",
-    text: "Text to type into the page: ",
+    web_address: "Address to open: ",
+    typed_text: "Text to type into the page: ",
+    task_brief: "Instructions: ",
+    onlineComputer: "the online computer",
     decoded: "Decoded: ",
   },
   ja: {
     title: (to: string) => `これを ${to} に送りますか？`,
-    address: "開くアドレス：",
-    text: "ページに入力する文字：",
+    web_address: "開くアドレス：",
+    typed_text: "ページに入力する文字：",
+    task_brief: "指示の内容：",
+    onlineComputer: "ネットにつながるパソコン",
     decoded: "デコードすると：",
   },
 });
@@ -90,18 +102,25 @@ export class OutboundContentGate {
     const address = outgoing.kind === "web_address";
     if (address && webHistory?.shown(outgoing.content)) return "clear";
     const context = await this.#options.context(input.runId).catch(() => undefined);
-    if (address && context && addressAppearsIn(outgoing.content, context.ownerWords))
-      return "clear";
+    if (address && context) {
+      const given = [...context.ownerWords, ...(context.given ?? [])];
+      if (addressAppearsIn(outgoing.content, given)) return "clear";
+    }
     if (this.carriesSecret(outgoing)) return "secret";
     const readings = plainReadings(outgoing.content);
-    const { judge } = this.#options;
+    const { judge: webJudge, briefJudge } = this.#options;
+    const judge = outgoing.kind === "task_brief" ? briefJudge : webJudge;
     if (!judge || !context) return "carries";
-    const timeout = AbortSignal.timeout(judge.timeoutMs);
-    const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
     try {
       const answer = await judge.check.check(
-        { ...context, outgoing, readings, earlier: sentContents(webHistory) },
-        signal,
+        {
+          ownerWords: context.ownerWords,
+          task: context.task,
+          outgoing,
+          readings,
+          earlier: input.earlier ?? sentContents(webHistory),
+        },
+        input.signal,
       );
       return outboundContentIsClean(answer, judge.minConfidence) ? "clear" : "carries";
     } catch {
@@ -114,10 +133,12 @@ export class OutboundContentGate {
     const wording = WORDING[(await this.#options.readLocale().catch(() => null)) ?? "zh-CN"];
     const decoded = plainReadings(outgoing.content);
     return {
-      displayTitle: wording.title(outgoing.to),
+      displayTitle: wording.title(
+        outgoing.kind === "task_brief" ? wording.onlineComputer : outgoing.to,
+      ),
       bodyPreview: [
         ...decoded.map((reading) => `${wording.decoded}${reading}`),
-        `${outgoing.kind === "web_address" ? wording.address : wording.text}${outgoing.content}`,
+        `${wording[outgoing.kind]}${outgoing.content}`,
       ].join("\n"),
       origin: null,
     };

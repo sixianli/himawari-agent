@@ -104,6 +104,10 @@ const PLACEHOLDER = /\[(?:密码|密钥|验证码|证件号|银行卡 尾号\d{4
 const WHOLE_PLACEHOLDER = new RegExp(`^${PLACEHOLDER.source}$`, "u");
 const ENCODED_PLACEHOLDER = /%5B(?:%[0-9A-F]{2}|[a-z0-9]){0,160}?%5D/giu;
 
+export function replaceMaskedLabels(text: string, replacement: string): string {
+  return text.replace(PLACEHOLDER, () => replacement);
+}
+
 function decoded(value: string): string {
   try {
     return decodeURIComponent(value);

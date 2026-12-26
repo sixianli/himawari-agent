@@ -4,13 +4,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   allowedInternalDependencies,
+  egressProxyDependencyOwner,
+  isComputerImportAllowed,
   isExactExternalVersion,
   isInternalDependencyAllowed,
   isNodeImportAllowed,
   isRetiredWebInterfacePackage,
-  isSandboxImportAllowed,
   piDependencyOwner,
-  srtDependencyOwner,
 } from "../../../scripts/boundary-policy.mjs";
 
 const workspaceNames = new Set(allowedInternalDependencies.keys());
@@ -52,9 +52,11 @@ describe("runtime-specific import negative probes", () => {
     expect(isRetiredWebInterfacePackage(dependency)).toBe(false);
   });
 
-  it("keeps SRT dependencies owned by runtime-sandbox", () => {
-    expect(srtDependencyOwner).toBe("@himawari-agent/runtime-sandbox");
-    expect([...workspaceNames].filter((name) => name === srtDependencyOwner)).toHaveLength(1);
+  it("keeps the egress proxy dependency owned by runtime-sandbox", () => {
+    expect(egressProxyDependencyOwner).toBe("@himawari-agent/runtime-sandbox");
+    expect([...workspaceNames].filter((name) => name === egressProxyDependencyOwner)).toHaveLength(
+      1,
+    );
   });
 
   it("keeps Pi dependencies owned by runtime-pi", () => {
@@ -105,39 +107,9 @@ describe("committed manifest and lock constraints", () => {
   });
 });
 
-it("[R2-S4] [R2-D4] limits Agent imports to risk-reducing sandbox control", async () => {
-  for (const specifier of [
-    "@himawari-agent/runtime-sandbox",
-    "@himawari-agent/runtime-sandbox/src/job-host.ts",
-  ])
-    expect(isSandboxImportAllowed("@himawari-agent/agent-service", specifier)).toBe(false);
+it("[NL-2] lets the Agent share only the public address rule", async () => {
   expect(
-    isSandboxImportAllowed(
-      "@himawari-agent/agent-service",
-      "@himawari-agent/runtime-sandbox/control",
-    ),
-  ).toBe(true);
-  const control = await import("@himawari-agent/runtime-sandbox/control");
-  expect(Object.keys(control).sort()).toEqual([
-    "blockJobHostLaunch",
-    "containerRunnerDigest",
-    "gatewayJobHostRiskControl",
-    "localJobHostRiskControl",
-    "processGroupPresent",
-    "queryJobHostControl",
-    "readJobHostFinalEvidence",
-    "readJobHostLaunchDecision",
-    "readJobHostStartEvidence",
-    "readLinuxHostGroup",
-    "readLinuxNamespaceState",
-    "readMachineBootId",
-    "readProcessStartToken",
-  ]);
-});
-
-it("[NL-2] lets the Agent share only the sandbox's public address rule", async () => {
-  expect(
-    isSandboxImportAllowed(
+    isComputerImportAllowed(
       "@himawari-agent/agent-service",
       "@himawari-agent/runtime-sandbox/public-address",
     ),
@@ -148,13 +120,13 @@ it("[NL-2] lets the Agent share only the sandbox's public address rule", async (
 
 it("lets the Agent reach each owner's computer only through the computer client", async () => {
   expect(
-    isSandboxImportAllowed(
+    isComputerImportAllowed(
       "@himawari-agent/agent-service",
       "@himawari-agent/runtime-sandbox/computers",
     ),
   ).toBe(true);
   expect(
-    isSandboxImportAllowed("@himawari-agent/agent-service", "@himawari-agent/runtime-sandbox"),
+    isComputerImportAllowed("@himawari-agent/agent-service", "@himawari-agent/runtime-sandbox"),
   ).toBe(false);
   const computers = await import("@himawari-agent/runtime-sandbox/computers");
   expect(Object.keys(computers).sort()).toEqual([
@@ -163,6 +135,7 @@ it("lets the Agent reach each owner's computer only through the computer client"
     "COMPUTER_HOME",
     "COMPUTER_RUNTIME",
     "COMPUTER_WORKSPACE",
+    "GITHUB_PLACEHOLDER_TOKEN",
     "PROJECT_DOOR_PORT",
     "PROJECT_LINE_HEADER",
     "PROJECT_PROGRAM",
@@ -173,23 +146,8 @@ it("lets the Agent reach each owner's computer only through the computer client"
     "UserComputerError",
     "decodeProjectLine",
     "encodeProjectLine",
+    "isTrialDraft",
     "readLine",
+    "trialDraft",
   ]);
-});
-
-it("[BG-10] lets the Agent share only the job host's session length limit", async () => {
-  expect(
-    isSandboxImportAllowed(
-      "@himawari-agent/agent-service",
-      "@himawari-agent/runtime-sandbox/job-host-limits",
-    ),
-  ).toBe(true);
-  expect(
-    isSandboxImportAllowed(
-      "@himawari-agent/agent-service",
-      "@himawari-agent/runtime-sandbox/job-host-protocol",
-    ),
-  ).toBe(false);
-  const limits = await import("@himawari-agent/runtime-sandbox/job-host-limits");
-  expect(Object.keys(limits)).toEqual(["JOB_HOST_MAXIMUM_SESSION_MS"]);
 });

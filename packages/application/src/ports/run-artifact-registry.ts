@@ -120,6 +120,13 @@ export const RUN_ARTIFACT_KINDS = {
     retention: "run_log",
     reader: SAME_RUN_TOOLS,
   },
+  "runtime-background-invocation": {
+    purpose: "trace",
+    prefix: "runtime-background-invocation:",
+    retention: "run_log",
+    reader: "换了版本或重启后按编号接回还在跑的后台命令（production-runtime-tools.ts）",
+    onlyWhileRunning: true,
+  },
   "runtime-background-management": {
     purpose: "trace",
     prefix: "runtime-background-management:",
@@ -275,7 +282,7 @@ export const RUN_ARTIFACT_KINDS = {
     purpose: "context",
     prefix: "context-external-content:",
     retention: "permanent",
-    reader: "线程或工作区级的外来内容标记，后面的轮次都读（context-external-content.ts）",
+    reader: "线程、工作区或一轮的外来内容标记，后面的轮次都读（context-external-content.ts）",
   },
   "model-release-call": {
     purpose: "context",
@@ -307,6 +314,12 @@ export const RUN_ARTIFACT_KINDS = {
     prefix: "stopped-answer:",
     retention: "permanent",
     reader: "停下时已经写出、手机上保留的半截回答",
+  },
+  "failed-answer": {
+    purpose: "final_answer",
+    prefix: "failed-answer:",
+    retention: "permanent",
+    reader: "出错停下时，手机上保留的已经说过的话和停在哪一步",
   },
 } as const satisfies Record<string, RunArtifactKindEntry>;
 

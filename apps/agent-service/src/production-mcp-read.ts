@@ -1,7 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type {
   ClockPort,
-  DataClassification,
   DecisionLedgerPort,
   DecisionLedgerWrite,
   JsonObject,
@@ -11,15 +10,6 @@ import type {
   McpUsageCounter,
   OwnerProfileOutline,
   OwnerTimeZoneReader,
-  ProactiveSettings,
-  RuleRecord,
-  StoredOwnerRule,
-} from "@himawari-agent/application";
-import {
-  enforceableOwnerRule,
-  isModelVisible,
-  parseOwnerRuleParameters,
-  ruleBookFor,
 } from "@himawari-agent/application";
 import {
   MCP_FIND_PROJECT_NOTES_LABEL,
@@ -35,23 +25,8 @@ import {
   MCP_PROPOSE_MEMORY_SAVED,
   MCP_PROPOSE_MEMORY_SAVED_DIRECT,
   MCP_PROPOSE_MEMORY_SECRET,
-  MCP_PROPOSE_MEMORY_UNSUPPORTED,
-  MCP_PROPOSE_NOT_SHOWN,
-  MCP_PROPOSE_RULE_ALREADY_SAVED,
-  MCP_PROPOSE_RULE_CONDITIONS,
-  MCP_PROPOSE_RULE_CONFIRM,
-  MCP_PROPOSE_RULE_DECLINED,
-  MCP_PROPOSE_RULE_FAILED,
-  MCP_PROPOSE_RULE_INVALID,
-  MCP_PROPOSE_RULE_KIND_NOTIFY,
-  MCP_PROPOSE_RULE_KIND_WHOLE_THREAD,
-  MCP_PROPOSE_RULE_REPLAY,
-  MCP_PROPOSE_RULE_REPLAY_UNAVAILABLE,
-  MCP_PROPOSE_RULE_SAVED,
   MCP_SERVER_INSTRUCTIONS,
   MCP_START_HERE_OMITTED,
-  MCP_START_HERE_RULES_NOTE,
-  MCP_START_HERE_RULES_OMITTED,
   MCP_SYNC_MEMORIES_FAILED,
   MCP_SYNC_MEMORIES_FULL,
   MCP_SYNC_MEMORIES_INVALID,
@@ -59,12 +34,11 @@ import {
   MCP_TOOL_FIND_MEMORIES,
   MCP_TOOL_PROPOSE_MEMORIES,
   MCP_TOOL_PROPOSE_MEMORY,
-  MCP_TOOL_PROPOSE_RULE,
   MCP_TOOL_RESULT_FAILED,
-  MCP_TOOL_RULE_BOOK,
   MCP_TOOL_START_HERE,
   MCP_TOOL_SYNC_MEMORIES,
   MCP_TOOL_TODAY_CONTEXT,
+  ownerTimeZoneForModel,
   renderPrompt,
   TOOL_RESULT_RECALL_INPUT_INVALID,
 } from "@himawari-agent/prompt-catalog";
@@ -110,15 +84,11 @@ import {
   type ExternalProposalDigestCache,
   type ExternalProposalSubmission,
   externalDirectBatchId,
+  externalProposalBatchId,
+  isProposalAlreadyDecided,
   normalizeProposalText,
   proposalHasMachineSecret,
 } from "./production-mcp-memory-writer.js";
-import {
-  EXTERNAL_RULE_REASON_MAXIMUM,
-  EXTERNAL_RULE_TYPES,
-  type ExternalRuleProposal,
-  type ExternalRuleType,
-} from "./production-mcp-rule-writer.js";
 import {
   MCP_SYNC_BATCH_TOO_LARGE,
   MCP_SYNC_FULL,
@@ -127,7 +97,6 @@ import {
   type ProjectNotesFound,
 } from "./production-mcp-sync.js";
 import type { RecallResult } from "./production-memory-recall.js";
-import type { RulePreview } from "./production-owner-rules.js";
 import type { ListedReminder } from "./production-reminder-writer.js";
 import type { MailEmbeddingContext } from "./production-run-memory.js";
 
@@ -140,7 +109,6 @@ export const MCP_WRITE_TOOL_NAMES = [
   "propose_memory",
   "propose_memories",
   "sync_memories",
-  "propose_rule",
 ] as const;
 export const MCP_PROPOSE_MEMORIES_MAXIMUM = 50;
 export const MCP_PROPOSAL_CONFIRM_KEY = "confirm";
@@ -151,7 +119,6 @@ const READ_ACCESS = MCP_READ_SCOPE;
 export const TODAY_CONTEXT_REMINDER_WINDOW_MS = 48 * 3_600_000;
 export const TODAY_CONTEXT_SUMMARY_DAYS = 2;
 export const TODAY_CONTEXT_SUMMARY_LIMIT = 8;
-export const START_HERE_RULES_CHARACTER_BUDGET = 1_200;
 export const AUTO_FIND_LIMIT = 3;
 const START_HERE_MEMORY_ID_LIMIT = 200;
 const SERVER_NAME = "himawari";
@@ -189,23 +156,12 @@ export interface McpReadSources {
     operation: () => Promise<T>,
   ) => Promise<T>;
   readonly reminders: (windowMs: number, ceiling: McpReadCeiling) => Promise<ListedReminders>;
-  readonly settings: () => Promise<ProactiveSettings>;
-  readonly ruleBook?: (settings: ProactiveSettings) => readonly RuleRecord[];
-  readonly ownerRules?: () => Promise<readonly StoredOwnerRule[]>;
-  readonly memoryClassifications?: (
-    memoryIds: readonly string[],
-  ) => Promise<ReadonlyMap<string, DataClassification>>;
   readonly profile?: (maxClassification: McpReadCeiling) => Promise<OwnerProfileOutline>;
   readonly summaries?: (input: {
     readonly days: number;
     readonly limit: number;
     readonly maxClassification: McpReadCeiling;
   }) => Promise<FoundSummaries>;
-}
-
-export interface SharedRule {
-  readonly rule: RuleRecord;
-  readonly parameters: Readonly<Record<string, unknown>>;
 }
 
 export interface McpCeilingReader {
@@ -216,8 +172,6 @@ export interface McpCeilingReader {
     readonly days: number;
     readonly limit: number;
   }) => Promise<FoundSummaries | undefined>;
-  readonly ownerRules: () => Promise<readonly StoredOwnerRule[]>;
-  readonly builtInRules: () => Promise<readonly SharedRule[]>;
   readonly projectNotes: (input: {
     readonly project: string;
     readonly query: string;
@@ -232,14 +186,13 @@ const MCP_READ_SOURCE_NAMES: readonly McpReadSourceName[] = Object.freeze([
   "reminders",
   "profile",
   "summaries",
-  "ownerRules",
-  "builtInRules",
   "projectNotes",
 ]);
 
 export interface McpReadContext {
   readonly clock: ClockPort;
   readonly timeZone: string;
+  readonly timeZoneForModel: string;
   readonly requestTimeoutMs: number;
   readonly embedOutsideRun: McpReadSources["embedOutsideRun"];
   readonly onSummariesFailed: (error: unknown) => void;
@@ -319,19 +272,9 @@ export interface McpMemoryProposals {
   ) => Promise<"saved" | "existing">;
 }
 
-export interface McpRuleProposals {
-  readonly preview: (input: {
-    readonly type: string;
-    readonly params: unknown;
-    readonly summary: string;
-  }) => Promise<RulePreview>;
-  readonly decided: (proposalId: string) => Promise<boolean>;
-  readonly accept: (proposal: ExternalRuleProposal) => Promise<string>;
-}
-
 export interface McpSyncAccess {
   readonly sync: (
-    connection: { readonly id: string; readonly entry: McpConnectionEntry },
+    connection: Pick<ConnectionRef, "id" | "entry" | "pushPolicy">,
     args: unknown,
   ) => Promise<McpSyncOutcome>;
   readonly projectNotes: (
@@ -342,7 +285,6 @@ export interface McpSyncAccess {
 
 export interface McpWriteAccess {
   readonly proposals: McpMemoryProposals;
-  readonly rules: McpRuleProposals;
   readonly sync?: McpSyncAccess;
 }
 
@@ -365,7 +307,7 @@ interface ConnectionRef {
 }
 
 interface ProposalState {
-  readonly tool: "propose_memory" | "propose_rule";
+  readonly tool: "propose_memory";
   readonly proposalId: string;
   readonly argsHash: string;
   readonly client: string;
@@ -437,10 +379,6 @@ export interface ReadTrace {
   summariesTried: boolean;
 }
 
-function isAlreadyDecided(error: unknown): boolean {
-  return error instanceof Error && error.message === "MCP_PROPOSAL_ALREADY_DECIDED";
-}
-
 function isPendingFull(error: unknown): boolean {
   return error instanceof Error && error.message.includes("EXTERNAL_MEMORY_PROPOSAL_PENDING_FULL");
 }
@@ -480,48 +418,6 @@ function localDay(instant: string, timeZone: string): string {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date(instant));
-}
-
-function ownerRuleEntry(row: StoredOwnerRule): Record<string, unknown> {
-  const stored =
-    row.parameters !== null && typeof row.parameters === "object"
-      ? (row.parameters as Record<string, unknown>)
-      : {};
-  const enforced = enforcedOwnerRule(row);
-  const rule = enforced?.rule;
-  return {
-    id: row.ruleId,
-    revision: row.revision,
-    ...(rule ? { gate: rule.gate, outcome: rule.outcome } : {}),
-    origin: "owner_setting",
-    source: row.source,
-    status: row.status,
-    enforced: rule !== undefined,
-    ...(enforced
-      ? { type: enforced.type, summary: enforced.summary, parameters: enforced.params }
-      : {
-          ...(typeof stored["type"] === "string" ? { type: stored["type"] } : {}),
-          ...(typeof stored["summary"] === "string" ? { summary: stored["summary"] } : {}),
-        }),
-  };
-}
-
-function enforcedOwnerRule(row: StoredOwnerRule):
-  | {
-      readonly rule: RuleRecord;
-      readonly type: string;
-      readonly summary: string;
-      readonly params: unknown;
-    }
-  | undefined {
-  try {
-    const rule = enforceableOwnerRule(row);
-    if (!rule) return undefined;
-    const parsed = parseOwnerRuleParameters(row.parameters);
-    return { rule, type: parsed.type, summary: parsed.summary, params: parsed.params };
-  } catch {
-    return undefined;
-  }
 }
 
 function clientNameOf(envelope: unknown, userAgent: string | null): string {
@@ -570,7 +466,6 @@ export class ProductionMcpRead {
 
   readonly #stateCodec: RequestStateCodec<ProposalState>;
   readonly #deciding = new Map<string, Promise<void>>();
-  readonly #decidedRules = new Map<string, { readonly until: number; readonly saved: boolean }>();
 
   constructor(options: ProductionMcpReadOptions) {
     this.#options = options;
@@ -904,53 +799,6 @@ export class ProductionMcpRead {
         },
       );
     }
-    const rules = this.#options.write?.rules;
-    if (
-      rules &&
-      context.era === "modern" &&
-      context.authInfo?.scopes.includes(WRITE_ACCESS) === true
-    ) {
-      const list = { type: "array", items: { type: "string" } };
-      server.registerTool(
-        "propose_rule",
-        {
-          description: MCP_TOOL_PROPOSE_RULE.text,
-          inputSchema: fromJsonSchema<JsonObject>({
-            type: "object",
-            properties: {
-              type: { type: "string", enum: [...EXTERNAL_RULE_TYPES] },
-              params: {
-                type: "object",
-                properties: {
-                  senderDomains: list,
-                  senderAddresses: list,
-                  phrases: list,
-                  words: list,
-                  excludePhrases: list,
-                },
-                additionalProperties: false,
-              },
-              summary: { type: "string", minLength: 1 },
-              reason: { type: "string", minLength: 1 },
-            },
-            required: ["type", "params", "summary", "reason"],
-            additionalProperties: false,
-          } as never),
-          annotations: {
-            readOnlyHint: false,
-            destructiveHint: false,
-            idempotentHint: false,
-            openWorldHint: false,
-          },
-        },
-        async (args: JsonObject, handlerContext) => {
-          const client = clientNameOf(handlerContext.mcpReq.envelope, userAgent);
-          return this.#counted(connection, "propose_rule", client, () =>
-            this.#proposeRule(rules, args, client, connection.id, handlerContext),
-          );
-        },
-      );
-    }
     return server;
   }
 
@@ -960,7 +808,7 @@ export class ProductionMcpRead {
     args: JsonObject,
   ): Promise<CallToolResult> {
     try {
-      const outcome = await sync.sync({ id: connection.id, entry: connection.entry }, args);
+      const outcome = await sync.sync(connection, args);
       await recordMcpUsage(this.#usage, {
         connectionId: connection.id,
         entry: connection.entry,
@@ -989,157 +837,6 @@ export class ProductionMcpRead {
       this.#options.onFailure(error);
       return proposalReply(MCP_SYNC_MEMORIES_FAILED.text, true);
     }
-  }
-
-  async #proposeRule(
-    rules: McpRuleProposals,
-    args: JsonObject,
-    client: string,
-    connectionId: string,
-    context: ServerContext,
-  ): Promise<CallToolResult | InputRequiredResult> {
-    const received = Date.parse(this.#options.clock.now());
-    const reason = normalizeProposalText(typeof args["reason"] === "string" ? args["reason"] : "");
-    let parsed: { readonly type: string; readonly params: unknown; readonly summary: string };
-    try {
-      parsed = parseOwnerRuleParameters({
-        type: args["type"],
-        params: args["params"],
-        summary: typeof args["summary"] === "string" ? args["summary"].trim() : args["summary"],
-      });
-    } catch {
-      return proposalReply(MCP_PROPOSE_RULE_INVALID.text, true);
-    }
-    if (
-      reason.length === 0 ||
-      [...reason].length > EXTERNAL_RULE_REASON_MAXIMUM ||
-      !(EXTERNAL_RULE_TYPES as readonly string[]).includes(parsed.type)
-    )
-      return proposalReply(MCP_PROPOSE_RULE_INVALID.text, true);
-    const argsHash = createHash("sha256")
-      .update(JSON.stringify(["propose_rule", parsed.type, parsed.params, parsed.summary, reason]))
-      .digest("hex");
-    const state = context.mcpReq.requestState<ProposalState>();
-    try {
-      if (state === undefined) {
-        if (!elicitationSupported(context.mcpReq.envelope))
-          return proposalReply(MCP_PROPOSE_MEMORY_UNSUPPORTED.text, true);
-        return await this.#askRuleConfirmation(
-          rules,
-          { tool: "propose_rule", proposalId: randomUUID(), argsHash, client },
-          { ...parsed, type: parsed.type as ExternalRuleType, reason, client },
-          context,
-        );
-      }
-      if (
-        typeof state !== "object" ||
-        state === null ||
-        state.tool !== "propose_rule" ||
-        typeof state.proposalId !== "string" ||
-        typeof state.client !== "string" ||
-        !Number.isFinite(state.askedAt) ||
-        state.argsHash !== argsHash
-      )
-        return proposalReply(MCP_PROPOSE_MEMORY_CHANGED.text, true);
-      const proposal: ExternalRuleProposal = {
-        proposalId: state.proposalId,
-        type: parsed.type as ExternalRuleType,
-        params: parsed.params,
-        summary: parsed.summary,
-        reason,
-        client: state.client,
-        connectionId,
-      };
-      return await this.#oneAtATime(state.proposalId, async () => {
-        const now = Date.now();
-        for (const [proposalId, { until }] of this.#decidedRules)
-          if (until <= now) this.#decidedRules.delete(proposalId);
-        const remembered = this.#decidedRules.get(proposal.proposalId);
-        if (remembered)
-          return proposalReply(
-            remembered.saved ? MCP_PROPOSE_RULE_ALREADY_SAVED.text : MCP_PROPOSE_RULE_DECLINED.text,
-            false,
-          );
-        if (await rules.decided(proposal.proposalId))
-          return proposalReply(MCP_PROPOSE_RULE_ALREADY_SAVED.text, false);
-        const answer = inputResponse(context.mcpReq.inputResponses, MCP_PROPOSAL_CONFIRM_KEY);
-        if (answer.kind !== "elicit")
-          return await this.#askRuleConfirmation(rules, state, proposal, context);
-        const outcome = mcpProposalAnswer(answer.action, state.askedAt, received);
-        if (outcome === "unseen") return proposalReply(MCP_PROPOSE_NOT_SHOWN.text, true);
-        if (outcome === "accepted") {
-          await rules.accept(proposal);
-          this.#decidedRules.set(proposal.proposalId, {
-            until: Date.now() + MCP_PROPOSAL_STATE_TTL_SECONDS * 1000,
-            saved: true,
-          });
-          return proposalReply(MCP_PROPOSE_RULE_SAVED.text, false);
-        }
-        this.#decidedRules.set(proposal.proposalId, {
-          until: now + MCP_PROPOSAL_STATE_TTL_SECONDS * 1000,
-          saved: false,
-        });
-        return proposalReply(MCP_PROPOSE_RULE_DECLINED.text, false);
-      });
-    } catch (error) {
-      this.#options.onFailure(error);
-      return proposalReply(MCP_PROPOSE_RULE_FAILED.text, true);
-    }
-  }
-
-  async #askRuleConfirmation(
-    rules: McpRuleProposals,
-    ticket: ProposalTicket,
-    proposal: Pick<ExternalRuleProposal, "type" | "params" | "summary" | "reason" | "client">,
-    context: ServerContext,
-  ): Promise<InputRequiredResult> {
-    const preview = await rules.preview(proposal);
-    const params = (preview.params ?? {}) as Record<string, unknown>;
-    const listed = (key: string) => {
-      const value = params[key];
-      return Array.isArray(value) && value.length > 0 ? value.join("、") : "—";
-    };
-    return inputRequired({
-      inputRequests: {
-        [MCP_PROPOSAL_CONFIRM_KEY]: inputRequired.elicit({
-          message: renderPrompt(MCP_PROPOSE_RULE_CONFIRM, {
-            client: proposal.client,
-            summary: preview.summary,
-            kind:
-              preview.type === "mail_must_notify"
-                ? MCP_PROPOSE_RULE_KIND_NOTIFY.text
-                : MCP_PROPOSE_RULE_KIND_WHOLE_THREAD.text,
-            conditions: renderPrompt(MCP_PROPOSE_RULE_CONDITIONS, {
-              senderDomains: listed("senderDomains"),
-              senderAddresses: listed("senderAddresses"),
-              phrases: listed("phrases"),
-              words: listed("words"),
-              excludePhrases: listed("excludePhrases"),
-            }),
-            replay: preview.replay
-              ? renderPrompt(MCP_PROPOSE_RULE_REPLAY, {
-                  days: String(preview.replay.days),
-                  checked: String(preview.replay.mailsChecked),
-                  hit: String(preview.replay.mailsHit),
-                  changed: String(preview.replay.changed),
-                })
-              : MCP_PROPOSE_RULE_REPLAY_UNAVAILABLE.text,
-            reason: proposal.reason,
-          }),
-          requestedSchema: { type: "object", properties: {} },
-        }),
-      },
-      requestState: await this.#stateCodec.mint(
-        {
-          tool: ticket.tool,
-          proposalId: ticket.proposalId,
-          argsHash: ticket.argsHash,
-          client: ticket.client,
-          askedAt: Date.parse(this.#options.clock.now()),
-        },
-        context,
-      ),
-    });
   }
 
   #readProposalArgs(args: JsonObject):
@@ -1260,7 +957,7 @@ export class ProductionMcpRead {
             );
             result["status"] = kept === "saved" ? "saved" : "already_saved";
           } catch (error) {
-            if (isAlreadyDecided(error)) {
+            if (isProposalAlreadyDecided(error)) {
               const decided = await this.#options.write?.proposals?.decided(result["proposalId"]);
               result["status"] =
                 decided === "kept"
@@ -1354,18 +1051,19 @@ export class ProductionMcpRead {
             { text, category, client: state.client },
             context,
           );
+        const batchId = externalProposalBatchId(`elicitation:${proposalId}:${state.askedAt}`);
         const outcome = mcpProposalAnswer(answer.action, state.askedAt, started);
         if (outcome === "unseen" || answer.action === "cancel") return this.#pendingReply(proposal);
         if (outcome === "accepted") {
           try {
-            await proposals.keep(proposalId, { batchId: null, started });
+            await proposals.keep(proposalId, { batchId, started });
           } catch (error) {
-            if (!isAlreadyDecided(error)) throw error;
+            if (!isProposalAlreadyDecided(error)) throw error;
             return this.#settledReply(proposalId);
           }
           return proposalReply(MCP_PROPOSE_MEMORY_SAVED.text, false);
         }
-        if (!(await proposals.decline(proposalId, { batchId: null, started })))
+        if (!(await proposals.decline(proposalId, { batchId, started })))
           return this.#settledReply(proposalId);
         return proposalReply(MCP_PROPOSE_MEMORY_DECLINED.text, false);
       });
@@ -1387,7 +1085,7 @@ export class ProductionMcpRead {
         started,
       });
     } catch (error) {
-      if (isAlreadyDecided(error)) return "settled";
+      if (isProposalAlreadyDecided(error)) return "settled";
       throw error;
     }
   }
@@ -1451,9 +1149,6 @@ export class ProductionMcpRead {
       profile: async () => profile?.(ceiling),
       summaries: async ({ days, limit }) =>
         summaries?.({ days, limit, maxClassification: ceiling }),
-      ownerRules: () => modelVisibleOwnerRules(sources),
-      builtInRules: async () =>
-        sharedRules((sources.ruleBook ?? ruleBookFor)(await sources.settings())),
       projectNotes: async (input) =>
         (await this.#options.write?.sync?.projectNotes(input, ceiling)) ?? {
           found: false,
@@ -1501,6 +1196,7 @@ export class ProductionMcpRead {
         context: {
           clock: this.#options.clock,
           timeZone: this.#options.timeZone.current(),
+          timeZoneForModel: ownerTimeZoneForModel(this.#options.timeZone),
           requestTimeoutMs: this.#options.requestTimeoutMs,
           embedOutsideRun: this.#options.sources.embedOutsideRun,
           onSummariesFailed: this.#options.onSummariesFailed,
@@ -1623,35 +1319,6 @@ function toolCallOf(body: unknown): { readonly name: string; readonly auto: bool
       typeof args === "object" &&
       (args as Record<string, unknown>)["auto"] === true,
   };
-}
-
-export function sharedRules(rules: readonly RuleRecord[]): readonly SharedRule[] {
-  return rules.map((rule) => ({
-    rule,
-    parameters:
-      rule.sharedParameters && isModelVisible(rule.sharedParameters.classification)
-        ? rule.sharedParameters.values
-        : {},
-  }));
-}
-
-async function modelVisibleOwnerRules(
-  sources: McpReadSources,
-): Promise<readonly StoredOwnerRule[]> {
-  const rows = sources.ownerRules ? await sources.ownerRules() : [];
-  const memoryIds = [
-    ...new Set(rows.flatMap(({ sourceMemoryId }) => (sourceMemoryId ? [sourceMemoryId] : []))),
-  ];
-  const classifications =
-    memoryIds.length > 0 && sources.memoryClassifications
-      ? await sources.memoryClassifications(memoryIds)
-      : new Map<string, DataClassification>();
-  return [...rows]
-    .filter(({ sourceMemoryId }) => {
-      const classification = sourceMemoryId ? classifications.get(sourceMemoryId) : undefined;
-      return classification !== undefined && isModelVisible(classification);
-    })
-    .sort((a, b) => compareText(a.ruleId, b.ruleId));
 }
 
 function declaredSource<K extends McpReadSourceName>(
@@ -1811,7 +1478,7 @@ async function todayContext({ trace, read, context }: McpReadRequest): Promise<T
   return {
     output: {
       today: localDay(now, context.timeZone),
-      timeZone: context.timeZone,
+      timeZone: context.timeZoneForModel,
       now,
       reminders: orderedReminders.map((reminder) => ({
         text: reminder.text,
@@ -1836,32 +1503,10 @@ async function startHere(request: McpReadRequest): Promise<ToolOutcome> {
     items: lines.map(({ text }) => text),
   }));
   const omittedProfile = outline?.usage.queued.length ?? 0;
-  const owned = await declaredSource(read, "ownerRules")();
-  const summaries = owned.flatMap((row) => {
-    const summary = enforcedOwnerRule(row)?.summary.replace(/\s+/gu, " ").trim();
-    return summary ? [summary] : [];
-  });
-  const kept: string[] = [];
-  let remaining = START_HERE_RULES_CHARACTER_BUDGET;
-  for (const summary of summaries) {
-    const length = [...summary].length + 3;
-    if (length > remaining) break;
-    remaining -= length;
-    kept.push(summary);
-  }
-  const omittedRules = summaries.length - kept.length;
-  const rules = {
-    note: MCP_START_HERE_RULES_NOTE.text,
-    items: kept,
-    ...(omittedRules > 0
-      ? { omitted: renderPrompt(MCP_START_HERE_RULES_OMITTED, { count: String(omittedRules) }) }
-      : {}),
-  };
   const today = await todayContext(request);
   const [maskedRequirements, maskedSections] = maskForExternalRead([
     requirements,
     sections,
-    rules,
     today.output,
   ]) as [unknown, unknown];
   const profile = {
@@ -1885,32 +1530,9 @@ async function startHere(request: McpReadRequest): Promise<ToolOutcome> {
     ]),
   ].slice(0, START_HERE_MEMORY_ID_LIMIT);
   return {
-    output: { profile, rules, today: today.output },
+    output: { profile, today: today.output },
     memoryIds,
     ...(today.summaries ? { summaries: today.summaries } : {}),
-  };
-}
-
-async function ruleBook({ read }: McpReadRequest): Promise<ToolOutcome> {
-  const builtIn = await declaredSource(read, "builtInRules")();
-  const owned = await declaredSource(read, "ownerRules")();
-  return {
-    output: {
-      rules: [
-        ...builtIn.map(({ rule, parameters }) => ({
-          ...parameters,
-          id: rule.id,
-          revision: rule.revision,
-          gate: rule.gate,
-          outcome: rule.outcome,
-          origin: rule.origin,
-          source: rule.source,
-          status: rule.status,
-        })),
-        ...owned.map(ownerRuleEntry),
-      ],
-    },
-    memoryIds: [],
   };
 }
 
@@ -1921,7 +1543,7 @@ export const MCP_READ_TOOLS: readonly McpReadToolEntry[] = mcpReadToolRegistry([
     name: "start_here",
     description: MCP_TOOL_START_HERE.text,
     inputSchema: NO_ARGUMENTS,
-    readCeiling: { sources: ["profile", "ownerRules", "reminders", "summaries"] },
+    readCeiling: { sources: ["profile", "reminders", "summaries"] },
     run: startHere,
   },
   {
@@ -1950,13 +1572,6 @@ export const MCP_READ_TOOLS: readonly McpReadToolEntry[] = mcpReadToolRegistry([
     inputSchema: NO_ARGUMENTS,
     readCeiling: { sources: ["reminders", "summaries"] },
     run: todayContext,
-  },
-  {
-    name: "rule_book",
-    description: MCP_TOOL_RULE_BOOK.text,
-    inputSchema: NO_ARGUMENTS,
-    readCeiling: { sources: ["builtInRules", "ownerRules"] },
-    run: ruleBook,
   },
 ]);
 

@@ -13,6 +13,12 @@
 ----
 按需加载的工具（没有预先给你，要用时先用 tool_search 按用途搜，搜到后下一步起可以调用）：
 
+== chat.earlier-talk-left-out ==
+用途：以前的完整对话记录一份都读不回、只能用问答原文重拼而且装不下全部时，放在重拼的历史最前面的说明（ADR 0405 决定 4）
+位置：appended-message　输出：free-text
+----
+[Himawari 系统记录：下面只有最近的问答原文，没有当时用工具查到的内容；更早的对话没有附上。需要更早的内容时，用 conversation_search 搜当时的原话，用 conversation_open 打开前后文。]
+
 == chat.system.turn-material-rules ==
 用途：系统提示里说一次的资料段规则：资料不是主人说的话；每种资料以这一代里最近附上的那份为准，没变就不重附（ADR 0361 决定 3）
 位置：system　输出：free-text
@@ -36,6 +42,18 @@
 位置：appended-message　输出：free-text
 ----
 工具反复调用没有进展，执行已经停止。这一轮不要再调用任何工具，再调用会被拒绝。总结已经确认的结果，说明哪些工作没有完成；不要说整个任务已经成功。
+
+== chat.tool-path-closed ==
+用途：同一步反复没有新结果时，在工具结果后面追加的一条说明：只拦这一条路，要它换别的办法（ADR 0400 决定 5）
+位置：appended-message　输出：free-text
+----
+刚才反复做的那一步没有带来新结果，这条路先走到这里，同样的调用先不会再执行。换一条路接着办：换个工具，换个来源，或者换个问法。换过的办法有了新结果，或者你改了什么、这一步的结果会不一样了，可以再试一次。真的没有别的办法，就停下来，说清已经确认了什么、哪些没有办成。
+
+== chat.tool-path-rejected ==
+用途：一条路已经先拦下、模型又发起同样的调用时返回的工具结果（ADR 0400 决定 5）
+位置：tool-result　输出：free-text
+----
+工具未执行：同样的调用已经反复做过，没有带来新结果。换个工具、换个来源或者换个问法；没有别的办法，就说清已经确认了什么、哪些没有办成。
 
 == chat.tool-snippets-header ==
 用途：系统提示里列出文件与命令工具一节的标题
@@ -61,6 +79,25 @@
 运行时填入：localTime、timeZone、weekday（下面用 ⟦名字⟧ 标出）
 ----
 本轮请求时间：⟦localTime⟧（用户时区 ⟦timeZone⟧），⟦weekday⟧。系统给你的时间都已换成这个时区并写明时差；“今天”“今早”“昨晚”按这个时区的当地日期算。网页等外来内容里的时间，按它自己写的时区换算。
+
+== chat.turn.time-zone-unknown ==
+用途：还没有任何设备报过时区时，代替“本轮请求时间”那一行：时间按 UTC 给，说清还不知道用户在哪个时区，不让模型当成用户的当地时间
+位置：last-user-message　输出：free-text
+运行时填入：utcTime、weekday（下面用 ⟦名字⟧ 标出）
+----
+本轮请求时间：⟦utcTime⟧（UTC，还不知道用户在哪个时区），⟦weekday⟧。系统给你的时间都是 UTC，不是用户当地时间，用户那边可能已经是另一天。要做的事或回答取决于用户当地时间时（例如设提醒、说今天有什么安排），先问用户在哪个城市或时区，不要按 UTC 当成用户的“今天”“明早”。网页等外来内容里的时间，按它自己写的时区换算。
+
+== tools.owner-tell ==
+用途：user_tell 工具的描述：一轮做到一半要停下来等用户之前，先把已经有的结果原样送到用户眼前（ADR 0397 决定 3）
+位置：tools　输出：free-text
+----
+事情还没做完、马上要停下来等用户的时候，先把已经有的结果告诉用户。text 里的字会立刻原样显示给用户，也会留在这一轮最后的回答里。只在一种时候用：接下来的一步要用户点头、接手或登录，而前面做完的步骤里有结果还没说。先说结果，成的、没成的都说，再用一句话说接下来要用户做什么；和那一步放在同一次回复里一起发出，这个排在前面。没有新结果就不要用，平时每一步不用逐条报告。这一轮是被系统送来的事叫醒、最后写的文字用户看不到时，不用它，用 user_notify。
+
+== tools.owner-tell.text ==
+用途：user_tell 工具的 text 参数说明
+位置：tools　输出：free-text
+----
+对用户说的话，用回答用户的语言写成完整的句子。
 
 == tools.policy-blocked.file-authorization ==
 用途：没有可用的目录授权时（FILE_READ_AUTHORIZATION_UNAVAILABLE）返回给模型的说明
@@ -92,17 +129,35 @@
 ----
 工具未执行：产品策略不允许本轮执行这项操作。不要重试，也不要换个工具做同一件事；告诉用户这一步没有做成。
 
+== tools.policy-blocked.owner-tell-quiet-run ==
+用途：在用户看不到最后回答的那种轮次里调用 user_tell 时的结果：改用 user_notify
+位置：tool-result　输出：free-text
+----
+这些话没有显示给用户：这一轮是系统送来的事叫醒的，要对用户说话，用 user_notify。
+
 == tools.policy-blocked.reminder ==
 用途：产品策略拦下提醒工具时（REMINDER_OWNER_SCOPE）返回给模型的说明
 位置：tool-result　输出：free-text
 ----
 工具未执行：本轮不能设置或修改提醒。不要重试这个工具；告诉用户提醒没设成，把事项和时间写在回答里，请用户到提醒页新建。
 
+== tools.policy-blocked.talk-only-run ==
+用途：在只补说结果、不重做任何一步的那种轮次里调用工具时的结果
+位置：tool-result　输出：free-text
+----
+没有执行：这一轮只把已经有的结果告诉用户，不重做任何一步，也不接着往下做。直接写回答，要不要接着做由用户决定。
+
 == tools.policy-blocked.task-management ==
 用途：产品策略拦下后台任务管理工具时（TASK_RESOURCE_AUTHORITY_REQUIRED）返回给模型的说明
 位置：tool-result　输出：free-text
 ----
 工具未执行：本轮不能管理后台任务，没有可用的任务授权。不要重试这个工具；告诉用户这一步现在做不了。
+
+== tools.result.owner-tell.done ==
+用途：user_tell 的结果：这些话用户已经看到，最后的回答不用再说一遍
+位置：tool-result　输出：free-text
+----
+已经显示给用户，并会留在这一轮最后的回答里，后面不用再说一遍。
 
 == tools.result.tool-search.loaded ==
 用途：tool_search 搜到并加载了工具时结果的开头一句，后面每行一个工具名和一句话用途

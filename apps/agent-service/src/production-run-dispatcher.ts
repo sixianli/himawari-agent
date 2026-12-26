@@ -20,9 +20,10 @@ import {
   RunExecutionInterruptedError,
   RunHandoverPausedError,
 } from "@himawari-agent/application";
+import { LeaseReplacedError, provesLeaseLost } from "./lease-loss.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
+import type { RunRoom } from "./production-background-room.js";
 import { type FailureSource, failOnEveryError } from "./production-failure-isolation.js";
-import type { PreparedToolResultRecovery } from "./production-tool-result-recovery.js";
 
 export const PRODUCTION_RUN_DISPATCH_ERROR_CODES = Object.freeze({
   CONFIGURATION_INVALID: "PRODUCTION_RUN_DISPATCH_CONFIGURATION_INVALID",
@@ -30,6 +31,8 @@ export const PRODUCTION_RUN_DISPATCH_ERROR_CODES = Object.freeze({
   NON_TERMINAL_RESULT: "PRODUCTION_RUN_DISPATCH_NON_TERMINAL_RESULT",
   UNKNOWN_RESULT: "PRODUCTION_RUN_DISPATCH_UNKNOWN_RESULT",
 } as const);
+
+const RUNS_LISTED_AT_ONCE = 100;
 
 export type ProductionRunDispatchErrorCode =
   (typeof PRODUCTION_RUN_DISPATCH_ERROR_CODES)[keyof typeof PRODUCTION_RUN_DISPATCH_ERROR_CODES];
@@ -85,21 +88,14 @@ export type ProductionRunReconciler = (input: ProductionRunReconciliationInput) 
 export interface ProductionRunDispatcherOptions {
   readonly authority: Pick<ProductionAuthorityLifecycle, "assertActive" | "isAccepting">;
   readonly dispatch: RunDispatchPort;
-  readonly coordinator: Pick<
-    RunCoordinator,
-    "execute" | "recoverCompleted" | "interruptExecution"
-  > &
-    Partial<Pick<RunCoordinator, "resumeToolResult">>;
-  readonly prepareToolResultRecovery?: (
-    candidate: RunDispatchCandidate,
-  ) => Promise<PreparedToolResultRecovery | undefined>;
+  readonly coordinator: Pick<RunCoordinator, "execute" | "recoverCompleted" | "interruptExecution">;
   readonly input: ProductionRunInputFactory;
   readonly reconcile: ProductionRunReconciler;
   readonly clock: ClockPort;
   readonly executionLeaseDurationMs: number;
   readonly executionLeaseRenewalIntervalMs?: number;
-  readonly projectLinesHaveOwnRoom?: boolean;
-  readonly maximumRunsPerPump: number;
+  readonly room: RunRoom;
+  readonly recoveryPageSize: number;
   readonly onCapacityFreed?: () => void;
   readonly instanceId?: string;
   readonly identity?: ApplicationServiceIdentityFactory;
@@ -109,7 +105,7 @@ export interface ProductionRunDispatcherOptions {
   }) => RunExecutionLeaseId;
   readonly background?: {
     adopt(lease: RunExecutionLease): void;
-    recover(): Promise<number>;
+    recover(executing: ReadonlySet<string>): Promise<number>;
   };
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
 }
@@ -211,13 +207,15 @@ export class ProductionRunDispatcher {
   #inFlight = new Set<Promise<unknown>>();
   #pumpInFlight: Promise<ProductionRunDispatchPumpResult> | undefined;
   #fillInFlight: Promise<ProductionRunDispatchPumpResult> | undefined;
-  #executing = new Set<Promise<ExecutionOutcome>>();
+  #inRoom = new Map<Promise<ExecutionOutcome>, RunDispatchCandidate["runId"]>();
   #executionFailure: unknown;
   #claimChain: Promise<void> = Promise.resolve();
   #recoverInFlight: Promise<number> | undefined;
   #reconciliationAfterRunId: RunReconciliationCandidate["runId"] | undefined;
   #reconciliationThroughRunId: RunReconciliationCandidate["runId"] | undefined;
   #setAside = new Set<string>();
+  #executing = new Set<string>();
+  #waitingForRoom = new Set<string>();
 
   constructor(options: ProductionRunDispatcherOptions) {
     this.#options = Object.freeze({
@@ -231,7 +229,7 @@ export class ProductionRunDispatcher {
           Math.max(1, Math.floor(options.executionLeaseDurationMs / 2)),
         "executionLeaseRenewalIntervalMs",
       ),
-      maximumRunsPerPump: positiveInteger(options.maximumRunsPerPump, "maximumRunsPerPump"),
+      recoveryPageSize: positiveInteger(options.recoveryPageSize, "recoveryPageSize"),
       instanceId: options.instanceId ?? `agent-service:${randomUUID()}`,
       identity: options.identity ?? createApplicationServiceIdentityFactory(),
     });
@@ -258,9 +256,9 @@ export class ProductionRunDispatcher {
     return this.#accepting && this.#options.authority.isAccepting();
   }
 
-  pump(limit = this.#options.maximumRunsPerPump): Promise<ProductionRunDispatchPumpResult> {
+  pump(): Promise<ProductionRunDispatchPumpResult> {
     if (this.#pumpInFlight) return this.#pumpInFlight;
-    const operation = this.pumpInternal(limit);
+    const operation = this.pumpInternal();
     this.#pumpInFlight = operation;
     this.#inFlight.add(operation);
     const clear = () => {
@@ -271,7 +269,7 @@ export class ProductionRunDispatcher {
     return operation;
   }
 
-  recover(limit = this.#options.maximumRunsPerPump): Promise<number> {
+  recover(limit = this.#options.recoveryPageSize): Promise<number> {
     if (this.#recoverInFlight) return this.#recoverInFlight;
     const operation = this.recoverInternal(limit);
     this.#recoverInFlight = operation;
@@ -289,6 +287,7 @@ export class ProductionRunDispatcher {
     if (!this.isAccepting()) return 0;
     await this.#options.authority.assertActive();
     let reconciled = 0;
+    const executingWhenListed = new Set(this.#executing);
     const readPage = () =>
       this.#options.dispatch.listReconciliationRequired({
         now: this.#options.clock.now(),
@@ -306,7 +305,11 @@ export class ProductionRunDispatcher {
     }
     for (const candidate of reconciliation) {
       if (!this.isAccepting()) break;
-      if (this.#setAside.has(candidate.runId)) continue;
+      if (candidate.scanUpperBoundRunId) {
+        this.#reconciliationThroughRunId ??= candidate.scanUpperBoundRunId;
+        this.#reconciliationAfterRunId = candidate.runId;
+      }
+      if (executingWhenListed.has(candidate.runId) || this.handledHere(candidate.runId)) continue;
       try {
         await this.#options.reconcile({
           candidate,
@@ -316,14 +319,14 @@ export class ProductionRunDispatcher {
         await this.isolate(error, "run_reconciliation");
         await this.recordRecordFailure(candidate, "RUN_RECONCILIATION_FAILED");
       }
-      if (candidate.scanUpperBoundRunId) {
-        this.#reconciliationThroughRunId ??= candidate.scanUpperBoundRunId;
-        this.#reconciliationAfterRunId = candidate.runId;
-      }
       reconciled += 1;
     }
 
     return reconciled;
+  }
+
+  private handledHere(runId: string): boolean {
+    return this.#executing.has(runId) || this.#setAside.has(runId);
   }
 
   private async recordRecordFailure(
@@ -342,22 +345,6 @@ export class ProductionRunDispatcher {
     return (this.#options.isolateFailure ?? failOnEveryError)(error, source);
   }
 
-  private async prepareRecovery(
-    candidate: RunDispatchCandidate,
-  ): Promise<PreparedToolResultRecovery | undefined> {
-    if (!this.#options.prepareToolResultRecovery) return undefined;
-    try {
-      return await this.#options.prepareToolResultRecovery(candidate);
-    } catch (error) {
-      await this.isolate(error, "tool_result_recovery");
-      await this.recordRecordFailure(
-        { ...candidate, action: "reconcile" },
-        "TOOL_RESULT_RECOVERY_FAILED",
-      );
-      return undefined;
-    }
-  }
-
   async drain(timeoutMs: number): Promise<ProductionRunDispatchDrainResult> {
     positiveInteger(timeoutMs, "timeoutMs");
     this.#accepting = false;
@@ -374,8 +361,8 @@ export class ProductionRunDispatcher {
     return { drained, inFlight: this.#inFlight.size };
   }
 
-  private async pumpInternal(limit: number): Promise<ProductionRunDispatchPumpResult> {
-    const filled = await this.claimAndLaunch(limit, false);
+  private async pumpInternal(): Promise<ProductionRunDispatchPumpResult> {
+    const filled = await this.claimAndLaunch(false);
     const outcomes = await Promise.all(filled.launched);
     let settled = 0;
     let unknown = 0;
@@ -395,9 +382,9 @@ export class ProductionRunDispatcher {
     });
   }
 
-  fill(limit = this.#options.maximumRunsPerPump): Promise<ProductionRunDispatchPumpResult> {
+  fill(): Promise<ProductionRunDispatchPumpResult> {
     if (this.#fillInFlight) return this.#fillInFlight;
-    const operation = this.fillInternal(limit);
+    const operation = this.fillInternal();
     this.#fillInFlight = operation;
     this.#inFlight.add(operation);
     const clear = () => {
@@ -408,13 +395,13 @@ export class ProductionRunDispatcher {
     return operation;
   }
 
-  private async fillInternal(limit: number): Promise<ProductionRunDispatchPumpResult> {
+  private async fillInternal(): Promise<ProductionRunDispatchPumpResult> {
     if (this.#executionFailure !== undefined) {
       const failure = this.#executionFailure;
       this.#executionFailure = undefined;
       throw failure;
     }
-    const filled = await this.claimAndLaunch(limit, true);
+    const filled = await this.claimAndLaunch(true);
     return Object.freeze({
       checkedAt: filled.checkedAt,
       reconciled: filled.reconciled,
@@ -425,8 +412,8 @@ export class ProductionRunDispatcher {
     });
   }
 
-  private claimAndLaunch(limit: number, detached: boolean): Promise<ClaimedBatch> {
-    const batch = this.#claimChain.then(() => this.claimAndLaunchInternal(limit, detached));
+  private claimAndLaunch(detached: boolean): Promise<ClaimedBatch> {
+    const batch = this.#claimChain.then(() => this.claimAndLaunchInternal(detached));
     this.#claimChain = batch.then(
       () => undefined,
       () => undefined,
@@ -436,16 +423,18 @@ export class ProductionRunDispatcher {
 
   private launchExecution(
     candidate: RunDispatchCandidate,
-    recovery: PreparedToolResultRecovery | undefined,
     lease: RunExecutionLease,
-    detached: boolean,
-    projectLine: boolean,
+    { detached, needsRoom }: { readonly detached: boolean; readonly needsRoom: boolean },
   ): Promise<ExecutionOutcome> {
-    const task = this.executeClaimed(candidate, recovery, lease);
-    if (!projectLine) this.#executing.add(task);
+    const task = this.executeClaimed(candidate, lease);
+    this.#options.room.entered(candidate);
+    if (needsRoom) this.#inRoom.set(task, candidate.runId);
     this.#inFlight.add(task);
+    this.#executing.add(candidate.runId);
     const finish = () => {
-      this.#executing.delete(task);
+      this.#executing.delete(candidate.runId);
+      this.#inRoom.delete(task);
+      this.#options.room.left(candidate);
       this.#inFlight.delete(task);
       this.#options.onCapacityFreed?.();
     };
@@ -460,39 +449,70 @@ export class ProductionRunDispatcher {
     return task;
   }
 
-  private async claimAndLaunchInternal(limit: number, detached: boolean): Promise<ClaimedBatch> {
-    const checkedAt = this.#options.clock.now();
-    positiveInteger(limit, "limit");
-    const empty = (reconciled: number): ClaimedBatch => ({
+  private async claimAndLaunchInternal(detached: boolean): Promise<ClaimedBatch> {
+    const { authority, background, clock, dispatch, room } = this.#options;
+    const checkedAt = clock.now();
+    const nothing = (reconciled: number): ClaimedBatch => ({
       checkedAt,
       reconciled,
       claimed: 0,
       conflicts: 0,
       launched: [],
     });
-    if (!this.isAccepting()) return empty(0);
-    await this.#options.authority.assertActive();
+    if (!this.isAccepting()) return nothing(0);
+    await authority.assertActive();
 
-    const reconciled = await this.recover(limit);
-    await this.#options.background?.recover();
+    const reconciled = await this.recover();
+    await background?.recover(new Set(this.#executing));
 
-    if (!this.isAccepting()) return empty(reconciled);
-    const candidates = await this.claimable(limit);
-    let claimed = 0;
+    if (!this.isAccepting()) return nothing(reconciled);
+    const withOwnRoom = await this.launchClaimed(
+      await dispatch.listClaimable({
+        now: clock.now(),
+        limit: RUNS_LISTED_AT_ONCE,
+        needsRoom: false,
+      }),
+      { detached, needsRoom: false, atMost: RUNS_LISTED_AT_ONCE },
+    );
+    const waiting = (
+      await dispatch.listClaimable({
+        now: clock.now(),
+        limit: RUNS_LISTED_AT_ONCE,
+        needsRoom: true,
+      })
+    ).filter(({ runId }) => !this.handledHere(runId));
+    const takingRoom = await this.takingRoom();
+    const intoRoom = await this.launchClaimed(waiting, {
+      detached,
+      needsRoom: true,
+      atMost: room.more({ background: takingRoom.length, waiting: waiting.length }),
+    });
+    await this.noteWaitingForRoom(waiting, takingRoom);
+    return {
+      checkedAt,
+      reconciled,
+      claimed: withOwnRoom.launched.length + intoRoom.launched.length,
+      conflicts: withOwnRoom.conflicts + intoRoom.conflicts,
+      launched: [...withOwnRoom.launched, ...intoRoom.launched],
+    };
+  }
+
+  private async takingRoom(): Promise<readonly RunDispatchCandidate["runId"][]> {
+    const inRoom = [...this.#inRoom.values()];
+    if (inRoom.length === 0) return [];
+    const madeWay = await this.#options.dispatch.listSetAside({ runIds: inRoom });
+    return inRoom.filter((runId) => !madeWay.includes(runId));
+  }
+
+  private async launchClaimed(
+    candidates: readonly RunDispatchCandidate[],
+    mode: { readonly detached: boolean; readonly needsRoom: boolean; readonly atMost: number },
+  ): Promise<Pick<ClaimedBatch, "conflicts" | "launched">> {
     let conflicts = 0;
     const launched: Promise<ExecutionOutcome>[] = [];
-    for (const { candidate, projectLine } of candidates) {
-      if (!this.isAccepting()) break;
-      if (this.#setAside.has(candidate.runId)) continue;
-      let recovery: PreparedToolResultRecovery | undefined;
-      if (candidate.action === "resume_tool_result") {
-        recovery = await this.prepareRecovery(candidate);
-      }
-      if (
-        candidate.action === "resume_tool_result" &&
-        (!recovery || !this.#options.coordinator.resumeToolResult)
-      )
-        continue;
+    for (const candidate of candidates) {
+      if (launched.length >= mode.atMost || !this.isAccepting()) break;
+      if (this.handledHere(candidate.runId)) continue;
       const leaseId =
         this.#options.nextExecutionLeaseId?.({
           candidate,
@@ -508,7 +528,6 @@ export class ProductionRunDispatcher {
       try {
         const claimedAt = this.#options.clock.now();
         lease = await this.#options.dispatch.claim({
-          ...(recovery ? { toolResultRecovery: recovery.claim } : {}),
           runId: candidate.runId,
           expectedRunRevision: candidate.runRevision,
           expectedLeaseRevision: candidate.leaseRevision,
@@ -525,35 +544,32 @@ export class ProductionRunDispatcher {
         this.#setAside.add(candidate.runId);
         continue;
       }
-      claimed += 1;
-      launched.push(this.launchExecution(candidate, recovery, lease, detached, projectLine));
+      launched.push(this.launchExecution(candidate, lease, mode));
     }
-    return { checkedAt, reconciled, claimed, conflicts, launched };
+    return { conflicts, launched };
   }
 
-  private async claimable(limit: number) {
-    const { dispatch, clock, projectLinesHaveOwnRoom } = this.#options;
-    const freeSlots = limit - this.#executing.size;
-    const chats =
-      freeSlots <= 0
+  private async noteWaitingForRoom(
+    candidates: readonly RunDispatchCandidate[],
+    alreadyInRoom: readonly RunDispatchCandidate["runId"][],
+  ): Promise<void> {
+    const inRoom = [...this.#inRoom.values()];
+    const waitedForRunId = alreadyInRoom[0] ?? inRoom[0];
+    const waiting =
+      waitedForRunId === undefined || this.#options.room.shortage() === null
         ? []
-        : await dispatch.listClaimable({
-            now: clock.now(),
-            limit: freeSlots,
-            ...(projectLinesHaveOwnRoom ? { projectLines: false } : {}),
-          });
-    const lines = projectLinesHaveOwnRoom
-      ? await dispatch.listClaimable({ now: clock.now(), limit, projectLines: true })
-      : [];
-    return [
-      ...chats.map((candidate) => ({ candidate, projectLine: false })),
-      ...lines.map((candidate) => ({ candidate, projectLine: true })),
-    ];
+        : candidates.filter(({ runId }) => !inRoom.includes(runId) && !this.#setAside.has(runId));
+    const unnoted = waiting.filter(({ runId }) => !this.#waitingForRoom.has(runId));
+    this.#waitingForRoom = new Set(waiting.map(({ runId }) => runId));
+    if (waitedForRunId === undefined || unnoted.length === 0) return;
+    await this.#options.dispatch.noteWaitingFor({
+      runIds: unnoted.map(({ runId }) => runId),
+      waitedForRunId,
+    });
   }
 
   private async executeClaimed(
     candidate: RunDispatchCandidate,
-    recovery: PreparedToolResultRecovery | undefined,
     lease: RunExecutionLease,
   ): Promise<ExecutionOutcome> {
     const outcome = { settled: 0, unknown: 0, conflicts: 0 };
@@ -588,20 +604,7 @@ export class ProductionRunDispatcher {
         await reconcileLeaseFailure();
         return outcome;
       }
-      const canonicalInput = this.bindInput(
-        recovery
-          ? {
-              ...input,
-              runtime: {
-                ...input.runtime,
-                continuationRef: recovery.binding.continuationRef,
-                knownToolResult: recovery.binding,
-              },
-            }
-          : input,
-        candidate,
-        claim,
-      );
+      const canonicalInput = this.bindInput(input, candidate, claim);
       if (renewal.failure()) {
         await reconcileLeaseFailure();
         return outcome;
@@ -609,11 +612,9 @@ export class ProductionRunDispatcher {
       let result: CoordinatedRunResult;
       try {
         result =
-          recovery && this.#options.coordinator.resumeToolResult
-            ? await this.#options.coordinator.resumeToolResult(canonicalInput)
-            : candidate.action === "deliver_completed"
-              ? await this.#options.coordinator.recoverCompleted(canonicalInput)
-              : await this.#options.coordinator.execute(canonicalInput);
+          candidate.action === "deliver_completed"
+            ? await this.#options.coordinator.recoverCompleted(canonicalInput)
+            : await this.#options.coordinator.execute(canonicalInput);
       } catch (error) {
         await renewal.stop();
         if (renewal.failure()) {
@@ -726,15 +727,12 @@ export class ProductionRunDispatcher {
           expiresAt: expiresAt(renewedAt, this.#options.executionLeaseDurationMs),
         });
         if (renewed.releasedAt !== null || !sameLeaseIdentity(renewed, current)) {
-          throw new ProductionRunDispatchError(
-            PRODUCTION_RUN_DISPATCH_ERROR_CODES.UNKNOWN_RESULT,
-            "Execution lease renewal returned a different lease identity",
-            { runId: current.runId },
-          );
+          throw new LeaseReplacedError();
         }
         current = renewed;
       })()
         .catch((error: unknown) => {
+          if (!provesLeaseLost(error)) return;
           failure = error;
           interruption = Promise.resolve()
             .then(interruptExecution)
@@ -804,12 +802,16 @@ export class ProductionRunDispatcher {
     executionInterruption?: ExecutionInterruptionResult,
     executionLease?: RunExecutionLease,
   ): Promise<void> {
-    await this.#options.reconcile({
-      candidate: { ...candidate, action: "reconcile" },
-      reasonCode,
-      ...(executionInterruption ? { executionInterruption } : {}),
-      ...(executionLease ? { executionLease } : {}),
-    });
+    try {
+      await this.#options.reconcile({
+        candidate: { ...candidate, action: "reconcile" },
+        reasonCode,
+        ...(executionInterruption ? { executionInterruption } : {}),
+        ...(executionLease ? { executionLease } : {}),
+      });
+    } catch (error) {
+      await this.isolate(error, "run_reconciliation");
+    }
   }
 
   private async releaseBestEffort(lease: RunExecutionLease): Promise<void> {

@@ -2,17 +2,17 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "7cb986434743"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrTuznFbuyYASh8fFjCHM6ao"
-approved_at: "2026-12-18T06:59:56Z"
-approved_choice: "同意，DeepSeek 继续走 OpenCode Go"
-implementation: not_started
+approved_version: "e6b3e1603540"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrAgY9QQ1vBTh8jCSnGub4Jc"
+approved_at: "2026-12-23T15:07:02Z"
+approved_choice: "同意，只修根因"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0303-what-the-model-is-sent.md"
 date: "2026-12-18"
 covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/request-parts.ts, packages/prompt-catalog/src/tools.ts, apps/agent-service/src/production-magpie-models.ts, apps/agent-service/src/developer-screens/run.ts, scripts/operations/production-ops.sh"
 verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
+implementation: implemented
 ---
 
 # ADR 0360：主对话只常驻常用的几个工具，其余等要用时再在对话末尾补上
@@ -25,6 +25,7 @@ verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
 - [前提](#premises)
 - [生产上的事实](#facts)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [预计效果](#expected)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
@@ -38,6 +39,8 @@ verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
 
 **大厂怎么做、用户看到什么。** 三家都是“常用的一开始就给，其余按需搜出来再补上，补在末尾不动开头”。Anthropic 的工具搜索（tool search）把不常用的工具标成 `defer_loading: true`，文档原话“Keep your 3–5 most frequently used tools non-deferred”，搜到的工具“appended inline as a `tool_reference` block in the conversation history. The prefix is untouched, so prompt caching is preserved”，还写了“Claude’s ability to pick the right tool degrades once you exceed 30–50 available tools”（<https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool>、<https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-use-with-prompt-caching>）。Anthropic 工程文章实测：工具定义从约 7.7 万 token 降到约 8,700，Opus 4.5 选对工具从 79.5% 升到 88.1%（<https://www.anthropic.com/engineering/advanced-tool-use>）。Claude Code 默认开着工具搜索，“Only tool names and server instructions load at session start”（<https://code.claude.com/docs/en/mcp> 的 Scale with MCP tool search 一节）。OpenAI 的 Responses API 同样有 `tool_search` 和 `defer_loading`，原话“When new tools are discovered by the model, they are injected at the end of the context window”“tool search is designed to preserve the model's cache”（<https://developers.openai.com/api/docs/guides/tools-tool-search>）。DeepSeek 官方接口也有同样的做法：在 Anthropic 兼容接口上 `deepseek-flash` 支持 `defer_loading`、`tool_reference` 和 `tool_addition`，原话“Loading a tool appends its schema after the existing history rather than rewriting the start of the request”，但 Chat Completions 接口“Not supported”，要换工具只能整份重发 `tools`（<https://api-docs.deepseek.com/guides/tool_calls/>）。用户看到的是：平常回答照常；偶尔要用不常用的工具时，过程里多一步“找工具”，多花一两秒；对话能聊更久才压缩。
 
+**压缩之后怎么办（2026-12-23 补）。** Claude Code 2.1.76 修过同一个毛病，更新记录原话“Fixed deferred tools (loaded via `ToolSearch`) losing their input schemas after conversation compaction, causing array and number parameters to be rejected with type errors”（<https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md>）。OpenAI 自动压缩时把中途加进来的工具一起存下来，原话“The declarations survive repeated automatic compaction”（<https://developers.openai.com/api/docs/guides/compaction>）。用户看到的步骤页不改（2026-12-23 Andy 定）。
+
 **根因还是表面。** 根因。现在每次请求把全部 55 个工具定义整份发出去，不管这一轮用不用；而生产上 12-07 以来 47 种被调过的工具里，一半以上只在 1 轮里用过，55 个里有 25 个一次都没被调过（见[事实](#facts)）。本方案改的是“发哪些定义、什么时候发”，不是删说明、调页面上的数。
 
 <a id="premises"></a>
@@ -48,7 +51,7 @@ verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
 2. 压缩线 15 万 token。`packages/runtime-pi/src/compaction-prefix.ts` 第 90 行 `COMPACTION_TRIGGER_CAP_TOKENS = 150_000`；[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 第 8 条“上下文管理照搬 Anthropic 默认值。压缩在 15 万 token 时做”。Anthropic 阈值压缩文档的默认值正是 `{"type": "input_tokens", "value": 150000}`，最小 5 万（<https://platform.claude.com/docs/en/build-with-claude/compaction-threshold>）。Claude Sonnet 5.5 的上下文窗口是 100 万 token（<https://platform.claude.com/docs/en/about-claude/models/overview>）。
 3. Pi 1.5.0 已经带了按需加载：`@earendil-works/pi-coding-agent` 的 `dist/extensions/tool-search/tool.js` 提供 `tool_search` 工具（BM25 排序，没有空格的中文先用 `Intl.Segmenter` 切词），搜到后 `setActiveTools` 把工具加进下一次调用，并作为一次工具变化记进对话；`@earendil-works/pi-ai` 的 `dist/api/anthropic-messages.js` 在模型的兼容设置 `supportsMidConvoSystemMessages` 和 `supportsMidConvoToolChanges` 都为真时，把后来加的工具写成对话里的 `tool_addition` 块（`inline-tools-2026-09-15`），请求开头的工具列表保持第一次那份再加一个永远不用的占位工具，注释原话“the cached prefix survives every tool change”。`dist/api/openai-completions.js` 只对支持 `supportsMidConvoToolAdditions` 的模型（注释里是 Kimi）这样做，其余接口工具一变就整份重发。
 4. Magpie 转发这些块。`https://raw.githubusercontent.com/yetone/magpie/main/internal/gateway/anthropic.go` 第 544 行起：`case "tool_addition", "tool_removal", "tool_reference":` 注释“to Messages as they came”，并在上游是 Messages 接口时给工具保留 `defer_loading`（第 1819–1821 行）。主模型 `claude-2/claude-sonnet-5-5` 走的就是 `/v1/messages`（[ADR 0339](0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md) 的探测结果）。未核实：Magpie 是否把 `anthropic-beta: inline-tools-2026-09-15` 头转给上游，生产 Magpie 版本 v0.1.4796 是否已有这段代码。上线第 1 步先探测。
-5. Himawari 现在会把对话里的工具变化丢掉。`packages/runtime-pi/src/pi-runtime-adapter.ts` 的 `himawariRequestHead` 用冻结的工具重建开头，并 `messages.filter((message) => message.role !== "system")`，Pi 记下的工具变化消息不会发出去；授权句柄带来的临时工具（同文件 `isHandleTool`）是直接接在冻结工具列表后面发的，出现或消失时开头就变。
+5. Himawari 现在会把对话里的工具变化丢掉。`packages/runtime-pi/src/pi-runtime-adapter.ts` 的 `himawariRequestHead` 用冻结的工具重建开头，并 `messages.filter((message) => message.role !== "system")`，Pi 记下的工具变化消息不会发出去；授权句柄带来的临时工具（同文件 [isHandleTool](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/runtime-pi/src/pi-runtime-adapter.ts)）是直接接在冻结工具列表后面发的，出现或消失时开头就变。
 6. 开发者页的各部分大小是估算后按回执等比放大的。`apps/agent-service/src/developer-screens/run.ts` 第 260 行 `const scale = call.inputTokens && weight > 0 ? call.inputTokens / weight : 1;`。估算函数是 `compaction-prefix.ts` 的 `approximateTokens`（英文字符除以 3、其他字符除以 1.2）。
 7. OpenCode Go 上的 DeepSeek 只有 Chat 接口，也不支持对话中途加工具。OpenCode Go 模型目录 <https://opencode.ai/inference/go/v1/models>（2026-12-18 06:5x UTC 读）里 `deepseek-v4.1-flash` 的 `api` 只有 `chat-completions`，其中 `capabilities.tools.updates` 是空列表；同一目录里 `kimi-k3` 是 `["add"]`，`claude-haiku-5-5` 的 `messages` 是 `["add","remove","replace"]`。所以“支不支持中途加工具”可以按每个模型从目录读，不用写死。
 8. DeepSeek V4.1 Flash 缓存读极便宜。同一目录里它的价格：输入每百万 token 0.15 美元，缓存读 0.003 美元（只有输入的 2%），输出 0.6 美元；DeepSeek 官方价目一样（<https://api-docs.deepseek.com/quick_start/pricing>，非高峰价，高峰翻倍）。官方文档原话：改动不按需的那部分工具“does change the leading prompt, which can stop the previous cached prefix from matching”。
@@ -63,6 +66,7 @@ verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
 - 页面估算偏小：估算 ÷ 回执输入 token 的中位是 71%（10%～90% 分位 68%～73%）。截图里的 4.3 万是放大后的数，和这里一致。
 - 工具用量：12-07 起主对话约 262 轮（`task-tree` 每天轮数相加），有工具调用的 100 轮。按用到的轮数：`web_search` 34、`bash` 19、`user_notify` 16、`mail_read` 15、`write` 9、`web_fetch` 8、`tool_result_get` 7、`browser` 6，其余都在 5 轮以下，24 种只在 1 轮里用过。55 个定义里 25 个这期间一次也没被调过（含 `rule_create`、`subthread_open`、`scheduled_task_create`、`condition_task_create`、`settings_change`、`memory_search`）。
 - 工具集合在两天里换了三代：53 个（12-16 23:05 起）、50 个（12-17 00:00）、55 个（12-17 16:57 起）。每换一代，整段缓存从头重算。
+- 压缩后丢工具（2026-12-23 23:24 JST，运维 run-trace 运行 51357699341）：23:21 那一轮刚用过改记忆、存记忆；下一轮读回对话时出错、整段重拼后超过压缩线，23:23 压缩（读回出错另行修）；23:24 这一轮又叫这两个工具，都得到“还没有加载，所以这一次没有执行”，随后各重叫一次才成。没执行的两次不带记忆正文，说明模型当时没看到参数格式，是猜着叫的。同一份记录里 21:51 到 23:33 的 20 轮只有这一轮这样。
 - 以前的对话（截图里 8.1 万）：66 次有历史的调用里，历史估算中位 48,515，其中“以前各轮附的资料”（每轮附在你消息前面的时间、记忆、找回的旧对话、运行环境说明）中位 33,262，约占七成；工具结果中位 3,692、最多 32,300；你说的话中位 3,473；Himawari 回的话中位 1,927。
 
 <a id="decision"></a>
@@ -72,10 +76,26 @@ verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
 1. **常驻哪些工具由生产数据算，不写死。** 每换新一代（新对话、压缩后第一轮、工具名单变了）时，程序用最近 30 天的记录给每个工具算两笔账：常驻的代价 = 定义大小 × 每轮平均调模型次数 × 缓存读价，再加上它占着上下文让压缩提前的那份（定义大小 ÷ 压缩前可用于对话的量 × 一次压缩的实际花费，压缩花费从用途为压缩的调用记录读）；按需的期望代价 = 这个工具在多少比例的轮里被用到 × 加载一次的代价。加载一次的代价按这一代用的接口算：能在末尾追加的接口，是定义按全价写一次加多一次模型调用读整段上下文的缓存价；只能整份重发工具列表的接口（见决定 3），是整段上下文按输入全价重写一次加多一次调用。常驻代价大于按需代价的工具改成按需加载，其余常驻。式子里每个量都从 `model_usage_observations`、`model_request_parts`、`tool_call_observations` 读；价格和接口能力从模型目录读。新工具没有记录，按 0 次计，先按需加载。“找工具”本身永远常驻。
 2. **加载走 Pi 自带的那条路，定义追加在末尾。** 用 Pi 的 `tool_search` 扩展搜，搜到后由 Pi 记一次工具变化；在支持的接口上（模型兼容设置 `supportsMidConvoSystemMessages` 和 `supportsMidConvoToolChanges` 为真，按 Magpie 模型目录的 `native_endpoints` 和探测结果给）发成 `tool_addition` 块。改 `himawariRequestHead`：保留工具变化消息，开头仍是冻结的工具列表。授权句柄带来的临时工具也改走同一条路，不再接在开头列表后面。
 3. **不能在末尾追加的接口，搜到的工具在这一代里加进工具列表，代价算进决定 1。** 接口能不能在对话中途追加工具，按模型目录读（OpenCode Go 的 `api.<接口>.capabilities.tools.updates`、Magpie 的 `native_endpoints`，再用探测确认），不写死。不能追加的接口（例如现在 OpenCode Go 上 DeepSeek 只有 Chat 接口），走 Pi 在这种接口上本来的做法：`tool_search` 搜到后，从下一次调用起把这个工具并进工具列表，一直用到这一代结束。这一次会让整段缓存重写，所以决定 1 在这种接口上按重写的代价算，常驻名单会比能追加的接口长一些；名单仍然一代内只增不减，不来回换。开发者页工具定义一行写明这一代用的是哪种加载方式、这一代因加载重写过几次。不另造一个“万能调用”工具去绕。
-4. **找工具用中文说明搜。** `tool_search` 的说明文字放进提示词目录 `packages/prompt-catalog/src/tools.ts`，用中文写；系统提示里按一代列出按需工具的名字和一句话用途（一代内不变），让模型知道有哪些可搜。搜到后，这个工具在这一代剩下的轮次里一直可用；压缩后的新一代按决定 1 重新算。
+4. **找工具用中文说明搜。** `tool_search` 的说明文字放进提示词目录 `packages/prompt-catalog/src/tools.ts`，用中文写；系统提示里按一代列出按需工具的名字和一句话用途（一代内不变），让模型知道有哪些可搜。搜到后，这个工具在这一代剩下的轮次里一直可用。
+   - **压缩后不丢刚用过的。** 压缩后的新一代，常驻名单 = 决定 1 算出来的，加上这个对话在上一段（上一次压缩到这一次压缩之间）里真的叫过的工具。整段都没再叫过的，下一次压缩时放回按需。用过没有从 `tool_call_observations` 读，不写死名单。
+   - **叫到还没加载的工具，算“没有执行”，不算失败。** 程序照旧当场把定义加载好、告诉模型下一步再叫一次；不拿模型猜的参数直接执行，因为它还没读过这个工具的说明和规矩。这样的一次不进出错统计。步骤页不动，照旧列出这一步。
 5. **开发者页照实显示。** 工具定义一行分成“常驻 N 个”和“可按需加载 M 个（不占上下文）”；本轮或以前各轮加载进来的定义算在它所在的那一部分（以前的对话、这一轮里前几步），点开能看到是哪几个。各部分大小改用每部分自己的估算比例换算到回执，不再整体等比放大（工具定义是英文 JSON，和中文的估算误差不同）。
 6. **压缩线不改，仍是 15 万。** 15 万是 Anthropic 阈值压缩的默认值，离 100 万的窗口很远，不是“快撑爆”；它是为了让上下文保持小、回答质量不掉。工具定义省下来的约 3.6 万 token 留给对话，同样的聊天要更晚才压缩。
 7. **加门槛。** `check:prompt-prefix`（`packages/runtime-pi/test/prompt-prefix.compat.test.ts`）加用例：一代里中途加载工具、出现授权句柄工具时，每次请求仍以前一次请求开头；反向用例是把加载写进开头列表，检查必须失败。开发者页那一行加接口测试：常驻数、按需数和加载进来的工具要和请求里实际发出的一致。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/runtime-pi/test/tool-residency.unit.test.ts`「keeps the tools used in most turns and loads the rarely used ones on demand where tools can be appended」；`apps/agent-service/test/cache-hit-monitor.unit.test.ts`「[ADR-0360] the monitored store still offers every method of the store it wraps, so tool usage for choosing resident tools is not lost」；2026-12-23 生产读回：主对话每次请求带 10 个工具，改之前是 56 个 | |
+| 2 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] on an interface that takes tool changes mid-conversation, tools that come and go are appended at the end and every request starts with the one before it」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a rarely used tool is left out of the opening list, found with tool_search and appended at the end, and every request starts with the one before it」 | |
+| 3 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] on an interface that cannot take tool changes mid-conversation, a found tool joins the tool list from the next call and stays there」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a model that refuses tool changes mid-conversation gets the tool merged into its list on the same request, and is not asked again」；`packages/runtime-pi/test/tool-residency.unit.test.ts`「keeps more tools resident where loading one rewrites the whole context」 | |
+| 4 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a rarely used tool is left out of the opening list, found with tool_search and appended at the end, and every request starts with the one before it」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[I-261223-cpcw] a tool this conversation called before the last compaction starts the new stretch in the opening list and runs on the first call」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[I-261223-cpcw] tools called at once before they were loaded are all told they did not run, and none of them counts as failed」；`packages/persistence-sqlite/test/tool-usage-stats.unit.test.ts`「[I-261223-cpcw] REVERSE: a tool not called again for a whole stretch is let go, and other conversations' tools are never kept」；`npm run check:prompt-catalog` | |
+| 5 | 已做 | `apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0360] shows how many tools stay in the list, how many can be loaded and which ones, for a model that takes tools appended at the end」；`apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0360] for a model whose tool list has to be rewritten, the tools this generation loaded are counted apart and leave the loadable list」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testToolDefinitionsShowWhichStayAndWhichCanBeLoaded」 | |
+| 6 | 已做 | 这条后来改了：线由 [ADR 0387](0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md) 放宽到 30 万，`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[COMPACT-4] caps the compaction trigger at 300K for a large window and leaves a small window on Pi's default」 | |
+| 7 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] REVERSE: the check fails when a tool loaded mid-conversation is written into the opening tool list」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] what is recorded about each call's tools is what the request really carried: opening list, tools left out, tools appended later」 | |
 
 <a id="expected"></a>
 

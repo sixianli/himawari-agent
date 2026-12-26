@@ -22,11 +22,13 @@ import { redactForExternalText, redactForExternalUrl } from "@himawari-agent/sen
 import {
   computerWorkspaceTarget,
   isComputerTool,
+  type ProductionComputerToolResult,
   type ProductionDraftSettled,
 } from "./production-computer-tools.js";
 import { conflictNote, heldNote, newsNote } from "./production-file-changes.js";
 import {
   approvalCardExpiry,
+  type CodingBinding,
   executionBound,
   type FileReadExecutionContext,
   type ProductionFileReadServices,
@@ -108,18 +110,6 @@ const directoryTargetResult = (): RuntimeToolExecutionResult => ({
   externalActionId: null,
   modelContent:
     "工具未执行：CODING_PATH_IS_DIRECTORY。这个路径是目录（可能是授权工作目录本身），不是文件。查看目录内容请用 ls；请在 ls 的结果里找到具体文件后，再对那个文件路径调用 read。",
-});
-
-export const fileVersionConflictResult = (
-  dispatchState: "not_sent" | "accepted" = "not_sent",
-): RuntimeToolSettledResult => ({
-  dispatchState,
-  outcome: "failed",
-  resultRef: null,
-  errorCode: "FILE_VERSION_CONFLICT",
-  externalActionId: null,
-  modelContent:
-    "目标文件已变化，已确认本次候选未发布。已准备的候选仍保留；请重新读取最新内容，理解并保留他人修改后，用新的工具调用提出修改。新内容仍须经过原权限检查；无法确定意图时暂停说明。",
 });
 
 async function outboundWebArguments(
@@ -349,44 +339,6 @@ export async function executeProductionCodingRequest(
     ...unrated,
     finalRisk: computeActionRisk({ ...unrated, finalRisk: "LOW" }),
   };
-  if (["write", "edit"].includes(tool)) {
-    const previous = await ctx.fileConflict?.(call.toolCallId);
-    if (previous) {
-      await active();
-      return fileVersionConflictResult(previous.dispatchState);
-    }
-  }
-  if (call.fileConflictOf !== undefined) {
-    const previous = await ctx.fileConflict?.(call.fileConflictOf);
-    if (
-      !["write", "edit"].includes(tool) ||
-      !grant ||
-      !previous ||
-      previous.call.runId !== call.runId ||
-      previous.call.toolCallId === call.toolCallId ||
-      hash(previous.binding) !== hash(binding) ||
-      typeof previous.call.arguments["path"] !== "string" ||
-      typeof args["path"] !== "string" ||
-      resolveHostFileReadPath(grant, computerWorkspaceTarget(previous.call.arguments["path"])) !==
-        resolveHostFileReadPath(grant, computerWorkspaceTarget(args["path"])) ||
-      !Number.isSafeInteger(previous.depth) ||
-      previous.depth < 0 ||
-      previous.depth >= 3
-    )
-      return failed("CODING_CONFLICT_REGENERATION_BLOCKED");
-    await ctx.save("conflict-lineage", {
-      previousToolCallId: previous.call.toolCallId,
-      previousIntentId: `coding:${hash([
-        previous.call.runId,
-        previous.call.toolCallId,
-        previous.call.capabilityRef.slice(previous.binding.capabilityRef.length + 1),
-        previous.call.arguments,
-        previous.binding,
-      ])}`,
-      intentId: intent.id,
-      depth: previous.depth + 1,
-    });
-  }
   await active();
   timing.mark("prepare");
   const display = services.approvalDisplay?.({
@@ -394,9 +346,7 @@ export async function executeProductionCodingRequest(
     tool,
     arguments: args,
   });
-  const permission = display
-    ? await services.authorize(intent, ctx.signal, display)
-    : await services.authorize(intent, ctx.signal);
+  const permission = await services.authorize(intent, ctx.signal, display, ctx.tellFirst);
   timing.mark("authorize");
   if (permission.decision !== "ALLOW") {
     const result = runtimeToolAuthorizationResult(permission);
@@ -411,27 +361,16 @@ export async function executeProductionCodingRequest(
       await recordFileChanges(services, ctx, call, binding.threadId, grant, tool, undefined);
       return finished;
     }
-    if (await ctx.load("computer-dispatched")) {
-      const changes = await settleChanges(services, ctx, call, tool);
-      const unsaved = changes ? conflictNote(changes) : null;
-      const news = await tellNews(services, ctx, call, changes);
-      const unknown: RuntimeToolSettledResult = {
-        dispatchState: "possibly_sent",
-        outcome: "result_unknown",
-        resultRef: null,
-        errorCode: "COMPUTER_RESULT_UNKNOWN",
-        externalActionId: null,
-        modelContent: [
-          unsaved,
-          news,
-          "这次工具调用已经发到你的电脑里，但服务中途重启，没拿到结果，不知道有没有执行完。没有自动重做；需要的话先检查现状再决定。",
-        ]
-          .filter((line) => line !== null)
-          .join("\n\n"),
-      };
-      await ctx.save("computer-result", unknown);
-      await recordFileChanges(services, ctx, call, binding.threadId, grant, tool, changes);
-      return unknown;
+    const target = { services, ctx, call, threadId: binding.threadId, grant, tool };
+    const dispatched = (await ctx.load("computer-dispatched")) as { at: string } | undefined;
+    if (dispatched) {
+      if (tool === "bash" && services.computer.attach)
+        return followDispatchedCommand(target, {
+          startedAt: dispatched.at,
+          maximumOutputBytes: binding.maximumBytes,
+          deadlineAt: executionBound(frozen.expiresAt, call),
+        });
+      return saveUnknownResult(target);
     }
     let relativePath: string | null = null;
     if (tool !== "bash") {
@@ -466,35 +405,11 @@ export async function executeProductionCodingRequest(
       deadlineAt: executionBound(frozen.expiresAt, call),
       ...(ctx.signal ? { signal: ctx.signal } : {}),
     });
-    await active();
-    const changes = await settleChanges(services, ctx, call, tool);
-    const unsaved = changes ? conflictNote(changes) : null;
-    const news = await tellNews(services, ctx, call, changes);
-    const saveError =
-      changes === null
-        ? "COMPUTER_DRAFT_FAILED"
-        : unsaved === null
-          ? null
-          : "COMPUTER_FILES_NOT_SAVED";
-    const settled: RuntimeToolSettledResult = {
-      dispatchState: "accepted",
-      executionTiming: { startedAt, endedAt: ctx.now() },
-      outcome: executed.isError || saveError !== null ? "failed" : "succeeded",
-      resultRef: null,
-      errorCode: saveError ?? executed.errorCode,
-      externalActionId: null,
-      modelContent: [
-        unsaved,
-        news,
-        executed.modelContent,
-        changes === null ? draftFailureNote : changes ? heldNote(changes) : null,
-      ]
-        .filter((part) => part !== null)
-        .join("\n\n"),
-    };
-    await ctx.save("computer-result", settled);
-    await recordFileChanges(services, ctx, call, binding.threadId, grant, tool, changes);
-    return settled;
+    if (tool === "bash" && ctx.assertAuthority) await assertStillOurs(target);
+    else await active();
+    return executed.errorCode === "COMPUTER_COMMAND_UNKNOWN"
+      ? saveUnknownResult(target)
+      : saveComputerResult(target, executed, startedAt);
   }
   const memory = webTool(tool) ? services.webMemory : undefined;
   const providers = binding.providers ?? DEFAULT_WEB_PROVIDERS;
@@ -545,6 +460,138 @@ export async function executeProductionCodingRequest(
     return current;
   }
   return failed(tool === "web_search" ? "WEB_SEARCH_UNAVAILABLE" : "WEB_FETCH_UNAVAILABLE");
+}
+
+interface ComputerCallTarget {
+  readonly services: ProductionFileReadServices;
+  readonly ctx: FileReadExecutionContext;
+  readonly call: RuntimeToolInvocation;
+  readonly threadId: string;
+  readonly grant: HostDirectoryGrant;
+  readonly tool: Tool;
+}
+
+async function assertStillOurs({ services, ctx, grant }: ComputerCallTarget): Promise<void> {
+  ctx.signal?.throwIfAborted();
+  await ctx.assertAuthority?.();
+  const current = await services.directoryGrant(grant);
+  if (hash(current?.grant ?? null) !== hash(grant)) throw new Error("CODING_CONTEXT_CHANGED");
+  ctx.signal?.throwIfAborted();
+}
+
+async function saveComputerResult(
+  { services, ctx, call, threadId, grant, tool }: ComputerCallTarget,
+  executed: ProductionComputerToolResult,
+  startedAt: string,
+): Promise<RuntimeToolSettledResult> {
+  const changes = await settleChanges(services, ctx, call, tool);
+  const unsaved = changes ? conflictNote(changes) : null;
+  const news = await tellNews(services, ctx, call, changes);
+  const saveError =
+    changes === null
+      ? "COMPUTER_DRAFT_FAILED"
+      : unsaved === null
+        ? null
+        : "COMPUTER_FILES_NOT_SAVED";
+  const settled: RuntimeToolSettledResult = {
+    dispatchState: "accepted",
+    executionTiming: { startedAt, endedAt: ctx.now() },
+    outcome: executed.isError || saveError !== null ? "failed" : "succeeded",
+    resultRef: null,
+    errorCode: saveError ?? executed.errorCode,
+    externalActionId: null,
+    modelContent: [
+      unsaved,
+      news,
+      executed.modelContent,
+      changes === null ? draftFailureNote : changes ? heldNote(changes) : null,
+    ]
+      .filter((part) => part !== null)
+      .join("\n\n"),
+  };
+  await ctx.save("computer-result", settled);
+  await recordFileChanges(services, ctx, call, threadId, grant, tool, changes);
+  return settled;
+}
+
+async function saveUnknownResult({
+  services,
+  ctx,
+  call,
+  threadId,
+  grant,
+  tool,
+}: ComputerCallTarget): Promise<RuntimeToolSettledResult> {
+  const changes = await settleChanges(services, ctx, call, tool);
+  const unsaved = changes ? conflictNote(changes) : null;
+  const news = await tellNews(services, ctx, call, changes);
+  const unknown: RuntimeToolSettledResult = {
+    dispatchState: "possibly_sent",
+    outcome: "result_unknown",
+    resultRef: null,
+    errorCode: "COMPUTER_RESULT_UNKNOWN",
+    externalActionId: null,
+    modelContent: [
+      unsaved,
+      news,
+      "这次工具调用已经发到你的电脑里，但服务中途重启，没拿到结果，不知道有没有执行完。没有自动重做；需要的话先检查现状再决定。",
+    ]
+      .filter((line) => line !== null)
+      .join("\n\n"),
+  };
+  await ctx.save("computer-result", unknown);
+  await recordFileChanges(services, ctx, call, threadId, grant, tool, changes);
+  return unknown;
+}
+
+async function followDispatchedCommand(
+  target: ComputerCallTarget,
+  command: {
+    readonly startedAt: string;
+    readonly maximumOutputBytes: number;
+    readonly deadlineAt: string;
+  },
+): Promise<RuntimeToolSettledResult> {
+  const { services, ctx, call } = target;
+  const followed = await services.computer?.attach?.({
+    ownerId: ctx.ownerId,
+    runId: call.runId,
+    toolCallId: call.toolCallId,
+    maximumOutputBytes: command.maximumOutputBytes,
+    deadlineAt: command.deadlineAt,
+    ...(ctx.signal ? { signal: ctx.signal } : {}),
+  });
+  await assertStillOurs(target);
+  return followed
+    ? saveComputerResult(target, followed, command.startedAt)
+    : saveUnknownResult(target);
+}
+
+export async function resumeProductionComputerCommand(
+  call: RuntimeToolInvocation,
+  services: ProductionFileReadServices,
+  ctx: FileReadExecutionContext,
+): Promise<RuntimeToolSettledResult | undefined> {
+  const context = (await ctx.load("context")) as
+    | { readonly binding: CodingBinding; readonly tool: Tool; readonly expiresAt: string }
+    | undefined;
+  const grant = context?.binding.grant;
+  if (!context || !grant || context.tool !== "bash" || !services.computer) return undefined;
+  const threadId = context.binding.threadId;
+  const target = { services, ctx, call, threadId, grant, tool: context.tool };
+  await assertStillOurs(target);
+  const finished = (await ctx.load("computer-result")) as RuntimeToolSettledResult | undefined;
+  if (finished) {
+    await recordFileChanges(services, ctx, call, threadId, grant, context.tool, undefined);
+    return finished;
+  }
+  const dispatched = (await ctx.load("computer-dispatched")) as { at: string } | undefined;
+  if (!dispatched) return undefined;
+  return followDispatchedCommand(target, {
+    startedAt: dispatched.at,
+    maximumOutputBytes: context.binding.maximumBytes,
+    deadlineAt: executionBound(context.expiresAt, call),
+  });
 }
 
 async function withKeptFile(

@@ -29,8 +29,8 @@ const model = {
   id: MODEL_ID,
   name: "DeepSeek V4.1 Flash",
   api: "openai-completions",
-  provider: "vercel-ai-gateway",
-  baseUrl: "https://ai-gateway.vercel.sh/v1",
+  provider: "magpie",
+  baseUrl: "http://127.0.0.1:3425/v1",
   reasoning: false,
   input: ["text"],
   cost: { input: 0.03, output: 0.1, cacheRead: 0.007, cacheWrite: 0 },
@@ -39,17 +39,16 @@ const model = {
 } satisfies Model<"openai-completions">;
 
 const descriptor: ModelDescriptor = {
-  ref: "model-vercel-ai-gateway-primary",
-  provider: "vercel-ai-gateway",
+  ref: "model-magpie-primary",
+  provider: "magpie",
   model: MODEL_ID,
   version: "catalog-2026-08-28",
   routingClass: "primary",
   priority: 1,
   disclosure: "external_remote",
   capabilities: ["text"],
-  providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
   secretRequirement: {
-    secretRef: "vercel-ai-gateway-api-key",
+    secretRef: "magpie-api-key",
     secretVersion: "v1",
     purpose: "model-provider-auth",
   },
@@ -64,6 +63,11 @@ const request: ModelInvocationRequest = {
   allowedDisclosureRef: "disclosure-pi-transport-01",
   secretHandleRefs: ["handle-pi-transport-01"],
   correlationId: "correlation-pi-transport-01",
+};
+
+const ADMISSION_COST = {
+  pricing: { input: 0.5, output: 2, cacheRead: 0.1, cacheWrite: 0.5 },
+  estimatedCostMicros: 1,
 };
 
 function assistant(content: string): AssistantMessage {
@@ -105,31 +109,19 @@ function payloadBoundary(prompt = "Say hello"): {
 }
 
 function observationResponse(): Response {
-  const body = [
+  const usage = { prompt_tokens: 8, completion_tokens: 2, total_tokens: 10 };
+  const frame = { id: "generation-01", model: MODEL_ID, choices: [], usage };
+  return new Response(
+    `data: ${JSON.stringify(frame)}
+
+data: [DONE]
+
+`,
     {
-      id: "vercel-ai-gateway-generation-01",
-      model: MODEL_ID,
-      choices: [
-        {
-          index: 0,
-          delta: {
-            provider_metadata: {
-              gateway: {
-                generationId: "vercel-ai-gateway-generation-01",
-                routing: { finalProvider: "deepinfra" },
-                cost: "0.000012",
-              },
-            },
-          },
-        },
-      ],
-      usage: { cost: "0.000012" },
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
     },
-    "[DONE]",
-  ]
-    .map((entry) => `data: ${typeof entry === "string" ? entry : JSON.stringify(entry)}\n\n`)
-    .join("");
-  return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+  );
 }
 
 function errorMessage(message: string): AssistantMessage {
@@ -148,7 +140,7 @@ function runtimeWithTerminal(
       const events = async function* (): AsyncIterable<AssistantMessageEvent> {
         if (options.fetchProvider !== false) {
           const piFetch = streamOptions?.["fetch"] as typeof globalThis.fetch;
-          await piFetch("https://ai-gateway.vercel.sh/v1/chat/completions");
+          await piFetch("http://127.0.0.1:3425/v1/chat/completions");
         }
         const partial = assistant("");
         for (const delta of options.deltas ?? []) {
@@ -175,75 +167,6 @@ async function collect(
 }
 
 describe("PiModelTransport", () => {
-  it.each([
-    { usageCost: "0.00000019", metadataCost: "0.00000019", expected: 1 },
-    { usageCost: "0", metadataCost: "0", expected: 0 },
-    { usageCost: "0.0000001", metadataCost: "0.0000002", expected: null },
-    { usageCost: "not-a-fee", metadataCost: "0.00000019", expected: null },
-    { usageCost: "0.00000019", metadataCost: "not-a-fee", expected: null },
-    { usageCost: undefined, metadataCost: "0.00000019", expected: null },
-  ])(
-    "[R2-L5] validates terminal gateway fees $usageCost and $metadataCost",
-    async ({ usageCost, metadataCost, expected }) => {
-      const payloads = payloadBoundary();
-      const body = {
-        id: "chatcmpl-gateway-fee",
-        model: MODEL_ID,
-        usage: { cost: usageCost },
-        choices: [
-          {
-            index: 0,
-            delta: {
-              provider_metadata: {
-                gateway: {
-                  generationId: "gen-gateway-fee",
-                  routing: { finalProvider: "deepinfra" },
-                  cost: metadataCost,
-                },
-              },
-            },
-          },
-        ],
-      };
-      const transport = new PiModelTransport({
-        egress: testModelEgress(),
-        models: {
-          resolve: async () =>
-            ({
-              model,
-              modelRuntime: runtimeWithTerminal(assistant("answer")),
-            }) as unknown as PiModelBinding,
-        },
-        payloads: payloads.boundary,
-        clock: { now: () => NOW },
-        fetch: async () =>
-          new Response(`data: ${JSON.stringify(body)}\n\ndata: [DONE]\n\n`, {
-            headers: { "content-type": "text/event-stream" },
-          }),
-      });
-      const events = await collect(
-        transport.invoke({ descriptor, request, secretValues: [PROVIDER_SECRET] }),
-      );
-      if (expected === null) {
-        expect(events.at(-1)).toMatchObject({
-          type: "model.failed",
-          errorCode: "AI_GATEWAY_PROVIDER_METADATA_MISSING",
-        });
-        expect(transport.observations()).toHaveLength(0);
-      } else {
-        expect(events.at(-1)).toMatchObject({
-          type: "model.completed",
-          costMicros: expected,
-          providerObservation: {
-            provider: "deepinfra",
-            generationId: "gen-gateway-fee",
-            model: MODEL_ID,
-          },
-        });
-      }
-    },
-  );
-
   it("[R2-L5] rejects a transport output limit above 32768 before any request", () => {
     expect(
       () =>
@@ -274,7 +197,7 @@ describe("PiModelTransport", () => {
           observedOptions = options;
           const events = async function* (): AsyncIterable<AssistantMessageEvent> {
             const piFetch = options?.["fetch"] as typeof globalThis.fetch;
-            await piFetch("https://ai-gateway.vercel.sh/v1/chat/completions");
+            await piFetch("http://127.0.0.1:3425/v1/chat/completions");
             const partial = assistant("");
             yield { type: "start", partial };
             yield { type: "text_delta", contentIndex: 0, delta: "hello", partial };
@@ -291,6 +214,7 @@ describe("PiModelTransport", () => {
             ({
               model: { ...model, maxTokens: 32 },
               modelRuntime: runtime,
+              admissionCost: ADMISSION_COST,
             }) as unknown as PiModelBinding,
         },
         payloads: payloads.boundary,
@@ -321,27 +245,24 @@ describe("PiModelTransport", () => {
         maxRetries: 0,
         temperature: 0,
       });
-      const routePayload = observedOptions?.["onPayload"] as (payload: unknown) => unknown;
-      expect(await routePayload({ model: MODEL_ID })).toMatchObject({
-        providerOptions: { gateway: { order: ["runware", "deepinfra", "morph"], sort: "cost" } },
-      });
+      expect(observedOptions?.["onPayload"]).toBeUndefined();
       expect(JSON.stringify(observedOptions)).not.toContain("X-OpenRouter");
       expect(events.at(-1)).toMatchObject({
         type: "model.completed",
         inputTokens: 8,
         outputTokens: 2,
-        costMicros: 12,
+        costMicros: 8,
         providerObservation: {
-          provider: "deepinfra",
+          provider: "magpie",
           model: MODEL_ID,
-          generationId: "vercel-ai-gateway-generation-01",
+          generationId: request.invocationId,
         },
       });
       expect(transport.observations()).toEqual([
         expect.objectContaining({
           requestedModel: MODEL_ID,
-          provider: "deepinfra",
-          costMicros: 12,
+          provider: "magpie",
+          costMicros: 8,
         }),
       ]);
     },
@@ -368,7 +289,12 @@ describe("PiModelTransport", () => {
     const transport = new PiModelTransport({
       egress: testModelEgress(),
       models: {
-        resolve: async () => ({ model, modelRuntime: runtime }) as unknown as PiModelBinding,
+        resolve: async () =>
+          ({
+            model,
+            modelRuntime: runtime,
+            admissionCost: ADMISSION_COST,
+          }) as unknown as PiModelBinding,
       },
       payloads: payloads.boundary,
       clock: { now: () => NOW },
@@ -453,7 +379,7 @@ describe("PiModelTransport", () => {
       stream(_model: Model<Api>, context: Context, streamOptions?: Record<string, unknown>) {
         return (async function* (): AsyncIterable<AssistantMessageEvent> {
           const piFetch = streamOptions?.["fetch"] as typeof globalThis.fetch;
-          await piFetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
+          await piFetch("http://127.0.0.1:3425/v1/chat/completions", {
             method: "POST",
             body: JSON.stringify({
               model: "m",
@@ -472,7 +398,12 @@ describe("PiModelTransport", () => {
     const transport = new PiModelTransport({
       ...egress,
       models: {
-        resolve: async () => ({ model, modelRuntime: runtime }) as unknown as PiModelBinding,
+        resolve: async () =>
+          ({
+            model,
+            modelRuntime: runtime,
+            admissionCost: ADMISSION_COST,
+          }) as unknown as PiModelBinding,
       },
       payloads: payloads.boundary,
       clock: { now: () => NOW },
@@ -598,7 +529,7 @@ describe("PiModelTransport", () => {
     expect(stream).not.toHaveBeenCalled();
   });
 
-  it("prices a Magpie completion from the configured token rates without gateway metadata", async () => {
+  it("prices a Magpie completion from the configured token rates", async () => {
     const payloads = payloadBoundary();
     const magpieModel = {
       ...model,
@@ -606,9 +537,8 @@ describe("PiModelTransport", () => {
       provider: "magpie",
       baseUrl: "http://127.0.0.1:3425/v1",
     };
-    const { providerRouting: _routing, ...gatewayFields } = descriptor;
     const magpieDescriptor: ModelDescriptor = {
-      ...gatewayFields,
+      ...descriptor,
       ref: "magpie-primary",
       provider: "magpie",
       model: magpieModel.id,
@@ -671,9 +601,8 @@ describe("PiModelTransport", () => {
         provider: "magpie",
         baseUrl: "http://127.0.0.1:3425/v1",
       };
-      const { providerRouting: _routing, ...gatewayFields } = descriptor;
       const magpieDescriptor: ModelDescriptor = {
-        ...gatewayFields,
+        ...descriptor,
         ref: "magpie-primary",
         provider: "magpie",
         model: magpieModel.id,
@@ -714,9 +643,8 @@ describe("PiModelTransport", () => {
   it("fails closed when a Magpie binding has no pricing", async () => {
     const payloads = payloadBoundary();
     const magpieModel = { ...model, id: "group/himawari-main", provider: "magpie" };
-    const { providerRouting: _routing, ...gatewayFields } = descriptor;
     const magpieDescriptor: ModelDescriptor = {
-      ...gatewayFields,
+      ...descriptor,
       ref: "magpie-primary",
       provider: "magpie",
       model: magpieModel.id,
@@ -747,38 +675,6 @@ describe("PiModelTransport", () => {
       type: "model.failed",
       errorCode: "MODEL_PRICING_UNAVAILABLE",
     });
-  });
-
-  it("fails closed when AI Gateway omits actual provider or cost metadata", async () => {
-    const payloads = payloadBoundary();
-    const response = new Response(
-      `data: ${JSON.stringify({ id: "generation-without-provider", model: MODEL_ID, choices: [] })}`,
-      { status: 200, headers: { "content-type": "text/event-stream" } },
-    );
-    const transport = new PiModelTransport({
-      egress: testModelEgress(),
-      models: {
-        resolve: async () =>
-          ({
-            model,
-            modelRuntime: runtimeWithTerminal(assistant("answer")),
-          }) as unknown as PiModelBinding,
-      },
-      payloads: payloads.boundary,
-      clock: { now: () => NOW },
-      fetch: async () => response,
-    });
-
-    const events = await collect(
-      transport.invoke({ descriptor, request, secretValues: [PROVIDER_SECRET] }),
-    );
-
-    expect(events.at(-1)).toMatchObject({
-      type: "model.failed",
-      errorCode: "AI_GATEWAY_PROVIDER_METADATA_MISSING",
-      retryable: false,
-    });
-    expect(events.some(({ type }) => type === "model.completed")).toBe(false);
   });
 
   it("does not fall through after protected output persistence fails", async () => {
@@ -831,7 +727,11 @@ describe("PiModelTransport", () => {
       egress: testModelEgress(),
       models: {
         resolve: async () =>
-          ({ model, modelRuntime: runtimeWithTerminal(terminal) }) as unknown as PiModelBinding,
+          ({
+            model,
+            modelRuntime: runtimeWithTerminal(terminal),
+            admissionCost: ADMISSION_COST,
+          }) as unknown as PiModelBinding,
       },
       payloads: payloads.boundary,
       clock: { now: () => NOW },
@@ -860,7 +760,11 @@ describe("PiModelTransport", () => {
       egress: testModelEgress(),
       models: {
         resolve: async () =>
-          ({ model, modelRuntime: runtimeWithTerminal(terminal) }) as unknown as PiModelBinding,
+          ({
+            model,
+            modelRuntime: runtimeWithTerminal(terminal),
+            admissionCost: ADMISSION_COST,
+          }) as unknown as PiModelBinding,
       },
       payloads: payloads.boundary,
       clock: { now: () => NOW },
@@ -880,9 +784,8 @@ describe("PiModelTransport", () => {
       provider: "magpie",
       baseUrl: "http://127.0.0.1:3425/v1",
     };
-    const { providerRouting: _routing, ...gatewayFields } = descriptor;
     const magpieDescriptor: ModelDescriptor = {
-      ...gatewayFields,
+      ...descriptor,
       ref: "magpie-primary",
       provider: "magpie",
       model: magpieModel.id,
@@ -902,7 +805,11 @@ describe("PiModelTransport", () => {
         egress: testModelEgress(),
         models: {
           resolve: async () =>
-            ({ model: magpieModel, modelRuntime: runtime }) as unknown as PiModelBinding,
+            ({
+              model: magpieModel,
+              modelRuntime: runtime,
+              admissionCost: ADMISSION_COST,
+            }) as unknown as PiModelBinding,
         },
         payloads: payloads.boundary,
         clock: { now: () => NOW },
@@ -945,7 +852,11 @@ describe("PiModelTransport", () => {
       egress: testModelEgress(),
       models: {
         resolve: async () =>
-          ({ model, modelRuntime: runtimeWithTerminal(terminal) }) as unknown as PiModelBinding,
+          ({
+            model,
+            modelRuntime: runtimeWithTerminal(terminal),
+            admissionCost: ADMISSION_COST,
+          }) as unknown as PiModelBinding,
       },
       payloads: payloads.boundary,
       clock: { now: () => NOW },
@@ -1084,7 +995,12 @@ it("[SI-2] stops waiting for the conversation lookup when the request is cancell
       return new Promise(() => undefined);
     },
     models: {
-      resolve: async () => ({ model, modelRuntime: { stream } }) as unknown as PiModelBinding,
+      resolve: async () =>
+        ({
+          model,
+          modelRuntime: { stream },
+          admissionCost: ADMISSION_COST,
+        }) as unknown as PiModelBinding,
     },
     payloads: payloadBoundary("判断这个动作").boundary,
     clock: { now: () => NOW },

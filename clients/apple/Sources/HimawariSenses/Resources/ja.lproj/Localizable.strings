@@ -1,6 +1,3 @@
-"senses.title" = "Himawari に感じ取らせる";
-"senses.thisDevice" = "この iPhone";
-"senses.handedOver" = "あなたが渡すもの";
 "senses.close" = "閉じる";
 
 "item.location.name" = "位置情報";
@@ -22,9 +19,10 @@
 "item.calendar.confirm" = "サーバー上の予定のコピーを削除します。iPhone のカレンダーはそのままです。";
 
 "item.health.name" = "ヘルスケア";
-"item.health.detail" = "睡眠・歩数・安静時心拍数";
+"item.health.detail" = "睡眠・歩数・心拍数など";
 "item.health.headline" = "体の調子を知らせる";
-"item.health.records" = "1 日 1 件：睡眠時間・歩数・安静時心拍数。ワークアウトは 1 回 1 件";
+"item.health.records" = "このページを開いたときや聞かれたときに、この iPhone の「ヘルスケア」をその場で読みます。読める項目はあなたが選びます";
+"item.health.keep" = "iPhone で読んだものは保存しません。サーバーには直近 %d 日分を種類ごとに 1 日 1 つだけ残し、iPhone を読めないときに使います";
 "item.health.denied" = "iPhone がヘルスケアデータを許可していません";
 "item.health.deniedDetail" = "許可するまで、睡眠や歩数はわかりません。";
 
@@ -65,23 +63,15 @@
 
 "denied.body" = "iPhone の「設定」でオンにしてください。";
 "denied.openSettings" = "「設定」を開く";
-"denied.skip" = "やめておく";
 
 "detail.today" = "今日 %d 件記録";
 "detail.todayList" = "今日の記録";
 "detail.keepSection" = "保存のしかた";
-"detail.track" = "移動の経路";
 "detail.days" = "%d 日";
-"detail.route" = "経路";
-"detail.routeDays" = "%d 日間保存";
-"detail.places" = "行った場所";
-"detail.placesKept" = "削除するまで保存";
 "detail.stopTitle" = "「%@」をオフにしますか？";
 "detail.stopBody" = "オフにすると、iPhone での変更は同期されなくなります。サーバーに保存済みのものは残すことも、一緒に削除することもできます。iPhone 側の元のデータはそのままです。";
 "detail.stopKeep" = "同期だけ止めて、保存済みは残す";
 "detail.stopDelete" = "同期を止めて、サーバー上のも削除";
-"detail.always" = "常に許可";
-"detail.alwaysDetail" = "アプリを開いていなくても記録します。iOS がもう一度確認します";
 "detail.kept" = "記録";
 "detail.loadFailed" = "今サーバーにつながりません。つながったら今日の記録を表示します";
 "detail.deleteAll" = "%@の記録をすべて削除";
@@ -90,7 +80,6 @@
 "detail.delete" = "削除";
 "detail.cancel" = "キャンセル";
 "detail.deleted" = "%d 件削除しました";
-"detail.turnOffReason" = "「%@」をオフにする";
 "detail.retentionReason" = "移動の経路の保存期間を変更";
 "detail.failed" = "変更できませんでした。少ししてからもう一度";
 
@@ -99,28 +88,16 @@
 "row.left" = "%@を出発";
 "row.entered" = "%@に入った";
 "row.place" = "ある場所";
-"row.steps" = "%@ 歩";
-"row.sleep" = "%@ 睡眠";
-"row.restingHeartRate" = "安静時心拍数 %@";
-"row.workout" = "ワークアウト %@";
 "row.photo" = "写真を撮った";
 "row.screenshot" = "スクリーンショットを撮った";
 "row.clipboard" = "コピー：%@";
 
 "record.time" = "時刻";
-"record.place" = "場所";
-"record.coordinate" = "位置";
-"record.accuracy" = "誤差 約 %@ m";
-"record.value" = "値";
 "record.text" = "内容";
 
 "detail.ok" = "OK";
 "detail.nothingYet" = "今日はまだ何も記録していません";
-"detail.alwaysOn" = "App を開いていなくても記録しています";
 "detail.save" = "保存";
-"detail.daysUnit" = "日";
-"detail.defaultDays" = "初期設定は %d 日です。";
-"detail.range" = "%d から %d まで入力できます。";
 "record.what" = "記録したこと";
 
 "demo.office" = "会社";
@@ -138,6 +115,7 @@
 "delete.confirmEpisode" = "「%@」の出来事を削除しますか？";
 "delete.confirmThisEpisode" = "この出来事を削除しますか？";
 "delete.confirmDay" = "%@の感知の記録をすべて削除しますか？";
+"delete.confirmRecord" = "「%@」の記録を削除しますか？";
 "delete.reasonRecord" = "感知の記録を1件削除";
 "delete.wholeEpisode" = "出来事ごと削除";
 "delete.episode" = "出来事";
@@ -168,29 +146,77 @@
 "detail.notOn.unsupported" = "オンにできませんでした：お使いの Himawari サーバーはまだ%@に対応していません。サーバーを更新してからお試しください。";
 "detail.notOn.off" = "オンにできませんでした：サーバーで%@が有効になりませんでした。しばらくしてからお試しください。";
 "detail.notOn.notAsked" = "オンにできませんでした：%@の許可画面が表示されませんでした。iPhone の「設定」で Himawari を開き、許可してください。";
-"detail.alwaysSettings" = "「設定」で位置情報を「常に」に変更します";
 
-"health.latestRead" = "最後に読み取った日 %@";
-"health.sleepMissing" = "直近 %d 日、睡眠を読み取れていません";
-"health.sleepMissingDetail" = "Apple Watch を着けずに寝たときや、iPhone の設定で許可していないときにこうなります。";
-"health.openSettings" = "iPhone の設定を開く";
-"health.known" = "Himawari が知っていること";
+"health.readAt" = "%@ にこの iPhone から読み取り";
+"health.readLocked" = "iPhone がロック中のため読み取れません";
+"health.readFailed" = "今回は読み取れませんでした。下に引いてもう一度";
+"health.readAgain" = "読み取れませんでした。下に引いてもう一度";
+"health.today" = "今日";
+"health.todayShort" = "今";
+"health.nothingToday" = "今日のデータは読み取れませんでした";
+"health.nothingRead" = "読み取りなし";
+"health.before" = "以前";
+"health.older" = "さらに前の日";
+"health.wokeAt" = "%@ に起床";
 "health.lineSleep" = "睡眠 %@";
-"health.lineSteps" = "%@ 歩";
-"health.summaryRow" = "毎日の要約";
+"health.hours" = "時間";
+"health.week" = "直近 7 日";
+"health.weekUnit" = "直近 7 日、単位：%@";
+"health.whenUnreadable" = "iPhone を読めないとき";
+"health.copy" = "予備のコピー";
+"health.copyAsOf" = "%@ 時点";
+"health.copyStopped" = "%@ で停止";
+"health.copyNone" = "なし";
+"health.copyAsOfRow" = "いつの時点";
+"health.copyKeep" = "保存期間";
+"health.copyKeepDays" = "直近 %d 日";
+"health.copyWhat" = "残すもの";
+"health.copyWhatValue" = "種類ごとに 1 日 1 つ";
+"health.copyDelete" = "予備のコピーを削除";
+"health.copyDeleteTitle" = "予備のコピーを削除しますか？";
+"health.copyNote" = "削除されるのはサーバー上のコピーだけで、Apple の「ヘルスケア」には影響しません。スイッチがオンの間は、次に読み取ったときに新しいコピーを残します。";
 "health.used" = "使われた場面";
 "health.usedQuote" = "「%@」";
 "health.usedNone" = "まだ使われていません";
 "health.usedNoWords" = "この回は会話を残していません";
-"health.deleteAll" = "ヘルスケアの記録をすべて削除";
-"health.deleteTitle" = "ヘルスケアの記録をすべて削除しますか？";
-"health.deleteBody" = "Himawari が保存した要約を削除します。Apple の「ヘルスケア」の元データには影響しません。";
-"health.sleep" = "睡眠";
-"health.bedAt" = "入眠";
-"health.wakeAt" = "起床";
-"health.asleep" = "睡眠時間";
-"health.activity" = "活動";
-"health.steps" = "歩数";
-"health.resting" = "安静時心拍数";
-"health.restingValue" = "%@ 拍/分";
-"health.workouts" = "ワークアウト";
+"places.today" = "今日、%dか所";
+"places.thatDay" = "%dか所";
+"places.count" = "%dか所";
+"places.past" = "これまでの日";
+"places.nothingToday" = "今日はまだどこも記録していません";
+"places.nothingThatDay" = "この日の記録はありません";
+"places.nothingPast" = "今日より前の記録はありません";
+"places.serverTooOld" = "Himawari のサーバーを更新すると、行った場所がここに並びます";
+"places.background" = "App を開かなくても記録";
+"places.always" = "常に許可";
+"places.notAlways" = "未許可";
+"places.alwaysNote" = "“常に”は iPhone の“設定”で変更します。";
+"places.keepRoute" = "経路を残す期間";
+"places.unknownTime" = "—";
+"places.earlier" = "以前";
+"places.since" = "%@ に到着";
+"places.stayed" = "%@ 滞在";
+"places.departureMissing" = "出た時刻は記録なし";
+"places.arrivalMissing" = "着いた時刻は記録なし、%@ に出発";
+"places.join" = "、";
+"places.arrived" = "到着";
+"places.departed" = "出発";
+"places.notRecorded" = "記録なし";
+"places.inZone" = "%1$@（%2$@）";
+"places.address" = "住所";
+"places.addressUnknown" = "見つかりません";
+"places.rename" = "名前を変更";
+"places.namePrompt" = "例：会社";
+"places.nameNote" = "ここに来るたびにこの名前を使い、Himawari もこう呼びます。空にすると地図の名前に戻ります。";
+"places.openMaps" = "“マップ”で開く";
+"places.deleteOne" = "この 1 回を削除";
+"places.deleteOneTitle" = "この 1 回を削除しますか？";
+"places.deleteOneBody" = "この場所のこの 1 回と、それだけをもとに覚えたことを削除します。会話に読み込んだものはその会話に残ります。";
+"places.mapLabel" = "地図：%@";
+"demo.address" = "見本町 1-1
+見本区";
+"demo.station" = "大阪駅";
+"demo.airport" = "関西空港";
+"demo.landing" = "桃園空港";
+"demo.tower" = "台北 101";
+"demo.castle" = "大阪城";

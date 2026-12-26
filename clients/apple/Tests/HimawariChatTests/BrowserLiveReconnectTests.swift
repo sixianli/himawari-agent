@@ -67,8 +67,8 @@ struct BrowserLiveReconnectTests {
 
     private func model(_ connections: Connections, takeOver: Bool = false, waitsForBrowser: Bool = false, waits: WaitLog = WaitLog()) -> BrowserLiveModel {
         BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: takeOver, waitsForBrowser: waitsForBrowser),
-            connect: { _, _, _ in try connections.connect() },
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, takeOver: takeOver, waitsForBrowser: waitsForBrowser),
+            connect: { _, _ in try connections.connect() },
             handBack: nil,
             pause: { seconds in waits.add(seconds) }
         )
@@ -103,14 +103,32 @@ struct BrowserLiveReconnectTests {
     @Test func tryingAgainAsksTheBrowserOnTheOpenConnection() async throws {
         let waiting = ScriptedChannel([.ready(mode: .view, url: nil), .sight(BrowserSight(phase: .unanswered, site: "google.com", waited: 30, attempt: 2))], staysOpen: true)
         let live = BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: false),
-            connect: { _, _, _ in waiting },
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, takeOver: false),
+            connect: { _, _ in waiting },
             handBack: nil
         )
         let watching = Task { await live.run(size: size) }
         while live.sight == nil { await Task.yield() }
         await live.openAgain()
         #expect(waiting.sent.contains(.openAgain))
+        watching.cancel()
+        await watching.value
+    }
+
+    @Test func takingOverFromTheCardUnderThePageGoesToTheSpotOnTheOpenConnection() async throws {
+        let open = ScriptedChannel([.ready(mode: .view, url: nil)], staysOpen: true)
+        let live = BrowserLiveModel(
+            opening: BrowserLiveOpening(threadId: "thread", runId: "run", takeOver: false),
+            connect: { _, _ in open },
+            handBack: nil
+        )
+        await live.takeOver(spot: "e3")
+        #expect(open.sent.isEmpty)
+        let watching = Task { await live.run(size: size) }
+        while open.sent.isEmpty { await Task.yield() }
+        #expect(open.sent == [.takeOver(spot: "e3")])
+        await live.takeOver(spot: "e5")
+        #expect(open.sent == [.takeOver(spot: "e3"), .takeOver(spot: "e5")])
         watching.cancel()
         await watching.value
     }
@@ -158,6 +176,16 @@ struct BrowserLiveReconnectTests {
         #expect(connections.opened.count == 2)
         #expect(connections.opened[0].sent.first == .control(.takeover))
         #expect(connections.opened[1].sent.first == .control(.takeover))
+    }
+
+    @Test("[I-261223-xkg9] the picture in the chat stays connected when the next job uses the browser")
+    func thePictureInTheChatStaysConnectedForTheNextJob() {
+        func opening(_ runId: String) -> BrowserLiveOpening {
+            BrowserLiveOpening(threadId: "thread", runId: runId, takeOver: false, waitsForBrowser: true)
+        }
+        let connect: BrowserLiveConnect = { _, _ in throw URLError(.notConnectedToInternet) }
+        let first = BrowserLiveModel.preview(of: opening("first"), keeping: nil, connect: connect)
+        #expect(BrowserLiveModel.preview(of: opening("second"), keeping: first, connect: connect) === first)
     }
 }
 

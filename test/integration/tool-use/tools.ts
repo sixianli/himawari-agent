@@ -43,10 +43,6 @@ import {
   ProductionMemoryWriter,
   ProductionMemoryWriteTools,
 } from "../../../apps/agent-service/src/production-memory-write.js";
-import {
-  ProductionOwnerRuleTools,
-  ProductionOwnerRuleWriter,
-} from "../../../apps/agent-service/src/production-owner-rules.js";
 import { ProductionPerceptionTools } from "../../../apps/agent-service/src/production-perception-tools.js";
 import {
   type ListedReminder,
@@ -358,18 +354,6 @@ export async function openToolUseWorld(input: {
     ids,
     intentLifetimeMs: 600_000,
   });
-  const ruleWriter = new ProductionOwnerRuleWriter({
-    configuration: scope,
-    rules: repository.ownerRules(),
-    reviews: repository.ruleReviews(),
-    memory,
-    memories: repository.productMemoryState(),
-    book: repository.memoryBook(),
-    threads: repository.threadRepository(),
-    payloads,
-    protector,
-    clock,
-  });
   const artifacts = input.workspaceRoot
     ? workspaceArtifacts({
         workspaceRoot: input.workspaceRoot,
@@ -415,6 +399,7 @@ export async function openToolUseWorld(input: {
     mailRead: new ProductionMailRead(
       () => testMailbox(input.mailbox),
       fixedTimeZone(input.timeZone),
+      async () => undefined,
     ),
     mailSend: new ProductionMailSend(
       () => ({
@@ -493,7 +478,6 @@ export async function openToolUseWorld(input: {
       canOpenSubthreads: async () => true,
     },
     threadTasks: notWired("threadTasks", unwiredCalls),
-    ownerRules: new ProductionOwnerRuleTools(ruleWriter, async () => false),
     perception: new ProductionPerceptionTools({
       scope,
       store: repository.perception(),
@@ -530,8 +514,8 @@ export async function openToolUseWorld(input: {
     );
   };
   const tools: RuntimeToolPort = {
-    listAuthorized: async (runId, refs) => {
-      descriptors = await production.listAuthorized(runId, refs);
+    listAuthorized: async (runId) => {
+      descriptors = await production.listAuthorized(runId);
       return descriptors;
     },
     preflight: async (invocation) =>

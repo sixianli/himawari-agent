@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import {
   appleSources,
+  declaredInHistory,
   findSwiftNameProblems,
 } from "../../clients/apple/scripts/check-swift-names.mjs";
 
@@ -54,6 +55,67 @@ it("fails the 2026-12-23 merge where one branch removed a parameter the other st
       ),
     }),
   ).toEqual([]);
+});
+
+it("[I-112] fails the 2026-12-25 merge whose extension still handed self.init a parameter the type had dropped", () => {
+  const opening = (parameter) => ({
+    "Sources/HimawariCore/BrowserLive.swift": `
+public struct BrowserLiveOpening: Identifiable, Equatable, Sendable {
+    public let threadId: String
+    public let takeOver: Bool
+    public let spot: String?
+
+    public init(threadId: String,${parameter} takeOver: Bool, spot: String? = nil) {
+        self.threadId = threadId
+        self.takeOver = takeOver
+        self.spot = spot
+    }
+}
+`,
+    "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift": `
+extension BrowserLiveOpening {
+    init?(takingOver approval: PendingApproval) {
+        self.init(threadId: approval.threadId,${parameter && " browser: .owner,"} takeOver: true, spot: approval.spot)
+    }
+
+    init?(lookingAtPaymentOf approval: PendingApproval) {
+        self.init(threadId: approval.threadId, browser: .owner, takeOver: false)
+    }
+}
+`,
+  });
+  expect(found(opening(""))).toEqual([
+    "call Sources/HimawariManage/DeviceActions/DeviceActionViews.swift:8 BrowserLiveOpening.self.init(threadId:browser:takeOver:)",
+  ]);
+  expect(found(opening(" browser: BrowserPlace,"))).toEqual([]);
+});
+
+const respondsTo = (call, parameter = "answer: ApprovalAnswer") => ({
+  "Sources/HimawariCore/DeviceActionAPI.swift": `
+public struct DeviceActionAPI: Sendable {
+    public func respond(to approval: PendingApproval, ${parameter}, days: Int? = nil, confirm: DeviceKeySigner?, reason: String?) async throws {}
+}
+`,
+  "Sources/HimawariCore/Handover.swift": `
+enum HandoverPart { case reply(to: String, reason: String) }
+extension Handover { func reply(to: String, reason: String, days: Int) {} }
+`,
+  "Tests/HimawariCoreTests/ApprovalAllowanceTests.swift": `
+@Test func paying() async throws {
+    _ = try await api(exchange).${call}
+    parts.append(.reply(to: "a", reason: "r"))
+}
+`,
+});
+
+it("[I-112] fails the 2026-12-26 merge whose new tests called a method by the parameter the other pull request renamed", () => {
+  const old = 'respond(to: payment(), approved: true, confirm: signer, reason: "r")';
+  const now = 'respond(to: payment(), answer: .approved, confirm: signer, reason: "r")';
+  expect(found(respondsTo(old))).toEqual([
+    "call Tests/HimawariCoreTests/ApprovalAllowanceTests.swift:3 .respond(to:approved:confirm:reason:)",
+  ]);
+  expect(found(respondsTo(now))).toEqual([]);
+  expect(found(respondsTo(old, "approved: Bool"))).toEqual([]);
 });
 
 const transcript = (inset) => `
@@ -112,10 +174,40 @@ it("fails a call that leaves out a parameter without a default, and a name its t
   ]);
 });
 
+it("fails the 2026-12-23 commit whose new class hid a type of the same name in another module", () => {
+  const sources = (name) => ({
+    "Sources/HimawariCore/Execution.swift":
+      "public enum TranscriptLayout {\n    public static func resendableQuestion(of runId: String) -> String? { nil }\n}\n",
+    [`Sources/HimawariChat/${name}.swift`]: `import UIKit\nfinal class ${name}: UICollectionViewLayout {\n    var rising = false\n}\n`,
+    "Sources/HimawariChat/ChatStore.swift":
+      "let owner = TranscriptLayout.resendableQuestion(of: runId)\nlet runId = String()\n",
+  });
+  expect(found(sources("TranscriptLayout"))).toEqual([
+    "member Sources/HimawariChat/ChatStore.swift:1 TranscriptLayout.resendableQuestion",
+  ]);
+  expect(found(sources("TranscriptStackLayout"))).toEqual([]);
+});
+
 const chartFile = (declaration) =>
   `struct Scatter: View {\n    var body: some View { Chart {}.modifier(DeveloperChartPick { _ in }) }\n}\n${declaration}`;
 const chartPick =
   "struct DeveloperChartPick: ViewModifier {\n    let act: (CGPoint) -> Void\n    func body(content: Content) -> some View { content }\n}\n";
+
+it("fails the 2026-12-23 merge where one branch deleted a type size the other had just started using", () => {
+  const tokens = (sizes) =>
+    `public enum DesignTokens {\n    public enum TypeScale {\n${sizes}        public static let title1 = 34\n    }\n}\n`;
+  const merged = (sizes, size) => ({
+    "Sources/HimawariDesign/Generated/DesignTokens.swift": tokens(sizes),
+    "Sources/HimawariChat/BrowserSightDemo.swift": `let view = Text(words)\n    .hmType(DesignTokens.TypeScale.${size})\n`,
+  });
+  expect(found(merged("", "pairingNumber"))).toEqual([
+    "member Sources/HimawariChat/BrowserSightDemo.swift:2 DesignTokens.TypeScale.pairingNumber",
+  ]);
+  expect(found(merged("        public static let pairingNumber = 54\n", "pairingNumber"))).toEqual(
+    [],
+  );
+  expect(found(merged("", "title1"))).toEqual([]);
+});
 
 it("fails the 2026-12-23 commit that moved a chart to a new file and left the type it needs deleted", () => {
   const root = mkdtempSync(path.join(tmpdir(), "swift-names-"));
@@ -196,11 +288,12 @@ func use(_ phases: [Phase], detail: String?) {
     if let detail, let total = phases.first { print(detail, total) }
     for case .running(let read, let total) in phases { print(read, total) }
     let mix = { (target: (Double, Double), share: Double) in target.0 * share }
+    let told: @convention(block) (Int) -> Void = { _ in }
     let link = text.matches(of: /https:\\/\\/x(?="|$)/)
 }
 `,
       "Sources/HimawariManage/B.swift":
-        "struct Holder { let last: Int; let target: Int; let title: Int; let total: Int; let read: Int }\n",
+        "struct Holder { let last: Int; let target: Int; let title: Int; let total: Int; let read: Int; let block: Int }\n",
     }),
   ).toEqual([]);
 });
@@ -217,4 +310,243 @@ it("notices when a declaration in the Apple sources changes under its callers", 
   expect(findSwiftNameProblems(changed).map(({ text }) => text)).toContain(
     "SettingsPage(systemBar:)",
   );
+});
+
+it("[I-112] finds a pattern that takes apart more or fewer values than the case now carries", () => {
+  const declared =
+    "enum DeviceAPIError: Error {\n    case unreachable, server(status: Int, code: String?, reason: String? = nil)\n}\n";
+  const caught = (pattern) =>
+    found({
+      "Sources/HimawariCore/DeviceAPIClient.swift": declared,
+      "Sources/HimawariManage/DataExportStore.swift": `
+struct Store {
+    func save() {
+        do { try load() } catch ${pattern} where status == 404 { reload() } catch {}
+    }
+    func load() throws {}
+    func reload() {}
+}
+`,
+    });
+  expect(caught("DeviceAPIError.server(let status, _, _, _)")).toHaveLength(1);
+  expect(caught("let DeviceAPIError.server(status, _)")).toHaveLength(1);
+  expect(caught("DeviceAPIError.server(let status, _, _)")).toEqual([]);
+  expect(caught("DeviceAPIError.server(let status)")).toEqual([]);
+  expect(
+    found({
+      "Sources/HimawariCore/DeviceAPIClient.swift": declared,
+      "Sources/HimawariManage/Read.swift":
+        "func code(_ error: DeviceAPIError) -> Int {\n    if case let .server(status, code, reason, extra) = error { return status }\n    return 0\n}\n",
+    }),
+  ).toHaveLength(1);
+});
+
+const demoScenes = (declared, taken) =>
+  `enum DemoScene: String {\n    case chat, her, herSkills\n${declared}}\nfunc hidden(_ scene: DemoScene) -> Bool {\n    switch scene {\n    case .chat: false\n    case .her, .herSkills${taken}: true\n    }\n}\n`;
+
+it("[I-112] fails the 2026-12-24 merge that brought back a scene another branch had deleted", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "swift-names-"));
+  const git = (...args) =>
+    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+  const write = (source) => writeFileSync(path.join(root, "Sources/DemoScenes.swift"), source);
+  const check = () => {
+    const { status, stderr } = spawnSync("node", [script, root], { encoding: "utf8" });
+    return { status, reported: stderr.match(/^SWIFT_NAMES_CASE \S+ \S+/gmu) };
+  };
+  const evals = '    case herDeveloperEvals = "next-14-her-developer-evals"\n';
+  try {
+    for (const directory of ["Sources", "App", "Tests"]) mkdirSync(path.join(root, directory));
+    git("init", "--quiet");
+    write(demoScenes(evals, ", .herDeveloperEvals"));
+    git("add", ".");
+    git("commit", "--quiet", "--message", "one");
+    expect(check()).toEqual({ status: 0, reported: null });
+
+    write(demoScenes("", ", .herDeveloperEvals"));
+    expect(check()).toEqual({
+      status: 1,
+      reported: ["SWIFT_NAMES_CASE Sources/DemoScenes.swift:7 .herDeveloperEvals"],
+    });
+
+    write(demoScenes("", ""));
+    expect(check()).toEqual({ status: 0, reported: null });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("leaves Apple's own cases alone when one shares its name with a case we once had", () => {
+  expect(
+    found(
+      {
+        "Sources/HimawariChat/Drag.swift":
+          "enum Upload { case changed, sent }\nfunc moved(_ touch: UIGestureRecognizer) {\n    switch touch.state {\n    case .began, .changed: grow()\n    case .ended: settle()\n    default: break\n    }\n}\nlet face = Font.system(size: 12, weight: .medium)\n",
+      },
+      { onceCases: ["began", "medium"] },
+    ).filter((problem) => problem.startsWith("case ")),
+  ).toEqual([]);
+});
+
+it("[I-112] finds a closure written for an environment entry that now hands over another number of values", () => {
+  const declared = `
+extension EnvironmentValues {
+    @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void, _ leavePage: @escaping () -> Void) -> AnyView)? = nil
+    @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String) async throws -> Void)? = nil
+}
+`;
+  const caught = (use) =>
+    found({
+      "Sources/HimawariChat/ChatVoice.swift": declared,
+      "Sources/HimawariShell/DemoScenes.swift": `
+struct DemoChatFromLine: View {
+    var actions = 1
+    var body: some View {
+        Text("x")
+            ${use}
+    }
+}
+`,
+    });
+  expect(
+    caught(
+      ".environment(\\.chatApprovalCard, { [actions] runId, openList in AnyView(Text(runId)) })",
+    ),
+  ).toEqual([
+    "closure Sources/HimawariShell/DemoScenes.swift:6 chatApprovalCard takes=3 written=2",
+  ]);
+  expect(
+    caught(".environment(\\.chatApprovalCard) { runId, openList in AnyView(Text(runId)) }"),
+  ).toHaveLength(1);
+  expect(
+    caught(
+      ".environment(\\.chatApprovalCard, { [actions] runId, openList, _ in AnyView(Text(runId)) })",
+    ),
+  ).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun, { _ in })")).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun) { (threadId: String) in }")).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun, { print($0) })")).toEqual([]);
+});
+
+it("[I-112] finds a list still written as tuples after its parameter became a list of our own type", () => {
+  const caught = (runs, declared = "[DemoRun]") =>
+    found({
+      "Sources/HimawariChat/DemoChat.swift": `
+struct DemoRun {
+    let runId: String
+    static func done(_ runId: String, for question: String?) -> DemoRun { DemoRun(runId: runId) }
+}
+private func osaka(messages: [[String: Any]], runs: ${declared}, texts: [String: String]) -> Int { 1 }
+func skillSaved() -> Int {
+    osaka(
+        messages: [["id": "m1"]],
+        runs: ${runs},
+        texts: ["text:m1": "存成技能"]
+    )
+}
+`,
+    }).filter((problem) => problem.startsWith("element "));
+  expect(caught('[("run:0a", "completed")]')).toEqual([
+    "element Sources/HimawariChat/DemoChat.swift:8 osaka(runs:) takes=[DemoRun] written=[(…)]",
+  ]);
+  expect(caught('[.done("run:0a", for: "m1"), ("run:0b", "queued")]')).toHaveLength(1);
+  expect(caught('[.done("run:0a", for: "m1")]')).toEqual([]);
+  expect(caught("[]")).toEqual([]);
+  expect(caught('[(DemoRun(runId: "run:0a"))]')).toEqual([]);
+  expect(caught('[("run:0a", "completed")]', "[(String, String)]")).toEqual([]);
+});
+
+it("fails the 2026-12-25 commit whose Mac test put one #require inside another", () => {
+  const caught = (body) =>
+    found({
+      "Tests/HimawariMacUITests/MacChatApprovalTests.swift": `
+func redInk() throws -> Int {
+${body}
+    return 0
+}
+`,
+    }).filter((problem) => problem.startsWith("macro "));
+  expect(
+    caught(`    let canvas = try #require(CGContext(
+        data: nil,
+        space: try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    ))`),
+  ).toEqual([
+    "macro Tests/HimawariMacUITests/MacChatApprovalTests.swift:5 #require(… #require(…))",
+  ]);
+  expect(
+    caught(`    let colours = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let canvas = try #require(CGContext(data: nil, space: colours))`),
+  ).toEqual([]);
+  expect(caught("    #expect(try #require(state.items.first).key == 1)")).toEqual([]);
+});
+
+it("fails a call to a function that another branch renamed away, as 2026-12-25 on the Himawari page", () => {
+  const page = (called) => ({
+    "Sources/HimawariChat/ChatStore.swift":
+      "final class ChatStore {\n    func newestLine(in threadId: String) -> Int? { nil }\n}\n",
+    "Sources/HimawariChat/ChatPuck.swift": `extension ChatStore {\n    func herPageMood(in threadId: String) -> Int? {\n        ${called}(in: threadId)\n    }\n}\n`,
+  });
+  const history = { onceNamed: ["latestProcessLine", "newestLine"] };
+  expect(found(page("latestProcessLine"), history)).toEqual([
+    "scope Sources/HimawariChat/ChatPuck.swift:3 latestProcessLine",
+  ]);
+  expect(found(page("newestLine"), history)).toEqual([]);
+  const shadowed = page("latestProcessLine")["Sources/HimawariChat/ChatPuck.swift"].replace(
+    "Int? {\n",
+    "Int? {\n        let latestProcessLine = newestLine\n",
+  );
+  expect(
+    found({ ...page("newestLine"), "Sources/HimawariChat/ChatPuck.swift": shadowed }, history),
+  ).toEqual([]);
+});
+
+it("remembers functions and properties that were declared once, with whatever stands before them", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "swift-names-once-named-"));
+  try {
+    const git = (...args) =>
+      execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+    mkdirSync(path.join(root, "Sources"));
+    const file = path.join(root, "Sources/A.swift");
+    git("init", "-q");
+    writeFileSync(
+      file,
+      "struct A {\n    @State private var opened = false\n    public func latestLine() {}\n    let kept = 1\n}\n",
+    );
+    git("add", ".");
+    git("commit", "-qm", "one");
+    writeFileSync(file, "struct A {\n}\n");
+    git("commit", "-qam", "two");
+    expect([...declaredInHistory(root).onceNamed].sort()).toEqual(["latestLine", "opened"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("[I-112] finds a type written only for iPhone but used where the Mac app compiles too", () => {
+  const style = "struct RowStyle { let row: Int }";
+  const caught = (declared, file, used) =>
+    found({
+      "Sources/HimawariChat/MessageLift.swift": declared,
+      [file]: used,
+    }).filter((problem) => problem.startsWith("not_on_"));
+  const offers = "Sources/HimawariChat/SkillNaming.swift";
+  const use = "func offers() -> Int { RowStyle(row: 1).row }";
+  expect(caught(`#if os(iOS)\n${style}\n#endif`, offers, use)).toEqual([
+    "not_on_macOS Sources/HimawariChat/SkillNaming.swift:1 RowStyle",
+  ]);
+  expect(caught(`#if os(macOS)\n${style}\n#endif`, offers, use)).toEqual([
+    "not_on_iOS Sources/HimawariChat/SkillNaming.swift:1 RowStyle",
+  ]);
+  expect(caught(style, offers, use)).toEqual([]);
+  expect(caught(`#if os(iOS)\n${style}\n#else\n${style}\n#endif`, offers, use)).toEqual([]);
+  expect(caught(`#if os(iOS)\n${style}\n#endif`, offers, `#if os(iOS)\n${use}\n#endif`)).toEqual(
+    [],
+  );
+  expect(caught(`#if os(iOS)\n${style}\n#endif`, "App/iOS/HimawariApp.swift", use)).toEqual([]);
+  expect(caught(`#if os(macOS)\n${style}\n#endif`, "App/macOS/HimawariMacApp.swift", use)).toEqual(
+    [],
+  );
+  expect(
+    caught(`#if os(macOS)\n${style}\n#endif`, "Tests/HimawariCoreTests/MacTests.swift", use),
+  ).toEqual([]);
 });

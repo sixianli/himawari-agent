@@ -6,27 +6,32 @@ import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contr
 import { appScreenName } from "./app-screens.js";
 import { mainThreadFrames, type ResolvedFrame, type StackFrame } from "./call-stack.js";
 import { type ScreenContext, within } from "./context.js";
-import { row, seconds, stamp } from "./format.js";
+import { localParts, row, seconds, stamp } from "./format.js";
+import { median } from "./numbers.js";
 
 export const HITCH_TARGET_MS_PER_S = 5;
 export const HITCH_WORSE_FACTOR = 1.25;
 const TIMELINE_FLOOR = 2 * HITCH_TARGET_MS_PER_S;
 
-export interface AppScreenUse {
-  readonly screen: string | null;
+interface Scrolling {
   readonly scrollMs: number;
   readonly ratio: number | null;
 }
 
-export interface AppBuild {
+interface PageScrolling extends Scrolling {
+  readonly screen: string;
+}
+
+interface AppBuild extends Scrolling {
   readonly version: string;
   readonly build: string;
-  readonly scrollMs: number;
-  readonly app: number | null;
-  readonly apple: number | null;
-  readonly screens: readonly AppScreenUse[];
+  readonly pages: readonly PageScrolling[];
   readonly hangs: readonly DeveloperAppReportFact[];
-  readonly lastAt: number;
+}
+
+interface MeasuredDay {
+  readonly at: number;
+  readonly ratio: number;
 }
 
 export function msPerSecond(value: number | null): string {
@@ -37,89 +42,158 @@ export function scrollTime(ms: number): string {
   return ms < 60_000 ? `${Math.round(ms / 1000)} 秒` : `${Math.round(ms / 60_000)} 分钟`;
 }
 
-function measured(scrolls: readonly DeveloperAppScrollFact[]): {
-  scrollMs: number;
-  ratio: number | null;
-} {
-  const timed = scrolls.filter(
-    (scroll) => scroll.source === "app" && scroll.scrollMs !== null && scroll.hitchMs !== null,
-  );
-  const scrollMs = timed.reduce((sum, scroll) => sum + (scroll.scrollMs ?? 0), 0);
-  const hitchMs = timed.reduce((sum, scroll) => sum + (scroll.hitchMs ?? 0), 0);
-  return { scrollMs, ratio: scrollMs > 0 ? (hitchMs * 1000) / scrollMs : null };
-}
-
-function appleRatio(scrolls: readonly DeveloperAppScrollFact[]): number | null {
-  const days = scrolls.filter((scroll) => scroll.source === "metrickit");
-  return days.length
-    ? days.reduce((sum, scroll) => sum + scroll.hitchRatioMsPerS, 0) / days.length
-    : null;
-}
-
-export function scrollsIn(context: ScreenContext): DeveloperAppScrollFact[] {
-  return context.facts.appScrolls.filter((scroll) =>
-    within(scroll.periodEnd, context.from, context.to),
+function measuredByApple(
+  context: ScreenContext,
+  platform: DeveloperAppScrollFact["platform"],
+): DeveloperAppScrollFact[] {
+  return context.facts.appScrolls.filter(
+    (scroll) =>
+      scroll.source === "metrickit" &&
+      scroll.platform === platform &&
+      within(scroll.periodEnd, context.from, context.to),
   );
 }
 
-export function reportsIn(context: ScreenContext, kind: string): DeveloperAppReportFact[] {
+function wholeAppDays(
+  context: ScreenContext,
+  platform: DeveloperAppScrollFact["platform"],
+): MeasuredDay[] {
+  return measuredByApple(context, platform)
+    .filter((scroll) => scroll.screen === null)
+    .map((scroll) => ({
+      at: Math.round((Date.parse(scroll.periodStart) + Date.parse(scroll.periodEnd)) / 2),
+      ratio: scroll.hitchRatioMsPerS,
+    }))
+    .sort((left, right) => left.at - right.at);
+}
+
+function together(context: ScreenContext, scrolls: readonly DeveloperAppScrollFact[]): Scrolling {
+  const scrollMs = scrolls.reduce((sum, scroll) => sum + (scroll.scrollMs ?? 0), 0);
+  const hitched = scrolls.reduce(
+    (sum, scroll) => sum + scroll.hitchRatioMsPerS * (scroll.scrollMs ?? 0),
+    0,
+  );
+  const enough = scrollMs >= context.judgement.scrollSecondsToJudge * 1000;
+  return { scrollMs, ratio: enough ? hitched / scrollMs : null };
+}
+
+function byPage(
+  context: ScreenContext,
+  scrolls: readonly DeveloperAppScrollFact[],
+): PageScrolling[] {
+  const screens = new Set(scrolls.flatMap((scroll) => (scroll.screen ? [scroll.screen] : [])));
+  return [...screens]
+    .map((screen) => ({
+      screen,
+      ...together(
+        context,
+        scrolls.filter((scroll) => scroll.screen === screen),
+      ),
+    }))
+    .sort(
+      (left, right) => (right.ratio ?? -1) - (left.ratio ?? -1) || right.scrollMs - left.scrollMs,
+    );
+}
+
+function pageScrolls(context: ScreenContext): DeveloperAppScrollFact[] {
+  return measuredByApple(context, "ios").filter((scroll) => scroll.screen !== null);
+}
+
+export function reportsIn(
+  context: ScreenContext,
+  kind: string,
+  platform?: DeveloperAppReportFact["platform"],
+): DeveloperAppReportFact[] {
   return context.facts.appReports.filter(
-    (report) => report.kind === kind && within(report.occurredAt, context.from, context.to),
+    (report) =>
+      report.kind === kind &&
+      (platform === undefined || report.platform === platform) &&
+      within(report.occurredAt, context.from, context.to),
   );
 }
 
-export function appBuilds(context: ScreenContext): AppBuild[] {
-  const scrolls = scrollsIn(context);
-  const hangs = reportsIn(context, "hang");
-  const keys = [...new Set(scrolls.map((scroll) => scroll.appBuild))];
-  return keys
-    .map((build) => {
+function newestFirstBuild(left: string, right: string): number {
+  return right.localeCompare(left, "en", { numeric: true });
+}
+
+function appBuilds(context: ScreenContext): AppBuild[] {
+  const scrolls = pageScrolls(context);
+  const hangs = reportsIn(context, "hang", "ios");
+  const used = new Map(
+    [
+      ...context.facts.appScrolls.filter(
+        (scroll) => scroll.platform === "ios" && within(scroll.periodEnd, context.from, context.to),
+      ),
+      ...context.facts.appReports.filter(
+        (report) =>
+          report.platform === "ios" && within(report.occurredAt, context.from, context.to),
+      ),
+    ].map((fact) => [fact.appBuild, fact.appVersion]),
+  );
+  const newest = [...used.keys()].sort(newestFirstBuild)[0];
+  return [...used]
+    .map(([build, version]) => {
       const mine = scrolls.filter((scroll) => scroll.appBuild === build);
-      const app = mine.filter((scroll) => scroll.source === "app");
-      const screens = [...new Set(app.map((scroll) => scroll.screen))]
-        .map((screen) => {
-          const use = measured(app.filter((scroll) => scroll.screen === screen));
-          return { screen, scrollMs: use.scrollMs, ratio: use.ratio };
-        })
-        .filter((use) => use.scrollMs > 0)
-        .sort((left, right) => right.scrollMs - left.scrollMs);
-      const total = measured(mine);
-      const latest = mine.reduce((last, scroll) =>
-        scroll.periodEnd > last.periodEnd ? scroll : last,
-      );
       return {
-        version: latest.appVersion,
+        version,
         build,
-        scrollMs: total.scrollMs,
-        app: total.ratio,
-        apple: appleRatio(mine),
-        screens,
+        ...together(context, mine),
+        pages: byPage(context, mine),
         hangs: hangs.filter((hang) => hang.appBuild === build),
-        lastAt: Date.parse(latest.periodEnd),
       };
     })
-    .sort(
-      (left, right) =>
-        right.build.localeCompare(left.build, "en", { numeric: true }) ||
-        right.lastAt - left.lastAt,
-    );
+    .filter((build) => build.build === newest || build.pages.length || build.hangs.length)
+    .sort((left, right) => newestFirstBuild(left.build, right.build));
 }
 
 function tooHigh(value: number | null): boolean {
   return value !== null && value >= HITCH_TARGET_MS_PER_S;
 }
 
-export function worseThan(build: AppBuild, previous: AppBuild | undefined): boolean {
+function worseThan(build: Scrolling, previous: Scrolling | undefined): boolean {
   return (
+    build.ratio !== null &&
     previous !== undefined &&
-    build.app !== null &&
-    previous.app !== null &&
-    build.app > previous.app * HITCH_WORSE_FACTOR
+    previous.ratio !== null &&
+    tooHigh(build.ratio) &&
+    build.ratio > previous.ratio * HITCH_WORSE_FACTOR
   );
 }
 
-export function latestHitch(context: ScreenContext): AppBuild | null {
-  return appBuilds(context).find((build) => build.app !== null) ?? null;
+export function hitchProblem(context: ScreenContext): string | null {
+  const whole = wholeAppDays(context, "ios").at(-1)?.ratio ?? null;
+  if (tooHigh(whole)) return `滚动掉帧 ${msPerSecond(whole)}`;
+  const worst = byPage(context, pageScrolls(context))[0];
+  return worst && tooHigh(worst.ratio)
+    ? `滚动掉帧 ${msPerSecond(worst.ratio)}（${appScreenName(worst.screen)}）`
+    : null;
+}
+
+function scrolled(scrolling: Scrolling): string {
+  const time = `滚动 ${scrollTime(scrolling.scrollMs)}`;
+  return scrolling.ratio === null ? `${time}，太短不判断` : time;
+}
+
+function pageRows(pages: readonly PageScrolling[]): DeveloperRow[] {
+  return pages.map((page) =>
+    row({
+      title: appScreenName(page.screen),
+      detail: scrolled(page),
+      value: msPerSecond(page.ratio),
+      valueTone: page.ratio === null ? "sub" : tooHigh(page.ratio) ? "red" : "ink",
+    }),
+  );
+}
+
+function buildValue(build: AppBuild, newest: boolean): Pick<DeveloperRow, "value" | "valueTone"> {
+  if (build.ratio !== null)
+    return { value: msPerSecond(build.ratio), valueTone: tooHigh(build.ratio) ? "red" : "ink" };
+  return { value: newest && !build.pages.length ? "等苹果的数" : "—", valueTone: "sub" };
+}
+
+function measuredOn(day: MeasuredDay, timeZone: string): string {
+  const local = localParts(day.at, timeZone);
+  return `${local.month} 月 ${local.date} 日`;
 }
 
 function topFrame(context: ScreenContext, hang: DeveloperAppReportFact) {
@@ -136,7 +210,11 @@ function hangRow(context: ScreenContext, hang: DeveloperAppReportFact): Develope
   return row({
     title: resolved?.symbol.name ?? frames[0]?.binary ?? "没带调用栈",
     titleTone: resolved || frames.length ? "ink" : "sub",
-    detail: [when, ...(resolved?.symbol.location ? [resolved.symbol.location] : [])].join(" · "),
+    detail: [
+      when,
+      ...(hang.platform === "macos" ? ["Mac"] : []),
+      ...(resolved?.symbol.location ? [resolved.symbol.location] : []),
+    ].join(" · "),
     value: seconds(hang.durationMs),
     valueTone: "red",
     open: { screen: "hang", target: hang.entryId },
@@ -147,31 +225,18 @@ function newestFirst(hangs: readonly DeveloperAppReportFact[]): DeveloperAppRepo
   return [...hangs].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt));
 }
 
-function median(values: readonly number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? (sorted[middle] as number)
-    : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
-}
-
 export function appScreen(context: ScreenContext): DeveloperBlock[] {
   const builds = appBuilds(context);
-  const latest = builds.find((build) => build.app !== null) ?? null;
-  const apple = scrollsIn(context)
-    .filter((scroll) => scroll.source === "metrickit")
-    .map((scroll) => ({
-      t: Math.round((Date.parse(scroll.periodStart) + Date.parse(scroll.periodEnd)) / 2),
-      v: scroll.hitchRatioMsPerS,
-    }))
-    .sort((left, right) => left.t - right.t);
-  const highest = Math.max(TIMELINE_FLOOR, ...apple.map((point) => point.v));
+  const days = wholeAppDays(context, "ios");
+  const latest = days.at(-1);
+  const mac = wholeAppDays(context, "macos").at(-1);
+  const pages = byPage(context, pageScrolls(context));
+  const highest = Math.max(TIMELINE_FLOOR, ...days.map((day) => day.ratio));
   const crashes = reportsIn(context, "crash").length;
   const hangs = reportsIn(context, "hang").length;
-  const offline = reportsIn(context, "server_unreachable").length;
+  const offline = reportsIn(context, "server_unreachable", "ios").length;
   const launch = median(
-    reportsIn(context, "launch_to_usable")
+    reportsIn(context, "launch_to_usable", "ios")
       .map((report) => report.durationMs)
       .filter((ms): ms is number => ms !== null),
   );
@@ -180,23 +245,25 @@ export function appScreen(context: ScreenContext): DeveloperBlock[] {
       kind: "headline",
       items: [
         {
-          value: msPerSecond(latest?.app ?? null),
-          valueTone: tooHigh(latest?.app ?? null) ? "red" : "ink",
-          label: latest ? `滚动掉帧 · ${latest.version}` : "滚动掉帧",
+          value: msPerSecond(latest?.ratio ?? null),
+          valueTone: tooHigh(latest?.ratio ?? null) ? "red" : "ink",
+          label: latest
+            ? `iPhone 滚动掉帧 · ${measuredOn(latest, context.timeZone)}`
+            : "iPhone 滚动掉帧",
           sub: `目标 < ${HITCH_TARGET_MS_PER_S} ms/s`,
           subTone: "sub",
         },
       ],
     },
-    ...(apple.length
+    ...(days.length
       ? [
           {
             kind: "timeline" as const,
-            title: null,
+            title: "苹果每天统计一次",
             header: null,
             from: context.from,
             to: context.to,
-            points: apple,
+            points: days.map((day) => ({ t: day.at, v: day.ratio })),
             dots: true,
             minimum: 0,
             maximum: Math.ceil(highest / HITCH_TARGET_MS_PER_S) * HITCH_TARGET_MS_PER_S,
@@ -208,25 +275,30 @@ export function appScreen(context: ScreenContext): DeveloperBlock[] {
           },
         ]
       : []),
+    ...(pages.length
+      ? [
+          { kind: "section" as const, title: "按页面" },
+          { kind: "card" as const, rows: pageRows(pages) },
+        ]
+      : []),
     { kind: "section", title: "按版本" },
     {
       kind: "card",
       rows: builds.length
         ? builds.map((build, index) => {
-            const previous = builds[index + 1];
+            const previous = builds.slice(index + 1).find((older) => older.ratio !== null);
             const worse = worseThan(build, previous);
             return row({
               title: `${build.version} (${build.build})`,
               detail: [
-                ...(worse && build.app !== null && previous?.app != null
-                  ? [`比上一版多 ${(build.app - previous.app).toFixed(1)}`]
+                ...(worse && build.ratio !== null && previous?.ratio != null
+                  ? [`比上一版多 ${(build.ratio - previous.ratio).toFixed(1)}`]
                   : []),
-                `滚动 ${scrollTime(build.scrollMs)}`,
+                ...(build.pages.length ? [scrolled(build)] : []),
                 `卡死 ${build.hangs.length} 次`,
               ].join(" · "),
               detailTone: worse ? "red" : "sub",
-              value: msPerSecond(build.app),
-              valueTone: tooHigh(build.app) || worse ? "red" : "ink",
+              ...buildValue(build, index === 0),
               open: { screen: "appbuild", target: build.build },
             });
           })
@@ -236,6 +308,16 @@ export function appScreen(context: ScreenContext): DeveloperBlock[] {
     {
       kind: "card",
       rows: [
+        ...(mac
+          ? [
+              row({
+                title: "Mac 滚动掉帧",
+                detail: measuredOn(mac, context.timeZone),
+                value: msPerSecond(mac.ratio),
+                valueTone: tooHigh(mac.ratio) ? "red" : "ink",
+              }),
+            ]
+          : []),
         row({ title: "闪退", value: `${crashes} 次`, valueTone: crashes ? "red" : "ink" }),
         row({
           title: "卡死",
@@ -251,41 +333,25 @@ export function appScreen(context: ScreenContext): DeveloperBlock[] {
 }
 
 export function appBuildScreen(context: ScreenContext): DeveloperBlock[] {
-  const build = appBuilds(context).find((item) => item.build === context.target);
+  const builds = appBuilds(context);
+  const build = builds.find((item) => item.build === context.target);
   if (!build)
     return [{ kind: "card", rows: [row({ title: "这段时间没有这一版的数据", titleTone: "sub" })] }];
+  const { value, valueTone } = buildValue(build, build === builds[0]);
   return [
     {
       kind: "pairs",
       pairs: [
         { key: "版本", value: `${build.version} (${build.build})`, valueTone: "ink" },
-        { key: "滚动", value: scrollTime(build.scrollMs), valueTone: "ink" },
-        {
-          key: "掉帧（App 量）",
-          value: msPerSecond(build.app),
-          valueTone: tooHigh(build.app) ? "red" : "ink",
-        },
-        {
-          key: "掉帧（苹果统计）",
-          value: msPerSecond(build.apple),
-          valueTone: tooHigh(build.apple) ? "red" : "ink",
-        },
+        { key: "滚动掉帧", value: value ?? "—", valueTone },
       ],
     },
-    { kind: "section", title: "按页面" },
-    {
-      kind: "card",
-      rows: build.screens.length
-        ? build.screens.map((use) =>
-            row({
-              title: appScreenName(use.screen),
-              detail: `滚动 ${scrollTime(use.scrollMs)}`,
-              value: msPerSecond(use.ratio),
-              valueTone: tooHigh(use.ratio) ? "red" : "ink",
-            }),
-          )
-        : [row({ title: "这一版没有 App 自己量的数", titleTone: "sub" })],
-    },
+    ...(build.pages.length
+      ? [
+          { kind: "section" as const, title: "按页面" },
+          { kind: "card" as const, rows: pageRows(build.pages) },
+        ]
+      : []),
     { kind: "section", title: "卡死" },
     {
       kind: "card",

@@ -1,12 +1,20 @@
 import {
+  OUTSIDE_EFFECT_QUESTION,
+  OWNER_INTENT_QUESTION,
+  SIGNED_IN_SITE_QUESTION,
+} from "@himawari-agent/prompt-catalog";
+import type { JudgmentPort } from "../ports/judgment.js";
+import {
   OUTSIDE_EFFECT_VERDICTS,
   type OutsideEffectAnswer,
   type OutsideEffectVerdict,
   OWNER_INTENT_VERDICTS,
   type OwnerIntentAnswer,
+  type OwnerIntentCheckPort,
+  type OwnerIntentCheckRequest,
   type OwnerIntentVerdict,
 } from "../ports/owner-intent-check.js";
-import { isRecord, likelierChoice } from "./decision-answer.js";
+import { assertJudgmentDataFits } from "./judgment-data.js";
 
 export type OwnerIntentRejection =
   | "answer_invalid"
@@ -22,6 +30,10 @@ export type OwnerIntentOutcome =
 const MAXIMUM_QUOTE_LENGTH = 400;
 
 const ANSWER_KEYS: readonly string[] = ["verdict", "confidence", "quote", "outsideEffect"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 
 function isConfidence(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1000;
@@ -82,57 +94,57 @@ export function judgeOwnerIntent(
   return { confirmed: true, answer };
 }
 
-export const OWNER_INTENT_CHOICE_EXPLICIT = "explicit";
-export const OWNER_INTENT_CHOICE_NOT_EXPLICIT = "not_explicit";
-export const OWNER_INTENT_QUESTION_NAME = "owner_intent";
-export const OUTSIDE_EFFECT_QUESTION_NAME = "outside_effect";
+const INTENT_CHOICES = Object.freeze(["explicit", "not_explicit"] as const);
 
-export class OwnerIntentDecisionFailure extends Error {
-  constructor(code: string) {
-    super(code);
-    this.name = "OwnerIntentDecisionFailure";
+export class OwnerIntentJudgment implements OwnerIntentCheckPort {
+  readonly #judge: JudgmentPort;
+
+  constructor(judge: JudgmentPort) {
+    this.#judge = judge;
   }
-}
 
-function invalidAnswer(): never {
-  throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_INVALID");
-}
-
-export function parseOwnerIntentDecision(
-  body: unknown,
-  model: string,
-  asked: { readonly outsideEffect?: boolean } = {},
-): OwnerIntentAnswer {
-  if (!isRecord(body) || body["model"] !== model)
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_MODEL_MISMATCH");
-  const answers = body["answers"];
-  if (!Array.isArray(answers) || answers.length !== (asked.outsideEffect ? 2 : 1))
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_COUNT");
-  const intent = likelierChoice(
-    answers[0],
-    OWNER_INTENT_QUESTION_NAME,
-    [OWNER_INTENT_CHOICE_EXPLICIT, OWNER_INTENT_CHOICE_NOT_EXPLICIT],
-    invalidAnswer,
-  );
-  const effect = asked.outsideEffect
-    ? likelierChoice(
-        answers[1],
-        OUTSIDE_EFFECT_QUESTION_NAME,
-        OUTSIDE_EFFECT_VERDICTS,
-        invalidAnswer,
-      )
-    : undefined;
-  return Object.freeze({
-    verdict: intent.choice,
-    confidence: intent.confidence,
-    quote: null,
-    ...(effect
-      ? {
-          outsideEffect: Object.freeze({
-            verdict: effect.choice,
-            confidence: effect.confidence,
-          }),
-        }
-      : {}),
-  });
+  async check(request: OwnerIntentCheckRequest, signal?: AbortSignal): Promise<OwnerIntentAnswer> {
+    const { tool, operation, parameters, outsideEffectUnknown, usesSignIn } = request.action;
+    const data = {
+      now: request.now,
+      ownerWords: request.ownerWords,
+      action: { tool, operation, parameters },
+    };
+    assertJudgmentDataFits(data);
+    const [intent, effect] = await Promise.all([
+      this.#judge.judge(
+        {
+          kind: "ownerIntent",
+          instructions: (usesSignIn ? SIGNED_IN_SITE_QUESTION : OWNER_INTENT_QUESTION).text,
+          choices: INTENT_CHOICES,
+          data,
+        },
+        signal,
+      ),
+      outsideEffectUnknown
+        ? this.#judge.judge(
+            {
+              kind: "outsideEffect",
+              instructions: OUTSIDE_EFFECT_QUESTION.text,
+              choices: OUTSIDE_EFFECT_VERDICTS,
+              data,
+            },
+            signal,
+          )
+        : undefined,
+    ]);
+    return Object.freeze({
+      verdict: intent.choice,
+      confidence: intent.confidence,
+      quote: null,
+      ...(effect
+        ? {
+            outsideEffect: Object.freeze({
+              verdict: effect.choice,
+              confidence: effect.confidence,
+            }),
+          }
+        : {}),
+    });
+  }
 }

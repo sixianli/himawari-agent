@@ -44,7 +44,7 @@ const isAncestor = (older, newer, git) =>
 export const changedFiles = (from, to, git) =>
   lines(git(["diff", "--name-only", "--no-renames", from, to]));
 
-export const suiteItselfChanged = (files) =>
+const suiteItselfChanged = (files) =>
   files.some((file) => SUITE_ITSELF.some((pattern) => pattern.test(file)));
 
 const lastExplainedRed = (state, head, git) => {

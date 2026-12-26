@@ -3,8 +3,8 @@ status: active
 supersedes: ""
 superseded_by: ""
 date: "2026-11-10"
-covers: "apps/agent-service/src/production-memory-candidates.ts, apps/agent-service/src/production-memory-write.ts, apps/agent-service/test/production-memory-evidence.unit.test.ts, apps/agent-service/test/prompt-rendering-golden.unit.test.ts, packages/application/src/services/proactive-rules.ts, packages/application/test/tentative-memory-capture.unit.test.ts, packages/calibration/src/thresholds.ts, packages/platform-node/src/strict-configuration.ts, scripts/operations/prod-read.sh, test/integration/automatic-memory-golden.test.ts"
-verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
+covers: "apps/agent-service/src/production-memory-candidates.ts, apps/agent-service/src/production-memory-write.ts, apps/agent-service/src/production-quiet-hours.ts, apps/agent-service/src/standing-request.ts, apps/agent-service/test/production-memory-evidence.unit.test.ts, apps/agent-service/test/prompt-rendering-golden.unit.test.ts, packages/application/src/services/proactive-rules.ts, packages/application/test/tentative-memory-capture.unit.test.ts, packages/calibration/src/thresholds.ts, packages/platform-node/src/strict-configuration.ts, scripts/operations/prod-read.sh, test/integration/automatic-memory-golden.test.ts"
+verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 ---
 
 # Agent 规则清单（盘点）
@@ -54,7 +54,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - 一共盘出 57 条：程序硬规则 19 条、提示词软规则 25 条、记忆规则机制 5 条、配置和设置 8 条（逐条在后面的表里）。
 - 盘点时真正“必定执行”的主人规矩只有 Gmail 系统主动提醒那一块；2026-11-25 起这一块的程序判断已删除，新邮件交给她判断（见 [A](#hard)）。聊天里的规矩几乎都是软的。
 - Andy 举的例子“涉及退款的邮件必须看整个邮件串再决定”，现在不是一条程序规则：她看到新邮件后自己决定要不要用 `mail_read` 读整个邮件串。这个想法最早出现在 [ADR 0159](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0159-gmail-check-reads-full-body-and-the-owners-own-mail.md) 的已知限制里：“退款、预订是否办结需要整个邮件串，留给第二阶段”。
-- 自 [ADR 0301](adr/0301-the-owners-rule-book.md) 起，主人可以在对话里把这类要求立成长期规则；2026-11-25 起这类邮件规则不再由程序执行，命中的规则写在新邮件旁边交给她判断。
+- 2026-12-22 起（[ADR 0374](adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md)），用户在对话里提的长期要求直接记成 `rule` 类记忆，说一次就生效，每轮都带给模型照做；原来那套把一句话译成邮件规则的机制（2026-11-11 到 12-22）已删，生产里一条都没立过。
 - 生产库里的 `rule` 类记忆只有 3 条，全都已删除或在回收站；系统提示里来自生产配置的那一行（现在并进了提示词 `chat.identity` 的“做事和批准”一节，见 [C](#memory-rules) 和 C-1）。
 - 没有任何一条规则带“出处”字段。出处只能从 ADR、事故号和规格里倒推；57 条里有 19 条的出处仓库内查不到或只能查到一半（见 [G](#owner-confirm)）。
 - 同一条规则在代码和提示词里各写一份的有 4 处，其中 2 处已经对不上（见 [F](#findings)）。
@@ -65,11 +65,11 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## A 程序里已经写死的规则（硬偏好）
 
-原先大部分在 Gmail 系统主动提醒里。2026-11-25 起（[ADR 0285](adr/0285-one-main-thread-subthreads-and-one-inbox.md) 第 1 步），新邮件不再由程序逐封判断，而是进收件箱，交给主对话里的她看过后自己决定告不告诉主人；主人立的邮件规则只写在那封邮件旁边给她看，程序不再强制。所以下表删去了随之消失的程序规则：重要发件人、公共机构、涉钱三条地板规则和抬升算法，主人自己发的邮件不抬升，低优先级不上提醒页，推送条件，每日判断费用上限，忽略后降频，读同一件事的往来邮件，“已回复”按邮件串算，以及“一定提醒”“先读完整个邮件串”两种规则的程序执行（原 H-1 到 H-7、H-9、H-11、H-15 到 H-18）。编号保留空缺，不重排。
+原先大部分在 Gmail 系统主动提醒里。2026-11-25 起（[ADR 0285](adr/0285-one-main-thread-subthreads-and-one-inbox.md) 第 1 步），新邮件不再由程序逐封判断，而是进收件箱，交给主对话里的她看过后自己决定告不告诉主人；原来给邮件单独立的规则也已随 [ADR 0374](adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md) 删除，用户关于邮件的要求和别的规矩一样，每轮都带着。所以下表删去了随之消失的程序规则：重要发件人、公共机构、涉钱三条地板规则和抬升算法，主人自己发的邮件不抬升，低优先级不上提醒页，推送条件，每日判断费用上限，忽略后降频，读同一件事的往来邮件，“已回复”按邮件串算，以及“一定提醒”“先读完整个邮件串”两种规则的程序执行（原 H-1 到 H-7、H-9、H-11、H-15 到 H-18）。编号保留空缺，不重排。
 
 | 编号 | 原文 | 出处 | 生效位置 | 硬/软 | 规则类型（暂称） | 测试 |
 | --- | --- | --- | --- | --- | --- | --- |
-| H-8 | 静默时段内不推送，延后到时段结束后合并成一条。缺省值是每天 23:00 到 07:00 | [ADR 0106](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md) | `proactive-rules.ts` 的 `quietEnd`，由 `proactive-source-runtime.ts` 给别的程序写入的来源条目推送时调用（是不是静默由规则手册的 `quiet_hours` 规则判断，静默到几点仍用 `quietUntil` 算）；设置存在 `rule_book_rules`，缺省值在 `sqlite-proactive-operations.ts` 的 `readSettings` | 硬 | 静默时段 | `rule-book-legacy-equivalence.unit.test.ts` |
+| H-8 | 安静时段内不推送，延后到时段结束后再推；默认不开，用户在 通知 页开，或在对话里说。能按星期分段 | [ADR 0106](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md)、[ADR 0374](adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md) 决定 2 | `apps/agent-service/src/production-quiet-hours.ts` 存取设置，推送闸门按规则类型 `push_quiet_hours` 判断；存在 `rule_book_rules` | 硬 | 安静时段 | `rule-type-push-quiet-hours.unit.test.ts`、`test/integration/memory-page-and-rules.test.ts` |
 | H-10 | 垃圾邮件分类的邮件和主人自己发出的邮件不交给她，只记作已跳过 | [ADR 0106](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md)；主人自己发的邮件不交给她是 ADR 0285 第 1 步的做法 | `proactive-mail-check-service.ts` 里 `categories.includes("spam")` 和 `sentByOwner` | 硬 | 某类事不提醒 | `test/integration/proactive-sources.test.ts` 里“spam and the owner's own mail are recorded as skipped and never reach her” |
 | H-12 | 自动整理出的记忆不再因为“敏感”先出确认卡：含密码、密钥的标“受限”直接丢弃，健康、财务、证件号等按“私有”直接存；以前已经挂起的确认卡照旧能处理 | [ADR 0300](adr/0300-how-memory-works-now.md) 记“自动整理这部分已改”的那段、[ADR 0286](adr/0286-the-main-model-reads-and-writes-memory-itself.md) 决定 4（除密码密钥外都记）；丢弃原因码见 [ADR 0302](adr/0302-decision-records-and-calibration.md)；立这条规矩的那次对话无出处（Andy 2026-11-10 说想不起来） | `production-memory-write.ts` 存记忆前的 `containsCredential`（拒绝码 `MEMORY_WRITE_SECRET`）；2026-12-06 后台提炼删除后，记忆只由主模型的记忆工具和 Dream 经这一处写入 | 硬 | 尚无（记忆写入门槛） | `test/integration/memory-write-tools.test.ts` 的“refuses what is not safe or not the owner's” |
 | H-13 | 待存的记忆的把握低于 850（千分制）时：能保留为“待确认”的存成待确认，否则丢弃；待确认的记忆不进主人档案，也不被邮件判断当事实用 | [ADR 0300](adr/0300-how-memory-works-now.md) | `automatic-memory-service.ts`（`canBeKeptTentatively`）；`owner-profile-service.ts`（`tentative === true` 排除） | 硬 | 尚无（记忆写入门槛） | `packages/application/test/tentative-memory-capture.unit.test.ts`、`owner-profile-service.unit.test.ts` 的 PA-2 |
@@ -121,13 +121,13 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 “主人给 Himawari 定的做事要求”现在是一种记忆：类别是 `rule`。下面是它怎么产生、怎么被用上的五条机制，以及仓库里查不到的部分。
 
-2026-11-11 起（[ADR 0301](adr/0301-the-owners-rule-book.md)）：规则手册里的硬规则可以记着自己来自哪条 `rule` 类记忆；那条记忆被改、被取代、被删除或不再是规则时，对应的硬规则标“待重审”并写一条决策记录，规则照常执行。现在没有硬规则从记忆变来，所以下面五条机制只管给模型看的文字，不影响硬规则。
+2026-12-22 起（[ADR 0374](adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md)）：规矩只是记忆，不再有从它译出来的程序规则。下面几条机制只管给模型看的文字。
 
 | 编号 | 原文 | 出处 | 生效位置 | 硬/软 | 规则类型（暂称） | 测试 |
 | --- | --- | --- | --- | --- | --- | --- |
-| M-1 | 产生：每条主人消息之后，由模型判断有没有“对 Himawari 的要求”，有就写成 `rule` 类候选。主人明确说“以后都这样”才标明确；只是这一次的纠正，或模型自己从对话里看出的习惯，标不明确，“先作为待确认的规矩，再出现一次或主人确认后才生效” | [ADR 0301](adr/0301-the-owners-rule-book.md) 背景；愿景 v2.2 附录第 10 条 | `memory.capture` 提示词；转正逻辑在 `durable-memory-service.ts`（重复出现或 `confirm` 时 `tentative` 改为 false） | 软（是否判成规则由模型决定；转正是程序） | 尚无 | `tentative-memory-capture.unit.test.ts` |
+| M-1 | 产生：用户说“以后……一律……”，主模型当场用 `memory_create` 记成 `rule` 类记忆，说一次就生效；程序核对引用的是用户消息里完整的一句。这一轮读过网页、邮件等外来内容时，再让判断模型核对一次，没过就先不记、当场问一句。模型自己推断的习惯不进 `rule` 类 | [ADR 0374](adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md) 决定 3、4、6 | `production-memory-write.ts`、`standing-request.ts`；判断题是 `authorization.standing-request-question` | 硬+软（记不记由模型决定，出处由程序核对） | 尚无 | `test/integration/memory-write-tools.test.ts` |
 | M-2 | 注入：每轮把有效的 `rule` 记忆放进“主人的要求”资料块，标记为“回答时照做；主人本轮另有说法时以本轮为准” | [愿景 v2.5](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/product-vision.md) 附录第 10 条记着这条的缺口 | `owner-profile-service.ts` 的 `compose`；标记在 `chat.turn.owner-rules-marker` | 软（块是程序放的，模型是否照做是概率） | 尚无 | `owner-profile-service.unit.test.ts` |
-| M-3 | 预算：规则和档案共用 2000 字。主人打开“每次对话都带上”的记忆先占字数、永不挤掉（它们本身就超过上限时照放，并在记忆页提示）；其余的规则在前、档案在后，放不下的挤掉。被挤掉的规则那一轮模型看不到；档案记忆自 [ADR 0286](adr/0286-the-main-model-reads-and-writes-memory-itself.md) 起不再单独成块，都列在记忆清单里（清单另按 `snapshotCharacterBudget` 计字数，表头、类别行、“你还能查到的”和省略行都算在内），所以被挤掉的档案记忆模型照样能在清单里看到，挤掉它们只影响记忆页的用量提示和下面的记录。有条目被挤掉时写一条“上下文截断”决策记录（只写编号），同一组被挤掉只记一次 | 同 M-2（愿景 v2.5 附录第 10 条原话：“与档案共用的 2000 字预算有没有超”）、[ADR 0302](adr/0302-decision-records-and-calibration.md) | `owner-profile-service.ts` 的 `OWNER_PROFILE_CHARACTER_BUDGET` 和 `#select`；`context-formation-service.ts` 写记录 | 硬（程序会丢） | 尚无 | `owner-profile-service.unit.test.ts` 的“stays within the character budget”和 `[P2-5]`；`decision-ledger.test.ts` 的 `[P2-5]` |
+| M-3 | 预算：规矩一条不截、不占字数（[ADR 0374](adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md) 决定 3）；档案上限 2000 字。主人打开“每次对话都带上”的记忆先占字数、永不挤掉（它们本身就超过上限时照放，并在记忆页提示）；其余放不下的挤掉。档案记忆自 [ADR 0286](adr/0286-the-main-model-reads-and-writes-memory-itself.md) 起不再单独成块，都列在记忆清单里（清单另按 `snapshotCharacterBudget` 计字数，表头、类别行、“你还能查到的”和省略行都算在内），所以被挤掉的档案记忆模型照样能在清单里看到，挤掉它们只影响记忆页的用量提示和下面的记录。有条目被挤掉时写一条“上下文截断”决策记录（只写编号），同一组被挤掉只记一次 | 同 M-2（愿景 v2.5 附录第 10 条原话：“与档案共用的 2000 字预算有没有超”）、[ADR 0302](adr/0302-decision-records-and-calibration.md) | `owner-profile-service.ts` 的 `OWNER_PROFILE_CHARACTER_BUDGET` 和 `#select`；`context-formation-service.ts` 写记录 | 硬（程序会丢） | 尚无 | `owner-profile-service.unit.test.ts` 的“stays within the character budget”和 `[P2-5]`；`decision-ledger.test.ts` 的 `[P2-5]` |
 | M-4 | 资格：只有状态有效、当前有效、不是待确认、没被取代的记忆才进规则块；分类不得高于本次请求的上限，也不得高于模型可见上限（[ADR 0300](adr/0300-how-memory-works-now.md) 起是敏感：公开、私有、敏感的规则会注入，受限的不会） | [ADR 0300](adr/0300-how-memory-works-now.md)（模型可见上限）、[ADR 0185](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0185-mark-passwords-and-keys-sensitive-instead-of-dropping-them.md)（密码、密钥标敏感）、[ADR 0300](adr/0300-how-memory-works-now.md)（档案挑选规则） | `owner-profile-service.ts` 的 `#select`（用 `CLASSIFICATION_RANK` 和 `model-visibility.ts` 的 `modelVisibleCeiling`） | 硬 | 尚无 | PA-2（待确认不进档案）、PA-2b（被取代、过期、非生效状态不进）、PA-2c（敏感规则只在请求上限允许时进，受限的不进） |
 | M-5 | 主人在记忆页可以手动“每次对话都带”或“不带”某条记忆，覆盖自动选择 | [ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md) 盘点表 | `owner-profile-service.ts` 的 `pinned`、`choices` | 硬 | 尚无 | MEM-PIN |
 
@@ -152,10 +152,10 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | 编号 | 原文 | 出处 | 生效位置 | 硬/软 | 规则类型（暂称） | 测试 |
 | --- | --- | --- | --- | --- | --- | --- |
 | C-1 | 提示词 `chat.identity` 的“做事和批准”一节（原来是生产配置的 `runPolicy.systemInstruction`，[ADR 0321](adr/0321-prompt-changes-reach-the-main-thread-and-get-evaluated.md) 搬进目录包）：拼在固定身份提示词后面发给模型 | 原文只有一行（含两条要求）：「修改或删除文件前先确认路径和内容；会覆盖或删除大量内容的操作，先向用户说明。」取自 2026-11-09 经 Andy 授权只读生产配置的记录（目录里把“用户”写成“主人”），出处仓库内查不到；立这条规矩的那次对话无出处（Andy 2026-11-10 说想不起来）；2026-12-04 起上线流程从生产配置里删掉了这个字段，配置解析见到它就拒收（PR 993） | 2026-12-06 起写在 `chat.identity` 里（[ADR 0326](adr/0326-tools-are-named-object-then-action-and-the-main-prompt-is-rewritten.md#decision) 第 4 条） | 软（文字）；主人最直接的一处写规矩的口子，现在只写了这一行 | 尚无 | 提示词清单核对文字和哈希，`docs/prompts/` 里有成品 |
-| C-2 | 主人的称呼：在设置里填，称呼主人时用它，对话里出现不同称呼时以最后出现的为准 | [ADR 0295](adr/0295-web-chat-interface.md)、[ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md) | `owner-profile-service.ts` 规则块第一行；存在 `owner_preferences` | 硬（注入）+软（模型用不用） | 尚无 | NAME-1 |
+| C-2 | 主人的称呼：在设置里填，称呼主人时用它，对话里出现不同称呼时以最后出现的为准 | [ADR 0295](https://github.com/sixianli/himawari-agent/blob/2e9a8efe57993412818405f21213df3467921b48/docs/adr/0295-web-chat-interface.md)、[ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md) | `owner-profile-service.ts` 规则块第一行；存在 `owner_preferences` | 硬（注入）+软（模型用不用） | 尚无 | NAME-1 |
 | C-3 | 界面语言、主题、强调色、对话用的模型和思考深度，服务器保存、各端同步 | [ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md)（I-16） | `owner_preferences`，带版本号 | 硬 | 尚无 | `test/integration/production-owner-preferences-control.test.ts` |
-| C-4 | 允许网页搜索开关 | [ADR 0295](adr/0295-web-chat-interface.md)、I-29 一带 | 服务器设置；运行环境说明按它说明有没有搜索 | 硬 | 尚无 | I-29 的门槛用例 |
-| C-5 | 系统主动提醒总开关、静默时段、重要发件人名单、Gmail 连接 | [ADR 0106](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md) | 总开关在表 `proactive_settings`；静默时段、重要发件人在表 `rule_book_rules`，改动加修订号并写进只追加的 `rule_book_history`（迁移 0086，[ADR 0301](adr/0301-the-owners-rule-book.md)） | 硬 | 静默时段、某人的事一定提醒 | `test/integration/proactive-sources.test.ts` 里“a source switched off is not checked” |
+| C-4 | 允许网页搜索开关 | [ADR 0295](https://github.com/sixianli/himawari-agent/blob/2e9a8efe57993412818405f21213df3467921b48/docs/adr/0295-web-chat-interface.md)、I-29 一带 | 服务器设置；运行环境说明按它说明有没有搜索 | 硬 | 尚无 | I-29 的门槛用例 |
+| C-5 | 系统主动提醒总开关、安静时段、Gmail 连接（重要发件人名单 2026-12-22 删除，2026-11-25 起就没人读） | [ADR 0106](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md) | 总开关在表 `proactive_settings`；安静时段在表 `rule_book_rules`，改动加修订号并写进只追加的 `rule_book_history`（迁移 0086，[ADR 0301](adr/0301-the-owners-rule-book.md)） | 硬 | 安静时段 | `test/integration/proactive-sources.test.ts` 里“a source switched off is not checked” |
 | C-6 | 推送通知开关和通知种类，按设备分开 | [ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md) | 推送设置，按设备保存 | 硬 | 尚无 | I-39 一带的界面用例 |
 | C-7 | 运行参数：`memoryLimit`、`timeZone`、`freezeThreadPrompts` | [ADR 0303](adr/0303-what-the-model-is-sent.md)（冻结）；其余部分立规矩的那次对话无出处（Andy 2026-11-10 说想不起来） | `packages/platform-node/src/strict-configuration.ts` 的 `parseRunPolicy` | 硬 | 尚无 | `startup-configuration.unit.test.ts` |
 | C-8 | Gmail 检查的运行参数：`intervalMs`（缺省 15 分钟）、`perCheckMs`、`dailyCostMicros`、审查预算。2026-11-25 起 Gmail 检查不再调用模型；2026-11-29 删掉了从那以后没有代码读的配置项：`perCheckCostMicros`、记忆门槛 `memoryMinimumSimilarity`、正文和往来邮件的字数与条数上限（`bodyCharacters*`、`related*`、`wholeThread*`），以及嵌入模型档案里给系统主动提醒用的门槛；上线时生成新配置会先去掉这些旧字段；“同一类连续被忽略就自动降频”的配置项和整套降频状态已在 Always On 第 5 步删除 | [ADR 0106](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md) | `strict-configuration.ts` 的 `parseProactive` | 硬 | 每天提醒的上限（部分） | `startup-configuration.unit.test.ts` |
@@ -169,7 +169,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 这些是产品自带的安全和边界，不是 Andy 的个人规矩，但提示词里常有一句文字版（见 S-16、S-17、S-25），所以列在这里避免以后重复登记。详细规则不在本清单展开。
 
 - 审批：改文件、联网、后台命令等操作由 `action-policy-service.ts` 判断，批准过期、内容变了、额度不可用都会拒绝（`approval_expired`、`approval_hash_mismatch` 等）。配置键 `runPolicy.coding.approval`（`workspace_auto` 或 `ask`）和 `runPolicy.automaticReview` 决定自动批准的范围。
-- 文件和沙箱边界：只能读写主人授权的工作目录，`.git`、`.env`、`.himawari-recovery` 不能读写；对应 `chat.capabilities.*` 的文字和 `tools.policy-blocked.*` 的拒绝说明。
+- 文件边界：只能读写主人授权的工作目录，`.git`、`.env`、`.himawari-recovery` 不能读写；对应 `chat.capabilities.*` 的文字和 `tools.policy-blocked.*` 的拒绝说明。
 - 出站遮盖：密码、验证码、银行卡、证件号在发给模型前由程序遮住（[ADR 0305](adr/0305-recognizing-and-masking-secrets.md)、[ADR 0185](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0185-mark-passwords-and-keys-sensitive-instead-of-dropping-them.md)），`packages/sensitive-capture/`。
 - 工具反复调用没进展时停止并追加说明：`chat.tool-loop-stopped`。
 - 一件事做得久不会被掐断：每满一轮时限（配置键 `deadlines.runMs`）查一次花费并追加一条说明 `chat.round-finished`；花到上限时追加 `chat.round-spend-limit`，之后的工具调用一律返回 `chat.round-tool-refused`（[ADR 0369](adr/0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md)）。
@@ -183,10 +183,10 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 下面都是读代码得到的事实，没有改任何行为。
 
 1. **同一条规则两处各写一份，其中 1 处不一致（已随删除消失）。** 盘点时 H-1 到 H-2 的地板规则在 `mail.judgment` 里有文字版（S-8、S-9 等），提示词写“日本官方机构（go.jp、lg.jp 等）”，程序里是四个后缀。2026-11-25 两边都已删除。
-2. **“主人定的要求”靠模型判断才存成规则，再靠预算才能被看到。** 一句话能不能变成 `rule` 记忆由模型决定（M-1），变成之后能不能进模型的视野还要过 2000 字预算（M-3）。这就是愿景 v2.5 附录第 10 条说的“产品承诺确定性，实现是概率性”。
+2. **“主人定的要求”靠模型判断才存成规则，再靠预算才能被看到（预算这半已解决）。** 盘点时变成 `rule` 记忆之后能不能进模型的视野还要过 2000 字预算；[ADR 0374](adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md) 起规矩全部带上、不截断。记不记仍由模型决定（M-1），程序只核对出处。
 3. **除 Gmail 外，没有一条聊天里的规矩是硬的。** S-11 到 S-24 全靠模型自觉，没有程序检查，也没有记录到决策记录里。
 4. **系统主动提醒的主人设置没有历史（迁移 0086 之前）。** 静默时段、重要发件人原先存在 `proactive_settings`，改了就覆盖。迁移 0086 起它们是规则手册里的规则，有修订号和只追加的历史；迁移之前的修改没有记录，所以 H-1 的名单内容和 H-8 的时段设置仍没有逐项出处。
-5. **地板规则的名单有两种存法。** 重要发件人名单存在数据库，主人能改；公共机构后缀现在是规则手册里的内置规则，写在代码的数据文件里，主人仍改不了也看不到，要等后续步骤的规则页。
+5. **地板规则的名单有两种存法（已删除）。** 盘点时重要发件人名单存在数据库，公共机构后缀写在代码的数据文件里；两样 2026-11-25 起都没人读，2026-12-22 删除。
 6. **H-6（低优先级不上提醒页）找不到专门的 ADR 记载**，出处缺失；这条规则 2026-11-25 已删除。
 
 [↑ 回到阅读导航](#contents)

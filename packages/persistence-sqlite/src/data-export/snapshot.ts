@@ -1,4 +1,5 @@
 import type { PayloadRecord } from "@himawari-agent/application";
+import { evidenceWithOwnerPlaceName, type NamedPlace } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { PerceptionFileKey } from "./schemas.js";
 import type { ExportScope } from "./types.js";
@@ -41,6 +42,20 @@ export interface PortableSnapshot {
 }
 
 const EXPORTABLE_STATUSES = "('active', 'archived', 'trashed')";
+
+function withOwnerPlaceNames(records: Row[], places: Row[]): Row[] {
+  if (places.length === 0) return records;
+  return records.map((record) => ({
+    ...record,
+    evidence: JSON.stringify(
+      evidenceWithOwnerPlaceName(
+        String(record["type"]),
+        JSON.parse(String(record["evidence"])),
+        places as unknown as readonly NamedPlace[],
+      ),
+    ),
+  }));
+}
 
 export function readSnapshot(
   database: Database.Database,
@@ -159,12 +174,15 @@ export function readSnapshot(
       );
       const scoped = "owner_id = @ownerId AND agent_id = @agentId";
       const perception: Record<PerceptionFileKey, Row[]> = {
-        perceptionRecords: all(
-          `SELECT id, device_id, type, origin, capture_source, occurred_at_ms, occurred_at_device,
+        perceptionRecords: withOwnerPlaceNames(
+          all(
+            `SELECT id, device_id, type, origin, capture_source, occurred_at_ms, occurred_at_device,
             local_day, confidence, speaker_kind, speaker_ref, episode_id, content_ref,
             data_classification, evidence
           FROM perception_records WHERE ${scoped} AND status = 'active'
           ORDER BY occurred_at_ms, id`,
+          ),
+          all(`SELECT latitude, longitude, name FROM owner_place_names WHERE ${scoped}`),
         ),
         perceptionEpisodes: all(
           `SELECT id, started_at_ms, ended_at_ms, local_day, record_count
@@ -188,6 +206,12 @@ export function readSnapshot(
         limitUsage: all(
           `SELECT key, period_start, device_id, used
           FROM limit_usage WHERE ${scoped} ORDER BY period_start, key, device_id`,
+        ),
+        healthFallbackDays: all(
+          `SELECT d.day, d.figures, f.as_of_ms
+          FROM health_fallback_days d
+          LEFT JOIN health_fallback f ON f.owner_id = d.owner_id AND f.agent_id = d.agent_id
+          WHERE d.owner_id = @ownerId AND d.agent_id = @agentId ORDER BY d.day`,
         ),
         devicePolicies: all(
           `SELECT device_id, blocked_actions, updated_at

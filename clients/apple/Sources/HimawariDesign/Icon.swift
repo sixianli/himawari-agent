@@ -2,6 +2,8 @@ import Foundation
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
+#else
+import AppKit
 #endif
 
 public enum IconName: String, CaseIterable, Sendable {
@@ -16,8 +18,10 @@ public enum IconName: String, CaseIterable, Sendable {
     case apps
     case arrowBackUp = "arrow-back-up"
     case arrowUp = "arrow-up"
+    case arrowUpRight = "arrow-up-right"
     case bell
     case bolt
+    case book
     case brain
     case brandSafari = "brand-safari"
     case brandSafariLarge = "brand-safari-large"
@@ -64,6 +68,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case fingerprint
     case folder
     case folderSymlink = "folder-symlink"
+    case gitPullRequest = "git-pull-request"
     case handStop = "hand-stop"
     case heartbeat
     case heartbeatLarge = "heartbeat-large"
@@ -125,7 +130,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case x
 
     public static let systemGlyphs: Set<IconName> = [
-        .arrowUp, .chevronDown, .chevronLeft, .chevronRight, .playerPause, .playerStop, .point, .send, .stop, .working, .x,
+        .arrowUp, .arrowUpRight, .chevronDown, .chevronLeft, .chevronRight, .playerPause, .playerStop, .point, .send, .stop, .working, .x,
     ]
 
     public static let tabler: Set<IconName> = Set(allCases).subtracting(systemGlyphs)
@@ -134,7 +139,7 @@ public enum IconName: String, CaseIterable, Sendable {
 
     public var weight: Font.Weight {
         switch self {
-        case .chevronDown, .chevronLeft, .chevronRight, .arrowUp, .x: .semibold
+        case .chevronDown, .chevronLeft, .chevronRight, .arrowUp, .arrowUpRight, .x: .semibold
         default: .regular
         }
     }
@@ -152,8 +157,10 @@ public enum IconName: String, CaseIterable, Sendable {
         case .apps: "square.grid.2x2"
         case .arrowBackUp: "arrow.uturn.backward"
         case .arrowUp: "arrow.up"
+        case .arrowUpRight: "arrow.up.right"
         case .bell: "bell"
         case .bolt: "bolt"
+        case .book: "book"
         case .brain: "brain"
         case .brandSafari: "safari"
         case .brandSafariLarge: "safari"
@@ -200,6 +207,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .fingerprint: "touchid"
         case .folder: "folder"
         case .folderSymlink: "folder.badge.person.crop"
+        case .gitPullRequest: "arrow.triangle.pull"
         case .handStop: "hand.raised"
         case .heartbeat: "waveform.path.ecg"
         case .heartbeatLarge: "waveform.path.ecg"
@@ -283,6 +291,21 @@ public struct Icon: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityHidden(true)
     }
+}
+
+public struct RowChevron: View {
+    public init() {}
+
+    public var body: some View {
+        Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+            .foregroundStyle(Self.color)
+    }
+
+    #if canImport(UIKit)
+    private static let color = Color(uiColor: .tertiaryLabel)
+    #else
+    private static let color = Color(nsColor: .tertiaryLabelColor)
+    #endif
 }
 
 public struct RowIcon: View {
@@ -381,6 +404,7 @@ public enum MenuGlyph: String, CaseIterable, Sendable {
     case select = "text.cursor"
     case why = "questionmark.circle"
     case steps = "list.bullet"
+    case unfold = "list.bullet.indent"
 
     public var symbol: Image { Image(systemName: rawValue) }
 }

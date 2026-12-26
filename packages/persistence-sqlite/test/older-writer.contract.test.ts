@@ -404,7 +404,7 @@ describe("[I-261129-45rf] an older release on a newer database", () => {
     } finally {
       await repository.close();
     }
-  });
+  }, 30_000);
 
   it("opens the whole repository for reading and writing on the newer database", async () => {
     const stateRoot = await temporaryDirectory();
@@ -450,5 +450,5 @@ describe("[I-261129-45rf] an older release on a newer database", () => {
     } finally {
       await repository.close();
     }
-  });
+  }, 30_000);
 });

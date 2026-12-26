@@ -16,13 +16,46 @@ final class BackgroundWorkTests: XCTestCase {
         let app = DemoApp.launch("next-8-background")
         let pill = capsule(in: app)
         XCTAssertTrue(pill.waitForExistence(timeout: 10), "the chat does not show the background work capsule")
-        XCTAssertTrue(pill.label.contains("在查三家的托运行李额"), "the capsule does not say what the most recently active subthread is doing: \(pill.label)")
+        XCTAssertTrue(pill.label.contains(SourceText.zh(module, "background.waiting").replacingOccurrences(of: "%d", with: "1")), "the capsule does not say one job waits for the owner: \(pill.label)")
+        XCTAssertTrue(pill.label.contains(SourceText.zh(module, "background.waiting.all").replacingOccurrences(of: "%d", with: "2")), "the capsule does not say how many jobs are going: \(pill.label)")
         pill.tap()
         let title = app.navigationBars[SourceText.zh(module, "background.title")]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "tapping the capsule did not open background work")
-        app.buttons[SourceText.zh(module, "process.sheet.close")].firstMatch.tap()
+        app.buttons["关闭"].firstMatch.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close background work")
         XCTAssertTrue(pill.isHittable, "the capsule is gone after closing background work")
+    }
+
+    func testTheCapsuleStillSaysItsWordsAtTheLargestTextSize() {
+        func words(in app: XCUIApplication) -> (waiting: CGRect, all: CGRect, warning: CGRect, pill: CGRect) {
+            defer { app.terminate() }
+            let pill = capsule(in: app)
+            XCTAssertTrue(pill.waitForExistence(timeout: 10), "the chat does not show the background work capsule")
+            let waiting = app.staticTexts[SourceText.zh(module, "background.waiting").replacingOccurrences(of: "%d", with: "1")].firstMatch
+            let all = app.staticTexts[SourceText.zh(module, "background.waiting.all").replacingOccurrences(of: "%d", with: "2")].firstMatch
+            let warning = app.staticTexts[SourceText.zh(module, "background.capsule.over").replacingOccurrences(of: "%d", with: "1")].firstMatch
+            XCTAssertTrue(waiting.exists && all.exists && warning.exists, "the capsule does not show what waits for the owner, how many jobs are going and the budget warning")
+            return (waiting.frame, all.frame, warning.frame, pill.frame)
+        }
+        let usual = words(in: DemoApp.launch("next-8-background"))
+        let largest = words(in: DemoApp.launch("next-8-background", textSize: DemoApp.largestText))
+        for (name, before, after) in [("jobs waiting for the owner", usual.waiting, largest.waiting), ("number of jobs", usual.all, largest.all), ("budget warning", usual.warning, largest.warning)] {
+            XCTAssertTrue(TextGrowth(standard: before.size, largest: after.size).showsEveryWord, "the \(name) is cut off at the largest text size: \(before.size) became \(after.size)")
+            XCTAssertTrue(largest.pill.contains(after), "the \(name) sticks out of the capsule at the largest text size: \(after) in \(largest.pill)")
+        }
+    }
+
+    func testWhatAJobIsDoingIsReadableAtTheLargestTextSize() {
+        func doing(in app: XCUIApplication) -> CGRect {
+            defer { app.terminate() }
+            let words = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "正在写给酒店的信")).firstMatch
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { DemoApp.scrollUntilOnScreen(words, in: app) }, "background work does not say what the job is doing")
+            attachScreenshot("what a job is doing", app: app)
+            return words.frame
+        }
+        let usual = doing(in: DemoApp.launch("next-8-background-own"))
+        let largest = doing(in: DemoApp.launch("next-8-background-own", textSize: DemoApp.largestText))
+        XCTAssertTrue(TextGrowth(standard: usual.size, largest: largest.size).showsEveryWord, "what the job is doing is cut off at the largest text size: \(usual.size) became \(largest.size)")
     }
 
     func testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom() throws {
@@ -30,7 +63,7 @@ final class BackgroundWorkTests: XCTestCase {
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "background work is not a system list")
         Thread.sleep(forTimeInterval: 1)
-        try DemoApp.openEveryRow(in: page, of: app, named: "background work", atLeast: 5)
+        try DemoApp.openEveryRow(in: page, of: app, named: "background work", atLeast: 5, leavingAlone: [SourceText.zh(module, "background.stopJob")])
     }
 
     func testSwipingLeftStopsASubthreadAndEverythingBelowItButNotTheOneAbove() {
@@ -53,6 +86,62 @@ final class BackgroundWorkTests: XCTestCase {
         app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     }
 
+    func testHimawarisOwnWorkSaysWhatItIsBasedOnAndStopsFromItsPage() {
+        let app = DemoApp.launch("next-8-background-own")
+        let himawari = SourceText.zh(module, "background.startedBy.himawari")
+        let owner = SourceText.zh(module, "background.startedBy.owner")
+        let own = row("看航班改了影响什么", in: app)
+        XCTAssertTrue(own.waitForExistence(timeout: 10), "Himawari's own work is not listed")
+        XCTAssertTrue(own.label.contains(himawari), "the row does not say Himawari thought of it: \(own.label)")
+        attachScreenshot("background-own-list", app: app)
+        own.tap()
+        let origin = app.descendants(matching: .any)["subthread.origin"].firstMatch
+        XCTAssertTrue(origin.waitForExistence(timeout: 5), "the page does not say what the work is based on")
+        XCTAssertTrue(origin.label.contains("航空公司来信说航班改到 21:40 到"), "the page shows another basis: \(origin.label)")
+        XCTAssertFalse(app.descendants(matching: .any)["subthread.outcome"].exists, "unfinished work already says whether the owner was told")
+        let stop = app.buttons["subthread.stop"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(stop, in: app), "Himawari's own work has no stop button on its page")
+        attachScreenshot("background-own-page", app: app)
+        stop.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !stop.exists }, "the stop button stayed after stopping")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { self.row("看航班改了影响什么", in: app).label.contains(SourceText.zh(self.module, "background.tag.stopped")) }, "the stopped work does not show stopped in the list")
+        XCTAssertFalse(row("看航班改了影响什么", in: app).label.contains("正在写给酒店的信"), "the stopped work still says it is writing")
+        attachScreenshot("background-own-stopped", app: app)
+        let asked = row("比较三家宠物保险", in: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(asked, in: app), "the owner's own request is not listed")
+        XCTAssertTrue(asked.label.contains(owner), "the owner's own request is not marked as theirs: \(asked.label)")
+        XCTAssertFalse(asked.label.contains(himawari), "the owner's own request is marked as Himawari's idea")
+        attachScreenshot("background-asked-row", app: app)
+    }
+
+    func testFinishedOwnWorkSaysWhetherTheOwnerWasToldAndWhyNot() {
+        let app = DemoApp.launch("next-8-background-own")
+        let outcome = app.descendants(matching: .any)["subthread.outcome"].firstMatch
+        let quiet = row("看停电通知影响什么", in: app)
+        XCTAssertTrue(quiet.waitForExistence(timeout: 10), "the quiet work is not listed")
+        quiet.tap()
+        XCTAssertTrue(outcome.waitForExistence(timeout: 5), "the page does not say the owner was not told")
+        attachScreenshot("background-own-quiet-page", app: app)
+        XCTAssertTrue(outcome.label.contains(SourceText.zh(module, "background.own.keptQuiet")), "wrong outcome: \(outcome.label)")
+        XCTAssertTrue(outcome.label.contains("没影响"), "the reason for keeping quiet is missing: \(outcome.label)")
+        XCTAssertFalse(app.buttons["subthread.stop"].exists, "finished work can still be stopped")
+        app.navigationBars.buttons.firstMatch.tap()
+        let told = row("看签证材料还差什么", in: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(told, in: app), "could not go back to the list")
+        told.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { outcome.exists && outcome.label.contains(SourceText.zh(self.module, "background.own.told")) }, "the page does not say the owner was told in the chat")
+        attachScreenshot("background-own-told-page", app: app)
+        app.navigationBars.buttons.firstMatch.tap()
+        let asked = row("比较三家宠物保险", in: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(asked, in: app), "the owner's own request is not listed")
+        asked.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["subthread.crumbs"].firstMatch.waitForExistence(timeout: 5), "the owner's request did not open")
+        attachScreenshot("background-asked-page", app: app)
+        XCTAssertFalse(app.descendants(matching: .any)["subthread.origin"].exists, "the owner's own request claims to be Himawari's idea")
+        XCTAssertFalse(outcome.exists, "the owner's own request says whether they were told")
+    }
+
     func testTheExchangesOpenAndClose() {
         let titles = SourceText.zh(module, keysStartingWith: "background.exchange.")
         XCTAssertFalse(titles.isEmpty, "no background.exchange.* strings in \(module)")
@@ -70,6 +159,44 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !open.staticTexts.matching(shown).firstMatch.exists }, "tapping the exchanges row did not close them")
     }
 
+    func testTheOnlineComputerPageShowsWhatWentInWhereItWentAndWhatCameBack() {
+        let round = DemoApp.launch("online-computer-round")
+        let entry = round.descendants(matching: .any).matching(identifier: "tasks.subthread").firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "the round does not list the online computer")
+        XCTAssertTrue(entry.label.contains(SourceText.zh(module, "online.title")), "the row does not say it is an online computer: \(entry.label)")
+        entry.tap()
+        XCTAssertTrue(shown("www.e-stat.go.jp", in: round).waitForExistence(timeout: 5), "the page does not name a site it reached")
+        XCTAssertTrue(shown("东京房租.csv", in: round).exists, "the page does not name a file it brought back")
+        XCTAssertTrue(shown(SourceText.zh(module, "online.putAway"), in: round).exists, "the page does not say the computer was put away")
+        XCTAssertFalse(shown(SourceText.zh(module, "online.blocked"), in: round).exists, "nothing was blocked, yet the page has a blocked section")
+    }
+
+    func testTheOnlineComputerPageShowsTheOwnersFileAndWhatWasBlocked() {
+        let app = DemoApp.launch("online-computer-blocked")
+        XCTAssertTrue(shown("想读的书.xlsx", in: app).waitForExistence(timeout: 10), "the page does not name the owner's file that went in")
+        XCTAssertTrue(shown(SourceText.zh(module, "online.site.only"), in: app).exists, "the page does not say the computer was limited to the sites on the card")
+        XCTAssertTrue(shown("library.example.jp/reserve", in: app).exists, "the page does not name the blocked submission")
+        XCTAssertTrue(shown(SourceText.zh(module, "online.blocked.leaves"), in: app).exists, "the page does not say why it was blocked")
+    }
+
+    func testTheOnlineComputerConsentCardsSayWhereAndOfferTheirOwnButtons() {
+        let file = DemoApp.launch("online-computer-file-card")
+        XCTAssertTrue(file.buttons["放进去"].waitForExistence(timeout: 10), "the file card has no confirm button of its own")
+        XCTAssertTrue(file.buttons["不要"].exists, "the file card has no decline button of its own")
+        XCTAssertTrue(shown("library.example.jp", in: file).exists, "the file card does not say which site it can reach")
+        XCTAssertTrue(shown("电脑和里面的文件一起删掉", in: file).exists, "the file card does not say what happens afterwards")
+        file.terminate()
+        let submit = DemoApp.launch("online-computer-submit-card")
+        XCTAssertTrue(submit.buttons["发布"].waitForExistence(timeout: 10), "the submit card has no confirm button of its own")
+        XCTAssertTrue(submit.buttons["先不发"].exists, "the submit card has no decline button of its own")
+        XCTAssertTrue(shown("任何有链接的人", in: submit).exists, "the submit card does not say who can see it")
+        XCTAssertFalse(submit.buttons["放进去"].exists, "the submit card offers the file card's button")
+    }
+
+    private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.texts(containing: text).firstMatch
+    }
+
     private func capsule(in app: XCUIApplication) -> XCUIElement {
         app.buttons["chat.backgroundWork"].firstMatch
     }
@@ -80,5 +207,41 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 10), "the subthread page has no exchanges row")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(button, in: app), "could not scroll to the exchanges row")
         return button
+    }
+
+    private func text(_ words: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    func testAStepShowsTheContentFirstAndTheRawDataAsATreeThatFolds() throws {
+        let app = DemoApp.launch("next-8-step-json")
+        XCTAssertTrue(text("今天的向日葵都朝着窗户开", in: app).waitForExistence(timeout: 10), "the step does not show what the page said")
+        for name in ["作者", "喜欢", "从哪来的", "取回时间", "交给工具的内容"] {
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(text(name, in: app), in: app), "\(name) is missing from the readable step")
+        }
+        for hidden in ["只能当作资料", "truncated", "markdown", "{"] {
+            XCTAssertFalse(text(hidden, in: app).exists, "\(hidden) shows in the readable step")
+        }
+        let raw = app.buttons["原始数据"].firstMatch
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(raw, in: app), "the step offers no raw data")
+        raw.tap()
+        XCTAssertTrue(text("truncated", in: app).waitForExistence(timeout: 5), "the raw data leaves fields out")
+        let packed = text("status  4", in: app)
+        let copy = app.buttons["复制"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(copy, in: app), "the raw data ends without a copy button")
+        XCTAssertTrue(packed.isHittable, "the JSON packed inside a string did not open up")
+        XCTAssertFalse(text("今天的向日葵都朝着窗户开", in: app).exists, "the raw data opens every level at once")
+        XCTAssertTrue(DemoApp.tap(packed, until: text("今天的向日葵都朝着窗户开", in: app)), "a folded level does not open")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(text("likes", in: app), in: app), "the opened level leaves fields out")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(copy, in: app), "the raw data cannot be copied")
+        copy.tap()
+        XCTAssertTrue(app.buttons["已复制"].firstMatch.waitForExistence(timeout: 2), "copying does not say it copied")
+    }
+
+    func testAStepWhoseResultIsPlainWordsOffersNoRawData() throws {
+        let app = DemoApp.launch("next-8-step-words")
+        XCTAssertTrue(app.staticTexts["12"].firstMatch.waitForExistence(timeout: 10), "the step does not show what came back")
+        XCTAssertTrue(text("ls | wc -l", in: app).waitForExistence(timeout: 5), "the step does not show what the tool was given")
+        XCTAssertFalse(app.buttons["原始数据"].firstMatch.exists, "plain words offer a raw data view")
     }
 }

@@ -124,7 +124,7 @@ describe("round titles of the main conversation", () => {
     const compose = (
       titles?: Pick<
         Parameters<typeof createProductionRunComposition>[0],
-        "generateTitle" | "onTitleFailure"
+        "generateTitle" | "generateFileLabels" | "onTitleFailure"
       >,
     ) => {
       const composed = createProductionRunComposition({
@@ -222,7 +222,7 @@ describe("round titles of the main conversation", () => {
         ),
       );
     const budget = repository.modelBudgetPort(ownerId, agentId, authority, lease);
-    return { model, compose, ownerSays, runs, rounds, budget, main };
+    return { model, compose, ownerSays, runs, rounds, budget, main, repository };
   }
 
   it("[ADR-0337] titles every round from before titles existed even after the round that found them has ended", async () => {
@@ -259,6 +259,7 @@ describe("round titles of the main conversation", () => {
           outputTokens: 5,
           cacheReadTokens: 0,
           cacheWriteTokens: 0,
+          answeredPricing: null,
         });
         const round = /第 (\d+) 件事/u.exec(prompt)?.[1] ?? "最新";
         return `大阪酒店 ${round}`;
@@ -292,5 +293,171 @@ describe("round titles of the main conversation", () => {
     expect(account?.allocations).toHaveLength(EARLIER_ROUNDS + 1);
     expect(account?.allocations.every((allocation) => allocation.status === "settled")).toBe(true);
     expect(account?.account).toMatchObject({ status: "active", reservedCostMicros: 0 });
+  }, 60_000);
+
+  it("[ADR-0385] names the files of finished rounds in the same background work and pays from the same account", async () => {
+    const { model, compose, ownerSays, budget, main, repository } = await setup();
+    const failures: unknown[] = [];
+    const generateFileLabels = vi.fn(
+      async (
+        request: MemoryWorkRequest,
+        prompt: string,
+        gate: TrustedModelAdmissionGate,
+        files: number,
+      ) => {
+        const admitted = await gate.begin({
+          modelRef: model.descriptor.ref,
+          provider: model.descriptor.provider,
+          model: model.descriptor.model,
+          modelVersion: model.descriptor.version,
+          dataClassification: request.dataClassification,
+          logicalSlot: `file-labels:${request.runId}`,
+          source: "model-port",
+          ordinal: 1,
+          pricing: model.descriptor.pricing,
+          estimatedCostMicros: model.descriptor.estimatedCostMicros,
+        });
+        if (admitted.disposition !== "fresh") throw new Error("Label admission was denied");
+        await admitted.permit.markStarted();
+        await admitted.permit.settle({
+          inputTokens: 20,
+          outputTokens: 5,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          answeredPricing: null,
+        });
+        expect(files).toBe(1);
+        expect(prompt).toContain("帮我做一张大阪酒店比较表");
+        return '{"files":[{"id":"file-1","title":"大阪酒店比较","role":"result"}]}';
+      },
+    );
+    const composed = compose({
+      generateTitle: async () => "大阪酒店",
+      generateFileLabels,
+      onTitleFailure: (error) => failures.push(error),
+    });
+    const round = await ownerSays("帮我做一张大阪酒店比较表");
+    await composed.dispatcher.pump();
+    await repository.threadArtifacts().register({
+      ownerId,
+      agentId,
+      artifact: {
+        id: "file-1",
+        threadId: main,
+        runId: round,
+        toolCallId: "call-1",
+        source: "write",
+        path: "hotels.xlsx",
+        kind: "data",
+        mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        sizeBytes: 10,
+        sha256: null,
+        copyRef: null,
+        overlapped: false,
+        createdAt: "2026-12-17T00:00:00.000Z",
+      },
+    });
+    composed.roundTitleBackground?.start();
+    await vi.waitFor(
+      async () =>
+        expect(
+          await repository.fileLabels().labels({ ownerId, agentId, artifactIds: ["file-1"] }),
+        ).toEqual([{ artifactId: "file-1", titleRef: "file-title:file-1", role: "result" }]),
+      { timeout: 15_000, interval: 50 },
+    );
+    expect(failures).toEqual([]);
+    expect(generateFileLabels).toHaveBeenCalledTimes(1);
+    const account = await budget.read({
+      parent: { kind: "round-titles", threadId: main },
+      limit: 100,
+    });
+    expect(account?.allocations.map((allocation) => allocation.status)).toContain("settled");
+  }, 60_000);
+
+  it("[I-261224-r512] titles a round with the model in use now when the model used before had refused it", async () => {
+    const { model, compose, ownerSays, rounds, budget, main } = await setup();
+    const before = compose();
+    const earlier = await ownerSays("第 1 件事：帮我查一下大阪的酒店");
+    await before.dispatcher.pump();
+    await before.loop.stop(1000).catch(() => undefined);
+
+    const failures: unknown[] = [];
+    const titlesWith = (
+      current: { modelRef: string; estimatedCostMicros: number },
+      refuses: boolean,
+    ) =>
+      vi.fn(
+        async (request: MemoryWorkRequest, _prompt: string, gate: TrustedModelAdmissionGate) => {
+          const admitted = await gate.begin({
+            ...current,
+            provider: model.descriptor.provider,
+            model: model.descriptor.model,
+            modelVersion: model.descriptor.version,
+            dataClassification: request.dataClassification,
+            logicalSlot: `thread-title:${request.runId}`,
+            source: "model-port",
+            ordinal: 1,
+            pricing: model.descriptor.pricing,
+          });
+          if (admitted.disposition !== "fresh") throw new Error("Title admission was denied");
+          await admitted.permit.markStarted();
+          if (refuses) {
+            await admitted.permit.settleRejected("provider_rejected" as never);
+            throw new Error("OUT_OF_CREDIT");
+          }
+          await admitted.permit.settle({
+            inputTokens: 20,
+            outputTokens: 5,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            answeredPricing: null,
+          });
+          return "大阪酒店";
+        },
+      );
+    const onTitleFailure = (error: unknown) => failures.push(error);
+
+    const outOfCredit = compose({
+      generateTitle: titlesWith(
+        { modelRef: "model-without-credit", estimatedCostMicros: 40 },
+        true,
+      ),
+      onTitleFailure,
+    });
+    outOfCredit.roundTitleBackground?.start();
+    const during = await ownerSays("第 2 件事：帮我查一下京都的酒店");
+    await outOfCredit.dispatcher.pump();
+    await vi.waitFor(() => expect(failures).toHaveLength(1), { timeout: 15_000, interval: 50 });
+    expect(failures[0]).toMatchObject({ message: "OUT_OF_CREDIT" });
+    await outOfCredit.roundTitleBackground?.stop();
+    await outOfCredit.loop.stop(1000).catch(() => undefined);
+
+    const switched = compose({
+      generateTitle: titlesWith({ modelRef: "model-in-use-now", estimatedCostMicros: 7 }, false),
+      onTitleFailure,
+    });
+    switched.roundTitleBackground?.start();
+    const latest = await ownerSays("第 3 件事：帮我比较这几家酒店");
+    await switched.dispatcher.pump();
+    await vi.waitFor(
+      async () =>
+        expect((await rounds([earlier, during, latest])).map((round) => round.title)).toEqual([
+          "大阪酒店",
+          "大阪酒店",
+          "大阪酒店",
+        ]),
+      { timeout: 15_000, interval: 50 },
+    );
+    expect(failures).toHaveLength(1);
+    const account = await budget.read({
+      parent: { kind: "round-titles", threadId: main },
+      limit: 100,
+    });
+    expect(account?.allocations.map((allocation) => allocation.modelRef).sort()).toEqual([
+      "model-in-use-now",
+      "model-in-use-now",
+      "model-in-use-now",
+      "model-without-credit",
+    ]);
   }, 60_000);
 });

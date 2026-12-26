@@ -61,6 +61,26 @@ import Testing
         #expect(read.runs[1].causedBy == ["sub-a"])
     }
 
+    @Test func readsWhatAnOnlineComputerWasGivenReachedAndBroughtBack() async throws {
+        let body = """
+        {"schemaVersion":"thread.v3","kind":"snapshot","type":"thread.online_computer_snapshot","messageId":"m","payload":{"subthreadId":"sub-a","generatedAt":"2026-11-25T12:00:00.000Z","computer":{"putAway":true,"onlyTheseSites":["library.example.jp"],"files":[{"name":"书单.xlsx","sizeBytes":12,"because":"from_online"}],"traffic":{"sites":[{"host":"library.example.jp","submitted":true,"agreed":true}],"blocked":[{"host":"x.example.com","method":null,"path":null,"reason":"SITE_NOT_ALLOWED"}],"more":false},"back":[{"path":"/srv/work/downloads/表.csv","sizeBytes":3}],"left":[{"name":"大.zip","reason":"没有存进工作目录"}]}}}
+        """
+        let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(body.utf8))])
+        let computer = try await api(exchange).onlineComputer(subthreadId: "sub-a")
+        let httpBody = try #require(exchange.requests.first?.httpBody)
+        let sent = try #require(try JSONSerialization.jsonObject(with: httpBody) as? [String: Any])
+        #expect(sent["type"] as? String == "thread.online_computer")
+        #expect(sent["payload"] as? [String: String] == ["subthreadId": "sub-a"])
+        #expect(computer == OnlineComputer(
+            putAway: true,
+            onlyTheseSites: ["library.example.jp"],
+            files: [.init(name: "书单.xlsx", sizeBytes: 12, because: .fromOnline)],
+            traffic: .init(sites: [.init(host: "library.example.jp", submitted: true, agreed: true)], blocked: [.init(host: "x.example.com", reason: .siteNotAllowed)]),
+            back: [.init(path: "/srv/work/downloads/表.csv", sizeBytes: 3)],
+            left: [.init(name: "大.zip", reason: "没有存进工作目录")]
+        ))
+    }
+
     @Test func readsRoundTitlesAndSubthreadCounts() async throws {
         let body = """
         {"schemaVersion":"thread.v3","kind":"snapshot","type":"thread.rounds_snapshot","messageId":"m","payload":{"generatedAt":"2026-11-25T12:00:00.000Z","rounds":[{"runId":"run-1","title":"比较难波附近三家酒店","subthreadCount":3},{"runId":"run-2","title":null,"subthreadCount":0}]}}
@@ -107,25 +127,15 @@ import Testing
         #expect(work.path(to: "下一层").map(\.subthreadId) == ["第一家", "下一层"])
     }
 
-    @Test func entryCountsOpenMattersAndOverBudgetSubthreads() throws {
-        let work = try decoded()
-        #expect(work.showsEntry)
-        #expect(work.openMatterCount == 1)
-        #expect(work.overBudgetCount == 1)
-        let quiet = BackgroundWork(matters: [work.matters[1]])
-        #expect(!quiet.showsEntry)
-        #expect(quiet.openMatterCount == 0)
-        #expect(BackgroundWork(matters: []).showsEntry == false)
-    }
-
-    @Test func finishedMattersStayOnlyOnTheDayTheyFinished() throws {
+    @Test func finishedMattersStayOnlyOnTheDayTheyFinishedAndOpenOnesAreNotAmongThem() throws {
         let work = try decoded()
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
         let sameDay = try #require(ISO8601DateFormatter().date(from: "2026-11-25T20:00:00Z"))
         let nextDay = try #require(ISO8601DateFormatter().date(from: "2026-11-26T01:00:00Z"))
-        #expect(work.visibleMatters(now: sameDay, calendar: calendar).map(\.matter) == ["12 月 3 日大阪出差", "整理发票"])
-        #expect(work.visibleMatters(now: nextDay, calendar: calendar).map(\.matter) == ["12 月 3 日大阪出差"])
+        #expect(work.finishedToday(now: sameDay, calendar: calendar).map(\.matter) == ["整理发票"])
+        #expect(work.finishedToday(now: nextDay, calendar: calendar).isEmpty)
+        #expect(work.overBudgetCount == 1)
     }
 
     @Test func subthreadRowShowsTheActiveTaskAndStepOnlyWhenThereAreTasks() throws {
@@ -143,6 +153,28 @@ import Testing
         #expect(!flights.nearBudget)
         #expect(work.matters[1].subthreads[0].tag == .done)
         #expect(flights.runsNewestFirst.map(\.runId) == ["run-2", "run-1"])
+    }
+
+    @Test func readsWhoStartedTheWorkAndWhyTheOwnerWasNotTold() throws {
+        func row(_ id: String, _ status: String, _ extra: String) -> String {
+            """
+            {"subthreadId":"\(id)","status":"\(status)","activity":"finished","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T11:00:00.000Z","runCount":1,"spentMicros":0,"budgetMicros":1,"runs":[],"exchanges":[],"tasks":[]\(extra)}
+            """
+        }
+        let rows = [
+            row("quiet", "returned", #","startedBy":"self","own":{"basis":"来信说停电","told":false,"reason":" 没影响 "}"#),
+            row("told", "returned", #","startedBy":"self","own":{"basis":"来信说改约","told":true,"reason":null}"#),
+            row("undecided", "returned", #","startedBy":"self","own":{"basis":null,"told":null,"reason":null}"#),
+            row("stopped", "stopped", #","startedBy":"self","own":{"basis":"来信","told":false,"reason":"不要紧"}"#),
+            row("asked", "returned", #","startedBy":"owner","own":null"#),
+            row("older-server", "returned", ""),
+        ]
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom(DeviceAPI.timestamp)
+        let read = try decoder.decode([BackgroundWork.Subthread].self, from: Data("[\(rows.joined(separator: ","))]".utf8))
+        #expect(read.map(\.startedBy) == [.himawari, .himawari, .himawari, .himawari, .owner, nil])
+        #expect(read.map(\.outcome) == [.keptQuiet(reason: "没影响"), .told, nil, nil, nil, nil])
+        #expect(read[0].own?.basis == "来信说停电")
     }
 
     @Test func tagsFollowStatusBeforeActivity() {
@@ -177,35 +209,21 @@ import Testing
         #expect(old.spentMicros == 570_000)
     }
 
-    @Test func theCapsuleShowsTheLatestRunningSubthreadInTheWordsAndIconOfItsLatestStep() throws {
-        let json = """
-        {"matters":[{"matter":"出差","subthreads":[
-          {"subthreadId":"a","status":"open","activity":"running","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T11:00:00.000Z","runCount":1,"spentMicros":0,"budgetMicros":1,"runs":[],"exchanges":[],"tasks":[{"number":1,"status":"in_progress","subject":"查","activeForm":"在查"}],"doing":{"text":"在查新干线时刻","icon":"train"}},
-          {"subthreadId":"b","status":"open","activity":"running","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T11:30:00.000Z","runCount":1,"spentMicros":0,"budgetMicros":1,"runs":[],"exchanges":[],"tasks":[],"waitingApproval":true,"doing":null},
-          {"subthreadId":"c","status":"open","activity":"running","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T10:30:00.000Z","runCount":1,"spentMicros":0,"budgetMicros":1,"runs":[],"exchanges":[],"tasks":[],"doing":{"text":null,"icon":"not-an-icon"}},
-          {"subthreadId":"d","status":"open","activity":"queued","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T12:00:00.000Z","runCount":0,"spentMicros":0,"budgetMicros":1,"runs":[],"exchanges":[],"tasks":[]}
-        ]}]}
-        """
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom(DeviceAPI.timestamp)
-        let work = try decoder.decode(BackgroundWork.self, from: Data(json.utf8))
-        let now = try #require(work.workingNow)
-        #expect(now.subthreadId == "a")
-        #expect(now.currentDoing == "在查新干线时刻")
-        #expect(now.doingIcon == .train)
-        let unnamed = work.matters[0].subthreads[2]
-        #expect(unnamed.doingIcon == .point)
-        #expect(unnamed.currentDoing == nil)
-        #expect(work.matters[0].subthreads[3].doingIcon == nil)
-        #expect(BackgroundWork(matters: [.init(matter: "x", subthreads: [work.matters[0].subthreads[1], work.matters[0].subthreads[3]])]).workingNow == nil)
-    }
-
     @Test func progressIsUsedWhenNoTaskIsInProgress() {
         let now = Date()
         let sub = BackgroundWork.Subthread(subthreadId: "s", status: .open, activity: .running, openedAt: now, updatedAt: now, progress: "  查好了  ", budgetMicros: 1, tasks: [.init(number: 1, status: .completed, subject: "查")])
         #expect(sub.currentDoing == "查好了")
         #expect(sub.step?.current == 1)
         #expect(sub.step?.total == 1)
+    }
+
+    @Test func stoppedWorkNoLongerSaysItIsDoingSomething() {
+        let now = Date()
+        func sub(_ status: BackgroundWork.Subthread.Status) -> BackgroundWork.Subthread {
+            .init(subthreadId: "s", status: status, activity: .running, openedAt: now, updatedAt: now, budgetMicros: 1, tasks: [.init(number: 1, status: .inProgress, subject: "写信", activeForm: "正在写信")])
+        }
+        #expect(sub(.open).currentDoing == "正在写信")
+        #expect(sub(.stopped).currentDoing == nil)
     }
 
     @Test func moneyIsMicroDollarsToTwoDecimals() {

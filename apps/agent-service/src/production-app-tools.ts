@@ -65,6 +65,7 @@ export interface AppCodeBatchRow {
 
 export interface AppActionHooks {
   readonly authorize: (access: AppCallAccess, step?: string, batch?: string) => Promise<void>;
+  readonly coveredByAllowance?: (access: AppCallAccess, step: string) => Promise<boolean>;
   readonly authorizeBatch?: (batch: string, rows: readonly AppCodeBatchRow[]) => Promise<void>;
   readonly markExternalContent: () => Promise<void>;
   readonly recall?: (key: string) => Promise<unknown>;
@@ -146,6 +147,10 @@ interface Request {
   readonly code?: string;
 }
 
+export function appReportedError(value: unknown): boolean {
+  return (value as { readonly isError?: unknown } | null)?.isError === true;
+}
+
 function parse(input: JsonObject): Request {
   if (Object.keys(input).some((key) => !ARGUMENT_KEYS.has(key))) throw invalid();
   const { action, app, tool } = input;
@@ -222,6 +227,27 @@ export class ProductionAppTools {
     if (request.action === "describe") return this.#describe(request, hooks);
     if (request.action === "run") return this.#runCode(call, request.code ?? "", hooks);
     return this.#call(request as Request & { app: string; tool: string }, hooks);
+  }
+
+  async onlyReads(input: JsonObject): Promise<boolean> {
+    let request: Request;
+    try {
+      request = parse(input);
+    } catch {
+      return false;
+    }
+    if (request.action === "describe") return true;
+    if (request.action === "run") return false;
+    const definition = await this.#connections.definition(request.app as string);
+    if (!definition) return false;
+    let tools: readonly AppTool[] | undefined;
+    try {
+      tools = await this.#connections.tools(definition.name);
+    } catch {
+      return true;
+    }
+    const tool = tools?.find(({ name }) => name === request.tool);
+    return tool !== undefined && !this.#asksOwner(definition, tool);
   }
 
   #asksOwner(definition: { readonly trustsReadOnlyLabels: boolean }, tool: AppTool): boolean {
@@ -372,7 +398,40 @@ export class ProductionAppTools {
     if (deadlineAt === undefined) throw timedOut();
     const planned = hooks.authorizeBatch ? await this.#batch(call, code, hooks) : undefined;
     if (planned && "result" in planned) return planned.result;
-    const batch = planned;
+    const batches = planned?.batches ?? new Map<string, string>();
+    const notMade = new Set(batches.keys());
+    const settleNotMade = async (seq?: number) => {
+      for (const step of [...notMade]) {
+        if (seq !== undefined && !step.startsWith(codeStepPrefix(call, seq))) continue;
+        notMade.delete(step);
+        await hooks.settle?.({ state: "not_done", errorCode: "APP_CODE_CALL_NOT_MADE" }, step);
+      }
+    };
+    const reached = async (seq: number, step: string) => {
+      notMade.delete(step);
+      await settleNotMade(seq);
+    };
+    try {
+      const finished = await this.#replay(call, code, hooks, batches, reached);
+      await settleNotMade();
+      return finished;
+    } catch (error) {
+      if (error instanceof AppToolError) await settleNotMade();
+      throw error;
+    }
+  }
+
+  async #replay(
+    call: RuntimeToolInvocation,
+    code: string,
+    hooks: AppActionHooks,
+    batches: ReadonlyMap<string, string>,
+    reached: (seq: number, step: string) => Promise<void>,
+  ): Promise<Record<string, unknown>> {
+    const runner = this.#code;
+    const { recall, record } = hooks;
+    const deadlineAt = call.executionDeadlineAt;
+    if (!runner || !recall || !record || deadlineAt === undefined) throw failed();
     const calls: AppCodeRecordedCall[] = [];
     for (;;) {
       const answer = await this.#execute(runner, { code, calls, logLimit: TEXT_LIMIT }, deadlineAt);
@@ -381,6 +440,7 @@ export class ProductionAppTools {
       if (answer.status !== "call") throw failed();
       if (answer.seq !== calls.length) throw failed();
       const step = codeStep(call, answer);
+      await reached(answer.seq, step);
       const recorded = (await recall(step)) as AppCodeRecordedCall | undefined;
       if (recorded) {
         calls.push(recorded);
@@ -389,7 +449,7 @@ export class ProductionAppTools {
       const started = `${step}:started`;
       if ((await recall(started)) !== undefined) throw failed();
       const outcome = await this.#codeCall(answer, hooks, step, () => record(started, true), {
-        batch: batch?.steps.has(step) ? batch.key : undefined,
+        batch: batches.get(step),
       });
       if (outcome === "planned") throw failed();
       await record(step, outcome);
@@ -402,11 +462,9 @@ export class ProductionAppTools {
     code: string,
     hooks: AppActionHooks,
   ): Promise<
-    | { readonly key: string; readonly steps: ReadonlySet<string> }
-    | { readonly result: unknown }
-    | undefined
+    { readonly batches: ReadonlyMap<string, string> } | { readonly result: unknown } | undefined
   > {
-    const { recall, record, authorizeBatch } = hooks;
+    const { recall, record, authorizeBatch, coveredByAllowance } = hooks;
     const runner = this.#code;
     const deadlineAt = call.executionDeadlineAt;
     if (!runner || !recall || !record || !authorizeBatch || deadlineAt === undefined)
@@ -454,16 +512,29 @@ export class ProductionAppTools {
       rows = ((await recall(planKey)) as readonly AppCodeBatchRow[] | undefined) ?? rows;
     }
     if (rows.length === 0) return undefined;
-    const key = `app-code-batch:${call.toolCallId}:${createHash("sha256")
-      .update(JSON.stringify(rows.map(({ step }) => step)))
-      .digest("hex")
-      .slice(0, 32)}`;
-    const allowedKey = `${key}:allowed`;
-    if ((await recall(allowedKey)) === undefined) {
-      await authorizeBatch(key, rows);
-      await record(allowedKey, true);
+    const allowedStepsKey = `${planKey}:allowed-steps`;
+    let allowedSteps = (await recall(allowedStepsKey)) as readonly string[] | undefined;
+    if (allowedSteps === undefined) {
+      const covered: string[] = [];
+      for (const { step, access } of rows)
+        if (await coveredByAllowance?.(access, step)) covered.push(step);
+      await record(allowedStepsKey, covered);
+      allowedSteps = ((await recall(allowedStepsKey)) as readonly string[] | undefined) ?? covered;
     }
-    return { key, steps: new Set(rows.map(({ step }) => step)) };
+    const batches = new Map<string, string>();
+    for (const group of batchGroups(rows, new Set(allowedSteps))) {
+      const key = `${planKey}:${createHash("sha256")
+        .update(JSON.stringify(group.map(({ step }) => step)))
+        .digest("hex")
+        .slice(0, 32)}`;
+      const allowedKey = `${key}:allowed`;
+      if ((await recall(allowedKey)) === undefined) {
+        await authorizeBatch(key, group);
+        await record(allowedKey, true);
+      }
+      for (const { step } of group) batches.set(step, key);
+    }
+    return { batches };
   }
 
   async #codeCall(
@@ -554,6 +625,20 @@ export class ProductionAppTools {
   }
 }
 
+function batchGroups(
+  rows: readonly AppCodeBatchRow[],
+  allowed: ReadonlySet<string>,
+): readonly (readonly AppCodeBatchRow[])[] {
+  const asking = rows.filter(({ step }) => !allowed.has(step));
+  const byTool = new Map<string, AppCodeBatchRow[]>();
+  for (const row of rows) {
+    if (!allowed.has(row.step)) continue;
+    const tool = JSON.stringify([row.access.app, row.access.tool]);
+    byTool.set(tool, [...(byTool.get(tool) ?? []), row]);
+  }
+  return [...(asking.length > 0 ? [asking] : []), ...byTool.values()];
+}
+
 const TIMEOUT_EXIT_CODE = 124;
 
 const timedOut = () => new AppToolError("APP_CODE_TIMEOUT", TOOL_RESULT_APP_CODE_TIMEOUT.text);
@@ -586,6 +671,10 @@ function finishedRun(
   return undefined;
 }
 
+function codeStepPrefix(call: RuntimeToolInvocation, seq: number): string {
+  return `app-code:${call.toolCallId}:${seq}:`;
+}
+
 function codeStep(
   call: RuntimeToolInvocation,
   answer: {
@@ -595,7 +684,7 @@ function codeStep(
     readonly arguments: JsonObject;
   },
 ): string {
-  return `app-code:${call.toolCallId}:${answer.seq}:${stepDigest(answer)}`;
+  return `${codeStepPrefix(call, answer.seq)}${stepDigest(answer)}`;
 }
 
 function stepDigest(answer: {

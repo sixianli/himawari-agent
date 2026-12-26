@@ -1,5 +1,6 @@
 import type { Duplex } from "node:stream";
 import { PI_COMPUTER_WORKSPACE } from "@himawari-agent/execution-contracts";
+import type { EgressTraffic } from "./egress-traffic.ts";
 import type { ProjectLine } from "./project-line.ts";
 
 export interface UserComputerExecInput {
@@ -14,8 +15,24 @@ export interface UserComputerExecInput {
   readonly runtime?: string;
   readonly computer?: UserComputerKind;
   readonly draft?: string;
+  readonly keep?: string;
   readonly draftHeard?: readonly string[];
   readonly project?: UserComputerProjectName;
+  readonly signal?: AbortSignal;
+}
+
+export interface UserComputerCommandRef {
+  readonly ownerId: string;
+  readonly draft: string;
+  readonly keep: string;
+}
+
+export type UserComputerStopInput = Omit<UserComputerCommandRef, "keep"> &
+  Partial<Pick<UserComputerCommandRef, "keep">>;
+
+export interface UserComputerAttachInput extends UserComputerCommandRef {
+  readonly deadlineAt: string;
+  readonly maxOutputBytes: number;
   readonly signal?: AbortSignal;
 }
 
@@ -48,10 +65,42 @@ export interface UserComputers {
   exec(input: UserComputerExecInput): Promise<UserComputerExecResult>;
 }
 
+export interface UserComputerLiveOpening {
+  readonly url: string;
+  readonly run: string;
+  readonly task: string;
+  readonly own?: true;
+  readonly place: {
+    readonly locale: string;
+    readonly timeZone: string;
+    readonly screen?:
+      | {
+          readonly width: number;
+          readonly height: number;
+          readonly scale: number;
+          readonly mobile: boolean;
+        }
+      | undefined;
+  };
+  readonly timeoutMs: number;
+  readonly navigationTimeoutMs: number;
+  readonly actionTimeoutMs: number;
+  readonly settleMs: number;
+  readonly slowAfterMs: number;
+  readonly reopenAfterMs: number;
+  readonly giveUpAfterMs: number;
+  readonly maxTextChars: number;
+}
+
+export interface UserComputerCommands {
+  attach(input: UserComputerAttachInput): Promise<UserComputerExecResult>;
+  stopCommand(input: UserComputerStopInput): Promise<void>;
+}
+
 export interface UserComputerLiveInput {
   readonly ownerId: string;
-  readonly profile: "owner" | "public";
-  readonly session?: string;
+  readonly session: string;
+  readonly open?: UserComputerLiveOpening;
   readonly maxWidth: number;
   readonly maxHeight: number;
   readonly quality: number;
@@ -156,6 +205,43 @@ export interface UserComputerDraftFile {
   readonly truncated: boolean;
 }
 
+const TRIAL_DRAFT_PREFIX = "trial:";
+
+export function trialDraft(threadId: string): string {
+  return `${TRIAL_DRAFT_PREFIX}${threadId}`;
+}
+
+export function isTrialDraft(draft: unknown): draft is string {
+  return typeof draft === "string" && draft.startsWith(TRIAL_DRAFT_PREFIX);
+}
+
+export interface UserComputerTrialDraftInput {
+  readonly ownerId: string;
+  readonly draft: string;
+}
+
+export interface UserComputerTrialDraftChange {
+  readonly path: string;
+  readonly kind: "created" | "modified" | "deleted";
+  readonly sha256: string | null;
+  readonly sizeBytes: number;
+}
+
+export interface UserComputerTrialDraftChanges {
+  readonly changes: readonly UserComputerTrialDraftChange[];
+  readonly truncated: boolean;
+}
+
+export interface UserComputerTrialDrafts {
+  inspectTrialDraft(
+    input: UserComputerTrialDraftInput & { readonly report: UserComputerDraftReport },
+  ): Promise<UserComputerTrialDraftChanges>;
+  readTrialDraftFile(
+    input: UserComputerDraftPathInput & { readonly maxBytes: number },
+  ): Promise<UserComputerDraftFile>;
+  dropTrialDraft(input: UserComputerTrialDraftInput): Promise<{ readonly dropped: boolean }>;
+}
+
 export interface UserComputerDrafts {
   settleDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
   closeDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
@@ -169,8 +255,26 @@ export interface UserComputerDrafts {
   ): Promise<UserComputerDraftFile>;
 }
 
+export interface ProjectLineLimit extends ProjectLine {
+  readonly sites: readonly string[];
+}
+
+export interface UserComputerRoomInput {
+  readonly drafts: readonly Pick<UserComputerDraftInput, "ownerId" | "draft">[];
+}
+
+export interface UserComputerRoomResult {
+  readonly more: number;
+}
+
+export interface UserComputerRoom {
+  roomForMore(input: UserComputerRoomInput): Promise<UserComputerRoomResult>;
+}
+
 export interface UserComputerProjects {
   keepProjectLine(line: ProjectLine): Promise<{ readonly kept: boolean }>;
+  limitProjectLine(input: ProjectLineLimit): Promise<{ readonly sites: readonly string[] }>;
+  readProjectTraffic(line: ProjectLine): Promise<EgressTraffic>;
   closeProjectLine(line: ProjectLine): Promise<{ readonly closed: boolean }>;
   closeProject(
     project: Pick<ProjectLine, "ownerId" | "project">,
@@ -195,6 +299,7 @@ export const USER_COMPUTER_ERROR_CODES = [
   "COMPUTER_SEED_FAILED",
   "COMPUTER_CANCELLED",
   "COMPUTER_DRAFT_FAILED",
+  "COMPUTER_COMMAND_UNKNOWN",
   "COMPUTER_PROGRAM_NOT_RUNNING",
 ] as const;
 
@@ -213,6 +318,11 @@ export class UserComputerError extends Error {
 }
 
 export const USER_COMPUTER_REQUEST_BYTES = 8 * 1024 * 1024;
+
+export function computerCommandUnknown(): UserComputerError {
+  return new UserComputerError("COMPUTER_COMMAND_UNKNOWN", "没能接回这条命令，不知道它有没有做完");
+}
+
 export const COMPUTER_HOME = "/home/himawari";
 export const COMPUTER_WORKSPACE = PI_COMPUTER_WORKSPACE;
 export const COMPUTER_RUNTIME = "/opt/himawari";

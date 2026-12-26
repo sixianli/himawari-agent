@@ -1,9 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
-import { chatFor, decisionFrom } from "./decisions.mjs";
 
 const PLAN_USED_UP = new Set([401, 402, 403, 429]);
 const SHOWN = 300;
+const WHO_ASKS = "himawari-browser-walk";
 
 async function bodyOf(request) {
   const chunks = [];
@@ -11,78 +12,71 @@ async function bodyOf(request) {
   return Buffer.concat(chunks);
 }
 
-function modelIn(body) {
+function jsonIn(body) {
   try {
-    const { model } = JSON.parse(body.toString("utf8"));
-    return typeof model === "string" ? model : null;
+    return JSON.parse(body.toString("utf8")) ?? {};
   } catch {
-    return null;
+    return {};
   }
 }
 
-export function paidByPlan(model, planProviders) {
-  return planProviders.some((provider) => String(model ?? "").startsWith(`${provider}/`));
+export function planOf(model, plans) {
+  const [plan, ...name] = String(model ?? "").split("/");
+  return name.length > 0 && Object.hasOwn(plans, plan)
+    ? { upstream: plans[plan].replace(/\/$/u, ""), model: name.join("/") }
+    : null;
 }
 
-export async function planRelay({ upstream, key, planProviders, maximumRequests, accepts }) {
-  const base = upstream.replace(/\/$/u, "");
+export async function planRelay({ plans, key, catalog, maximumRequests, accepts }) {
   const used = { requests: 0, refused: [], stopped: null };
+  const walk = `${WHO_ASKS}-${randomUUID()}`;
   const server = createServer((request, response) => {
+    const answerWith = (status, value) => {
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify(value));
+    };
     const refuse = (status, code) => {
       used.refused.push(code);
-      response.writeHead(status, { "content-type": "application/json" });
-      response.end(JSON.stringify({ error: { type: code, message: code } }));
+      answerWith(status, { error: { type: code, message: code } });
     };
     (async () => {
       if (![request.headers.authorization, request.headers["x-api-key"]].some(accepts))
         return refuse(401, "NOT_THIS_WALK");
-      const asked = await bodyOf(request);
       const path = request.url.replace(/^\/v1/u, "");
-      const headers = {
-        authorization: `Bearer ${key}`,
-        ...(request.headers["x-api-key"] ? { "x-api-key": key } : {}),
-      };
-      for (const [name, value] of Object.entries(request.headers))
-        if (/^(accept|content-type|anthropic-|x-magpie-)/u.test(name)) headers[name] = value;
-      if (request.method === "GET" && path === "/models") {
-        const listed = await fetch(`${base}/models`, { headers });
-        const catalog = await listed.json();
-        response.writeHead(listed.status, { "content-type": "application/json" });
-        return response.end(
-          JSON.stringify({
-            ...catalog,
-            data: (catalog.data ?? []).filter(({ id }) => paidByPlan(id, planProviders)),
-          }),
-        );
-      }
-      if (request.method !== "POST" || !paidByPlan(modelIn(asked), planProviders))
-        return refuse(403, "NOT_PAID_BY_PLAN");
+      if (request.method === "GET" && path === "/used") return answerWith(200, used);
+      if (request.method === "GET" && path === "/models")
+        return answerWith(200, {
+          object: "list",
+          data: catalog.filter(({ id }) => planOf(id, plans)),
+        });
+      const asked = jsonIn(await bodyOf(request));
+      const plan = planOf(asked.model, plans);
+      if (request.method !== "POST" || !plan) return refuse(403, "NOT_PAID_BY_PLAN");
       if (used.stopped) return refuse(402, "STOPPED_FOR_TODAY");
       if (used.requests >= maximumRequests) {
         used.stopped = "too many requests";
         return refuse(402, "STOPPED_FOR_TODAY");
       }
       used.requests += 1;
+      const headers = {
+        authorization: `Bearer ${key}`,
+        ...(request.headers["x-api-key"] ? { "x-api-key": key } : {}),
+        "user-agent": WHO_ASKS,
+        "x-opencode-session": request.headers["x-session-affinity"] ?? walk,
+      };
+      for (const [name, value] of Object.entries(request.headers))
+        if (/^(accept|content-type|anthropic-)/u.test(name)) headers[name] = value;
       const left = new AbortController();
       response.once("close", () => left.abort());
-      const decision = path === "/decisions" ? JSON.parse(asked.toString("utf8")) : null;
-      const answer = await fetch(`${base}${decision ? "/chat/completions" : path}`, {
+      const answer = await fetch(`${plan.upstream}${path}`, {
         method: "POST",
         headers,
-        body: decision ? JSON.stringify(chatFor(decision)) : asked,
+        body: JSON.stringify({ ...asked, model: plan.model }),
         signal: left.signal,
       });
-      const provider = answer.headers.get("x-magpie-provider");
-      if (provider !== null && !planProviders.includes(provider))
-        used.stopped = `answered by ${provider}`;
       const passed = {};
       for (const [name, value] of answer.headers)
-        if (/^(content-type|retry-after|request-id|x-magpie-)/u.test(name)) passed[name] = value;
-      if (decision && answer.ok) {
-        const decided = JSON.stringify(decisionFrom(decision, await answer.json()));
-        response.writeHead(200, { "content-type": "application/json" });
-        return response.end(decided);
-      }
+        if (/^(content-type|retry-after|request-id)/u.test(name)) passed[name] = value;
       response.writeHead(answer.status, passed);
       if (!answer.ok) {
         const refusal = await answer.text();

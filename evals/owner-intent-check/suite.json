@@ -6,7 +6,12 @@
   "cost": "model",
   "judge": "program",
   "questions": ["scripts/evals/owner-intent-live.eval.ts"],
-  "watch": ["packages/platform-node/src/owner-intent-decision.ts"],
+  "watch": [
+    "packages/application/src/services/owner-intent-answer.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
   "prompts": ["authorization.owner-intent-question"],
   "weekly": true,
   "run": {

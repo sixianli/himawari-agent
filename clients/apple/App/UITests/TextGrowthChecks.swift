@@ -1,0 +1,92 @@
+import UIKit
+import XCTest
+
+extension AccessibilityAuditTests {
+    private func growth(from standard: (CGFloat, CGFloat), to largest: (CGFloat, CGFloat)) -> TextGrowth {
+        TextGrowth(standard: CGSize(width: standard.0, height: standard.1), largest: CGSize(width: largest.0, height: largest.1))
+    }
+
+    func testTextThatGrewButLostItsWordsIsNotTakenForReadable() {
+        let taskName = growth(from: (139, 17), to: (30, 47))
+        XCTAssertTrue(taskName.lettersGrew, "the letters did grow, only the words are gone")
+        XCTAssertFalse(taskName.showsEveryWord, "a task name cut down to an ellipsis passed for readable text (run 51191279817, next-8-background)")
+        let place = growth(from: (48, 18), to: (62, 52))
+        XCTAssertFalse(place.showsEveryWord, "a tile caption cut down to an ellipsis passed for readable text (run 51191279817, next-18-chat-attachments-2)")
+        let threeLines = growth(from: (300, 67), to: (300, 188))
+        XCTAssertFalse(threeLines.showsEveryWord, "a paragraph held to three lines passed for readable text")
+        let twoLines = growth(from: (300, 20), to: (300, 125))
+        XCTAssertFalse(twoLines.showsEveryWord, "a full line of text held to two lines passed for readable text")
+    }
+
+    func testTextThatGrewAndWrapsKeepsEveryWord() {
+        for (name, size) in [
+            ("a date on one line", growth(from: (85, 14), to: (283, 51))),
+            ("a short message over four lines", growth(from: (190, 42), to: (200, 328))),
+            ("a status over two lines", growth(from: (56, 20), to: (126, 125))),
+            ("a label inside a 44 point row", growth(from: (42, 43), to: (130, 52))),
+        ] {
+            XCTAssertTrue(size.showsEveryWord, "\(name) is fully shown but was taken for cut-off text")
+        }
+    }
+
+    func testTextThatStaysTheSameSizeHasNotGrown() {
+        let fixed = growth(from: (73, 73), to: (73, 73))
+        XCTAssertFalse(fixed.lettersGrew)
+        XCTAssertFalse(fixed.showsEveryWord)
+        XCTAssertFalse(growth(from: (0, 0), to: (40, 40)).lettersGrew, "text that was not on screen at the standard size proves nothing")
+    }
+
+    func testWordsInASystemBarGrowAsFarAsTheBarLetsThem() {
+        let range = growth(from: (30.3, 20.3), to: (36.3, 25.3))
+        XCTAssertFalse(range.lettersGrew, "a system bar stops growing its words early, so the usual measure cannot judge them")
+        XCTAssertTrue(range.grewAsFarAsASystemBarLets, "the range at the top of the developer page did grow (run 51637163219)")
+        XCTAssertFalse(growth(from: (30, 20), to: (30, 20)).grewAsFarAsASystemBarLets, "words that never grow passed because they sit in a bar")
+        XCTAssertFalse(growth(from: (30, 20), to: (30, 40)).grewAsFarAsASystemBarLets, "a taller box around the same words passed for grown words")
+        XCTAssertFalse(growth(from: (0, 0), to: (36, 25)).grewAsFarAsASystemBarLets)
+    }
+
+    func testTheLettersOnAButtonAreMeasuredWhenItsPaddingHidesTheirGrowth() {
+        XCTAssertFalse(growth(from: (370, 64), to: (370, 81)).lettersGrew, "the frame alone proves nothing (run 51637163219, the button that opens LINE)")
+        XCTAssertTrue(LetterGrowth(standard: 15, largest: 45).grew)
+        XCTAssertFalse(LetterGrowth(standard: 15, largest: 15).grew, "letters that kept their size passed for grown ones")
+        XCTAssertFalse(LetterGrowth(standard: 0, largest: 45).grew, "letters that were never measured passed for grown ones")
+        XCTAssertFalse(LetterGrowth(standard: 15, largest: 18).grew)
+        XCTAssertTrue(LetterGrowth(standard: 15, largest: 18).grewAsFarAsASystemBarLets)
+        XCTAssertFalse(LetterGrowth(standard: 15, largest: 15).grewAsFarAsASystemBarLets)
+    }
+
+    func testAButtonFilledByAPictureHasNoWordsToGrow() {
+        func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(origin: CGPoint(x: x, y: y), size: CGSize(width: width, height: height))
+        }
+        let photo = box(72.3, 193.3, 74, 74)
+        XCTAssertTrue(Self.picture(box(60, 193.3, 98.7, 74), fills: photo), "a sent photo was taken for words that have to grow (run 51637163219, next-18-chat-attachments-10)")
+        XCTAssertFalse(Self.picture(box(80, 200, 19, 19), fills: photo), "an icon beside words excused the words from growing")
+    }
+
+    func testARowThatOnlyWrapsItsWordsIsJudgedByTheWords() {
+        func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(origin: CGPoint(x: x, y: y), size: CGSize(width: width, height: height))
+        }
+        let row = box(16, 368, 370, 52)
+        let words = box(32, 384, 67, 20)
+        XCTAssertEqual(Self.wordsFrame(in: row, words: words), words, "the row around the words was measured instead of the words (run 51669545880, next-20-mailbox-stranger)")
+        XCTAssertEqual(Self.wordsFrame(in: row, words: box(32, 600, 67, 20)), row, "the same words elsewhere on the page stood in for this row")
+        XCTAssertEqual(Self.wordsFrame(in: row, words: nil), row)
+    }
+
+    func testOnlyWordsHaveToGrow() {
+        XCTAssertFalse(Self.saysSomething("·"), "a separator was taken for text that has to grow (run 51481270127, next-8-background)")
+        XCTAssertTrue(Self.saysSomething("· 等 2 件"))
+        XCTAssertTrue(Self.saysSomething("5.1%"))
+    }
+
+    func testOnlyTheTitleAndBackButtonOfASystemBarMayKeepTheirSize() {
+        let bar = "模型 第 1 次"
+        XCTAssertTrue(Self.isDrawnBySystemBar(.staticText, label: bar, identifier: "", barTitle: bar), "the system draws this title at one size (run 51481270127, the developer page of one model call)")
+        XCTAssertTrue(Self.isDrawnBySystemBar(.button, label: "开发者", identifier: "BackButton", barTitle: bar))
+        XCTAssertFalse(Self.isDrawnBySystemBar(.staticText, label: "花了不到 0.01 美元", identifier: "", barTitle: bar), "our own words in a bar must still grow")
+        XCTAssertFalse(Self.isDrawnBySystemBar(.button, label: "完成", identifier: "", barTitle: bar), "our own button in a bar must still grow")
+        XCTAssertFalse(Self.isDrawnBySystemBar(.staticText, label: "", identifier: "", barTitle: ""), "a bar without a title proves nothing")
+    }
+}

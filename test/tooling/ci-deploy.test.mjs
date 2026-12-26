@@ -18,10 +18,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const source = path.resolve(import.meta.dirname, "../../scripts/delivery-mode");
 const backupSource = path.resolve(import.meta.dirname, "../../scripts/operations/backup");
-const computerImageSource = path.resolve(
-  import.meta.dirname,
-  "../../packages/runtime-sandbox/computer-image",
-);
 const directories = [];
 
 function git(repo, ...args) {
@@ -72,11 +68,6 @@ function workspace() {
   ).handoffProbe.appGraceSource;
   mkdirSync(path.dirname(path.join(repo, graceSource)), { recursive: true });
   cpSync(path.resolve(source, "../..", graceSource), path.join(repo, graceSource));
-  mkdirSync(path.join(repo, "packages/runtime-sandbox/computer-image"), { recursive: true });
-  cpSync(
-    path.join(computerImageSource, "document-python-requirements.txt"),
-    path.join(repo, "packages/runtime-sandbox/computer-image/document-python-requirements.txt"),
-  );
   mkdirSync(path.join(repo, "scripts/operations/backup"), { recursive: true });
   for (const file of ["himawari-backup.py", "install-backup.sh", "pins.json"])
     cpSync(path.join(backupSource, file), path.join(repo, "scripts/operations/backup", file));
@@ -578,7 +569,7 @@ describe("ci-deploy.sh", () => {
     expect(readFileSync(log, "utf8")).toContain('chown "$owner:$owner" "$config"');
   });
 
-  it("installs the document tools and pins the next boot before building the packet", () => {
+  it("pins the next boot before building the packet", () => {
     const { repo, fakeSsh } = workspace();
     const second = commitFile(repo, "src/app.ts", "changed");
     const child = run(repo, {
@@ -592,7 +583,7 @@ describe("ci-deploy.sh", () => {
     );
     const program = readFileSync(`${repo}-host-system.py`, "utf8");
     expect(program).toContain("HOST_SYSTEM_OK");
-    expect(program).toContain("weasyprint==70.0");
+    expect(program).toContain("ensure_boot_pinned()");
   });
 
   it("[I-120] clears what the last failed attempt left on the host before building the next packet", () => {
@@ -722,7 +713,7 @@ describe("ci-deploy.sh", () => {
   });
 
   function packetDeploy(deployScript, extra = {}, samples = UNNOTICED_SWITCH, browser = {}) {
-    const { walks = [], goBack = 0 } = browser;
+    const { walks = [], goBack = 0, unchanged = false } = browser;
     const { repo, first } = workspace();
     const scripts = path.join(repo, "scripts/delivery-mode");
     const packet = path.join(repo, "built-packet");
@@ -751,6 +742,7 @@ describe("ci-deploy.sh", () => {
         '  *"systemctl is-active"*) echo active ;;',
         '  *"grep -o -m1 -E"*) echo /opt/himawari/releases/2026-11-29-first ;;',
         `  "/usr/bin/python3 -I - '/etc/himawari/config.json'") exit "\${FAKE_PUBLIC_ORIGIN_EXIT:-0}" ;;`,
+        `  *"install-computers.sh' ensure"*) echo "${unchanged ? "COMPUTERS_BROWSER_UNCHANGED image=sha256:same" : "COMPUTERS_STEP image"}" ;;`,
         `  *"install-computers.sh' go-back"*) exit ${goBack} ;;`,
         `  *"/browser-walk.sh'"*) walks=(${walks.join(" ")}); exit "\${walks[$(($(grep -c "/browser-walk.sh'" ${log}) - 1))]:-0}" ;;`,
         "esac",
@@ -829,6 +821,33 @@ describe("ci-deploy.sh", () => {
     expect(unchecked.child.status).toBe(10);
     expect(unchecked.child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_NOT_CHECKED");
     expect(browserSteps(unchecked.lines)).toEqual(["ensure", "browser-walk"]);
+  });
+
+  it("[I-261224-hvke] a site that does not open is not blamed on a browser this release did not change", () => {
+    const again = (walks) =>
+      packetDeploy(() => "exit 0\n", {}, undefined, { walks, unchanged: true });
+    const passing = again([3, 0]);
+    expect(passing.child.status, passing.child.stderr).toBe(0);
+    expect(passing.child.stderr).toContain("CI_DEPLOY_BROWSER_UNCHANGED");
+    expect(browserSteps(passing.lines)).toEqual([
+      "ensure",
+      "browser-walk",
+      "browser-walk--same-questions",
+    ]);
+  });
+
+  it("[I-261224-hvke][reverse] an unchanged browser that does worse twice, or whose walk stops, still fails the deploy", () => {
+    const again = (walks) =>
+      packetDeploy(() => "exit 0\n", {}, undefined, { walks, unchanged: true });
+    for (const walks of [
+      [3, 3],
+      [3, 70],
+    ]) {
+      const { child, lines } = again(walks);
+      expect(child.status).toBe(10);
+      expect(child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_BROKEN");
+      expect(browserSteps(lines)).not.toContain("go-back");
+    }
   });
 
   it("[I-261129-45rf] a deploy the app would notice, or one the probe could not measure, is a failed deploy even though the new release runs", () => {

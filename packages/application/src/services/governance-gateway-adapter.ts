@@ -67,8 +67,7 @@ type GovernanceCommand = Extract<
       | "capability.install.approve"
       | "capability.update.respond"
       | "capability.disable"
-      | "capability.rollback"
-      | "capability.reactivate";
+      | "capability.rollback";
   }
 >;
 
@@ -89,7 +88,6 @@ const GOVERNANCE_COMMAND_TYPES = new Set<GatewayV2Command["type"]>([
   "capability.update.respond",
   "capability.disable",
   "capability.rollback",
-  "capability.reactivate",
 ]);
 
 type GatewayClassification = DataClassification;
@@ -213,6 +211,7 @@ export interface GovernanceGatewayV2ReadModelDependencies {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly approvalOrigin?: (threadId: string) => Promise<ApprovalDisplayOrigin | null>;
+  readonly approvalChatApp?: (runId: string) => Promise<string | null>;
 }
 
 export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
@@ -376,6 +375,9 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
     const origin =
       (approval.display && (await this.#dependencies.approvalOrigin?.(intent.threadId))) ||
       approval.display?.origin;
+    const chatApp = origin
+      ? ((await this.#dependencies.approvalChatApp?.(approval.runId)) ?? null)
+      : null;
     return parseSnapshot({
       ...this.#envelope(
         query,
@@ -414,6 +416,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     threadTitle: origin.threadTitle,
                     task: origin.task ?? null,
                     subthread: origin.subthread ?? null,
+                    chatApp,
                   }
                 : null,
               card: approval.display.card
@@ -426,6 +429,12 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     })),
                     confirm: approval.display.card.confirm,
                     decline: approval.display.card.decline,
+                    newLogin: approval.display.card.newLogin
+                      ? {
+                          name: approval.display.card.newLogin.name,
+                          username: approval.display.card.newLogin.username,
+                        }
+                      : null,
                   }
                 : null,
               handOver: approval.display.handOver
@@ -435,9 +444,29 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     signIn: approval.display.handOver.signIn
                       ? {
                           host: approval.display.handOver.signIn.host,
-                          fields: [...approval.display.handOver.signIn.fields],
+                          fields: approval.display.handOver.signIn.fields.map(({ name }) => name),
                         }
                       : null,
+                  }
+                : null,
+              macChrome: approval.display.macChrome
+                ? {
+                    state: approval.display.macChrome.state,
+                    site: approval.display.macChrome.site,
+                    url: approval.display.macChrome.url,
+                  }
+                : null,
+              purchase: approval.display.purchase
+                ? {
+                    site: approval.display.purchase.site,
+                    page: approval.display.purchase.page,
+                    shop: approval.display.purchase.shop,
+                    items: approval.display.purchase.items.map(({ what, quote }) => ({
+                      what,
+                      quote,
+                    })),
+                    total: approval.display.purchase.total,
+                    paidWith: approval.display.purchase.paidWith,
                   }
                 : null,
             }
@@ -704,12 +733,7 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
     authentication: GatewayAuthenticationContext,
     command: GovernanceCommand,
   ): Promise<void> {
-    if (
-      command.type !== "capability.disable" &&
-      command.type !== "capability.rollback" &&
-      command.type !== "capability.reactivate"
-    )
-      return;
+    if (command.type !== "capability.disable" && command.type !== "capability.rollback") return;
     const existing = await this.#dependencies.receipts.get(
       this.#dependencies.ownerId,
       this.#dependencies.agentId,
@@ -829,8 +853,6 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
         return this.#disableCapability(authentication, command, recovering);
       case "capability.rollback":
         return this.#rollbackCapability(authentication, command, recovering);
-      case "capability.reactivate":
-        return this.#reactivateCapability(authentication, command, recovering);
     }
   }
 
@@ -861,23 +883,30 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Governed Approval not found");
     }
     this.#assertAuthorizationScope(current.ownerId, current.agentId, "Approval");
+    const ownerOpens = command.payload.decision === "owner_opens";
+    if (ownerOpens && current.display?.macChrome?.state !== "away")
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "Only a card waiting for the Mac can be left to the Owner",
+      );
+    const decision = command.payload.decision === "approved" ? "approved" : "denied";
     if (
       current.revision === command.payload.expectedRevision + 1 &&
-      current.status === command.payload.decision &&
+      current.status === decision &&
       current.semanticSnapshotHash === command.payload.semanticSnapshotHash
     ) {
       await this.#dependencies.onApprovalResolved?.(current).catch(() => undefined);
       return `approval:${current.id}:revision-${current.revision}`;
     }
-    if (command.payload.decision === "approved" && current.recentAuthenticationRequired) {
+    if (decision === "approved" && current.recentAuthenticationRequired) {
       await this.#assertRecentAuthentication(
         authentication,
         command.payload.recentAuthenticationRef,
       );
     }
     const response =
-      command.payload.decision === "denied"
-        ? ({ decision: "denied" } as const)
+      decision === "denied"
+        ? ({ decision, ...(ownerOpens ? { ownerOpens } : {}) } as const)
         : ({
             decision: "approved" as const,
             grant: this.#dependencies.grantService.create({
@@ -907,6 +936,7 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
               maxTotalCostMicros: current.intentSnapshot.estimatedCostMicros,
             }),
             recentAuthenticationRef: command.payload.recentAuthenticationRef,
+            purchase: command.payload.purchase ?? null,
           } as const);
     let resolved: ApprovalRequest;
     try {
@@ -925,7 +955,7 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
         winner.ownerId !== current.ownerId ||
         winner.agentId !== current.agentId ||
         winner.revision !== command.payload.expectedRevision + 1 ||
-        winner.status !== command.payload.decision ||
+        winner.status !== decision ||
         winner.semanticSnapshotHash !== command.payload.semanticSnapshotHash
       )
         throw error;
@@ -1111,27 +1141,6 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
       command.payload.expectedRevision,
     );
     return this.#capabilityResult(rolledBack);
-  }
-
-  async #reactivateCapability(
-    authentication: GatewayAuthenticationContext,
-    command: Extract<GovernanceCommand, { readonly type: "capability.reactivate" }>,
-    recovering: boolean,
-  ): Promise<string> {
-    const current = await this.#requireCapability(command.payload.capabilityRef);
-    if (
-      recovering &&
-      current.revision === command.payload.expectedRevision + 1 &&
-      current.lifecycle === "active"
-    ) {
-      return this.#capabilityResult(current);
-    }
-    await this.#assertRecentAuthentication(authentication, command.payload.recentAuthenticationRef);
-    const reactivated = await this.#capabilityLifecycle().reactivate(
-      current.ref,
-      command.payload.expectedRevision,
-    );
-    return this.#capabilityResult(reactivated);
   }
 
   async #requireCapability(capabilityRef: string): Promise<CapabilityRegistryRecord> {

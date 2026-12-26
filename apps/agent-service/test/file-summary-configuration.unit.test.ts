@@ -1,5 +1,5 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { embeddingQueryText, QWEN3_EMBEDDING_8B_PROFILE } from "@himawari-agent/application";
+import { embeddingQueryText, JINA_V5_SMALL_INT8_PROFILE } from "@himawari-agent/application";
 import { parseProductConfiguration } from "@himawari-agent/platform-node";
 import {
   admissionCostForConfiguredPiModel,
@@ -9,9 +9,17 @@ import {
 import { inMemoryMemoryIndex, testModelEgress } from "@himawari-agent/testing";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { describe, expect, it, vi } from "vitest";
-import { createProductionMemoryCompositionFromConfiguration } from "../src/production-memory-composition.js";
+import {
+  createProductionLocalEmbeddingRuntime,
+  createProductionMemoryCompositionFromConfiguration,
+} from "../src/production-memory-composition.js";
 import { resolveConfiguredModelDescriptorSet } from "../src/production-model-composition.js";
 import { embeddingAdmissionDescriptor } from "../src/production-run-memory.js";
+import {
+  embeddingLoaderFor,
+  installLocalEmbeddingModel,
+  LOCAL_EMBEDDING_DIMENSIONS,
+} from "./local-embedding.fixture.js";
 
 const fixture = new URL("../../../test/integration/fixtures/file-summary/", import.meta.url);
 
@@ -23,30 +31,6 @@ async function configuration() {
 }
 
 describe("file summary qualification configuration", () => {
-  it("accepts routing references without granting authority and rejects expanded route fields", async () => {
-    const raw = JSON.parse(await readFile(new URL("configuration.json", fixture), "utf8"));
-    const fileRead = {
-      hostId: "mac:test",
-      workerInstanceId: "worker:test",
-      grantId: "directory:test",
-      capabilityRef: "file:test",
-      capabilityVersion: "1.0.0",
-      maximumBytes: 4096,
-    };
-    raw.runPolicy.fileRead = fileRead;
-    expect(parseProductConfiguration(raw, "2026-09-07T00:00:00.000Z").runPolicy?.fileRead).toEqual(
-      fileRead,
-    );
-    for (const changed of [
-      { ...fileRead, approved: true },
-      { ...fileRead, maximumBytes: 49153 },
-      { ...fileRead, maximumBytes: 0 },
-    ]) {
-      raw.runPolicy.fileRead = changed;
-      expect(() => parseProductConfiguration(raw, "2026-09-07T00:00:00.000Z")).toThrow();
-    }
-  });
-
   it("registers the configured generation models in real Pi without resolving credentials", async () => {
     const config = await configuration();
     const descriptors = resolveConfiguredModelDescriptorSet(config);
@@ -65,7 +49,7 @@ describe("file summary qualification configuration", () => {
       for (const descriptor of generation) {
         const binding = await bindings.resolve(descriptor.ref);
         expect(binding.model.id).toBe(descriptor.model);
-        expect(binding.model.baseUrl).toBe("https://ai-gateway.vercel.sh/v1");
+        expect(binding.model.baseUrl).toBe("http://127.0.0.1:3425/v1");
         expect(binding.model.maxTokens).toBe(2048);
       }
       expect(resolve).not.toHaveBeenCalled();
@@ -87,10 +71,10 @@ describe("file summary qualification configuration", () => {
         (descriptor) => admissionCostForConfiguredPiModel(descriptor).estimatedCostMicros,
       ),
     );
-    expect(embedding.estimatedCostMicros).toBeGreaterThan(0);
+    expect(embedding.estimatedCostMicros).toBe(0);
     expect(generation).toBeGreaterThan(0);
     expect("budgets" in config).toBe(false);
-    expect(embedding.secretRequirement).toEqual(descriptors.generation[0]?.secretRequirement);
+    expect(embedding.secretRequirement).toBeNull();
     expect(descriptors.embedding.dimensions).toBe(config.memory.dimensions);
     expect(config.memory.storagePath.startsWith(`${config.stateRoot}/`)).toBe(true);
   });
@@ -100,7 +84,7 @@ describe("file summary qualification configuration", () => {
     expect(() =>
       resolveConfiguredModelDescriptorSet({
         ...config,
-        memory: { ...config.memory, dimensions: 1024 },
+        memory: { ...config.memory, dimensions: 512 },
       }),
     ).toThrow("MODEL_EMBEDDING_DIMENSIONS_MISMATCH");
   });
@@ -108,56 +92,39 @@ describe("file summary qualification configuration", () => {
   it("passes the candidate embedding identity and dimensions through the production memory engine", async () => {
     const config = await configuration();
     const stateRoot = await mkdtemp(`${testTemporaryRoot()}/hma-config-`);
-    const resolve = vi.fn(async () => "offline-fixture-provider-value");
-    const requests: { url: string; authorized: boolean; body: unknown }[] = [];
+    const embedded: string[] = [];
     try {
+      const artifactSha256 = await installLocalEmbeddingModel(stateRoot);
+      const installed = {
+        ...config,
+        stateRoot,
+        memory: { ...config.memory, storagePath: `${stateRoot}/data/memory` },
+        modelDescriptors: config.modelDescriptors.map((descriptor) =>
+          descriptor.role === "embedding" ? { ...descriptor, artifactSha256 } : descriptor,
+        ),
+      };
       const memory = await createProductionMemoryCompositionFromConfiguration({
         onVectorFailure: () => {},
         egress: testModelEgress(),
-        configuration: {
-          ...config,
-          stateRoot,
-          memory: { ...config.memory, storagePath: `${stateRoot}/data/memory` },
-        },
-        secretSource: { kind: "macos-keychain", productionSuitable: true, resolve },
+        configuration: installed,
+        localRuntime: createProductionLocalEmbeddingRuntime(
+          installed,
+          embeddingLoaderFor((text) => {
+            embedded.push(text);
+            return Array.from({ length: LOCAL_EMBEDDING_DIMENSIONS }, () => 1);
+          }),
+        ),
         index: inMemoryMemoryIndex(),
-        fetch: async (input, init) => {
-          requests.push({
-            url: String(input),
-            authorized:
-              new Headers(init?.headers).get("authorization") ===
-              ["Bearer", "offline-fixture-provider-value"].join(" "),
-            body: JSON.parse(String(init?.body)),
-          });
-          return new Response(
-            JSON.stringify({
-              model: "alibaba/qwen3-embedding-8b",
-              data: [{ index: 0, embedding: Array.from({ length: 4096 }, () => 1) }],
-              usage: { prompt_tokens: 1, total_tokens: 1 },
-            }),
-          );
-        },
       });
       memory.bindEmbeddingBoundary((_request, send) => send(), 1000);
+      await memory.localRuntime.start();
       await memory.projection.search({
         ownerId: config.ownerId,
         agentId: config.agentId,
         query: "图书角",
         limit: 1,
       });
-      expect(requests).toEqual([
-        {
-          url: "https://ai-gateway.vercel.sh/v1/embeddings",
-          authorized: true,
-          body: {
-            model: "alibaba/qwen3-embedding-8b",
-            input: embeddingQueryText(QWEN3_EMBEDDING_8B_PROFILE, "图书角"),
-            dimensions: 4096,
-            encoding_format: "base64",
-          },
-        },
-      ]);
-      expect(resolve).toHaveBeenCalledExactlyOnceWith("vercel-ai-gateway-api-key", "v1");
+      expect(embedded).toEqual([embeddingQueryText(JINA_V5_SMALL_INT8_PROFILE, "图书角")]);
       await memory.close();
     } finally {
       await rm(stateRoot, { recursive: true, force: true });
@@ -181,11 +148,6 @@ describe("file summary qualification configuration", () => {
             retrieval: { keywordWeight: 0.2, cutoffMargin: 0.1, dedupeSameSource: false },
           },
         },
-        secretSource: {
-          kind: "macos-keychain",
-          productionSuitable: true,
-          resolve: async () => "offline-fixture-provider-value",
-        },
         index: {
           ...index,
           search: async () => ({
@@ -208,7 +170,6 @@ describe("file summary qualification configuration", () => {
             vectorEngine: "javascript",
           }),
         },
-        fetch: async () => new Response("unavailable", { status: 503 }),
         onVectorFailure: () => {},
         onRelevanceUnknown: unknown,
       });

@@ -30,10 +30,6 @@ import {
   ProductionMemoryWriteTools,
 } from "../../apps/agent-service/src/production-memory-write.js";
 import {
-  ProductionOwnerRuleTools,
-  ProductionOwnerRuleWriter,
-} from "../../apps/agent-service/src/production-owner-rules.js";
-import {
   ProductionReminderTools,
   ProductionReminderWriter,
 } from "../../apps/agent-service/src/production-reminder-writer.js";
@@ -150,18 +146,6 @@ async function setup() {
     clock,
     timeZone: fixedTimeZone("Asia/Tokyo"),
   });
-  const ruleWriter = new ProductionOwnerRuleWriter({
-    configuration: scope,
-    rules: repository.ownerRules(),
-    reviews: repository.ruleReviews(),
-    memory,
-    memories: repository.productMemoryState(),
-    book: repository.memoryBook(),
-    threads: repository.threadRepository(),
-    payloads,
-    protector,
-    clock,
-  });
   const f = runtimeToolFixture();
   const registry = productionToolActionRegistry();
   const source = repository.runExecutionSource(OWNER_ID, AGENT_ID);
@@ -199,14 +183,13 @@ async function setup() {
       runSources: repository.runExecutionSource(OWNER_ID, AGENT_ID),
     }),
     memoryWrite: { tools: new ProductionMemoryWriteTools({ writer: memoryWriter }), limits },
-    ownerRules: new ProductionOwnerRuleTools(ruleWriter),
     ownerScope,
     ledger: repository.actionLedger(),
     externalContent,
     toolActions: registry,
     clock,
   });
-  await tools.listAuthorized(RUN_ID, []);
+  await tools.listAuthorized(RUN_ID);
   const ledger = repository.actionLedger();
   const recordedOutput = (runId: string, toolCallId: string) =>
     recordedToolOutput({
@@ -222,7 +205,6 @@ async function setup() {
     handlers: actionUndoHandlers({
       memory: memoryWriter,
       reminders: reminderWriter,
-      rules: ruleWriter,
     }),
     output: recordedOutput,
     clock,
@@ -285,14 +267,11 @@ async function setup() {
         things: actionThingReaders({
           memory: memoryWriter,
           reminders: reminderWriter,
-          rules: ruleWriter,
         }),
         output: recordedOutput,
         ask: runAskReader({ scope, sources: source, payloads, protector }),
         source: (runId) => source.read(runId as never),
         sourceLabel: (kind) => inbox.sources.get(kind)?.label,
-        ruleSummary: async (ruleId) =>
-          (await ruleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ?? null,
       }),
     clock,
   });
@@ -308,9 +287,8 @@ async function setup() {
     state,
     reminders: repository.memoryReminders(),
     reminderWriter,
-    rules: repository.ownerRules(),
-    ruleWriter,
     advance,
+    clock,
     close: async () => {
       await repository.close();
       await rm(resource.stateRoot, { recursive: true, force: true });
@@ -528,82 +506,6 @@ it("[ADR-0322] only finished one-tap entries can be undone: unknown ids, undo en
   }
 });
 
-const RULE = {
-  quote: "扣款邮件以后必须通知我",
-  inferred: false,
-  standing: true,
-  type: "mail_must_notify",
-  summary: "扣款邮件一律提醒",
-  params: { phrases: ["扣款"] },
-};
-
-it("[ADR-0322] undoing a new rule retires it, and undoing the revoke of a rule turns it back on", async () => {
-  const s = await setup();
-  try {
-    const created = await s.run("rule.set", "call:rule", RULE);
-    expect(created.result).toMatchObject({ status: "active" });
-    expect(created.entry).toMatchObject({ tool: "rule_create", undo: "program", state: "done" });
-    const ruleId = created.result["ruleId"] as string;
-    s.advance(1_000);
-    expect(await s.undo.undo(created.entry.id)).toMatchObject({
-      entry: { undoOf: created.entry.id, state: "done", errorCode: null },
-    });
-    expect((await s.rules.read({ ...scope, ruleId }))?.status).toBe("retired");
-    expect(await s.ruleWriter.list()).toEqual([]);
-
-    const again = await s.run("rule.set", "call:rule-2", RULE);
-    const second = again.result["ruleId"] as string;
-    s.advance(1_000);
-    const revoked = await s.run("rule.undo", "call:revoke", { ruleId: second });
-    expect(revoked.entry).toMatchObject({ tool: "rule_revoke", undo: "program", state: "done" });
-    expect(await s.ruleWriter.list()).toEqual([]);
-    s.advance(1_000);
-    expect(await s.undo.undo(revoked.entry.id)).toMatchObject({ entry: { state: "done" } });
-    expect(await s.ruleWriter.list()).toMatchObject([
-      { ruleId: second, status: "active", enforced: true },
-    ]);
-  } finally {
-    await s.close();
-  }
-});
-
-it("[ADR-0322] undoing a new rule stops when the owner changed the rule since, and reports a rule they already turned off as gone", async () => {
-  const s = await setup();
-  try {
-    const created = await s.run("rule.set", "call:rule-changed", RULE);
-    const ruleId = created.result["ruleId"] as string;
-    s.advance(60_000);
-    await s.ruleWriter.undo(ruleId);
-    s.advance(1_000);
-    expect(await s.undo.undo(created.entry.id)).toMatchObject({
-      entry: { state: "not_done", errorCode: "UNDO_TARGET_GONE" },
-    });
-
-    const other = await s.run("rule.set", "call:rule-other", RULE);
-    const otherId = other.result["ruleId"] as string;
-    s.advance(60_000);
-    await s.ruleWriter.undo(otherId);
-    const retired = await s.rules.read({ ...scope, ruleId: otherId });
-    s.advance(1_000);
-    await s.rules.setStatus({
-      ...scope,
-      ruleId: otherId,
-      status: "active",
-      expectedRevision: retired?.revision ?? 0,
-      reason: "owner_confirmed",
-      now: new Date(Date.parse(T1) + 600_000).toISOString(),
-    });
-    const current = await s.rules.read({ ...scope, ruleId: otherId });
-    expect(current?.status).toBe("active");
-    expect(await s.undo.undo(other.entry.id)).toMatchObject({
-      entry: { state: "not_done", errorCode: "UNDO_TARGET_CHANGED" },
-    });
-    expect(await s.rules.read({ ...scope, ruleId: otherId })).toEqual(current);
-  } finally {
-    await s.close();
-  }
-});
-
 const ENVELOPE = {
   schemaVersion: "gateway.v2",
   correlationId: "correlation-actions",
@@ -637,6 +539,94 @@ function actionsRead(threadId: string | null = null) {
   } as never;
 }
 
+it("[ADR-0398] the payments list holds what was paid and what may have been paid, and nothing else", async () => {
+  const s = await setup();
+  try {
+    const { entry } = await s.run("memory.save", "call:payments-other", {
+      text: "周日要买玩具",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const pay = async (name: string, state?: "done" | "unknown" | "not_done") => {
+      const step = `browser:payment:${name}`;
+      await s.ledger.record({
+        ...scope,
+        id: `action:${name}`,
+        runId: entry.runId,
+        toolCallId: `call:${name}`,
+        step,
+        threadId: entry.threadId,
+        tool: "browser",
+        capabilityRef: "browser",
+        detail: entry.detail,
+        title: `付给 豆の店 ${name}`,
+        preview: null,
+        undo: "none",
+        createdAt: s.clock.now(),
+        state: "started",
+        basis: "approved",
+        basisRef: null,
+        holdUntil: null,
+      });
+      s.advance(1_000);
+      if (state)
+        await s.ledger.settle({
+          ...scope,
+          runId: entry.runId,
+          toolCallId: `call:${name}`,
+          step,
+          state,
+          errorCode: state === "done" ? null : "BROWSER_PAYMENT_UNCONFIRMED",
+          at: s.clock.now(),
+        });
+    };
+    await pay("first", "done");
+    await pay("refused", "not_done");
+    await pay("silent", "unknown");
+    await pay("underway");
+    const read = async (payload: { readonly only?: "payments" }) => {
+      const query = {
+        ...(actionsRead(null) as object),
+        payload: { threadId: null, before: null, ...payload },
+      };
+      expect(() => gatewayV2MessageSchema.parse(query)).not.toThrow();
+      const { payload: found } = (await s.control.query(query as never)) as unknown as {
+        payload: {
+          entries: {
+            title: string | null;
+            state: string;
+            thing: { text: { zh: string } } | null;
+          }[];
+        };
+      };
+      return found.entries;
+    };
+    const titles = async (payload: { readonly only?: "payments" }) =>
+      (await read(payload)).map(({ title }) => title);
+    expect(await titles({ only: "payments" })).toEqual(["付给 豆の店 silent", "付给 豆の店 first"]);
+    expect(await titles({})).toContain(entry.title);
+    await s.ledger.confirm({
+      ...scope,
+      runId: entry.runId,
+      toolCallId: "call:silent",
+      step: "browser:payment:silent",
+      state: "done",
+      title: "付好了：豆の店 ¥3,480",
+      preview: "订单号：M-20261201\n取消：发货前能取消",
+      at: s.clock.now(),
+    });
+    const [confirmed] = await read({ only: "payments" });
+    expect(confirmed?.state).toBe("done");
+    expect(confirmed?.thing?.text.zh.split("\n")).toEqual([
+      "付好了：豆の店 ¥3,480",
+      "订单号：M-20261201",
+      "取消：发货前能取消",
+    ]);
+  } finally {
+    await s.close();
+  }
+});
+
 async function entriesOf(s: Awaited<ReturnType<typeof setup>>, threadId: string | null = null) {
   const snapshot = (await s.control.query(actionsRead(threadId))) as unknown as {
     payload: {
@@ -646,9 +636,6 @@ async function entriesOf(s: Awaited<ReturnType<typeof setup>>, threadId: string 
         state: string;
         title: string | null;
         runId: string;
-        ask: string | null;
-        target: { text: string; before: string | null } | null;
-        basisNote: { zh: string } | null;
       }[];
       holdSeconds: number;
     };
@@ -702,7 +689,7 @@ it("[ADR-0322] the list of what Himawari did shows each entry once with whether 
   }
 });
 
-it("[I-261216-fy47] each memory entry in the list says which memory it was, what it said before a change, what the owner asked, and why it needed no asking", async () => {
+it("[I-261216-fy47] each memory entry in the list says which memory it was, what it said before a change, what the owner asked, and adds no grant line when only a built-in rule let it through", async () => {
   const s = await setup();
   try {
     const saved = await s.run("memory.save", "call:describe-save", {
@@ -723,27 +710,36 @@ it("[I-261216-fy47] each memory entry in the list says which memory it was, what
       due: "2026-09-10T15:00",
     });
     const { entries } = await entriesOf(s);
-    const byId = new Map(entries.map((entry) => [entry.entryId, entry]));
-    const ask = OWNER_SAID;
+    const byId = new Map(
+      (entries as unknown as (DetailEntry & { runId: string })[]).map((entry) => [
+        entry.entryId,
+        entry,
+      ]),
+    );
+    const owner = { text: OWNER_SAID, owner: true };
     expect(byId.get(saved.entry.id)).toMatchObject({
       runId: RUN_ID,
-      ask,
-      target: { text: "2026年12月搬到东京", before: null },
+      reason: owner,
+      thing: { text: { zh: "2026年12月搬到东京" }, before: null },
     });
     expect(byId.get(updated.entry.id)).toMatchObject({
       runId: RUN_ID,
-      ask,
-      target: { text: "2027年1月搬到东京", before: "2026年12月搬到东京" },
+      reason: owner,
+      thing: { text: { zh: "2027年1月搬到东京" }, before: { zh: "2026年12月搬到东京" } },
     });
     expect(byId.get(forgotten.entry.id)).toMatchObject({
-      target: { text: "2027年1月搬到东京", before: null },
+      thing: { text: { zh: "2027年1月搬到东京" }, before: null },
     });
-    expect(byId.get(reminder.entry.id)).toMatchObject({ runId: RUN_ID, ask, target: null });
+    expect(byId.get(reminder.entry.id)).toMatchObject({ runId: RUN_ID, reason: owner });
+    for (const entry of [saved.entry, updated.entry, forgotten.entry, reminder.entry]) {
+      const listed = byId.get(entry.id);
+      expect(listed).not.toHaveProperty("ask");
+      expect(listed).not.toHaveProperty("target");
+      expect(listed).not.toHaveProperty("basisNote");
+    }
     for (const entry of [saved.entry, updated.entry, forgotten.entry]) {
       expect(entry).toMatchObject({ basis: "rule" });
-      expect(byId.get(entry.id)?.basisNote?.zh).toBe(
-        "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。",
-      );
+      expect(byId.get(entry.id)?.grant).toBeNull();
     }
   } finally {
     await s.close();
@@ -938,7 +934,7 @@ it("[I-261222-b3b8] an undo that broke off can be tapped again, and one that wen
 it("[ADR-0356] the why a tool call carries is kept out of the tool's own arguments and is offered only on tools that land in the list of what Himawari did", async () => {
   const s = await setup();
   try {
-    const offered = await s.tools.listAuthorized(RUN_ID, []);
+    const offered = await s.tools.listAuthorized(RUN_ID);
     const parameters = (name: string) =>
       (offered.find((tool) => tool.name === name) as { parameters?: { properties?: object } })
         ?.parameters?.properties ?? {};

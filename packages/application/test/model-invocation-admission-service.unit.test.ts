@@ -9,6 +9,7 @@ import {
   type ModelInvocationIdentityPort,
   type ModelInvocationPermit,
   type ModelInvocationPricing,
+  type ModelInvocationUsage,
   PORT_ERROR_CODES,
   type RunDispatchPort,
   type RunExecutionLease,
@@ -147,6 +148,12 @@ class DispatchStub implements RunDispatchPort {
     this.assertHeldCalls.push(input);
     if (this.error !== undefined) throw this.error;
     return this.result;
+  }
+
+  async noteWaitingFor() {}
+
+  async listSetAside() {
+    return [];
   }
 
   async listClaimable(
@@ -310,60 +317,6 @@ function freshPermit(result: ModelInvocationAdmissionResult): ModelInvocationPer
 }
 
 describe("ModelInvocationAdmissionService", () => {
-  const gatewayDescriptor: ModelInvocationAdmissionDescriptor = {
-    ...DESCRIPTOR,
-    provider: "vercel-ai-gateway",
-    model: "deepseek/deepseek-v4.1-flash",
-  };
-  const gatewayInput = input({
-    provider: gatewayDescriptor.provider,
-    model: gatewayDescriptor.model,
-  });
-
-  it.each([0, 1, 77, Number.MAX_SAFE_INTEGER])(
-    "[R2-L5] settles the gateway-reported fee %s instead of the catalogue estimate",
-    async (reportedCostMicros) => {
-      const fixture = serviceFixture(gatewayDescriptor);
-      const permit = freshPermit(await fixture.service.begin(gatewayInput));
-      await permit.markStarted();
-      const usage = {
-        inputTokens: 10,
-        outputTokens: 3,
-        cacheReadTokens: 2,
-        cacheWriteTokens: 1,
-        reportedCostMicros,
-      };
-
-      await permit.settle(usage);
-
-      expect(fixture.invocations.settleCalls).toHaveLength(1);
-      expect(fixture.invocations.settleCalls[0]?.actualCostMicros).toBe(reportedCostMicros);
-      expect(fixture.invocations.unknownCalls).toHaveLength(0);
-    },
-  );
-
-  it.each([undefined, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])(
-    "[R2-L5] rejects a missing or invalid gateway fee %s without settling the identity",
-    async (reportedCostMicros) => {
-      const fixture = serviceFixture(gatewayDescriptor);
-      const permit = freshPermit(await fixture.service.begin(gatewayInput));
-      await permit.markStarted();
-      const usage = {
-        inputTokens: 10,
-        outputTokens: 3,
-        cacheReadTokens: 2,
-        cacheWriteTokens: 1,
-        ...(reportedCostMicros === undefined ? {} : { reportedCostMicros }),
-      };
-
-      await expect(permit.settle(usage)).rejects.toMatchObject({
-        code: PORT_ERROR_CODES.INVALID_OPERATION,
-      });
-
-      expect(fixture.invocations.settleCalls).toHaveLength(0);
-    },
-  );
-
   it("freezes the gate context and settles cache-aware usage through the identity port", async () => {
     const fixture = serviceFixture();
     const permit = freshPermit(await fixture.service.begin(input()));
@@ -387,6 +340,7 @@ describe("ModelInvocationAdmissionService", () => {
       outputTokens: 3,
       cacheReadTokens: 2,
       cacheWriteTokens: 1,
+      answeredPricing: null,
     });
 
     expect(fixture.dispatch.assertHeldCalls).toHaveLength(3);
@@ -411,6 +365,7 @@ describe("ModelInvocationAdmissionService", () => {
         outputTokens: 100,
         cacheReadTokens: 0,
         cacheWriteTokens: 100_000,
+        answeredPricing: null,
         ...(cacheWriteOneHourTokens === undefined ? {} : { cacheWriteOneHourTokens }),
       });
       return fixture.invocations.settleCalls[0]?.actualCostMicros;
@@ -420,6 +375,29 @@ describe("ModelInvocationAdmissionService", () => {
     expect(await settled(40_000)).toBe(311_000);
     expect(await settled()).toBe(251_000);
     await expect(settled(100_001)).rejects.toMatchObject({
+      code: PORT_ERROR_CODES.INVALID_OPERATION,
+    });
+  });
+
+  it("charges by the price of the model that answered, and refuses one that is not a price", async () => {
+    const settled = async (answeredPricing: ModelInvocationUsage["answeredPricing"]) => {
+      const fixture = serviceFixture();
+      const permit = freshPermit(await fixture.service.begin(input()));
+      await permit.markStarted();
+      await permit.settle({
+        inputTokens: 1_000,
+        outputTokens: 100,
+        cacheReadTokens: 400,
+        cacheWriteTokens: 0,
+        answeredPricing,
+      });
+      return fixture.invocations.settleCalls[0];
+    };
+    const flash = { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 };
+
+    expect(await settled(flash)).toMatchObject({ actualCostMicros: 152, pricing: flash });
+    expect((await settled(null))?.pricing).toEqual(PRICING);
+    await expect(settled({ ...flash, input: -1 })).rejects.toMatchObject({
       code: PORT_ERROR_CODES.INVALID_OPERATION,
     });
   });
@@ -543,6 +521,7 @@ describe("ModelInvocationAdmissionService", () => {
       outputTokens: 1,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      answeredPricing: null,
     });
     await permit.markUnknown("cancel_unresolved");
 
@@ -587,7 +566,7 @@ describe("ModelInvocationAdmissionService", () => {
     const fixture = serviceFixture();
     const permit = freshPermit(await fixture.service.begin(input()));
 
-    await expect(permit.settle(usage)).rejects.toMatchObject({
+    await expect(permit.settle({ ...usage, answeredPricing: null })).rejects.toMatchObject({
       code: PORT_ERROR_CODES.INVALID_OPERATION,
     });
     expect(fixture.invocations.settleCalls).toHaveLength(0);

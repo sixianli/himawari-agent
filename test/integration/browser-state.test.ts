@@ -28,6 +28,7 @@ const site: RequestListener = (request, response) => {
     return;
   }
   if (pathname === "/hangs-up") return void request.socket.destroy();
+  if (pathname === "/shut-without-a-word") return void response.writeHead(403).end();
   if (pathname === "/shut") return html(response, "<title>no</title>Access Denied", 403);
   if (pathname === "/check")
     return html(response, "<title>wait</title>Verify", 403, { "cf-mitigated": "challenge" });
@@ -109,6 +110,9 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
     "tells apart a site that refuses, one that wants the owner and one that hangs up",
     async () => {
       expect(stateOf(await open("/shut"))).toMatchObject({ phase: "refused", status: 403 });
+      const wordless = await open("/shut-without-a-word");
+      expect(wordless).toMatchObject({ ok: false });
+      expect(stateOf(wordless)).toMatchObject({ phase: "refused", status: 403 });
       expect(stateOf(await open("/check"))).toMatchObject({ phase: "needs_you" });
       expect(stateOf(await open("/hangs-up"))).toMatchObject({ phase: "failed" });
       expect(stateOf(await open("/fine"))).toMatchObject({ phase: "shown" });
@@ -185,7 +189,7 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
   );
 
   it(
-    "keeps the picture on the phone when the browser has to start over for another site",
+    "goes to another site through another way out without starting over, and shows the phone the new page even when it looks the same",
     async () => {
       await open("/one-door");
       await watching(async (live) => {
@@ -197,6 +201,7 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
         await live.next(inPhase("shown"));
         await live.next((message) => message.type === "frame" && message.url === url);
         expect(live.messages.filter((message) => message.type === "end")).toEqual([]);
+        expect(await browser.log()).not.toContain('"event":"browser.lost"');
       });
     },
     CALL_MS,
@@ -216,11 +221,11 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
   );
 
   it(
-    "says the browser stopped by itself, and opens the page afresh when asked to try again",
+    "says the browser stopped by itself, and puts the page back by itself, once a minute at most",
     async () => {
-      for (const [lost, part] of [
-        ["page.lost", "renderer"],
-        ["browser.lost", "browser"],
+      for (const [lost, part, byItself] of [
+        ["page.lost", "renderer", true],
+        ["browser.lost", "browser", false],
       ] as const) {
         await open("/first");
         await watching(async (live) => {
@@ -230,7 +235,11 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
           browser.kill(part);
           const over = (await live.next(inPhase("failed"))).state;
           expect(over).toMatchObject({ site: NAME, why: "stopped" });
-          live.send({ type: "again" });
+          if (!byItself) {
+            await new Promise((resolve) => setTimeout(resolve, 1_000));
+            expect(live.messages.filter(inPhase("shown"))).toEqual([]);
+            live.send({ type: "again" });
+          }
           await live.next(inPhase("shown"));
           await live.frame();
         });

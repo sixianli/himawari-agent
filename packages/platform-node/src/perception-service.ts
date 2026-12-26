@@ -7,6 +7,7 @@ import { createGunzip } from "node:zlib";
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
+  type DayPlace,
   DEVICE_MIRROR_EXTERNAL_ID_MAXIMUM,
   DEVICE_MIRROR_KIND_NAMES,
   DEVICE_MIRROR_KINDS,
@@ -16,7 +17,13 @@ import {
   type DeviceMirrorItemInput,
   type DeviceMirrorKind,
   type GatewayAuthenticationContext,
-  type HealthDayView,
+  HEALTH_FALLBACK_KINDS_MAXIMUM,
+  HEALTH_KIND_PATTERN,
+  HEALTH_LABEL_MAXIMUM,
+  HEALTH_UNIT_MAXIMUM,
+  type HealthFallbackDay,
+  type HealthFallbackStatus,
+  type HealthFigure,
   type HealthOverview,
   isOwnerSpoken,
   isUsageLimitKey,
@@ -24,6 +31,7 @@ import {
   LIMIT_CHANGE_REASON_CODE,
   ownerDayBounds,
   ownerLocalDay,
+  ownerLocalInstant,
   PERCEPTION_CAPTURE_SOURCES,
   PERCEPTION_CONFIDENCE_MAXIMUM,
   PERCEPTION_CONFIGURATION_RANGES,
@@ -31,7 +39,6 @@ import {
   PERCEPTION_DEVICE_TIME_MAXIMUM,
   PERCEPTION_EPISODE_ANCHOR_TYPES,
   PERCEPTION_EPISODE_BOUNDARY_TYPES,
-  PERCEPTION_EPISODE_DETACHED_TYPES,
   PERCEPTION_EPISODE_ID_PATTERN,
   PERCEPTION_MEDIA_KINDS,
   PERCEPTION_RECORD_ID_PATTERN,
@@ -63,7 +70,9 @@ import {
   PORT_ERROR_CODES,
   perceptionSearchEvidenceText,
   perceptionTypesOfSense,
+  placesDuring,
   resolvePerceptionOrigin,
+  routeThrough,
   type TrackPointInput,
   UPLOAD_BATCH_ID_PATTERN,
   UPLOAD_GRANT_PURPOSES,
@@ -76,7 +85,9 @@ import {
   usageLimitState,
   type VoiceGates,
   validatePerceptionFields,
+  visitsOf,
 } from "@himawari-agent/application";
+import type { Coordinate } from "@himawari-agent/domain";
 import { PAIRED_DEVICE_ERROR_CODES, PairedDeviceError } from "./paired-device-service.js";
 
 export type PerceptionOutcome = PerceptionIngestOutcome | "sense_off" | "paused";
@@ -152,6 +163,8 @@ export interface AuthorizedUpload {
 const DEVICE_TIME_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/u;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/u;
+const RECORD_PAGE = 500;
+const PLACE_NAME_MAXIMUM = 64;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
 const RECORD_KEYS = [
   "id",
@@ -232,104 +245,261 @@ export class PerceptionService {
     );
   }
 
-  healthCollection(): { readonly backfillDays: number; readonly settleHours: number } {
-    const configuration = this.#options.configuration();
-    return {
-      backfillDays: configuration.healthBackfillDays,
-      settleHours: configuration.healthSettleHours,
-    };
+  healthFallbackDays(): number {
+    return this.#options.configuration().healthFallbackDays;
+  }
+
+  #healthFromDay(now: Date): string {
+    const today = ownerLocalDay(now.getTime(), this.#options.timeZone.current());
+    const kept = this.healthFallbackDays() - 1;
+    return new Date(Date.parse(today) - kept * 86_400_000).toISOString().slice(0, 10);
   }
 
   async healthOverview(scope: PerceptionScope): Promise<HealthOverview> {
     const configuration = this.#options.configuration();
-    const timeZone = this.#options.timeZone.current();
-    const nowMs = this.#now().getTime();
-    const day = 86_400_000;
-    const shownDays = configuration.healthShownDays;
-    const firstDay = ownerLocalDay(nowMs - shownDays * day, timeZone);
+    const now = this.#now();
+    const fallback = await this.#options.store.readHealthFallback({
+      ...this.#scope(scope),
+      fromDay: this.#healthFromDay(now),
+      toDay: ownerLocalDay(now.getTime(), this.#options.timeZone.current()),
+    });
+    return Object.freeze({
+      fallback: Object.freeze({
+        switchedOn: fallback.switchedOn,
+        asOfMs: fallback.asOfMs,
+        keptDays: configuration.healthFallbackDays,
+      }),
+      days: fallback.days,
+      uses: await this.#options.store.listUses({
+        ...this.#scope(scope),
+        sense: "body",
+        sinceMs: 0,
+        limit: configuration.healthShownUses,
+      }),
+    });
+  }
+
+  async saveHealthFallback(input: {
+    readonly scope: PerceptionScope;
+    readonly body: Record<string, unknown>;
+  }): Promise<HealthFallbackStatus> {
+    const { body } = input;
+    const now = this.#now();
+    if (
+      !onlyKeys(body, ["switchedOn", "readAt", "days"]) ||
+      typeof body["switchedOn"] !== "boolean"
+    )
+      return invalid("health_shape");
+    const switchedOn = body["switchedOn"];
+    const days = body["days"];
+    const fromDay = this.#healthFromDay(now);
+    const write = (asOfMs: number | null, kept: readonly HealthFallbackDay[]) =>
+      this.#options.store.writeHealthFallback({
+        ...this.#scope(input.scope),
+        now: now.toISOString(),
+        switchedOn,
+        asOfMs,
+        days: kept,
+        fromDay,
+      });
+    if (!switchedOn)
+      return body["readAt"] === undefined && days === undefined
+        ? write(null, [])
+        : invalid("health_off");
+    const skew = this.#options.deviceConfiguration().signatureToleranceSeconds * 1000;
+    const readAt = body["readAt"];
+    const asOfMs =
+      typeof readAt === "string" && DEVICE_TIME_PATTERN.test(readAt) ? Date.parse(readAt) : NaN;
+    if (!Number.isFinite(asOfMs) || asOfMs < 0 || asOfMs > now.getTime() + skew)
+      return invalid("health_read_at");
+    if (!Array.isArray(days) || days.length > this.#options.configuration().healthFallbackDays + 1)
+      return invalid("health_days");
+    const parsed = days.map((raw) => this.#healthDay(raw));
+    if (new Set(parsed.map(({ day }) => day)).size !== parsed.length) return invalid("health_days");
+    if ((await this.settings(input.scope)).disabledSenses.includes("body"))
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.REQUEST_INVALID, 409, {
+        reason: "sense_off",
+      });
+    return write(
+      asOfMs,
+      parsed.filter(({ day }) => day >= fromDay),
+    );
+  }
+
+  #healthDay(raw: unknown): HealthFallbackDay {
+    const entry = plainObject(raw);
+    const figures = plainObject(entry?.["figures"]);
+    const day = entry?.["day"];
+    if (
+      !entry ||
+      !figures ||
+      !onlyKeys(entry, ["day", "figures"]) ||
+      typeof day !== "string" ||
+      !DAY_PATTERN.test(day) ||
+      new Date(Date.parse(`${day}T00:00:00.000Z`) || 0).toISOString().slice(0, 10) !== day ||
+      Object.keys(figures).length > HEALTH_FALLBACK_KINDS_MAXIMUM
+    )
+      return invalid("health_day");
+    return Object.freeze({
+      day,
+      figures: Object.freeze(
+        Object.fromEntries(
+          Object.entries(figures).map(([kind, value]) => [kind, this.#healthFigure(kind, value)]),
+        ),
+      ),
+    });
+  }
+
+  async #records(
+    scope: PerceptionScope,
+    type: PerceptionRecordType,
+    fromMs: number,
+    toMs: number,
+  ): Promise<readonly PerceptionRecord[]> {
     const records: PerceptionRecord[] = [];
     let after: { atMs: number; id: string } | null = null;
     for (;;) {
       const page = await this.#options.store.listRecordsBetween({
         ...this.#scope(scope),
-        fromMs: Math.max(0, nowMs - (shownDays + 2) * day),
-        toMs: nowMs,
-        types: ["health.day", "health.sample"],
+        fromMs: Math.max(0, fromMs),
+        toMs,
+        types: [type],
         after,
-        limit: 500,
+        limit: RECORD_PAGE,
       });
       records.push(...page.records);
       const last = page.records.at(-1);
-      if (!last || page.records.length < 500) break;
+      if (!last || page.records.length < RECORD_PAGE) return records;
       after = { atMs: last.occurredAtMs, id: last.id };
     }
-    const number = (record: PerceptionRecord, key: string) =>
-      typeof record.evidence[key] === "number" ? (record.evidence[key] as number) : null;
-    const byDay = new Map<string, PerceptionRecord[]>();
-    for (const record of records) {
-      if (record.localDay < firstDay) continue;
-      byDay.set(record.localDay, [...(byDay.get(record.localDay) ?? []), record]);
-    }
-    const days: HealthDayView[] = [...byDay.entries()]
-      .sort(([left], [right]) => (left < right ? 1 : -1))
-      .map(([localDay, found]) => {
-        const summaries = found
-          .filter(({ type }) => type === "health.day")
-          .sort((left, right) => right.receivedAtMs - left.receivedAtMs);
-        const pick = (key: string) =>
-          summaries.map((record) => number(record, key)).find((value) => value !== null) ?? null;
-        return Object.freeze({
-          day: localDay,
-          recordIds: Object.freeze(found.map(({ id }) => id)),
-          asleepMinutes: pick("asleepMinutes"),
-          bedAtMs: pick("bedAtMs"),
-          wakeAtMs: pick("wakeAtMs"),
-          steps: pick("steps"),
-          restingHeartRate: pick("restingHeartRate"),
-          workouts: Object.freeze(
-            found
-              .filter(({ type }) => type === "health.sample")
-              .map((record) =>
-                Object.freeze({
-                  recordId: record.id,
-                  startAtMs: number(record, "startMs"),
-                  endAtMs: number(record, "endMs"),
-                  minutes: number(record, "value") ?? 0,
-                  workoutType:
-                    typeof record.evidence["workoutType"] === "string"
-                      ? record.evidence["workoutType"]
-                      : null,
-                }),
-              ),
-          ),
-        });
-      });
-    const latestDay =
-      days.find(({ day: shown }) =>
-        (byDay.get(shown) ?? []).some(({ type }) => type === "health.day"),
-      )?.day ?? null;
-    const lastSleep = days.find(({ asleepMinutes }) => asleepMinutes !== null)?.day ?? null;
-    const expected = ownerLocalDay(
-      nowMs - day - configuration.healthSettleHours * 3_600_000,
-      timeZone,
-    );
-    const missing =
-      lastSleep === null
-        ? shownDays
-        : Math.max(0, Math.round((Date.parse(expected) - Date.parse(lastSleep)) / day));
-    const uses = await this.#options.store.listUses({
+  }
+
+  #dayBounds(day: string): { readonly startMs: number; readonly endMs: number } {
+    const timeZone = this.#options.timeZone.current();
+    const startMs = DAY_PATTERN.test(day) ? ownerLocalInstant(day, timeZone) : null;
+    if (startMs === null) return invalid("day");
+    return {
+      startMs,
+      endMs: Date.parse(ownerDayBounds(new Date(startMs).toISOString(), timeZone).end),
+    };
+  }
+
+  async #visits(scope: PerceptionScope, startMs: number, endMs: number) {
+    const before = await this.#options.store.latestRecordBefore({
       ...this.#scope(scope),
-      sense: "body",
-      sinceMs: Math.max(0, nowMs - shownDays * day),
-      limit: configuration.healthShownUses,
+      beforeMs: startMs,
+      type: "location.visit",
     });
-    return Object.freeze({
-      days: Object.freeze(days),
-      shownDays,
-      latestDay,
-      sleepMissingDays: missing >= configuration.healthSleepMissingDays ? missing : null,
-      uses,
+    return visitsOf(await this.#records(scope, "location.visit", before ?? startMs, endMs - 1));
+  }
+
+  async dayPlaces(
+    scope: PerceptionScope,
+    asked: string | null,
+  ): Promise<{
+    readonly day: string;
+    readonly places: readonly DayPlace[];
+    readonly route: readonly Coordinate[];
+  }> {
+    const status = await this.status(scope);
+    const day = asked ?? status.day;
+    const bounds = this.#dayBounds(day);
+    const [visits, track] = await Promise.all([
+      this.#visits(scope, bounds.startMs, bounds.endMs),
+      this.#options.store.listTrackPoints({
+        ...this.#scope(scope),
+        fromMs: bounds.startMs,
+        toMs: bounds.endMs,
+      }),
+    ]);
+    const places = placesDuring(visits, {
+      ...bounds,
+      ongoing: day === status.day && status.senses.includes("location"),
     });
+    return Object.freeze({ day, places, route: routeThrough(places, track, bounds) });
+  }
+
+  async placeDays(
+    scope: PerceptionScope,
+    asked: string | null,
+  ): Promise<{
+    readonly days: readonly { readonly day: string; readonly places: number }[];
+    readonly nextBefore: string | null;
+  }> {
+    const timeZone = this.#options.timeZone.current();
+    const latestBefore = (beforeMs: number) =>
+      this.#options.store.latestRecordBefore({
+        ...this.#scope(scope),
+        beforeMs,
+        type: "location.visit",
+      });
+    const days: { day: string; places: number }[] = [];
+    let endMs = this.#dayBounds(asked ?? ownerLocalDay(this.#now().getTime(), timeZone)).startMs;
+    while (days.length === 0) {
+      let startMs = endMs;
+      const windows: { day: string; startMs: number; endMs: number }[] = [];
+      while (windows.length < this.#options.configuration().listPageRows) {
+        const day = ownerLocalDay(startMs - 1, timeZone);
+        const bounds = this.#dayBounds(day);
+        windows.push({ day, ...bounds });
+        startMs = bounds.startMs;
+      }
+      const visits = await this.#visits(scope, startMs, endMs);
+      for (const window of windows) {
+        const places = placesDuring(visits, { ...window, ongoing: false }).length;
+        if (places > 0) days.push({ day: window.day, places });
+      }
+      const earlier = await latestBefore(startMs);
+      if (earlier === null) return Object.freeze({ days, nextBefore: null });
+      endMs = days.length > 0 ? startMs : this.#dayBounds(ownerLocalDay(earlier, timeZone)).endMs;
+    }
+    return Object.freeze({ days, nextBefore: ownerLocalDay(endMs, timeZone) });
+  }
+
+  async namePlace(
+    scope: PerceptionScope,
+    recordIds: readonly string[],
+    name: string | null,
+  ): Promise<void> {
+    const wanted = name === null ? null : name.trim();
+    if (
+      recordIds.length === 0 ||
+      recordIds.length > this.#options.configuration().deletionMaxIds ||
+      new Set(recordIds).size !== recordIds.length ||
+      !recordIds.every((id) => PERCEPTION_RECORD_ID_PATTERN.test(id))
+    )
+      return invalid("records");
+    if (wanted !== null && (wanted === "" || wanted.length > PLACE_NAME_MAXIMUM))
+      return invalid("name");
+    await this.#options.store.namePlaces({
+      ...this.#scope(scope),
+      recordIds,
+      name: wanted,
+      now: this.#now().toISOString(),
+    });
+    await this.rebuildSearchIndex(scope);
+  }
+
+  #healthFigure(kind: string, raw: unknown): HealthFigure {
+    const figure = plainObject(raw);
+    if (!figure || !HEALTH_KIND_PATTERN.test(kind)) return invalid("health_figure");
+    const { value, unit, label } = figure;
+    const short = (text: unknown, maximum: number): text is string =>
+      typeof text === "string" && text.length > 0 && text.length <= maximum;
+    if (onlyKeys(figure, ["label"]) && short(label, HEALTH_LABEL_MAXIMUM))
+      return Object.freeze({ label });
+    if (
+      onlyKeys(figure, ["value", "unit"]) &&
+      typeof value === "number" &&
+      Number.isFinite(value) &&
+      short(unit, HEALTH_UNIT_MAXIMUM)
+    )
+      return Object.freeze({ value, unit });
+    return invalid("health_figure");
+  }
+
+  deleteHealthFallback(scope: PerceptionScope): Promise<{ readonly days: number }> {
+    return this.#options.store.deleteHealthFallback(this.#scope(scope));
   }
 
   settings(scope: PerceptionScope): Promise<PerceptionSettings> {
@@ -689,7 +859,6 @@ export class PerceptionService {
               episodeMaximumMs: configuration.episodeMaximumSeconds * 1000,
               episodeAnchorTypes: PERCEPTION_EPISODE_ANCHOR_TYPES,
               episodeBoundaryTypes: PERCEPTION_EPISODE_BOUNDARY_TYPES,
-              episodeDetachedTypes: PERCEPTION_EPISODE_DETACHED_TYPES,
             });
       } finally {
         await this.#options.store.releaseContent({
@@ -1012,6 +1181,7 @@ export class PerceptionService {
       mediaBefore: new Date(
         now.getTime() - this.#options.configuration().mediaRetentionDays * day,
       ).toISOString(),
+      healthFromDay: this.#healthFromDay(now),
     });
     await this.#sweepMedia();
     return pruned;

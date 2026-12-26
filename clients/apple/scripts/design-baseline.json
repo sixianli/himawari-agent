@@ -1,5 +1,17 @@
 [
   {
+    "file": "Sources/HimawariChat/ChatTranscript.swift",
+    "code": "compared-on-main-only",
+    "count": 1,
+    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
+  },
+  {
+    "file": "Sources/HimawariChat/ChatView.swift",
+    "code": "compared-on-main-only",
+    "count": 1,
+    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
+  },
+  {
     "file": "Sources/HimawariChat/FilePreviewCard.swift",
     "code": "system-secondary-text",
     "count": 1,
@@ -65,19 +77,13 @@
     "file": "Sources/HimawariManage/HerDevicesPage.swift",
     "code": "swipe-without-menu",
     "count": 1,
-    "why": "移除设备只能在列表行上左滑，页面里另有确认弹窗但没有长按菜单；改这页时补长按菜单（第 89 条）"
-  },
-  {
-    "file": "Sources/HimawariChat/BackgroundWorkView.swift",
-    "code": "swipe-without-menu",
-    "count": 2,
-    "why": "停掉后台的事只能在行上左滑，没有长按菜单，也没核对过屏幕上另有按钮；改这页时补（第 89 条）"
+    "why": "点进一台设备最下面就有“移除这台设备”，左滑只是同一个动作的快捷方式（第 89 条）"
   },
   {
     "file": "Sources/HimawariSenses/PerceptionDeletionView.swift",
     "code": "swipe-without-menu",
-    "count": 5,
-    "why": "删除感知记录只能在行上左滑，没有长按菜单，也没核对过屏幕上另有按钮；改这页时补（第 89 条）"
+    "count": 3,
+    "why": "点一下行就问要不要删，一段经历点进去有“删掉整段经历”，左滑只是同一个动作的快捷方式（第 89 条）"
   },
   {
     "file": "Sources/HimawariChat/AnswerCode.swift",
@@ -100,11 +106,11 @@
   {
     "file": "Sources/HimawariChat/BackgroundWorkView.swift",
     "code": "pressable-button",
-    "count": 4,
+    "count": 1,
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariChat/BrowserLiveView.swift",
+    "file": "Sources/HimawariChat/BrowserLiveCard.swift",
     "code": "pressable-button",
     "count": 1,
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
@@ -118,7 +124,7 @@
   {
     "file": "Sources/HimawariChat/ChatView.swift",
     "code": "pressable-button",
-    "count": 1,
+    "count": 2,
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
@@ -142,7 +148,7 @@
   {
     "file": "Sources/HimawariChat/ProcessRowView.swift",
     "code": "pressable-button",
-    "count": 2,
+    "count": 1,
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
@@ -188,69 +194,9 @@
     "why": "图标圆钮，大小和底色照规范画，系统没有同样大小的圆形图标按钮（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariManage/Developer/DeveloperPage.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "系统 List 里同一行还有别的内容或按钮，系统默认样式会让点整行就触发这个动作（ADR 0352 清单 D5）"
-  },
-  {
     "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
     "code": "pressable-button",
     "count": 2,
-    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariManage/HerAllowancesPage.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "系统 List 里同一行还有别的内容或按钮，系统默认样式会让点整行就触发这个动作（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariManage/MemoryRootView.swift",
-    "code": "pressable-button",
-    "count": 4,
-    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariManage/MemoryTrashPage.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "系统 List 里同一行还有别的内容或按钮，系统默认样式会让点整行就触发这个动作（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariManage/Timers/TimerDetailPage.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "系统 List 里同一行还有别的内容或按钮，系统默认样式会让点整行就触发这个动作（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariManage/Vault/VaultPages.swift",
-    "code": "pressable-button",
-    "count": 2,
-    "why": "系统 List 里同一行还有别的内容或按钮，系统默认样式会让点整行就触发这个动作（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariSenses/HealthDetailView.swift",
-    "code": "pressable-button",
-    "count": 2,
-    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariSenses/SenseDetailView.swift",
-    "code": "pressable-button",
-    "count": 2,
-    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariSenses/SensesView.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariShell/HandoverEntryRows.swift",
-    "code": "pressable-button",
-    "count": 1,
     "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
   },
   {
@@ -312,81 +258,51 @@
     "why": "在记忆页自己的跳转里（navigationDestination(item:)），外层导航路径只收 HerPage.Page，要和记忆页一起改；行上已有箭头"
   },
   {
-    "file": "Sources/HimawariManage/MemoryRootView.swift",
-    "code": "drill-in-button",
-    "count": 3,
-    "why": "记忆页是卡片布局，跳转靠 navigationDestination(item:)，外层 HerPage 的导航路径只收 HerPage.Page，换成 NavigationLink(value:) 要先把记忆页的跳转并进那个路径；行上已画箭头"
-  },
-  {
-    "file": "Sources/HimawariManage/Vault/VaultPages.swift",
-    "code": "drill-in-button",
-    "count": 1,
-    "why": "钥匙串页面在 iPhone 和 Mac 上挂在两个不同的导航栈里，统一路由后再改"
-  },
-  {
     "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
     "code": "page-skeleton",
-    "count": 9,
-    "why": "等同意页和确认页照 ADR 0370 的 PR 1514、1526 重写，它们合入后在 ADR 0385 的后续 PR 里换成 GroupedPage 并删掉这一条"
+    "count": 1,
+    "why": "这是聊天里“要你接手”的卡片，不是一页（等同意页和确认页已换成 GroupedPage）"
   },
   {
-    "file": "Sources/HimawariManage/Developer/DeveloperPage.swift",
+    "file": "Sources/HimawariManage/Waiting/WaitingCards.swift",
     "code": "page-skeleton",
     "count": 1,
-    "why": "开发者下面的页面归开发者页重新设计那个线程，它用 GroupedPage 重写时删掉这一条"
+    "why": "同意卡在聊天里是一张卡片，在等同意页里是 GroupedPage 的一组（ConsentPlace 分开两种）"
   },
   {
-    "file": "Sources/HimawariManage/HerWork/FileChangesPage.swift",
-    "code": "page-skeleton",
-    "count": 2,
-    "why": "文件改动是看内容的页，ADR 0385 做文件查看和可读 JSON 那一步时换成看内容的骨架并删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariManage/MemoryRootView.swift",
-    "code": "page-skeleton",
-    "count": 6,
-    "why": "记忆页照 ADR 0374、0378 重写，合入后在 ADR 0385 的后续 PR 里换成 GroupedPage 并删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariSenses/HealthDetailView.swift",
-    "code": "page-skeleton",
-    "count": 16,
-    "why": "健康页照 ADR 0380 重写，那个 PR 用 GroupedPage 时删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariSenses/SenseDetailView.swift",
-    "code": "page-skeleton",
-    "count": 15,
-    "why": "感知详情页在 ADR 0385 做位置那一步时换成 GroupedPage 并删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariSenses/SenseItemScreen.swift",
-    "code": "page-skeleton",
-    "count": 2,
-    "why": "感知单项页在 ADR 0385 做位置那一步时换成 GroupedPage 并删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariSenses/SensesView.swift",
-    "code": "page-skeleton",
-    "count": 4,
-    "why": "感知总页在 ADR 0385 做位置那一步时换成 GroupedPage 并删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariChat/BackgroundWorkView.swift",
-    "code": "page-skeleton",
-    "count": 2,
-    "why": "子任务页在 ADR 0385 做步骤和子任务那一步时换成骨架并删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
-    "code": "empty-before-loaded",
-    "count": 2,
-    "why": "等你同意页正在 PR 1526 整页重写，读完才说“没有”由那个 PR 补上"
+    "file": "Sources/HimawariManage/HerWork/PictureButton.swift",
+    "code": "pressable-button",
+    "count": 1,
+    "why": "照片和文件的缩略图当按钮（总页最近三样、照片网格共用），系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
     "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
     "code": "switch-forgets-tap",
     "count": 1,
     "why": "这个开关由 ADR 0370 的后一个 PR 整个换成三选一，换掉时删这条登记"
+  },
+  {
+    "file": "Sources/HimawariManage/Projects/ProjectChangesPage.swift",
+    "code": "page-skeleton",
+    "count": 2,
+    "why": "看改动和看代码是看内容的页，ADR 0385 第二个 PR 带来看内容的骨架 ReadingPage，合入后换上并删掉这一条"
+  },
+  {
+    "file": "Sources/HimawariManage/Projects/ProjectOutputPage.swift",
+    "code": "page-skeleton",
+    "count": 1,
+    "why": "实时输出是看内容的页，ADR 0385 第二个 PR 带来看内容的骨架 ReadingPage，合入后换上并删掉这一条"
+  },
+  {
+    "file": "Sources/HimawariManage/Projects/ProjectRunningPage.swift",
+    "code": "page-skeleton",
+    "count": 1,
+    "why": "起不来时那段日志可能很长，只有日志自己能滚，不是整页的滚动容器"
+  },
+  {
+    "file": "Sources/HimawariManage/Projects/ProjectChatCard.swift",
+    "code": "page-skeleton",
+    "count": 1,
+    "why": "它是聊天里的项目卡片，不是总页下面的页面，和聊天里别的卡片用同一个外框"
   }
 ]

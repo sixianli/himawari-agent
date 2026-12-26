@@ -20,6 +20,8 @@ const FIXED_MARKER_KINDS: readonly [string, string][] = [
   ["[Himawari 运行环境说明", "runtime-environment"],
   ["[Himawari 记忆清单", "memory-snapshot"],
   ["[记忆变化", "memory-changes"],
+  ["[Himawari 技能清单的变化", "skill-changes"],
+  ["[Himawari 提醒", "speak-first-reminder"],
 ];
 
 type Fields = Record<string, unknown>;

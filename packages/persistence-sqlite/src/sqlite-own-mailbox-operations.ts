@@ -3,6 +3,7 @@ import type {
   OwnMailAddress,
   OwnMailboxStorePort,
   OwnMailFile,
+  OwnMailRead,
   OwnMailSender,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
@@ -22,7 +23,8 @@ const SENDERS: readonly string[] = [
   "delivery",
 ] satisfies readonly OwnMailSender[];
 
-const addressColumns = "address, site, closed_at AS closedAt, created_at AS createdAt";
+const addressColumns = `address, site, closed_at AS closedAt, created_at AS createdAt,
+  registration_started_at AS registrationStartedAt`;
 const mailColumns = `m.id, m.address, a.site, m.sender, m.conversation, m.content_ref AS contentRef,
   m.bytes, m.received_at AS receivedAt`;
 const mailTables = "own_mails m JOIN own_mail_addresses a ON a.address = m.address";
@@ -58,6 +60,8 @@ export class SqliteOwnMailboxOperations {
         return this.listAddresses(payload as Input<"listAddresses">);
       case "ownMailbox.setAddressClosed":
         return this.setAddressClosed(payload as Input<"setAddressClosed">);
+      case "ownMailbox.startRegistration":
+        return this.startRegistration(payload as Input<"startRegistration">);
       case "ownMailbox.pausedAt":
         return this.pausedAt(payload as Input<"pausedAt">);
       case "ownMailbox.setPaused":
@@ -80,6 +84,12 @@ export class SqliteOwnMailboxOperations {
         return this.listUntold(payload as Input<"listUntold">);
       case "ownMailbox.markTold":
         return this.markTold(payload as Input<"markTold">);
+      case "ownMailbox.markRead":
+        return this.markRead(payload as Input<"markRead">);
+      case "ownMailbox.listRead":
+        return this.listRead(payload as Input<"listRead">);
+      case "ownMailbox.listReadInRuns":
+        return this.listReadInRuns(payload as Input<"listReadInRuns">);
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown mailbox operation ${operation}`);
     }
@@ -185,6 +195,22 @@ export class SqliteOwnMailboxOperations {
         input.agentId,
       );
     return this.readAddress(input);
+  }
+
+  private startRegistration(input: Input<"startRegistration">): void {
+    this.database
+      .prepare(
+        `UPDATE own_mail_addresses SET registration_started_at = ?
+         WHERE site = ? AND owner_id = ? AND agent_id = ?
+           AND (registration_started_at IS NULL OR registration_started_at < ?)`,
+      )
+      .run(
+        this.time(input.now),
+        this.text(input.site, 253, "site"),
+        input.ownerId,
+        input.agentId,
+        this.time(input.overBefore),
+      );
   }
 
   private pausedAt(input: Input<"pausedAt">): string | null {
@@ -398,5 +424,63 @@ export class SqliteOwnMailboxOperations {
          WHERE owner_id = ? AND agent_id = ? AND id = ? AND told_at IS NULL`,
       )
       .run(this.time(input.now), input.ownerId, input.agentId, this.text(input.id, 128, "mail id"));
+  }
+
+  private ids(value: readonly string[]): string {
+    if (value.length > MAX_LISTED) this.invalid("Mailbox mail ids are too many");
+    return JSON.stringify(value.map((id) => this.text(id, 128, "mail id")));
+  }
+
+  private markRead(input: Input<"markRead">): void {
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO own_mail_reads (mail_id, run_id, read_at)
+         SELECT id, ?, ? FROM own_mails
+         WHERE owner_id = ? AND agent_id = ? AND id IN (SELECT value FROM json_each(?))
+         ON CONFLICT (mail_id, run_id) DO NOTHING`,
+      )
+      .run(
+        this.text(input.runId, 256, "run id"),
+        this.time(input.now),
+        input.ownerId,
+        input.agentId,
+        this.ids(input.ids),
+      );
+  }
+
+  private listRead(input: Input<"listRead">): readonly string[] {
+    return Object.freeze(
+      (
+        this.database
+          .prepare(
+            `SELECT r.mail_id AS id FROM own_mail_reads r JOIN own_mails m ON m.id = r.mail_id
+             WHERE m.owner_id = ? AND m.agent_id = ? AND r.run_id = ?
+               AND r.mail_id IN (SELECT value FROM json_each(?)) ORDER BY r.mail_id`,
+          )
+          .all(
+            input.ownerId,
+            input.agentId,
+            this.text(input.runId, 256, "run id"),
+            this.ids(input.ids),
+          ) as { readonly id: string }[]
+      ).map(({ id }) => id),
+    );
+  }
+
+  private listReadInRuns(input: Input<"listReadInRuns">): readonly OwnMailRead[] {
+    if (input.runIds.length > MAX_LISTED) this.invalid("Mailbox run ids are too many");
+    const runIds = JSON.stringify(input.runIds.map((id) => this.text(id, 256, "run id")));
+    return Object.freeze(
+      this.database
+        .prepare(
+          `SELECT r.run_id AS runId, m.id AS mailId, m.sender AS sender
+           FROM own_mail_reads r JOIN own_mails m ON m.id = r.mail_id
+           WHERE m.owner_id = ? AND m.agent_id = ?
+             AND r.run_id IN (SELECT value FROM json_each(?))
+           ORDER BY r.run_id, m.received_at, m.id`,
+        )
+        .all(input.ownerId, input.agentId, runIds) as unknown as OwnMailRead[],
+    );
   }
 }

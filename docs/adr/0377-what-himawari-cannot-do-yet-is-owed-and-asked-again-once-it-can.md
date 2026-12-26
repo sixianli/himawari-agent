@@ -6,12 +6,14 @@ approved_version: "05eb13a4113a"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr64WgcWT3VdtFQ3Xz6F3wLY"
 approved_at: "2026-12-21T23:37:32Z"
 approved_choice: "同意，照这样做"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0341-himawari-reviews-your-whole-situation-on-times-she-sets-herself.md"
 date: "2026-12-22"
-covers: "apps/agent-service/src/production-reviews.ts, apps/agent-service/src/production-run-policy.ts, apps/agent-service/src/production-condition-tasks.ts, packages/prompt-catalog/src/chat.ts, packages/prompt-catalog/src/proactive.ts, clients/apple/Sources/HimawariManage/HerEntry.swift, clients/apple/information-architecture.json"
+covers: "apps/agent-service/src/production-owed.ts, apps/agent-service/src/production-abilities.ts, packages/prompt-catalog/src/owed.ts, packages/persistence-sqlite/src/sqlite-owed-operations.ts, apps/agent-service/src/production-reviews.ts, apps/agent-service/src/production-run-policy.ts, apps/agent-service/src/production-condition-tasks.ts, packages/prompt-catalog/src/chat.ts, packages/prompt-catalog/src/proactive.ts, clients/apple/Sources/HimawariManage/HerEntry.swift, clients/apple/information-architecture.json"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
+implementation: in_progress
 ---
 
 # ADR 0377：办不到的事先欠着，差的本事有了，自己回来问一次
@@ -25,6 +27,7 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果和验收](#consequences)
 
@@ -98,6 +101,25 @@ flowchart TD
 10. **在哪看、怎么划掉。** Himawari 页“做过的事”下面加一行“欠着的事”，从来没欠过就不显示。里面按“差什么”分组，你要过次数多的排前面。点进去有“不要了”；左滑、长按、在聊天里说一声都行。划掉以后，程序不再把它交给模型，所以不会再问；划错了能放回去。
 11. **告诉我们下一样先做什么。** “要过几次”数的是你发过几条要它的消息，能逐条点开核对。同一个排法出一份运维只读查询，加密导出，不进公开日志；排下一版 PRD 时先看它。
 12. **单独一张表，零件用现成的。** 加密存放、核对原话、撤回、分组列表照条件任务；叫醒走收件箱，提问走现有的选项。清单只给主对话看，内容没变就不重发；子线程办不成，交回主对话来记。你导出或删除数据时，它跟着一起。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 怎么判断写进了提示词（`apps/agent-service/test/owed-prompts.unit.test.ts`「tells the main conversation to record a missing ability in the same turn, and which failures not to record」）。差：真模型会不会该记的记、不该记的不记，评测题在第 3 个 PR，由办不到的先记着那条线的线程接着开 | 2027-01-05 |
+| 2 | 已做 | `test/integration/inbox-main-thread.test.ts`「REVERSE: [ADR-0377] refuses a record that cites nobody, a made-up message, her own words, or a subthread brief」；`test/integration/inbox-main-thread.test.ts`「[ADR-0377] counts each message that asked once, and keeps one thing for the same request」 | |
+| 3 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0377] records what the owner asked for and an ability was missing for, wakes her once when a new ability appears, asks once and does it after the owner taps」；`packages/persistence-sqlite/test/schema-contract.contract.test.ts`「[ADR-0377] keeps the text of owed things in payloads and the ability list to names only」 | |
+| 4 | 没做 | 回答里说一声已经写进提示词。差：回答下面由程序照真实记录显示的那一行，在第 2 个 PR（App），由办不到的先记着那条线的线程接着开 | 2027-01-05 |
+| 5 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0377] the first review after the upgrade goes back over old conversations, later ones only since the last review, with changed abilities listed when something is still owed」；`apps/agent-service/test/owed-prompts.unit.test.ts`「tells the main conversation to record a missing ability in the same turn, and which failures not to record」 | |
+| 6 | 已做 | `apps/agent-service/test/production-abilities.unit.test.ts`「lists tools, skills, device actions, connected mail, its own mailbox, settings, commands, network, Mac Chrome and the model, and nothing that is not there」；`test/integration/inbox-main-thread.test.ts`「[ADR-0377] tools of an app listed later than the app itself do not wake her a second time」；`test/integration/inbox-main-thread.test.ts`「REVERSE: [ADR-0377] an app that drops and reconnects, or a tool whose description changes, is not a new ability」 | |
+| 7 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0377] the first review after the upgrade goes back over old conversations, later ones only since the last review, with changed abilities listed when something is still owed」 | |
+| 8 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0377] keeps owing a thing she was woken for but never asked about, and asks about it once per ability」；`test/integration/message-options.test.ts`「[ADR-0377] a button for an owed thing still works after the owner talked about something else, as the owner's words instead of a prior yes to the action」 | |
+| 9 | 已做 | `test/integration/message-options.test.ts`「[ADR-0377] a button for an owed thing still works after the owner talked about something else, as the owner's words instead of a prior yes to the action」 | |
+| 10 | 没做 | 在聊天里说一声就划掉、划掉后不再问、划错能放回去都做了（`test/integration/inbox-main-thread.test.ts`「REVERSE: [ADR-0377] a thing the owner dropped never wakes her or reaches her again, and dropping needs the owner's own message」；`test/integration/inbox-main-thread.test.ts`「[ADR-0377] taking back a record, an extra request or a change restores what was there, and refuses once something newer happened」）。差：App 里“欠着的事”那一页，在第 2 个 PR，由办不到的先记着那条线的线程接着开 | 2027-01-05 |
+| 11 | 已做 | `test/integration/data-cli.test.ts`「[ADR-0377] export-owed --live ranks what is missing by how many messages asked for it, keeps passwords out, and counts only the wake-ups for new abilities」；`test/tooling/production-ops.test.mjs`「owed-things exports through the release CLI, prints only the counts, and seals the rest to the eval key」 | |
+| 12 | 已做 | `packages/persistence-sqlite/test/schema-contract.contract.test.ts`「[ADR-0377] keeps the text of owed things in payloads and the ability list to names only」；`packages/runtime-pi/test/runtime-environment-block.unit.test.ts`「[ADR-0377] sends the owed things once when they are noted, and says once that none is left」；`test/integration/sqlite-governed-deletion.test.ts`「[ADR-0377] deleting a Thread removes the owed things only asked for there with their text, and keeps one also asked for elsewhere」；`apps/agent-service/test/owed-prompts.unit.test.ts`「has a subthread hand back which ability was missing instead of recording it itself」 | |
 
 <a id="options"></a>
 

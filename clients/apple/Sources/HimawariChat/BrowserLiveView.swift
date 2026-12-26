@@ -8,191 +8,118 @@ import AppKit
 #endif
 
 struct BrowserLiveView: View {
-    @State private var model: BrowserLiveModel
+    let model: BrowserLiveModel
+    let standing: BrowserLiveStanding
+    let saying: String?
+    let bottomInset: CGFloat
+    let close: () -> Void
+    let resume: (() -> Void)?
+    let card: AnyView?
+    let openOnPhone: (URL) -> Void
     @State private var area: CGSize = .zero
     @State private var anchor: BrowserLiveAnchor?
-    @AppStorage("browser.live.privacySeen") private var privacySeen = false
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.dynamicTypeSize) private var typeSize
-    private let standing: BrowserLiveStanding
-    private let room: CGSize
-    private let stop: (() -> Void)?
-    private let close: () -> Void
     #if os(macOS)
     @State private var typed = ""
     #endif
 
-    init(
-        opening: BrowserLiveOpening,
-        connect: @escaping BrowserLiveConnect,
-        handBack: BrowserHandBack?,
-        standing: BrowserLiveStanding,
-        room: CGSize,
-        stop: (() -> Void)?,
-        close: @escaping () -> Void
-    ) {
-        self.standing = standing
-        self.room = room
-        self.stop = stop
-        self.close = close
-        _model = State(initialValue: BrowserLiveModel(opening: opening, connect: connect, handBack: handBack))
-    }
-
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             header
             page
-                .frame(height: pageHeight)
+            if !model.typing { footer }
             #if os(macOS)
             typing
             #endif
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
-        .frame(height: model.mode == .takeover ? max(room.height - DesignTokens.Chat.liveChatRoom, 0) : nil)
-        .background(Color.hmBackground)
+        .padding(.bottom, bottomInset)
+        .background(Color.hmBackground.ignoresSafeArea())
         .task(id: area == .zero) {
             guard area != .zero else { return }
-            await model.run(size: size(DesignTokens.Chat.liveQuality))
+            await model.run(size: size)
         }
         .onChange(of: area) { old, new in
             guard old != .zero, new != .zero else { return }
-            Task { await model.resize(size(DesignTokens.Chat.liveQuality)) }
+            Task { await model.resize(size) }
         }
-        .onDisappear { model.close() }
-        .modifier(BrowserLiveDialog(model: model))
+        .modifier(BrowserLiveDialog(ask: model.ask) { ask, value in Task { await model.answer(ask, with: value) } })
     }
 
-    private func size(_ quality: CGFloat) -> BrowserLiveSize {
-        BrowserLiveSize(width: area.width, height: area.height, scale: displayScale, quality: Int(quality))
+    private var size: BrowserLiveSize {
+        BrowserLiveSize(width: area.width, height: area.height, scale: displayScale, quality: Int(DesignTokens.Chat.liveQuality))
     }
 
-    private var pageHeight: CGFloat? {
-        guard model.mode == .view else { return nil }
-        let most = room.height * DesignTokens.Chat.livePageShare
-        let ratio = model.frame.map { CGFloat($0.height) / CGFloat(max($0.width, 1)) } ?? DesignTokens.Chat.livePageRatio
-        return min(most, room.width * ratio)
+    private func measured(_ size: CGSize) {
+        guard size.width > 0, size.height > 0, size.width != area.width || size.height > area.height else { return }
+        area = size
+        BrowserLivePlace.remember(size, scale: displayScale)
     }
 
     private var header: some View {
-        Group {
-            if typeSize.isAccessibilitySize {
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        collapse
-                        status
-                    }
-                    HStack(spacing: 8) {
-                        Spacer(minLength: 0)
-                        controls
-                    }
-                }
-            } else {
-                HStack(spacing: 8) {
-                    collapse
-                    status
-                    controls
-                }
-            }
-        }
-        .padding(.top, 8)
-    }
-
-    private var collapse: some View {
-        GlassCircleButton(Text(L.text("browser.live.close")), size: DesignTokens.Size.minTapTarget, action: close) {
-            Icon(.chevronDown, size: DesignTokens.IconSize.listRow)
-        }
-        .accessibilityIdentifier("browser.live.close")
-    }
-
-    private var status: some View {
-        let driving = model.mode == .takeover
-        return HStack(spacing: 8) {
-            Circle()
-                .fill(Color.hmText)
-                .frame(width: DesignTokens.Size.offlineDot, height: DesignTokens.Size.offlineDot)
-                .accessibilityHidden(true)
+        BrowserHeader(close: close) {
             BrowserSightClock(model: model) { words in
-                BrowserLiveStatusLine(status: status(words))
-                    .hmType(DesignTokens.TypeScale.secondary)
-                    .foregroundStyle(driving ? Color.hmText : Color.hmMuted)
+                BrowserStatusPill(status: Self.status(model, words: words, standing: standing))
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(model.mode == .takeover ? "browser.live.driving" : "browser.live.watching")
+        } trailing: {
+            more
         }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
-        .background(Capsule().fill(Color.hmFill))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(driving ? "browser.live.driving" : "browser.live.watching")
     }
 
-    private func status(_ words: BrowserSightWords?) -> BrowserLiveStatus {
-        if let said = notice { return BrowserLiveStatus(state: said) }
+    static func status(_ model: BrowserLiveModel, words: BrowserSightWords?, standing: BrowserLiveStanding) -> BrowserLiveStatus {
+        if let sending = model.sending { return BrowserLiveStatus(state: L.format("browser.live.ask.sending", sending.share.formatted(.percent.precision(.fractionLength(0))))) }
+        switch model.notice {
+        case .notFilled: return BrowserLiveStatus(state: L.text("browser.live.ask.notFilled"))
+        case let .fileTooBig(bytes): return BrowserLiveStatus(state: L.format("browser.live.ask.tooBig", ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory)))
+        case let .controlEnding(seconds): return BrowserLiveStatus(state: L.format("browser.live.ending", String(seconds)))
+        case .timeLimit: return BrowserLiveStatus(state: L.text("browser.live.timeLimit"))
+        case .takenElsewhere: return BrowserLiveStatus(state: L.text("browser.live.takenElsewhere"))
+        case .busy: return BrowserLiveStatus(state: L.text("browser.sight.busy"))
+        case .refused, nil: break
+        }
+        switch model.phase {
+        case .ended: return BrowserLiveStatus(state: L.text("browser.live.title"))
+        case .connecting where model.frame == nil: return BrowserLiveStatus(state: L.text("browser.live.connecting"))
+        case .connecting, .live: break
+        }
         return BrowserLiveStatus(sight: model.sight?.phase, words: words, driving: model.mode == .takeover, standing: standing, host: model.host)
     }
 
-    private var notice: String? {
-        if let sending = model.sending { return L.format("browser.live.ask.sending", sending.share.formatted(.percent.precision(.fractionLength(0)))) }
-        switch model.notice {
-        case .notFilled: return L.text("browser.live.ask.notFilled")
-        case let .fileTooBig(bytes): return L.format("browser.live.ask.tooBig", ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory))
-        case let .controlEnding(seconds): return L.format("browser.live.ending", String(seconds))
-        case .timeLimit: return L.text("browser.live.timeLimit")
-        case .takenElsewhere: return L.text("browser.live.takenElsewhere")
-        case .busy: return L.text("browser.sight.busy")
-        case .refused where model.mode == .view: return L.text("browser.live.notYours")
-        default: break
-        }
-        if case let .ended(reason) = model.phase {
-            switch reason {
-            case BrowserLiveModel.noPageReason, BrowserLiveModel.onMacReason: return L.text("browser.live.noPage")
-            default: return L.text("browser.live.ended")
+    private var more: some View {
+        GlassCircleMenu(Text(L.text("browser.live.more")), size: DesignTokens.Size.minTapTarget) {
+            if let address = model.ownAddress {
+                Button(OwnDevice.text("browser.phone.open")) { openOnPhone(address) }
+                    .accessibilityIdentifier("browser.phone.menu")
             }
+            if let desk = offeredShape {
+                Button(L.text(desk ? "browser.live.computerVersion" : "browser.live.phoneVersion")) {
+                    guard let screen = BrowserLivePlace.current else { return }
+                    Task { await model.reshape(screen, desk: desk) }
+                }
+                .accessibilityIdentifier("browser.live.shape")
+            }
+            Button(L.text("browser.live.openAgain")) { Task { await model.openAgain() } }
+                .accessibilityIdentifier("browser.live.openAgain")
+        } icon: {
+            Icon(.working, size: DesignTokens.IconSize.listRow)
         }
-        if model.phase == .connecting { return L.text("browser.live.connecting") }
-        return nil
+        .disabled(model.phase != .live || model.sight?.phase == .idle)
+        .accessibilityIdentifier("browser.live.more")
     }
 
-    static func standingKey(_ standing: BrowserLiveStanding) -> String {
-        switch standing {
-        case .working: "browser.live.watching"
-        case .waitingForOwner: "browser.live.waiting"
-        case .stopped: "browser.live.stopped"
-        case .idle: "browser.live.idle"
-        }
-    }
-
-    @ViewBuilder
-    private var controls: some View {
-        if standing.isUnderWay, let stop {
-            Button(L.text("chat.stop")) {
-                stop()
-                Task { await model.letGo() }
-            }
-            .prominentButton(.secondary)
-            .fixedSize()
-            .accessibilityIdentifier("browser.live.stop")
-        }
-        if model.mode == .takeover {
-            Button(L.text("browser.live.giveBackShort")) { Task { await model.giveBack() } }
-                .prominentButton()
-                .fixedSize()
-                .accessibilityLabel(Text(L.text("browser.live.giveBack")))
-                .accessibilityIdentifier("browser.live.giveBack")
-        } else if !model.ended {
-            Button(L.text("browser.live.takeOverShort")) { Task { await model.takeOver() } }
-                .prominentButton()
-                .fixedSize()
-                .disabled(model.phase != .live || model.sight?.hasPicture == false)
-                .accessibilityLabel(Text(L.text("browser.live.takeOver")))
-                .accessibilityIdentifier("browser.live.takeOver")
-        }
+    private var offeredShape: Bool? {
+        guard let sight = model.sight, sight.hasPicture, let shape = sight.shape else { return nil }
+        #if os(iOS)
+        return shape == .phone
+        #else
+        return shape == .phone ? true : nil
+        #endif
     }
 
     private var page: some View {
         GeometryReader { proxy in
             ZStack(alignment: .bottom) {
-                RoundedRectangle(cornerRadius: DesignTokens.Chat.liveFrameRadius, style: .continuous)
-                    .fill(Color.hmFill)
                 if let frame = model.frame {
                     BrowserLiveCanvas(
                         frame: frame,
@@ -204,11 +131,9 @@ struct BrowserLiveView: View {
                         label: L.format("browser.live.pageLabel", model.host ?? ""),
                         act: act
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.liveFrameRadius, style: .continuous))
                 } else {
-                    BrowserSightView(model: model)
+                    BrowserSightView(model: model, openOnPhone: openOnPhone)
                 }
-                overlay
                 if let ask = model.ask, !ask.isDialog, let anchor, anchor.ask == ask.id {
                     BrowserLiveAnswering(ask: ask, model: model)
                         .frame(width: anchor.rect.width, height: anchor.rect.height)
@@ -217,48 +142,92 @@ struct BrowserLiveView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onAppear { area = proxy.size }
-            .onChange(of: proxy.size) { _, new in area = new }
+            .clipped()
+            .onAppear { measured(proxy.size) }
+            .onChange(of: proxy.size) { _, new in measured(new) }
         }
+    }
+
+    enum Footer: Equatable {
+        case stoodAside
+        case stopped
+        case site(BrowserSight.Phase, String)
+        case card
+        case saying(String)
+    }
+
+    static func footer(_ model: BrowserLiveModel, standing: BrowserLiveStanding, saying: String?, hasCard: Bool, resumes: Bool) -> Footer? {
+        if model.himawariStands(aside: standing) { return .stoodAside }
+        if model.mode == .takeover { return nil }
+        if hasCard, standing == .waitingForOwner { return .card }
+        if let phase = model.sight?.phase, phase == .refused || phase == .needsYou, model.sight?.hasPicture == true, let words = model.words(at: .now) { return .site(phase, words.title) }
+        if standing == .stopped, resumes { return .stopped }
+        return saying.map { .saying($0) }
     }
 
     @ViewBuilder
-    private var overlay: some View {
-        if model.pageMoved {
-            HStack(spacing: 10) {
-                Text(L.text("browser.live.pageMoved"))
-                    .hmType(DesignTokens.TypeScale.secondary)
-                    .foregroundStyle(Color.hmText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button(L.text("browser.live.giveBack")) { Task { await model.giveBack() } }
-                    .prominentButton()
-                    .fixedSize()
-                    .accessibilityIdentifier("browser.live.giveBackAfterMove")
+    private var footer: some View {
+        if let shown = Self.footer(model, standing: standing, saying: saying, hasCard: card != nil, resumes: resume != nil) {
+            VStack(alignment: .leading, spacing: 10) {
+                switch shown {
+                case .stoodAside:
+                    line(L.text("browser.live.stoodAside"))
+                    goOn("browser.live.giveBack") { Task { await model.giveBack() } }
+                case .stopped:
+                    line(L.text("browser.live.stoppedHere"))
+                    goOn("browser.live.resume") { resume?() }
+                case let .site(phase, words):
+                    line(words)
+                        .accessibilityIdentifier("browser.sight.\(phase.rawValue)")
+                    if phase == .refused, let address = model.ownAddress { otherWay(address) }
+                case .card:
+                    card
+                case let .saying(words):
+                    line(words)
+                        .lineLimit(2)
+                        .accessibilityIdentifier("browser.live.saying")
+                }
             }
-            .himawariCard(padding: EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 10))
-            .padding(10)
-        } else if model.mode == .view, model.frame != nil, let phase = model.sight?.phase, phase == .refused || phase == .needsYou, let words = model.words(at: .now) {
-            Text(words.title)
-                .hmType(DesignTokens.TypeScale.secondary)
-                .foregroundStyle(Color.hmText)
-                .himawariCard(padding: EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
-                .padding(10)
-                .allowsHitTesting(false)
-                .accessibilityIdentifier("browser.sight.\(phase.rawValue)")
-        } else if model.mode == .takeover, !privacySeen {
-            Text(L.text("browser.live.privacy"))
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmText)
-                .himawariCard(padding: EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-                .padding(10)
-                .allowsHitTesting(false)
-                .accessibilityIdentifier("browser.live.privacy")
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .overlay(alignment: .top) { RowSeparator() }
         }
     }
 
+    private func line(_ words: String) -> some View {
+        Text(words)
+            .hmType(DesignTokens.TypeScale.secondary)
+            .foregroundStyle(Color.hmText)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func otherWay(_ address: URL) -> some View {
+        ButtonPair {
+            Button(OwnDevice.text("browser.phone.open")) { openOnPhone(address) }
+                .prominentButton()
+                .accessibilityIdentifier("browser.phone.open")
+        } other: {
+            Button(L.text("browser.phone.noNeed"), action: close)
+                .prominentButton(.secondary)
+                .accessibilityIdentifier("browser.phone.noNeed")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func goOn(_ identifier: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(L.text("browser.live.goOn"))
+                .frame(maxWidth: .infinity)
+        }
+        .prominentButton()
+        .controlSize(.large)
+        .accessibilityIdentifier(identifier)
+    }
+
     private func act(_ action: BrowserLiveCanvas.Action) {
-        if !privacySeen, model.mode == .takeover { privacySeen = true }
-        Task {
+        model.inOrder { model in
             switch action {
             case let .tap(x, y): await model.tap(x: x, y: y)
             case let .press(phase, x, y): await model.press(phase, x: x, y: y)
@@ -293,6 +262,8 @@ struct BrowserLiveView: View {
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("browser.live.keys")
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
         }
     }
 
@@ -311,66 +282,5 @@ struct BrowserLiveView: View {
         #else
         nil
         #endif
-    }
-}
-
-struct BrowserLivePreview: View {
-    let opening: BrowserLiveOpening
-    let connect: BrowserLiveConnect
-    let open: () -> Void
-    @State private var model: BrowserLiveModel?
-    @Environment(\.displayScale) private var displayScale
-
-    var body: some View {
-        Group {
-            if model?.onMac != true {
-                HStack(spacing: 8) {
-                    if let model {
-                        BrowserSightClock(model: model) { words in
-                            if let said = words?.besidePicture {
-                                Text(said)
-                                    .font(.footnote)
-                                    .foregroundStyle(Color.hmMuted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .accessibilityIdentifier("browser.sight.inChat")
-                            }
-                        }
-                    }
-                    thumbnail
-                }
-            }
-        }
-        .task(id: opening.id) {
-            let preview = BrowserLiveModel(opening: BrowserLiveOpening(threadId: opening.threadId, runId: nil, browser: opening.browser, takeOver: false, waitsForBrowser: true), connect: connect, handBack: nil)
-            model = preview
-            await preview.run(size: BrowserLiveSize(width: DesignTokens.Chat.liveThumbWidth, height: DesignTokens.Chat.liveThumbHeight, scale: displayScale, quality: Int(DesignTokens.Chat.liveThumbQuality)))
-        }
-        .onDisappear { model?.close() }
-    }
-
-    private var thumbnail: some View {
-        Button(action: open) {
-            ZStack(alignment: .bottomTrailing) {
-                RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius / 2, style: .continuous)
-                    .fill(Color.hmFill)
-                if let frame = model?.frame, let image = BrowserLiveView.decode(frame.image) {
-                    image
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: DesignTokens.Chat.liveThumbWidth, height: DesignTokens.Chat.liveThumbHeight)
-                        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius / 2, style: .continuous))
-                }
-                Circle()
-                    .fill(Color.hmText)
-                    .frame(width: DesignTokens.Size.offlineDot, height: DesignTokens.Size.offlineDot)
-                    .padding(3)
-            }
-            .frame(width: DesignTokens.Chat.liveThumbWidth, height: DesignTokens.Chat.liveThumbHeight)
-            .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressable)
-        .accessibilityLabel(Text(L.text("browser.live.open")))
-        .accessibilityIdentifier("browser.live.preview")
     }
 }

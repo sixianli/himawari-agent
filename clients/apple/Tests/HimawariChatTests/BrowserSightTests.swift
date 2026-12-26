@@ -1,5 +1,7 @@
 import Foundation
 import HimawariCore
+import HimawariDesign
+import SwiftUI
 import Testing
 @testable import HimawariChat
 
@@ -22,8 +24,8 @@ struct BrowserSightTests {
     private func model() -> BrowserLiveModel {
         let start = start
         return BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: false),
-            connect: { _, _, _ in SentCommands() },
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, takeOver: false),
+            connect: { _, _ in SentCommands() },
             handBack: nil,
             now: { start }
         )
@@ -48,26 +50,50 @@ struct BrowserSightTests {
         #expect(again.details == [L.format("browser.sight.noAnswerYet", "21"), L.text("browser.sight.reopening")])
     }
 
-    @Test func theChatDoesNotRepeatWhatItsOwnLineAlreadySaysNextToThePicture() throws {
-        let slowOpening = try #require(BrowserSightWords(opening(waited: 21), waited: 21))
-        #expect(slowOpening.besidePicture == nil)
-        let nothingOpen = try #require(BrowserSightWords(BrowserSight(phase: .idle, site: ""), waited: 0))
-        #expect(nothingOpen.besidePicture == nil)
-        let refused = try #require(BrowserSightWords(BrowserSight(phase: .refused, site: "a.example"), waited: 0))
-        #expect(refused.besidePicture == L.format("browser.sight.refusedShort", "a.example"))
-        let unanswered = try #require(BrowserSightWords(BrowserSight(phase: .unanswered, site: "a.example"), waited: 30))
-        #expect(unanswered.besidePicture == L.format("browser.sight.notOpened", "a.example"))
-    }
-
     @Test func whileTheOwnerDrivesTheTopSaysSoInsteadOfStillWaitingForThem() throws {
         let words = try #require(BrowserSightWords(BrowserSight(phase: .needsYou, site: "a.example"), waited: 0))
         let driving = BrowserLiveStatus(sight: .needsYou, words: words, driving: true, standing: .waitingForOwner, host: "a.example")
         #expect(driving == BrowserLiveStatus(host: "a.example", state: L.text("browser.live.driving")))
         let watching = BrowserLiveStatus(sight: .needsYou, words: words, driving: false, standing: .waitingForOwner, host: "a.example")
-        #expect(watching == BrowserLiveStatus(state: words.short))
+        #expect(watching.whole == words.short)
         let gone = BrowserSight(phase: .unanswered, site: "a.example", waited: 30)
         let unanswered = BrowserLiveStatus(sight: .unanswered, words: BrowserSightWords(gone, waited: 30), driving: true, standing: .idle, host: "a.example")
         #expect(unanswered.whole == L.format("browser.sight.notOpened", "a.example"))
+    }
+
+    private func drawn(_ view: some View, width: CGFloat? = nil, size: DynamicTypeSize) -> CGImage? {
+        ImageRenderer(content: view
+            .hmType(DesignTokens.TypeScale.secondary)
+            .environment(\.dynamicTypeSize, size)
+            .frame(width: width, alignment: .leading)).cgImage
+    }
+
+    private func pixels(_ image: CGImage?) -> Data? {
+        image?.dataProvider?.data as Data?
+    }
+
+    @Test(arguments: [BrowserSight.Phase.unanswered, .failed, .refused, .needsYou], [DynamicTypeSize.large, .accessibility5])
+    func whenThereIsNoRoomTheAddressGoesFirstAndWhatHappenedStaysWhole(_ phase: BrowserSight.Phase, _ size: DynamicTypeSize) throws {
+        let words = try #require(BrowserSightWords(BrowserSight(phase: phase, site: "fruit.example", waited: 30), waited: 30))
+        let status = BrowserLiveStatus(sight: phase, words: words, driving: false, standing: .working, host: "fruit.example")
+        let line = BrowserLiveStatusLine(status: status)
+        for (text, isWhole) in [(words.outcome, false), (words.short, true)] {
+            let alone = Text(text).lineLimit(1)
+            let tight = CGFloat(try #require(drawn(alone, size: size)).width) + 1
+            for width in [tight, tight + DesignTokens.Chat.liveHostRoom / 2] {
+                #expect(pixels(drawn(line, width: width, size: size)) == pixels(drawn(alone, width: width, size: size)), "with room for “\(text)” the top line shows something else, whole \(isWhole)")
+            }
+        }
+    }
+
+    @Test func aBareSiteIsReadOutAsHimawarisBrowserShowingThatSite() {
+        let idle = BrowserLiveStatus(sight: .shown, words: nil, driving: false, standing: .idle, host: "a.example")
+        #expect(idle.whole == "a.example")
+        #expect(idle.spokenName == L.text("browser.live.title"))
+        #expect(idle.spokenValue == "a.example")
+        let working = BrowserLiveStatus(sight: .shown, words: nil, driving: false, standing: .working, host: "a.example")
+        #expect(working.spokenName == working.whole)
+        #expect(working.spokenValue.isEmpty)
     }
 
     @Test func theOldPictureGoesAwayWhileAnotherPageOpensAndStaysWhenTheSiteRefusesOrNeedsTheOwner() async throws {
@@ -94,6 +120,36 @@ struct BrowserSightTests {
         #expect(live.notice == .busy)
         await live.apply(.sight(opening(waited: 0)), on: SentCommands())
         #expect(live.notice == nil)
+    }
+
+    @Test func aSiteThatRefusedLatelyOffersAnotherTryAndTheOwnersNetworkInsteadOfAPicture() async throws {
+        let live = model()
+        await live.apply(try #require(frame), on: SentCommands())
+        let lately = BrowserSight(phase: .refused, site: "jal.co.jp", why: "lately", url: "https://www.jal.co.jp/seats")
+        await live.apply(.sight(lately), on: SentCommands())
+        #expect(live.frame == nil)
+        #expect(live.ownAddress == URL(string: "https://www.jal.co.jp/seats"))
+        let words = try #require(BrowserSightWords(lately, waited: 0))
+        #expect(words.title == L.format("browser.sight.refused", "jal.co.jp"))
+        #expect(words.details == [OwnDevice.text("browser.phone.tryOwnNetwork")])
+        #expect(words.offersAnotherTry)
+        let seen = try #require(BrowserSightWords(BrowserSight(phase: .refused, site: "jal.co.jp"), waited: 0))
+        #expect(seen.details.isEmpty)
+        #expect(!seen.offersAnotherTry)
+    }
+
+    @Test func theOwnersNetworkOpensTheRefusedAddressAndOtherwiseThePageInFront() async throws {
+        let live = model()
+        #expect(live.ownAddress == nil)
+        await live.apply(.sight(BrowserSight(phase: .refused, site: "a.example", url: "https://a.example/wanted?q=1")), on: SentCommands())
+        await live.apply(try #require(frame), on: SentCommands())
+        #expect(live.ownAddress == URL(string: "https://a.example/wanted?q=1"))
+        await live.apply(.sight(BrowserSight(phase: .shown, site: "a.example", url: "https://a.example/older")), on: SentCommands())
+        #expect(live.ownAddress == URL(string: "https://a.example/"))
+        await live.apply(.sight(BrowserSight(phase: .opening, site: "b.example", url: "https://b.example/next")), on: SentCommands())
+        #expect(live.ownAddress == URL(string: "https://b.example/next"))
+        await live.apply(.sight(BrowserSight(phase: .failed, url: "chrome-error://dino")), on: SentCommands())
+        #expect(live.ownAddress == nil)
     }
 
     @Test func everyReasonHasItsOwnWordsAndAnUnknownOneSaysOnlyThatItDidNotConnect() {

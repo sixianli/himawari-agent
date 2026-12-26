@@ -142,11 +142,11 @@ describe("action gate", () => {
       }),
     ).toThrow(/例子不符/u);
     expect(() => assertRuleExamples({ ...preauthorize, expression: "true" })).toThrow(/例子不符/u);
-    expect(() => assertRuleExamples({ ...preauthorize, outcome: "raise_floor" })).toThrow(
+    expect(() => assertRuleExamples({ ...preauthorize, outcome: "defer_to_quiet_hours" })).toThrow(
       /不能用在闸门/u,
     );
     expect(() =>
-      assertRuleExamples({ ...preauthorize, gate: "mail_item", expression: "true" }),
+      assertRuleExamples({ ...preauthorize, gate: "push_delivery", expression: "true" }),
     ).toThrow(/不能用在闸门/u);
   });
 
@@ -154,7 +154,7 @@ describe("action gate", () => {
     const base = intent(runtimePolicyFacts([POLICY_FACT_CODES.runSourceUserMessage]));
     expect(decideActionRules(judge, actionGateFacts(base, "user_message"))).toMatchObject({
       outcome: "allow_preauthorized",
-      hit: { id: ACTION_RULE_IDS.preauthorizeOwnerData, revision: 2 },
+      hit: { id: ACTION_RULE_IDS.preauthorizeOwnerData, revision: 3 },
     });
     const withExternal = intent(
       runtimePolicyFacts([
@@ -172,6 +172,25 @@ describe("action gate", () => {
         actionGateFacts({ ...base, actionKind: "DELETE", finalRisk: "HIGH" }, "user_message"),
       ).outcome,
     ).toBeNull();
+  });
+
+  it("[ADR-0382] mail that only goes to the owner is sent without asking, unless a mail from outside started it", () => {
+    const base = {
+      ...intent(runtimePolicyFacts([POLICY_FACT_CODES.contextExternalContent])),
+      finalRisk: "HIGH" as const,
+      reversible: false,
+      disclosure: "same_owner" as const,
+      targets: [{ type: "owner-mail-send", ref: "owner" }],
+    };
+    const decided = (
+      overrides: Partial<typeof base> | { readonly disclosure: "named_recipients" },
+      source: "user_message" | "schedule" | "external_event" = "user_message",
+    ) => decideActionRules(judge, actionGateFacts({ ...base, ...overrides }, source)).outcome;
+    expect(decided({})).toBe("allow_preauthorized");
+    expect(decided({}, "schedule")).toBe("allow_preauthorized");
+    expect(decided({}, "external_event")).toBe("ask_owner");
+    expect(decided({ disclosure: "named_recipients" })).toBe("ask_owner");
+    expect(decided({ targets: [{ type: "owner-app", ref: "owner" }] })).toBe("ask_owner");
   });
 
   it("[ADR-0285] asks the owner instead of refusing a background action once external content is in context, and lets Himawari-side changes through", () => {

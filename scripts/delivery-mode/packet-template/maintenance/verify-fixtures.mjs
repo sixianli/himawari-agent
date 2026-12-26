@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync, renameSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { readDirectoryGrants, historyDigests, historyRow, readS0State, unresolvedQuery, readExistingWorkspace, historyTables } from "../s0-db/read-s0-db.mjs";
+import { readDirectoryGrants, historyDigests, historyRow, readS0State, readExistingWorkspace, historyTables } from "../s0-db/read-s0-db.mjs";
 import { approvedEmbeddingDescriptor, approvedHttpSocket, approvedRunPolicyAdditions, approvedRuntimeDirectory, approvedSecretReferences, approvedSpeech, configurationStage, historyIgnoredColumns, historyIgnoredColumnsFor, migrationExpectedLedger, newPrefix, oldStaticRoot, requireAppliedConfigurationStage, staticRootConfiguration, staticRootConfigurationBytes } from "./maintenance-common.mjs";
 import { validateWorkspacePlan, verifyExistingGrant, verifyWorkspaceIdentity } from "./workspace-grant.mjs";
 
@@ -40,12 +40,11 @@ assert.deepEqual(historyRow("messages", { __rowid: 1, origin: "x" }, originRelea
 const plan = { decisionRef: "G90", routeKey: "coding", grantId: "directory:himawari-prod-workspace-20261015", canonicalPath: "/var/lib/himawari/workspace", subdirectories: ["files", "repos"] };
 const fourthPlan = { decisionRef: "G90", routeKey: "coding", oldGrantId: "directory:himawari-prod-workspace-20261012", oldCanonicalPath: "/var/lib/himawari/qualification-workspace", newGrantId: plan.grantId, canonicalPath: plan.canonicalPath, subdirectories: ["files", "repos"], durationDays: 90 };
 const expectedWebRoute = (capabilityRef, maximumBytes) => ({ scopeSource: "private_temp", hostId: "host:one", workerInstanceId: "worker:one", capabilityRef, capabilityVersion: "1.0.0", maximumBytes, providers: ["exa-public", "deepseek"], providerSecrets: { deepseek: "deepseek-web" } });
-const original = { ownerId: "owner:one", agentId: "agent:one", deploymentId: "deployment:one", stateRoot: "/fixture/state", http: { host: "127.0.0.1", port: 8787, staticRoot: oldStaticRoot }, runPolicy: { maxWallTimeMs: 1500, coding: { hostId: "host:one", workerInstanceId: "worker:one", grantId: plan.grantId, capabilityRef: "himawari.pi-coding", capabilityVersion: "1.0.0", maximumBytes: 49152, enabledTools: ["read", "write", "edit", "bash", "find", "grep", "ls"], approval: "workspace_auto" }, publicSearch: expectedWebRoute("himawari.public-search", 4096), publicFetch: expectedWebRoute("himawari.public-fetch", __PKT_ORIGINAL_PUBLIC_FETCH_BYTES__) }, secretReferences: [{ ref: "vercel-gateway", version: "v1", purpose: "model-gateway", scope: "deployment:one" }, { ref: "deepseek-web", version: "v1", purpose: "web-provider", scope: "himawari-prod-deployment" }], modelDescriptors: [{ ref: "__PKT_MODEL_REF__", role: "primary", contextWindow: __PKT_ORIGINAL_CONTEXT_WINDOW__, maxTokens: __PKT_ORIGINAL_MAX_TOKENS__, cost: { input: 0.45, output: 1.8 } }, { ref: "qwen-embedding", role: "embedding", dimensions: 4096 }], memory: { dimensions: 4096 }, capabilityDeployment: { snapshotPath: "/fixture/snapshot", sha256: `sha256:${"1".repeat(64)}` } };
+const original = { ownerId: "owner:one", agentId: "agent:one", deploymentId: "deployment:one", stateRoot: "/fixture/state", http: { host: "127.0.0.1", port: 8787, staticRoot: oldStaticRoot }, runPolicy: { maxWallTimeMs: 1500, coding: { hostId: "host:one", workerInstanceId: "worker:one", grantId: plan.grantId, capabilityRef: "himawari.pi-coding", capabilityVersion: "1.0.0", maximumBytes: 49152, enabledTools: ["read", "write", "edit", "bash", "find", "grep", "ls"], approval: "workspace_auto" }, publicSearch: expectedWebRoute("himawari.public-search", 4096), publicFetch: expectedWebRoute("himawari.public-fetch", __PKT_ORIGINAL_PUBLIC_FETCH_BYTES__) }, secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider", scope: "deployment:one" }, { ref: "deepseek-web", version: "v1", purpose: "web-provider", scope: "himawari-prod-deployment" }], modelDescriptors: [{ ref: "__PKT_MODEL_REF__", role: "primary", contextWindow: __PKT_ORIGINAL_CONTEXT_WINDOW__, maxTokens: __PKT_ORIGINAL_MAX_TOKENS__, secretRef: "magpie-key", cost: { input: 0.45, output: 1.8 } }, { ref: "qwen-embedding", role: "embedding", dimensions: 4096 }], memory: { dimensions: 4096 } };
 const originalBefore = JSON.stringify(original);
 const staticConfiguration = staticRootConfiguration(original);
 const { staticRoot: retiredStaticRoot, ...httpWithoutStaticRoot } = structuredClone(original.http);
-const { capabilityDeployment: retiredCapabilityDeployment, ...originalWithoutCapabilityDeployment } = structuredClone(original);
-const expectedStaticConfiguration = { ...structuredClone(originalWithoutCapabilityDeployment), http: structuredClone(httpWithoutStaticRoot) };
+const expectedStaticConfiguration = { ...structuredClone(original), http: httpWithoutStaticRoot };
 Object.assign(expectedStaticConfiguration.modelDescriptors[0], { contextWindow: __PKT_TARGET_CONTEXT_WINDOW__, maxTokens: __PKT_TARGET_MAX_TOKENS__ });
 expectedStaticConfiguration.runPolicy.publicFetch.maximumBytes = __PKT_TARGET_PUBLIC_FETCH_BYTES__;
 if (approvedEmbeddingDescriptor !== null) {
@@ -65,8 +64,6 @@ assert.deepEqual(Object.keys(staticConfiguration), Object.keys(expectedStaticCon
 assert.deepEqual(Object.keys(staticConfiguration.modelDescriptors[0]), Object.keys(original.modelDescriptors[0]), "STATIC_ROOT_CONFIGURATION_MODEL_KEY_ORDER_CHANGED");
 assert.equal(staticRootConfigurationBytes(original).toString("utf8"), JSON.stringify(staticConfiguration, null, 2) + "\n", "STATIC_ROOT_CONFIGURATION_BYTES_CHANGED");
 assert.equal(retiredStaticRoot, oldStaticRoot, "STATIC_ROOT_FIXTURE_ORIGINAL_CHANGED");
-assert(retiredCapabilityDeployment && !Object.hasOwn(staticConfiguration, "capabilityDeployment"), "CAPABILITY_MANIFEST_NOT_RETIRED");
-assert.deepEqual(staticRootConfiguration(originalWithoutCapabilityDeployment), expectedStaticConfiguration, "CONFIGURATION_WITHOUT_MANIFEST_NOT_ACCEPTED");
 assert.deepEqual(staticRootConfiguration({ ...structuredClone(original), http: structuredClone(httpWithoutStaticRoot) }), expectedStaticConfiguration, "STATIC_ROOT_ALREADY_REMOVED_NOT_ACCEPTED");
 assert.equal(configurationStage(original, structuredClone(original)), "original");
 assert.equal(configurationStage(original, structuredClone(staticConfiguration)), "static-root");
@@ -95,8 +92,11 @@ for (const [section, keys] of retiredFields) for (const key of keys) sectionAt(a
 assert.notDeepEqual(aged, withoutRetired, "RETIRED_FIELDS_NOT_ADDED");
 assert.deepEqual(staticRootConfiguration(aged), staticRootConfiguration(withoutRetired), "RETIRED_FIELDS_KEPT");
 count("retiredConfiguration");
+const unusedModelSecret = { ref: "former-provider", version: "v1", purpose: "model-provider", scope: "deployment:one" };
+assert.deepEqual(staticRootConfiguration({ ...structuredClone(original), secretReferences: [unusedModelSecret, ...structuredClone(original.secretReferences)] }), staticRootConfiguration(original), "UNUSED_MODEL_SECRET_KEPT");
+assert(staticConfiguration.secretReferences.some(({ ref }) => ref === "magpie-key") && staticConfiguration.secretReferences.some(({ ref }) => ref === "deepseek-web"), "USED_SECRET_DROPPED");
+count("unusedModelSecrets");
 rejectAll("configurationRejections", staticConfiguration, [
-  ["capability manifest kept", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.capabilityDeployment = structuredClone(retiredCapabilityDeployment); }],
   ["grant switched", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.runPolicy.coding.grantId = "directory:other"; }],
   ["tool added", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.runPolicy.coding.enabledTools.push("delete"); }],
   ["approval loosened", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.runPolicy.coding.approval = "never_ask"; }],
@@ -115,7 +115,7 @@ rejectAll("configurationRejections", staticConfiguration, [
   ["extra secret reference", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.secretReferences.push({ ref: "other", version: "v1", purpose: "web-provider", scope: "himawari-prod-deployment" }); }],
   ["DeepSeek secret reference missing", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.secretReferences.pop(); }],
   ["static root on other release", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.http.staticRoot = "/opt/himawari/releases/other/share/control-center"; }],
-  ["static root kept old", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.http.staticRoot = oldStaticRoot; }],
+  ["static root kept old", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.http.staticRoot = oldStaticRoot; value.runPolicy.maxWallTimeMs = 1600; }],
   ["http port changed", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.http.port = 8788; }],
   ["http field added", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.http.cors = "*"; }],
   ["context window kept old", "__PKT_LABEL_UPPER___MAINTENANCE_UNAPPROVED_CONFIG_FIELD_CHANGED", (value) => { value.modelDescriptors[0].contextWindow = __PKT_TARGET_CONTEXT_WINDOW__ + 1; }],
@@ -145,19 +145,6 @@ if (approvedEmbeddingDescriptor !== null) rejectAll("configurationEmbeddingOrigi
   ["original memory missing", "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED", (value) => { delete value.memory; }],
 ], (value) => configurationStage(value, staticConfiguration));
 
-const db = new BetterSqlite3(":memory:");
-db.exec(`CREATE TABLE sandbox_execution_records(job_id TEXT,plan_json TEXT,preparation_state TEXT,started_at TEXT,reservation_stopped_at TEXT);
-CREATE TABLE sandbox_reservation_release_receipts(job_id TEXT,verification_json TEXT);
-CREATE TABLE sandbox_release_receipts(job_id TEXT,verification_json TEXT);`);
-const add = db.prepare("INSERT INTO sandbox_execution_records VALUES(?,?, 'reserved', NULL,?)");
-for (const id of ["unresolved", "admin", "automatic", "ordinary", "bad-stop"]) add.run(id, '{"backendRef":"srt"}', "2026-10-08T00:00:00.000Z");
-for (const id of ["admin", "automatic"]) db.prepare("INSERT INTO sandbox_reservation_release_receipts VALUES(?,?)").run(id, JSON.stringify({ identity: { jobId: id }, stopRequestedAt: "2026-10-08T00:00:00.000Z", validUntil: "2026-10-08T00:00:01.000Z" }));
-db.prepare("INSERT INTO sandbox_reservation_release_receipts VALUES(?,?)").run("bad-stop", JSON.stringify({ identity: { jobId: "bad-stop" }, stopRequestedAt: "2026-10-09T00:00:00.000Z" }));
-db.prepare("INSERT INTO sandbox_release_receipts VALUES(?,?)").run("ordinary", '{"identity":{"jobId":"ordinary"}}');
-assert.equal(db.prepare(unresolvedQuery).get().count, 2);
-db.exec("DROP TABLE sandbox_reservation_release_receipts");
-assert.throws(() => db.prepare(unresolvedQuery).get());
-db.close();
 
 const expectedIdentity = { deploymentId: "deployment:one", ownerId: "owner:one", agentId: "agent:one", hostId: "host:one" };
 const binding = { identity: expectedIdentity };
@@ -165,16 +152,13 @@ const full = new BetterSqlite3(":memory:");
 full.exec(`CREATE TABLE schema_metadata(key TEXT,value TEXT);
 CREATE TABLE schema_migration_ledger(sequence INTEGER,name TEXT,phase TEXT,digest TEXT,applied_at TEXT);
 CREATE TABLE deployments(id TEXT,owner_id TEXT,agent_id TEXT,status TEXT,authority_epoch INTEGER,fencing_token INTEGER);
-CREATE TABLE sandbox_reservation_release_receipts(job_id TEXT,verification_json TEXT);
 CREATE TABLE fixture_user_messages(body TEXT);
 INSERT INTO fixture_user_messages VALUES('SECRET_MESSAGE_CANARY_NOT_ALLOWED_IN_OUTPUT');
 INSERT INTO schema_metadata VALUES('current_sequence','__PKT_CURRENT_SCHEMA__'),('minimum_writer_sequence','__PKT_CURRENT_SCHEMA__');
 INSERT INTO deployments VALUES('deployment:one','owner:one','agent:one','active',3,7);`);
 for (const table of historyTables) {
-  if (table === "sandbox_execution_records") full.exec("CREATE TABLE sandbox_execution_records(job_id TEXT,plan_json TEXT,preparation_state TEXT,started_at TEXT,reservation_stopped_at TEXT)");
-  else if (table === "sandbox_release_receipts") full.exec("CREATE TABLE sandbox_release_receipts(job_id TEXT,verification_json TEXT)");
-  else if (table === "runs") full.exec("CREATE TABLE runs(id TEXT,status TEXT,body TEXT)");
-  else if (table !== "sandbox_reservation_release_receipts") full.exec(`CREATE TABLE "${table}"(id TEXT,body TEXT)`);
+  if (table === "runs") full.exec("CREATE TABLE runs(id TEXT,status TEXT,body TEXT)");
+  else full.exec(`CREATE TABLE "${table}"(id TEXT,body TEXT)`);
 }
 for (let index = 1; index <= __PKT_CURRENT_SCHEMA__; index += 1) full.prepare("INSERT INTO schema_migration_ledger VALUES(?,?,?,?,?)").run(index, `migration-${index}`, "expand", "sha256:fixture", "2026-10-08T00:00:00.000Z");
 full.prepare("INSERT INTO runs(id,status,body) VALUES(?,?,?)").run("run:one", "completed", "SECRET_RUN_CANARY_NOT_ALLOWED_IN_OUTPUT");
@@ -184,17 +168,11 @@ const clear = readS0State(full, expectedIdentity);
 assert.deepEqual(clear.identity, expectedIdentity);
 assert.deepEqual(clear.authority, { deploymentId: "deployment:one", ownerId: "owner:one", agentId: "agent:one", status: "active", authorityEpoch: 3, fencingToken: 7 });
 assert.deepEqual(clear.schema, { current: __PKT_CURRENT_SCHEMA__, minimumWriter: __PKT_CURRENT_SCHEMA__, ledgerCount: __PKT_CURRENT_SCHEMA__, ledgerMax: __PKT_CURRENT_SCHEMA__ });
-assert.deepEqual(clear.gate, { oldReservedCount: 0, unresolvedReservedCount: 0, nonTerminalRunCount: 0 });
+assert.deepEqual(clear.gate, { nonTerminalRunCount: 0 });
 assert.deepEqual(Object.keys(clear.history), [...historyTables]);
 assert.equal(clear.history.runs.rows, 1);
 assert(!JSON.stringify(clear).includes("CANARY"), "S0_READ_LEAKED_ROW_CONTENT");
 count("s0Accepted");
-withWrites(() => full.prepare("INSERT INTO sandbox_execution_records VALUES(?,?, 'reserved', NULL,?)").run("job:stopped", '{"backendRef":"srt"}', "2026-10-08T00:00:00.000Z"));
-const reserved = readS0State(full, expectedIdentity);
-assert.deepEqual(reserved.gate, { oldReservedCount: 1, unresolvedReservedCount: 1, nonTerminalRunCount: 0 });
-assert.notDeepEqual(reserved.history, clear.history);
-withWrites(() => full.exec("DELETE FROM sandbox_execution_records"));
-assert.deepEqual(readS0State(full, expectedIdentity).history, clear.history);
 withWrites(() => full.exec("UPDATE runs SET body='changed'"));
 const changedRun = readS0State(full, expectedIdentity);
 assert.equal(changedRun.history.runs.rows, 1);
@@ -231,8 +209,6 @@ count("olderWriterFloorAccepted");
 assert.deepEqual(readS0State(full, expectedIdentity).history, clear.history);
 
 withWrites(() => {
-  full.exec("ALTER TABLE sandbox_execution_records ADD COLUMN recovery_json TEXT");
-  full.prepare("INSERT INTO sandbox_execution_records VALUES(?,?,?,?,?,?)").run("job:recovered", '{"backendRef":"srt"}', "terminal", "2026-10-08T00:00:00.000Z", null, '{"status":"resolved","revision":2}');
   full.prepare("INSERT INTO threads(id,body) VALUES(?,?)").run("thread:one", "SECRET_THREAD_CANARY_NOT_ALLOWED_IN_OUTPUT");
 });
 const historyReference = new BetterSqlite3(full.serialize());

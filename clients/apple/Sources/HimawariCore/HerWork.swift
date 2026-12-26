@@ -4,7 +4,7 @@ private struct GatewayEnvelopeOf<Payload: Decodable>: Decodable {
     let payload: Payload
 }
 
-private func gatewayPayload<Payload: Decodable>(_ type: Payload.Type, from data: Data) throws -> Payload {
+func gatewayPayload<Payload: Decodable>(_ type: Payload.Type, from data: Data) throws -> Payload {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .custom(DeviceAPI.timestamp)
     return try decoder.decode(GatewayEnvelopeOf<Payload>.self, from: data).payload
@@ -219,10 +219,24 @@ public struct OwnerFile: Decodable, Sendable, Hashable, Identifiable {
         case generated
     }
 
+    public enum Section: String, Decodable, Sendable, Hashable, CaseIterable, Identifiable {
+        case photos
+        case files
+        case working
+
+        public var id: String { rawValue }
+
+        public init(from decoder: any Decoder) throws {
+            self = Section(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .files
+        }
+    }
+
     public let fileId: String
     public let threadId: String
     public let threadTitle: String?
     public let name: String
+    public let title: String?
+    public let section: Section?
     public let kind: Kind
     public let origin: Origin
     public let mediaType: String
@@ -233,11 +247,13 @@ public struct OwnerFile: Decodable, Sendable, Hashable, Identifiable {
     public let contentPath: String?
     public var id: String { fileId }
 
-    public init(fileId: String, threadId: String, threadTitle: String?, name: String, kind: Kind, origin: Origin, mediaType: String, sizeBytes: Int, version: Int, createdAt: Date, deleted: Bool = false, contentPath: String? = "x") {
+    public init(fileId: String, threadId: String, threadTitle: String?, name: String, title: String? = nil, section: Section? = nil, kind: Kind, origin: Origin, mediaType: String, sizeBytes: Int, version: Int, createdAt: Date, deleted: Bool = false, contentPath: String? = "x") {
         self.fileId = fileId
         self.threadId = threadId
         self.threadTitle = threadTitle
         self.name = name
+        self.title = title
+        self.section = section
         self.kind = kind
         self.origin = origin
         self.mediaType = mediaType
@@ -249,6 +265,7 @@ public struct OwnerFile: Decodable, Sendable, Hashable, Identifiable {
     }
 
     public var canOpen: Bool { !deleted && contentPath != nil }
+    public var shownName: String { title ?? name }
 }
 
 public struct OwnerFilePage: Decodable, Sendable, Equatable {
@@ -279,33 +296,41 @@ public struct OwnerFileVersions: Decodable, Sendable, Equatable {
     }
 }
 
-public enum OwnerFileFilter: Hashable, Sendable, Identifiable {
-    case all
-    case kind(OwnerFile.Kind)
-    case uploaded
+public enum OwnerFileQuery: Hashable, Sendable {
+    case finished
+    case section(OwnerFile.Section)
+    case search(String)
 
-    public var id: String {
-        switch self {
-        case .all: "all"
-        case .kind(let kind): kind.rawValue
-        case .uploaded: "uploaded"
-        }
+    public init(section: OwnerFile.Section, search: String) {
+        let words = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        self = words.isEmpty ? .section(section) : .search(words)
     }
 
-    public static var choices: [OwnerFileFilter] { [.all] + OwnerFile.Kind.allCases.map { .kind($0) } + [.uploaded] }
-
-    public var payload: (kind: String?, origin: String?) {
+    public var payload: (section: String?, search: String?) {
         switch self {
-        case .all: (nil, nil)
-        case .kind(let kind): (kind.rawValue, nil)
-        case .uploaded: (nil, OwnerFile.Origin.uploaded.rawValue)
+        case .finished: ("finished", nil)
+        case .section(let section): (section.rawValue, nil)
+        case .search(let words): (nil, words)
         }
     }
+}
 
-    public static func matching(_ files: [OwnerFile], search: String) -> [OwnerFile] {
-        let needle = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return files }
-        return files.filter { $0.name.localizedStandardContains(needle) }
+public struct OwnerFileGroup: Sendable, Equatable, Identifiable {
+    public let date: Date
+    public let files: [OwnerFile]
+    public var id: Date { date }
+
+    public static func grouping(_ files: [OwnerFile], by component: Calendar.Component, calendar: Calendar = .current) -> [OwnerFileGroup] {
+        var groups: [(start: Date, files: [OwnerFile])] = []
+        for file in files {
+            let start = calendar.dateInterval(of: component, for: file.createdAt)?.start ?? file.createdAt
+            if groups.last?.start == start {
+                groups[groups.count - 1].files.append(file)
+            } else {
+                groups.append((start, [file]))
+            }
+        }
+        return groups.map { OwnerFileGroup(date: $0.start, files: $0.files) }
     }
 }
 
@@ -405,6 +430,12 @@ public struct OwnerFileDiff: Decodable, Sendable, Equatable {
 
     public static func decode(_ data: Data) throws -> OwnerFileDiff {
         try gatewayPayload(OwnerFileDiff.self, from: data)
+    }
+
+    public static func lines(of text: String, count: Int) -> [String]? {
+        [text, JSONNode.laidOut(text)].lazy.compactMap { $0?.components(separatedBy: "\n") }.first {
+            $0.count - ($0.last == "" ? 1 : 0) == count
+        }
     }
 
     public func rows(expanded: Set<Int>, afterLines: [String]?) -> [Row] {

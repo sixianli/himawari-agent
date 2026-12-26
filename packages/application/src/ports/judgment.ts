@@ -1,0 +1,105 @@
+export const JUDGMENT_KINDS = Object.freeze([
+  "ownerIntent",
+  "outsideEffect",
+  "browserSubmission",
+  "outboundContent",
+  "taskBrief",
+  "webRequest",
+  "importDuplicate",
+  "standingRequest",
+  "purchase",
+  "runEnding",
+  "runProof",
+  "voiceSight",
+  "phoneAgreement",
+  "phoneFacts",
+  "phoneConfirmation",
+] as const);
+export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
+
+export const JUDGMENTS_USED_TOGETHER: readonly (readonly [JudgmentKind, JudgmentKind])[] =
+  Object.freeze([
+    ["ownerIntent", "outsideEffect"],
+    ["runEnding", "runProof"],
+  ]);
+
+export interface JudgmentSettings {
+  readonly modelRef: string;
+  readonly minConfidence: number;
+  readonly timeoutMs: number;
+}
+
+export type JudgmentsConfiguration = Readonly<Partial<Record<JudgmentKind, JudgmentSettings>>>;
+
+export const JUDGMENT_CONFIDENCE_MAXIMUM = 1_000;
+
+export interface JudgmentAnswer<Choice extends string = string> {
+  readonly choice: Choice;
+  readonly confidence: number;
+}
+
+export interface JudgmentAsk<Choice extends string = string> {
+  readonly instructions: string;
+  readonly choices: readonly Choice[];
+}
+
+export interface JudgmentQuestion<Choice extends string = string> extends JudgmentAsk<Choice> {
+  readonly kind: JudgmentKind;
+  readonly data: Readonly<Record<string, unknown>>;
+}
+
+export interface JudgmentOfEach<Choice extends string = string> extends JudgmentQuestion<Choice> {
+  readonly ids: readonly string[];
+}
+
+export type JudgmentChoices = Readonly<Record<string, string>>;
+
+export interface JudgmentTogether<Choices extends JudgmentChoices = JudgmentChoices> {
+  readonly kind: JudgmentKind;
+  readonly asks: { readonly [Id in keyof Choices]: JudgmentAsk<Choices[Id]> };
+  readonly data: JudgmentQuestion["data"];
+}
+
+export type JudgmentAnswers<Choices extends JudgmentChoices> = {
+  readonly [Id in keyof Choices]: JudgmentAnswer<Choices[Id]>;
+};
+
+export const JUDGMENT_FAILURES = Object.freeze([
+  "NOT_CONFIGURED",
+  "MODEL_MISSING",
+  "CANCELLED",
+  "TIMED_OUT",
+  "DATA_TOO_LARGE",
+  "NOT_SENT",
+  "REFUSED",
+  "UNREACHABLE",
+  "ANSWER_INVALID",
+] as const);
+export type JudgmentFailureCode = (typeof JUDGMENT_FAILURES)[number];
+
+export class JudgmentFailure extends Error {
+  readonly code: JudgmentFailureCode;
+  readonly httpStatus: number | null;
+  constructor(code: JudgmentFailureCode, httpStatus: number | null = null) {
+    super(httpStatus === null ? `JUDGMENT_${code}` : `JUDGMENT_${code}_${httpStatus}`);
+    this.name = "JudgmentFailure";
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
+export interface JudgmentPort {
+  settings(kind: JudgmentKind): JudgmentSettings | undefined;
+  judge<Choice extends string>(
+    question: JudgmentQuestion<Choice>,
+    signal?: AbortSignal,
+  ): Promise<JudgmentAnswer<Choice>>;
+  judgeEach<Choice extends string>(
+    question: JudgmentOfEach<Choice>,
+    signal?: AbortSignal,
+  ): Promise<ReadonlyMap<string, JudgmentAnswer<Choice>>>;
+  judgeTogether<Choices extends JudgmentChoices>(
+    question: JudgmentTogether<Choices>,
+    signal?: AbortSignal,
+  ): Promise<JudgmentAnswers<Choices>>;
+}

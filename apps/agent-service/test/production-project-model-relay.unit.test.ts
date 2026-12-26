@@ -1,6 +1,8 @@
 import { createHmac } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { ModelEgress } from "@himawari-agent/application";
 import {
   encodeProjectLine,
@@ -47,11 +49,16 @@ async function setup(
     status?: number;
     body: string | readonly string[] | ((sent: string) => string | readonly string[]);
     hold?: boolean;
+    repeat?: { readonly part: string; readonly everyMs: number; readonly times?: number };
+    silentMs?: number;
   },
   refused?: Extract<ProjectModelAdmission, { allowed: false }>,
 ) {
   const seen: Seen[] = [];
   const outcomes: ProjectModelOutcome[] = [];
+  const answers: { readonly status: number }[] = [];
+  const failures: unknown[] = [];
+  let upstreamClosed = false;
   const upstream = await listen(
     createServer((incoming, response) => {
       let text = "";
@@ -63,7 +70,21 @@ async function setup(
         response.writeHead(answer.status ?? 200, { "content-type": "text/event-stream" });
         const body = typeof answer.body === "function" ? answer.body(text) : answer.body;
         for (const part of [body].flat()) response.write(part);
-        if (!answer.hold) response.end();
+        const { repeat } = answer;
+        if (repeat) {
+          let sent = 0;
+          const beat = setInterval(() => {
+            response.write(repeat.part);
+            sent += 1;
+            if (sent !== repeat.times) return;
+            clearInterval(beat);
+            response.end();
+          }, repeat.everyMs);
+          response.once("close", () => {
+            clearInterval(beat);
+            upstreamClosed = true;
+          });
+        } else if (!answer.hold) response.end();
       });
     }),
   );
@@ -71,6 +92,8 @@ async function setup(
     createServer(
       createProjectModelRelay({
         maximumRequestBytes: 1024,
+        ...(answer.silentMs ? { silentMs: answer.silentMs } : {}),
+        onFailure: (error) => failures.push(error),
         exchange: () => egress.exchange(),
         admit: async () =>
           refused ?? {
@@ -79,6 +102,9 @@ async function setup(
             baseUrl: `${upstream}/v1`,
             secret: KEY,
             signal: new AbortController().signal,
+            answered: (response) => {
+              answers.push(response);
+            },
             settle: async (outcome) => {
               outcomes.push(outcome);
             },
@@ -91,7 +117,15 @@ async function setup(
     body: string,
     headers: Record<string, string> = { [PROJECT_LINE_HEADER]: encodeProjectLine(LINE) },
   ) => fetch(`${relay}${path}`, { method: "POST", body, headers });
-  return { relay, send, seen, outcomes };
+  return {
+    relay,
+    send,
+    seen,
+    outcomes,
+    answers,
+    failures,
+    upstreamClosed: () => upstreamClosed,
+  };
 }
 
 const event = (body: object) => `data: ${JSON.stringify(body)}\n\n`;
@@ -190,11 +224,14 @@ describe("项目电脑的模型请求换钥匙和记账", () => {
   });
 
   it("反向：上游报错里带着真钥匙，也不会传进电脑", async () => {
-    const { send, outcomes } = await setup({ status: 401, body: `bad key ${KEY}` });
+    const { send, outcomes, answers } = await setup({ status: 401, body: `bad key ${KEY}` });
     const response = await send("/v1/messages", '{"model":"chosen","messages":[]}');
     expect(response.status).toBe(401);
     expect(await response.text()).toBe("bad key [key]");
     expect(outcomes).toEqual([{ kind: "refused", httpStatus: 401 }]);
+    expect(answers).toMatchObject([
+      { status: 401, refusal: { reason: "key_rejected", words: "bad key [key]" } },
+    ]);
   });
 
   it("中途叫停：上游也停下，已经报出的用量照记，标成没完；没报用量的记成不确定", async () => {
@@ -232,6 +269,68 @@ describe("项目电脑的模型请求换钥匙和记账", () => {
       });
       await expect.poll(() => outcomes).toEqual([expected]);
     }
+  });
+
+  const MESSAGES = ["/v1/messages", '{"model":"chosen","messages":[],"stream":true}'] as const;
+  const COMPLETIONS = [
+    "/v1/chat/completions",
+    '{"model":"chosen","messages":[],"stream":true}',
+  ] as const;
+
+  it.each([
+    ["DeepSeek 的保活注释", COMPLETIONS, ": keep-alive\n\n"],
+    ["Messages 接口的 ping", MESSAGES, 'event: ping\ndata: {"type": "ping"}\n\n'],
+    ["空行", COMPLETIONS, "\n"],
+  ])(
+    "模型那边只报平安、一个字不答（%s）：到时限就断开，让电脑里的 Pi 重问",
+    async (_name, [path, body], part) => {
+      const { send, outcomes, failures, upstreamClosed } = await setup({
+        body: part,
+        repeat: { part, everyMs: 20 },
+        silentMs: 200,
+      });
+      await expect(send(path, body).then((response) => response.text())).rejects.toThrow(
+        "terminated",
+      );
+      await expect.poll(() => outcomes).toMatchObject([{ kind: "estimated" }]);
+      expect(failures).toMatchObject([{ code: "PROJECT_MODEL_SILENT" }]);
+      await expect.poll(upstreamClosed).toBe(true);
+    },
+  );
+
+  it.each([
+    ["只报平安到了时限", 200],
+    ["电脑那边断开", undefined],
+  ])("等回答时内存被回收过很多次，%s照样停掉上游", async (_name, silentMs) => {
+    const part = ": keep-alive\n\n";
+    const { send, upstreamClosed } = await setup({
+      body: part,
+      repeat: { part, everyMs: 20 },
+      ...(silentMs ? { silentMs } : {}),
+    });
+    setFlagsFromString("--expose-gc");
+    const collect = runInNewContext("gc") as () => void;
+    const collecting = setInterval(collect, 10);
+    const [path, body] = COMPLETIONS;
+    const response = await send(path, body);
+    const reader = response.body?.getReader();
+    await reader?.read();
+    if (!silentMs) setTimeout(() => void reader?.cancel(), 200);
+    await expect.poll(upstreamClosed, { timeout: 3000 }).toBe(true);
+    clearInterval(collecting);
+  });
+
+  it("反向：答得慢但一直有内容，总时间超过时限也不断开", async () => {
+    const part = event({ type: "content_block_delta", delta: { type: "text_delta", text: "慢" } });
+    const { send, failures } = await setup({
+      body: "",
+      repeat: { part, everyMs: 100, times: 6 },
+      silentMs: 300,
+    });
+    const [path, body] = MESSAGES;
+    const response = await send(path, body);
+    expect(await response.text()).toBe(part.repeat(6));
+    expect(failures).toEqual([]);
   });
 
   const placeholderIn = (sent: string): string => {

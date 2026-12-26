@@ -70,6 +70,70 @@ describe("[FD-1] thread artifact storage", () => {
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
+  it("[ADR-0376] finds what online computers made below the subthread that reported, once, and never a project's files", async () => {
+    const { repository } = await open();
+    const database = openQualifiedDatabase(
+      path.join(directories.at(-1) as string, "product.sqlite"),
+    );
+    database.pragma("foreign_keys = OFF");
+    const minute = (value: number) => `2026-10-28T05:${String(value).padStart(2, "0")}:00.000Z`;
+    for (const [thread, parent] of [
+      ["helper", "thread-1"],
+      ["online", "helper"],
+      ["project", "helper"],
+    ] as const)
+      database
+        .prepare(
+          `INSERT INTO subthreads (thread_id, owner_id, agent_id, parent_thread_id, matter, open_key,
+             opened_by_run_id, brief_ref, result_ref, classification, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'm', ?, 'run-1', 'brief', NULL, 'private', 'returned', ?, ?)`,
+        )
+        .run(thread, OWNER_ID, AGENT_ID, parent, thread, T0, T0);
+    for (const kind of ["online", "project"]) {
+      database
+        .prepare(
+          `INSERT INTO projects (id, owner_id, agent_id, name, kind, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(`p-${kind}`, OWNER_ID, AGENT_ID, kind, kind, T0);
+      database
+        .prepare(
+          `INSERT INTO project_lines (thread_id, owner_id, agent_id, project_id, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(kind, OWNER_ID, AGENT_ID, `p-${kind}`, T0);
+    }
+    for (const [id, subthread, run, at] of [
+      ["to-helper", "online", "run-helper", 10],
+      ["first", "helper", "run-1", 20],
+      ["second", "helper", "run-2", 40],
+    ] as const)
+      database
+        .prepare(
+          `INSERT INTO inbox_events (id, owner_id, agent_id, source_kind, source_ref, source_version,
+             external_content, from_owner, priority, subthread_id, status, run_id, created_at, updated_at)
+           VALUES (?, ?, ?, 'subthread_result', ?, '1', 0, 0, 5, ?, 'done', ?, ?, ?)`,
+        )
+        .run(id, OWNER_ID, AGENT_ID, `result:${id}`, subthread, run, minute(at), minute(at));
+    database.close();
+    const store = repository.threadArtifacts();
+    for (const [id, threadId, at] of [
+      ["early", "online", 5],
+      ["late", "online", 30],
+      ["code", "project", 5],
+      ["not-yet", "online", 50],
+    ] as const)
+      await store.register({
+        ...scope,
+        artifact: artifact(id, { threadId, path: `${id}.csv`, createdAt: minute(at) }),
+      });
+    const found = await store.handedBack({ ...scope, runIds: ["run-1", "run-2", "run-3"] });
+    expect(found.map(({ toRunId, artifact: made }) => [toRunId, made.id])).toEqual([
+      ["run-1", "early"],
+      ["run-2", "late"],
+    ]);
+  });
+
   async function open(titleRefs: Readonly<Record<string, string>> = {}) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-thread-artifacts-"));
     directories.push(stateRoot);
@@ -524,6 +588,7 @@ describe("[FD-1] thread artifact storage", () => {
       const control = new ProductionFilesControl({
         configuration: scope,
         store,
+        labels: repository.fileLabels(),
         threadTitle,
         clock: { now: () => T0 },
       });
@@ -566,6 +631,8 @@ describe("[FD-1] thread artifact storage", () => {
           threadId: "thread-2",
           threadTitle: "体检结果",
           name: "plan.md",
+          title: null,
+          section: "files",
           kind: "document",
           origin: "generated",
           mediaType: "text/markdown",
@@ -580,6 +647,8 @@ describe("[FD-1] thread artifact storage", () => {
           threadId: "thread-1",
           threadTitle: "周五\uFFFD去大阪",
           name: "bad\uFFFDname.png",
+          title: null,
+          section: "photos",
           kind: "image",
           origin: "uploaded",
           mediaType: "image/png",
@@ -670,6 +739,7 @@ describe("[FD-1] thread artifact storage", () => {
       const control = new ProductionFilesControl({
         configuration: scope,
         store,
+        labels: repository.fileLabels(),
         threadTitle: async () => null,
         clock: { now: () => T0 },
       });
@@ -821,6 +891,7 @@ describe("[FD-1] thread artifact storage", () => {
               : { runPolicy: { fileDiff: { maximumBytes, timeoutMilliseconds: 2000 } } }),
           } as never,
           store,
+          labels: repository.fileLabels(),
           contentSearch: { payloads: () => payloads, protector },
           threadTitle: async () => "做个小游戏",
           clock: { now: () => T0 },

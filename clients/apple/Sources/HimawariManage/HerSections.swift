@@ -5,9 +5,10 @@ import SwiftUI
 
 public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case approvals
+    case memory
+    case timers
     case personalization
     case notifications
-    case timers
     case passwords
     case noMoreAsking
     case doneActions
@@ -17,6 +18,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     var entry: HerEntry? {
         switch self {
         case .approvals: nil
+        case .memory: .memory
         case .personalization: .personalization
         case .notifications: .notifications
         case .timers: .timers
@@ -44,11 +46,14 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
 public final class HerWorkspace {
     let settings: SettingsStore
     let memory: MemoryStore
+    let skills: SkillsStore
+    let connections: ConnectionsStore
     let quietHours: QuietHoursStore
     let timers: TimersStore
     let doneActions: DoneActionsStore
     let files: OwnerFilesStore
     let personal: PersonalStore
+    let agents: AgentsStore
     let serverStatus: ServerStatusStore
     let developer: DeveloperStore
     public private(set) var vaultCount: HerVaultCount = .unknown
@@ -63,11 +68,14 @@ public final class HerWorkspace {
         server = api.http.currentCredentials?.origin.absoluteString
         settings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
         memory = MemoryStore(gateway: gateway)
+        skills = SkillsStore(gateway: gateway)
+        connections = ConnectionsStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
-        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
+        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() })
+        agents = AgentsStore(gateway: gateway)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
     }
@@ -75,17 +83,25 @@ public final class HerWorkspace {
     public func load() async {
         async let settingsLoaded: Void = settings.load()
         async let memoryLoaded: Void = memory.load()
+        async let skillsLoaded: Void = skills.load()
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
         async let personalLoaded: Void = personal.load()
         async let developerLoaded: Void = developer.load()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
+    }
+
+    public func rereadSettings() async {
+        async let personalRead: Void = personal.load()
+        async let quietRead: Void = quietHours.load()
+        async let devicesRead: Void = settings.reread()
+        _ = await (personalRead, quietRead, devicesRead)
     }
 
     public func isAvailable(_ section: HerSection, actions: DeviceActionsModel?) -> Bool {
         switch section {
-        case .personalization, .noMoreAsking, .about: true
+        case .memory, .personalization, .noMoreAsking, .about: true
         case .approvals: actions != nil
         case .notifications: quietHours.hours != nil
         case .timers: timers.phase != .unsupported
@@ -128,7 +144,7 @@ public struct HerSectionView: View {
     private let unsentMessages: () -> Int?
     private let messageOpener: DeveloperMessageOpener?
     private let memoryOpening: MemoryRootView.Opening?
-    @State private var path: [HerPage.Page]
+    @State private var path: [HerPage.Page] = []
 
     public init(
         section: HerSection,
@@ -139,9 +155,15 @@ public struct HerSectionView: View {
         removedThisDevice: @escaping () -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         messageOpener: DeveloperMessageOpener? = nil,
-        opensMemoryBatch: [String]? = nil
+        opensMemoryBatch: [String]? = nil,
+        opensModels: Bool = false,
+        opensSkill: String? = nil
     ) {
-        _path = State(initialValue: opensMemoryBatch == nil ? [] : [.memory])
+        let opened: [HerPage.Page] =
+            if opensModels { [.model] }
+            else if let opensSkill { [.skills, .skill(opensSkill)] }
+            else { [] }
+        _path = State(initialValue: opened)
         memoryOpening = opensMemoryBatch.map { .batch($0) }
         self.section = section
         self.workspace = workspace
@@ -164,6 +186,15 @@ public struct HerSectionView: View {
         .environment(\.herInSidebar, true)
     }
 
+    private var memoryPage: some View {
+        MemoryRootView(
+            store: workspace.memory,
+            opening: memoryOpening,
+            rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
+            talk: talk
+        )
+    }
+
     @ViewBuilder
     private var root: some View {
         switch section {
@@ -172,8 +203,10 @@ public struct HerSectionView: View {
                 ApprovalsView(model: actions, openThread: { _ in openChat() }, close: openChat)
                     .environment(\.heldFileStore, workspace.files)
             }
+        case .memory:
+            memoryPage
         case .personalization:
-            PersonalizationPage(personal: workspace.personal)
+            PersonalizationPage(personal: workspace.personal, skills: workspace.skills)
         case .notifications:
             NotificationsPage(store: workspace.quietHours, back: openChat)
         case .timers:
@@ -183,16 +216,17 @@ public struct HerSectionView: View {
             VaultRootView(api: workspace.api, confirmKey: workspace.confirmKey, close: openChat)
             #endif
         case .noMoreAsking:
-            HerAllowancesPage(memory: workspace.memory, back: openChat)
+            HerAllowancesPage(memory: workspace.memory, waiting: workspace.doneActions)
         case .doneActions:
             DoneActionsPage(store: workspace.doneActions, files: workspace.files)
         case .about:
-            AboutPage(server: workspace.server, status: workspace.serverStatus, showsChangelog: true, back: openChat)
+            AboutPage(server: workspace.server, status: workspace.serverStatus)
         case .developer:
             DeveloperPage(
                 store: workspace.developer,
                 showsStatus: true,
-                messageOpener: messageOpener)
+                messageOpener: messageOpener,
+                push: { path.append(.developerScreen($0)) })
         }
     }
 
@@ -202,7 +236,15 @@ public struct HerSectionView: View {
         case .name:
             NamePage(store: workspace.personal) { path.leave(page) }
         case .model:
-            ModelPage(store: workspace.personal) { path.leave(page) }
+            ModelPage(store: workspace.personal)
+        case .refusedModels:
+            RefusedModelsPage(store: workspace.personal)
+        case .refusedModel(let ref):
+            RefusedModelPage(store: workspace.personal, modelRef: ref)
+        case .modelJobs:
+            ModelJobsPage(store: workspace.personal)
+        case .modelJob(let job):
+            ModelJobPage(store: workspace.personal, job: job)
         case .appearance:
             AppearancePage()
         case .bubbleColor:
@@ -210,14 +252,31 @@ public struct HerSectionView: View {
         case .chatText:
             ChatTextPage()
         case .memory:
-            MemoryRootView(
-                store: workspace.memory,
-                opening: memoryOpening,
-                rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
-                talk: talk
-            )
+            memoryPage
+        case .agent(let id):
+            AgentPage(store: workspace.agents, agentId: id) { path.leave(page) }
+        case .waitingAgent(let agent):
+            if let actions {
+                WaitingAgentItemsPage(store: actions.waiting, agent: agent) { path.leave(page) }
+            }
+        case .handledBatch(let batch):
+            if let actions {
+                HandledBatchItemsPage(store: actions.waiting, batch: batch) { path.leave(page) }
+            }
+        case .agentMemories(let id):
+            AgentMemoriesPage(store: workspace.agents, agentId: id)
+        case .memoryItem(let id):
+            MemoryItemPage(store: workspace.memory, memoryId: id) { path.leave(page) }
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork, .skillImport, .skillImportSkill, .skillImportFile, .skillPackage:
+            SkillPages(store: workspace.skills, page: page, talk: talk, open: { path.append($0) }) { path.leave(page) }
+        case .addSkillApp(let name, let url):
+            AddAppConnectionPage(store: workspace.connections, starting: NewAppConnection(serverUrl: url, title: name), added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
+        case .app(let name):
+            AppConnectionPage(store: workspace.connections, name: name) { path.leave(page) }
         case .timers:
             TimersPage(store: workspace.timers)
+        case .allowance(let id):
+            AllowancePage(memory: workspace.memory, allowanceId: id) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: workspace.quietHours) { path.leave(page) }
         case .timer(let id):
@@ -236,8 +295,10 @@ public struct HerSectionView: View {
             MemoryBackgroundPage(store: workspace.serverStatus) { path.leave(page) }
         case .changelog:
             ChangelogPage()
+        case .licenses:
+            LicensesPage()
         case .developerScreen(let route):
-            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener)
+            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener) { path.append(.developerScreen($0)) }
         default:
             EmptyView()
         }

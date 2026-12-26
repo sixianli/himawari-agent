@@ -3,6 +3,7 @@ import { fixedTimeZone } from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
+import { parseFileLabels } from "../src/production-file-labels.js";
 import * as capture from "../src/production-memory-candidates.js";
 import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
@@ -44,17 +45,15 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseImportSplit: classification.parseImportSplit,
   parseCascade: cascade.parseCascade,
   parseDream: dream.parseDream,
-  parseImportDuplicateAnswers: application.parseImportDuplicateAnswers,
-  parseOwnerIntentDecision: application.parseOwnerIntentDecision,
-  parseOutboundContentDecision: application.parseOutboundContentDecision,
-  parseSubmissionDecision: application.parseSubmissionDecision,
+  parseJudgment: application.parseJudgment,
   parseAutomaticReviewDecision: application.parseAutomaticReviewDecision,
   parseGeneratedQuestion: application.parseGeneratedQuestion,
   parseJudgeVerdict: application.parseJudgeVerdict,
   parseLeakVerdict: application.parseLeakVerdict,
   parsePrereview: application.parsePrereview,
   parsePerceptionExtraction: application.parsePerceptionExtraction,
-  parseRuleReviewAnswer: application.parseRuleReviewAnswer,
+  parseFileLabels,
+  parsePhoneDraft: application.parsePhoneDraft,
 };
 
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {
@@ -74,28 +73,62 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.outbound-content-question",
         "authorization.outside-effect-question",
         "authorization.owner-intent-question",
+        "authorization.purchase-details-question",
+        "authorization.purchase-goods-question",
+        "authorization.purchase-items-question",
+        "authorization.purchase-now-question",
+        "authorization.purchase-once-question",
+        "authorization.purchase-open-question",
+        "authorization.purchase-order-question",
+        "authorization.purchase-plain-question",
+        "authorization.purchase-stored-question",
+        "authorization.purchase-terms-question",
+        "authorization.purchase-total-question",
+        "authorization.signed-in-site-question",
+        "authorization.standing-request-question",
         "authorization.submission-plain-question",
         "authorization.submission-ready-question",
         "authorization.submission-same-question",
+        "authorization.submission-sign-up-note",
+        "authorization.submission-sign-up-question",
+        "authorization.submission-sign-up-unsaid-question",
         "authorization.submission-step-question",
         "authorization.submission-unsaid-question",
+        "authorization.task-brief-question",
+        "authorization.web-request-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
+        "files.labels",
+        "judgment.one-of-several",
         "memory.cascade",
         "memory.cascade.imported",
-        "memory.cascade.rules",
         "perception.extract",
         "memory.classification",
         "memory.confirmation-judge",
         "memory.dream",
         "memory.import-duplicate-question",
         "memory.import.split",
+        "phone.agreement-question",
+        "phone.confirmation-question",
+        "phone.facts-question",
+        "phone.talk-rules",
         "review.prereview",
-        "review.typesafe-questions",
-        "rule.review",
+        "run-ending.proof-question",
+        "run-ending.question",
+        "voice.sight-question",
       ].sort(),
     );
+  });
+
+  it("file labels: accepts the example JSON the prompt shows, keeps only files it was asked about, and rejects plain text", () => {
+    const example = catalog.FILE_LABELS.text.match(/(\{"files":\[\{.*?\}\]\})/u)?.[1];
+    expect(example).toBeDefined();
+    expect([...parseFileLabels(`\`\`\`json\n${example}\n\`\`\``, ["..."])]).toEqual([
+      ["...", { title: "...", role: "result" }],
+    ]);
+    expect(() => parseFileLabels(example ?? "", ["other"])).toThrow("FILE_LABELS_RESPONSE_INVALID");
+    expect(() => parseFileLabels("都是成品。", ["..."])).toThrow("FILE_LABELS_RESPONSE_INVALID");
   });
 
   it("dream: accepts the example JSON the prompt shows, also inside a Markdown fence, and rejects plain text", () => {
@@ -165,55 +198,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         ...sets,
       }),
     ).toMatchObject({ changes: [{ number: 9, action: "stale" }], invalid: 5 });
-  });
-
-  it("[ADR-0318-rules] cascade: reads the rule items the rules section shows, only for rules it was given, once each", () => {
-    const shown = catalog.MEMORY_CASCADE_RULES.text.match(
-      /(\{"rule":"R1".*?\}) 或 (\{"rule":"R2".*?\})。/u,
-    );
-    expect(shown).not.toBeNull();
-    const update = {
-      rule: "R1",
-      action: "update",
-      type: "mail_must_notify",
-      params: { senderDomains: ["new.example"] },
-      summary: "新公司的来信要提醒我",
-    };
-    const parsed = cascade.parseCascade({
-      output: JSON.stringify({
-        changes: [
-          update,
-          JSON.parse(shown?.[2] ?? "{}"),
-          { rule: "R3", action: "unsure" },
-          { rule: "R1", action: "unsure" },
-          { rule: "R2", action: "stale" },
-        ],
-      }),
-      derived: new Set(),
-      related: new Set(),
-      rules: new Set(["R1", "R2"]),
-      restore: (text) => text.replace("new.example", "tokyo.example"),
-    });
-    expect(parsed.rules).toEqual([
-      {
-        action: "update",
-        rule: "R1",
-        proposal: {
-          type: "mail_must_notify",
-          params: { senderDomains: ["tokyo.example"] },
-          summary: "新公司的来信要提醒我",
-        },
-      },
-      { action: "unsure", rule: "R2" },
-    ]);
-    expect(parsed.invalid).toBe(3);
-    expect(
-      cascade.parseCascade({
-        output: JSON.stringify({ changes: [update] }),
-        derived: new Set(),
-        related: new Set(),
-      }),
-    ).toMatchObject({ rules: [], invalid: 1 });
   });
 
   it("memory capture: accepts the JSON the prompt asks for, also inside a Markdown fence", () => {
@@ -367,5 +351,21 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         ?.candidates,
     ).toEqual([]);
     expect(application.parsePerceptionExtraction("没有值得记的。", 12)).toBeNull();
+  });
+});
+
+describe("[ADR-0376] prompts about the online computer", () => {
+  it("are listed in the catalog and count as Himawari's own words", () => {
+    expect(catalog.promptCatalogEntries()).toContain(catalog.ONLINE_PI_INSTRUCTIONS);
+    expect(catalog.TRUSTED_PROMPT_TEXTS).toContain(catalog.ONLINE_PI_INSTRUCTIONS.text);
+  });
+
+  it("tell the model to go back through the tool that opened the computer", () => {
+    expect(
+      catalog.renderPrompt(catalog.PROJECT_LINE_FAILED, { times: "3", tool: "online_computer" }),
+    ).toContain("用 online_computer 的 change");
+    expect(catalog.TOOL_RESULT_SUBTHREAD_REJECTED.text).toContain(
+      "project_manage 或 online_computer",
+    );
   });
 });

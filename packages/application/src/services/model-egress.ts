@@ -1,7 +1,9 @@
 import type { AgentId, OwnerId, ThreadId } from "@himawari-agent/domain";
 import { TRUSTED_PROMPT_TEXTS } from "@himawari-agent/prompt-catalog";
 import {
+  answersPasswordLabel,
   assertMachineSecretFree,
+  BASE64_DATA_URL,
   EGRESS_PLACEHOLDER_PATTERN,
   type EgressPlaceholderKind,
   EgressRedactionError,
@@ -9,9 +11,14 @@ import {
   type EgressRedactionKind,
   type EgressRedactionRuleId,
   type EgressRedactionSighting,
+  redactFields,
   redactForEgress,
   redactMachineSecrets,
+  SecretConversation,
+  type SecretSpeaker,
+  type SplitSecret,
   scanMachineSecrets,
+  secretShapedTokens,
 } from "@himawari-agent/sensitive-capture";
 import type {
   SensitiveInterceptionPart,
@@ -21,10 +28,12 @@ import type {
 export class ModelEgressRefusedError extends Error {
   readonly code = "MODEL_EGRESS_REFUSED" as const;
   readonly reason: string;
-  constructor(reason: string) {
+  readonly retryable: boolean;
+  constructor(reason: string, retryable = false) {
     super(`Model request was not sent: ${reason}`);
     this.name = "ModelEgressRefusedError";
     this.reason = reason;
+    this.retryable = retryable;
   }
 }
 
@@ -49,6 +58,7 @@ export interface ModelEgressOptions {
   readonly key: () => Promise<Uint8Array>;
   readonly sign: (key: Uint8Array, message: string) => Uint8Array;
   readonly trusted?: readonly string[];
+  readonly passwordsSeen?: (context: ModelEgressContext) => Promise<ReadonlySet<string>>;
   readonly report?: (
     context: ModelEgressContext,
     sightings: readonly ModelEgressSighting[],
@@ -56,6 +66,8 @@ export interface ModelEgressOptions {
 }
 
 const FINGERPRINT_LABEL = "himawari.sensitive-interception.fingerprint.v1";
+const FINGERPRINTS_KEPT = 20_000;
+const NOTHING_SEEN: ReadonlySet<string> = new Set();
 
 function hex(bytes: Uint8Array): string {
   let out = "";
@@ -76,6 +88,7 @@ function refuse(reason: string): never {
 
 export interface ModelEgressExchange {
   wrapFetch<F extends (input: never, init?: never) => Promise<unknown>>(base: F): F;
+  maskedFields<Data>(data: Data, part: SensitiveInterceptionPart): Promise<Data>;
   restore(text: string): string;
   streamingRestorer(): StreamingPlaceholderRestorer;
   readonly table: ReadonlyMap<string, string>;
@@ -125,6 +138,62 @@ function placeholderTag(
   return (kind, value) => letters(options.sign(key, `${kind}\u0000${value}`));
 }
 
+class PasswordFingerprints {
+  readonly #sign: ModelEgressOptions["sign"];
+  readonly #kept = new Map<string, string>();
+
+  constructor(sign: ModelEgressOptions["sign"]) {
+    this.#sign = sign;
+  }
+
+  of(key: Uint8Array, value: string): string {
+    const kept = this.#kept.get(value);
+    if (kept !== undefined) return kept;
+    const fingerprint = fingerprintOf(this.#sign, key, "password", value);
+    if (this.#kept.size >= FINGERPRINTS_KEPT) this.#kept.clear();
+    this.#kept.set([...value].join(""), fingerprint);
+    return fingerprint;
+  }
+}
+
+function fingerprintOf(
+  sign: ModelEgressOptions["sign"],
+  key: Uint8Array,
+  kind: EgressRedactionKind,
+  value: string,
+): string {
+  return hex(sign(key, `${FINGERPRINT_LABEL}\u0000${kind}\u0000${value}`));
+}
+
+const OWNER_WORDS_OPENING = /<owner-message(?: [^>\n]*)?>\n/gu;
+const OWNER_WORDS_CLOSING = "\n</owner-message>";
+const OUTSIDE_WORDS_OPENING = "<outside-events>\n";
+
+function ownerWordsIn(text: string): readonly string[] {
+  const openings = [...text.matchAll(OWNER_WORDS_OPENING)];
+  if (openings.length === 0) return text.includes(OUTSIDE_WORDS_OPENING) ? [] : [text];
+  return openings
+    .map((opening, index) => {
+      const words = text.slice(opening.index + opening[0].length, openings[index + 1]?.index);
+      const closing = words.indexOf(OWNER_WORDS_CLOSING);
+      return closing < 0 ? words : words.slice(0, closing);
+    })
+    .filter((words) => words.trim().length > 0);
+}
+
+const SPEAKERS: Partial<Record<SensitiveInterceptionPart, SecretSpeaker>> = {
+  owner_message: "owner",
+  assistant_message: "assistant",
+  tool_call: "tool_call",
+  tool_result: "tool_result",
+};
+
+function stringsIn(value: unknown): readonly string[] {
+  if (typeof value === "string") return [value];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.values(value).flatMap(stringsIn);
+}
+
 class Exchange implements ModelEgressExchange {
   readonly table = new Map<string, string>();
   readonly #known = new Map<string, string>();
@@ -140,10 +209,26 @@ class Exchange implements ModelEgressExchange {
     | undefined;
   readonly #options: ModelEgressOptions;
   readonly #context: ModelEgressContext | undefined;
+  readonly #fingerprints: PasswordFingerprints;
 
-  constructor(options: ModelEgressOptions, context: ModelEgressContext | undefined) {
+  constructor(
+    options: ModelEgressOptions,
+    context: ModelEgressContext | undefined,
+    fingerprints: PasswordFingerprints,
+  ) {
     this.#options = options;
     this.#context = context;
+    this.#fingerprints = fingerprints;
+  }
+
+  async #passwordsSeen(): Promise<ReadonlySet<string>> {
+    const { passwordsSeen } = this.#options;
+    if (passwordsSeen === undefined || this.#context === undefined) return NOTHING_SEEN;
+    try {
+      return await passwordsSeen(this.#context);
+    } catch {
+      throw new ModelEgressRefusedError("passwords seen earlier could not be read", true);
+    }
   }
 
   #report(sightings: ReadonlyMap<string, ModelEgressSighting>): void {
@@ -224,6 +309,7 @@ class Exchange implements ModelEgressExchange {
     } catch (error) {
       if (
         error instanceof ModelEgressRefusedError &&
+        !error.retryable &&
         href !== undefined &&
         typeof body === "string"
       )
@@ -256,57 +342,8 @@ class Exchange implements ModelEgressExchange {
     } catch {
       refuse("request body is not JSON");
     }
-    const key = await this.#options.key();
-    const sightings = new Map<string, ModelEgressSighting>();
-    const recording = this.#options.report !== undefined && this.#context !== undefined;
-    const sighting = (
-      part: SensitiveInterceptionPart,
-      { kind, ruleId, value: seen }: EgressRedactionSighting,
-    ): readonly [string, ModelEgressSighting] => {
-      const fingerprint = hex(
-        this.#options.sign(key, `${FINGERPRINT_LABEL}\u0000${kind}\u0000${seen}`),
-      );
-      return [
-        `${part}\u0000${kind}\u0000${fingerprint}`,
-        Object.freeze({ part, category: kind, ruleId, fingerprint }),
-      ];
-    };
-    const see = (part: SensitiveInterceptionPart, seen: EgressRedactionSighting): void => {
-      if (!recording) return;
-      const [identity, value] = sighting(part, seen);
-      if (!sightings.has(identity)) sightings.set(identity, value);
-    };
-    const text = (value: string, part: SensitiveInterceptionPart): string => {
-      const result = redactedOrRefused(value, {
-        tag: placeholderTag(this.#options, key),
-        known: this.#known,
-        table: this.table,
-        trusted: this.#options.trusted ?? TRUSTED_PROMPT_TEXTS,
-        ...(this.#context?.redactionRuleset === undefined
-          ? {}
-          : { ruleset: this.#context.redactionRuleset }),
-        ...(recording ? { observe: (seen: EgressRedactionSighting) => see(part, seen) } : {}),
-      });
-      for (const finding of result.findings)
-        this.#counts.set(finding.kind, (this.#counts.get(finding.kind) ?? 0) + finding.count);
-      try {
-        assertMachineSecretFree(result.text);
-      } catch {
-        if (recording) {
-          const withheld = new Map<string, ModelEgressSighting>();
-          const hold = ([identity, value]: readonly [string, ModelEgressSighting]) =>
-            withheld.set(identity, Object.freeze({ ...value, outcome: "withheld" }));
-          for (const entry of sightings) hold(entry);
-          redactMachineSecrets(result.text, (ruleId, seen) =>
-            hold(sighting(part, { kind: "machine-secret", ruleId, value: seen })),
-          );
-          this.#report(withheld);
-        }
-        refuse("sensitive material remained after redaction");
-      }
-      return result.text;
-    };
-    const next = redactor(parsed, text);
+    const { redactor: masking, sightings } = await this.#masking();
+    const next = redactor(parsed, masking);
     this.#report(sightings);
     if (next === parsed) return { input, init };
     return {
@@ -319,11 +356,125 @@ class Exchange implements ModelEgressExchange {
     };
   }
 
-  #redactorFor(path: string): ((body: unknown, text: TextRedactor) => unknown) | undefined {
+  async maskedFields<Data>(data: Data, part: SensitiveInterceptionPart): Promise<Data> {
+    const { redactor, sightings } = await this.#masking();
+    const masked = redactor.fields(data, part);
+    this.#report(sightings);
+    return masked as Data;
+  }
+
+  async #masking(): Promise<{
+    readonly redactor: TextRedactor;
+    readonly sightings: ReadonlyMap<string, ModelEgressSighting>;
+  }> {
+    const key = await this.#options.key();
+    const sightings = new Map<string, ModelEgressSighting>();
+    const recording = this.#options.report !== undefined && this.#context !== undefined;
+    const sighting = (
+      part: SensitiveInterceptionPart,
+      { kind, ruleId, value: seen }: EgressRedactionSighting,
+    ): readonly [string, ModelEgressSighting] => {
+      const fingerprint = fingerprintOf(this.#options.sign, key, kind, seen);
+      return [
+        `${part}\u0000${kind}\u0000${fingerprint}`,
+        Object.freeze({ part, category: kind, ruleId, fingerprint }),
+      ];
+    };
+    const see = (part: SensitiveInterceptionPart, seen: EgressRedactionSighting): void => {
+      if (!recording) return;
+      const [identity, value] = sighting(part, seen);
+      if (!sightings.has(identity)) sightings.set(identity, value);
+    };
+    const options = (part: SensitiveInterceptionPart) => ({
+      tag: placeholderTag(this.#options, key),
+      known: this.#known,
+      table: this.table,
+      trusted: this.#options.trusted ?? TRUSTED_PROMPT_TEXTS,
+      ...(this.#context?.redactionRuleset === undefined
+        ? {}
+        : { ruleset: this.#context.redactionRuleset }),
+      ...(recording ? { observe: (seen: EgressRedactionSighting) => see(part, seen) } : {}),
+    });
+    const count = (findings: readonly EgressRedactionFinding[]): void => {
+      for (const { kind, count: found } of findings)
+        this.#counts.set(kind, (this.#counts.get(kind) ?? 0) + found);
+    };
+    const checked = (masked: string, part: SensitiveInterceptionPart): void => {
+      try {
+        assertMachineSecretFree(masked);
+      } catch {
+        if (recording) {
+          const withheld = new Map<string, ModelEgressSighting>();
+          const hold = ([identity, value]: readonly [string, ModelEgressSighting]) =>
+            withheld.set(identity, Object.freeze({ ...value, outcome: "withheld" }));
+          for (const entry of sightings) hold(entry);
+          redactMachineSecrets(masked, (ruleId, seen) =>
+            hold(sighting(part, { kind: "machine-secret", ruleId, value: seen })),
+          );
+          this.#report(withheld);
+        }
+        refuse("sensitive material remained after redaction");
+      }
+    };
+    const seenBefore = await this.#passwordsSeen();
+    const tag = placeholderTag(this.#options, key);
+    const seen = (value: string) => seenBefore.has(this.#fingerprints.of(key, value));
+    const recall = (value: string): void => {
+      if (seenBefore.size === 0) return;
+      for (const token of secretShapedTokens(value)) {
+        if (this.#known.has(token) || !seen(token)) continue;
+        const placeholder = `[密码#${tag("password", token)}]`;
+        this.#known.set(token, placeholder);
+        this.table.set(placeholder, token);
+      }
+    };
+    const recalledAnswers = (ownerWords: readonly string[]): SplitSecret[] =>
+      seenBefore.size === 0
+        ? []
+        : ownerWords
+            .map((words) => words.trim())
+            .filter((words) => answersPasswordLabel(words) && seen(words))
+            .map((value) => ({ kind: "password", value }));
+    const conversation = new SecretConversation();
+    const hear = (part: SensitiveInterceptionPart, said: readonly string[]): SplitSecret[] => {
+      const speaker = SPEAKERS[part];
+      return speaker === undefined
+        ? []
+        : said.flatMap((words) => conversation.hear(speaker, words));
+    };
+    const redactor: TextRedactor = {
+      text: (value, part) => {
+        if (BASE64_DATA_URL.test(value) && scanMachineSecrets(value).length === 0) return value;
+        const ownerWords = part === "owner_message" ? ownerWordsIn(value) : [];
+        const nearby = hear(part, part === "owner_message" ? ownerWords : [value]);
+        recall(value);
+        const result = redactedOrRefused(value, {
+          ...options(part),
+          nearby: [...nearby, ...recalledAnswers(ownerWords)],
+        });
+        count(result.findings);
+        checked(result.text, part);
+        return result.text;
+      },
+      fields: (value, part) => {
+        const said = stringsIn(value);
+        if (part === "tool_call") hear(part, [said.join("\n")]);
+        for (const words of said) recall(words);
+        const result = redactFields(value, options(part));
+        count(result.findings);
+        for (const masked of stringsIn(result.value)) checked(masked, part);
+        return result.value;
+      },
+    };
+    return { redactor, sightings };
+  }
+
+  #redactorFor(path: string): ((body: unknown, redactor: TextRedactor) => unknown) | undefined {
     if (path.endsWith("/chat/completions")) return redactChatCompletions;
     if (path.endsWith("/responses")) return redactResponses;
     if (path.endsWith("/messages")) return redactAnthropicMessages;
     if (path.endsWith("/embeddings")) return redactEmbeddings;
+    if (path.endsWith("/systemone")) return redactSystemOne;
     return undefined;
   }
 }
@@ -370,7 +521,10 @@ function withoutLength(headers: unknown): unknown {
   return headers;
 }
 
-type TextRedactor = (value: string, part: SensitiveInterceptionPart) => string;
+interface TextRedactor {
+  text(value: string, part: SensitiveInterceptionPart): string;
+  fields(value: unknown, part: SensitiveInterceptionPart): unknown;
+}
 
 function partOf(record: Record_, inherited: SensitiveInterceptionPart): SensitiveInterceptionPart {
   const type = record["type"];
@@ -462,60 +616,50 @@ function isIdentifierKey(key: string): boolean {
 
 function maskArguments(
   value: unknown,
-  text: TextRedactor,
+  redactor: TextRedactor,
   part: SensitiveInterceptionPart,
 ): unknown {
-  if (typeof value !== "string") return maskTree(value, text, true, part);
+  if (typeof value !== "string") return redactor.fields(value, part);
   let parsed: unknown;
   try {
     parsed = JSON.parse(value);
   } catch {
-    return text(value, part);
+    return redactor.text(value, part);
   }
-  const next = maskTree(parsed, text, true, part);
+  const next = redactor.fields(parsed, part);
   return next === parsed ? value : JSON.stringify(next);
 }
 
-const BASE64_DATA_URL =
-  /^data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[\w.+-]+)*;base64,[A-Za-z0-9+/\r\n]*={0,2}$/u;
-
 function maskTree(
   value: unknown,
-  text: TextRedactor,
-  data: boolean,
+  redactor: TextRedactor,
   inherited: SensitiveInterceptionPart,
 ): unknown {
-  if (typeof value === "string") {
-    if (BASE64_DATA_URL.test(value) && scanMachineSecrets(value).length === 0) return value;
-    const result = text(value, inherited);
-    return result === value ? value : result;
-  }
-  if (Array.isArray(value)) return mapArray(value, (item) => maskTree(item, text, data, inherited));
+  if (typeof value === "string") return redactor.text(value, inherited);
+  if (Array.isArray(value)) return mapArray(value, (item) => maskTree(item, redactor, inherited));
   if (!isRecord(value)) return value;
-  if (!data && typeof value["type"] === "string" && OPAQUE_TYPES.has(value["type"])) return value;
-  const part = data ? inherited : partOf(value, inherited);
+  if (typeof value["type"] === "string" && OPAQUE_TYPES.has(value["type"])) return value;
+  const part = partOf(value, inherited);
   let changed = false;
   const next: Record_ = {};
   for (const [key, item] of Object.entries(value)) {
     let result: unknown;
-    if (data) {
-      result = maskTree(item, text, true, part);
-    } else if (typeof item === "string" && (SKIPPED_KEYS.has(key) || isIdentifierKey(key))) {
+    if (typeof item === "string" && (SKIPPED_KEYS.has(key) || isIdentifierKey(key))) {
       result = item;
     } else if (OPAQUE_MESSAGE_KEYS.has(key)) {
       result = item;
     } else if (key === "arguments") {
-      result = maskArguments(item, text, part === "tool_result" ? part : "tool_call");
+      result = maskArguments(item, redactor, part === "tool_result" ? part : "tool_call");
     } else if (
       key === "input" &&
       typeof value["type"] === "string" &&
       value["type"].endsWith("tool_use")
     ) {
-      result = maskTree(item, text, true, part);
+      result = redactor.fields(item, part);
     } else if (key === "tool_calls") {
-      result = maskTree(item, text, false, "tool_call");
+      result = maskTree(item, redactor, "tool_call");
     } else {
-      result = maskTree(item, text, false, part);
+      result = maskTree(item, redactor, part);
     }
     if (result !== item) changed = true;
     next[key] = result;
@@ -523,7 +667,7 @@ function maskTree(
   return changed ? next : value;
 }
 
-function maskRequest(body: unknown, text: TextRedactor, conversation: string): unknown {
+function maskRequest(body: unknown, redactor: TextRedactor, conversation: string): unknown {
   if (!isRecord(body)) refuse("request has an unknown shape");
   const conversational = body[conversation];
   if (typeof conversational !== "string" && !Array.isArray(conversational))
@@ -534,31 +678,42 @@ function maskRequest(body: unknown, text: TextRedactor, conversation: string): u
     const result =
       DEFINITION_KEYS.has(key) || SKIPPED_KEYS.has(key)
         ? item
-        : maskTree(item, text, false, key === conversation ? "owner_message" : "system");
+        : maskTree(item, redactor, key === conversation ? "owner_message" : "system");
     if (result !== item) changed = true;
     next[key] = result;
   }
   return changed ? next : body;
 }
 
-const redactChatCompletions = (body: unknown, text: TextRedactor): unknown =>
-  maskRequest(body, text, "messages");
-const redactResponses = (body: unknown, text: TextRedactor): unknown =>
-  maskRequest(body, text, "input");
-const redactAnthropicMessages = (body: unknown, text: TextRedactor): unknown =>
-  maskRequest(body, text, "messages");
+const redactChatCompletions = (body: unknown, redactor: TextRedactor): unknown =>
+  maskRequest(body, redactor, "messages");
+const redactResponses = (body: unknown, redactor: TextRedactor): unknown =>
+  maskRequest(body, redactor, "input");
+const redactAnthropicMessages = (body: unknown, redactor: TextRedactor): unknown =>
+  maskRequest(body, redactor, "messages");
 
-function redactEmbeddings(body: unknown, text: TextRedactor): unknown {
+function redactEmbeddings(body: unknown, redactor: TextRedactor): unknown {
   if (!isRecord(body)) refuse("embeddings request has an unknown shape");
   const input = body["input"];
-  if (typeof input === "string") return withField(body, "input", text(input, "embedding_input"));
+  if (typeof input === "string")
+    return withField(body, "input", redactor.text(input, "embedding_input"));
   if (Array.isArray(input) && input.every((item) => typeof item === "string"))
     return withField(
       body,
       "input",
-      mapArray(input, (item) => text(item as string, "embedding_input")),
+      mapArray(input, (item) => redactor.text(item as string, "embedding_input")),
     );
   return refuse("embeddings input is not text");
+}
+
+function redactSystemOne(body: unknown, redactor: TextRedactor): unknown {
+  if (!isRecord(body) || body["state"] === undefined || !isRecord(body["questions"]))
+    return refuse("decision request has an unknown shape");
+  return withField(
+    withField(body, "state", redactor.fields(body["state"], "owner_message")),
+    "questions",
+    maskTree(body["questions"], redactor, "system"),
+  );
 }
 
 function redactedOrRefused(
@@ -575,13 +730,15 @@ function redactedOrRefused(
 
 export class ModelEgress {
   readonly #options: ModelEgressOptions;
+  readonly #fingerprints: PasswordFingerprints;
 
   constructor(options: ModelEgressOptions) {
     this.#options = options;
+    this.#fingerprints = new PasswordFingerprints(options.sign);
   }
 
   exchange(context?: ModelEgressContext): ModelEgressExchange {
-    return new Exchange(this.#options, context);
+    return new Exchange(this.#options, context, this.#fingerprints);
   }
 
   async externalTag(): Promise<(kind: EgressPlaceholderKind, value: string) => string> {
@@ -599,9 +756,7 @@ export class ModelEgress {
       const key = await this.#options.key();
       const unique = new Map<string, ModelEgressSighting>();
       for (const { kind, ruleId, value } of sightings) {
-        const fingerprint = hex(
-          this.#options.sign(key, `${FINGERPRINT_LABEL}\u0000${kind}\u0000${value}`),
-        );
+        const fingerprint = fingerprintOf(this.#options.sign, key, kind, value);
         if (!unique.has(`${kind}\u0000${fingerprint}`))
           unique.set(
             `${kind}\u0000${fingerprint}`,

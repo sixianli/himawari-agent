@@ -15,10 +15,10 @@ import {
   threadConflictV3Schema,
   threadDetailSnapshotV3Schema,
   threadEventsV3SubscriptionSchema,
-  threadExecutionEnvironmentSchema,
   threadExecutionRecordSchema,
   threadExecutionStateSchema,
   threadGatewayMessageSchema,
+  threadRoundProgressSchema,
 } from "@himawari-agent/gateway-contracts";
 import { describe, expect, it } from "vitest";
 
@@ -33,6 +33,16 @@ const envelope = {
   scope,
   authority,
   actor,
+};
+
+const roundProgress = {
+  messageId: "message-s2",
+  forMessageId: "message-s2",
+  receivedAt: "2026-08-28T00:00:30.000Z",
+  startedAt: "2026-08-28T00:00:31.000Z",
+  waitedForRunId: null,
+  inBackground: true,
+  line: { kind: "done" },
 };
 
 describe("Thread Gateway v3 contracts", () => {
@@ -68,56 +78,33 @@ describe("Thread Gateway v3 contracts", () => {
     ).toThrow();
   });
 
-  it("describes the execution environment without internal identities or command text", () => {
-    const query = {
-      ...envelope,
-      kind: "query",
-      type: "thread.execution_environment",
-      payload: {},
+  it("[ADR-0395] knows six kinds of round lines, and only a working one carries a clock", () => {
+    const doing = {
+      activity: "step",
+      text: "打开第二个网站",
+      icon: "globe",
+      startedAt: "2026-08-28T00:00:40.000Z",
+      again: false,
     };
-    expect(threadGatewayMessageSchema.parse(query)).toEqual(query);
-    expect(() =>
-      threadGatewayMessageSchema.parse({ ...query, payload: { threadId: "thread-s2" } }),
-    ).toThrow();
-    const environment = {
-      mode: "strict",
-      programs: [
-        {
-          threadId: "thread-s2",
-          kind: "service",
-          toolName: "bash",
-          startedAt: "2026-09-27T00:00:00.000Z",
-        },
-        {
-          threadId: null,
-          kind: "background",
-          toolName: "bash",
-          startedAt: "2026-09-27T00:01:00.000Z",
-        },
-      ],
-      unavailableTools: [
-        { toolName: "bash", reasonCode: "SANDBOX_OPERATION_SRT_ONLY" },
-        { toolName: "read", reasonCode: "SANDBOX_BINDING_SRT_ONLY" },
-      ],
-    };
-    expect(threadExecutionEnvironmentSchema.parse(environment)).toEqual(environment);
-    const snapshot = {
-      ...envelope,
-      kind: "snapshot",
-      type: "thread.execution_environment_snapshot",
-      payload: { environment, generatedAt: "2026-09-27T00:00:00.000Z" },
-    };
-    expect(threadGatewayMessageSchema.parse(snapshot)).toEqual(snapshot);
-    const [program] = environment.programs;
-    for (const patch of [
-      { mode: "default" },
-      { programs: [{ ...program, kind: "foreground" }] },
-      { programs: [{ ...program, command: "npm run dev" }] },
-      { programs: [{ ...program, jobId: "job-s2" }] },
-      { programs: [{ ...program, startedAt: null }] },
-      { unavailableTools: [{ toolName: "bash", reasonCode: "SANDBOX_STRICT_MODE_UNAVAILABLE" }] },
+    for (const line of [
+      { kind: "queued" },
+      { kind: "working", doing },
+      { kind: "waiting" },
+      { kind: "failed", reasonCode: "PI_MODEL_RATE_LIMITED", triedAgain: true },
+      { kind: "stopped" },
+      { kind: "done" },
     ])
-      expect(() => threadExecutionEnvironmentSchema.parse({ ...environment, ...patch })).toThrow();
+      expect(threadRoundProgressSchema.parse({ ...roundProgress, line }).line).toEqual(line);
+    for (const line of [
+      { kind: "thinking" },
+      { kind: "working" },
+      { kind: "working", doing: { ...doing, activity: "resting" } },
+      { kind: "waiting", startedAt: doing.startedAt },
+      { kind: "failed" },
+      {},
+      null,
+    ])
+      expect(() => threadRoundProgressSchema.parse({ ...roundProgress, line })).toThrow();
   });
 
   it("[ADR-0285] describes background work by matter with each subthread's activity and visible to-dos", () => {
@@ -130,7 +117,9 @@ describe("Thread Gateway v3 contracts", () => {
       subthreadId: "thread:subthread:abc",
       parentSubthreadId: null,
       openedByRunId: "run:owner-1",
+      forMessageId: "message:owner-1",
       openedByStepId: "tool:abc",
+      onlineComputer: false,
       layer: 2,
       waitingApproval: false,
       doing: { text: "在查新干线时刻", icon: "train" },
@@ -144,6 +133,8 @@ describe("Thread Gateway v3 contracts", () => {
       spentMicros: 120_000,
       budgetMicros: 500_000,
       title: "查航班",
+      startedBy: "self",
+      own: { basis: "来信说航班改到 21:40", told: null, reason: null },
       runs: [
         {
           runId: "run:inbox:abc",
@@ -164,13 +155,36 @@ describe("Thread Gateway v3 contracts", () => {
     };
     const work = { matters: [{ matter: "大阪出差", subthreads: [subthread] }] };
     expect(threadBackgroundWorkSchema.parse(work)).toEqual(work);
+    const round = {
+      runId: "run:owner-1",
+      threadId: "thread:main",
+      revision: 4,
+      status: "awaiting_approval",
+      title: "试五个网站",
+      startedBy: "owner",
+      progress: {
+        messageId: "message:owner-1",
+        forMessageId: "message:owner-1",
+        receivedAt: "2026-11-25T00:00:00.000Z",
+        startedAt: "2026-11-25T00:00:01.000Z",
+        waitedForRunId: null,
+        inBackground: true,
+        line: { kind: "waiting" },
+      },
+    };
     const snapshot = {
       ...envelope,
       kind: "snapshot",
       type: "thread.background_work_snapshot",
-      payload: { work, generatedAt: "2026-11-25T00:02:00.000Z" },
+      payload: { work, rounds: [round], generatedAt: "2026-11-25T00:02:00.000Z" },
     };
     expect(threadGatewayMessageSchema.parse(snapshot)).toEqual(snapshot);
+    expect(() =>
+      threadGatewayMessageSchema.parse({
+        ...snapshot,
+        payload: { ...snapshot.payload, rounds: [{ ...round, startedBy: "someone" }] },
+      }),
+    ).toThrow();
     const tree = {
       ...envelope,
       kind: "query",
@@ -179,6 +193,44 @@ describe("Thread Gateway v3 contracts", () => {
     };
     expect(threadGatewayMessageSchema.parse(tree)).toEqual(tree);
     expect(() => threadGatewayMessageSchema.parse({ ...tree, payload: {} })).toThrow();
+    const computer = {
+      ...envelope,
+      kind: "snapshot",
+      type: "thread.online_computer_snapshot",
+      payload: {
+        subthreadId: "thread:sub:1",
+        computer: {
+          putAway: true,
+          onlyTheseSites: ["data.example.com"],
+          files: [{ name: "书单.xlsx", sizeBytes: 12, because: "agreed" }],
+          traffic: {
+            sites: [{ host: "data.example.com", submitted: false, agreed: false }],
+            blocked: [
+              {
+                host: "pages.example.com",
+                method: "POST",
+                path: "/publish",
+                reason: "LEAVES_SOMETHING_BEHIND",
+              },
+              { host: "x.example.com", method: null, path: null, reason: "SITE_NOT_ALLOWED" },
+            ],
+            more: false,
+          },
+          back: [{ path: "/srv/work/downloads/表.csv", sizeBytes: 3 }],
+          left: [],
+        },
+        generatedAt: "2026-11-25T00:02:00.000Z",
+      },
+    };
+    expect(threadGatewayMessageSchema.parse(computer)).toEqual(computer);
+    const ask = {
+      ...envelope,
+      kind: "query",
+      type: "thread.online_computer",
+      payload: { subthreadId: "thread:sub:1" },
+    };
+    expect(threadGatewayMessageSchema.parse(ask)).toEqual(ask);
+    expect(() => threadGatewayMessageSchema.parse({ ...ask, payload: {} })).toThrow();
     const treeSnapshot = {
       ...envelope,
       kind: "snapshot",
@@ -572,11 +624,16 @@ describe("Thread Gateway v3 contracts", () => {
                   trashed: 0,
                   unsure: 1,
                   stale: 0,
-                  rulesChanged: 1,
+                  rulesChanged: 0,
                   rulesWaiting: 0,
                   rulesUnsure: 0,
                 },
               ],
+              letters: [{ mailId: "own-mail:one", sender: "owner" }],
+              projects: ["project:01"],
+              skillNotices: [{ name: "expense-report", title: "做报销表", version: 1 }],
+              fromChatApp: "LINE",
+              sentToChatApp: null,
             },
           ],
           runs: [
@@ -603,6 +660,7 @@ describe("Thread Gateway v3 contracts", () => {
                   noticeRunId: null,
                 },
               ],
+              progress: roundProgress,
             },
           ],
           nextSequence: null,
@@ -671,6 +729,8 @@ describe("displayable execution records", () => {
     output: "",
     activity: "",
     activityIcon: "",
+    fields: [],
+    motion: "",
     occurredAt: "2026-09-14T00:00:00.000Z",
   };
   it("preserves empty and bounded display content without treating it as a machine identifier", () => {
@@ -691,6 +751,11 @@ describe("displayable execution records", () => {
     expect(() => threadExecutionRecordSchema.parse({ ...step, activityIcon: 7 })).toThrow(
       "$.activityIcon",
     );
+  });
+  it("[ADR-0413] carries which motion the sunflower plays, empty for a tool nobody listed", () => {
+    const step = { ...record, motion: "globe.find" };
+    expect(threadExecutionRecordSchema.parse(step)).toEqual(step);
+    expect(() => threadExecutionRecordSchema.parse({ ...step, motion: 7 })).toThrow("$.motion");
   });
   it.each([null, 42, "a".repeat(65537)])(
     "rejects non-text or oversized execution input",

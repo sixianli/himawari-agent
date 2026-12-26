@@ -17,7 +17,7 @@ verified_at: "776cecbc"
 
 # ADR 0396：主对话固定用考得最好的模型，只拿一份材料就能做的活才按活选模型
 
-决定 5 里做判断的 Jev（专做选择题的小模型）改成 Claude，见 [ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)（2026-12-23 Andy 同意）。
+决定 5 里做判断的 Jev（专做选择题的小模型）不再经过 Vercel，改用 OpenCode Go 套餐里的 1.16 版，见 [ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)（2026-12-24 Andy 同意）。
 
 <a id="contents"></a>
 
@@ -29,6 +29,7 @@ verified_at: "776cecbc"
 - [根因](#root-cause)
 - [算账](#money)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [怎么算做成](#acceptance)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -42,7 +43,7 @@ verified_at: "776cecbc"
 ```mermaid
 flowchart TD
   A["来了一件活"] --> B{"要不要接着主对话的历史做"}
-  B -->|"要：回你的话、后台自己跑的事、分身、整理旧对话"| C["同一个模型，中途不换<br/>用考得最好、额度也够的那个"]
+  B -->|"要：回你的话、后台自己跑的事、整理旧对话"| C["同一个模型，中途不换<br/>用考得最好、额度也够的那个"]
   C --> D["难的那句自动多想一档<br/>不丢缓存，不用多等"]
   B -->|"不要：起标题、整理记忆、验收、分头查资料"| E["按活选模型<br/>先比成绩，再比快慢，最后比花费"]
   E --> F{"程序检查交回来的东西"}
@@ -80,7 +81,7 @@ flowchart TD
 8. 官方测过“一个模型干活、难了去问更强的”：唯一常去问的那一组（Opus 5.5 问更强的 Fable 5.1）只多 1.7 分，在误差边上，花费约 2.1 倍；另一套 198 题里，Sonnet 5.5 一次都没去问 Opus 5.5（同选模型指南）。
 9. 现有的长任务题分不出高下：DeepSeek Flash 这种低价模型也拿了满分（`test/fixtures/long-task-eval/questions.json`，12 次全过）。
 10. 模型页现在已有一行“自动”，但它只是网关里固定的一组（`apps/agent-service/src/production-magpie-models.ts` 第 274 行，凡是名字以 `group/` 开头的默认模型都这么标），不比较谁好，也不告诉你实际用的是谁。
-11. 用不了的模型自动换默认模型并照实说，已由 [ADR 0363](0363-models-the-provider-refuses-are-greyed-out-with-the-reason-and-checked-again.md) 定下；分身沿用主对话的缓存，已由 [ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 定下。
+11. 用不了的模型自动换默认模型并照实说，已由 [ADR 0363](0363-models-the-provider-refuses-are-greyed-out-with-the-reason-and-checked-again.md) 定下。决定 1 里的“分身”（带着整段聊天另开的 sub agent）不做了：[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 12-23 比过以后，改成长活由主对话自己做，有别的事来时让到后台的还是原来那一轮，照决定 1 用同一个模型。
 
 <a id="root-cause"></a>
 
@@ -134,6 +135,25 @@ flowchart TD
 10. **先准备。** 升级 Pi；小活关不关思考按模型的能力定；打开逐条改想多深，并在生产网关上实测缓存没有丢；出 12 道难题，每道几十步、资料互相矛盾、要自己发现问题。
 11. **再考，上限 25 美元，用下一个账单周期送的额度。** 主对话考五种：现在的 Sonnet 5.5 中档，Sonnet 5.6 中档和高档，Opus 5.6 低档和中档。先各考 6 道，最好的两种再考另外 6 道，约 17 美元；小活三款各考一遍，约 6 美元。到 25 美元就停，没考完的不换。
 12. **最后按成绩上线，** 把成绩单给你看。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 2 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 3 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 4 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 5 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 6 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 7 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 8 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 9 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 10 | 没做 | 模型运行库升好了，关不掉思考的模型用最低一档也做了（`packages/runtime-pi/test/picture-glance.compat.test.ts`「[ADR-0396] gives an eye that cannot stop thinking its least effort, and room to think before the answer」；`apps/agent-service/test/production-projects-thinking.unit.test.ts`「starts a project at the lowest level the model has when nobody chose one」）。差：逐条换想多深并在生产网关上量缓存；12 道难题等 Claude 额度恢复后和考试一起进 | 2027-01-06 |
+| 11 | 没做 | 等第 10 条做完、Claude 额度恢复后考，上限 25 美元，用下一个账单周期送的额度 | 2027-01-06 |
+| 12 | 没做 | 等第 10 条做完、Claude 额度恢复后考，上限 25 美元，用下一个账单周期送的额度 | 2027-01-06 |
 
 <a id="acceptance"></a>
 

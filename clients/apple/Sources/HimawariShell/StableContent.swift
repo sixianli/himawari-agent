@@ -1,10 +1,11 @@
+import HimawariManage
 import SwiftUI
 
-struct StableContent<Key: Equatable, Content: View>: View, @MainActor Equatable {
-    let key: Key
+struct StableContent<Key: Equatable & Sendable, Content: View>: View, Equatable {
+    nonisolated let key: Key
     @ViewBuilder let content: () -> Content
 
-    static func == (lhs: StableContent, rhs: StableContent) -> Bool {
+    nonisolated static func == (lhs: StableContent, rhs: StableContent) -> Bool {
         lhs.key == rhs.key
     }
 
@@ -13,14 +14,11 @@ struct StableContent<Key: Equatable, Content: View>: View, @MainActor Equatable 
     }
 }
 
-struct HerSheetKey: Equatable {
+struct HerSheetKey: Equatable, Sendable {
     let listening: ObjectIdentifier?
     let actions: ObjectIdentifier?
     let senses: ObjectIdentifier?
     let passkeys: Bool
-    let opensDevices: Bool
-    let highlightsDevice: String?
-    let opensMemoryBatch: [String]?
-    let opensDoneActions: Bool
+    let opening: HerOpening?
     let threadId: String?
 }

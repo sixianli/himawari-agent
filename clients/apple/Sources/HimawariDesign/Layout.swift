@@ -2,6 +2,57 @@ import CoreGraphics
 
 public enum PageLayout {
     public static let firstGroupTop: CGFloat = 8
+    public static let pictureSide: CGFloat = 130
+    public static let pictureEdge: CGFloat = 0.5
+    public static let captionGap: CGFloat = 3
+    public static let photoGap: CGFloat = 2
+    public static let fileThumbnail: CGFloat = 44
+    public static let fileThumbnailRadius: CGFloat = 8
+    public static let dayMapHeight: CGFloat = 200
+    public static let placeMapHeight: CGFloat = 130
+    public static let placeMapMeters: Double = 400
+    public static let routeWidth: CGFloat = 4
+    public static let timeColumn: CGFloat = 48
+    public static let timeGap: CGFloat = 8
+    public static let mapDot: CGFloat = 24
+    public static let mapDotEdge: CGFloat = 2
+}
+
+public enum HerLayout {
+    public static let portraitSide: CGFloat = 76
+    public static let portraitGap: CGFloat = 6
+    public static let latestFileHeight: CGFloat = 56
+    public static let latestFileRadius: CGFloat = 10
+    public static let latestFileGap: CGFloat = 10
+    public static let latestFileNameGap: CGFloat = 6
+    public static let latestFilesLeading: CGFloat = 36
+}
+
+public enum ButtonPairLayout {
+    public static let gap: CGFloat = 8
+}
+
+public enum DeveloperLayout {
+    public static let tileRadius: CGFloat = 26
+    public static let tileGap: CGFloat = 12
+    public static let tilePadding: CGFloat = 16
+    public static let tileSparkHeight: CGFloat = 44
+    public static let columnsChartHeight: CGFloat = 150
+    public static let columnWidth: CGFloat = 0.62
+    public static let columnRadius: CGFloat = 4
+    public static let columnStackGap: CGFloat = 2
+    public static let scatterChartHeight: CGFloat = 210
+    public static let dotSide: CGFloat = 9
+    public static let dotPickedSide: CGFloat = 14
+    public static let dotStroke: CGFloat = 2
+    public static let dotReach: CGFloat = 44
+    public static let legendDotStroke: CGFloat = 1.5
+    public static let shareBarHeight: CGFloat = 8
+    public static let shareBarMinimum: CGFloat = 2
+    public static let shareBarRadius: CGFloat = 4
+    public static let shareBarTop: CGFloat = 5
+    public static let lineWidth: CGFloat = 2
+    public static let faded: Double = 0.35
 }
 
 public enum ManageLayout {
@@ -14,7 +65,7 @@ public enum ManageLayout {
         public static let cardListGap: CGFloat = 14
         public static let headerButton: CGFloat = 48
         public static let groupGap: CGFloat = 10
-        public static let groupLabelPadding: CGFloat = 4
+        public static let groupLabelPadding: CGFloat = 16
         public static let rowsPaddingHorizontal: CGFloat = 20
         public static let rowPaddingVertical: CGFloat = 11
         public static let rowGap: CGFloat = 14

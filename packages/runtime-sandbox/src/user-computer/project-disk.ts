@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { type ExecFileException, execFile } from "node:child_process";
 import {
   chmod,
   chown,
@@ -12,13 +12,14 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { DockerCommandResult } from "../execution-backend/docker-command.ts";
 import type { ComputerDisk } from "./disk.ts";
 import { isMountpoint } from "./disk-room.ts";
+import type { DockerCommandResult } from "./docker-command.ts";
 
 const run = promisify(execFile);
 
 export const PROJECT_SYSTEM_DIRECTORIES = ["usr", "etc", "var", "opt", "root"] as const;
+export const DISK_COPY_MS = 10 * 60 * 1000;
 const HOME_DIRECTORY = "home";
 const TEMPORARY_DIRECTORY = "tmp";
 const SYSTEM_DIRECTORY = "system";
@@ -32,6 +33,7 @@ export interface ProjectSystem {
 export interface ProjectMount {
   readonly source: string;
   readonly target: string;
+  readonly readOnly?: true;
 }
 
 export type ProjectDocker = (
@@ -204,23 +206,34 @@ export async function copyFrozenDisk(input: {
   readonly mountpoint: string;
   readonly image: string;
   readonly target: string;
-  readonly timeoutMs: number;
+  readonly freezeTimeoutMs: number;
 }): Promise<void> {
   await mkdir(path.dirname(input.target), { recursive: true, mode: 0o700 });
   const partial = `${input.target}.partial`;
-  await run("fsfreeze", ["--freeze", input.mountpoint], { timeout: input.timeoutMs });
+  await run("fsfreeze", ["--freeze", input.mountpoint], { timeout: input.freezeTimeoutMs });
   try {
-    await copyDisk(input.image, partial, input.timeoutMs);
+    await copyDisk(input.image, partial);
   } finally {
-    await run("fsfreeze", ["--unfreeze", input.mountpoint], { timeout: input.timeoutMs });
+    await run("fsfreeze", ["--unfreeze", input.mountpoint], { timeout: input.freezeTimeoutMs });
   }
   await rename(partial, input.target);
 }
 
-export async function copyDisk(source: string, target: string, timeoutMs: number): Promise<void> {
-  await run("cp", ["--sparse=always", "--reflink=auto", "--", source, target], {
-    timeout: timeoutMs,
-  });
+export async function copyDisk(source: string, target: string): Promise<void> {
+  try {
+    await run("cp", ["--sparse=always", "--reflink=auto", "--", source, target], {
+      timeout: DISK_COPY_MS,
+    });
+  } catch (cause) {
+    await rm(target, { force: true });
+    const { killed, signal, code, stderr } = cause as ExecFileException;
+    const why = killed
+      ? `${DISK_COPY_MS / 60_000} 分钟没复制完`
+      : signal
+        ? `被 ${signal} 停掉`
+        : `退出码 ${code}`;
+    throw new Error(`复制磁盘没做成：${why} ${stderr?.trim() ?? ""}`.trim(), { cause });
+  }
 }
 
 export async function thawProjectDisk(disk: ComputerDisk, timeoutMs: number): Promise<void> {

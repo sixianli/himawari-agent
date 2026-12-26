@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import type { RemotePi, RemotePiChunk, RemotePiPrompt } from "@himawari-agent/runtime-pi";
 import {
   ANY_PUBLIC_SITE,
+  GITHUB_PLACEHOLDER_TOKEN,
   PROJECT_RELAY_HOST,
   type ProjectLine,
-  UserComputerError,
   type UserComputers,
 } from "@himawari-agent/runtime-sandbox/computers";
+import { reachComputer } from "./project-computer-reach.js";
 
 export interface ProjectPiModel {
   readonly id: string;
@@ -52,10 +53,6 @@ const CALL_MS = 60_000;
 const READ_WAIT_SECONDS = 20;
 const READ_BYTES = 4 * 1024 * 1024;
 const REPLY_BYTES = 64 * 1024;
-const RETRY_MS = 2_000;
-const UNREACHABLE_MS = 10 * 60_000;
-const WAITING_CODES = new Set(["COMPUTER_WAITING_FOR_MEMORY", "COMPUTER_WAITING_FOR_DISK"]);
-const RETRIED_CODES = new Set(["COMPUTER_UNAVAILABLE", "COMPUTER_START_FAILED"]);
 const HEADER_END = 10;
 
 const WORK_PLACE = "work";
@@ -127,6 +124,7 @@ case "$command" in
         git clone -q --no-checkout "$HOME/work" "$folder.partial"
         git -C "$folder.partial" checkout -q --detach "$commit"
         git -C "$folder.partial" remote remove origin
+        git -C "$folder.partial" fetch -q "$HOME/work" "refs/remotes/origin/*:refs/remotes/origin/*"
         mv "$folder.partial" "$folder"
       fi
       printf '%s' "$extension" > "$state/acceptance.js"
@@ -140,7 +138,7 @@ case "$command" in
     rm -f "$live/pi.in"
     mkfifo "$live/pi.in"
     cd "$folder"
-    HIMAWARI_PROJECT_PI="$live" PI_SKIP_VERSION_CHECK=1 PI_CODING_AGENT_DIR="$agent" setsid pi --mode rpc "$@" \
+    HIMAWARI_PROJECT_PI="$live" PI_SKIP_VERSION_CHECK=1 GH_TOKEN='${GITHUB_PLACEHOLDER_TOKEN}' PI_CODING_AGENT_DIR="$agent" setsid pi --mode rpc "$@" \
       --provider ${PROVIDER} --model "$model" --thinking "$thinking" \
       --session-dir "$state/sessions" --session-id himawari \
       --append-system-prompt "$state/instructions.md" \
@@ -217,18 +215,6 @@ function models(settings: ProjectPiSettings): string {
     },
   });
 }
-
-const paused = (milliseconds: number, signal: AbortSignal | undefined) =>
-  new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, milliseconds);
-    if (signal?.aborted) done();
-    else signal?.addEventListener("abort", done, { once: true });
-  });
 
 export class ProjectPi implements RemotePi {
   readonly #options: ProjectPiOptions;
@@ -317,10 +303,8 @@ export class ProjectPi implements RemotePi {
     },
   ): Promise<Uint8Array> {
     const { signal } = options;
-    let unreachableSince: number | undefined;
-    for (;;) {
-      signal?.throwIfAborted();
-      try {
+    return reachComputer(
+      async () => {
         const result = await this.#options.computers.exec({
           ownerId: this.#line.ownerId,
           project: { project: this.#line.project, line: this.#line.line },
@@ -336,21 +320,15 @@ export class ProjectPi implements RemotePi {
             `PROJECT_PI_CONTROL_FAILED:${argv[0]}:${text(result.stderr).slice(-400)}`,
           );
         return result.stdout;
-      } catch (error) {
-        signal?.throwIfAborted();
-        if (!(error instanceof UserComputerError)) throw error;
-        const waiting = options.waits === true && WAITING_CODES.has(error.code);
-        if (!waiting && !RETRIED_CODES.has(error.code)) throw error;
-        const now = this.#options.now();
-        unreachableSince = waiting ? undefined : (unreachableSince ?? now);
-        if (
-          unreachableSince !== undefined &&
-          now - unreachableSince >= (this.#options.unreachableMs ?? UNREACHABLE_MS)
-        )
-          throw error;
-        this.#options.onWaiting?.(this.#line, error.code);
-        await paused(this.#options.retryMs ?? RETRY_MS, signal);
-      }
-    }
+      },
+      {
+        now: this.#options.now,
+        retryMs: this.#options.retryMs,
+        unreachableMs: this.#options.unreachableMs,
+        signal,
+        waits: options.waits,
+        onWaiting: (code) => this.#options.onWaiting?.(this.#line, code),
+      },
+    );
   }
 }

@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, request } from "node:http";
-import { type AddressInfo, createServer as createPlainServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +11,7 @@ import {
   PROJECT_LINE_HEADER,
   PROJECT_RELAY_HOST,
 } from "../src/user-computer/project-line.ts";
+import { ownPort } from "./own-port.ts";
 
 const MIB = 1024 * 1024;
 const LINE = { ownerId: "owner-1", project: "shop", line: "one" };
@@ -25,24 +25,18 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function freePort() {
-  const server = createPlainServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
 async function program(file: string, script: string) {
   await writeFile(file, `#!/bin/sh\n${script}\n`);
   await chmod(file, 0o755);
 }
 
-async function restartedHost() {
+const quietDisk = { "mkfs.ext4": "exit 0", mount: "exit 0", fsfreeze: "exit 0" };
+
+async function restartedHost(extra: Readonly<Record<string, string>> = {}) {
   const state = await mkdtemp(path.join(tmpdir(), "project-host-"));
   cleanups.push(() => rm(state, { recursive: true, force: true }));
   const key = projectLineKey(computerOwnerKey(LINE.ownerId), LINE.project, LINE.line);
-  const proxyPort = await freePort();
+  const proxyPort = await ownPort();
   const relaySocket = path.join(state, "models.sock");
   const socketPath = path.join(state, "socket", "computers.sock");
   const image = { reference: null, digest: `sha256:${"b".repeat(64)}` };
@@ -62,6 +56,8 @@ async function restartedHost() {
     `case "$1 $2" in\n"container ls") echo computer-1 ;;\n"container inspect") echo '${container}' ;;\n"network inspect") echo '${network}' ;;\nesac`,
   );
   await program(path.join(programs, "iptables"), "exit 0");
+  for (const [name, script] of Object.entries(extra))
+    await program(path.join(programs, name), script);
   await mkdir(path.join(state, "computers", key), { recursive: true });
   await writeFile(
     path.join(state, "computers", key, "state.json"),
@@ -82,6 +78,7 @@ async function restartedHost() {
       admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 100, pollMs: 50 },
       idle: {
         stopAfterMs: 900_000,
+        browserStopAfterMs: 259_200_000,
         checkIntervalMs: 60_000,
         staleAfterMs: 2_592_000_000,
         draftAbandonAfterMs: 86_400_000,
@@ -105,7 +102,7 @@ async function restartedHost() {
           startBytes: 256 * MIB,
           reserveBytes: Number.MAX_SAFE_INTEGER,
         },
-        network: { pool: "10.231.0.0/16", proxyPort },
+        network: { pool: "10.231.0.0/16", proxyPort, reviewWaitMs: 1000 },
         relaySocket,
         keepAfterUseMs: 1000,
       },
@@ -134,7 +131,7 @@ async function restartedHost() {
     });
     void ended.then(() => reject(new Error(`HOST_ENDED ${said}`)));
   });
-  return { computers: new UserComputerClient(socketPath), proxyPort, relaySocket };
+  return { computers: new UserComputerClient(socketPath), proxyPort, relaySocket, state };
 }
 
 describe("[ADR-0366] 电脑管理重新启动以后的项目电脑", { timeout: 30_000 }, () => {
@@ -155,7 +152,7 @@ describe("[ADR-0366] 电脑管理重新启动以后的项目电脑", { timeout: 
           method: "POST",
           path: `http://${PROJECT_RELAY_HOST}/v1/messages`,
           headers: {
-            "Proxy-Authorization": `Basic ${Buffer.from(`job:${TOKEN}`).toString("base64")}`,
+            "Proxy-Authorization": `Basic ${Buffer.from(`srt:${TOKEN}`).toString("base64")}`,
           },
         },
         (response) => {
@@ -186,4 +183,44 @@ describe("[ADR-0366] 电脑管理重新启动以后的项目电脑", { timeout: 
       }),
     ).rejects.toMatchObject({ code: "COMPUTER_WAITING_FOR_DISK" });
   });
+
+  it("[ADR-0376] 隔着接口限定网站、读连过哪些网站；反向：想放开成更多网站不行", async () => {
+    const { computers } = await restartedHost();
+    expect(await computers.readProjectTraffic(LINE)).toEqual({
+      sites: [],
+      blocked: [],
+      more: false,
+    });
+    const sites = ["data.example.com:443"];
+    expect(await computers.limitProjectLine({ ...LINE, sites })).toEqual({ sites });
+    await expect(
+      computers.limitProjectLine({ ...LINE, sites: [...sites, "evil.example:443"] }),
+    ).rejects.toMatchObject({ code: "COMPUTER_REQUEST_INVALID" });
+  });
+
+  it("[I-261225-8szz] 留作起点时，复制磁盘比等内存的时限久也照样复制完；复制被停掉时说清原因，不留半份", async () => {
+    const copies = (state: string) =>
+      readdir(path.join(state, "projects"), { recursive: true }).then((names) =>
+        names.filter((name) => name.includes("disk.img")).map((name) => path.basename(name)),
+      );
+    const slow = await restartedHost({ ...quietDisk, cp: 'sleep 1; exec /bin/cp "$@"' });
+    expect(await slow.computers.keepProjectLine(LINE)).toEqual({ kept: true });
+    expect(await copies(slow.state)).toEqual(["disk.img"]);
+
+    const stopped = await restartedHost({
+      ...quietDisk,
+      cp: 'for last; do :; done; echo half > "$last"; kill -KILL $$',
+    });
+    await expect(stopped.computers.keepProjectLine(LINE)).rejects.toMatchObject({
+      detail: expect.stringContaining("SIGKILL"),
+    });
+    expect(await copies(stopped.state)).toEqual([]);
+  });
+
+  it("[I-261225-8szz] 留作起点时，冻结磁盘卡住了按普通命令的时限报错，不会一直等下去", async () => {
+    const stuck = await restartedHost({ ...quietDisk, fsfreeze: "exec sleep 60" });
+    await expect(stuck.computers.keepProjectLine(LINE)).rejects.toMatchObject({
+      detail: expect.stringContaining("fsfreeze --freeze"),
+    });
+  }, 15_000);
 });

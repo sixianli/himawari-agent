@@ -11,9 +11,11 @@ public enum DesignTokens {
         public static let chartMaterials = PaletteToken(light: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1), dark: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1))
         public static let chartMessage = PaletteToken(light: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1), dark: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1))
         public static let chartPrep = PaletteToken(light: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1), dark: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1))
+        public static let chartSecond = PaletteToken(light: RGBA(red: 155 / 255, green: 155 / 255, blue: 161 / 255, alpha: 1), dark: RGBA(red: 138 / 255, green: 138 / 255, blue: 143 / 255, alpha: 1))
         public static let chartSteps = PaletteToken(light: RGBA(red: 106 / 255, green: 76 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 106 / 255, green: 76 / 255, blue: 226 / 255, alpha: 1))
         public static let chartSummary = PaletteToken(light: RGBA(red: 0 / 255, green: 184 / 255, blue: 148 / 255, alpha: 1), dark: RGBA(red: 0 / 255, green: 184 / 255, blue: 148 / 255, alpha: 1))
         public static let chartSystem = PaletteToken(light: RGBA(red: 244 / 255, green: 114 / 255, blue: 48 / 255, alpha: 1), dark: RGBA(red: 244 / 255, green: 114 / 255, blue: 48 / 255, alpha: 1))
+        public static let chartThird = PaletteToken(light: RGBA(red: 208 / 255, green: 208 / 255, blue: 213 / 255, alpha: 1), dark: RGBA(red: 87 / 255, green: 87 / 255, blue: 91 / 255, alpha: 1))
         public static let chartTool = PaletteToken(light: RGBA(red: 201 / 255, green: 162 / 255, blue: 39 / 255, alpha: 1), dark: RGBA(red: 212 / 255, green: 176 / 255, blue: 60 / 255, alpha: 1))
         public static let chartTools = PaletteToken(light: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1), dark: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1))
         public static let chartWait = PaletteToken(light: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1), dark: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1))
@@ -82,7 +84,6 @@ public enum DesignTokens {
         public static let budgetChartHeight: CGFloat = 172
         public static let budgetHeadroom: CGFloat = 1.08
         public static let cardPaddingX: CGFloat = 20
-        public static let chartHeight: CGFloat = 160
         public static let chatPaddingX: CGFloat = 20
         public static let composerBottom: CGFloat = 30
         public static let composerButton: CGFloat = 46
@@ -115,14 +116,10 @@ public enum DesignTokens {
         public static let rowGap: CGFloat = 14
         public static let rowMinHeight: CGFloat = 60
         public static let scatterDot: CGFloat = 6
-        public static let scatterDotPicked: CGFloat = 9
         public static let segmentBar: CGFloat = 12
-        public static let segmentBarThin: CGFloat = 6
         public static let sheetPaddingTop: CGFloat = 16
         public static let sheetPaddingHorizontal: CGFloat = 16
         public static let sheetPaddingBottom: CGFloat = 40
-        public static let sparkHeight: CGFloat = 28
-        public static let sparkWidth: CGFloat = 56
         public static let speakButton: CGFloat = 64
         public static let stackLabelWidth: CGFloat = 64
         public static let stackTotalWidth: CGFloat = 44
@@ -172,10 +169,6 @@ public enum DesignTokens {
     }
 
     public enum Opacity {
-        public static let chartBand: Double = 0.05
-        public static let chartDot: Double = 0.75
-        public static let chartDotDim: Double = 0.2
-        public static let chartPick: Double = 0.18
         public static let chartThreshold: Double = 0.5
         public static let emptyMark: Double = 0.55
         public static let watchHalo: Double = 0.3
@@ -452,18 +445,14 @@ public enum DesignTokens {
         public static let liveActivityIslandTrailing: CGFloat = 52
         public static let liveActivityMark: CGFloat = 40
         public static let liveCalendarWidth: CGFloat = 320
-        public static let liveChatRoom: CGFloat = 140
+        public static let liveCardPicture: CGFloat = 210
+        public static let liveCardQuality: CGFloat = 50
+        public static let liveCardRadius: CGFloat = 22
         public static let liveDoubleTapZoom: CGFloat = 2.5
-        public static let liveFrameRadius: CGFloat = 18
         public static let liveHostRoom: CGFloat = 72
-        public static let livePageRatio: CGFloat = 0.5625
-        public static let livePageShare: CGFloat = 0.55
         public static let livePointsPerPagePixel: CGFloat = 2
         public static let liveQuality: CGFloat = 70
         public static let liveSpotPadding: CGFloat = 12
-        public static let liveThumbHeight: CGFloat = 44
-        public static let liveThumbQuality: CGFloat = 40
-        public static let liveThumbWidth: CGFloat = 64
         public static let placeMapMeters: CGFloat = 600
         public static let puckBannerGap: CGFloat = 8
         public static let puckContentGap: CGFloat = 12
@@ -487,13 +476,18 @@ public enum DesignTokens {
         public static let sentTileColumns: CGFloat = 4
         public static let sentTileGap: CGFloat = 6
         public static let sentTileRadius: CGFloat = 14
+        public static let skillOffersMaxHeight: CGFloat = 264
+        public static let skillTagIcon: CGFloat = 12
+        public static let skillTagOnBubbleOpacity: CGFloat = 0.18
         public static let stepFieldLines: CGFloat = 6
         public static let stepOutputLines: CGFloat = 12
         public static let stepThumbHeight: CGFloat = 40
         public static let stepThumbWidth: CGFloat = 64
-        public static let tableCellPaddingVertical: CGFloat = 10
-        public static let tableCellPaddingHorizontal: CGFloat = 14
+        public static let tableColumnGap: CGFloat = 16
         public static let tableFontSize: CGFloat = 15
+        public static let tableLabelGap: CGFloat = 12
+        public static let tableRecordPadding: CGFloat = 10
+        public static let tableRowPadding: CGFloat = 8
         public static let uploadRingSize: CGFloat = 38
         public static let uploadRingStroke: CGFloat = 3
         public static let uploadTrackOpacity: CGFloat = 0.35

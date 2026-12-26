@@ -11,7 +11,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Writable } from "node:stream";
+import { Readable, Writable } from "node:stream";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
   acquireStateRootLock,
@@ -24,8 +24,10 @@ import {
   EnvelopePayloadProtector,
   initializeStateRoot,
   RestrictedSecretFileSource,
+  readRealJobs,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
+import { runDataCommand } from "../../apps/admin-cli/src/data-command.ts";
 import { runAdminCli } from "../../apps/admin-cli/src/index.ts";
 import { seedThread } from "./chat-export-fixture.ts";
 import { putPayload, SECRET_PASSWORD, type Side, seedMemory } from "./data-export-fixture.ts";
@@ -335,12 +337,79 @@ async function seedBrowserUse(side: Side) {
   }
 }
 
+async function seedOwed(side: Side) {
+  await seedThread(side, "thread-owed", {
+    messages: [
+      { text: "那家店只接电话，帮我订位" },
+      { text: "热水器坏了，替我打报修热线" },
+      { text: `打电话改套餐，网银密码是 ${SECRET_PASSWORD}` },
+      { text: "用你自己的邮箱订周报" },
+    ],
+  });
+  const messages = side.database
+    .prepare("SELECT id FROM thread_messages WHERE thread_id = 'thread-owed' ORDER BY sequence")
+    .all() as { id: string }[];
+  const at = "2026-12-22T01:00:00.000Z";
+  const things = [
+    ["o-mail", "owed", "用自己的邮箱订周报", "自己的邮箱", [3]],
+    ["o-table", "owed", "订位", "打电话", [0, 2]],
+    ["o-heater", "owed", "报修热水器", "打电话", [1, 2]],
+    ["o-gone", "dropped", "抢票", "打电话", [3]],
+  ] as const;
+  for (const [id, status, what, missing, asked] of things) {
+    const old = await putPayload(side, `payload-${id}-1`, JSON.stringify({ what: "旧说法" }));
+    const content = await putPayload(
+      side,
+      `payload-${id}-2`,
+      JSON.stringify({ what, missing, progress: "查好了", note: null }),
+    );
+    side.database
+      .prepare(
+        "INSERT INTO owed_things (id, owner_id, agent_id, status, seen_seq, revision, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 2, ?, ?)",
+      )
+      .run(id, side.ownerId, side.agentId, status, at, at);
+    const change = side.database.prepare(
+      "INSERT INTO owed_changes (owed_id, revision, change_key, status, content_ref, changed_at) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    change.run(id, 1, `${id}-1`, "owed", old, at);
+    change.run(id, 2, `${id}-2`, status, content, at);
+    for (const index of asked)
+      side.database
+        .prepare(
+          "INSERT INTO owed_requests (owed_id, message_id, change_key, recorded_at) VALUES (?, ?, ?, ?)",
+        )
+        .run(id, messages[index]?.id ?? "", `${id}-1`, at);
+  }
+  for (const [id, kind] of [
+    ["inbox-owed", "owed"],
+    ["inbox-mail", "mail"],
+  ] as const)
+    side.database
+      .prepare(
+        `INSERT INTO inbox_events (id, owner_id, agent_id, source_kind, source_ref, source_version,
+          external_content, from_owner, priority, thread_id, summary_ref, status, outcome,
+          reason_code, run_id, attempts, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'v1', 0, 0, 5, NULL, ?, 'handled', 'told', 'told_owner', NULL, 1, ?, ?)`,
+      )
+      .run(
+        id,
+        side.ownerId,
+        side.agentId,
+        kind,
+        id,
+        await putPayload(side, `payload-${id}`, "多了新本事"),
+        at,
+        at,
+      );
+}
+
 async function prepare(
   name: string,
   seed: boolean,
   seedChats = false,
   seedTrace = false,
   seedBrowser = false,
+  seedsOwed = false,
 ) {
   const root = await mkdtemp(path.join(tmpdir(), `himawari-data-cli-${name}-`));
   roots.push(root);
@@ -368,6 +437,7 @@ async function prepare(
     };
     if (seedTrace) await seedRunTrace(side);
     if (seedBrowser) await seedBrowserUse(side);
+    if (seedsOwed) await seedOwed(side);
     if (seedChats)
       await seedThread(side, "thread-cli", {
         title: "咖啡",
@@ -812,6 +882,146 @@ describe("data admin CLI", () => {
     const refused = await run([...base, "--live", "--out", path.join(source.root, "a")]);
     expect(refused.code).not.toBe(0);
     await expect(readdir(path.join(source.root, "a"))).rejects.toThrow();
+  });
+
+  it("[ADR-0377] export-owed --live ranks what is missing by how many messages asked for it, keeps passwords out, and counts only the wake-ups for new abilities", async () => {
+    const source = await prepare("owed", true, false, false, false, true);
+    const serviceLock = await acquireStateRootLock(path.join(source.root, "state"));
+    const base = [
+      "data",
+      "export-owed",
+      "--config",
+      source.configurationPath,
+      "--secret-dir",
+      source.secretDirectory,
+      "--operator",
+      "owed-things",
+    ];
+    try {
+      const out = path.join(source.root, "owed-export");
+      const exported = await run([...base, "--live", "--out", out]);
+      expect(exported.code).toBe(0);
+      const report = exported.lines.at(-1) ?? "{}";
+      expect(JSON.parse(report)).toMatchObject({
+        command: "data.export-owed",
+        counts: { things: 4, waiting: 3, wakes: 1, unreadable: 0 },
+      });
+      expect(report).not.toContain("打电话");
+      const text = await readFile(path.join(out, "owed-things.json"), "utf8");
+      expect(text).not.toContain(SECRET_PASSWORD);
+      expect(text).not.toContain("旧说法");
+      const owed = JSON.parse(text);
+      expect(owed.ranking).toEqual([
+        { missing: "打电话", timesRequested: 3 },
+        { missing: "自己的邮箱", timesRequested: 1 },
+      ]);
+      const table = owed.things.find(({ id }: { id: string }) => id === "o-table");
+      expect(table).toMatchObject({ what: "订位", progress: "查好了", status: "owed" });
+      expect(table.requests).toHaveLength(2);
+      expect(table.requests[0].said).toEqual({ text: "那家店只接电话，帮我订位" });
+      expect(owed.wakes).toEqual([
+        {
+          status: "handled",
+          outcome: "told",
+          reasonCode: "told_owner",
+          createdAt: "2026-12-22T01:00:00.000Z",
+        },
+      ]);
+    } finally {
+      await serviceLock.release();
+    }
+    const stopped = path.join(source.root, "owed-stopped");
+    expect((await run([...base, "--out", stopped])).code).not.toBe(0);
+    await expect(readdir(stopped)).rejects.toThrow();
+  });
+
+  describe("[ADR-0400] load-real-jobs", () => {
+    const list = {
+      id: "round-1",
+      title: "真事重跑",
+      limitMicros: 4_000_000,
+      jobs: [
+        {
+          id: "job-01",
+          title: "查天气",
+          said: "东京明天要带伞吗",
+          needs: ["说了要不要带伞"],
+          stopAt: "回一段话就行",
+        },
+      ],
+    };
+    const load = async (
+      source: Awaited<ReturnType<typeof prepare>>,
+      content: unknown,
+      flags: readonly string[] = ["--live"],
+    ) =>
+      runDataCommand(
+        [
+          "data",
+          "load-real-jobs",
+          ...flags,
+          "--config",
+          source.configurationPath,
+          "--secret-dir",
+          source.secretDirectory,
+          "--operator",
+          "real-jobs",
+        ],
+        sink().stream,
+        () => "2026-12-26T00:00:00.000Z",
+        Readable.from([JSON.stringify(content)]),
+      );
+    const kept = (source: Awaited<ReturnType<typeof prepare>>) =>
+      path.join(source.root, "state", "evals", "real-jobs.sealed.json");
+
+    it("keeps the list encrypted while the service runs, says only how many jobs it has, and takes no second list", async () => {
+      const source = await prepare("real-jobs", false);
+      const serviceLock = await acquireStateRootLock(path.join(source.root, "state"));
+      try {
+        const report = await load(source, list);
+        expect(report).toMatchObject({ counts: { jobs: 1, limitMicros: 4_000_000 } });
+        expect(JSON.stringify(report)).not.toContain("天气");
+        const stored = await readFile(kept(source), "utf8");
+        for (const words of ["天气", "带伞"]) {
+          expect(stored).not.toContain(words);
+          expect(stored).not.toContain(Buffer.from(words).toString("base64").slice(0, 6));
+        }
+        const opened = await readRealJobs({
+          scope: { ownerId: createOwnerId(OWNER), agentId: createAgentId(AGENT) },
+          stateRoot: path.join(source.root, "state"),
+          protector: new EnvelopePayloadProtector({
+            keys: new RestrictedSecretFileSource(source.secretDirectory),
+            activeKey: { keyRef: "payload-kek", kekVersion: "v1", dekVersion: "dek-v1" },
+          }),
+        });
+        expect(opened).toEqual(list);
+        await expect(load(source, { ...list, id: "round-2" })).rejects.toThrow("REAL_JOBS_WAITING");
+        expect(await readFile(kept(source), "utf8")).toBe(stored);
+      } finally {
+        await serviceLock.release();
+      }
+    });
+
+    it.each([
+      ["no jobs", { ...list, jobs: [] }],
+      ["the same job twice", { ...list, jobs: [...list.jobs, ...list.jobs] }],
+      ["a job without what it needs", { ...list, jobs: [{ ...list.jobs[0], needs: [] }] }],
+      ["no spending limit", { ...list, limitMicros: 0 }],
+      [
+        "a job id that could carry words into the log",
+        { ...list, jobs: [{ ...list.jobs[0], id: "查天气" }] },
+      ],
+    ])("REVERSE: refuses a list with %s and keeps nothing", async (_, content) => {
+      const source = await prepare("real-jobs-refused", false);
+      await expect(load(source, content)).rejects.toThrow("REAL_JOBS_INVALID");
+      await expect(readFile(kept(source))).rejects.toThrow();
+    });
+
+    it("REVERSE: refuses to run without --live", async () => {
+      const source = await prepare("real-jobs-stopped", false);
+      await expect(load(source, list, [])).rejects.toThrow("ADMIN_DATA_ARGUMENT_INVALID");
+      await expect(readFile(kept(source))).rejects.toThrow();
+    });
   });
 
   it("[EVAL-CHATS][reverse] --live is refused for anything but export-chats", async () => {

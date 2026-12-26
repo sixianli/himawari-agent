@@ -10,10 +10,7 @@ import {
   computer,
   home,
   installBrowserToolHarness,
-  pending,
   refOf,
-  respond,
-  Stopped,
   use,
 } from "../fixtures/browser-tool-harness.ts";
 
@@ -54,7 +51,7 @@ beforeAll(async () => {
   writeFileSync(launches, "");
   writeFileSync(
     launcher,
-    `#!/bin/sh\necho launched >> '${launches}'\nexec '${chromiumExecutable()}' "$@"\n`,
+    `#!/bin/sh\n[ "$1" = --version ] || echo launched >> '${launches}'\nexec '${chromiumExecutable()}' "$@"\n`,
   );
   chmodSync(launcher, 0o755);
   vi.stubEnv("HIMAWARI_CHROMIUM_PATH", launcher);
@@ -91,14 +88,7 @@ const local = () =>
   browserTools({ readLocale: async () => "ja", timeZone: { current: () => timeZone } });
 
 const act = async (id: string, args: Record<string, unknown>, tools = local()) => {
-  const step = call(id, { ...args, browser: "owner" });
-  const first = await use(step, tools).catch((error: unknown) => {
-    if (error instanceof Stopped) return undefined;
-    throw error;
-  });
-  if (first) return linesOf(first.value);
-  await respond(await pending(), "approved");
-  return linesOf((await use(step, tools)).value);
+  return linesOf((await use(call(id, args), tools)).value);
 };
 
 const linesOf = (value: unknown): readonly string[] => (value as { text: string }).text.split("\n");

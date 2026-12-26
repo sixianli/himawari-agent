@@ -27,7 +27,7 @@ extension ChatInputBar {
             }
             HStack(alignment: .bottom, spacing: 0) {
                 if hasLeading, !stacked { leadingButton }
-                words
+                named(words)
                     .padding(.leading, hasLeading && !stacked ? DesignTokens.Chat.inputTextBesideButton : DesignTokens.Chat.inputTextEdge)
                     .padding(.trailing, hasTrailing && !stacked ? 0 : DesignTokens.Chat.inputTextEdge)
                 if !stacked { trailingButtons }
@@ -56,6 +56,16 @@ extension ChatInputBar {
 
     private func tapBlank() {
         if dictating { finishDictation() } else { focused.wrappedValue = true }
+    }
+
+    private func named(_ words: some View) -> some View {
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: DesignTokens.Chat.listMarkerGap))
+        return layout {
+            skillTag
+            words
+        }
     }
 
     private var words: some View {
@@ -127,21 +137,33 @@ struct ComposerAttachments: View {
     let remove: (String) -> Void
 
     private static let previewQuality = 0.8
+    private static let nameLines = 2
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var rowWidth: CGFloat? {
+        typeSize.isAccessibilitySize ? side * (DesignTokens.Chat.sentTileColumns - 1) : nil
+    }
 
     private var contentWidth: CGFloat {
-        let count = CGFloat(attachments.count)
-        return count * side + (count - 1) * DesignTokens.Chat.inputTileGap + 2 * DesignTokens.Chat.inputTileInset
+        let widths = attachments.map { $0.asSent.isPhoto ? side : rowWidth ?? side }.reduce(0, +)
+        return widths + CGFloat(attachments.count - 1) * DesignTokens.Chat.inputTileGap + 2 * DesignTokens.Chat.inputTileInset
     }
 
     var body: some View {
         let pixels = Int(side * displayScale * 2)
         let quality = Self.previewQuality
         ScrollView(.horizontal) {
-            HStack(spacing: DesignTokens.Chat.inputTileGap) {
-                ForEach(attachments) { attachment in
-                    SentAttachmentTile(attachment: attachment.asSent, side: side)
+            HStack(alignment: .top, spacing: DesignTokens.Chat.inputTileGap) {
+                ForEach(Array(attachments.enumerated()), id: \.element.id) { index, attachment in
+                    let shown = attachment.asSent
+                    SentAttachmentTile(attachment: shown, side: side, rowWidth: rowWidth)
+                        .lineLimit(Self.nameLines)
+                        .truncationMode(.middle)
                         .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(shown.spoken(at: index, of: attachments.count)))
+                        .accessibilityIdentifier("chat.composer.attachment")
                         .overlay(alignment: .topTrailing) { removeButton(attachment) }
                 }
             }

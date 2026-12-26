@@ -1,4 +1,3 @@
-import type { MemoryWorkBacklog, MemoryWorkRequest } from "./production-memory-background.js";
 import type {
   ClockPort,
   MemoryChangeBatchStorePort,
@@ -6,11 +5,13 @@ import type {
   PayloadStorePort,
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import type {
-  ConversationTurnService,
-  EpisodeSegment,
-  MemoryEpisodeService,
+import {
+  type ConversationTurnService,
+  type EpisodeSegment,
+  episodeSummaryFrom,
+  type MemoryEpisodeService,
 } from "@himawari-agent/memory-engine";
+import type { MemoryWorkBacklog, MemoryWorkRequest } from "./production-memory-background.js";
 import {
   captureErrorCode,
   type MemoryCaptureCall,
@@ -177,6 +178,10 @@ export class ProductionMemoryEpisodes {
               batchId: batch.id,
               invocationId: `${batch.id}:${batch.attempts}`,
               retryToolCall: true,
+              job: "episode-summary",
+              check: (answer) => {
+                episodeSummaryFrom(answer);
+              },
             },
           ),
         ),

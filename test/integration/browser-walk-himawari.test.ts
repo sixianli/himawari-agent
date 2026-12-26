@@ -3,19 +3,22 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Server as SocketServer } from "node:net";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { planRelay } from "../../scripts/operations/browser-walk/plan-relay.mjs";
+import { type PlanRelay, planRelay } from "../../scripts/operations/browser-walk/plan-relay.mjs";
 import { CALL_MS, ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
-import { walkOnTheHost } from "../fixtures/browser-walk-host.ts";
+import { copyWalk, walkOnTheHost } from "../fixtures/browser-walk-host.ts";
 import { serveThisComputer } from "../fixtures/computers-socket.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 
 const REPOSITORY = path.resolve(import.meta.dirname, "../..");
-const ASK = path.join(REPOSITORY, "scripts/operations/browser-walk/ask.mjs");
 const SAID = "打开水果网站";
-const PLAN_MODEL = "claude-2/sunflower";
-const REAL_KEY = "the-real-key";
+const PLAN_MODEL = "opencode-go/sunflower";
+const JUDGE = "jev/seed";
+const EXAM_KEY = "the-exam-key";
+const PRODUCTION_KEY = "the-production-key";
+const TOKEN = "this-walk";
 const LIMITS = {
   maxOutputBytes: 8_388_608,
   maxTextChars: 20_000,
@@ -27,10 +30,17 @@ const LIMITS = {
   slowAfterMs: 5_000,
   reopenAfterMs: 2_000,
   giveUpAfterMs: 4_000,
-  handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+  publicKeepDays: 30,
+  refusalKeepHours: 6,
+  handOver: { controlSeconds: 600, warnSeconds: 60 },
 };
 
-type Asked = { model: string; key: string | undefined; body: Record<string, unknown> };
+type Asked = {
+  at: string | undefined;
+  model: string;
+  headers: IncomingMessage["headers"];
+  body: Record<string, unknown>;
+};
 
 let directory = "";
 let installation: TestNodeRuntime;
@@ -38,7 +48,12 @@ let computer: ComputerOnThisMachine;
 let pages: Server;
 let computers: SocketServer;
 let magpie: Server;
+const REFUSED_AFTER_MS = 1_000;
+
 let magpieUrl = "";
+let plans: Record<string, string> = {};
+let looked: (string | undefined)[] = [];
+let readsPictures = true;
 let asked: Asked[] = [];
 let verdict: Record<string, unknown> = {};
 let refusal: { status: number; message: string } | null = null;
@@ -52,7 +67,7 @@ const listen = (server: Server) =>
   );
 
 function stream(response: ServerResponse, delta: object, finish: string) {
-  response.writeHead(200, { "content-type": "text/event-stream", "x-magpie-provider": "claude-2" });
+  response.writeHead(200, { "content-type": "text/event-stream" });
   const chunk = (choice: object) =>
     response.write(
       `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: PLAN_MODEL, choices: [{ index: 0, ...choice }] })}\n\n`,
@@ -62,16 +77,20 @@ function stream(response: ServerResponse, delta: object, finish: string) {
   response.end("data: [DONE]\n\n");
 }
 
+const catalogEntry = (id: string) => ({
+  id,
+  context_window: 200_000,
+  max_output_tokens: 8_192,
+  modalities: { input: readsPictures ? ["text", "image"] : ["text"] },
+  tool_call: true,
+});
+
 async function answerAsMagpie(request: IncomingMessage, response: ServerResponse) {
   if (request.url === "/v1/models") {
-    const model = (id: string) => ({
-      id,
-      context_window: 200_000,
-      max_output_tokens: 8_192,
-      modalities: { input: ["text", "image"] },
-      tool_call: true,
-    });
-    response.end(JSON.stringify({ data: [model(PLAN_MODEL), model("metered/other")] }));
+    looked.push(request.headers.authorization);
+    response.end(
+      JSON.stringify({ data: [catalogEntry(PLAN_MODEL), catalogEntry("metered/other")] }),
+    );
     return;
   }
   if (request.method !== "POST") {
@@ -86,10 +105,29 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
     messages: { role: string; content: unknown }[];
     tools?: { function: { name: string } }[];
   };
-  asked.push({ model: body.model, key: request.headers.authorization, body });
+  asked.push({ at: request.url, model: body.model, headers: request.headers, body });
   if (refusal) {
-    response.writeHead(refusal.status, { "content-type": "application/json" });
-    response.end(JSON.stringify({ error: { message: refusal.message } }));
+    const { status, message } = refusal;
+    await delay(REFUSED_AFTER_MS);
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: { message } }));
+    return;
+  }
+  if (request.url === "/judge/v1/systemone") {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify({
+        answers: {
+          judgment: {
+            type: "choice",
+            choice: "clean",
+            confidence: 0.97,
+            probabilities: { clean: 0.97, carries: 0.03 },
+          },
+        },
+        usage: { input_tokens: 40, output_tokens: 12 },
+      }),
+    );
     return;
   }
   if (!body.stream) {
@@ -121,9 +159,7 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
               name: "browser",
               arguments: JSON.stringify({
                 action: "open",
-                browser: "public",
                 url: "http://fruit.invalid/",
-                hosts: ["fruit.invalid"],
               }),
             },
           },
@@ -141,8 +177,7 @@ async function liveConfiguration() {
       "utf8",
     ),
   );
-  const [primary, embedding] = source.modelDescriptors;
-  const { providerRouting: _, ...descriptor } = primary;
+  const [descriptor, embedding] = source.modelDescriptors;
   return {
     ...source,
     http: {
@@ -177,14 +212,17 @@ async function liveConfiguration() {
     runPolicy: {
       version: "owner-policy-v1",
       memoryLimit: 5,
-      userComputers: { socketPath: "/run/himawari-computers/computers.sock" },
+      userComputers: {
+        socketPath: "/run/himawari-computers/computers.sock",
+        projectModelSocketPath: "/run/himawari-of-the-owner/project-model.sock",
+      },
       browser: LIMITS,
-      ownerIntentCheck: {
-        enabled: true,
-        minConfidence: 900,
-        timeoutMs: 5_000,
-        model: "metered/judge",
-        secretRef: "metered-key",
+      judgments: {
+        outboundContent: {
+          modelRef: `magpie:${JUDGE}`,
+          minConfidence: 800,
+          timeoutMs: 5_000,
+        },
       },
     },
   };
@@ -200,9 +238,25 @@ const usesAnsweredBy = (answeredBy: string | null) => [
   { said: "帮我点个外卖", steps: [{ action: "click", url: null }], endedAt: null },
 ];
 
-async function askHimawari(answeredBy: string | null) {
+const relayFor = (allowed: Readonly<Record<string, string>>, maximumRequests = 40) =>
+  planRelay({
+    plans: allowed,
+    key: EXAM_KEY,
+    catalog: [catalogEntry(PLAN_MODEL), catalogEntry("metered/other")],
+    maximumRequests,
+    accepts: (header: string | undefined) => header === `Bearer ${TOKEN}` || header === TOKEN,
+  });
+
+async function askHimawari(
+  answeredBy: string | null,
+  settings: Readonly<Record<string, unknown>> = {},
+) {
   const work = await mkdtemp(path.join(directory, "ask-"));
-  const child = spawn(process.execPath, ["--no-warnings", ASK], {
+  const allowed = { plans, ...settings } as { plans: Record<string, string> };
+  const operations = await copyWalk(work, allowed);
+  const relay: PlanRelay = await relayFor(allowed.plans);
+  const ask = path.join(operations, "browser-walk/ask.mjs");
+  const child = spawn(process.execPath, ["--no-warnings", ask], {
     env: { PATH: process.env["PATH"], HOME: work, TMPDIR: work },
   });
   let output = "";
@@ -213,7 +267,7 @@ async function askHimawari(answeredBy: string | null) {
   child.stdin.end(
     JSON.stringify({
       live: await liveConfiguration(),
-      key: REAL_KEY,
+      relay: { url: relay.url, token: TOKEN },
       use: { uses: usesAnsweredBy(answeredBy) },
       limits: LIMITS,
       prefix: path.join(directory, "release"),
@@ -222,6 +276,7 @@ async function askHimawari(answeredBy: string | null) {
     }),
   );
   const status = await new Promise((resolve) => child.once("close", resolve));
+  await relay.close();
   const details = /^OPS_ASK_DETAILS (.*)$/mu.exec(output)?.[1];
   return { status, output, details: details ? JSON.parse(details) : null };
 }
@@ -243,6 +298,7 @@ beforeAll(async () => {
     void answerAsMagpie(request, response);
   });
   magpieUrl = `http://127.0.0.1:${await listen(magpie)}/v1`;
+  plans = { "opencode-go": magpieUrl, jev: magpieUrl.replace(/v1$/u, "judge/v1") };
   installation = await installTestNodeRuntime("BROWSER_WALK");
   const release = path.join(directory, "release");
   await mkdir(path.join(release, "bin"), { recursive: true });
@@ -295,14 +351,21 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
         answer: expect.stringContaining("水果网站打开了"),
         verdict: { rightSite: true },
       });
-      expect(new Set(asked.map(({ model }) => model))).toEqual(new Set([PLAN_MODEL]));
-      expect(new Set(asked.map(({ key }) => key))).toEqual(new Set([`Bearer ${REAL_KEY}`]));
+      expect(new Set(asked.map(({ model }) => model))).toEqual(new Set(["sunflower", "seed"]));
+      expect(new Set(asked.map(({ headers }) => headers.authorization))).toEqual(
+        new Set([`Bearer ${EXAM_KEY}`]),
+      );
+      expect(new Set(asked.map(({ headers }) => headers["user-agent"]))).toEqual(
+        new Set(["himawari-browser-walk"]),
+      );
+      expect(asked.every(({ headers }) => headers["x-opencode-session"])).toBe(true);
+      expect(asked.some(({ body }) => "questions" in body)).toBe(true);
       const judged = JSON.stringify(asked.at(-1)?.body);
       expect(judged).toContain("水果网站打开了");
       expect(judged).toContain(details.asked[0].picture);
       const shown = output.replace(/^OPS_ASK_DETAILS .*$/mu, "");
       expect(shown).toMatch(/^OPS_ASK said-1 PASS \{/mu);
-      expect(shown).not.toMatch(/水果|fruit|the-real-key/u);
+      expect(shown).not.toMatch(/水果|fruit|the-exam-key/u);
     },
     CALL_MS * 2,
   );
@@ -339,33 +402,91 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
       verdict = { standsAlone: true, rightSite: true, contradicts: true, why: "说没打开" };
       const config = await liveConfiguration();
       await mkdir(path.join(directory, "var/state/secrets"), { recursive: true });
-      await writeFile(path.join(directory, "var/state/secrets/magpie-key.v1"), `${REAL_KEY}\n`);
-      const onTheHost = (...arguments_: string[]) =>
+      await writeFile(
+        path.join(directory, "var/state/secrets/magpie-key.v1"),
+        `${PRODUCTION_KEY}\n`,
+      );
+      const onTheHost = (
+        arguments_: string[],
+        { examKey = EXAM_KEY, allowed = plans }: { examKey?: string; allowed?: typeof plans } = {},
+      ) =>
         walkOnTheHost({
           directory,
           config,
           uses: usesAnsweredBy(PLAN_MODEL),
           popularList: magpieUrl,
           release: path.join(directory, "release"),
+          plans: allowed,
+          examKey,
           arguments: arguments_,
         });
-      const asking = await onTheHost("--ask");
+      asked = [];
+      looked = [];
+      const asking = await onTheHost(["--ask"]);
       expect(asking.output).toMatch(/^OPS_WALK used-1 PASS /mu);
       expect(asking.output).toMatch(/^OPS_ASK said-1 FAIL .*"contradicts":true/mu);
       expect(asking.output).toMatch(/^OPS_SEALED_KEY \S+$/mu);
-      expect(asking.output).not.toMatch(/水果|fruit|the-real-key|OPS_ASK_DETAILS/u);
+      expect(asking.output).not.toMatch(
+        /水果|fruit|the-exam-key|the-production-key|OPS_ASK_DETAILS/u,
+      );
       expect(asking.status, asking.output).toBe(1);
-      const room = await readFile(path.join(directory, "systemd-run.asked"), "utf8");
-      expect(room).toMatch(/^DynamicUser=yes$/mu);
-      expect(room).toMatch(/^IPAddressDeny=any$/mu);
-      expect(room).toContain(`InaccessiblePaths=-${path.join(directory, "var")} `);
-      expect(room).not.toContain(REAL_KEY);
-      const silent = await onTheHost();
+      expect(new Set(asked.map(({ headers }) => headers.authorization))).toEqual(
+        new Set([`Bearer ${EXAM_KEY}`]),
+      );
+      expect(looked).toEqual([`Bearer ${PRODUCTION_KEY}`]);
+      const rooms = await readFile(path.join(directory, "systemd-run.asked"), "utf8");
+      const [relayRoom = "", askRoom = ""] = rooms.split(/^--quiet$/mu).slice(1);
+      for (const room of [relayRoom, askRoom]) {
+        expect(room).toMatch(/^DynamicUser=yes$/mu);
+        expect(room).toContain(`InaccessiblePaths=-${path.join(directory, "var")} `);
+      }
+      expect(askRoom).toMatch(/^IPAddressDeny=any$/mu);
+      expect(rooms).not.toMatch(/the-exam-key|the-production-key/u);
+      const silent = await onTheHost([]);
       expect(silent.output).not.toContain("OPS_ASK");
       expect(silent.status, silent.output).toBe(0);
+      asked = [];
+      for (const [how, why] of [
+        [{ allowed: {} }, "没跑，用模型的这一段关着"],
+        [{ examKey: "" }, "没跑，这次没有带考试钥匙"],
+      ] as const) {
+        const off = await onTheHost(["--ask"], how);
+        expect(off.output).toMatch(/^OPS_WALK used-1 PASS /mu);
+        expect(off.output).toContain(`OPS_ASK_NOT_TODAY ${why}\n`);
+        expect(off.status, off.output).toBe(0);
+      }
+      expect(asked).toEqual([]);
     },
     CALL_MS * 2,
   );
+
+  it(
+    "leaves the picture out when the model that judges cannot read one",
+    async () => {
+      asked = [];
+      readsPictures = false;
+      verdict = { standsAlone: true, rightSite: true, contradicts: false, why: "同一个网站" };
+      const { status, output, details } = await askHimawari(PLAN_MODEL).finally(() => {
+        readsPictures = true;
+      });
+      expect(status, output).toBe(0);
+      expect(details.asked[0]).toMatchObject({ seen: true, touch: true });
+      expect(JSON.stringify(asked.at(-1)?.body)).not.toContain("image_url");
+    },
+    CALL_MS * 2,
+  );
+
+  it("pays with the plan alone", async () => {
+    const settings = JSON.parse(
+      await readFile(
+        path.join(REPOSITORY, "scripts/operations/browser-walk/settings.json"),
+        "utf8",
+      ),
+    ) as { plans: Record<string, string> };
+    expect(Object.keys(settings.plans)).toEqual(["opencode-go", "jev"]);
+    for (const upstream of Object.values(settings.plans))
+      expect(upstream).toMatch(/^https:\/\/opencode\.ai\/inference\/go\//u);
+  });
 
   it("[reverse] never asks when his own conversation is not answered by a plan", async () => {
     asked = [];
@@ -377,16 +498,18 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
     expect(asked).toEqual([]);
   });
 
+  it("[reverse] asks no model at all while no plan is allowed, and says so", async () => {
+    asked = [];
+    const { status, output } = await askHimawari(PLAN_MODEL, { plans: {} });
+    expect(output).toMatch(/^OPS_ASK_NOT_TODAY 没跑，用模型的这一段关着$/mu);
+    expect(status).toBe(69);
+    expect(asked).toEqual([]);
+  });
+
   it("[reverse] the relay lets nothing through that a plan does not pay for", async () => {
     asked = [];
-    const relay = await planRelay({
-      upstream: magpieUrl,
-      key: REAL_KEY,
-      planProviders: ["claude-2"],
-      maximumRequests: 1,
-      accepts: (header: string | undefined) => header === "Bearer walk",
-    });
-    const post = (model: string, key = "walk") =>
+    const relay = await relayFor({ "opencode-go": magpieUrl }, 1);
+    const post = (model: string, key = TOKEN) =>
       fetch(`${relay.url}/chat/completions`, {
         method: "POST",
         headers: { authorization: `Bearer ${key}` },
@@ -394,7 +517,7 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
       }).then(({ status }) => status);
     try {
       const listed = await fetch(`${relay.url}/models`, {
-        headers: { authorization: "Bearer walk" },
+        headers: { authorization: `Bearer ${TOKEN}` },
       });
       const catalog = (await listed.json()) as { data: { id: string }[] };
       expect(catalog.data.map(({ id }) => id)).toEqual([PLAN_MODEL]);

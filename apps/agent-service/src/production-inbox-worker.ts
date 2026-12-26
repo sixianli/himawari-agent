@@ -8,6 +8,7 @@ import {
   type StoredInboxEvent,
 } from "@himawari-agent/application";
 import {
+  clip,
   INBOX_MAX_ATTEMPTS,
   type InboxScope,
   type InboxSource,
@@ -45,8 +46,12 @@ export type InboxDeliveryResult =
       readonly each?: Readonly<
         Record<string, { readonly outcome: string; readonly runId: string | null }>
       >;
+      readonly unfinished?: {
+        readonly entryIds: readonly string[];
+        readonly reasonCode: string;
+      };
     }
-  | { readonly status: "retry"; readonly reasonCode: string }
+  | { readonly status: "retry"; readonly reasonCode: string; readonly runId?: string }
   | { readonly status: "yield" };
 
 export interface InboxDelivery {
@@ -57,13 +62,14 @@ export interface InboxDelivery {
     readonly noteRun: (runId: string) => Promise<void>;
     readonly signal: AbortSignal;
   }): Promise<InboxDeliveryResult>;
-  sweep?(): Promise<void>;
+  gaveUp?(input: { readonly entry: StoredInboxEvent; readonly runId: string }): Promise<void>;
+  sweep?(): Promise<number | null>;
   settleProjects?(): Promise<void>;
 }
 
 export interface InboxWorkerOptions {
   readonly scope: InboxScope;
-  readonly inbox: Pick<ProductionInbox, "maintain" | "sources">;
+  readonly inbox: Pick<ProductionInbox, "limits" | "maintain" | "sources">;
   readonly store: InboxStorePort;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
@@ -101,6 +107,7 @@ export class ProductionInboxWorker {
   readonly #options: InboxWorkerOptions;
   readonly #inHand = new Set<string>();
   #restarted = false;
+  #lookAgainInMs: number | null = null;
   #settling: Promise<void> | undefined;
   #settleAgain = false;
 
@@ -112,6 +119,18 @@ export class ProductionInboxWorker {
     try {
       this.#options.onFailure?.(entryId, error);
     } catch {}
+  }
+
+  get lookAgainInMs(): number | null {
+    return this.#lookAgainInMs;
+  }
+
+  async lookAgain(): Promise<void> {
+    this.#lookAgainInMs =
+      (await this.#options.delivery.sweep?.().catch((error: unknown) => {
+        this.#report("", error);
+        return null;
+      })) ?? null;
   }
 
   #settleProjects(): void {
@@ -144,7 +163,7 @@ export class ProductionInboxWorker {
     await this.#options.inbox
       .maintain({ inHand: [...this.#inHand] })
       .catch((error: unknown) => this.#report("", error));
-    await this.#options.delivery.sweep?.().catch((error: unknown) => this.#report("", error));
+    await this.lookAgain();
     this.#settleProjects();
     if (!this.#restarted) {
       await store.releaseRunning({
@@ -206,14 +225,19 @@ export class ProductionInboxWorker {
         now: clock.now(),
       });
     };
-    const putBack = async (reasonCode: string, keepRun: boolean) => {
+    const putBack = async (
+      entries: readonly StoredInboxEvent[],
+      reasonCode: string,
+      keepRun: boolean,
+      runId?: string,
+    ) => {
       const model = this.#options.model;
       if (model) {
         await model.settle().catch((error: unknown) => this.#report(ids[0] ?? "", error));
         if (model.down()) {
           await store.release({
             ...scope,
-            ids,
+            ids: entries.map((entry) => entry.id),
             failed: false,
             keepRun,
             retryAt: null,
@@ -224,10 +248,15 @@ export class ProductionInboxWorker {
       }
       const settings = this.#options.retry?.() ?? DEFAULT_RETRY;
       const now = clock.now();
-      for (const entry of claim.entries) {
+      for (const entry of entries) {
         const failures = entry.failures + 1;
         if (failures >= maxAttempts) {
           await settle([entry.id], "failed", null, reasonCode, null);
+          const lastRun = runId ?? entry.runId;
+          if (lastRun !== null)
+            await this.#options.delivery
+              .gaveUp?.({ entry, runId: lastRun })
+              .catch((error: unknown) => this.#report(entry.id, error));
           continue;
         }
         const retryAt = new Date(
@@ -244,7 +273,19 @@ export class ProductionInboxWorker {
           await settle([entry.id], "failed", null, "source_unregistered", null);
           continue;
         }
-        const summary = source.contentInThread ? "" : await this.#summary(entry);
+        let summary = source.contentInThread ? "" : await this.#summary(entry);
+        if (summary === undefined && source.reread) {
+          const again = await source.reread(entry.sourceRef, signal);
+          if (again.kind === "gone") {
+            await settle([entry.id], "done", "silent", "source_gone", null);
+            continue;
+          }
+          if (again.kind === "unreadable") {
+            await putBack([entry], "source_unreadable", false);
+            continue;
+          }
+          summary = clip(again.summary, this.#options.inbox.limits.summaryCharacters);
+        }
         if (summary === undefined) {
           await settle([entry.id], "failed", null, "summary_missing", null);
           continue;
@@ -272,7 +313,9 @@ export class ProductionInboxWorker {
             },
           );
         const groups = new Map<string, { result: typeof result; ids: string[] }>();
+        const unfinished = new Set(result.unfinished?.entryIds ?? []);
         for (const id of deliveredIds) {
+          if (unfinished.has(id)) continue;
           const own = result.each?.[id];
           const each = own ? { ...result, outcome: own.outcome, runId: own.runId } : result;
           const key = JSON.stringify([each.outcome, each.runId]);
@@ -289,6 +332,13 @@ export class ProductionInboxWorker {
           if (!(await recorded(settled)) && !(await recorded(settled)))
             return { status: "unsettled", entryIds: ids };
         }
+        if (result.unfinished)
+          await putBack(
+            claim.entries.filter(({ id }) => unfinished.has(id)),
+            result.unfinished.reasonCode,
+            false,
+            result.runId ?? undefined,
+          );
         return { status: "done", entryIds: ids, result: "handled" };
       }
       if (result.status === "yield") {
@@ -301,7 +351,7 @@ export class ProductionInboxWorker {
         });
         return { status: "done", entryIds: ids, result: "yield" };
       }
-      await putBack(result.reasonCode, false);
+      await putBack(claim.entries, result.reasonCode, false, result.runId);
       return { status: "done", entryIds: ids, result: "retry" };
     } catch (error) {
       this.#report(ids[0] ?? "", error);
@@ -319,7 +369,7 @@ export class ProductionInboxWorker {
         return { status: "aborted", entryIds: ids };
       }
       try {
-        await putBack("delivery_failed", true);
+        await putBack(claim.entries, "delivery_failed", true);
         return { status: "done", entryIds: ids, result: "retry" };
       } catch (settleError) {
         this.#report(ids[0] ?? "", settleError);
@@ -338,11 +388,13 @@ export class ProductionInboxWorker {
   }
 }
 
-type LoopWorker = Pick<ProductionInboxWorker, "claim" | "handle"> &
-  Partial<Pick<ProductionInboxWorker, "finishSettling">>;
+type InboxLoopWorker = Pick<ProductionInboxWorker, "claim" | "handle"> &
+  Partial<Pick<ProductionInboxWorker, "lookAgain" | "lookAgainInMs" | "finishSettling">>;
+
+const FIRST_LOOK_AFTER_FAILURE_MS = 1_000;
 
 export class InboxLoop {
-  readonly #worker: LoopWorker;
+  readonly #worker: InboxLoopWorker;
   readonly #intervalMs: number;
   readonly #onFailure: (error: unknown) => void;
   readonly #inflight = new Set<Promise<void>>();
@@ -350,9 +402,11 @@ export class InboxLoop {
   #controller: AbortController | undefined;
   #ticking: Promise<void> | undefined;
   #again = false;
+  #dueAt = 0;
+  #failedLooks = 0;
 
   constructor(options: {
-    readonly worker: LoopWorker;
+    readonly worker: InboxLoopWorker;
     readonly intervalMs: number;
     readonly onFailure: (error: unknown) => void;
   }) {
@@ -398,7 +452,9 @@ export class InboxLoop {
       let claim: InboxClaim | undefined;
       try {
         claim = await this.#worker.claim(started);
+        this.#failedLooks = 0;
       } catch (error) {
+        this.#failedLooks += 1;
         this.#fail(error);
         break;
       }
@@ -415,15 +471,36 @@ export class InboxLoop {
         .then((yielded) => {
           this.#inflight.delete(handling);
           if (!yielded) this.wake();
+          else return this.#worker.lookAgain?.().then(() => this.#lookLater(signal));
         });
       this.#inflight.add(handling);
       started.push({ threadId: claim.threadId, fromOwner: claim.fromOwner });
     }
-    if (signal.aborted || this.#timer) return;
+    this.#lookLater(signal);
+  }
+
+  #lookLater(signal: AbortSignal): void {
+    if (signal.aborted) return;
+    const delayMs = Math.min(
+      this.#intervalMs,
+      this.#worker.lookAgainInMs ?? this.#intervalMs,
+      this.#failedLooks === 0
+        ? this.#intervalMs
+        : retryDelayMs(this.#failedLooks, {
+            firstRetryMs: FIRST_LOOK_AFTER_FAILURE_MS,
+            longestRetryMs: this.#intervalMs,
+          }),
+    );
+    const dueAt = Date.now() + delayMs;
+    if (this.#timer) {
+      if (this.#dueAt <= dueAt) return;
+      clearTimeout(this.#timer);
+    }
+    this.#dueAt = dueAt;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       this.wake();
-    }, this.#intervalMs);
+    }, delayMs);
     this.#timer.unref?.();
   }
 

@@ -2,6 +2,8 @@ import type { AgentId, OwnerId, RunId, SessionId, ThreadId, TurnId } from "@hima
 import type { CorrelationId, DataClassification, JsonObject, PayloadRef } from "./common.js";
 import type { ProductContextBlockKind } from "./context-projection.js";
 import type { MemoryDates } from "./memory-dates.js";
+import type { ModelRefusalReason } from "./model-availability.js";
+import type { ModelInvocationPricing } from "./model-invocation.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 import type { ToolResultOutcome } from "./run-observations.js";
 
@@ -75,10 +77,9 @@ export interface ModelDescriptor {
   readonly disclosure: ModelDisclosure;
   readonly capabilities: readonly string[];
   readonly secretRequirement: ModelSecretRequirement | null;
-  readonly providerRouting?: ModelProviderRouting;
 }
 
-export type ModelRoutingClass = "primary" | "specialist" | "local" | "fallback";
+export type ModelRoutingClass = "primary" | "local" | "fallback";
 
 export type ModelDisclosure = "local_only" | "trusted_remote" | "external_remote";
 
@@ -86,11 +87,6 @@ export interface ModelSecretRequirement {
   readonly secretRef: string;
   readonly secretVersion: string;
   readonly purpose: string;
-}
-
-export interface ModelProviderRouting {
-  readonly order: readonly string[];
-  readonly sort: "cost";
 }
 
 export interface ModelInvocationRequest {
@@ -132,6 +128,7 @@ export type ModelInvocationEvent =
       readonly cacheReadTokens?: number;
       readonly cacheWriteTokens?: number;
       readonly cacheReported?: boolean;
+      readonly answeredPricing?: ModelInvocationPricing;
       readonly costMicros: number;
       readonly latencyMs: number;
       readonly providerObservation?: ModelProviderObservation;
@@ -152,21 +149,13 @@ export interface ModelPort {
   invoke(request: ModelInvocationRequest): AsyncIterable<ModelInvocationEvent>;
 }
 
-export interface RuntimeKnownToolResult {
-  readonly capabilityRef: string;
-  readonly jobId: string;
-  readonly invocationId: string;
-  readonly continuationRef: PayloadRef;
-  readonly toolCallId: string;
-}
-
 export interface RuntimeRequest {
-  readonly knownToolResult?: RuntimeKnownToolResult;
   readonly thinkingLevel?: import("./run-execution-source.js").RunThinkingLevel;
   readonly continuationRef?: PayloadRef;
   readonly executionDeadlineAt?: string;
   readonly stepLimitMs?: number;
-  readonly historyFallback?: "thread_messages";
+  readonly historyFallback?: "previous_round";
+  readonly modelCallsBefore?: number;
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly runId: RunId;
@@ -191,6 +180,14 @@ export interface RuntimeWorkerResultReference {
 export type RuntimeSuccessfulOutput =
   | { readonly kind: "assistant-answer"; readonly contentRef: PayloadRef }
   | { readonly kind: "no-answer" };
+
+export interface RuntimeModelRefusal {
+  readonly provider: string;
+  readonly reason: ModelRefusalReason;
+  readonly httpStatus: number;
+  readonly detail: string;
+  readonly defaultAlsoRefused?: true;
+}
 
 export type RuntimeEvent =
   | {
@@ -223,6 +220,19 @@ export type RuntimeEvent =
       readonly occurredAt: string;
     }
   | {
+      readonly type: "runtime.model_substituted";
+      readonly runId: RunId;
+      readonly chosenModelRef: string;
+      readonly chosenModelName: string;
+      readonly modelRef: string;
+      readonly modelName: string;
+      readonly provider: string;
+      readonly reason: ModelRefusalReason;
+      readonly httpStatus: number;
+      readonly thinkingLevel: string;
+      readonly occurredAt: string;
+    }
+  | {
       readonly type: "runtime.completed";
       readonly runId: RunId;
       readonly occurredAt: string;
@@ -245,6 +255,7 @@ export type RuntimeEvent =
       readonly servedModel?: string;
       readonly toolCallId?: string;
       readonly toolEndedAt?: string;
+      readonly unshown?: true;
       readonly occurredAt: string;
     }
   | {
@@ -254,6 +265,11 @@ export type RuntimeEvent =
       readonly status?: number;
       readonly occurredAt: string;
     }
+  | ({
+      readonly type: "runtime.history_recovered";
+      readonly runId: RunId;
+      readonly occurredAt: string;
+    } & RuntimeHistoryRecovery)
   | {
       readonly type: "runtime.compaction_proposed";
       readonly runId: RunId;
@@ -294,8 +310,9 @@ export type RuntimeEvent =
       readonly type: "runtime.failed";
       readonly runId: RunId;
       readonly errorCode: string;
+      readonly refusal?: RuntimeModelRefusal;
       readonly causeCode?: string;
-      readonly stoppedAnswerRef?: PayloadRef;
+      readonly modelCalls?: number;
       readonly occurredAt: string;
     };
 
@@ -380,6 +397,13 @@ export interface RuntimeProjectionCompaction {
   readonly tokensBefore: number;
 }
 
+export interface RuntimeHistoryRecovery {
+  readonly reason: "unreadable" | "refused";
+  readonly causeCode: string | null;
+  readonly roundsBack: number;
+  readonly continuedFrom: "earlier_round" | "thread_messages";
+}
+
 export interface RuntimeProjectionContext {
   readonly nativeHistory?: import("./runtime-history.js").RuntimeHistoryState;
   readonly coveredRunIds?: readonly RunId[];
@@ -431,6 +455,7 @@ export interface RuntimeProjection extends RuntimeProjectionContext {
   readonly answerLocaleRef?: string;
   readonly contentClassification?: DataClassification;
   readonly ownerAttachments?: number;
+  readonly historyRecovery?: RuntimeHistoryRecovery;
 }
 
 export interface RuntimeProjectionPort {
@@ -463,7 +488,15 @@ export type RuntimeToolDescriptor =
   | RuntimeBuiltinReadDescriptor
   | RuntimeBuiltinCodingDescriptor
   | RuntimeToolResultRecallDescriptor
-  | RuntimeToolSearchDescriptor;
+  | RuntimeToolSearchDescriptor
+  | RuntimeOwnerTellDescriptor;
+
+export interface RuntimeOwnerTellDescriptor {
+  readonly definition: "owner-tell";
+  readonly name: "user_tell";
+  readonly capabilityRef: string;
+  readonly capabilityHandleRef: null;
+}
 
 export interface RuntimeToolSearchDescriptor {
   readonly definition: "tool-search";
@@ -504,13 +537,13 @@ export interface RuntimeCustomToolDescriptor {
   readonly parameters: JsonObject;
   readonly executionMode?: "parallel";
   readonly handleBound?: true;
+  readonly alwaysResident?: true;
   readonly contextRetention?: "keep";
   readonly showsWebPages?: true;
   readonly usedEveryRun?: true;
 }
 
 export interface RuntimeToolInvocation {
-  readonly fileConflictOf?: string;
   readonly toolBatchRef?: string;
   readonly context?: Pick<
     RuntimeRequest,
@@ -579,22 +612,28 @@ export interface RuntimeSteerNote {
   readonly images?: readonly RuntimeProjectionImage[];
 }
 
+export interface RuntimeStepEnd {
+  take(): Promise<readonly RuntimeSteerNote[]>;
+  answering(now: boolean): void;
+  tidying(abandon: (() => void) | null): void;
+  close(): void;
+}
+
 export interface RuntimeWebHistory {
   shown(address: string): boolean;
   sent(): readonly { readonly tool: string; readonly arguments: JsonObject }[];
 }
 
 export interface RuntimeToolPort {
+  followStepEnds?(runId: RunId): RuntimeStepEnd;
+  carriedNotes?(runId: RunId): Promise<readonly RuntimeSteerNote[]>;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
   subscribeBackground?(
     runId: RunId,
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
   ): () => void;
-  interruptBackground?(runId: RunId): void;
-  recoverResult?(
-    invocation: RuntimeToolInvocation,
-    recovery: RuntimeKnownToolResult,
-  ): Promise<RuntimeToolSettledResult>;
+  backgroundTaskRefs?(runId: RunId): readonly string[];
+  resumeBackground?(runId: RunId, taskRefs: readonly string[]): Promise<void>;
   listAuthorized(
     runId: RunId,
     capabilityHandleRefs: readonly string[],
@@ -602,6 +641,10 @@ export interface RuntimeToolPort {
   preflight(invocation: RuntimeToolInvocation): Promise<RuntimeToolPreflightDecision>;
   execute(
     invocation: RuntimeToolInvocation,
-    options?: { readonly signal?: AbortSignal; readonly webHistory?: RuntimeWebHistory },
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly tellFirst?: boolean;
+      readonly webHistory?: RuntimeWebHistory;
+    },
   ): Promise<RuntimeToolExecutionResult>;
 }

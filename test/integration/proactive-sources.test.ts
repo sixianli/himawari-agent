@@ -131,11 +131,9 @@ describe("[iOS-7] proactive source registry", () => {
     const protector = newProtector();
     const payloadStore = repository.payloadStore(OWNER_ID, AGENT_ID);
     const seal = createProactiveSeal({ payloads: payloadStore, protector, ids });
-    await store.writeSettings({
+    await store.setEnabled({
       ...scope,
       enabled: true,
-      quietHours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }],
-      importantSenders: [],
       now: clock.now(),
     });
     const connect = async (
@@ -170,6 +168,7 @@ describe("[iOS-7] proactive source registry", () => {
         perCheckMs?: number;
         accept?: () => boolean;
         search?: FlatMailReader["search"];
+        message?: FlatMailReader["message"];
         sender?: ProactiveMailSender;
         onReadFailed?: (failure: ProactiveMailReadFailure) => void;
       } = {},
@@ -197,6 +196,7 @@ describe("[iOS-7] proactive source registry", () => {
           };
         },
         ...(extra.search ? { search: extra.search } : {}),
+        ...(extra.message ? { message: extra.message } : {}),
       };
       const limits = extra.limits;
       const submitted: Parameters<MailInboxPort["submit"]>[0][] = [];
@@ -765,11 +765,9 @@ describe("[iOS-7] proactive source registry", () => {
     await h.store.writeSourceSettings({ ...settings, changeId: "c2", enabled: false, perDay: 50 });
     expect(await feed("two")).toEqual({ kind: "not_recorded", reason: "source_off" });
     await h.store.writeSourceSettings({ ...settings, changeId: "c3", enabled: true, perDay: 50 });
-    await h.store.writeSettings({
+    await h.store.setEnabled({
       ...scope,
       enabled: false,
-      quietHours: [],
-      importantSenders: [],
       now: h.clock.now(),
     });
     expect(await feed("two")).toEqual({ kind: "not_recorded", reason: "proactive_off" });
@@ -994,6 +992,39 @@ describe("[iOS-7] proactive source registry", () => {
     });
     expect((await c.service.runAll()).length).toBe(2);
     expect(c.submitted).toHaveLength(2);
+  });
+
+  it("[I-261212-hijf] reads one old mail again by its number from the mailbox it came from, written the same way as when it arrived", async () => {
+    const h = await harness();
+    await h.connect("gmail", { key: "primary", email: "andy@example.com", token: "tok-a" });
+    await h.connect("gmail", { key: "work1", email: "andy@work.example", token: "tok-b" });
+    const asked: string[] = [];
+    const c = h.checker("gmail", {
+      message: async ({ token, messageId }) => {
+        asked.push(`${token} ${messageId}`);
+        if (messageId === "broken") throw new Error("network");
+        return token === "tok-b" && messageId === "old"
+          ? mail("gmail", "old", { threadId: "thread-b" })
+          : undefined;
+      },
+    });
+    c.reader.byToken = { "tok-b": [mail("gmail", "old", { threadId: "thread-b" })] };
+    await c.service.runAll();
+    const signal = new AbortController().signal;
+    expect(await c.service.rereadForInbox("work1:old", signal)).toEqual({
+      kind: "found",
+      summary: c.submitted[0]?.summary,
+    });
+    expect(asked).toEqual(["tok-b old"]);
+    expect(await c.service.rereadForInbox("old", signal)).toMatchObject({ kind: "found" });
+    expect(await c.service.rereadForInbox("deleted", signal)).toEqual({ kind: "gone" });
+    expect(await c.service.rereadForInbox("work1:broken", signal)).toEqual({ kind: "unreadable" });
+    asked.length = 0;
+    expect(await c.service.rereadForInbox("removed1:old", signal)).toEqual({ kind: "unreadable" });
+    expect(asked).toEqual([]);
+    expect(await h.checker("gmail").service.rereadForInbox("old", signal)).toEqual({
+      kind: "unreadable",
+    });
   });
 
   it("[ACCT-2] sends from the chosen mailbox, from the default one when none is chosen, and refuses a mailbox that is not connected", async () => {

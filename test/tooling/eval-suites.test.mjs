@@ -198,6 +198,20 @@ describe("suite manifests", () => {
     expect(codes(errors).sort()).toEqual(["EVAL_SUITE_QUESTIONS", "EVAL_SUITE_WATCH"]);
   });
 
+  it("[I-261224-0ayh] REVERSE: rejects two question lists taken from one file", () => {
+    const file = "evals/recall/questions.json";
+    const questions = [
+      { file, list: "asked", id: "id" },
+      { file, list: "answered", id: "id" },
+    ];
+    const text = JSON.stringify({ asked: [{ id: "a" }], answered: [{ id: "b" }] });
+    const { errors } = readSuites(
+      fixture({ suites: { recall: suite({ questions }) }, files: { [file]: text } }),
+    );
+    expect(codes(errors)).toEqual(["EVAL_SUITE_QUESTIONS"]);
+    expect(errors[0]).toContain("写了两次");
+  });
+
   it("requires a budget for model suites and none for free suites", () => {
     const { errors } = readSuites(
       fixture({
@@ -624,6 +638,20 @@ describe("npm run eval", () => {
     const result = run(root, "--suite", "recall", "--questions-file", privateFile, "--record");
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("私有题的成绩不写进仓库");
+  });
+
+  it("takes the kind of a question and rejects one it does not know", () => {
+    const root = reporting({
+      schema: "himawari-eval-result.v1",
+      questions: [
+        { id: "q1", sha256: HASH, ok: true, kind: "inferential" },
+        { id: "q2", sha256: HASH, ok: true, kind: "hard" },
+      ],
+    });
+    const result = run(root, "--suite", "recall");
+    expect(result.status).toBe(1);
+    expect(result.stderr).not.toContain("questions[0]");
+    expect(result.stderr).toContain("questions[1].kind 只能是 direct、inferential、unrelated");
   });
 
   it("rejects a title or reason that is empty, too long, or a reason on a passed question", () => {

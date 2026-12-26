@@ -29,8 +29,10 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
     public let occurredAt: Date
     public let activity: String?
     public let activityIcon: String?
+    public let motion: String?
     public let output: String?
     public let input: String?
+    public let fields: [JSONField]?
 
     public init(
         id: String,
@@ -43,8 +45,10 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
         occurredAt: Date,
         activity: String? = nil,
         activityIcon: String? = nil,
+        motion: String? = nil,
         output: String? = nil,
-        input: String? = nil
+        input: String? = nil,
+        fields: [JSONField]? = nil
     ) {
         self.id = id
         self.sequence = sequence
@@ -56,8 +60,10 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
         self.occurredAt = occurredAt
         self.activity = activity
         self.activityIcon = activityIcon
+        self.motion = motion
         self.output = output
         self.input = input
+        self.fields = fields
     }
 }
 
@@ -131,15 +137,17 @@ public struct ExecutionPush: Codable, Sendable, Equatable {
     public let runId: String
     public let runRevision: Int
     public let runStatus: String
+    public let progress: RoundProgress?
     public let afterSequence: Int
     public let traceSequence: Int
     public let records: [ExecutionRecord]
 
-    public init(threadId: String, runId: String, runRevision: Int, runStatus: String, afterSequence: Int, traceSequence: Int, records: [ExecutionRecord]) {
+    public init(threadId: String, runId: String, runRevision: Int, runStatus: String, progress: RoundProgress? = nil, afterSequence: Int, traceSequence: Int, records: [ExecutionRecord]) {
         self.threadId = threadId
         self.runId = runId
         self.runRevision = runRevision
         self.runStatus = runStatus
+        self.progress = progress
         self.afterSequence = afterSequence
         self.traceSequence = traceSequence
         self.records = records
@@ -193,18 +201,67 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var writtenBytes: Int? = nil
     public var writingFile: String? = nil
     public var input: String? = nil
+    public var inputFields: [JSONField] = []
+    public var tool: String? = nil
+    public var motion: String? = nil
     public var output: String? = nil
+    public var outputFields: [JSONField] = []
     public var imageSequence: Int? = nil
-    public var browser: BrowserProfile? = nil
-    public var place: BrowserPlace? = nil
-    public var titleOnOwnerMac: String? = nil
+    public var usesBrowser: Bool
+    public var showsPage: Bool
+    public var place: BrowserPlace?
+    public var titleOnOwnerMac: String?
+
+    public init(
+        id: String,
+        title: String,
+        icon: ProcessIcon,
+        phase: ExecutionPhase,
+        startedAt: Date,
+        endedAt: Date,
+        writtenBytes: Int? = nil,
+        writingFile: String? = nil,
+        input: String? = nil,
+        inputFields: [JSONField] = [],
+        tool: String? = nil,
+        motion: String? = nil,
+        output: String? = nil,
+        outputFields: [JSONField] = [],
+        imageSequence: Int? = nil,
+        usesBrowser: Bool = false,
+        showsPage: Bool = false,
+        place: BrowserPlace? = nil,
+        titleOnOwnerMac: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.icon = icon
+        self.phase = phase
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.writtenBytes = writtenBytes
+        self.writingFile = writingFile
+        self.input = input
+        self.inputFields = inputFields
+        self.tool = tool
+        self.motion = motion
+        self.output = output
+        self.outputFields = outputFields
+        self.imageSequence = imageSequence
+        self.usesBrowser = usesBrowser
+        self.showsPage = showsPage
+        self.place = place
+        self.titleOnOwnerMac = titleOnOwnerMac
+    }
 
     public var isOnOwnerMac: Bool { place == .ownerMac }
 
-    public var watchableBrowser: BrowserProfile? {
-        switch (browser, place) {
-        case (_, .ownerMac), (.owner, nil): nil
-        case (let browser, _): browser
+    public var hasPageOnHimawarisComputer: Bool {
+        guard usesBrowser else { return false }
+        return switch place {
+        case .ownerMac: false
+        case .ownComputer: true
+        case nil: phase == .completed || phase == .failed
         }
     }
 }
@@ -219,73 +276,47 @@ public enum BrowserPlace: String, Sendable, Equatable {
     public var recordName: String { Self.recordPrefix + rawValue }
 }
 
-public struct RunFailure: Sendable, Equatable {
-    public let code: String
-    public let retried: Bool
+public struct ModelSubstitution: Sendable, Equatable, Decodable {
+    public let chosenModelRef: String
+    public let chosenModelName: String
+    public let modelRef: String
+    public let modelName: String
+    public let provider: String
+    public let reason: ModelRefusal
+    public let httpStatus: Int
 
-    public init(code: String, retried: Bool) {
-        self.code = code
-        self.retried = retried
+    public init(chosenModelRef: String, chosenModelName: String, modelRef: String, modelName: String, provider: String, reason: ModelRefusal, httpStatus: Int) {
+        self.chosenModelRef = chosenModelRef
+        self.chosenModelName = chosenModelName
+        self.modelRef = modelRef
+        self.modelName = modelName
+        self.provider = provider
+        self.reason = reason
+        self.httpStatus = httpStatus
     }
 
-    public static let recordName = "runtime.failed"
+    public static let recordName = "runtime.model_substituted"
 
-    public static func last(in records: [ExecutionRecord]) -> RunFailure? {
-        let failures = records
-            .filter { $0.kind == .status && $0.name == recordName && $0.phase == .failed }
+    public static func last(in records: [ExecutionRecord]) -> ModelSubstitution? {
+        records
+            .filter { $0.kind == .status && $0.name == recordName }
             .sorted { $0.sequence < $1.sequence }
-        guard let last = failures.last else { return nil }
-        return RunFailure(code: last.text, retried: failures.count > 1)
+            .last
+            .flatMap { $0.text.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(ModelSubstitution.self, from: $0) }
     }
 }
 
-public enum ProcessLine: Sendable, Equatable {
-    case preparing
-    case thinking
-    case answering
-    case working(current: ProcessStep, setback: ProcessStep?)
-    case waiting(ProcessStep)
-    case finished(steps: [ProcessStep], seconds: Int)
-    case failed(steps: [ProcessStep], seconds: Int, failure: RunFailure?)
-    case stopped(steps: [ProcessStep], seconds: Int)
-    case unconfirmed(steps: [ProcessStep])
+public extension ProcessStep {
+    static let writingRecordName = "runtime.tool_call.writing"
+    static let imageRecordName = "runtime.tool_image"
 
-    public static let unconfirmedRunStatus = "reconciling_external_result"
-    public static let terminalRunStatuses: Set<String> = ["completed", "failed", "cancelled"]
-    public static let writingRecordName = "runtime.tool_call.writing"
-    public static let imageRecordName = "runtime.tool_image"
-    static let modelPreparingRecordNames: Set<String> = ["runtime.turn_started", "runtime.thinking.ended", "runtime.tool_call.started"]
-    static let thinkingRecordName = "runtime.thinking.started"
-    static let answeringRecordName = "runtime.text.started"
-
-    static func modelActivity(of record: ExecutionRecord) -> ProcessLine? {
-        guard record.kind == .status else { return nil }
-        if record.phase == .started { return .preparing }
-        if record.name == thinkingRecordName { return .thinking }
-        if record.name == answeringRecordName { return .answering }
-        return modelPreparingRecordNames.contains(record.name) ? .preparing : nil
+    static func inBrowser(_ records: [ExecutionRecord]) -> [ProcessStep] {
+        guard records.contains(where: { $0.name == browserToolName }) else { return [] }
+        return all(in: records).filter(\.hasPageOnHimawarisComputer)
     }
 
-    static func latestModelActivity(in sorted: [ExecutionRecord], after stepSequence: Int?) -> ProcessLine? {
-        guard let latest = sorted.last(where: { modelActivity(of: $0) != nil }),
-              stepSequence.map({ latest.sequence > $0 }) ?? true
-        else { return nil }
-        return modelActivity(of: latest)
-    }
-
-    public var watchableBrowser: BrowserProfile? {
-        switch self {
-        case let .working(current, _): current.phase == .started ? current.watchableBrowser : nil
-        case let .waiting(step): step.watchableBrowser
-        default: nil
-        }
-    }
-
-    public static func startedAt(records: [ExecutionRecord]) -> Date? {
-        records.map(\.occurredAt).min()
-    }
-
-    public static func steps(from records: [ExecutionRecord]) -> [ProcessStep] {
+    static func all(in records: [ExecutionRecord]) -> [ProcessStep] {
         var order: [String] = []
         var latest: [String: ExecutionRecord] = [:]
         var first: [String: ExecutionRecord] = [:]
@@ -295,6 +326,8 @@ public enum ProcessLine: Sendable, Equatable {
             if let seen = written[record.itemId], seen.sequence > record.sequence { continue }
             written[record.itemId] = (record.sequence, bytes)
         }
+        var inputFields: [String: [JSONField]] = [:]
+        var outputFields: [String: [JSONField]] = [:]
         var images: [String: Int] = [:]
         for record in records where record.kind == .status && record.name == imageRecordName {
             images[record.itemId] = max(images[record.itemId] ?? 0, record.sequence)
@@ -314,6 +347,10 @@ public enum ProcessLine: Sendable, Equatable {
                 order.append(record.itemId)
                 first[record.itemId] = record
             }
+            if let fields = record.fields {
+                if Self.present(record.input) != nil { inputFields[record.itemId] = fields }
+                if Self.present(record.output) != nil { outputFields[record.itemId] = fields }
+            }
             let previous = latest[record.itemId]
             latest[record.itemId] = ExecutionRecord(
                 id: record.id,
@@ -326,6 +363,7 @@ public enum ProcessLine: Sendable, Equatable {
                 occurredAt: record.occurredAt,
                 activity: Self.present(record.activity) ?? previous?.activity,
                 activityIcon: Self.present(record.activityIcon) ?? previous?.activityIcon,
+                motion: Self.present(record.motion) ?? previous?.motion,
                 output: Self.present(record.output) ?? previous?.output,
                 input: Self.present(record.input) ?? previous?.input
             )
@@ -343,28 +381,30 @@ public enum ProcessLine: Sendable, Equatable {
                 writtenBytes: bytes,
                 writingFile: bytes == nil || last.name != Self.writeToolName ? nil : Self.fileName(input: last.input),
                 input: last.input,
+                inputFields: inputFields[itemId] ?? [],
+                tool: last.kind == .tool ? last.name : nil,
+                motion: last.motion,
                 output: last.output,
+                outputFields: outputFields[itemId] ?? [],
                 imageSequence: images[itemId],
-                browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil,
+                usesBrowser: last.name == Self.browserToolName,
+                showsPage: last.name == Self.browserToolName && Self.showsPage(input: last.input),
                 place: places[itemId]?.place,
                 titleOnOwnerMac: macTitles[itemId]
             )
         }
     }
 
-    public static let writeToolName = "write"
-    public static let browserToolName = "browser"
+    static let writeToolName = "write"
+    static let browserToolName = "browser"
 
-    static func browserProfile(input: String?) -> BrowserProfile {
-        struct Arguments: Decodable { let browser: String? }
-        guard let data = input?.data(using: .utf8),
-              let named = (try? JSONDecoder().decode(Arguments.self, from: data))?.browser,
-              let profile = BrowserProfile(rawValue: named)
-        else { return .public }
-        return profile
+    internal static func showsPage(input: String?) -> Bool {
+        struct Arguments: Decodable { let show: Bool? }
+        guard let data = input?.data(using: .utf8) else { return false }
+        return (try? JSONDecoder().decode(Arguments.self, from: data))?.show ?? false
     }
 
-    static func fileName(input: String?) -> String? {
+    internal static func fileName(input: String?) -> String? {
         struct Arguments: Decodable { let path: String? }
         guard let data = input?.data(using: .utf8),
               let path = (try? JSONDecoder().decode(Arguments.self, from: data))?.path,
@@ -374,180 +414,40 @@ public enum ProcessLine: Sendable, Equatable {
         return named
     }
 
-    static func present(_ value: String?) -> String? {
+    internal static func present(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed
     }
 
-    public static func make(records: [ExecutionRecord], runStatus: String) -> ProcessLine {
-        let steps = steps(from: records)
-        let sorted = records.sorted { $0.sequence < $1.sequence }
-        let seconds: Int = {
-            guard let start = sorted.first?.occurredAt, let end = sorted.last?.occurredAt else { return 0 }
-            return max(0, Int(end.timeIntervalSince(start).rounded()))
-        }()
-        if terminalRunStatuses.contains(runStatus) {
-            switch runStatus {
-            case "cancelled": return .stopped(steps: steps, seconds: seconds)
-            case "failed": return .failed(steps: steps, seconds: seconds, failure: RunFailure.last(in: records))
-            default: return .finished(steps: steps, seconds: seconds)
-            }
-        }
-        if runStatus == unconfirmedRunStatus { return .unconfirmed(steps: steps) }
-        if let latest = sorted.last, latest.phase == .waiting, latest.kind == .tool || latest.kind == .status {
-            let step = (latest.kind == .tool ? steps.first(where: { $0.id == latest.itemId }) : steps.last)
-                ?? ProcessStep(id: latest.itemId, title: Self.present(latest.activity) ?? "", icon: ProcessIcon.chosen(latest.activityIcon), phase: .waiting, startedAt: latest.occurredAt, endedAt: latest.occurredAt)
-            return .waiting(ProcessStep(id: step.id, title: step.title, icon: step.icon, phase: .waiting, startedAt: step.startedAt, endedAt: latest.occurredAt, browser: step.browser, place: step.place, titleOnOwnerMac: step.titleOnOwnerMac))
-        }
-        if runStatus == "awaiting_approval" {
-            let at = sorted.last?.occurredAt ?? Date()
-            return .waiting(ProcessStep(id: "approval", title: "", icon: ProcessIcon.chosen(nil), phase: .waiting, startedAt: at, endedAt: at))
-        }
-        let latestUnknownStatus = sorted.last(where: { $0.kind == .status && $0.phase == .unrecognized })
-        if let unknown = latestUnknownStatus, unknown == sorted.last || steps.isEmpty {
-            return .working(current: ProcessStep(id: unknown.itemId, title: Self.present(unknown.activity) ?? unknown.name, icon: .point, phase: .unrecognized, startedAt: unknown.occurredAt, endedAt: unknown.occurredAt), setback: nil)
-        }
-        let stepSequence = sorted.last(where: { $0.kind == .tool || $0.kind == .unrecognized })?.sequence
-        guard let current = steps.last else { return latestModelActivity(in: sorted, after: nil) ?? .preparing }
-        if current.phase != .failed, current.phase != .unavailable, let activity = latestModelActivity(in: sorted, after: stepSequence) {
-            return activity
-        }
-        let setback = steps.dropLast().last.flatMap { $0.phase == .failed || $0.phase == .unavailable ? $0 : nil }
-        if current.phase == .failed || current.phase == .unavailable {
-            return .working(current: current, setback: nil)
-        }
-        return .working(current: current, setback: setback)
-    }
+    var isUnderWay: Bool { phase == .started || phase == .updated || phase == .waiting }
 }
 
-public extension ProcessLine {
-    var hasNothingToShow: Bool {
-        if case let .finished(steps, _) = self { return steps.isEmpty }
-        return false
-    }
-
-    public var isInProgress: Bool {
-        switch self {
-        case .preparing, .thinking, .answering, .working: true
-        case .waiting, .finished, .failed, .stopped, .unconfirmed: false
-        }
-    }
-
-    public var offersRetry: Bool {
-        switch self {
-        case .failed, .unconfirmed: true
-        case .preparing, .thinking, .answering, .working, .waiting, .finished, .stopped: false
-        }
-    }
-
-    public var showsInTranscript: Bool {
-        if case .finished = self { return false }
-        return true
-    }
-
-    public var stoppedInBrowser: ProcessStep? {
-        guard case let .stopped(steps, _) = self, let last = steps.last, last.browser != nil, !last.title.isEmpty else { return nil }
+public extension [ProcessStep] {
+    var stoppedInBrowser: ProcessStep? {
+        guard let last, last.usesBrowser, !last.title.isEmpty else { return nil }
         return last
-    }
-
-    public var finishedSteps: [ProcessStep]? {
-        if case let .finished(steps, _) = self, !steps.isEmpty { return steps }
-        return nil
     }
 }
 
 public enum ExecutionRefresh {
     public static func needed(loaded: Bool, loadedAfterEnd: Bool, runStatus: String?) -> Bool {
-        guard loaded, let runStatus, ProcessLine.terminalRunStatuses.contains(runStatus) else { return true }
+        guard loaded, let runStatus, ThreadRunSummary.endedStates.contains(runStatus) else { return true }
         return !loadedAfterEnd
-    }
-}
-
-public enum TranscriptLayout {
-    public enum Entry: Equatable, Sendable {
-        case message(ThreadMessage)
-        case process(runId: String)
-    }
-
-    public static let unansweredEndings: Set<String> = ["failed", "cancelled"]
-
-    public static func entries(messages: [ThreadMessage], runs: [ThreadRunSummary]) -> [Entry] {
-        let status = Dictionary(runs.map { ($0.runId, $0.status) }, uniquingKeysWith: { _, last in last })
-        let answered = Set(messages.compactMap { $0.role == .agent ? $0.runId : nil })
-        var shown = Set<String>()
-        var entries: [Entry] = []
-        for message in messages {
-            if message.role == .agent, let runId = message.runId, status[runId] != nil, shown.insert(runId).inserted {
-                entries.append(.process(runId: runId))
-            }
-            entries.append(.message(message))
-            if message.role == .owner, let runId = message.runId, let ended = status[runId], !answered.contains(runId),
-               unansweredEndings.contains(ended) || ended == ProcessLine.unconfirmedRunStatus, shown.insert(runId).inserted {
-                entries.append(.process(runId: runId))
-            }
-        }
-        for run in runs where !shown.contains(run.runId) && !ProcessLine.terminalRunStatuses.contains(run.status) {
-            shown.insert(run.runId)
-            entries.append(.process(runId: run.runId))
-        }
-        return entries
-    }
-
-    public static func resendableQuestion(of runId: String, in messages: [ThreadMessage]) -> ThreadMessage? {
-        guard let question = messages.last(where: { $0.role == .owner }), question.runId == runId, question.files.isEmpty else { return nil }
-        return question
-    }
-
-    public static func line(records: [ExecutionRecord]?, runStatus: String) -> ProcessLine? {
-        if ProcessLine.terminalRunStatuses.contains(runStatus), records == nil, !unansweredEndings.contains(runStatus) { return nil }
-        let line = ProcessLine.make(records: records ?? [], runStatus: runStatus)
-        return line.hasNothingToShow ? nil : line
-    }
-}
-
-public struct StepInputField: Sendable, Equatable, Identifiable {
-    public let key: String
-    public let value: String
-
-    public var id: String { key }
-
-    public static func fields(of input: String?) -> [StepInputField] {
-        guard let input, let data = input.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return [] }
-        return object.keys.sorted().compactMap { key in
-            guard let value = text(object[key]), !value.isEmpty else { return nil }
-            return StepInputField(key: key, value: value)
-        }
-    }
-
-    private static func text(_ value: Any?) -> String? {
-        switch value {
-        case let string as String:
-            return string.trimmingCharacters(in: .whitespacesAndNewlines)
-        case let number as NSNumber:
-            return number.stringValue
-        case let list as [Any]:
-            let items = list.compactMap(text)
-            return items.allSatisfy { !$0.contains("\n") } ? items.joined(separator: "\n") : nil
-        case let object as [String: Any]:
-            guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else { return nil }
-            return String(data: data, encoding: .utf8)
-        default:
-            return nil
-        }
     }
 }
 
 public enum RoundSteps: Sendable, Equatable {
     case loading
     case unreadable
+    case underWay(ProcessLine)
     case noTools
     case steps([ProcessStep])
 
-    public static func of(records: [ExecutionRecord]?, failed: Bool) -> RoundSteps {
+    public static func of(records: [ExecutionRecord]?, failed: Bool, line: ProcessLine?) -> RoundSteps {
         guard let records else { return failed ? .unreadable : .loading }
-        let steps = ProcessLine.steps(from: records)
-        return steps.isEmpty ? .noTools : .steps(steps)
+        let steps = ProcessStep.all(in: records)
+        if !steps.isEmpty { return .steps(steps) }
+        if let line, line.isUnderWay { return .underWay(line) }
+        return .noTools
     }
 }

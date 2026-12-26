@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { DEVICE_BROWSER_LIVE_MESSAGE_BYTES } from "../../packages/platform-node/src/device-browser-live.js";
+import { signInThroughTheLiveView } from "../../scripts/evals/owner-at-hand.ts";
 import { CALL_MS, liveOnThisMachine } from "../fixtures/browser-tool-harness.ts";
 import {
   createThread,
@@ -79,6 +81,12 @@ document.getElementById("go").addEventListener("click", () => {
 
 const LOOKS = 30;
 
+const LOGIN_URL = "http://live-test.invalid/login";
+const LOGIN_PAGE = `<!doctype html><html><head><title>login</title></head><body>
+<a href="/">home</a><button type="button">language</button>
+<form action="/secure"><input name="name"><input name="word" type="password"><button>Login</button></form>
+</body></html>`;
+
 const browser = new LiveBrowser();
 const act = browser.act.bind(browser);
 const titleBecomes = browser.titleBecomes.bind(browser);
@@ -89,6 +97,7 @@ beforeAll(
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       if (request.url?.endsWith("/papers")) response.end(PAPERS_PAGE);
       else if (request.url?.endsWith("/slide")) response.end(SLIDE_PAGE);
+      else if (request.url?.endsWith("/login")) response.end(LOGIN_PAGE);
       else response.end(request.url?.endsWith("/drag") ? DRAG_PAGE : PAGE);
     }),
   CALL_MS,
@@ -448,6 +457,7 @@ describe("watching and taking over the browser", () => {
 
 describe("watching the browser from the owner's signed-in app", () => {
   const threadId = "thread-browser-live";
+  const session = createHash("sha256").update(threadId).digest("hex").slice(0, 32);
   const query = "browser=owner&maxHeight=480&maxWidth=640&quality=50";
   const livePath = (thread: string) => `/api/device/v1/threads/${thread}/browser/live`;
   let h: Harness;
@@ -499,9 +509,26 @@ describe("watching the browser from the owner's signed-in app", () => {
   };
 
   it(
+    "[eval] the stand-in owner of the browser errands evaluation types the account into its own boxes and gives the browser back",
+    async () => {
+      await act({ action: "open", session, url: LOGIN_URL });
+      await signInThroughTheLiveView(connect(signedHeaders(), livePath(threadId), query), {
+        name: "owner",
+        word: "pass",
+        signedInUrl: /\/secure\?name=owner&word=pass$/u,
+      });
+      expect(await act({ action: "read", session })).toMatchObject({
+        ok: true,
+        page: { url: "http://live-test.invalid/secure?name=owner&word=pass" },
+      });
+    },
+    CALL_MS,
+  );
+
+  it(
     "carries a photo the owner picked on the phone into the page, in parts that fit the connection",
     async () => {
-      await act({ action: "open", url: PAPERS_URL });
+      await act({ action: "open", session, url: PAPERS_URL });
       const { socket, next } = await watching();
       const tell = (message: Record<string, unknown>) => socket.send(JSON.stringify(message));
       const frame = await next("frame");
@@ -526,7 +553,7 @@ describe("watching the browser from the owner's signed-in app", () => {
       expect(over).toEqual({ type: "asked", id: ask.id });
       tell({ type: "control", mode: "view" });
       await next("control");
-      expect(await titleBecomes("photo.jpeg:300000")).toBe("photo.jpeg:300000");
+      expect(await titleBecomes("photo.jpeg:300000", session)).toBe("photo.jpeg:300000");
       await new Promise((resolve) => {
         socket.once("close", resolve);
         socket.close();
@@ -538,7 +565,7 @@ describe("watching the browser from the owner's signed-in app", () => {
   it(
     "streams frames over one WebSocket and carries the owner's takeover, text and hand-back",
     async () => {
-      await act({ action: "open", url: PAGE_URL });
+      await act({ action: "open", session, url: PAGE_URL });
       const { socket, next } = await watching();
       expect(await next("ready")).toMatchObject({ mode: "view" });
       const frame = await next("frame");
@@ -554,7 +581,7 @@ describe("watching the browser from the owner's signed-in app", () => {
       socket.send(JSON.stringify({ type: "text", text: "从手机打的字" }));
       socket.send(JSON.stringify({ type: "control", mode: "view" }));
       expect(await next("control")).toMatchObject({ mode: "view" });
-      expect(await titleBecomes("typed:从手机打的字")).toBe("typed:从手机打的字");
+      expect(await titleBecomes("typed:从手机打的字", session)).toBe("typed:从手机打的字");
       await new Promise((resolve) => {
         socket.once("close", resolve);
         socket.close();

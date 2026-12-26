@@ -51,6 +51,8 @@ export interface ToolActionRow {
   readonly himawariSideOnly?: true;
   readonly outsideEffect?: "judged" | "certain";
   readonly asksWithCard?: true;
+  readonly usesSignIn?: "cloud_browser" | "mac_chrome";
+  readonly ownThreadOnly?: true;
   readonly resultOrigin: ToolContentOrigin;
   readonly mayFollowExternalContent: boolean;
   readonly authorization: ToolAuthorizationPath;
@@ -119,6 +121,8 @@ function assertRow(row: ToolActionRow, options: ToolActionRegistryOptions): void
       row.family === "device_action")
   )
     fail("标成只改 Himawari 自己这边，却会往外发、改规则、碰设备、要本人在场或撤不回");
+  if (row.ownThreadOnly && !row.himawariSideOnly)
+    fail("标成只动自己这个对话，却没标成只改 Himawari 自己这边");
   if (row.family === "device_action" && !row.device) fail("设备动作缺设备那几列");
   if (row.family !== "device_action" && row.device) fail("不是设备动作却带了设备那几列");
 }

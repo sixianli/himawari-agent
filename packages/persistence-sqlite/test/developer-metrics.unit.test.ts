@@ -58,6 +58,16 @@ function seed(database: SqliteDatabase): void {
     approval("ap-denied", "o", "r-first", "denied");
     approval("ap-approved", "o", "r-first", "approved");
     approval("ap-other", "o2", "r-other", "denied");
+    const ending = (owner: string, runId: string, kind: string) =>
+      database
+        .prepare(
+          `INSERT INTO run_ending_observations (owner_id, agent_id, run_id, ending, confidence,
+             steps_succeeded, steps_failed, waiting, went_on, would_go_on, first_gap, recorded_at)
+           VALUES (?, ?, ?, ?, 900, 3, 1, 0, 1, 0, 'unproven', ?)`,
+        )
+        .run(owner, agentOf(owner), runId, kind, SINCE);
+    ending("o", "r-first", "done");
+    ending("o2", "r-other", "untried");
     const usage = (owner: string, runId: string, invocation: string, at: string) =>
       database
         .prepare(
@@ -98,7 +108,8 @@ function seed(database: SqliteDatabase): void {
              execution_fencing_token, execution_consumer_id, status, reserved_at, started_at,
              observed_at, settled_at, released_at, actual_cost_micros, reason_code)
            VALUES (@owner, @agent, @runId, 'slot', @sequence, @id, 'm', 'opencode', 'deepseek',
-             'private', 'agent-stream', 1, 1, 1, 1, 1, 'f', 10, 'run:' || @runId, @id, 'lease',
+             'private', 'agent-stream', 1, 0.45, 1.8, 0.055, 0.45, 'f', 10, 'run:' || @runId,
+             'model-invocation:' || @id, 'lease',
              'deployment', 1, 1, 'exec', 0, 'lease', 1, 'deployment', 1, 1, 'consumer', @status,
              @reservedAt, @startedAt, @observedAt, @settledAt, @releasedAt, @cost, @reason)`,
         )
@@ -168,7 +179,15 @@ function seed(database: SqliteDatabase): void {
           status === "unknown" ? reservedAt : null,
           status === "unknown" ? "provider_unresolved" : null,
         );
-    allocation("o", "r-first", "settled", "settled", "2026-12-01T00:00:02.000Z", 900, 1200);
+    allocation(
+      "o",
+      "r-first",
+      "model-invocation:call-in",
+      "settled",
+      "2026-12-01T00:00:02.000Z",
+      900,
+      1200,
+    );
     allocation("o", "r-inbox", "unknown", "unknown", "2026-12-03T10:00:01.000Z", 700, null);
     allocation("o", "r-first", "released", "released", "2026-12-01T00:00:03.000Z", 500, null);
     allocation("o", "r-first", "last-month", "settled", "2026-11-30T14:00:00.000Z", 1, 1);
@@ -228,9 +247,14 @@ describe("[ADR-0327] developer facts read from the product database", () => {
   it("reads this owner's runs, calls, spend, releases, reports and processes for the window", async () => {
     const { repository } = await openSeeded();
     try {
-      const facts = await repository
-        .developerMetrics()
-        .readFacts({ ownerId: "o", agentId: "a", since: SINCE, until: UNTIL, spendSince: MONTH });
+      const facts = await repository.developerMetrics().readFacts({
+        ownerId: "o",
+        agentId: "a",
+        since: SINCE,
+        until: UNTIL,
+        spendSince: MONTH,
+        actionsSince: SINCE,
+      });
       expect(facts.runs).toEqual([
         {
           id: "r-first",
@@ -239,6 +263,8 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           status: "completed",
           source: "user_message",
           firstTextAt: null,
+          startedAt: null,
+          waitedForOthers: false,
           toolCalls: 0,
           toolFailures: 0,
           stopped: false,
@@ -246,6 +272,15 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           failureCode: null,
           questionRef: "p",
           subthreadTitle: null,
+          ending: {
+            kind: "done",
+            stepsSucceeded: 3,
+            stepsFailed: 1,
+            waiting: 0,
+            wentOn: 1,
+            wouldGoOn: false,
+            firstGap: "unproven",
+          },
         },
         {
           id: "r-inbox",
@@ -254,6 +289,8 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           status: "failed",
           source: "schedule",
           firstTextAt: null,
+          startedAt: null,
+          waitedForOthers: false,
           toolCalls: 0,
           toolFailures: 0,
           stopped: false,
@@ -261,6 +298,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           failureCode: null,
           questionRef: "p",
           subthreadTitle: null,
+          ending: null,
         },
       ]);
       expect(facts.calls.map((call) => call.invocationId)).toEqual([
@@ -285,21 +323,25 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         comparedInvocationId: null,
         missCause: null,
         missedTokens: null,
-        inputPrice: 1,
-        cacheReadPrice: 1,
-        cacheWritePrice: 1,
+        inputPrice: 0.45,
+        cacheReadPrice: 0.055,
+        cacheWritePrice: 0.45,
       });
       expect(facts.invocations).toEqual([
         {
           runId: "r-first",
+          invocationId: "call-in",
           startedAt: "2026-12-01T00:00:01.000Z",
+          endedAt: "2026-12-01T00:00:01.000Z",
           status: "settled",
           reasonCode: null,
           firstChunkAt: "2026-12-01T00:00:03.500Z",
         },
         {
           runId: "r-first",
+          invocationId: "call-lost",
           startedAt: "2026-12-01T00:00:05.000Z",
+          endedAt: "2026-12-01T00:00:05.000Z",
           status: "unknown",
           reasonCode: "provider_unresolved",
           firstChunkAt: null,
@@ -309,16 +351,26 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         {
           at: "2026-12-01T00:00:02.000Z",
           costMicros: 1200,
+          confirmed: true,
           source: "user_message",
           runId: "r-first",
           model: "m",
+          pricedAs: {
+            model: "deepseek",
+            input: 0.45,
+            output: 1.8,
+            cacheRead: 0.055,
+            cacheWrite: 0.45,
+          },
         },
         {
           at: "2026-12-03T10:00:01.000Z",
           costMicros: 700,
+          confirmed: false,
           source: "schedule",
           runId: "r-inbox",
           model: "m",
+          pricedAs: null,
         },
       ]);
       expect(facts.releases).toEqual([
@@ -331,6 +383,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           kind: "crash",
           occurredAt: "2026-12-02T00:00:00.000Z",
           durationMs: null,
+          platform: "ios",
           appVersion: "1.0",
           appBuild: "1",
           callStack: null,
@@ -356,6 +409,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         since: "2026-10-01T00:00:00.000Z",
         until: "2026-10-08T00:00:00.000Z",
         spendSince: "2026-10-01T00:00:00.000Z",
+        actionsSince: "2026-10-01T00:00:00.000Z",
       });
       expect(empty.runs).toEqual([]);
       expect(empty.calls).toEqual([]);
@@ -368,6 +422,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           since: UNTIL,
           until: SINCE,
           spendSince: MONTH,
+          actionsSince: SINCE,
         }),
       ).rejects.toThrow();
       await expect(
@@ -377,6 +432,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           since: SINCE,
           until: UNTIL,
           spendSince: MONTH,
+          actionsSince: SINCE,
         }),
       ).rejects.toThrow();
     } finally {
@@ -389,6 +445,11 @@ describe("[ADR-0327] developer facts read from the product database", () => {
     try {
       const observations = repository.runObservations();
       const metrics = repository.developerMetrics();
+      const ERROR_CODES = {
+        succeeded: null,
+        failed: "BROWSER_NAVIGATION_FAILED",
+        not_dispatched: "TOOL_REJECTED_BEFORE_RUN",
+      } as const;
       const toolCall = (
         toolCallId: string,
         outcome: "succeeded" | "failed" | "not_dispatched",
@@ -401,6 +462,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           toolCallId,
           tool: "web_search",
           outcome,
+          errorCode: ERROR_CODES[outcome],
           durationMs: 10,
           occurredAt: "2026-12-01T00:00:01.000Z",
         });
@@ -416,6 +478,20 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           toolCallId: "c5",
           tool: "",
           outcome: "succeeded",
+          errorCode: null,
+          durationMs: 1,
+          occurredAt: "2026-12-01T00:00:01.000Z",
+        }),
+      ).rejects.toThrow();
+      await expect(
+        observations.recordToolCall({
+          ownerId: "o" as never,
+          agentId: "a" as never,
+          runId: "r-first" as never,
+          toolCallId: "c6",
+          tool: "web_search",
+          outcome: "failed",
+          errorCode: "X".repeat(161),
           durationMs: 1,
           occurredAt: "2026-12-01T00:00:01.000Z",
         }),
@@ -448,6 +524,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         since: SINCE,
         until: UNTIL,
         spendSince: MONTH,
+        actionsSince: SINCE,
       });
       expect(
         facts.runs.map(({ id, firstTextAt, toolCalls, toolFailures, stopped }) => ({
@@ -462,7 +539,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           id: "r-first",
           firstTextAt: "2026-12-01T00:00:01.500Z",
           toolCalls: 3,
-          toolFailures: 2,
+          toolFailures: 1,
           stopped: true,
         },
         { id: "r-inbox", firstTextAt: null, toolCalls: 1, toolFailures: 0, stopped: false },
@@ -470,29 +547,37 @@ describe("[ADR-0327] developer facts read from the product database", () => {
       expect(facts.tools).toEqual([
         {
           runId: "r-first",
+          toolCallId: "c1",
           tool: "web_search",
           outcome: "succeeded",
+          errorCode: null,
           durationMs: 10,
           occurredAt: "2026-12-01T00:00:01.000Z",
         },
         {
           runId: "r-first",
+          toolCallId: "c2",
           tool: "web_search",
           outcome: "failed",
+          errorCode: "BROWSER_NAVIGATION_FAILED",
           durationMs: 10,
           occurredAt: "2026-12-01T00:00:01.000Z",
         },
         {
           runId: "r-first",
+          toolCallId: "c3",
           tool: "web_search",
           outcome: "not_dispatched",
+          errorCode: "TOOL_REJECTED_BEFORE_RUN",
           durationMs: 10,
           occurredAt: "2026-12-01T00:00:01.000Z",
         },
         {
           runId: "r-inbox",
+          toolCallId: "c4",
           tool: "web_search",
           outcome: "succeeded",
+          errorCode: null,
           durationMs: 10,
           occurredAt: "2026-12-01T00:00:01.000Z",
         },
@@ -507,6 +592,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         since: SINCE,
         until: UNTIL,
         spendSince: MONTH,
+        actionsSince: SINCE,
       });
       expect(other.runs.map((run) => run.stopped)).toEqual([false]);
       expect(other.tools).toEqual([]);
@@ -518,6 +604,9 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           "developer_recording_starts",
         ]),
       );
+      expect(
+        schemaCatalog.find((entry) => entry.table === "tool_call_observations")?.lifecycle,
+      ).toContain("the error code the tool returned");
     } finally {
       await repository.close();
     }
@@ -542,6 +631,13 @@ describe("[ADR-0327] one run read for the developer run page", () => {
               ["nowhere", "x", "x", 1, "d-bad"],
             ]),
           );
+        database
+          .prepare(
+            `INSERT INTO model_request_tool_loading (owner_id, agent_id, run_id, invocation_id,
+               opening, deferred, appended, reloads)
+             VALUES ('o', 'a', 'r-first', 'call-in', '["web_search"]', '[["calendar_read",300]]', 0, 2)`,
+          )
+          .run();
       } finally {
         database.close();
       }
@@ -552,9 +648,26 @@ describe("[ADR-0327] one run read for the developer run page", () => {
         toolCallId: "c1",
         tool: "web_search",
         outcome: "succeeded",
+        errorCode: null,
         durationMs: 700,
         occurredAt: "2026-12-01T00:00:04.000Z",
       });
+      for (const [toolCallId, tool, occurredAt] of [
+        ["u1", "calendar_read", "2026-11-20T00:00:00.000Z"],
+        ["u2", "calendar_read", "2026-11-20T00:00:01.000Z"],
+        ["u3", "browser_open", "2026-10-20T00:00:00.000Z"],
+      ] as const)
+        await repository.runObservations().recordToolCall({
+          ownerId: "o" as never,
+          agentId: "a" as never,
+          runId: "r-inbox" as never,
+          toolCallId,
+          tool,
+          outcome: "succeeded",
+          errorCode: null,
+          durationMs: 1,
+          occurredAt,
+        });
       const metrics = repository.developerMetrics();
       const run = await metrics.readRun({ ownerId: "o", agentId: "a", runId: "r-first" });
       expect(run).toMatchObject({ id: "r-first", createdAt: SINCE, answerRef: null });
@@ -579,17 +692,30 @@ describe("[ADR-0327] one run read for the developer run page", () => {
             digest: "d-summary",
           },
         ],
+        toolLoading: {
+          opening: ["web_search"],
+          deferred: [{ name: "calendar_read", weight: 300 }],
+          appended: false,
+          reloads: 2,
+        },
       });
+      expect(run?.sizeSamples).toEqual([
+        expect.objectContaining({ definitionWeight: 40, otherWeight: 31, inputTokens: 2000 }),
+      ]);
+      expect(run?.toolRuns).toEqual({ calendar_read: 1 });
       expect(run?.calls[1]).toMatchObject({
         inputTokens: null,
         reasonCode: "provider_unresolved",
+        costMicros: null,
         parts: null,
+        toolLoading: null,
       });
       expect(run?.tools).toEqual([
         {
           toolCallId: "c1",
           tool: "web_search",
           outcome: "succeeded",
+          errorCode: null,
           durationMs: 700,
           occurredAt: "2026-12-01T00:00:04.000Z",
         },
@@ -691,6 +817,7 @@ describe("scroll hitches the owner's App reported", () => {
         since: "2026-12-12T00:00:00.000Z",
         until: "2026-12-13T00:00:00.000Z",
         spendSince: "2026-12-01T00:00:00.000Z",
+        actionsSince: SINCE,
       };
       expect((await metrics.readFacts(window)).appScrolls).toEqual([
         {
@@ -701,6 +828,7 @@ describe("scroll hitches the owner's App reported", () => {
           scrollMs: null,
           hitchMs: null,
           hitchRatioMsPerS: 6.2,
+          platform: "ios",
           appVersion: "2026.1212.1",
           appBuild: "490",
         },
@@ -712,6 +840,7 @@ describe("scroll hitches the owner's App reported", () => {
           scrollMs: 4000,
           hitchMs: 18,
           hitchRatioMsPerS: 4.5,
+          platform: "ios",
           appVersion: "2026.1212.1",
           appBuild: "490",
         },
@@ -829,6 +958,75 @@ async function openBare() {
   return { repository, database };
 }
 
+type TestDatabase = ReturnType<typeof openQualifiedDatabase>;
+
+function seedAccount(database: TestDatabase, runId: string): void {
+  database
+    .prepare(
+      `INSERT INTO model_budget_accounts (owner_id, agent_id, account_id, parent_kind, run_id,
+         data_classification, reserved_cost_micros, spent_cost_micros, status, revision)
+       VALUES ('o', 'a', ?, 'run', ?, 'private', 0, 0, 'active', 0)`,
+    )
+    .run(`run:${runId}`, runId);
+}
+
+function seedAllocation(
+  database: TestDatabase,
+  runId: string,
+  key: string,
+  actual: number | null,
+  at: string,
+): void {
+  database
+    .prepare(
+      `INSERT INTO model_budget_allocations (owner_id, agent_id, account_id, operation_key,
+         model_ref, data_classification, estimated_cost_micros, actual_cost_micros, status,
+         reserved_at, settled_at, observed_at, reason_code)
+       VALUES ('o', 'a', ?, ?, 'm', 'private', 500000, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      `run:${runId}`,
+      key,
+      actual,
+      actual === null ? "unknown" : "settled",
+      at,
+      actual === null ? null : at,
+      actual === null ? at : null,
+      actual === null ? "provider_unresolved" : null,
+    );
+}
+
+function seedCheckpoint(
+  database: TestDatabase,
+  runId: string,
+  diagnostic: string,
+  at: string,
+): void {
+  database
+    .prepare(
+      `INSERT INTO run_coordination_checkpoints (run_id, owner_id, agent_id, revision, phase,
+         runtime_event_count, terminal_status, diagnostic_code, updated_at)
+       VALUES (?, 'o', 'a', 1, 'failed', 0, 'failed', ?, ?)`,
+    )
+    .run(runId, diagnostic, at);
+}
+
+const NOTHING_USED = {
+  wakes: [],
+  stuckWakes: [],
+  lastWakeAt: null,
+  nextReview: null,
+  missed: [],
+  actions: [],
+  lastActions: [],
+  jobs: [],
+  lastJobAt: null,
+  undoneMemoryBatches: [],
+  reconnects: [],
+  proposals: [],
+  skillTrials: [],
+};
+
 describe("machine load and feature use read for the developer server and feature pages", () => {
   it("folds minute samples into buckets: busiest CPU, lowest free disk and network per second, skipping counter resets", async () => {
     const { repository, database } = await openBare();
@@ -911,7 +1109,7 @@ describe("machine load and feature use read for the developer server and feature
     }
   });
 
-  it("reads undone memory changes, decided approvals, undone actions, broken connections, proposals, met conditions, subtasks and imports in the window", async () => {
+  it("reads broken connections, option proposals, and undone memory changes in the window", async () => {
     const { repository, database } = await openBare();
     try {
       const inside = "2026-12-03T00:00:00.000Z";
@@ -927,29 +1125,6 @@ describe("machine load and feature use read for the developer server and feature
       batch("b-in", "o", inside);
       batch("b-old", "o", outside);
       batch("b-other", "o2", inside);
-      const approval = (id: string, status: string, decidedAt: string | null) =>
-        database
-          .prepare(
-            `INSERT INTO approval_requests (id, owner_id, agent_id, run_id, revision, status, risk,
-               intent_ref, semantic_snapshot_hash, requested_at, decided_at)
-             VALUES (?, 'o', 'a', ?, 0, ?, 'low', 'p', 'hash', ?, ?)`,
-          )
-          .run(id, `run-${id}`, status, inside, decidedAt);
-      approval("denied", "denied", inside);
-      approval("approved", "approved", inside);
-      approval("pending", "pending", null);
-      approval("expired", "expired", inside);
-      const action = (id: string, runId: string, undoOf: string | null, createdAt: string) =>
-        database
-          .prepare(
-            `INSERT INTO action_ledger (id, owner_id, agent_id, run_id, tool_call_id, thread_id, tool,
-               capability_ref, detail, undo, state, basis, created_at, started_at, settled_at, undo_of)
-             VALUES (?, 'o', 'a', ?, ?, 'th', 'mail_send', 'cap',
-               '{"zh":"发","en":"send","ja":"送"}', 'program', 'done', 'approved', ?, ?, ?, ?)`,
-          )
-          .run(id, runId, `call-${id}`, createdAt, createdAt, createdAt, undoOf);
-      action("sent", "run-sent", null, outside);
-      action("undo", "run-undo", "sent", inside);
       database
         .prepare(
           `INSERT INTO app_connections (owner_id, agent_id, name, tokens_ref, status, connected_at, updated_at)
@@ -981,53 +1156,28 @@ describe("machine load and feature use read for the developer server and feature
       proposal("proposal:p-0000000002", inside, true, null);
       proposal("proposal:p-0000000003", outside, false, null);
       proposal("proposal-run:x", inside, false, null);
-      database
-        .prepare(
-          `INSERT INTO condition_tasks (id, owner_id, agent_id, thread_id, title, condition_ref,
-             action_ref, repeat, created_by, status, met_count, last_met_at, revision, created_at, updated_at)
-           VALUES ('c1', 'o', 'a', 'th', 'reply', 'c', 'a', 'once', 'owner', 'done', 1, ?, 0, ?, ?)`,
-        )
-        .run(inside, outside, inside);
-      const subthread = (thread: string, status: string, stuck: string | null) =>
+      for (const [id, owner, createdAt] of [
+        ["trial-in", "o", inside],
+        ["trial-out", "o", outside],
+        ["trial-other", "o2", inside],
+      ] as const)
         database
           .prepare(
-            `INSERT INTO subthreads (thread_id, owner_id, agent_id, parent_thread_id, matter, open_key,
-               opened_by_run_id, brief_ref, classification, status, created_at, updated_at, stuck_at)
-             VALUES (?, 'o', 'a', 'th', 'm', ?, 'run-parent', 'b', 'private', ?, ?, ?, ?)`,
+            `INSERT INTO skill_trials (id, owner_id, agent_id, name, source, content_ref, digest,
+               plan_ref, evidence_ref, run_id, tool_call_id, state, created_at)
+             VALUES (?, ?, 'a', 'expense-report', 'self_proposed', 'p', ?, 'p', 'p', 'run-sent', ?, 'running', ?)`,
           )
-          .run(thread, `key-${thread}`, status, inside, inside, stuck);
-      subthread("sub-failed", "returned", null);
-      subthread("sub-stuck", "open", inside);
-      subthread("sub-stopped", "stopped", null);
-      database
-        .prepare("UPDATE subthreads SET title = '查航班' WHERE thread_id = 'sub-failed'")
-        .run();
-      for (const [id, thread, status, createdAt] of [
-        ["child-1", "sub-failed", "completed", "2026-12-03T00:01:00.000Z"],
-        ["child-2", "sub-failed", "failed", "2026-12-03T00:02:00.000Z"],
-        ["child-3", "sub-stopped", "cancelled", "2026-12-03T00:03:00.000Z"],
-      ] as const) {
+          .run(id, owner, "0".repeat(64), id, createdAt);
+      for (const [arm, spent] of [
+        ["candidate", 400],
+        ["baseline", 300],
+      ] as const)
         database
           .prepare(
-            `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
-               source_id, payload_ref, source_proof_ref, occurred_at)
-             VALUES (?, 'o', 'a', ?, ?, 'schedule', 'source', 'p', 'proof', ?)`,
+            `INSERT INTO skill_trial_grades (trial_id, task_id, arm, grade_ref, spent_micros, graded_at)
+             VALUES ('trial-in', 'task', ?, 'p', ?, ?)`,
           )
-          .run(`t-${id}`, thread, `key-${id}`, createdAt);
-        database
-          .prepare(
-            `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
-               status, created_at, updated_at)
-             VALUES (?, 'o', 'a', ?, 'session', ?, 0, ?, ?, ?)`,
-          )
-          .run(id, thread, `t-${id}`, status, createdAt, createdAt);
-      }
-      database
-        .prepare(
-          `INSERT INTO memory_import_batches (id, owner_id, agent_id, source, item_count, created_at, undone_at)
-           VALUES ('i1', 'o', 'a', 'codex', 12, ?, ?), ('i2', 'o', 'a', 'assistant', 3, ?, NULL)`,
-        )
-        .run(inside, inside, outside);
+          .run(arm, spent, inside);
       database.close();
       const facts = await repository.developerMetrics().readFacts({
         ownerId: "o",
@@ -1035,45 +1185,475 @@ describe("machine load and feature use read for the developer server and feature
         since: SINCE,
         until: UNTIL,
         spendSince: MONTH,
+        actionsSince: SINCE,
       });
-      expect(
-        facts.runs
-          .filter((run) => run.id.startsWith("child-"))
-          .map((run) => [run.id, run.subthreadTitle]),
-      ).toEqual([
-        ["child-1", "查航班"],
-        ["child-2", "查航班"],
-        ["child-3", "m"],
-      ]);
       expect(facts.usage).toEqual({
+        ...NOTHING_USED,
         undoneMemoryBatches: [{ id: "b-in", kind: "dream", undoneAt: inside, runId: "run-dream" }],
-        approvals: [
-          { runId: "run-denied", status: "denied", decidedAt: inside },
-          { runId: "run-approved", status: "approved", decidedAt: inside },
-        ],
-        undoneActions: [{ runId: "run-sent", at: inside }],
         reconnects: [{ name: "gmail", since: inside }],
         proposals: [{ runId: "run-proposal:p-0000000001", createdAt: inside, outcome: "accepted" }],
-        conditionsMet: [{ id: "c1", at: inside }],
-        subthreads: [
+        skillTrials: [
           {
-            runId: "run-parent",
+            name: "expense-report",
+            source: "self_proposed",
+            state: "running",
             createdAt: inside,
-            status: "returned",
-            stuck: false,
-            failed: true,
+            runId: "run-sent",
+            spentMicros: 700,
           },
-          {
-            runId: "run-parent",
-            createdAt: inside,
-            status: "stopped",
-            stuck: false,
-            failed: false,
-          },
-          { runId: "run-parent", createdAt: inside, status: "open", stuck: true, failed: false },
         ],
-        imports: [{ id: "i1", source: "codex", items: 12, createdAt: inside, undone: true }],
       });
+    } finally {
+      if (database.open) database.close();
+      await repository.close();
+    }
+  });
+
+  it("[ADR-0386] reads what woke the main thread, what is stuck, the next review and what was done for the owner", async () => {
+    const { repository, database } = await openBare();
+    try {
+      const inside = "2026-12-03T00:00:00.000Z";
+      const outside = "2026-11-20T00:00:00.000Z";
+      database
+        .prepare(
+          "INSERT INTO main_threads (owner_id, agent_id, thread_id, created_at) VALUES ('o', 'a', 'main', ?)",
+        )
+        .run(outside);
+      const wake = (
+        id: string,
+        kind: string,
+        input: {
+          thread?: string | null;
+          fromOwner?: number;
+          status?: string;
+          outcome?: string | null;
+          at?: string;
+          owner?: string;
+        } = {},
+      ) =>
+        database
+          .prepare(
+            `INSERT INTO inbox_events (id, owner_id, agent_id, source_kind, source_ref,
+               source_version, external_content, from_owner, priority, thread_id, status, outcome,
+               run_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, '1', 0, ?, 5, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            id,
+            input.owner ?? "o",
+            input.owner ? "a2" : "a",
+            kind,
+            `ref-${id}`,
+            input.fromOwner ?? 0,
+            input.thread ?? null,
+            input.status ?? "done",
+            input.outcome ?? null,
+            `run-${id}`,
+            input.at ?? inside,
+            input.at ?? inside,
+          );
+      wake("e1-mail", "mail", { outcome: "silent" });
+      wake("e2-review", "review", { thread: "main", outcome: "told" });
+      wake("e3-owner", "owner_message", { thread: "main", fromOwner: 1 });
+      wake("e3-yes", "approval_answer", { thread: "main", fromOwner: 1 });
+      wake("e4-job", "subthread", { thread: "job" });
+      wake("e5-old-stuck", "mail", { status: "failed", at: outside });
+      wake("e6-other", "mail", { owner: "o2" });
+      const review = (id: string, dueAt: string, status: string) =>
+        database
+          .prepare(
+            `INSERT INTO main_thread_reviews (id, owner_id, agent_id, due_at, set_by, status,
+               created_at, updated_at)
+             VALUES (?, 'o', 'a', ?, 'launch', ?, ?, ?)`,
+          )
+          .run(id, dueAt, status, outside, outside);
+      review("fired", "2026-12-02T00:00:00.000Z", "fired");
+      review("next", "2026-12-09T23:00:00.000Z", "active");
+      const missed = (id: string, at: string) =>
+        database
+          .prepare(
+            `INSERT INTO missed_records (id, owner_id, agent_id, run_id, record_ref,
+               quoted_messages, quoted_memories, created_at)
+             VALUES (?, 'o', 'a', ?, 'p', 1, 0, ?)`,
+          )
+          .run(id, `run-${id}`, at);
+      missed("missed-in", inside);
+      missed("missed-old", outside);
+      const action = (
+        id: string,
+        capability: string,
+        input: { undoOf?: string; state?: string; error?: string; at?: string } = {},
+      ) => {
+        const at = input.at ?? inside;
+        database
+          .prepare(
+            `INSERT INTO action_ledger (id, owner_id, agent_id, run_id, tool_call_id, thread_id,
+               tool, capability_ref, detail, title, undo, state, basis, error_code, created_at,
+               started_at, settled_at, undo_of)
+             VALUES (?, 'o', 'a', ?, ?, 'main', 'tool', ?,
+               '{"zh":"办了一件事","en":"did","ja":"した"}', NULL, 'program', ?, 'approved', ?, ?,
+               ?, ?, ?)`,
+          )
+          .run(
+            id,
+            `run-${id}`,
+            `call-${id}`,
+            capability,
+            input.state ?? "done",
+            input.error ?? null,
+            at,
+            at,
+            at,
+            input.undoOf ?? null,
+          );
+      };
+      action("a1-old", "mail.send", { at: outside });
+      action("a2-file", "file.change");
+      action("a3-undo", "file.change", {
+        undoOf: "a2-file",
+        state: "not_done",
+        error: "UNDO_TARGET_CHANGED",
+        at: "2026-12-04T00:00:00.000Z",
+      });
+      database.close();
+      const facts = await repository.developerMetrics().readFacts({
+        ownerId: "o",
+        agentId: "a",
+        since: SINCE,
+        until: UNTIL,
+        spendSince: MONTH,
+        actionsSince: SINCE,
+      });
+      const plainWake = { reasonCode: null, createdAt: inside };
+      const plainAction = {
+        tool: "tool",
+        detail: "办了一件事",
+        title: null,
+        basis: "approved",
+      };
+      expect(facts.usage).toEqual({
+        ...NOTHING_USED,
+        wakes: [
+          {
+            ...plainWake,
+            id: "e1-mail",
+            kind: "mail",
+            runId: "run-e1-mail",
+            status: "done",
+            outcome: "silent",
+          },
+          {
+            ...plainWake,
+            id: "e2-review",
+            kind: "review",
+            runId: "run-e2-review",
+            status: "done",
+            outcome: "told",
+          },
+        ],
+        stuckWakes: [
+          {
+            id: "e5-old-stuck",
+            kind: "mail",
+            runId: "run-e5-old-stuck",
+            status: "failed",
+            outcome: null,
+            reasonCode: null,
+            createdAt: outside,
+          },
+        ],
+        lastWakeAt: inside,
+        nextReview: { dueAt: "2026-12-09T23:00:00.000Z", status: "active" },
+        missed: [{ runId: "run-missed-in", at: inside }],
+        actions: [
+          {
+            ...plainAction,
+            id: "a2-file",
+            runId: "run-a2-file",
+            capabilityRef: "file.change",
+            state: "done",
+            errorCode: null,
+            undoOf: null,
+            createdAt: inside,
+          },
+          {
+            ...plainAction,
+            id: "a3-undo",
+            runId: "run-a3-undo",
+            capabilityRef: "file.change",
+            state: "not_done",
+            errorCode: "UNDO_TARGET_CHANGED",
+            undoOf: "a2-file",
+            createdAt: "2026-12-04T00:00:00.000Z",
+          },
+        ],
+        lastActions: [
+          { capabilityRef: "file.change", runId: "run-a2-file", at: inside },
+          { capabilityRef: "mail.send", runId: "run-a1-old", at: outside },
+        ],
+      });
+    } finally {
+      if (database.open) database.close();
+      await repository.close();
+    }
+  });
+
+  it("[ADR-0386] reads each background job with how long it worked, what it cost for sure and where it stopped", async () => {
+    const { repository, database } = await openBare();
+    try {
+      const inside = "2026-12-03T00:00:00.000Z";
+      const outside = "2026-11-20T00:00:00.000Z";
+      const job = (
+        thread: string,
+        input: {
+          status: string;
+          at?: string;
+          stuck?: string;
+          approval?: string;
+          title?: string;
+        },
+      ) =>
+        database
+          .prepare(
+            `INSERT INTO subthreads (thread_id, owner_id, agent_id, parent_thread_id, matter, open_key,
+               opened_by_run_id, brief_ref, classification, status, created_at, updated_at, stuck_at,
+               approval_run_id, title)
+             VALUES (?, 'o', 'a', 'th', 'm', ?, 'run-parent', ?, 'private', ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            thread,
+            `key-${thread}`,
+            `brief-${thread}`,
+            input.status,
+            input.at ?? inside,
+            input.at ?? inside,
+            input.stuck ?? null,
+            input.approval ?? null,
+            input.title ?? null,
+          );
+      job("done", { status: "returned", title: "比三家搬家公司的报价" });
+      job("old-done", { status: "returned", at: outside });
+      job("old-open", { status: "open", at: outside, stuck: inside, approval: "run-ask" });
+      const round = (
+        id: string,
+        thread: string,
+        status: string,
+        from: string,
+        to: string,
+        spent: readonly (number | null)[],
+        diagnostic: string | null = null,
+      ) => {
+        database
+          .prepare(
+            `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+               source_id, payload_ref, source_proof_ref, occurred_at)
+             VALUES (?, 'o', 'a', ?, ?, 'schedule', 'source', 'p', 'proof', ?)`,
+          )
+          .run(`t-${id}`, thread, `key-${id}`, from);
+        database
+          .prepare(
+            `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+               status, created_at, updated_at)
+             VALUES (?, 'o', 'a', ?, 'session', ?, 0, ?, ?, ?)`,
+          )
+          .run(id, thread, `t-${id}`, status, from, to);
+        seedAccount(database, id);
+        spent.forEach((micros, index) => {
+          seedAllocation(database, id, `${id}-${index}`, micros, from);
+        });
+        if (diagnostic) seedCheckpoint(database, id, diagnostic, to);
+      };
+      round(
+        "round-1",
+        "done",
+        "failed",
+        "2026-12-03T00:01:00.000Z",
+        "2026-12-03T00:03:00.000Z",
+        [100_000, null],
+        "RUN_EXECUTION_DEADLINE_EXCEEDED",
+      );
+      round(
+        "round-2",
+        "done",
+        "completed",
+        "2026-12-03T00:04:00.000Z",
+        "2026-12-03T00:04:30.000Z",
+        [20_000],
+      );
+      round(
+        "round-3",
+        "old-done",
+        "completed",
+        "2026-12-03T00:05:00.000Z",
+        "2026-12-03T00:06:00.000Z",
+        [],
+      );
+      database.close();
+      const facts = await repository.developerMetrics().readFacts({
+        ownerId: "o",
+        agentId: "a",
+        since: SINCE,
+        until: UNTIL,
+        spendSince: MONTH,
+        actionsSince: SINCE,
+      });
+      expect(facts.runs.map((run) => [run.id, run.subthreadTitle])).toEqual([
+        ["round-1", "比三家搬家公司的报价"],
+        ["round-2", "比三家搬家公司的报价"],
+        ["round-3", "m"],
+      ]);
+      expect(facts.usage.jobs).toEqual([
+        {
+          threadId: "old-done",
+          openedByRunId: "run-parent",
+          title: null,
+          briefRef: "brief-old-done",
+          status: "returned",
+          stuck: false,
+          waitingApproval: false,
+          overBudget: false,
+          lastRunStatus: "completed",
+          lastRunId: "round-3",
+          runs: 1,
+          cutOffRuns: 0,
+          workedMs: 60_000,
+          costMicros: 0,
+          createdAt: outside,
+        },
+        {
+          threadId: "old-open",
+          openedByRunId: "run-parent",
+          title: null,
+          briefRef: "brief-old-open",
+          status: "open",
+          stuck: true,
+          waitingApproval: true,
+          overBudget: false,
+          lastRunStatus: null,
+          lastRunId: null,
+          runs: 0,
+          cutOffRuns: 0,
+          workedMs: 0,
+          costMicros: 0,
+          createdAt: outside,
+        },
+        {
+          threadId: "done",
+          openedByRunId: "run-parent",
+          title: "比三家搬家公司的报价",
+          briefRef: "brief-done",
+          status: "returned",
+          stuck: false,
+          waitingApproval: false,
+          overBudget: false,
+          lastRunStatus: "completed",
+          lastRunId: "round-2",
+          runs: 2,
+          cutOffRuns: 1,
+          workedMs: 150_000,
+          costMicros: 120_000,
+          createdAt: inside,
+        },
+      ]);
+      expect(facts.usage.lastJobAt).toBe(inside);
+    } finally {
+      if (database.open) database.close();
+      await repository.close();
+    }
+  });
+
+  it("[ADR-0395] lists a round that made way with the background jobs, under the owner's words, and leaves out rounds that never did", async () => {
+    const { repository, database } = await openBare();
+    try {
+      const minute = (at: number) => `2026-12-03T00:${String(at).padStart(2, "0")}:00.000Z`;
+      const round = (id: string, status: string, from: number, to: number, setAside: boolean) => {
+        database
+          .prepare(
+            `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+               source_id, payload_ref, source_proof_ref, occurred_at)
+             VALUES (?, 'o', 'a', 'main', ?, 'user_message', ?, 'p', 'proof', ?)`,
+          )
+          .run(`t-${id}`, `key-${id}`, `said-${id}`, minute(from));
+        database
+          .prepare(
+            `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+               status, created_at, updated_at)
+             VALUES (?, 'o', 'a', 'main', 'session', ?, 0, ?, ?, ?)`,
+          )
+          .run(id, `t-${id}`, status, minute(from), minute(to));
+        database
+          .prepare(
+            `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+               content_ref, classification, committed_at, run_id)
+             VALUES (?, 'o', 'a', 'main', 0, ?, 'owner', ?, 'private', ?, NULL)`,
+          )
+          .run(`said-${id}`, from, `words-${id}`, minute(from));
+        if (setAside)
+          database
+            .prepare(
+              `INSERT INTO run_set_asides (run_id, owner_id, agent_id, thread_id, set_aside_at,
+                 reason, after_sequence)
+               VALUES (?, 'o', 'a', 'main', ?, 'owner_words', 1)`,
+            )
+            .run(id, minute(from));
+      };
+      round("slow-report", "completed", 1, 11, true);
+      round("quick-mail", "completed", 2, 3, false);
+      round("asks-first", "awaiting_approval", 4, 5, true);
+      round("broke", "failed", 6, 7, true);
+      round("broke-again", "completed", 8, 9, false);
+      database
+        .prepare(
+          `INSERT INTO run_starts (run_id, owner_id, agent_id, waited_for_run_id, started_at)
+           VALUES ('quick-mail', 'o', 'a', 'slow-report', '2026-12-03T00:02:03.000Z')`,
+        )
+        .run();
+      const metrics = repository.developerMetrics();
+      const usage = async () =>
+        (
+          await metrics.readFacts({
+            ownerId: "o",
+            agentId: "a",
+            since: SINCE,
+            until: UNTIL,
+            spendSince: MONTH,
+            actionsSince: SINCE,
+          })
+        ).usage;
+      const first = await usage();
+      expect(
+        first.jobs.map((job) => [
+          job.lastRunId,
+          job.briefRef,
+          job.status,
+          job.waitingApproval,
+          job.workedMs,
+        ]),
+      ).toEqual([
+        ["slow-report", "words-slow-report", "returned", false, 600_000],
+        ["asks-first", "words-asks-first", "open", true, 60_000],
+        ["broke", "words-broke", "failed", false, 60_000],
+      ]);
+      expect(first.lastJobAt).toBe(minute(6));
+      database
+        .prepare(
+          `INSERT INTO run_retries (run_id, owner_id, agent_id, retry_of_run_id, message_id)
+           VALUES ('broke-again', 'o', 'a', 'broke', 'said-broke')`,
+        )
+        .run();
+      expect((await usage()).jobs.map((job) => job.lastRunId)).toEqual([
+        "slow-report",
+        "asks-first",
+      ]);
+      expect(
+        await metrics.readRun({ ownerId: "o", agentId: "a", runId: "quick-mail" }),
+      ).toMatchObject({
+        startedAt: "2026-12-03T00:02:03.000Z",
+        waitedFor: { runId: "slow-report", wordsRef: "words-slow-report" },
+      });
+      expect(
+        await metrics.readRun({ ownerId: "o", agentId: "a", runId: "slow-report" }),
+      ).toMatchObject({ startedAt: null, waitedFor: null });
     } finally {
       if (database.open) database.close();
       await repository.close();

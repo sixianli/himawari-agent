@@ -74,10 +74,15 @@ running_commit() {
 }
 
 ensure_computers() {
-  local running_release
+  local running_release installed status
   running_release="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse COMPUTERS_RELEASE_UNREADABLE "cannot read the running release from $unit_path on $host" 7
   echo "CI_DEPLOY_COMPUTERS $running_release"
-  remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'" || refuse COMPUTERS_FAILED "the service is up, but each user's computer service did not install or start; see journalctl -u himawari-computers on $host" 7
+  installed="$(remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'")"
+  status=$?
+  echo "$installed"
+  browser_unchanged=0
+  [[ "$installed" != *COMPUTERS_BROWSER_UNCHANGED* ]] || browser_unchanged=1
+  [[ "$status" == 0 ]] || refuse COMPUTERS_FAILED "the service is up, but each user's computer service did not install or start; see journalctl -u himawari-computers on $host" 7
 }
 
 walk_browser() {
@@ -94,6 +99,13 @@ check_browser() {
     return 0
   fi
   [[ "$walked" == 3 ]] || refuse BROWSER_NOT_CHECKED "the release runs, but the browser walk itself stopped with $walked; see the OPS_REFUSED line above" 10
+  if [[ "$browser_unchanged" == 1 ]]; then
+    echo "CI_DEPLOY_BROWSER_UNCHANGED: this release runs the same browser as the one before it, so there is nothing to go back to; the same sites are walked once more" >&2
+    walk_browser --same-questions
+    again=$?
+    [[ "$again" == 0 || "$again" == 1 ]] && return 0
+    refuse BROWSER_BROKEN "the release runs with the same browser as before, but that browser did worse twice on sites it used to open" 10
+  fi
   if ! remote "bash '$repo/scripts/operations/computers/install-computers.sh' go-back --release '$1'"; then
     refuse BROWSER_BROKEN "the release runs, but the browser got worse and there was no earlier browser to go back to" 10
   fi
@@ -215,7 +227,7 @@ echo "CI_DEPLOY_NODE_OWNERSHIP"
 remote "chown -R root:root /opt/himawari/node && chmod -R go-w /opt/himawari/node" || refuse NODE_OWNERSHIP_FAILED "cannot make /opt/himawari/node root-owned on $host" 3
 
 echo "CI_DEPLOY_HOST_SYSTEM"
-/usr/bin/python3 -I "$here/host-system.py" | remote "/usr/bin/python3 -I -" || refuse HOST_SYSTEM_FAILED "could not install the document tools or pin the next boot to the running kernel on $host; see the HOST_SYSTEM_FAILED line above" 3
+/usr/bin/python3 -I "$here/host-system.py" | remote "/usr/bin/python3 -I -" || refuse HOST_SYSTEM_FAILED "could not pin the next boot to the running kernel on $host; see the HOST_SYSTEM_FAILED line above" 3
 
 if [[ -n "$previous_packet" && -f "$previous_packet/inputs/bindings.json" && -f "$previous_packet/freeze-manifest.json" ]]; then
   echo "CI_DEPLOY_PREVIOUS_CLEANUP $previous_packet"

@@ -24,6 +24,7 @@ import { localDay, localDayStart } from "@himawari-agent/memory-engine";
 import {
   MEMORY_DREAM,
   MEMORY_DREAM_NOW,
+  ownerTimeZoneForModel,
   renderPrompt,
   TRUSTED_PROMPT_TEXTS,
 } from "@himawari-agent/prompt-catalog";
@@ -774,7 +775,7 @@ export class ProductionMemoryDream {
           text,
         })),
         now: this.#options.clock.now(),
-        timeZone: this.#timeZone(),
+        timeZone: ownerTimeZoneForModel(this.#options.timeZone),
       }),
     };
   }
@@ -797,8 +798,31 @@ export class ProductionMemoryDream {
       retryToolCall: false,
       maxOutputTokens: settings.maximumOutputTokens,
       requestTimeoutMs: settings.requestTimeoutMs,
+      job: "memory-dream",
+      check: async (answer) => {
+        const { changes, invalid } = await this.#parse(plan, answer);
+        const misquoted = changes.some(
+          (change) =>
+            (change.action === "save" || change.action === "update") &&
+            change.quote !== null &&
+            !plan.owners.some((owner) => quoteFromOwnerMessage(change.quote ?? "", owner.text)),
+        );
+        if (invalid > 0 || misquoted) throw new Error("MEMORY_DREAM_ANSWER_UNFIT");
+      },
     });
     return { text, fresh: true };
+  }
+
+  async #parse(plan: DreamPlan, output: string): Promise<ParsedDream> {
+    const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
+      trusted: TRUSTED_PROMPT_TEXTS,
+    });
+    return parseDream({
+      output,
+      numbers: plan.numbers,
+      checks: plan.checks,
+      restore: (text) => restorePlaceholders(text, table),
+    });
   }
 
   async #keep(plan: DreamPlan, batch: MemoryChangeBatch, output: string): Promise<void> {
@@ -824,16 +848,7 @@ export class ProductionMemoryDream {
     settings: DreamSettings,
   ): Promise<DreamResult> {
     const output = await this.#output(plan, batch, settings);
-    const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
-      trusted: TRUSTED_PROMPT_TEXTS,
-      jsonEmbedded: true,
-    });
-    const parsed = parseDream({
-      output: output.text,
-      numbers: plan.numbers,
-      checks: plan.checks,
-      restore: (text) => restorePlaceholders(text, table),
-    });
+    const parsed = await this.#parse(plan, output.text);
     if (output.fresh) await this.#keep(plan, batch, output.text);
     const written: Record<MemoryChangeBatchAction, number> = { created: 0, updated: 0, trashed: 0 };
     const skipped: Record<string, number> = parsed.invalid > 0 ? { INVALID: parsed.invalid } : {};
@@ -961,7 +976,7 @@ export class ProductionMemoryDream {
 export interface MemoryBatchUndoOptions {
   readonly store: Pick<
     MemoryChangeBatchStorePort,
-    "read" | "listItems" | "markItemUndone" | "markUndone" | "listRules" | "undoRule"
+    "read" | "listItems" | "markItemUndone" | "markUndone"
   >;
   readonly state: Pick<ProductMemoryStatePort, "read">;
   readonly memory: Pick<DurableMemoryService, "restoreVersion" | "trash" | "recover">;
@@ -972,8 +987,6 @@ export interface MemoryBatchUndoOptions {
 export interface MemoryBatchUndoResult {
   readonly undone: number;
   readonly skipped: readonly MemoryId[];
-  readonly rulesUndone: number;
-  readonly skippedRules: readonly string[];
 }
 
 export async function undoMemoryChangeBatch(
@@ -1030,14 +1043,6 @@ export async function undoMemoryChangeBatch(
     });
     undone += 1;
   }
-  let rulesUndone = 0;
-  const skippedRules: string[] = [];
-  for (const rule of await options.store.listRules(batchId)) {
-    if (rule.action === "unsure" || rule.undoneRevision !== null) continue;
-    if (await options.store.undoRule({ batchId, ruleId: rule.ruleId, now: options.clock.now() }))
-      rulesUndone += 1;
-    else skippedRules.push(rule.ruleId);
-  }
   await options.store.markUndone({ id: batchId, undoneAt: options.clock.now() });
-  return { undone, skipped, rulesUndone, skippedRules };
+  return { undone, skipped };
 }

@@ -10,8 +10,9 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0230-perception-records-and-memories-inferred-from-perception.md"
 date: "2026-12-22"
-covers: "clients/apple/Sources/HimawariSenses/HealthCollector.swift, clients/apple/Sources/HimawariSenses/HealthDetailView.swift, clients/apple/Sources/HimawariActions/HealthActions.swift, clients/apple/Sources/HimawariCore/HealthDays.swift, apps/agent-service/src/production-perception-tools.ts, packages/platform-node/src/perception-service.ts, packages/prompt-catalog/src/perception.ts"
+covers: "clients/apple/Sources/HimawariSenses/HealthCollector.swift, clients/apple/Sources/HimawariSenses/HealthDetailView.swift, clients/apple/Sources/HimawariActions/HealthActions.swift, clients/apple/Sources/HimawariCore/HealthDays.swift, clients/apple/Sources/HimawariCore/HealthFallback.swift, clients/apple/Sources/HimawariCore/HealthFigures.swift, clients/apple/Sources/HimawariHealth/HealthReader.swift, clients/apple/scripts/make-health-catalog.mjs, packages/persistence-sqlite/src/sqlite-perception-operations.ts, apps/agent-service/src/production-perception-tools.ts, packages/platform-node/src/perception-service.ts, packages/prompt-catalog/src/perception.ts"
 verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
+implementation: implemented
 ---
 
 # ADR 0380：健康数据当场从手机读，服务器只留一份读不到手机时用的备用
@@ -25,6 +26,7 @@ verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果和验收](#consequences)
 
@@ -34,7 +36,7 @@ verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
 
 ## 定了什么
 
-健康改成当场读手机，服务器只留一份备用（Andy 2026-12-22 同意）。可点原型：<https://claude.ai/artifact/73ERHSbJSEdeeg2miguCyx>
+健康改成当场读手机，服务器只留一份备用（Andy 2026-12-22 同意）。可点原型：<https://claude.ai/artifact/73ERHSbJSEdeeg2miguCyx>。健康页里“以前”只列最近 7 天，更早的点进单独一页看（Andy 2026-12-25 同意，原型：<https://claude.ai/artifact/TpakByGFSYhM9ap34WiBnT>）
 
 ```mermaid
 flowchart LR
@@ -59,9 +61,9 @@ flowchart LR
 
 代码行指 main 的 `598b2ec9`。
 
-1. **当天的数据要到第二天早上 6 点以后才有。** `HealthDays.due` 只取已经过完、又过了 `settleHours` 小时的日子；`packages/application/src/ports/perception.ts:475` 原文 `healthSettleHours: 6`。
+1. **当天的数据要到第二天早上 6 点以后才有。** [`HealthDays.due`](https://github.com/sixianli/himawari-agent/blob/598b2ec9cdfc929f61814e18b0f889492e08c996/clients/apple/Sources/HimawariCore/HealthDays.swift) 只取已经过完、又过了 [`settleHours`](https://github.com/sixianli/himawari-agent/blob/598b2ec9cdfc929f61814e18b0f889492e08c996/clients/apple/Sources/HimawariCore/HealthDays.swift) 小时的日子；`packages/application/src/ports/perception.ts:475` 原文 `healthSettleHours: 6`。
 2. **健康页不读手机。** `HealthDetailView` 显示的是服务器 `perception.health.read` 返回的每日摘要。
-3. **只向苹果要了四种。** `HealthCollector.sampleTypes` 和 `HealthPermission.readTypes` 都写着步数、静息心率、睡眠、锻炼。
+3. **只向苹果要了四种。** [`HealthCollector.sampleTypes`](https://github.com/sixianli/himawari-agent/blob/598b2ec9cdfc929f61814e18b0f889492e08c996/clients/apple/Sources/HimawariSenses/HealthCollector.swift) 和 [`HealthPermission.readTypes`](https://github.com/sixianli/himawari-agent/blob/598b2ec9cdfc929f61814e18b0f889492e08c996/clients/apple/Sources/HimawariActions/HealthActions.swift) 都写着步数、静息心率、睡眠、锻炼。
 4. **聊天里已经能当场读，但有两个入口。** 设备动作 `health.read` 当场读、读完不存；`perception_read` 也能翻出服务器上的旧摘要。用哪个由模型选，运行环境说明里“现在的状态要现读”那一句只提了位置、电量、联网、耳机，没有提健康。
 5. **手机锁着时可能读不到。** 苹果原文：“the device encrypts the HealthKit store when the user locks the device. As a result, your app may not be able to read data from the store when it runs in the background.”（[Protecting user privacy](https://developer.apple.com/documentation/healthkit/protecting-user-privacy)）。
 6. **苹果不告诉 App 你有没有关掉读取。** 关掉的种类看起来就是没有数据，所以界面只能说“没读到”。
@@ -85,6 +87,18 @@ flowchart LR
    - 健康页能看到备用截至几点，能一键删掉。关掉开关就不再更新。
 4. **苹果允许读的种类都申请，由你在苹果的授权页上逐项勾。** 医院的就诊记录除外，它要另一种苹果授权。种类清单从苹果的开发包自动生成，单位和加总还是平均从系统取，不手抄；页面只显示有数据的种类。
 5. **读不到就照实说。** 分清三种：手机读不到（用备用，说截至几点）、读了但没有数据（只说没读到，不说你没走路）、开关关着（说关着）。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/App/UITests/SensesPageTests.swift`「testTheHealthPageShowsTodayFromThePhoneThenEarlierDaysAndOnlyKindsWithData」；`clients/apple/Tests/HimawariSensesTests/HealthPageModelTests.swift`「readingThePhoneKeepsWhatWasReadAndSharesOnlyTheNewestDaysWithTheServer」；`clients/apple/Tests/HimawariSensesTests/HealthPageModelTests.swift`「aFailedReadKeepsTheEarlierNumbersWithTheirTimeAndSaysItFailed」 | |
+| 2 | 已做 | `test/integration/health-fallback.test.ts`「answers from the phone when it can be read, never mixing in the copy」；`test/integration/health-fallback.test.ts`「leaves no other way to read health: perception records hold no health type」；`test/integration/health-fallback.test.ts`「tells the model in every round to read health from the phone, not from what was sensed」；`clients/apple/Tests/HimawariCoreTests/HealthReadingTests.swift`「theAnswerSaysWhatWasAskedButNotFoundAndFitsTheLimit」 | |
+| 3 | 已做 | `test/integration/health-fallback.test.ts`「replaces a day when it is read again, keeps 30 days counting today, and drops older ones」；`test/integration/health-fallback.test.ts`「uses the copy with its time when the phone is locked, only for the days and kinds asked」；`test/integration/health-fallback.test.ts`「stops updating when the switch goes off, and keeps what it has until the owner deletes it」；`packages/persistence-sqlite/test/health-fallback-migration.contract.test.ts`「moves the last 30 days into one figure per kind per day, removes every stored health record, and leaves other records alone」；`clients/apple/App/UITests/SensesPageTests.swift`「testTheCopyForWhenThePhoneCannotBeReadSaysHowOldItIsAndCanBeDeleted」 | |
+| 4 | 已做 | `clients/apple/App/UITests/SensesPageTests.swift`「testTheSystemAcceptsEveryKindInOnePermissionPage」；`clients/apple/Tests/HimawariHealthTests/HealthTypesTests.swift`「everyKindInTheListIsKnownToTheSystem」；`clients/apple/Tests/HimawariHealthTests/HealthTypesTests.swift`「nothingThatNeedsItsOwnPermissionPageIsAskedFor」；`test/tooling/health-catalog.test.mjs`「[reverse] a kind Apple adds shows up as soon as it is in the header, a retired one does not」 | |
+| 5 | 已做 | `clients/apple/Tests/HimawariHealthTests/HealthTypesTests.swift`「aLockedPhoneIsToldApartFromOtherFailures」；`test/integration/health-fallback.test.ts`「[reverse] says the phone could not be read, without figures, when there is no copy」；`test/integration/health-fallback.test.ts`「[reverse] says the switch is off, whether the phone says so, the server knows, or the sense is off」；`clients/apple/Tests/HimawariCoreTests/HealthReadingTests.swift`「theAnswerSaysWhatWasAskedButNotFoundAndFitsTheLimit」 | |
 
 <a id="options"></a>
 

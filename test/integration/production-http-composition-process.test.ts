@@ -1,8 +1,7 @@
-import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { request as requestHttp, type ServerResponse } from "node:http";
-import { createServer as createHttpsServer } from "node:https";
+import { createServer, request as requestHttp, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,9 +20,15 @@ import {
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
+  BACKGROUND_OUTCOME_INTERRUPTED,
   CHAT_MEMORY_SNAPSHOT_MARKER,
   CONVERSATION_RECALL_HEADER,
 } from "@himawari-agent/prompt-catalog";
+import type {
+  UserComputerCommandRef,
+  UserComputerExecInput,
+  UserComputerExecResult,
+} from "@himawari-agent/runtime-sandbox/computers";
 import {
   buildDeviceTestRequest,
   generateDeviceTestKeyPair,
@@ -34,6 +39,14 @@ import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
+import {
+  installLocalEmbeddingModel,
+  LOCAL_EMBEDDING_DIMENSIONS,
+  LOCAL_EMBEDDING_MODEL,
+  localEmbeddingDescriptor,
+} from "../../apps/agent-service/test/local-embedding.fixture.ts";
+import { serveUserComputers } from "../../packages/runtime-sandbox/src/user-computer/protocol.ts";
+import { computerCommandUnknown } from "../../packages/runtime-sandbox/src/user-computer/types.ts";
 import { isAgentRequest } from "../fixtures/agent-request.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 import { readRequestBody } from "../fixtures/request-body.ts";
@@ -67,13 +80,15 @@ let stateRoot = "";
 let databasePath = "";
 let secretDirectory = "";
 let configurationPath = "";
-let caCertificatePath = "";
 let providerPort = 0;
-let provider: ReturnType<typeof createHttpsServer> | undefined;
+let provider: ReturnType<typeof createServer> | undefined;
 let providerAvailable = true;
-let dropEmbeddingConnections = false;
-let embeddingCostAvailable = true;
-let rejectEmbeddingsOverBudget = false;
+type EmbeddingFailure =
+  | "a failed computation"
+  | "a vector of the wrong length"
+  | "a stuck computation";
+let embeddingFailure: EmbeddingFailure | undefined;
+let releaseStuckEmbeddings: (() => void)[] = [];
 let embedByCharacters = false;
 let mainDiagnostics = "";
 const providerRequests: Array<{
@@ -98,7 +113,7 @@ const answerFailedRead = (response: ServerResponse) => () => {
 
 function characterVector(input: unknown, dimensions: number): number[] {
   const text =
-    (Array.isArray(input) ? String(input[0]) : String(input)).split("Query:").at(-1) ?? "";
+    (Array.isArray(input) ? String(input[0]) : String(input)).split("Query: ").at(-1) ?? "";
   const vector = Array<number>(dimensions).fill(0);
   for (const character of text) {
     const slot = createHash("sha256").update(character).digest().readUInt32BE(0) % dimensions;
@@ -114,83 +129,17 @@ type HttpResult = {
   readonly raw: string;
 };
 
-function runOpenSsl(arguments_: readonly string[]): void {
-  const result = spawnSync("openssl", arguments_, { encoding: "utf8" });
-  if (result.status !== 0) {
-    throw new Error(`openssl failed: ${result.stderr || result.stdout}`);
-  }
+function recoverEmbeddings() {
+  embeddingFailure = undefined;
+  for (const release of releaseStuckEmbeddings) release();
+  releaseStuckEmbeddings = [];
 }
 
-async function createLocalCertificate(root: string): Promise<{
-  readonly certificatePath: string;
-  readonly keyPath: string;
-  readonly caCertificatePath: string;
-}> {
-  const caKeyPath = path.join(root, "ca-key.pem");
-  const caPath = path.join(root, "ca.pem");
-  const leafKeyPath = path.join(root, "provider-key.pem");
-  const leafCsrPath = path.join(root, "provider.csr");
-  const leafPath = path.join(root, "provider.pem");
-  const extensionsPath = path.join(root, "provider.ext");
-  runOpenSsl([
-    "req",
-    "-x509",
-    "-newkey",
-    "rsa:2048",
-    "-nodes",
-    "-keyout",
-    caKeyPath,
-    "-out",
-    caPath,
-    "-days",
-    "1",
-    "-subj",
-    "/CN=Himawari production process test CA",
-    "-addext",
-    "basicConstraints=critical,CA:TRUE",
-    "-addext",
-    "keyUsage=critical,keyCertSign,cRLSign",
-  ]);
-  runOpenSsl([
-    "req",
-    "-newkey",
-    "rsa:2048",
-    "-nodes",
-    "-keyout",
-    leafKeyPath,
-    "-out",
-    leafCsrPath,
-    "-subj",
-    "/CN=127.0.0.1",
-  ]);
-  await writeFile(extensionsPath, "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n");
-  runOpenSsl([
-    "x509",
-    "-req",
-    "-in",
-    leafCsrPath,
-    "-CA",
-    caPath,
-    "-CAkey",
-    caKeyPath,
-    "-CAcreateserial",
-    "-out",
-    leafPath,
-    "-days",
-    "1",
-    "-sha256",
-    "-extfile",
-    extensionsPath,
-  ]);
-  await chmod(caKeyPath, 0o600);
-  await chmod(leafKeyPath, 0o600);
-  return { certificatePath: leafPath, keyPath: leafKeyPath, caCertificatePath: caPath };
-}
+const isEmbeddingCall = ({ path: route }: { readonly path: string }) => route === "/v1/embeddings";
+const isChatCall = ({ path: route }: { readonly path: string }) => route === "/v1/chat/completions";
 
-async function listenProvider(certificatePath: string, keyPath: string): Promise<void> {
-  const certificate = await readFile(certificatePath);
-  const key = await readFile(keyPath);
-  provider = createHttpsServer({ cert: certificate, key }, (request, response) => {
+async function listenProvider(): Promise<void> {
+  provider = createServer((request, response) => {
     const requestPath = request.url ?? "/";
     const capturedRequest = {
       path: requestPath,
@@ -204,26 +153,19 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
       return;
     }
     if (requestPath === "/v1/embeddings") {
-      if (dropEmbeddingConnections) {
-        request.socket.destroy();
-        return;
-      }
-      if (rejectEmbeddingsOverBudget) {
-        response.writeHead(402, { "content-type": "application/json" });
-        response.end(
-          JSON.stringify({
-            error: {
-              message: "User budget exceeded. Current spend: $3.16, limit: $3.00.",
-              type: "quota_for_entity_exceeded",
-            },
-          }),
-        );
+      if (embeddingFailure === "a failed computation") {
+        response.writeHead(500);
+        response.end();
         return;
       }
       void readRequestBody(request)
-        .then((body) => {
+        .then(async (body) => {
           const input = JSON.parse(body);
           capturedRequest.body = input;
+          if (embeddingFailure === "a stuck computation")
+            await new Promise<void>((resolve) => releaseStuckEmbeddings.push(resolve));
+          const dimensions =
+            embeddingFailure === "a vector of the wrong length" ? 8 : input.dimensions;
           response.writeHead(200, { "content-type": "application/json" });
           response.end(
             JSON.stringify({
@@ -234,22 +176,10 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
                   object: "embedding",
                   index: 0,
                   embedding: embedByCharacters
-                    ? characterVector(input.input, input.dimensions)
-                    : Array(input.dimensions).fill(0.1),
+                    ? characterVector(input.input, dimensions)
+                    : Array(dimensions).fill(0.1),
                 },
               ],
-              usage: { prompt_tokens: 8, total_tokens: 8 },
-              ...(embeddingCostAvailable
-                ? {
-                    providerMetadata: {
-                      gateway: {
-                        generationId: `embedding-${providerRequests.length}`,
-                        routing: { finalProvider: "deepinfra" },
-                        cost: "0.000033",
-                      },
-                    },
-                  }
-                : {}),
             }),
           );
         })
@@ -302,15 +232,7 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
               choices: [
                 {
                   index: 0,
-                  delta: {
-                    provider_metadata: {
-                      gateway: {
-                        generationId: `generation-${providerRequests.length}`,
-                        routing: { finalProvider: "morph" },
-                        cost: "0.000077",
-                      },
-                    },
-                  },
+                  delta: {},
                   finish_reason: "tool" in reply ? "tool_calls" : "stop",
                 },
               ],
@@ -318,13 +240,22 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
                 prompt_tokens: 10,
                 completion_tokens: 5,
                 total_tokens: 15,
-                cost: "0.000077",
               },
             })}\n\n`,
           );
           response.end("data: [DONE]\n\n");
         })
         .catch(answerFailedRead(response));
+      return;
+    }
+    if (requestPath === "/v1/models") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          object: "list",
+          data: [{ id: "deepseek-v4.1-flash", object: "model", context_window: 32768 }],
+        }),
+      );
       return;
     }
     response.writeHead(404);
@@ -578,7 +509,7 @@ async function waitForChildReady(
   });
 }
 
-async function startChild(caPath: string): Promise<{
+async function startChild(): Promise<{
   readonly child: ChildProcessWithoutNullStreams;
   readonly address: string;
 }> {
@@ -595,7 +526,6 @@ async function startChild(caPath: string): Promise<{
       HIMAWARI_TEST_AUTHORITY: JSON.stringify(authority),
       NODE_PATH: "",
       NODE_OPTIONS: "",
-      NODE_EXTRA_CA_CERTS: caPath,
     },
   });
   children.add(child);
@@ -680,13 +610,10 @@ beforeAll(async () => {
   cleanupRoots.push(stateRoot);
   secretDirectory = path.join(testRoot, "secrets");
   configurationPath = path.join(testRoot, "configuration.json");
-  caCertificatePath = path.join(testRoot, "ca.pem");
   await mkdir(secretDirectory, { mode: 0o700 });
   await writeFile(path.join(secretDirectory, "payload-kek.v1"), payloadKey, { mode: 0o600 });
   await writeFile(path.join(secretDirectory, "identity-csrf.v1"), searchKey, { mode: 0o600 });
-  const tls = await createLocalCertificate(testRoot);
-  caCertificatePath = tls.caCertificatePath;
-  await listenProvider(tls.certificatePath, tls.keyPath);
+  await listenProvider();
   await initializeTestDatabase();
   await writeFile(configurationPath, JSON.stringify(rawConfiguration()), { mode: 0o600 });
   await chmod(configurationPath, 0o600);
@@ -721,13 +648,8 @@ afterAll(async () => {
 }, PROCESS_CLEANUP_TIMEOUT_MS);
 
 describe("production HTTP composition over a real installed process", { timeout: 120_000 }, () => {
-  it("uses default TLS provider fetch, durable SQLite, and fail-closed routes across restart", async () => {
-    const untrustedProvider = await fetch(`https://127.0.0.1:${providerPort}/`).then(
-      () => false,
-      () => true,
-    );
-    expect(untrustedProvider).toBe(true);
-    let running = await startChild(caCertificatePath);
+  it("keeps durable SQLite and fail-closed routes across restart", async () => {
+    let running = await startChild();
     let appAddress = running.address;
     try {
       expect(new URL(appAddress).hostname).toBe("127.0.0.1");
@@ -832,7 +754,7 @@ describe("production HTTP composition over a real installed process", { timeout:
       providerAvailable = true;
 
       await stopChild(running.child);
-      running = await startChild(caCertificatePath);
+      running = await startChild();
       appAddress = running.address;
       const replay = await device.post("messages", submitMessage);
       expect(replay.status, replay.raw).toBe(200);
@@ -850,86 +772,6 @@ describe("production HTTP composition over a real installed process", { timeout:
     }
   });
 });
-
-async function writeServiceCapabilitySnapshot() {
-  const capabilityDeploymentPath = path.join(stateRoot, "runtime", "capability-deployment.json");
-  const checkedAt = new Date().toISOString();
-  const artifactDigest = `sha256:${"a".repeat(64)}`;
-  const snapshot = {
-    schemaVersion: "capability-deployment.v1",
-    capabilities: [
-      {
-        manifest: {
-          manifestVersion: "capability.v2",
-          ref: "installed-endpoint",
-          displayName: "Installed endpoint",
-          version: "1.0.0",
-          source: { type: "remote_api", locator: "endpoint:installed" },
-          sourceIdentity: "publisher:installed",
-          integrity: artifactDigest,
-          artifact: {
-            digest: artifactDigest,
-            signatureStatus: "not_applicable",
-            signerRef: null,
-            rollbackArtifactRef: null,
-          },
-          operations: ["invoke"],
-          permissionRefs: [],
-          isolation: "remote",
-          scopes: {
-            dataClassifications: ["public", "private"],
-            network: [],
-            filesystem: [],
-            secrets: [],
-          },
-          cost: { currency: "USD", maxMicrosPerInvocation: 100 },
-          health: { status: "healthy", checkedAt },
-          reviewedBy: null,
-          reviewedAt: null,
-          contractCompatibility: ["capability-conformance.v1"],
-          runtime: {
-            kind: "remote_api",
-            endpointIdentity: "endpoint:installed",
-            protectedReferenceOnly: true,
-          },
-        },
-        qualification: {
-          qualificationVersion: "capability-runtime-qualification.v1",
-          platform: process.platform === "darwin" ? "darwin" : "linux",
-          runtimeIdentity: "node-fetch:endpoint:installed",
-          productionSuitable: true,
-          artifactDigest,
-          enforcement: {
-            filesystem: true,
-            network: true,
-            processes: true,
-            secrets: true,
-            resourceCeilings: true,
-            termination: true,
-          },
-          reasonCodes: [],
-          checkedAt,
-        },
-        binding: {
-          kind: "endpoint",
-          value: {
-            endpointIdentity: "endpoint:installed",
-            artifactDigest,
-            url: "https://capability.example.test",
-            allowedMethods: ["POST"],
-            operations: { invoke: { method: "POST", path: "/invoke", secretHeaders: {} } },
-            productionSuitable: true,
-            allowLoopbackQualification: false,
-          },
-        },
-      },
-    ],
-  };
-  const bytes = Buffer.from(JSON.stringify(snapshot), "utf8");
-  const capabilityDeploymentSha256 = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-  await writeFile(capabilityDeploymentPath, bytes, { mode: 0o600 });
-  return { snapshotPath: capabilityDeploymentPath, sha256: capabilityDeploymentSha256 };
-}
 
 const WORKSPACE_GRANT_ID = "directory-installed";
 const WORKSPACE_PATH = "/srv/himawari/workspace-installed";
@@ -1051,50 +893,58 @@ async function openInstalledMain(
     readonly coding?: boolean;
     readonly runPolicy?: Record<string, unknown>;
     readonly supervised?: boolean;
+    readonly computerSocket?: string;
     readonly deviceKind?: InstalledDeviceKind;
   } = {},
 ) {
+  const coding = options.coding || options.computerSocket !== undefined;
   stateRoot = await mkdtemp(`${testTemporaryRoot()}/hma-main-state-`);
   cleanupRoots.push(stateRoot);
   await initializeTestDatabase();
   providerAvailable = true;
   const raw = rawConfiguration();
   const models = raw["modelDescriptors"] as Array<Record<string, unknown>>;
-  raw["modelDescriptors"] = models.map((model) => ({
-    ...model,
-    provider: "vercel-ai-gateway",
-    model:
-      model["role"] === "embedding" ? "alibaba/qwen3-embedding-8b" : "deepseek/deepseek-v4.1-flash",
-    cost:
-      model["role"] === "embedding"
-        ? { input: 0.01, output: 0, cacheRead: 0, cacheWrite: 0 }
-        : { input: 0.3, output: 2.4, cacheRead: 0.3, cacheWrite: 0.3 },
-    ...(model["role"] === "embedding"
-      ? { dimensions: 4096 }
-      : { providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" } }),
-    disclosure: "trusted_remote",
-    secretRef: "vercel-ai-gateway-api-key",
-  }));
-  raw["memory"] = { ...(raw["memory"] as Record<string, unknown>), dimensions: 4096 };
+  const [primary] = models;
+  raw["modelDescriptors"] = [
+    {
+      ...primary,
+      provider: "magpie",
+      model: "deepseek-v4.1-flash",
+      cost: { input: 0.3, output: 2.4, cacheRead: 0.3, cacheWrite: 0.3 },
+      baseUrl: `http://127.0.0.1:${providerPort}/v1`,
+      disclosure: "trusted_remote",
+      secretRef: "magpie-api-key",
+    },
+    localEmbeddingDescriptor(await installLocalEmbeddingModel(stateRoot)),
+  ];
+  raw["memory"] = {
+    ...(raw["memory"] as Record<string, unknown>),
+    dimensions: LOCAL_EMBEDDING_DIMENSIONS,
+  };
   raw["runPolicy"] = {
     ...options.runPolicy,
     version: "installed-policy-v1",
     memoryLimit: 10,
-    ...(options.coding
+    ...(coding
       ? {
           coding: {
             hostId: "host-installed",
-            workerInstanceId: "worker-installed",
+            workerInstanceId: `execution-worker:${deploymentId}`,
             grantId: WORKSPACE_GRANT_ID,
             capabilityRef: "installed.coding",
             capabilityVersion: "1.0.0",
             maximumBytes: 4096,
-            enabledTools: ["read"],
+            enabledTools: options.computerSocket === undefined ? ["read"] : ["read", "bash"],
           },
         }
       : {}),
+    ...(options.computerSocket === undefined
+      ? {}
+      : { userComputers: { socketPath: options.computerSocket } }),
   };
-  if (options.coding) {
+  if (options.computerSocket !== undefined)
+    raw["deadlines"] = { ...(raw["deadlines"] as object), commandWaitMs: 1000 };
+  if (coding) {
     const seeded = openQualifiedDatabase(databasePath);
     try {
       seeded
@@ -1111,7 +961,8 @@ async function openInstalledMain(
             hostId: "host-installed",
             canonicalRootId: "root-installed",
             displayPath: WORKSPACE_PATH,
-            operations: ["read"],
+            operations:
+              options.computerSocket === undefined ? ["read"] : ["read", "create", "update"],
             dataClassification: "private",
             disclosure: "model",
             pathPolicy: "same_filesystem_no_links",
@@ -1126,24 +977,19 @@ async function openInstalledMain(
       seeded.close();
     }
   }
-  raw["capabilityDeployment"] = await writeServiceCapabilitySnapshot();
   raw["secretReferences"] = [
     ...(raw["secretReferences"] as object[]),
     {
-      ref: "vercel-ai-gateway-api-key",
+      ref: "magpie-api-key",
       version: "v1",
       purpose: "model-provider-auth",
       scope: "agent",
     },
     { ref: "worker-process-token", version: "v1", purpose: "worker-auth", scope: "local-services" },
   ];
-  await writeFile(
-    path.join(secretDirectory, "vercel-ai-gateway-api-key.v1"),
-    "local-provider-fixture",
-    {
-      mode: 0o600,
-    },
-  );
+  await writeFile(path.join(secretDirectory, "magpie-api-key.v1"), "local-provider-fixture", {
+    mode: 0o600,
+  });
   await writeFile(configurationPath, JSON.stringify(raw), { mode: 0o600 });
   const layout = await initializeStateRoot(stateRoot);
   await writeAuthorityFile(layout, {
@@ -1177,11 +1023,10 @@ async function openInstalledMain(
     ...process.env,
     NODE_PATH: "",
     NODE_OPTIONS: "",
-    NODE_EXTRA_CA_CERTS: caCertificatePath,
     HIMAWARI_TEST_RUNTIME_ROOT: path.join(runtimePrefix, "lib/himawari-agent"),
     HIMAWARI_TEST_CONFIGURATION: configurationPath,
     HIMAWARI_TEST_SECRET_DIRECTORY: secretDirectory,
-    HIMAWARI_TEST_MODEL_URL: `https://127.0.0.1:${providerPort}/v1`,
+    HIMAWARI_TEST_MODEL_URL: `http://127.0.0.1:${providerPort}/v1`,
   };
   const start = async () => {
     const main = spawn(
@@ -1406,7 +1251,7 @@ function answerPlainly() {
   return { text: "安装后的持久回答" };
 }
 
-it("[R2-L5] executes authenticated HTTP requests and persists gateway costs after restart", async () => {
+it("[R2-L5] executes authenticated HTTP requests and persists what each model call cost after restart", async () => {
   chatReply = answerPlainly;
   const service = await openInstalledMain();
   await service.command("thread.create", "installed-main-create", {
@@ -1460,24 +1305,17 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     }
     expect(result.body).toMatchObject({ payload: { runs: [{ status: "completed" }] } });
     await service.readAnswer(result);
-    const environment = await service.query("thread.execution_environment", {});
-    expect(environment.status).toBe(200);
-    expect(environment.body).toMatchObject({
-      type: "thread.execution_environment_snapshot",
-      payload: { environment: { mode: "srt", programs: [], unavailableTools: [] } },
-    });
     const ready = await httpRequest(service.running().address, "/health/ready");
     expect(ready.status).toBe(200);
     expect(ready.body).toMatchObject({ status: "ready" });
-    expect(providerRequests.some(({ path: route }) => route === "/v1/embeddings")).toBe(true);
-    expect(providerRequests.some(({ path: route }) => route === "/v1/chat/completions")).toBe(true);
+    expect(providerRequests.some(isEmbeddingCall)).toBe(true);
+    expect(providerRequests.some(isChatCall)).toBe(true);
     await expect
-      .poll(() => indexedTurns("thread-production-main").turns.length, { timeout: 30_000 })
-      .toBe(1);
-    expect(indexedTurns("thread-production-main")).toEqual({
-      turns: [{ firstSequence: expect.any(Number), embedded: 0 }],
-      chargedToTurns: 0,
-    });
+      .poll(() => indexedTurns("thread-production-main"), { timeout: 30_000 })
+      .toEqual({
+        turns: [{ firstSequence: expect.any(Number), embedded: 1 }],
+        chargedToTurns: 0,
+      });
     await expect
       .poll(
         () => {
@@ -1493,19 +1331,10 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
         { timeout: 30_000 },
       )
       .toBe(3);
-    const modelCalls = providerRequests.filter(({ path: route }) => route.startsWith("/v1/"));
-    for (const call of modelCalls) {
-      expect(call.body?.["model"]).toBe(
-        call.path === "/v1/embeddings"
-          ? "alibaba/qwen3-embedding-8b"
-          : "deepseek/deepseek-v4.1-flash",
-      );
-      if (call.path === "/v1/chat/completions") {
-        expect(call.body?.["providerOptions"]).toEqual({
-          gateway: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
-        });
-        expect(Number(call.body?.["max_tokens"])).toBeLessThanOrEqual(32768);
-      } else expect(call.body?.["dimensions"]).toBe(4096);
+    const chatCalls = providerRequests.filter(isChatCall);
+    for (const call of chatCalls) {
+      expect(call.body?.["model"]).toBe("deepseek-v4.1-flash");
+      expect(Number(call.body?.["max_tokens"])).toBeLessThanOrEqual(32768);
     }
     const billingDatabase = openQualifiedDatabase(databasePath);
     let billingBeforeRestart: ReturnType<typeof readRunBilling>;
@@ -1527,23 +1356,25 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
         expect.arrayContaining([
           expect.objectContaining({
             source: "embedding",
-            provider: "vercel-ai-gateway",
-            model: "alibaba/qwen3-embedding-8b",
+            provider: "local-onnx",
+            model: LOCAL_EMBEDDING_MODEL,
             status: "settled",
-            actualCostMicros: 33,
+            actualCostMicros: 0,
           }),
           ...["agent-stream", "model-port"].map((source) =>
             expect.objectContaining({
               source,
-              provider: "vercel-ai-gateway",
-              model: "deepseek/deepseek-v4.1-flash",
+              provider: "magpie",
+              model: "deepseek-v4.1-flash",
               status: "settled",
-              actualCostMicros: 77,
+              actualCostMicros: 15,
             }),
           ),
         ]),
       );
-      expect(modelCalls).toHaveLength(identities.length);
+      expect(chatCalls).toHaveLength(
+        identities.filter(({ source }) => source !== "embedding").length,
+      );
       expect(allocations).toHaveLength(identities.length);
       for (const identity of identities) {
         expect(
@@ -1578,7 +1409,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
       await writeFile(
         path.join(retained, "provider-model-requests.json"),
         JSON.stringify(
-          modelCalls.map(({ path, body }) => ({ path, body })),
+          chatCalls.map(({ path, body }) => ({ path, body })),
           null,
           2,
         ),
@@ -1586,9 +1417,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     } finally {
       billingDatabase.close();
     }
-    const requestsBeforeRestart = providerRequests.filter(({ path: route }) =>
-      route.startsWith("/v1/"),
-    ).length;
+    const chatCallsBeforeRestart = providerRequests.filter(isChatCall).length;
     await service.restart();
     const restored = await detail();
     expect(restored.body).toMatchObject({ payload: { runs: [{ status: "completed" }] } });
@@ -1608,9 +1437,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     } finally {
       restoredDatabase.close();
     }
-    expect(providerRequests.filter(({ path: route }) => route.startsWith("/v1/")).length).toBe(
-      requestsBeforeRestart,
-    );
+    expect(providerRequests.filter(isChatCall).length).toBe(chatCallsBeforeRestart);
     await stopChild(service.running().worker);
     const unavailable = await httpRequest(service.running().address, "/health/ready");
     expect(unavailable.status).toBe(503);
@@ -1621,7 +1448,11 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
   }
 }, 90_000);
 
-it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
+it.each<EmbeddingFailure>([
+  "a failed computation",
+  "a vector of the wrong length",
+  "a stuck computation",
+])(
   "[P3-2] answers with the memory found by keywords and writes one retrieval fallback record after %s",
   async (failure) => {
     const service = await openInstalledMain();
@@ -1669,13 +1500,9 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
       expect(degradeRows()).toEqual([]);
 
       chatReply = answerPlainly;
-      dropEmbeddingConnections = failure === "connection loss";
-      embeddingCostAvailable = failure !== "missing cost";
-      rejectEmbeddingsOverBudget = failure === "budget exceeded";
+      embeddingFailure = failure;
       mainDiagnostics = "";
-      const embeddingRequestsBefore = providerRequests.filter(
-        ({ path: route }) => route === "/v1/embeddings",
-      ).length;
+      const embeddingRequestsBefore = providerRequests.filter(isEmbeddingCall).length;
       const start = providerRequests.length;
       const recalled = await submitTurn(
         service,
@@ -1683,23 +1510,20 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
         "memory-fallback-recall",
         "我的牙医叫什么来着？",
       );
-      dropEmbeddingConnections = false;
-      embeddingCostAvailable = true;
-      rejectEmbeddingsOverBudget = false;
+      recoverEmbeddings();
       expect(recalled.run?.status).toBe("completed");
       await service.readAnswer(recalled.detail, recalled.runId);
-      expect(
-        providerRequests.filter(({ path: route }) => route === "/v1/embeddings").length,
-      ).toBeGreaterThan(embeddingRequestsBefore);
+      expect(providerRequests.filter(isEmbeddingCall).length).toBeGreaterThan(
+        embeddingRequestsBefore,
+      );
       const answered = agentRequests(start);
       expect(answered.length).toBeGreaterThan(0);
       expect(lastMessage(answered[0] as (typeof answered)[number])).toContain("樱井医生");
-      expect(mainDiagnostics).toContain('"event":"memory.embedding_failed"');
-      if (failure === "budget exceeded") {
-        expect(mainDiagnostics).toContain('"status":"402"');
-        expect(mainDiagnostics).toContain('"gatewayErrorType":"quota_for_entity_exceeded"');
-        expect(mainDiagnostics).toContain("User budget exceeded");
-      }
+      expect(mainDiagnostics).toContain(
+        failure === "a stuck computation"
+          ? '"event":"memory.embedding_skipped"'
+          : '"event":"memory.embedding_failed"',
+      );
       await expect.poll(() => degradeRows().length).toBeGreaterThan(0);
       expect(degradeRows()).toEqual([
         { outcome: "degraded", reasonCode: "vector_search_unavailable" },
@@ -1716,8 +1540,8 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
         await expect.poll(() => indexedTurns(threadId).turns.length, { timeout: 30_000 }).toBe(2);
         expect(indexedTurns(threadId)).toEqual({
           turns: [
-            { firstSequence: expect.any(Number), embedded: 0 },
-            { firstSequence: expect.any(Number), embedded: 0 },
+            { firstSequence: expect.any(Number), embedded: expect.any(Number) },
+            { firstSequence: expect.any(Number), embedded: expect.any(Number) },
           ],
           chargedToTurns: 0,
         });
@@ -1732,9 +1556,7 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
       expect(service.running().main.exitCode).toBeNull();
     } finally {
       chatReply = undefined;
-      dropEmbeddingConnections = false;
-      embeddingCostAvailable = true;
-      rejectEmbeddingsOverBudget = false;
+      recoverEmbeddings();
       await service.stop();
     }
   },
@@ -1842,7 +1664,7 @@ it("[PR-A] keeps the request head byte-identical when the workspace grant expire
   }
 }, 120_000);
 
-it("[PR-A] stops a tool loop by appending one message, keeps the head unchanged and keeps the message for the next turn", async () => {
+it("[PR-A] [ADR-0400] asks a tool loop once for another way, stops it when it keeps asking for the same step, only ever appends, and keeps the messages for the next turn", async () => {
   const service = await openInstalledMain();
   const threadId = "thread-tool-loop";
   let chosen = "";
@@ -1869,7 +1691,12 @@ it("[PR-A] stops a tool loop by appending one message, keeps the head unchanged 
     expect(chosen).not.toBe("");
     expect(stopped.run?.status).toBe("failed");
     const loop = agentRequests(start);
-    expect(loop.length).toBe(5);
+    expect(loop.length).toBe(9);
+    const askedForAnotherWay = loop.map(({ raw }) => raw.split("换一条路接着办：").length - 1);
+    expect(askedForAnotherWay).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 1]);
+    const [repeating, asked] = [loop[3], loop[4]];
+    if (!repeating || !asked) throw new Error("LOOP_REQUESTS_MISSING");
+    expectAppendOnly(repeating, asked);
     const [before, summary] = [loop.at(-2), loop.at(-1)];
     if (!before || !summary) throw new Error("LOOP_REQUESTS_MISSING");
     expect(requestHead(summary)).toEqual(requestHead(loop[0] as (typeof loop)[number]));
@@ -2007,9 +1834,7 @@ it("[P5-3] serves the MCP entry only to an OAuth access token and points a bare 
     expect(served.status).toBe(200);
     expect(served.raw).toContain(String(new Date().getUTCFullYear()));
     const names = await installedMcpToolNames(service.running().address, token);
-    expect(names).toEqual(
-      expect.arrayContaining(["today_context", "propose_memory", "propose_rule"]),
-    );
+    expect(names).toEqual(expect.arrayContaining(["today_context", "propose_memory"]));
   } finally {
     await service.stop();
   }
@@ -2230,9 +2055,8 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
   }
 }, 180_000);
 
-const turnTime = /本轮请求时间：[^（]+（用户时区 (\S+)），[^。]+。/gu;
-const withoutTurnTime = (raw: string) =>
-  raw.replace(turnTime, "本轮请求时间：<time>（用户时区 $1）。");
+const turnTime = /本轮请求时间：[^（]+（([^）]+)），[^。]+。/gu;
+const withoutTurnTime = (raw: string) => raw.replace(turnTime, "本轮请求时间：<time>（$1）。");
 
 type InstalledDeviceKind = "iphone" | "mac";
 
@@ -2451,10 +2275,10 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
       const embedded = (from: number, to?: number) =>
         providerRequests
           .slice(from, to)
-          .filter(({ path: route }) => route === "/v1/embeddings")
+          .filter(isEmbeddingCall)
           .map(({ body }) => String(body?.["input"]))
           .filter((input) => input.includes("Query:"))
-          .map((input) => input.split("Query:").at(-1));
+          .map((input) => input.split("Query: ").at(-1));
       const request = agentRequests(afterPartial)[0];
       if (!request) throw new Error("AGENT_REQUEST_MISSING");
       return {
@@ -2508,6 +2332,37 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
   } finally {
     chatReply = undefined;
     embedByCharacters = false;
+    await service.stop();
+  }
+}, 180_000);
+
+it("[ADR-0335] a freshly installed service tells the model the owner's time zone is not known yet, and names it from the turn after the phone reports one", async () => {
+  const service = await openInstalledMain();
+  chatReply = answerPlainly;
+  try {
+    await service.command("thread.create", "zone-create", {
+      threadId: "thread-zone",
+      answerLocale: "zh-CN",
+      resultRef: await service.upload("zone-payload", "create"),
+    });
+    const headOf = async (name: string) => {
+      const start = providerRequests.length;
+      expect((await submitTurn(service, "thread-zone", name, "明早八点叫我")).run?.status).toBe(
+        "completed",
+      );
+      const request = agentRequests(start)[0];
+      if (!request) throw new Error("AGENT_REQUEST_MISSING");
+      return [...lastMessage(request).matchAll(turnTime)].map(([, zone]) => zone);
+    };
+    expect(await headOf("zone-before")).toEqual(["UTC，还不知道用户在哪个时区"]);
+    const reported = await service.device.post("time-zone", {
+      timeZone: "Asia/Tokyo",
+      usedAt: new Date().toISOString(),
+    });
+    expect(reported.status, reported.raw).toBe(200);
+    expect(await headOf("zone-after")).toEqual(["用户时区 Asia/Tokyo"]);
+  } finally {
+    chatReply = undefined;
     await service.stop();
   }
 }, 180_000);
@@ -2661,6 +2516,8 @@ function settingsApprovals() {
   }
 }
 
+const nightly = [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }];
+
 it("[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回确认，设置页读到暂停；说“撤销”改回；“打开勿扰”直接打开", async () => {
   const service = await openInstalledMain();
   try {
@@ -2717,7 +2574,7 @@ it("[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回�
         tool: "settings_change",
         input: {
           setting: "quiet_hours.set",
-          values: { enabled: true, start: "23:00", end: "07:00" },
+          values: { enabled: true, periods: nightly },
         },
       },
       { text: "已打开勿扰。" },
@@ -2725,10 +2582,10 @@ it("[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回�
     expect(opened.results[0]).toMatchObject({
       tier: 1,
       confirmed: true,
-      after: { enabled: true, start: "23:00", end: "07:00" },
+      after: { enabled: true, periods: nightly },
     });
     const after = await chat.read("quiet_hours.read");
-    expect(after).toMatchObject({ enabled: true, start: "23:00", end: "07:00" });
+    expect(after).toMatchObject({ enabled: true, periods: nightly });
     expect(after["version"]).not.toBe(quiet["version"]);
     expect(settingsApprovals().filter((card) => card["status"] === "pending")).toEqual([]);
   } finally {
@@ -2889,7 +2746,7 @@ it("[FIRST-1] 全新安装、Himawari 还没记下任何事：第一句话就能
         tool: "settings_change",
         input: {
           setting: "quiet_hours.set",
-          values: { enabled: true, start: "23:00", end: "07:00" },
+          values: { enabled: true, periods: nightly },
         },
       },
       { text: "已打开勿扰。" },
@@ -2911,12 +2768,36 @@ async function threadRevision(
 }
 
 it("[ADR-0285] answers three owner messages sent back to back in one run that sees all of them, through the inbox", async () => {
-  const service = await openInstalledMain();
+  const service = await openInstalledMain({ runPolicy: { inbox: { ownerWaitSeconds: 60 } } });
   const threadId = "thread-owner-inbox";
   let release = () => {};
   chatGate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  chatReply = (request) =>
+    isAgentRequest({ path: "/v1/chat/completions", body: request })
+      ? { text: "收到。这就记下。稍后提醒你。", sentenceMs: 200 }
+      : { text: "好的" };
+  const beingPlaced = (count: number) =>
+    expect
+      .poll(
+        () => {
+          const database = openQualifiedDatabase(databasePath);
+          try {
+            return (
+              database
+                .prepare(
+                  "SELECT count(*) AS placed FROM inbox_events WHERE source_kind = 'owner_message' AND thread_id = ? AND status <> 'queued'",
+                )
+                .get(threadId) as { placed: number }
+            ).placed;
+          } finally {
+            database.close();
+          }
+        },
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThanOrEqual(count);
   try {
     await service.command("thread.create", "owner-inbox-create", {
       threadId,
@@ -2936,6 +2817,9 @@ it("[ADR-0285] answers three owner messages sent back to back in one run that se
         }),
       );
     }
+    await expect.poll(() => agentRequests(start).length, { timeout: 30_000 }).toBe(1);
+    await beingPlaced(2);
+    chatGate = beingPlaced(3);
     release();
     for (const runId of runIds) {
       const { run } = await waitForRunToLeaveExecution(service, threadId, runId);
@@ -2965,9 +2849,17 @@ it("[ADR-0285] answers three owner messages sent back to back in one run that se
     } finally {
       database.close();
     }
+    chatGate = undefined;
+    const thanked = await submitTurn(service, threadId, "owner-inbox-later", "第四句：谢谢");
+    expect(thanked.run?.status).toBe("completed");
+    const later = agentRequests(start).at(-1);
+    if (!later) throw new Error("AGENT_REQUEST_MISSING");
+    for (const text of [...texts, "第四句：谢谢"])
+      expect([text, later.raw.split(text).length - 1]).toEqual([text, 1]);
   } finally {
     release();
     chatGate = undefined;
+    chatReply = undefined;
     await service.stop();
   }
 }, 120_000);
@@ -2986,8 +2878,14 @@ async function answerWhileTheReleaseChanges(input: {
   readonly beforeRetiring?: string;
   readonly whileRetiring?: string;
   readonly nextRunPolicy?: Readonly<Record<string, unknown>>;
+  readonly ownerWaitSeconds?: number;
 }) {
-  const service = await openInstalledMain({ supervised: true });
+  const service = await openInstalledMain({
+    supervised: true,
+    ...(input.ownerWaitSeconds === undefined
+      ? {}
+      : { runPolicy: { inbox: { ownerWaitSeconds: input.ownerWaitSeconds } } }),
+  });
   const pair = service.pair;
   if (!pair) throw new Error("SUPERVISED_PAIR_MISSING");
   const threadId = `thread-${input.name}`;
@@ -3016,11 +2914,7 @@ async function answerWhileTheReleaseChanges(input: {
     const runIds = [await say("say", input.say)];
     await expect.poll(() => sentencesSent, { timeout: 20_000, interval: 10 }).toBeGreaterThan(5);
     if (input.beforeRetiring !== undefined) {
-      const followUp = await say("before", input.beforeRetiring);
-      runIds.push(followUp);
-      await expect
-        .poll(() => ownerMessageOutcome(followUp), { timeout: 10_000, interval: 20 })
-        .toBe("steered");
+      runIds.push(await say("before", input.beforeRetiring));
     }
     const sentencesWhenRetired = sentencesSent;
     await pair.retire();
@@ -3064,23 +2958,6 @@ async function answerWhileTheReleaseChanges(input: {
   } finally {
     chatReply = undefined;
     await service.stop();
-  }
-}
-
-function ownerMessageOutcome(runId: string): string | undefined {
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    return (
-      (
-        database
-          .prepare(
-            "SELECT entry.outcome FROM inbox_events entry JOIN thread_messages message ON message.id = entry.source_ref WHERE entry.source_kind = 'owner_message' AND message.run_id = ?",
-          )
-          .get(runId) as { outcome: string | null } | undefined
-      )?.outcome ?? undefined
-    );
-  } finally {
-    database.close();
   }
 }
 
@@ -3143,18 +3020,31 @@ it("[ADR-0351] a new release with one more tool still continues the round it too
   expect(outcome.answers).toEqual([`${said}\n\n都办好了。`]);
 }, 180_000);
 
-it("[ADR-0351] a message the owner adds during the round still reaches the model after the release change", async () => {
-  const outcome = await answerWhileTheReleaseChanges({
-    name: "handover-follow-up",
-    say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
-    beforeRetiring: "再加一句：房租从 9 万涨到 10 万了",
-    replies: [reminderReply(longAnswer("先记下来，")), { text: "两件事都办好了。" }],
-  });
-  expect(outcome.sentencesWhenRetired).toBeLessThan(40);
-  expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
-  expect(outcome.requests).toHaveLength(2);
-  expect(outcome.requests.at(-1)?.raw.split("房租从 9 万涨到 10 万了")).toHaveLength(2);
-}, 180_000);
+it.each([
+  { gets: "joins the round while it may still wait", ownerWaitSeconds: 60, requests: 2 },
+  { gets: "gets a round of its own once it waited long enough", ownerWaitSeconds: 1, requests: 3 },
+])(
+  "[ADR-0351] a message the owner adds during the round reaches the model once after the release change and $gets",
+  async ({ ownerWaitSeconds, requests }) => {
+    const added = "房租从 9 万涨到 10 万了";
+    const outcome = await answerWhileTheReleaseChanges({
+      name: `handover-follow-up-${ownerWaitSeconds}`,
+      say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
+      beforeRetiring: `再加一句：${added}`,
+      replies: [
+        reminderReply(longAnswer("先记下来，")),
+        ...Array.from({ length: requests - 1 }, () => ({ text: "办好了。" })),
+      ],
+      ownerWaitSeconds,
+    });
+    expect(outcome.sentencesWhenRetired).toBeLessThan(40);
+    expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
+    expect(outcome.requests).toHaveLength(requests);
+    const reached = outcome.requests.filter(({ raw }) => raw.includes(added));
+    expect(reached.map(({ raw }) => raw.split(added).length - 1)).toEqual([1]);
+  },
+  180_000,
+);
 
 it("[ADR-0351] the old release keeps answering the App while it finishes writing, and a message sent meanwhile is answered by the new release", async () => {
   const answer = longAnswer("回答，");
@@ -3171,6 +3061,222 @@ it("[ADR-0351] the old release keeps answering the App while it finishes writing
   expect(outcome.requests).toHaveLength(2);
   expect(outcome.requests.at(-1)?.raw).toContain("搬完以后再提醒我退押金");
   expect(outcome.answers).toEqual([answer, "好，押金也记着。"]);
+}, 180_000);
+
+async function openOwnerComputer() {
+  const socketPath = path.join(testRoot, `computer-${children.size}-${Date.now()}.sock`);
+  const commands = new Map<
+    string,
+    {
+      readonly keep: string;
+      readonly result: Promise<UserComputerExecResult>;
+      readonly finish: (output: string) => void;
+    }
+  >();
+  const started: string[] = [];
+  const followed: string[] = [];
+  const stopped: string[] = [];
+  const forgotten = new Set<string>();
+  const emptyDraft = async () => ({ changes: [], truncated: false, pendingUntil: null });
+  const commandOf = ({ keep }: Pick<UserComputerCommandRef, "keep">) =>
+    [...commands].find(([, entry]) => entry.keep === keep);
+  const server = await serveUserComputers(
+    {
+      exec: async ({ argv, keep }: UserComputerExecInput) => {
+        const { parametersJson } = JSON.parse(argv.at(-1) ?? "{}") as { parametersJson: string };
+        const { command } = JSON.parse(parametersJson) as { command: string };
+        if (keep === undefined) throw computerCommandUnknown();
+        let settle: (result: UserComputerExecResult) => void = () => {};
+        const result = new Promise<UserComputerExecResult>((resolve) => {
+          settle = resolve;
+        });
+        started.push(command);
+        commands.set(command, {
+          keep,
+          result,
+          finish: (output) =>
+            settle({
+              exitCode: 0,
+              stdout: new TextEncoder().encode(
+                JSON.stringify({ content: [{ type: "text", text: output }], isError: false }),
+              ),
+              stderr: new Uint8Array(),
+              truncated: false,
+            }),
+        });
+        return result;
+      },
+      attach: async (input) => {
+        const [command, entry] = commandOf(input) ?? [];
+        if (command !== undefined) followed.push(command);
+        if (command === undefined || !entry || forgotten.has(command))
+          throw computerCommandUnknown();
+        return entry.result;
+      },
+      stopCommand: async ({ keep }) => {
+        for (const [command, entry] of commands)
+          if (keep === undefined || entry.keep === keep) stopped.push(command);
+      },
+      seedWorkspace: async () => ({ copied: true, seededFrom: null, seededAt: null }),
+      settleDraft: emptyDraft,
+      closeDraft: emptyDraft,
+      applyDraftChange: async () => ({ outcome: "gone", sha256Current: null }),
+      dropDraftChange: async () => ({ dropped: false }),
+      readDraftChange: async () => ({ content: null, truncated: false }),
+      readDraftNews: async () => ({ latest: [], waiting: [] }),
+      inspectTrialDraft: async () => ({ changes: [], truncated: false }),
+      readTrialDraftFile: async () => ({ content: null, truncated: false }),
+      dropTrialDraft: async () => ({ dropped: false }),
+    },
+    socketPath,
+  );
+  return {
+    socketPath,
+    started,
+    followed,
+    stopped,
+    forget: (command: string) => forgotten.add(command),
+    finish: (command: string, output: string) => commands.get(command)?.finish(output),
+    close: () => {
+      for (const { finish } of commands.values()) finish("");
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+async function openMainWithComputer(name: string, replies: readonly ChatReply[]) {
+  const computer = await openOwnerComputer();
+  const service = await openInstalledMain({
+    supervised: true,
+    computerSocket: computer.socketPath,
+  });
+  const { pair } = service;
+  if (!pair) throw new Error("SUPERVISED_PAIR_MISSING");
+  const threadId = `thread-${name}`;
+  const queued = [...replies];
+  chatReply = (request) =>
+    isAgentRequest({ path: "/v1/chat/completions", body: request })
+      ? (queued.shift() ?? { text: "结果收到了。" })
+      : answerPlainly();
+  sentencesSent = 0;
+  await service.command("thread.create", `${name}-create`, {
+    threadId,
+    answerLocale: "zh-CN",
+    resultRef: await service.upload(`${name}-create-payload`, "create"),
+  });
+  const start = providerRequests.length;
+  const runId = await service.submit({
+    threadId,
+    expectedRevision: await threadRevision(service, threadId),
+    name,
+    content: "把项目的依赖装好",
+  });
+  return {
+    computer,
+    pair,
+    requests: () => agentRequests(start),
+    lastRequest: () => agentRequests(start).at(-1)?.raw ?? "",
+    finished: async () => (await waitForRunToLeaveExecution(service, threadId, runId)).run?.status,
+    close: async () => {
+      chatReply = undefined;
+      await service.stop();
+      await computer.close();
+    },
+  };
+}
+
+const times = (text: string, part: string) => text.split(part).length - 1;
+
+it("[ADR-0369] commands left in the background after the answer survive a release change, and the owner hears each real outcome once", async () => {
+  const session = await openMainWithComputer("keep-after-answer", [
+    { tool: "bash", input: { command: "npm ci" } },
+    { tool: "bash", input: { command: "npm run build" } },
+    { text: "两条都在后台跑着，做完告诉你。" },
+  ]);
+  const { computer, pair, requests, lastRequest } = session;
+  try {
+    await expect.poll(() => requests().length, { timeout: 20_000, interval: 50 }).toBe(3);
+    expect(computer.started).toEqual(["npm ci", "npm run build"]);
+    await pair.standBy();
+    computer.forget("npm run build");
+    await pair.retire();
+    await pair.waitForNext();
+    await expect
+      .poll(() => [...computer.followed].sort(), { timeout: 30_000, interval: 50 })
+      .toEqual(["npm ci", "npm run build"]);
+    expect(requests()).toHaveLength(3);
+    computer.finish("npm ci", "added 812 packages");
+    await expect
+      .poll(() => times(lastRequest(), "added 812 packages"), { timeout: 30_000, interval: 50 })
+      .toBe(1);
+    expect(times(lastRequest(), BACKGROUND_OUTCOME_INTERRUPTED.text)).toBe(1);
+    expect(await session.finished()).toBe("completed");
+    expect(computer.started).toEqual(["npm ci", "npm run build"]);
+    expect(computer.stopped).toEqual([]);
+  } finally {
+    await session.close();
+  }
+}, 180_000);
+
+it("[ADR-0369] a command running while the round is handed to the new release is followed there and reported once", async () => {
+  const opening = longAnswer("先装依赖，");
+  const session = await openMainWithComputer("keep-mid-round", [
+    { text: opening, sentenceMs: 80, tool: "bash", input: { command: "npm ci" } },
+    reminderReply(longAnswer("装着的时候，")),
+    { text: "提醒记好了，依赖还在装。" },
+  ]);
+  const { computer, pair, requests, lastRequest } = session;
+  try {
+    await pair.standBy();
+    await expect.poll(() => sentencesSent, { timeout: 20_000, interval: 10 }).toBeGreaterThan(45);
+    await pair.retire();
+    await pair.waitForNext();
+    expect(pair.events.find(({ event }) => event === "runs.handover_pause")).toMatchObject({
+      paused: 1,
+      unsettled: 0,
+    });
+    await expect
+      .poll(() => computer.followed, { timeout: 30_000, interval: 50 })
+      .toEqual(["npm ci"]);
+    computer.finish("npm ci", "added 812 packages");
+    await expect
+      .poll(() => times(lastRequest(), "added 812 packages"), { timeout: 30_000, interval: 50 })
+      .toBe(1);
+    expect(requests().every(({ raw }) => !raw.includes(BACKGROUND_OUTCOME_INTERRUPTED.text))).toBe(
+      true,
+    );
+    expect(await session.finished()).toBe("completed");
+    expect(computer.started).toEqual(["npm ci"]);
+    expect(computer.stopped).toEqual([]);
+  } finally {
+    await session.close();
+  }
+}, 180_000);
+
+it("[ADR-0369] a round the old release could not hand over in time has its commands stopped instead of left running unattended", async () => {
+  const session = await openMainWithComputer("keep-not-handed-over", [
+    { tool: "bash", input: { command: "npm ci" } },
+    { text: longAnswer("还在装，"), sentenceMs: 200 },
+  ]);
+  const { computer, pair } = session;
+  try {
+    await pair.standBy();
+    await expect.poll(() => sentencesSent, { timeout: 20_000, interval: 10 }).toBeGreaterThan(5);
+    expect(computer.stopped).toEqual([]);
+    await pair.retire();
+    await pair.waitForNext();
+    expect(pair.events.find(({ event }) => event === "runs.handover_pause")).toMatchObject({
+      paused: 0,
+      unsettled: 1,
+    });
+    await expect
+      .poll(() => [...new Set(computer.stopped)], { timeout: 10_000, interval: 50 })
+      .toEqual(["npm ci"]);
+    expect(computer.started).toEqual(["npm ci"]);
+    expect(computer.followed).toEqual([]);
+  } finally {
+    await session.close();
+  }
 }, 180_000);
 
 it("[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stays connected", async () => {
@@ -3209,6 +3315,11 @@ it("[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stay
     expect(events).not.toContain("pair.retire_timeout");
     expect(events).not.toContain("service.stop_step_stuck");
     expect(events).toContain("service.stopped");
+    expect(pair.events.find(({ event }) => event === "http.closed")).toMatchObject({
+      webSockets: 1,
+      chromeSockets: 1,
+      cut: 0,
+    });
     expect(await closed).toBe(1012);
   } finally {
     await service.stop();

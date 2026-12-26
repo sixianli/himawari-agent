@@ -1,5 +1,5 @@
 import { createIdempotencyKey, highestClassification } from "@himawari-agent/domain";
-import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
+import { CHAT_OWNER_SPOKEN_TURN, CHAT_ROUND_TRIED_AGAIN } from "@himawari-agent/prompt-catalog";
 import type {
   AuthorityFence,
   ClockPort,
@@ -50,21 +50,45 @@ interface FrozenRunInput {
 }
 
 export const PHONE_VOICE_SOURCE_ATTRIBUTE = 'source="phone-voice"';
+export const OPTION_CHOICE_MESSAGE_PREFIX = "message:option:";
+
+export function tappedOption(messageId: string): boolean {
+  return messageId.startsWith(OPTION_CHOICE_MESSAGE_PREFIX);
+}
 
 export function ownerMessagesPrompt(
   messages: readonly {
     readonly id: string;
     readonly text: string;
     readonly viaPhoneVoice?: boolean;
+    readonly chatApp?: string;
     readonly viaTalk?: boolean;
   }[],
 ): string {
   const blocks = messages.map(
-    ({ id, text, viaPhoneVoice }) =>
-      `<owner-message id="${id}"${viaPhoneVoice ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}` : ""}>\n${text.replaceAll("</owner-message>", "‹/owner-message›")}\n</owner-message>`,
+    ({ id, text, viaPhoneVoice, chatApp }) =>
+      `<owner-message id="${id}"${tappedOption(id) ? ' source="tapped-option"' : ""}${viaPhoneVoice ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}` : ""}${chatApp ? ` source="chat-app" app="${chatApp}"` : ""}>\n${text.replaceAll("</owner-message>", "‹/owner-message›")}\n</owner-message>`,
   );
   if (messages.some(({ viaTalk }) => viaTalk)) blocks.push(CHAT_OWNER_SPOKEN_TURN.text);
   return blocks.join("\n\n");
+}
+
+const OWNER_MESSAGE_ID = /<owner-message id="([^"]+)"/gu;
+
+export function ownerMessageIdsIn(messages: readonly unknown[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const read = (text: unknown) => {
+    if (typeof text !== "string") return;
+    for (const [, id] of text.matchAll(OWNER_MESSAGE_ID)) if (id !== undefined) ids.add(id);
+  };
+  for (const message of messages) {
+    const { role, content } = (message ?? {}) as { role?: unknown; content?: unknown };
+    if (role !== "user" && role !== "custom") continue;
+    if (Array.isArray(content))
+      for (const part of content) read((part as { text?: unknown } | null)?.text);
+    else read(content);
+  }
+  return ids;
 }
 
 const OPERATION_KEY = runArtifactKey("run-execution-input", "v1");
@@ -131,14 +155,12 @@ export class RunExecutionInputService {
       runId: input.lease.runId,
       expectedLeaseRevision: input.lease.revision,
       executionLeaseId: input.lease.executionLeaseId,
-      at: this.#options.clock.now(),
     });
     if (
       candidate.ownerId !== lease.ownerId ||
       candidate.agentId !== lease.agentId ||
       candidate.runId !== lease.runId ||
-      lease.releasedAt !== null ||
-      Date.parse(lease.expiresAt) <= Date.parse(this.#options.clock.now())
+      lease.releasedAt !== null
     ) {
       invalid("Run execution input requires the current scoped execution lease");
     }
@@ -308,7 +330,15 @@ export class RunExecutionInputService {
       agentId: source.agentId,
       runId: source.runId,
     });
-    if (folded.length === 0 && !source.viaPhoneVoice && !source.viaTalk) return undefined;
+    if (
+      folded.length === 0 &&
+      !source.viaPhoneVoice &&
+      !source.viaTalk &&
+      !source.chatApp &&
+      !source.retryOf &&
+      !tappedOption(source.sourceId)
+    )
+      return undefined;
     const read = async (ref: string) => {
       const payload = await payloads.get(ref as never);
       if (!payload) invalid("Folded owner message is unavailable");
@@ -318,9 +348,10 @@ export class RunExecutionInputService {
     };
     const parts = [
       {
-        id: source.sourceId,
+        id: source.retryOf?.messageId ?? source.sourceId,
         text: await read(source.payloadRef),
         viaPhoneVoice: source.viaPhoneVoice === true,
+        ...(source.chatApp ? { chatApp: source.chatApp } : {}),
         viaTalk: source.viaTalk === true,
       },
     ];
@@ -329,9 +360,13 @@ export class RunExecutionInputService {
         id: message.messageId,
         text: await read(message.contentRef),
         viaPhoneVoice: message.viaPhoneVoice === true,
+        ...(message.chatApp ? { chatApp: message.chatApp } : {}),
         viaTalk: message.viaTalk === true,
       });
-    const text = ownerMessagesPrompt(parts);
+    const text = [
+      ownerMessagesPrompt(parts),
+      ...(source.retryOf ? [CHAT_ROUND_TRIED_AGAIN.text] : []),
+    ].join("\n\n");
     const dataClassification = highestClassification(
       source.dataClassification,
       folded.map(({ dataClassification }) => dataClassification),

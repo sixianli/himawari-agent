@@ -23,6 +23,7 @@ import type { SqliteProductStateRepository } from "@himawari-agent/persistence-s
 import { ACTION_TRY_UNDO_EVENT, renderPrompt } from "@himawari-agent/prompt-catalog";
 import type { ActionEntryDescriber } from "./action-entry-details.js";
 import type { ActionUndoService } from "./action-undo.js";
+import { BROWSER_PAYMENT_STEP } from "./browser-payment.js";
 import { isConflict } from "./context-external-content.js";
 import { ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import type { InboxSource, InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
@@ -38,6 +39,7 @@ export const ACTION_HOLD_CHOICES = Object.freeze([0, 5, 10, 20, ACTION_HOLD_MAXI
 const THREAD_PAGE = 100;
 const TITLE_LIMIT = 200;
 
+const PAID_STATES: readonly ActionLedgerEntry["state"][] = ["done", "unknown"];
 type ActionsQuery = Extract<GatewayV2Query, { type: "actions.read" }>;
 type ActionsChange = Extract<GatewayV2Command, { type: "actions.change" }>;
 type ActionsHold = Extract<GatewayV2Command, { type: "actions.hold.set" }>;
@@ -174,10 +176,11 @@ export class ProductionActionControl {
     authentication?: Pick<GatewayAuthenticationContext, "sessionId">,
   ): Promise<GatewayV2Snapshot> {
     if (query.type !== "actions.read") throw new Error("ACTION_OPERATION_NOT_INSTALLED");
-    const { threadId, before } = (query as ActionsQuery).payload;
+    const { threadId, before, only } = (query as ActionsQuery).payload;
     const { entries, more } = await this.#page(
       threadId,
       before ? { createdAt: before.createdAt, id: before.entryId } : undefined,
+      only === "payments" ? `${BROWSER_PAYMENT_STEP}:` : undefined,
     );
     const titles = new Map<string, string | null>();
     for (const entry of entries)
@@ -192,9 +195,6 @@ export class ProductionActionControl {
         ? await describer.describe(entry, { undone: undo === "undone" })
         : {
             runId: entry.runId,
-            ask: null,
-            target: null,
-            basisNote: null,
             file: null,
             name: null,
             thing: null,
@@ -265,6 +265,7 @@ export class ProductionActionControl {
   async #page(
     threadId: string | null,
     before: { readonly createdAt: string; readonly id: string } | undefined,
+    stepPrefix: string | undefined,
   ): Promise<{ entries: readonly ActionLedgerEntry[]; more: boolean }> {
     const { ledger, scope } = this.#options;
     const kept: ActionLedgerEntry[] = [];
@@ -274,9 +275,11 @@ export class ProductionActionControl {
         ...scope,
         limit: THREAD_PAGE,
         ...(cursor ? { before: cursor } : {}),
+        ...(stepPrefix ? { stepPrefix } : {}),
       });
       for (const entry of page) {
         if (entry.undoOf !== null || entry.state === "asked") continue;
+        if (stepPrefix && !PAID_STATES.includes(entry.state)) continue;
         if (threadId !== null && entry.threadId !== threadId) continue;
         if (kept.length === ACTION_LIST_LIMIT) return { entries: kept, more: true };
         kept.push(entry);
@@ -371,6 +374,7 @@ export function announcingHolds(
     start: async (input) => announce(await ledger.start(input)),
     withdraw: (input) => ledger.withdraw(input),
     settle: (input) => ledger.settle(input),
+    confirm: (input) => ledger.confirm(input),
     get: (input) => ledger.get(input),
     latestUndo: (input) => ledger.latestUndo(input),
     list: (input) => ledger.list(input),

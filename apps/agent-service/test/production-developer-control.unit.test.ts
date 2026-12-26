@@ -238,6 +238,7 @@ async function developer(
       protector,
     }),
     ...(resolveFrame ? { symbols: async () => resolveFrame } : {}),
+    models: [],
     contextLimits: contextLimitsOf([]),
   });
   const read = async (
@@ -293,31 +294,37 @@ const row = (title: string, value: string | null, extra: object = {}) => ({
   detailTone: "sub",
   value,
   valueTone: "ink",
-  compare: null,
   swatch: null,
-  spark: null,
+  icon: null,
+  bar: null,
   open: null,
   reveal: null,
   ...extra,
 });
 
-describe("[ADR-0327] developer home screen", () => {
-  it("puts every metric past its red line under 要处理 and the rest under 正常", async () => {
+describe("[ADR-0386] App、服务器、模型服务", () => {
+  it("四样里有三样坏：各写坏在哪，点进各自的页", async () => {
     const { read, close } = await developer(busyWeek, MAIN);
     try {
-      const home = await read("home");
-      expect(home.range).toEqual({
+      const machine = await read("machine");
+      expect(machine.range).toEqual({
         from: Date.parse("2026-12-01T03:00:00.000Z"),
         to: Date.parse(NOW),
       });
-      const tick = [69 / 168];
-      expect(home.blocks).toEqual([
+      expect(machine.blocks).toEqual([
+        {
+          kind: "verdict",
+          judgement: "bad",
+          title: "App、服务器、模型服务有问题",
+          detail: "闪退 1 次，意外重启 1 次，出错 25%",
+        },
         {
           kind: "card",
           rows: [
             row("App", "闪退 1 次", { valueTone: "red", open: { screen: "app", target: null } }),
-            row("服务器", "意外重启 1 次 · 2026.1204.2", {
+            row("服务器", "意外重启 1 次", {
               valueTone: "red",
+              detail: "2026.1204.2",
               open: { screen: "server", target: null },
             }),
             row("模型服务", "出错 25%", {
@@ -330,161 +337,28 @@ describe("[ADR-0327] developer home screen", () => {
             }),
           ],
         },
-        { kind: "section", title: "要处理 3" },
-        {
-          kind: "card",
-          rows: [
-            row("失败", "1 / 4 轮", {
-              valueTone: "red",
-              open: { screen: "failed", target: null },
-              spark: { values: [0, 0, 0, 0, 1, 0, 0, 0], ticks: tick },
-            }),
-            row("对话 10 秒内出字", "50%", {
-              valueTone: "red",
-              open: { screen: "ttft", target: null },
-              spark: { values: [1, null, 0, null, null, null, null, null], ticks: tick },
-            }),
-            row("缓存命中率", "48%", {
-              valueTone: "red",
-              spark: { values: [1, null, 0.3, null, null, null, null, null], ticks: tick },
-              open: { screen: "cache", target: null },
-            }),
-          ],
-        },
-        { kind: "section", title: "正常" },
-        {
-          kind: "card",
-          rows: [
-            row("评测退步", "没有成绩", { open: { screen: "evals", target: null } }),
-            row("工具出错", "1 / 2 次", { open: { screen: "tools", target: null } }),
-            row("你叫停或拒绝", "1 / 2 轮", { open: { screen: "quality", target: null } }),
-            row("本月花费", "$2.50 / $155", {
-              open: { screen: "money", target: null },
-              spark: {
-                values: [500_000, 0, 2_000_000, 0, 0, 0, 0, 0],
-                ticks: tick,
-              },
-            }),
-          ],
-        },
-        { kind: "section", title: "功能" },
-        {
-          kind: "card",
-          rows: [
-            row("长期记忆", "没有成绩", {
-              detail: "评测漏掉",
-              open: { screen: "feature", target: "memory" },
-            }),
-            row("接应用办事", "50%", {
-              detail: "工具失败率",
-              open: { screen: "feature", target: "apps" },
-            }),
-            row("主动", "—", {
-              detail: "提案被拒或没理",
-              open: { screen: "feature", target: "proactive" },
-            }),
-            row("拆任务", "0 次", {
-              detail: "子任务失败",
-              open: { screen: "feature", target: "tasks" },
-            }),
-          ],
-        },
-        { kind: "section", title: "轮次" },
-        {
-          kind: "card",
-          rows: [
-            row("所有轮次", "4", {
-              valueTone: "sub",
-              open: { screen: "runs", target: "all" },
-            }),
-          ],
-        },
       ]);
     } finally {
       await close();
     }
   });
 
-  it("shows a quiet home with nothing to fix when nothing happened", async () => {
+  it("什么都没坏时写都正常", async () => {
     const { read, close } = await developer(null);
     try {
-      const home = await read("home");
-      expect(home.blocks).toEqual([
-        {
-          kind: "card",
-          rows: [
-            row("App", "正常", { valueTone: "sub", open: { screen: "app", target: null } }),
-            row("服务器", "正常", { valueTone: "sub", open: { screen: "server", target: null } }),
-            row("模型服务", "正常", { valueTone: "sub", open: { screen: "model", target: null } }),
-            row("记忆整理", "正常", {
-              valueTone: "sub",
-              open: { screen: "memory", target: null },
-            }),
-          ],
-        },
-        { kind: "section", title: "正常" },
-        {
-          kind: "card",
-          rows: [
-            row("失败", "0 / 0 轮", {
-              spark: { values: [0, 0, 0, 0, 0, 0, 0, 0], ticks: [] },
-              open: { screen: "failed", target: null },
-            }),
-            row("对话 10 秒内出字", "—", {
-              open: { screen: "ttft", target: null },
-              spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
-            }),
-            row("评测退步", "没有成绩", { open: { screen: "evals", target: null } }),
-            row("缓存命中率", "—", {
-              open: { screen: "cache", target: null },
-              spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
-            }),
-            row("工具出错", "0 / 0 次", { open: { screen: "tools", target: null } }),
-            row("你叫停或拒绝", "0 / 0 轮", { open: { screen: "quality", target: null } }),
-            row("本月花费", "$0.00 / $155", {
-              open: { screen: "money", target: null },
-              spark: { values: [0, 0, 0, 0, 0, 0, 0, 0], ticks: [] },
-            }),
-          ],
-        },
-        { kind: "section", title: "功能" },
-        {
-          kind: "card",
-          rows: [
-            row("长期记忆", "没有成绩", {
-              detail: "评测漏掉",
-              open: { screen: "feature", target: "memory" },
-            }),
-            row("接应用办事", "—", {
-              detail: "工具失败率",
-              open: { screen: "feature", target: "apps" },
-            }),
-            row("主动", "—", {
-              detail: "提案被拒或没理",
-              open: { screen: "feature", target: "proactive" },
-            }),
-            row("拆任务", "0 次", {
-              detail: "子任务失败",
-              open: { screen: "feature", target: "tasks" },
-            }),
-          ],
-        },
-        { kind: "section", title: "轮次" },
-        {
-          kind: "card",
-          rows: [
-            row("所有轮次", "0", {
-              valueTone: "sub",
-              open: { screen: "runs", target: "all" },
-            }),
-          ],
-        },
-      ]);
+      expect((await read("machine")).blocks[0]).toEqual({
+        kind: "verdict",
+        judgement: "good",
+        title: "4 样都正常",
+        detail: null,
+      });
     } finally {
       await close();
     }
   });
+});
 
+describe("[ADR-0327] developer screen ranges", () => {
   it("keeps the range inside now and 400 days and refuses a one-item page without its item", async () => {
     const { read, close } = await developer(null);
     try {
@@ -610,90 +484,6 @@ const FAILURE_TEXTS: readonly StoredText[] = [
 ];
 
 describe("[ADR-0327] developer failure screens", () => {
-  it("counts failed runs per day and groups them by the code the run stopped with", async () => {
-    const { read, close } = await developer(failures, null, FAILURE_TEXTS);
-    try {
-      const failed = await read("failed");
-      expect(failed.title).toBe("失败");
-      expect(failed.blocks).toEqual([
-        {
-          kind: "headline",
-          items: [
-            { value: "3 轮", valueTone: "red", label: "失败 · 共 4 轮", sub: null, subTone: "sub" },
-          ],
-        },
-        {
-          kind: "bars",
-          bars: [
-            { label: "12-01", value: 0 },
-            { label: "12-02", value: 0 },
-            { label: "12-03", value: 0 },
-            { label: "12-04", value: 0 },
-            { label: "12-05", value: 1 },
-            { label: "12-06", value: 1 },
-            { label: "12-07", value: 1 },
-            { label: "12-08", value: 0 },
-          ],
-          maximum: 3,
-          redFrom: 1,
-          format: "count",
-        },
-        { kind: "section", title: "按原因" },
-        {
-          kind: "card",
-          rows: [
-            row("模型服务限流（429）", "2 轮", {
-              detail: "模型调用",
-              valueTone: "red",
-              open: { screen: "cause", target: "PI_MODEL_RATE_LIMITED" },
-            }),
-            row("没记下原因", "1 轮", {
-              detail: "—",
-              valueTone: "red",
-              open: { screen: "cause", target: "none" },
-            }),
-          ],
-        },
-        { kind: "section", title: "这几轮" },
-        {
-          kind: "card",
-          rows: [
-            row("12-07 12:00", "2026-12-04-c333333333333", {
-              valueTone: "sub",
-              open: { screen: "run", target: "unexplained" },
-            }),
-            row("12-06 11:00", "2026-12-04-c333333333333", {
-              valueTone: "sub",
-              open: { screen: "run", target: "limited-chat" },
-            }),
-            row("12-05 09:00", "2026-12-04-c333333333333", {
-              valueTone: "sub",
-              open: { screen: "run", target: "limited-inbox" },
-            }),
-          ],
-        },
-      ]);
-    } finally {
-      await close();
-    }
-  });
-
-  it("shows no red and no cause list when nothing failed", async () => {
-    const { read, close } = await developer(null);
-    try {
-      const failed = await read("failed");
-      expect(failed.blocks).toHaveLength(2);
-      expect(failed.blocks[0]).toEqual({
-        kind: "headline",
-        items: [
-          { value: "0 轮", valueTone: "ink", label: "失败 · 共 0 轮", sub: null, subTone: "sub" },
-        ],
-      });
-    } finally {
-      await close();
-    }
-  });
-
   it("lists the runs of one cause with the first line of what was asked, and withholds secret text", async () => {
     const { read, close } = await developer(failures, null, FAILURE_TEXTS);
     try {
@@ -708,19 +498,21 @@ describe("[ADR-0327] developer failure screens", () => {
             { key: "涉及版本", value: "2026-12-04-c333333333333", valueTone: "ink" },
           ],
         },
-        { kind: "section", title: "这几轮 · 点进去看是哪一步" },
+        { kind: "section", title: "这几轮" },
         {
           kind: "card",
           rows: [
-            row("对话", "失败", {
+            row("你的一句话", null, {
               open: { screen: "run", target: "limited-chat" },
-              detail: "12-06 11:00 · 1.5 分钟 · 工具 0 次 · 2026-12-04-c333333333333",
-              valueTone: "red",
+              detail: "12-06 11:00 · 失败",
+              detailTone: "red",
+              icon: "chat",
             }),
-            row("收件箱", "失败", {
+            row("它自己处理的一件事", null, {
               open: { screen: "run", target: "limited-inbox" },
-              detail: "12-05 09:00 · 30.0 秒 · 工具 0 次 · 2026-12-04-c333333333333",
-              valueTone: "red",
+              detail: "12-05 09:00 · 失败",
+              detailTone: "red",
+              icon: "bolt",
             }),
           ],
         },
@@ -729,10 +521,11 @@ describe("[ADR-0327] developer failure screens", () => {
       expect(unexplained.blocks[2]).toEqual({
         kind: "card",
         rows: [
-          row("帮我把周报发给老板", "失败", {
+          row("帮我把周报发给老板", null, {
             open: { screen: "run", target: "unexplained" },
-            detail: "12-07 12:00 · 5.0 秒 · 工具 0 次 · 2026-12-04-c333333333333",
-            valueTone: "red",
+            detail: "12-07 12:00 · 失败",
+            detailTone: "red",
+            icon: "chat",
           }),
         ],
       });
@@ -740,220 +533,38 @@ describe("[ADR-0327] developer failure screens", () => {
       await close();
     }
   });
-
-  it("lists every run with filters that count what each one keeps", async () => {
-    const { read, close } = await developer(failures, null, FAILURE_TEXTS);
-    try {
-      const all = await read("runs", {}, "all");
-      expect(all.blocks[0]).toEqual({
-        kind: "picker",
-        options: [
-          { label: "全部 4", selected: true, open: { screen: "runs", target: "all" } },
-          { label: "失败 3", selected: false, open: { screen: "runs", target: "failed" } },
-          { label: "慢 0", selected: false, open: { screen: "runs", target: "slow" } },
-          { label: "叫停 0", selected: false, open: { screen: "runs", target: "halted" } },
-          { label: "工具出错 0", selected: false, open: { screen: "runs", target: "tool" } },
-        ],
-      });
-      expect(all.blocks[1]).toMatchObject({
-        kind: "card",
-        rows: [
-          { title: "帮我把周报发给老板", value: "失败", valueTone: "red" },
-          { title: "对话" },
-          { title: "收件箱", detail: "12-05 09:00 · 收件箱" },
-          {
-            title: "明天东京天气怎么样？",
-            detail: "12-02 10:00 · 对话",
-            value: null,
-            valueTone: "sub",
-          },
-        ],
-      });
-      const slow = await read("runs", {}, "slow");
-      expect(slow.blocks[1]).toEqual({
-        kind: "card",
-        rows: [row("这段时间没有", null, { titleTone: "sub" })],
-      });
-    } finally {
-      await close();
-    }
-  });
 });
 
-function answeredAfterTools(database: ReturnType<typeof openQualifiedDatabase>): void {
-  busyWeek(database);
-  database
-    .prepare(
-      `INSERT INTO model_invocation_identities (owner_id, agent_id, run_id, logical_slot,
-         sequence, invocation_id, model_ref, provider, model, data_classification, source,
-         ordinal, pricing_input, pricing_output, pricing_cache_read, pricing_cache_write,
-         pricing_fingerprint, estimated_cost_micros, budget_account_id, budget_operation_key,
-         authority_lease_id, authority_deployment_id, authority_epoch, authority_fencing_token,
-         execution_lease_id, execution_expected_lease_revision, execution_authority_lease_id,
-         execution_authority_fencing_token, execution_deployment_id, execution_authority_epoch,
-         execution_fencing_token, execution_consumer_id, status, reserved_at, started_at,
-         observed_at, settled_at, actual_cost_micros, reason_code)
-       VALUES ('o', 'a', 'chat-slow', 'slot', 99, 'answer', 'm', 'opencode', 'deepseek',
-         'private', 'agent-stream', 1, 1, 1, 1, 1, 'f', 10, 'run:chat-slow', 'answer', 'lease',
-         'deployment', 1, 1, 'exec', 0, 'lease', 1, 'deployment', 1, 1, 'consumer', 'settled',
-         '2026-12-03T01:00:10.000Z', '2026-12-03T01:00:10.000Z', NULL,
-         '2026-12-03T01:00:20.000Z', 10, NULL)`,
-    )
-    .run();
-}
-
 describe("[ADR-0327] developer first-text screen", () => {
-  it("plots every chat run and splits its wait into preparing, calling tools and the model", async () => {
-    const { read, close } = await developer(answeredAfterTools);
+  it("plots every chat run that answered, marks the deploys and leaves out inbox runs", async () => {
+    const { read, close } = await developer(busyWeek);
     try {
       const ttft = await read("ttft");
-      expect(ttft.title).toBe("首字时间");
-      expect(ttft.blocks).toEqual([
-        {
-          kind: "headline",
-          items: [
-            {
-              value: "50%",
-              valueTone: "red",
-              label: "对话里 10 秒内出第一个字",
-              sub: "目标 ≥ 90% · 2 轮 · P50 3.0 秒 · P90 15.0 秒",
-              subTone: "sub",
-            },
-          ],
-        },
-        {
-          kind: "scatter",
-          from: Date.parse("2026-12-01T03:00:00.000Z"),
-          to: Date.parse(NOW),
-          thresholdMs: 10_000,
-          deploys: [Date.parse("2026-12-04T00:00:00.000Z")],
-          legend: [
-            { swatch: "tool", label: "先调工具" },
-            { swatch: "model", label: "模型出第一个字前" },
-            { swatch: "prep", label: "准备上下文" },
-          ],
-          points: [
-            {
-              t: Date.parse("2026-12-01T05:00:00.000Z"),
-              ms: 3000,
-              scale: 0.2,
-              lead: null,
-              parts: [],
-              row: row("对话", "3.0 秒", {
-                detail: "12-01 14:00 · 对话",
-                open: { screen: "run", target: "chat-fast" },
-              }),
-            },
-            {
-              t: Date.parse("2026-12-03T01:00:00.000Z"),
-              ms: 15_000,
-              scale: 1,
-              lead: "tool",
-              parts: [
-                { swatch: "prep", share: 4 / 15 },
-                { swatch: "tool", share: 6 / 15 },
-                { swatch: "model", share: 5 / 15 },
-              ],
-              row: row("先调工具 6.0 秒 · web_search ×2", "15.0 秒", {
-                open: { screen: "run", target: "chat-slow" },
-                detail: "12-03 10:00 · 对话",
-                valueTone: "red",
-              }),
-            },
-          ],
-        },
-        { kind: "section", title: "慢在哪" },
-        {
-          kind: "stack",
-          head: null,
-          bars: [
-            {
-              label: "全部轮次",
-              total: "15.0s",
-              spoken:
-                "全部轮次平均 15.0 秒出第一个字：准备上下文 4.0 秒，先调工具 6.0 秒，模型出第一个字前 5.0 秒",
-              scale: 1,
-              segments: [
-                { swatch: "prep", share: 4 / 15 },
-                { swatch: "tool", share: 6 / 15 },
-                { swatch: "model", share: 5 / 15 },
-              ],
-            },
-            {
-              label: "最慢 10%",
-              total: "15.0s",
-              spoken:
-                "最慢 10% 的轮次平均 15.0 秒出第一个字：准备上下文 4.0 秒，先调工具 6.0 秒，模型出第一个字前 5.0 秒",
-              scale: 1,
-              segments: [
-                { swatch: "prep", share: 4 / 15 },
-                { swatch: "tool", share: 6 / 15 },
-                { swatch: "model", share: 5 / 15 },
-              ],
-            },
-          ],
-          legend: [],
-          caption: null,
-        },
-        {
-          kind: "card",
-          rows: [
-            row("准备上下文", "4.0s", {
-              compare: "→ 4.0s",
-              detail: "读记忆、拼提示词",
-              swatch: "prep",
-            }),
-            row("先调工具", "6.0s", {
-              compare: "→ 6.0s",
-              detail: "回答前先查东西，用户在这段只看到“在想”",
-              swatch: "tool",
-            }),
-            row("模型出第一个字前", "5.0s", {
-              compare: "→ 5.0s",
-              detail: "模型排队和思考",
-              swatch: "model",
-            }),
-          ],
-        },
-        { kind: "section", title: "最慢的几轮" },
-        {
-          kind: "card",
-          rows: [
-            row("对话", "15.0 秒", {
-              detail: "12-03 10:00",
-              valueTone: "red",
-              open: { screen: "run", target: "chat-slow" },
-            }),
-            row("对话", "3.0 秒", {
-              detail: "12-01 14:00",
-              open: { screen: "run", target: "chat-fast" },
-            }),
-          ],
-        },
-      ]);
-    } finally {
-      await close();
-    }
-  });
-
-  it("leaves out inbox runs and shows only the headline when no one waited", async () => {
-    const { read, close } = await developer(failures, null, FAILURE_TEXTS);
-    try {
-      const ttft = await read("ttft");
-      expect(ttft.blocks).toEqual([
-        {
-          kind: "headline",
-          items: [
-            {
-              value: "—",
-              valueTone: "ink",
-              label: "对话里 10 秒内出第一个字",
-              sub: "目标 ≥ 90% · 0 轮 · P50 — · P90 —",
-              subTone: "sub",
-            },
-          ],
-        },
-        expect.objectContaining({ kind: "scatter", points: [] }),
+      expect(ttft.title).toBe("快不快");
+      const scatter = ttft.blocks.find((block) => block.kind === "scatter");
+      expect(scatter).toMatchObject({
+        from: Date.parse("2026-12-01T03:00:00.000Z"),
+        to: Date.parse(NOW),
+        thresholdMs: 10_000,
+        deploys: [Date.parse("2026-12-04T00:00:00.000Z")],
+      });
+      expect(
+        scatter?.points.map(({ t, ms, scale, lead, row: { open } }) => [t, ms, scale, lead, open]),
+      ).toEqual([
+        [
+          Date.parse("2026-12-01T05:00:00.000Z"),
+          3000,
+          0.2,
+          "model",
+          { screen: "run", target: "chat-fast" },
+        ],
+        [
+          Date.parse("2026-12-03T01:00:00.000Z"),
+          15_000,
+          1,
+          "tool",
+          { screen: "run", target: "chat-slow" },
+        ],
       ]);
     } finally {
       await close();
@@ -1006,13 +617,14 @@ function appWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
     scrollMs: number | null,
     hitchMs: number | null,
     ratio: number,
+    platform: "ios" | "macos" = "ios",
   ) =>
     database
       .prepare(
         `INSERT INTO app_scroll_hitches (owner_id, agent_id, entry_id, source, screen, period_start,
            period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s, platform, app_version, app_build,
            os_version, received_at)
-         VALUES ('o', 'a', ?, ?, ?, ?, ?, ?, ?, ?, 'ios', ?, ?, '26.1', ?)`,
+         VALUES ('o', 'a', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '26.1', ?)`,
       )
       .run(
         id,
@@ -1023,6 +635,7 @@ function appWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
         scrollMs,
         hitchMs,
         ratio,
+        platform,
         version,
         build,
         end,
@@ -1082,28 +695,35 @@ function appWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
     549,
     5.6,
   );
-  scroll(
-    "k482",
-    "metrickit",
-    null,
-    "482",
-    "2026.1208.2",
-    "2026-12-06T12:00:00.000Z",
-    null,
-    null,
-    4.6,
-  );
-  scroll(
-    "k490",
-    "metrickit",
-    null,
-    "490",
-    "2026.1209.1",
-    "2026-12-07T12:00:00.000Z",
-    null,
-    null,
-    7.4,
-  );
+  const byApple = (
+    screen: string | null,
+    build: string,
+    day: string,
+    seconds: number | null,
+    ratio: number,
+    platform: "ios" | "macos" = "ios",
+  ) =>
+    scroll(
+      `k-${platform}-${build}-${screen}`,
+      "metrickit",
+      screen,
+      build,
+      { 471: "2026.1207.1", 482: "2026.1208.2" }[build] ?? "2026.1209.1",
+      `${day}T12:00:00.000Z`,
+      seconds === null ? null : seconds * 1000,
+      null,
+      ratio,
+      platform,
+    );
+  byApple(null, "482", "2026-12-06", null, 4.6);
+  byApple(null, "490", "2026-12-07", null, 3.1);
+  byApple(null, "128", "2026-12-07", null, 0.4, "macos");
+  byApple("chat", "471", "2026-12-02", 13, 30);
+  byApple("chat", "482", "2026-12-06", 930, 2.6);
+  byApple("memory", "482", "2026-12-06", 150, 3.1);
+  byApple("chat", "490", "2026-12-07", 512, 2);
+  byApple("memory", "490", "2026-12-07", 298, 12.4);
+  byApple("about", "490", "2026-12-07", 6, 40);
   scroll(
     "old",
     "metrickit",
@@ -1123,14 +743,15 @@ function appWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
     build: string,
     version: string,
     stack: string | null,
+    platform: "ios" | "macos" = "ios",
   ) =>
     database
       .prepare(
         `INSERT INTO app_reports (owner_id, agent_id, entry_id, kind, occurred_at, duration_ms,
            platform, app_version, app_build, os_version, received_at, call_stack)
-         VALUES ('o', 'a', ?, ?, ?, ?, 'ios', ?, ?, '26.1', ?, ?)`,
+         VALUES ('o', 'a', ?, ?, ?, ?, ?, ?, ?, '26.1', ?, ?)`,
       )
-      .run(id, kind, at, ms, version, build, at, stack);
+      .run(id, kind, at, ms, platform, version, build, at, stack);
   report("h1", "hang", "2026-12-07T10:00:00.000Z", 1800, "490", "2026.1209.1", HANG_STACK);
   report("h2", "hang", "2026-12-06T10:00:00.000Z", 1200, "482", "2026.1208.2", null);
   report("off-1", "server_unreachable", "2026-12-05T01:00:00.000Z", 0, "482", "2026.1208.2", null);
@@ -1153,6 +774,35 @@ function appWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
     "2026.1209.1",
     null,
   );
+  report(
+    "open-3",
+    "launch_to_usable",
+    "2026-12-07T20:00:00.000Z",
+    1200,
+    "495",
+    "2026.1209.1",
+    null,
+  );
+  report(
+    "open-mac",
+    "launch_to_usable",
+    "2026-12-07T03:00:00.000Z",
+    90,
+    "128",
+    "2026.1209.1",
+    null,
+    "macos",
+  );
+  report(
+    "off-mac",
+    "server_unreachable",
+    "2026-12-06T03:00:00.000Z",
+    0,
+    "128",
+    "2026.1209.1",
+    null,
+    "macos",
+  );
 }
 
 const APP_SYMBOLS: FrameResolver = (frame) =>
@@ -1161,7 +811,7 @@ const APP_SYMBOLS: FrameResolver = (frame) =>
     : null;
 
 describe("[ADR-0327] developer app screens", () => {
-  it("shows the newest build's scroll hitches, every build against the one before, and the other app reports", async () => {
+  it("counts scroll hitches only with Apple's figures: iPhone days, pages and builds, never the App's own or the Mac's", async () => {
     const { read, close } = await developer(appWeek);
     try {
       const app = await read("app");
@@ -1170,9 +820,9 @@ describe("[ADR-0327] developer app screens", () => {
         kind: "headline",
         items: [
           {
-            value: "7.5 ms/s",
-            valueTone: "red",
-            label: "滚动掉帧 · 2026.1209.1",
+            value: "3.1 ms/s",
+            valueTone: "ink",
+            label: "iPhone 滚动掉帧 · 12 月 7 日",
             sub: "目标 < 5 ms/s",
             subTone: "sub",
           },
@@ -1180,9 +830,10 @@ describe("[ADR-0327] developer app screens", () => {
       });
       expect(app.blocks[1]).toMatchObject({
         kind: "timeline",
+        title: "苹果每天统计一次",
         points: [
           { t: Date.parse("2026-12-06T06:00:00.000Z"), v: 4.6 },
-          { t: Date.parse("2026-12-07T06:00:00.000Z"), v: 7.4 },
+          { t: Date.parse("2026-12-07T06:00:00.000Z"), v: 3.1 },
         ],
         dots: true,
         minimum: 0,
@@ -1190,32 +841,47 @@ describe("[ADR-0327] developer app screens", () => {
         target: 5,
         redAbove: 5,
       });
-      expect(app.blocks[2]).toEqual({ kind: "section", title: "按版本" });
+      expect(app.blocks[2]).toEqual({ kind: "section", title: "按页面" });
       expect(app.blocks[3]).toEqual({
         kind: "card",
         rows: [
-          row("2026.1209.1 (490)", "7.5 ms/s", {
-            detail: "比上一版多 3.4 · 滚动 10 分钟 · 卡死 1 次",
+          row("记忆", "9.3 ms/s", { detail: "滚动 7 分钟", valueTone: "red" }),
+          row("聊天", "2.6 ms/s", { detail: "滚动 24 分钟" }),
+          row("关于", "—", { detail: "滚动 6 秒，太短不判断", valueTone: "sub" }),
+        ],
+      });
+      expect(app.blocks[4]).toEqual({ kind: "section", title: "按版本" });
+      expect(app.blocks[5]).toEqual({
+        kind: "card",
+        rows: [
+          row("2026.1209.1 (495)", "等苹果的数", {
+            detail: "卡死 0 次",
+            valueTone: "sub",
+            open: { screen: "appbuild", target: "495" },
+          }),
+          row("2026.1209.1 (490)", "6.1 ms/s", {
+            detail: "比上一版多 3.4 · 滚动 14 分钟 · 卡死 1 次",
             detailTone: "red",
             valueTone: "red",
             open: { screen: "appbuild", target: "490" },
           }),
-          row("2026.1208.2 (482)", "4.1 ms/s", {
+          row("2026.1208.2 (482)", "2.7 ms/s", {
             detail: "滚动 18 分钟 · 卡死 1 次",
             open: { screen: "appbuild", target: "482" },
           }),
-          row("2026.1207.1 (471)", "21.5 ms/s", {
-            detail: "滚动 10 分钟 · 卡死 0 次",
-            valueTone: "red",
+          row("2026.1207.1 (471)", "—", {
+            detail: "滚动 13 秒，太短不判断 · 卡死 0 次",
+            valueTone: "sub",
             open: { screen: "appbuild", target: "471" },
           }),
         ],
       });
-      expect(app.blocks.slice(4)).toEqual([
+      expect(app.blocks.slice(6)).toEqual([
         { kind: "section", title: "其他" },
         {
           kind: "card",
           rows: [
+            row("Mac 滚动掉帧", "0.4 ms/s", { detail: "12 月 7 日" }),
             row("闪退", "0 次"),
             row("卡死", "2 次", { valueTone: "red", open: { screen: "hangs", target: null } }),
             row("连不上服务器", "2 次"),
@@ -1223,14 +889,10 @@ describe("[ADR-0327] developer app screens", () => {
           ],
         },
       ]);
-      const home = await read("home");
-      expect(home.blocks[0]).toMatchObject({ kind: "card" });
-      expect(home.blocks[0]?.kind === "card" && home.blocks[0].rows[0]).toEqual(
-        row("App", "滚动掉帧 7.5 ms/s · 卡死 2 次", {
-          valueTone: "red",
-          open: { screen: "app", target: null },
-        }),
-      );
+      const home = (await read("home")).blocks.find((block) => block.kind === "card");
+      expect(home?.rows.find((entry) => entry.open?.screen === "app")).toMatchObject({
+        title: "App：滚动掉帧 9.3 ms/s（记忆），卡死 2 次",
+      });
     } finally {
       await close();
     }
@@ -1246,17 +908,16 @@ describe("[ADR-0327] developer app screens", () => {
           kind: "pairs",
           pairs: [
             { key: "版本", value: "2026.1209.1 (490)", valueTone: "ink" },
-            { key: "滚动", value: "10 分钟", valueTone: "ink" },
-            { key: "掉帧（App 量）", value: "7.5 ms/s", valueTone: "red" },
-            { key: "掉帧（苹果统计）", value: "7.4 ms/s", valueTone: "red" },
+            { key: "滚动掉帧", value: "6.1 ms/s", valueTone: "red" },
           ],
         },
         { kind: "section", title: "按页面" },
         {
           kind: "card",
           rows: [
-            row("聊天", "7.9 ms/s", { detail: "滚动 9 分钟", valueTone: "red" }),
-            row("记忆", "5.6 ms/s", { detail: "滚动 2 分钟", valueTone: "red" }),
+            row("记忆", "12.4 ms/s", { detail: "滚动 5 分钟", valueTone: "red" }),
+            row("聊天", "2.0 ms/s", { detail: "滚动 9 分钟" }),
+            row("关于", "—", { detail: "滚动 6 秒，太短不判断", valueTone: "sub" }),
           ],
         },
         { kind: "section", title: "卡死" },
@@ -1341,6 +1002,38 @@ describe("[ADR-0327] developer app screens", () => {
     }
   });
 
+  it("shows no scroll figure and nothing red when only the App measured itself", async () => {
+    const { read, close } = await developer((database) => {
+      database
+        .prepare(
+          `INSERT INTO app_scroll_hitches (owner_id, agent_id, entry_id, source, screen, period_start,
+             period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s, platform, app_version, app_build,
+             os_version, received_at)
+           VALUES ('o', 'a', 'own', 'app', 'chat', '2026-12-07T11:00:00.000Z',
+             '2026-12-07T12:00:00.000Z', 90000, 999, 11.1, 'ios', '0.1', '523', '26.1',
+             '2026-12-07T12:00:00.000Z')`,
+        )
+        .run();
+    });
+    try {
+      const { blocks } = await read("app");
+      expect(blocks[0]).toMatchObject({ items: [{ value: "—", valueTone: "ink" }] });
+      expect(blocks[2]).toEqual({
+        kind: "card",
+        rows: [
+          row("0.1 (523)", "等苹果的数", {
+            detail: "卡死 0 次",
+            valueTone: "sub",
+            open: { screen: "appbuild", target: "523" },
+          }),
+        ],
+      });
+      expect(JSON.stringify([blocks, (await read("home")).blocks])).not.toMatch(/11\.1|"red"/u);
+    } finally {
+      await close();
+    }
+  });
+
   it("shows nothing red when nothing was measured", async () => {
     const { read, close } = await developer(null);
     try {
@@ -1352,7 +1045,7 @@ describe("[ADR-0327] developer app screens", () => {
             {
               value: "—",
               valueTone: "ink",
-              label: "滚动掉帧",
+              label: "iPhone 滚动掉帧",
               sub: "目标 < 5 ms/s",
               subTone: "sub",
             },
@@ -1371,10 +1064,6 @@ describe("[ADR-0327] developer app screens", () => {
           ],
         },
       ]);
-      const quiet = (await read("home")).blocks[0];
-      expect(quiet?.kind === "card" && quiet.rows[0]).toEqual(
-        row("App", "正常", { valueTone: "sub", open: { screen: "app", target: null } }),
-      );
       expect((await read("appbuild", {}, "490")).blocks).toEqual([
         { kind: "card", rows: [row("这段时间没有这一版的数据", null, { titleTone: "sub" })] },
       ]);
@@ -1533,14 +1222,10 @@ describe("model outage plan v2: developer memory consolidation screen", () => {
           mark: null,
         },
       ]);
-      const home = await read("home");
-      const status = home.blocks[0];
-      expect(status?.kind === "card" && status.rows.at(-1)).toEqual(
-        row("记忆整理", "跳过 1 条消息", {
-          valueTone: "red",
-          open: { screen: "memory", target: null },
-        }),
-      );
+      const home = (await read("home")).blocks.find((block) => block.kind === "card");
+      expect(home?.rows.find((entry) => entry.open?.screen === "memory")).toMatchObject({
+        title: "记忆整理：跳过 1 条消息",
+      });
     } finally {
       await close();
     }

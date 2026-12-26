@@ -26,9 +26,11 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [各家聊天软件让不让](#platforms)
 - [费用](#cost)
 - [上线顺序和验收](#delivery-order)
+- [做到哪了](#status)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -130,6 +132,30 @@ flowchart LR
 16. **不花钱。** 只用免费版，不升级套餐。哪一家以后要收费，就停掉那一家来问你。
 17. **LINE 群默认不做。只有你在卡上选了“再加 LINE 群”才做这一条：** 只在你 @ 它时回答；群里其他消息收到就丢，不存、不给模型；别人 @ 它没反应；在群里不用你的记忆、邮件、日程和位置；回答先在一对一里给你看，你点了才发进群。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | 照第 2 条，微信里没有 ClawBot，现在只有 LINE：`test/integration/chat-apps-line.test.ts`「[ADR-0388] puts the message in the one main conversation and answers it there for free」；`test/integration/chat-apps-line.test.ts`「[ADR-0388] turns a voice message into text and keeps no copy of the sound」；`test/integration/chat-apps-line.test.ts`「[ADR-0388] keeps a photo as a picture the model can open, made smaller when it is large」 | |
+| 2 | 已做 | 看过了，Andy 的微信里没有 ClawBot，所以只做 LINE，见[做到哪了](#status)。App 只列服务器给的那几家：`clients/apple/Tests/HimawariManageTests/ChatAppsStoreTests.swift`「testShowsOnlyTheAppsTheServerOffers」 | |
+| 3 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0388] puts the message in the one main conversation and answers it there for free」；`clients/apple/App/UITests/ChatOptionsTests.swift`「testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot」 | |
+| 4 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[ADR-0388] answers what was asked in the App and in LINE one by one, and folds two from LINE」；`test/integration/chat-apps-line.test.ts`「[ADR-0388] sends no App notification for a round that LINE already heard about」 | |
+| 5 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0388] sends a reminder and a subtask result back to where they were asked, and other events nowhere」 | |
+| 6 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0388] asks for approval in the App only, and tells LINE that a reply there does not count」；`test/integration/production-approval-arbitration.test.ts`「[ADR-0388] names the chat app an approval was asked from, and none for one asked in the App」 | |
+| 7 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0388] connects with the two values, points LINE at this server and binds whoever sends the code」；`test/integration/chat-apps-line.test.ts`「REVERSE: wrong values, a wrong code, a late code and a second person bind nothing」；`test/integration/chat-apps-line.test.ts`「[ADR-0388] leaves a group it is pulled into and keeps nothing from it」 | |
+| 8 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0391] hands over a post shared from X exactly as its link, marked as outside content」；`test/integration/chat-apps-line.test.ts`「[ADR-0388] words from LINE passed on to a background job still say so, count as nobody's order, and go when taken back」 | |
+| 9 | 已做 | `apps/agent-service/test/chat-app-text.unit.test.ts`「replaces a password, a code, a key and a card number, and names files instead of sending them」；`apps/agent-service/test/chat-app-text.unit.test.ts`「REVERSE: an answer without secrets or files is sent as it is」 | |
+| 10 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0388] says it is still working before the free minute ends, then sends the answer itself」；`test/integration/chat-apps-line.test.ts`「[ADR-0388] turns to a notification in the App once the month's messages are used up」 | |
+| 11 | 已做 | 额度向 LINE 现读（`packages/platform-node/src/chat-apps/line.ts` 的 `quota`），时限和单条多长写在同一个适配器里：`test/integration/chat-apps-line.test.ts`「[ADR-0388] turns to a notification in the App once the month's messages are used up」；`apps/agent-service/test/chat-app-text.unit.test.ts`「splits a long answer at a sentence and says where the rest is」 | |
+| 12 | 已做 | `clients/apple/Tests/HimawariManageTests/ChatAppsStoreTests.swift`「testShowsOnlyTheAppsTheServerOffers」；`test/integration/device-chat-apps.test.ts`「lists, reads, connects with the owner's Face ID and disconnects」。适配器的接口在 `packages/application/src/ports/chat-app-adapter.ts` | |
+| 13 | 没做 | LINE 2026-12-24 上线，数条数的运维命令已经有了（[PR 1790](https://github.com/sixianli/himawari-agent/pull/1790)）。差：满两周把条数报给 Andy，由写 LINE 的线程报 | 2027-01-10 |
+| 14 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0388] disconnecting deletes the credentials, stops receiving and keeps what was said」；`test/integration/chat-apps-line.test.ts`「[ADR-0388] erases what the owner takes back in LINE」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft」 | |
+| 15 | 已做 | `clients/apple/Tests/HimawariManageTests/ChatAppsStoreTests.swift`「testConnectingSendsBothTrimmedValuesWithFaceIDAndReturnsWhereToGoNext」；`test/integration/device-chat-apps.test.ts`「REVERSE: connecting without Face ID, malformed values and an app the server lacks reach nothing」 | |
+| 16 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0388] turns to a notification in the App once the month's messages are used up」 | |
+| 17 | 已做 | Andy 没有选“再加 LINE 群”，所以不做。`test/integration/chat-apps-line.test.ts`「[ADR-0388] leaves a group it is pulled into and keeps nothing from it」 | |
+
 <a id="platforms"></a>
 
 ## 各家聊天软件让不让
@@ -176,6 +202,18 @@ flowchart LR
 | 久的活 | 超过一分钟的，先说还在做，做完发回来 | 把额度调成 0，结果改走 App 推送，不丢，也没有费用 |
 | 密码 | 问航班时间，正常回答 | 问保险箱里的密码，发出去的内容里没有 |
 | App 里的话 | 在 App 里问，App 里答 | 微信、LINE 里什么都不出现 |
+
+<a id="status"></a>
+
+## 做到哪了
+
+**微信先停。** 你 2026-12-22 看过，微信里没有 ClawBot。[腾讯云的说明](https://www.tencentcloud.com/techpedia/143911)写着，中国大陆以外目前只有香港能用，iPhone 上的微信要 8.0.70 以上；[有人报告](https://github.com/Tencent/openclaw-weixin/issues/419)境外手机号注册的账号扫码时提示不支持，腾讯还没有回。代码里没有留微信的半成品。你哪天看到了这个入口，或腾讯放开，再加一个微信的适配器。
+
+**LINE 和共用的接入层做了。** 和上面写的有这些出入：
+
+- LINE 的语音没有现成的文字，由自己的服务器转：用开源语音识别模型 [SenseVoice](https://github.com/FunAudioLLM/SenseVoice)（中文、粤语、英语、日语、韩语），声音不出服务器，不花钱。第一次收到语音时自动下载模型（约 240 MB），核对过指纹才用；转的时候另开一个程序，转完就退，不长期占内存。转好的文字前面写“[语音]”，声音不另存；没转成就当文件收下，写明有几秒。
+- 你在 LINE 撤回一条消息，主对话里的原文、搜索里的原文、附带的文件、以后还会发给模型的历史，都换成一句“这条消息已经撤回”。换不掉的有两处：过去发给模型的请求记录，按现有的天数到期删；它的回答和对话总结里，用自己的话提到过的内容。
+- 在 LINE 里接着你在 App 里正在问的事说一句，不会插进那一轮，要等那一轮答完再答，因为两边的回答各回各处。
 
 <a id="options"></a>
 

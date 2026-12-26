@@ -30,6 +30,7 @@ describe("read-only tool offer", () => {
     for (const name of all.filter((item) => !readOnly.includes(item)))
       expect(readOnlyRow(registry.forTool(name) as never)).toBe(false);
     expect([...readOnly].sort()).toEqual([
+      "ability_list",
       "conversation_open",
       "conversation_search",
       "mail_read",
@@ -40,17 +41,18 @@ describe("read-only tool offer", () => {
       "plan_item_list",
       "reminder_list",
       "result_board_read",
-      "rule_list",
       "settings_list",
       "skill",
       "subthread_view",
       "tool_result_get",
       "tool_search",
+      "trial_work",
+      "user_tell",
       "vault_list",
       "web_fetch",
       "web_search",
     ]);
-    for (const name of ["reminder_create", "rule_create", "bash", "write", "device_action"])
+    for (const name of ["reminder_create", "bash", "write", "device_action"])
       expect(readOnly).not.toContain(name);
   });
 });

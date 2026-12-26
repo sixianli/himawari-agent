@@ -1,0 +1,57 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "浏览器办事：自己上网找东西、填表提交、请主人接手登录、回答网页弹框、存下 PDF、碰到打不开的网站",
+  "features": ["apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/browser-errands-eval/questions.json",
+      "list": "questions",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "apps/agent-service/src/production-browser-tools.ts",
+    "packages/runtime-sandbox/computer-image/himawari-browser.mjs",
+    "scripts/evals/browser-errands-live.eval.ts",
+    "scripts/evals/browser-errands-score.mjs",
+    "scripts/evals/owner-at-hand.ts",
+    "scripts/evals/product-path-trial.ts",
+    "scripts/operations/browser-errand-sites.json",
+    "test/fixtures/browser-errands-eval/**"
+  ],
+  "prompts": [
+    "chat.",
+    "tools.browser",
+    "tools.browser.",
+    "tool-result.browser-unavailable",
+    "tool-result.browser-unfinished",
+    "tool-result.browser-pop-up",
+    "tool-result.browser-files",
+    "tool-result.browser-file-wanted",
+    "tool-result.browser-file-not-read",
+    "tool-result.browser-file-on-mac",
+    "tool-result.browser-step-failed",
+    "tool-result.browser-site-not-allowed",
+    "tool-result.browser-no-page",
+    "tool-result.browser-vault-declined",
+    "tool-result.browser-vault-refused",
+    "inbox.events.preface.browser-hand-over",
+    "inbox.browser-handed-back",
+    "inbox.browser-hand-over-declined",
+    "tool-result.browser-user-in-control",
+    "tool-result.browser-mac-stopped",
+    "tool-result.browser-mac-chrome-gone",
+    "tool-result.browser-mac-sign-in",
+    "tool-result.browser-screenshot-text-only"
+  ],
+  "weekly": false,
+  "run": {
+    "command": "bash scripts/evals/task-tree-live.sh scripts/evals/browser-errands-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 1
+  },
+  "judges": ["scripts/evals/browser-errands-score.mjs"]
+}

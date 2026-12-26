@@ -24,10 +24,36 @@ export function describeVaultTarget(element) {
     disabled: Boolean(element.disabled || element.readOnly),
     formOrigin,
     formIndex: form ? [...document.forms].indexOf(form) : -1,
+    maximumLength: element.maxLength > 0 ? element.maxLength : null,
   };
 }
 
-export function snapshotScript({ attribute, prefix }) {
+export function takesOneCharacter(element) {
+  return element.maxLength === 1;
+}
+
+export function hideValue(element, hidden) {
+  element.setAttribute(hidden, "");
+  if (element.maxLength !== 1) return;
+  const around = element.form ?? document;
+  for (const box of around.querySelectorAll('input[maxlength="1"]')) box.setAttribute(hidden, "");
+}
+
+export function hiddenOnPage(hidden) {
+  const boxes = [...document.querySelectorAll(`[${hidden}]`)];
+  return {
+    filled: boxes.some((box) => box.type !== "password" && Boolean(box.value)),
+    text: `${location.href}\n${document.title}\n${document.body?.innerText ?? ""}`,
+  };
+}
+
+export function hrefOf(element) {
+  const link = element.closest("a[href]");
+  const url = link ? new URL(link.href, location.href) : null;
+  return url && (url.protocol === "https:" || url.protocol === "http:") ? url.href : null;
+}
+
+export function snapshotScript({ attribute, hidden, prefix }) {
   const ROLES = new Set([
     "button",
     "link",
@@ -237,7 +263,8 @@ export function snapshotScript({ attribute, prefix }) {
           : element.isContentEditable
             ? element.innerText
             : (element.value ?? element.innerText);
-      if (type === "password") parts.push(value ? "value hidden" : "empty");
+      if (type === "password" || element.hasAttribute(hidden))
+        parts.push(value ? "value hidden" : "empty");
       else parts.push(value ? `value "${cut(tidy(value), 100)}"` : "empty");
       if (element.tagName === "SELECT") parts.push(optionsOf(element));
       if (element.tagName === "INPUT" && FORMATS[type]) parts.push(`write as ${FORMATS[type]}`);
@@ -694,10 +721,74 @@ export function elementAt({ x, y }) {
   }
 }
 
+export function outFromUnder(element) {
+  const inTheOpen = () => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    let shown = document.elementFromPoint(left + width / 2, top + height / 2);
+    while (shown?.shadowRoot && !element.contains(shown)) {
+      const inner = shown.shadowRoot.elementFromPoint(left + width / 2, top + height / 2);
+      if (!inner || inner === shown) break;
+      shown = inner;
+    }
+    return !!shown && (element.contains(shown) || shown.contains(element));
+  };
+  const { scrollX: x, scrollY: y } = window;
+  if (inTheOpen()) return true;
+  for (const block of ["center", "start", "end"]) {
+    element.scrollIntoView({ block, inline: "nearest", behavior: "instant" });
+    if (inTheOpen()) return true;
+  }
+  scrollTo({ left: x, top: y, behavior: "instant" });
+  return false;
+}
+
+export function seenPart() {
+  const { width, height, offsetLeft, offsetTop } = visualViewport;
+  return { width, height, x: offsetLeft, y: offsetTop };
+}
+
+export function scrolledBy() {
+  return { x: scrollX, y: scrollY };
+}
+
+export function upwards() {
+  const nodes = [];
+  for (let node = this; node; node = node.parentNode ?? node.host ?? node.defaultView)
+    nodes.push(node);
+  return nodes;
+}
+
+export function onceDrawn(limitMs) {
+  if (performance.getEntriesByType("paint").length > 0) return null;
+  const { domInteractive: readAt = 0 } = performance.getEntriesByType("navigation")[0] ?? {};
+  const left = readAt === 0 ? limitMs : readAt + limitMs - performance.now();
+  if (left <= 0) return null;
+  return new Promise((resolve) => {
+    const observer = new PerformanceObserver(() => {
+      observer.disconnect();
+      resolve(null);
+    });
+    observer.observe({ type: "paint", buffered: true });
+    setTimeout(() => {
+      observer.disconnect();
+      resolve(null);
+    }, left);
+  });
+}
+
+export function onceDrawnAgain(limitMs) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, limitMs);
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
 export function insideFrame(element) {
   const box = element.getBoundingClientRect();
   const style = getComputedStyle(element);
+  const sized = (shown, own) => Math.abs(shown - own) < 1;
   return {
+    asDrawn: sized(box.width, element.offsetWidth) && sized(box.height, element.offsetHeight),
     x: box.x + element.clientLeft + Number.parseFloat(style.paddingLeft),
     y: box.y + element.clientTop + Number.parseFloat(style.paddingTop),
   };
@@ -731,8 +822,33 @@ export function pickerOf(element) {
 }
 
 export function holdPickers(element) {
-  const held = { asked: null, undo: [] };
-  const stop = (event) => event.preventDefault();
+  const held = {
+    asked: null,
+    felt: false,
+    pressed: false,
+    scrolls: false,
+    moved: false,
+    undo: [],
+  };
+  const scrolls = () => {
+    held.scrolls = true;
+  };
+  addEventListener("pointercancel", scrolls, true);
+  held.undo.push(() => removeEventListener("pointercancel", scrolls, true));
+  const felt = ({ clientX: x, clientY: y }) => {
+    held.felt = { x, y };
+  };
+  addEventListener("pointerdown", felt, true);
+  held.undo.push(() => removeEventListener("pointerdown", felt, true));
+  const moved = () => {
+    held.moved = true;
+  };
+  addEventListener("scroll", moved, true);
+  held.undo.push(() => removeEventListener("scroll", moved, true));
+  const stop = (event) => {
+    held.pressed = true;
+    event.preventDefault();
+  };
   if (element)
     for (const type of ["mousedown", "click"]) {
       element.addEventListener(type, stop, { capture: true });
@@ -757,7 +873,46 @@ export function holdPickers(element) {
   return held;
 }
 
+export function scrollsThePage(held) {
+  return held.scrolls;
+}
+
+export function feltWithin(held, limitMs) {
+  if (held.felt) return held.felt;
+  return new Promise((resolve) => {
+    addEventListener("pointerdown", () => resolve(held.felt), { capture: true, once: true });
+    setTimeout(() => resolve(held.felt), limitMs);
+  });
+}
+
+export function feelAfresh(held) {
+  Object.assign(held, { felt: false, scrolls: false, moved: false });
+}
+
+export function movedByNow(held) {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(held.moved)));
+  });
+}
+
+export function pressedAfterLifting(held) {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(() => resolve(held.pressed)));
+  });
+}
+
 export function releasePickers(held) {
   for (const undo of held.undo) undo();
   return held.asked;
+}
+
+export function paymentTarget(element) {
+  const form = element.form ?? element.closest("form");
+  if (!form) return { paysTo: null };
+  const written = element.getAttribute("formaction") ?? form.getAttribute("action") ?? "";
+  try {
+    return { paysTo: new URL(written || document.URL, document.baseURI).href.split("#")[0] };
+  } catch {
+    return { paysTo: written };
+  }
 }

@@ -22,6 +22,19 @@ const emptyInventory: SandboxExecutionRunInventory = {
 };
 const scope = { ownerId: "owner-watch", agentId: "agent-watch" };
 
+const readRoundFacts = async ({ runIds }: { readonly runIds: readonly string[] }) =>
+  runIds.map((runId) => ({
+    runId,
+    messageId: `message:${runId}`,
+    forMessageId: `message:${runId}`,
+    receivedAt: at(0),
+    startedAt: at(0),
+    claimedAt: at(0),
+    waitedForRunId: null,
+    setAside: false,
+    sourceKind: null,
+  }));
+
 describe("thread execution resource change instants", () => {
   it("returns the earliest recorded instant after now, at any depth", () => {
     const inventory = {
@@ -216,6 +229,8 @@ describe("product thread execution watch", () => {
             output: "",
             activity: "",
             activityIcon: "",
+            fields: [],
+            motion: "",
             occurredAt: at(0),
           },
           {
@@ -230,6 +245,8 @@ describe("product thread execution watch", () => {
             output: "",
             activity: "",
             activityIcon: "",
+            fields: [],
+            motion: "",
             occurredAt: at(0),
           },
           {
@@ -244,6 +261,8 @@ describe("product thread execution watch", () => {
             output: "",
             activity: "",
             activityIcon: "",
+            fields: [],
+            motion: "",
             occurredAt: at(0),
           },
         ],
@@ -253,6 +272,7 @@ describe("product thread execution watch", () => {
     const adapter = new ProductThreadGatewayAdapter({
       repository: {
         read: async () => ({ id: "thread-watch", status: input.threadStatus ?? "active" }),
+        readRoundFacts,
         listRuns: async () =>
           input.runs().map((run) => ({
             ...run,
@@ -447,6 +467,7 @@ describe("product thread execution watch", () => {
     const adapter = new ProductThreadGatewayAdapter({
       repository: {
         read: async () => ({ id: "thread-watch", status: "active" }),
+        readRoundFacts,
         listRuns: async () => [
           {
             runId: createRunId("run-live"),
@@ -512,6 +533,70 @@ describe("product thread execution watch", () => {
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 
+  it("[I-261223-74o2] gives back everything a Run said before it stopped when the conversation is opened again, and repeats nothing still being written", async () => {
+    const live = new ExecutionLiveFeed();
+    const controller = new AbortController();
+    const saidWords = vi.fn(async (runId: string) =>
+      runId === "run-waiting"
+        ? [
+            { timestamp: 1, text: "我去看五个网站。" },
+            { timestamp: 2, text: "前三家都没货。" },
+          ]
+        : [
+            { timestamp: 7, text: "先说一句。" },
+            { timestamp: 8, text: "正在" },
+          ],
+    );
+    const listed = (runId: string, status: string) => ({
+      runId: createRunId(runId),
+      revision: 1,
+      status,
+      createdAt: at(0),
+      updatedAt: at(0),
+    });
+    const adapter = new ProductThreadGatewayAdapter({
+      repository: {
+        read: async () => ({ id: "thread-watch", status: "active" }),
+        listRuns: async () => [
+          listed("run-waiting", "awaiting_approval"),
+          listed("run-writing", "running"),
+          listed("run-done", "completed"),
+          listed("run-broken", "failed"),
+        ],
+      },
+      execution: {
+        read: async () => ({ records: [], nextSequence: null }),
+        observeRun: async () => observation(),
+      },
+      clock: { now: () => at(0) },
+      live,
+      saidWords,
+    } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
+    live.assistantText({
+      threadId: "thread-watch",
+      runId: "run-writing",
+      timestamp: 8,
+      text: "正在写",
+    });
+    const seen: unknown[] = [];
+    for await (const event of adapter.watchExecution({
+      authentication,
+      subscription: subscription as never,
+      signal: controller.signal,
+    })) {
+      if (event.type !== "thread.execution_text") break;
+      seen.push([event.payload.runId, event.payload.offset, event.payload.text]);
+      if (seen.length === 4) controller.abort();
+    }
+    expect(seen).toEqual([
+      ["run-waiting", 0, "我去看五个网站。"],
+      ["run-waiting", 0, "前三家都没货。"],
+      ["run-writing", 0, "先说一句。"],
+      ["run-writing", 0, "正在写"],
+    ]);
+    expect(saidWords.mock.calls.map(([runId]) => runId)).toEqual(["run-waiting", "run-writing"]);
+  });
+
   it("tells the watcher when her first characters were written, not when they were sent", async () => {
     const times = ["2026-11-26T03:00:01.000Z", "2026-11-26T03:00:02.000Z"];
     const live = new ExecutionLiveFeed(() => times.shift() ?? "unused");
@@ -519,6 +604,7 @@ describe("product thread execution watch", () => {
     const adapter = new ProductThreadGatewayAdapter({
       repository: {
         read: async () => ({ id: "thread-watch", status: "active" }),
+        readRoundFacts,
         listRuns: async () => [
           {
             runId: createRunId("run-live"),
@@ -570,6 +656,7 @@ describe("product thread execution watch", () => {
     const adapter = new ProductThreadGatewayAdapter({
       repository: {
         read: async () => ({ id: "thread-watch", status: "active" }),
+        readRoundFacts,
         listRuns: async () => [
           {
             runId: createRunId("run-live"),

@@ -2,9 +2,46 @@ import Foundation
 
 public struct BackgroundWork: Decodable, Sendable, Equatable {
     public let matters: [Matter]
+    public let rounds: [Round]
 
-    public init(matters: [Matter]) {
+    public init(matters: [Matter], rounds: [Round] = []) {
         self.matters = matters
+        self.rounds = rounds
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case matters
+    }
+
+    public init(from decoder: any Decoder) throws {
+        self.init(matters: try decoder.container(keyedBy: CodingKeys.self).decode([Matter].self, forKey: .matters))
+    }
+
+    public struct Round: Decodable, Sendable, Equatable {
+        public let runId: String
+        public let threadId: String
+        public let revision: Int
+        public let status: String
+        public let title: String?
+        public let progress: RoundProgress
+
+        public init(runId: String, threadId: String, revision: Int, status: String, title: String?, progress: RoundProgress) {
+            self.runId = runId
+            self.threadId = threadId
+            self.revision = revision
+            self.status = status
+            self.title = title
+            self.progress = progress
+        }
+
+        var run: ThreadRunSummary {
+            ThreadRunSummary(runId: runId, revision: revision, status: status, progress: progress)
+        }
+
+        func following(_ push: ExecutionPush) -> Round {
+            guard push.runId == runId, push.runRevision >= revision else { return self }
+            return Round(runId: runId, threadId: threadId, revision: push.runRevision, status: push.runStatus, title: title, progress: push.progress ?? progress)
+        }
     }
 
     public struct Matter: Decodable, Sendable, Equatable, Identifiable {
@@ -20,6 +57,8 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
         public var isOpen: Bool { subthreads.contains { $0.status == .open } }
         public var spentMicros: Int { subthreads.filter(\.isTaskRoot).reduce(0) { $0 + $1.spentMicros } }
         public var updatedAt: Date { subthreads.map(\.updatedAt).max() ?? .distantPast }
+        public var forMessageId: String? { subthreads.lazy.compactMap(\.forMessageId).first }
+        var openedByRunIds: [String] { subthreads.compactMap(\.openedByRunId) }
 
         public func depth(of subthread: Subthread) -> Int {
             var depth = 0
@@ -43,6 +82,20 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             case overBudget = "over_budget"
         }
 
+        public enum Starter: String, Decodable, Sendable { case owner, himawari = "self" }
+
+        public struct OwnIdea: Decodable, Sendable, Equatable {
+            public let basis: String?
+            public let told: Bool?
+            public let reason: String?
+
+            public init(basis: String?, told: Bool? = nil, reason: String? = nil) {
+                self.basis = basis
+                self.told = told
+                self.reason = reason
+            }
+        }
+
         public let subthreadId: String
         public let status: Status
         public let activity: Activity
@@ -63,6 +116,10 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
         public let doing: Doing?
         public let openedByRunId: String?
         public let openedByStepId: String?
+        public let forMessageId: String?
+        public let onlineComputer: Bool?
+        public let startedBy: Starter?
+        public let own: OwnIdea?
         public var id: String { subthreadId }
 
         public struct Doing: Decodable, Sendable, Equatable {
@@ -95,7 +152,11 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             waitingApproval: Bool? = nil,
             doing: Doing? = nil,
             openedByRunId: String? = nil,
-            openedByStepId: String? = nil
+            openedByStepId: String? = nil,
+            forMessageId: String? = nil,
+            onlineComputer: Bool? = nil,
+            startedBy: Starter? = nil,
+            own: OwnIdea? = nil
         ) {
             self.subthreadId = subthreadId
             self.status = status
@@ -117,6 +178,22 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             self.doing = doing
             self.openedByRunId = openedByRunId
             self.openedByStepId = openedByStepId
+            self.forMessageId = forMessageId
+            self.onlineComputer = onlineComputer
+            self.startedBy = startedBy
+            self.own = own
+        }
+
+        public func stopped() -> Subthread {
+            Subthread(
+                subthreadId: subthreadId, status: .stopped, activity: .finished,
+                openedAt: openedAt, updatedAt: updatedAt, progress: progress, progressAt: progressAt,
+                runCount: runCount, spentMicros: spentMicros, budgetMicros: budgetMicros, title: title,
+                runs: runs, exchanges: exchanges, tasks: tasks, parentSubthreadId: parentSubthreadId,
+                layer: layer, waitingApproval: false, openedByRunId: openedByRunId,
+                openedByStepId: openedByStepId, forMessageId: forMessageId, onlineComputer: onlineComputer,
+                startedBy: startedBy, own: own
+            )
         }
     }
 
@@ -177,6 +254,106 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             self.status = status
             self.subject = subject
             self.activeForm = activeForm
+        }
+    }
+}
+
+public struct OnlineComputer: Decodable, Sendable, Equatable {
+    public let putAway: Bool
+    public let onlyTheseSites: [String]
+    public let files: [File]
+    public let traffic: Traffic?
+    public let back: [Back]
+    public let left: [Left]
+
+    public init(putAway: Bool, onlyTheseSites: [String] = [], files: [File] = [], traffic: Traffic?, back: [Back] = [], left: [Left] = []) {
+        self.putAway = putAway
+        self.onlyTheseSites = onlyTheseSites
+        self.files = files
+        self.traffic = traffic
+        self.back = back
+        self.left = left
+    }
+
+    public struct File: Decodable, Sendable, Equatable {
+        public enum Because: String, Decodable, Sendable {
+            case agreed, attached
+            case fromOnline = "from_online"
+        }
+
+        public let name: String
+        public let sizeBytes: Int
+        public let because: Because
+
+        public init(name: String, sizeBytes: Int, because: Because) {
+            self.name = name
+            self.sizeBytes = sizeBytes
+            self.because = because
+        }
+    }
+
+    public struct Traffic: Decodable, Sendable, Equatable {
+        public let sites: [Site]
+        public let blocked: [Blocked]
+        public let more: Bool
+
+        public init(sites: [Site], blocked: [Blocked] = [], more: Bool = false) {
+            self.sites = sites
+            self.blocked = blocked
+            self.more = more
+        }
+    }
+
+    public struct Site: Decodable, Sendable, Equatable {
+        public let host: String
+        public let submitted: Bool
+        public let agreed: Bool
+
+        public init(host: String, submitted: Bool = false, agreed: Bool = false) {
+            self.host = host
+            self.submitted = submitted
+            self.agreed = agreed
+        }
+    }
+
+    public struct Blocked: Decodable, Sendable, Equatable {
+        public enum Reason: String, Decodable, Sendable {
+            case leavesSomethingBehind = "LEAVES_SOMETHING_BEHIND"
+            case notJudged = "NOT_JUDGED"
+            case bodyNotShown = "BODY_NOT_SHOWN"
+            case siteNotAllowed = "SITE_NOT_ALLOWED"
+        }
+
+        public let host: String
+        public let method: String?
+        public let path: String?
+        public let reason: Reason
+
+        public init(host: String, method: String? = nil, path: String? = nil, reason: Reason) {
+            self.host = host
+            self.method = method
+            self.path = path
+            self.reason = reason
+        }
+    }
+
+    public struct Back: Decodable, Sendable, Equatable {
+        public let path: String
+        public let sizeBytes: Int
+
+        public init(path: String, sizeBytes: Int) {
+            self.path = path
+            self.sizeBytes = sizeBytes
+        }
+    }
+
+    public struct Left: Decodable, Sendable, Equatable {
+        public let name: String
+        public let reason: String
+
+        public init(name: String, reason: String) {
+            self.name = name
+            self.reason = reason
         }
     }
 }
@@ -291,31 +468,24 @@ public enum BackgroundWorkTag: Equatable, Sendable {
     case stopped
 }
 
+public enum OwnWorkOutcome: Equatable, Sendable {
+    case told
+    case keptQuiet(reason: String?)
+}
+
 public extension BackgroundWork {
-    var openMatterCount: Int { matters.filter(\.isOpen).count }
+    func following(_ push: ExecutionPush) -> BackgroundWork {
+        BackgroundWork(matters: matters, rounds: rounds.map { $0.following(push) })
+    }
 
     var overBudgetCount: Int {
         matters.flatMap(\.subthreads).filter { $0.status == .open && $0.activity == .overBudget }.count
     }
 
-    var showsEntry: Bool { openMatterCount > 0 }
-
-    var workingNow: BackgroundWork.Subthread? {
-        matters.flatMap(\.subthreads)
-            .filter { $0.status == .open && $0.activity == .running && $0.waitingApproval != true && $0.doing != nil }
-            .max { $0.updatedAt < $1.updatedAt }
-    }
-
-    var isWorking: Bool {
-        matters.flatMap(\.subthreads).contains { $0.status == .open && ($0.activity == .running || $0.activity == .queued) }
-    }
-
-    func visibleMatters(now: Date, calendar: Calendar) -> [Matter] {
-        let open = matters.filter(\.isOpen).sorted { $0.updatedAt > $1.updatedAt }
-        let doneToday = matters
+    func finishedToday(now: Date, calendar: Calendar) -> [Matter] {
+        matters
             .filter { !$0.isOpen && calendar.isDate($0.updatedAt, inSameDayAs: now) }
             .sorted { $0.updatedAt > $1.updatedAt }
-        return open + doneToday
     }
 }
 
@@ -344,6 +514,7 @@ public extension BackgroundWork.Subthread {
     }
 
     var currentDoing: String? {
+        guard status != .stopped else { return nil }
         if let said = Self.present(doing?.text) { return said }
         if let active = tasks.first(where: { $0.status == .inProgress }),
            let text = Self.present(active.activeForm) ?? Self.present(active.subject) {
@@ -355,6 +526,11 @@ public extension BackgroundWork.Subthread {
     var doingIcon: ProcessIcon? { doing.map { ProcessIcon.chosen($0.icon) } }
 
     var isTaskRoot: Bool { parentSubthreadId == nil }
+
+    var outcome: OwnWorkOutcome? {
+        guard status == .returned, let told = own?.told else { return nil }
+        return told ? .told : .keptQuiet(reason: Self.present(own?.reason))
+    }
 
     var nearBudget: Bool { spentMicros * 10 > budgetMicros * 8 }
 
@@ -384,14 +560,24 @@ public extension DeviceAPI {
     static let threadGateway = "thread-v3"
 
     func backgroundWork() async throws -> BackgroundWork {
-        struct Snapshot: Decodable { let work: BackgroundWork }
+        struct Snapshot: Decodable {
+            let work: BackgroundWork
+            let rounds: [BackgroundWork.Round]?
+        }
         let snapshot: Snapshot = try await threadSnapshot(type: "thread.background_work", payload: EmptyPayload())
-        return snapshot.work
+        return BackgroundWork(matters: snapshot.work.matters, rounds: snapshot.rounds ?? [])
     }
 
     func taskTree(runId: String) async throws -> TaskTree {
         struct Payload: Encodable { let runId: String }
         return try await threadSnapshot(type: "thread.task_tree", payload: Payload(runId: runId))
+    }
+
+    func onlineComputer(subthreadId: String) async throws -> OnlineComputer {
+        struct Payload: Encodable { let subthreadId: String }
+        struct Snapshot: Decodable { let computer: OnlineComputer }
+        let snapshot: Snapshot = try await threadSnapshot(type: "thread.online_computer", payload: Payload(subthreadId: subthreadId))
+        return snapshot.computer
     }
 
     func rounds(runIds: [String]) async throws -> [RoundSummary] {
