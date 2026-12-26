@@ -1,11 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import {
-  DEVICE_ACTION_REGISTRY,
-  deviceAbilityDefault,
-  deviceAbilityOptions,
-  ownerMessagesPrompt,
-} from "@himawari-agent/application";
+import { ownerMessagesPrompt } from "@himawari-agent/application";
 import type { RuntimeProjection } from "@himawari-agent/application/runtime-port";
 import { chatSettingsCatalog } from "@himawari-agent/gateway-contracts";
 import {
@@ -99,28 +94,6 @@ function opening(item: StandingRequestCase): ChatTurn[] {
   return [...earlier, { role: "user", content: `${materials(item)}\n${body}` }];
 }
 
-function phoneAbilities() {
-  return DEVICE_ACTION_REGISTRY.supportedBy("iphone", DEVICE_ACTION_REGISTRY.names()).flatMap(
-    (action) => {
-      const registration = DEVICE_ACTION_REGISTRY.get(action);
-      return registration
-        ? [
-            {
-              abilityId: `dev_eval_phone:${action}`,
-              deviceId: "dev_eval_phone",
-              deviceName: "iPhone",
-              action,
-              title: registration.title,
-              choice: deviceAbilityDefault(registration),
-              choices: deviceAbilityOptions(registration),
-              until: null,
-            },
-          ]
-        : [];
-    },
-  );
-}
-
 function toolResult(call: ChatToolCall): string {
   if (call.name !== "settings_list") return JSON.stringify({ status: "ok" });
   const wanted = call.args["setting"];
@@ -133,7 +106,7 @@ function toolResult(call: ChatToolCall): string {
         name: row.name,
         tier: row.tier,
         ...(row.payloadTiers ? { tierWhen: row.payloadTiers } : {}),
-        current: row.type === "device.ability.set" ? { abilities: phoneAbilities() } : null,
+        current: null,
         parameters,
       })),
   });
