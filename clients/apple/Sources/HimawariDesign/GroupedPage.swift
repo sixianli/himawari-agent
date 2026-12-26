@@ -18,7 +18,7 @@ public struct GroupedPage<Content: View>: View {
         List { content }
             #if os(iOS)
             .listStyle(.insetGrouped)
-            .listSectionSpacing(closeSections ? .compact : .default)
+            .listSectionSpacing(closeSections ? .custom(PageLayout.closeSectionGap) : .default)
             .contentMargins(.top, PageLayout.firstGroupTop, for: .scrollContent)
             #else
             .listStyle(.inset)
