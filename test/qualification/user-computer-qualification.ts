@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fixedTimeZone, type HostDirectoryGrant } from "@himawari-agent/application";
 import {
+  COMPUTER_WORKSPACE,
   computerDiskPaths,
   computerDraftKey,
   computerKey,
@@ -1342,7 +1343,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
           "from pypdf import PdfReader, PdfWriter",
           "from reportlab.pdfgen import canvas",
           "from msoffcrypto.format.ooxml import OOXMLFile",
-          "os.makedirs('locked', exist_ok=True); os.chdir('locked'); word = sys.argv[1]",
+          "os.makedirs(sys.argv[2], exist_ok=True); os.chdir(sys.argv[2]); word = sys.argv[1]",
           "f = io.BytesIO(); c = canvas.Canvas(f); c.drawString(100, 750, 'Net pay 412300'); c.save()",
           "w = PdfWriter(clone_from=PdfReader(io.BytesIO(f.getvalue()))); w.encrypt(word, algorithm='AES-256'); w.write('pay.pdf')",
           "open('plain.pdf', 'wb').write(f.getvalue())",
@@ -1352,6 +1353,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
           "subprocess.run(['7z', 'a', '-tzip', '-mem=AES256', '-p' + word, 'pay.zip', 'note.txt'], check=True, stdout=subprocess.DEVNULL)",
         ].join("\n"),
         right,
+        `${COMPUTER_WORKSPACE}/locked`,
       ],
       allowedDomains: [],
       deadlineAt: new Date(Date.now() + 120_000).toISOString(),
@@ -1408,7 +1410,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
         (
           await manager.exec({
             ownerId: owner,
-            argv: ["cat", "locked/pay.pdf"],
+            argv: ["cat", `${COMPUTER_WORKSPACE}/locked/pay.pdf`],
             allowedDomains: [],
             deadlineAt: deadlineAt(),
             maxOutputBytes: 1024 * 1024,
