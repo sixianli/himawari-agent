@@ -138,7 +138,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herOwedThing = "next-21-her-owed-thing"
     case herOwedThingReady = "next-21-her-owed-thing-ready"
     case herOwedPast = "next-21-her-owed-past"
-    case herNothingOwed = "next-21-her-nothing-owed"
+    case herWithOwed = "next-21-her-with-owed"
     case herServerStatusMemoryStopped = "next-17-her-server-status-memory-stopped"
     case herMemoryBackground = "next-17-memory-background"
     case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
@@ -202,7 +202,7 @@ public struct ManageDemoView: View {
         case .deviceAbilities:
             her([.devices, .device(ManageDemo.phoneId)])
         case .her:
-            her([], fileStore: ManageDemo.latestFileStore(), tasks: AnyView(GroupedPage(M.tasksTitle) {}), doing: doing)
+            her([], owed: OwedStore(items: []), fileStore: ManageDemo.latestFileStore(), tasks: AnyView(GroupedPage(M.tasksTitle) {}), doing: doing)
         case .herSettings:
             her([.settings])
         case .herApprovals:
@@ -491,8 +491,8 @@ public struct ManageDemoView: View {
             her([.owed, .owedThing(OwedStore.demoDinnerId)], owed: .demo(ready: true))
         case .herOwedPast:
             her([.owed, .owedPast])
-        case .herNothingOwed:
-            her([], owed: OwedStore(items: []))
+        case .herWithOwed:
+            her([])
         case .herFileVersions:
             NavigationStack { FileVersionsPage(store: FileChangesDemo.store(), file: FileChangesDemo.gardenV3) }
         case .herFileChanges:
