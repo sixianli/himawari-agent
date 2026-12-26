@@ -125,7 +125,6 @@ import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import { isPublicEgressAddress } from "@himawari-agent/runtime-sandbox/public-address";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
-import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { actionThingReaders } from "./action-things.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { BrowserWarmth } from "./browser-warmth.js";
@@ -2265,6 +2264,13 @@ export async function startTenantRuntime(
         },
         owed: () => owedThings,
       });
+      const ownerAllowances = new OwnerAllowances({
+        configuration,
+        state: repository,
+        store: repository.authorizationStore(),
+        authority: () => invocationAuthority().lease,
+        clock,
+      });
       const ownerScope = new OwnerScopeAuthorization({
         configuration,
         externalContent,
@@ -2292,13 +2298,7 @@ export async function startTenantRuntime(
         clock,
         ids,
         intentLifetimeMs: configuration.deadlines.approvalWaitMs ?? APPROVAL_WAIT_DEFAULT_MS,
-        allowances: new OwnerAllowances({
-          configuration,
-          state: repository,
-          store: repository.authorizationStore(),
-          authority: () => invocationAuthority().lease,
-          clock,
-        }),
+        allowances: ownerAllowances,
       });
       fileChangeAsker = productionFileChangeAsker({ ownerScope, registry: toolActions });
       vault = new VaultService({
@@ -2341,6 +2341,10 @@ export async function startTenantRuntime(
         timeZone: ownerTimeZone,
         now: () => clock.now(),
         authorization: productionDeviceActionAuthorization({ ownerScope, registry: toolActions }),
+        standing: {
+          active: (ability) => ownerAllowances.activeForAbility(ability),
+          withdraw: (ability) => ownerAllowances.withdrawForAbility(ability),
+        },
         openRequests: deviceLateReads.opening({
           requestOpen: async (input) => {
             await applePush?.requestOpen(input);
@@ -5186,12 +5190,6 @@ export async function startTenantRuntime(
           service: activeDurableMemory,
           externalProposals,
           mcpSync: mcpSyncStore,
-          actionRules: new BuiltInActionRuleSwitches({
-            configuration,
-            state: repository,
-            authority: () => invocationAuthority().lease,
-            clock,
-          }),
           allowances: new OwnerAllowances({
             configuration,
             state: repository,

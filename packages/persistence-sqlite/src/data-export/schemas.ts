@@ -1,6 +1,7 @@
 import { ACTION_KINDS, ACTION_RISK_LEVELS } from "@himawari-agent/application/authorization";
 import { DECISION_KINDS } from "@himawari-agent/application/decision-ledger";
 import {
+  DEVICE_ABILITY_CHOICES,
   DEVICE_ACTION_REASON_CODES,
   DEVICE_ACTION_RECORD_STATES,
 } from "@himawari-agent/application/device-actions";
@@ -9,7 +10,7 @@ import { storedValuesAtMost } from "@himawari-agent/domain";
 import { MEMORY_ORIGIN_NAMES } from "@himawari-agent/gateway-contracts";
 import type { JsonSchema } from "./schema.js";
 
-export const FORMAT_VERSION = "himawari.data-export.v8" as const;
+export const FORMAT_VERSION = "himawari.data-export.v9" as const;
 
 const CLASSIFICATIONS = storedValuesAtMost("restricted");
 const MODEL_VISIBLE_CLASSIFICATIONS = storedValuesAtMost("private");
@@ -318,14 +319,15 @@ export const HEALTH_FALLBACK_DAY_SCHEMA: JsonSchema = objectOf(
   "读不到手机时用的健康备用，每天一行，figures 里每种健康数据一个数；asOf 是手机最近一次读的时间。只供查看，导入时不恢复。",
 );
 
-export const DEVICE_POLICY_SCHEMA: JsonSchema = objectOf(
+export const DEVICE_ABILITY_SCHEMA: JsonSchema = objectOf(
   {
     deviceId: text(1, 64),
-    blockedActions: { type: "array", items: text(3, 64) },
+    action: text(3, 64),
+    choice: enumOf(DEVICE_ABILITY_CHOICES),
     updatedAt: timestamp,
   },
   [],
-  "主人在某台设备上关掉的动作。只供查看，导入时不恢复。",
+  "主人给某台设备上一样能力选的做法：直接做、先问、不许。只供查看，导入时不恢复。",
 );
 
 export const DEVICE_ACTION_SCHEMA: JsonSchema = objectOf(
@@ -614,7 +616,7 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       perceptionSettings: integer(0),
       limitUsage: integer(0),
       healthFallbackDays: integer(0),
-      devicePolicies: integer(0),
+      deviceAbilities: integer(0),
       deviceActions: integer(0),
       consolidations: integer(0),
       consolidationChanges: integer(0),
@@ -643,7 +645,7 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       "perceptionSettings",
       "limitUsage",
       "healthFallbackDays",
-      "devicePolicies",
+      "deviceAbilities",
       "deviceActions",
       "consolidations",
       "consolidationChanges",
@@ -684,7 +686,7 @@ export const SCHEMA_FILES: readonly { readonly path: string; readonly schema: Js
     { path: "schema/decisions.schema.json", schema: DECISION_SCHEMA },
     { path: "schema/device-actions.schema.json", schema: DEVICE_ACTION_SCHEMA },
     { path: "schema/device-mirror-items.schema.json", schema: DEVICE_MIRROR_ITEM_SCHEMA },
-    { path: "schema/device-policies.schema.json", schema: DEVICE_POLICY_SCHEMA },
+    { path: "schema/device-abilities.schema.json", schema: DEVICE_ABILITY_SCHEMA },
     { path: "schema/evidence.schema.json", schema: EVIDENCE_SCHEMA },
     { path: "schema/external-memory-proposals.schema.json", schema: EXTERNAL_PROPOSAL_SCHEMA },
     { path: "schema/health-fallback-days.schema.json", schema: HEALTH_FALLBACK_DAY_SCHEMA },
@@ -713,7 +715,7 @@ export const DATA_FILES = Object.freeze({
   perceptionSettings: "data/perception-settings.jsonl",
   limitUsage: "data/limit-usage.jsonl",
   healthFallbackDays: "data/health-fallback-days.jsonl",
-  devicePolicies: "data/device-policies.jsonl",
+  deviceAbilities: "data/device-abilities.jsonl",
   deviceActions: "data/device-actions.jsonl",
   consolidations: "data/consolidations.jsonl",
   conversationReviews: "data/conversation-reviews.jsonl",
@@ -730,7 +732,7 @@ export const PERCEPTION_FILE_KEYS = [
   "perceptionSettings",
   "limitUsage",
   "healthFallbackDays",
-  "devicePolicies",
+  "deviceAbilities",
   "deviceActions",
 ] as const;
 export type PerceptionFileKey = (typeof PERCEPTION_FILE_KEYS)[number];
@@ -744,7 +746,7 @@ export const PERCEPTION_FILE_SCHEMAS: Readonly<Record<PerceptionFileKey, JsonSch
     perceptionSettings: PERCEPTION_SETTINGS_SCHEMA,
     limitUsage: LIMIT_USAGE_SCHEMA,
     healthFallbackDays: HEALTH_FALLBACK_DAY_SCHEMA,
-    devicePolicies: DEVICE_POLICY_SCHEMA,
+    deviceAbilities: DEVICE_ABILITY_SCHEMA,
     deviceActions: DEVICE_ACTION_SCHEMA,
   });
 

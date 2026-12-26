@@ -139,6 +139,19 @@ describe("[第11批] 客户端能力表", () => {
     expect(decide({ approve: false })).toBe("change");
   });
 
+  it("[ADR 0370] 一样能力改成先问或不许算收紧，改成直接做要面容", () => {
+    const entry = findClientCapability("v2", "device.ability.set");
+    const tier = (payload: unknown) => entry && requiredClientTier(entry, payload);
+    const abilityId = "dev_a:calendar.create";
+    expect(tier({ abilityId, choice: "ask" })).toBe("tighten");
+    expect(tier({ abilityId, choice: "never" })).toBe("tighten");
+    expect(tier({ abilityId, choice: "do" })).toBe("change");
+    expect(tier({ abilityId, choice: "whatever" })).toBe("change");
+    expect(tier({ abilityId, choice: ["ask"] })).toBe("change");
+    expect(tier({ choice: "ask" })).toBe("change");
+    expect(tier({ abilityId, choice: "ask", extra: true })).toBe("change");
+  });
+
   it("设备管理、导出和登录设备的登记档位", () => {
     const tiers = (type: string) => findClientCapability("v2", type)?.tier;
     for (const type of [

@@ -2,7 +2,9 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
   ApprovalService,
+  type DeviceAbilityChoice,
   type DeviceActionIntent,
+  deviceAbilityKey,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   GrantService,
@@ -141,12 +143,43 @@ async function setup(holdSeconds?: number) {
   };
   const ledger = (id: string) =>
     repository.actionLedger().get({ ownerId: OWNER_ID, agentId: AGENT_ID, id });
+  const ability = { deviceId: DEVICE_ID, action: "calendar.event.create" };
+  const addDevice = () => {
+    const handle = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
+    handle
+      .prepare(
+        `INSERT INTO paired_devices (id, owner_id, agent_id, revision, kind, name, release_channel,
+           device_public_key, confirm_public_key, status, supported_actions, paired_at, last_seen_at)
+         VALUES (?, ?, ?, 0, 'iphone', 'iPhone', 'direct', 'device-key', 'confirm-key', 'pending',
+           '[]', ?, ?)`,
+      )
+      .run(DEVICE_ID, OWNER_ID, AGENT_ID, T1, T1);
+    handle.close();
+  };
+  const choose = async (choice: DeviceAbilityChoice, action = ability.action) => {
+    const { record } = await repository.deviceActions().writeAbilityChoice({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      deviceId: DEVICE_ID,
+      action,
+      choice,
+      now,
+    });
+    return {
+      choice: choice as "do" | "ask",
+      key: deviceAbilityKey(record),
+      revision: record.revision,
+    };
+  };
   const withdraw = (id: string) =>
     repository.actionLedger().withdraw({ ownerId: OWNER_ID, agentId: AGENT_ID, id, at: now });
   return {
     authorization,
     ledger,
     withdraw,
+    ability,
+    addDevice,
+    choose,
     advance,
     allowances,
     externalContent,
@@ -181,6 +214,7 @@ function intent(overrides: Partial<DeviceActionIntent> = {}): DeviceActionIntent
     reversible: true,
     undoable: true,
     ownerPresence: false,
+    ownerChoice: null,
     title: { "zh-CN": "添加日程", en: "Add event", ja: "予定を追加" },
     detail: { "zh-CN": "交周报", en: "Weekly report", ja: "週報" },
     dataClassification: "private",
@@ -477,6 +511,158 @@ it("[ADR-0322] an irreversible device action approved by the owner waits out the
       decision: "deny",
       reasonCode: "owner_denied",
     });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR 0370] an ability set to ask first asks even for what never asked before, and the card says the owner set it that way", async () => {
+  const s = await setup();
+  try {
+    s.addDevice();
+    const write = await s.choose("ask");
+    const read = await s.choose("ask", "home.read");
+    for (const [toolCallId, overrides] of [
+      ["call:ask-write", { ownerChoice: write }],
+      ["call:ask-read", { ownerChoice: read, action: "home.read", actionKind: "READ" }],
+    ] as const)
+      expect(
+        await s.authorization.authorize(intent({ toolCallId, ...overrides })),
+        toolCallId,
+      ).toMatchObject({ decision: "approval" });
+    const waiting = await s.approvals();
+    expect(waiting.map(({ status }) => status)).toEqual(["pending", "pending"]);
+    for (const { display } of waiting)
+      expect(display?.askedBecause).toMatchObject({ ruleText: "你把“添加日程”设成了先问我" });
+    expect(await s.authorization.authorize(intent({ toolCallId: "call:unset" }))).toMatchObject({
+      decision: "allow",
+    });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR 0370] an ability set to do it directly runs without a card, even one the built-in rules would ask about", async () => {
+  const s = await setup();
+  try {
+    s.addDevice();
+    const lights = { reversible: false, undoable: false } as const;
+    expect(
+      await s.authorization.authorize(intent({ toolCallId: "call:do-before", ...lights })),
+    ).toMatchObject({ decision: "approval" });
+    const ownerChoice = await s.choose("do");
+    expect(
+      await s.authorization.authorize(intent({ toolCallId: "call:do-1", ownerChoice, ...lights })),
+    ).toEqual({ decision: "allow", ownerPresent: false });
+    expect((await s.approvals()).filter(({ status }) => status === "pending")).toHaveLength(1);
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR 0370] doing it directly still asks after outside content, for a delete, for sending to people and for owner presence", async () => {
+  const s = await setup();
+  try {
+    s.addDevice();
+    const ownerChoice = await s.choose("do");
+    for (const [toolCallId, overrides] of [
+      ["call:do-delete", { actionKind: "DELETE" }],
+      ["call:do-send", { disclosure: "named_recipients" }],
+      ["call:do-presence", { ownerPresence: true }],
+    ] as const)
+      expect(
+        await s.authorization.authorize(intent({ toolCallId, ownerChoice, ...overrides })),
+        toolCallId,
+      ).toMatchObject({ decision: "approval" });
+    await s.externalContent.mark(RUN_ID, "perception_read");
+    expect(
+      await s.authorization.authorize(intent({ toolCallId: "call:do-outside", ownerChoice })),
+    ).toMatchObject({ decision: "approval" });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR 0370] a permission taken from an answer the owner has since changed is refused instead of used", async () => {
+  const s = await setup();
+  try {
+    s.addDevice();
+    const ownerChoice = await s.choose("do");
+    await s.choose("ask");
+    await expect(
+      s.authorization.authorize(intent({ toolCallId: "call:stale", ownerChoice })),
+    ).rejects.toThrow("Owner policy revoked or changed");
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR 0370] saying from now on on a card answers for the whole ability, and setting it back to ask first takes that back", async () => {
+  const s = await setup();
+  try {
+    s.addDevice();
+    const ownerChoice = await s.choose("ask");
+    await s.authorization.authorize(intent({ toolCallId: "call:first", ownerChoice }));
+    const [first] = await s.approvals();
+    if (!first) throw new Error("approval expected");
+    expect(await s.allowances.activeForAbility(s.ability)).toBeNull();
+    await s.respond(first, "approved");
+    await s.allowances.set({ approvalRequestId: first.id, allowFor: "always", days: null });
+    expect(await s.allowances.activeForAbility(s.ability)).toEqual({ until: null });
+    expect(
+      await s.allowances.activeForAbility({ ...s.ability, action: "calendar.event.update" }),
+    ).toBeNull();
+    const elsewhere = { type: "calendar", ref: "calendar:work" } as const;
+    expect(
+      await s.authorization.authorize(
+        intent({ toolCallId: "call:second", ownerChoice, target: elsewhere }),
+      ),
+    ).toMatchObject({ decision: "allow" });
+    await s.allowances.withdrawForAbility(s.ability);
+    expect(await s.allowances.activeForAbility(s.ability)).toBeNull();
+    expect(await s.allowances.list()).toEqual([]);
+    expect(
+      await s.authorization.authorize(intent({ toolCallId: "call:third", ownerChoice })),
+    ).toMatchObject({ decision: "approval" });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR 0370] a few days on a card counts for the ability until it ends", async () => {
+  const s = await setup();
+  try {
+    s.addDevice();
+    const ownerChoice = await s.choose("ask");
+    await s.authorization.authorize(intent({ toolCallId: "call:days", ownerChoice }));
+    const [asked] = await s.approvals();
+    if (!asked) throw new Error("approval expected");
+    await s.respond(asked, "approved");
+    await s.allowances.set({ approvalRequestId: asked.id, allowFor: "days", days: 3 });
+    const threeDays = 3 * 86_400_000;
+    expect(await s.allowances.activeForAbility(s.ability)).toEqual({
+      until: new Date(Date.parse(T1) + threeDays).toISOString(),
+    });
+    s.advance(threeDays);
+    expect(await s.allowances.activeForAbility(s.ability)).toBeNull();
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR 0370] a yes to deleting something can never be made to last", async () => {
+  const s = await setup();
+  try {
+    await s.authorization.authorize(
+      intent({ toolCallId: "call:delete-once", actionKind: "DELETE" }),
+    );
+    const [asked] = await s.approvals();
+    if (!asked) throw new Error("approval expected");
+    await s.respond(asked, "approved");
+    for (const allowFor of ["always", "this_task"] as const)
+      await expect(
+        s.allowances.set({ approvalRequestId: asked.id, allowFor, days: null }),
+      ).rejects.toThrow("ALLOWANCE_ACTION_ASKS_EVERY_TIME");
   } finally {
     await s.close();
   }

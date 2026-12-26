@@ -517,6 +517,15 @@ describe("data export: manifest and files are checked before anything is written
       DATA_EXPORT_ERROR_CODES.FORMAT_UNSUPPORTED,
     ],
     [
+      "an export in the old v8 format, which did not say where each memory came from",
+      (files) => {
+        const manifest = JSON.parse(decoder.decode(files.get(MANIFEST_FILE)));
+        manifest.format = "himawari.data-export.v8";
+        return new Map(files).set(MANIFEST_FILE, encoder.encode(JSON.stringify(manifest)));
+      },
+      DATA_EXPORT_ERROR_CODES.FORMAT_UNSUPPORTED,
+    ],
+    [
       "a different migration number",
       (files) => {
         const manifest = JSON.parse(decoder.decode(files.get(MANIFEST_FILE)));
