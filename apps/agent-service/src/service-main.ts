@@ -4978,6 +4978,7 @@ export async function startTenantRuntime(
       http = await createProductionHttpComposition({
         ownerScreens,
         ownerTimeZone,
+        judge,
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
@@ -5178,6 +5179,14 @@ export async function startTenantRuntime(
         onCommandAccepted: () => {
           runs?.loop.wakeup();
         },
+        onVoiceFailure: (stage, callId, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice_call.failed",
+            stage,
+            callId: callId ?? "none",
+            code: stableErrorCode(error),
+          }),
         onSlowRequest: (request) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

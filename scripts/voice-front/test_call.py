@@ -7,6 +7,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from call import MIC_RATE, Microphone, Player, loud_spans
+from speech import with_pauses
 
 RATE = 48000
 
@@ -43,6 +44,13 @@ class MicrophoneTest(unittest.TestCase):
         for _ in range(50):
             mic.frame()
         self.assertEqual(loud_spans(np.concatenate(mic.track), MIC_RATE, -45, 0.1), [])
+
+
+class PauseTest(unittest.TestCase):
+    def test_a_pause_is_exactly_as_long_as_asked(self):
+        part = tone(0.5, MIC_RATE)
+        spans = loud_spans(with_pauses([part, part], 0.6), MIC_RATE, -45, 0.1)
+        self.assertEqual(spans, [(0.0, 0.5), (1.1, 1.6)])
 
 
 if __name__ == "__main__":

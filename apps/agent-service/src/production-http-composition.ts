@@ -51,6 +51,7 @@ import {
   ProductThreadGatewayAdapter,
   perceptionSearchEvidenceText,
   RecentAuthenticationGuard,
+  RUN_THINKING_LEVELS,
   RunAccountReader,
   type RunLifecyclePort,
   type SessionDeviceStatePort,
@@ -316,6 +317,7 @@ import {
 import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import type { ProductionUntoldResults } from "./production-untold-results.js";
+import { createProductionVoice, type ProductionVoiceOptions } from "./production-voice.js";
 import { PRODUCTION_WAITING_OPERATIONS, ProductionWaitingControl } from "./production-waiting.js";
 import { cancellingWithCards } from "./production-waiting-cards.js";
 import { WebPushPresence } from "./production-web-push.js";
@@ -356,6 +358,8 @@ const DEVICE_COMMAND_PATHS: ReadonlySet<string> = new Set(
   ),
 );
 
+const VOICE_COMMAND_PATH = "/api/device/v1/voice";
+
 export interface ProductionHttpCompositionSecretSources {
   readonly provider: HostProviderSecretSource;
   readonly keys: HostSecretMaterialSource;
@@ -393,6 +397,9 @@ export interface ProductionHttpCompositionOptions {
   ) => Promise<void>;
   readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
+  readonly judge?: ProductionVoiceOptions["judge"];
+  readonly voiceFrontHost?: ProductionVoiceOptions["host"];
+  readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
@@ -1707,6 +1714,33 @@ export async function createProductionHttpComposition(
       return wipe ? () => wipe().catch(report) : undefined;
     },
   });
+  const voice = createProductionVoice({
+    configuration,
+    judge: options.judge,
+    resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
+    store: repository.voiceCalls(),
+    threads,
+    commands: threadCommands,
+    approvals: repository.authorizationStore(),
+    gateway: threadGateway,
+    authority: () => ({
+      deploymentId: configuration.deploymentId,
+      authorityEpoch: authority.authorityEpoch,
+      fencingToken: authority.fencingToken,
+    }),
+    modelSelection: async () => {
+      const choice = await deviceModels?.ownerChoice({ ownerId, agentId });
+      const thinkingLevel = RUN_THINKING_LEVELS.find((level) => level === choice?.thinkingLevel);
+      return choice && thinkingLevel ? { modelRef: choice.modelRef, thinkingLevel } : null;
+    },
+    payloads: repository.payloadStore(ownerId, agentId),
+    protector: payloadProtector,
+    clock: { now: clock },
+    wake: () => options.onCommandAccepted?.(VOICE_COMMAND_PATH),
+    stillAllowed: (deviceId) => pairedDevices.stillActive(deviceId),
+    onFailure: (stage, callId, error) => options.onVoiceFailure?.(stage, callId, error),
+    ...(options.voiceFrontHost ? { host: options.voiceFrontHost } : {}),
+  });
   const pushPresence = options.webPush?.presence ?? new WebPushPresence();
   const applePush = options.webPush?.applePush;
   const devicePush = new DevicePushService({
@@ -2127,6 +2161,7 @@ export async function createProductionHttpComposition(
               payloads: memoryPayloads,
               protector: payloadProtector,
             }),
+            ...(voice ? { voiceUsage: () => voice.calls.month() } : {}),
             models: configuration.modelDescriptors,
             contextLimits: contextLimitsOf(
               configuration.modelDescriptors.map((descriptor) => ({
@@ -2357,6 +2392,16 @@ export async function createProductionHttpComposition(
         : {}),
       voiceGates: () => DEFAULT_VOICE_GATES,
       ...(speech ? { speech } : {}),
+      ...(voice
+        ? {
+            voice: {
+              open: (request) => voice.calls.open(request),
+              usage: (authentication) => voice.calls.usage(authentication),
+              fronts: voice.fronts,
+              close: () => voice.calls.close(),
+            },
+          }
+        : {}),
       ...(options.queryPrefetch
         ? { prefetch: utterancePrefetch(options.queryPrefetch, perception, agentId) }
         : {}),
@@ -2380,6 +2425,10 @@ export async function createProductionHttpComposition(
       onFailure: options.mcpRead.onAuthorizationFailure,
     });
   }
+  if (voice)
+    app.addHook("preClose", async () => {
+      await voice.calls.close();
+    });
   const onCommandAccepted = options.onCommandAccepted;
   if (onCommandAccepted)
     app.addHook("onResponse", async (request, reply) => {
@@ -2426,6 +2475,7 @@ export async function createProductionHttpComposition(
           port: httpConfiguration.listenPort,
         });
         searchIndexer.start();
+        await voice?.calls.start();
         await ensureMainThread();
         inbox.loop?.start();
         memoryInbox?.start();
@@ -2444,6 +2494,7 @@ export async function createProductionHttpComposition(
         throw error;
       }
       searchIndexer.start();
+      await voice?.calls.start();
       await ensureMainThread();
       inbox.loop?.start();
       memoryInbox?.start();

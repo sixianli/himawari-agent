@@ -1,0 +1,229 @@
+{
+  "case": "t04",
+  "recordedBy": "GitHub Actions run 51038178930, 2026-12-22",
+  "said": [
+    {
+      "from": 1.02,
+      "to": 6.46,
+      "text": "把和李思远的会从周四上午十点改到周五下午两点。",
+      "phone": "把和李思远的规律从周四上午10:00改到周五下午2:00"
+    }
+  ],
+  "sound": [[7.78, 8.94]],
+  "seconds": 11.762,
+  "judgeCaughtMissedTask": true,
+  "events": [
+    {
+      "t": 1.7,
+      "type": "user.text",
+      "delta": "把",
+      "final": false
+    },
+    {
+      "t": 1.861,
+      "type": "user.text",
+      "delta": "河",
+      "final": false
+    },
+    {
+      "t": 2.021,
+      "type": "user.text",
+      "delta": "里",
+      "final": false
+    },
+    {
+      "t": 2.181,
+      "type": "user.text",
+      "delta": "思",
+      "final": false
+    },
+    {
+      "t": 2.5,
+      "type": "user.text",
+      "delta": "远",
+      "final": false
+    },
+    {
+      "t": 2.661,
+      "type": "user.text",
+      "delta": "的",
+      "final": false
+    },
+    {
+      "t": 2.821,
+      "type": "user.text",
+      "delta": "贵",
+      "final": false
+    },
+    {
+      "t": 2.981,
+      "type": "user.text",
+      "delta": "日",
+      "final": false
+    },
+    {
+      "t": 3.141,
+      "type": "user.text",
+      "delta": "从",
+      "final": false
+    },
+    {
+      "t": 3.302,
+      "type": "user.text",
+      "delta": "周",
+      "final": false
+    },
+    {
+      "t": 3.462,
+      "type": "user.text",
+      "delta": "四",
+      "final": false
+    },
+    {
+      "t": 3.781,
+      "type": "user.text",
+      "delta": "上",
+      "final": false
+    },
+    {
+      "t": 3.942,
+      "type": "user.text",
+      "delta": "五",
+      "final": false
+    },
+    {
+      "t": 4.101,
+      "type": "user.text",
+      "delta": "十",
+      "final": false
+    },
+    {
+      "t": 4.261,
+      "type": "user.text",
+      "delta": "点",
+      "final": false
+    },
+    {
+      "t": 4.581,
+      "type": "user.text",
+      "delta": "改",
+      "final": false
+    },
+    {
+      "t": 4.742,
+      "type": "user.text",
+      "delta": "到",
+      "final": false
+    },
+    {
+      "t": 5.062,
+      "type": "user.text",
+      "delta": "周",
+      "final": false
+    },
+    {
+      "t": 5.222,
+      "type": "user.text",
+      "delta": "五",
+      "final": false
+    },
+    {
+      "t": 5.541,
+      "type": "user.text",
+      "delta": "下",
+      "final": false
+    },
+    {
+      "t": 5.701,
+      "type": "user.text",
+      "delta": "午",
+      "final": false
+    },
+    {
+      "t": 6.021,
+      "type": "user.text",
+      "delta": ",",
+      "final": false
+    },
+    {
+      "t": 6.182,
+      "type": "user.text",
+      "delta": " 两",
+      "final": false
+    },
+    {
+      "t": 6.341,
+      "type": "user.text",
+      "delta": "点",
+      "final": false
+    },
+    {
+      "t": 7.143,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "把河里思远的贵日从周四上五十点改到周五下午, 两点"
+    },
+    {
+      "t": 7.306,
+      "type": "reply.started"
+    },
+    {
+      "t": 7.306,
+      "type": "reply.text",
+      "delta": "好"
+    },
+    {
+      "t": 7.356,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 7.394,
+      "type": "reply.text",
+      "delta": "我"
+    },
+    {
+      "t": 7.439,
+      "type": "reply.text",
+      "delta": "改"
+    },
+    {
+      "t": 7.502,
+      "type": "reply.text",
+      "delta": "一下"
+    },
+    {
+      "t": 7.544,
+      "type": "reply.text",
+      "delta": "。"
+    },
+    {
+      "t": 9.158,
+      "type": "tool_call",
+      "text": "<tool_call><function=delegate><parameter=text>把和里思远的会议从周四上午十点到改到周五下午两点。</parameter><parameter=kind>task</parameter></function></tool_call>",
+      "name": "delegate",
+      "arguments": {
+        "text": "把和里思远的会议从周四上午十点到改到周五下午两点。",
+        "kind": "task"
+      },
+      "delegate_mode": "steer"
+    },
+    {
+      "t": 9.86,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "好，我改一下。"
+    },
+    {
+      "t": 11.201,
+      "type": "probe.result",
+      "text": "办好了。"
+    },
+    {
+      "t": 11.204,
+      "type": "input.read",
+      "role": "tool"
+    }
+  ]
+}

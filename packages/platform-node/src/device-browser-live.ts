@@ -18,6 +18,13 @@ import {
   readProgramPort,
 } from "./device-program.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
+import {
+  DEVICE_VOICE_CALL_PATH,
+  type DeviceVoiceCallOptions,
+  deviceVoiceCallUpgrades,
+  readVoiceCallQuery,
+  VOICE_FRONT_SOCKET_PATH,
+} from "./device-voice-call.js";
 import type { PairedDeviceService } from "./paired-device-service.js";
 import { socketsOfService } from "./service-closing-sockets.js";
 
@@ -54,6 +61,7 @@ export interface DeviceBrowserLiveOptions {
   readonly devices: Pick<PairedDeviceService, "authenticate">;
   readonly open?: (request: DeviceBrowserLiveRequest) => Promise<DeviceBrowserLive>;
   readonly chrome?: DeviceBrowserChromeOptions;
+  readonly voice?: DeviceVoiceCallOptions;
   readonly program?: Pick<DeviceProgramPort, "connect">;
 }
 
@@ -168,6 +176,7 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
   const chrome = options.chrome
     ? deviceBrowserChromeUpgrade(options.chrome, options.closing)
     : null;
+  const voice = options.voice ? deviceVoiceCallUpgrades(options.voice, options.closing) : null;
   const connectProgram = deviceProgramConnections(options.closing);
   const { program } = options;
   const authenticated = (request: IncomingMessage, path: string, rawQuery: string) =>
@@ -200,6 +209,24 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
           if (rawQuery !== "") throw new LiveRefused(400);
           const refused = chrome(request, socket, head);
           if (refused !== null) throw new LiveRefused(refused);
+          return;
+        }
+        if (path === VOICE_FRONT_SOCKET_PATH && voice) {
+          if (rawQuery !== "") throw new LiveRefused(400);
+          if (!voice.front(request, socket, head)) throw new LiveRefused(401);
+          return;
+        }
+        const calledThreadId = DEVICE_VOICE_CALL_PATH.exec(path)?.[1];
+        if (calledThreadId && request.method === "GET" && voice) {
+          const callId = readVoiceCallQuery(rawQuery);
+          if (!callId) throw new LiveRefused(400);
+          const { authentication, device } = await authenticated(request, path, rawQuery);
+          await voice.phone(request, socket, head, {
+            authentication,
+            deviceId: device.id,
+            threadId: calledThreadId,
+            callId,
+          });
           return;
         }
         const programThread = DEVICE_PROGRAM_CONNECTION_PATH.exec(path)?.[1];

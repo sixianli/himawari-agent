@@ -21,6 +21,9 @@ enum ChatRow: Identifiable, Equatable {
     case awaiting(messageId: String)
     case approvals(runId: String, under: String)
     case browser(runId: String)
+    case caption(VoiceCaptions.Spot)
+
+    static let captionPrefix = "caption:"
 
     static let lone = BubblePlacement(timeAbove: nil, gapAbove: .newSpeaker)
 
@@ -64,6 +67,8 @@ enum ChatRow: Identifiable, Equatable {
                 ownerSpokeLater = true
             case .sent, .queued:
                 ownerSpokeLater = true
+            case let .caption(spot) where spot.role == .owner:
+                ownerSpokeLater = true
             case let .message(message) where message.role == .agent:
                 guard let options = message.options else { continue }
                 if ownerSpokeLater || options.items.contains(where: { !$0.isOpen }) {
@@ -86,6 +91,7 @@ enum ChatRow: Identifiable, Equatable {
         case let .awaiting(messageId): Self.id(ofJob: messageId)
         case let .approvals(runId, _): "approvals:\(runId)"
         case let .browser(runId): "browser:\(runId)"
+        case let .caption(spot): Self.captionPrefix + spot.id
         }
     }
 
@@ -108,6 +114,8 @@ enum ChatRow: Identifiable, Equatable {
             return BubbleEntry(id: id, speaker: .owner, at: item.message.createdAt)
         case let .sent(message):
             return BubbleEntry(id: id, speaker: .owner, at: message.createdAt)
+        case let .caption(spot):
+            return BubbleEntry(id: id, speaker: spot.role == .owner ? .owner : .her, at: nil)
         }
     }
 }
@@ -183,18 +191,24 @@ extension ChatStore {
         transcriptIndex(in: threadId).entries.isEmpty && queuedMessages(in: threadId).isEmpty && !showsStreaming(in: threadId)
     }
 
-    func rowPage(in threadId: String, approvals: ApprovalCards, closedBrowsers: Set<String> = [], limit: Int) -> ChatRowPage {
-        let rows = newestRows(in: threadId, approvals: approvals, closedBrowsers: closedBrowsers) { $0.count > limit }
+    func isReadable(_ messageId: String, in threadId: String) -> Bool {
+        message(messageId, in: threadId).map { texts[$0.contentRef] != nil } ?? false
+    }
+
+    func rowPage(in threadId: String, approvals: ApprovalCards, captions: [VoiceCaptions.Spot] = [], closedBrowsers: Set<String> = [], limit: Int) -> ChatRowPage {
+        let rows = newestRows(in: threadId, approvals: approvals, captions: captions, closedBrowsers: closedBrowsers) { $0.count > limit }
         return ChatRowPage(rows: rows.prefix(limit).reversed(), hidesOlder: rows.count > limit)
     }
 
-    func rowsFromEnd(ofMessage messageId: String, in threadId: String, approvals: ApprovalCards, closedBrowsers: Set<String> = []) -> Int? {
+    func rowsFromEnd(ofMessage messageId: String, in threadId: String, approvals: ApprovalCards, captions: [VoiceCaptions.Spot] = [], closedBrowsers: Set<String> = []) -> Int? {
         let wanted = ChatRow.id(ofMessage: messageId)
-        let rows = newestRows(in: threadId, approvals: approvals, closedBrowsers: closedBrowsers) { $0.last?.id == wanted }
+        let rows = newestRows(in: threadId, approvals: approvals, captions: captions, closedBrowsers: closedBrowsers) { $0.last?.id == wanted }
         return rows.lastIndex { $0.id == wanted }.map { $0 + 1 }
     }
 
-    private func newestRows(in threadId: String, approvals: ApprovalCards, closedBrowsers: Set<String>, until enough: ([ChatRow]) -> Bool) -> [ChatRow] {
+    private func newestRows(in threadId: String, approvals: ApprovalCards, captions: [VoiceCaptions.Spot], closedBrowsers: Set<String>, until enough: ([ChatRow]) -> Bool) -> [ChatRow] {
+        let captions = captions.filter { spot in spot.becomes.map { !isReadable($0, in: threadId) } ?? true }
+        let stoodInFor = Set(captions.compactMap(\.becomes))
         let index = transcriptIndex(in: threadId)
         let cards = approvalPlaces(for: approvals, in: threadId, index: index)
         let browser = browserSpot(closed: closedBrowsers, in: threadId, index: index)
@@ -202,7 +216,8 @@ extension ChatStore {
         let sent = acceptedMessages(in: threadId).filter { index.message($0.listedId) == nil && shown.insert($0.listedId).inserted }
         let queued = queuedMessages(in: threadId).filter { index.message($0.message.listedId) == nil && shown.insert($0.message.listedId).inserted }
 
-        var rows = queued.reversed().map(ChatRow.queued)
+        var rows = captions.reversed().map(ChatRow.caption)
+        rows += queued.reversed().map(ChatRow.queued)
         rows += streamingRows(in: threadId).reversed().map(ChatRow.streaming)
         for message in sent.reversed() {
             rows.append(.awaiting(messageId: message.listedId))
@@ -211,7 +226,7 @@ extension ChatStore {
         for position in index.entries.indices.reversed() {
             if enough(rows) { break }
             let row: ChatRow? = switch index.entries[position] {
-            case let .message(message): .message(message)
+            case let .message(message): stoodInFor.contains(message.messageId) ? nil : .message(message)
             case let .process(round): jobRow(round, in: threadId).map(ChatRow.job)
             }
             guard let row else { continue }
@@ -248,7 +263,7 @@ extension ChatStore {
                 quote = self.quote(inside: message.text, in: threadId)
             case let .streaming(runId):
                 quote = self.quote(ofAnswerBy: runId, in: threadId)
-            case .job, .awaiting, .approvals, .browser:
+            case .job, .awaiting, .approvals, .browser, .caption:
                 break
             }
             let messageId = row.messageId

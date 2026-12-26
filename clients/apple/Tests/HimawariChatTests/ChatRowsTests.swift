@@ -402,4 +402,33 @@ struct ChatRowsTests {
         store.queued = [OutboxItem(message: outgoing("m-1"), state: .waiting, attempts: 0, lastErrorCode: nil)]
         #expect(!store.isEmptyChat(threadId))
     }
+
+    private func spot(_ id: String, _ role: MessageRole, becomes: String? = nil) -> VoiceCaptions.Spot {
+        VoiceCaptions.Spot(id: id, role: role, becomes: becomes, cut: false)
+    }
+
+    private func ids(_ store: ChatStore, captions: [VoiceCaptions.Spot]) -> [String] {
+        store.rowPage(in: threadId, approvals: ApprovalCards(pending: []), captions: captions, limit: 60).rows.map(\.id)
+    }
+
+    @Test func whatIsBeingSaidSitsBelowTheChatUntilItsMessageCanBeRead() throws {
+        let store = try store()
+        let kept = [message("q", 1, .owner), message("a", 2, .agent)]
+        try fill(store, messages: kept, runs: [])
+        let said = [spot("o1", .owner, becomes: "m3"), spot("r1", .agent)]
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "caption:o1", "caption:r1"])
+
+        try fill(store, messages: kept + [message("m3", 3, .owner)], runs: [])
+        store.texts["ref-m3"] = nil
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "caption:o1", "caption:r1"])
+
+        store.texts["ref-m3"] = "明天提醒我"
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "message:m3", "caption:r1"])
+        #expect(ids(store, captions: []) == ["message:q", "message:a", "message:m3"])
+    }
+
+    @Test func aCaptionTurningIntoItsMessageDoesNotRiseAgain() {
+        #expect(TranscriptArrivals.atTheEnd(from: ["message:a", "caption:o1"], to: ["message:a", "message:m3"]) == nil)
+        #expect(TranscriptArrivals.atTheEnd(from: ["message:a", "caption:o1"], to: ["message:a", "caption:o1", "caption:r1"]) == [2])
+    }
 }

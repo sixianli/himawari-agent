@@ -26,10 +26,11 @@ verified_at: "d983b739"
 - [实测和费用](#facts)
 - [决定](#decision)
 - [上线顺序](#delivery-order)
+- [实现对照](#implementation)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
-本文的“全双工”指边听边说：Himawari 说话时也在听，你随时能插话。“语音前台”指只管听、说、停的语音模型；“大脑”指主对话里的 Himawari，用的是现在的主模型、记忆、规矩和工具。“接话”指你说完到它出声；“冷启动”指租来的显卡从没开到能用。可点原型和 28 秒实测录音：<https://claude.ai/artifact/RKmqLeZoSJeTHX5nWe673t>。
+本文的“全双工”指边听边说：Himawari 说话时也在听，你随时能插话。“语音前台”指只管听、说、停的语音模型；“大脑”指主对话里的 Himawari，用的是现在的主模型、记忆、规矩和工具。“接话”指你说完到它出声；“冷启动”指租来的显卡从没开到能用。**[决定](#decision) 第 10 条已由 [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md) 改：现在就写 App，五项门槛改在上 TestFlight 前全过，接话和中文两项的量法也改了；第 6 条补上“以 iPhone 那份听写为主”。** 可点原型和 28 秒实测录音：<https://claude.ai/artifact/RKmqLeZoSJeTHX5nWe673t>。
 
 <a id="answers"></a>
 
@@ -97,10 +98,43 @@ verified_at: "d983b739"
 
 ## 上线顺序
 
-1. Andy 开 Modal 账号、把每月总用量封在 30 美元，把访问凭据存进生产机。跑起 9B，量第 10 条那五项，Andy 试聊。
+1. 跑起 9B，量五项。已做完，结果和重定的门槛见 [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md)。
 2. 服务器：前台接口、转交和说回来、开关显卡、用量。真服务测试，不用假替身。
 3. iPhone：语音处理、通话条、锁屏和灵动岛。端到端用例：插话停声、说话时办事、等同意、断网重连、上线中不掉线；反向用例：外放时不被自己的声音打断，前台不说没做成的“做好了”。
-4. TestFlight 上 Andy 真人用一周，再决定 Mac 端。
+4. ADR 0393 的五项都过了才上 TestFlight，Andy 真人用一周，再决定 Mac 端。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+服务器这一半已写好，没有 `voiceCall` 这节配置就整个关着；iPhone 那一半也写好了，服务器没打开时声波按钮不出现。
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/platform-node/test/voice-call.replay.unit.test.ts`「[ADR-0365-D1] hands over a task the front only claimed to have noted, and says what it claimed」；`packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D1] hands a sentence over when the judge cannot answer, so nothing is lost」 |  |
+| 2 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0365] reads the whole voice call setting, and leaves voice calls off without it」 |  |
+| 3 | 没做 | 服务器已把两边说的话记成主对话的文字，没说出口的不算；iPhone 的通话条、锁屏和灵动岛写好了，在 Mac 上编译通过、8 个画面和原型逐屏比过，还差在真手机上打一通，由语音线程做 | 2027-01-05 |
+| 4 | 已做 | `packages/platform-node/test/voice-call.replay.unit.test.ts`「[ADR-0365-D4] stops the sound when the owner cuts in, keeps where it stopped, and hands the correction over」 |  |
+| 5 | 没做 | 服务器已能接通前先交给大脑、3 分钟没人说话就结束；iPhone 点下去就听写和“正在接通”写好了，在 Mac 上编译通过，还差真打通一次，由语音线程做 | 2027-01-05 |
+| 6 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[ADR-0365] gives the brain both dictations and what the call already said」 |  |
+| 7 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D7] asks for the owner's consent once per approval」 |  |
+| 8 | 没做 | 显卡用一次就作废的票连回服务器已做；iPhone 打开系统的回声消除写好了，还差在真手机上试过，由语音线程做 | 2027-01-05 |
+| 9 | 已做 | `test/integration/voice-credit.test.ts`「[ADR-0365] counts calls Modal has not billed yet, from asking for the card until it goes idle」；`apps/agent-service/test/developer-pages.unit.test.ts`「[ADR-0365-D9] 语音通话写这个月说了多久、还剩多久；没说过、用完了、点了某一天各有各的写法」 |  |
+| 10 | 没做 | 五项量过了，还差接通和中文两项没过；门槛改由 [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md) 管，仍由语音线程做 | 2027-01-05 |
+
+代码和测试在哪：
+
+| 决定 | 代码 | 测试 |
+| --- | --- | --- |
+| 1：交给主对话、补交、只认大脑回报 | `packages/application/src/services/voice-call.ts`、`packages/application/src/services/voice-turn-answer.ts`、`apps/agent-service/src/production-voice-thread.ts` | `packages/application/test/voice-call.unit.test.ts`、`packages/platform-node/test/voice-call.replay.unit.test.ts`（回放 5 通真录音） |
+| 2：前台可换，模型和声音在配置里 | `packages/platform-node/src/amphion-voice-front.ts`、`packages/platform-node/src/modal-voice-host.ts`；配置 `voiceCall` 由 `packages/platform-node/src/strict-configuration.ts` 核对，值取自 `scripts/voice-front/front.json` | `packages/platform-node/test/modal-voice-host.unit.test.ts`、`packages/platform-node/test/startup-configuration.unit.test.ts` |
+| 3：说的话变成主对话里的文字，没说出口的不算 | `packages/application/src/services/call-speech.ts`、`packages/persistence-sqlite/src/sqlite-thread-operations.ts` | `test/integration/owner-messages-inbox.test.ts` |
+| 5：接通前就能说；挂断 2 分钟关显卡，3 分钟没人说话结束 | `packages/application/src/services/voice-call.ts`；关显卡的 2 分钟由 Modal 自己执行，写在 `scripts/voice-front/front.json` 的 `scaledownSeconds` | `test/integration/device-voice-call.test.ts` |
+| 6：两份听写都交给大脑 | `packages/application/src/services/voice-hearing.ts`、`packages/prompt-catalog/src/chat.ts` | `packages/application/test/voice-call.unit.test.ts` |
+| 8：显卡主动连回服务器，用一次就作废的票进门 | `packages/platform-node/src/device-voice-call.ts`、`packages/platform-node/src/voice-front-lines.ts`、`scripts/voice-front/line.py` | `test/integration/device-voice-call.test.ts`、`scripts/voice-front/test_line.py` |
+| 9：额度用完就停，用量按 Modal 的账和开机时间算，等接通时开着的第二台也算；花费页写这个月说了多久、还剩多久 | `packages/application/src/services/voice-credit.ts`、`apps/agent-service/src/production-voice-calls.ts`、`apps/agent-service/src/developer-screens/money.ts` | `test/integration/voice-credit.test.ts`、`test/integration/device-voice-call.test.ts`、`apps/agent-service/test/developer-pages.unit.test.ts` |
+
+开显卡的钥匙用 `.github/workflows/production-ops.yml` 的 `voice-front-install` 装进生产机的密钥目录。
 
 <a id="options"></a>
 

@@ -13,6 +13,7 @@ import {
   type ProductThreadMessage,
 } from "@himawari-agent/domain";
 import {
+  type MessageCallV3,
   type MessageFileV3,
   type MessageLetterV3,
   type MessageMemoryNoticeV3,
@@ -628,6 +629,7 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Set<string>();
+        const calls = await this.#callMarks(ownerId, agentId, result.messages);
         const memoryNotices = this.#dependencies.memoryNotices
           ? await this.#dependencies.memoryNotices.notices({
               ownerId,
@@ -670,6 +672,7 @@ export class ProductThreadGatewayAdapter
               options: decorations.get(message.id)?.options ?? null,
               chosenFrom: decorations.get(message.id)?.chosenFrom ?? null,
               spoken: spoken.has(message.id),
+              call: calls.get(message.id) ?? null,
               files: files.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
               letters: letters?.get(message.id) ?? [],
@@ -1141,6 +1144,25 @@ export class ProductThreadGatewayAdapter
       unsubscribe?.();
       input.signal?.removeEventListener("abort", onAbort);
     }
+  }
+
+  async #callMarks(
+    ownerId: ProductThreadMessage["ownerId"],
+    agentId: ProductThreadMessage["agentId"],
+    messages: readonly ProductThreadMessage[],
+  ): Promise<ReadonlyMap<string, MessageCallV3>> {
+    if (messages.length === 0) return new Map();
+    const said = await this.#dependencies.repository.readCallSpeech({
+      ownerId,
+      agentId,
+      messageIds: messages.map(({ id }) => id),
+    });
+    return new Map(
+      said.map(({ messageId, callId, cut, notesRef }) => [
+        messageId as string,
+        { callId, cut, lastWordsRef: cut ? notesRef : null },
+      ]),
+    );
   }
 
   async #roundsInBackground(ownerId: OwnerId, agentId: AgentId): Promise<ThreadBackgroundRounds> {

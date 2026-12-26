@@ -1599,6 +1599,17 @@
       "reason": "复用 npm 固定发行物内的 node-gyp，在本平台从已锁定 npm 源码构建；Node headers 由本锁文件校验，禁止下载未校验 prebuild。"
     },
     {
+      "path": "node_modules/cbor-extract",
+      "name": "cbor-extract",
+      "version": "2.2.3",
+      "scripts": {
+        "install": "node-gyp-build-optional-packages"
+      },
+      "decision": "omit",
+      "reviewedFiles": {},
+      "reason": "modal 依赖的 cbor-x 用它加速解码；不装原生文件时 cbor-x 自动改用纯 JavaScript 实现，不执行安装脚本。"
+    },
+    {
       "path": "node_modules/fsevents",
       "name": "fsevents",
       "version": "2.3.3",

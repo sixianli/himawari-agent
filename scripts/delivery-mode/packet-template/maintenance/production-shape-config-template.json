@@ -11,6 +11,13 @@
   "runPolicy": {
     "version": "owner-policy-v1",
     "memoryLimit": 20,
+    "ownerIntentCheck": {
+      "enabled": true,
+      "minConfidence": 900,
+      "timeoutMs": 5000,
+      "model": "typesafe-ai/jev",
+      "secretRef": "vercel-gateway"
+    },
     "coding": {
       "hostId": "himawari-prod-host",
       "workerInstanceId": "execution-worker:himawari-prod-deployment",

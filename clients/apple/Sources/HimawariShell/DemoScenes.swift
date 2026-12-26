@@ -260,6 +260,14 @@ enum DemoScene: String, CaseIterable {
     case composerWorking = "next-21-composer-working"
     case composerFull = "next-21-composer-full"
     case composerKept = "next-21-composer-kept"
+    case voiceEntry = "voice-1-entry"
+    case voiceConnecting = "voice-2-connecting"
+    case voiceCut = "voice-3-cut"
+    case voiceWorking = "voice-4-working"
+    case voiceAsking = "voice-5-asking"
+    case voiceReconnecting = "voice-6-reconnecting"
+    case voiceLockScreen = "voice-7-lock-screen"
+    case voiceUsedUp = "voice-8-used-up"
     case chatPassword = "next-24-chat-password"
     case chatPasswordHeld = "next-24-chat-password-held"
     case chatPasswordInside = "next-24-chat-password-inside"
@@ -641,6 +649,22 @@ struct DemoSceneView: View {
             if let kept = try? FileLocalStore.applicationSupport(named: "himawari-demo-kept") {
                 chat(DemoChatFixtures.answered(), keptIn: kept)
             }
+        case .voiceEntry:
+            DemoVoiceChat(moment: .entry)
+        case .voiceConnecting:
+            DemoVoiceChat(moment: .connecting)
+        case .voiceCut:
+            DemoVoiceChat(moment: .cut)
+        case .voiceWorking:
+            DemoVoiceChat(moment: .working)
+        case .voiceAsking:
+            DemoVoiceChat(moment: .asking)
+        case .voiceReconnecting:
+            DemoVoiceChat(moment: .reconnecting)
+        case .voiceLockScreen:
+            DemoVoiceLockScreen(clock: DemoChatFixtures.now)
+        case .voiceUsedUp:
+            DemoVoiceChat(moment: .usedUp)
         case .chatPassword:
             DemoPasswordChat()
         case .chatPasswordHeld:
@@ -768,8 +792,12 @@ struct DemoSceneView: View {
 
     private func chat(_ state: DemoChatState, draft: String = "", keptIn local: LocalStore = MemoryLocalStore()) -> some View {
         DemoChatPage(state: state, draft: draft, keptIn: local)
-            .environment(\.chatAttachLimits, AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048))
+            .environment(\.chatAttachLimits, .demo)
     }
+}
+
+extension AttachmentLimits {
+    static let demo = AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048)
 }
 
 struct DemoFileNoteChat: View {
@@ -1163,11 +1191,7 @@ struct ListenDemoScene: View {
     }
 
     private func lockScreen<Content: View>(time: Date, @ViewBuilder content: () -> Content) -> some View {
-        LockScreenBackdrop(
-            time: time.formatted(date: .omitted, time: .shortened),
-            date: time.formatted(.dateTime.month().day().weekday(.abbreviated)),
-            content: content
-        )
+        LockScreenBackdrop(clock: time, content: content)
     }
 }
 

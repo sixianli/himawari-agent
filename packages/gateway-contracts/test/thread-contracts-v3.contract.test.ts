@@ -614,6 +614,7 @@ describe("Thread Gateway v3 contracts", () => {
               options: null,
               chosenFrom: null,
               spoken: false,
+              call: { callId: "call-1", cut: true, lastWordsRef: "call-stopped:1" },
               files: [],
               memoryNotices: [
                 {
