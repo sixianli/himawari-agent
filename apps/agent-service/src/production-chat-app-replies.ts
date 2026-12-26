@@ -1,5 +1,4 @@
 import type {
-  ApprovalRequest,
   ChatAppDeliveryKind,
   ChatAppDeliveryRecord,
   ChatAppMessageRecord,
@@ -23,6 +22,7 @@ type Scope = Pick<WebPushOutboxItem, "ownerId" | "agentId">;
 
 export const STILL_WORKING_TEXT = "还在做，做完发到这里。";
 export const NEEDS_APPROVAL_TEXT = "这一步要你点头，已经推到 App。在这里回复不算数。";
+export const PASSWORD_CARD_TEXT = "手机上有张卡，请在那里填。";
 export const RUN_FAILED_TEXT = "这次没做成，在 App 里看原因。";
 const REPLY_MARGIN_MS = 5_000;
 const STILL_WORKING_BEFORE_MS = 12_000;
@@ -46,7 +46,9 @@ export interface ProductionChatAppRepliesOptions {
     turn: ChatAppOpenTurn,
     answer: ChatAppTurnAnswer,
   ) => Promise<readonly string[]>;
-  readonly approvals: (runId: string) => Promise<readonly Pick<ApprovalRequest, "id">[]>;
+  readonly approvals: (
+    runId: string,
+  ) => Promise<readonly { readonly id: string; readonly asksForPassword: boolean }[]>;
   readonly now: () => string;
 }
 
@@ -107,7 +109,10 @@ export class ProductionChatAppReplies {
       )
         continue;
       const text = await this.#options.readText(answer.contentRef);
-      const said = chatAppAnswer(text ?? "", await this.#options.fileNames(turn, answer));
+      const said = await this.#withPasswordCard(
+        turn,
+        chatAppAnswer(text ?? "", await this.#options.fileNames(turn, answer)),
+      );
       if (said.length === 0) continue;
       const done = await this.#send(turn, connection, "answer", answer.messageId, said, signal);
       if (!done) settled = false;
@@ -119,7 +124,7 @@ export class ProductionChatAppReplies {
           connection,
           "needs_approval",
           approval.id,
-          NEEDS_APPROVAL_TEXT,
+          approval.asksForPassword ? PASSWORD_CARD_TEXT : NEEDS_APPROVAL_TEXT,
           signal,
         );
     if (turn.runStatus === "failed" && turn.questions.length > 0) {
@@ -133,6 +138,14 @@ export class ProductionChatAppReplies {
     if (!connection || QUIET.has(turn.runStatus)) return;
     await this.#stillWorking(turn, connection, signal);
     await this.#showWorking(turn, connection, signal);
+  }
+
+  async #withPasswordCard(turn: ChatAppOpenTurn, said: string): Promise<string> {
+    if (said.length === 0 || said.includes(PASSWORD_CARD_TEXT.slice(0, -1))) return said;
+    const waiting = await this.#options.approvals(turn.runId);
+    return waiting.some(({ asksForPassword }) => asksForPassword)
+      ? `${said}\n${PASSWORD_CARD_TEXT}`
+      : said;
   }
 
   async #close(turn: ChatAppOpenTurn): Promise<void> {

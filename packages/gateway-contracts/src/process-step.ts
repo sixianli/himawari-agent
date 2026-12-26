@@ -703,6 +703,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Checking the vault",
     ja: "金庫を確認",
   }),
+  password_ask: entry("device-mobile", "key.ask", {
+    "zh-CN": "请你填一次密码",
+    en: "Asking you for a password",
+    ja: "パスワードの入力をお願い",
+  }),
 };
 
 export const PROCESS_STEP_TOOL_PREFIXES: readonly string[] = Object.freeze(["authorized_"]);

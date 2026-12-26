@@ -535,6 +535,24 @@ describe("the owner's messages go through the inbox", () => {
     ]);
   });
 
+  it("[ADR-0409] tells a spoken turn and a chat-app turn to send passwords to the card on the phone", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const notes: string[] = [];
+    const stop = f.steering.subscribe(firstRun, (note) => notes.push(note.modelContent) > 0);
+    await f.send("b", "我把密码念给你", { sourceProofRef: "device-talk:phone-1" });
+    await f.deliver();
+    await f.send("c", "不用念了");
+    await f.deliver();
+    stop();
+    expect(notes[0]).toContain("手机上有张卡，请在那里填");
+    expect(notes[1]).not.toContain("手机上有张卡");
+    expect(CHAT_TASK_BOUNDARY.text).toContain("手机上有张卡，请在那里填");
+  });
+
   it("marks a voice message and adds the spoken-turn note when steering it", async () => {
     const f = await fixture();
     const first = await f.send("a", "帮我比较三家牙科诊所");

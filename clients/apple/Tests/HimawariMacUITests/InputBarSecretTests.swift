@@ -37,15 +37,15 @@ import Testing
         let bar = bar("密码是Blue7River，看看有没有新券")
         bar.send()
         #expect(bar.held?.place == .inside)
-        bar.secretKept()
-        #expect(bar.draft == "密码是\(HeldSecretWords.standing)，看看有没有新券")
+        bar.secretKept(PasswordSaid(outcome: .saved, inChat: false))
+        #expect(bar.draft == "密码是\(HeldSecretWords.standing(.saved))，看看有没有新券")
         #expect(bar.sending)
     }
 
     @Test func aKeptPasswordOnItsOwnSendsNothingAndSaysItWasSaved() {
         let bar = bar("Blue7River")
         bar.send()
-        bar.secretKept()
+        bar.secretKept(PasswordSaid(outcome: .saved, inChat: false))
         #expect(bar.draft.isEmpty)
         #expect(!bar.sending)
         #expect(bar.justKept)

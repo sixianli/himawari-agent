@@ -2,7 +2,6 @@ import HimawariCore
 
 enum VaultRoute: Hashable {
     case list
-    case manual
     case item(String)
     case replace(String, VaultItemField)
     case security

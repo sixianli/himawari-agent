@@ -92,9 +92,7 @@ struct VaultRouteView: View {
     var body: some View {
         switch route {
         case .list:
-            VaultListPage(model: model, sites: sites, open: { nav.push(.item($0)) }, add: { nav.push(.manual) }, security: { nav.push(.security) }, payments: payments, close: close)
-        case .manual:
-            VaultFormPage(model: model, done: nav.backToList, back: nav.pop)
+            VaultListPage(model: model, sites: sites, open: { nav.push(.item($0)) }, security: { nav.push(.security) }, payments: payments, close: close)
         case .item(let id):
             VaultItemPage(model: model, itemId: id, replace: { nav.push(.replace(id, $0)) }, deleted: nav.backToList, back: nav.pop)
         case .replace(let id, let field):
@@ -109,10 +107,10 @@ struct VaultListPage: View {
     let model: VaultModel
     let sites: BrowserSitesModel
     let open: (String) -> Void
-    let add: () -> Void
     let security: () -> Void
     let payments: DoneActionsStore
     let close: (() -> Void)?
+    @State private var adding = false
 
     var body: some View {
         SettingsPage(title: M.vaultTitle, close: close) {
@@ -134,7 +132,8 @@ struct VaultListPage: View {
             if model.phase != .loading && model.phase != .failed {
                 Section {
                     if model.phase == .ready {
-                        Button(action: add) { SettingsRow(icon: .plus, title: M.vaultAdd, chevron: true) }
+                        Button { adding = true } label: { SettingsRow(icon: .plus, title: M.vaultAdd) }
+                            .accessibilityIdentifier("vault.add")
                     }
                     Button(action: security) { SettingsRow(icon: .shieldLock, title: M.vaultSecurityTitle, chevron: true) }
                 } footer: {
@@ -142,6 +141,7 @@ struct VaultListPage: View {
                 }
             }
         }
+        .sheet(isPresented: $adding) { VaultAddCard(model: model) { adding = false } }
         .refreshable {
             await model.load()
             await sites.load()
@@ -301,14 +301,12 @@ enum QRCodeScannerAvailability {
 }
 
 struct VaultFormPrefill: Equatable, Sendable {
-    var name = ""
     var site = ""
     var username = ""
     var totp = ""
     var note: String?
 
-    init(name: String = "", site: String = "", username: String = "", totp: String = "", note: String? = nil) {
-        self.name = name
+    init(site: String = "", username: String = "", totp: String = "", note: String? = nil) {
         self.site = site
         self.username = username
         self.totp = totp
@@ -317,10 +315,7 @@ struct VaultFormPrefill: Equatable, Sendable {
 
     init?(otpauth link: String) {
         guard let parsed = VaultOTPAuth.parse(link) else { return nil }
-        let issuer = parsed.issuer ?? ""
         self.init(
-            name: String(issuer.prefix(VaultContract.nameCharacters)),
-            site: "",
             username: parsed.account ?? "",
             totp: parsed.parameters.stored,
             note: M.vaultOTPAuthLinkNote
@@ -328,91 +323,16 @@ struct VaultFormPrefill: Equatable, Sendable {
     }
 }
 
-struct VaultFormPage: View {
+struct VaultAddCard: View {
     let model: VaultModel
-    let done: () -> Void
-    let back: () -> Void
-    @State private var name: String
-    @State private var site: String
-    @State private var username: String
-    @State private var secret = ""
-    @State private var totp: String
-    private let note: String?
-
-    init(model: VaultModel, prefill: VaultFormPrefill = VaultFormPrefill(), done: @escaping () -> Void, back: @escaping () -> Void) {
-        self.model = model
-        self.done = done
-        self.back = back
-        _name = State(initialValue: prefill.name)
-        _site = State(initialValue: prefill.site)
-        _username = State(initialValue: prefill.username)
-        _totp = State(initialValue: prefill.totp)
-        note = prefill.note
-    }
-    @State private var busy = false
-    @State private var failure: String?
-
-    private var origin: String? { VaultContract.origin(site.trimmingCharacters(in: .whitespacesAndNewlines)) }
-    private var totpValid: Bool { totp.isEmpty || VaultTOTP.normalized(totp) != nil }
-    private var valid: Bool { VaultContract.name(name) != nil && origin != nil && !secret.isEmpty && totpValid }
+    var prefill = VaultFormPrefill()
+    let close: () -> Void
 
     var body: some View {
-        SettingsPage(title: M.vaultAdd) {
-            if let note { VaultNote(note) }
-            SettingsGroup(label: nil) {
-                VaultFieldRow(label: M.vaultName) { TextField("", text: $name) }
-                VaultFieldRow(label: M.vaultSite, note: siteNote, noteIsWarning: origin == nil && !site.isEmpty) {
-                    TextField(M.vaultSitePlaceholder, text: $site)
-                        #if os(iOS)
-                        .keyboardType(.URL)
-                        #endif
-                }
-                VaultFieldRow(label: M.vaultUsername) {
-                    TextField("", text: $username)
-                        #if os(iOS)
-                        .textContentType(.username)
-                        #endif
-                }
-                VaultSecretField(label: M.vaultPassword, value: $secret)
-                VaultSecretField(label: M.vaultTOTP, value: $totp, scannable: true)
-            }
-            if !totpValid { VaultNote(M.vaultTOTPInvalid, tone: .danger) }
-            if let failure { VaultNote(failure, tone: .danger) }
-            Button(action: save) { Text(M.vaultSave) }
-                .prominentButton()
-                .controlSize(.large)
-                .buttonSizing(.flexible)
-                .disabled(!valid || busy)
-                .outsideRowCard()
-            VaultNote(M.vaultWebsitesOnly)
-            VaultNote(M.vaultEncryptedHere)
+        PasswordCard(use: .vaultByHand, prefill: prefill, close: close) { entry in
+            await PasswordKeeper.keep(entry, in: model)
         }
-    }
-
-    private var siteNote: String? {
-        if let origin { return M.vaultSiteSaved(origin) }
-        return site.isEmpty ? nil : M.vaultSiteInvalid
-    }
-
-    private func save() {
-        guard let origin else { return }
-        var values = ["password": secret]
-        if !username.isEmpty { values["username"] = username }
-        if !totp.isEmpty, let stored = VaultTOTP.normalized(totp) { values["totp"] = stored }
-        let item = VaultItemValues(name: name, kind: .login, origins: [origin], values: values, backgroundAllowed: false)
-        busy = true
-        failure = nil
-        Task {
-            defer { busy = false }
-            do {
-                try await model.add(item)
-                secret = ""
-                totp = ""
-                done()
-            } catch {
-                failure = VaultAssembly.message(error)
-            }
-        }
+        .roomOnMac()
     }
 }
 

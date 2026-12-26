@@ -19,19 +19,19 @@ final class ChatPasswordTests: XCTestCase {
         checkTouchSizes(["chat.secret.sendAnyway", "chat.secret.keep"], in: app)
 
         app.buttons["chat.secret.keep"].firstMatch.tap()
-        let site = element("vaultKeep.site", in: app)
+        let site = element("passwordCard.site", in: app)
         XCTAssertTrue(site.waitForExistence(timeout: 5), "saving the password opened no card")
-        let save = app.buttons["vaultKeep.save"].firstMatch
+        let save = app.buttons["passwordCard.go"].firstMatch
         XCTAssertFalse(save.isEnabled, "a password can be saved without its site")
         site.tap()
         site.typeText("example.com")
         attachScreenshot("password-card", app: app)
-        let hidden = app.secureTextFields["vaultKeep.password"].firstMatch
+        let hidden = app.secureTextFields["passwordCard.password"].firstMatch
         XCTAssertTrue(hidden.exists, "the card has no hidden password field")
         XCTAssertLessThanOrEqual(hidden.frame.maxY, save.frame.minY, "the save button covers the password field")
         XCTAssertEqual(shownOutsideTheInput(password, in: app), [], "the card shows the password in plain text")
         XCTAssertTrue(save.isHittable, "the keyboard covers the save button")
-        XCTAssertTrue(app.buttons["vaultKeep.cancel"].firstMatch.isHittable, "the keyboard covers the cancel button")
+        XCTAssertTrue(app.buttons["passwordCard.cancel"].firstMatch.isHittable, "the keyboard covers the cancel button")
         XCTAssertTrue(app.waitFor(5) { save.isEnabled }, "the password moved into the card cannot be saved")
         save.tap()
         XCTAssertTrue(app.waitFor(5) { !site.exists }, "the card stayed after saving")
@@ -48,11 +48,11 @@ final class ChatPasswordTests: XCTestCase {
         XCTAssertEqual(held.label, SourceText.zh("HimawariChat", "secret.held.inside"))
         attachScreenshot("password-inside", app: app)
         app.buttons["chat.secret.keep"].firstMatch.tap()
-        let site = element("vaultKeep.site", in: app)
+        let site = element("passwordCard.site", in: app)
         XCTAssertTrue(site.waitForExistence(timeout: 5), "saving the password opened no card")
         site.tap()
         site.typeText("example.com")
-        app.buttons["vaultKeep.save"].firstMatch.tap()
+        app.buttons["passwordCard.go"].firstMatch.tap()
         let rest = "密码是" + SourceText.zh("HimawariChat", "secret.standing") + "，看看有没有新券"
         XCTAssertTrue(said(rest, in: app).waitForExistence(timeout: 10), "the rest of the sentence was not sent")
         XCTAssertFalse(said(password, in: app).exists, "the password was sent with the rest")
@@ -74,13 +74,102 @@ final class ChatPasswordTests: XCTestCase {
     }
 
     func testOrdinaryMessagesAreSentWithoutStopping() {
-        for words in ["好的", "帮我查 RTX4090 多少钱", "密码是什么时候改的？"] {
+        for words in ["好的", "帮我查 RTX4090 多少钱", "密码是什么时候改的？", "sunflower"] {
             let app = DemoApp.launch("next-24-chat-password")
             write(words, in: app)
             XCTAssertTrue(said(words, in: app).waitForExistence(timeout: 5), "“\(words)” was not sent")
             XCTAssertFalse(element("chat.secret.held", in: app).exists, "“\(words)” was stopped")
             app.terminate()
         }
+    }
+
+    func testAPlainWordStopsWhileACardWaitsAndGoesIntoThatCard() {
+        let app = DemoApp.launch("next-20-chat-hand-over-live")
+        XCTAssertTrue(app.buttons["handOver.signIn"].firstMatch.waitForExistence(timeout: 10), "no card is waiting for a password")
+        write("sunflower", in: app)
+        let held = element("chat.secret.held", in: app)
+        XCTAssertTrue(held.waitForExistence(timeout: 5), "a word that may answer the waiting card was not stopped")
+        let keep = app.buttons["chat.secret.keep"].firstMatch
+        XCTAssertEqual(keep.label, SourceText.zh("HimawariChat", "secret.keep.card"))
+        attachScreenshot("word-held-for-card", app: app)
+        keep.tap()
+        let username = element("passwordCard.username", in: app)
+        XCTAssertTrue(username.waitForExistence(timeout: 5), "the waiting card did not open")
+        XCTAssertTrue(element("passwordCard.title", in: app).label.contains("sign-in.example.com"), "the card does not name the site that is waiting")
+        XCTAssertFalse(element("passwordCard.site", in: app).exists, "the card asks which site although one is waiting")
+        XCTAssertEqual(app.switches["passwordCard.keep"].firstMatch.value as? String, "1", "saving for next time does not start out on")
+        username.tap()
+        username.typeText("demo")
+        attachScreenshot("word-in-the-card", app: app)
+        XCTAssertEqual(shownOutsideTheInput("sunflower", in: app), [], "the card shows the password in plain text")
+        app.buttons["passwordCard.go"].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { !username.exists }, "the card stayed after it was filled in")
+        XCTAssertTrue(app.waitFor(5) { !app.buttons["handOver.signIn"].exists }, "the card in the chat still waits")
+        XCTAssertFalse(held.exists, "the input still says a password is held")
+        XCTAssertFalse(said("sunflower", in: app).exists, "the password was sent")
+    }
+
+    func testCancellingTheCardKeepsItWaitingAndAChangedPageOffersToTakeOver() {
+        let app = DemoApp.launch("next-20-chat-hand-over-live")
+        let open = app.buttons["handOver.signIn"].firstMatch
+        let username = element("passwordCard.username", in: app)
+        XCTAssertTrue(DemoApp.tap(open, until: username), "the card did not open")
+        app.buttons["passwordCard.cancel"].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { !username.exists }, "cancel left the card open")
+        XCTAssertTrue(open.exists, "cancel took the card out of the chat")
+        XCTAssertTrue(DemoApp.tap(open, until: username), "the card did not open again")
+        let takeOver = app.buttons["passwordCard.takeOver"].firstMatch
+        XCTAssertFalse(takeOver.exists, "taking over is offered before anything went wrong")
+        username.tap()
+        username.typeText("page-changed")
+        app.secureTextFields["passwordCard.password"].firstMatch.tap()
+        app.secureTextFields["passwordCard.password"].firstMatch.typeText(password)
+        app.buttons["passwordCard.go"].firstMatch.tap()
+        XCTAssertTrue(takeOver.waitForExistence(timeout: 5), "nothing offers another way when the page cannot be filled")
+        attachScreenshot("card-page-changed", app: app)
+        takeOver.tap()
+        XCTAssertTrue(app.buttons["browser.live.close"].firstMatch.waitForExistence(timeout: 10), "taking over did not open the browser")
+    }
+
+    func testALockedFileAsksForItsPasswordOnlyAndAWrongOneIsAskedAgain() {
+        let app = DemoApp.launch("next-24-chat-password-for-file")
+        let open = app.buttons["handOver.signIn"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the locked file left no card in the chat")
+        XCTAssertEqual(open.label, "输入密码")
+        attachScreenshot("file-asks-in-chat", app: app)
+        let field = app.secureTextFields["passwordCard.password"].firstMatch
+        XCTAssertTrue(DemoApp.tap(open, until: field), "the card did not open")
+        XCTAssertTrue(element("passwordCard.title", in: app).label.contains("12 月工资单.pdf"), "the card does not name the file")
+        for other in ["passwordCard.username", "passwordCard.site", "passwordCard.keep"] {
+            XCTAssertFalse(element(other, in: app).exists, "a file password asks for \(other)")
+        }
+        let go = app.buttons["passwordCard.go"].firstMatch
+        XCTAssertFalse(go.isEnabled, "an empty password can be used")
+        field.tap()
+        field.typeText("wrong")
+        go.tap()
+        XCTAssertTrue(app.texts(containing: "密码不对").firstMatch.waitForExistence(timeout: 5), "a wrong password is not said to be wrong")
+        XCTAssertTrue(field.exists, "a wrong password closed the card")
+        attachScreenshot("file-wrong-password", app: app)
+        field.tap()
+        field.typeText(password)
+        go.tap()
+        XCTAssertTrue(app.waitFor(5) { !field.exists && !open.exists }, "the card stayed after the file opened")
+        XCTAssertFalse(said(password, in: app).exists, "the password was sent")
+    }
+
+    func testSavingAPasswordFirstAlreadyNamesTheSiteAndNotNowTakesTheCardAway() {
+        let app = DemoApp.launch("next-24-chat-password-for-vault")
+        let open = app.buttons["handOver.signIn"].firstMatch
+        let site = element("passwordCard.site", in: app)
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "wanting to hand over a password left no card")
+        XCTAssertTrue(DemoApp.tap(open, until: site), "the card did not open")
+        XCTAssertEqual(site.value as? String, "library.example.jp", "the site is not filled in already")
+        attachScreenshot("save-a-password-first", app: app)
+        app.buttons["passwordCard.cancel"].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { !site.exists }, "cancel left the card open")
+        app.buttons["handOver.decline"].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { !open.exists }, "not now left the card in the chat")
     }
 
     func testTheNoticeAndItsButtonsFitAtTheLargestText() {

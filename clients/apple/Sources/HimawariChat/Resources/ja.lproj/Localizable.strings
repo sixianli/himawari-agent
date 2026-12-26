@@ -368,5 +368,7 @@
 "secret.sendAnyway" = "そのまま送る";
 "secret.keep.whole" = "保存する";
 "secret.keep.inside" = "保存して残りを送る";
+"secret.keep.card" = "上のカードに入れる";
+"secret.standing.filled" = "（入力済み）";
 "secret.kept" = "金庫に保存しました";
 "secret.standing" = "（金庫の中）";

@@ -14,6 +14,7 @@ export * from "./judgment.js";
 export * from "./memory.js";
 export * from "./online.js";
 export * from "./owed.js";
+export * from "./password-asks.js";
 export * from "./perception.js";
 export * from "./phone.js";
 export * from "./proactive.js";

@@ -215,9 +215,7 @@ public struct VaultOTPAuthImportView: View {
     }
 
     public var body: some View {
-        NavigationStack {
-            VaultFormPage(model: model, prefill: link.prefill, done: close, back: close)
-        }
+        VaultAddCard(model: model, prefill: link.prefill, close: close)
         .task { await model.load() }
     }
 }

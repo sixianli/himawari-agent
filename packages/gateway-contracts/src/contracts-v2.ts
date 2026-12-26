@@ -4038,6 +4038,12 @@ const approvalDisplaySchema = object({
     }),
   ),
   purchase: nullable(approvalPurchaseSchema),
+  passwordAsk: nullable(
+    object({
+      use: enumeration(["vault", "file"]),
+      name: approvalDisplayText(APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS),
+    }),
+  ),
   macChrome: nullable(
     object({
       state: enumeration(["connected", "away"]),

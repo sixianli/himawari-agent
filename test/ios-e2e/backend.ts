@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { connect, createServer as createTcpServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -998,6 +998,36 @@ async function ownerMessages(h: Harness) {
   );
 }
 
+async function tracesOf(
+  h: Harness,
+  root: string,
+  modelSaw: ReadonlySet<string>,
+  text: string,
+): Promise<readonly string[]> {
+  const places: string[] = [];
+  if ([...modelSaw].some((sent) => sent.includes(text))) places.push("model");
+  const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+  const refs = database
+    .prepare("SELECT ref FROM payloads WHERE encryption_algorithm IS NOT NULL")
+    .all() as { ref: string }[];
+  database.close();
+  const store = h.repository.payloadStore(ownerId, agentId);
+  for (const { ref } of refs) {
+    const payload = await store.get(ref);
+    if (!payload) continue;
+    const plain = await h.protector.unprotect({ ownerId, agentId, payload });
+    if (Buffer.from(plain).includes(text)) places.push(`payload:${ref}`);
+  }
+  for (const directory of new Set([root, h.stateRoot]))
+    for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const file = path.join(entry.parentPath, entry.name);
+      const bytes = await readFile(file).catch(() => Buffer.alloc(0));
+      if (bytes.includes(text)) places.push(`file:${path.relative(directory, file)}`);
+    }
+  return places;
+}
+
 function seedText(index: number): string {
   const kind = index % 8;
   const label = `seed ${index}`;
@@ -1372,10 +1402,14 @@ export async function startE2eBackend(
     }),
   );
   let lastRequest: readonly string[] = [];
+  const modelSaw = new Set<string>();
   const model = await fauxModel(
     options.answerTokensPerSecond ?? ANSWER_TOKENS_PER_SECOND,
     (context) => {
-      const { messages = [] } = context as { messages?: readonly { content?: unknown }[] };
+      const { messages = [], ...rest } = context as {
+        messages?: readonly { content?: unknown }[];
+      };
+      for (const part of [...messages, rest]) modelSaw.add(JSON.stringify(part));
       lastRequest = messages.map((message) => contentText(message.content));
     },
   );
@@ -1612,6 +1646,10 @@ export async function startE2eBackend(
         });
       }
       if (route === "GET /last-request") return reply(200, { texts: lastRequest });
+      if (request.method === "GET" && url.pathname === "/traces")
+        return reply(200, {
+          places: await tracesOf(h, root, modelSaw, url.searchParams.get("text") ?? ""),
+        });
       if (route === "GET /server") return reply(200, { origin });
       if (route === "GET /arrival") {
         const at = arrivalTime(

@@ -82,6 +82,7 @@ import {
   type DeviceConnectionsPort,
   type DeviceGatewayAuditFailure,
   type DeviceNotificationHub,
+  type DevicePasswordsPort,
   type DevicePresence,
   type DeviceProgramPort,
   DevicePushService,
@@ -243,6 +244,8 @@ import {
 } from "./production-owner-preferences-control.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { recordingOwnerStops } from "./production-owner-stops.js";
+import { asksForPassword, type ProductionPasswordAsks } from "./production-password-asks.js";
+import { passwordLines } from "./production-password-lines.js";
 import {
   PRODUCTION_PERCEPTION_OPERATIONS,
   ProductionPerceptionControl,
@@ -254,12 +257,12 @@ import {
   type ProductionProactive,
 } from "./production-proactive.js";
 import type { ProjectGithub } from "./production-project-github.js";
-import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   PRODUCTION_PROJECT_OPERATIONS,
   ProductionProjectsControl,
   type ProductionProjectsControlOptions,
 } from "./production-projects-control.js";
+import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
@@ -409,6 +412,10 @@ export interface ProductionHttpCompositionOptions {
   readonly threadSignals?: ThreadSignalHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
+  readonly passwordAsks?: Pick<
+    ProductionPasswordAsks,
+    "registerSource" | "attach" | "answered" | "open"
+  >;
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
     ProductionBrowserTools,
@@ -1462,7 +1469,12 @@ export async function createProductionHttpComposition(
                 await repository
                   .authorizationStore()
                   .listApprovals(ownerId, agentId, { status: "pending" })
-              ).filter((approval) => approval.runId === runId),
+              )
+                .filter((approval) => approval.runId === runId)
+                .map((approval) => ({
+                  id: approval.id,
+                  asksForPassword: asksForPassword(approval),
+                })),
           },
           now: clock,
           onDiagnostic: options.chatApps.onDiagnostic,
@@ -1506,6 +1518,14 @@ export async function createProductionHttpComposition(
   if (macChromeCards) {
     macChromeCards.registerSource(inbox.inbox.sources);
     macChromeCards.attach(inbox.inbox, {
+      mainThread,
+      openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
+    });
+  }
+  const passwordAsks = mainThreadInbox && options.passwordAsks;
+  if (passwordAsks) {
+    passwordAsks.registerSource(inbox.inbox.sources);
+    passwordAsks.attach(inbox.inbox, {
       mainThread,
       openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
     });
@@ -1929,12 +1949,14 @@ export async function createProductionHttpComposition(
     approvalAnswers ||
     browserHandOvers ||
     macChromeCards ||
+    passwordAsks ||
     options.heldFiles ||
     skillTrials
       ? {
           onApprovalResolved: async (approval) => {
             if (await browserHandOvers?.answered(approval)) return;
             if (await macChromeCards?.answered(approval)) return;
+            if (await passwordAsks?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
             await options.deviceActions?.service.reconcile(approval.id);
             await options.heldFiles?.(approval);
@@ -2198,6 +2220,25 @@ export async function createProductionHttpComposition(
         }
       : {}),
   });
+  const passwordSaid = passwordLines({
+    ownerId,
+    agentId,
+    threads: {
+      threadVisible: execution.threadVisible.bind(execution),
+      listRuns: threads.listRuns.bind(threads),
+    },
+    commands: threadCommands,
+    payloads: repository.payloadStore(ownerId, agentId),
+    protector: payloadProtector,
+    locale: async () =>
+      (await repository.ownerPreferences().read({ ownerId, agentId })).locale ?? "zh-CN",
+    now: clock,
+  });
+  const passwords: DevicePasswordsPort = {
+    ...passwordSaid,
+    open: async ({ approvalRequestId, password }) =>
+      (await passwordAsks?.open(approvalRequestId, password)) ?? "gone",
+  };
   const app = buildHttpGatewayServer({
     ...routeOptions(
       configuration,
@@ -2322,6 +2363,8 @@ export async function createProductionHttpComposition(
           }
         : {}),
       ...(options.projectProgram ? { program: options.projectProgram } : {}),
+      passwords: (scope: PairedDeviceScope) =>
+        scope.ownerId === ownerId && scope.agentId === agentId ? passwords : undefined,
       ...(options.browserTools
         ? (() => {
             const port = deviceBrowser({

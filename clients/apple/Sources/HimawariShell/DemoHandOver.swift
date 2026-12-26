@@ -12,11 +12,12 @@ import UIKit
 struct DemoHandOverChat: View {
     let stepLeavesWaiting: Bool
     @State private var chat: ChatStore
-    @State private var actions = DeviceActionsModel.demoHandOver(runId: DemoChatFixtures.handOverRunId)
+    @State private var actions: DeviceActionsModel
     @State private var page: DemoLivePage
 
-    init(stepLeavesWaiting: Bool = false) {
+    init(stepLeavesWaiting: Bool = false, asksForPassword: Bool = true) {
         self.stepLeavesWaiting = stepLeavesWaiting
+        _actions = State(initialValue: .demoHandOver(runId: DemoChatFixtures.handOverRunId, asksForPassword: asksForPassword))
         let page = DemoLivePage()
         let chat = ChatStore.demo(DemoChatFixtures.handOver(stepLeavesWaiting: stepLeavesWaiting))
         chat.demoBrowserLive = { _, size in DemoLiveChannel(page: page, wholeScreen: size.quality == Int(DesignTokens.Chat.liveQuality)) }
@@ -43,6 +44,20 @@ struct DemoHandOverChat: View {
                 DemoChatFixtures.setHandOverStep(waiting: waiting, in: chat)
             }
         }
+    }
+}
+
+struct DemoPasswordForChat: View {
+    @State private var chat: ChatStore
+    @State private var actions: DeviceActionsModel
+
+    init(use: String, asked: String) {
+        _chat = State(initialValue: .demo(DemoChatFixtures.passwordFor(asked)))
+        _actions = State(initialValue: .demoPasswordFor(use, runId: DemoChatFixtures.handOverRunId))
+    }
+
+    var body: some View {
+        MainShell(model: .demo(.active), chat: chat, actions: actions, threadId: DemoChatFixtures.osakaThreadId)
     }
 }
 

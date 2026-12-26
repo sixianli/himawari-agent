@@ -48,7 +48,27 @@ CONVERTERS = {
     "xlsm": ("excel", sheet_text),
     "pptx": ("powerpoint", slides_text),
 }
-UNCONVERTIBLE = {"doc": "word", "xls": "excel", "ppt": "powerpoint"}`;
+UNCONVERTIBLE = {"doc": "word", "xls": "excel", "ppt": "powerpoint"}
+OFFICE = {"docx", "xlsx", "xlsm", "pptx"}
+
+def needs_password(path, extension):
+    if extension == "pdf":
+        from pdfminer.pdfdocument import PDFDocument, PDFPasswordIncorrect
+        from pdfminer.pdfparser import PDFParser
+        with open(path, "rb") as handle:
+            try:
+                PDFDocument(PDFParser(handle))
+            except PDFPasswordIncorrect:
+                return True
+        return False
+    if extension in OFFICE:
+        with open(path, "rb") as handle:
+            return handle.read(8) == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+    if extension == "zip":
+        import zipfile
+        with zipfile.ZipFile(path) as archive:
+            return any(entry.flag_bits & 1 for entry in archive.infolist())
+    return False`;
 
 export const COMPUTER_PLACE_FILE_SCRIPT = String.raw`import json, os, re, subprocess, sys, unicodedata
 
@@ -129,7 +149,14 @@ result = {"path": os.path.join(rel_dir, name), "textPath": None, "kind": "text",
 extension = name.rpartition(".")[2].lower() if "." in name else ""
 text = None
 try:
-    if extension in CONVERTERS:
+    locked = needs_password(target, extension)
+except Exception:
+    locked = False
+try:
+    if locked:
+        result["kind"] = CONVERTERS[extension][0] if extension in CONVERTERS else "binary"
+        result["unreadable"] = "needs_password"
+    elif extension in CONVERTERS:
         result["kind"], convert = CONVERTERS[extension]
         text = convert(target)
     elif extension in UNCONVERTIBLE:

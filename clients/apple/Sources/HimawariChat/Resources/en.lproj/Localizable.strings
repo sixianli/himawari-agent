@@ -368,5 +368,7 @@
 "secret.sendAnyway" = "Send anyway";
 "secret.keep.whole" = "Save it";
 "secret.keep.inside" = "Save it, send the rest";
+"secret.keep.card" = "Put it in the card above";
+"secret.standing.filled" = "(filled in)";
 "secret.kept" = "Saved in the vault";
 "secret.standing" = "(in the vault)";

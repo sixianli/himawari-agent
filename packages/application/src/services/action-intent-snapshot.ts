@@ -111,7 +111,11 @@ export function legacyActionIntentFingerprint(intent: ActionIntent): string {
 }
 
 export function approvalOutlivesRun(display: ApprovalDisplay | undefined): boolean {
-  return display?.handOver !== undefined || display?.macChrome?.state === "away";
+  return (
+    display?.handOver !== undefined ||
+    display?.passwordAsk !== undefined ||
+    display?.macChrome?.state === "away"
+  );
 }
 
 export function isApprovalResolutionReplay(

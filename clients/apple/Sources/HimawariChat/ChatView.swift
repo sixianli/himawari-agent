@@ -37,6 +37,7 @@ public struct ChatView: View {
     @Environment(\.chatApprovalRuns) private var approvalRuns
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @Environment(\.chatKeepsSecret) private var keepsSecret
+    @Environment(\.chatPasswordCardWaiting) private var passwordCardWaiting
     #if os(macOS)
     @Environment(\.appearsActive) private var looking
     #else
@@ -387,7 +388,7 @@ public struct ChatView: View {
     @ViewBuilder
     private var heldSecret: some View {
         if let held = draft.held {
-            HeldSecretBar(place: held.place) {
+            HeldSecretBar(place: held.place, cardWaiting: passwordCardWaiting) {
                 deliver(draft.text, checked: true)
             } keep: {
                 inputFocused = false
@@ -536,6 +537,7 @@ public struct ChatView: View {
             }
             .sheet(item: $keeping) { secret in
                 keepsSecret?(secret.password, secretKept) { keeping = nil }
+                    .environment(\.openBrowserLive, openFromPage)
             }
             .sheet(item: $shownWhy) { shown in
                 WhySheet(
@@ -609,10 +611,10 @@ public struct ChatView: View {
         toastCount += 1
     }
 
-    private func secretKept() {
+    private func secretKept(_ said: PasswordSaid) {
         keeping = nil
-        draft.takeOutHeld(standing: HeldSecretWords.standing)
-        show(toast: HeldSecretWords.kept)
+        draft.takeOutHeld(standing: HeldSecretWords.standing(said.outcome))
+        if !said.inChat, said.outcome.isInVault { show(toast: HeldSecretWords.kept) }
         if draft.hasWords { deliver(draft.text) }
     }
 
@@ -967,7 +969,7 @@ public struct ChatView: View {
     }
 
     private func holdsBack(_ text: String) -> Bool {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.composerSwapSeconds)) { draft.holdBack(text) }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.composerSwapSeconds)) { draft.holdBack(text, cardWaiting: passwordCardWaiting) }
     }
 
     static func describe(_ problem: ChatAttachmentProblem) -> String {

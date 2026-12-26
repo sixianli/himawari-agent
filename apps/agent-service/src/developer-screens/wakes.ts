@@ -14,6 +14,7 @@ import {
 import { MEMORY_SAVED_EVENT_KIND } from "../production-memory-inbox.js";
 import { OWED_EVENT_KIND, OWED_LOOKBACK_EVENT_KIND } from "../production-owed.js";
 import { OWN_MAIL_EVENT_KIND, OWN_MAIL_OWNER_EVENT_KIND } from "../production-own-mailbox.js";
+import { PASSWORD_ASK_EVENT_KIND } from "../production-password-asks.js";
 import { PERCEPTION_EPISODE_EVENT_KIND } from "../production-perception-inbox.js";
 import { PHONE_CALL_EVENT_KIND } from "../production-phone-call-results.js";
 import { REMINDER_EVENT_KIND } from "../production-reminder-inbox.js";
@@ -46,6 +47,7 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [ACTION_TRY_UNDO_EVENT_KIND]: "你点了撤回",
   [APPROVAL_ANSWER_EVENT_KIND]: "你答了它的请示",
   [BROWSER_HAND_OVER_EVENT_KIND]: "你处理了它留下的浏览器卡片",
+  [PASSWORD_ASK_EVENT_KIND]: "你答了请你填密码的卡片",
   [BROWSER_MAC_AWAY_EVENT_KIND]: "你答了“Mac 没连着”那张卡",
   [BROWSER_MAC_BACK_EVENT_KIND]: "你的 Mac 连上了，接着办",
   [DEVICE_LATE_READ_EVENT_KIND]: "设备上读的结果晚到了",

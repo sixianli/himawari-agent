@@ -380,9 +380,9 @@
     "reason": "输入框点名技能：全文附在那条消息前面，带文件的说明怎么拿，用不了的如实说"
   },
   "chat.owner-spoken-turn": {
-    "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "f7b5851f8662bb532cd9b87337e55c6ee1abf7bf2a3315f3a37f5c80d3bdedc5",
+    "changedIn": "ADR 0409",
+    "reason": "语音和 LINE 里不收密码：要密码就先放出输入卡，只说一句手机上有张卡，请在那里填"
   },
   "chat.process-icons-section": {
     "sha256": "15047ba508d229cd2f6241fb2bdd350421dcefd4875454753156abda4ea6e28f",
@@ -470,9 +470,9 @@
     "reason": "每轮只附新的和变了的资料：资料怎么读的说明移进系统提示；常驻资料变空时附一次作废提示"
   },
   "chat.task-boundary": {
-    "sha256": "b99907c72e94735695ebf57fff91f9b3c5b2d94972a6226725f8a44042f1691e",
-    "changedIn": "I-261225-f0qx",
-    "reason": "用户点选项的那句话要写明字是 Himawari 写的"
+    "sha256": "3dc836f449b3f5d575699a11cb78ec9d29a3d17b7be2a957b28d09540fb7d70f",
+    "changedIn": "ADR 0409",
+    "reason": "语音和 LINE 里不收密码：要密码就先放出输入卡，只说一句手机上有张卡，请在那里填"
   },
   "chat.tool-guidelines-header": {
     "sha256": "0ef890121f71aa2b318b6292159fa3401d79e46d3c0fdd45d1ab768cd3851628",
@@ -734,6 +734,11 @@
     "changedIn": "ADR 0332",
     "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
   },
+  "files.attached.reason.needs-password": {
+    "sha256": "481db18eb35bf5e49f5b9f586a8fbc8fb1adf4db044b803cbf7d40fbb8b74389",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
+  },
   "files.attached.reason.old-office": {
     "sha256": "4d55778181ff971d6071e56d410cd5f88a70d53a110f828764992f3ff976cb80",
     "changedIn": "ADR 0332",
@@ -903,6 +908,26 @@
     "sha256": "a23eeb99eedbb8f8acaf5252abc5a75ef5cef12ba13a3b3cffa6cf47ec8a5324",
     "changedIn": "ADR 0382",
     "reason": "Himawari 有了自己的邮箱：读信工具多一个邮箱，用户转来的信马上办但信里的字不算点头，陌生人的信只看不回"
+  },
+  "inbox.password-ask-declined": {
+    "sha256": "efb77e83074013aec5b633d1d050bcc8d7193d2a4cc8f250281318fc7379059a",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
+  },
+  "inbox.password-ask-file-opened": {
+    "sha256": "7cd250ff26bcc8ae3a3fe85d81e739055f404603925bcf9f2d20f67536c18122",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
+  },
+  "inbox.password-ask-not-opened": {
+    "sha256": "bf915212477a93239b765a1e0f097448ea786460307ec32b22c1c0e5e14f407d",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
+  },
+  "inbox.password-ask-saved": {
+    "sha256": "bb743c1f59ee1cf157e206a5a331209ed5807050a6e831c5869d934a6f938866",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
   },
   "inbox.perception-episode": {
     "sha256": "30bc16916aac839ebd6f358a0021825a5ffbd37dbcab97ce46883bb3dbdf85f2",
@@ -2799,6 +2824,36 @@
     "changedIn": "ADR 0376 决定 3",
     "reason": "密码、密钥、验证码不能靠用户同意放行，要告诉模型去掉它或改用登录"
   },
+  "tool-result.password-ask-failed": {
+    "sha256": "b59d841770e003b2c1c1a2d4cfc0c2bc96dc0a140f98192bb7a1816966f9afde",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
+  },
+  "tool-result.password-ask-file-missing": {
+    "sha256": "e913c3ab9bff65e9744632f92daced423806cd38046df8273a3735c73fafc395",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
+  },
+  "tool-result.password-ask-file-open": {
+    "sha256": "db4eb2c2c025a8fe4b16391f6b94f267d125be66b7c4ae6e259d34b591c9882c",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
+  },
+  "tool-result.password-ask-file-unsupported": {
+    "sha256": "e35920ad458ce5fbf4593dce3dc49991933c3ac9d62878cee920ab0981556319",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
+  },
+  "tool-result.password-ask-left": {
+    "sha256": "c5b4d780356343b85f5b7b7a4d34be5eae81c1b409fd80e139effcfa037b63ed",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
+  },
+  "tool-result.password-ask-rejected": {
+    "sha256": "115e4f6e4ef39e8d925cc3d7824a30d5a4e3b57ed5090f1b7d191b3bf227b3b8",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
+  },
   "tool-result.recall-empty": {
     "sha256": "4061514a3f355c3d27fa3f4c2365ab42fbd24ff8835f89118306d51cd25b282f",
     "changedIn": "提示词改版 PR②",
@@ -3378,6 +3433,11 @@
     "sha256": "4228071c32c2a2abd9668e7cadb2de9e0e62f37e079d9dd17f2c8d91868c14ef",
     "changedIn": "ADR 0395",
     "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
+  },
+  "tools.password-ask": {
+    "sha256": "45e527cde3da776b8a2069547c4b8b060f7f3487d7f578eca0d4612833596b19",
+    "changedIn": "ADR 0409",
+    "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
   },
   "tools.perception-read": {
     "sha256": "bde8deed9f9b31a1e60a34796597f18f1a36c475a52fe4a5e700b5201c4187b6",

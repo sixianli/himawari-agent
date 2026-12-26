@@ -28,6 +28,7 @@ import {
   ATTACHED_FILE_NOT_PLACED,
   ATTACHED_FILE_REASON_BINARY,
   ATTACHED_FILE_REASON_CONVERT_FAILED,
+  ATTACHED_FILE_REASON_NEEDS_PASSWORD,
   ATTACHED_FILE_REASON_OLD_OFFICE,
   ATTACHED_FILE_TEXT_COPY,
   ATTACHED_FILE_UNREADABLE,
@@ -161,6 +162,7 @@ function textCopy(grant: HostDirectoryGrant, placed: ProductionComputerPlacedFil
 
 function unreadableReason(placed: ProductionComputerPlacedFile): string {
   if (placed.unreadable === "binary") return ATTACHED_FILE_REASON_BINARY.text;
+  if (placed.unreadable === "needs_password") return ATTACHED_FILE_REASON_NEEDS_PASSWORD.text;
   if (placed.unreadable === "old_office_format") return ATTACHED_FILE_REASON_OLD_OFFICE.text;
   return renderPrompt(ATTACHED_FILE_REASON_CONVERT_FAILED, {
     detail: placed.detail ?? placed.unreadable ?? "unknown",

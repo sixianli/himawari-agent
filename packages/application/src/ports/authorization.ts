@@ -213,6 +213,7 @@ export interface ApprovalHandOver {
   readonly own?: true;
   readonly clears?: string;
   readonly spot?: string;
+  readonly reason?: string;
   readonly signIn?: {
     readonly host: string;
     readonly fields: readonly ApprovalHandOverInput[];
@@ -229,6 +230,13 @@ export interface ApprovalMacChrome {
   readonly task: string;
   readonly standingTitle: string;
 }
+
+export const APPROVAL_PASSWORD_USES = ["vault", "file"] as const;
+export const APPROVAL_PASSWORD_TARGET = "password-card";
+
+export type ApprovalPasswordAsk =
+  | { readonly use: "vault"; readonly site: string }
+  | { readonly use: "file"; readonly name: string; readonly path: string };
 
 export interface ApprovalCardRow {
   readonly label: string;
@@ -260,6 +268,7 @@ export interface ApprovalDisplay {
   readonly origin: ApprovalDisplayOrigin | null;
   readonly handOver?: ApprovalHandOver;
   readonly macChrome?: ApprovalMacChrome;
+  readonly passwordAsk?: ApprovalPasswordAsk;
   readonly card?: ApprovalCard;
   readonly purchase?: ApprovalPurchase;
 }

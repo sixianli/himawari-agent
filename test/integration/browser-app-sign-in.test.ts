@@ -172,6 +172,7 @@ describe("the owner types a login on the phone and it goes straight into the clo
       expect(waiting[0]?.handOver).toEqual({
         browser: "public",
         url: `${SITE}/login`,
+        reason: "保险箱里没有这个网站，请你输入账号密码。",
         signIn: {
           host: HOST,
           fields: [

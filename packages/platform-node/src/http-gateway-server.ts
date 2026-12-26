@@ -136,6 +136,7 @@ export interface HttpGatewayServerOptions {
     readonly openBrowserLive?: DeviceBrowserLiveOptions["open"];
     readonly openBrowserChrome?: DeviceBrowserChromeOptions["open"];
     readonly browser?: DeviceApiRouteOptions["browser"];
+    readonly passwords?: DeviceApiRouteOptions["passwords"];
     readonly program?: DeviceProgramPort;
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
     readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
@@ -701,6 +702,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.threadSignals ? { threadSignals: options.devices.threadSignals } : {}),
       ...(options.devices.vault ? { vault: options.devices.vault } : {}),
       ...(options.devices.browser ? { browser: options.devices.browser } : {}),
+      ...(options.devices.passwords ? { passwords: options.devices.passwords } : {}),
       ...(options.devices.program ? { program: options.devices.program } : {}),
       ...(chromeTokens ? { chromeTokens } : {}),
       ...(options.devices.connections ? { connections: options.devices.connections } : {}),

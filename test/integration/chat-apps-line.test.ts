@@ -28,6 +28,7 @@ import { externalEventOrigin } from "../../apps/agent-service/src/context-extern
 import { PAIRED_TEXT } from "../../apps/agent-service/src/production-chat-app-intake.ts";
 import {
   NEEDS_APPROVAL_TEXT,
+  PASSWORD_CARD_TEXT,
   RUN_FAILED_TEXT,
   STILL_WORKING_TEXT,
 } from "../../apps/agent-service/src/production-chat-app-replies.ts";
@@ -172,7 +173,7 @@ describe("asking Himawari from LINE", () => {
       contextWindow: undefined,
       now: () => new Date(clock.now()),
     });
-    const approvals: { id: string; runId: string }[] = [];
+    const approvals: { id: string; runId: string; asksForPassword: boolean }[] = [];
     const speech = await toneSpeech(stateRoot);
     const chatApps = new ProductionChatApps({
       scope,
@@ -627,7 +628,7 @@ describe("asking Himawari from LINE", () => {
     await f.paired();
     await f.say("m1", "替我回这封信");
     const runId = await f.admitted("m1");
-    f.approvals.push({ id: "approval-1", runId });
+    f.approvals.push({ id: "approval-1", runId, asksForPassword: false });
     f.setRun(runId, "awaiting_approval");
     await vi.waitFor(() =>
       expect(f.line.sent).toEqual([{ way: "reply", to: "reply-m1", texts: [NEEDS_APPROVAL_TEXT] }]),
@@ -636,6 +637,24 @@ describe("asking Himawari from LINE", () => {
     await f.admitted("m2");
     expect(f.query("SELECT status FROM runs WHERE id = ?", runId)).toEqual([
       { status: "awaiting_approval" },
+    ]);
+  });
+
+  it("[ADR-0409] says the password goes into the card on the phone, once, and nothing about it without a card", async () => {
+    const f = await fixture();
+    await f.paired();
+    await f.say("m1", "看看这份工资单");
+    const locked = await f.admitted("m1");
+    f.approvals.push({ id: "approval-1", runId: locked, asksForPassword: true });
+    await f.answer(locked, "这份文件加了密码。");
+    await f.closed(locked);
+    await f.say("m2", "明天几点出门");
+    const plain = await f.admitted("m2");
+    await f.answer(plain, "八点。");
+    await f.closed(plain);
+    expect(f.line.sent.flatMap(({ texts }) => texts)).toEqual([
+      `这份文件加了密码。\n${PASSWORD_CARD_TEXT}`,
+      "八点。",
     ]);
   });
 

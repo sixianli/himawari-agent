@@ -285,6 +285,7 @@ import {
   productionSubmissionCheck,
 } from "./production-owner-intent.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
+import { ProductionPasswordAsks } from "./production-password-asks.js";
 import { ProductionPerceptionExtraction } from "./production-perception-extraction.js";
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
@@ -2533,6 +2534,21 @@ export async function startTenantRuntime(
         waits: macWaits,
       });
       owed.attachResume((back) => macChromeCards.back(back));
+      const passwordAsks = new ProductionPasswordAsks({
+        ownerId: configuration.ownerId,
+        store: {
+          getApproval: (id) => requireValue(repository).authorizationStore().getApproval(id),
+        },
+        ...(computer ? { computer } : {}),
+        grant: configuredWorkspaceGrant(configuration, repository, clock),
+        locale: async () =>
+          (
+            await requireValue(repository)
+              .ownerPreferences()
+              .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
+          ).locale ?? "zh-CN",
+        now: () => Date.parse(clock.now()),
+      });
       reviews = new ProductionReviews({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -3055,6 +3071,7 @@ export async function startTenantRuntime(
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
         }),
+        passwordAsks,
         settings: settingsTools,
         runSessionId: async (runId) => {
           const source = await runSources.read(runId);
@@ -5020,6 +5037,7 @@ export async function startTenantRuntime(
         ...(vault ? { vault } : {}),
         ...(browser ? { browserTools: browser } : {}),
         ...(browser && macChrome ? { macChrome, macChromeCards } : {}),
+        passwordAsks,
         ...(projects && projectParts && projectWork
           ? {
               ...(projectGithub ? { projectGithub } : {}),
