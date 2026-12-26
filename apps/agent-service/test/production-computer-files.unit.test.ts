@@ -165,19 +165,16 @@ describe("电脑里的文件", () => {
       }).port,
     });
     const reader = files.reader("owner", "x");
-    const grant = {} as never;
     expect(
-      new TextDecoder().decode(
-        await reader.readFile({ grant, relativePath: "ok.txt", maximumBytes: 10 }),
-      ),
+      new TextDecoder().decode(await reader.readFile({ relativePath: "ok.txt", maximumBytes: 10 })),
     ).toBe("hello");
     await expect(
-      reader.readFile({ grant, relativePath: "big.bin", maximumBytes: 4 }),
+      reader.readFile({ relativePath: "big.bin", maximumBytes: 4 }),
     ).rejects.toMatchObject({
       code: HOST_READ_ONLY_ERROR_CODES.LENGTH_EXCEEDED,
     });
     await expect(
-      reader.readFile({ grant, relativePath: "none", maximumBytes: 10 }),
+      reader.readFile({ relativePath: "none", maximumBytes: 10 }),
     ).rejects.toBeInstanceOf(HostReadOnlyError);
   });
 });

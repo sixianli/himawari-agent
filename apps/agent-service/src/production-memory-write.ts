@@ -1,52 +1,70 @@
 import { createHash } from "node:crypto";
+import path from "node:path";
 import {
   type ActionUndoPlan,
+  attachmentTags,
   type ClockPort,
+  DEFAULT_MEMORY_ATTRIBUTES,
   type DecisionLedgerPort,
   type DurableMemoryService,
+  MAIL_INBOX_SOURCE_KIND,
   MEMORY_CATEGORIES,
   MEMORY_DERIVATION_MAX_BASIS,
   type MemoryBookStorePort,
   type MemoryCategory,
   type MemoryDerivationWrite,
+  type MemoryEvidenceAnswer,
+  type MemoryEvidenceQuestion,
+  type MemoryEvidenceTurn,
   type MemoryPersonMention,
+  namedAttachments,
+  type OwnerTimeZoneReader,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type ProductConfiguration,
   type ProductMemoryRecord,
   type ProductMemoryStatePort,
+  type RuntimeQuotedToolResult,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
   type StandingRequestChange,
   type StandingRequestConfirmation,
   type StandingRequestQuestion,
   type ThreadRepositoryPort,
+  textHoldsQuote,
 } from "@himawari-agent/application";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
+  type MemoryOriginName,
+  memoryOriginRank,
+  mergedOutsideOrigin,
+} from "@himawari-agent/gateway-contracts";
+import { localDay } from "@himawari-agent/memory-engine";
+import {
   TOOL_MEMORY_FORGET,
+  TOOL_MEMORY_IMPORT,
   TOOL_MEMORY_SAVE,
   TOOL_MEMORY_UPDATE,
 } from "@himawari-agent/prompt-catalog";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
-import { externalContentSourceRefs } from "./context-external-content.js";
-import { quoteFromOwnerMessage } from "./production-memory-candidates.js";
+import {
+  externalContentSourceRefs,
+  INBOX_EVENT_MESSAGE_PREFIX,
+} from "./context-external-content.js";
+import type { ProductionMemoryFileImport } from "./production-memory-file-import.js";
 import { quotesPartOfSentence, quotesWholeSentences } from "./standing-request.js";
 
 export const MEMORY_SAVE_CAPABILITY_REF = "memory.save";
 export const MEMORY_UPDATE_CAPABILITY_REF = "memory.update";
 export const MEMORY_FORGET_CAPABILITY_REF = "memory.forget";
-export const MEMORY_WRITE_CAPABILITY_REFS: readonly string[] = [
-  MEMORY_SAVE_CAPABILITY_REF,
-  MEMORY_UPDATE_CAPABILITY_REF,
-  MEMORY_FORGET_CAPABILITY_REF,
-];
+export const MEMORY_IMPORT_CAPABILITY_REF = "memory.import";
 
 export const MEMORY_WRITE_POLICY_VERSION = "memory-write:v1";
 export const DEFAULT_MEMORY_WRITE_CHARACTERS = 300;
 export const DEFAULT_MEMORY_WRITES_PER_RUN = 50;
 const QUOTE_LIMIT = 500;
 const OWNER_MESSAGES_CHECKED = 6;
+const CONVERSATION_TURNS_SHOWN = 6;
 const MESSAGES_SCANNED = 200;
 const RULE_IMPORTANCE = 900;
 const TRACKED_RUNS = 256;
@@ -55,10 +73,18 @@ const NAME_LIMIT = 64;
 const RELATION_LIMIT = 32;
 const SAVE_ARGUMENTS = ["text", "source", "category", "quote", "basedOn", "people"];
 const UPDATE_ARGUMENTS = ["number", "text", "source", "quote", "basedOn", "people"];
-export const MEMORY_SOURCES = ["owner_said", "owner_agreed", "inferred"] as const;
+export const MEMORY_SOURCES = [
+  "owner_said",
+  "owner_agreed",
+  "owner_file",
+  "outside",
+  "inferred",
+] as const;
 export type MemorySource = (typeof MEMORY_SOURCES)[number];
 const SOURCE_SET: ReadonlySet<string> = new Set(MEMORY_SOURCES);
 const FORGET_ARGUMENTS = ["number", "quote"];
+const IMPORT_ARGUMENTS = ["path"];
+const PATH_LIMIT = 1024;
 const CATEGORY_SET: ReadonlySet<string> = new Set(MEMORY_CATEGORIES);
 
 export type MemoryWriteErrorCode =
@@ -67,6 +93,14 @@ export type MemoryWriteErrorCode =
   | "MEMORY_WRITE_SECRET"
   | "MEMORY_WRITE_EVIDENCE_MISSING"
   | "MEMORY_WRITE_QUOTE_NOT_OWNER"
+  | "MEMORY_WRITE_QUOTE_NOT_FOUND"
+  | "MEMORY_WRITE_MEANING_NOT_CONFIRMED"
+  | "MEMORY_WRITE_MEANING_UNANSWERED"
+  | "MEMORY_WRITE_FILE_NOT_ASKED"
+  | "MEMORY_WRITE_FILE_CHECK_UNANSWERED"
+  | "MEMORY_WRITE_FILE_NOT_FOUND"
+  | "MEMORY_WRITE_FILE_UNREADABLE"
+  | MemoryFileUnfinishedCode
   | "MEMORY_WRITE_OWNER_WORDS_KEPT"
   | "MEMORY_WRITE_BASIS_INVALID"
   | "MEMORY_WRITE_NOT_FOUND"
@@ -84,6 +118,25 @@ export class MemoryWriteError extends Error {
   constructor(code: MemoryWriteErrorCode) {
     super(code);
     this.code = code;
+  }
+}
+
+export type MemoryFileUnfinishedCode =
+  | "MEMORY_WRITE_FILE_UNFINISHED"
+  | "MEMORY_WRITE_FILE_DAILY_LIMIT"
+  | "MEMORY_WRITE_FILE_SPLIT_FAILED";
+
+export class MemoryFileUnfinishedError extends MemoryWriteError {
+  declare readonly code: MemoryFileUnfinishedCode;
+  readonly partsRead: number;
+  readonly parts: number;
+  constructor(
+    code: MemoryFileUnfinishedCode,
+    progress: { readonly partsRead: number; readonly parts: number },
+  ) {
+    super(code);
+    this.partsRead = progress.partsRead;
+    this.parts = progress.parts;
   }
 }
 
@@ -123,6 +176,7 @@ export function memoryWriteToolDescriptors(
       capabilityRef: MEMORY_SAVE_CAPABILITY_REF,
       capabilityHandleRef: null,
       description: TOOL_MEMORY_SAVE.text,
+      quoteArgument: "quote",
       parameters: {
         type: "object",
         properties: {
@@ -142,6 +196,7 @@ export function memoryWriteToolDescriptors(
       capabilityRef: MEMORY_UPDATE_CAPABILITY_REF,
       capabilityHandleRef: null,
       description: TOOL_MEMORY_UPDATE.text,
+      quoteArgument: "quote",
       parameters: {
         type: "object",
         properties: {
@@ -168,6 +223,18 @@ export function memoryWriteToolDescriptors(
         additionalProperties: false,
       },
     },
+    {
+      name: "memory_import",
+      capabilityRef: MEMORY_IMPORT_CAPABILITY_REF,
+      capabilityHandleRef: null,
+      description: TOOL_MEMORY_IMPORT.text,
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string", minLength: 1, maxLength: PATH_LIMIT } },
+        required: ["path"],
+        additionalProperties: false,
+      },
+    },
   ];
 }
 
@@ -187,10 +254,19 @@ export interface ProductionMemoryWriterOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly limits: MemoryWriteLimits;
   readonly standingRequest?: (
     question: StandingRequestQuestion,
   ) => Promise<StandingRequestConfirmation>;
+  readonly evidence?: (question: MemoryEvidenceQuestion) => Promise<MemoryEvidenceAnswer>;
+}
+
+export interface MemoryOwnerWords {
+  readonly text: string;
+  readonly saidAt: string;
+  readonly ref: string;
+  readonly before: string | null;
 }
 
 export interface MemoryWriteInput {
@@ -204,7 +280,8 @@ export interface MemoryWriteInput {
   readonly basedOn?: readonly number[];
   readonly people?: readonly MemoryWritePerson[];
   readonly externalOrigins?: readonly string[];
-  readonly ownerTexts?: readonly string[];
+  readonly quotedFrom?: readonly MemoryQuotedSource[];
+  readonly ownerWords?: readonly MemoryOwnerWords[];
   readonly batchId?: string;
   readonly mayReplaceOwnerWords?: boolean;
   readonly ownerChose?: boolean;
@@ -219,16 +296,51 @@ export interface MemoryForgetInput {
   readonly ownerChose?: boolean;
 }
 
+export interface MemoryQuotedSource {
+  readonly origin: MemoryOriginName;
+  readonly path: string | null;
+}
+
 interface CheckedWrite {
   readonly text: string;
   readonly quote: string | null;
   readonly derivation: MemoryDerivationWrite | undefined;
-  readonly tentative: boolean;
+  readonly origin: MemoryOriginName;
   readonly verified: boolean;
-  readonly source: MemorySource;
   readonly inferred: boolean;
-  readonly ownerMessage: string | null;
-  readonly agreedTo: string | null;
+  readonly evidenceRefs: readonly string[];
+}
+
+interface OwnerEvidence {
+  readonly text: string;
+  readonly saidAt: string;
+  readonly ref: string;
+  readonly before: { readonly text: string; readonly ref: string | null } | null;
+}
+
+export interface OwnerFile {
+  readonly name: string;
+  readonly ref: string;
+  readonly original: string | null;
+  readonly kind: string | null;
+  readonly messageRef: string;
+  readonly card: string;
+}
+
+type VisibleMessages = readonly Pick<
+  Awaited<ReturnType<ThreadRepositoryPort["listMessages"]>>[number],
+  "role" | "contentRef"
+>[];
+
+export interface MemoryConversation {
+  readonly owners: readonly {
+    readonly text: string;
+    readonly saidOn: string;
+    readonly ref: string;
+    readonly before: string | null;
+  }[];
+  readonly files: readonly OwnerFile[];
+  readonly turns: readonly MemoryEvidenceTurn[];
 }
 
 interface StandingWords {
@@ -249,21 +361,18 @@ export interface MemoryWritePerson {
 }
 
 export type MemoryWriteAction = "save" | "update" | "forget";
+export type MemoryToolAction = MemoryWriteAction | "import";
 
 export interface MemoryWriteAuditRecord {
-  readonly action: MemoryWriteAction;
+  readonly action: MemoryToolAction;
   readonly outcome: "written" | "replayed" | "rejected";
   readonly code: string | null;
   readonly runId: string;
 }
 
-function withoutTentative(
-  attributes: NonNullable<ProductMemoryRecord["attributes"]>,
-): NonNullable<ProductMemoryRecord["attributes"]> {
-  const { tentative: _tentative, ...rest } = attributes as typeof attributes & {
-    readonly tentative?: boolean;
-  };
-  return rest;
+function namesFile(filePath: string, name: string): boolean {
+  const extension = path.posix.extname(name);
+  return path.posix.basename(filePath).startsWith(path.posix.basename(name, extension));
 }
 
 function hash(value: string): string {
@@ -276,6 +385,10 @@ export class ProductionMemoryWriter {
 
   constructor(options: ProductionMemoryWriterOptions) {
     this.#options = options;
+  }
+
+  get checksMeaning(): boolean {
+    return this.#options.evidence !== undefined;
   }
 
   #scope() {
@@ -303,51 +416,224 @@ export class ProductionMemoryWriter {
     }
   }
 
-  async #ownerSaid(
+  async #ownerEvidence(
     input: MemoryWriteInput,
     quote: string,
-  ): Promise<{
-    readonly said: boolean;
-    readonly ownerMessage: string | null;
-    readonly agreedTo: string | null;
-  }> {
-    if (input.ownerTexts)
-      return {
-        said: input.ownerTexts.some((text) => quoteFromOwnerMessage(quote, text)),
-        ownerMessage: null,
-        agreedTo: null,
-      };
-    const missing = { said: false, ownerMessage: null, agreedTo: null };
-    const committed = await this.#recentMessages(input.threadId);
-    const owners = committed.filter(({ role }) => role === "owner").slice(-OWNER_MESSAGES_CHECKED);
+    agreed: boolean,
+  ): Promise<OwnerEvidence | undefined> {
+    if (input.ownerWords) {
+      const words = input.ownerWords.find(
+        ({ text, before }) => textHoldsQuote(quote, text) && (!agreed || before !== null),
+      );
+      return words
+        ? {
+            text: words.text,
+            saidAt: words.saidAt,
+            ref: words.ref,
+            before: words.before === null ? null : { text: words.before, ref: null },
+          }
+        : undefined;
+    }
+    const visible = await this.#visibleMessages(input.threadId);
+    const owners = visible.filter(({ role }) => role === "owner").slice(-OWNER_MESSAGES_CHECKED);
     for (const message of owners.reverse()) {
       const text = await this.#readText(message.contentRef);
-      if (text === undefined || !quoteFromOwnerMessage(quote, text)) continue;
-      const before = committed.slice(0, committed.indexOf(message)).reverse();
-      const agent = before.find(({ role }) => role === "agent" || role === "owner");
+      if (text === undefined || !textHoldsQuote(quote, text)) continue;
+      const previous = visible[visible.indexOf(message) - 1];
+      const said = previous?.role === "agent" ? previous : undefined;
+      if (agreed && !said) continue;
       return {
-        said: true,
-        ownerMessage: String(message.contentRef),
-        agreedTo: agent?.role === "agent" ? String(agent.contentRef) : null,
+        text,
+        saidAt: message.committedAt,
+        ref: String(message.contentRef),
+        before: said
+          ? {
+              text: (await this.#readText(said.contentRef)) ?? "",
+              ref: String(said.contentRef),
+            }
+          : null,
       };
     }
-    return missing;
+    return undefined;
   }
 
-  async #recentMessages(threadId: string | null) {
+  async #recentMessages(threadId: string | null, until?: string) {
     if (threadId === null) return [];
     const { ownerId, agentId } = this.#scope();
     const id = threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>;
     const thread = await this.#options.threads.read(ownerId, agentId, id);
     if (!thread) return [];
+    const last =
+      until === undefined
+        ? thread.messageWatermark
+        : await this.#sequenceAt(id, thread.messageWatermark, until);
     const messages = await this.#options.threads.listMessages(
       ownerId,
       agentId,
       id,
-      Math.max(0, thread.messageWatermark - MESSAGES_SCANNED),
+      Math.max(0, last - MESSAGES_SCANNED),
       MESSAGES_SCANNED,
     );
-    return messages.filter(({ status }) => status === "committed");
+    return messages.filter(
+      ({ status, sequence }) => status === "committed" && (until === undefined || sequence <= last),
+    );
+  }
+
+  async #sequenceAt(
+    threadId: NonNullable<ProductMemoryRecord["sourceThreadId"]>,
+    watermark: number,
+    until: string,
+  ): Promise<number> {
+    const { ownerId, agentId } = this.#scope();
+    let before = 0;
+    let after = watermark + 1;
+    while (after - before > 1) {
+      const middle = Math.floor((before + after) / 2);
+      const [message] = await this.#options.threads.listMessages(
+        ownerId,
+        agentId,
+        threadId,
+        middle - 1,
+        1,
+      );
+      if (message && message.sequence < after && message.committedAt <= until)
+        before = message.sequence;
+      else after = middle;
+    }
+    return before;
+  }
+
+  async conversationAt(threadId: string, until: string): Promise<MemoryConversation> {
+    const visible = await this.#visibleMessages(threadId, until);
+    const owners: MemoryConversation["owners"][number][] = [];
+    for (const message of visible
+      .filter(({ role }) => role === "owner")
+      .slice(-OWNER_MESSAGES_CHECKED)
+      .reverse()) {
+      const text = await this.#readText(message.contentRef);
+      if (text === undefined) continue;
+      const previous = visible[visible.indexOf(message) - 1];
+      owners.push({
+        text: namedAttachments(text),
+        saidOn: localDay(message.committedAt, this.#options.timeZone),
+        ref: String(message.contentRef),
+        before:
+          previous?.role === "agent" ? ((await this.#readText(previous.contentRef)) ?? null) : null,
+      });
+    }
+    return {
+      owners,
+      files: await this.#filesOf(visible),
+      turns: await this.#turnsOf(visible),
+    };
+  }
+
+  async #visibleMessages(threadId: string | null, until?: string) {
+    return (await this.#recentMessages(threadId, until)).filter(
+      ({ id, role, internal }) =>
+        internal !== true &&
+        !String(id).startsWith(INBOX_EVENT_MESSAGE_PREFIX) &&
+        (role === "owner" || role === "agent"),
+    );
+  }
+
+  async #ownerFiles(threadId: string | null): Promise<readonly OwnerFile[]> {
+    return this.#filesOf(await this.#visibleMessages(threadId));
+  }
+
+  async #filesOf(visible: VisibleMessages): Promise<readonly OwnerFile[]> {
+    const owners = visible.filter(({ role }) => role === "owner").slice(-OWNER_MESSAGES_CHECKED);
+    const files: OwnerFile[] = [];
+    for (const message of owners.reverse()) {
+      const text = (await this.#readText(message.contentRef)) ?? "";
+      for (const { name, ref, original, kind } of attachmentTags(text)) {
+        if (kind === "image") continue;
+        files.push({
+          name,
+          ref,
+          original,
+          kind,
+          messageRef: String(message.contentRef),
+          card: (await this.#readText(ref)) ?? "",
+        });
+      }
+    }
+    return files;
+  }
+
+  async #inboxOrigins(
+    threadId: string | null,
+    quote: string,
+  ): Promise<readonly MemoryOriginName[]> {
+    const origins: MemoryOriginName[] = [];
+    for (const message of await this.#recentMessages(threadId)) {
+      const id = String(message.id);
+      if (!id.startsWith(INBOX_EVENT_MESSAGE_PREFIX)) continue;
+      const text = await this.#readText(message.contentRef);
+      if (text === undefined || !textHoldsQuote(quote, text)) continue;
+      const kind = id.slice(INBOX_EVENT_MESSAGE_PREFIX.length).split(":", 1)[0];
+      origins.push(kind === MAIL_INBOX_SOURCE_KIND ? "mail" : "outside");
+    }
+    return origins;
+  }
+
+  async #conversation(threadId: string | null): Promise<readonly MemoryEvidenceTurn[]> {
+    return this.#turnsOf(await this.#visibleMessages(threadId));
+  }
+
+  async #turnsOf(visible: VisibleMessages): Promise<readonly MemoryEvidenceTurn[]> {
+    return Promise.all(
+      visible.slice(-CONVERSATION_TURNS_SHOWN).map(async ({ role, contentRef }) => ({
+        from: role === "owner" ? ("user" as const) : ("himawari" as const),
+        text: namedAttachments((await this.#readText(contentRef)) ?? ""),
+      })),
+    );
+  }
+
+  async #ask(
+    question: MemoryEvidenceQuestion,
+    codes: { readonly refused: MemoryWriteErrorCode; readonly unanswered: MemoryWriteErrorCode },
+  ): Promise<void> {
+    const answer = (await this.#options.evidence?.(question)) ?? "unanswered";
+    if (answer === "confirmed") return;
+    throw new MemoryWriteError(answer === "not_confirmed" ? codes.refused : codes.unanswered);
+  }
+
+  async confirmStoreFile(input: {
+    readonly threadId: string | null;
+    readonly fileName: string;
+    readonly passage: string | null;
+  }): Promise<void> {
+    await this.#ask(
+      {
+        asks: "store_file",
+        conversation: await this.#conversation(input.threadId),
+        fileName: input.fileName,
+        passage: input.passage,
+      },
+      {
+        refused: "MEMORY_WRITE_FILE_NOT_ASKED",
+        unanswered: "MEMORY_WRITE_FILE_CHECK_UNANSWERED",
+      },
+    );
+  }
+
+  async fileToStore(input: {
+    readonly threadId: string | null;
+    readonly path: string;
+  }): Promise<OwnerFile> {
+    const file = (await this.#ownerFiles(input.threadId)).find(
+      ({ name, card }) =>
+        input.path === name || (namesFile(input.path, name) && card.includes(input.path)),
+    );
+    if (!file) throw new MemoryWriteError("MEMORY_WRITE_FILE_NOT_FOUND");
+    await this.#assertCapturing();
+    await this.confirmStoreFile({
+      threadId: input.threadId,
+      fileName: file.name,
+      passage: null,
+    });
+    return file;
   }
 
   async #standingWords(input: {
@@ -360,11 +646,12 @@ export class ProductionMemoryWriter {
     readonly external: boolean;
     readonly ownerChose: boolean;
   }): Promise<StandingWords> {
-    if (input.source === "inferred" || input.quote.length === 0)
+    if (
+      (input.source !== "owner_said" && input.source !== "owner_agreed") ||
+      input.quote.length === 0
+    )
       throw new MemoryWriteError("MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS");
-    const visible = (await this.#recentMessages(input.threadId)).filter(
-      ({ role, internal }) => internal !== true && (role === "owner" || role === "agent"),
-    );
+    const visible = await this.#visibleMessages(input.threadId);
     const owners = visible.filter(({ role }) => role === "owner").slice(-OWNER_MESSAGES_CHECKED);
     let partly = false;
     for (const message of owners.reverse()) {
@@ -424,7 +711,7 @@ export class ProductionMemoryWriter {
   ): Promise<CheckedWrite> {
     const quote = input.quote?.trim() ?? "";
     const text = this.#checkedText(input, quote);
-    if (input.ownerTexts || (input.basedOn?.length ?? 0) > 0)
+    if (input.ownerWords || (input.basedOn?.length ?? 0) > 0)
       throw new MemoryWriteError("MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS");
     const source = input.source ?? "owner_said";
     const words = await this.#standingWords({
@@ -444,12 +731,13 @@ export class ProductionMemoryWriter {
           : text,
       quote: words.quote,
       derivation: undefined,
-      tentative: false,
+      origin: "owner",
       verified: true,
-      source,
       inferred: false,
-      ownerMessage: words.ownerMessage,
-      agreedTo: source === "owner_agreed" ? words.before : null,
+      evidenceRefs: [
+        ...(words.ownerMessage === null ? [] : [words.ownerMessage]),
+        ...(source === "owner_agreed" && words.before !== null ? [words.before] : []),
+      ],
     };
   }
 
@@ -471,56 +759,131 @@ export class ProductionMemoryWriter {
     return storedClassification(payload.dataClassification);
   }
 
+  async #basis(
+    input: MemoryWriteInput,
+    target: MemoryId | undefined,
+  ): Promise<{
+    readonly derivation: MemoryDerivationWrite | undefined;
+    readonly outside: MemoryOriginName | undefined;
+  }> {
+    const basis: { memoryId: MemoryId; revision: number }[] = [];
+    const origins: MemoryOriginName[] = [];
+    for (const number of new Set(input.basedOn ?? [])) {
+      const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number });
+      const record = memoryId ? await this.#options.state.read(memoryId) : undefined;
+      if (
+        !memoryId ||
+        memoryId === target ||
+        !record ||
+        record.status !== "active" ||
+        record.ownerId !== this.#scope().ownerId ||
+        record.agentId !== this.#scope().agentId
+      )
+        throw new MemoryWriteError("MEMORY_WRITE_BASIS_INVALID");
+      basis.push({ memoryId, revision: record.revision });
+      origins.push(record.attributes?.origin ?? "unchecked");
+    }
+    return {
+      derivation:
+        basis.length === 0
+          ? undefined
+          : { batchId: input.batchId ?? `write:${input.runId}`, basis },
+      outside: mergedOutsideOrigin(origins),
+    };
+  }
+
   async #checked(input: MemoryWriteInput, target?: MemoryId): Promise<CheckedWrite> {
     const quote = input.quote?.trim() ?? "";
     const text = this.#checkedText(input, quote);
-    const basedOn = input.basedOn ?? [];
-    const external = (input.externalOrigins?.length ?? 0) > 0;
     const source = input.source ?? (quote.length > 0 ? "owner_said" : "inferred");
-    if (source !== "inferred" && quote.length === 0 && !external)
-      throw new MemoryWriteError("MEMORY_WRITE_EVIDENCE_MISSING");
-    if (source === "inferred" && quote.length > 0)
-      throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
-    if (quote.length === 0 && basedOn.length === 0 && !external)
-      throw new MemoryWriteError("MEMORY_WRITE_EVIDENCE_MISSING");
-    let agreedTo: string | null = null;
-    let ownerMessage: string | null = null;
-    if (quote.length > 0 && !external) {
-      const evidence = await this.#ownerSaid(input, quote);
-      if (!evidence.said) throw new MemoryWriteError("MEMORY_WRITE_QUOTE_NOT_OWNER");
-      ownerMessage = evidence.ownerMessage;
-      agreedTo = source === "owner_agreed" ? evidence.agreedTo : null;
+    const { derivation, outside } = await this.#basis(input, target);
+    if (source === "inferred") {
+      if (quote.length > 0) throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+      if (derivation === undefined) throw new MemoryWriteError("MEMORY_WRITE_EVIDENCE_MISSING");
+      return {
+        text,
+        quote: null,
+        derivation,
+        origin: outside ?? "inferred",
+        verified: false,
+        inferred: true,
+        evidenceRefs: [],
+      };
     }
-    let derivation: MemoryDerivationWrite | undefined;
-    if (basedOn.length > 0) {
-      const basis: { memoryId: MemoryId; revision: number }[] = [];
-      for (const number of new Set(basedOn)) {
-        const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number });
-        const record = memoryId ? await this.#options.state.read(memoryId) : undefined;
-        if (
-          !memoryId ||
-          memoryId === target ||
-          !record ||
-          record.status !== "active" ||
-          record.ownerId !== this.#scope().ownerId ||
-          record.agentId !== this.#scope().agentId
-        )
-          throw new MemoryWriteError("MEMORY_WRITE_BASIS_INVALID");
-        basis.push({ memoryId, revision: record.revision });
-      }
-      derivation = { batchId: input.batchId ?? `write:${input.runId}`, basis };
-    }
+    if (quote.length === 0) throw new MemoryWriteError("MEMORY_WRITE_EVIDENCE_MISSING");
+    const found =
+      source === "owner_file"
+        ? await this.#fileEvidence(input, quote)
+        : source === "outside"
+          ? await this.#outsideEvidence(input, quote)
+          : await this.#ownerWordsEvidence(input, quote, text, source);
+    return { text, quote, derivation, inferred: false, ...found };
+  }
+
+  async #ownerWordsEvidence(
+    input: MemoryWriteInput,
+    quote: string,
+    memory: string,
+    source: "owner_said" | "owner_agreed",
+  ): Promise<Pick<CheckedWrite, "origin" | "verified" | "evidenceRefs">> {
+    const agreed = source === "owner_agreed";
+    const words = await this.#ownerEvidence(input, quote, agreed);
+    if (!words) throw new MemoryWriteError("MEMORY_WRITE_QUOTE_NOT_OWNER");
+    if ((input.externalOrigins?.length ?? 0) > 0)
+      await this.#ask(
+        {
+          asks: "meaning",
+          ownerMessage: namedAttachments(words.text),
+          saidOn: localDay(words.saidAt, this.#options.timeZone),
+          quote,
+          himawariBefore: words.before?.text ?? null,
+          memory,
+        },
+        {
+          refused: "MEMORY_WRITE_MEANING_NOT_CONFIRMED",
+          unanswered: "MEMORY_WRITE_MEANING_UNANSWERED",
+        },
+      );
     return {
-      text,
-      quote: quote.length === 0 ? null : quote,
-      derivation,
-      tentative: external || source === "owner_agreed",
-      verified: source === "owner_said" && !external,
-      source,
-      inferred: source !== "owner_said",
-      ownerMessage,
-      agreedTo,
+      origin: "owner",
+      verified: true,
+      evidenceRefs: [words.ref, ...(agreed && words.before?.ref ? [words.before.ref] : [])],
     };
+  }
+
+  async #fileEvidence(
+    input: MemoryWriteInput,
+    quote: string,
+  ): Promise<Pick<CheckedWrite, "origin" | "verified" | "evidenceRefs">> {
+    const read = (input.quotedFrom ?? []).flatMap(({ path: read }) => (read ? [read] : []));
+    const file = (await this.#ownerFiles(input.threadId)).find(
+      ({ name, card }) =>
+        textHoldsQuote(quote, card) ||
+        read.some((opened) => namesFile(opened, name) && card.includes(opened)),
+    );
+    if (!file) throw new MemoryWriteError("MEMORY_WRITE_QUOTE_NOT_FOUND");
+    await this.confirmStoreFile({
+      threadId: input.threadId,
+      fileName: file.name,
+      passage: quote,
+    });
+    return { origin: "file", verified: true, evidenceRefs: [file.messageRef, file.ref] };
+  }
+
+  async #outsideEvidence(
+    input: MemoryWriteInput,
+    quote: string,
+  ): Promise<Pick<CheckedWrite, "origin" | "verified" | "evidenceRefs">> {
+    const files = (await this.#ownerFiles(input.threadId)).filter(({ card }) =>
+      textHoldsQuote(quote, card),
+    );
+    const origin = mergedOutsideOrigin([
+      ...(input.quotedFrom ?? []).map((quoted) => quoted.origin),
+      ...(await this.#inboxOrigins(input.threadId, quote)),
+      ...files.map(() => "document" as const),
+    ]);
+    if (origin === undefined) throw new MemoryWriteError("MEMORY_WRITE_QUOTE_NOT_FOUND");
+    return { origin, verified: false, evidenceRefs: files.map(({ ref }) => ref) };
   }
 
   async #assertCapturing(): Promise<void> {
@@ -606,9 +969,10 @@ export class ProductionMemoryWriter {
           sourceThreadId: input.threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>,
           sourceRefs: [
             contentRef,
-            ...(checked.ownerMessage ? [checked.ownerMessage] : []),
-            ...(checked.agreedTo ? [checked.agreedTo] : []),
-            ...externalContentSourceRefs(memoryId, input.externalOrigins ?? []),
+            ...checked.evidenceRefs,
+            ...(checked.verified
+              ? []
+              : externalContentSourceRefs(memoryId, input.externalOrigins ?? [])),
           ],
           inference: checked.inferred,
           confidencePermille: checked.inferred ? 700 : 1000,
@@ -621,7 +985,7 @@ export class ProductionMemoryWriter {
             validTo: null,
             supersededBy: null,
             evidenceVerified: checked.verified,
-            ...(checked.tentative ? { tentative: true } : {}),
+            origin: checked.origin,
           },
         },
         ...(quoteRef ? { quoteRef } : {}),
@@ -659,9 +1023,8 @@ export class ProductionMemoryWriter {
       ? this.#checkedRule(input, target)
       : this.#checked(input, target.id));
     if (
-      checked.source === "inferred" &&
-      !target.inference &&
-      target.attributes?.evidenceVerified === true &&
+      memoryOriginRank(checked.origin) <
+        memoryOriginRank(target.attributes?.origin ?? "unchecked") &&
       input.mayReplaceOwnerWords !== true
     )
       throw new MemoryWriteError("MEMORY_WRITE_OWNER_WORDS_KEPT");
@@ -677,28 +1040,19 @@ export class ProductionMemoryWriter {
           contentRef,
           sourceRefs: [
             contentRef,
-            ...(checked.ownerMessage ? [checked.ownerMessage] : []),
-            ...(checked.agreedTo ? [checked.agreedTo] : []),
-            ...externalContentSourceRefs(target.id, input.externalOrigins ?? []),
+            ...checked.evidenceRefs,
+            ...(checked.verified
+              ? []
+              : externalContentSourceRefs(target.id, input.externalOrigins ?? [])),
           ],
           dataClassification: classification,
           inference: checked.inferred,
           confidencePermille: checked.inferred ? 700 : 1000,
           policyVersion: MEMORY_WRITE_POLICY_VERSION,
           attributes: {
-            ...withoutTentative(
-              target.attributes ?? {
-                category: "other",
-                importancePermille: 500,
-                entities: [],
-                validFrom: null,
-                validTo: null,
-                supersededBy: null,
-                evidenceVerified: false,
-              },
-            ),
+            ...(target.attributes ?? DEFAULT_MEMORY_ATTRIBUTES),
             evidenceVerified: checked.verified,
-            ...(checked.tentative ? { tentative: true } : {}),
+            origin: checked.origin,
           },
           ...(quoteRef ? { quoteRef } : {}),
           sourceThreadId: input.threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>,
@@ -823,6 +1177,7 @@ export class ProductionMemoryWriter {
           expectedRevision: record.revision,
           contentRef: before.contentRef,
           stance: before.stance,
+          origin: before.origin,
           generationId: generation,
         });
         return (await this.#options.state.read(record.id))?.contentRef === before.contentRef
@@ -860,8 +1215,10 @@ export class ProductionMemoryWriter {
 
 export interface ProductionMemoryWriteToolsOptions {
   readonly writer: Pick<ProductionMemoryWriter, "save" | "update" | "forget">;
+  readonly files: Pick<ProductionMemoryFileImport, "import">;
   readonly onAudit?: (record: MemoryWriteAuditRecord) => void;
   readonly ownerChose?: (invocation: RuntimeToolInvocation, tool: string) => Promise<boolean>;
+  readonly outsideOrigin: (result: RuntimeQuotedToolResult) => MemoryOriginName | undefined;
 }
 
 function onlyKnown(args: Record<string, unknown>, allowed: readonly string[]): void {
@@ -905,16 +1262,18 @@ function peopleOf(value: unknown): readonly MemoryWritePerson[] | undefined {
   });
 }
 
-function actionOf(capabilityRef: string): MemoryWriteAction {
+function actionOf(capabilityRef: string): MemoryToolAction {
+  if (capabilityRef === MEMORY_IMPORT_CAPABILITY_REF) return "import";
   if (capabilityRef === MEMORY_FORGET_CAPABILITY_REF) return "forget";
   if (capabilityRef === MEMORY_UPDATE_CAPABILITY_REF) return "update";
   return "save";
 }
 
-const TOOL_OF_ACTION: Readonly<Record<MemoryWriteAction, string>> = {
+const TOOL_OF_ACTION: Readonly<Record<MemoryToolAction, string>> = {
   save: "memory_create",
   update: "memory_update",
   forget: "memory_delete",
+  import: "memory_import",
 };
 
 function wholeNumber(value: unknown): number {
@@ -925,13 +1284,17 @@ function wholeNumber(value: unknown): number {
 
 export class ProductionMemoryWriteTools {
   readonly #writer: ProductionMemoryWriteToolsOptions["writer"];
+  readonly #files: ProductionMemoryWriteToolsOptions["files"];
   readonly #onAudit: ProductionMemoryWriteToolsOptions["onAudit"];
   readonly #ownerChose: ProductionMemoryWriteToolsOptions["ownerChose"];
+  readonly #outsideOrigin: ProductionMemoryWriteToolsOptions["outsideOrigin"];
 
   constructor(options: ProductionMemoryWriteToolsOptions) {
     this.#writer = options.writer;
+    this.#files = options.files;
     this.#onAudit = options.onAudit;
     this.#ownerChose = options.ownerChose;
+    this.#outsideOrigin = options.outsideOrigin;
   }
 
   async run(
@@ -967,6 +1330,16 @@ export class ProductionMemoryWriteTools {
     const args = invocation.arguments as Record<string, unknown>;
     const runId = String(invocation.runId);
     const action = actionOf(String(invocation.capabilityRef));
+    if (action === "import") {
+      onlyKnown(args, IMPORT_ARGUMENTS);
+      const path = optionalText(args["path"], PATH_LIMIT);
+      if (path === undefined) throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+      return this.#files.import({
+        runId,
+        threadId: invocation.context?.threadId ?? null,
+        path,
+      });
+    }
     const common = {
       key: `${invocation.runId}:${invocation.toolCallId}`,
       runId,
@@ -978,6 +1351,13 @@ export class ProductionMemoryWriteTools {
         ? { ownerChose: true as const }
         : {}),
     };
+    const quotedFrom = (invocation.quotedFrom ?? []).flatMap((result) => {
+      const origin = this.#outsideOrigin(result);
+      const opened = result.arguments["path"];
+      return origin === undefined
+        ? []
+        : [{ origin, path: typeof opened === "string" ? opened : null }];
+    });
     if (invocation.capabilityRef === MEMORY_FORGET_CAPABILITY_REF) {
       onlyKnown(args, FORGET_ARGUMENTS);
       const quote = optionalText(args["quote"], QUOTE_LIMIT);
@@ -999,6 +1379,7 @@ export class ProductionMemoryWriteTools {
       throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
     const optional = {
       source: source as MemorySource,
+      ...(quotedFrom.length === 0 ? {} : { quotedFrom }),
       ...(quote === undefined ? {} : { quote }),
       ...(basedOn === undefined ? {} : { basedOn }),
       ...(people === undefined ? {} : { people }),

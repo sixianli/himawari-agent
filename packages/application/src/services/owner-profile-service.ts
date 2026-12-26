@@ -1,5 +1,6 @@
 import type { AgentId, MemoryId, OwnerId } from "@himawari-agent/domain";
 import { storedValuesAtMost } from "@himawari-agent/domain";
+import { isReferenceOrigin, type MemoryOriginName } from "@himawari-agent/gateway-contracts";
 import {
   MEMORY_SNAPSHOT_CONVERSATIONS,
   MEMORY_SNAPSHOT_HEADER,
@@ -7,7 +8,7 @@ import {
   MEMORY_SNAPSHOT_OMITTED,
   MEMORY_SNAPSHOT_REACHABLE_DETAILS,
   MEMORY_SNAPSHOT_REACHABLE_HEADER,
-  MEMORY_SNAPSHOT_TENTATIVE,
+  MEMORY_SNAPSHOT_REFERENCE,
   OWNER_AGENDA_ENDING,
   OWNER_AGENDA_OMITTED,
   OWNER_AGENDA_UNREMINDED,
@@ -29,6 +30,7 @@ import type {
 } from "../ports/index.js";
 import { memoryDateNote, memoryDatesOf, memoryLocalDate } from "../ports/memory-dates.js";
 import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
+import { memoryOriginNote } from "./memory-origin-label.js";
 import {
   classificationRank,
   highestClassification,
@@ -138,8 +140,12 @@ export interface OwnerProfileServiceOptions {
   }) => Promise<string | null>;
 }
 
+function originOf(memory: ProductMemoryRecord): MemoryOriginName {
+  return memory.attributes?.origin ?? "unchecked";
+}
+
 function currentlyValid(memory: ProductMemoryRecord, now: string): boolean {
-  return memory.attributes?.tentative !== true && listable(memory, now);
+  return !isReferenceOrigin(originOf(memory)) && listable(memory, now);
 }
 
 function listable(memory: ProductMemoryRecord, now: string): boolean {
@@ -153,7 +159,7 @@ function byCodeUnit(left: string, right: string): number {
 }
 
 function snapshotSection(memory: ProductMemoryRecord): string {
-  if (memory.attributes?.tentative) return MEMORY_SNAPSHOT_TENTATIVE.text;
+  if (isReferenceOrigin(originOf(memory))) return MEMORY_SNAPSHOT_REFERENCE.text;
   const category = memory.attributes?.category;
   return (
     SNAPSHOT_SECTIONS.find(([candidate]) => candidate === category)?.[1] ??
@@ -538,7 +544,7 @@ export class OwnerProfileService implements OwnerProfilePort {
         memory,
         number,
         section: snapshotSection(memory),
-        line: `${number}${/^\d/u.test(text) ? " " : ""}${text}`,
+        line: `${number}${/^\d/u.test(text) ? " " : ""}${text}${memoryOriginNote(originOf(memory))}`,
       });
     }
     const allowed = storedValuesAtMost("restricted").filter(
@@ -551,7 +557,7 @@ export class OwnerProfileService implements OwnerProfilePort {
     });
     if (lines.length === 0 && !span) return undefined;
     const limit = this.#options.snapshotCharacterBudget ?? MEMORY_SNAPSHOT_CHARACTER_BUDGET;
-    const titles = [...SNAPSHOT_SECTIONS.map(([, title]) => title), MEMORY_SNAPSHOT_TENTATIVE.text];
+    const titles = [...SNAPSHOT_SECTIONS.map(([, title]) => title), MEMORY_SNAPSHOT_REFERENCE.text];
     const bySection = titles.map((title) => ({
       title,
       entries: lines

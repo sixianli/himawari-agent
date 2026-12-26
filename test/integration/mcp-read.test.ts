@@ -459,7 +459,13 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
           providerRecordId: null,
           lastUsedAt: null,
           updatedAt: NOW,
-          attributes: { ...DEFAULT_MEMORY_ATTRIBUTES, category, importancePermille, validTo: null },
+          attributes: {
+            ...DEFAULT_MEMORY_ATTRIBUTES,
+            category,
+            importancePermille,
+            validTo: null,
+            origin: "owner",
+          },
         },
         null,
       );

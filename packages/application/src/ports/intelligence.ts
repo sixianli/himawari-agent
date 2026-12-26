@@ -541,9 +541,17 @@ export interface RuntimeCustomToolDescriptor {
   readonly contextRetention?: "keep";
   readonly showsWebPages?: true;
   readonly usedEveryRun?: true;
+  readonly quoteArgument?: string;
+}
+
+export interface RuntimeQuotedToolResult {
+  readonly toolName: string;
+  readonly toolCallId: string;
+  readonly arguments: JsonObject;
 }
 
 export interface RuntimeToolInvocation {
+  readonly quotedFrom?: readonly RuntimeQuotedToolResult[];
   readonly toolBatchRef?: string;
   readonly context?: Pick<
     RuntimeRequest,

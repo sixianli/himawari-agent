@@ -59,6 +59,11 @@
         "minConfidence": 900,
         "timeoutMs": 8000
       },
+      "memoryEvidence": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 800,
+        "timeoutMs": 8000
+      },
       "runEnding": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 800,

@@ -50,7 +50,7 @@ const memory = (
     validTo: null,
     supersededBy: null,
     evidenceVerified: true,
-    tentative,
+    origin: tentative ? "web" : "owner",
   },
   ...overrides,
 });

@@ -135,6 +135,7 @@ export async function applyCaseMemories(input: {
             validTo: null,
             supersededBy: null,
             evidenceVerified: true,
+            origin: "owner",
           },
         },
         ...(memory.supersedes ? { supersedes: createMemoryId(memory.supersedes) } : {}),

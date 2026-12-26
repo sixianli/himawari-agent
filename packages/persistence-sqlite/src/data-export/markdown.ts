@@ -1,7 +1,9 @@
+import { isReferenceOrigin, type MemoryOriginName } from "@himawari-agent/gateway-contracts";
+
 export interface MarkdownMemory {
   readonly id: string;
   readonly status: string;
-  readonly tentative: boolean;
+  readonly origin: MemoryOriginName;
   readonly category: string;
   readonly recordedAt: string | null;
   readonly updatedAt: string;
@@ -34,7 +36,9 @@ export function renderMemoryMarkdown(memories: readonly MarkdownMemory[]): {
   readonly files: ReadonlyMap<string, string>;
   readonly count: number;
 } {
-  const current = memories.filter((memory) => memory.status === "active" && !memory.tentative);
+  const current = memories.filter(
+    (memory) => memory.status === "active" && !isReferenceOrigin(memory.origin),
+  );
   const byCategory = new Map<string, MarkdownMemory[]>();
   for (const memory of current) {
     const bucket = byCategory.get(memory.category);

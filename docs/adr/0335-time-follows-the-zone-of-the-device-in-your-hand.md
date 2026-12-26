@@ -10,7 +10,7 @@ implementation: implemented
 supersedes: ""
 superseded_by: ""
 date: "2026-12-15"
-covers: "apps/agent-service/src/service-main.ts, packages/platform-node/src/strict-configuration.ts, packages/application/src/ports/configuration.ts, packages/application/src/services/durable-schedule.ts, apps/agent-service/src/production-memory-candidates.ts, apps/agent-service/src/production-subthreads.ts, packages/memory-engine/src/episodes.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, clients/apple/Sources/HimawariCore/DeviceAPIClient.swift"
+covers: "apps/agent-service/src/service-main.ts, packages/platform-node/src/strict-configuration.ts, packages/application/src/ports/configuration.ts, packages/application/src/services/durable-schedule.ts, apps/agent-service/src/production-reminder-schedule.ts, apps/agent-service/src/production-subthreads.ts, packages/memory-engine/src/episodes.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, clients/apple/Sources/HimawariCore/DeviceAPIClient.swift"
 verified_at: "9db47eb395df0fb83aac3a11d9ffcd3d31801196"
 ---
 
@@ -53,7 +53,7 @@ verified_at: "9db47eb395df0fb83aac3a11d9ffcd3d31801196"
 以 main `0d83828a8` 加 PR 1310 分支（`claude/project-thread-jacjgr`，提交 `d776012e`）为准。
 
 1. 时区只有一个来源，服务启动时读一次：`apps/agent-service/src/service-main.ts` 里约 40 处 `configuration.runPolicy?.timeZone ?? "UTC"`（例如第 1946、2275、2693、3009 行），传进各个组件后不再变。配置校验在 `packages/platform-node/src/strict-configuration.ts` 第 1806–1818 行，只要求它是合法 IANA 名。
-2. 提醒存的是绝对时刻：`apps/agent-service/src/production-memory-candidates.ts` 第 161 行 `reminderSchedule` 把模型给的当地钟点（如 `2026-12-20 08:00`）用当时的时区换成 UTC 时刻，存进 `memory_reminders.due_at`、`remind_at`（迁移 `0085_memory_reminder_cancelled.sql`），原来的当地钟点没存。换时区后它不会变。
+2. 提醒存的是绝对时刻：`apps/agent-service/src/production-reminder-schedule.ts` 的 `reminderSchedule` 把模型给的当地钟点（如 `2026-12-20 08:00`）用当时的时区换成 UTC 时刻，存进 `memory_reminders.due_at`、`remind_at`（迁移 `0085_memory_reminder_cancelled.sql`），原来的当地钟点没存。换时区后它不会变。
 3. 每天的定时把时区写死在每条定时里：`apps/agent-service/src/production-subthreads.ts` 第 545 行 `daily_at` 生成 `{kind: "daily", timeZone, hour, minute}`，存进 `subthread_timers.schedule`；`packages/application/src/services/durable-schedule.ts` 第 16–20 行按这个时区算下一次。换时区后它仍按创建时的时区响。
 4. 安静时段只存钟点不存时区：`packages/application/src/ports/proactive-checks.ts` 第 30–34 行 `ProactiveQuietPeriod {days, start, end}`，判断时用全局时区（`proactive-rules.ts` 第 89、215 行）。所以它天然是“浮动”的，只要全局时区变，它就跟着变。
 5. App 不上报时区：`clients/apple/Sources` 里没有任何地方把 `TimeZone.current` 发给服务端（`grep -rn "TimeZone" clients/apple/Sources` 只有格式化用的 UTC 和设备动作）。iPhone 执行设备动作（例如建日历）时按手机自己的时区解析当地时间：`clients/apple/Sources/HimawariCore/DeviceActions/DeviceActionHandler.swift` 第 99 行 `localDate(_:in: TimeZone = .current)`。所以出差时服务端按东京、手机按当地，两边已经会对不上。

@@ -6,6 +6,7 @@ import type {
   RecordedClassification,
   ThreadId,
 } from "@himawari-agent/domain";
+import type { MemoryOriginName } from "@himawari-agent/gateway-contracts";
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { DecisionLedgerWrite } from "./decision-ledger.js";
 import type {
@@ -72,7 +73,7 @@ export interface ProductMemoryAttributes {
   readonly validTo: string | null;
   readonly supersededBy: MemoryId | null;
   readonly evidenceVerified: boolean;
-  readonly tentative?: boolean;
+  readonly origin: MemoryOriginName;
   readonly subCategory?: string | null;
   readonly importBatchId?: string | null;
   readonly stance?: string | null;
@@ -86,6 +87,7 @@ export const DEFAULT_MEMORY_ATTRIBUTES: ProductMemoryAttributes = Object.freeze(
   validTo: null,
   supersededBy: null,
   evidenceVerified: false,
+  origin: "unchecked",
 });
 
 export interface ProductMemoryRecord {
@@ -147,6 +149,7 @@ export interface MemoryHistoryEvent {
   readonly kind: MemoryHistoryKind;
   readonly contentRef: PayloadRef;
   readonly stance: string | null;
+  readonly origin: MemoryOriginName | null;
   readonly quoteRef: PayloadRef | null;
   readonly sourceThreadId: ThreadId | null;
   readonly sourceDeleted: boolean;
@@ -179,11 +182,6 @@ export interface ProductMemoryStatePort {
   upstreamOf(input: MemoryDerivationQuery): Promise<MemoryDerivationTree>;
   listActive(ownerId: OwnerId, agentId: AgentId): Promise<readonly ProductMemoryRecord[]>;
   markUsed(memoryIds: readonly MemoryId[], usedAt: string): Promise<void>;
-  appendHistory(input: {
-    readonly memoryId: MemoryId;
-    readonly note: MemoryHistoryNote;
-    readonly occurredAt: string;
-  }): Promise<void>;
   listHistory(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -271,8 +269,8 @@ export interface MemoryProviderProjectionPort {
     readonly scope?: MemoryTimeScope;
     readonly minimumSimilarity?: number;
     readonly relevanceCutoff?: boolean;
-    readonly includeTentative?: boolean;
-    readonly tentativeOnly?: boolean;
+    readonly includeReference?: boolean;
+    readonly referenceOnly?: boolean;
     readonly lexicalOnly?: boolean;
   }): Promise<readonly MemoryProviderHit[]>;
   clearScope(ownerId: OwnerId, agentId: AgentId): Promise<void>;
@@ -329,8 +327,8 @@ export interface MemoryIndexStorePort {
     readonly minimumSimilarity: number;
     readonly now: string;
     readonly includeHistory?: boolean;
-    readonly includeTentative?: boolean;
-    readonly tentativeOnly?: boolean;
+    readonly includeReference?: boolean;
+    readonly referenceOnly?: boolean;
   }): Promise<MemoryIndexSearchResult>;
   listUnindexed(input: {
     readonly ownerId: OwnerId;
@@ -374,12 +372,6 @@ export type ProductMemoryProposal =
       readonly confidencePermille: number;
       readonly policyVersion: string;
       readonly attributes?: ProductMemoryAttributes;
-      readonly quoteRef?: PayloadRef | null;
-      readonly sourceThreadId?: ThreadId | null;
-    }
-  | {
-      readonly decision: "unchanged";
-      readonly memoryId: MemoryId;
       readonly quoteRef?: PayloadRef | null;
       readonly sourceThreadId?: ThreadId | null;
     };

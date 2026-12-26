@@ -358,6 +358,7 @@ export async function evaluateRetrieval(
               validTo: null,
               supersededBy: null,
               evidenceVerified: true,
+              origin: "owner",
             },
           },
         },

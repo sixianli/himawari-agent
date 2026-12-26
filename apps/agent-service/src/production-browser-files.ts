@@ -174,7 +174,7 @@ export class ProductionBrowserFiles {
     try {
       const bytes = await computer.files
         .reader(ownerId, executionDeadlineAt, runId)
-        .readFile({ grant, relativePath, maximumBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES });
+        .readFile({ relativePath, maximumBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES });
       return { name: path.posix.basename(relativePath), bytes };
     } catch (error) {
       if (error instanceof HostReadOnlyError)

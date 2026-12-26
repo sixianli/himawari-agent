@@ -7,7 +7,11 @@ import {
   type ProductMemoryRecord,
   parseRuleRef,
 } from "@himawari-agent/application";
-import type { GatewayV2Query, GatewayV2Snapshot } from "@himawari-agent/gateway-contracts";
+import type {
+  GatewayV2Query,
+  GatewayV2Snapshot,
+  MemoryOriginName,
+} from "@himawari-agent/gateway-contracts";
 
 type ChainSnapshot = Extract<GatewayV2Snapshot, { type: "decision.chain.snapshot" }>;
 type ChainPayload = ChainSnapshot["payload"];
@@ -27,6 +31,7 @@ export interface DecisionChainMemoryView {
     readonly status: "active" | "archived" | "trashed";
     readonly inference: boolean;
     readonly tentative: boolean;
+    readonly origin: MemoryOriginName;
     readonly supersededBy: string | null;
     readonly sourceThreadId: string | null;
     readonly sourceMessageId: string | null;
@@ -226,6 +231,7 @@ export async function readDecisionChain(
         status: null,
         inference: false,
         tentative: tentative.has(id),
+        origin: null,
         usedByModel: used.has(id),
         changedSinceDecision: false,
         supersededBy: null,
@@ -247,6 +253,7 @@ export async function readDecisionChain(
       status: item.status,
       inference: item.inference,
       tentative: item.tentative || tentative.has(id),
+      origin: item.origin,
       usedByModel: used.has(id),
       changedSinceDecision: record.updatedAt > entry.decidedAt,
       supersededBy: item.supersededBy

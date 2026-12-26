@@ -55,7 +55,7 @@ const record = (
     validTo: null,
     supersededBy: null,
     evidenceVerified: true,
-    tentative: false,
+    origin: "owner",
     ...attributes,
   },
   ...overrides,
@@ -67,7 +67,7 @@ describe("[P4-5] which memories may become questions", () => {
   });
 
   it.each([
-    ["tentative", record("t", {}, { tentative: true }), "memory_tentative"],
+    ["from outside", record("t", {}, { origin: "web" }), "memory_tentative"],
     ["archived", record("a", { status: "archived" }), "memory_inactive"],
     ["superseded", record("s", {}, { supersededBy: createMemoryId("new") }), "memory_superseded"],
     ["expired", record("e", {}, { validTo: "2026-11-10T00:00:00.000Z" }), "memory_expired"],
@@ -79,7 +79,7 @@ describe("[P4-5] which memories may become questions", () => {
 
   it("picks only unbanked eligible memories in stable id order, capped", () => {
     const picked = pickNewMemories(
-      [record("c"), record("a"), record("b", {}, { tentative: true }), record("d")],
+      [record("c"), record("a"), record("b", {}, { origin: "web" }), record("d")],
       new Set(["d"]),
       AS_OF,
       5,
@@ -93,7 +93,7 @@ describe("[P4-5] which memories may become questions", () => {
     expect(retireReason(banked, record("m"), AS_OF)).toBeNull();
     expect(retireReason(banked, record("m", { revision: 2 }), AS_OF)).toBe("memory_revised");
     expect(retireReason(banked, undefined, AS_OF)).toBe("memory_inactive");
-    expect(retireReason(banked, record("m", {}, { tentative: true }), AS_OF)).toBe(
+    expect(retireReason(banked, record("m", {}, { origin: "web" }), AS_OF)).toBe(
       "memory_tentative",
     );
   });

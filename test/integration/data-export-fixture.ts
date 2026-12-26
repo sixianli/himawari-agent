@@ -101,7 +101,7 @@ interface MemorySeed {
   readonly status?: string;
   readonly classification?: "public" | "private" | "sensitive" | "restricted";
   readonly category?: string;
-  readonly tentative?: boolean;
+  readonly fromOutside?: boolean;
   readonly recordedAt?: string;
   readonly supersededBy?: string | null;
   readonly batch?: string | null;
@@ -120,9 +120,9 @@ export async function seedMemory(side: Side, seed: MemorySeed): Promise<void> {
       `INSERT INTO memory_records (
         id, owner_id, agent_id, revision, status, content_ref, classification, inference,
         confidence_permille, policy_version, updated_at, category, importance_permille,
-        use_count, evidence_verified, recorded_at, tentative, superseded_by,
+        use_count, evidence_verified, recorded_at, tentative, origin, superseded_by,
         import_batch_id, stance, last_used_at, sub_category, valid_from
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 800, 'memory-policy-v1', ?, ?, 600, 3, 1, ?, ?, ?, ?, 'neutral', ?, 'food', ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 800, 'memory-policy-v1', ?, ?, 600, 3, 1, ?, ?, ?, ?, ?, 'neutral', ?, 'food', ?)`,
     )
     .run(
       seed.id,
@@ -135,7 +135,8 @@ export async function seedMemory(side: Side, seed: MemorySeed): Promise<void> {
       seed.recordedAt ?? T0,
       seed.category ?? "preference",
       seed.recordedAt ?? T0,
-      seed.tentative ? 1 : 0,
+      seed.fromOutside ? 1 : 0,
+      seed.fromOutside ? "web" : "owner",
       seed.supersededBy ?? null,
       seed.batch ?? null,
       T0,
@@ -179,7 +180,7 @@ export async function seedMemory(side: Side, seed: MemorySeed): Promise<void> {
 export async function seedEverything(side: Side): Promise<void> {
   const db = side.database;
   db.prepare(
-    "INSERT INTO memory_import_batches (id, owner_id, agent_id, source, item_count, created_at) VALUES ('batch-1', ?, ?, 'codex', 2, ?)",
+    "INSERT INTO memory_import_batches (id, owner_id, agent_id, source, file_name, item_count, created_at) VALUES ('batch-1', ?, ?, 'codex', '别家记忆.md', 2, ?)",
   ).run(side.ownerId, side.agentId, T0);
   db.prepare(
     "INSERT INTO memory_people (id, owner_id, agent_id, name, relation, created_at, updated_at) VALUES ('person-1', ?, ?, '小林', '朋友', ?, ?)",
@@ -230,7 +231,11 @@ export async function seedEverything(side: Side): Promise<void> {
     supersededBy: "m-plain",
   });
   await seedMemory(side, { id: "m-trashed", text: "一条被丢进回收站的记忆", status: "trashed" });
-  await seedMemory(side, { id: "m-tentative", text: "可能喜欢爵士乐（待确认）", tentative: true });
+  await seedMemory(side, {
+    id: "m-outside",
+    text: "可能喜欢爵士乐（网页上看来的）",
+    fromOutside: true,
+  });
   await seedMemory(side, {
     id: "m-pending",
     text: "待删内容-唯一标记-Q1",
@@ -303,7 +308,7 @@ export async function seedEverything(side: Side): Promise<void> {
   );
   reviewChange.run("m-plain", "created", null, null, T0);
   reviewChange.run("m-archived", "superseded", null, null, T0);
-  reviewChange.run("m-tentative", "confirmed", null, null, T0);
+  reviewChange.run("m-outside", "confirmed", null, null, T0);
   reviewChange.run("m-pending", "created", null, null, T0);
   db.prepare(
     "UPDATE memory_conversation_review_changes SET undone_revision = 2 WHERE memory_id = 'm-archived'",

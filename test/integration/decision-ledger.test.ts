@@ -111,7 +111,13 @@ function profileMemory(
     providerRecordId: null,
     lastUsedAt: null,
     updatedAt: T0,
-    attributes: { ...DEFAULT_MEMORY_ATTRIBUTES, category, importancePermille, validTo: null },
+    attributes: {
+      ...DEFAULT_MEMORY_ATTRIBUTES,
+      origin: "owner",
+      category,
+      importancePermille,
+      validTo: null,
+    },
   };
 }
 

@@ -13,6 +13,7 @@ import { undoEntryId } from "./action-undo-id.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
@@ -196,6 +197,7 @@ export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   REMINDER_SET_CAPABILITY_REF,
   REMINDER_CANCEL_CAPABILITY_REF,
   `${SUBTHREAD_CAPABILITY_PREFIX}scheduled_task_create`,
@@ -246,6 +248,22 @@ export const ACTION_UNDO_WORDING: ReadonlyMap<string, ActionUndoWording> = new M
     wording(
       { zh: "恢复这条记忆", en: "Restore this memory", ja: "この記憶を戻す" },
       { zh: "已恢复这条记忆", en: "This memory was restored", ja: "この記憶を戻しました" },
+    ),
+  ],
+  [
+    MEMORY_IMPORT_CAPABILITY_REF,
+    wording(
+      {
+        zh: "删除这批记忆",
+        en: "Delete these memories",
+        ja: "これらの記憶を削除",
+      },
+      {
+        zh: "已删除从这份文件存下的记忆",
+        en: "The memories from this file were deleted",
+        ja: "このファイルから保存した記憶を削除しました",
+      },
+      true,
     ),
   ],
   [
@@ -382,6 +400,7 @@ export function actionUndoHandlers(options: {
     planUndoUpdate(key: string, number: number): Promise<ActionUndoPlan>;
     planUndoForget(number: number): Promise<ActionUndoPlan>;
   };
+  readonly memoryImports?: { planUndo(batchId: string): Promise<ActionUndoPlan> };
   readonly reminders?: {
     planUndoCreate(reminderId: string, settledAt: string): Promise<ActionUndoPlan>;
     planUndoCancel(reminderId: string, settledAt: string): Promise<ActionUndoPlan>;
@@ -418,7 +437,8 @@ export function actionUndoHandlers(options: {
   };
 }): ReadonlyMap<string, ActionUndoHandler> {
   const handlers = new Map<string, ActionUndoHandler>();
-  const { memory, reminders, tasks, devices, settings, files, owed, skills } = options;
+  const { memory, memoryImports, reminders, tasks, devices, settings, files, owed, skills } =
+    options;
   if (skills)
     handlers.set(SKILL_WRITE_CAPABILITY_REF, async ({ output }) => skills.planUndo(await output()));
   if (files) handlers.set(FILE_CHANGE_CAPABILITY_REF, async ({ entry }) => files.planUndo(entry));
@@ -440,6 +460,11 @@ export function actionUndoHandlers(options: {
       return number === undefined ? "gone" : memory.planUndoForget(number);
     });
   }
+  if (memoryImports)
+    handlers.set(MEMORY_IMPORT_CAPABILITY_REF, async ({ output }) => {
+      const batch = field(await output(), "batch");
+      return typeof batch === "string" ? memoryImports.planUndo(batch) : "gone";
+    });
   if (reminders) {
     const reminder =
       (undo: (id: string, settledAt: string) => Promise<ActionUndoPlan>): ActionUndoHandler =>

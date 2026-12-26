@@ -979,7 +979,6 @@ export class SqliteDurableAdapters {
       listActive: (ownerId, agentId) =>
         this.context.read("memory.listActive", { ownerId, agentId }),
       markUsed: (memoryIds, usedAt) => this.context.write("memory.markUsed", { memoryIds, usedAt }),
-      appendHistory: (input) => this.context.write("memory.appendHistory", input),
       listHistory: (input) => this.context.read("memory.listHistory", input),
       readHistory: (input) => this.context.read("memory.readHistory", input),
       listHistoryAfter: (input) => this.context.read("memory.listHistoryAfter", input),
@@ -1027,6 +1026,8 @@ export class SqliteDurableAdapters {
         this.context.write("memoryBook.decidePersonSuggestion", input),
       createImportBatch: (input) => this.context.write("memoryBook.createImportBatch", input),
       listImportBatches: (input) => this.context.read("memoryBook.listImportBatches", input),
+      listImportBatchesForRuns: (input) =>
+        this.context.read("memoryBook.listImportBatchesForRuns", input),
       markImportUndone: (input) => this.context.write("memoryBook.markImportUndone", input),
       findOwnerMessages: (input) => this.context.read("memoryBook.findOwnerMessages", input),
     });

@@ -6,6 +6,7 @@ import { MAIL_SEND_CAPABILITY_REF } from "./production-mail-send.js";
 import type { MemoryWriteAction } from "./production-memory-write.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
@@ -69,6 +70,10 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
     MEMORY_FORGET_CAPABILITY_REF,
     { zh: "作废的记忆", en: "Forgotten memory", ja: "無効にした記憶" },
   ],
+  [
+    MEMORY_IMPORT_CAPABILITY_REF,
+    { zh: "从文件存下的记忆", en: "Memories from a file", ja: "ファイルから保存した記憶" },
+  ],
   [REMINDER_SET_CAPABILITY_REF, { zh: "提醒", en: "Reminder", ja: "リマインダー" }],
   [
     REMINDER_CANCEL_CAPABILITY_REF,
@@ -118,6 +123,7 @@ export const ACTION_REMOVES_THING: ReadonlySet<string> = new Set([
 ]);
 
 const FACT = {
+  stored: { zh: "存下", en: "Saved", ja: "保存" },
   remindAt: { zh: "提醒时间", en: "Reminds you", ja: "通知日時" },
   dueAt: { zh: "事情时间", en: "Happens", ja: "予定日時" },
   repeat: { zh: "重复", en: "Repeats", ja: "繰り返し" },
@@ -218,6 +224,11 @@ export function actionThingReaders(options: {
       number: number | undefined,
     ): Promise<{ readonly text: string; readonly before: string | null } | undefined>;
   };
+  readonly memoryImports?: {
+    describeBatch(
+      batchId: string,
+    ): Promise<{ readonly fileName: string; readonly itemCount: number } | undefined>;
+  };
   readonly reminders?: {
     describeAction(reminderId: string): Promise<
       | {
@@ -299,7 +310,7 @@ export function actionThingReaders(options: {
   };
 }): ReadonlyMap<string, ActionThingReader> {
   const readers = new Map<string, ActionThingReader>();
-  const { memory, reminders, tasks, settings, skills, owed } = options;
+  const { memory, memoryImports, reminders, tasks, settings, skills, owed } = options;
   if (memory) {
     const remembered =
       (action: MemoryWriteAction): ActionThingReader =>
@@ -321,6 +332,27 @@ export function actionThingReaders(options: {
     readers.set(MEMORY_UPDATE_CAPABILITY_REF, remembered("update"));
     readers.set(MEMORY_FORGET_CAPABILITY_REF, remembered("forget"));
   }
+  if (memoryImports)
+    readers.set(MEMORY_IMPORT_CAPABILITY_REF, async (_entry, output) => {
+      const batchId = field(await output(), "batch");
+      if (typeof batchId !== "string") return undefined;
+      const found = await memoryImports.describeBatch(batchId);
+      if (!found) return undefined;
+      const count = String(found.itemCount);
+      return {
+        text: same(found.fileName),
+        before: null,
+        facts: [
+          {
+            label: FACT.stored,
+            value: { zh: `${count} 条`, en: `${count} memories`, ja: `${count} 件` },
+            at: null,
+          },
+        ],
+        live: null,
+        open: null,
+      };
+    });
   if (reminders) {
     const reminder: ActionThingReader = async (_entry, output) => {
       const reminderId = field(await output(), "reminderId");

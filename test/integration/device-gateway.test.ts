@@ -558,7 +558,13 @@ describe("手机搜索页问答经设备通道", () => {
     sourceRefs: [],
     sourceThreadId: "thread-allergy",
     providerRecordId: "provider-allergy",
-    attributes: { category: "preference", entities: ["花生"], validTo: null, supersededBy: null },
+    attributes: {
+      category: "preference",
+      entities: ["花生"],
+      validTo: null,
+      supersededBy: null,
+      origin: "owner",
+    },
     updatedAt: "2026-10-22T00:00:00.000Z",
     recordedAt: "2026-10-21T03:00:00.000Z",
   } as unknown as ProductMemoryRecord;

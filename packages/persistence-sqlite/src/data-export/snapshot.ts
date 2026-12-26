@@ -73,7 +73,7 @@ export function readSnapshot(
         `SELECT id, status, revision, classification, inference, confidence_permille,
           policy_version, updated_at, recorded_at, last_used_at, category,
           sub_category, importance_permille, valid_from, valid_to, superseded_by, use_count,
-          evidence_verified, tentative, stance, import_batch_id, content_ref
+          evidence_verified, origin, stance, import_batch_id, content_ref
         FROM memory_records
         WHERE owner_id = @ownerId AND agent_id = @agentId AND status IN ${EXPORTABLE_STATUSES}
           AND classification != 'restricted'
@@ -131,7 +131,7 @@ export function readSnapshot(
           WHERE owner_id = @ownerId AND agent_id = @agentId AND status = 'open'`,
       );
       const history = all(
-        `SELECT memory_id, kind, content_ref, stance, quote_ref, source_deleted, occurred_at
+        `SELECT memory_id, kind, content_ref, stance, origin, quote_ref, source_deleted, occurred_at
         FROM memory_history_events WHERE ${memberOfMemory}
         ORDER BY memory_id, occurred_at, rowid`,
       );
@@ -164,7 +164,7 @@ export function readSnapshot(
         ORDER BY person_id, alias`,
       );
       const importBatches = all(
-        `SELECT id, source, item_count, created_at, undone_at FROM memory_import_batches
+        `SELECT id, source, file_name, item_count, created_at, undone_at FROM memory_import_batches
         WHERE owner_id = @ownerId AND agent_id = @agentId ORDER BY created_at, id`,
       );
       const pairedDevices = all(

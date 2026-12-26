@@ -46,6 +46,7 @@ import {
 } from "@himawari-agent/application";
 import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import {
+  renderPrompt,
   TOOL_RESULT_APP_ACTION_FAILED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_CONVERSATION_INPUT_INVALID,
@@ -55,7 +56,17 @@ import {
   TOOL_RESULT_MAIL_SEND_REJECTED,
   TOOL_RESULT_MEMORY_OPEN_INPUT_INVALID,
   TOOL_RESULT_MEMORY_OPEN_UNAVAILABLE,
+  TOOL_RESULT_MEMORY_WRITE_FILE_DAILY_LIMIT,
+  TOOL_RESULT_MEMORY_WRITE_FILE_MISSING,
+  TOOL_RESULT_MEMORY_WRITE_FILE_NOT_ASKED,
+  TOOL_RESULT_MEMORY_WRITE_FILE_NOT_CHECKED,
+  TOOL_RESULT_MEMORY_WRITE_FILE_SPLIT_FAILED,
+  TOOL_RESULT_MEMORY_WRITE_FILE_UNFINISHED,
+  TOOL_RESULT_MEMORY_WRITE_FILE_UNREADABLE,
+  TOOL_RESULT_MEMORY_WRITE_MEANING,
+  TOOL_RESULT_MEMORY_WRITE_NOT_CHECKED,
   TOOL_RESULT_MEMORY_WRITE_PAUSED,
+  TOOL_RESULT_MEMORY_WRITE_QUOTE_MISSING,
   TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
@@ -89,9 +100,11 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { takeActionReason, withActionReason } from "./action-reason.js";
 import {
+  BROWSER_EXTERNAL_ORIGIN,
   type ContextExternalContent,
   ExternalContentMarkNotWrittenError,
   originsOf,
+  PERCEPTION_EXTERNAL_ORIGIN,
   RECALLED_EXTERNAL_CONVERSATION_ORIGIN,
   RECALLED_EXTERNAL_RECORD_ORIGIN,
 } from "./context-external-content.js";
@@ -170,7 +183,9 @@ import {
 } from "./production-memory-open.js";
 import { memoryRecallDescriptor, type ProductionMemoryRecall } from "./production-memory-recall.js";
 import {
+  MemoryFileUnfinishedError,
   MemoryWriteError,
+  type MemoryWriteErrorCode,
   type MemoryWriteLimits,
   memoryWriteToolDescriptors,
   type ProductionMemoryWriteTools,
@@ -328,8 +343,42 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-skill": { prefix: "skill-write", reasonCode: "SKILL_WRITE_OWNER_SCOPE" },
   "conversation-context": { prefix: "context-recall", reasonCode: "CONTEXT_RECALL_RUNTIME" },
 });
-const PERCEPTION_EXTERNAL_ORIGIN = "perception_read";
-const BROWSER_EXTERNAL_ORIGIN = "browser_page";
+const MEMORY_WRITE_NOTES: Readonly<Partial<Record<MemoryWriteErrorCode, string>>> = {
+  MEMORY_WRITE_UNAVAILABLE: TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE.text,
+  MEMORY_WRITE_PAUSED: TOOL_RESULT_MEMORY_WRITE_PAUSED.text,
+  MEMORY_WRITE_QUOTE_NOT_FOUND: TOOL_RESULT_MEMORY_WRITE_QUOTE_MISSING.text,
+  MEMORY_WRITE_MEANING_NOT_CONFIRMED: TOOL_RESULT_MEMORY_WRITE_MEANING.text,
+  MEMORY_WRITE_MEANING_UNANSWERED: TOOL_RESULT_MEMORY_WRITE_NOT_CHECKED.text,
+  MEMORY_WRITE_FILE_NOT_ASKED: TOOL_RESULT_MEMORY_WRITE_FILE_NOT_ASKED.text,
+  MEMORY_WRITE_FILE_CHECK_UNANSWERED: TOOL_RESULT_MEMORY_WRITE_FILE_NOT_CHECKED.text,
+  MEMORY_WRITE_FILE_NOT_FOUND: TOOL_RESULT_MEMORY_WRITE_FILE_MISSING.text,
+  MEMORY_WRITE_FILE_UNREADABLE: TOOL_RESULT_MEMORY_WRITE_FILE_UNREADABLE.text,
+  MEMORY_WRITE_RULE_NOT_CONFIRMED: TOOL_RESULT_RULE_ASK_OWNER.text,
+  MEMORY_WRITE_RULE_CHECK_UNANSWERED: TOOL_RESULT_RULE_ASK_OWNER.text,
+  MEMORY_WRITE_RULE_QUOTE_NOT_WHOLE: TOOL_RESULT_RULE_QUOTE_WHOLE.text,
+  MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS: TOOL_RESULT_RULE_QUOTE_WHOLE.text,
+};
+const MEMORY_FILE_PROGRESS_NOTES = {
+  MEMORY_WRITE_FILE_UNFINISHED: TOOL_RESULT_MEMORY_WRITE_FILE_UNFINISHED,
+  MEMORY_WRITE_FILE_DAILY_LIMIT: TOOL_RESULT_MEMORY_WRITE_FILE_DAILY_LIMIT,
+  MEMORY_WRITE_FILE_SPLIT_FAILED: TOOL_RESULT_MEMORY_WRITE_FILE_SPLIT_FAILED,
+} as const;
+
+function memoryWriteFailure(error: unknown): { readonly errorCode: string; readonly note: string } {
+  if (error instanceof MemoryFileUnfinishedError)
+    return {
+      errorCode: error.code,
+      note: renderPrompt(MEMORY_FILE_PROGRESS_NOTES[error.code], {
+        parts: String(error.parts),
+        partsRead: String(error.partsRead),
+      }),
+    };
+  const errorCode = error instanceof MemoryWriteError ? error.code : "MEMORY_WRITE_UNAVAILABLE";
+  return {
+    errorCode,
+    note: MEMORY_WRITE_NOTES[errorCode] ?? TOOL_RESULT_MEMORY_WRITE_REJECTED.text,
+  };
+}
 interface LedgerOutcome {
   readonly state: ActionLedgerSettledState;
   readonly errorCode: string | null;
@@ -1785,25 +1834,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             value: await memoryWrite.tools.run(call, await this.#provenance(call)),
           })
         : undefined,
-      (error) => {
-        const errorCode =
-          error instanceof MemoryWriteError ? error.code : "MEMORY_WRITE_UNAVAILABLE";
-        return {
-          errorCode,
-          note:
-            errorCode === "MEMORY_WRITE_UNAVAILABLE"
-              ? TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE.text
-              : errorCode === "MEMORY_WRITE_PAUSED"
-                ? TOOL_RESULT_MEMORY_WRITE_PAUSED.text
-                : errorCode === "MEMORY_WRITE_RULE_NOT_CONFIRMED" ||
-                    errorCode === "MEMORY_WRITE_RULE_CHECK_UNANSWERED"
-                  ? TOOL_RESULT_RULE_ASK_OWNER.text
-                  : errorCode === "MEMORY_WRITE_RULE_QUOTE_NOT_WHOLE" ||
-                      errorCode === "MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS"
-                    ? TOOL_RESULT_RULE_QUOTE_WHOLE.text
-                    : TOOL_RESULT_MEMORY_WRITE_REJECTED.text,
-        };
-      },
+      memoryWriteFailure,
     );
   }
   async #tellOwner(

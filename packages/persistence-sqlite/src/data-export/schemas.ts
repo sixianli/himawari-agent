@@ -7,9 +7,10 @@ import {
 } from "@himawari-agent/application/device-actions";
 import { PROACTIVE_SOURCE_NAME_PATTERN } from "@himawari-agent/application/proactive-sources";
 import { storedValuesAtMost } from "@himawari-agent/domain";
+import { MEMORY_ORIGIN_NAMES } from "@himawari-agent/gateway-contracts";
 import type { JsonSchema } from "./schema.js";
 
-export const FORMAT_VERSION = "himawari.data-export.v8" as const;
+export const FORMAT_VERSION = "himawari.data-export.v9" as const;
 
 const CLASSIFICATIONS = storedValuesAtMost("restricted");
 const MODEL_VISIBLE_CLASSIFICATIONS = storedValuesAtMost("private");
@@ -95,7 +96,7 @@ export const MEMORY_SCHEMA: JsonSchema = objectOf(
     supersededBy: nullable(text(1, 512)),
     useCount: integer(0),
     evidenceVerified: bool,
-    tentative: bool,
+    origin: enumOf(MEMORY_ORIGIN_NAMES),
     stance: nullable(text(1, 16)),
     importBatchId: nullable(text(1, 512)),
     content: EXPORTED_TEXT_SCHEMA,
@@ -105,6 +106,7 @@ export const MEMORY_SCHEMA: JsonSchema = objectOf(
         kind: enumOf(["created", "updated", "reaffirmed", "edited", "restored"]),
         content: EXPORTED_TEXT_SCHEMA,
         stance: nullable(text(1, 16)),
+        origin: nullable(enumOf(MEMORY_ORIGIN_NAMES)),
         quote: nullableText,
         sourceDeleted: bool,
         occurredAt: timestamp,
@@ -145,7 +147,8 @@ export const IMPORT_BATCH_SCHEMA: JsonSchema = objectOf(
   {
     id: text(1, 512),
     source: enumOf(["codex", "assistant", "himawari"]),
-    itemCount: integer(1, 500),
+    fileName: nullable(text(1, 4096)),
+    itemCount: integer(1),
     createdAt: timestamp,
     undoneAt: nullable(timestamp),
   },

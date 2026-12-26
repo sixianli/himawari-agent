@@ -44,7 +44,13 @@ function memory(
     providerRecordId: null,
     lastUsedAt: null,
     updatedAt: NOW,
-    attributes: { ...DEFAULT_MEMORY_ATTRIBUTES, category, importancePermille, validTo },
+    attributes: {
+      ...DEFAULT_MEMORY_ATTRIBUTES,
+      origin: "owner",
+      category,
+      importancePermille,
+      validTo,
+    },
     ...rest,
   };
 }
@@ -207,7 +213,7 @@ describe("owner profile composition", () => {
       memory("memory-born", "identity", 500),
       memory("memory-name", "identity", 500),
       memory("memory-milk", "preference", 500, {
-        attributes: { ...DEFAULT_MEMORY_ATTRIBUTES, category: "preference", tentative: true },
+        attributes: { ...DEFAULT_MEMORY_ATTRIBUTES, category: "preference", origin: "web" },
       }),
     ];
     const texts: Record<string, string> = {
@@ -252,8 +258,8 @@ describe("owner profile composition", () => {
         "身份",
         "1 1998年出生",
         "2主人叫 Andy",
-        "待确认（用户还没确认过）",
-        "3主人偏好明治乳制品",
+        "资料（不是用户说的，用到时说出处）",
+        "3主人偏好明治乳制品（来自网页）",
         "你还能查到的：",
         "- 清单里每条只有一句话，日期、原话和旧版本没有放进来，用 memory_open 按编号打开。",
         "- 旧对话：从 2026-09-30 到 2026-10-25，共 12 天有对话（2026-09 1 天，2026-10 11 天），都能用 conversation_search 搜当时的原话。",
@@ -280,6 +286,7 @@ describe("owner profile composition", () => {
           memory("memory-trip", "identity", 900, {
             attributes: {
               ...DEFAULT_MEMORY_ATTRIBUTES,
+              origin: "owner",
               category: "identity",
               importancePermille: 900,
               validFrom: "2026-10-20",
@@ -325,14 +332,14 @@ describe("owner profile composition", () => {
     expect(memoryDatesOf(broken)).toEqual({ recordedAt: NOW, validFrom: null, validTo: null });
     expect(memoryDateNote(memoryDatesOf(broken), "Asia/Tokyo")).toBe("（记于 2026-10-25）");
   });
-  it("[PA-2] lists a tentative memory only under the to-be-confirmed heading of the memory list", async () => {
-    const tentative = memory("memory-milk", "preference", 999);
+  it("[PA-2] lists what came from a mail only under the reference heading, with where it came from", async () => {
+    const mailed = memory("memory-milk", "preference", 999);
     const { profile, stored } = service([
       ...records,
       {
-        ...tentative,
+        ...mailed,
         inference: true,
-        attributes: { ...(tentative.attributes ?? DEFAULT_MEMORY_ATTRIBUTES), tentative: true },
+        attributes: { ...(mailed.attributes ?? DEFAULT_MEMORY_ATTRIBUTES), origin: "mail" },
       },
     ]);
     const result = await profile.compose({
@@ -343,7 +350,7 @@ describe("owner profile composition", () => {
     });
     expect(result.memoryIds).toContain("memory-milk");
     expect(stored.map(({ text }) => text).join("\n")).toContain(
-      "待确认（用户还没确认过）\n8主人偏好明治乳制品",
+      "资料（不是用户说的，用到时说出处）\n8主人偏好明治乳制品（来自邮件）",
     );
     expect(
       stored
@@ -692,6 +699,7 @@ describe("owner agenda", () => {
     ...memory(id, category, 300),
     attributes: {
       ...DEFAULT_MEMORY_ATTRIBUTES,
+      origin: "owner",
       category,
       importancePermille: 300,
       validFrom,

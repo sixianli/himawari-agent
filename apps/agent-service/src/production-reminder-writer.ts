@@ -29,7 +29,7 @@ import {
   TOOL_RESULT_REMINDER_SET,
 } from "@himawari-agent/prompt-catalog";
 import { externalContentSourceRefs } from "./context-external-content.js";
-import { reminderSchedule } from "./production-memory-candidates.js";
+import { reminderSchedule } from "./production-reminder-schedule.js";
 
 export const REMINDER_SET_CAPABILITY_REF = "reminder.set";
 export const REMINDER_LIST_CAPABILITY_REF = "reminder.list";
@@ -286,6 +286,7 @@ export class ProductionReminderWriter {
             validTo: null,
             supersededBy: null,
             evidenceVerified: false,
+            origin: "reminder",
           },
         },
       },

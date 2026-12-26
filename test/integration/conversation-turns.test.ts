@@ -37,7 +37,7 @@ import {
   ProductionConversationTools,
   toolResultCharacters,
 } from "../../apps/agent-service/src/production-conversation-tools.ts";
-import type { MemoryCaptureCall } from "../../apps/agent-service/src/production-memory-candidates.ts";
+import type { MemoryModelCall } from "../../apps/agent-service/src/memory-model-call.ts";
 import { ProductionMemoryEpisodes } from "../../apps/agent-service/src/production-memory-episodes.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -471,7 +471,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       });
       const admitted: { slot: string; dataClassification: string }[] = [];
       const failures: unknown[] = [];
-      const calls: MemoryCaptureCall[] = [];
+      const calls: MemoryModelCall[] = [];
       const production = new ProductionMemoryEpisodes({
         service: episodes,
         turns: resource.service,

@@ -62,12 +62,19 @@ export interface MemoryPersonSuggestion {
 export const MEMORY_IMPORT_SOURCES = ["codex", "assistant", "himawari"] as const;
 export type MemoryImportSource = (typeof MEMORY_IMPORT_SOURCES)[number];
 
+export interface MemoryImportFile {
+  readonly name: string;
+  readonly threadId: string | null;
+  readonly runId: string | null;
+}
+
 export interface MemoryImportBatch {
   readonly id: string;
   readonly source: MemoryImportSource;
   readonly itemCount: number;
   readonly createdAt: string;
   readonly undoneAt: string | null;
+  readonly file: MemoryImportFile | null;
 }
 
 export interface MemorySubCategoryCount {
@@ -115,6 +122,9 @@ export interface MemoryBookStorePort {
   createImportBatch(input: MemoryBookScope & MemoryImportBatch): Promise<void>;
   listImportBatches(
     input: MemoryBookScope & { readonly limit: number },
+  ): Promise<readonly MemoryImportBatch[]>;
+  listImportBatchesForRuns(
+    input: MemoryBookScope & { readonly runIds: readonly string[] },
   ): Promise<readonly MemoryImportBatch[]>;
   markImportUndone(
     input: MemoryBookScope & { readonly id: string; readonly undoneAt: string },

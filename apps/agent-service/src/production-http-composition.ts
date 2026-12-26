@@ -6,7 +6,6 @@ import type {
   CancelCoordinatedRunInput,
   ChatAppAdapter,
   DurableMemoryService,
-  MemoryExtractionAuditRecord,
   OwnerScreenBook,
   OwnerTimeZoneBook,
   PayloadProtectionRequest,
@@ -469,7 +468,6 @@ export interface ProductionHttpCompositionOptions {
     readonly importDuplicates?: NonNullable<
       ConstructorParameters<typeof ProductionMemoryControl>[0]["importDuplicates"]
     >;
-    readonly onAudit: (record: MemoryExtractionAuditRecord) => void;
   };
   readonly webPush?: {
     readonly presence: WebPushPresence;
@@ -1124,7 +1122,7 @@ export async function createProductionHttpComposition(
       : {}),
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
-    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
+    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches(), repository.memoryBook()),
     ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
     messageProjects: messageProjectsReader(repository.projects()),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
@@ -1683,7 +1681,6 @@ export async function createProductionHttpComposition(
         ...(options.memory.importDuplicates
           ? { importDuplicates: options.memory.importDuplicates }
           : {}),
-        onAudit: options.memory.onAudit,
       })
     : undefined;
   const pairedDevices = new PairedDeviceService({

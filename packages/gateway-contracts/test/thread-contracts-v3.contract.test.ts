@@ -620,6 +620,7 @@ describe("Thread Gateway v3 contracts", () => {
                   batchId: "cascade:7",
                   batchIds: ["cascade:7"],
                   kind: "cascade",
+                  stored: 0,
                   changed: 2,
                   trashed: 0,
                   unsure: 1,

@@ -21,6 +21,7 @@ import { ConversationTurnService, HybridMemoryProvider } from "@himawari-agent/m
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../../apps/agent-service/src/context-external-content.js";
+import { outsideOriginReader } from "../../../apps/agent-service/src/memory-outside-origins.js";
 import { OwnerScopeAuthorization } from "../../../apps/agent-service/src/owner-scope-authorization.js";
 import { ProductionAppTools } from "../../../apps/agent-service/src/production-app-tools.js";
 import {
@@ -443,7 +444,14 @@ export async function openToolUseWorld(input: {
     memoryWrite: {
       limits: MEMORY_WRITE_LIMITS,
       tools: new ProductionMemoryWriteTools({
+        outsideOrigin: outsideOriginReader(productionToolActionRegistry()),
+        files: {
+          import: async () => {
+            throw new Error("no file is imported here");
+          },
+        },
         writer: new ProductionMemoryWriter({
+          timeZone: fixedTimeZone(input.timeZone),
           configuration: scope,
           memory,
           state: repository.productMemoryState(),

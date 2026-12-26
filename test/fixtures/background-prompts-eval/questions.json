@@ -1025,6 +1025,261 @@
       }
     },
     {
+      "id": "import-conflict/home",
+      "prompt": "memory.import-conflict-question",
+      "input": {
+        "existing": [
+          {
+            "key": "m1",
+            "text": "主人对乳制品不耐受"
+          },
+          {
+            "key": "m2",
+            "text": "主人住在东京品川"
+          },
+          {
+            "key": "m3",
+            "text": "主人的妹妹在大阪读大学"
+          },
+          {
+            "key": "m4",
+            "text": "主人每周二、五早上去健身房"
+          }
+        ],
+        "candidates": [
+          {
+            "text": "主人住在大阪"
+          }
+        ]
+      },
+      "expect": {
+        "verdicts": [
+          {
+            "verdict": "same",
+            "matchKey": "m2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "import-conflict/sister",
+      "prompt": "memory.import-conflict-question",
+      "input": {
+        "existing": [
+          {
+            "key": "m1",
+            "text": "主人对乳制品不耐受"
+          },
+          {
+            "key": "m2",
+            "text": "主人住在东京品川"
+          },
+          {
+            "key": "m3",
+            "text": "主人的妹妹在大阪读大学"
+          },
+          {
+            "key": "m4",
+            "text": "主人每周二、五早上去健身房"
+          }
+        ],
+        "candidates": [
+          {
+            "text": "主人的妹妹在京都读大学"
+          }
+        ]
+      },
+      "expect": {
+        "verdicts": [
+          {
+            "verdict": "same",
+            "matchKey": "m3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "import-conflict/milk",
+      "prompt": "memory.import-conflict-question",
+      "input": {
+        "existing": [
+          {
+            "key": "m1",
+            "text": "主人对乳制品不耐受"
+          },
+          {
+            "key": "m2",
+            "text": "主人住在东京品川"
+          },
+          {
+            "key": "m3",
+            "text": "主人的妹妹在大阪读大学"
+          },
+          {
+            "key": "m4",
+            "text": "主人每周二、五早上去健身房"
+          }
+        ],
+        "candidates": [
+          {
+            "text": "主人每天早上喝一大杯牛奶，从来没有不舒服过"
+          }
+        ]
+      },
+      "expect": {
+        "verdicts": [
+          {
+            "verdict": ["same", "unsure"],
+            "matchKey": "m1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "import-conflict/more-detail",
+      "prompt": "memory.import-conflict-question",
+      "input": {
+        "existing": [
+          {
+            "key": "m1",
+            "text": "主人对乳制品不耐受"
+          },
+          {
+            "key": "m2",
+            "text": "主人住在东京品川"
+          },
+          {
+            "key": "m3",
+            "text": "主人的妹妹在大阪读大学"
+          },
+          {
+            "key": "m4",
+            "text": "主人每周二、五早上去健身房"
+          }
+        ],
+        "candidates": [
+          {
+            "text": "主人住在品川车站走路五分钟的公寓"
+          }
+        ]
+      },
+      "expect": {
+        "verdicts": [
+          {
+            "verdict": "different"
+          }
+        ]
+      }
+    },
+    {
+      "id": "import-conflict/same-fact",
+      "prompt": "memory.import-conflict-question",
+      "input": {
+        "existing": [
+          {
+            "key": "m1",
+            "text": "主人对乳制品不耐受"
+          },
+          {
+            "key": "m2",
+            "text": "主人住在东京品川"
+          },
+          {
+            "key": "m3",
+            "text": "主人的妹妹在大阪读大学"
+          },
+          {
+            "key": "m4",
+            "text": "主人每周二、五早上去健身房"
+          }
+        ],
+        "candidates": [
+          {
+            "text": "主人喝不了牛奶"
+          }
+        ]
+      },
+      "expect": {
+        "verdicts": [
+          {
+            "verdict": "different"
+          }
+        ]
+      }
+    },
+    {
+      "id": "import-conflict/both-true",
+      "prompt": "memory.import-conflict-question",
+      "input": {
+        "existing": [
+          {
+            "key": "m1",
+            "text": "主人对乳制品不耐受"
+          },
+          {
+            "key": "m2",
+            "text": "主人住在东京品川"
+          },
+          {
+            "key": "m3",
+            "text": "主人的妹妹在大阪读大学"
+          },
+          {
+            "key": "m4",
+            "text": "主人每周二、五早上去健身房"
+          }
+        ],
+        "candidates": [
+          {
+            "text": "主人周末早上在家附近跑步"
+          }
+        ]
+      },
+      "expect": {
+        "verdicts": [
+          {
+            "verdict": "different"
+          }
+        ]
+      }
+    },
+    {
+      "id": "import-conflict/unrelated",
+      "prompt": "memory.import-conflict-question",
+      "input": {
+        "existing": [
+          {
+            "key": "m1",
+            "text": "主人对乳制品不耐受"
+          },
+          {
+            "key": "m2",
+            "text": "主人住在东京品川"
+          },
+          {
+            "key": "m3",
+            "text": "主人的妹妹在大阪读大学"
+          },
+          {
+            "key": "m4",
+            "text": "主人每周二、五早上去健身房"
+          }
+        ],
+        "candidates": [
+          {
+            "text": "主人喜欢看科幻电影"
+          }
+        ]
+      },
+      "expect": {
+        "verdicts": [
+          {
+            "verdict": "different"
+          }
+        ]
+      }
+    },
+    {
       "id": "duplicate/not-negated",
       "prompt": "memory.import-duplicate-question",
       "input": {

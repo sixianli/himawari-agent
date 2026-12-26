@@ -2570,6 +2570,7 @@ it("[ADR-0322] the list cannot be deleted or rewritten, only moved forward", asy
 it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row claiming one without a handler stops the service from starting", () => {
   const handlers = actionUndoHandlers({
     memory: {} as never,
+    memoryImports: {} as never,
     reminders: {} as never,
     tasks: { conditions: {} } as never,
     devices: {} as never,

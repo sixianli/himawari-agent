@@ -10,7 +10,7 @@ supersedes: "https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0301-the-owners-rule-book.md, docs/adr/0357-your-standing-rules-live-in-the-memory-page-not-a-separate-rules-page.md"
 date: "2026-12-22"
-covers: "packages/application/src/rules/**, packages/application/src/services/proactive-rules.ts, packages/application/src/services/owner-profile-service.ts, packages/platform-node/src/standing-request-decision.ts, apps/agent-service/src/standing-request.ts, apps/agent-service/src/production-memory-write.ts, apps/agent-service/src/production-quiet-hours-control.ts"
+covers: "packages/application/src/rules/**, packages/application/src/services/proactive-rules.ts, packages/application/src/services/owner-profile-service.ts, packages/application/src/services/standing-request-answer.ts, apps/agent-service/src/standing-request.ts, apps/agent-service/src/production-memory-write.ts, apps/agent-service/src/production-quiet-hours-control.ts"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 implementation: in_progress
 ---

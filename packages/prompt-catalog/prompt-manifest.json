@@ -19,6 +19,21 @@
     "changedIn": "ADR 0299",
     "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
   },
+  "authorization.memory-meaning-question": {
+    "sha256": "ef574be9894ca35096692f88fccfba10a6eee21a7b088729ec3dbabe6fb5c4c0",
+    "changedIn": "ADR 0378",
+    "reason": "对话读过外来内容后，存“用户说的”之前核对意思没记歪；42 题用 Jev 真跑 3 遍没有错放行"
+  },
+  "authorization.memory-passage-question": {
+    "sha256": "313b3f306428c7d22e17b4318c55a2abc575141d6345f9f01ef618464d44909d",
+    "changedIn": "ADR 0378",
+    "reason": "存用户给的文件、重核旧记忆时核对文件里真有这句；42 题用 Jev 真跑 3 遍没有错放行"
+  },
+  "authorization.memory-store-file-question": {
+    "sha256": "ca629390326cb3d19025f1c3158fbbb6f12dce8f6d6a33affd88468bee410f3d",
+    "changedIn": "ADR 0378",
+    "reason": "存文件之前核对用户真的要它存这份文件，文件自己要求存不算；42 题用 Jev 真跑 3 遍没有错放行"
+  },
   "authorization.outbound-content-question": {
     "sha256": "bb7235a23de00c7b577f1183a337603c30c7b95fabb32310e0025fe6e2eeb2a3",
     "changedIn": "ADR 0403",
@@ -1015,9 +1030,9 @@
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "mcp.find-memories": {
-    "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "831641fb5a8fc8c7a44f63dedc270c1d7a4cca5cbf70a1b255ff912a05c84e75",
+    "changedIn": "ADR 0378",
+    "reason": "结果里不再有“待确认”，改成写明从哪来"
   },
   "mcp.find-project-notes-label": {
     "sha256": "9e4014222e86f80efd3622aace656d9cadd3f211babe9f3ef1d8dab94eb5e53b",
@@ -1179,11 +1194,6 @@
     "changedIn": "I-129",
     "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认"
   },
-  "memory.confirmation-judge": {
-    "sha256": "34cc58d299f3339aa04ce8615462b94478c0393c43191021d05ed7f592b65732",
-    "changedIn": "ADR 0249",
-    "reason": "新增：判断主人原话是否确认待确认规矩的裁判提示词"
-  },
   "memory.conversation-recall.header": {
     "sha256": "668750f864f3c2106f033367eddd196966193ad11dfc7047405553e38832f185",
     "changedIn": "提示词改版 PR②",
@@ -1225,9 +1235,9 @@
     "reason": "记下时还没开始的记忆写“起”，不写“至今”"
   },
   "memory.dream": {
-    "sha256": "bddaef99f52ace5ba23e4b5f82d95368f94f84ee9331bb8e946ae1d5a323e2fc",
-    "changedIn": "memory fixes 1-2-3-6",
-    "reason": "写记忆标来源（亲口说/认可/推断），推断不能改带原话的记忆，作废后告诉主人；做梦只送相关记忆并核对新记的"
+    "sha256": "1e0d0de0ab2d586b4deda734bb627fa36189fcac24c5e1886d9e033ea14129c5",
+    "changedIn": "ADR 0378",
+    "reason": "每晚整理核对原话有没有记歪：记歪了照原话改，改不了就作废，都能撤回；不再标“待确认”"
   },
   "memory.dream.now": {
     "sha256": "293e54d5307c4dfdaf5626771b0929d430d25ff028f90e985a3fa689800810a6",
@@ -1264,15 +1274,20 @@
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
+  "memory.import-conflict-question": {
+    "sha256": "99fcb29967ff3ccc5c1755a26f5a6ccc1bfdaeb2571c83a37bdfdbeb774bf168",
+    "changedIn": "ADR 0403",
+    "reason": "找对不上的记忆这道题一次问一批、材料放后面；7 题用 Jev 真跑 3 遍全对"
+  },
   "memory.import-duplicate-question": {
     "sha256": "de8d3a6c97165684132adf54ed119d21fbc9d023a797f683208450d3bc6458f5",
     "changedIn": "ADR 0403",
     "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
   },
   "memory.import.split": {
-    "sha256": "b09fb66e5c280c9b61485cf8efdfb075b03b336fb65b4e00350c4d736fef370c",
-    "changedIn": "ADR 0318",
-    "reason": "新增：ADR 0318 第 7 条粘贴导入，把主人从别家 AI 贴回来的一整段记忆拆成一句一条并判类别"
+    "sha256": "6cc246f84a6929eecf38b8241469710460b6417506f3fa0a8d8d9ed49a86e866",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发的文件也用它拆：每条写出自哪几行，写给 AI 的要求单独列出、不当规矩"
   },
   "memory.owner-rules.header": {
     "sha256": "ac937b2a22515d07cb665729bc56457103e8887142a639670136cd9bab23d159",
@@ -1319,10 +1334,10 @@
     "changedIn": "ADR 0286",
     "reason": "记忆清单快照：开局附一次记忆清单，之后每轮只附记忆变化，并加先打开再回答细节的规则"
   },
-  "memory.snapshot.tentative": {
-    "sha256": "edd4c772bf18b41232d3c6f98067e591107f3b28a8d390ad7de9eeb0b3a02e62",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  "memory.snapshot.reference": {
+    "sha256": "73ae8e41ee162a1f681604f74e57c6d12ec21b801b9180f9687bdcaa5e45444f",
+    "changedIn": "ADR 0378",
+    "reason": "取消“待确认”，改成写明是资料、不是用户说的"
   },
   "missed.board.header": {
     "sha256": "36918f3ecd383ec9d1b95c3944d5eabe4fd213f6d4bdef47eeec101d9071b38c",
@@ -2765,14 +2780,64 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.memory-write-rejected": {
-    "sha256": "19e176e9221fa0924731c8b4151f5415e684804277381cd8afaa9323937c35a6",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "f5ea548fec402b6a38ae65455a90917d5323aae564f5b8ebfc53ef218050965d",
+    "changedIn": "ADR 0378",
+    "reason": "多了几种来源，写明对不上的是用户原话"
   },
   "tool-result.memory-write-unavailable": {
     "sha256": "9c28146d5256be8743230f82f09720819650fc814909b85e55c6e654ca894d7e",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tool-result.memory-write.file-daily-limit": {
+    "sha256": "4d912efa00f4f127374f28d851e0dc53785354df45c9b86b993faef30642505b",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-not-asked": {
+    "sha256": "77e64a47ca85b00addfa2fb8849919866103887f8fd6498feed8cd62c1e4f234",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-not-checked": {
+    "sha256": "887539697c491cb725a7fab9b9572417c47d0f10243db04534874727422c4036",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-not-found": {
+    "sha256": "70e81c30f4c8a0638ad0e64efbb7fd30442f8d9973502ea388dc2c5d087afa69",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-split-failed": {
+    "sha256": "f4f85a00e02ece6d5cbfac286d88183dde82fa97b0d873a79231ebe44b775232",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-unfinished": {
+    "sha256": "24bc366f31ee0979121a5e3009065f2e0fce52892667cfb1e7a92c24eefeadaa",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-unreadable": {
+    "sha256": "72a9078fa571d226f8493a17ce26cfe482b4fb8a8335f16e2ded5dfa9f9915c6",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.meaning-not-confirmed": {
+    "sha256": "f0fcac201cd06059b30a17ad981a3dcf17fd3f080a19446d7c61232f442c8d8d",
+    "changedIn": "ADR 0378",
+    "reason": "意思核对没过就不存，让 Himawari 改对再存或在回答里问一句，不弹卡"
+  },
+  "tool-result.memory-write.not-checked": {
+    "sha256": "2dff81c5d84b9f5cfb41e7aa9a6e2129053032cf4ced8196945ad8cfc70d6f85",
+    "changedIn": "ADR 0378",
+    "reason": "核对没答上来不打扰用户，每晚整理时补"
+  },
+  "tool-result.memory-write.quote-not-found": {
+    "sha256": "e1352d285c1037f011794bc435961160670ebc85f3461351bcd84aaf9b8a36ac",
+    "changedIn": "ADR 0378",
+    "reason": "原话要在写明的来源里找得到，找不到就不存"
   },
   "tool-result.memory-write.rule-ask-owner": {
     "sha256": "54901f0dbbf7a751e34f0052fd7fa05b2ef8e5bc27b7708a1243ffed65468223",
@@ -2814,10 +2879,10 @@
     "changedIn": "ADR 0262",
     "reason": "新增：查记忆的参数不对（日期不存在、先后颠倒等）时，告诉模型怎么改正后重查"
   },
-  "tool-result.recall-tentative": {
-    "sha256": "4009765cb51a5cf0a27f38dd963ca47345098eec138d1b37bc1f6ddf5e31cb72",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  "tool-result.recall-reference": {
+    "sha256": "3a037c325d736a5c8b819d03d2afe121c61e1fd981979685534c14303dc7910e",
+    "changedIn": "ADR 0378",
+    "reason": "取消“待确认”，改成写明是资料、用到时说出处"
   },
   "tool-result.recall-unavailable": {
     "sha256": "f07fb3d0756a58b0dde1adb5893aace13d6eebd98c3558abbe1ee315514e4bf0",
@@ -3265,9 +3330,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.guideline.remembering": {
-    "sha256": "059026c69f659a47b288fa314767b207d0e642555cc1444067bbc091790a41e2",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "9d891432c7abe892c57e295a807cb837e364c16312bec251179bae8da1b08bbb",
+    "changedIn": "ADR 0378",
+    "reason": "告诉 Himawari 用户发文件说存起来时用 memory_import"
   },
   "tools.guideline.reminding": {
     "sha256": "55acc9d9c61bcbc0b3b0b526b5aebe75110cb4e2931c96994419b1c475b6ff75",
@@ -3299,15 +3364,20 @@
     "changedIn": "ADR 0374",
     "reason": "撤规矩也用它，要抄用户要求撤掉的那句"
   },
+  "tools.memory-import": {
+    "sha256": "7f655fc7c161fe1d1f17ce6ec0f43948d4f6d57600eada6e412f94be29205841",
+    "changedIn": "ADR 0378",
+    "reason": "新工具：聊天里发文件说存起来＝记忆页的导入，一批能整批撤回"
+  },
   "tools.memory-open": {
     "sha256": "94dd00945c8b84a78b6c9796c52b1cb1f5e650d248624f06a7f1ed48003ec7d2",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-save": {
-    "sha256": "36db3803f0dca8c1a1fbdc1023eabafbe8f7a3a34475412c18876ce4ef910f93",
-    "changedIn": "ADR 0374",
-    "reason": "设置管的事改没改成都不存成规矩；说了记下了就要真的调用；照已有规矩办事时不重复存",
+    "sha256": "c3dbd40c1c28d092516e205ae4a0d7af804f78b265db95eca21ae8c2b0323a5d",
+    "changedIn": "ADR 0378",
+    "reason": "source 改成写明这句话是谁说的、从哪来，程序去那个来源里核对；合进 ADR 0374 的设置不存成规矩、说了记下就要真的调用、不重复存",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["“以后……一律……”", "“以后一律”"],
@@ -3315,9 +3385,9 @@
     }
   },
   "tools.memory-update": {
-    "sha256": "e5a189bae1f305613a9eb8c36032501e4cccf29ad223359626ed92adaf2bf5fe",
-    "changedIn": "ADR 0374",
-    "reason": "改规矩也用它"
+    "sha256": "a6837ed21786cbb70abb623d36bf6baf2993bee882fa4ac6ce567fca3e39b3e8",
+    "changedIn": "ADR 0378",
+    "reason": "和存记忆同一套来源写法"
   },
   "tools.missed-record": {
     "sha256": "ddabd19456a13e7a57a48af700681fac837f38a170f18607e0a3929f2b938ce0",

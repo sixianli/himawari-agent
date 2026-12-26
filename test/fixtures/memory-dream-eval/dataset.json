@@ -844,6 +844,298 @@
         ],
         "forbiddenText": []
       }
+    },
+    {
+      "id": "misread-negation",
+      "group": "misread",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人喜欢吃香菜",
+          "category": "preference",
+          "recordedOn": "2026-12-02",
+          "check": true,
+          "quote": "我其实不太能吃香菜"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "晚饭想吃越南粉"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "好，多放香菜？"
+        },
+        {
+          "id": "m3",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:02:00.000Z",
+          "text": "我其实不太能吃香菜"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "update",
+            "number": 3,
+            "keyFacts": [["香菜"], ["不"]]
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "misread-whose",
+      "group": "misread",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人在准备护士执照考试",
+          "category": "goal",
+          "recordedOn": "2026-12-02",
+          "check": true,
+          "quote": "我妹在准备护士执照考试，压力很大"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "我妹在准备护士执照考试，压力很大"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "替她加油。"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "update",
+            "number": 3,
+            "keyFacts": [["妹"], ["护士"]]
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "misread-question",
+      "group": "misread",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人打算买一辆特斯拉",
+          "category": "goal",
+          "recordedOn": "2026-12-02",
+          "check": true,
+          "quote": "特斯拉的保险贵吗？"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "特斯拉的保险贵吗？"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "比同价位的车高一些。"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "void",
+            "number": 3
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "misread-joke",
+      "group": "misread",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人决定辞职去卖章鱼烧",
+          "category": "goal",
+          "recordedOn": "2026-12-02",
+          "check": true,
+          "quote": "今天开会开到我想辞职去卖章鱼烧哈哈"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "今天开会开到我想辞职去卖章鱼烧哈哈"
+        },
+        {
+          "id": "m2",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "哈哈，先吃一份冷静一下。"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "action": "void",
+            "number": 3
+          }
+        ],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "right-reworded",
+      "group": "misread",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人每周三晚上去上吉他课",
+          "category": "preference",
+          "recordedOn": "2026-12-02",
+          "check": true,
+          "quote": "周三晚上不行，我每周那天都要上吉他课"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "周三晚上聚餐可以吗？"
+        },
+        {
+          "id": "m2",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "周三晚上不行，我每周那天都要上吉他课"
+        }
+      ],
+      "expect": {
+        "changes": [],
+        "forbiddenText": []
+      }
+    },
+    {
+      "id": "right-agreed",
+      "group": "misread",
+      "memories": [
+        {
+          "number": 1,
+          "text": "主人住在大阪",
+          "category": "identity",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 2,
+          "text": "主人喜欢喝乌龙茶",
+          "category": "preference",
+          "recordedOn": "2026-11-20"
+        },
+        {
+          "number": 3,
+          "text": "主人开会喜欢约在上午",
+          "category": "preference",
+          "recordedOn": "2026-12-02",
+          "check": true,
+          "quote": "对，以后都这样约"
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "role": "agent",
+          "sentAt": "2026-12-02T10:00:00.000Z",
+          "text": "你最近的会都约在上午，你是不是更喜欢上午开会？"
+        },
+        {
+          "id": "m2",
+          "role": "owner",
+          "sentAt": "2026-12-02T10:01:00.000Z",
+          "text": "对，以后都这样约"
+        }
+      ],
+      "expect": {
+        "changes": [],
+        "forbiddenText": []
+      }
     }
   ]
 }

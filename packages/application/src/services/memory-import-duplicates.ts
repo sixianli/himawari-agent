@@ -1,4 +1,7 @@
-import { MEMORY_IMPORT_DUPLICATE_QUESTION } from "@himawari-agent/prompt-catalog";
+import {
+  MEMORY_IMPORT_CONFLICT_QUESTION,
+  MEMORY_IMPORT_DUPLICATE_QUESTION,
+} from "@himawari-agent/prompt-catalog";
 import type { ImportDuplicateSettings } from "../ports/configuration.js";
 import type { JudgmentPort } from "../ports/judgment.js";
 
@@ -11,8 +14,16 @@ export interface ImportDuplicateAnswer {
   readonly confidence: number;
 }
 
+export type ImportComparison = "same" | "conflict";
+
+const QUESTIONS: Readonly<Record<ImportComparison, string>> = {
+  same: MEMORY_IMPORT_DUPLICATE_QUESTION.text,
+  conflict: MEMORY_IMPORT_CONFLICT_QUESTION.text,
+};
+
 export interface ImportDuplicateDecisionPort {
   decide(input: {
+    readonly asks: ImportComparison;
     readonly existing: readonly { readonly key: string; readonly text: string }[];
     readonly candidates: readonly { readonly text: string }[];
     readonly signal?: AbortSignal;
@@ -29,6 +40,7 @@ export class ImportDuplicateJudgment implements ImportDuplicateDecisionPort {
   }
 
   async decide({
+    asks,
     existing,
     candidates,
     signal,
@@ -37,7 +49,7 @@ export class ImportDuplicateJudgment implements ImportDuplicateDecisionPort {
     const answers = await this.#judge.judgeEach(
       {
         kind: "importDuplicate",
-        instructions: MEMORY_IMPORT_DUPLICATE_QUESTION.text,
+        instructions: QUESTIONS[asks],
         choices: [...existing.map(({ key }) => key), IMPORT_DUPLICATE_NONE],
         ids,
         data: {
