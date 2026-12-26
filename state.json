@@ -1033,7 +1033,8 @@
     "51976837378",
     "51975854224",
     "51978772343",
-    "51979890118"
+    "51979890118",
+    "51982651133"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1988,8 +1989,8 @@
           "ui:HimawariUITests/BackgroundWorkTests/testAStepWhoseResultIsPlainWordsOffersNoRawData",
           "ui:HimawariUITests/ChatComposerTests/testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking"
         ],
-        "state": "running",
-        "run": "51982651133",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
