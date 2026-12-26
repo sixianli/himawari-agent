@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { browserAt, TEST_OWNER } from "./browser-walk/browser-at.mjs";
 import { answersWithAPage, popularSites, sitesOf } from "./browser-walk/questions.mjs";
+import { walkRound } from "./browser-walk/round.mjs";
 import { verdict, walker } from "./browser-walk/walk.mjs";
 
 const NO_QUESTIONS = 70;
@@ -14,17 +15,18 @@ const limits = read(limitsPath);
 const last = existsSync(lastPath) ? read(lastPath) : { sites: [], passed: [] };
 const passedBefore = new Set(last.passed);
 
-async function questions() {
-  if (!usePath) return last.sites;
-  const used = sitesOf(read(usePath).uses, settings.usedSites);
-  const popular = await popularSites(settings, used).catch((error) => {
+async function drawPopular(already) {
+  const popular = await popularSites(settings, already).catch((error) => {
     console.log(`OPS_WALK_POPULAR_UNAVAILABLE ${String(error?.message ?? error).slice(0, 200)}`);
     return [];
   });
-  return [
-    ...used.map((url) => ({ url, source: "used" })),
-    ...popular.map((url) => ({ url, source: "popular" })),
-  ];
+  return popular.map((url) => ({ url, source: "popular" }));
+}
+
+async function questions() {
+  if (!usePath) return last.sites;
+  const used = sitesOf(read(usePath).uses, settings.usedSites);
+  return [...used.map((url) => ({ url, source: "used" })), ...(await drawPopular(used))];
 }
 
 const asked = await questions();
@@ -40,30 +42,26 @@ const browser = browserAt({
   session: randomBytes(16).toString("hex"),
 });
 const walk = walker({ browser, limits, control: (url) => answersWithAPage(url, settings) });
-const visits = [];
 const timeIsUp = new Promise((resolve) => {
   setTimeout(() => resolve(null), settings.walkWithinMs).unref();
 });
 
-async function twiceAtMost(url) {
-  const visit = await walk.visit(url);
-  return visit.ok ? visit : { ...(await walk.visit(url)), firstTry: visit.why };
-}
-
-for (const [at, { url, source }] of asked.entries()) {
-  const visit = await Promise.race([twiceAtMost(url), timeIsUp]);
-  if (!visit) break;
-  if (visit.empty && source === "popular") visit.ok = true;
-  const result = { ...visit, source, passedBefore: passedBefore.has(url) };
-  visits.push(result);
-  const { ok, phase, heardMs, settledMs, pictureMs, touch, siteDown, empty } = result;
-  console.log(
-    `OPS_WALK ${source}-${at + 1} ${ok ? "PASS" : "FAIL"} ${JSON.stringify({ phase, heardMs, settledMs, pictureMs, touch, siteDown, empty, again: "firstTry" in result, passedBefore: result.passedBefore })}`,
-  );
-}
+const { sites, visits } = await walkRound({
+  asked,
+  visit: walk.visit,
+  draw: usePath ? drawPopular : async () => [],
+  missesToBeSure: settings.missesToBeSure,
+  timeIsUp,
+  passedBefore,
+  say({ ok, source, phase, heardMs, settledMs, pictureMs, touch, siteDown, empty, ...rest }, at) {
+    console.log(
+      `OPS_WALK ${source}-${at} ${ok ? "PASS" : "FAIL"} ${JSON.stringify({ phase, heardMs, settledMs, pictureMs, touch, siteDown, empty, again: "firstTry" in rest, passedBefore: rest.passedBefore })}`,
+    );
+  },
+});
 walk.leave();
 
-const unasked = asked.slice(visits.length).map(({ url }) => url);
+const unasked = sites.slice(visits.length).map(({ url }) => url);
 if (unasked.length > 0)
   console.log(
     `OPS_WALK_TIME_UP ${JSON.stringify({ ms: settings.walkWithinMs, unasked: unasked.length })}`,
@@ -73,7 +71,7 @@ writeFileSync(detailsPath, JSON.stringify({ at: new Date().toISOString(), result
 writeFileSync(
   lastPath,
   JSON.stringify({
-    sites: asked,
+    sites,
     passed: result.goBack
       ? last.passed
       : [

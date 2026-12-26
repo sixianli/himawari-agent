@@ -13,6 +13,14 @@ export function seconds(ms: number | null): string {
   return ms < 60_000 ? `${(ms / 1000).toFixed(1)} 秒` : `${(ms / 60_000).toFixed(1)} 分钟`;
 }
 
+export function spokenTime(total: number): string {
+  const minutes = Math.floor(total / 60);
+  if (minutes === 0) return "不到 1 分钟";
+  if (minutes < 60) return `${minutes} 分钟`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} 小时${rest > 0 ? ` ${rest} 分` : ""}`;
+}
+
 export function dollars(micros: number): string {
   return `$${(micros / 1e6).toFixed(2)}`;
 }

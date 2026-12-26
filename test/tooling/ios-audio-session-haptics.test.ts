@@ -41,7 +41,10 @@ describe("the listening audio session never silences the phone's haptics", () =>
     )
       .split("\n")
       .filter(Boolean);
-    expect(hits.map((path) => path.split("/").pop()).sort()).toEqual(["AudioCapture.swift"]);
+    expect(hits.map((path) => path.split("/").pop()).sort()).toEqual([
+      "AudioCapture.swift",
+      "VoiceCallSound.swift",
+    ]);
     for (const path of hits) {
       const source = readFileSync(path, "utf8");
       let from = 0;

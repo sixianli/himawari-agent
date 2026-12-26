@@ -24,7 +24,7 @@ export interface PortableCounts {
   perceptionSettings: number;
   limitUsage: number;
   healthFallbackDays: number;
-  devicePolicies: number;
+  deviceAbilities: number;
   deviceActions: number;
   consolidations: number;
   consolidationChanges: number;

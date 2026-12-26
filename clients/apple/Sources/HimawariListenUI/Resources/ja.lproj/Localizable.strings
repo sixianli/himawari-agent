@@ -88,3 +88,14 @@
 "enroll.failed.save" = "声紋を保存できませんでした。もう一度お試しください。";
 "enroll.retry" = "もう一度";
 "enroll.openSettings" = "設定を開く";
+"live.call.connecting" = "接続中";
+"live.call.listening" = "聞いています";
+"live.call.speaking" = "話しています";
+"live.call.working" = "作業中";
+"live.call.askingOwner" = "確認待ち";
+"live.call.muted" = "消音中";
+"live.call.reconnecting" = "再接続中";
+"live.call.mute" = "消音";
+"live.call.unmute" = "消音を解除";
+"live.call.end" = "通話を終了";
+"live.call.ended" = "通話が終わりました";

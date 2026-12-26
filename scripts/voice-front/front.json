@@ -20,14 +20,29 @@
       "file": "nemotron-3.5-asr-streaming-0.6b.nemo"
     }
   },
+  "host": {
+    "method": "serve",
+    "secret": { "ref": "voice-front-host", "version": "v1" }
+  },
+  "monthlyCapUsd": 30,
   "machine": {
     "gpu": "L40S",
     "cpu": 4,
     "memoryMiB": 32768,
-    "region": "ap",
+    "places": [
+      { "className": "VoiceFront", "region": "ap", "regionMultiplier": 1.15 },
+      {
+        "className": "VoiceFrontFar",
+        "near": { "target_location": "tokyo", "preferred_distance": "long" },
+        "regionMultiplier": 1.1
+      }
+    ],
+    "preferFirstSeconds": 12,
     "scaledownSeconds": 120,
+    "unwantedSeconds": 5,
     "startupSeconds": 1800,
-    "callSeconds": 900
+    "readySeconds": 120,
+    "callSeconds": 86400
   },
   "server": {
     "port": 8765,
@@ -48,13 +63,19 @@
       "zh",
       "--prompt-profile",
       "9b_deployment",
-      "--no-greeting"
+      "--no-greeting",
+      "--talker-initial-silence-patches",
+      "0",
+      "--talker-trim-lead-ms",
+      "320",
+      "--talker-cache-prefix"
     ]
   },
   "session": {
     "mode": "delegation",
     "prompt_language": "zh",
-    "voice": "serena"
+    "voice": "serena",
+    "decode": { "force_yield_after": 0.8 }
   },
   "link": [
     {

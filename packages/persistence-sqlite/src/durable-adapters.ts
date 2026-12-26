@@ -94,6 +94,7 @@ import type {
   TraceStorePort,
   TrialStorePort,
   VaultStorePort,
+  VoiceCallStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
@@ -1160,6 +1161,8 @@ export class SqliteDurableAdapters {
       readBudget: (input) => this.context.read("project.readBudget", input),
       readLine: (input) => this.context.read("project.readLine", input),
       resumeLine: (input) => this.context.write("project.resumeLine", input),
+      rememberRun: (input) => this.context.write("project.rememberRun", input),
+      projectsOfRuns: (input) => this.context.read("project.projectsOfRuns", input),
       listEndedRuns: (input) => this.context.read("project.listEndedRuns", input),
       markReported: (input) => this.context.write("project.markReported", input),
     });
@@ -1597,6 +1600,17 @@ export class SqliteDurableAdapters {
     });
   }
 
+  voiceCalls(): VoiceCallStorePort {
+    return Object.freeze<VoiceCallStorePort>({
+      asked: (input) => this.context.write("voiceCalls.asked", input),
+      metered: (input) => this.context.write("voiceCalls.metered", input),
+      ready: (input) => this.context.write("voiceCalls.ready", input),
+      ended: (input) => this.context.write("voiceCalls.ended", input),
+      endLeftOver: (input) => this.context.write("voiceCalls.endLeftOver", input),
+      since: (input) => this.context.read("voiceCalls.since", input),
+    });
+  }
+
   modelAvailability(): ModelAvailabilityStorePort {
     return Object.freeze<ModelAvailabilityStorePort>({
       list: (input) => this.context.read("modelAvailability.list", input),
@@ -1716,8 +1730,8 @@ export class SqliteDurableAdapters {
       decide: (input) => this.context.write("deviceActions.decide", input),
       setSupportedActions: (input) =>
         this.context.write("deviceActions.setSupportedActions", input),
-      readPolicy: (input) => this.context.read("deviceActions.readPolicy", input),
-      writePolicy: (input) => this.context.write("deviceActions.writePolicy", input),
+      listAbilityChoices: (input) => this.context.read("deviceActions.listAbilityChoices", input),
+      writeAbilityChoice: (input) => this.context.write("deviceActions.writeAbilityChoice", input),
     });
   }
 
@@ -1987,6 +2001,10 @@ export class SqliteDurableAdapters {
       readMain: (ownerId, agentId) => this.context.read("thread.readMain", { ownerId, agentId }),
       claimMain: (input) => this.context.write("thread.claimMain", { input }),
       postAgentMessage: (input) => this.context.write("thread.postAgentMessage", { input }),
+      keepCallLines: (input) => this.context.write("thread.keepCallLines", { input }),
+      stopCallReading: (input) => this.context.write("thread.stopCallReading", { input }),
+      readCallSpeech: (input) => this.context.read("thread.readCallSpeech", input),
+      readCallTalkBefore: (input) => this.context.read("thread.readCallTalkBefore", input),
       readRunThought: (input) => this.context.read("thread.readRunThought", input),
     });
   }

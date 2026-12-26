@@ -338,6 +338,27 @@
 "chat.fileNote.footer" = "Open a file to see what changed, and undo it with one tap if you don’t want it. These changes are also listed in What Himawari Did.";
 "chat.fileNote.doneActions" = "See in What Himawari Did";
 "chat.fileNote.row.spoken" = "%@, %@";
+"voice.start" = "Talk with Himawari";
+"voice.back" = "Back to talking";
+"voice.type" = "Type";
+"voice.mute" = "Mute";
+"voice.unmute" = "Unmute";
+"voice.end" = "End";
+"voice.status.connecting" = "Connecting, go ahead and talk";
+"voice.status.listening" = "Listening";
+"voice.status.speaking" = "Talking, cut in any time";
+"voice.status.working" = "Working on it";
+"voice.status.asking" = "Needs your OK, say it or tap";
+"voice.status.muted" = "Muted";
+"voice.status.reconnecting" = "Can’t connect, trying again";
+"voice.cut" = "Stopped here";
+"voice.cut.reading" = "Stopped partway through reading";
+"voice.usedUp.title" = "This month’s voice time is used up";
+"voice.usedUp.body" = "The free credit is used up and you were not charged. Typing and dictation still work. Voice is back next month.";
+"voice.usedUp.bodySpoken" = "The free credit is used up. You talked for %@ this month and were not charged. Typing and dictation still work. Voice is back next month.";
+"voice.usedUp.ok" = "OK";
+"voice.problem.microphone" = "The microphone didn’t start. Tap to try again";
+"voice.problem.failed" = "The call didn’t connect. Tap to try again";
 
 "online.title" = "Online computer";
 "online.sent" = "What went in";

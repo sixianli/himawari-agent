@@ -49,6 +49,7 @@ import {
   approvalOutlivesRun,
   isApprovalResolutionReplay,
 } from "@himawari-agent/application/action-intent-snapshot";
+import { DEVICE_ABILITY_KEY_PREFIX } from "@himawari-agent/application/device-actions";
 import type {
   AgentId,
   BackgroundJobState,
@@ -147,6 +148,7 @@ import { SqliteThreadPromptBundleOperations } from "./sqlite-thread-prompt-bundl
 import { SqliteToolRecoveryOperations } from "./sqlite-tool-recovery-operations.ts";
 import { SqliteTrialOperations } from "./sqlite-trial-operations.ts";
 import { SqliteVaultOperations } from "./sqlite-vault-operations.ts";
+import { SqliteVoiceCallOperations } from "./sqlite-voice-call-operations.ts";
 import { SqliteWebPushOperations } from "./sqlite-web-push-operations.ts";
 
 export type SqliteApplicationFailure = (
@@ -431,6 +433,7 @@ export class SqliteDurableOperations {
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
   private readonly cacheKeepalive: SqliteCacheKeepaliveOperations;
+  private readonly voiceCalls: SqliteVoiceCallOperations;
   private readonly modelUsage: SqliteModelUsageOperations;
   private readonly runObservations: SqliteRunObservationOperations;
   private readonly modelRequestTexts: SqliteModelRequestTextOperations;
@@ -589,6 +592,7 @@ export class SqliteDurableOperations {
     this.modelRouteAlerts = new SqliteModelRouteAlertOperations(database, fail, assertDiskHeadroom);
     this.ownerTimeZones = new SqliteOwnerTimeZoneOperations(database, fail, assertDiskHeadroom);
     this.cacheKeepalive = new SqliteCacheKeepaliveOperations(database, fail, assertDiskHeadroom);
+    this.voiceCalls = new SqliteVoiceCallOperations(database, fail, assertDiskHeadroom);
     this.modelUsage = new SqliteModelUsageOperations(database, fail, assertDiskHeadroom);
     this.runObservations = new SqliteRunObservationOperations(database, fail, assertDiskHeadroom);
     this.modelRequestTexts = new SqliteModelRequestTextOperations(
@@ -820,6 +824,7 @@ export class SqliteDurableOperations {
       return this.ownerTimeZones.execute(operation, payload);
     if (operation.startsWith("cacheKeepalive."))
       return this.cacheKeepalive.execute(operation, payload);
+    if (operation.startsWith("voiceCalls.")) return this.voiceCalls.execute(operation, payload);
     if (operation.startsWith("modelUsage.")) return this.modelUsage.execute(operation, payload);
     if (operation.startsWith("runObservations."))
       return this.runObservations.execute(operation, payload);
@@ -2306,6 +2311,21 @@ export class SqliteDurableOperations {
   private assertApprovalPolicyCurrent(approval: ApprovalRequest): void {
     if (!approval.policyAuthorization) return;
     const source = approval.policyAuthorization;
+    if (source.key.startsWith(DEVICE_ABILITY_KEY_PREFIX)) {
+      const chosen = this.database
+        .prepare(
+          `SELECT revision, choice FROM device_ability_choices
+            WHERE device_id || ':' || action = ? AND owner_id = ? AND agent_id = ?`,
+        )
+        .get(
+          source.key.slice(DEVICE_ABILITY_KEY_PREFIX.length),
+          approval.ownerId,
+          approval.agentId,
+        ) as { revision: number; choice: string } | undefined;
+      if (chosen?.revision !== source.revision || chosen.choice !== "do")
+        this.fail("PORT_NOT_AUTHORITATIVE", "Owner policy revoked or changed");
+      return;
+    }
     const row = this.database
       .prepare(
         "SELECT revision, value_json AS valueJson FROM product_state_records WHERE key = ? AND owner_id = ? AND agent_id = ?",

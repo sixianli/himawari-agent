@@ -25,19 +25,11 @@ extension ChatInputBar {
                 ComposerAttachments(attachments: draft.attachments, side: metrics.tile, tapped: tapBlank) { draft.detach($0) }
                     .transition(.opacity)
             }
-            HStack(alignment: .bottom, spacing: 0) {
-                if hasLeading, !stacked { leadingButton }
-                named(words)
-                    .padding(.leading, hasLeading && !stacked ? DesignTokens.Chat.inputTextBesideButton : DesignTokens.Chat.inputTextEdge)
-                    .padding(.trailing, hasTrailing && !stacked ? 0 : DesignTokens.Chat.inputTextEdge)
-                if !stacked { trailingButtons }
-            }
-            if stacked {
-                HStack(spacing: 0) {
-                    if hasLeading { leadingButton }
-                    Spacer(minLength: 0)
-                    trailingButtons
-                }
+            if let talking, talking.showsBar {
+                VoiceCallBar(call: talking.call, status: talking.status, metrics: metrics, stacked: stacked, type: talking.type)
+                    .transition(.opacity)
+            } else {
+                writing.transition(.opacity)
             }
         }
         .background {
@@ -48,13 +40,33 @@ extension ChatInputBar {
         }
         .clipShape(Self.shape)
         .animation(.easeInOut(duration: DesignTokens.Chat.composerSwapSeconds), value: buttons)
+        .animation(reduceMotion ? nil : .easeInOut(duration: DesignTokens.Chat.composerSwapSeconds), value: talking?.showsBar ?? false)
         .glassEffect(.regular, in: Self.shape)
         .keepsKeyboardOnTap()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.composer")
     }
 
+    @ViewBuilder
+    private var writing: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            if hasLeading, !stacked { leadingButton }
+            named(words)
+                .padding(.leading, hasLeading && !stacked ? DesignTokens.Chat.inputTextBesideButton : DesignTokens.Chat.inputTextEdge)
+                .padding(.trailing, hasTrailing && !stacked ? 0 : DesignTokens.Chat.inputTextEdge)
+            if !stacked { trailingButtons }
+        }
+        if stacked {
+            HStack(spacing: 0) {
+                if hasLeading { leadingButton }
+                Spacer(minLength: 0)
+                trailingButtons
+            }
+        }
+    }
+
     private func tapBlank() {
+        if talking?.showsBar == true { return }
         if dictating { finishDictation() } else { focused.wrappedValue = true }
     }
 
@@ -110,8 +122,8 @@ extension ChatInputBar {
                 Button(action: pressPrimary) { primaryIcon(size: metrics.icon) }
                     .buttonStyle(style(.solid))
                     .disabled(!primaryEnabled)
-                    .accessibilityLabel(Text(L.text(primaryStops ? "chat.stop" : "chat.send")))
-                    .accessibilityIdentifier(primaryStops ? "chat.stop" : "chat.send")
+                    .accessibilityLabel(Text(L.text(primaryLabel)))
+                    .accessibilityIdentifier(primaryId)
                     .transition(.opacity)
             }
         }

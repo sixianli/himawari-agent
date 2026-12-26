@@ -37,6 +37,18 @@
       ]
     },
     {
+      "feature": "日历、提醒事项页：每样能力选直接做、先问我、不许（ADR 0370）",
+      "scenes": ["next-15-her-calendar", "next-15-her-calendar-intro", "next-15-her-reminders"],
+      "checks": "日历页和提醒事项页各列自己的能力，日历还没开同步时也有，点开能选直接做、先问我、不许，选完那一行就写着新选的；删日历里的事没有“直接做”；页上写着读过网页或邮件后照样先问；别的应用的能力不出现在这一页",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersThreeAnswersPerAbilityAndKeepsTheOneChosen",
+        "HimawariUITests/SettingsPagesTests/testDeletingCalendarEventsCanNeverBeDoneWithoutAsking",
+        "HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn",
+        "HimawariUITests/SettingsPagesTests/testTheRemindersPageOffersTheSameThreeAnswers",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
       "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页最下面有“最近的整理”一行，点进去一批一行，再点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一行（演示里撤回不会真发出去）",
@@ -70,6 +82,29 @@
         "HimawariUITests/ChatComposerTests/testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot",
         "HimawariUITests/ChatComposerTests/testAnAnswerCutOffByTheConnectionStopsSayingItIsWorkingAndOneStillConnectedKeepsGoing",
         "HimawariUITests/ChatComposerTests/testARoundThatWentWrongSaysSoAndOffersRetryWhileAnAnsweredOneDoesNot"
+      ]
+    },
+    {
+      "feature": "和 Himawari 说话（ADR 0365）：声波圆钮、通话条、插话停在哪、办事和等同意、断线重连、额度用完、锁屏卡片",
+      "scenes": [
+        "voice-1-entry",
+        "voice-2-connecting",
+        "voice-3-cut",
+        "voice-4-working",
+        "voice-5-asking",
+        "voice-6-reconnecting",
+        "voice-7-lock-screen",
+        "voice-8-used-up"
+      ],
+      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，先写正在接通再写在听，输入框换成通话条，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；接通中、等同意、重连各写各的，只有重连时顶上有连接提示；额度用完说一次，关掉后还能打字和听写；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里",
+      "tests": [
+        "HimawariUITests/VoiceCallTests/testTheWaveIsOnlyThereWhenTheServerOffersCallsAndSendTakesItsPlaceOnceSomethingIsWritten",
+        "HimawariUITests/VoiceCallTests/testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat",
+        "HimawariUITests/VoiceCallTests/testCuttingInShowsWhereTheAnswerStoppedAndAnUninterruptedChatDoesNot",
+        "HimawariUITests/VoiceCallTests/testTheCallSaysItIsConnectingWaitingForAnOKOrTryingAgain",
+        "HimawariUITests/VoiceCallTests/testRunningOutOfVoiceTimeSaysSoOnceAndTypingStillWorks",
+        "HimawariUITests/VoiceCallTests/testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt",
+        "HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff"
       ]
     },
     {
@@ -845,6 +880,41 @@
         "HimawariUITests/SettingsPagesTests/testSharingAMarkdownFileAsksPdfOrOriginalAndPdfReachesTheShareSheet",
         "HimawariUITests/SettingsPagesTests/testSharingAnImageGoesStraightToTheShareSheetWithoutAskingForPdf",
         "HimawariUITests/SettingsPagesTests/testLongPressingAMarkdownRowOffersPdfOrOriginalAndOriginalReachesTheShareSheet"
+      ]
+    },
+    {
+      "feature": "项目：列表、项目页、怎么验的、看改动时点一行提意见（ADR 0366 第 5 步）",
+      "scenes": [
+        "next-19-projects",
+        "next-19-her-with-projects",
+        "next-19-project-done",
+        "next-19-project-lacking",
+        "next-19-project-working",
+        "next-19-project-output",
+        "next-19-project-changes",
+        "next-19-chat-project-done",
+        "next-19-chat-project-lacking",
+        "next-19-chat-project-working"
+      ],
+      "checks": "聊天里同一个项目只在最近一条相关的回答下面有一张卡；做好的写“做好了”、有“打开”，还差的写差几条、逐条列出来、没有“打开”，在做的写在做、不写做好了；有项目时 Himawari 页有“项目”一行、点进去是列表，没有项目时没有这一行；做好的写“几条都验过了”、有“打开”，点一条能看到验收时真的跑出来的结果；没全做到的写“还差几条”，不写都验过了，没有画面的不给“打开”；还在做的没有版本列表、能进“输出”看正在跑的命令写到哪了，做好的没有“输出”；点一行改动问要改成什么样，没写字不能发，发了就收起；图片写明不能逐行看（真的把网页打开、把意见发进聊天要连真实服务器，还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheProjectsEntryIsOnTheHimawariPageOnlyWhenThereIsAProject",
+        "HimawariUITests/SettingsPagesTests/testAFinishedProjectOpensAndShowsItsProofAndAnUnfinishedOneSaysWhatIsMissing",
+        "HimawariUITests/ChatOptionsTests/testAProjectHasOneCardUnderItsLatestAnswerThatSaysHowFarItReallyIs",
+        "HimawariUITests/SettingsPagesTests/testTappingAChangedLineAsksWhatItShouldBecomeAndSendsOnlyOnceThereAreWords"
+      ]
+    },
+    {
+      "feature": "项目：几件事同时做、一件事的页面、合并（ADR 0366 第 7 步）",
+      "scenes": [
+        "next-19-project-lines",
+        "next-19-project-line-asking",
+        "next-19-project-line-ready",
+        "next-19-chat-project-lines"
+      ],
+      "checks": "同时做的几件事按“等你、在做、在合并、合好了”分组，每行写到哪了，没开始的写在等哪一件；两边要的相反时写出问题和两个选项，这时没有“合并”；检查和验收全过、等用户点头的有“合并”，点了就写在排队、按钮收起（真的合进 GitHub、开关自动合并由服务器的集成测试测，连真实服务器还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testSeveralJobsAreGroupedByWhoTheyWaitForAndOnlyAReadyOneCanBeMerged"
       ]
     },
     {
