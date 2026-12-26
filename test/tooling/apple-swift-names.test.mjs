@@ -118,6 +118,30 @@ it("[I-112] fails the 2026-12-26 merge whose new tests called a method by the pa
   expect(found(respondsTo(old, "approved: Bool"))).toEqual([]);
 });
 
+const herScreens = (parameters, call) => ({
+  "Sources/HimawariManage/ManageDemo.swift": `
+struct ManageDemo: View {
+    let senses: HerSenses?
+    var body: some View { ${call} }
+    private func her(_ path: [Page], ${parameters}) -> some View { Color.clear }
+}
+`,
+});
+
+it("[I-112] fails the 2026-12-26 merge that kept its own parameter list for a function the other pull request had added one to", () => {
+  const ours = "allowances: Bool = true, actions: Model = .demo()";
+  const both = "allowances: Bool = true, actions: Model = .demo(), senses: HerSenses? = nil";
+  const call = "her([.dataAndApps], actions: .demo(calendarAllowed: true), senses: senses)";
+  expect(found(herScreens(ours, call))).toEqual([
+    "call Sources/HimawariManage/ManageDemo.swift:4 her(_:actions:senses:)",
+  ]);
+  expect(found(herScreens(both, call))).toEqual([]);
+  expect(found(herScreens(ours, "Text(title(her, actions: 1, senses: 2))"))).toEqual([]);
+  expect(
+    found(herScreens("of material: Clay? = nil, _ more: Clay...", "her([], a, b, of: c)")),
+  ).toEqual([]);
+});
+
 const transcript = (inset) => `
 struct TranscriptState { var bottomInset: CGFloat = 0 }
 struct TranscriptStage: View {

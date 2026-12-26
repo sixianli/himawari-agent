@@ -197,11 +197,11 @@ function parameters(text) {
     const named = /^(?:@\w+(?:\([^)]*\))?\s+)*(`?\w+`?)(?:\s+`?\w+`?)?\s*:/u.exec(part);
     const label = named?.[1].replaceAll("`", "") ?? "_";
     const afterColon = part.slice(named?.[0].length ?? 0);
+    const variadic = /\.\.\.\s*$/u.test(part);
     return {
       label,
-      optional:
-        /(?<![=!<>])=(?!=)/u.test(afterColon.replace(/\([^()]*\)/gu, "")) ||
-        /\.\.\.\s*$/u.test(part),
+      variadic,
+      optional: variadic || /(?<![=!<>])=(?!=)/u.test(afterColon.replace(/\([^()]*\)/gu, "")),
     };
   });
 }
@@ -400,7 +400,9 @@ function fits(call, init) {
   if (call.labels.some((label) => !accepted.has(label))) return false;
   const missing = init.filter(({ label, optional }) => !optional && !call.labels.includes(label));
   const unlabelled = init.filter(({ label }) => label === "_").length;
-  if (call.labels.filter((label) => label === "_").length > unlabelled) return false;
+  const takesAnyNumber = init.some(({ variadic }) => variadic);
+  if (!takesAnyNumber && call.labels.filter((label) => label === "_").length > unlabelled)
+    return false;
   return missing.length <= call.trailing;
 }
 
@@ -613,6 +615,30 @@ function methodsDeclared(files) {
 }
 
 const LABELS_THAT_MAKE_IT_OURS = 2;
+
+function wrongOwnCalls({ code }, methods) {
+  const here = methodsDeclared([{ code }]);
+  const problems = [];
+  for (const match of code.matchAll(/(?<![\w.@`$#\\])([a-z]\w*)\(/gu)) {
+    if (!here.has(match[1])) continue;
+    if (DECLARES_IT.test(code.slice(Math.max(0, match.index - 24), match.index))) continue;
+    const open = match.index + match[0].length - 1;
+    const close = matching(code, open);
+    const labels = topLevelParts(code.slice(open + 1, close)).map(
+      (part) => /^`?(\w+)`?\s*:(?!:)/u.exec(part)?.[1] ?? "_",
+    );
+    const ours = new Set(here.get(match[1]).flatMap((list) => list.map(({ label }) => label)));
+    if (!labels.some((label) => label !== "_" && ours.has(label))) continue;
+    const call = { labels, trailing: trailingClosures(code, close + 1) };
+    if ((methods.get(match[1]) ?? here.get(match[1])).some((list) => fits(call, list))) continue;
+    problems.push({
+      index: match.index,
+      kind: "call",
+      text: `${match[1]}(${labels.map((label) => `${label}:`).join("")})`,
+    });
+  }
+  return problems;
+}
 
 function wrongMethodCalls({ code }, methods) {
   const problems = [];
@@ -960,6 +986,7 @@ function problemsIn(files, onceNamed) {
       ...wrongPatterns(read, types),
       ...namesOutOfScope(read, types, everywhere),
       ...wrongCalls(read, types),
+      ...wrongOwnCalls(read, methods),
       ...wrongMethodCalls(read, methods),
       ...wrongClosures(read, entries),
       ...wrongStoredClosures(read, entries),
