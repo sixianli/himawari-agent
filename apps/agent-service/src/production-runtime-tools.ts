@@ -692,6 +692,7 @@ export function settingsTierRow(
 }
 
 function settingsApproval(access: SettingsAccess): OwnerScopeIntentExtras {
+  const { ability } = access;
   const changed = Object.fromEntries(
     Object.entries(access.payload).filter(
       ([key, value]) =>
@@ -704,9 +705,11 @@ function settingsApproval(access: SettingsAccess): OwnerScopeIntentExtras {
   return {
     targets: [{ type: "setting", ref: access.setting.row.type }],
     display: async () => ({
-      displayTitle: `改设置 · ${access.setting.row.name.zh}`,
+      displayTitle: `改设置 · ${(ability?.name ?? access.setting.row.name).zh}`,
       bodyPreview: approvalBodyPreview(
-        JSON.stringify(changed),
+        ability
+          ? `现在是“${ability.before.zh}”，要改成“${ability.after.zh}”`
+          : JSON.stringify(changed),
         APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
       ),
       origin: null,
