@@ -18,6 +18,7 @@ export * from "./context-formation-service.js";
 export * from "./context-projection-service.js";
 export * from "./daily-review.js";
 export * from "./day-places.js";
+export * from "./device-abilities.js";
 export * from "./device-action-registry.js";
 export * from "./device-action-service.js";
 export * from "./device-voice-timing.js";

@@ -116,7 +116,6 @@ import {
 } from "@himawari-agent/platform-node";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import type { FastifyInstance } from "fastify";
-import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
 import { DomainExpiry } from "./domain-expiry.js";
@@ -472,7 +471,6 @@ export interface ProductionHttpCompositionOptions {
     >;
     readonly externalProposals?: ProductionMcpMemoryWriter;
     readonly mcpSync?: McpMemorySyncStorePort;
-    readonly actionRules?: Pick<BuiltInActionRuleSwitches, "list" | "setAskFirst">;
     readonly allowances?: Pick<OwnerAllowances, "list" | "days">;
     readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
     readonly importDuplicates?: NonNullable<
@@ -1679,7 +1677,6 @@ export async function createProductionHttpComposition(
         reviews: repository.memoryReviews(),
         book: repository.memoryBook(),
         ledger: repository.decisionLedger(),
-        ...(options.memory.actionRules ? { actionRules: options.memory.actionRules } : {}),
         ...(options.memory.allowances ? { allowances: options.memory.allowances } : {}),
         payloads: memoryPayloads,
         protector: payloadProtector,
@@ -2031,6 +2028,7 @@ export async function createProductionHttpComposition(
       configuration,
       devices: pairedDevices,
       deviceConfiguration: () => deviceConfiguration,
+      ...(options.deviceActions ? { abilities: options.deviceActions.service } : {}),
       clock: { now: clock },
     }),
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),

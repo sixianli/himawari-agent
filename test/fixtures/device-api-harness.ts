@@ -8,6 +8,7 @@ import {
   DEFAULT_HOME_FEED,
   DEFAULT_VOICE_GATES,
   DEVICE_CONFIGURATION_DEFAULTS,
+  type DeviceAbilityStandingPort,
   type DeviceActionAuthorizationPort,
   type DeviceActionLateRead,
   type DeviceActionOpenRequestPort,
@@ -113,8 +114,8 @@ import {
   type DeviceChatModelJobs,
   deviceChatModels,
 } from "../../apps/agent-service/src/production-device-chat-models.ts";
+import { ProductionDeviceControl } from "../../apps/agent-service/src/production-device-control.ts";
 import { ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
-import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
   ProductionHttpPayloadAdmission,
   ProductionThreadGatewayAccessPolicy,
@@ -128,6 +129,7 @@ import { ProductionMainThread } from "../../apps/agent-service/src/production-ma
 import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
 import type { ProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
 export const ownerId = createOwnerId("owner-device-api");
@@ -199,6 +201,7 @@ export interface Harness {
   readonly actions: ReturnType<typeof createProductionDeviceActions> & {
     readonly hub: DeviceActionHub;
     readonly authorization: { current: DeviceActionAuthorizationPort | undefined };
+    readonly standing: { current: DeviceAbilityStandingPort | undefined };
     readonly openRequests: DeviceActionRecord[];
     readonly lateReads: DeviceActionLateRead[];
   };
@@ -529,6 +532,20 @@ export async function harness(
     },
     homeControl: home,
     waitingControl: waiting,
+    deviceControl: new ProductionDeviceControl({
+      configuration: { ownerId, agentId },
+      devices: {
+        list: (scope) => pairedDevices.list(scope),
+        rename: (input) => pairedDevices.rename(input),
+        revoke: (input) => pairedDevices.revoke(input),
+      },
+      deviceConfiguration: () => configuration.current,
+      abilities: {
+        abilities: () => actions.service.abilities(),
+        chooseAbility: (input) => actions.service.chooseAbility(input),
+      },
+      clock,
+    }),
     configuration: { ownerId, agentId },
     repository,
     access: threadAccess,
@@ -636,6 +653,7 @@ export async function harness(
   const authorization: { current: DeviceActionAuthorizationPort | undefined } = {
     current: undefined,
   };
+  const standing: Harness["actions"]["standing"] = { current: undefined };
   const openRequests: DeviceActionRecord[] = [];
   const requestOpen: DeviceActionOpenRequestPort = {
     requestOpen: async ({ record }) => {
@@ -664,6 +682,10 @@ export async function harness(
     timeZone,
     now: () => clock.now(),
     openRequests: requestOpen,
+    standing: {
+      active: async (ability) => (await standing.current?.active(ability)) ?? null,
+      withdraw: async (ability) => standing.current?.withdraw(ability),
+    },
     lateReads: {
       arrived: async (late) => {
         lateReads.push(late);
@@ -970,7 +992,7 @@ export async function harness(
     limitWarnings,
     protector,
     externalContent,
-    actions: { ...actions, hub, authorization, openRequests, lateReads },
+    actions: { ...actions, hub, authorization, standing, openRequests, lateReads },
     vault,
     vaultNotified,
     notifications,

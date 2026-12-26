@@ -67,6 +67,7 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[SourceText.zh(module, "approval.unread")].firstMatch.waitForExistence(timeout: 10), "the page does not say that it could not be read")
         XCTAssertTrue(retry.exists, "there is no way to try again")
         XCTAssertFalse(app.staticTexts[SourceText.zh(module, "approval.empty")].exists, "a list that was not read is called empty")
+        XCTAssertFalse(waitingSegment(in: app).exists, "a list that was not read shows how many wait")
         handledSegment(in: app).tap()
         XCTAssertTrue(retry.waitForExistence(timeout: 5), "the handled list does not say that it could not be read")
         XCTAssertFalse(app.staticTexts[SourceText.zh(module, "approval.handled.empty")].exists, "a handled list that was not read is called empty")

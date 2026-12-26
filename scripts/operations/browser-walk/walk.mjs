@@ -167,22 +167,35 @@ export function walker({ browser, limits, control }) {
   };
 }
 
+function tally(visits) {
+  return {
+    seen: visits.filter(({ pictureMs }) => pictureMs !== undefined),
+    touched: visits.filter(({ touch }) => touch === "typed" || touch === "moved"),
+    missed: visits.filter(({ touch }) => touch === "none"),
+  };
+}
+
+export function touchIsUnproven(visits, missesToBeSure) {
+  const { seen, touched, missed } = tally(visits);
+  return seen.length > 0 && touched.length === 0 && missed.length < missesToBeSure;
+}
+
 export function verdict(visits) {
   const failed = visits.filter(({ ok }) => !ok);
   const reached = visits.filter(({ siteDown }) => !siteDown);
-  const seen = visits.filter(({ pictureMs }) => pictureMs !== undefined);
-  const touched = visits.filter(({ touch }) => touch === "typed" || touch === "moved");
-  const missed = visits.filter(({ touch }) => touch === "none");
+  const { seen, touched, missed } = tally(visits);
   const regressed = failed.filter(({ passedBefore }) => passedBefore);
   const broken =
     visits.length === 0 ||
     (reached.length > 0 && seen.length === 0) ||
-    (missed.length > 0 && touched.length === 0);
+    (missed.length > 1 && touched.length === 0);
   return {
     sites: visits.length,
     failed: failed.length,
     regressed: regressed.length,
     broken,
     goBack: broken || regressed.length > 0,
+    touched: touched.length,
+    missed: missed.length,
   };
 }

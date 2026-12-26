@@ -1730,8 +1730,8 @@ export class SqliteDurableAdapters {
       decide: (input) => this.context.write("deviceActions.decide", input),
       setSupportedActions: (input) =>
         this.context.write("deviceActions.setSupportedActions", input),
-      readPolicy: (input) => this.context.read("deviceActions.readPolicy", input),
-      writePolicy: (input) => this.context.write("deviceActions.writePolicy", input),
+      listAbilityChoices: (input) => this.context.read("deviceActions.listAbilityChoices", input),
+      writeAbilityChoice: (input) => this.context.write("deviceActions.writeAbilityChoice", input),
     });
   }
 

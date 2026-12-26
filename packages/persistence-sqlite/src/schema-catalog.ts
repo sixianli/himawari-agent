@@ -1786,7 +1786,14 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "device_policies",
     "DeviceActionStorePort",
-    "one row per paired device whose owner narrowed what Himawari may do on it: the action names switched off, with a revision for concurrent edits",
+    "the older per-device list of switched-off action names; its rows were copied into device_ability_choices and nothing reads or writes it any more, it stays until no running release needs it",
+    "metadata_only",
+    "cascade with the device, Owner or Agent deletion",
+  ),
+  entry(
+    "device_ability_choices",
+    "DeviceActionStorePort",
+    "one row per thing Himawari can do on a paired device that the owner decided about: do it directly, ask first, or never, with a revision that open authorizations are checked against",
     "metadata_only",
     "cascade with the device, Owner or Agent deletion",
   ),

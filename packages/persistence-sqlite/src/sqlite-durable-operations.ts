@@ -49,6 +49,7 @@ import {
   approvalOutlivesRun,
   isApprovalResolutionReplay,
 } from "@himawari-agent/application/action-intent-snapshot";
+import { DEVICE_ABILITY_KEY_PREFIX } from "@himawari-agent/application/device-actions";
 import type {
   AgentId,
   BackgroundJobState,
@@ -2310,6 +2311,21 @@ export class SqliteDurableOperations {
   private assertApprovalPolicyCurrent(approval: ApprovalRequest): void {
     if (!approval.policyAuthorization) return;
     const source = approval.policyAuthorization;
+    if (source.key.startsWith(DEVICE_ABILITY_KEY_PREFIX)) {
+      const chosen = this.database
+        .prepare(
+          `SELECT revision, choice FROM device_ability_choices
+            WHERE device_id || ':' || action = ? AND owner_id = ? AND agent_id = ?`,
+        )
+        .get(
+          source.key.slice(DEVICE_ABILITY_KEY_PREFIX.length),
+          approval.ownerId,
+          approval.agentId,
+        ) as { revision: number; choice: string } | undefined;
+      if (chosen?.revision !== source.revision || chosen.choice !== "do")
+        this.fail("PORT_NOT_AUTHORITATIVE", "Owner policy revoked or changed");
+      return;
+    }
     const row = this.database
       .prepare(
         "SELECT revision, value_json AS valueJson FROM product_state_records WHERE key = ? AND owner_id = ? AND agent_id = ?",
