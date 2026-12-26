@@ -19,6 +19,7 @@ public final class HerWorkspace {
     let timers: TimersStore
     let mailbox: MailboxStore
     let doneActions: DoneActionsStore
+    let owed: OwedStore
     let files: OwnerFilesStore
     public let projects: ProjectsStore
     let personal: PersonalStore
@@ -46,6 +47,7 @@ public final class HerWorkspace {
         timers = TimersStore(gateway: gateway)
         mailbox = MailboxStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
+        owed = OwedStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
         projects = ProjectsStore(gateway: gateway, api: api)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() })
@@ -95,6 +97,7 @@ public final class HerWorkspace {
         timers: TimersStore? = nil,
         mailbox: MailboxStore? = nil,
         doneActions: DoneActionsStore? = nil,
+        owed: OwedStore? = nil,
         connections: ConnectionsStore? = nil,
         chatApps: ChatAppsStore? = nil,
         agents: AgentsStore? = nil,
@@ -113,6 +116,7 @@ public final class HerWorkspace {
         self.timers = timers ?? TimersStore(timers: nil)
         self.mailbox = mailbox ?? MailboxStore(gateway: gateway)
         self.doneActions = doneActions ?? DoneActionsStore(snapshot: nil)
+        self.owed = owed ?? OwedStore(items: nil)
         self.connections = connections ?? ConnectionsStore(connections: nil)
         self.chatApps = chatApps ?? ChatAppsStore(apps: [])
         self.agents = agents ?? AgentsStore(agents: nil)
@@ -138,6 +142,7 @@ public final class HerWorkspace {
         async let timersLoaded: Void = read("timers") { await timers.load() }
         async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
         async let doneActionsLoaded: Void = read("done-actions") { await doneActions.load() }
+        async let owedLoaded: Void = read("owed") { await owed.load() }
         async let filesLoaded: Void = read("files") { await files.loadLatest() }
         async let projectsLoaded: Void = read("projects") { await projects.load() }
         async let personalLoaded: Void = read("personal") { await personal.load() }
@@ -145,7 +150,7 @@ public final class HerWorkspace {
         async let agentsLoaded: Void = read("agents") { await agents.load() }
         async let developerLoaded: Void = read("developer") { await developer.load() }
         await recountVault()
-        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, filesLoaded, projectsLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, owedLoaded, filesLoaded, projectsLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 
     private func read(_ name: String, _ load: @MainActor () async -> Void) async {
@@ -168,6 +173,10 @@ public final class HerWorkspace {
 
     public var mailboxPausedWords: String? {
         mailbox.mailbox?.paused == true ? M.mailboxPaused : nil
+    }
+
+    public var owedReadyWords: String? {
+        owed.ready.isEmpty ? nil : M.owedReadyCount(owed.ready.count)
     }
 
     var rulesShownInNotifications: Set<String> {
@@ -233,6 +242,7 @@ extension HerWorkspace {
         case .timers: timers.phase != .unsupported
         case .mailbox: mailbox.mailbox != nil
         case .doneActions: doneActions.phase != .unsupported
+        case .owed: owed.everOwed
         case .voice: doors.listening != nil
         case .dataAndApps: connections.phase != .unavailable || agents.phase != .unavailable || doors.actions != nil || doors.senses != nil
         case .passwords: vault != nil && vaultCount != .unsupported

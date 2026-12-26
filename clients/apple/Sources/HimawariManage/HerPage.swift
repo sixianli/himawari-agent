@@ -76,6 +76,9 @@ public struct HerPage: View {
         case doneAction(String)
         case doneActionBatch(String)
         case doneActionFile(String)
+        case owed
+        case owedThing(String)
+        case owedPast
         case about
         case changelog
         case name
@@ -155,6 +158,9 @@ public struct HerPage: View {
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
             case .doneActionFile: "done-action-file"
+            case .owed: "owed"
+            case .owedThing: "owed-thing"
+            case .owedPast: "owed-past"
             case .about: "about"
             case .changelog: "changelog"
             case .name: "name"

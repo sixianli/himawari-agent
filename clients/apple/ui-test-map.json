@@ -829,6 +829,26 @@
       ]
     },
     {
+      "feature": "欠着的事：回答下面那一行、列表、详情、划掉和放回去",
+      "scenes": [
+        "next-21-chat-owed",
+        "next-21-her-owed",
+        "next-21-her-owed-ready",
+        "next-21-her-owed-thing",
+        "next-21-her-owed-thing-ready",
+        "next-21-her-owed-past",
+        "next-21-her-nothing-owed"
+      ],
+      "checks": "记下了的回答下面写“欠着了，差：打电话”，普通回答没有；从没欠过的 Himawari 页没有这一行；列表按差什么分组、写要过几次，要过次数多的在前，能办了的挪到最上面；详情页有差什么、做到哪了、你说的每句原话；划掉后显示不要了、能放回去；能办了的点选项变成在办；还没有能办的不出现选项；过时的收在“办成的和不要的”里并写明原因（真去办要连真实服务器，这里没测）",
+      "tests": [
+        "HimawariUITests/ChatOptionsTests/testAReplyThatOwesSomethingSaysWhatIsMissingAndAnOrdinaryReplyDoesNot",
+        "HimawariUITests/SettingsPagesTests/testOwedThingsAreGroupedByWhatIsMissingAndReadyOnesMoveToTheTop",
+        "HimawariUITests/SettingsPagesTests/testDroppingAnOwedThingKeepsItWhereItCanBePutBack",
+        "HimawariUITests/SettingsPagesTests/testAReadyThingOffersItsChoiceAndAMissingOneDoesNot",
+        "HimawariUITests/SettingsPagesTests/testSomeoneWhoWasNeverOwedAnythingSeesNoEntry"
+      ]
+    },
+    {
       "feature": "照片和文件：分照片、文件、过程文件三段，用文件自己的标题，能搜，文件名和版本收进“文件信息”（ADR 0385）",
       "scenes": [
         "next-15-her-files",

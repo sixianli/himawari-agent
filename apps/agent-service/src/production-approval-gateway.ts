@@ -73,6 +73,10 @@ import {
   type ProductionMemorySearch,
 } from "./production-memory-search.js";
 import {
+  PRODUCTION_OWED_OPERATIONS,
+  type ProductionOwedControl,
+} from "./production-owed-control.js";
+import {
   PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
   type ProductionOwnerPreferencesControl,
 } from "./production-owner-preferences-control.js";
@@ -174,6 +178,7 @@ export function createProductionApprovalGateway(options: {
   readonly mailboxControl?: Pick<ProductionMailboxControl, "query" | "execute">;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
+  readonly owedControl?: Pick<ProductionOwedControl, "query" | "execute">;
   readonly spokenControl?: Pick<ProductionSpokenDecisions, "query" | "execute">;
   readonly onApprovalResolved?: (approval: ApprovalRequest) => Promise<void>;
   readonly approvalOrigin?: (threadId: string) => Promise<ApprovalDisplayOrigin | null>;
@@ -270,13 +275,16 @@ export function createProductionApprovalGateway(options: {
                                                       : query.type.startsWith("skills.") &&
                                                           options.skillControl
                                                         ? options.skillControl.query(query)
-                                                        : query.type.startsWith("projects.") &&
-                                                            options.projectsControl
-                                                          ? options.projectsControl.query(
-                                                              query,
-                                                              context,
-                                                            )
-                                                          : searchAuthorization.query(query),
+                                                        : query.type === "owed.read" &&
+                                                            options.owedControl
+                                                          ? options.owedControl.query(query)
+                                                          : query.type.startsWith("projects.") &&
+                                                              options.projectsControl
+                                                            ? options.projectsControl.query(
+                                                                query,
+                                                                context,
+                                                              )
+                                                            : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -416,6 +424,8 @@ export function createProductionApprovalGateway(options: {
           return options.actionControl.execute(command, authentication);
         if (command.type.startsWith("skills.") && options.skillControl)
           return options.skillControl.execute(command);
+        if (command.type === "owed.change" && options.owedControl)
+          return options.owedControl.execute(command);
         if (command.type.startsWith("app.") && options.appReportControl)
           return options.appReportControl.execute(command);
         return searchAuthorization.set(command, options.executionAuthority());
@@ -467,6 +477,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.mailboxControl ? PRODUCTION_MAILBOX_OPERATIONS : []),
       ...(options.actionControl ? PRODUCTION_ACTION_OPERATIONS : []),
       ...(options.skillControl ? PRODUCTION_SKILL_OPERATIONS : []),
+      ...(options.owedControl ? PRODUCTION_OWED_OPERATIONS : []),
       ...(options.spokenControl ? PRODUCTION_SPOKEN_DECISION_OPERATIONS : []),
     ],
     reads,

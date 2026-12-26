@@ -104,6 +104,12 @@ struct HerDestination: View {
             DoneActionBatchPage(store: workspace.doneActions, runId: runId)
         case .doneActionFile(let id):
             DoneActionFilePage(store: workspace.doneActions, files: workspace.files, entryId: id)
+        case .owed:
+            OwedPage(store: workspace.owed)
+        case .owedThing(let id):
+            OwedThingPage(store: workspace.owed, itemId: id, messageOpener: doors.messageOpener)
+        case .owedPast:
+            OwedPastPage(store: workspace.owed)
         case .about:
             AboutPage(server: workspace.server, status: workspace.serverStatus, handover: doors.senses?.handover)
         case .changelog:

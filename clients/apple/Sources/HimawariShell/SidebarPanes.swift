@@ -23,6 +23,7 @@ public struct MainChatPane: View {
         openModels: @escaping @MainActor () -> Void,
         openSkill: @escaping @MainActor @Sendable (String) -> Void,
         openDoneActions: @escaping @MainActor () -> Void,
+        openOwed: @escaping @MainActor ([String]) -> Void,
         openProject: @escaping @MainActor (String) -> Void,
         projects: ProjectsStore?,
         foundThread: @escaping (String) -> Void
@@ -31,7 +32,7 @@ public struct MainChatPane: View {
         self.chat = chat
         self.foundThread = foundThread
         self.projects = projects
-        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, doneActions: openDoneActions, project: openProject)
+        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, doneActions: openDoneActions, owed: openOwed, project: openProject)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 

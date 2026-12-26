@@ -95,6 +95,8 @@ public final class MacMainModel {
             return running > 0 ? .words(L.format("sidebar.tasks.running", running)) : nil
         case .her(.mailbox):
             return workspace?.mailboxPausedWords.map(MacBadge.words)
+        case .her(.owed):
+            return workspace?.owedReadyWords.map(MacBadge.words)
         default:
             return nil
         }
@@ -167,6 +169,10 @@ public final class MacMainModel {
         open(.project(projectId))
     }
 
+    func openOwed(_ itemIds: [String]) {
+        open(.owed(itemIds))
+    }
+
     func openModels() {
         opening = HerOpening(.models)
         showSettings(.her(.personalization))
@@ -189,6 +195,7 @@ public final class MacMainModel {
         case .skill: .her(.skills)
         case .project: .her(.projects)
         case .doneActions: .her(.doneActions)
+        case .owed: .her(.owed)
         case .devices, .dataExport, .models: nil
         }
     }

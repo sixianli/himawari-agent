@@ -138,6 +138,25 @@ import Testing
         #expect(main.opening == nil)
     }
 
+    @Test func whatIsStillOwedComesRightAfterWhatWasDoneAndSaysWhatIsReady() throws {
+        let main = try signedIn()
+        let done = try #require(main.destinations.firstIndex(of: .her(.doneActions)))
+        #expect(main.destinations[done + 1] == .her(.owed))
+        #expect(main.badge(for: .her(.owed)) == .words(M.owedReadyCount(1)))
+        main.useDemo(.macDemo(owed: OwedStore(items: [])))
+        #expect(!main.destinations.contains(.her(.owed)))
+        #expect(main.badge(for: .her(.owed)) == nil)
+    }
+
+    @Test func theChatOpensTheOwedThingItRecordedAndLeavingForgetsIt() throws {
+        let main = try signedIn()
+        main.openOwed(["owed-1"])
+        #expect(main.selection == .her(.owed))
+        #expect(main.opening?.target == .owed(["owed-1"]))
+        main.selection = .chat
+        #expect(main.opening == nil)
+    }
+
     @Test func stepsOpenedInANarrowWindowTakeTheSidebarsPlaceAndGiveItBack() throws {
         let main = try signedIn()
         main.resized(to: DesignTokens.Mac.windowMinWidth)

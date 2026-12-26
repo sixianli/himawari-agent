@@ -67,6 +67,10 @@
     {
       "id": "G17",
       "text": "找到 Himawari 替我做的软件项目：打开、看改动、说哪里要改"
+    },
+    {
+      "id": "G18",
+      "text": "看 Himawari 还欠着我哪些事、差什么本事，不要的划掉"
     }
   ],
   "groups": [
@@ -156,6 +160,16 @@
       "mac": {
         "place": "sidebar"
       }
+    },
+    {
+      "id": "owed",
+      "group": "own",
+      "goal": "G18",
+      "why": "欠着的事和“做过的事”是同一件事的两面：一个是替我办成的，一个是还差本事没办成的，所以紧挨着放在它下面；页里按差什么分组、要过次数多的排前面，和 Intercom 把没解决的对话按影响大小排先后一样；从没欠过就不显示这一行（Andy 2026-12-22 在决策卡上同意 ADR 0377 的原型）",
+      "benchmark": [
+        "https://www.intercom.com/help/en/articles/11394959-use-ai-powered-content-recommendations-to-improve-fin"
+      ],
+      "mac": { "place": "sidebar" }
     },
     {
       "id": "timers",

@@ -93,6 +93,7 @@ struct MacMainView: View {
                 openModels: { main.openModels() },
                 openSkill: { main.openSkill($0) },
                 openDoneActions: { main.openDoneActions() },
+                openOwed: { main.openOwed($0) },
                 openProject: { main.openProject($0) },
                 projects: main.workspace?.projects,
                 foundThread: { main.foundThread($0) }

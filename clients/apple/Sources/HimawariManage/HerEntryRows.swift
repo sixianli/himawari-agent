@@ -52,6 +52,8 @@ struct HerEntryRows: View {
             return workspace.timers.nextAt().map { M.dayAndTime($0, now: Date()) }
         case .mailbox:
             return workspace.mailboxPausedWords
+        case .owed:
+            return workspace.owedReadyWords
         default:
             return nil
         }
@@ -68,6 +70,7 @@ extension HerEntry {
         case .projects: .projects
         case .tasks: .tasks
         case .doneActions: .doneActions
+        case .owed: .owed
         case .timers: .timers
         case .mailbox: .mailbox
         case .personalization: .personalization

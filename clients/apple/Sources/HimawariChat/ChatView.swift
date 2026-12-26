@@ -1328,6 +1328,9 @@ struct ChatRowView: View, @MainActor Equatable {
                 ForEach(message.skillNotices) { notice in
                     SkillNoticeLine(notice: notice)
                 }
+                if !message.owedNotices.isEmpty {
+                    OwedNoticeLine(notices: message.owedNotices)
+                }
                 if let options = message.options, !model.optionsAnswered {
                     MessageOptionsView(options: options, choose: actions.choose(message))
                         .transition(.opacity.combined(with: .move(edge: .top)))
