@@ -3985,9 +3985,9 @@
     "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
   "tools.settings-change": {
-    "sha256": "4e6273af6e03ed92ceae2b5917323d36e3b318512a393e0fe1477e767e892aaa",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "d4fdb89d3a768546a9d92de7b8776f37a55859b44033ad5ff2bc3938f2fa216e",
+    "changedIn": "ADR 0374",
+    "reason": "每件事要不要先问用户已能在对话里改（ADR 0370），两条设置工具的说明写清它在这里改、一类事要改全、改不成不用问的照实说"
   },
   "tools.settings-change.setting": {
     "sha256": "5ad09f15439c55f0ff59232303108b85c6ec4b3cfe8272731904e388fa65535d",
@@ -4000,9 +4000,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.settings-list": {
-    "sha256": "58b52bb240beb3f289438837a6da1079665b9b508339d3716397c23c1cf82c91",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "a086032ea1e8eecf9f2b34e62f7e2b50864af56007b66fb45798306a567caf49",
+    "changedIn": "ADR 0374",
+    "reason": "每件事要不要先问用户已能在对话里改（ADR 0370），两条设置工具的说明写清它在这里改、一类事要改全、改不成不用问的照实说"
   },
   "tools.settings-list.setting": {
     "sha256": "ee53b1fd152e43198ea888873e157cfaf4019f7cc9e3931284964a46f3cee288",

@@ -4,6 +4,8 @@ import {
   ProductionSettingsTools,
   SETTINGS_CHANGE_CAPABILITY_REF,
   SETTINGS_LIST_CAPABILITY_REF,
+  type SettingsAccess,
+  settingsToolDescriptors,
 } from "../src/production-settings-tools.js";
 
 const invocation = (
@@ -18,14 +20,18 @@ const invocation = (
   dataClassification: "private",
 });
 
-function setup(signedInSession: string | undefined) {
+function setup(
+  signedInSession: string | undefined,
+  current: Readonly<Record<string, unknown>> = { days: 7 },
+) {
   const sent: string[] = [];
+  const shown: SettingsAccess["ability"][] = [];
   const asked: string[] = [];
   const tools = new ProductionSettingsTools({
     gateway: () => ({
       query: async (sessionId, type) => {
         sent.push(`${sessionId} ${type}`);
-        return { days: 7 };
+        return current;
       },
       command: async ({ sessionId, type }) => {
         sent.push(`${sessionId} ${type}`);
@@ -36,13 +42,14 @@ function setup(signedInSession: string | undefined) {
   const run = (call: RuntimeToolInvocation) =>
     tools.run(call, {
       sessionId: async () => signedInSession,
-      authorize: async ({ setting }) => {
+      authorize: async ({ setting, ability }) => {
         asked.push(setting.row.type);
+        shown.push(ability);
         return { recentlyAuthenticated: false };
       },
       externalSources: async () => [],
     });
-  return { sent, asked, run };
+  return { sent, asked, shown, run };
 }
 
 const change = invocation(SETTINGS_CHANGE_CAPABILITY_REF, {
@@ -81,4 +88,36 @@ it("[ADR-0374] once a setting took hold the model is told not to keep it as a st
   const refused = await s.run(change);
   expect(refused).toMatchObject({ confirmed: false });
   expect(JSON.stringify(refused)).not.toContain("memory_create");
+});
+
+it("[ADR-0374][ADR 0370] whether to ask first is changed per ability: the card names the thing and the device, and a choice that is not offered is refused before anyone is asked", async () => {
+  const [list, changeTool] = settingsToolDescriptors();
+  expect(JSON.stringify(list)).toContain("替用户做的每件事是直接做、先问用户还是不许");
+  expect(JSON.stringify(changeTool)).toContain("每一样、每台设备上的都改到");
+  const ability = (action: string, zh: string, choices: readonly string[]) => ({
+    abilityId: `dev_a:${action}`,
+    deviceName: "小葵",
+    title: { "zh-CN": zh, en: action, ja: action },
+    choice: "ask",
+    choices,
+  });
+  const s = setup("session:owner-phone", {
+    abilities: [
+      ability("calendar.create", "新建日程", ["do", "ask", "never"]),
+      ability("calendar.delete", "删除日程", ["ask", "never"]),
+    ],
+  });
+  const allow = (action: string) =>
+    s.run(
+      invocation(SETTINGS_CHANGE_CAPABILITY_REF, {
+        setting: "device.ability.set",
+        values: { abilityId: `dev_a:${action}`, choice: "do" },
+      }),
+    );
+  await expect(allow("calendar.delete")).rejects.toMatchObject({ code: "SETTINGS_REJECTED" });
+  expect(s.asked).toEqual([]);
+  await allow("calendar.create");
+  expect(s.shown).toMatchObject([
+    { name: { zh: "新建日程（小葵）" }, before: { zh: "先问我" }, after: { zh: "直接做" } },
+  ]);
 });
