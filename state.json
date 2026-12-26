@@ -1256,7 +1256,8 @@
     "52019512650",
     "52021325707",
     "52023170131",
-    "52018752159"
+    "52018752159",
+    "52026057136"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4200,8 +4201,8 @@
           "e2e:*",
           "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly"
         ],
-        "state": "running",
-        "run": "52026057136",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
