@@ -87,7 +87,7 @@ public actor DeviceActionExecutor {
                 }
             }
             await announceSupported()
-            await refreshPolicy()
+            await refreshBlocked()
             await resendFinished()
             while true {
                 let claimed = try await transport.claimActions()
@@ -112,9 +112,9 @@ public actor DeviceActionExecutor {
         try? journal.update { $0.reportedSupported = nil }
     }
 
-    private func refreshPolicy() async {
-        guard let policy = try? await transport.actionPolicy() else { return }
-        try? journal.update { $0.blocked = policy.blocked.sorted() }
+    private func refreshBlocked() async {
+        guard let abilities = try? await transport.abilities() else { return }
+        try? journal.update { $0.blocked = abilities.filter { $0.choice == .never }.map(\.action).sorted() }
     }
 
     private func resendFinished() async {

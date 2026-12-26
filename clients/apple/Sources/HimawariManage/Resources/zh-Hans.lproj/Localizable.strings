@@ -3,7 +3,6 @@
 "actions.changed" = "这件事刚才变了，已经重新读过，再看一眼";
 "actions.notSent" = "没送出去，看一下网络再试";
 "actions.needsFace" = "这一步要先过面容";
-"actions.policyReason" = "改这台 iPhone 能替你做的事";
 "approval.title" = "等你同意";
 "approval.segment.pending" = "等你同意 %d";
 "approval.segment.handled" = "处理过的";
@@ -38,6 +37,12 @@
 "result.other" = "这个版本的 App 显示不了这件事的结果";
 "result.other.update" = "更新 App 后能看到";
 "abilities.title" = "Himawari 能替你做的";
+"abilities.confirm" = "改成“%2$@”：%1$@";
+"abilities.choice.do" = "直接做";
+"abilities.choice.ask" = "先问我";
+"abilities.choice.never" = "不许";
+"abilities.until" = "%@ 之前不用再问";
+"abilities.outsideNote" = "读过网页或邮件后，改动照样先问你。";
 "permission.status.authorized" = "已允许";
 "permission.status.notDetermined" = "还没问过";
 "permission.status.denied" = "没允许";

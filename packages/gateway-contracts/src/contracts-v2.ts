@@ -132,6 +132,9 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "device.list.snapshot",
   "device.rename",
   "device.revoke",
+  "device.abilities.read",
+  "device.abilities.snapshot",
+  "device.ability.set",
   "perception.status.read",
   "perception.status.snapshot",
   "perception.day.read",
@@ -706,6 +709,40 @@ export function normalizeDeviceName(input: unknown): string | null {
     return null;
   }
 }
+export const DEVICE_ABILITY_CHOICES = ["do", "ask", "never"] as const;
+const deviceAbilitiesQuerySchema = object({
+  ...envelope("query", "device.abilities.read"),
+  payload: object({}),
+});
+const deviceAbilitiesSnapshotSchema = object({
+  ...envelope("snapshot", "device.abilities.snapshot"),
+  payload: object({
+    abilities: array(
+      object({
+        abilityId: machineString,
+        deviceId: deviceIdSchema,
+        deviceName: deviceNameSchema,
+        action: machineString,
+        title: object({
+          "zh-CN": boundedString(120),
+          en: boundedString(120),
+          ja: boundedString(120),
+        }),
+        choice: enumeration(DEVICE_ABILITY_CHOICES),
+        choices: array(enumeration(DEVICE_ABILITY_CHOICES)),
+        until: nullable(timestamp),
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const deviceAbilitySetCommandSchema = object({
+  ...commandEnvelope("device.ability.set"),
+  payload: object({
+    abilityId: machineString,
+    choice: enumeration(DEVICE_ABILITY_CHOICES),
+  }),
+});
 const deviceListQuerySchema = object({
   ...envelope("query", "device.list.read"),
   payload: object({}),
@@ -3497,18 +3534,8 @@ const memoryReminderCreateCommandSchema = object({
     repeat: enumeration(["none", "yearly"]),
   }),
 });
-export const OWNER_RULE_ACTIONS = [
-  "undo",
-  "confirm",
-  "reconfirm",
-  "ask_first",
-  "allow_directly",
-] as const;
-export const BUILT_IN_ACTION_RULE_OUTCOMES = [
-  "allow_preauthorized",
-  "ask_owner",
-  "refuse",
-] as const;
+export const OWNER_RULE_ACTIONS = ["undo", "confirm", "reconfirm"] as const;
+export const RETIRED_OWNER_RULE_ACTIONS = ["ask_first", "allow_directly"] as const;
 export const MEMORY_SEARCH_RESULT_KINDS = ["memory", "rule"] as const;
 const memorySearchQuerySchema = object({
   ...envelope("query", "memory.search.read"),
@@ -3556,16 +3583,6 @@ const memoryRulesSnapshotSchema = object({
         ),
       }),
     ),
-    builtIn: array(
-      object({
-        ruleId: machineString,
-        revision: integer(1),
-        outcome: enumeration(BUILT_IN_ACTION_RULE_OUTCOMES),
-        examplesHit: integer(0),
-        examplesMiss: integer(0),
-        askFirst: nullable(booleanValue),
-      }),
-    ),
     allowances: array(
       object({
         allowanceId: machineString,
@@ -3587,7 +3604,7 @@ const memoryRuleRespondCommandSchema = object({
   ...commandEnvelope("memory.rule.respond"),
   payload: object({
     target: machineString,
-    action: enumeration(OWNER_RULE_ACTIONS),
+    action: enumeration([...OWNER_RULE_ACTIONS, ...RETIRED_OWNER_RULE_ACTIONS]),
   }),
 });
 export const MEMORY_REVIEW_REASONS = [
@@ -4284,6 +4301,9 @@ const schemasByType = {
   "device.list.snapshot": deviceListSnapshotSchema,
   "device.rename": deviceRenameCommandSchema,
   "device.revoke": deviceRevokeCommandSchema,
+  "device.abilities.read": deviceAbilitiesQuerySchema,
+  "device.abilities.snapshot": deviceAbilitiesSnapshotSchema,
+  "device.ability.set": deviceAbilitySetCommandSchema,
   "perception.status.read": perceptionStatusQuerySchema,
   "perception.status.snapshot": perceptionStatusSnapshotSchema,
   "perception.day.read": perceptionDayQuerySchema,

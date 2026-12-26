@@ -1,4 +1,6 @@
 import type {
+  DeviceAbilityChoiceRecord,
+  DeviceAbilityChoiceWrite,
   DeviceActionInsertResult,
   DeviceActionRecord,
   DeviceActionRecordState,
@@ -6,8 +8,6 @@ import type {
   DeviceActionReportResult,
   DeviceActionSettlement,
   DeviceActionStorePort,
-  DevicePolicy,
-  DevicePolicyWriteResult,
   PairedDeviceScope,
 } from "@himawari-agent/application";
 import { type RecordedClassification, storedClassification } from "@himawari-agent/domain";
@@ -93,10 +93,10 @@ export class SqliteDeviceActionOperations {
         return this.decide(payload as Input<"decide">);
       case "deviceActions.setSupportedActions":
         return this.setSupportedActions(payload as Input<"setSupportedActions">);
-      case "deviceActions.readPolicy":
-        return this.readPolicy(payload as Input<"readPolicy">);
-      case "deviceActions.writePolicy":
-        return this.writePolicy(payload as Input<"writePolicy">);
+      case "deviceActions.listAbilityChoices":
+        return this.listAbilityChoices(payload as Input<"listAbilityChoices">);
+      case "deviceActions.writeAbilityChoice":
+        return this.writeAbilityChoice(payload as Input<"writeAbilityChoice">);
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown device action operation ${operation}`);
     }
@@ -473,59 +473,51 @@ export class SqliteDeviceActionOperations {
       .run(names, input.deviceId, input.ownerId, input.agentId, names);
   }
 
-  private readPolicy(input: Input<"readPolicy">): DevicePolicy {
-    const row = this.database
+  private listAbilityChoices(
+    input: Input<"listAbilityChoices">,
+  ): readonly DeviceAbilityChoiceRecord[] {
+    return this.database
       .prepare(
-        `SELECT revision, blocked_actions AS blockedActions, updated_at AS updatedAt
-           FROM device_policies WHERE device_id = ? AND owner_id = ? AND agent_id = ?`,
+        `SELECT device_id AS deviceId, action, choice, revision, updated_at AS updatedAt
+           FROM device_ability_choices
+          WHERE device_id = ? AND owner_id = ? AND agent_id = ? ORDER BY action`,
       )
-      .get(input.deviceId, input.ownerId, input.agentId) as
-      | { revision: number; blockedActions: string; updatedAt: string }
-      | undefined;
-    return Object.freeze({
-      ownerId: input.ownerId,
-      agentId: input.agentId,
-      deviceId: input.deviceId,
-      revision: row?.revision ?? 0,
-      blockedActions: Object.freeze(row ? (JSON.parse(row.blockedActions) as string[]) : []),
-      updatedAt: row?.updatedAt ?? null,
-    });
+      .all(input.deviceId, input.ownerId, input.agentId) as DeviceAbilityChoiceRecord[];
   }
 
-  private writePolicy(input: Input<"writePolicy">): DevicePolicyWriteResult {
+  private writeAbilityChoice(input: Input<"writeAbilityChoice">): DeviceAbilityChoiceWrite {
     this.assertDiskHeadroom();
     const now = this.time(input.now);
-    const names = this.names(input.blockedActions);
-    return this.database.transaction((): DevicePolicyWriteResult => {
-      const current = this.readPolicy(input);
-      if (current.revision !== input.expectedRevision)
-        return { kind: "revision_conflict", policy: current };
+    this.names([input.action]);
+    const read = () => this.listAbilityChoices(input).find(({ action }) => action === input.action);
+    return this.database.transaction((): DeviceAbilityChoiceWrite => {
       const known = this.database
         .prepare("SELECT 1 FROM paired_devices WHERE id = ? AND owner_id = ? AND agent_id = ?")
         .get(input.deviceId, input.ownerId, input.agentId);
       if (!known) this.fail("PORT_NOT_FOUND", "Device does not exist");
+      const current = read();
+      if (current?.choice === input.choice)
+        return { record: current, changed: false, rejected: [] };
       this.database
         .prepare(
-          `INSERT INTO device_policies
-             (device_id, owner_id, agent_id, revision, blocked_actions, updated_at)
-           VALUES (?, ?, ?, 1, ?, ?)
-           ON CONFLICT (device_id) DO UPDATE SET
-             revision = device_policies.revision + 1, blocked_actions = excluded.blocked_actions,
+          `INSERT INTO device_ability_choices
+             (device_id, action, owner_id, agent_id, revision, choice, updated_at)
+           VALUES (?, ?, ?, ?, 1, ?, ?)
+           ON CONFLICT (device_id, action) DO UPDATE SET
+             revision = device_ability_choices.revision + 1, choice = excluded.choice,
              updated_at = excluded.updated_at`,
         )
-        .run(input.deviceId, input.ownerId, input.agentId, names, now);
-      const blocked = JSON.parse(names) as string[];
+        .run(input.deviceId, input.action, input.ownerId, input.agentId, input.choice, now);
       const rejected: DeviceActionRecord[] = [];
-      if (blocked.length > 0) {
-        const marks = blocked.map(() => "?").join(", ");
+      if (input.choice === "never") {
         const open = this.database
           .prepare(
             `SELECT id FROM device_actions
-              WHERE owner_id = ? AND agent_id = ? AND device_id = ?
-                AND state IN ('waiting_owner', 'queued') AND action IN (${marks})
+              WHERE owner_id = ? AND agent_id = ? AND device_id = ? AND action = ?
+                AND state IN ('waiting_owner', 'queued')
               ORDER BY created_at, id`,
           )
-          .all(input.ownerId, input.agentId, input.deviceId, ...blocked) as { id: string }[];
+          .all(input.ownerId, input.agentId, input.deviceId, input.action) as { id: string }[];
         const reject = this.database.prepare(
           `UPDATE device_actions
               SET state = 'rejected', reason_code = 'device_policy', finished_at = ?,
@@ -536,7 +528,7 @@ export class SqliteDeviceActionOperations {
           if (reject.run(now, now, id).changes === 1)
             rejected.push(this.one(input, id) as DeviceActionRecord);
       }
-      return { kind: "written", policy: this.readPolicy(input), rejected };
+      return { record: read() as DeviceAbilityChoiceRecord, changed: true, rejected };
     })();
   }
 }

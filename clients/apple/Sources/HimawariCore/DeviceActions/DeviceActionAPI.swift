@@ -5,7 +5,7 @@ public protocol DeviceActionTransport: Sendable {
     func reopenActions() async throws -> [DeviceActionDelivery]
     func reportAction(_ report: DeviceActionReport) async throws -> DeviceActionReportReply
     func reportSupportedActions(_ names: [String]) async throws -> [String]
-    func actionPolicy() async throws -> DevicePolicyView
+    func abilities() async throws -> [DeviceAbility]
 }
 
 extension DeviceAPI: DeviceActionTransport {
@@ -39,8 +39,11 @@ extension DeviceAPI: DeviceActionTransport {
         return try decode(Reply.self, data).actions
     }
 
-    public func actionPolicy() async throws -> DevicePolicyView {
-        try decode(DevicePolicyView.self, try await http.send(DeviceRequest(method: "GET", path: "actions/policy")))
+    public func abilities() async throws -> [DeviceAbility] {
+        struct Reply: Decodable { let payload: DeviceAbilityList }
+        guard let deviceId = http.currentCredentials?.deviceId else { throw DeviceAPIError.server(status: 401, code: "DEVICE_NOT_PAIRED") }
+        let reply = try decode(Reply.self, try await gatewayCall("device.abilities.read", [String: String]()))
+        return reply.payload.abilities.filter { $0.deviceId == deviceId }
     }
 
     public func issueConfirmChallenge() async throws -> String {
@@ -62,20 +65,6 @@ extension DeviceAPI: DeviceActionTransport {
             return .notFound
         } catch let DeviceAPIError.server(status, _, _) where status == 409 {
             return .notUndoable
-        }
-    }
-
-    public func changeActionPolicy(expectedRevision: Int, blocked: [String], confirm: DeviceKeySigner, reason: String) async throws -> DevicePolicyChange {
-        struct Body: Encodable { let expectedRevision: Int; let blockedActions: [String] }
-        let body = try JSONEncoder().encode(Body(expectedRevision: expectedRevision, blockedActions: blocked.sorted()))
-        do {
-            let challenge = try await issueConfirmChallenge()
-            let data = try await http.send(DeviceRequest(method: "POST", path: "actions/policy", body: body, nonce: challenge, confirmSigner: confirm, confirmReason: reason))
-            return .written(try decode(DevicePolicyView.self, data))
-        } catch let DeviceAPIError.server(status, _, _) where status == 403 {
-            return .ownerPresenceRequired
-        } catch let DeviceAPIError.server(status, _, _) where status == 409 {
-            return .conflict(try await actionPolicy())
         }
     }
 
