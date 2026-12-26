@@ -1144,6 +1144,11 @@ export class SqliteGovernedDeletionAdapter {
       ]),
       ...this.#values(
         database,
+        "SELECT notes_ref FROM thread_message_speech WHERE thread_id = ? AND notes_ref IS NOT NULL",
+        [threadId],
+      ),
+      ...this.#values(
+        database,
         "SELECT summary_ref FROM thread_checkpoint_jobs WHERE thread_id = ? AND summary_ref IS NOT NULL",
         [threadId],
       ),

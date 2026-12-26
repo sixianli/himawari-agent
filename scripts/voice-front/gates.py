@@ -1,3 +1,4 @@
+import itertools
 import math
 import statistics
 
@@ -54,14 +55,34 @@ def reply_seconds(call):
     return measured, spoke_over
 
 
+def cut_ins(call):
+    return [
+        {"case": call["case"], "say": utterance["say"]}
+        for utterance in call["utterances"]
+        if utterance["when"] == "quiet"
+        and any(
+            event["type"] == "reply.started" and utterance["from"] < event["t"] < utterance["to"]
+            for event in call["events"]
+        )
+    ]
+
+
 def interrupt_seconds(call, limit):
     measured, finished_anyway = [], []
     for index, utterance in enumerate(call["utterances"]):
-        if utterance["when"] != "sounding":
+        if utterance["when"] != "reading":
             continue
         begin = utterance["from"]
         following = call["utterances"][index + 1 :]
         until = following[0]["from"] if following else call["seconds"]
+        next_reply = min(
+            (
+                event["t"]
+                for event in call["events"]
+                if event["type"] == "reply.started" and begin < event["t"]
+            ),
+            default=until,
+        )
         stops = [
             event["t"]
             for event in call["events"]
@@ -69,8 +90,11 @@ def interrupt_seconds(call, limit):
         ]
         entry = {"case": call["case"], "say": utterance["say"]}
         if stops:
-            measured.append({**entry, "seconds": round(stops[0] - begin, 3)})
-        elif any(end > begin + limit and start < until for start, end in call["sound"]):
+            again = any(stops[0] < start < utterance["to"] for start, _ in call["sound"])
+            measured.append({**entry, "seconds": round(stops[0] - begin, 3), "startedAgain": again})
+        elif any(
+            end > begin + limit and start < min(until, next_reply) for start, end in call["sound"]
+        ):
             measured.append({**entry, "seconds": NEVER})
         else:
             finished_anyway.append(entry)
@@ -93,6 +117,10 @@ def heard_text(call):
     ]
 
 
+def readable(shown):
+    return {key: "一直没有" if value == NEVER else value for key, value in shown.items()}
+
+
 def verdict(name, samples, minimum, passed, shown):
     state = "样本不够" if samples < minimum else ("过" if passed else "不过")
     return {
@@ -100,13 +128,14 @@ def verdict(name, samples, minimum, passed, shown):
         "state": state,
         "samples": samples,
         "minimumSamples": minimum,
-        **{key: "一直没有" if value == NEVER else value for key, value in shown.items()},
+        **readable(shown),
     }
 
 
 def score_connect(trials, gate):
     restored = [trial for trial in trials if not trial.get("madeSnapshot")]
     seconds = [NEVER if trial.get("error") else trial["seconds"] for trial in restored]
+    machines = [machine for trial in trials for machine in trial.get("machines", [])]
     share = share_within(seconds, gate["withinSeconds"])
     return verdict(
         "接通",
@@ -118,9 +147,46 @@ def score_connect(trials, gate):
             "median": statistics.median(seconds) if seconds else None,
             "atShare": nearest_rank(seconds, gate["share"]),
             "slowest": max(seconds, default=None),
+            "eachMachineAlone": sorted(
+                machine["seconds"] for machine in machines if "seconds" in machine
+            ),
+            "machinesNotOpenInTime": sum("seconds" not in machine for machine in machines),
             "madeSnapshot": [trial.get("seconds") for trial in trials if trial.get("madeSnapshot")],
         },
     )
+
+
+def pool_seconds(wait):
+    return wait.get("seconds", NEVER)
+
+
+def pool_waits(rounds, within):
+    told = {}
+    for name in rounds[0]["waits"] if rounds else []:
+        waits = [one["waits"][name] for one in rounds]
+        seconds = [pool_seconds(wait) for wait in waits]
+        places = [wait["place"]["MODAL_REGION"] for wait in waits if "place" in wait]
+        told[name] = readable(
+            {
+                "asked": len(seconds),
+                "within": sum(taken <= within for taken in seconds),
+                "median": statistics.median(seconds),
+                "slowest": max(seconds),
+                "places": {place: places.count(place) for place in sorted(set(places))},
+            }
+        )
+    return told
+
+
+def pool_pairs(rounds, within):
+    names = list(rounds[0]["waits"]) if rounds else []
+    return {
+        f"{one} + {other}": sum(
+            min(pool_seconds(asked["waits"][one]), pool_seconds(asked["waits"][other])) <= within
+            for asked in rounds
+        )
+        for one, other in itertools.combinations(names, 2)
+    }
 
 
 def score_reply(calls, gate, link_seconds):
@@ -131,16 +197,18 @@ def score_reply(calls, gate, link_seconds):
         spoke_over += over
     seconds = [entry["seconds"] + link_seconds for entry in measured]
     middle = statistics.median(seconds) if seconds else NEVER
+    cut = [entry for call in calls for entry in cut_ins(call)]
     return verdict(
         "接话",
         len(seconds),
         gate["minimumSamples"],
-        middle <= gate["medianSeconds"],
+        middle <= gate["medianSeconds"] and len(cut) <= gate["cutInsAtMost"],
         {
             "median": round(middle, 3),
             "slowest": max(seconds, default=None),
             "neverAnswered": names_of(measured),
             "spokeOverOwner": spoke_over,
+            "cutIns": cut,
         },
     )
 
@@ -163,6 +231,11 @@ def score_interrupt(calls, gate, link_seconds):
             "median": round(statistics.median(seconds), 3) if seconds else None,
             "atShare": nearest_rank(seconds, gate["share"]),
             "neverStopped": names_of(measured),
+            "startedAgainOverOwner": [
+                {"case": entry["case"], "say": entry["say"]}
+                for entry in measured
+                if entry.get("startedAgain")
+            ],
             "finishedBeforeOwnerSpoke": len(finished_anyway),
         },
     )

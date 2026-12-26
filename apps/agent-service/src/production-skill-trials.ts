@@ -602,6 +602,7 @@ export class ProductionSkillTrials {
         await this.#withinToday();
         await checks.start({
           made: made.trial,
+          subjectKind: "skill_trial",
           title: dossier.title,
           goal: [task.objective, task.materials, task.deliver].join("\n\n"),
           requirements: task.checks.map(({ id, text }) => ({ id, text })),

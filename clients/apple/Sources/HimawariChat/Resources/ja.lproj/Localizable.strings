@@ -338,6 +338,27 @@
 "chat.fileNote.footer" = "ファイルを開くと変更内容を確認でき、不要ならワンタップで取り消せます。これらの変更は「やったこと」にも記録されています。";
 "chat.fileNote.doneActions" = "「やったこと」で見る";
 "chat.fileNote.row.spoken" = "%@、%@";
+"voice.start" = "Himawari と話す";
+"voice.back" = "会話に戻る";
+"voice.type" = "文字を入力";
+"voice.mute" = "消音";
+"voice.unmute" = "消音を解除";
+"voice.end" = "終了";
+"voice.status.connecting" = "接続中、先に話せます";
+"voice.status.listening" = "聞いています";
+"voice.status.speaking" = "話しています、割り込めます";
+"voice.status.working" = "作業中";
+"voice.status.asking" = "確認待ち、声でもタップでも";
+"voice.status.muted" = "消音中";
+"voice.status.reconnecting" = "つながりません、再接続中";
+"voice.cut" = "ここで止めました";
+"voice.cut.reading" = "読み上げを途中で止めました";
+"voice.usedUp.title" = "今月の音声は使い切りました";
+"voice.usedUp.body" = "無料枠を使い切りました。料金はかかっていません。文字入力と音声入力はそのまま使えます。来月また話せます。";
+"voice.usedUp.bodySpoken" = "無料枠を使い切りました。今月は %@ 話しました。料金はかかっていません。文字入力と音声入力はそのまま使えます。来月また話せます。";
+"voice.usedUp.ok" = "わかりました";
+"voice.problem.microphone" = "マイクを開始できませんでした。もう一度お試しください";
+"voice.problem.failed" = "つながりませんでした。もう一度お試しください";
 
 "online.title" = "ネットにつながるパソコン";
 "online.sent" = "渡したもの";

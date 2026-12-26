@@ -1,0 +1,15 @@
+{
+  "app": "himawari-voice-pools",
+  "patienceSeconds": 120,
+  "withinSeconds": 10,
+  "pools": [
+    { "name": "l40s-ap", "gpu": "L40S", "region": "ap" },
+    {
+      "name": "l40s-near-tokyo",
+      "gpu": "L40S",
+      "near": { "target_location": "tokyo", "preferred_distance": "long" }
+    },
+    { "name": "a100-80gb-ap", "gpu": "A100-80GB", "region": "ap" },
+    { "name": "rtx-pro-6000-ap", "gpu": "RTX-PRO-6000", "region": "ap" }
+  ]
+}

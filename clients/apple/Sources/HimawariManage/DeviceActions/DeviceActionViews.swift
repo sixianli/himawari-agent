@@ -34,7 +34,8 @@ struct ApprovalCard: View {
                     ConsentHeading(
                         title: approval.title,
                         lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [],
-                        origin: origin
+                        origin: origin,
+                        wholeLines: approval.ordersProject
                     )
                 }
             }
@@ -328,7 +329,7 @@ public struct ApprovalsView: View {
             Section {
                 SegmentPicker(
                     selection: $segment,
-                    options: [(0, L.format("approval.segment.pending", model.waitingCount)), (1, L.text("approval.segment.handled"))]
+                    options: [(0, model.knownWaitingCount.map { L.format("approval.segment.pending", $0) } ?? L.text("approval.title")), (1, L.text("approval.segment.handled"))]
                 )
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
@@ -698,13 +699,6 @@ public struct DeviceAbilitiesSection: View {
         self.model = model
     }
 
-    private var actions: [DevicePolicyEntry] { model.policy?.actions ?? [] }
-
-    private var unmatchedActions: [DevicePolicyEntry] {
-        let known = Set(model.permissions.map(\.id))
-        return actions.filter { entry in model.permissionOfAction[entry.name].map { !known.contains($0) } ?? true }
-    }
-
     public var body: some View {
         Group {
             if !model.permissions.isEmpty {
@@ -724,21 +718,8 @@ public struct DeviceAbilitiesSection: View {
                     Text(L.text("abilities.allowedBySystem")).foregroundStyle(Color.hmMuted)
                 }
             }
-            if !unmatchedActions.isEmpty {
-                Section {
-                    ForEach(unmatchedActions, id: \.id) { entry in
-                        AbilityToggle(model: model, entry: entry)
-                    }
-                } header: {
-                    Text(L.text("abilities.title")).foregroundStyle(Color.hmMuted)
-                }
-            }
-            if let problem = model.problem {
-                Text(problem)
-                    .font(.footnote)
-                    .foregroundStyle(Color.hmDanger)
-                    .outsideRowCard()
-            }
+            AbilitiesListSection(model: model, abilities: model.abilitiesWithoutPermission)
+            AbilityProblemRow(store: model.abilityStore)
         }
         .task { await model.refresh() }
     }
@@ -751,10 +732,6 @@ struct PermissionAbilitiesPage: View {
 
     private var permission: PermissionState? { model.permissions.first { $0.id == permissionId } }
 
-    private var entries: [DevicePolicyEntry] {
-        (model.policy?.actions ?? []).filter { model.permissionOfAction[$0.name] == permissionId }
-    }
-
     var body: some View {
         SettingsPage {
             if let permission {
@@ -766,21 +743,8 @@ struct PermissionAbilitiesPage: View {
                             value: L.text("permission.status.\(permission.status.rawValue)"))
                     }
                 }
-                if !entries.isEmpty {
-                    Section {
-                        ForEach(entries, id: \.id) { entry in
-                            AbilityToggle(model: model, entry: entry)
-                        }
-                    } header: {
-                        Text(L.text("abilities.title")).foregroundStyle(Color.hmMuted)
-                    }
-                }
-                if let problem = model.problem {
-                    Text(problem)
-                        .font(.footnote)
-                        .foregroundStyle(Color.hmDanger)
-                        .outsideRowCard()
-                }
+                AbilitiesListSection(model: model, abilities: model.abilities(under: permissionId))
+                AbilityProblemRow(store: model.abilityStore)
             }
         }
         .navigationTitle(permission?.name ?? "")
@@ -791,20 +755,6 @@ struct PermissionAbilitiesPage: View {
                 primer = nil
             }
             .presentationDetents([.medium, .large])
-        }
-    }
-}
-
-struct AbilityToggle: View {
-    let model: DeviceActionsModel
-    let entry: DevicePolicyEntry
-
-    var body: some View {
-        Toggle(isOn: Binding(
-            get: { entry.allowed },
-            set: { allowed in Task { await model.setAllowed(entry.name, allowed: allowed) } }
-        )) {
-            Text(entry.shownTitle).foregroundStyle(Color.hmText)
         }
     }
 }

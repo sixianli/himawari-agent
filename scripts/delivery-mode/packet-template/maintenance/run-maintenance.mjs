@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { hostname } from "node:os";
 import { pathToFileURL } from "node:url";
 import {
-  approvedEmbeddingDescriptor, approvedModelLimits, approvedModelRef, approvedPublicFetchBytes, approvedSpeech, configurationStage,
+  approvedEmbeddingDescriptor, approvedModelLimits, approvedModelRef, approvedPublicFetchBytes, approvedSpeech, approvedVoiceCall, configurationStage,
   loadBinding, newPrefix, operations, readLiveUpgradeAuthorization, readOriginalConfiguration, requireAppliedConfigurationStage,
   retainedJson, sha, staticRootConfiguration, staticRootConfigurationBytes, staticRootConfigurationSha256,
 } from "./maintenance-common.mjs";
@@ -36,6 +36,7 @@ async function applyStaticRootConfiguration(binding) {
       assert(embedding && embedding.provider === approvedEmbeddingDescriptor.provider && embedding.model === approvedEmbeddingDescriptor.model && embedding.dimensions === approvedEmbeddingDescriptor.dimensions && loaded.memory?.dimensions === approvedEmbeddingDescriptor.dimensions, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_EMBEDDING");
     }
     if (approvedSpeech !== null) assert.deepEqual({ ...loaded.speech }, { ...approvedSpeech }, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_SPEECH");
+    if (approvedVoiceCall !== null) assert.deepEqual(JSON.parse(JSON.stringify(loaded.voiceCall)), { ...approvedVoiceCall }, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_VOICE_CALL");
   } catch (error) {
     rmSync(nextPath, { force: true });
     throw error;

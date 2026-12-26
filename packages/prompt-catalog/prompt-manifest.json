@@ -264,6 +264,11 @@
     "changedIn": "ADR 0395",
     "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
   },
+  "chat.call-talk-note": {
+    "sha256": "4c69bef4aef4266f4316810c42da5f5bece3bca1d6906b40405ef71bc47bddc5",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：告诉主模型两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改念出来，以及附上的闲聊只供理解背景"
+  },
   "chat.capabilities.header": {
     "sha256": "00eed134b80091d474a19a06b21aa258023925f3019a584a6bf52370e974e837",
     "changedIn": "提示词改版 PR②",
@@ -378,6 +383,11 @@
     "sha256": "1fc3cfeccc8c9893499a8b09ff0e6d66f1f5e730e656ddb6d8713047de013a74",
     "changedIn": "ADR 0368",
     "reason": "输入框点名技能：全文附在那条消息前面，带文件的说明怎么拿，用不了的如实说"
+  },
+  "chat.owner-call-turn": {
+    "sha256": "92751a1933b8be4afb68e22a7735be434508bfa7de1291a5115c602814db2a09",
+    "changedIn": "ADR 0393",
+    "reason": "名字要写进日程、消息、记录时照写，用不上时才写成对方"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -1780,7 +1790,7 @@
     "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
   },
   "projects.pull.ask": {
-    "sha256": "7d3dc07bdc3078a4c7cc128bc0b4177705a8ffe717f5e42af98a1136e699a673",
+    "sha256": "fc2be7cc9617ec28c3c1f90f733110b0fcd44b889f9ede5da29747bbd31de31f",
     "changedIn": "ADR 0366",
     "reason": "几件事同时做、解冲突、排队合并的说明"
   },
@@ -1993,6 +2003,31 @@
     "sha256": "d3753cc789697d57e7e9be80a65b8d1907e195c157db697eac8e28754345cf61",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "real-jobs.avoid": {
+    "sha256": "55435e1851937069ed3898c6c276de66e4fd2e7e903e8653184a976de1847010",
+    "changedIn": "ADR 0400",
+    "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
+  },
+  "real-jobs.background": {
+    "sha256": "6b5fd1b828ff0794788d0f9256c5336fc29630371cf282d97a648f2492f791cc",
+    "changedIn": "ADR 0400",
+    "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
+  },
+  "real-jobs.deliver": {
+    "sha256": "f89d917baf733da1b2d27fbfdf727244b444685c41ead621fcaae0320409d1b4",
+    "changedIn": "ADR 0400",
+    "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
+  },
+  "real-jobs.done-when": {
+    "sha256": "9c235d72a771bf15cfeec08414bd2931c339496c4bbaf58552e405814b9d401f",
+    "changedIn": "ADR 0400",
+    "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
+  },
+  "real-jobs.goal": {
+    "sha256": "af8055e460844fb342f640636da6f7084af361b2bd4d6f87af0a376499d6df80",
+    "changedIn": "ADR 0400",
+    "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
   },
   "review.prereview": {
     "sha256": "dbd24a93b5d00bca98bcc23b6c7178d7f9bfc408b829a77b3a8ee7907dd63e68",
@@ -3285,9 +3320,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-save": {
-    "sha256": "bde4ca2e9320e62a8e9b892ec0e10ca75d72298bc0cd2fef4d2e5ebab08bca6e",
+    "sha256": "36db3803f0dca8c1a1fbdc1023eabafbe8f7a3a34475412c18876ce4ef910f93",
     "changedIn": "ADR 0374",
-    "reason": "规矩改用它记，说一次就生效；写明哪些不算规矩、归设置管的去改设置",
+    "reason": "设置管的事改没改成都不存成规矩；说了记下了就要真的调用；照已有规矩办事时不重复存",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["“以后……一律……”", "“以后一律”"],
@@ -3865,9 +3900,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.result.settings-changed": {
-    "sha256": "2582b1f6c07405ef576ba8fd88a5b12225d4eb395cefd71e266f194fa4fb04ed",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "7991d19729d8023c6178f60c3a14a10de16919e8ab7805e009d7c071faa73bf7",
+    "changedIn": "ADR 0374",
+    "reason": "设置改好就不再另存规矩；说了记下了就要真的调用；照已有规矩办事时不重复存"
   },
   "tools.result.settings-invalid": {
     "sha256": "7cbf85b1c0b93ae1249ba2a999831ab98e5b3fd3534ef1ef7f1c4d95da6baca2",
@@ -4194,9 +4229,29 @@
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
+  "voice.front-hands-over": {
+    "sha256": "037bba4cb867f87b7c945494df84a11d7fd6154efef84c1b7a227ec94456cdb1",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：要查、要办、要记的事都让语音前台转交，不自己答应或瞎编"
+  },
+  "voice.front-name": {
+    "sha256": "f1968a98fd04d0accfa3d7805dcaaaefba190a0701f20ba971a5137f146999c8",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：告诉语音前台它是谁、和谁说话"
+  },
+  "voice.front-never-claims": {
+    "sha256": "2d9bc9fdaddc4e84af5aab2df0167370b5d0e8e7a51545d10fc83b7a73b51246",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：结果回来之前，语音前台不许说已经办好、记下"
+  },
   "voice.sight-question": {
     "sha256": "63b975de31da843db873485a13b4a33f5b6c54f1f8619c4a1486d30775eb594a",
     "changedIn": "ADR 0401",
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
+  },
+  "voice.turn-question": {
+    "sha256": "c6f99060a85a8d85a7273e7645c1f430e47261277e3d395f2438ad8fe54d875f",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：前台没转交的话由判断模型看要不要补交给主模型，免得漏办事"
   }
 }

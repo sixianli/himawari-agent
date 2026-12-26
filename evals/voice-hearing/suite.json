@@ -1,0 +1,20 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "语音通话：两份听写都有错字时，听得懂就照办，拿不准先问，绝不照听错的去办",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/voice-hearing-eval/dataset.json"],
+  "watch": [
+    "packages/application/src/services/run-execution-input-service.ts",
+    "scripts/evals/voice-hearing-live.eval.ts"
+  ],
+  "prompts": ["chat.owner-call-turn"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/voice-hearing-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 0.1
+  }
+}

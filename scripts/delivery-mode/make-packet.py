@@ -424,6 +424,29 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
+VOICE_CALL_TARGET_RANGES = {'frontWaitSeconds': (10, 1800), 'quietSeconds': (10, 3600)}
+VOICE_CALL_SECRET_PURPOSE = 'voice-front-host'
+VOICE_CALL_SECRET_SCOPE = 'agent'
+VOICE_FRONT_SETTINGS = REPO / 'scripts/voice-front/front.json'
+
+
+def voice_call_target(target):
+    if target is None:
+        return None, []
+    if not isinstance(target, dict) or set(target) != set(VOICE_CALL_TARGET_RANGES) or any(type(target[key]) is not int or not low <= target[key] <= high for key, (low, high) in VOICE_CALL_TARGET_RANGES.items()):
+        refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
+    front = json.loads(VOICE_FRONT_SETTINGS.read_text())
+    host, session = front['host'], front['session']
+    voice_call = {
+        'host': {'app': front['app'], 'classNames': [place['className'] for place in front['machine']['places']], 'preferFirstSeconds': front['machine']['preferFirstSeconds'], 'startupSeconds': front['machine']['startupSeconds'], 'method': host['method'], 'secretRef': host['secret']['ref']},
+        'session': {'voice': session['voice'], 'promptLanguage': session['prompt_language'], 'decode': session['decode']},
+        'monthlyCreditMicros': front['monthlyCapUsd'] * 1_000_000,
+        'frontWaitSeconds': target['frontWaitSeconds'],
+        'quietSeconds': target['quietSeconds'],
+    }
+    return voice_call, [{**host['secret'], 'purpose': VOICE_CALL_SECRET_PURPOSE, 'scope': VOICE_CALL_SECRET_SCOPE}]
+
+
 BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'publicKeepDays', 'refusalKeepHours', 'handOver'}
 BROWSER_HAND_OVER_KEYS = {'controlSeconds', 'warnSeconds'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
@@ -512,8 +535,8 @@ def projects_github_target(target):
     return {'secretRef': secret['ref'], 'appId': target['appId']}, [{'ref': secret['ref'], 'version': secret['version'], 'purpose': PROJECTS_GITHUB_SECRET_PURPOSE, 'scope': PROJECTS_GITHUB_SECRET_SCOPE}]
 
 
-def secret_references_target(app_connections, apple_push=None, projects_github=None):
-    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1]
+def secret_references_target(app_connections, apple_push=None, projects_github=None, voice_call=None):
+    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1] + voice_call_target(voice_call)[1]
     if len({secret['ref'] for secret in secrets}) != len(secrets):
         refuse('PACKET_SECRET_REFERENCE_DUPLICATE', secrets)
     return json.dumps(secrets, separators=(',', ':'), ensure_ascii=False)
@@ -689,8 +712,9 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_PUBLIC_FETCH_BYTES': targets['publicFetchMaximumBytes'],
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
+        'TARGET_VOICE_CALL_JSON': json.dumps(voice_call_target(targets.get('voiceCall'))[0], separators=(',', ':'), ensure_ascii=False),
         'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings')),
-        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub')),
+        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('voiceCall')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance, git('show', commit + ':' + WORKER_SERVICE_MAIN)),

@@ -1,0 +1,285 @@
+import {
+  clipSpokenText,
+  plainSpokenText,
+  VOICE_MIC_RATE,
+  VOICE_SOUND_RATE,
+  type VoiceBrainAnswer,
+  type VoiceFront,
+  type VoiceFrontHandlers,
+  type VoiceNote,
+} from "@himawari-agent/application";
+
+const NOTE_LETTERS = 4000;
+const SPOKEN_LETTERS = 600;
+const MIC_BYTES_PER_SECOND = VOICE_MIC_RATE * 2;
+
+export interface AmphionVoiceFrontSession {
+  readonly voice: string;
+  readonly promptLanguage: "zh" | "en";
+  readonly decode: Readonly<Record<string, number>>;
+  readonly guidelines: readonly string[];
+}
+
+export interface AmphionVoiceFrontWords {
+  readonly restIsWritten: string;
+  readonly failed: string;
+  asksOwner(title: string): string;
+}
+
+export interface AmphionVoiceFrontPace {
+  readonly progressGapMs: number;
+  readonly progressSettleMs: number;
+  readonly ownerPauseMs: number;
+}
+
+export interface AmphionVoiceFrontLink {
+  send(frame: string | Uint8Array): void;
+  close(): void;
+}
+
+export interface AmphionVoiceFrontOptions {
+  readonly session: AmphionVoiceFrontSession;
+  readonly words: AmphionVoiceFrontWords;
+  readonly pace: AmphionVoiceFrontPace;
+  readonly handlers: VoiceFrontHandlers;
+  readonly redact: (text: string) => string;
+  readonly now: () => number;
+}
+
+interface Waiting {
+  readonly note: VoiceNote;
+  readonly frame: Readonly<Record<string, unknown>>;
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function withoutControlMarks(value: string): string {
+  return value.replaceAll("<", "〈").replaceAll(">", "〉");
+}
+
+function clipMiddle(value: string): string {
+  if (value.length <= NOTE_LETTERS) return value;
+  const half = NOTE_LETTERS / 2 - 20;
+  return `${value.slice(0, half)}\n...[middle omitted]...\n${value.slice(-half)}`;
+}
+
+export class AmphionVoiceFront implements VoiceFront {
+  readonly #options: AmphionVoiceFrontOptions;
+  #link: AmphionVoiceFrontLink | null = null;
+  #ready = false;
+  #closed = false;
+  #heardBytes = 0;
+  #typed = 0;
+  #ownerTalking = false;
+  #ownerHeardAt = Number.NEGATIVE_INFINITY;
+  #replying = false;
+  #answers: Waiting[] = [];
+  #progress: (Waiting & { readonly readyAt: number }) | null = null;
+  #progressToldAt = Number.NEGATIVE_INFINITY;
+  readonly #told: VoiceNote[] = [];
+  #reading: VoiceNote | null = null;
+
+  constructor(options: AmphionVoiceFrontOptions) {
+    this.#options = options;
+  }
+
+  connected(link: AmphionVoiceFrontLink): void {
+    if (this.#closed) {
+      link.close();
+      return;
+    }
+    this.#link = link;
+    const { voice, promptLanguage, decode, guidelines } = this.#options.session;
+    this.#send({
+      type: "session.start",
+      mode: "delegation",
+      voice,
+      prompt_language: promptLanguage,
+      decode,
+      memories: guidelines,
+      scene_instructions: guidelines.map((line) => `- ${line}`).join("\n"),
+    });
+  }
+
+  received(frame: string | Uint8Array): void {
+    if (this.#closed) return;
+    if (typeof frame !== "string") {
+      if (this.#ready) this.#options.handlers.onSound(frame);
+      return;
+    }
+    let message: Record<string, unknown>;
+    try {
+      message = JSON.parse(frame) as Record<string, unknown>;
+    } catch {
+      this.#fail();
+      return;
+    }
+    this.#read(message);
+  }
+
+  disconnected(): void {
+    this.#fail();
+  }
+
+  hear(sound: Uint8Array): void {
+    if (!this.#ready || this.#closed) return;
+    const second = Math.floor(this.#heardBytes / MIC_BYTES_PER_SECOND);
+    this.#heardBytes += sound.byteLength;
+    if (Math.floor(this.#heardBytes / MIC_BYTES_PER_SECOND) !== second) this.#tellWaiting();
+    this.#link?.send(sound);
+  }
+
+  alreadyAsked(asked: string): void {
+    this.#typed += 1;
+    this.#send({
+      type: "input.text",
+      role: "user",
+      text: `[USER TEXT #${this.#typed}]\n${this.#outgoing(asked)}`,
+    });
+  }
+
+  answer(answer: VoiceBrainAnswer, messageId: string | null): void {
+    this.#progress = null;
+    const { words } = this.#options;
+    const note: VoiceNote = { kind: "answer", messageId };
+    if (answer.outcome === "stopped") {
+      this.#answers.push({ note, frame: { text: "result stopped" } });
+      return;
+    }
+    const body = this.#outgoing(answer.text);
+    const plain = answer.outcome === "failed" ? words.failed : plainSpokenText(body);
+    const spoken = clipSpokenText(plain, SPOKEN_LETTERS, words.restIsWritten);
+    this.#answers.push({
+      note,
+      frame: {
+        text: answer.outcome === "failed" ? "result failed" : `result done\n${clipMiddle(body)}`,
+        ...(spoken === "" ? {} : { spoken }),
+      },
+    });
+  }
+
+  progress(doing: string): void {
+    this.#waitWithProgress(doing, this.#options.now() + this.#options.pace.progressSettleMs);
+  }
+
+  asksOwner(title: string): void {
+    this.#progressToldAt = Number.NEGATIVE_INFINITY;
+    this.#waitWithProgress(this.#options.words.asksOwner(title), this.#options.now());
+  }
+
+  close(): void {
+    if (this.#closed) return;
+    this.#send({ type: "session.end" });
+    this.#closed = true;
+    this.#link?.close();
+    this.#link = null;
+  }
+
+  #waitWithProgress(doing: string, readyAt: number): void {
+    this.#progress = {
+      note: { kind: "progress" },
+      frame: { text: `progress\n${this.#outgoing(doing)}` },
+      readyAt,
+    };
+  }
+
+  #tellWaiting(): void {
+    const { now, pace } = this.#options;
+    const at = now();
+    if (this.#ownerTalking && at - this.#ownerHeardAt < pace.ownerPauseMs) return;
+    if (this.#replying) return;
+    const answers = this.#answers.splice(0);
+    for (const waiting of answers) this.#tell(waiting);
+    const progress = this.#progress;
+    if (
+      progress &&
+      answers.length === 0 &&
+      at >= progress.readyAt &&
+      at - this.#progressToldAt >= pace.progressGapMs
+    ) {
+      this.#progress = null;
+      this.#progressToldAt = at;
+      this.#tell(progress);
+    }
+  }
+
+  #tell({ note, frame }: Waiting): void {
+    this.#told.push(note);
+    this.#send({ type: "input.text", role: "tool", ...frame });
+  }
+
+  #read(message: Record<string, unknown>): void {
+    const { handlers } = this.#options;
+    switch (message["type"]) {
+      case "session.ready":
+        if (message["output_sample_rate"] !== VOICE_SOUND_RATE) {
+          this.#fail();
+          return;
+        }
+        this.#ready = true;
+        handlers.onReady();
+        return;
+      case "error":
+        this.#fail();
+        return;
+      case "user.text":
+        if (message["final"] === true) {
+          this.#ownerTalking = false;
+          handlers.onEvent({ type: "heard", text: text(message["text"]).trim() });
+        } else if (text(message["delta"]) !== "") {
+          this.#ownerTalking = true;
+          this.#ownerHeardAt = this.#options.now();
+          handlers.onEvent({ type: "hearing" });
+        }
+        return;
+      case "input.read":
+        if (message["role"] === "tool") this.#reading = this.#told.shift() ?? this.#reading;
+        return;
+      case "reply.started": {
+        const reads = this.#reading;
+        this.#reading = null;
+        this.#replying = true;
+        handlers.onEvent({ type: "reply_started", reads });
+        return;
+      }
+      case "reply.text":
+        if (text(message["delta"]) !== "")
+          handlers.onEvent({ type: "reply_text", text: text(message["delta"]) });
+        return;
+      case "yield":
+        handlers.onEvent({ type: "reply_stopped" });
+        return;
+      case "reply.done":
+        this.#replying = false;
+        handlers.onEvent({
+          type: "reply_done",
+          text: text(message["text"]).trim(),
+          cut: message["reason"] !== "eos",
+        });
+        return;
+      case "tool_call": {
+        const asked = message["arguments"] as { readonly text?: unknown } | undefined;
+        if (message["name"] === "delegate")
+          handlers.onEvent({ type: "handed_over", text: text(asked?.text).trim() });
+      }
+    }
+  }
+
+  #outgoing(value: string): string {
+    return withoutControlMarks(this.#options.redact(value));
+  }
+
+  #send(frame: Readonly<Record<string, unknown>>): void {
+    if (!this.#closed) this.#link?.send(JSON.stringify(frame));
+  }
+
+  #fail(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#link?.close();
+    this.#link = null;
+    this.#options.handlers.onGone("failed");
+  }
+}

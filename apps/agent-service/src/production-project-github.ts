@@ -11,6 +11,7 @@ import type {
   ProjectPlannedLine,
   ProjectPullChecks,
   ProjectPullRecord,
+  ProjectPullState,
   ProjectRepositoryRecord,
 } from "@himawari-agent/application";
 import {
@@ -77,6 +78,7 @@ const HOOK_EVENTS = Object.freeze([
 
 const PAGE = 100;
 const PAGES = 10;
+const MERGED_SHOWN = 20;
 const CHECKS_APPEAR_WITHIN_MS = 2 * 60_000;
 const QUIET_AFTER_FAILURE_MS = 60_000;
 const LOOK_AGAIN_AFTER_MS = 10 * 60_000;
@@ -117,6 +119,37 @@ export interface PullCheck {
   readonly url: string;
   readonly state: PullCheckState;
   readonly why?: string;
+}
+
+export interface ProjectGithubPage {
+  readonly repository: string;
+  readonly url: string;
+  readonly madeHere: boolean;
+  readonly autoMerge: boolean;
+  readonly pull: {
+    readonly number: number;
+    readonly title: string;
+    readonly url: string;
+    readonly state: ProjectPullState;
+    readonly checks: ProjectPullChecks;
+    readonly items: readonly PullCheck[];
+    readonly lookedAt: string;
+    readonly mergeCommit: string | null;
+  } | null;
+}
+
+export interface ProjectGithubMain {
+  readonly repository: string;
+  readonly url: string;
+  readonly checks: ProjectPullChecks;
+  readonly items: readonly PullCheck[];
+  readonly merged: readonly {
+    readonly number: number;
+    readonly title: string;
+    readonly url: string;
+    readonly version: number | null;
+    readonly mergedAt: string;
+  }[];
 }
 
 export interface PullComment {
@@ -335,6 +368,58 @@ export class ProjectGithub {
         await this.#options.protector.unprotect({ ...this.#scope, payload }),
       ),
     ) as PullNote;
+  }
+
+  async page(
+    projectId: string,
+    threadId: string | undefined,
+  ): Promise<ProjectGithubPage | undefined> {
+    const home = await this.home(projectId);
+    if (!home) return undefined;
+    const pull = threadId === undefined ? undefined : await this.latest({ projectId, threadId });
+    const note = pull && (await this.note(pull));
+    return {
+      repository: home.repository,
+      url: `https://github.com/${home.repository}`,
+      madeHere: home.madeHere,
+      autoMerge: home.autoMerge,
+      pull:
+        pull && note
+          ? {
+              number: pull.number,
+              title: note.title,
+              url: note.url,
+              state: pull.state,
+              checks: pull.checks,
+              items: note.items,
+              lookedAt: pull.lookedAt,
+              mergeCommit:
+                pull.state === "open" && pull.merge?.state === "asked" ? pull.headCommit : null,
+            }
+          : null,
+    };
+  }
+
+  async main(projectId: string): Promise<ProjectGithubMain | undefined> {
+    const home = await this.home(projectId);
+    if (!home) return undefined;
+    const { checks, items } = await this.mainChecks(home);
+    const merged = (await this.pulls(projectId))
+      .flatMap((pull) => (pull.merge?.mergedAt ? [{ pull, ...pull.merge }] : []))
+      .sort((one, other) => String(other.mergedAt).localeCompare(String(one.mergedAt)))
+      .slice(0, MERGED_SHOWN);
+    return {
+      repository: home.repository,
+      url: `https://github.com/${home.repository}`,
+      checks,
+      items,
+      merged: await Promise.all(
+        merged.map(async ({ pull, version, mergedAt }) => {
+          const { title, url } = await this.note(pull);
+          return { number: pull.number, title, url, version, mergedAt: String(mergedAt) };
+        }),
+      ),
+    };
   }
 
   async look(line: ProjectGithubLine): Promise<PullLook | undefined> {

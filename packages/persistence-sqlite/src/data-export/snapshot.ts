@@ -213,9 +213,9 @@ export function readSnapshot(
           LEFT JOIN health_fallback f ON f.owner_id = d.owner_id AND f.agent_id = d.agent_id
           WHERE d.owner_id = @ownerId AND d.agent_id = @agentId ORDER BY d.day`,
         ),
-        devicePolicies: all(
-          `SELECT device_id, blocked_actions, updated_at
-          FROM device_policies WHERE ${scoped} ORDER BY device_id`,
+        deviceAbilities: all(
+          `SELECT device_id, action, choice, updated_at
+          FROM device_ability_choices WHERE ${scoped} ORDER BY device_id, action`,
         ),
         deviceActions: all(
           `SELECT id, device_id, action, schema_version, action_kind, risk, owner_presence,

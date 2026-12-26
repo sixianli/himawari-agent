@@ -1,0 +1,146 @@
+#if os(iOS)
+@preconcurrency import AVFoundation
+import Foundation
+import HimawariCore
+import HimawariListenEngine
+
+final class VoiceCallTranscript: @unchecked Sendable {
+    private struct Sound {
+        let rate: Double
+        var samples: [Float]
+    }
+
+    private static let mostWaitingSeconds = 60.0
+    private static let resultsWait = 12
+    private static let resultsPause = Duration.milliseconds(10)
+
+    private let tell: @Sendable (VoiceCaptured) -> Void
+    private let lock = NSLock()
+    private var words = VoiceCallWords()
+    private var pipeline: SpeechPipeline?
+    private var waiting: [Sound] = []
+    private var listens = true
+    private var making: Task<Void, Never>?
+    private var settling: Task<Void, Never>?
+
+    init(tell: @escaping @Sendable (VoiceCaptured) -> Void) {
+        self.tell = tell
+    }
+
+    func start(locale: Locale) {
+        let making = Task { [weak self] in
+            do {
+                let pipeline = try await SpeechPipeline.make(preferred: locale, sensitivity: .medium, engine: .dictation, keepsEverySound: true)
+                try await pipeline.start { [weak self] piece in self?.heard(piece) }
+                guard let self, self.ready(pipeline) else {
+                    await pipeline.cancel()
+                    return
+                }
+            } catch {
+                self?.giveUp()
+            }
+        }
+        lock.withLock { self.making = making }
+    }
+
+    func take(_ samples: [Float], rate: Double) {
+        lock.withLock {
+            if let pipeline {
+                if let buffer = Self.buffer(samples, rate: rate) { pipeline.feed(buffer) }
+                return
+            }
+            guard listens else { return }
+            if waiting.last?.rate == rate {
+                waiting[waiting.count - 1].samples += samples
+            } else {
+                waiting.append(Sound(rate: rate, samples: samples))
+            }
+            dropTheOldest()
+        }
+    }
+
+    func settle(throughMs: Int) {
+        lock.withLock {
+            settling = Task { [previous = settling, making] in
+                await previous?.value
+                await making?.value
+                await settled(throughMs)
+                tell(.settled(throughMs: throughMs))
+            }
+        }
+    }
+
+    func finish() async {
+        let last = lock.withLock {
+            let making = pipeline == nil ? making : nil
+            listens = false
+            waiting = []
+            making?.cancel()
+            let finishing = Task { [previous = settling, pipeline] in
+                await previous?.value
+                await pipeline?.finish()
+                promote(throughMs: .max)
+            }
+            settling = finishing
+            self.making = nil
+            pipeline = nil
+            return finishing
+        }
+        await last.value
+    }
+
+    private func settled(_ throughMs: Int) async {
+        let (pipeline, startsAtMs) = lock.withLock { (self.pipeline, words.startsAtMs) }
+        if let pipeline {
+            await pipeline.finalize(through: Double(max(0, throughMs - startsAtMs)) / 1000)
+            for _ in 0 ..< Self.resultsWait where lock.withLock({ words.unsettled(throughMs: throughMs) }) {
+                try? await Task.sleep(for: Self.resultsPause)
+            }
+        }
+        promote(throughMs: throughMs)
+    }
+
+    private func promote(throughMs: Int) {
+        if let piece = lock.withLock({ words.settle(throughMs: throughMs) }) { tell(.heard(piece)) }
+    }
+
+    private func heard(_ piece: TranscriptPiece) {
+        let heard = lock.withLock { words.heard(piece.text, isFinal: piece.isFinal, from: piece.start, to: piece.end) }
+        if let heard { tell(.heard(heard)) }
+    }
+
+    private func ready(_ made: SpeechPipeline) -> Bool {
+        lock.withLock {
+            guard listens else { return false }
+            for sound in waiting {
+                if let buffer = Self.buffer(sound.samples, rate: sound.rate) { made.feed(buffer) }
+            }
+            waiting = []
+            pipeline = made
+            return true
+        }
+    }
+
+    private func giveUp() {
+        lock.withLock {
+            listens = false
+            waiting = []
+        }
+    }
+
+    private func dropTheOldest() {
+        while let first = waiting.first {
+            let seconds = waiting.reduce(0) { $0 + Double($1.samples.count) / $1.rate }
+            guard seconds > Self.mostWaitingSeconds else { return }
+            let extra = min(first.samples.count, Int((seconds - Self.mostWaitingSeconds + 1) * first.rate))
+            words.startsAtMs += Int((Double(extra) / first.rate * 1000).rounded())
+            if extra == first.samples.count { waiting.removeFirst() } else { waiting[0].samples.removeFirst(extra) }
+        }
+    }
+
+    private static func buffer(_ samples: [Float], rate: Double) -> AVAudioPCMBuffer? {
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else { return nil }
+        return VoiceCallSound.buffer(samples, format: format)
+    }
+}
+#endif

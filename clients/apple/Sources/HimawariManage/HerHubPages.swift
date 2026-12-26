@@ -7,7 +7,7 @@ public struct HerSenses {
     let opens: @MainActor (SenseItem) -> Bool
     let state: @MainActor (SenseItem) -> SenseState
     let label: @MainActor (SenseItem, String?) -> AnyView
-    let screen: @MainActor (SenseItem, @escaping () -> Void) -> AnyView
+    let screen: @MainActor (SenseItem, AnyView?, @escaping () -> Void) -> AnyView
     let refresh: @MainActor () async -> Void
     let handover: AnyView?
 
@@ -16,7 +16,7 @@ public struct HerSenses {
         opens: @escaping @MainActor (SenseItem) -> Bool,
         state: @escaping @MainActor (SenseItem) -> SenseState,
         label: @escaping @MainActor (SenseItem, String?) -> AnyView,
-        screen: @escaping @MainActor (SenseItem, @escaping () -> Void) -> AnyView,
+        screen: @escaping @MainActor (SenseItem, AnyView?, @escaping () -> Void) -> AnyView,
         refresh: @escaping @MainActor () async -> Void,
         handover: AnyView? = nil
     ) {
@@ -27,6 +27,16 @@ public struct HerSenses {
         self.screen = screen
         self.refresh = refresh
         self.handover = handover
+    }
+}
+
+extension SenseItem {
+    var permissionId: String? {
+        switch self {
+        case .calendar: "calendar"
+        case .contacts: "contacts"
+        default: nil
+        }
     }
 }
 
@@ -244,7 +254,7 @@ struct DataAndAppsPage: View {
     private func access(_ item: SenseItem) -> String? {
         let state = senses?.state(item)
         guard state == .on || state == .off else { return nil }
-        let id = Self.permissionId(item)
+        let id = item.permissionId
         guard let permission = permissions.first(where: { $0.id == id }) else {
             return state == .on ? M.accessReads : nil
         }
@@ -256,17 +266,9 @@ struct DataAndAppsPage: View {
         return M.access(.onDevice(
             sense: sense,
             permission: permission.status,
-            allowedActions: actions.policy?.actions.filter { $0.allowed && actions.permissionOfAction[$0.name] == permission.id }.map(\.name) ?? [],
+            allowedActions: actions.abilities(under: permission.id).filter { $0.choice != .never }.map(\.action),
             readOnlyActions: actions.readOnlyActions
         ))
-    }
-
-    private static func permissionId(_ item: SenseItem) -> String? {
-        switch item {
-        case .calendar: "calendar"
-        case .contacts: "contacts"
-        default: nil
-        }
     }
 
     private var permissions: [PermissionState] { actions?.permissions ?? [] }
@@ -280,7 +282,7 @@ struct DataAndAppsPage: View {
             switch entry {
             case .sense(let item):
                 if let senses { return senses.items.contains(item) ? entry : nil }
-                guard let fallback = Self.permissionId(item), permissions.contains(where: { $0.id == fallback }) else { return nil }
+                guard let fallback = item.permissionId, permissions.contains(where: { $0.id == fallback }) else { return nil }
                 return .permission(fallback)
             case .permission(let id):
                 return permissions.contains { $0.id == id } ? entry : nil
