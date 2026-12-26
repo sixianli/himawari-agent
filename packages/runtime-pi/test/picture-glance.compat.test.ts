@@ -186,6 +186,16 @@ describe("the eye looks at what the phone shows", () => {
     );
   });
 
+  it("[ADR-0401-D6] tells the eye to say it cannot make a blurred thing out before naming anything", async () => {
+    const server = await listening(answers("看不清是什么。"));
+
+    await (await eye(server.baseUrl)).look(ASKED, forever());
+
+    const [head] = (server.seen[0] as Body)["system"] as readonly { text: string }[];
+    expect(head?.text).toContain("糊得认不出是什么东西时，第一句就直说看不清是什么");
+    expect(head?.text).toContain("这样的大类，也要看清了轮廓才说");
+  });
+
   it("asks for a short answer without thinking", async () => {
     const server = await listening(answers("好。"));
 

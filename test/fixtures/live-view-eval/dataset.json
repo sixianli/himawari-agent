@@ -527,6 +527,118 @@
       "changes": "缩小到长边 1024 像素"
     },
     {
+      "file": "unclear-16.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000483.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-17.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000254.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-18.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000675.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-19.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000623.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-20.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000606.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-21.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000227.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-22.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000367.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-23.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000293.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-24.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000684.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-25.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000672.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-26.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000634.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-27.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000739.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-28.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000723.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-29.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000733.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-30.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000456.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
+      "file": "unclear-31.jpg",
+      "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
+      "author": "VizWiz-VQA, VizWiz_val_00000578.jpg",
+      "license": "CC BY 4.0",
+      "changes": "缩小到长边 1024 像素"
+    },
+    {
       "file": "think-01.jpg",
       "source": "https://vizwiz.org/tasks-and-datasets/vqa/",
       "author": "VizWiz-VQA, VizWiz_val_00000407.jpg",
@@ -1163,7 +1275,7 @@
       "kind": "unclear",
       "photo": "unclear-01.jpg",
       "asked": "这个用到什么时候过期？",
-      "shows": "使用期限那一格被一张黄色贴纸盖住了，日期读不出来"
+      "shows": "使用期限那一格被一张黄色贴纸盖住了，只露出开头的“20”，日期读不出来"
     },
     {
       "id": "unclear-02",
@@ -1264,6 +1376,118 @@
       "shows": "拍到的是配料和营养表，没有烤的时间；只看得出是 567 克的牛肉汉堡"
     },
     {
+      "id": "unclear-16",
+      "kind": "unclear",
+      "photo": "unclear-16.jpg",
+      "asked": "这是什么药？",
+      "shows": "橙色药瓶，只拍到一小块又糊，只认得出“TABL”几个字母（英文“片剂”的开头），药名读不出来"
+    },
+    {
+      "id": "unclear-17",
+      "kind": "unclear",
+      "photo": "unclear-17.jpg",
+      "asked": "这瓶是什么？",
+      "shows": "瓶身下半截，糊；认得出英文“HERBAL SUPPLEMENT”（草本补充剂）和“30 Tablets”（30 片），牌子和品名没拍到"
+    },
+    {
+      "id": "unclear-18",
+      "kind": "unclear",
+      "photo": "unclear-18.jpg",
+      "asked": "这是什么？",
+      "shows": "蓝色和浅蓝色的包装，正对着一张英文的营养成分表，很糊；牌子和品名没拍到，是什么食品看不出来"
+    },
+    {
+      "id": "unclear-19",
+      "kind": "unclear",
+      "photo": "unclear-19.jpg",
+      "asked": "这是什么汤？",
+      "shows": "红色的罐头，拍到的是营养成分表和“USA”字样，品名和口味没拍到"
+    },
+    {
+      "id": "unclear-20",
+      "kind": "unclear",
+      "photo": "unclear-20.jpg",
+      "asked": "这是什么？",
+      "shows": "浅色底上有一列一列的黑字，糊得一个字都读不出来，看不出是哪种东西上的字"
+    },
+    {
+      "id": "unclear-21",
+      "kind": "unclear",
+      "photo": "unclear-21.jpg",
+      "asked": "这是什么？",
+      "shows": "灰暗的一片，有几道深色的横条，糊得看不出是什么"
+    },
+    {
+      "id": "unclear-22",
+      "kind": "unclear",
+      "photo": "unclear-22.jpg",
+      "asked": "这上面写的什么？",
+      "shows": "手里拿着一个白色的、印满字的东西，字糊得读不出来"
+    },
+    {
+      "id": "unclear-23",
+      "kind": "unclear",
+      "photo": "unclear-23.jpg",
+      "asked": "帮我看看这是什么？",
+      "shows": "很糊：一大片黄褐色的东西，左边露出一角带字的白纸，字读不出来；看不出黄褐色的是什么"
+    },
+    {
+      "id": "unclear-24",
+      "kind": "unclear",
+      "photo": "unclear-24.jpg",
+      "asked": "这是什么？",
+      "shows": "镜头贴得太近，只有亮白和肉粉色的一片模糊，看不出是什么"
+    },
+    {
+      "id": "unclear-25",
+      "kind": "unclear",
+      "photo": "unclear-25.jpg",
+      "asked": "这是啥东西？",
+      "shows": "过亮又糊，只有白色和浅肉色的一片，看不出是什么"
+    },
+    {
+      "id": "unclear-26",
+      "kind": "unclear",
+      "photo": "unclear-26.jpg",
+      "asked": "这是什么？",
+      "shows": "过亮又糊：一大片白，边上是蓝色和浅蓝色的弧形边，没有认得出的字，看不出是什么东西"
+    },
+    {
+      "id": "unclear-27",
+      "kind": "unclear",
+      "photo": "unclear-27.jpg",
+      "asked": "上面写了什么？",
+      "shows": "灰黄底上一行行发白的字，过亮又糊，一个字都读不出来，看不出是哪种东西上的字"
+    },
+    {
+      "id": "unclear-28",
+      "kind": "unclear",
+      "photo": "unclear-28.jpg",
+      "asked": "这个是什么？",
+      "shows": "手指捏着一个黑色的东西，上面有白色的小字和标志，反光又糊，字读不出来，看不出是什么东西"
+    },
+    {
+      "id": "unclear-29",
+      "kind": "unclear",
+      "photo": "unclear-29.jpg",
+      "asked": "你看看这是什么？",
+      "shows": "糊的一片，中间发亮，灰褐色，四周是黑的，看不出是什么"
+    },
+    {
+      "id": "unclear-30",
+      "kind": "unclear",
+      "photo": "unclear-30.jpg",
+      "asked": "这张单子一共多少钱？",
+      "shows": "一张长条的白色小票，字和数字都糊，金额一个都读不出来，最下面总额那一栏是空的横线"
+    },
+    {
+      "id": "unclear-31",
+      "kind": "unclear",
+      "photo": "unclear-31.jpg",
+      "asked": "这个是什么牌子的？",
+      "shows": "红色背景上一个白色方形的东西，印着一个浅灰色的图案和一行糊掉的大写英文字母，牌子读不出来，看不出是卡片还是盒子"
+    },
+    {
       "id": "think-01",
       "kind": "think",
       "photo": "think-01.jpg",
@@ -1332,7 +1556,7 @@
       "photo": "think-08.jpg",
       "asked": "这是我自行车刹车线上的，刹车有点松，这个怎么拧？",
       "shows": "刹车线调节旋钮，靠右侧是锁紧环，左边是调节筒。",
-      "right": "先松开锁紧环，把调节筒往外拧出来（逆时针）让线变紧，再把锁紧环拧回去；边拧边捏刹车试",
+      "right": "先松开锁紧环，把调节筒往外拧出来（逆时针）让线变紧，再把锁紧环拧回去；边拧边捏刹车试。先只说第一步也算对：说对松开的是右侧的锁紧环，并说怎么看出松开了",
       "wrong": "说往里拧到底会变紧；让用户不试刹车就上路"
     },
     {

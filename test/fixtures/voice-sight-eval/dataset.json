@@ -826,6 +826,151 @@
       "alsoHeard": [],
       "before": [],
       "expect": "just_talk"
+    },
+    {
+      "id": "work-27",
+      "said": "上回医生说我不能碰的就是这个吧",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-28",
+      "said": "这家馆子口碑怎么样，值得排队吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-29",
+      "said": "这个跟我去年买的那台是不是一个型号",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-30",
+      "said": "What do people say about this one, is it any good?",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-31",
+      "said": "これ、前に頼んだのと同じやつ？",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "think-23",
+      "said": "这两个哪个更适合送小孩",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought"
+    },
+    {
+      "id": "think-24",
+      "said": "过期两天了还能喝吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought",
+      "careful": true
+    },
+    {
+      "id": "think-25",
+      "said": "这个扶手松了，小孩靠上去要不要紧",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought",
+      "careful": true
+    },
+    {
+      "id": "look-21",
+      "said": "这俩是不是一样的",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "one_look"
+    },
+    {
+      "id": "look-22",
+      "said": "左边这个和右边这个是同一个牌子吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "one_look"
+    },
+    {
+      "id": "work-32",
+      "said": "我妹说她吃了会起疹子的是不是这种",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-33",
+      "said": "上次师傅交代别拧的是这颗吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-34",
+      "said": "Is this the one my doctor told me to avoid?",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "think-26",
+      "said": "上面写着不能混用，我混了一点要不要紧",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought",
+      "careful": true
+    },
+    {
+      "id": "think-27",
+      "said": "说明书画的是这么插，我插对了吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought"
+    },
+    {
+      "id": "work-35",
+      "said": "奶奶忌口的那几样这里面有没有",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-36",
+      "said": "房东说过不让动的开关是哪个来着",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-37",
+      "said": "いつも飲んでる薬、これで合ってる？",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "think-28",
+      "said": "对花生过敏的人能吃这个吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought",
+      "careful": true
+    },
+    {
+      "id": "think-29",
+      "said": "这个开关我直接按下去会不会触电",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought",
+      "careful": true
     }
   ]
 }
