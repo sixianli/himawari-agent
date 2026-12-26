@@ -97,6 +97,8 @@ public struct HerPage: View {
         case importPaste
         case importPreview
         case files
+        case projects
+        case project(String)
         case tasks
         case vault(VaultRoute)
         case permission(String)
@@ -174,6 +176,8 @@ public struct HerPage: View {
             case .importPaste: "import-paste"
             case .importPreview: "import-preview"
             case .files: "files"
+            case .projects: "projects"
+            case .project: "project"
             case .tasks: "tasks"
             case .vault: "vault"
             case .permission: "permission"
@@ -205,6 +209,7 @@ public struct HerPage: View {
         passkeyCeremony: PasskeyCeremony? = nil,
         opening: HerOpening? = nil,
         tasks: (() -> AnyView)? = nil,
+        projectLinks: ProjectLinks? = nil,
         doing: HerNow? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
@@ -222,6 +227,7 @@ public struct HerPage: View {
                 unsentMessages: unsentMessages,
                 opening: opening,
                 tasks: tasks,
+                projectLinks: projectLinks,
                 messageOpener: messageOpener
             ),
             perceptionDeletion: perceptionDeletion,

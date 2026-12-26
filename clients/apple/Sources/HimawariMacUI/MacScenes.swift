@@ -19,6 +19,13 @@ public struct MacScenes: Scene {
         .defaultSize(width: DesignTokens.Mac.windowWidth, height: DesignTokens.Mac.windowHeight)
         .windowResizability(.contentMinSize)
         .commands { MacCommands(delegate: delegate) }
+        WindowGroup(id: ProjectRunning.window, for: ProjectRunning.self) { asked in
+            ProjectProgramWindow(running: asked.wrappedValue, projects: delegate.main.workspace?.projects)
+        }
+        .defaultSize(width: DesignTokens.Mac.windowWidth, height: DesignTokens.Mac.windowHeight)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
         Settings {
             MacSettingsWindow(menu: delegate.menu, main: delegate.main, updater: delegate.updater)
         }

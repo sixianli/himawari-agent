@@ -63,6 +63,10 @@
     {
       "id": "G16",
       "text": "把信转给 Himawari，看它的邮箱收到了什么，不想让它收信时停掉"
+    },
+    {
+      "id": "G17",
+      "text": "找到 Himawari 替我做的软件项目：打开、看改动、说哪里要改"
     }
   ],
   "groups": [
@@ -118,6 +122,17 @@
       "mac": {
         "place": "sidebar"
       }
+    },
+    {
+      "id": "projects",
+      "group": "own",
+      "goal": "G17",
+      "why": "Himawari 做的软件项目也是这段对话做出来的东西，紧挨着“照片和文件”；没有项目时不显示这一行（Andy 2026-12-22 同意原型，ADR 0366 决定 15）；ChatGPT 的 Codex 同样按项目列出做过的代码任务，点进去看改动",
+      "benchmark": [
+        "https://learn.chatgpt.com/docs/cloud",
+        "https://support.apple.com/guide/iphone/share-content-iphb66cfeaad/ios"
+      ],
+      "mac": { "place": "sidebar" }
     },
     {
       "id": "tasks",

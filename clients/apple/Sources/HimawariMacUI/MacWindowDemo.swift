@@ -16,6 +16,7 @@ enum MacWindowShot {
         case approval
         case attachments
         case formatted
+        case project
         case empty
         case narrow
         case narrowSteps = "narrow-steps"
@@ -30,12 +31,13 @@ enum MacWindowShot {
     case page(MacDestination)
     case asking(Asking)
     case installing
+    case projectChanges
     case chat(Chat)
     case settings(MacSettingsTab)
 
     static let all: [MacWindowShot] =
         ([.chat] + HerSection.allCases.map(MacDestination.her)).map(MacWindowShot.page)
-        + Asking.allCases.map(MacWindowShot.asking) + [.installing]
+        + Asking.allCases.map(MacWindowShot.asking) + [.installing, .projectChanges]
         + Chat.allCases.map(MacWindowShot.chat)
         + MacSettingsTab.all.map(MacWindowShot.settings)
 
@@ -44,6 +46,7 @@ enum MacWindowShot {
         case .page(let destination): "main-\(destination.id)"
         case .asking(let shot): "asking-\(shot.rawValue)"
         case .installing: "skills-installing"
+        case .projectChanges: "project-changes"
         case .chat(let shot): "chat-\(shot.rawValue)"
         case .settings(let tab): "settings-\(tab.id)"
         }
@@ -98,7 +101,9 @@ enum MacWindowDemo {
             for shot in MacWindowShot.all {
                 if case .installing = shot { main.useDemo(installing) } else { main.useDemo(usualWorkspace) }
                 guard let window = await prepare(shot, with: delegate) else { continue }
+                guard await staysOpen(shot, in: main) else { continue }
                 await capture(window, as: folder.appendingPathComponent("\(shot.name)-\(look.name).png"))
+                if case .projectChanges = shot { window.close() }
             }
             settingsWindow?.close()
         }
@@ -131,6 +136,12 @@ enum MacWindowDemo {
             await settle()
             main.go(to: .her(.skills))
             return place(usual)
+        case .projectChanges:
+            let pane = NSWindow(contentRect: NSRect(origin: NSPoint(x: 60, y: 60), size: narrow), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            pane.isReleasedWhenClosed = false
+            pane.contentView = NSHostingView(rootView: ProjectsDemo.reading())
+            pane.makeKeyAndOrderFront(nil)
+            return pane
         case .chat(let shot):
             main.side.close()
             main.selection = .her(.memory)
@@ -165,6 +176,7 @@ enum MacWindowDemo {
         case .approval: DemoChatFixtures.opensSite()
         case .attachments: DemoChatFixtures.attachments(photos: 2)
         case .formatted: DemoChatFixtures.formatted()
+        case .project: DemoChatFixtures.aboutProject(ProjectsDemo.done)
         case .empty: DemoChatFixtures.empty()
         }
     }
@@ -177,6 +189,12 @@ enum MacWindowDemo {
         case .background: main.side.showBackground()
         default: break
         }
+    }
+
+    private static func staysOpen(_ shot: MacWindowShot, in main: MacMainModel) async -> Bool {
+        guard case .chat(let chat) = shot, [.steps, .narrowSteps, .file, .background].contains(chat) else { return true }
+        await settle()
+        return main.side.isOpen
     }
 
     private static func settle() async {

@@ -93,6 +93,8 @@ struct MacMainView: View {
                 openModels: { main.openModels() },
                 openSkill: { main.openSkill($0) },
                 openDoneActions: { main.openDoneActions() },
+                openProject: { main.openProject($0) },
+                projects: main.workspace?.projects,
                 foundThread: { main.foundThread($0) }
             )
             .environment(\.chatSide, main.side)

@@ -109,6 +109,16 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
+    case herProjects = "next-19-projects"
+    case herWithProjects = "next-19-her-with-projects"
+    case herProjectDone = "next-19-project-done"
+    case herProjectLacking = "next-19-project-lacking"
+    case herProjectWorking = "next-19-project-working"
+    case herProjectOutput = "next-19-project-output"
+    case herProjectChanges = "next-19-project-changes"
+    case herProjectLines = "next-19-project-lines"
+    case herProjectLineAsking = "next-19-project-line-asking"
+    case herProjectLineReady = "next-19-project-line-ready"
     case herFilesPhotos = "next-15-her-files-photos"
     case herFilesWorking = "next-15-her-files-working"
     case herFileInfo = "next-15-her-file-info"
@@ -409,6 +419,26 @@ public struct ManageDemoView: View {
             VaultPaymentsDemo(payments: .demo(DoneActionsStore.demoPayments()))
         case .vaultNoPayments:
             VaultPaymentsDemo(payments: .demo([]))
+        case .herProjects:
+            her([.projects], projects: ProjectsDemo.store())
+        case .herWithProjects:
+            her([], projects: ProjectsDemo.store())
+        case .herProjectDone:
+            her([.projects, .project(ProjectsDemo.done)], projects: ProjectsDemo.store())
+        case .herProjectLacking:
+            her([.projects, .project(ProjectsDemo.lacking)], projects: ProjectsDemo.store())
+        case .herProjectWorking:
+            her([.projects, .project(ProjectsDemo.working)], projects: ProjectsDemo.store())
+        case .herProjectLines:
+            her([.projects, .project(ProjectsDemo.several)], projects: ProjectsDemo.store())
+        case .herProjectLineAsking:
+            NavigationStack { ProjectsDemo.linePage(ProjectsDemo.askingLine) }
+        case .herProjectLineReady:
+            NavigationStack { ProjectsDemo.linePage(ProjectsDemo.readyLine) }
+        case .herProjectOutput:
+            NavigationStack { ProjectsDemo.outputPage() }
+        case .herProjectChanges:
+            NavigationStack { ProjectsDemo.changesPage() }
         case .herDoneActions:
             her([.doneActions], fileStore: FileChangesDemo.store())
         case .herDoneActionsEmpty:
@@ -456,7 +486,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, tasks: AnyView? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, skills: SkillShelf = .demo()) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, tasks: AnyView? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, skills: SkillShelf = .demo()) -> some View {
         let gateway = ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport)
         return HerPage(
             workspace: HerWorkspace(
@@ -474,6 +504,7 @@ public struct ManageDemoView: View {
                 gmail: ConnectionsDemo.gmail(),
                 personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
                 files: fileStore ?? OwnerFilesStore(files: []),
+                projects: projects,
                 memoryImport: memoryImport
             ),
             doors: HerDoors(

@@ -120,6 +120,24 @@ import Testing
         #expect(main.destinations.contains(.her(.memory)))
     }
 
+    @Test func projectsComeRightAfterTheFilesAndOnlyWhenThereAreSome() throws {
+        let main = try signedIn()
+        let files = try #require(main.destinations.firstIndex(of: .her(.files)))
+        #expect(main.destinations[files + 1] == .her(.projects))
+        main.useDemo(.macDemo(projects: false))
+        #expect(!main.destinations.contains(.her(.projects)))
+        #expect(main.destinations.contains(.her(.files)))
+    }
+
+    @Test func theChatOpensOneProjectAndLeavingForgetsIt() throws {
+        let main = try signedIn()
+        main.openProject("project-1")
+        #expect(main.selection == .her(.projects))
+        #expect(main.opening?.target == .project("project-1"))
+        main.selection = .chat
+        #expect(main.opening == nil)
+    }
+
     @Test func stepsOpenedInANarrowWindowTakeTheSidebarsPlaceAndGiveItBack() throws {
         let main = try signedIn()
         main.resized(to: DesignTokens.Mac.windowMinWidth)

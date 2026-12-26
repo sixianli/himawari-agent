@@ -47,6 +47,11 @@ public final class ChatSide {
     public func close() {
         page = nil
     }
+
+    func putAway(_ shownId: String?) {
+        guard let page, page.id == shownId else { return }
+        close()
+    }
 }
 
 extension EnvironmentValues {
@@ -58,7 +63,8 @@ struct ChatSideInspector<Shown: View>: ViewModifier {
     @ViewBuilder let page: (ChatSide.Page) -> Shown
 
     func body(content: Content) -> some View {
-        content.inspector(isPresented: Binding(get: { side.isShown }, set: { if !$0 { side.close() } })) {
+        let shownId = side.page?.id
+        content.inspector(isPresented: Binding(get: { side.isShown }, set: { if !$0 { side.putAway(shownId) } })) {
             Group {
                 if let shown = side.page {
                     PaneStack(close: { side.close() }) { page(shown) }

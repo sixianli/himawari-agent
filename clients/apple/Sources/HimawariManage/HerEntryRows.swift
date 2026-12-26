@@ -65,6 +65,7 @@ extension HerEntry {
         case .skills: .skills
         case .settings: .settings
         case .files: .files
+        case .projects: .projects
         case .tasks: .tasks
         case .doneActions: .doneActions
         case .timers: .timers

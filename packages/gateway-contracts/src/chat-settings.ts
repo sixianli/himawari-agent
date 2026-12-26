@@ -66,6 +66,8 @@ const ACTS_ON_ONE_ITEM =
 const MEMORY_CONTENT = "改的是记忆内容，不是设置；记忆走记忆工具";
 const OPERATIONS = "装、停、回滚能力是运维操作，只在设置页做";
 const EXPORT_FILE = "导出的文件要在设置页下载，读回要带导出编号；聊天里先不做";
+const ACTS_ON_ONE_PROJECT =
+  "对一个具体的项目做一次操作，不是设置；聊天里用 project_manage 工具做同样的事";
 const PAGE_SIGNAL = "设置页自己发的“看过了”信号，不是设置";
 const APP_REPORT = "App 自己上报的闪退、卡死、连不上和打开用时，不是设置";
 const APP_SCROLL = "App 自己上报的滚动掉帧比例，不是设置";
@@ -112,6 +114,8 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("proactive.audit.respond", ACTS_ON_ONE_ITEM),
   notSetting("proactive.review.rate", ACTS_ON_ONE_ITEM),
   notSetting("proactive.review.checkup", ACTS_ON_ONE_ITEM),
+  notSetting("projects.merge", ACTS_ON_ONE_PROJECT),
+  notSetting("projects.auto_merge.set", ACTS_ON_ONE_PROJECT),
   setting(
     "proactive.source.manage",
     "proactive.sources.read",

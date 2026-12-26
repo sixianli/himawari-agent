@@ -10,6 +10,7 @@ public struct MainChatPane: View {
     private let chat: ChatStore
     private let doors: MainChatDoors
     private let foundThread: (String) -> Void
+    private let projects: ProjectsStore?
     @State private var lookup: MainThreadLookup
     @State private var lookupAttempt = 0
     @Environment(\.scenePhase) private var scenePhase
@@ -22,19 +23,22 @@ public struct MainChatPane: View {
         openModels: @escaping @MainActor () -> Void,
         openSkill: @escaping @MainActor @Sendable (String) -> Void,
         openDoneActions: @escaping @MainActor () -> Void,
+        openProject: @escaping @MainActor (String) -> Void,
+        projects: ProjectsStore?,
         foundThread: @escaping (String) -> Void
     ) {
         self.model = model
         self.chat = chat
         self.foundThread = foundThread
-        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, doneActions: openDoneActions)
+        self.projects = projects
+        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, doneActions: openDoneActions, project: openProject)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
     public var body: some View {
         Group {
             if let mainThreadId = lookup.threadId {
-                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors)
+                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, sharedProjects: projects)
             } else {
                 MainThreadConnecting()
             }
@@ -61,6 +65,7 @@ extension AppModel {
             unsentMessages: { [self] in unsentMessages },
             opening: opening,
             tasks: macTasks(threadId: threadId),
+            projectLinks: macProjectLinks(threadId: threadId, openChat: openChat),
             messageOpener: { [weak chat] threadId, messageId in
                 guard let chat, chat.canReveal(messageId: messageId, in: threadId) else { return nil }
                 return {
@@ -69,6 +74,11 @@ extension AppModel {
                 }
             }
         )
+    }
+
+    private func macProjectLinks(threadId: String?, openChat: @escaping () -> Void) -> ProjectLinks? {
+        guard let chat, let threadId else { return nil }
+        return .inChat(chat, threadId: threadId, leave: openChat)
     }
 
     private func macTasks(threadId: String?) -> (() -> AnyView)? {

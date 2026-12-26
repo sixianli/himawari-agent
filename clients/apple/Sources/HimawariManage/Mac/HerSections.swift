@@ -8,6 +8,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case memory
     case skills
     case files
+    case projects
     case tasks
     case doneActions
     case timers
@@ -34,6 +35,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
         case .memory: .memory
         case .skills: .skills
         case .files: .files
+        case .projects: .projects
         case .tasks: .tasks
         case .doneActions: .doneActions
         case .timers: .timers
@@ -124,6 +126,8 @@ public struct HerSectionView: View {
             MacSkillsPage(store: workspace.skills, connections: workspace.connections, opening: doors.opening, talk: doors.talk)
         case .files:
             MacFilesPage(store: workspace.files)
+        case .projects:
+            MacProjectsPage(store: workspace.projects, links: doors.projectLinks, opening: doors.opening)
         case .tasks:
             doors.tasks?()
         case .doneActions:

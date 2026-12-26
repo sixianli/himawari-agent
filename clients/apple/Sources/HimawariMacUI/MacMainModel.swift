@@ -163,6 +163,10 @@ public final class MacMainModel {
         open(.skill(name))
     }
 
+    func openProject(_ projectId: String) {
+        open(.project(projectId))
+    }
+
     func openModels() {
         opening = HerOpening(.models)
         showSettings(.her(.personalization))
@@ -183,6 +187,7 @@ public final class MacMainModel {
         case .approvals: .her(.approvals)
         case .memoryBatch: .her(.memory)
         case .skill: .her(.skills)
+        case .project: .her(.projects)
         case .doneActions: .her(.doneActions)
         case .devices, .dataExport, .models: nil
         }

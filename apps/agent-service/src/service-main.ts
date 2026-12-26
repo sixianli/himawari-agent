@@ -312,6 +312,7 @@ import {
   type ProductionRealEval,
   RealEvalSampleExpiry,
 } from "./production-real-eval.js";
+import { createRealJobs, type ProductionRealJobs } from "./production-real-jobs.js";
 import { recordReleaseStart, runningRelease } from "./production-release-start.js";
 import { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { ProductionReminderTools, ProductionReminderWriter } from "./production-reminder-writer.js";
@@ -1024,6 +1025,7 @@ export async function startTenantRuntime(
   let toolRecovery: ProductionToolRecovery | undefined;
   let trials: ProductionTrials | undefined;
   let skillTrials: SkillTrialServices | undefined;
+  let realJobs: ProductionRealJobs | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
@@ -1105,6 +1107,11 @@ export async function startTenantRuntime(
     name: "subthread-timers",
     stopAccepting: () => timerSubthreads?.stopTimers(),
     close: () => undefined,
+  });
+  lifecycle.register({
+    name: "real-jobs",
+    stopAccepting: () => realJobs?.stopAccepting(),
+    close: () => realJobs?.close(),
   });
   lifecycle.register({
     name: "skill-trials",
@@ -2702,9 +2709,17 @@ export async function startTenantRuntime(
       });
       timerSubthreads = subthreads;
       const projectComputers = configuration.runPolicy?.userComputers;
-      const projectParts = projectComputers?.projectModelSocketPath
+      const projectMachines = projectComputers?.projectModelSocketPath
+        ? new UserComputerClient(projectComputers.socketPath)
+        : undefined;
+      const projectParts = projectMachines
         ? {
-            computers: new UserComputerClient(projectComputers.socketPath),
+            computers: projectMachines,
+            repository: new ProjectRepository({
+              ownerId: configuration.ownerId,
+              computers: projectMachines,
+              now: () => clock.now(),
+            }),
             acceptance: new ProductionAcceptance({
               ownerId: configuration.ownerId,
               agentId: configuration.agentId,
@@ -2738,11 +2753,7 @@ export async function startTenantRuntime(
             store: repository.projects(),
             desk: subthreads.projectDesk,
             acceptance: projectParts.acceptance,
-            repository: new ProjectRepository({
-              ownerId: configuration.ownerId,
-              computers: projectParts.computers,
-              now: () => clock.now(),
-            }),
+            repository: projectParts.repository,
             ledger: repository.actionLedger(),
             payloads,
             protector,
@@ -2791,6 +2802,18 @@ export async function startTenantRuntime(
         registry: toolActions,
         payloads,
         protector: recallProtector,
+        clock: { now: () => clock.now() },
+        diagnostic: (event) =>
+          writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
+      });
+      realJobs = createRealJobs({
+        configuration,
+        protector: recallProtector,
+        trials,
+        checks: skillTrials.checks,
+        ownerWatching: () => webPushPresence.anyVisible(clock.now()),
+        release: () => runningRelease(),
+        timeZone: ownerTimeZone,
         clock: { now: () => clock.now() },
         diagnostic: (event) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
@@ -4993,9 +5016,15 @@ export async function startTenantRuntime(
         ...(vault ? { vault } : {}),
         ...(browser ? { browserTools: browser } : {}),
         ...(browser && macChrome ? { macChrome, macChromeCards } : {}),
-        ...(projects && projectParts
+        ...(projects && projectParts && projectWork
           ? {
               ...(projectGithub ? { projectGithub } : {}),
+              projects: {
+                work: projectWork,
+                ...(projectGithub ? { github: projectGithub } : {}),
+                repository: projectParts.repository,
+                lines: projects,
+              },
               projectProgram: new ProductionProjectProgram({
                 ownerId: configuration.ownerId,
                 projects,
@@ -5051,6 +5080,7 @@ export async function startTenantRuntime(
             recovery,
             ...(trials ? { trials } : {}),
             ...(skillTrials ? { skillTrials } : {}),
+            ...(realJobs ? { realJobs } : {}),
             ...(perceptionInbox ? { perception: perceptionInbox } : {}),
             timerReminders: {
               writer: reminderWriter,

@@ -97,6 +97,7 @@ struct ConsentHeading: View {
     var origin: String? = nil
     var opens = true
     var chevron = true
+    var wholeLines = false
 
     var body: some View {
         ConsentHeadingRow(origin: origin, opens: opens, chevron: chevron) {
@@ -108,7 +109,7 @@ struct ConsentHeading: View {
                 Text(line)
                     .hmType(DesignTokens.TypeScale.secondary)
                     .foregroundStyle(Color.hmMuted)
-                    .lineLimit(opens ? 2 : nil)
+                    .lineLimit(opens && !wholeLines ? 2 : nil)
                     .multilineTextAlignment(.leading)
             }
         }

@@ -3,7 +3,7 @@ import HimawariCore
 import SwiftUI
 
 extension HerWorkspace {
-    public static func macDemo(skills: Bool = true, installing: Bool = false) -> HerWorkspace {
+    public static func macDemo(skills: Bool = true, projects: Bool = true, installing: Bool = false) -> HerWorkspace {
         HerWorkspace(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(batches: true),
@@ -18,6 +18,7 @@ extension HerWorkspace {
             gmail: ConnectionsDemo.gmail(),
             personal: ManageDemo.personalStore(),
             files: ManageDemo.latestFileStore(),
+            projects: projects ? ProjectsDemo.store() : nil,
             vault: AnyView(EmptyView())
         )
     }

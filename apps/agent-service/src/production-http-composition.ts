@@ -227,6 +227,7 @@ import {
   type ProductionMemorySearchOptions,
 } from "./production-memory-search.js";
 import { threadMessageFilesReader } from "./production-message-files.js";
+import { messageProjectsReader } from "./production-message-projects.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
 import type { ProductionOwed } from "./production-owed.js";
@@ -256,9 +257,15 @@ import {
 import type { ProjectGithub } from "./production-project-github.js";
 import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
+  PRODUCTION_PROJECT_OPERATIONS,
+  ProductionProjectsControl,
+  type ProductionProjectsControlOptions,
+} from "./production-projects-control.js";
+import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
 } from "./production-quiet-hours-control.js";
+import type { ProductionRealJobs } from "./production-real-jobs.js";
 import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import type { ProductionReviews } from "./production-reviews.js";
 import { ProductionRoundRetry } from "./production-round-retry.js";
@@ -421,6 +428,7 @@ export interface ProductionHttpCompositionOptions {
     | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
+  readonly projects?: Omit<ProductionProjectsControlOptions, "clock" | "configuration">;
   readonly projectGithub?: Pick<ProjectGithub, "onHeard" | "receive">;
   readonly projectProgram?: DeviceProgramPort;
   readonly deviceNotifications?: {
@@ -496,6 +504,7 @@ export interface ProductionHttpCompositionOptions {
       readonly recovery?: ProductionToolRecovery;
       readonly trials?: Pick<ProductionTrials, "registerSource" | "attach" | "wake">;
       readonly skillTrials?: Pick<SkillTrialServices, "trials" | "reports">;
+      readonly realJobs?: Pick<ProductionRealJobs, "wake">;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
@@ -887,6 +896,7 @@ function routeOptions(
   actionsAvailable: boolean,
   skillsAvailable: boolean,
   mailboxAvailable: boolean,
+  projectsAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
   const operatorInstance = configuration.runPolicy?.operator === true;
@@ -928,6 +938,7 @@ function routeOptions(
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
         ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
+        ...(projectsAvailable ? PRODUCTION_PROJECT_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
       deploymentId: configuration.deploymentId,
@@ -1117,6 +1128,7 @@ export async function createProductionHttpComposition(
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
     ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
+    messageProjects: messageProjectsReader(repository.projects()),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     chatAppTitle,
     messageFiles,
@@ -1586,6 +1598,7 @@ export async function createProductionHttpComposition(
     skillTrials.reports.attach(inbox.inbox);
     skillTrials.trials.wake();
   }
+  mainThreadInbox?.realJobs?.wake();
   const proactive = options.proactive;
   if (proactive) {
     inbox.inbox.sources.register({
@@ -2150,6 +2163,15 @@ export async function createProductionHttpComposition(
       }),
       clock: { now: clock },
     }),
+    ...(options.projects
+      ? {
+          projectsControl: new ProductionProjectsControl({
+            configuration,
+            ...options.projects,
+            clock: { now: clock },
+          }),
+        }
+      : {}),
     loginDevicesControl: new ProductionLoginDevicesControl({
       configuration,
       state: repository.sessionDeviceState(),
@@ -2195,6 +2217,7 @@ export async function createProductionHttpComposition(
       Boolean(options.actionControl),
       Boolean(options.skillControl),
       Boolean(ownMailbox),
+      Boolean(options.projects),
     ),
     gatewayV2,
     files,

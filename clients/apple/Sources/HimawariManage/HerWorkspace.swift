@@ -20,6 +20,7 @@ public final class HerWorkspace {
     let mailbox: MailboxStore
     let doneActions: DoneActionsStore
     let files: OwnerFilesStore
+    public let projects: ProjectsStore
     let personal: PersonalStore
     let connections: ConnectionsStore
     let chatApps: ChatAppsStore
@@ -46,6 +47,7 @@ public final class HerWorkspace {
         mailbox = MailboxStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
+        projects = ProjectsStore(gateway: gateway, api: api)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() })
         connections = ConnectionsStore(gateway: gateway)
         chatApps = ChatAppsStore(gateway: gateway)
@@ -99,6 +101,7 @@ public final class HerWorkspace {
         gmail: GmailStore? = nil,
         personal: PersonalStore? = nil,
         files: OwnerFilesStore? = nil,
+        projects: ProjectsStore? = nil,
         memoryImport: MemoryImportStore? = nil,
         vault: AnyView? = nil,
         vaultItems: HerVaultCount = .items(3)
@@ -116,6 +119,7 @@ public final class HerWorkspace {
         self.gmail = gmail ?? GmailStore(overview: nil)
         self.personal = personal ?? PersonalStore(gateway: gateway, loadModels: { nil })
         self.files = files ?? OwnerFilesStore(files: nil)
+        self.projects = projects ?? ProjectsStore(projects: nil)
         self.memoryImport = memoryImport ?? MemoryImportStore(gateway: gateway)
         dataExport = DataExportStore(gateway: gateway, downloader: DataExportDownloader { _, _, length in Data(count: length) })
         serverStatus = ServerStatusStore(gateway: gateway)
@@ -135,12 +139,13 @@ public final class HerWorkspace {
         async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
         async let doneActionsLoaded: Void = read("done-actions") { await doneActions.load() }
         async let filesLoaded: Void = read("files") { await files.loadLatest() }
+        async let projectsLoaded: Void = read("projects") { await projects.load() }
         async let personalLoaded: Void = read("personal") { await personal.load() }
         async let connectionsLoaded: Void = read("connections") { await connections.load() }
         async let agentsLoaded: Void = read("agents") { await agents.load() }
         async let developerLoaded: Void = read("developer") { await developer.load() }
         await recountVault()
-        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, filesLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, filesLoaded, projectsLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 
     private func read(_ name: String, _ load: @MainActor () async -> Void) async {
@@ -182,6 +187,7 @@ public struct HerDoors {
     let unsentMessages: () -> Int?
     let opening: HerOpening?
     let tasks: (() -> AnyView)?
+    let projectLinks: ProjectLinks
     let messageOpener: DeveloperMessageOpener?
     var openDeletion: (() -> Void)?
 
@@ -197,6 +203,7 @@ public struct HerDoors {
         unsentMessages: @escaping () -> Int? = { nil },
         opening: HerOpening? = nil,
         tasks: (() -> AnyView)? = nil,
+        projectLinks: ProjectLinks? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
         self.actions = actions
@@ -210,6 +217,7 @@ public struct HerDoors {
         self.unsentMessages = unsentMessages
         self.opening = opening
         self.tasks = tasks
+        self.projectLinks = projectLinks ?? ProjectLinks(say: talk)
         self.messageOpener = messageOpener
     }
 }
@@ -219,6 +227,7 @@ extension HerWorkspace {
         switch entry {
         case .files: files.available
         case .skills: !skills.skills.isEmpty
+        case .projects: !projects.projects.isEmpty
         case .tasks: doors.tasks != nil
         case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
         case .timers: timers.phase != .unsupported

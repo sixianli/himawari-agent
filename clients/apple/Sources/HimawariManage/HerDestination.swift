@@ -134,6 +134,10 @@ struct HerDestination: View {
             MemoryImportPreviewPage(store: workspace.memoryImport, finish: finishImport) { path.leave(page) }
         case .files:
             FilesPage(store: workspace.files)
+        case .projects:
+            ProjectsPage(store: workspace.projects)
+        case .project(let projectId):
+            ProjectDetailPage(store: workspace.projects, projectId: projectId, links: doors.projectLinks)
         case .tasks:
             doors.tasks?()
         case .name:

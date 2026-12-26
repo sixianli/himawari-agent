@@ -68,6 +68,20 @@ private final class WaitingServer: DeviceTransport, Sendable {
         #expect(server.decided.first == .object(["connectionId": .string("c1"), "projectId": .string("p1"), "approve": .bool(true)]))
     }
 
+    @Test func aChangedLineOfAProjectAsksWhatItShouldBeRightThereAndSaysNothingYet() async throws {
+        var said: [String] = []
+        let shown = Mutex(0)
+        let popovers = NotificationCenter.default.addObserver(forName: NSPopover.didShowNotification, object: nil, queue: nil) { _ in shown.withLock { $0 += 1 } }
+        defer { NotificationCenter.default.removeObserver(popovers) }
+        let page = ProjectChangesPage(store: ProjectsDemo.store(), projectId: ProjectsDemo.done, projectName: "家庭账本", source: .version(2), links: ProjectLinks(say: { said.append($0) }))
+        let screen = MacScreen(PaneStack { page }.frame(width: DesignTokens.Mac.windowMinWidth, height: DesignTokens.Mac.windowMinHeight))
+        defer { screen.close() }
+        let asked = try await screen.keepClicking(at: [DesignTokens.Mac.windowMinWidth / 2], keepingSheets: false) { shown.withLock { $0 } > 0 }
+        if !asked { screen.describe() }
+        #expect(asked, "clicking a changed line of a project does nothing on the Mac")
+        #expect(said.isEmpty)
+    }
+
     @Test func aListKeepsItsWidthWhileTheWindowGrowsPastItsRows() async throws {
         let rows = (1...12).map { "第 \($0) 行，字多得要换成两行才放得下，窗口高一点它就全看得见" }
         var widths: Set<CGFloat> = []
