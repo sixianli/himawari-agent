@@ -1231,7 +1231,8 @@
     "52002882751",
     "52006697071",
     "52011453369",
-    "52007612046"
+    "52007612046",
+    "52014958366"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3885,8 +3886,8 @@
           "e2e:*",
           "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
         ],
-        "state": "running",
-        "run": "52014958366",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
