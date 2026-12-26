@@ -1030,7 +1030,8 @@
     "51971886371",
     "51973887507",
     "51971890288",
-    "51976837378"
+    "51976837378",
+    "51975854224"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1390,10 +1391,16 @@
         "units": [
           "scroll"
         ],
-        "state": "running",
+        "state": "done",
         "run": "51975854224",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "scroll",
+            "state": "passed",
+            "seconds": 1172
+          }
+        ]
       },
       {
         "id": "part-2",
