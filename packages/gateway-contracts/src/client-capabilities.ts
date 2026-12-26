@@ -28,12 +28,14 @@ export type ClientCapabilityTier = (typeof CLIENT_CAPABILITY_TIERS)[number];
 
 export type ClientRequestKind = "query" | "command";
 
+export type TightenPayload = Readonly<Record<string, boolean | readonly string[]>>;
+
 export interface ClientCapabilityEntry {
   readonly gateway: ClientGateway;
   readonly type: string;
   readonly kind: ClientRequestKind;
   readonly tier: ClientCapabilityTier;
-  readonly tightenPayload?: Readonly<Record<string, boolean>>;
+  readonly tightenPayload?: TightenPayload;
   readonly tightenOpenKeys?: readonly string[];
   readonly ownSide?: true;
   readonly reason?: string;
@@ -65,7 +67,7 @@ function ownSideChange(gateway: ClientGateway, type: string): ClientCapabilityEn
 function tightenOrChange(
   gateway: ClientGateway,
   type: string,
-  tightenPayload: Readonly<Record<string, boolean>>,
+  tightenPayload: TightenPayload,
   tightenOpenKeys: readonly string[] = [],
 ): ClientCapabilityEntry {
   return {
@@ -138,6 +140,9 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "perception.episode.read"),
   query("v2", "perception.usage.read"),
   query("v2", "perception.health.read"),
+  query("v2", "perception.places.read"),
+  query("v2", "perception.place_days.read"),
+  routine("v2", "perception.place.name"),
   change("v2", "perception.settings.change"),
   query("v2", "perception.deletion.plan"),
   query("v2", "perception.deletion.read"),
@@ -149,6 +154,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "mailbox.mail.read"),
   routine("v2", "mailbox.change"),
   routine("v2", "mailbox.signature.change"),
+  routine("v2", "mailbox.address.change"),
   query("v2", "actions.read"),
   routine("v2", "actions.change"),
   routine("v2", "actions.hold.set"),
@@ -158,6 +164,9 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "skills.export.read"),
   query("v2", "skills.trial.read"),
   routine("v2", "skills.change"),
+  query("v2", "skills.import.read"),
+  routine("v2", "skills.import"),
+  routine("v2", "skills.package.change"),
   query("v2", "sensitive.interceptions.read"),
   change("v2", "sensitive.interceptions.clear"),
   query("v2", "memory.overview.read"),
@@ -199,6 +208,8 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "device.list.read"),
   ownSideChange("v2", "device.rename"),
   change("v2", "device.revoke"),
+  query("v2", "device.abilities.read"),
+  tightenOrChange("v2", "device.ability.set", { choice: ["ask", "never"] }, ["abilityId"]),
   query("v2", "server.status.read"),
   query("v2", "developer.screen.read"),
   routine("v2", "app.report.submit"),
@@ -218,9 +229,22 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "mcp.grant.approve"),
   tighten("v2", "mcp.grant.deny"),
   query("v2", "files.list.read"),
+  query("v2", "files.section.read"),
   query("v2", "files.versions.read"),
   query("v2", "files.diff.read"),
   query("v2", "files.held.read"),
+  query("v2", "projects.list.read"),
+  query("v2", "projects.page.read"),
+  query("v2", "projects.check.read"),
+  query("v2", "projects.changes.read"),
+  query("v2", "projects.files.read"),
+  query("v2", "projects.output.read"),
+  query("v2", "projects.line.read"),
+  query("v2", "projects.line.changes.read"),
+  query("v2", "projects.line.output.read"),
+  query("v2", "projects.github.read"),
+  change("v2", "projects.merge"),
+  tightenOrChange("v2", "projects.auto_merge.set", { on: false }, ["projectId"]),
   change("v2", "data.export.start"),
   routine("v2", "data.export.cancel"),
   query("v2", "data.export.status.read"),
@@ -329,7 +353,7 @@ export function findClientCapability(
 
 function sameFlags(
   payload: unknown,
-  expected: Readonly<Record<string, boolean>>,
+  expected: TightenPayload,
   openKeys: readonly string[],
 ): boolean {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
@@ -338,7 +362,10 @@ function sameFlags(
   return (
     openKeys.every((key) => Object.hasOwn(actual, key)) &&
     keys.length === Object.keys(expected).length &&
-    keys.every((key) => Object.hasOwn(expected, key) && actual[key] === expected[key])
+    keys.every((key) => {
+      const wanted = Object.hasOwn(expected, key) ? expected[key] : undefined;
+      return Array.isArray(wanted) ? wanted.includes(actual[key]) : actual[key] === wanted;
+    })
   );
 }
 

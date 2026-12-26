@@ -614,6 +614,7 @@ describe("Thread Gateway v3 contracts", () => {
               options: null,
               chosenFrom: null,
               spoken: false,
+              call: { callId: "call-1", cut: true, lastWordsRef: "call-stopped:1" },
               files: [],
               memoryNotices: [
                 {
@@ -624,11 +625,13 @@ describe("Thread Gateway v3 contracts", () => {
                   trashed: 0,
                   unsure: 1,
                   stale: 0,
-                  rulesChanged: 1,
+                  rulesChanged: 0,
                   rulesWaiting: 0,
                   rulesUnsure: 0,
                 },
               ],
+              letters: [{ mailId: "own-mail:one", sender: "owner" }],
+              projects: ["project:01"],
               skillNotices: [{ name: "expense-report", title: "做报销表", version: 1 }],
               fromChatApp: "LINE",
               sentToChatApp: null,
@@ -727,6 +730,8 @@ describe("displayable execution records", () => {
     output: "",
     activity: "",
     activityIcon: "",
+    fields: [],
+    motion: "",
     occurredAt: "2026-09-14T00:00:00.000Z",
   };
   it("preserves empty and bounded display content without treating it as a machine identifier", () => {
@@ -747,6 +752,11 @@ describe("displayable execution records", () => {
     expect(() => threadExecutionRecordSchema.parse({ ...step, activityIcon: 7 })).toThrow(
       "$.activityIcon",
     );
+  });
+  it("[ADR-0413] carries which motion the sunflower plays, empty for a tool nobody listed", () => {
+    const step = { ...record, motion: "globe.find" };
+    expect(threadExecutionRecordSchema.parse(step)).toEqual(step);
+    expect(() => threadExecutionRecordSchema.parse({ ...step, motion: 7 })).toThrow("$.motion");
   });
   it.each([null, 42, "a".repeat(65537)])(
     "rejects non-text or oversized execution input",

@@ -50,6 +50,8 @@ exit "$code"
         PROD_HOST: "example.invalid",
         HEALTHCHECK_URL: "https://example.invalid/ping",
         TESTFLIGHT_DAILY_TOKEN: "unused",
+        MODAL_TOKEN_ID: "unused",
+        MODAL_TOKEN_SECRET: "unused",
         HIMAWARI_PROJECTS_APP_KEY: "unused",
         EVAL_OPENCODE_API_KEY: "exam-key",
         OPS_BUSY_ATTEMPTS: String(attempts),
@@ -124,6 +126,12 @@ describe("every action the workflow offers can be run", () => {
     expect(walked.stdout).not.toContain("exam-key");
     expect(runStep({ answers: [0], action: "browser-errands" }).heard).toBe("");
     expect(step.env.EVAL_OPENCODE_API_KEY).toMatch(/secrets\.EVAL_OPENCODE_API_KEY/u);
+  });
+
+  it("[ADR-0400] hands real-jobs the sealed list, and nothing when only looking", () => {
+    const sent = runStep({ answers: [0], action: "real-jobs", payload: "c2VhbGVk" });
+    expect(sent.heard).toBe("c2VhbGVk\n");
+    expect(runStep({ answers: [0], action: "real-jobs", payload: "" }).heard).toBe("\n");
   });
 
   it("[ADR-0392] walks the browser every day without anyone starting it", () => {

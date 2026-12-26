@@ -11,6 +11,7 @@ on:
           senses 只读汇总最近 6 天各设备各类感知记录的条数和时间（加密）；
           heartbeat-install 用 production 环境的 HEALTHCHECK_URL 装好每分钟一次的心跳；
           testflight-daily-install 用 production 环境的 TESTFLIGHT_DAILY_TOKEN 装好每天 00:30 JST 触发整套 iPhone 测试和 Mac 安装包、02:45 JST 触发无障碍审计和滚动测速、05:30 JST 触发出 TestFlight 包、07:50 JST 自查并推送告警的定时器（令牌只走标准输入，不进日志）；
+          voice-front-install 把仓库密钥 MODAL_TOKEN_ID 和 MODAL_TOKEN_SECRET 拼成一把钥匙放进生产机的密钥目录，给语音通话开显卡用（只走标准输入，不进日志）；
           testflight-daily-status 只读查看这几个定时器、告警推送监视和最近几次的结果代码；
           projects-github-key-install 用 production 环境的 HIMAWARI_PROJECTS_APP_KEY 把“写项目”用的 GitHub App 私钥放进生产机的密钥目录（只走标准输入，不进日志；已有不同的钥匙时拒绝，不覆盖）；
           testflight-daily-trigger 现在就用装好的定时器和令牌触发一次每日出包（没改 App 时工作流自己跳过），打印结果代码；
@@ -54,8 +55,9 @@ on:
           speech-probe 用正在跑的版本在生产机上转几段公开的样音，量语音转文字要多少毫秒、占多少内存（第一次会下载约 240 MB 的识别模型，和第一条语音消息时下载的是同一份）；
           eval-record 把 payload 里的评测成绩（scripts/evals/round-transport.mjs seal 打出的一行或几行）只追加到生产机的成绩文件，私有题的说明只以密文经过这里；
           eval-record-key 在生产机上没有解私有题说明的私钥时生成一把（私钥不离开生产机），打印公钥；
+          real-jobs 不填 payload 只看“从头再办一遍的真事”跑到第几件、每件过没过和花了多少，填 scripts/operations/real-jobs-transport.mjs seal 封好的清单就交给正在服务的版本排队跑一遍（清单在日志里只有密文，生产机上也加密存，跑完就删；上一份没跑完时拒绝）；
           exam-candidates 只读打印哪些模型可以拿去考、价格和已有成绩，不含题目和回答；
-          inbox-requeue 把收件箱里试满次数也没处理成、内容还在的事件放回队列（重新计次数），先打印按来源和原因的件数，不含内容；
+          inbox-requeue 把收件箱里试满次数也没处理成、内容还在的事件放回队列（重新计次数）；邮件的内容没了也放回，由服务按编号从 Gmail 重新取；先打印按来源和原因的件数，不含内容；
           request-shapes-restore 从机外备份补回请求形状和分块记录（事故 I-261218-wmkg）：at 不填只读列出全部快照；填快照编号就把那个快照里的产品库还原到临时目录，只读数出两张表各能补回多少行；填“编号:apply”才真正补，只插生产库里还没有、而且用量记录还在的行，不改不删，用完删掉临时副本，不含任何内容；
           masking-gap 只读数出旧遮盖规则漏过、新规则会遮的地方，用法见 at；
           typed-secret-count 只读用 main 上“像密码的话”那条规则把全部历史过一遍，只打印条数、日期、长度档和有没有数字符号，不打印原文
@@ -67,6 +69,7 @@ on:
           - senses
           - heartbeat-install
           - testflight-daily-install
+          - voice-front-install
           - testflight-daily-status
           - projects-github-key-install
           - testflight-daily-trigger
@@ -110,13 +113,14 @@ on:
           - speech-probe
           - eval-record
           - eval-record-key
+          - real-jobs
           - exam-candidates
           - inbox-requeue
           - request-shapes-restore
           - masking-gap
           - typed-secret-count
       payload:
-        description: 给 eval-record 和 gateway-models 用：eval-record 填 scripts/evals/round-transport.mjs seal 打出的成绩；gateway-models 不填只看，填型号名（空格隔开）就放出来
+        description: 给 eval-record、real-jobs 和 gateway-models 用：eval-record 填 scripts/evals/round-transport.mjs seal 打出的成绩；real-jobs 不填只看，填 scripts/operations/real-jobs-transport.mjs seal 封好的清单就开跑；gateway-models 不填只看，填型号名（空格隔开）就放出来
         required: false
         type: string
       at:
@@ -167,6 +171,8 @@ jobs:
           TIMELINE_AT: ${{ inputs.at }}
           HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
           TESTFLIGHT_DAILY_TOKEN: ${{ secrets.TESTFLIGHT_DAILY_TOKEN }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           HIMAWARI_PROJECTS_APP_KEY: ${{ secrets.HIMAWARI_PROJECTS_APP_KEY }}
           EVAL_OPENCODE_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           PAYLOAD: ${{ inputs.payload }}
@@ -176,11 +182,18 @@ jobs:
           if [ "$ACTION" = eval-record ] && [ -z "$PAYLOAD" ]; then echo "::error::eval-record 要在 payload 里给成绩"; exit 1; fi
           if [ "$ACTION" = heartbeat-install ] && [ -z "$HEALTHCHECK_URL" ]; then echo "::error::production 环境还缺 HEALTHCHECK_URL(secret)"; exit 1; fi
           if [ "$ACTION" = testflight-daily-install ] && [ -z "$TESTFLIGHT_DAILY_TOKEN" ]; then echo "::error::production 环境还缺 TESTFLIGHT_DAILY_TOKEN(secret)"; exit 1; fi
+          if [ "$ACTION" = voice-front-install ]; then
+            MODAL_TOKEN_ID="$(printf '%s' "$MODAL_TOKEN_ID" | tr -d '[:space:]')"
+            MODAL_TOKEN_SECRET="$(printf '%s' "$MODAL_TOKEN_SECRET" | tr -d '[:space:]')"
+            [ -n "$MODAL_TOKEN_ID" ] && [ -n "$MODAL_TOKEN_SECRET" ] || { echo "::error::仓库还缺 MODAL_TOKEN_ID 或 MODAL_TOKEN_SECRET(secret)"; exit 1; }
+            echo "::add-mask::$MODAL_TOKEN_ID"
+            echo "::add-mask::$MODAL_TOKEN_SECRET"
+          fi
           if [ "$ACTION" = projects-github-key-install ] && [ -z "$HIMAWARI_PROJECTS_APP_KEY" ]; then echo "::error::production 环境还缺 HIMAWARI_PROJECTS_APP_KEY(secret)"; exit 1; fi
           set +e
           attempt=1
           while :; do
-            if [ "$ACTION" = eval-record ] || [ "$ACTION" = gateway-models ]; then
+            if [ "$ACTION" = eval-record ] || [ "$ACTION" = real-jobs ] || [ "$ACTION" = gateway-models ]; then
               printf '%s\n' "$PAYLOAD" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
               status="${PIPESTATUS[1]}"
             elif [ "$ACTION" = heartbeat-install ]; then
@@ -188,6 +201,9 @@ jobs:
               status="${PIPESTATUS[1]}"
             elif [ "$ACTION" = testflight-daily-install ]; then
               printf '%s\n' "$TESTFLIGHT_DAILY_TOKEN" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
+              status="${PIPESTATUS[1]}"
+            elif [ "$ACTION" = voice-front-install ]; then
+              printf '%s:%s\n' "$MODAL_TOKEN_ID" "$MODAL_TOKEN_SECRET" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
               status="${PIPESTATUS[1]}"
             elif [ "$ACTION" = projects-github-key-install ]; then
               printf '%s\n' "$HIMAWARI_PROJECTS_APP_KEY" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
@@ -208,7 +224,7 @@ jobs:
             attempt=$((attempt + 1))
           done
           set -e
-          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|RULES|MEMTENT|TOOLCTX|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|COMPUTERS|PROBE|ERRAND |ERRANDS|WALK|ASK|OWN_USE|DRAFT|DEPLOY|BACKUP|PUSH|PHONE_LINE|CHAT_APPS|SPEECH|CONNECTION|CACHE_PROBE|JUDGE|RESTORE)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|RULES|MEMTENT|TOOLCTX|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|VOICE_FRONT|COMPUTERS|PROBE|ERRAND |ERRANDS|WALK|ASK|OWN_USE|DRAFT|DEPLOY|BACKUP|PUSH|PHONE_LINE|CHAT_APPS|SPEECH|CONNECTION|CACHE_PROBE|JUDGE|RESTORE)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - name: 清掉钥匙
         if: ${{ always() }}

@@ -105,7 +105,7 @@ export interface ProductionRunDispatcherOptions {
   }) => RunExecutionLeaseId;
   readonly background?: {
     adopt(lease: RunExecutionLease): void;
-    recover(): Promise<number>;
+    recover(executing: ReadonlySet<string>): Promise<number>;
   };
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
 }
@@ -287,6 +287,7 @@ export class ProductionRunDispatcher {
     if (!this.isAccepting()) return 0;
     await this.#options.authority.assertActive();
     let reconciled = 0;
+    const executingWhenListed = new Set(this.#executing);
     const readPage = () =>
       this.#options.dispatch.listReconciliationRequired({
         now: this.#options.clock.now(),
@@ -308,7 +309,7 @@ export class ProductionRunDispatcher {
         this.#reconciliationThroughRunId ??= candidate.scanUpperBoundRunId;
         this.#reconciliationAfterRunId = candidate.runId;
       }
-      if (this.handledHere(candidate.runId)) continue;
+      if (executingWhenListed.has(candidate.runId) || this.handledHere(candidate.runId)) continue;
       try {
         await this.#options.reconcile({
           candidate,
@@ -462,7 +463,7 @@ export class ProductionRunDispatcher {
     await authority.assertActive();
 
     const reconciled = await this.recover();
-    await background?.recover();
+    await background?.recover(new Set(this.#executing));
 
     if (!this.isAccepting()) return nothing(reconciled);
     const withOwnRoom = await this.launchClaimed(

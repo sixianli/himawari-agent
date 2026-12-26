@@ -9,6 +9,7 @@ public struct HerOpening: Equatable, Sendable {
         case models
         case skill(String)
         case doneActions
+        case project(String)
     }
 
     public let target: Target
@@ -25,8 +26,9 @@ public struct HerOpening: Equatable, Sendable {
         case .memoryBatch: [.memory]
         case .dataExport: [.yourData, .exportData]
         case .models: [.model]
-        case .skill(let name): [.skill(name)]
+        case .skill(let name): [.skills, .skill(name)]
         case .doneActions: [.doneActions]
+        case .project(let projectId): [.projects, .project(projectId)]
         }
     }
 

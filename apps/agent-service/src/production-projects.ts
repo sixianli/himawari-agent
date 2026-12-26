@@ -28,9 +28,11 @@ import {
   type ModelResponse,
   type PiModelBinding,
   type PiModelBindingPort,
+  type RemotePiToolProgress,
   type RemotePiToolResult,
 } from "@himawari-agent/runtime-pi";
 import type { ProjectLine, UserComputers } from "@himawari-agent/runtime-sandbox/computers";
+import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import type { AcceptanceEvidence, ProductionAcceptance } from "./production-acceptance.js";
 import { computerOf } from "./production-line-files.js";
 import type { ProductionOnlineWork } from "./production-online-work.js";
@@ -86,7 +88,28 @@ interface WorkingLine {
   readonly calls: Set<ModelCall>;
   readonly doing: "making" | "checking";
   lastResponse?: ModelResponse;
+  readonly commands: Map<string, ProjectCommand>;
 }
+
+export interface ProjectCommand {
+  readonly id: string;
+  readonly text: string;
+  readonly output: string;
+  readonly state: "running" | "done" | "failed";
+}
+
+const COMMAND_TOOL = "bash";
+const COMMANDS_KEPT = 20;
+const COMMAND_TEXT_KEPT = 4_000;
+const COMMAND_OUTPUT_KEPT = 16_000;
+
+const shownOutput = (result: unknown) =>
+  (
+    (result as { readonly content?: readonly { readonly text?: unknown }[] } | undefined)
+      ?.content ?? []
+  )
+    .flatMap(({ text }) => (typeof text === "string" ? [text] : []))
+    .join("\n");
 
 const ENDPOINT_APIS: Readonly<Record<ProjectModelEndpoint, string>> = Object.freeze({
   messages: "anthropic-messages",
@@ -236,6 +259,7 @@ export class ProductionProjects {
       payer: line.checksThreadId ?? line.threadId,
       calls: new Set(),
       doing: check ? "checking" : "making",
+      commands: new Map(),
     });
     return new ProjectPi(
       {
@@ -263,6 +287,26 @@ export class ProductionProjects {
   lastModelResponse(request: RuntimeRequest): ModelResponse | undefined {
     const working = this.#working.get(request.threadId as string);
     return working?.request.runId === request.runId ? working.lastResponse : undefined;
+  }
+
+  commands(lineThreadId: string): readonly ProjectCommand[] {
+    return [...(this.#working.get(lineThreadId)?.commands.values() ?? [])];
+  }
+
+  toolProgress(request: RuntimeRequest, progress: RemotePiToolProgress): void {
+    if (progress.toolName !== COMMAND_TOOL) return;
+    const commands = this.#workingOn(request)?.[1].commands;
+    if (!commands) return;
+    const { toolCallId: id, phase, isError, result } = progress;
+    const { command } = (progress.args ?? {}) as { readonly command?: unknown };
+    commands.set(id, {
+      id,
+      text: redactMachineSecrets(String(command ?? "")).slice(0, COMMAND_TEXT_KEPT),
+      output: redactMachineSecrets(shownOutput(result)).slice(-COMMAND_OUTPUT_KEPT),
+      state: phase !== "ended" ? "running" : isError ? "failed" : "done",
+    });
+    const [oldest] = commands.keys();
+    if (commands.size > COMMANDS_KEPT && oldest !== undefined) commands.delete(oldest);
   }
 
   async toolResult(request: RuntimeRequest, result: RemotePiToolResult): Promise<void> {
@@ -382,10 +426,12 @@ export class ProductionProjects {
     }
   }
 
+  #workingOn(request: RuntimeRequest) {
+    return [...this.#working].find(([, { request: working }]) => working.runId === request.runId);
+  }
+
   async #lineOver(request: RuntimeRequest): Promise<void> {
-    const taken = [...this.#working].find(
-      ([, { request: working }]) => working.runId === request.runId,
-    );
+    const taken = this.#workingOn(request);
     if (!taken) return;
     const [computer, working] = taken;
     this.#working.delete(computer);

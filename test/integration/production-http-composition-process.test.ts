@@ -1834,9 +1834,7 @@ it("[P5-3] serves the MCP entry only to an OAuth access token and points a bare 
     expect(served.status).toBe(200);
     expect(served.raw).toContain(String(new Date().getUTCFullYear()));
     const names = await installedMcpToolNames(service.running().address, token);
-    expect(names).toEqual(
-      expect.arrayContaining(["today_context", "propose_memory", "propose_rule"]),
-    );
+    expect(names).toEqual(expect.arrayContaining(["today_context", "propose_memory"]));
   } finally {
     await service.stop();
   }
@@ -2518,6 +2516,8 @@ function settingsApprovals() {
   }
 }
 
+const nightly = [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }];
+
 it("[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回确认，设置页读到暂停；说“撤销”改回；“打开勿扰”直接打开", async () => {
   const service = await openInstalledMain();
   try {
@@ -2574,7 +2574,7 @@ it("[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回�
         tool: "settings_change",
         input: {
           setting: "quiet_hours.set",
-          values: { enabled: true, start: "23:00", end: "07:00" },
+          values: { enabled: true, periods: nightly },
         },
       },
       { text: "已打开勿扰。" },
@@ -2582,10 +2582,10 @@ it("[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回�
     expect(opened.results[0]).toMatchObject({
       tier: 1,
       confirmed: true,
-      after: { enabled: true, start: "23:00", end: "07:00" },
+      after: { enabled: true, periods: nightly },
     });
     const after = await chat.read("quiet_hours.read");
-    expect(after).toMatchObject({ enabled: true, start: "23:00", end: "07:00" });
+    expect(after).toMatchObject({ enabled: true, periods: nightly });
     expect(after["version"]).not.toBe(quiet["version"]);
     expect(settingsApprovals().filter((card) => card["status"] === "pending")).toEqual([]);
   } finally {
@@ -2746,7 +2746,7 @@ it("[FIRST-1] 全新安装、Himawari 还没记下任何事：第一句话就能
         tool: "settings_change",
         input: {
           setting: "quiet_hours.set",
-          values: { enabled: true, start: "23:00", end: "07:00" },
+          values: { enabled: true, periods: nightly },
         },
       },
       { text: "已打开勿扰。" },

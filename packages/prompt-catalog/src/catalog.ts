@@ -16,6 +16,7 @@ import * as perceptionEntries from "./perception.js";
 import * as phoneEntries from "./phone.js";
 import * as proactiveEntries from "./proactive.js";
 import * as projectsEntries from "./projects.js";
+import * as realJobsEntries from "./real-jobs.js";
 import * as reviewEntries from "./review.js";
 import * as runEndingEntries from "./run-ending.js";
 import * as runtimeEntries from "./runtime.js";
@@ -24,6 +25,7 @@ import * as sitePostEntries from "./site-post.js";
 import * as skillTrialsEntries from "./skill-trials.js";
 import * as skillsEntries from "./skills.js";
 import * as subthreadsEntries from "./subthreads.js";
+import * as toolRecoveryEntries from "./tool-recovery.js";
 import * as toolsEntries from "./tools.js";
 import * as trialsEntries from "./trials.js";
 import * as viewEntries from "./view.js";
@@ -65,9 +67,11 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(runtimeEntries),
         ...Object.values(settingsEntries),
         ...Object.values(sitePostEntries),
+        ...Object.values(realJobsEntries),
         ...Object.values(skillTrialsEntries),
         ...Object.values(skillsEntries),
         ...Object.values(subthreadsEntries),
+        ...Object.values(toolRecoveryEntries),
         ...Object.values(toolsEntries),
         ...Object.values(trialsEntries),
         ...Object.values(viewEntries),

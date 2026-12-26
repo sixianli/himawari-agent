@@ -21,6 +21,7 @@ export const HANGS_UP = Symbol("hangs up");
 export type JudgmentData = Readonly<Record<string, unknown>>;
 export interface AskedJudgment {
   readonly system: string;
+  readonly questions: Readonly<Record<string, string>>;
   readonly data: JudgmentData;
 }
 
@@ -78,6 +79,9 @@ export async function startJudgmentService(options: {
       const questions = body.questions as Readonly<Record<string, AskedQuestion>>;
       const question = {
         system: Object.values(questions)[0]?.instructions ?? "",
+        questions: Object.fromEntries(
+          Object.entries(questions).map(([id, { instructions }]) => [id, instructions]),
+        ),
         data: body.state as JudgmentData,
       };
       asked.push(question);

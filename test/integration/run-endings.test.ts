@@ -105,6 +105,7 @@ async function turn(
           account: async () => ({ steps: [] }),
           reminders: async () => [],
           commands: () => [],
+          recoveries: async () => [],
           store: repository.runObservations(),
           now,
           onFailure: (error) => failures.push(error),
@@ -257,7 +258,7 @@ describe("[I-261225-k1df] a look back over what was left owed is done only once 
               owed.run({
                 ...invocation,
                 capabilityRef: "owner.owed.review-done",
-                arguments: { recorded: [], note: "用三种说法查过" },
+                arguments: { recorded: [], already: [], note: "用三种说法查过" },
               }),
             );
           return {

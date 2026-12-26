@@ -6,7 +6,7 @@ supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941
 superseded_by: ""
 date: "2026-11-26"
 covers: "apps/agent-service/src/production-memory-cascade.ts, apps/agent-service/src/production-memory-background.ts, packages/memory-engine/src/hybrid-memory-provider.ts, packages/memory-engine/src/relevance.ts, packages/memory-engine/src/time-scope.ts, packages/application/src/embedding-profiles.ts, packages/application/src/services/model-visibility.ts, packages/application/src/ports/memory-dates.ts, apps/agent-service/src/production-run-memory.ts, apps/agent-service/src/production-memory-candidates.ts, apps/agent-service/src/production-memory-classification.ts"
-verified_at: "5aeedf0d60be2af5ee74305b06342d53f5cb3ffa"
+verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 ---
 
 # ADR 0300：记忆现在怎样工作
@@ -133,15 +133,10 @@ verified_at: "5aeedf0d60be2af5ee74305b06342d53f5cb3ffa"
 - **改了就排一次级联。** 一条记忆的说法变了或被删了，数据库触发器 `memory_change_requests_cascade` 往 `memory_cascade_requests` 排一条请求；分到规则类的记忆不排。后台级联（`apps/agent-service/src/production-memory-cascade.ts`）不挂在哪一轮对话上：由后台记忆工作（`apps/agent-service/src/production-memory-background.ts`）在服务启动、一轮对话结束、定时检查和失败退避到期时跑，不拖慢回答，模型费用记在这批改动自己的账上（[ADR 0333](0333-background-memory-work-runs-on-its-own-lease-not-on-a-chat-turn.md)）。层数、每批条数、候选数的上限在配置 `memory.cascade` 里，关掉它就不跑；检查间隔和退避在 `memory.background` 里。
   - 第一档，有推导记录的：沿边找到全部下游，模型带着新依据重写；推不出新说法的只标“已过时”。
   - 第二档，没有推导记录的：用三路检索找相关记忆，模型对每条选改、拿不准或无关。改了的补一条边，拿不准的列给主人。
-- **规则按后果分开。** 主人有生效中的长期规则时，规则一起交给模型。规则的匹配条件写的正是被改掉的事实时，模型给出改好的条件。
-  - 只提醒、不对外动手的规则直接改好，仍然生效。
-  - 会对外动手的先停用，附上改好的版本，等主人采用。
-  - 拿不准的标出来，不改。
-  - 算不算对外动手，由 `packages/application/src/rules/rule-types.ts` 里每种规则类型登记的 `actsOutside` 决定。现有规则类型都只提醒，所以眼下级联只会直接改好或标拿不准，不会产生停用的规则，规则页也就还没有“采用”按钮。
-- **一次级联是一批。** 改了的记忆、标出的记忆、改了的规则记在同一批（`memory_change_batches`、`memory_change_batch_rules`），可以整批撤回；之后又被改过的条目跳过。连带改了别的记忆或规则时，回答下面多一行说改了几条、几条拿不准，带撤回；记忆页“最近的整理”按批列出。
-- **主人改了规则出处那句话。** 规则的出处是一条规则类记忆，这条记忆变了，触发器 `memory_change_flags_downstream` 把规则改成待重审，由模型重读那句话核对。只提醒的规则直接换成新条件、保持生效；对不上又会对外动手的暂停（`suspended`），暂停的规则不执行，连同待重审的记忆经 `memory.review.read` 列给主人处理。
-- **旧整理的推断。** 旧整理推断出的记忆，依据记在只读保留的 `memory_consolidation_change_basis` 里。它的上游变了，同一个触发器把它标出来待重审，不自动改。
-- **导入的新记忆。** 每条导入的记忆也排一次级联，请求里没有改前版本。这时级联不看规则，提示词追加一段说明它是刚导入的，程序再把对相关记忆的“改”一律换成“拿不准”：导入的说法不是主人在这里亲口说的，不能拿它覆盖主人已有的记忆。
+- **规矩不参与级联。** 用户说过的长期要求（分类为 `rule` 的记忆）只在用户自己说要改、要撤时才动（[ADR 0374](0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md)）。
+- **一次级联是一批。** 改了的记忆、标出的记忆记在同一批（`memory_change_batches`），可以整批撤回；之后又被改过的条目跳过。连带改了别的记忆时，回答下面多一行说改了几条、几条拿不准，带撤回；记忆页“最近的整理”按批列出。
+- **旧整理的推断。** 旧整理推断出的记忆，依据记在只读保留的 `memory_consolidation_change_basis` 里。它的上游变了，触发器 `memory_change_flags_downstream` 把它标出来待重审，不自动改。
+- **导入的新记忆。** 每条导入的记忆也排一次级联，请求里没有改前版本。这时提示词追加一段说明它是刚导入的，程序再把对相关记忆的“改”一律换成“拿不准”：导入的说法不是主人在这里亲口说的，不能拿它覆盖主人已有的记忆。
 
 [返回目录](#contents)
 
@@ -155,11 +150,11 @@ verified_at: "5aeedf0d60be2af5ee74305b06342d53f5cb3ffa"
 | 2 | 已做 | `apps/agent-service/test/local-embedding-composition.unit.test.ts`「[P3-1] finds a Memory by vector with the network cut off, and the model only sees redacted text」；`apps/agent-service/test/local-embedding-composition.unit.test.ts`「[P3-1] changes when the model files, the prefixes or the redaction rules change」；`packages/memory-engine/test/hybrid-memory-provider.unit.test.ts`「falls back to full-text and entity recall when the query embedding fails」 | |
 | 3 | 已做 | `packages/memory-engine/test/fusion.unit.test.ts`「ranks a memory found by several signals above one found by a single signal」；`packages/memory-engine/test/fusion.unit.test.ts`「drops a keyword-only hit whose similarity is far below the line」；`packages/memory-engine/test/query-chunks.unit.test.ts`「[I-261129-u50o] finds the Memory that only the last part of a long mail points at」；`apps/agent-service/test/production-memory-recall.unit.test.ts`「drops a same-source near duplicate, refills the slot and lets a confirmed memory replace its tentative twin」 | |
 | 4 | 已做 | `test/integration/memory-model-visible.test.ts`「[MEMORY-DATE] writes the memory's date after it in the request, in the configured time zone」；`packages/memory-engine/test/fusion.unit.test.ts`「boosts a memory whose validity overlaps the asked time window」 | |
-| 5 | 已做 | `test/integration/memory-write-tools.test.ts`「saves a memory with the owner's own words as its source, and a replay does not save twice」；`test/integration/memory-write-tools.test.ts`「refuses what is not safe or not the owner's: a made-up quote, a secret, a long text, no evidence, a rule」 | |
+| 5 | 已做 | `test/integration/memory-write-tools.test.ts`「saves a memory with the owner's own words as its source, and a replay does not save twice」；`test/integration/memory-write-tools.test.ts`「refuses what is not safe or not the owner's: a made-up quote, a secret, a long text, no evidence」 | |
 | 6 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[P3-7] rolls a memory edited three times back to its first version and keeps every earlier step」 | |
 | 7 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[MEM-PIN] lets the Owner decide which memories every conversation brings」；`test/integration/memory-checkup.test.ts`「stores confirm, delete and merge and undoes each back to the state before」 | |
 | 8 | 已做 | `packages/memory-engine/test/hybrid-memory-provider.unit.test.ts`「[RULE-memory-visible] indexes sensitive Memory words after masking and drops words that look like secrets」；`packages/memory-engine/test/hybrid-memory-provider.unit.test.ts`「keeps restricted Memory out of the full-text index」 | |
-| 9 | 已做 | `test/integration/memory-cascade.test.ts`「[ADR-0318-cascade] a changed memory carries its consequences to derived and related memories as one undoable batch」；`packages/persistence-sqlite/test/correction-propagation-migration.contract.test.ts`「[ADR-0318-rules] a cascade that suspends a rule with a suggestion lets the owner adopt it in one tap, and the batch undo then no longer touches it」 | |
+| 9 | 已做 | `test/integration/memory-cascade.test.ts`「[ADR-0318-cascade] a changed memory carries its consequences to derived and related memories as one undoable batch」；`test/integration/memory-cascade.test.ts`「undoes the whole cascade batch, and the undo does not start another cascade」 | |
 
 <a id="adr-0286"></a>
 

@@ -23,7 +23,13 @@ import {
 import { inCoverageScope } from "./coverage-model.mjs";
 import { validateDraftRounds, validateReplacedRounds } from "./draft-rounds.mjs";
 import { PIECE_MINUTES } from "./iphone-suite.mjs";
-import { limitWaitMinutes, validateCheckoutStalls, validateJobBudgets } from "./job-budgets.mjs";
+import {
+  isRetriedCheckout,
+  limitWaitMinutes,
+  validateCheckoutRetries,
+  validateCheckoutStalls,
+  validateJobBudgets,
+} from "./job-budgets.mjs";
 import { validateJobPackages } from "./job-packages.mjs";
 import { NIGHTLY_RUN_TITLE } from "./main-green.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
@@ -362,13 +368,15 @@ export function validateWorkflow(policy, source, toolchain) {
         `Single job platform differs: ${check.id}`,
       );
     assert(Array.isArray(job.steps) && job.steps.length > 0, `Empty job: ${check.id}`);
-    for (const step of job.steps) {
+    for (const [index, step] of job.steps.entries()) {
       assert(
         !/^actions\/(?:upload|download)-artifact@/u.test(step.uses ?? ""),
         `GitHub artifacts are not used; reports travel as job outputs and diagnostics go to the job summary: ${check.id}`,
       );
       assert(
-        step["continue-on-error"] === undefined || step["continue-on-error"] === false,
+        step["continue-on-error"] === undefined ||
+          step["continue-on-error"] === false ||
+          isRetriedCheckout(job.steps, index),
         `Step can hide failure: ${check.id}`,
       );
       if (step.run)
@@ -418,7 +426,12 @@ export function validateWorkflow(policy, source, toolchain) {
         "Required must first settle draft rounds without a red mark and fail cancelled runs, before installing anything",
       );
       assert(
-        job.steps.slice(1).every((step) => step.if === REQUIRED_UNLESS_DRAFT),
+        job.steps.every(
+          (step, index) =>
+            index === 0 ||
+            step.if === REQUIRED_UNLESS_DRAFT ||
+            isRetriedCheckout(job.steps, index - 1),
+        ),
         "Required runs nothing after a failed entry check, and nothing at all on a draft round",
       );
       assert(
@@ -1665,6 +1678,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   validateReplacedRounds(workflows);
   validateJobBudgets(workflows, readJson(path.join(root, "ci/speed-budgets.json")).preMergeMinutes);
   validateCheckoutStalls(workflows);
+  validateCheckoutRetries(workflows);
 }
 
 export async function validateTestsAgainstPolicy({ root, source, proposed }) {

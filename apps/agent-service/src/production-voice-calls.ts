@@ -1,0 +1,337 @@
+import { setTimeout as delay } from "node:timers/promises";
+import {
+  ApplicationPortError,
+  type ClockPort,
+  type GatewayAuthenticationContext,
+  PORT_ERROR_CODES,
+  type ThreadRepositoryPort,
+  type VoiceBrainPort,
+  VoiceCall,
+  type VoiceCallEndReason,
+  type VoiceCallPace,
+  type VoiceCallScope,
+  type VoiceCallStorePort,
+  type VoiceClock,
+  VoiceCredit,
+  type VoiceCreditState,
+  type VoiceFrontHostPort,
+  type VoiceFrontPort,
+  type VoiceMachine,
+  type VoicePhone,
+  type VoiceSpending,
+  type VoiceTranscriptPort,
+  type VoiceTurnJudgePort,
+} from "@himawari-agent/application";
+import type { VoiceUsage } from "@himawari-agent/gateway-contracts";
+import type { DeviceVoiceCallLine, DeviceVoiceCallRequest } from "@himawari-agent/platform-node";
+import type { ProductionVoiceThreadOptions } from "./production-voice-thread.js";
+
+export type VoiceCallsFailureStage =
+  | "ask"
+  | "judge"
+  | "keep"
+  | "front"
+  | "meter"
+  | "record"
+  | "brain";
+
+export interface VoiceCallPlace {
+  readonly callId: string;
+  readonly threadId: Parameters<ThreadRepositoryPort["read"]>[2];
+  readonly sessionId: ProductionVoiceThreadOptions["sessionId"];
+  readonly deviceId: string;
+  readonly authentication: GatewayAuthenticationContext;
+}
+
+export interface ProductionVoiceCallsOptions {
+  readonly scope: VoiceCallScope;
+  readonly store: VoiceCallStorePort;
+  readonly threads: Pick<ThreadRepositoryPort, "read">;
+  readonly host: Pick<VoiceFrontHostPort, "spending" | "hourlyMicros">;
+  readonly creditMicros: number;
+  readonly copies: number;
+  readonly creditCheckMs: number;
+  readonly pace: VoiceCallPace;
+  readonly clock: ClockPort;
+  readonly fronts: (onMachine: (callId: string, machine: VoiceMachine) => void) => VoiceFrontPort;
+  readonly conversation: (place: VoiceCallPlace) => {
+    readonly brain: VoiceBrainPort;
+    readonly transcript: VoiceTranscriptPort;
+  };
+  readonly judge: VoiceTurnJudgePort;
+  readonly stillAllowed: (deviceId: string) => Promise<boolean>;
+  readonly onFailure: (
+    stage: VoiceCallsFailureStage,
+    callId: string | null,
+    error: unknown,
+  ) => void;
+}
+
+interface LiveCall {
+  readonly place: VoiceCallPlace;
+  call: VoiceCall | null;
+  line: DeviceVoiceCallLine | null;
+  record: Promise<void>;
+}
+
+const SPENDING_WAIT_MS = 3_000;
+
+const WALL_CLOCK: VoiceClock = {
+  now: () => performance.now(),
+  after: (milliseconds, run) => {
+    const timer = setTimeout(run, milliseconds);
+    return () => clearTimeout(timer);
+  },
+};
+
+function endedLine(reason: VoiceCallEndReason): DeviceVoiceCallLine {
+  return {
+    joined: (phone) => phone.send({ type: "ended", reason }),
+    sound: () => undefined,
+    received: () => undefined,
+    left: () => undefined,
+  };
+}
+
+export function voiceUsageOf(state: VoiceCreditState): VoiceUsage {
+  return {
+    spokenSeconds: state.spokenSeconds,
+    leftSeconds: state.leftSeconds,
+    usedMicros: state.usedMicros,
+    creditMicros: state.creditMicros,
+    usedUp: state.usedUp,
+    resetsAt: state.nextMonthStart,
+  };
+}
+
+export class ProductionVoiceCalls {
+  readonly #options: ProductionVoiceCallsOptions;
+  readonly #credit: VoiceCredit;
+  readonly #fronts: VoiceFrontPort;
+  #live: LiveCall | null = null;
+  #opening: Promise<unknown> = Promise.resolve();
+  #closed = false;
+
+  constructor(options: ProductionVoiceCallsOptions) {
+    this.#options = options;
+    this.#credit = new VoiceCredit({
+      scope: options.scope,
+      store: options.store,
+      host: options.host,
+      creditMicros: options.creditMicros,
+      copies: options.copies,
+      clock: options.clock,
+      onMeterFailed: (error) => options.onFailure("meter", this.#live?.place.callId ?? null, error),
+    });
+    this.#fronts = options.fronts((callId, machine) => this.#machineIsReady(callId, machine));
+  }
+
+  async start(): Promise<void> {
+    const { store, scope, clock } = this.#options;
+    await store.endLeftOver({ ...scope, endedAt: clock.now() });
+  }
+
+  open(request: DeviceVoiceCallRequest): Promise<DeviceVoiceCallLine> {
+    const opened = this.#opening.then(() => this.#open(request));
+    this.#opening = opened.catch(() => undefined);
+    return opened;
+  }
+
+  async usage(authentication: GatewayAuthenticationContext): Promise<VoiceUsage> {
+    this.#mustBeOwner(authentication);
+    return this.month();
+  }
+
+  async month(): Promise<VoiceUsage> {
+    return voiceUsageOf(await this.#credit.state(await this.#spendingSoon()));
+  }
+
+  #spendingSoon(): Promise<VoiceSpending | null> {
+    return Promise.race([this.#credit.spending(), delay(SPENDING_WAIT_MS, null)]);
+  }
+
+  async close(): Promise<void> {
+    this.#closed = true;
+    await this.#opening;
+    const live = this.#live;
+    live?.call?.end("closing");
+    await live?.call?.finished;
+    await live?.record;
+  }
+
+  async #open(request: DeviceVoiceCallRequest): Promise<DeviceVoiceCallLine> {
+    const { scope, store, threads, clock } = this.#options;
+    const { authentication, callId, deviceId } = request;
+    this.#mustBeOwner(authentication);
+    if (this.#closed) return endedLine("closing");
+    const live = this.#live;
+    if (live?.place.callId === callId && live.place.deviceId === deviceId)
+      return this.#lineFor(live);
+    const thread = await threads.read(
+      scope.ownerId,
+      scope.agentId,
+      request.threadId as VoiceCallPlace["threadId"],
+    );
+    if (thread?.status !== "active")
+      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "VOICE_CALL_THREAD_NOT_FOUND");
+    if ((await this.#credit.state(null)).usedUp) return endedLine("credit");
+    const { fresh, endReason } = await store.asked({
+      ...scope,
+      callId,
+      threadId: thread.id,
+      askedAt: clock.now(),
+    });
+    if (!fresh)
+      return endedLine(endReason === null || endReason === "restarted" ? "closing" : endReason);
+    live?.call?.end("elsewhere");
+    const next: LiveCall = {
+      place: {
+        callId,
+        threadId: thread.id,
+        sessionId: authentication.sessionId as VoiceCallPlace["sessionId"],
+        deviceId,
+        authentication,
+      },
+      call: null,
+      line: null,
+      record: Promise.resolve(),
+    };
+    this.#live = next;
+    return this.#lineFor(next);
+  }
+
+  #mustBeOwner(authentication: GatewayAuthenticationContext): void {
+    if (authentication.ownerId !== this.#options.scope.ownerId || !authentication.sessionId)
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+        "VOICE_CALL_SCOPE_MISMATCH",
+      );
+  }
+
+  #lineFor(live: LiveCall): DeviceVoiceCallLine {
+    const here = () => live.line === line;
+    const line: DeviceVoiceCallLine = {
+      joined: (phone) => {
+        live.line = line;
+        if (live.call) live.call.phoneBack(phone);
+        else this.#call(live, phone);
+      },
+      sound: (sound) => {
+        if (here()) live.call?.micSound(sound);
+      },
+      received: (frame) => {
+        const { call } = live;
+        if (!here() || !call) return;
+        if (frame.type === "mic") call.micAt(frame.at);
+        else if (frame.type === "heard")
+          call.phoneHeard({
+            fromMs: frame.from,
+            toMs: frame.to,
+            text: frame.text,
+            final: frame.final,
+          });
+        else if (frame.type === "settled") call.phoneSettled(frame.through);
+        else if (frame.type === "stopped") call.phoneStopped(frame.reply, frame.playedMs);
+        else call.end("owner");
+      },
+      left: () => {
+        if (live.line === null && !live.call) this.#over(live, "phone_gone");
+        else if (here()) live.call?.phoneGone();
+      },
+    };
+    return line;
+  }
+
+  #call(live: LiveCall, phone: VoicePhone): void {
+    const { pace, judge, conversation, onFailure } = this.#options;
+    const { callId } = live.place;
+    const { brain, transcript } = conversation(live.place);
+    const call = new VoiceCall({
+      id: callId,
+      pace,
+      phone,
+      front: {
+        open: (id, handlers) =>
+          this.#fronts.open(id, {
+            ...handlers,
+            onGone: (reason) =>
+              void this.#spendingSoon()
+                .then((spending) => this.#credit.state(spending))
+                .then(({ usedUp }) => handlers.onGone(usedUp ? "credit" : reason))
+                .catch((error: unknown) => {
+                  onFailure("record", callId, error);
+                  handlers.onGone(reason);
+                }),
+          }),
+      },
+      brain,
+      judge,
+      transcript,
+      clock: WALL_CLOCK,
+      onFailure: (stage, error) => onFailure(stage, callId, error),
+      onEnded: (reason) => {
+        clearInterval(checking);
+        this.#over(live, reason);
+      },
+    });
+    live.call = call;
+    const check = () => void this.#checkCredit(live);
+    const checking = setInterval(check, this.#options.creditCheckMs);
+    call.start();
+    check();
+  }
+
+  async #checkCredit(live: LiveCall): Promise<void> {
+    const { scope, store, onFailure } = this.#options;
+    const { callId, deviceId } = live.place;
+    try {
+      if (!(await this.#options.stillAllowed(deviceId))) {
+        live.call?.end("closing");
+        return;
+      }
+      const spending = await this.#credit.spending();
+      if (spending)
+        this.#record(live, () =>
+          store.metered({ ...scope, callId, meteredMicros: spending.meteredMicros }),
+        );
+      const { usedUp }: VoiceCreditState = await this.#credit.state(spending);
+      if (usedUp) live.call?.end("credit");
+    } catch (error) {
+      onFailure("record", callId, error);
+    }
+  }
+
+  #machineIsReady(callId: string, machine: VoiceMachine): void {
+    const live = this.#live;
+    if (live?.place.callId !== callId) return;
+    const { scope, store, host, clock, onFailure } = this.#options;
+    const readyAt = clock.now();
+    this.#record(live, async () => {
+      const hourlyMicros = await host.hourlyMicros(machine).catch((error: unknown) => {
+        onFailure("meter", callId, error);
+        return null;
+      });
+      await store.ready({
+        ...scope,
+        callId,
+        readyAt,
+        hourlyMicros,
+        idleSeconds: machine.idleSeconds,
+      });
+    });
+  }
+
+  #over(live: LiveCall, reason: VoiceCallEndReason): void {
+    const { scope, store, clock } = this.#options;
+    const { callId } = live.place;
+    const endedAt = clock.now();
+    this.#record(live, () => store.ended({ ...scope, callId, endedAt, reason }));
+    if (this.#live === live) this.#live = null;
+  }
+
+  #record(live: LiveCall, write: () => Promise<void>): void {
+    live.record = live.record
+      .then(write)
+      .catch((error: unknown) => this.#options.onFailure("record", live.place.callId, error));
+  }
+}

@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest, type Server } from "node:http";
-import { type AddressInfo, createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
 import {
@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { createWebSocketStream, WebSocket } from "ws";
 import { ProductionProjectProgram } from "../../apps/agent-service/src/production-project-program.ts";
 import { connectToProgram, join } from "../../packages/runtime-sandbox/src/user-computer/door.ts";
+import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import {
   agentId,
   createThread,
@@ -40,14 +41,6 @@ createServer((request, response) => {
 }).listen(Number(process.env.PORT), "127.0.0.1");
 `;
 
-const freePort = async () => {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-};
-
 describe("在 App 里打开项目电脑里跑着的程序", { timeout: 60_000 }, () => {
   const project = "project-shop";
   const line = "thread-line-shop";
@@ -65,7 +58,7 @@ describe("在 App 里打开项目电脑里跑着的程序", { timeout: 60_000 },
 
   beforeAll(async () => {
     root = await mkdtemp(path.join(testTemporaryRoot(), "project-program-"));
-    door = await freePort();
+    door = await ownPort();
     const socketPath = path.join(root, "computers.sock");
     const doors: Pick<UserComputerManager, "door"> = {
       door: async (input, stream) => {
@@ -124,7 +117,7 @@ describe("在 App 里打开项目电脑里跑着的程序", { timeout: 60_000 },
   beforeEach(async () => {
     doing = undefined;
     home = await mkdtemp(path.join(root, "home-"));
-    port = await freePort();
+    port = await ownPort();
     await prepareLocalComputer(home);
     await mkdir(path.join(home, "work/.claude"), { recursive: true });
     await run("git", ["init", "-q", path.join(home, "work")]);
@@ -157,12 +150,13 @@ describe("在 App 里打开项目电脑里跑着的程序", { timeout: 60_000 },
     );
   const programPath = (threadId: string, rest = "") =>
     `/api/device/v1/threads/${threadId}/program${rest}`;
-  const open = async (threadId = line) => {
+  const open = async (threadId = line, query = "") => {
     const response = await send(
       h,
       signedRequest(h, client, {
         method: "POST",
         path: programPath(threadId, "/open"),
+        query,
         body: Buffer.from("{}"),
         contentType: "application/json",
       }),
@@ -255,7 +249,7 @@ describe("在 App 里打开项目电脑里跑着的程序", { timeout: 60_000 },
       query,
     });
     expect(await refusedWith(tunnel(headers, line, query))).toBe(400);
-    const closed = await freePort();
+    const closed = await ownPort();
     expect(await refusedWith(tunnel(signedHeaders(line, closed), line, `port=${closed}`))).toBe(
       409,
     );
@@ -324,5 +318,50 @@ setInterval(() => undefined, 1_000);`,
     await open();
     expect(await said()).toMatch(/^fresh:/u);
     expect(await readFile(path.join(home, "work/server.mjs"), "utf8")).toContain("fresh");
+  });
+
+  it("打开以前的版本：看到的是那一版的程序，现在的代码不动；再打开现在的，又是现在的", async () => {
+    const work = path.join(home, "work");
+    const commit = async (tag?: string) => {
+      const author = ["-c", "user.name=a", "-c", "user.email=a@localhost"];
+      await run("git", ["-C", work, "add", "--all"]);
+      await run("git", ["-C", work, ...author, "commit", "-q", "-m", "x"]);
+      if (tag) await run("git", ["-C", work, "tag", tag]);
+    };
+    await write("server.mjs", PAGE("one"));
+    await launch({ name: "第一版的名字", program: "server.mjs", port });
+    await commit("himawari-1");
+    await write("server.mjs", PAGE("two"));
+    await launch({ name: "web", program: "server.mjs", port });
+    await commit("himawari-2");
+    await write("server.mjs", PAGE("now"));
+    await open();
+    expect(await said()).toMatch(/^now:/u);
+    expect((await open(line, "version=1")).body).toEqual({
+      state: "known",
+      programs: [{ name: "第一版的名字", url: `http://localhost:${port}`, state: "ready" }],
+    });
+    const first = await said();
+    expect(first).toMatch(/^one:/u);
+    await open(line, "version=1");
+    expect(await said()).toBe(first);
+    await open(line, "version=2");
+    expect(await said()).toMatch(/^two:/u);
+    expect(await readFile(path.join(work, "server.mjs"), "utf8")).toContain("now");
+    await open();
+    expect(await said()).toMatch(/^now:/u);
+  });
+
+  it("反向：没有的版本、写歪的版本号、正在做的时候打开旧版本，都不打开，也不把现在的当成旧版本给人看", async () => {
+    await write("server.mjs", PAGE("now"));
+    await launch({ name: "web", program: "server.mjs", port });
+    await open();
+    expect((await open(line, "version=9")).status).toBe(404);
+    for (const query of ["version=0", "version=1;ls", "version=himawari-1", "tag=1"])
+      expect((await open(line, query)).status).toBe(400);
+    doing = "making";
+    expect((await open(line, "version=1")).status).toBe(409);
+    doing = undefined;
+    expect(await said()).toMatch(/^now:/u);
   });
 });

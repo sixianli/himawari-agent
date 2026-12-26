@@ -12,13 +12,9 @@ import {
 import {
   OWED_RECORD_CAPABILITY_REF,
   OWED_UPDATE_CAPABILITY_REF,
+  type OwedSaid,
   type OwedState,
 } from "./production-owed.js";
-import {
-  RULE_SET_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
-  ruleKeyFor,
-} from "./production-owner-rules.js";
 import { DEVICE_ACTION_CAPABILITY_REF } from "./production-perception-tools.js";
 import { PHONE_CALL_PLACE_CAPABILITY_REF } from "./production-phone-call-tool.js";
 import {
@@ -78,8 +74,6 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
     REMINDER_CANCEL_CAPABILITY_REF,
     { zh: "取消的提醒", en: "Canceled reminder", ja: "取り消したリマインダー" },
   ],
-  [RULE_SET_CAPABILITY_REF, { zh: "规则", en: "Rule", ja: "ルール" }],
-  [RULE_UNDO_CAPABILITY_REF, { zh: "撤销的规则", en: "Removed rule", ja: "取り消したルール" }],
   [SCHEDULED, { zh: "定时任务", en: "Scheduled task", ja: "定期タスク" }],
   [CONDITION_CREATE, { zh: "条件任务", en: "Conditional task", ja: "条件付きタスク" }],
   [
@@ -99,7 +93,7 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
   ],
   [
     OWED_RECORD_CAPABILITY_REF,
-    { zh: "欠着的事", en: "Still owed to you", ja: "まだできていないこと" },
+    { zh: "还没办成，先记着", en: "Not done yet, noted", ja: "まだできていないので記録" },
   ],
   [
     OWED_UPDATE_CAPABILITY_REF,
@@ -120,7 +114,6 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
 export const ACTION_REMOVES_THING: ReadonlySet<string> = new Set([
   MEMORY_FORGET_CAPABILITY_REF,
   REMINDER_CANCEL_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
   CONDITION_CANCEL,
 ]);
 
@@ -143,7 +136,15 @@ const FACT = {
   switchedOff: { zh: "已停用", en: "Turned off", ja: "オフ" },
   on: { zh: "开", en: "On", ja: "オン" },
   off: { zh: "关", en: "Off", ja: "オフ" },
-  missing: { zh: "差", en: "Missing", ja: "足りないもの" },
+  missing: { zh: "缺的本事", en: "Missing ability", ja: "足りない能力" },
+  said: { zh: "你说过", en: "You said", ja: "あなたの言葉" },
+  notDone: { zh: "没办成是因为", en: "Not done because", ja: "できなかった理由" },
+  onceAble: { zh: "有了以后", en: "Once it can", ja: "できるようになったら" },
+  asksFirst: {
+    zh: "先来问你还要不要，不会自己动手",
+    en: "It asks if you still want this; it won't act on its own",
+    ja: "まだ必要かを先に聞きます。勝手には進めません",
+  },
   progress: { zh: "做到哪了", en: "Got as far as", ja: "進み具合" },
   why: { zh: "为什么", en: "Why", ja: "理由" },
 } as const satisfies Record<string, Wording>;
@@ -156,6 +157,23 @@ const OWED_STATUS: Readonly<Record<OwedStatus, Wording>> = {
   dropped: { zh: "不要了", en: "Dropped", ja: "不要" },
   outdated: { zh: "过时了", en: "Out of date", ja: "時期を過ぎました" },
 };
+
+function saidOn({ day, text }: OwedSaid): Wording {
+  const [, month, date] = day.split("-").map(Number);
+  return {
+    zh: `${month} 月 ${date} 日“${text}”`,
+    en: `${day}: “${text}”`,
+    ja: `${month}月${date}日「${text}」`,
+  };
+}
+
+function lacks(missing: string): Wording {
+  return {
+    zh: `我还缺一样本事：${missing}`,
+    en: `It still lacks one ability: ${missing}`,
+    ja: `まだ足りない能力：${missing}`,
+  };
+}
 
 function field(output: unknown, name: string): unknown {
   return output !== null && typeof output === "object" && !Array.isArray(output)
@@ -211,12 +229,6 @@ export function actionThingReaders(options: {
         }
       | undefined
     >;
-  };
-  readonly rules?: {
-    describeAction(input: {
-      readonly key?: string;
-      readonly ruleId?: string;
-    }): Promise<{ readonly text: string; readonly live: boolean } | undefined>;
   };
   readonly tasks?: {
     describeScheduled(
@@ -280,13 +292,14 @@ export function actionThingReaders(options: {
       | {
           readonly now: OwedState;
           readonly before: OwedState | null;
+          readonly said: OwedSaid | null;
         }
       | undefined
     >;
   };
 }): ReadonlyMap<string, ActionThingReader> {
   const readers = new Map<string, ActionThingReader>();
-  const { memory, reminders, rules, tasks, settings, skills, owed } = options;
+  const { memory, reminders, tasks, settings, skills, owed } = options;
   if (memory) {
     const remembered =
       (action: MemoryWriteAction): ActionThingReader =>
@@ -329,35 +342,6 @@ export function actionThingReaders(options: {
     };
     readers.set(REMINDER_SET_CAPABILITY_REF, reminder);
     readers.set(REMINDER_CANCEL_CAPABILITY_REF, reminder);
-  }
-  if (rules) {
-    const rule =
-      (
-        lookup: (
-          entry: ActionLedgerEntry,
-          output: unknown,
-        ) => {
-          readonly key?: string;
-          readonly ruleId?: string;
-        },
-      ): ActionThingReader =>
-      async (entry, output) => {
-        const found = await rules.describeAction(lookup(entry, await output()));
-        return found
-          ? { text: same(found.text), before: null, facts: [], live: found.live, open: null }
-          : undefined;
-      };
-    readers.set(
-      RULE_SET_CAPABILITY_REF,
-      rule((entry) => ({ key: ruleKeyFor(entry.runId, entry.toolCallId) })),
-    );
-    readers.set(
-      RULE_UNDO_CAPABILITY_REF,
-      rule((_entry, output) => {
-        const ruleId = field(field(output, "undone"), "ruleId");
-        return typeof ruleId === "string" ? { ruleId } : {};
-      }),
-    );
   }
   if (tasks) {
     readers.set(SCHEDULED, async (entry) => {
@@ -409,7 +393,19 @@ export function actionThingReaders(options: {
         toolCallId: entry.toolCallId,
       });
       if (!found) return undefined;
-      const { now, before } = found;
+      const { now, before, said } = found;
+      if (entry.capabilityRef === OWED_RECORD_CAPABILITY_REF)
+        return {
+          text: same(now.what),
+          before: null,
+          facts: [
+            ...(said ? [{ label: FACT.said, value: saidOn(said), at: null }] : []),
+            { label: FACT.notDone, value: lacks(now.missing), at: null },
+            { label: FACT.onceAble, value: FACT.asksFirst, at: null },
+          ],
+          live: null,
+          open: null,
+        };
       const facts: ActionFact[] = [];
       if (before && before.status !== now.status)
         facts.push(

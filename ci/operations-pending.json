@@ -5,6 +5,7 @@
     "device.list.read": "设备列表、改名、移除：App 走签名接口 /api/device/v1/devices，不调网关这组操作；但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
     "device.rename": "设备列表、改名、移除：App 走签名接口 /api/device/v1/devices，不调网关这组操作；但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
     "device.revoke": "设备列表、改名、移除：App 走签名接口 /api/device/v1/devices，不调网关这组操作；但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
+    "files.list.read": "照片和文件的旧查询：ADR 0385 起 App 改用按分类查的 files.section.read，但已经装在手机上的旧版 App 还在调它，所以服务器先留着（缺：调用方）。旧版 App 都升级后连同后端和测试一起删",
     "memory.basis.read": "记忆整理依据查询：P1-2 刚合入，生产已安装，记忆页还没接上（缺：调用方）。记忆页接入后移出名单",
     "perception.usage.read": "感知记录和用量的查询与命令：iOS 第 3 批已实现后端和测试（test/integration/production-perception-control.test.ts），调用方是 iPhone 第 5 批的“感知到的”页和用量页（缺：调用方）。Andy 2026-11-12 定有 App 版就不做网页版，所以没有网页调用方；iPhone 页面接上后移出名单",
     "proactive.audit.respond": "主动检查的审计回应：生产已安装，前端没有入口（缺：调用方）。要么做入口要么删，由 Andy 另行决定",

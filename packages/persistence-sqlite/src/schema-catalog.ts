@@ -1021,6 +1021,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its review or its Memory record",
   ),
   entry(
+    "thread_message_speech",
+    "ThreadRepositoryPort",
+    "one row per message said aloud in a voice call: which call, whether it was cut off, and a reference to the encrypted note beside it (what the voice front heard, or the last words read out)",
+    "metadata_only",
+    "cascade with its message, its thread, Owner or Agent; the encrypted note is removed by governed Thread deletion",
+  ),
+  entry(
+    "voice_calls",
+    "VoiceCallStorePort",
+    "one row per time a graphics card was rented for a voice call: when it was asked for, ready and let go, why it ended, its hourly price and what the provider had metered this month when it started; no words",
+    "metadata_only",
+    "cascade with Owner or Agent; the thread reference is cleared when the thread is deleted so the month's spending stays counted",
+  ),
+  entry(
     "run_message_folds",
     "ThreadRepositoryPort",
     "one row per owner message that was folded into an earlier message's run because it was sent while that run was still waiting to start: the run that answers them all, the run the folded message first had, its message and its place in the batch; ids and positions only, the message text stays in the conversation",
@@ -1110,6 +1124,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per project kept on GitHub: the repository name, its default branch, whether Himawari created it, whether accepted pull requests merge by themselves, and since when; credentials are never stored here",
     "metadata_only",
     "cascade with its project",
+  ),
+  entry(
+    "project_runs",
+    "ProjectStorePort",
+    "one row per run of the main conversation that ordered, changed, restored or re-budgeted a project, so the answer of that run can show the project",
+    "metadata_only",
+    "cascade with its project or its run",
   ),
   entry(
     "project_versions",
@@ -1257,6 +1278,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per ability this Himawari has ever had (a tool, a skill, a connected app and its tools, a device action, a mail account, a setting, a command, the model), keyed by the name the program reads live from each source, with the order in which it first appeared and in which its description last changed; whether it is available right now is read live and never stored",
     "metadata_only",
     "cascade with Owner or Agent",
+  ),
+  entry(
+    "tool_recovery_waits",
+    "ToolRecoveryStorePort",
+    "one row per thing the owner asked for that stopped because a tool was broken and is waiting for it to work again: which tool, the owner's message that asked, until when it is still useful, how many times the failed read was tried again and when next, and whether it recovered, expired or was cancelled; what was asked and the exact step to try stay in one protected payload the row points to",
+    "payload_reference",
+    "cascade with Owner or Agent, or with the owner's message that asked",
   ),
   entry(
     "owed_things",
@@ -1532,6 +1560,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Run deletion",
   ),
   entry(
+    "file_labels",
+    "FileLabelStorePort",
+    "one row per file version that has been looked at once: whether it is a finished result or a working file left behind on the way, and a pointer to the protected payload holding the title shown in the file list",
+    "payload_reference",
+    "cascade with Owner, Agent, the Run or the file version",
+  ),
+  entry(
     "thread_artifact_sources",
     "ThreadArtifactStorePort",
     "reference list of how a file version came about (a tool, an upload, or an undo); a new source is one inserted row",
@@ -1686,6 +1721,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
+    "owner_place_names",
+    "PerceptionStorePort",
+    "one row per place the Owner renamed: the spot and the name; read into the place name of every visit at that spot, and exported that way",
+    "metadata_only",
+    "removed once no visit at that spot is left; cascade with Owner or Agent deletion",
+  ),
+  entry(
     "perception_uses",
     "PerceptionStorePort",
     "one row each time a conversation round was shown perception records of a sense, so the sense's page can list where Himawari used it; only ids and the time, never the records; never exported",
@@ -1744,7 +1786,14 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "device_policies",
     "DeviceActionStorePort",
-    "one row per paired device whose owner narrowed what Himawari may do on it: the action names switched off, with a revision for concurrent edits",
+    "the older per-device list of switched-off action names; its rows were copied into device_ability_choices and nothing reads or writes it any more, it stays until no running release needs it",
+    "metadata_only",
+    "cascade with the device, Owner or Agent deletion",
+  ),
+  entry(
+    "device_ability_choices",
+    "DeviceActionStorePort",
+    "one row per thing Himawari can do on a paired device that the owner decided about: do it directly, ask first, or never, with a revision that open authorizations are checked against",
     "metadata_only",
     "cascade with the device, Owner or Agent deletion",
   ),
@@ -2008,6 +2057,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "removed with the app's tokens and client identity when the owner removes the app",
   ),
   entry(
+    "app_connection_profiles",
+    "AppConnectionStorePort",
+    "one row per connected app: the app's own logo for light and dark backgrounds as it publishes it, whether any of its tools can change something, and when Himawari last read this from the app",
+    "none",
+    "removed when the owner removes the app; read again after a week",
+  ),
+  entry(
     "app_connection_clients",
     "AppConnectionStorePort",
     "one row per app whose OAuth client identity Himawari holds (typed by the owner, a client ID metadata document or dynamic registration); the client ID, any secret and the issuer live only in a protected payload",
@@ -2026,7 +2082,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "ActionLedgerStorePort",
     "one row per consequential action Himawari was asked to do or did for the owner: run, tool call and Code Mode step, tool, the plain-language description in three languages, how it can be undone, why it was allowed and how it ended; rows only move forward",
     "none",
-    "cascade with Owner or Agent deletion; otherwise kept, no update except moving the state forward",
+    "cascade with Owner or Agent deletion; otherwise kept, no update except moving the state forward and, once a payment is matched against the shop's order, what was confirmed",
   ),
   entry(
     "decision_ledger",

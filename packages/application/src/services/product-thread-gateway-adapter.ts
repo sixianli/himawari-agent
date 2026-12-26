@@ -13,7 +13,9 @@ import {
   type ProductThreadMessage,
 } from "@himawari-agent/domain";
 import {
+  type MessageCallV3,
   type MessageFileV3,
+  type MessageLetterV3,
   type MessageMemoryNoticeV3,
   type MessageOptionsV3,
   type MessageSkillNoticeV3,
@@ -98,6 +100,20 @@ export interface ThreadMemoryNoticesPort {
   }): Promise<ReadonlyMap<string, readonly MessageMemoryNoticeV3[]>>;
 }
 
+export interface ThreadLettersPort {
+  letters(input: {
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageLetterV3[]>>;
+}
+
+export interface ThreadMessageProjectsPort {
+  projects(input: {
+    readonly ownerId: ReturnType<typeof createOwnerId>;
+    readonly agentId: ReturnType<typeof createAgentId>;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly string[]>>;
+}
+
 export interface ThreadSkillNoticesPort {
   notices(input: {
     readonly ownerId: string;
@@ -120,6 +136,8 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly spokenMessages?: ThreadSpokenMessagesPort;
   readonly memoryNotices?: ThreadMemoryNoticesPort;
+  readonly letters?: ThreadLettersPort;
+  readonly messageProjects?: ThreadMessageProjectsPort;
   readonly skillNotices?: ThreadSkillNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
   readonly execution?: {
@@ -611,6 +629,7 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Set<string>();
+        const calls = await this.#callMarks(ownerId, agentId, result.messages);
         const memoryNotices = this.#dependencies.memoryNotices
           ? await this.#dependencies.memoryNotices.notices({
               ownerId,
@@ -618,6 +637,14 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageMemoryNoticeV3[]>();
+        const letters = await this.#dependencies.letters?.letters({ messages: result.messages });
+        const projects = this.#dependencies.messageProjects
+          ? await this.#dependencies.messageProjects.projects({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly string[]>();
         const skillNotices = this.#dependencies.skillNotices
           ? await this.#dependencies.skillNotices.notices({
               ownerId,
@@ -645,8 +672,11 @@ export class ProductThreadGatewayAdapter
               options: decorations.get(message.id)?.options ?? null,
               chosenFrom: decorations.get(message.id)?.chosenFrom ?? null,
               spoken: spoken.has(message.id),
+              call: calls.get(message.id) ?? null,
               files: files.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
+              letters: letters?.get(message.id) ?? [],
+              projects: projects.get(message.id) ?? [],
               skillNotices: skillNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
@@ -1114,6 +1144,25 @@ export class ProductThreadGatewayAdapter
       unsubscribe?.();
       input.signal?.removeEventListener("abort", onAbort);
     }
+  }
+
+  async #callMarks(
+    ownerId: ProductThreadMessage["ownerId"],
+    agentId: ProductThreadMessage["agentId"],
+    messages: readonly ProductThreadMessage[],
+  ): Promise<ReadonlyMap<string, MessageCallV3>> {
+    if (messages.length === 0) return new Map();
+    const said = await this.#dependencies.repository.readCallSpeech({
+      ownerId,
+      agentId,
+      messageIds: messages.map(({ id }) => id),
+    });
+    return new Map(
+      said.map(({ messageId, callId, cut, notesRef }) => [
+        messageId as string,
+        { callId, cut, lastWordsRef: cut ? notesRef : null },
+      ]),
+    );
   }
 
   async #roundsInBackground(ownerId: OwnerId, agentId: AgentId): Promise<ThreadBackgroundRounds> {

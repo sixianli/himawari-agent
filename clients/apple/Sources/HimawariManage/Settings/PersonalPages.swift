@@ -31,7 +31,7 @@ struct NamePage: View {
                     }
             } footer: {
                 Text(M.nameFooter)
-                    .foregroundStyle(Color.hmText)
+                    .foregroundStyle(Color.hmMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -274,7 +274,7 @@ struct DetailLabel: View {
             if let detail {
                 Text(detail)
                     .font(.footnote)
-                    .foregroundStyle(Color.hmText)
+                    .foregroundStyle(Color.hmMuted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -341,7 +341,7 @@ struct RefusedModelPage: View {
                                 .font(.footnote)
                                 .textSelection(.enabled)
                         } header: {
-                            Text(M.providerWords).foregroundStyle(Color.hmText)
+                            Text(M.providerWords).foregroundStyle(Color.hmMuted)
                         }
                     }
                 } else {

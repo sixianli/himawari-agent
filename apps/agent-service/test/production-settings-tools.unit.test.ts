@@ -67,3 +67,18 @@ it("[ADR-0315] a change asked for in chat goes through the gateway as the sessio
   expect(s.sent).toContain("session:owner-phone approval.allowance.days.set");
   expect(s.sent.every((entry) => entry.startsWith("session:owner-phone "))).toBe(true);
 });
+
+it("[ADR-0374] once a setting took hold the model is told not to keep it as a standing request too, and hears nothing of the kind when it did not", async () => {
+  const s = setup("session:owner-phone");
+  const took = await s.run(
+    invocation(SETTINGS_CHANGE_CAPABILITY_REF, {
+      setting: "approval.allowance.days.set",
+      values: { days: 7 },
+    }),
+  );
+  expect(took).toMatchObject({ confirmed: true });
+  expect(JSON.stringify(took)).toContain("不要再用 memory_create 存一条意思一样的规矩");
+  const refused = await s.run(change);
+  expect(refused).toMatchObject({ confirmed: false });
+  expect(JSON.stringify(refused)).not.toContain("memory_create");
+});

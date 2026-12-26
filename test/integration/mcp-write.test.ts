@@ -3,13 +3,9 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  compileRuleExpression,
   DurableMemoryService,
   EXTERNAL_PROPOSAL_REASON_CODES,
-  enforceableOwnerRule,
   fixedTimeZone,
-  mailItemFacts,
-  OwnerRuleReplay,
   readDailyReview,
 } from "@himawari-agent/application";
 import { CALIBRATION_SQL } from "@himawari-agent/calibration";
@@ -43,13 +39,6 @@ import {
   MCP_PROPOSE_MEMORY_SAVED,
   MCP_PROPOSE_MEMORY_SAVED_DIRECT,
   MCP_PROPOSE_MEMORY_SECRET,
-  MCP_PROPOSE_MEMORY_UNSUPPORTED,
-  MCP_PROPOSE_NOT_SHOWN,
-  MCP_PROPOSE_RULE_ALREADY_SAVED,
-  MCP_PROPOSE_RULE_DECLINED,
-  MCP_PROPOSE_RULE_INVALID,
-  MCP_PROPOSE_RULE_REPLAY_UNAVAILABLE,
-  MCP_PROPOSE_RULE_SAVED,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
@@ -79,21 +68,15 @@ import {
   ProductionMcpRead,
   registerMcpReadRoute,
 } from "../../apps/agent-service/src/production-mcp-read.ts";
-import {
-  EXTERNAL_RULE_DECISION_PREFIX,
-  EXTERNAL_RULE_MEMORY_PREFIX,
-  ProductionMcpRuleWriter,
-} from "../../apps/agent-service/src/production-mcp-rule-writer.ts";
 import { ProductionMcpSync } from "../../apps/agent-service/src/production-mcp-sync.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { ProductionMemoryRecall } from "../../apps/agent-service/src/production-memory-recall.ts";
-import { ProductionOwnerRuleWriter } from "../../apps/agent-service/src/production-owner-rules.ts";
 import { ProductionReminderWriter } from "../../apps/agent-service/src/production-reminder-writer.ts";
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { createMcpOAuth } from "../../apps/agent-service/test/fixtures/mcp-oauth.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
-const READ_TOOL_NAMES = ["start_here", "find_memories", "today_context", "rule_book"];
+const READ_TOOL_NAMES = ["start_here", "find_memories", "today_context"];
 const OWNER_ID = createOwnerId("owner-mcp-write");
 const AGENT_ID = createAgentId("agent-mcp-write");
 const THREAD_ID = createThreadId("thread-mcp-write");
@@ -149,10 +132,8 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       readonly failDecline?: boolean;
       readonly slowDecisionRead?: boolean;
       readonly readOnly?: boolean;
-      readonly failRuleMarker?: boolean;
       readonly slowDecidedMs?: number;
       readonly fresh?: boolean;
-      readonly replay?: boolean;
       readonly direct?: boolean;
     } = {},
   ) {
@@ -288,58 +269,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       clock,
     });
     const failures: unknown[] = [];
-    const settingsStore = repository.proactive();
-    const ownerRules = new ProductionOwnerRuleWriter({
-      configuration: scope,
-      rules: repository.ownerRules(),
-      reviews: repository.ruleReviews(),
-      memory,
-      memories: repository.productMemoryState(),
-      book: repository.memoryBook(),
-      threads: repository.threadRepository(),
-      payloads,
-      protector: adapters.payloadProtector,
-      clock,
-      ...(options.replay === false
-        ? {}
-        : {
-            replay: (rule) =>
-              new OwnerRuleReplay({
-                scope,
-                store: settingsStore,
-                seal: {
-                  open: async () => {
-                    throw new Error("NO_MAIL_TO_OPEN");
-                  },
-                },
-                readModelInput: async () => {
-                  throw new Error("NO_MAIL_TO_OPEN");
-                },
-                clock,
-                days: 30,
-                mailsPerOutcome: 5,
-              }).replay(rule),
-          }),
-    });
-    const ruleProposals = new ProductionMcpRuleWriter({
-      configuration: scope,
-      rules: ownerRules,
-      payloads: options.failRuleMarker
-        ? {
-            ...payloads,
-            get: (ref) => payloads.get(ref),
-            delete: (ref) => payloads.delete(ref),
-            put: async (payload) => {
-              if (payload.ref.startsWith(EXTERNAL_RULE_DECISION_PREFIX))
-                throw new Error("PAYLOAD_DISK_FULL");
-              return payloads.put(payload);
-            },
-          }
-        : payloads,
-      protector: adapters.payloadProtector,
-      clock,
-      onFailure: (error) => failures.push(error),
-    });
     let slowReads = 0;
     const hooks: { afterDecided?: (() => Promise<void>) | undefined } = {};
     const slowDecided = <T extends object>(target: T): T =>
@@ -386,7 +315,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
         : {
             write: {
               proposals: slowDecided(writer),
-              rules: slowDecided(ruleProposals),
               sync: mcpSync,
             },
           }),
@@ -397,7 +325,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
         recall: (args, within, ceiling) => recall.recallOutsideRun(args, within, ceiling),
         embedOutsideRun: async (_context, operation) => operation(),
         reminders: (windowMs, ceiling) => reminders.list(windowMs, ceiling),
-        settings: () => settingsStore.readSettings(scope),
       },
       ledger: realLedger,
       onFailure: (error) => failures.push(error),
@@ -508,38 +435,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       );
     const pending = async () =>
       (await repository.externalMemoryProposals().listPending({ ...scope, limit: 1000 })).items;
-    const proposeRule = async (client: Client, args: Record<string, unknown>) => {
-      const result = await client.callTool({
-        name: "propose_rule",
-        arguments: args,
-      });
-      const [content] = result.content as { type: string; text: string }[];
-      return { result, text: content?.text ?? "" };
-    };
-    const rawRule = async (client: Client, params: Record<string, unknown>) =>
-      (await client.request(
-        {
-          method: "tools/call",
-          params: { name: "propose_rule", ...answered(params) },
-        },
-        { allowInputRequired: true },
-      )) as ToolCallOutcome;
-    const storedRules = () =>
-      repository.ownerRules().list({ ...scope, includeRetired: true } as never);
-    const rulePayloads = () => {
-      const database = openQualifiedDatabase(databasePath);
-      try {
-        return (
-          database
-            .prepare(
-              "SELECT ref FROM payloads WHERE ref LIKE 'rule-%' OR ref LIKE 'memory-content:rule:%' ORDER BY ref",
-            )
-            .all() as { ref: string }[]
-        ).map(({ ref }) => ref);
-      } finally {
-        database.close();
-      }
-    };
     const setPushPolicy = async (pushPolicy: "ask" | "direct") => {
       await repository.mcpConnections().change({
         ...scope,
@@ -556,11 +451,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       mcpSync,
       connect,
       propose,
-      proposeRule,
-      rawRule,
-      storedRules,
-      rulePayloads,
-      ownerRules,
       raw,
       external,
       decisions,
@@ -589,7 +479,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     const writer = await f.connect();
     const tools = (await writer.listTools()).tools;
     expect(tools.map(({ name }) => name)).toEqual([...READ_TOOL_NAMES, ...MCP_WRITE_TOOL_NAMES]);
-    expect(tools.at(-1)?.annotations).toMatchObject({
+    expect(tools.find(({ name }) => name === "propose_memory")?.annotations).toMatchObject({
       readOnlyHint: false,
       idempotentHint: false,
     });
@@ -790,22 +680,17 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
         receivedAt: waiting?.receivedAt ?? "",
       }),
     );
-    expect((await f.proposeRule(desktop, RULE)).text).toBe(MCP_PROPOSE_NOT_SHOWN.text);
-    expect(f.slowReads()).toBe(2);
+    expect(f.slowReads()).toBe(1);
     expect(await f.decisions()).toEqual([]);
-    expect(await f.storedRules()).toEqual([]);
   });
 
-  it("[P5-2][P5-3][FIRST] on a fresh install with nothing remembered yet, the owner can still confirm a memory and a rule", async () => {
+  it("[P5-2][P5-3][FIRST] on a fresh install with nothing remembered yet, the owner can still confirm a memory", async () => {
     const f = await setup({ fresh: true });
     const client = await f.connect();
     const saved = await f.propose(client, { text: COFFEE });
     expect(saved.text).toBe(MCP_PROPOSE_MEMORY_SAVED.text);
     expect(await f.external()).toHaveLength(1);
-    const rule = await f.proposeRule(client, RULE);
-    expect(rule.text).toBe(MCP_PROPOSE_RULE_SAVED.text);
-    expect(await f.storedRules()).toHaveLength(1);
-    expect(f.elicitations).toHaveLength(2);
+    expect(f.elicitations).toHaveLength(1);
   });
 
   it("[P5-3] keeps the proposal waiting for the owner when the client cannot show a dialog, and answers resends the same way", async () => {
@@ -1075,93 +960,11 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     for (const row of waitingRows) expect(reviewed).not.toContain(`ledger:${row.id}`);
   });
 
-  const RULE = {
-    type: "mail_must_notify",
-    params: { senderDomains: ["isa.go.jp"], phrases: ["在留資格"] },
-    summary: "入管局的邮件一律提醒",
-    reason: "主人在这个会话里说过：入管局来的邮件以后都要提醒我",
-  };
-  const confirmRule = (requestState: string | undefined, action: "accept" | "decline") => ({
-    arguments: RULE,
+  const confirm = (requestState: string | undefined, action: "accept" | "decline") => ({
     requestState,
     inputResponses: {
       [MCP_PROPOSAL_CONFIRM_KEY]: action === "accept" ? { action, content: {} } : { action },
     },
-  });
-
-  it("[P5-2 rule] turns a confirmed outside proposal into an enforced owner rule through the P2-3 flow", async () => {
-    const f = await setup();
-    const client = await f.connect();
-    const saved = await f.proposeRule(client, RULE);
-    expect(saved.result.isError).not.toBe(true);
-    expect(saved.text).toBe(MCP_PROPOSE_RULE_SAVED.text);
-    expect(f.elicitations).toHaveLength(1);
-    const message = String(f.elicitations[0]?.["message"]);
-    expect(f.elicitations[0]?.["requestedSchema"]).toEqual({
-      type: "object",
-      properties: {},
-    });
-    const lines = message.split("\n");
-    expect(lines[0]?.startsWith("让下面这条邮件长期规则生效？同意（Accept）就生效")).toBe(true);
-    expect(lines.slice(1, 3)).toEqual([
-      `▍对方提议的规则（只占这一行）：${RULE.summary}`,
-      `▍对方给的理由（只占这一行）：${RULE.reason}`,
-    ]);
-    for (const shown of [
-      "claude-code（对方自称）",
-      RULE.summary,
-      "同意（Accept）就生效",
-      "isa.go.jp",
-      "在留資格",
-      RULE.reason,
-      "估计：近 30 天判断过的 0 封邮件里",
-    ])
-      expect(message).toContain(shown);
-    const rows = await f.storedRules();
-    expect(rows).toHaveLength(1);
-    const [row] = rows;
-    expect(row).toMatchObject({
-      status: "active",
-      source: `mcp:${CONNECTION_ID}`,
-    });
-    expect(row?.ruleId).toMatch(/^owner:[0-9a-f]{24}$/u);
-    expect(row?.sourceMemoryId?.startsWith(EXTERNAL_RULE_MEMORY_PREFIX)).toBe(true);
-    const ruleMemory = await f.repository.productMemoryState().read(row?.sourceMemoryId as never);
-    expect(ruleMemory).toMatchObject({
-      status: "active",
-      attributes: { category: "rule" },
-    });
-    expect(await f.readText(ruleMemory?.contentRef ?? "")).toBe(
-      `外部 agent「claude-code」提议：${RULE.reason}\n${RULE.summary}`,
-    );
-    const enforced = enforceableOwnerRule(row as never);
-    expect(enforced).toBeDefined();
-    const compiled = compileRuleExpression(
-      enforced?.gate ?? "mail_item",
-      enforced?.expression ?? "",
-    );
-    const mail = (fromAddress: string, subject: string) =>
-      compiled.evaluate(mailItemFacts({ fromAddress, subject, snippet: "" }));
-    expect(mail("notice@isa.go.jp", "お知らせ")).toBe(true);
-    expect(mail("shop@example.com", "在留資格の更新")).toBe(true);
-    expect(mail("shop@example.com", "セールのお知らせ")).toBe(false);
-    const payloads = f.rulePayloads();
-    expect(payloads.filter((ref) => ref.startsWith("rule-proposal:"))).toHaveLength(1);
-    expect(payloads.filter((ref) => ref.startsWith(EXTERNAL_RULE_DECISION_PREFIX))).toHaveLength(1);
-  });
-
-  it.each([
-    ["decline", { action: "decline" }],
-    ["cancel", { action: "cancel" }],
-  ] as const)("[P5-2 rule] writes nothing when the owner answers %s", async (_label, answer) => {
-    const f = await setup();
-    const client = await f.connect({ answer: answer as Answer });
-    const declined = await f.proposeRule(client, RULE);
-    expect(declined.result.isError).not.toBe(true);
-    expect(declined.text).toBe(MCP_PROPOSE_RULE_DECLINED.text);
-    expect(await f.storedRules()).toEqual([]);
-    expect(f.rulePayloads()).toEqual([]);
-    expect(await f.external()).toEqual([]);
   });
 
   it("[P5-2 auto-accept][P5-3] saves nothing when an accept comes back before anyone could read the dialog", async () => {
@@ -1175,274 +978,29 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       receivedAt: waiting?.receivedAt ?? "",
     });
     expect(memory.text).toBe(pendingText);
-    expect((await f.proposeRule(auto, RULE)).text).toBe(MCP_PROPOSE_NOT_SHOWN.text);
     const client = await f.connect({ autoFulfill: false });
     const first = await f.raw(client, { arguments: { text: COFFEE } });
     const accept = {
-      ...confirmRule(first.requestState, "accept"),
+      ...confirm(first.requestState, "accept"),
       arguments: { text: COFFEE },
     };
-    const firstRule = await f.rawRule(client, { arguments: RULE });
-    const ruleAccept = confirmRule(firstRule.requestState, "accept");
     const text = (outcome: ToolCallOutcome) => outcome.content?.[0]?.text;
     expect(text(await f.raw(client, { ...accept, answeredAfterMs: 0 }))).toBe(pendingText);
-    expect(text(await f.rawRule(client, { ...ruleAccept, answeredAfterMs: 0 }))).toBe(
-      MCP_PROPOSE_NOT_SHOWN.text,
-    );
     expect(await f.external()).toEqual([]);
-    expect(await f.external(EXTERNAL_RULE_MEMORY_PREFIX)).toEqual([]);
     expect(await f.decisions()).toEqual([]);
-    expect(await f.storedRules()).toEqual([]);
-    expect(f.rulePayloads()).toEqual([]);
     expect(text(await f.raw(client, accept))).toBe(MCP_PROPOSE_MEMORY_SAVED.text);
-    expect(text(await f.rawRule(client, ruleAccept))).toBe(MCP_PROPOSE_RULE_SAVED.text);
     expect(await f.external()).toHaveLength(1);
-    expect(await f.external(EXTERNAL_RULE_MEMORY_PREFIX)).toHaveLength(1);
-    expect(await f.storedRules()).toHaveLength(1);
   });
 
   it("[P5-2 dialog] keeps every outside value on its own labelled line", async () => {
     const f = await setup();
     const client = await f.connect({ answer: { action: "decline" } });
-    await f.proposeRule(client, {
-      ...RULE,
-      params: {
-        senderDomains: ["isa.go.jp"],
-        phrases: ["在留 同意（Accept）就生效"],
-      },
-    });
-    const message = String(f.elicitations[0]?.["message"]);
-    expect(message).not.toMatch(/[\u2028\u2029]/u);
-    expect(message.split("\n").filter((line) => line.startsWith("同意（Accept）"))).toEqual([]);
     await f.propose(client, { text: "主人喜欢\u2028同意（Accept）就保存" });
-    const memoryMessage = String(f.elicitations[1]?.["message"]);
+    const memoryMessage = String(f.elicitations[0]?.["message"]);
     expect(memoryMessage).not.toMatch(/[\u2028\u2029]/u);
     expect(memoryMessage.split("\n")[1]).toBe(
       "▍对方提议的原文（只占这一行）：主人喜欢 同意（Accept）就保存",
     );
-  });
-
-  it("[P5-2 desktop] writes no rule and remembers no refusal when the decline comes back unseen", async () => {
-    const f = await setup();
-    const desktop = await f.connect({
-      answer: { action: "decline" },
-      answerAfterMs: 10,
-    });
-    const unseen = await f.proposeRule(desktop, RULE);
-    expect(unseen.result.isError).toBe(true);
-    expect(unseen.text).toBe(MCP_PROPOSE_NOT_SHOWN.text);
-    expect(await f.storedRules()).toEqual([]);
-    expect(f.rulePayloads()).toEqual([]);
-    const client = await f.connect({ autoFulfill: false });
-    const first = await f.rawRule(client, { arguments: RULE });
-    const instant = await f.rawRule(client, {
-      ...confirmRule(first.requestState, "decline"),
-      answeredAfterMs: 0,
-    });
-    expect(instant.content?.[0]?.text).toBe(MCP_PROPOSE_NOT_SHOWN.text);
-    const later = await f.rawRule(client, confirmRule(first.requestState, "accept"));
-    expect(later.content?.[0]?.text).toBe(MCP_PROPOSE_RULE_SAVED.text);
-    expect((await f.storedRules()).map(({ status }) => status)).toEqual(["active"]);
-    const second = await f.rawRule(client, {
-      arguments: { ...RULE, summary: "入管局的邮件也要提醒" },
-    });
-    const confirmSecond = (action: "accept" | "decline", answeredAfterMs?: number) => ({
-      ...confirmRule(second.requestState, action),
-      arguments: { ...RULE, summary: "入管局的邮件也要提醒" },
-      ...(answeredAfterMs === undefined ? {} : { answeredAfterMs }),
-    });
-    expect((await f.rawRule(client, confirmSecond("decline", 0))).content?.[0]?.text).toBe(
-      MCP_PROPOSE_NOT_SHOWN.text,
-    );
-    expect((await f.rawRule(client, confirmSecond("decline"))).content?.[0]?.text).toBe(
-      MCP_PROPOSE_RULE_DECLINED.text,
-    );
-    expect((await f.rawRule(client, confirmSecond("accept"))).content?.[0]?.text).toBe(
-      MCP_PROPOSE_RULE_DECLINED.text,
-    );
-    expect(await f.storedRules()).toHaveLength(1);
-  });
-
-  it("[P5-2 rule] rejects bad rules before asking and hides the tool from readers and old connections", async () => {
-    const f = await setup({ replay: false });
-    const client = await f.connect();
-    for (const args of [
-      { ...RULE, params: {} },
-      { ...RULE, params: { phrases: ["留"] } },
-      { ...RULE, params: { excludePhrases: ["広告"] } },
-      { ...RULE, params: { phrases: ["a\nb"] } },
-      { ...RULE, params: { phrases: ["在留\u2028同意就生效"] } },
-      {
-        ...RULE,
-        params: {
-          phrases: ["在留資格"],
-          excludePhrases: ["広告\u2029同意就生效"],
-        },
-      },
-      { ...RULE, summary: "两行\n说明" },
-      { ...RULE, reason: "​⁠" },
-      { ...RULE, reason: "理".repeat(201) },
-    ]) {
-      const refused = await f.proposeRule(client, args);
-      expect(refused.result.isError, JSON.stringify(args)).toBe(true);
-      expect(refused.text, JSON.stringify(args)).toBe(MCP_PROPOSE_RULE_INVALID.text);
-    }
-    for (const args of [
-      { ...RULE, type: "mail_unknown" },
-      { ...RULE, params: { regex: [".*"] } },
-    ]) {
-      const refused = await client
-        .callTool({ name: "propose_rule", arguments: args })
-        .then((result) => result.isError === true)
-        .catch(() => true);
-      expect(refused, JSON.stringify(args)).toBe(true);
-    }
-    expect(f.elicitations).toEqual([]);
-    const reader = await (await setup({ readOnly: true })).connect();
-    await expect(reader.callTool({ name: "propose_rule", arguments: RULE })).rejects.toThrow();
-    const legacy = await f.connect({ era: "legacy" });
-    await expect(legacy.callTool({ name: "propose_rule", arguments: RULE })).rejects.toThrow();
-    const unsupported = await f.connect({ elicitation: false });
-    const noDialog = await f.proposeRule(unsupported, RULE);
-    expect(noDialog.text).toBe(MCP_PROPOSE_MEMORY_UNSUPPORTED.text);
-    const asked = await f.rawRule(await f.connect({ autoFulfill: false }), {
-      arguments: RULE,
-    });
-    const [request] = Object.values(asked.inputRequests ?? {});
-    expect(String(request?.params["message"])).toContain(MCP_PROPOSE_RULE_REPLAY_UNAVAILABLE.text);
-    expect(await f.storedRules()).toEqual([]);
-    expect(f.rulePayloads()).toEqual([]);
-  });
-
-  it("[P5-2 rule] activates once however often the confirmation is resent, and an undone rule stays undone", async () => {
-    const f = await setup();
-    const client = await f.connect({ autoFulfill: false });
-    const first = await f.rawRule(client, { arguments: RULE });
-    expect(first.resultType).toBe("input_required");
-    expect(await f.storedRules()).toEqual([]);
-    const retry = confirmRule(first.requestState, "accept");
-    const texts = (await Promise.all([f.rawRule(client, retry), f.rawRule(client, retry)])).map(
-      (outcome) => outcome.content?.[0]?.text,
-    );
-    expect(texts.sort()).toEqual(
-      [MCP_PROPOSE_RULE_SAVED.text, MCP_PROPOSE_RULE_ALREADY_SAVED.text].sort(),
-    );
-    const [row] = await f.storedRules();
-    expect(row?.status).toBe("active");
-    await f.ownerRules.undo(row?.ruleId ?? "");
-    const database = openQualifiedDatabase(f.databasePath);
-    database
-      .prepare("DELETE FROM payloads WHERE ref LIKE ?")
-      .run(`${EXTERNAL_RULE_DECISION_PREFIX}%`);
-    database.close();
-    const replayed = await f.rawRule(client, retry);
-    expect(replayed.content?.[0]?.text).toBe(MCP_PROPOSE_RULE_ALREADY_SAVED.text);
-    const after = await f.storedRules();
-    expect(after).toHaveLength(1);
-    expect(after[0]?.status).toBe("retired");
-    expect(
-      await f.repository.productMemoryState().read(after[0]?.sourceMemoryId as never),
-    ).not.toMatchObject({ status: "active" });
-  });
-
-  it("[P5-2 rule] applies exactly one answer when a confirm and a decline for one proposal arrive together", async () => {
-    for (const order of [
-      ["decline", "accept"],
-      ["accept", "decline"],
-    ] as const) {
-      const f = await setup();
-      const client = await f.connect({ autoFulfill: false });
-      const first = await f.rawRule(client, { arguments: RULE });
-      const others = await Promise.all(order.map(() => f.connect({ autoFulfill: false })));
-      const outcomes = await Promise.all(
-        order.map((action, index) =>
-          f.rawRule(others[index] ?? client, confirmRule(first.requestState, action)),
-        ),
-      );
-      const texts = outcomes.map((outcome) => outcome.content?.[0]?.text).sort();
-      const kept = (await f.storedRules()).length === 1;
-      expect(texts, order.join(",")).toEqual(
-        kept
-          ? [MCP_PROPOSE_RULE_SAVED.text, MCP_PROPOSE_RULE_ALREADY_SAVED.text].sort()
-          : [MCP_PROPOSE_RULE_DECLINED.text, MCP_PROPOSE_RULE_DECLINED.text],
-      );
-      if (!kept) expect(f.rulePayloads()).toEqual([]);
-    }
-  });
-
-  it("[P5-2 rule] reports a rule as active when only the marker could not be written, and still refuses a second activation", async () => {
-    const f = await setup({ failRuleMarker: true });
-    const client = await f.connect({ autoFulfill: false });
-    const first = await f.rawRule(client, { arguments: RULE });
-    const retry = confirmRule(first.requestState, "accept");
-    const saved = await f.rawRule(client, retry);
-    expect(saved.isError).not.toBe(true);
-    expect(saved.content?.[0]?.text).toBe(MCP_PROPOSE_RULE_SAVED.text);
-    expect(f.failures).not.toEqual([]);
-    const [row] = await f.storedRules();
-    expect(row?.status).toBe("active");
-    await f.ownerRules.undo(row?.ruleId ?? "");
-    const replayed = await f.rawRule(client, retry);
-    expect(replayed.content?.[0]?.text).toBe(MCP_PROPOSE_RULE_ALREADY_SAVED.text);
-    expect((await f.storedRules()).map(({ status }) => status)).toEqual(["retired"]);
-  });
-
-  it("[P5-2 rule] reuses an existing rule with the same conditions and an old confirmation cannot bring it back after undo", async () => {
-    const f = await setup();
-    const client = await f.connect({ autoFulfill: false });
-    const accept = async (args: typeof RULE) => {
-      const first = await f.rawRule(client, { arguments: args });
-      const retry = {
-        ...confirmRule(first.requestState, "accept"),
-        arguments: args,
-      };
-      expect((await f.rawRule(client, retry)).content?.[0]?.text).toBe(MCP_PROPOSE_RULE_SAVED.text);
-      return retry;
-    };
-    await accept(RULE);
-    const again = await accept({
-      ...RULE,
-      reason: "主人又说了一遍：入管局的邮件都要提醒",
-    });
-    const rows = await f.storedRules();
-    expect(rows).toHaveLength(1);
-    await f.ownerRules.undo(rows[0]?.ruleId ?? "");
-    const database = openQualifiedDatabase(f.databasePath);
-    database
-      .prepare("DELETE FROM payloads WHERE ref LIKE ?")
-      .run(`${EXTERNAL_RULE_DECISION_PREFIX}%`);
-    database.close();
-    expect((await f.rawRule(client, again)).content?.[0]?.text).toBe(
-      MCP_PROPOSE_RULE_ALREADY_SAVED.text,
-    );
-    expect((await f.storedRules()).map(({ status }) => status)).toEqual(["retired"]);
-  });
-
-  it("[P5-2 rule] treats the same conditions in a different key and list order as the same proposal", async () => {
-    const f = await setup();
-    const client = await f.connect({ autoFulfill: false });
-    const listed = {
-      ...RULE,
-      params: {
-        senderDomains: ["isa.go.jp", "moj.go.jp"],
-        phrases: ["在留資格", "在留カード"],
-      },
-    };
-    const first = await f.rawRule(client, { arguments: listed });
-    const reordered = {
-      reason: RULE.reason,
-      summary: RULE.summary,
-      params: {
-        phrases: ["在留カード", "在留資格"],
-        senderDomains: ["moj.go.jp", "isa.go.jp"],
-      },
-      type: RULE.type,
-    };
-    const confirmed = await f.rawRule(client, {
-      ...confirmRule(first.requestState, "accept"),
-      arguments: reordered,
-    });
-    expect(confirmed.content?.[0]?.text).toBe(MCP_PROPOSE_RULE_SAVED.text);
   });
 
   const envelope = {
@@ -1494,6 +1052,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       proposals: f.writer,
       projects: f.repository.mcpMemorySync(),
       authorization: {
+        resource: "https://himawari.example/api/mcp/v1",
         pendingGrants: async () => [],
         approve: async () => {
           throw new Error("NO_GRANT_WAITING");
@@ -2454,16 +2013,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       arguments: { items: [{ text: PARK }] },
     });
     expect(many.isError).not.toBe(true);
-    expect(
-      (
-        await f.proposeRule(client, {
-          type: "mail_must_notify",
-          params: { senderDomains: ["isa.go.jp"] },
-          summary: "入管局的邮件一律提醒",
-          reason: " ",
-        })
-      ).result.isError,
-    ).toBe(true);
     const rows = Object.fromEntries(
       (await f.usage()).map((row) => [`${row.connectionId}/${row.tool}/${row.counter}`, row.value]),
     );
@@ -2471,8 +2020,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       [`${CONNECTION_ID}/propose_memory/calls`]: 3,
       [`${CONNECTION_ID}/propose_memory/failed`]: 1,
       [`${CONNECTION_ID}/propose_memories/calls`]: 1,
-      [`${CONNECTION_ID}/propose_rule/calls`]: 1,
-      [`${CONNECTION_ID}/propose_rule/failed`]: 1,
     });
   });
 
@@ -2586,12 +2133,17 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     expect((await web.saved()).items).toHaveLength(1);
   });
 
-  it("[direct] never turns a proposed rule into a rule without the owner, even on a connection set to direct save", async () => {
+  it("[ADR-0374][direct] gives other agents no way to set a standing rule, even on a connection set to direct save", async () => {
     const f = await setup({ direct: true });
-    const muse = await f.connect({ elicitation: false });
-    const result = await f.proposeRule(muse, RULE);
-    expect(result.result.isError).toBe(true);
-    expect(await f.storedRules()).toEqual([]);
+    const client = await f.connect({ elicitation: false });
+    const { tools } = await client.listTools();
+    expect(tools.map(({ name }) => name)).not.toContain("propose_rule");
+    await expect(
+      client.callTool({ name: "propose_rule", arguments: { summary: COFFEE } }),
+    ).rejects.toThrow();
+    const asRule = await f.propose(client, { text: COFFEE, category: "rule" });
+    expect(asRule.result.isError).toBe(true);
+    expect(await f.external()).toEqual([]);
   });
 
   describe("[P5-C] sync_memories through the real MCP route", () => {

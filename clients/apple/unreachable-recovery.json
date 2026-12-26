@@ -50,6 +50,11 @@
     },
     "HimawariChat:chat.option.unreachable": {
       "notAPage": "点消息里的一个选项之后这一次操作的结果提示，关掉提示后选项还在、再点即重试；聊天页自己的断线状态另有顶部提示，会自动重连"
+    },
+    "HimawariChat:voice.status.reconnecting": {
+      "recovers": [
+        "clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift::afterALostConnectionItComesBackToTheSameCallAndSaysWhatWasHeardMeanwhile"
+      ]
     }
   }
 }

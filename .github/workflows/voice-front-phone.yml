@@ -1,0 +1,57 @@
+name: Voice front phone words
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: voice-front-phone-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
+jobs:
+  phone:
+    name: voice-front/phone
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'voice-front-phone' }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 取最近一次全量通话的录音（合成语音，没有用户数据）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired | not) | select(.name | test("^voice-front-[0-9]+$")) | "\(.id) \(.name)"' > artifacts.txt
+          while read -r id name; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > talk.zip
+            if unzip -l talk.zip | grep -q 'calls/t30.wav'; then
+              echo "$name"
+              unzip -q talk.zip -d talk
+              exit 0
+            fi
+          done < artifacts.txt
+          echo "::error::没有全量通话的录音"
+          exit 1
+      - name: 用 App 里同一段听写代码听一遍
+        run: |
+          swiftc -swift-version 6 -parse-as-library -package-name himawari -O \
+            clients/apple/Sources/HimawariListenEngine/SpeechPipeline.swift \
+            scripts/voice-front/phone/PhoneWords.swift -o "$RUNNER_TEMP/phone-words"
+          "$RUNNER_TEMP/phone-words" "$RUNNER_TEMP/talk/calls" "$RUNNER_TEMP/phone.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: voice-front-phone
+          path: ${{ runner.temp }}/phone.json
+          if-no-files-found: error
+          retention-days: 30

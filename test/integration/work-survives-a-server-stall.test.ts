@@ -5,6 +5,9 @@ import {
   type CoordinatedRunResult,
   claimFromRunExecutionLease,
   type ExecuteCoordinatedRunInput,
+  fixedTimeZone,
+  type RuntimeToolExecutionResult,
+  type RuntimeToolInvocation,
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
@@ -23,6 +26,8 @@ import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import { ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionAuthorityLifecycle } from "../../apps/agent-service/src/production-authority-lifecycle.js";
+import { ProductionBackgroundCommands } from "../../apps/agent-service/src/production-background-commands.js";
+import { ProductionBackgroundRuns } from "../../apps/agent-service/src/production-background-runs.js";
 import { FailureIsolation } from "../../apps/agent-service/src/production-failure-isolation.js";
 import { ProductionRunDispatchLoop } from "../../apps/agent-service/src/production-run-dispatch-loop.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
@@ -37,6 +42,7 @@ const PAYLOAD_REF = "payload-stall";
 const LEASE_MS = 30_000;
 const NEVER_DURING_THE_TEST_MS = LEASE_MS - 1;
 
+type Ending = "answers" | "answers and leaves a command running";
 type Outlived = "the job's lease" | "every lease";
 
 const roots: string[] = [];
@@ -55,10 +61,27 @@ async function until(what: string, condition: () => boolean): Promise<void> {
   }
 }
 
+function gate() {
+  let reached = false;
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return {
+    open,
+    reached: () => reached,
+    pass: () => {
+      reached = true;
+      return opened;
+    },
+  };
+}
+
 async function service(options: {
   readonly outlived: Outlived;
   readonly renewEveryMs: number;
   readonly scanEveryMs?: number;
+  readonly ending?: Ending;
 }) {
   const clock = new ManualClock("2026-12-24T00:00:00.000Z");
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-stall-"));
@@ -116,6 +139,9 @@ async function service(options: {
 
   const started: ExecuteCoordinatedRunInput[] = [];
   let renewalsMayRun = Promise.resolve();
+  const gates: Partial<
+    Record<"scan answer" | "background list" | "stored answer", ReturnType<typeof gate>>
+  > = {};
   const interrupted: string[] = [];
   const refused: string[] = [];
   const finish = new Map<string, () => void>();
@@ -151,8 +177,88 @@ async function service(options: {
       ...(await command(input, "completed")),
       output: { kind: "assistant-answer", contentRef: PAYLOAD_REF },
       dataClassification: "private",
+      ...(options.ending === "answers and leaves a command running"
+        ? {
+            background: { holds: commandsLeftRunning.held(input.runId) },
+          }
+        : {}),
     });
+  let endCommand = () => {};
+  const commandResult = new Promise<RuntimeToolExecutionResult>((resolve) => {
+    endCommand = () =>
+      resolve({
+        outcome: "succeeded",
+        resultRef: PAYLOAD_REF,
+        errorCode: null,
+        externalActionId: null,
+        modelContent: "done",
+      });
+  });
+  const commandsLeftRunning = new ProductionBackgroundCommands({
+    limits: { waitMs: 1, maximumMs: 3_600_000 },
+    timeZone: fixedTimeZone("UTC"),
+    now: () => clock.now(),
+  });
+  const leaveCommandRunning = (runId: RunId) =>
+    commandsLeftRunning.run(
+      {
+        runId,
+        toolCallId: "call-stall",
+        capabilityRef: "project.coding.bash",
+        capabilityHandleRef: null,
+        arguments: { command: "make" },
+        dataClassification: "private",
+      } as unknown as RuntimeToolInvocation,
+      undefined,
+      () => commandResult,
+      async () => ({ ref: PAYLOAD_REF }),
+    );
+  const finishedCommands: string[] = [];
+  const backgroundFailures: string[] = [];
+  const background = new ProductionBackgroundRuns({
+    ownerId: OWNER_ID,
+    agentId: AGENT_ID,
+    commands: commandsLeftRunning,
+    resume: async (runId, taskRefs) => {
+      const lost = taskRefs.filter((taskRef) => !commandsLeftRunning.tracks(taskRef));
+      if (lost.length > 0) throw new Error(`${runId} lost ${lost.join(" ")}`);
+    },
+    dispatch,
+    runs: {
+      ...lifecycle,
+      finishBackgroundRun: async (input) => {
+        finishedCommands.push(input.runId);
+        if (!lifecycle.finishBackgroundRun) throw new Error("Background commands are unavailable");
+        return lifecycle.finishBackgroundRun(input);
+      },
+      listBackgroundRuns: async () => {
+        const records = (await lifecycle.listBackgroundRuns?.()) ?? [];
+        if (records.length > 0) await gates["background list"]?.pass();
+        return records;
+      },
+    },
+    storeNotice: async ({ ref }) => {
+      const writer = openQualifiedDatabase(databasePath);
+      try {
+        writer
+          .prepare(`INSERT OR IGNORE INTO payloads
+            (ref, owner_id, agent_id, classification, storage_kind, ciphertext,
+              content_digest, content_type, lifecycle_state, created_at)
+            VALUES (?, ?, ?, 'private', 'sqlite_blob', X'00', 'sha256:fixture', 'text/plain', 'active', ?)`)
+          .run(ref, OWNER_ID, AGENT_ID, clock.now());
+      } finally {
+        writer.close();
+      }
+    },
+    authority: () => held,
+    assertActive: () => authority.assertActive(),
+    clock,
+    onFailure: (runId, error) => backgroundFailures.push(`${runId} ${String(error)}`),
+    renewalIntervalMs: NEVER_DURING_THE_TEST_MS,
+    finishRetryMs: 1,
+  });
   const reconciled: string[] = [];
+  let ended = 0;
   const reconcilerFor = (consumer: string) =>
     createProductionRunReconciler({
       ownerId: OWNER_ID,
@@ -169,6 +275,11 @@ async function service(options: {
       renew: async (input) => {
         await renewalsMayRun;
         return dispatch.renew(input);
+      },
+      listReconciliationRequired: async (input) => {
+        const page = await dispatch.listReconciliationRequired(input);
+        if (page.length > 0) await gates["scan answer"]?.pass();
+        return page;
       },
     },
     coordinator: {
@@ -191,14 +302,18 @@ async function service(options: {
           },
           executionLease: input.executionLease,
         });
+        if (options.ending === "answers and leaves a command running")
+          await leaveCommandRunning(input.runId);
         await new Promise<void>((resolve) => finish.set(input.runId, resolve));
         await answer(input).catch((error: unknown) => {
           refused.push(input.runId);
           throw error;
         });
+        await gates["stored answer"]?.pass();
         return {
           run: { revision: 2, run: { id: input.runId, status: "completed" } },
           checkpoint: { phase: "completed", terminalStatus: "completed" },
+          parked: options.ending === "answers and leaves a command running",
         } as unknown as CoordinatedRunResult;
       },
       recoverCompleted: async () => {
@@ -233,6 +348,10 @@ async function service(options: {
     executionLeaseRenewalIntervalMs: options.renewEveryMs,
     recoveryPageSize: 3,
     room: fixedRunRoom(3),
+    background,
+    onCapacityFreed: () => {
+      ended += 1;
+    },
     instanceId: "service-stall",
     isolateFailure: (error, source) => isolation.isolate(error, source),
   });
@@ -247,17 +366,25 @@ async function service(options: {
     onFailure: ({ phase, error }) => failures.push(`${phase} ${String(error)}`),
   });
   cleanups.push(async () => {
+    for (const held of Object.values(gates)) held.open();
     for (const done of finish.values()) done();
+    endCommand();
     await loop.stop(5000);
+    await background.drain();
     await authority.stop();
   });
 
   let asked = 0;
   return {
     authority,
+    backgroundFailures,
     clock,
+    commandHeld: (runId: RunId) => background.holding(runId),
+    endCommand,
+    ended: () => ended,
     failures,
     finish,
+    finishedCommands,
     interrupted,
     loop,
     reconciled,
@@ -271,6 +398,11 @@ async function service(options: {
         resume = resolve;
       });
       return resume;
+    },
+    hold(moment: keyof typeof gates) {
+      const held = gate();
+      gates[moment] = held;
+      return held;
     },
     async collectElsewhere(runId: RunId) {
       const abandoned = await repository
@@ -382,6 +514,96 @@ describe("work that is running when the whole server stops for longer than its l
       expect(await himawari.status(runId)).toBe("completed");
     },
   );
+
+  it.each(["answers", "answers and leaves a command running"] as const)(
+    "does not collect a job that %s while the scan that listed it is still coming back",
+    async (ending) => {
+      const himawari = await service({
+        outlived: "the job's lease",
+        renewEveryMs: NEVER_DURING_THE_TEST_MS,
+        ending,
+      });
+      const runId = await himawari.ask();
+      await himawari.loop.start();
+      await until("the job to start", () => himawari.finish.has(runId));
+
+      const scan = himawari.hold("scan answer");
+      himawari.stall();
+      await until("the scan to list the job", scan.reached);
+      himawari.finish.get(runId)?.();
+      await until("the job to end", () => himawari.ended() === 1);
+      scan.open();
+      const next = await himawari.ask();
+      himawari.loop.wakeup();
+      await until("the next job to start", () => himawari.finish.has(next));
+
+      expect(himawari.reconciled).toEqual([]);
+      if (ending === "answers and leaves a command running") {
+        expect(await himawari.status(runId)).toBe("running");
+        himawari.endCommand();
+        await until("the command to end", () => himawari.lease(runId).releasedAt !== null);
+      }
+      expect(await himawari.status(runId)).toBe("completed");
+      expect(himawari.backgroundFailures).toEqual([]);
+      expect(himawari.failures).toEqual([]);
+    },
+  );
+
+  it("does not finish a command twice when it ended while the list that named it was still coming back", async () => {
+    const himawari = await service({
+      outlived: "the job's lease",
+      renewEveryMs: NEVER_DURING_THE_TEST_MS,
+      ending: "answers and leaves a command running",
+    });
+    const runId = await himawari.ask();
+    await himawari.loop.start();
+    await until("the job to start", () => himawari.finish.has(runId));
+    himawari.stall();
+    himawari.finish.get(runId)?.();
+    await until("the job to answer", () => himawari.ended() === 1);
+
+    const list = himawari.hold("background list");
+    await until("the command to be listed", list.reached);
+    himawari.endCommand();
+    await until("the command to end", () => !himawari.commandHeld(runId));
+    list.open();
+    const next = await himawari.ask();
+    himawari.loop.wakeup();
+    await until("the next job to start", () => himawari.finish.has(next));
+
+    expect(himawari.backgroundFailures).toEqual([]);
+    expect(himawari.finishedCommands).toEqual([runId]);
+    expect(himawari.lease(runId).releasedAt).not.toBeNull();
+    expect(await himawari.status(runId)).toBe("completed");
+  });
+
+  it("does not report a command as interrupted before the job that started it has handed it over", async () => {
+    const himawari = await service({
+      outlived: "the job's lease",
+      renewEveryMs: NEVER_DURING_THE_TEST_MS,
+      ending: "answers and leaves a command running",
+    });
+    const runId = await himawari.ask();
+    await himawari.loop.start();
+    await until("the job to start", () => himawari.finish.has(runId));
+    himawari.stall();
+    const stored = himawari.hold("stored answer");
+    himawari.finish.get(runId)?.();
+    await until("the answer to be stored", stored.reached);
+    const next = await himawari.ask();
+    himawari.loop.wakeup();
+    await until("the next job to start", () => himawari.finish.has(next));
+
+    expect(await himawari.status(runId)).toBe("running");
+    stored.open();
+    await until("the job to hand its command over", () => himawari.commandHeld(runId));
+    himawari.endCommand();
+    await until("the command to end", () => !himawari.commandHeld(runId));
+    expect(himawari.backgroundFailures).toEqual([]);
+    expect(himawari.finishedCommands).toEqual([runId]);
+    expect(himawari.lease(runId).releasedAt).not.toBeNull();
+    expect(await himawari.status(runId)).toBe("completed");
+  });
 
   it("records the answer when the job ends before anything has renewed", async () => {
     const himawari = await service({

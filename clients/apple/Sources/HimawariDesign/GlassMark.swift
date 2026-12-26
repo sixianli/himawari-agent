@@ -26,16 +26,16 @@ public struct GlassMark: View {
 public struct GlassAvatar: View {
     private let side: CGFloat
     private let mood: AvatarMood
-    private let cargo: AvatarCargo
+    private let step: AvatarStep?
 
-    public init(side: CGFloat, mood: AvatarMood, cargo: AvatarCargo = .pollen) {
+    public init(side: CGFloat, mood: AvatarMood, step: AvatarStep? = nil) {
         self.side = side
         self.mood = mood
-        self.cargo = cargo
+        self.step = step
     }
 
     public var body: some View {
-        AvatarView(mood: mood, cargo: cargo, side: side)
+        AvatarView(mood: mood, step: step, side: side)
             .frame(width: side, height: side)
             .clipShape(Circle())
             .hmRaised(Circle(), fill: .ultraThinMaterial, shadow: DesignTokens.Shadows.puck)

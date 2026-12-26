@@ -23,7 +23,12 @@ import {
   createRunId,
   createSessionId,
 } from "@himawari-agent/domain";
-import type { ThreadOnlineComputer } from "@himawari-agent/gateway-contracts";
+import {
+  type GatewayV2Command,
+  type GatewayV2Query,
+  gatewayV2MessageSchema,
+  type ThreadOnlineComputer,
+} from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
@@ -46,6 +51,7 @@ import { ContextExternalContent } from "../../apps/agent-service/src/context-ext
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
 import { ProductionAcceptance } from "../../apps/agent-service/src/production-acceptance.ts";
+import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
 import { ProductionBrowserFiles } from "../../apps/agent-service/src/production-browser-files.ts";
 import { createProductionComputerTools } from "../../apps/agent-service/src/production-computer-tools.ts";
 import { agreedOrReviewed } from "../../apps/agent-service/src/production-egress-review.ts";
@@ -61,6 +67,7 @@ import {
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProjectLineFiles } from "../../apps/agent-service/src/production-line-files.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { messageProjectsReader } from "../../apps/agent-service/src/production-message-projects.ts";
 import {
   ONLINE_CAPABILITY_REF,
   ProductionOnlineWork,
@@ -79,6 +86,7 @@ import {
   type ProjectApproval,
 } from "../../apps/agent-service/src/production-project-work.ts";
 import { ProductionProjects } from "../../apps/agent-service/src/production-projects.ts";
+import { ProductionProjectsControl } from "../../apps/agent-service/src/production-projects-control.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import {
@@ -91,12 +99,13 @@ import { outboundContentGate } from "../../apps/agent-service/test/outbound-cont
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
 import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { openEgressAuthority } from "../../packages/runtime-sandbox/src/user-computer/egress-authority.ts";
-import { EgressTrafficLog } from "../../packages/runtime-sandbox/src/user-computer/egress-traffic.ts";
+import type { EgressTrafficLog } from "../../packages/runtime-sandbox/src/user-computer/egress-traffic.ts";
 import { projectRelay } from "../../packages/runtime-sandbox/src/user-computer/project-relay.ts";
 import {
   openReviewedEgress,
   type ReviewedEgress,
 } from "../../packages/runtime-sandbox/src/user-computer/reviewed-egress.ts";
+import { trafficLogClosedAfterTest } from "../../packages/runtime-sandbox/test/traffic-log.ts";
 import { answerApproval } from "./answer-approval.ts";
 import { localFileComputer } from "./local-file-computer.ts";
 import {
@@ -114,6 +123,26 @@ const scope = { ownerId, agentId };
 const fence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
 const lease = { leaseId, fencingToken: 1 };
 const now = () => new Date().toISOString();
+const message = (body: object, actorId: string) =>
+  gatewayV2MessageSchema.parse({
+    schemaVersion: "gateway.v2",
+    messageId: "message-1",
+    correlationId: "correlation-1",
+    causationId: null,
+    dataClassification: "private",
+    risk: "low",
+    actor: { actorType: "owner", actorId },
+    authority: { deploymentId, authorityEpoch: 1, fencingToken: 1 },
+    scope,
+    ...body,
+  });
+const signedIn = (subjectId: string) => ({
+  ownerId: subjectId,
+  subjectId,
+  deviceId: "device-projects",
+  authenticatedAt: now(),
+  authenticationRef: "session-projects",
+});
 const CHAT_ANSWERS = 40;
 const PROJECT_MODEL = "magpie:project-model";
 const GRANT = { id: "grant-work", displayPath: "/srv/work" } as HostDirectoryGrant;
@@ -128,6 +157,7 @@ export type ModelAnswer =
   | { readonly text: string }
   | { readonly run: string }
   | { readonly tool: string; readonly arguments: Readonly<Record<string, unknown>> }
+  | { readonly heartbeat: string }
   | { status: number; body?: object };
 
 export interface ProjectLineBench {
@@ -164,10 +194,13 @@ export interface ProjectLineBench {
   talkToMain(): Promise<string>;
   hear(repository: string, signedWith?: string): Promise<number>;
   githubAccess(line: ProjectLine): Promise<GithubAccess | null>;
+  ask(type: string, payload: object, ownerId?: string): Promise<Readonly<Record<string, unknown>>>;
+  tell(type: string, payload: object): Promise<void>;
   stop(threadId: string): Promise<unknown>;
   git(threadId: string, ...args: string[]): Promise<string>;
   restart(kind: "handover" | "plain"): Promise<void>;
   query<Row>(sql: string, ...parameters: unknown[]): Row[];
+  messageProjects(): Promise<ReadonlyMap<string, readonly string[]>>;
   mainMessages(): Promise<string>;
   text(ref: string): Promise<string>;
   home(threadId: string): string;
@@ -217,7 +250,12 @@ export function checker(input: {
 }
 
 export async function projectLineBench(
-  options: { readonly price?: number; readonly quietMs?: number; readonly github?: GithubApp } = {},
+  options: {
+    readonly price?: number;
+    readonly quietMs?: number;
+    readonly modelSilentMs?: number;
+    readonly github?: GithubApp;
+  } = {},
 ): Promise<ProjectLineBench> {
   const root = await mkdtemp(path.join(tmpdir(), "project-lines-"));
   await mkdir(path.join(root, "data"));
@@ -276,6 +314,13 @@ export async function projectLineBench(
         response.end(JSON.stringify(reply.body ?? { error: { message: "模型那边出错" } }));
         return;
       }
+      if ("heartbeat" in reply) {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(reply.heartbeat);
+        const beat = setInterval(() => response.write(reply.heartbeat), 100);
+        response.once("close", () => clearInterval(beat));
+        return;
+      }
       const chunk = (choices: unknown[], extra: object = {}) =>
         `data: ${JSON.stringify({ id: `a${count}`, object: "chat.completion.chunk", created: 1, model: "project-model", choices, ...extra })}\n\n`;
       const delta =
@@ -312,6 +357,7 @@ export async function projectLineBench(
   const socketPath = path.join(root, "project-models.sock");
   const machines = new Map<string, Promise<{ home: string; proxyUrl: string }>>();
   const doors: ReviewedEgress[] = [];
+  const closings: (() => Promise<unknown>)[] = [];
   const traffic = new Map<string, EgressTrafficLog>();
   const { authority } = await openEgressAuthority(path.join(root, "egress"), Date.now());
   let onlineNow: ProductionOnlineWork | undefined;
@@ -342,8 +388,9 @@ export async function projectLineBench(
         ]);
       }
       const place = { ownerId, project, line };
-      const log = await EgressTrafficLog.open(
+      const log = await trafficLogClosedAfterTest(
         path.join(root, "traffic", `${home(line).split("/").at(-1)}.jsonl`),
+        closings,
       );
       traffic.set(line, log);
       const door = await openReviewedEgress({
@@ -494,6 +541,7 @@ export async function projectLineBench(
       protector,
       clock,
     });
+    const projectFiles = new ProjectRepository({ ownerId, computers, now });
     const github = options.github
       ? new ProjectGithub({
           ...scope,
@@ -513,7 +561,7 @@ export async function projectLineBench(
       store: repository.projects(),
       desk: subthreads.projectDesk,
       acceptance,
-      repository: new ProjectRepository({ ownerId, computers, now }),
+      repository: projectFiles,
       ledger: repository.actionLedger(),
       payloads,
       protector,
@@ -731,6 +779,7 @@ export async function projectLineBench(
       {
         ...lines.relay(runs.admission),
         maximumRequestBytes: 8 * 1024 * 1024,
+        ...(options.modelSilentMs ? { silentMs: options.modelSilentMs } : {}),
         onFailure: (error) =>
           failures.push(
             `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
@@ -768,6 +817,27 @@ export async function projectLineBench(
         });
         return answered.statusCode;
       },
+      gateway: createProductionApprovalGateway({
+        configuration: scope,
+        repository,
+        access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
+        recentAuthentication: {
+          assertRecentAuthentication: async () => {
+            throw new Error("unused");
+          },
+        },
+        clock,
+        executionAuthority: () => lease,
+        authority: () => fence,
+        projectsControl: new ProductionProjectsControl({
+          configuration: scope,
+          work,
+          ...(github ? { github } : {}),
+          repository: projectFiles,
+          lines,
+          clock,
+        }),
+      }),
       acceptance,
       stop: async (kind: "handover" | "plain") => {
         await loop.stop();
@@ -1002,6 +1072,25 @@ export async function projectLineBench(
         ({ toRunId, artifact }) => `${toRunId} ${artifact.path}`,
       ),
     acceptance: () => live.acceptance,
+    ask: async (type, payload, ownerId = scope.ownerId) =>
+      gatewayV2MessageSchema.parse(
+        await live.gateway.request(
+          signedIn(ownerId),
+          message(
+            { kind: "query", type, payload, authorizationRef: null },
+            ownerId,
+          ) as GatewayV2Query,
+        ),
+      ).payload as unknown as Readonly<Record<string, unknown>>,
+    tell: async (type, payload) => {
+      await live.gateway.request(
+        signedIn(scope.ownerId),
+        message(
+          { kind: "command", type, payload, authorizationRef: null, idempotencyKey: randomUUID() },
+          scope.ownerId,
+        ) as GatewayV2Command,
+      );
+    },
     open: async (input) =>
       (
         await manage({
@@ -1034,6 +1123,15 @@ export async function projectLineBench(
     },
     query,
     text,
+    messageProjects: () => {
+      const messages = query<object>(
+        "SELECT id, role, message_status AS status, run_id AS runId FROM thread_messages ORDER BY sequence",
+      );
+      return messageProjectsReader(live.repository.projects()).projects({
+        ...scope,
+        messages: messages as never,
+      });
+    },
     mainMessages: async () => {
       const main = await live.mainThread.ensure();
       const rows = query<{ content_ref: string }>(
@@ -1087,6 +1185,7 @@ export async function projectLineBench(
           })
           .catch(() => undefined);
       for (const door of doors) await door.close();
+      for (const close of closings) await close();
       upstream.closeAllConnections();
       await new Promise((resolve) => upstream.close(resolve));
       await fileComputer.close();

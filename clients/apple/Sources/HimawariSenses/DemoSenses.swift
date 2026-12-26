@@ -12,6 +12,7 @@ public enum DemoSensesScene: Int, CaseIterable, Sendable {
     case health
     case healthOff
     case healthPermission
+    case calendarIntro
 }
 
 @MainActor
@@ -20,13 +21,15 @@ public final class DemoSensesService: SensesService {
     private let prompt: SenseCollector?
     private let now: Date
     public let deviceId: String? = "demo-iphone"
-    public let operations: Set<String> = [SenseOperation.deleteRecords]
+    public let operations: Set<String> = [SenseOperation.deleteRecords, SenseOperation.readPlaces, SenseOperation.readPlaceDays, SenseOperation.namePlace]
     public let server: SenseServerView? = SenseServerView(
         state: "active",
         enabledSenses: Set(SenseItem.allCases.compactMap(\.serverSense)),
         knownTypes: nil
     )
 
+    private var placeNames: [String: String] = [:]
+    private var deletedPlaces: Set<String> = []
     public let healthFallbackDays: Int? = 30
     private var healthSwitchedOn: Bool
     private var healthCopyAsOf: Date?
@@ -64,6 +67,9 @@ public final class DemoSensesService: SensesService {
             on = [.location, .calendar, .health, .photos]
             opening = .photos
         case .calendarOff:
+            on = [.location, .health, .photos]
+            opening = .calendar
+        case .calendarIntro:
             on = [.location, .health, .photos]
             opening = .calendar
         case .health:
@@ -124,12 +130,43 @@ public final class DemoSensesService: SensesService {
     }
 
     public func day(_ item: SenseItem) async throws -> PerceptionDaySnapshot {
-        let rows: [[String: Any?]] = item == .location ? [
-            visit("v1", at: (8, 12), until: (12, 5), place: L.text("demo.office")),
-            visit("v2", at: (12, 20), until: (12, 50), place: L.text("demo.lunch")),
-            visit("v3", at: (12, 58), until: nil, place: L.text("demo.office")),
-        ] : []
+        let rows: [[String: Any?]] = item == .clipboard ? [clipboard("perception:demo-clipboard-000001", at: (9, 12), text: L.text("demo.clipboard"))] : []
         return try Self.decode(["day": Self.dayString(now), "total": rows.count, "rows": rows, "nextCursor": nil])
+    }
+
+    public func places(day: String?) async throws -> DayPlacesSnapshot {
+        let today = Self.dayString(now)
+        let asked = day ?? today
+        let visits: [DemoVisit] = asked == today ? DemoVisit.today : DemoVisit.earlier[Self.daysBetween(asked, today)] ?? []
+        let shown = visits.filter { !deletedPlaces.contains($0.id + asked) }
+        return try Self.decode([
+            "day": asked,
+            "places": shown.map { $0.view(on: asked, named: placeNames[$0.id]) },
+            "route": shown.count > 1 ? shown.map { ["latitude": $0.latitude, "longitude": $0.longitude] } : [],
+        ])
+    }
+
+    public func placeDays(before: String?) async throws -> PlaceDaysSnapshot {
+        let today = Self.dayString(now)
+        let days: [[String: Any]] = DemoVisit.earlier.keys.sorted().compactMap { ago in
+            guard let day = PerceptionTime.shift(day: today, by: -ago) else { return nil }
+            let left = (DemoVisit.earlier[ago] ?? []).filter { !deletedPlaces.contains($0.id + day) }.count
+            return left == 0 ? nil : ["day": day, "places": left]
+        }
+        return try Self.decode(["days": before == nil ? days : [], "nextBefore": nil])
+    }
+
+    public func namePlace(_ recordIds: [String], name: String?) async throws {
+        for id in recordIds { placeNames[DemoVisit.id(of: id)] = name }
+    }
+
+    public func look(at spot: PlaceSpot) async -> PlaceOnMap? {
+        PlaceOnMap(address: L.text("demo.address"), timeZone: nil)
+    }
+
+    private static func daysBetween(_ day: String, _ today: String) -> Int {
+        guard let from = PerceptionTime.noon(day), let to = PerceptionTime.noon(today) else { return 0 }
+        return Int((to.timeIntervalSince(from) / 86_400).rounded())
     }
 
     public func health() async throws -> HealthOverviewSnapshot {
@@ -178,23 +215,6 @@ public final class DemoSensesService: SensesService {
         }
         if ago < 3 { entries.append(HealthEntry(kind: "headache", amount: .named([ago == 1 ? "moderate" : "mild"]), at: ago == 0 ? time((8, 45)) : nil)) }
         return HealthDay(day: Self.dayString(time((12, 0), daysAgo: ago)), entries: entries)
-    }
-
-    private func visit(_ id: String, at start: (Int, Int), until end: (Int, Int)?, place: String) -> [String: Any?] {
-        let arrived = time(start)
-        var evidence: [[String: String]] = [
-            ["name": "placeName", "value": place],
-            ["name": "arrivedAtMs", "value": String(Int64(arrived.timeIntervalSince1970 * 1000))],
-            ["name": "latitude", "value": "34.70240"],
-            ["name": "longitude", "value": "135.49590"],
-            ["name": "accuracyMeters", "value": "35"],
-        ]
-        if let end { evidence.append(["name": "departedAtMs", "value": String(Int64(time(end).timeIntervalSince1970 * 1000))]) }
-        let record: [String: Any?] = [
-            "id": id, "type": "location.visit", "sense": "location", "occurredAt": ISO8601DateFormatter().string(from: arrived),
-            "deviceId": "demo-iphone", "text": nil, "textTruncated": false, "evidence": evidence,
-        ]
-        return ["kind": "record", "at": ISO8601DateFormatter().string(from: arrived), "record": record]
     }
 
     private static func use(_ runId: String, message: String?, words: String?, at: String) -> [String: Any?] {
@@ -248,7 +268,8 @@ public final class DemoSensesService: SensesService {
     }
 
     public func delete(_ target: PerceptionDeletionTarget, reason: String) async throws -> PerceptionDeletionSnapshot {
-        try Self.deletion(records: 1)
+        if case let .records(ids) = target { deletedPlaces.formUnion(ids) }
+        return try Self.deletion(records: 1)
     }
 
     static func deletion(records: Int) throws -> PerceptionDeletionSnapshot {
@@ -299,6 +320,58 @@ public final class DemoSensesService: SensesService {
     static func decode<T: Decodable>(_ object: [String: Any?]) throws -> T {
         let data = try JSONSerialization.data(withJSONObject: object.mapValues { $0 ?? NSNull() })
         return try JSONDecoder().decode(T.self, from: data)
+    }
+}
+
+private struct DemoVisit {
+    let id: String
+    let place: String
+    let latitude: Double
+    let longitude: Double
+    let zone: String
+    let from: String
+    let until: String?
+
+    static let today = [
+        DemoVisit(id: "station", place: "demo.station", latitude: 34.7025, longitude: 135.4959, zone: "Asia/Tokyo", from: "06:10", until: "06:25"),
+        DemoVisit(id: "airport", place: "demo.airport", latitude: 34.4347, longitude: 135.2440, zone: "Asia/Tokyo", from: "07:20", until: nil),
+        DemoVisit(id: "landing", place: "demo.landing", latitude: 25.0777, longitude: 121.2328, zone: "Asia/Taipei", from: "10:50", until: "11:20"),
+        DemoVisit(id: "tower", place: "demo.tower", latitude: 25.0339, longitude: 121.5645, zone: "Asia/Taipei", from: "12:10", until: "13:05"),
+    ]
+
+    static let earlier = [
+        1: [
+            DemoVisit(id: "station", place: "demo.station", latitude: 34.7025, longitude: 135.4959, zone: "Asia/Tokyo", from: "09:05", until: "09:30"),
+            DemoVisit(id: "castle", place: "demo.castle", latitude: 34.6873, longitude: 135.5262, zone: "Asia/Tokyo", from: "10:00", until: "11:40"),
+        ],
+        3: [DemoVisit(id: "castle", place: "demo.castle", latitude: 34.6873, longitude: 135.5262, zone: "Asia/Tokyo", from: "14:00", until: "15:10")],
+        20: [DemoVisit(id: "station", place: "demo.station", latitude: 34.7025, longitude: 135.4959, zone: "Asia/Tokyo", from: "18:20", until: "18:45")],
+    ]
+
+    static func id(of recordId: String) -> String {
+        String(recordId.dropLast("2026-01-01".count))
+    }
+
+    func view(on day: String, named: String?) -> [String: Any] {
+        [
+            "recordIds": [id + day],
+            "name": named ?? L.text(place),
+            "renamed": named != nil,
+            "latitude": latitude,
+            "longitude": longitude,
+            "accuracyMeters": 35,
+            "arrivedAt": moment(day, from) ?? NSNull(),
+            "departedAt": until.flatMap { moment(day, $0) } ?? NSNull(),
+            "timeZone": zone,
+        ]
+    }
+
+    private func moment(_ day: String, _ clock: String) -> String? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: zone)
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter.date(from: day + " " + clock).map { ISO8601DateFormatter().string(from: $0) }
     }
 }
 #endif

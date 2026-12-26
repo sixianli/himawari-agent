@@ -158,10 +158,12 @@ struct MainShell: View {
             }
         }
         .sheet(isPresented: $herOpen) {
-            StableContent(key: herSheetKey) { herPage }
-                .equatable()
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+            StableContent(key: herSheetKey) {
+                herPage
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+            .equatable()
         }
         #if os(iOS)
         .hmCover(isPresented: Binding(get: { listening?.recordingKitOpen ?? false }, set: { listening?.recordingKitOpen = $0 })) {
@@ -172,6 +174,9 @@ struct MainShell: View {
             if listening == nil, model.phase == .active {
                 listening = ListeningController(api: model.api, chat: chat)
             }
+            #if os(iOS)
+            model.voiceCalls?.listening = listening
+            #endif
         }
         #if os(iOS)
         .onAppear { NotificationRouter.shared.mainChatOnScreen = !herOpen }
@@ -196,6 +201,7 @@ struct MainShell: View {
         .vaultPrompt(
             api: model.api,
             confirmKey: model.confirmKey,
+            actions: actions,
             requested: NotificationRouter.shared.vaultRequested
         ) {
             NotificationRouter.shared.vaultRequested = false
@@ -210,7 +216,8 @@ struct MainShell: View {
             memoryBatch: { batchIds in openHer(.memoryBatch(batchIds)) },
             models: { openHer(.models) },
             skill: { name in openHer(.skill(name)) },
-            doneActions: { openHer(.doneActions) }
+            doneActions: { openHer(.doneActions) },
+            project: { projectId in openHer(.project(projectId)) }
         )
     }
 
@@ -238,16 +245,7 @@ struct MainShell: View {
             actions: actions,
             openListening: { herListenOpen = true },
             openVoiceprint: { herVoiceprintOpen = true },
-            senses: model.senses.map { senses in
-                HerSenses(
-                    items: senses.items,
-                    opens: { senses.opens($0) },
-                    label: { AnyView(SenseEntryLabel(model: senses, item: $0)) },
-                    screen: { item, back in AnyView(SenseEntryScreen(model: senses, item: item, back: back)) },
-                    refresh: { await senses.refresh() },
-                    handover: AnyView(SenseHandoverSection { HandoverEntryRows(separated: false) })
-                )
-            },
+            senses: model.senses.map { HerSenses($0) },
             perceptionDeletion: model.senses.map { senses in
                 { (close: @escaping () -> Void) -> AnyView in AnyView(PerceptionDeletionView(model: PerceptionDeletionModel(senses: senses), close: close)) }
             },
@@ -264,11 +262,30 @@ struct MainShell: View {
             passkeyCeremony: model.passkeyCeremony,
             opening: herOpening,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
+            projectLinks: (fixedThreadId ?? lookup.threadId).map { threadId in
+                ProjectLinks(
+                    say: { words in
+                        herOpen = false
+                        Task { await chat.send(words, in: threadId) }
+                    },
+                    steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) }
+                )
+            },
+            doing: HerNow(
+                mood: { [chat, lookup, actions, fixedThreadId] in
+                    chat.herPageMood(in: fixedThreadId ?? lookup.threadId, ownerAwaited: (actions?.waitingCount ?? 0) > 0)
+                },
+                runningRounds: { [chat, lookup, fixedThreadId] in chat.runningRounds(in: fixedThreadId ?? lookup.threadId) }
+            ),
             messageOpener: { [chat] threadId, messageId in
                 guard chat.canReveal(messageId: messageId, in: threadId) else { return nil }
                 return { chat.reveal(messageId: messageId, in: threadId) }
             }
         )
+        .environment(\.findsFileInChat) { [chat] file in
+            guard let messageId = chat.messageId(showingFile: file.fileId, in: file.threadId) else { return nil }
+            return { chat.reveal(messageId: messageId, in: file.threadId) }
+        }
         .onDisappear {
             herOpening = nil
         }
@@ -294,6 +311,7 @@ struct MainChatDoors {
     let models: @MainActor () -> Void
     let skill: @MainActor @Sendable (String) -> Void
     let doneActions: @MainActor () -> Void
+    let project: (@MainActor (String) -> Void)?
 }
 
 struct MainChat: View {
@@ -311,13 +329,17 @@ struct MainChat: View {
     @State private var files: OwnerFilesStore?
     @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
+    @State private var mailbox: MailboxStore?
+    @State private var projects: ProjectsStore?
 
     var body: some View {
         ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
             .task {
                 if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) }
+                if mailbox == nil { mailbox = MailboxStore(api: model.api, confirmKey: model.confirmKey) }
                 if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
             }
+            .task { if projects == nil { projects = ProjectsStore(api: model.api, confirmKey: model.confirmKey) } }
             .environment(\.stillFrames, covered || stillFrames)
             .environment(\.chatStopRun, stopRun)
             .environment(\.chatTryAgain, tryAgain)
@@ -326,11 +348,13 @@ struct MainChat: View {
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
             .environment(\.chatApprovalCard, approvalCard)
+            .environment(\.chatProjectCard, projectCard)
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatKeepsSecret, SecretKeeping.sheet(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
+            .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)
             .environment(\.chatOpensDoneActions, doors.doneActions)
@@ -339,6 +363,7 @@ struct MainChat: View {
             .task { launchAttachments = await E2EAttachment.launched() }
             #if os(iOS)
             .environment(\.chatVoice, dictation)
+            .environment(\.chatCall, model.voiceCall)
             .modifier(E2EShareSheet())
             #endif
             .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))
@@ -356,6 +381,13 @@ struct MainChat: View {
                 leavePage()
                 browserSignIn = approval
             })
+        }
+    }
+
+    private var projectCard: (@MainActor (String) -> AnyView)? {
+        guard let projects, let openProject = doors.project else { return nil }
+        return { [chat] projectId in
+            AnyView(ProjectChatCard(store: projects, projectId: projectId, progress: { chat.backgroundWork?.subthread($0) }, openPage: openProject))
         }
     }
 

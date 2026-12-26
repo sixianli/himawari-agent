@@ -39,6 +39,16 @@
         "minConfidence": 700,
         "timeoutMs": 30000
       },
+      "standingRequest": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 6000
+      },
+      "purchase": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 15000
+      },
       "outboundContent": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
@@ -105,6 +115,7 @@
         "slowAfterMs": 8000,
         "reopenAfterMs": 20000,
         "giveUpAfterMs": 30000,
+        "refusalKeepHours": 6,
         "handOver": {
           "controlSeconds": 600,
           "warnSeconds": 60

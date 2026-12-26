@@ -66,6 +66,8 @@ const ACTS_ON_ONE_ITEM =
 const MEMORY_CONTENT = "改的是记忆内容，不是设置；记忆走记忆工具";
 const OPERATIONS = "装、停、回滚能力是运维操作，只在设置页做";
 const EXPORT_FILE = "导出的文件要在设置页下载，读回要带导出编号；聊天里先不做";
+const ACTS_ON_ONE_PROJECT =
+  "对一个具体的项目做一次操作，不是设置；聊天里用 project_manage 工具做同样的事";
 const PAGE_SIGNAL = "设置页自己发的“看过了”信号，不是设置";
 const APP_REPORT = "App 自己上报的闪退、卡死、连不上和打开用时，不是设置";
 const APP_SCROLL = "App 自己上报的滚动掉帧比例，不是设置";
@@ -106,11 +108,14 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Pause proactive reminders",
     ja: "先回り通知を一時停止",
   }),
+  notSetting("perception.place.name", ACTS_ON_ONE_ITEM),
   notSetting("proactive.insight.respond", ACTS_ON_ONE_ITEM),
   notSetting("proactive.decision.rate", ACTS_ON_ONE_ITEM),
   notSetting("proactive.audit.respond", ACTS_ON_ONE_ITEM),
   notSetting("proactive.review.rate", ACTS_ON_ONE_ITEM),
   notSetting("proactive.review.checkup", ACTS_ON_ONE_ITEM),
+  notSetting("projects.merge", ACTS_ON_ONE_PROJECT),
+  notSetting("projects.auto_merge.set", ACTS_ON_ONE_PROJECT),
   setting(
     "proactive.source.manage",
     "proactive.sources.read",
@@ -178,6 +183,11 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Whose name ends the mail Himawari writes from its own mailbox",
     ja: "Himawari が自分のメールボックスから送る文末の名前",
   }),
+  setting("mailbox.address.change", "mailbox.read", 2, {
+    zh: "关掉或重新打开 Himawari 只给一个网站用的地址",
+    en: "Close or reopen the address Himawari uses for one website",
+    ja: "Himawari が一つのサイト専用に使うアドレスの停止・再開",
+  }),
   setting(
     "actions.hold.set",
     { type: "actions.read", payload: { threadId: null, before: null } },
@@ -195,6 +205,14 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting(
     "skills.change",
     "聊天里改、停用、恢复和换回技能走技能工具 skill_write；彻底删除只能由用户在技能页上点（ADR 0368 决定 9）",
+  ),
+  notSetting(
+    "skills.import",
+    "装别人写的技能要用户在拆开的那一页上自己点；聊天里没有代点的入口（ADR 0368 决定 5、11）",
+  ),
+  notSetting(
+    "skills.package.change",
+    "按包停用是用户在插件包那一页上拨的；聊天里停用走技能工具 skill_write，一个个停",
   ),
   setting(
     "sensitive.interceptions.clear",
@@ -233,6 +251,11 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     zh: "给设备改名",
     en: "Rename a device",
     ja: "デバイス名の変更",
+  }),
+  setting("device.ability.set", "device.abilities.read", 3, {
+    zh: "Himawari 能替你做的每件事：直接做、先问我、不许",
+    en: "Each thing Himawari can do for you: do it, ask me first, or never",
+    ja: "Himawari ができること：すぐ実行・先に確認・許可しない",
   }),
   setting("device.revoke", "device.list.read", 4, {
     zh: "移除一台设备",
@@ -293,6 +316,11 @@ export interface ChatSetting {
 
 export const CHAT_SETTINGS_FORBIDDEN = /vault/iu;
 
+function currentShape(description: SchemaDescription): SchemaDescription {
+  const { anyOf } = description;
+  return Array.isArray(anyOf) ? (anyOf[0] as SchemaDescription) : description;
+}
+
 export function chatSettingsCatalog(): readonly ChatSetting[] {
   const commands = new Map(chatSettingsCommands().map((entry) => [entry.type, entry]));
   return CHAT_SETTINGS_TABLE.filter((row): row is ChatSettingRow => row.kind === "setting")
@@ -302,7 +330,7 @@ export function chatSettingsCatalog(): readonly ChatSetting[] {
       return {
         row,
         entry: commands.get(row.type) as ClientCapabilityEntry,
-        parameters: schema ? describeSchema(schema) : {},
+        parameters: schema ? currentShape(describeSchema(schema)) : {},
       };
     })
     .sort((left, right) => (left.row.type < right.row.type ? -1 : 1));

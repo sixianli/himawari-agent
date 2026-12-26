@@ -55,6 +55,7 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     expect(outcomes.get("自己这个对话")).toEqual([
       "acceptance_report",
       "skill_choice",
+      "skill_trial_plan",
       "skill_description",
       "subthread_return",
       "result_board_post",
@@ -72,7 +73,6 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
         "settings_change",
         "user_notify",
         "reminder_create",
-        "rule_create",
         "subthread_open",
         "background_task_start",
       ]),
@@ -106,28 +106,23 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     arguments: args as RuntimeToolInvocation["arguments"],
   });
 
-  it("定提醒、立规则：记下打算做什么，不问授权出口，也不去做；只读的照常真做", async () => {
+  it("定提醒：记下打算做什么，不问授权出口，也不去做；只读的照常真做", async () => {
     const run = vi.fn(async () => ({ done: true }));
     const trial = trials();
     const { tools, authorize } = await offered({
       trials: trial,
       reminders: { run },
-      ownerRules: { run },
     });
     const reminder = call("reminder.set", { text: "交周报", due: "2026-11-06T15:00" });
     expect(await tools.execute(reminder)).toMatchObject(RECORDED);
-    expect(await tools.execute(call("rule.set", { text: "账单都提醒我" }))).toMatchObject(RECORDED);
     expect(run).not.toHaveBeenCalled();
     expect(authorize).not.toHaveBeenCalled();
     expect(
       trial.recordAction.mock.calls.map(([run, made, row]) => [run, made.capabilityRef, row?.tool]),
-    ).toEqual([
-      [TRIAL, "reminder.set", "reminder_create"],
-      [TRIAL, "rule.set", "rule_create"],
-    ]);
-    expect(await tools.execute(call("rule.list", {}))).toMatchObject({ outcome: "succeeded" });
+    ).toEqual([[TRIAL, "reminder.set", "reminder_create"]]);
+    expect(await tools.execute(call("reminder.list", {}))).toMatchObject({ outcome: "succeeded" });
     expect(run).toHaveBeenCalledTimes(1);
-    expect(trial.recordAction).toHaveBeenCalledTimes(2);
+    expect(trial.recordAction).toHaveBeenCalledTimes(1);
   });
 
   it("反向：不是试跑的运行照样走授权出口，一条都不记成试跑动作", async () => {

@@ -299,6 +299,10 @@ public final class ChatStore {
         message(messageId, in: threadId) != nil
     }
 
+    public func messageId(showingFile fileId: String, in threadId: String) -> String? {
+        messages(in: threadId).last { $0.files.contains { $0.fileId == fileId } }?.messageId
+    }
+
     public func reveal(messageId: String, in threadId: String) {
         let request = MessageReveal(threadId: threadId, messageId: messageId, nonce: (revealRequest?.nonce ?? 0) + 1)
         revealRequest = request
@@ -568,8 +572,10 @@ public final class ChatStore {
         newestRun(in: threadId)?.progress?.line
     }
 
-    func newestTool(in threadId: String) -> String? {
-        newestRun(in: threadId).flatMap { steps(ofRun: $0.runId).last?.tool }
+    func newestMotion(in threadId: String) -> String? {
+        guard let run = newestRun(in: threadId) else { return nil }
+        let steps = steps(ofRun: run.runId)
+        return (steps.last(where: \.isUnderWay) ?? steps.last)?.motion
     }
 
     func steps(ofRun runId: String) -> [ProcessStep] {

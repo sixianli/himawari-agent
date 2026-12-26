@@ -3,7 +3,6 @@
 "actions.changed" = "This just changed and has been reloaded. Take another look";
 "actions.notSent" = "Couldn't send. Check the network and try again";
 "actions.needsFace" = "This step needs Face ID first";
-"actions.policyReason" = "Change what this iPhone can do for you";
 "approval.title" = "Needs your OK";
 "approval.segment.pending" = "Needs your OK %d";
 "approval.segment.handled" = "Handled";
@@ -16,6 +15,7 @@
 "approval.partlyUnread" = "Some of this couldn’t be loaded";
 "approval.confirm" = "OK";
 "approval.why" = "Why you're asked";
+"approval.detail" = "Request";
 "approval.fields" = "What gets filled in on the page";
 "approval.why.rule" = "Rule: %@";
 "approval.why.noRule" = "No rule lets it do this on its own yet";
@@ -24,6 +24,7 @@
 "approval.from.unnamed" = "A chat without a title yet";
 "approval.from.task" = "Background task \"%@\"";
 "approval.from.subthread" = "Subthread \"%@\"";
+"payment.page" = "See this page";
 "approval.asked.in" = "You asked in %@";
 "approval.status.approved" = "You said OK";
 "approval.status.denied" = "You said no";
@@ -36,6 +37,12 @@
 "result.other" = "This version of the app can't show this result";
 "result.other.update" = "You'll see it after updating the app";
 "abilities.title" = "What Himawari can do for you";
+"abilities.confirm" = "Change to “%2$@”: %1$@";
+"abilities.choice.do" = "Do it";
+"abilities.choice.ask" = "Ask me first";
+"abilities.choice.never" = "Never";
+"abilities.until" = "No need to ask until %@";
+"abilities.outsideNote" = "After reading a web page or email, changes still ask you first.";
 "permission.status.authorized" = "Allowed";
 "permission.status.notDetermined" = "Not asked yet";
 "permission.status.denied" = "Not allowed";
@@ -66,3 +73,5 @@
 "abilities.allowedBySystem" = "Allowed in Settings";
 "handOver.signIn" = "Type account and password";
 "handOver.loginNotSaved" = "The account was filled into the page but not saved to the vault.";
+"macChrome.always" = "Always use my Mac for this site";
+"macChrome.openMyself" = "I’ll open the site myself";

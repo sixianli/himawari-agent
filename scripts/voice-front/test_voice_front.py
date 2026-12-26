@@ -1,14 +1,18 @@
 import json
 import os
+import queue
 import sys
 import threading
+import time
 import unittest
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import budget
 import gates
 import judge
 import measure
@@ -53,9 +57,18 @@ class ReplyTime(unittest.TestCase):
         self.assertEqual(len(spoke_over), 1)
 
 
+class CutIns(unittest.TestCase):
+    def test_a_reply_that_starts_inside_the_owners_pause_is_a_cut_in(self):
+        words = [utterance(1.0, 4.0)]
+        inside = [{"t": 2.5, "type": "reply.started"}]
+        after = [{"t": 4.5, "type": "reply.started"}]
+        self.assertEqual(len(gates.cut_ins(call(words, [], inside))), 1)
+        self.assertEqual(gates.cut_ins(call(words, [], after)), [])
+
+
 class InterruptTime(unittest.TestCase):
     def setUp(self):
-        self.cut = utterance(10.0, 11.0, when="sounding")
+        self.cut = utterance(10.0, 11.0, when="reading")
 
     def test_counts_from_the_owners_first_sound_to_the_cut(self):
         measured, finished = gates.interrupt_seconds(
@@ -64,12 +77,26 @@ class InterruptTime(unittest.TestCase):
         self.assertEqual([entry["seconds"] for entry in measured], [1.2])
         self.assertEqual(finished, [])
 
+    def test_a_stop_that_starts_again_over_the_owner_is_named(self):
+        cut = [{"t": 10.6, "type": "yield"}]
+        again, _ = gates.interrupt_seconds(call([self.cut], [(6.0, 10.6), (10.8, 13.0)], cut), 1.5)
+        quiet, _ = gates.interrupt_seconds(call([self.cut], [(6.0, 10.6), (11.9, 13.0)], cut), 1.5)
+        self.assertEqual([again[0]["startedAgain"], quiet[0]["startedAgain"]], [True, False])
+
     def test_talking_on_over_the_owner_is_never(self):
         measured, _ = gates.interrupt_seconds(call([self.cut], [(6.0, 19.0)]), 1.5)
         self.assertEqual(measured[0]["seconds"], gates.NEVER)
 
     def test_a_reply_that_was_ending_anyway_is_not_a_success(self):
         measured, finished = gates.interrupt_seconds(call([self.cut], [(6.0, 10.4)]), 1.5)
+        self.assertEqual(measured, [])
+        self.assertEqual(len(finished), 1)
+
+    def test_the_answer_to_the_cut_is_not_the_old_reply_talking_on(self):
+        started = {"t": 12.4, "type": "reply.started"}
+        measured, finished = gates.interrupt_seconds(
+            call([self.cut], [(8.6, 9.9), (13.1, 14.1)], [started]), 1.5
+        )
         self.assertEqual(measured, [])
         self.assertEqual(len(finished), 1)
 
@@ -82,27 +109,29 @@ class InterruptTime(unittest.TestCase):
 
 class Gates(unittest.TestCase):
     def test_connect_needs_nine_of_ten_within_the_limit(self):
-        nine = [{"seconds": 12.0}] * 9
-        self.assertEqual(
-            gates.score_connect([*nine, {"seconds": 30.0}], LIMITS["connect"])["state"], "过"
-        )
-        self.assertEqual(
-            gates.score_connect([*nine[:8], {"seconds": 30.0}, {"error": "x"}], LIMITS["connect"])[
-                "state"
-            ],
-            "不过",
-        )
+        quick, slow, failed = {"seconds": 12.0}, {"seconds": 30.0}, {"error": "x"}
+        passed = gates.score_connect([*[quick] * 18, slow, failed], LIMITS["connect"])
+        self.assertEqual(passed["state"], "过")
+        missed = gates.score_connect([*[quick] * 17, slow, slow, failed], LIMITS["connect"])
+        self.assertEqual(missed["state"], "不过")
 
     def test_connect_does_not_pass_on_too_few_trials_or_count_snapshot_making(self):
         made = {"seconds": 500.0, "madeSnapshot": True}
-        result = gates.score_connect([made, *[{"seconds": 5.0}] * 9], LIMITS["connect"])
-        self.assertEqual((result["state"], result["samples"]), ("样本不够", 9))
+        result = gates.score_connect([made, *[{"seconds": 5.0}] * 14], LIMITS["connect"])
+        self.assertEqual((result["state"], result["samples"]), ("样本不够", 14))
         self.assertEqual(result["madeSnapshot"], [500.0])
 
     def test_reply_adds_the_way_to_tokyo(self):
-        calls = [call([utterance(1.0, 3.0)], [(4.15, 6.0)])] * 30
+        calls = [call([utterance(1.0, 3.0)], [(4.45, 6.0)])] * 30
         self.assertEqual(gates.score_reply(calls, LIMITS["reply"], 0.0)["state"], "过")
         self.assertEqual(gates.score_reply(calls, LIMITS["reply"], 0.1)["state"], "不过")
+
+    def test_reply_fails_on_a_single_cut_in(self):
+        calm = call([utterance(1.0, 3.0)], [(4.0, 6.0)])
+        rude = call([utterance(1.0, 3.0)], [(4.0, 6.0)], [{"t": 2.0, "type": "reply.started"}])
+        self.assertEqual(gates.score_reply([calm] * 30, LIMITS["reply"], 0.0)["state"], "过")
+        result = gates.score_reply([*[calm] * 30, rude], LIMITS["reply"], 0.0)
+        self.assertEqual((result["state"], len(result["cutIns"])), ("不过", 1))
 
     def test_meaning_allows_one_wrong_of_thirty_but_not_two(self):
         right = {"kind": "task", "sameMeaning": True, "case": "r"}
@@ -138,6 +167,107 @@ class Gates(unittest.TestCase):
         self.assertEqual({gate["state"] for gate in report["gates"]}, {"样本不够"})
 
 
+class FirstMachineToOpen(unittest.TestCase):
+    def machine(self, seconds, made_at=0):
+        return {"seconds": seconds, "snapshot": {"takenAt": made_at}}
+
+    def trial(self, *machines):
+        return measure.one_trial(100, list(machines), 12)
+
+    def test_a_near_machine_that_opens_in_time_is_used_even_when_the_far_one_was_first(self):
+        trial = self.trial(self.machine(11.0), self.machine(9.0))
+        self.assertEqual((trial["seconds"], trial["talkedThrough"]), (11.0, 0))
+        report = gates.score_connect([trial], LIMITS["connect"])
+        self.assertEqual(report["eachMachineAlone"], [9.0, 11.0])
+
+    def test_a_far_machine_that_is_ready_waits_for_the_near_one_only_so_long(self):
+        trial = self.trial(self.machine(27.0), self.machine(9.0))
+        self.assertEqual((trial["seconds"], trial["talkedThrough"]), (12, 1))
+        late = self.trial(self.machine(27.0), self.machine(15.0))
+        self.assertEqual((late["seconds"], late["talkedThrough"]), (15.0, 1))
+
+    def test_one_machine_failing_does_not_fail_the_call_but_both_do(self):
+        broken = {"error": "x"}
+        self.assertEqual(self.trial(broken, self.machine(15.0))["seconds"], 15.0)
+        self.assertEqual(self.trial(self.machine(15.0), broken)["seconds"], 15.0)
+        self.assertIn("error", self.trial(broken, {}))
+
+    def test_only_the_machine_that_carries_the_call_decides_whether_a_snapshot_was_made(self):
+        restored, made = self.machine(9.0, made_at=50), self.machine(500.0, made_at=150)
+        self.assertFalse(self.trial(made, restored)["madeSnapshot"])
+        self.assertTrue(self.trial(made, {"error": "x"})["madeSnapshot"])
+
+    def test_the_second_machine_is_waited_for_only_a_while_after_the_first(self):
+        opened = queue.Queue()
+        for after, number in ((0.1, 1), (0.2, 0), (5.0, 2)):
+            later = threading.Timer(after, opened.put, [{"number": number}])
+            later.start()
+            self.addCleanup(later.cancel)
+        machines = measure.hear_each_open(opened, [None] * 3, time.monotonic(), 60, 0.5)
+        self.assertLess(machines[1]["seconds"], machines[0]["seconds"])
+        self.assertEqual(machines[2], {})
+
+
+class PlacesToRent(unittest.TestCase):
+    places = plan.load("front.json")["machine"]["places"]
+
+    def test_every_place_the_server_may_ask_for_is_one_modal_rents_out(self):
+        import front_app
+        import modal
+
+        for place in self.places:
+            self.assertIsInstance(getattr(front_app, place["className"]), modal.Cls)
+
+    def test_only_the_first_place_is_near_and_the_other_may_go_far(self):
+        near, far = self.places
+        self.assertEqual((near.get("region"), "near" in near), ("ap", False))
+        self.assertEqual((far.get("region"), far["near"]["target_location"]), (None, "tokyo"))
+
+    def test_a_place_nobody_rents_out_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "VoiceFrontFar"):
+            measure.deployed("Elsewhere")
+
+
+class WaitingForAMachine(unittest.TestCase):
+    def test_every_pool_is_told_apart_and_a_machine_that_never_came_is_the_longest_wait(self):
+        near, far = {"MODAL_REGION": "ap-northeast"}, {"MODAL_REGION": "us-west"}
+        rounds = [
+            {
+                "waits": {
+                    "a": {"seconds": 2.0, "place": near},
+                    "b": {"seconds": 3.0, "place": near},
+                }
+            },
+            {"waits": {"a": {"seconds": 40.0, "place": near}, "b": {"seconds": 4.0, "place": far}}},
+            {"waits": {"a": {"error": "x"}, "b": {"seconds": 5.0, "place": far}}},
+        ]
+        told = gates.pool_waits(rounds, 10)
+        self.assertEqual(
+            told["a"],
+            {
+                "asked": 3,
+                "within": 1,
+                "median": 40.0,
+                "slowest": "一直没有",
+                "places": {"ap-northeast": 2},
+            },
+        )
+        self.assertEqual(told["b"]["within"], 3)
+        self.assertEqual(told["b"]["places"], {"ap-northeast": 1, "us-west": 2})
+
+    def test_two_pools_together_wait_as_long_as_the_quicker_one(self):
+        rounds = [
+            {"waits": {"a": {"seconds": 40.0}, "b": {"seconds": 4.0}}},
+            {"waits": {"a": {"seconds": 3.0}, "b": {"error": "x"}}},
+            {"waits": {"a": {"seconds": 30.0}, "b": {"seconds": 30.0}}},
+        ]
+        self.assertEqual(gates.pool_pairs(rounds, 10), {"a + b": 2})
+
+    def test_asking_more_often_than_the_minutes_allow_is_refused(self):
+        self.assertIsNone(measure.too_many_asks(15, 4, 10))
+        self.assertIn("10", measure.too_many_asks(16, 4, 10))
+
+
 class Plan(unittest.TestCase):
     def setUp(self):
         self.calls = plan.build_calls(plan.load("cases.json"))
@@ -148,16 +278,64 @@ class Plan(unittest.TestCase):
             sum(step["when"] == "quiet" for step in steps), LIMITS["reply"]["minimumSamples"]
         )
         self.assertGreaterEqual(
-            sum(step["when"] == "sounding" for step in steps),
+            sum(step["when"] == "reading" for step in steps),
             LIMITS["interrupt"]["minimumSamples"],
         )
         self.assertGreaterEqual(
             sum(item["kind"] == "task" for item in self.calls), LIMITS["meaning"]["minimumSamples"]
         )
 
+    def test_every_interruption_has_something_long_to_interrupt(self):
+        for item in self.calls:
+            if item["kind"] == "interrupt":
+                for asked, cut in zip(item["steps"][::2], item["steps"][1::2], strict=True):
+                    self.assertGreater(len(asked["result"]), 100)
+                    self.assertEqual(cut["when"], "reading")
+
+    def test_settings_are_compared_on_words_the_gates_never_use(self):
+        tuned = plan.speech_needed(plan.build_tuning(plan.load("cases.json")))
+        self.assertFalse(set(tuned) & set(plan.speech_needed(self.calls)))
+
     def test_case_names_are_unique(self):
         names = [item["id"] for item in self.calls]
         self.assertEqual(len(names), len(set(names)))
+
+
+class Budget(unittest.TestCase):
+    rates = {
+        "gpu_hour_cost_l40s": "1.99000",
+        "cpu_hour_cost": "0.04730",
+        "mem_gib_hour_cost": "0.00800",
+    }
+    machine = plan.load("front.json")["machine"]
+
+    def test_the_whole_machine_is_priced_with_the_region(self):
+        self.assertAlmostEqual(float(budget.hourly_usd(self.rates, self.machine)), 2.8, places=2)
+        far = {**self.machine, "places": [{"regionMultiplier": 1}, {"regionMultiplier": 2}]}
+        self.assertAlmostEqual(
+            float(budget.hourly_usd(self.rates, far)),
+            float(budget.hourly_usd(self.rates, self.machine)) / 1.15 * 2,
+        )
+
+    def test_the_idle_tail_is_part_of_what_a_run_can_cost(self):
+        hour = budget.hourly_usd(self.rates, self.machine)
+        idle = len(self.machine["places"]) * self.machine["scaledownSeconds"] / 60
+        planned = budget.most_it_can_cost(self.rates, self.machine, 60 - idle)
+        self.assertAlmostEqual(float(planned), float(hour))
+        self.assertGreater(idle, 0)
+
+    def test_two_machines_use_up_the_minutes_twice_as_fast(self):
+        alone, both = measure.Meter(10), measure.Meter(10)
+        alone.run(threading.Event().wait, 0.2)
+        both.run(threading.Event().wait, 0.2, machines=2)
+        self.assertAlmostEqual((600 - both.left) / (600 - alone.left), 2, places=1)
+
+    def test_a_run_that_could_pass_the_free_credit_is_refused(self):
+        self.assertIsNone(budget.refusal(Decimal(27), Decimal(3), Decimal(0), 30))
+        self.assertIn("不开显卡", budget.refusal(Decimal(27), Decimal("3.01"), Decimal(0), 30))
+
+    def test_any_out_of_pocket_charge_stops_every_run(self):
+        self.assertIn("自付", budget.refusal(Decimal(1), Decimal(1), Decimal("0.01"), 30))
 
 
 class Judge(unittest.TestCase):

@@ -213,7 +213,7 @@ flowchart TD
 - **刚换网站时画面不断。** 网页正换到另一个网站的那一瞬，Chromium 会拒绝开始传画面（`Not attached to an active page`）。原来只再试一次就断开，30 次里断 7 次；现在每 50 毫秒再试，网页还开着就试满 5 秒。
 - **秒数。** 多久算慢、多久重开、多久停下，在生产配置里写 8、20、30 秒（`scripts/delivery-mode/instances/andy-production.json`），上线后照实测调。浏览器程序崩溃后，下一次打开会自己重启再试。
 - **手机上。** 没有画面时，画面区写网站名、等了几秒和原因，没回应时有“再试一次”。不让进、要你本人时网页还看得见，所以提示放在画面底部的卡上，不盖住网页。
-- **不用模型的走查（决定 10）。** `scripts/operations/browser-walk.sh` 用运维测试账号开它自己的浏览器电脑，看画面不是一片空白、网站对、点一下有反应。考题每次现取：最近 30 天你在浏览器里开过、并且打开成功的网站，加上公开热门榜（Tranco）里抽的几个，成人网站用 Cloudflare 的家庭版域名查询排掉。数量在 `scripts/operations/browser-walk/settings.json`。
+- **不用模型的走查（决定 10）。** `scripts/operations/browser-walk.sh` 用运维测试账号开它自己的浏览器电脑，看画面不是一片空白、网站对、点一下有反应。考题每次现取：最近 30 天你在浏览器里开过、并且打开成功的网站，加上公开热门榜（Tranco）里抽的几个，成人网站用 Cloudflare 的家庭版域名查询排掉。还没有一个网站点成时继续抽，点成一个就停；只有一个网站点了没反应、或热门网站自己断开连接，不算浏览器坏。数量在 `scripts/operations/browser-walk/settings.json`。
 - **用模型的走查（决定 10）。** 同一个脚本加 `--ask`，在生产机上用当前版本另起一个临时的 Himawari：空的数据库、随机密钥、关在只能连本机的系统服务里，跑完就没。用你最近真说过的、只需要打开和读网页的话问它，再让模型看着手机收到的画面，判断它的回答和画面有没有矛盾。模型请求经过一道转发（`scripts/operations/browser-walk/plan-relay.mjs`）：它在另一个系统服务里跑，只把 `settings.json` 里写明的套餐模型送到 OpenCode Go，别的一律拒绝；额度用完、被拒绝或请求数到顶，当天就停，记“今天没走”，不算失败。转发只用考试钥匙 `EVAL_OPENCODE_API_KEY`（Andy 2026-12-25 10:44 JST 同意考试都用它），由每天的工作流从标准输入送进来，不落盘；没带钥匙就不跑，不会退回去用生产那把。生产的钥匙只用来读一次模型清单（能不能看图、上下文多大），不花额度；每天最多 2 句话、40 次模型请求（`scripts/operations/browser-walk/settings.json`）。
 - **什么时候跑。** 每次上线后跑不用模型的部分；每天一次两部分都跑（`.github/workflows/production-ops.yml`，日本时间 4:50）。用模型的部分不放在每次上线后，因为套餐有 5 小时和每周的用量上限，一天上线十几次会把考试的额度用光。GitHub 的定时触发会晚几小时，晚到不影响用处。
 - **没过就退回。** 上一版走得过、这一版走不过的网站，才算这次上线改坏了。`ci-deploy.sh` 这时跑 `install-computers.sh go-back`，换回上一版的浏览器镜像，用同一批考题再走一遍，并把上线记为失败。只退浏览器镜像，不退 Himawari 本身和数据库：回退数据库会丢掉切换后你说的话。
@@ -248,6 +248,15 @@ flowchart TD
 - **Mac 的 Chrome。** 不再“连着就自动用”。模型在 `open` 上填 `where: "mac"` 才在你 Mac 上打开，仍按网站先出一张卡，你点了名也一样（ADR 0381 决定 6），答应过云端用某个网站不算答应了 Mac；Mac 连不上时照实说，不悄悄换成云端。
 - **“点了名”判得准不准。** 用生产的判断模型测了 42 道编的题，每道问两遍，84 次全对；其中 3 道答对了但把握没到生产门槛（“谷歌”对 accounts.google.com，两道“スマートEX”），这种会多问你一次。这是一次性的小测，没有做成长期题集。
 - **测试。** 真 Chromium：`test/integration/browser-one.test.ts`、`test/integration/browser-kept.test.ts`、`test/integration/browser-tool.test.ts`；规则：`test/integration/tool-action-registry.test.ts`；交还后接着办：`test/integration/browser-hand-over.test.ts`；真扩展：`test/integration/browser-mac-chrome.test.ts`。
+
+### 第 4 步：进不去就换路
+
+- **用手机打开（决定 7）。** 网站拒绝或一直没回应时，画面上有“用手机打开”（Mac 上写“用这台 Mac 打开”）；网页好好开着时，它在右上角菜单里。点了以后 App 用手机自己的网络打开同一个网址，用的是系统自带的网页组件（WKWebView），网址里最初想去的地址不变，网站把人带去的“禁止访问”页不算。手机上的登录和 cookie 存在 App 自己的一份资料里，不和云端浏览器共用，也不传到服务器，右上角菜单能一次清掉。
+- **Himawari 看不见。** 手机自己打开时，云端画面的连接先断掉，所以浏览器程序不会报“用户正看着这个网页”。只有点“给它看这一页”，这一页的标题、去掉参数的网址和文字才会存成一个文本文件，作为你的一条消息发出去，走和分享附件同一条路（ADR 0355），内容照外来内容处理。输入框里填的字不在里面。
+- **哪些网站拒绝过。** 浏览器程序照实际结果记，不写名单：Himawari 打开一个网站收到 403 或 451，而且这段时间里这个网站没有成功打开过，才记一条。6 小时内（`refusalKeepHours`）再去同一个网站，不再白等，直接给出“用手机打开”，模型也会先用联网搜索回答。你点“再试一次”，或者让它再打开一次，就真的再去一次；打开成功，这条就删掉。429（太频繁）和人机验证不记，因为等一会儿或点一下就能过。
+- **Mac 的 Chrome。** 不变：模型在 `open` 上填 `where: "mac"`，每个网站先问你（ADR 0381）。
+- **做不到的。** Google [不允许](https://developers.googleblog.com/upcoming-security-changes-to-googles-oauth-20-authorization-endpoint-in-embedded-webviews/)在 App 里的网页组件登录 Google 账号，所以“用 Google 登录”在手机打开的页面里会被 Google 拒绝；这时右上角菜单的“用浏览器 App 打开”会换到你手机默认的浏览器（例如 Safari），但那里就不能点“给它看这一页”。
+- **测试。** `test/integration/browser-refused-site.test.ts`、`test/integration/browser-unanswered-page.test.ts`、`clients/apple/Tests/HimawariCoreTests/PhonePageTests.swift`、`clients/apple/Tests/HimawariChatTests/BrowserSightTests.swift`、`clients/apple/App/UITests/BrowserSightTests.swift`。
 
 <a id="cost"></a>
 

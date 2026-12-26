@@ -70,6 +70,7 @@ extension M {
     static var exportUnreachable: String { text("读不到导出的情况", ja: "エクスポートの状況を読み込めません", en: "Can't load your export") }
 
     static var importGroup: String { text("导入记忆", ja: "記憶をインポート", en: "Import memories") }
+    static var importFrom: String { text("从哪来", ja: "どこから", en: "From") }
     static func importSource(_ source: MemoryImportSource) -> String {
         switch source {
         case .codex: text("Codex 的记忆文件", ja: "Codex の記憶ファイル", en: "Codex memory files")

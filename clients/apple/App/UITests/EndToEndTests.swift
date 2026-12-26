@@ -318,7 +318,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(step.waitForExistence(timeout: 10), "the step of the round that used a tool cannot be opened")
         step.tap()
         XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.output")).firstMatch.waitForExistence(timeout: 10), "the opened step does not show what came back")
-        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.input")).firstMatch.exists, "the opened step does not show what the tool was given")
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.input")).firstMatch.waitForExistence(timeout: 5), "the opened step does not show what the tool was given")
         attachScreenshot("one step opened", app: app)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(step.waitForExistence(timeout: 10), "going back from a step did not return to the round")
@@ -435,7 +435,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { app.shows(lastSeeded) }, "the newest old message is not on screen after opening a \(total)-message conversation")
         for _ in 0..<40 { app.swipeDown(velocity: .fast) }
         let jump = app.buttons["chat.jumpLatest"].firstMatch
-        XCTAssertTrue(jump.waitForExistence(timeout: 30), "scrolling up the long chat did not bring up the jump-to-latest button")
+        XCTAssertTrue(app.waitFor(30) { jump.isHittable }, "scrolling up the long chat did not bring up the jump-to-latest button")
         let started = Date()
         jump.tap()
         XCTAssertTrue(app.waitFor(30) { app.shows(lastSeeded) }, "the newest message did not come back within 30 seconds after jumping to the latest")
@@ -518,10 +518,15 @@ final class EndToEndTests: XCTestCase {
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
         XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
-        let personalization = app.himawariPageList.buttons.matching(
+        let settings = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))
+        ).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Himawari page has no settings row")
+        settings.tap()
+        let personalization = app.collectionViews.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("personalizationTitle"))
         ).firstMatch
-        XCTAssertTrue(personalization.waitForExistence(timeout: 10), "the Himawari page has no personalization row")
+        XCTAssertTrue(personalization.waitForExistence(timeout: 10), "the settings page has no personalization row")
         personalization.tap()
         let name = app.collectionViews.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("nameRow"))
@@ -535,10 +540,15 @@ final class EndToEndTests: XCTestCase {
             app.waitFor(15) { name.exists && name.label.contains(second) },
             "after coming back, the open page still shows \"\(name.exists ? name.label : "no name row")\" instead of the name saved on another device"
         )
-        let memory = app.collectionViews.buttons.matching(
+        for left in [AppStrings.manage("personalizationTitle"), AppStrings.manage("settingsTitle")] {
+            let bar = app.navigationBars[left]
+            XCTAssertTrue(bar.waitForExistence(timeout: 10), "the page \"\(left)\" is not open")
+            bar.buttons.firstMatch.tap()
+        }
+        let memory = app.himawariPageList.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("memoryTitle"))
         ).firstMatch
-        XCTAssertTrue(memory.waitForExistence(timeout: 10), "the personalization page has no memory row")
+        XCTAssertTrue(memory.waitForExistence(timeout: 10), "the Himawari page has no memory row")
         memory.tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "the memory page has no search field")
@@ -725,6 +735,7 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("passwords page listing the site holding the cart", app: app)
         app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.waitFor(20) { reveal(clear) }, "the cart card is gone after coming back to the chat")
         clear.tap()
         XCTAssertTrue(app.waitFor(90) { laterAnswer(to: text, saying: answers.cartCleared).exists }, "after clearing no new answer says the cart was cleared")
@@ -733,6 +744,49 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(approvals.last?.status, "denied", "the server did not record the cart as not wanted")
         openPasswords()
         XCTAssertFalse(app.waitFor(5) { kept.exists }, "the cleared site is still listed on the passwords page")
+    }
+
+    func testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain() async throws {
+        try await backend.disconnectMac()
+        let before = Set(try await backend.approvals().map(\.id))
+        let text = "\(answers.refusingRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let wait = app.buttons.matching(identifier: "macChrome.confirm").firstMatch
+        dismissKeyboard()
+        guard app.waitFor(90, { reveal(wait) }) else { return XCTFail("no card says the site needs the Mac") }
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "Himawari kept working instead of ending the round with the card left")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.macAway), "the answer does not say the Mac is not connected")
+        XCTAssertTrue(app.buttons.matching(identifier: "macChrome.openMyself").firstMatch.exists, "the card does not offer opening the site yourself")
+        XCTAssertFalse(app.buttons.matching(identifier: "macChrome.always").firstMatch.exists, "a Mac that is away offers to always use it")
+        attachScreenshot("the site needs the Mac and the Mac is away", app: app)
+        wait.tap()
+        XCTAssertTrue(app.waitFor(60) { laterAnswer(to: text, saying: answers.macWaits).exists }, "after choosing to wait no answer says it is noted")
+        try await backend.connectMac()
+        XCTAssertTrue(app.waitFor(90) { laterAnswer(to: text, saying: "\(answers.macBack)\(answers.seatsFound)。").exists }, "the Mac connected but Himawari did not finish by itself")
+        attachScreenshot("finished on the Mac without asking again", app: app)
+        let cards = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(cards.map(\.status), ["approved"], "the owner was asked more than once")
+    }
+
+    func testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt() async throws {
+        try await backend.connectMac()
+        let before = Set(try await backend.approvals().map(\.id))
+        let text = "\(answers.refusingRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let no = app.buttons.matching(identifier: "macChrome.decline").firstMatch
+        dismissKeyboard()
+        guard app.waitFor(90, { reveal(no) }) else { return XCTFail("no card asks to open the refused site on the Mac") }
+        XCTAssertTrue(app.texts(containing: answers.refusingSite).firstMatch.exists, "the card does not name the site")
+        XCTAssertTrue(app.buttons.matching(identifier: "macChrome.confirm").firstMatch.exists, "the card does not offer once")
+        XCTAssertTrue(app.buttons.matching(identifier: "macChrome.always").firstMatch.exists, "the card does not offer to always use the Mac for this site")
+        attachScreenshot("three answers for a site that refuses the cloud", app: app)
+        no.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the round did not end after a no")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.macNotUsed), "after a no the answer does not say the site was left alone")
+        attachScreenshot("a no leaves the site alone", app: app)
+        let cards = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(cards.map(\.status), ["denied"], "a no did not end it with that one card")
+        try await backend.disconnectMac()
     }
 
     func testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted() async throws {
@@ -791,6 +845,41 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(after.count, known.count + 1, "a page that gives orders still got a card")
     }
 
+    func testOneYesOnThePaymentCardPlacesOneOrderAndANoPlacesNone() async throws {
+        let before = try await backend.orders()
+        let refused = "\(answers.payRequest) \(UUID().uuidString.prefix(6))"
+        send(refused)
+        dismissKeyboard()
+        let decline = app.buttons.matching(NSPredicate(format: "label == %@", answers.payDecline)).firstMatch
+        guard agreeToSites(until: decline) else { return XCTFail("no payment card after agreeing to open the shop") }
+        let total = app.descendants(matching: .any).matching(identifier: "payment.total").firstMatch
+        XCTAssertTrue(total.label.contains(answers.shopTotal), "the card does not show the shop's total, it says \(total.label)")
+        XCTAssertTrue(app.texts(containing: answers.shopName).firstMatch.exists, "the card does not name the shop")
+        attachScreenshot("payment card before paying", app: app)
+        decline.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: refused) }, "the answer did not finish after declining to pay")
+        XCTAssertTrue(shownAnswer(to: refused).contains(answers.notPaid), "after a no the answer does not say nothing was paid")
+        let afterNo = try await backend.orders()
+        XCTAssertEqual(afterNo, before, "a no still placed an order")
+
+        let text = "\(answers.payRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        dismissKeyboard()
+        let pay = app.buttons.matching(NSPredicate(format: "label == %@", answers.payConfirm)).firstMatch
+        guard agreeToSites(until: pay) else { return XCTFail("no payment card for the second request") }
+        pay.tap()
+        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after one yes")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.paid), "after a yes the answer does not say it was paid")
+        let afterYes = try await backend.orders()
+        XCTAssertEqual(afterYes, before + [answers.shopTotal], "one yes did not place exactly one order")
+        openPasswords()
+        let made = app.buttons.matching(identifier: "payments-made").firstMatch
+        XCTAssertTrue(app.waitFor(20) { reveal(made) }, "the passwords page has no row for payments made")
+        made.tap()
+        XCTAssertTrue(app.texts(containing: answers.paidEntry).firstMatch.waitForExistence(timeout: 10), "the payments page does not list the payment")
+        attachScreenshot("payments made after paying", app: app)
+    }
+
     func testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver() async throws {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
@@ -840,10 +929,15 @@ final class EndToEndTests: XCTestCase {
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
         XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
-        let passwords = app.himawariPageList.buttons.matching(
+        let settings = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))
+        ).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Himawari page has no settings row")
+        settings.tap()
+        let passwords = app.collectionViews.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultTitle"))
         ).firstMatch
-        XCTAssertTrue(passwords.waitForExistence(timeout: 10), "the Himawari page has no passwords row")
+        XCTAssertTrue(passwords.waitForExistence(timeout: 10), "the settings page has no passwords row")
         passwords.tap()
         XCTAssertTrue(app.navigationBars[AppStrings.manage("vaultTitle")].waitForExistence(timeout: 10), "the passwords page did not open")
     }
@@ -865,8 +959,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(20) { reveal(add) }, "the passwords page has no way to add an item")
         add.tap()
         XCTAssertTrue(app.texts(containing: AppStrings.manage("vaultWebsitesOnly")).firstMatch.waitForExistence(timeout: 10), "adding does not say that only website passwords belong here")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultManual"))).firstMatch.tap()
-        XCTAssertTrue(app.navigationBars[AppStrings.manage("vaultManual")].waitForExistence(timeout: 10), "the form did not open")
+        XCTAssertTrue(app.navigationBars[AppStrings.manage("vaultAdd")].exists, "the form did not open")
         XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5), "the form has no password field")
         XCTAssertEqual(app.segmentedControls.count, 0, "the form still offers a second kind of item")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "API key")).firstMatch.exists, "the form still offers to store an API key")

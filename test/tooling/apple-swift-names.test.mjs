@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import {
   appleSources,
+  declaredInHistory,
   findSwiftNameProblems,
 } from "../../clients/apple/scripts/check-swift-names.mjs";
 
@@ -54,6 +55,67 @@ it("fails the 2026-12-23 merge where one branch removed a parameter the other st
       ),
     }),
   ).toEqual([]);
+});
+
+it("[I-112] fails the 2026-12-25 merge whose extension still handed self.init a parameter the type had dropped", () => {
+  const opening = (parameter) => ({
+    "Sources/HimawariCore/BrowserLive.swift": `
+public struct BrowserLiveOpening: Identifiable, Equatable, Sendable {
+    public let threadId: String
+    public let takeOver: Bool
+    public let spot: String?
+
+    public init(threadId: String,${parameter} takeOver: Bool, spot: String? = nil) {
+        self.threadId = threadId
+        self.takeOver = takeOver
+        self.spot = spot
+    }
+}
+`,
+    "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift": `
+extension BrowserLiveOpening {
+    init?(takingOver approval: PendingApproval) {
+        self.init(threadId: approval.threadId,${parameter && " browser: .owner,"} takeOver: true, spot: approval.spot)
+    }
+
+    init?(lookingAtPaymentOf approval: PendingApproval) {
+        self.init(threadId: approval.threadId, browser: .owner, takeOver: false)
+    }
+}
+`,
+  });
+  expect(found(opening(""))).toEqual([
+    "call Sources/HimawariManage/DeviceActions/DeviceActionViews.swift:8 BrowserLiveOpening.self.init(threadId:browser:takeOver:)",
+  ]);
+  expect(found(opening(" browser: BrowserPlace,"))).toEqual([]);
+});
+
+const respondsTo = (call, parameter = "answer: ApprovalAnswer") => ({
+  "Sources/HimawariCore/DeviceActionAPI.swift": `
+public struct DeviceActionAPI: Sendable {
+    public func respond(to approval: PendingApproval, ${parameter}, days: Int? = nil, confirm: DeviceKeySigner?, reason: String?) async throws {}
+}
+`,
+  "Sources/HimawariCore/Handover.swift": `
+enum HandoverPart { case reply(to: String, reason: String) }
+extension Handover { func reply(to: String, reason: String, days: Int) {} }
+`,
+  "Tests/HimawariCoreTests/ApprovalAllowanceTests.swift": `
+@Test func paying() async throws {
+    _ = try await api(exchange).${call}
+    parts.append(.reply(to: "a", reason: "r"))
+}
+`,
+});
+
+it("[I-112] fails the 2026-12-26 merge whose new tests called a method by the parameter the other pull request renamed", () => {
+  const old = 'respond(to: payment(), approved: true, confirm: signer, reason: "r")';
+  const now = 'respond(to: payment(), answer: .approved, confirm: signer, reason: "r")';
+  expect(found(respondsTo(old))).toEqual([
+    "call Tests/HimawariCoreTests/ApprovalAllowanceTests.swift:3 .respond(to:approved:confirm:reason:)",
+  ]);
+  expect(found(respondsTo(now))).toEqual([]);
+  expect(found(respondsTo(old, "approved: Bool"))).toEqual([]);
 });
 
 const transcript = (inset) => `
@@ -226,11 +288,12 @@ func use(_ phases: [Phase], detail: String?) {
     if let detail, let total = phases.first { print(detail, total) }
     for case .running(let read, let total) in phases { print(read, total) }
     let mix = { (target: (Double, Double), share: Double) in target.0 * share }
+    let told: @convention(block) (Int) -> Void = { _ in }
     let link = text.matches(of: /https:\\/\\/x(?="|$)/)
 }
 `,
       "Sources/HimawariManage/B.swift":
-        "struct Holder { let last: Int; let target: Int; let title: Int; let total: Int; let read: Int }\n",
+        "struct Holder { let last: Int; let target: Int; let title: Int; let total: Int; let read: Int; let block: Int }\n",
     }),
   ).toEqual([]);
 });
@@ -362,6 +425,19 @@ struct DemoChatFromLine: View {
   expect(caught(".environment(\\.chatStopRun, { _ in })")).toEqual([]);
   expect(caught(".environment(\\.chatStopRun) { (threadId: String) in }")).toEqual([]);
   expect(caught(".environment(\\.chatStopRun, { print($0) })")).toEqual([]);
+
+  const kept = (type) =>
+    caught(`.environment(\\.chatApprovalCard, approvalCard)
+    }
+
+    private var approvalCard: ${type} {
+        return nil`);
+  expect(kept("(@MainActor (String, @escaping () -> Void) -> AnyView)?")).toEqual([
+    "closure Sources/HimawariShell/DemoScenes.swift:6 chatApprovalCard takes=3 written=2",
+  ]);
+  expect(
+    kept("(@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)?"),
+  ).toEqual([]);
 });
 
 it("[I-112] finds a list still written as tuples after its parameter became a list of our own type", () => {
@@ -415,6 +491,48 @@ ${body}
     let canvas = try #require(CGContext(data: nil, space: colours))`),
   ).toEqual([]);
   expect(caught("    #expect(try #require(state.items.first).key == 1)")).toEqual([]);
+});
+
+it("fails a call to a function that another branch renamed away, as 2026-12-25 on the Himawari page", () => {
+  const page = (called) => ({
+    "Sources/HimawariChat/ChatStore.swift":
+      "final class ChatStore {\n    func newestLine(in threadId: String) -> Int? { nil }\n}\n",
+    "Sources/HimawariChat/ChatPuck.swift": `extension ChatStore {\n    func herPageMood(in threadId: String) -> Int? {\n        ${called}(in: threadId)\n    }\n}\n`,
+  });
+  const history = { onceNamed: ["latestProcessLine", "newestLine"] };
+  expect(found(page("latestProcessLine"), history)).toEqual([
+    "scope Sources/HimawariChat/ChatPuck.swift:3 latestProcessLine",
+  ]);
+  expect(found(page("newestLine"), history)).toEqual([]);
+  const shadowed = page("latestProcessLine")["Sources/HimawariChat/ChatPuck.swift"].replace(
+    "Int? {\n",
+    "Int? {\n        let latestProcessLine = newestLine\n",
+  );
+  expect(
+    found({ ...page("newestLine"), "Sources/HimawariChat/ChatPuck.swift": shadowed }, history),
+  ).toEqual([]);
+});
+
+it("remembers functions and properties that were declared once, with whatever stands before them", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "swift-names-once-named-"));
+  try {
+    const git = (...args) =>
+      execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+    mkdirSync(path.join(root, "Sources"));
+    const file = path.join(root, "Sources/A.swift");
+    git("init", "-q");
+    writeFileSync(
+      file,
+      "struct A {\n    @State private var opened = false\n    public func latestLine() {}\n    let kept = 1\n}\n",
+    );
+    git("add", ".");
+    git("commit", "-qm", "one");
+    writeFileSync(file, "struct A {\n}\n");
+    git("commit", "-qam", "two");
+    expect([...declaredInHistory(root).onceNamed].sort()).toEqual(["latestLine", "opened"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("[I-112] finds a type written only for iPhone but used where the Mac app compiles too", () => {

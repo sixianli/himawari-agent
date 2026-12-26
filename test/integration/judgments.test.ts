@@ -8,7 +8,9 @@ import {
   OutboundContentJudgment,
   OwnerIntentJudgment,
   outsideEffectFinding,
+  type StandingRequestQuestion,
   SubmissionJudgment,
+  standingRequestConfirmer,
   submissionFinding,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, type DependencyHealth } from "@himawari-agent/domain";
@@ -359,6 +361,25 @@ describe("[ADR-0403] whether the card the owner sees matches the page", () => {
     );
   });
 
+  it("[ADR-0382] asks about a registration in Himawari's own name with questions of its own, and REVERSE: not for anything else", async () => {
+    const opened = await submission((asked) => ({ choice: goodChoice(asked), confidence: 97 }));
+    service = opened;
+    const check = new SubmissionJudgment(service.judge);
+    const about = (words: string) =>
+      opened.asked.filter(({ system }) => system.includes(words)).length;
+
+    expect(submissionFinding(await check.check({ ...request, signsUp: true }), 900)).toBe("go");
+    expect(service.asked).toHaveLength(5);
+    expect(about("Himawari 用它自己的名义")).toBe(4);
+    expect(about("是不是只用邮箱就能做的免费注册")).toBe(1);
+    expect(about(SUBMISSION_STEP_QUESTION.text)).toBe(0);
+
+    service.asked.length = 0;
+    await check.check(request);
+    expect(about("Himawari 用它自己的名义")).toBe(0);
+    expect(about(SUBMISSION_STEP_QUESTION.text)).toBe(1);
+  });
+
   it("keeps the words nearest the button, hides a password the cut would split, and refuses a card that cannot fit", async () => {
     service = await submission((asked) => ({ choice: goodChoice(asked), confidence: 97 }));
     const check = new SubmissionJudgment(service.judge);
@@ -461,6 +482,67 @@ describe("[ADR-0403] whether an imported memory is already known", () => {
   it("is off when that judgment is not configured", async () => {
     service = await startJudgmentService({ kinds: ["ownerIntent"], answer: () => null });
     expect(checkerOn(service.judge, [])).toBeUndefined();
+  });
+});
+
+describe("[ADR-0374] whether a sentence really is a standing request", () => {
+  const spoken: StandingRequestQuestion = {
+    change: "add",
+    ownerMessage: "以后发票都转给会计。",
+    quote: "以后发票都转给会计。",
+    himawariBefore: null,
+    rule: "收到发票就转给会计",
+    existing: null,
+  };
+  const confirmationOf = async (answer: unknown, question = spoken) => {
+    service = await startJudgmentService({ kinds: ["standingRequest"], answer: () => answer });
+    const confirmation = await standingRequestConfirmer(service.judge)?.(question);
+    return { confirmation, asked: service.asked };
+  };
+
+  it.each([
+    ["confirmed", { choice: "yes", confidence: 80 }],
+    ["not_confirmed", { choice: "yes", confidence: 79 }],
+    ["not_confirmed", { choice: "no", confidence: 95 }],
+    ["unanswered", { choice: "maybe", confidence: 95 }],
+    ["unanswered", null],
+  ])("is %s when the judge says %o", async (expected, answer) => {
+    const { confirmation, asked } = await confirmationOf(answer);
+    expect(confirmation).toBe(expected);
+    expect(asked[0]?.data).toEqual(spoken);
+  });
+
+  it("masks every secret in the question before it leaves this computer", async () => {
+    const secret = "我的银行卡密码是 Qz7mWx42Lp，以后都别提它。";
+    const { confirmation, asked } = await confirmationOf(
+      { choice: "yes", confidence: 97 },
+      {
+        change: "replace",
+        ownerMessage: secret,
+        quote: secret,
+        himawariBefore: secret,
+        rule: secret,
+        existing: secret,
+      },
+    );
+    expect(confirmation).toBe("confirmed");
+    expect(JSON.stringify(asked)).toContain("我的银行卡密码是");
+    expect(JSON.stringify(asked)).not.toContain("Qz7mWx42Lp");
+  });
+
+  it("REVERSE: does not send a question that is too large, and leaves it unanswered", async () => {
+    const { confirmation, asked } = await confirmationOf(
+      { choice: "yes", confidence: 97 },
+      { ...spoken, rule: "字".repeat(40_000) },
+    );
+    expect(confirmation).toBe("unanswered");
+    expect(asked).toEqual([]);
+  });
+
+  it("is off when that judgment is not configured", async () => {
+    service = await startJudgmentService({ kinds: ["ownerIntent"], answer: () => null });
+    expect(standingRequestConfirmer(service.judge)).toBeUndefined();
+    expect(standingRequestConfirmer(undefined)).toBeUndefined();
   });
 });
 
