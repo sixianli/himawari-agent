@@ -899,7 +899,8 @@
     "51868446832",
     "51873752990",
     "51876333822",
-    "51876336222"
+    "51876336222",
+    "51881820960"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1392,8 +1393,8 @@
           "ui:HimawariUITests/SignInTests/testTheServerSheetClosesWithCancel",
           "ui:HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend"
         ],
-        "state": "running",
-        "run": "51881820960",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
