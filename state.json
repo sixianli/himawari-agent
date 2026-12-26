@@ -1198,7 +1198,8 @@
     "51982289684",
     "51984599919",
     "51985705637",
-    "51988621326"
+    "51988621326",
+    "51989982216"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2889,8 +2890,8 @@
           "ui:HimawariUITests/WaitBudgetTests/testAStalledMachineAtMostDoublesTheWait",
           "ui:HimawariUITests/WaitBudgetTests/testQuickQueriesDoNotLengthenTheWait"
         ],
-        "state": "running",
-        "run": "51989982216",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
