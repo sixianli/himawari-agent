@@ -308,7 +308,10 @@ async function seedBrowserUse(side: Side) {
     for (const [step, envelope] of [
       { role: "user" },
       { role: "assistant", servedModel: "claude-2/first" },
-      { role: "assistant", servedModel: "claude-2/last" },
+      {
+        role: "assistant",
+        servedModel: use.tool === "browser" ? "claude-2/last" : "opencode-go/now",
+      },
       { role: "toolResult" },
     ].entries()) {
       const ref = await putPayload(
@@ -866,13 +869,13 @@ describe("data admin CLI", () => {
         counts: { uses: 1, withheld: 1, unreadable: 0 },
       });
       const text = await readFile(path.join(out, "browser-use.json"), "utf8");
+      expect(JSON.parse(text).answeredBy).toBe("opencode-go/now");
       expect(JSON.parse(text).uses).toEqual([
         {
           at: "2026-12-20T09:00:00.000Z",
           said: "打开那个水果网站看看",
           steps: [{ action: "open", url: "https://fruit.example/" }],
           endedAt: "https://www.fruit.example/ja",
-          answeredBy: "claude-2/last",
         },
       ]);
       expect(text).not.toContain(SECRET_PASSWORD);

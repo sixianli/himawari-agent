@@ -3360,9 +3360,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-save": {
-    "sha256": "bde4ca2e9320e62a8e9b892ec0e10ca75d72298bc0cd2fef4d2e5ebab08bca6e",
+    "sha256": "36db3803f0dca8c1a1fbdc1023eabafbe8f7a3a34475412c18876ce4ef910f93",
     "changedIn": "ADR 0374",
-    "reason": "规矩改用它记，说一次就生效；写明哪些不算规矩、归设置管的去改设置",
+    "reason": "设置管的事改没改成都不存成规矩；说了记下了就要真的调用；照已有规矩办事时不重复存",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["“以后……一律……”", "“以后一律”"],
@@ -3945,9 +3945,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.result.settings-changed": {
-    "sha256": "2582b1f6c07405ef576ba8fd88a5b12225d4eb395cefd71e266f194fa4fb04ed",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "7991d19729d8023c6178f60c3a14a10de16919e8ab7805e009d7c071faa73bf7",
+    "changedIn": "ADR 0374",
+    "reason": "设置改好就不再另存规矩；说了记下了就要真的调用；照已有规矩办事时不重复存"
   },
   "tools.result.settings-invalid": {
     "sha256": "7cbf85b1c0b93ae1249ba2a999831ab98e5b3fd3534ef1ef7f1c4d95da6baca2",

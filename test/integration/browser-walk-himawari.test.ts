@@ -228,12 +228,11 @@ async function liveConfiguration() {
   };
 }
 
-const usesAnsweredBy = (answeredBy: string | null) => [
+const USES = [
   {
     said: SAID,
     steps: [{ action: "open", url: "http://fruit.invalid/" }],
     endedAt: null,
-    answeredBy,
   },
   { said: "帮我点个外卖", steps: [{ action: "click", url: null }], endedAt: null },
 ];
@@ -268,7 +267,7 @@ async function askHimawari(
     JSON.stringify({
       live: await liveConfiguration(),
       relay: { url: relay.url, token: TOKEN },
-      use: { uses: usesAnsweredBy(answeredBy) },
+      use: { answeredBy, uses: USES },
       limits: LIMITS,
       prefix: path.join(directory, "release"),
       socketPath: path.join(directory, "computers.sock"),
@@ -413,7 +412,8 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
         walkOnTheHost({
           directory,
           config,
-          uses: usesAnsweredBy(PLAN_MODEL),
+          uses: USES,
+          answeredBy: PLAN_MODEL,
           popularList: magpieUrl,
           release: path.join(directory, "release"),
           plans: allowed,
@@ -493,6 +493,7 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
     for (const answeredBy of ["metered/other", null]) {
       const { status, output } = await askHimawari(answeredBy);
       expect(output).toMatch(/^OPS_ASK_NOT_TODAY /mu);
+      expect(output).toContain(answeredBy ?? "no named model");
       expect(status).toBe(69);
     }
     expect(asked).toEqual([]);
