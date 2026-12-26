@@ -1,6 +1,13 @@
-import type { DecisionLedgerWrite, RunArtifactKey } from "@himawari-agent/application";
+import type {
+  ContextConversationRecall,
+  ContextConversationRecallRequest,
+  DecisionLedgerWrite,
+  FoundConversations,
+  RunArtifactKey,
+} from "@himawari-agent/application";
 import {
   ContextFormationService,
+  RecallPickJudgment,
   RuntimeHistoryService,
   SessionTraceRecorder,
 } from "@himawari-agent/application";
@@ -13,7 +20,12 @@ import {
 } from "@himawari-agent/domain";
 import { historyKeptSince } from "@himawari-agent/runtime-pi";
 import { createReferenceAdapterSet, DeterministicFailureScheduler } from "@himawari-agent/testing";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type AskedJudgment,
+  type JudgmentService,
+  startJudgmentService,
+} from "../fixtures/judgment-service.js";
 
 const OWNER_ID = createOwnerId("owner-context");
 const AGENT_ID = createAgentId("agent-context");
@@ -23,8 +35,77 @@ const RUN_ID = createRunId("run-context");
 const T0 = "2026-08-25T00:00:00.000Z";
 const T1 = "2026-08-25T00:00:01.000Z";
 
+let judging: JudgmentService;
+let needed: (item: string) => boolean = () => true;
+beforeAll(async () => {
+  judging = await startJudgmentService({
+    kinds: ["recallPick"],
+    settings: { timeoutMs: 1_000 },
+    answer: ({ data }: AskedJudgment) => ({
+      answers: (data["items"] as readonly { readonly id: string }[]).map((item) => ({
+        id: item.id,
+        choice: needed(JSON.stringify(item)) ? "needed" : "not_needed",
+        confidence: 90,
+      })),
+    }),
+  });
+});
+beforeEach(() => {
+  needed = () => true;
+  judging.asked.length = 0;
+});
+afterAll(() => judging.close());
+
+type Adapters = ReturnType<typeof createReferenceAdapterSet>;
+
+async function putText(adapters: Adapters, ref: string, text: string): Promise<void> {
+  await adapters.payload.put(
+    await adapters.payloadProtector.protect({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      ref,
+      dataClassification: "private",
+      contentType: "text/plain",
+      plaintext: new TextEncoder().encode(text),
+      createdAt: T0,
+    }),
+  );
+}
+
+function foundConversations(
+  recalled: ContextConversationRecall,
+  turns: FoundConversations["turns"] = [
+    {
+      id: "turn-books",
+      day: "2026-08-20",
+      lines: [
+        { from: "user", text: "推荐一本科幻小说" },
+        { from: "himawari", text: "读《三体》。" },
+      ],
+    },
+  ],
+) {
+  const requests: ContextConversationRecallRequest[] = [];
+  const attached: { readonly needed: readonly string[]; readonly complete: boolean }[] = [];
+  return {
+    requests,
+    attached,
+    find: async (request: ContextConversationRecallRequest): Promise<FoundConversations> => {
+      requests.push(request);
+      return {
+        turns,
+        complete: true,
+        attach: async (chosen, complete) => {
+          attached.push({ needed: [...chosen], complete });
+          return chosen.size > 0 || !complete ? recalled : undefined;
+        },
+      };
+    },
+  };
+}
+
 async function seedMemory(
-  memory: ReturnType<typeof createReferenceAdapterSet>["memory"],
+  adapters: Adapters,
   input: {
     readonly id: string;
     readonly contentRef: string;
@@ -33,6 +114,8 @@ async function seedMemory(
     readonly dataClassification: "private" | "restricted";
   },
 ): Promise<void> {
+  const { memory } = adapters;
+  await putText(adapters, input.contentRef, input.searchTerms.join(" "));
   await memory.proposeWrite({
     id: `proposal-${input.id}`,
     ownerId: OWNER_ID,
@@ -60,6 +143,7 @@ function createService(ledger?: { append(write: DecisionLedgerWrite): Promise<vo
     adapters,
     service: new ContextFormationService({
       memory: adapters.memory,
+      pick: new RecallPickJudgment(judging.judge),
       trace,
       artifacts: adapters.runPayloadArtifacts,
       payloads: adapters.payload,
@@ -106,6 +190,7 @@ function request(sourceType: "user_message" | "schedule" | "external_event") {
     policyVersion: "context-policy-v1",
     policies: [{ ref: "policy-owner-01", payloadRef: "payload-policy-owner-01" }],
     memoryQueryRef: "payload-memory-query-01",
+    memoryQueryText: "今晚吃什么",
     memoryQueryTerms: ["beef", "dinner"],
     memoryLimit: 10,
     capabilities: [
@@ -153,7 +238,7 @@ describe("Task 9 Memory and context formation", () => {
           steps.push("profile.started");
           await profileHeld;
           steps.push("profile.finished");
-          return { blocks: [], memoryIds: [] };
+          return { blocks: [], memoryIds: [], unlisted: [] };
         },
       },
       trace,
@@ -334,28 +419,28 @@ describe("Task 9 Memory and context formation", () => {
 
   it("selects relevant permitted memories with provenance and traces each formation phase", async () => {
     const { adapters, service } = createService();
-    await seedMemory(adapters.memory, {
+    await seedMemory(adapters, {
       id: "memory-beef",
       contentRef: "payload-memory-beef",
       sourceRef: "trace-user-preference-beef",
       searchTerms: ["beef", "restaurant"],
       dataClassification: "private",
     });
-    await seedMemory(adapters.memory, {
+    await seedMemory(adapters, {
       id: "memory-dinner",
       contentRef: "payload-memory-dinner",
       sourceRef: "trace-user-dinner",
       searchTerms: ["dinner"],
       dataClassification: "private",
     });
-    await seedMemory(adapters.memory, {
+    await seedMemory(adapters, {
       id: "memory-restricted",
       contentRef: "payload-memory-restricted",
       sourceRef: "trace-restricted-profile",
       searchTerms: ["beef", "dinner"],
       dataClassification: "restricted",
     });
-    await seedMemory(adapters.memory, {
+    await seedMemory(adapters, {
       id: "memory-unrelated",
       contentRef: "payload-memory-sushi",
       sourceRef: "trace-user-preference-sushi",
@@ -363,12 +448,15 @@ describe("Task 9 Memory and context formation", () => {
       dataClassification: "private",
     });
 
+    needed = (item) => !item.includes("sushi");
     const formed = await service.form(request("user_message"));
     expect(formed.candidates.map(({ id }) => id)).toEqual([
       "memory-restricted",
       "memory-beef",
       "memory-dinner",
+      "memory-unrelated",
     ]);
+    expect(JSON.stringify(judging.asked)).not.toContain("beef dinner");
     expect(formed.selected.map(({ id }) => id)).toEqual(["memory-beef", "memory-dinner"]);
     expect(formed.injectedContentRefs).toEqual([
       "payload-thread-message-01",
@@ -403,15 +491,20 @@ describe("Task 9 Memory and context formation", () => {
           { id: "memory-restricted", sourceRef: "trace-restricted-profile" },
           { id: "memory-beef", sourceRef: "trace-user-preference-beef" },
           { id: "memory-dinner", sourceRef: "trace-user-dinner" },
+          { id: "memory-unrelated", sourceRef: "trace-user-preference-sushi" },
         ],
       },
     );
     await expect(adapters.payloadProtector.revealForTest(selectionPayload)).resolves.toMatchObject({
       selected: [
-        { id: "memory-beef", reasonCode: "relevant_and_classification_allowed" },
-        { id: "memory-dinner", reasonCode: "relevant_and_classification_allowed" },
+        { id: "memory-beef", reasonCode: "needed_and_classification_allowed" },
+        { id: "memory-dinner", reasonCode: "needed_and_classification_allowed" },
       ],
-      excluded: [{ id: "memory-restricted", reasonCode: "classification_exceeds_context" }],
+      excluded: [
+        { id: "memory-restricted", reasonCode: "classification_exceeds_context" },
+        { id: "memory-unrelated", reasonCode: "not_needed" },
+      ],
+      complete: true,
     });
     await expect(adapters.payloadProtector.revealForTest(finalPayload)).resolves.toMatchObject({
       trigger: { sourceType: "user_message" },
@@ -442,7 +535,6 @@ describe("Task 9 Memory and context formation", () => {
         },
       ],
     };
-    const requests: unknown[] = [];
     const searched: (string | undefined)[] = [];
     const adapters = createReferenceAdapterSet({ scope: { ownerId: OWNER_ID, agentId: AGENT_ID } });
     const trace = new SessionTraceRecorder({
@@ -453,7 +545,7 @@ describe("Task 9 Memory and context formation", () => {
       clock: adapters.clock,
       ids: adapters.ids,
     });
-    await seedMemory(adapters.memory, {
+    await seedMemory(adapters, {
       id: "memory-beef",
       contentRef: "payload-memory-beef",
       sourceRef: "trace-user-preference-beef",
@@ -462,6 +554,7 @@ describe("Task 9 Memory and context formation", () => {
     });
     const dependencies = {
       memory: adapters.memory,
+      pick: new RecallPickJudgment(judging.judge),
       trace,
       artifacts: adapters.runPayloadArtifacts,
       payloads: adapters.payload,
@@ -469,6 +562,7 @@ describe("Task 9 Memory and context formation", () => {
       clock: adapters.clock,
       ids: adapters.ids,
     };
+    const conversations = foundConversations(recalled);
     const formed = await new ContextFormationService({
       ...dependencies,
       memory: {
@@ -478,15 +572,11 @@ describe("Task 9 Memory and context formation", () => {
           return adapters.memory.search(input);
         },
       },
-      conversations: {
-        recall: async (input) => {
-          requests.push(input);
-          return recalled;
-        },
-      },
+      conversations,
     }).form({ ...request("user_message"), memoryQueryText: "周四家长会" });
-    expect(searched).toEqual(["周四家长会"]);
-    expect(requests).toEqual([
+    expect(searched).toEqual(["周四家长会", "周四家长会"]);
+    expect(conversations.attached).toEqual([{ needed: ["turn-books"], complete: true }]);
+    expect(conversations.requests).toEqual([
       expect.objectContaining({
         queryText: "周四家长会",
         threadId: THREAD_ID,
@@ -520,7 +610,7 @@ describe("Task 9 Memory and context formation", () => {
     const failed = await new ContextFormationService({
       ...dependencies,
       conversations: {
-        recall: async () => {
+        find: async () => {
           throw new Error("conversation index unavailable");
         },
       },
@@ -532,7 +622,7 @@ describe("Task 9 Memory and context formation", () => {
 
     const restricted = await new ContextFormationService({
       ...dependencies,
-      conversations: { recall: async () => ({ ...recalled, dataClassification: "restricted" }) },
+      conversations: foundConversations({ ...recalled, dataClassification: "restricted" }),
     }).form({ ...request("user_message"), runId: createRunId("run-context-recall-restricted") });
     expect(
       restricted.envelope.contextBlocks.some(({ kind }) => kind === "conversation-recall"),
@@ -600,7 +690,7 @@ describe("Task 9 Memory and context formation", () => {
           }),
         },
         conversations: {
-          recall: async (input) => {
+          find: async (input) => {
             requests.push(input);
             return undefined;
           },
@@ -676,16 +766,18 @@ describe("Task 9 Memory and context formation", () => {
         }),
       },
       conversations: {
-        recall: async () => {
+        find: async () => {
           steps.push("recall.started");
           return undefined;
         },
       },
+      profile: { compose: async () => ({ blocks: [], memoryIds: [], unlisted: [] }) },
     }).form({ ...request("user_message"), runId: createRunId("run-context-recall-overlap") });
     expect(steps).toEqual(["search.started", "history.read", "search.finished", "recall.started"]);
   });
 
-  it("[ADR-0286] brings every memory that clears the relevance threshold, with no count cap, and leaves out unrelated ones", async () => {
+  it("[ADR-0286] brings every memory the judge says is needed, with no count cap, and leaves out unrelated ones", async () => {
+    needed = (item) => !item.includes("piano");
     const written: DecisionLedgerWrite[] = [];
     const { adapters, service } = createService({
       append: async (write) => {
@@ -694,7 +786,7 @@ describe("Task 9 Memory and context formation", () => {
     });
     const related = Array.from({ length: 7 }, (_, index) => `memory-beef-${index}`);
     for (const id of [...related, "memory-piano"])
-      await seedMemory(adapters.memory, {
+      await seedMemory(adapters, {
         id,
         contentRef: `payload-${id}`,
         sourceRef: `trace-${id}`,
@@ -713,14 +805,14 @@ describe("Task 9 Memory and context formation", () => {
         written.push(write);
       },
     });
-    await seedMemory(adapters.memory, {
+    await seedMemory(adapters, {
       id: "memory-beef",
       contentRef: "payload-memory-beef",
       sourceRef: "trace-beef",
       searchTerms: ["beef"],
       dataClassification: "private",
     });
-    await seedMemory(adapters.memory, {
+    await seedMemory(adapters, {
       id: "memory-restricted",
       contentRef: "payload-memory-restricted",
       sourceRef: "trace-restricted",
@@ -736,7 +828,7 @@ describe("Task 9 Memory and context formation", () => {
     "routes %s through the same context-formation pipeline",
     async (sourceType) => {
       const { adapters, service } = createService();
-      await seedMemory(adapters.memory, {
+      await seedMemory(adapters, {
         id: `memory-${sourceType}`,
         contentRef: `payload-memory-${sourceType}`,
         sourceRef: `trace-memory-${sourceType}`,
@@ -752,4 +844,162 @@ describe("Task 9 Memory and context formation", () => {
       ).toEqual(["memory.query", "memory.candidates", "memory.selection", "context.formed"]);
     },
   );
+});
+
+describe("[ADR-0412] only what the main model cannot already see is picked and brought", () => {
+  const recalled = {
+    payloadRef: "payload-conversation-recall-picked",
+    dataClassification: "private" as const,
+    turns: [],
+  };
+
+  async function formation(options: {
+    readonly listed: readonly string[];
+    readonly unlisted: readonly string[];
+    readonly conversations?: ReturnType<typeof foundConversations>;
+    readonly withoutJudge?: boolean;
+  }) {
+    const { adapters } = createService();
+    const shown: string[][] = [];
+    for (const id of [...options.listed, ...options.unlisted])
+      await seedMemory(adapters, {
+        id,
+        contentRef: `payload-${id}`,
+        sourceRef: `trace-${id}`,
+        searchTerms: ["beef", id],
+        dataClassification: "private",
+      });
+    const search = vi.spyOn(adapters.memory, "search");
+    const service = new ContextFormationService({
+      memory: adapters.memory,
+      ...(options.withoutJudge ? {} : { pick: new RecallPickJudgment(judging.judge) }),
+      ...(options.conversations ? { conversations: options.conversations } : {}),
+      memoriesShown: async (_request, memoryIds) => {
+        shown.push([...memoryIds]);
+      },
+      profile: {
+        compose: async () => ({
+          blocks: [
+            {
+              kind: "memory-snapshot",
+              ref: "memory-snapshot:agent",
+              payloadRef: "payload-snapshot",
+              dataClassification: "private",
+              memoryIds: options.listed.map((id) => id as never),
+            },
+          ],
+          memoryIds: options.listed.map((id) => id as never),
+          unlisted: options.unlisted.map((id) => id as never),
+        }),
+      },
+      trace: new SessionTraceRecorder({
+        trace: adapters.trace,
+        artifacts: adapters.runPayloadArtifacts,
+        protector: adapters.payloadProtector,
+        audit: adapters.audit,
+        clock: adapters.clock,
+        ids: adapters.ids,
+      }),
+      artifacts: adapters.runPayloadArtifacts,
+      payloads: adapters.payload,
+      protector: adapters.payloadProtector,
+      clock: adapters.clock,
+      ids: adapters.ids,
+    });
+    return { adapters, service, search, shown };
+  }
+
+  it("[ADR-0412-D1] never brings a memory again that is already in the list, asks nothing about it, and still marks the related ones as seen", async () => {
+    const { service, search, shown } = await formation({ listed: ["memory-beef"], unlisted: [] });
+
+    const formed = await service.form(request("user_message"));
+
+    expect(formed.envelope.contextBlocks.map(({ kind }) => kind)).toEqual([
+      "memory-snapshot",
+      "capability-summary",
+    ]);
+    expect(judging.asked).toEqual([]);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(shown).toEqual([["memory-beef"]]);
+  });
+
+  it("[ADR-0412-D3] judges the memories the list has no room for together with the old conversations, and brings only the needed ones", async () => {
+    needed = (item) => item.includes("memory-knee") || item.includes("三体");
+    const conversations = foundConversations(recalled);
+    const { service, shown } = await formation({
+      listed: ["memory-beef"],
+      unlisted: ["memory-knee", "memory-tea"],
+      conversations,
+    });
+
+    const formed = await service.form(request("user_message"));
+
+    expect(judging.asked).toHaveLength(1);
+    expect(formed.candidates.map(({ id }) => id)).toEqual(["memory-knee", "memory-tea"]);
+    expect(formed.selected.map(({ id }) => id)).toEqual(["memory-knee"]);
+    expect(formed.envelope.contextBlocks.map(({ kind }) => kind)).toEqual([
+      "memory-snapshot",
+      "memory",
+      "conversation-recall",
+      "capability-summary",
+    ]);
+    expect(shown).toEqual([["memory-beef", "memory-knee"]]);
+  });
+
+  it("[ADR-0412-D2] shows the judge the round just before, so a short follow-up can be understood", async () => {
+    const conversations = foundConversations(recalled);
+    const { adapters, service } = await formation({ listed: [], unlisted: [], conversations });
+    const said = [
+      ["user", "小林最近怎么样"],
+      ["assistant", "小林上周升职了。"],
+      ["user", "阿健呢"],
+      ["assistant", "阿健在准备考试。"],
+    ] as const;
+    for (const [index, [, text]] of said.entries())
+      await putText(adapters, `payload-said-${index}`, text);
+
+    await service.form({
+      ...request("user_message"),
+      memoryQueryText: "那他呢",
+      threadMessages: said.map(([role], index) => ({
+        id: `message-said-${index}`,
+        role,
+        payloadRef: `payload-said-${index}`,
+        occurredAt: `2026-08-24T00:00:0${index}.000Z`,
+      })),
+    });
+
+    expect(judging.asked[0]?.data).toMatchObject({
+      said: "那他呢",
+      before: [{ 用户说: "阿健呢" }, { Himawari说: "阿健在准备考试。" }],
+    });
+  });
+
+  it("REVERSE: brings no old conversation when none is needed", async () => {
+    needed = () => false;
+    const conversations = foundConversations(recalled);
+    const { service } = await formation({ listed: [], unlisted: [], conversations });
+
+    const formed = await service.form({ ...request("user_message"), memoryQueryText: "好的" });
+
+    expect(conversations.attached).toEqual([{ needed: [], complete: true }]);
+    expect(formed.envelope.contextBlocks.map(({ kind }) => kind)).not.toContain(
+      "conversation-recall",
+    );
+  });
+
+  it("[ADR-0412-D4] says the old conversations were not looked through when there is no judge to ask", async () => {
+    const conversations = foundConversations(recalled);
+    const { service } = await formation({
+      listed: [],
+      unlisted: ["memory-knee"],
+      conversations,
+      withoutJudge: true,
+    });
+
+    const formed = await service.form(request("user_message"));
+
+    expect(conversations.attached).toEqual([{ needed: [], complete: false }]);
+    expect(formed.selected).toEqual([]);
+  });
 });

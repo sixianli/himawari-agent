@@ -225,6 +225,7 @@ export function runView(
   };
   const query = eventAt("memory.query");
   const candidates = eventAt("memory.candidates");
+  const picked = eventAt("memory.selection");
   const formed = eventAt("context.formed");
   const child = (name: string, start: number | null, stop: number | null) => {
     if (start === null || stop === null || stop < start) return;
@@ -247,7 +248,8 @@ export function runView(
     });
   };
   child("找记忆和以前的对话", query, candidates);
-  child("挑记忆、拼上下文", candidates, formed);
+  child("判断哪些用得上", candidates, picked);
+  child("拼上下文", picked, formed);
   const top: Omit<Span, "index" | "children">[] = [];
   let chatNumber = 0;
   for (const call of calls) {

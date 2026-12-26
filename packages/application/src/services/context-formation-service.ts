@@ -39,9 +39,15 @@ import {
   PROFILE_PINNED_OVER_BUDGET,
   PROFILE_TRUNCATION_REASONS,
 } from "../ports/decision-ledger.js";
-import type { MemoryCandidate, MemoryPort } from "../ports/intelligence.js";
+import type { MemoryCandidate, MemoryPort, MemorySearchRequest } from "../ports/intelligence.js";
 import { isMemoryDates } from "../ports/memory-dates.js";
 import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
+import type {
+  RecallPick,
+  RecallPickPort,
+  RecallPickTurn,
+  RecallTalkLine,
+} from "../ports/recall-pick.js";
 import type { RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import type { ThreadContextSnapshot, ThreadRepositoryPort } from "../ports/threads.js";
@@ -51,6 +57,13 @@ import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-hist
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
 
 const VISIBLE_RANK = classificationRank(modelVisibleCeiling());
+const UNLISTED_MEMORY_CANDIDATES = 100;
+const BEFORE_MESSAGES = 4;
+const NOTHING_PICKED: RecallPick = Object.freeze({
+  memories: new Set<string>(),
+  turns: new Set<string>(),
+  complete: true,
+});
 
 export type ContextTriggerSource = "user_message" | "schedule" | "external_event";
 
@@ -115,7 +128,7 @@ export interface ContextFormationRequest {
 }
 
 export interface SelectedMemory extends MemoryCandidate {
-  readonly reasonCode: "relevant_and_classification_allowed";
+  readonly reasonCode: "needed_and_classification_allowed";
 }
 
 export interface FormedContext {
@@ -159,13 +172,27 @@ export interface ContextConversationRecall {
   readonly turns: readonly ContextRecalledConversationTurn[];
 }
 
+export interface FoundConversations {
+  readonly turns: readonly RecallPickTurn[];
+  readonly complete: boolean;
+  attach(
+    needed: ReadonlySet<string>,
+    complete: boolean,
+  ): Promise<ContextConversationRecall | undefined>;
+}
+
 export interface ContextConversationRecallPort {
-  recall(request: ContextConversationRecallRequest): Promise<ContextConversationRecall | undefined>;
+  find(request: ContextConversationRecallRequest): Promise<FoundConversations | undefined>;
 }
 
 export interface ContextFormationServiceDependencies {
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversations?: ContextConversationRecallPort;
+  readonly pick?: RecallPickPort;
+  readonly memoriesShown?: (
+    request: Pick<ContextFormationRequest, "ownerId" | "agentId" | "runId">,
+    memoryIds: readonly string[],
+  ) => Promise<void>;
   readonly runtimeHistoryKeptSince?: (messages: readonly unknown[]) => string | null;
   readonly history?: RuntimeHistoryService;
   readonly trace: SessionTraceRecorder;
@@ -272,7 +299,7 @@ export class ContextFormationService implements ContextFormationPort {
           now: this.dependencies.clock.now(),
         })
       : Promise.resolve<OwnerProfile>({ blocks: [], memoryIds: [] });
-    const searched = this.dependencies.memory.search({
+    const memorySearch: MemorySearchRequest = {
       runId: request.runId,
       ...(request.executionLease ? { executionLease: request.executionLease } : {}),
       ...(request.signal ? { signal: request.signal } : {}),
@@ -284,7 +311,8 @@ export class ContextFormationService implements ContextFormationPort {
       ...(request.memoryQueryText === undefined ? {} : { queryText: request.memoryQueryText }),
       queryTerms: request.memoryQueryTerms,
       limit: request.memoryLimit,
-    });
+    };
+    const searched = this.dependencies.memory.search(memorySearch);
     const recallSince = this.dependencies.conversations
       ? this.threadInContextSince(request, snapshot, eligibleHistory, selectedHistory).catch(
           (error: unknown) => {
@@ -294,23 +322,29 @@ export class ContextFormationService implements ContextFormationPort {
         )
       : Promise.resolve(null);
     recallSince.catch(() => undefined);
-    const recalling = searched.then(
-      () => this.recallConversations(request, recallSince),
+    const finding = searched.then(
+      () => this.findConversations(request, recallSince),
       () => undefined,
     );
-    const [profile, found, recalled] = await Promise.all([composing, searched, recalling]);
-    const conversationRecall =
-      recalled && classificationRank(recalled.dataClassification) <= VISIBLE_RANK
-        ? recalled
-        : undefined;
-    const profileMemoryIds = new Set<string>(
-      profile.blocks.flatMap(({ kind, memoryIds }) =>
-        kind === "memory-snapshot" ? [] : memoryIds,
-      ),
+    const [profile, related, conversations] = await Promise.all([composing, searched, finding]);
+    const listed = new Set<string>(profile.memoryIds);
+    const unlisted =
+      profile.unlisted?.length === 0
+        ? []
+        : await this.dependencies.memory.search({
+            ...memorySearch,
+            limit: UNLISTED_MEMORY_CANDIDATES,
+            ...(profile.unlisted ? { among: profile.unlisted } : {}),
+            anySimilarity: true,
+          });
+    const candidates = unlisted
+      .filter(({ id }) => !listed.has(id))
+      .sort((left, right) => right.score - left.score || left.id.localeCompare(right.id));
+    const allowed = candidates.filter(
+      (candidate) => classificationRank(candidate.dataClassification) <= VISIBLE_RANK,
     );
-    const candidates = [...found].sort(
-      (left, right) => right.score - left.score || left.id.localeCompare(right.id),
-    );
+    const picking = this.pickNeeded(request, allowed, conversations, eligibleHistory);
+    picking.catch(() => undefined);
     const candidateTrace = await this.dependencies.trace.record({
       ...this.traceScope(request),
       parentEventId: query.event.id,
@@ -326,18 +360,17 @@ export class ContextFormationService implements ContextFormationPort {
           score: candidate.score,
           updatedAt: candidate.updatedAt,
         })),
+        conversationTurns: conversations?.turns.length ?? 0,
       },
     });
 
-    const allowed = candidates.filter(
-      (candidate) =>
-        !profileMemoryIds.has(candidate.id) &&
-        classificationRank(candidate.dataClassification) <= VISIBLE_RANK,
-    );
-    const selected: readonly SelectedMemory[] = allowed.map((candidate) => ({
-      ...candidate,
-      reasonCode: "relevant_and_classification_allowed" as const,
-    }));
+    const picked = await picking;
+    const selected: readonly SelectedMemory[] = allowed
+      .filter(({ id }) => picked.memories.has(id))
+      .map((candidate) => ({
+        ...candidate,
+        reasonCode: "needed_and_classification_allowed" as const,
+      }));
     const selectedIds = new Set(selected.map(({ id }) => id));
     const selectionTrace = await this.dependencies.trace.record({
       ...this.traceScope(request),
@@ -359,10 +392,21 @@ export class ContextFormationService implements ContextFormationPort {
             reasonCode:
               classificationRank(candidate.dataClassification) > VISIBLE_RANK
                 ? "classification_exceeds_context"
-                : "already_in_profile",
+                : "not_needed",
           })),
+        conversationTurns: picked.turns.size,
+        complete: picked.complete,
       },
     });
+    const recalled = await conversations?.attach(picked.turns, picked.complete);
+    const conversationRecall =
+      recalled && classificationRank(recalled.dataClassification) <= VISIBLE_RANK
+        ? recalled
+        : undefined;
+    await this.dependencies.memoriesShown?.(request, [
+      ...related.flatMap(({ id }) => (listed.has(id) ? [id] : [])),
+      ...selectedIds,
+    ]);
 
     const usage = profile.usage;
     if (
@@ -525,15 +569,15 @@ export class ContextFormationService implements ContextFormationPort {
     return selectedHistory[0]?.occurredAt ?? this.dependencies.clock.now();
   }
 
-  private async recallConversations(
+  private async findConversations(
     request: ContextFormationRequest,
     recallSince: Promise<string | null>,
-  ): Promise<ContextConversationRecall | undefined> {
+  ): Promise<FoundConversations | undefined> {
     const conversations = this.dependencies.conversations;
     if (!conversations) return undefined;
     try {
       const threadInContextSince = await recallSince;
-      return await conversations.recall({
+      return await conversations.find({
         ownerId: request.ownerId,
         agentId: request.agentId,
         runId: request.runId,
@@ -550,6 +594,64 @@ export class ContextFormationService implements ContextFormationPort {
       if (request.signal?.aborted) throw error;
       return undefined;
     }
+  }
+
+  private async pickNeeded(
+    request: ContextFormationRequest,
+    memories: readonly MemoryCandidate[],
+    conversations: FoundConversations | undefined,
+    history: readonly ContextThreadMessage[],
+  ): Promise<RecallPick> {
+    const found = { ...NOTHING_PICKED, complete: conversations?.complete ?? true };
+    const turns = conversations?.turns ?? [];
+    if (memories.length === 0 && turns.length === 0) return found;
+    const said = request.memoryQueryText ?? (await this.text(request, request.memoryQueryRef));
+    if (said === undefined || !this.dependencies.pick) return { ...found, complete: false };
+    if (!said.trim()) return found;
+    const shown = await Promise.all(
+      memories.map(async ({ id, contentRef }) => ({
+        id,
+        text: (await this.text(request, contentRef)) ?? "",
+      })),
+    );
+    const picked = await this.dependencies.pick.pick(
+      {
+        said,
+        before: await this.lastRound(request, history),
+        memories: shown.filter(({ text }) => text.trim().length > 0),
+        turns,
+      },
+      request.signal,
+    );
+    return { ...picked, complete: picked.complete && found.complete };
+  }
+
+  private async lastRound(
+    request: ContextFormationRequest,
+    history: readonly ContextThreadMessage[],
+  ): Promise<readonly RecallTalkLine[]> {
+    const talk = history.filter(({ role }) => role === "user" || role === "assistant");
+    const asked = talk.findLastIndex(({ role }) => role === "user");
+    const [question, ...answers] = talk.slice(Math.max(0, asked));
+    const round = question ? [question, ...answers.slice(1 - BEFORE_MESSAGES)] : [];
+    const lines = await Promise.all(
+      round.map(async ({ role, payloadRef }) => ({
+        from: role === "user" ? ("user" as const) : ("himawari" as const),
+        text: (await this.text(request, payloadRef)) ?? "",
+      })),
+    );
+    return lines.filter(({ text }) => text.trim().length > 0);
+  }
+
+  private async text(
+    { ownerId, agentId }: ContextFormationRequest,
+    ref: PayloadRef,
+  ): Promise<string | undefined> {
+    const payload = await this.dependencies.payloads.get(ref);
+    if (!payload?.contentType.startsWith("text/")) return undefined;
+    return new TextDecoder().decode(
+      await this.dependencies.protector.unprotect({ ownerId, agentId, payload }),
+    );
   }
 
   private async readSnapshot(

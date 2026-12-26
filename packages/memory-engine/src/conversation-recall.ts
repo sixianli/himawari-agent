@@ -9,11 +9,18 @@ import {
   CONVERSATION_RECALL_HEADER,
   CONVERSATION_RECALL_LINE_DAY,
   CONVERSATION_RECALL_TURN,
+  CONVERSATION_RECALL_UNFINISHED,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import { conversationSpeaker } from "./conversation-speaker.js";
 import type { ConversationLine, ConversationTurnHit } from "./conversation-turns.js";
 import { localDay } from "./episodes.js";
+import {
+  ANSWER_OPENING_TOKENS,
+  openingOf,
+  recalledTokens,
+  withinTokens,
+} from "./recalled-lines.js";
 
 export interface RecalledConversationTurn {
   readonly conversationId: string;
@@ -32,14 +39,20 @@ export interface ConversationRecallText {
 }
 
 const PREVIEW_CHARACTERS = 80;
+const PASSAGE_GAP_TOKENS = 1;
 
-function characters(text: string): number {
-  return [...text].length;
+function lineKey({ turn }: ConversationTurnHit, line: ConversationLine): string {
+  return `${turn.threadId}\u0000${line.sequence}`;
 }
 
 function clipped(text: string, maximum: number): string {
   const all = [...text];
   return all.length <= maximum ? text : `${all.slice(0, Math.max(0, maximum - 1)).join("")}…`;
+}
+
+function clippedToTokens(text: string, maximum: number): string {
+  const kept = withinTokens(text, maximum);
+  return kept === text ? text : `${withinTokens(text, Math.max(0, maximum - 1))}…`;
 }
 
 function speaker(line: ConversationLine): string {
@@ -70,55 +83,68 @@ function turnText(
     })
     .join("\n");
   const whole = `${head}\n${body}`;
-  if (characters(whole) <= room) return whole;
-  const left = room - characters(head) - 1;
-  return left > 0 ? `${head}\n${clipped(body, left)}` : undefined;
+  if (recalledTokens(whole) <= room) return whole;
+  const left = room - recalledTokens(head) - PASSAGE_GAP_TOKENS;
+  return left > 0 ? `${head}\n${clippedToTokens(body, left)}` : undefined;
 }
 
 export function conversationRecallText(
   hits: readonly ConversationTurnHit[],
-  options: { readonly maximumCharacters: number; readonly timeZone: OwnerTimeZoneReader },
+  options: {
+    readonly maximumTokens: number;
+    readonly answerOpeningTokens?: number;
+    readonly timeZone: OwnerTimeZoneReader;
+    readonly unfinished?: boolean;
+  },
 ): ConversationRecallText | undefined {
-  const header = CONVERSATION_RECALL_HEADER.text;
-  let room = options.maximumCharacters - characters(header);
+  const unfinished = options.unfinished === true ? [CONVERSATION_RECALL_UNFINISHED.text] : [];
+  const header = [CONVERSATION_RECALL_HEADER.text, ...unfinished].join("\n\n");
+  const openingTokens = options.answerOpeningTokens ?? ANSWER_OPENING_TOKENS;
+  const opened = (lines: readonly ConversationLine[]) =>
+    lines.map((line) => openingOf(line, openingTokens));
+  const written = (
+    { turn }: ConversationTurnHit,
+    lines: readonly ConversationLine[],
+    room = Number.POSITIVE_INFINITY,
+  ) => turnText(turn.threadId, lines, room, options.timeZone);
+  const size = (hit: ConversationTurnHit, lines: readonly ConversationLine[]) =>
+    recalledTokens(written(hit, lines) ?? "") + PASSAGE_GAP_TOKENS;
+  let room = options.maximumTokens - recalledTokens(header);
   const chosen: {
     hit: ConversationTurnHit;
     day: string;
     lines: readonly ConversationLine[];
     limit: number;
   }[] = [];
+  const inFull = new Map<string, ConversationLine>();
   for (const hit of hits) {
-    const whole = turnText(
-      hit.turn.threadId,
-      hit.lines,
-      Number.POSITIVE_INFINITY,
-      options.timeZone,
-    );
-    if (whole === undefined) continue;
-    const fits = characters(whole) + 2 <= room;
-    if (!fits && chosen.length > 0) continue;
-    const text = fits ? whole : turnText(hit.turn.threadId, hit.lines, room - 2, options.timeZone);
-    if (text === undefined) continue;
-    chosen.push({
-      hit,
-      day: localDay(hit.turn.startedAt, options.timeZone),
-      lines: hit.lines,
-      limit: fits ? Number.POSITIVE_INFINITY : room - 2,
-    });
-    room -= characters(text) + 2;
-    if (!fits) room = 0;
+    if (hit.lines.length === 0) continue;
+    const closest = chosen.length === 0;
+    const whole = closest && size(hit, hit.lines) <= room;
+    const lines = whole ? hit.lines : opened(hit.lines);
+    const fits = size(hit, lines) <= room;
+    if (!fits && !closest) continue;
+    const limit = fits ? Number.POSITIVE_INFINITY : room - PASSAGE_GAP_TOKENS;
+    if (written(hit, lines, limit) === undefined) continue;
+    if (whole) for (const line of lines) inFull.set(lineKey(hit, line), line);
+    chosen.push({ hit, day: localDay(hit.turn.startedAt, options.timeZone), lines, limit });
+    room = fits ? room - size(hit, lines) : 0;
   }
-  if (chosen.length === 0) return undefined;
-  const rendered = (lines: readonly ConversationLine[], threadId: string) =>
-    characters(turnText(threadId, lines, Number.POSITIVE_INFINITY, options.timeZone) ?? "");
+  if (chosen.length === 0)
+    return unfinished.length === 0
+      ? undefined
+      : Object.freeze({
+          text: CONVERSATION_RECALL_UNFINISHED.text,
+          dataClassification: "private" as const,
+          turns: Object.freeze([]),
+        });
   for (const entry of chosen) {
-    const before = entry.hit.before ?? [];
-    const after = entry.hit.after ?? [];
+    const before = opened(entry.hit.before ?? []);
+    const after = opened(entry.hit.after ?? []);
     if ((before.length === 0 && after.length === 0) || entry.limit !== Number.POSITIVE_INFINITY)
       continue;
     const widened = [...before, ...entry.lines, ...after];
-    const grows =
-      rendered(widened, entry.hit.turn.threadId) - rendered(entry.lines, entry.hit.turn.threadId);
+    const grows = size(entry.hit, widened) - size(entry.hit, entry.lines);
     if (grows > room) continue;
     entry.lines = widened;
     room -= grows;
@@ -131,16 +157,18 @@ export function conversationRecallText(
   const shownLines = new Set<string>();
   const shownUnder = new Map<string, number>();
   const blocks = chosen.flatMap(({ hit, lines, limit }) => {
-    const fresh = lines.filter((line) => {
-      const key = `${hit.turn.threadId}\u0000${line.sequence}`;
-      if (shownLines.has(key)) return false;
-      shownLines.add(key);
-      return true;
-    });
+    const fresh = lines
+      .filter((line) => {
+        const key = lineKey(hit, line);
+        if (shownLines.has(key)) return false;
+        shownLines.add(key);
+        return true;
+      })
+      .map((line) => inFull.get(lineKey(hit, line)) ?? line);
     const text = turnText(hit.turn.threadId, fresh, limit, options.timeZone);
     const head = fresh[0]?.sequence;
     if (text !== undefined && head !== undefined)
-      for (const line of fresh) shownUnder.set(`${hit.turn.threadId}\u0000${line.sequence}`, head);
+      for (const line of fresh) shownUnder.set(lineKey(hit, line), head);
     return text === undefined ? [] : [text];
   });
   return Object.freeze({

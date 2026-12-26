@@ -73,6 +73,7 @@ export * from "./purchase-answer.js";
 export * from "./real-memory-eval.js";
 export * from "./real-memory-eval-service.js";
 export * from "./recall-citations.js";
+export * from "./recall-pick-judgment.js";
 export * from "./recent-authentication-service.js";
 export * from "./reliable-event-publisher.js";
 export * from "./remote-execution-backend.js";

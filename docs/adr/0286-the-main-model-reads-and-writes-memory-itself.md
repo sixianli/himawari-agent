@@ -7,7 +7,7 @@ superseded_by: ""
 amends: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0193-memory-is-visible-to-the-model.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0196-index-sensitive-memory-after-masking-and-stop-idle-archiving.md"
 date: "2026-11-24"
 covers: "apps/agent-service/src/production-memory-recall.ts, packages/application/src/services/owner-profile-service.ts, packages/prompt-catalog/src/chat.ts, scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json"
-verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
+verified_at: "d18df2a81e93774bf84e3b922665958aecacb83b"
 implementation: in_progress
 ---
 
@@ -52,7 +52,7 @@ Himawari 现在由程序和单独的模型调用替主模型（和 Andy 对话�
 3. **能翻旧对话原话。** 按“轮”（主人说一句、Himawari 答一句）建检索索引，按词和按意思都能搜；主模型用工具搜旧对话、打开旧对话前后原文。每日摘要不再生成，回看（ADR 0231）改为“做梦”：主模型带着新对话原话和与它们相关的记忆（按原话搜出的，加上这段时间新记、新改的），核对新记的是否真有主人的话支撑、合并重复、更新过时的、补漏记的，每句指回原话，整批生效、整批可撤销。
 4. **什么都能记，只有密码、密钥不记。** 取消敏感内容审批，不再给记忆标“敏感”：健康、财务、人际关系、银行卡号、证件号都直接记、原样给模型，锁屏推送显示全文（Andy：“它必须全面掌握我的个人情况，才能做好 AI personal agent 这个角色”）。密码、密钥由程序识别后拒存，主人明说“记住”也不存；修改 ADR 0185 里“明说记住就存成敏感”这一条。ADR 0193、0196 里为敏感记忆设的上限和遮盖，随“敏感”标记一起去掉；发给模型前遮盖密码、密钥、验证码照旧。依据“用户主权”：Andy 明确接受所有记忆原样发给生产模型服务商。
 5. **存记忆不打扰主人。** 对话里不出现“已记下”之类的话或标记；存失败由主模型自己处理，记进日志，评测算漏记率。唯一例外：连带改了主人没直接提到的记忆或规则时，回答下面说一句，见 [ADR 0318](0318-memory-corrections-cascade-and-memory-import.md) 第 5 条。
-6. **上限按上下文窗口的比例定，写在配置里。** 开头快照不超过窗口 10%，工具一次返回不超过 2%（放不下给下一页），做梦一次不超过 50%。每轮自动带的相关记忆不按篇幅或条数设上限，只看相关度：过了相关门槛的都带，没过的不带；门槛按 [ADR 0300](0300-how-memory-works-now.md#retrieval) 用评测集为每个向量模型校准，不写死（Andy 2026-11-25：“不要设这个上限……那不应该是去优化记忆召回的逻辑和准确度吗？”）。旧配置里的 `maxSelectedMemories` 只记为已停用，不再起作用。另有三条防失控上限：单条记忆 300 字、一轮存改作废合计 50 次。不设“因为 Andy 看不过来”的条数上限。
+6. **上限按上下文窗口的比例定，写在配置里。** 开头快照不超过窗口 10%，工具一次返回不超过 2%（放不下给下一页），做梦一次不超过 50%。每轮自动带的记忆和旧对话不设条数上限（Andy 2026-11-25：“不要设这个上限……那不应该是去优化记忆召回的逻辑和准确度吗？”）；带哪些由判断模型看“用不用得上”，只带清单里没有的，见 [ADR 0412](0412-the-model-decides-which-memories-matter-not-a-similarity-score.md)。旧配置里的 `maxSelectedMemories` 只记为已停用，不再起作用。另有三条防失控上限：单条记忆 300 字、一轮存改作废合计 50 次。不设“因为 Andy 看不过来”的条数上限。
 
 <a id="implementation-map"></a>
 
@@ -65,7 +65,7 @@ Himawari 现在由程序和单独的模型调用替主模型（和 Andy 对话�
 | 3 | 已做 | `test/integration/conversation-turns.test.ts`「[ADR-0286] lets the model search past talk by meaning and date and returns who said what on which day」；`test/integration/memory-dream.test.ts`「fills a missed memory, updates an outdated one and merges a duplicate, checking every quote against the owner's words」；`test/integration/memory-dream.test.ts`「undoes the whole batch, and skips a memory the owner changed after the dream」 | |
 | 4 | 已做 | `test/integration/memory-write-tools.test.ts`「refuses what is not safe or not the owner's: a made-up quote, a secret, a long text, no evidence」；不再出现「sensitiveTopic、SENSITIVE_MEMORY_TOPICS」 | |
 | 5 | 已做 | `clients/apple/App/UITests/ChatOptionsTests.swift`「testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot」 | |
-| 6 | 已做 | `packages/application/test/owner-profile-service.unit.test.ts`「[ADR-0286] keeps the whole memory list within its budget, most important first, and says what was left out」；`test/integration/conversation-turns.test.ts`「[ADR-0286] gives each tool result two percent of the model window and never less than a small page」；`test/integration/context-formation.test.ts`「[ADR-0286] brings every memory that clears the relevance threshold, with no count cap, and leaves out unrelated ones」；`test/integration/memory-write-tools.test.ts`「a memory saved after reading outside content is only tentative, and one run cannot loop forever」 | |
+| 6 | 已做 | `packages/application/test/owner-profile-service.unit.test.ts`「[ADR-0286] keeps the whole memory list within its budget, most important first, and says what was left out」；`test/integration/conversation-turns.test.ts`「[ADR-0286] gives each tool result two percent of the model window and never less than a small page」；`test/integration/context-formation.test.ts`「[ADR-0286] brings every memory the judge says is needed, with no count cap, and leaves out unrelated ones」；`test/integration/memory-write-tools.test.ts`「a memory saved after reading outside content is only tentative, and one run cannot loop forever」 | |
 
 <a id="industry"></a>
 

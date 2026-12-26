@@ -80,6 +80,7 @@ export * from "./project-github.js";
 export * from "./projects.js";
 export * from "./purchase-check.js";
 export * from "./real-eval.js";
+export * from "./recall-pick.js";
 export * from "./recent-authentication.js";
 export * from "./review-prereview.js";
 export * from "./run-artifact-registry.js";

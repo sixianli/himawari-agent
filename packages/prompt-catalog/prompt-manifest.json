@@ -1014,6 +1014,11 @@
     "changedIn": "ADR 0382",
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
+  "judgment.recall-pick": {
+    "sha256": "5d60979cc4e5a05dac23fb11e05991e031f08dcbd1a701a75cb570a9b457061a",
+    "changedIn": "ADR 0412",
+    "reason": "新增：从以前的对话和清单没列出的记忆里逐条挑出回应时用得上的，取代相似度门槛；连同上一轮对话一起判断"
+  },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
     "changedIn": "提示词改版 PR②",
@@ -1185,19 +1190,29 @@
     "reason": "新增：判断主人原话是否确认待确认规矩的裁判提示词"
   },
   "memory.conversation-recall.header": {
-    "sha256": "668750f864f3c2106f033367eddd196966193ad11dfc7047405553e38832f185",
-    "changedIn": "提示词改版 PR②",
-    "reason": "发给主模型的指令里改称“用户”，不称“主人”"
+    "sha256": "69e2036665c2d02543ef994b91b0c8279e7d659322d0a2f0fbc1bd31cd49fff2",
+    "changedIn": "ADR 0412",
+    "reason": "写明下面几段是判断模型逐段挑过的，不再说是按相近程度自动找回的"
   },
   "memory.conversation-recall.line-day": {
     "sha256": "6c7fef2e555cc9d33c33894cf2c8944f2b49f7f2bad40b5be90f92afb7a81cfb",
     "changedIn": "原话前后文和逐句日期",
     "reason": "自动带上的原话每处连同前后各一轮，和段首不是同一天的话另标日期，并说明原话里写着就照原话答"
   },
+  "memory.conversation-recall.more": {
+    "sha256": "0aeefa6a2faaaed400d47a7c61385e0fd8e79b15a2c3f274a1fa32dfec3088cb",
+    "changedIn": "ADR 0406",
+    "reason": "新增：长回答只留开头时，写明从哪个序号能打开全文"
+  },
   "memory.conversation-recall.turn": {
     "sha256": "ec8c4c5d27063f5b40176f4f8ee36d227ffe3fffffa373a0c044a23028b55613",
     "changedIn": "自动带上原话",
     "reason": "新增：每轮自动带上的旧对话原话，第一行说明和每段的抬头"
+  },
+  "memory.conversation-recall.unfinished": {
+    "sha256": "59930894e0866eaf0c9b3c3492a6bf9694a478ea98c7155f7e8418992b27b5d0",
+    "changedIn": "ADR 0412",
+    "reason": "新增：一秒内没判断完时，写明没附不等于没说过，要用就自己去搜"
   },
   "memory.conversation.tapped-option-speaker": {
     "sha256": "a27c1f13eed2007b0b029e29e7515edd65d1972ffea753c5361c6732a8df89a9",

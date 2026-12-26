@@ -2311,9 +2311,8 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
         .filter(([, at]) => at >= 0)
         .sort((a, b) => a[1] - b[1])
         .map(([text]) => text);
-    expect(order(lastCold).length).toBeGreaterThanOrEqual(2);
-    expect(order(lastCold)).not.toContain("主人的牙医是樱井医生");
-    expect(order(outsideSnapshot(lastMessage(warm.request)))).toEqual(order(lastCold));
+    expect(order(lastCold)).toEqual([]);
+    expect(order(outsideSnapshot(lastMessage(warm.request)))).toEqual([]);
     expect(lastCold).toContain(finalWords);
     const withoutRecall = (raw: string) => {
       const header = raw.indexOf(CONVERSATION_RECALL_HEADER.text);

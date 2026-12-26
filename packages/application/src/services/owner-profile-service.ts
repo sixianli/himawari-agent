@@ -72,6 +72,7 @@ export interface OwnerProfileBlock {
 export interface OwnerProfile {
   readonly blocks: readonly OwnerProfileBlock[];
   readonly memoryIds: readonly MemoryId[];
+  readonly unlisted?: readonly MemoryId[];
   readonly usage?: OwnerProfileUsage;
 }
 
@@ -486,9 +487,12 @@ export class OwnerProfileService implements OwnerProfilePort {
           [...new Set(agenda.lines.map(({ memory }) => memory))],
         ),
       );
+    const memoryIds = blocks.flatMap((block) => block.memoryIds);
+    const listedIds = new Set(memoryIds);
     return Object.freeze({
       blocks: Object.freeze(blocks),
-      memoryIds: Object.freeze(blocks.flatMap(({ memoryIds }) => memoryIds)),
+      memoryIds: Object.freeze(memoryIds),
+      unlisted: Object.freeze(eligible.flatMap(({ id }) => (listedIds.has(id) ? [] : [id]))),
       usage,
     });
   }

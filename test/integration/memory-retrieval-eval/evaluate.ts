@@ -71,7 +71,7 @@ export interface QuestionResult {
 
 export interface RetrievalRun {
   readonly minimumSimilarity: number;
-  readonly relevance: typeof DEFAULT_RELEVANCE_TUNING;
+  readonly relevance: typeof DEFAULT_RELEVANCE_TUNING | null;
   readonly dedupeSameSource: boolean;
   readonly production: boolean;
   readonly metrics: RetrievalMetrics;
@@ -95,6 +95,7 @@ export interface RetrievalRound {
   readonly queries: number;
   readonly usage: { requests: number; inputTokens: number; costMicros: number };
   readonly runs: readonly RetrievalRun[];
+  readonly unanswered?: readonly string[];
   readonly questions: readonly QuestionResult[];
 }
 

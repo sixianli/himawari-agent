@@ -2,9 +2,13 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fixedTimeZone } from "@himawari-agent/application";
+import {
+  fixedTimeZone,
+  type RecallPickPort,
+  type RecallTalkLine,
+} from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createThreadId } from "@himawari-agent/domain";
-import { ConversationTurnService, DEFAULT_RELEVANCE_TUNING } from "@himawari-agent/memory-engine";
+import { ConversationTurnService, RECALL_CANDIDATES } from "@himawari-agent/memory-engine";
 import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
@@ -21,7 +25,12 @@ import {
 import { type RetrievalOutcome, type RetrievalQuery, retrievalMetrics } from "./metrics.ts";
 
 export const CONVERSATIONS_DATASET = "evals/memory-retrieval/conversations.json";
+export const FOLLOW_UPS_DATASET = "evals/memory-retrieval/follow-ups.json";
 const COUNTED_RANKS = 5;
+
+interface ConversationQuery extends RetrievalQuery {
+  readonly before?: readonly RecallTalkLine[];
+}
 
 interface ConversationDataset {
   readonly today: string;
@@ -30,7 +39,7 @@ interface ConversationDataset {
     readonly owner: string;
     readonly agent: string;
   }[];
-  readonly queries: readonly RetrievalQuery[];
+  readonly queries: readonly ConversationQuery[];
 }
 
 const OWNER_ID = createOwnerId("owner-conversation-recall-eval");
@@ -100,7 +109,10 @@ async function seededRepository(dataset: ConversationDataset, stateRoot: string)
 }
 
 export async function evaluateConversationRecall(
-  options: RetrievalEvaluationOptions,
+  options: RetrievalEvaluationOptions & {
+    readonly pick: RecallPickPort;
+    readonly only?: readonly string[];
+  },
 ): Promise<RetrievalRound> {
   const raw = await readFile(options.datasetPath, "utf8");
   const dataset = JSON.parse(raw) as ConversationDataset;
@@ -129,21 +141,37 @@ export async function evaluateConversationRecall(
       });
     while (indexed > 0);
     const outcomes: RetrievalOutcome[] = [];
-    for (const query of dataset.queries) {
-      const found = await service.recall({
+    const unanswered: string[] = [];
+    const asked = dataset.queries.filter(({ id }) => options.only?.includes(id) ?? true);
+    for (const query of asked) {
+      const { hits, complete } = await service.candidates({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         query: query.text,
         excludeThreadId: null,
         allowedClassifications: ["public", "private"],
-        maximumCharacters: Number.MAX_SAFE_INTEGER,
+        limit: RECALL_CANDIDATES,
       });
+      if (!complete) throw new Error(`MEMORY_EVAL_CANDIDATES_INCOMPLETE ${query.id}`);
+      const picked = await options.pick.pick({
+        said: query.text,
+        before: query.before ?? [],
+        memories: [],
+        turns: hits.map(({ turn, lines }) => ({
+          id: turn.id,
+          day: turn.startedAt.slice(0, 10),
+          lines: lines.map(({ role, text }) => ({
+            from: role === "owner" ? "user" : "himawari",
+            text,
+          })),
+        })),
+      });
+      if (!picked.complete) unanswered.push(query.id);
       outcomes.push({
         query,
-        returned: found.map(({ turn, score }) => ({
-          id: ids.get(turn.firstSequence) ?? turn.id,
-          score,
-        })),
+        returned: hits
+          .filter(({ turn }) => picked.turns.has(turn.id))
+          .map(({ turn, score }) => ({ id: ids.get(turn.firstSequence) ?? turn.id, score })),
       });
     }
     if (usage.requests === 0) throw new Error("MEMORY_EVAL_NO_EMBEDDING_REQUESTS");
@@ -162,17 +190,18 @@ export async function evaluateConversationRecall(
       rssMb: Math.round(process.memoryUsage().rss / 1_000_000),
       selectedLimit: COUNTED_RANKS,
       memories: dataset.turns.length,
-      queries: dataset.queries.length,
+      queries: asked.length,
       usage,
       runs: [
         {
-          minimumSimilarity: profile.chatMinimumSimilarity,
-          relevance: DEFAULT_RELEVANCE_TUNING,
+          minimumSimilarity: 0,
+          relevance: null,
           dedupeSameSource: false,
           production: true,
           metrics: retrievalMetrics(outcomes),
         },
       ],
+      unanswered,
       questions: outcomes.map(({ query, returned }) => ({
         id: query.id,
         kind: query.kind,
