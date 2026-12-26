@@ -109,6 +109,7 @@ function mirrorOfMain(directory) {
     "scripts/operations/heartbeat",
     "scripts/operations/testflight-daily",
     "scripts/delivery-mode/instances/andy-production.json",
+    "scripts/voice-front/front.json",
     "scripts/phone-line",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
@@ -2834,6 +2835,43 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(existsSync(path.join(root, "etc/systemd/system/himawari-testflight-push.path"))).toBe(
       true,
     );
+  });
+
+  it("[ADR-0365] puts the key that rents the voice call's graphics card among the service's secrets and never prints it", () => {
+    const directory = temporary();
+    const stateRoot = path.join(directory, "state-root");
+    const secrets = path.join(stateRoot, "state", "secrets");
+    mkdirSync(secrets, { recursive: true });
+    const key = `ak-${"A1".repeat(11)}:as-${"b2".repeat(11)}`;
+    const chown = path.join(directory, "chown");
+    writeFileSync(
+      chown,
+      `#!/bin/bash\necho "$1" > ${JSON.stringify(path.join(directory, "owner"))}\n`,
+    );
+    chmodSync(chown, 0o755);
+    const settings = {
+      HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
+      HIMAWARI_OPS_STATE_ROOT: stateRoot,
+      HIMAWARI_OPS_CHOWN: chown,
+    };
+    const { child } = run("voice-front-install", directory, settings, `${key}\n`);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /^OPS_VOICE_FRONT_INSTALLED secret=voice-front-host\.v1 bytes=51 mode=600$/m,
+    );
+    expect(child.stdout).not.toContain(key.slice(3, 12));
+    expect(readFileSync(path.join(secrets, "voice-front-host.v1"), "utf8")).toBe(key);
+    expect(readdirSync(secrets)).toEqual(["voice-front-host.v1"]);
+    expect(readFileSync(path.join(directory, "owner"), "utf8")).toBe(
+      "himawari-prod:himawari-prod\n",
+    );
+
+    const wrong = run("voice-front-install", directory, settings, "ak-hunter2hunter2\n").child;
+    expect(wrong.status).toBe(70);
+    expect(wrong.stderr).toContain("OPS_REFUSED VOICE_FRONT_KEY_INVALID");
+    expect(`${wrong.stdout}${wrong.stderr}`).not.toContain("hunter2");
+    expect(readFileSync(path.join(secrets, "voice-front-host.v1"), "utf8")).toBe(key);
   });
 
   it("[ADR-0402] asks the phone line program from main how it is doing", () => {

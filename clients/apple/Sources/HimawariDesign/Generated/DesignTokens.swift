@@ -588,6 +588,12 @@ public enum DesignTokens {
         #else
         public static let bubbleUnderStepGap: CGFloat = 12
         #endif
+        public static let callBarGap: CGFloat = 3
+        public static let callBarWidth: CGFloat = 3
+        public static let callBars: CGFloat = 9
+        public static let callCutEdge: CGFloat = 14
+        public static let callWaveGap: CGFloat = 2
+        public static let callWaveHeight: CGFloat = 14
         public static let codeHeaderPaddingTop: CGFloat = 8
         #if os(macOS)
         public static let codePadding: CGFloat = 10

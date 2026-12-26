@@ -429,6 +429,21 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
     expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(expect.arrayContaining([...texts]));
   });
 
+  it("[ADR-0365] lists every word the voice front and its judge are given in the catalog and trusts its fixed text", () => {
+    const fixed = [
+      catalog.VOICE_TURN_QUESTION,
+      catalog.VOICE_FRONT_NAME,
+      catalog.VOICE_FRONT_HANDS_OVER,
+      catalog.VOICE_FRONT_NEVER_CLAIMS,
+    ];
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      expect.arrayContaining(fixed.map(({ id }) => id)),
+    );
+    expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(
+      expect.arrayContaining([...catalog.trustedPromptTexts(fixed)]),
+    );
+  });
+
   it("[ADR-0341] tells the model that one reminder holds one matter, timed by that matter's own time", () => {
     expect(catalog.TOOL_REMINDER_SET.text).toContain(
       "一条提醒只管一件事：几件不相干的事各设一条，不合进一条，即使时间挨着。",

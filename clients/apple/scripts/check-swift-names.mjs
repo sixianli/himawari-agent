@@ -641,20 +641,47 @@ function wrongMethodCalls({ code }, methods) {
 const CLOSURE_HEAD =
   /^\{\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?(\([^()]*\)|\w+(?:\s*,\s*\w+)*)\s*(?:async\s*)?(?:throws\s*)?(?:->[^\n{]*?)?\s*\bin\b/u;
 
+function valuesHandedOver(type) {
+  for (let open = type.indexOf("("); open >= 0; open = type.indexOf("(", open + 1)) {
+    const close = matching(type, open);
+    if (/^\s*(?:async\s+)?(?:throws\s+)?->/u.test(type.slice(close + 1)))
+      return splitGenericSafe(type.slice(open + 1, close)).length;
+  }
+  return undefined;
+}
+
 function closureEntries(files) {
   const entries = new Map();
   for (const { code } of files) {
-    for (const match of code.matchAll(/@Entry\s+(?:\w+\s+)*var\s+(\w+)\s*:([^\n]*)/gu)) {
-      const [, name, type] = match;
-      for (let open = type.indexOf("("); open >= 0; open = type.indexOf("(", open + 1)) {
-        const close = matching(type, open);
-        if (!/^\s*(?:async\s+)?(?:throws\s+)?->/u.test(type.slice(close + 1))) continue;
-        entries.set(name, splitGenericSafe(type.slice(open + 1, close)).length);
-        break;
-      }
+    for (const [, name, type] of code.matchAll(/@Entry\s+(?:\w+\s+)*var\s+(\w+)\s*:([^\n]*)/gu)) {
+      const taken = valuesHandedOver(type);
+      if (taken !== undefined) entries.set(name, taken);
     }
   }
   return entries;
+}
+
+function wrongStoredClosures({ code }, entries) {
+  const problems = [];
+  for (const { open, end } of typeBodies(code)) {
+    const body = code.slice(open, end);
+    const stored = new Map();
+    for (const [, name, type] of body.matchAll(/\b(?:var|let)\s+(\w+)\s*:([^\n]*)/gu)) {
+      const given = valuesHandedOver(type);
+      if (given !== undefined) stored.set(name, given);
+    }
+    for (const match of body.matchAll(/\.environment\(\s*\\\.(\w+)\s*,\s*(\w+)\s*\)/gu)) {
+      const wanted = entries.get(match[1]);
+      const given = stored.get(match[2]);
+      if (wanted === undefined || given === undefined || given === wanted) continue;
+      problems.push({
+        index: open + match.index,
+        kind: "closure",
+        text: `${match[1]} takes=${wanted} written=${given}`,
+      });
+    }
+  }
+  return problems;
 }
 
 function wrongClosures({ code }, entries) {
@@ -935,6 +962,7 @@ function problemsIn(files, onceNamed) {
       ...wrongCalls(read, types),
       ...wrongMethodCalls(read, methods),
       ...wrongClosures(read, entries),
+      ...wrongStoredClosures(read, entries),
       ...wrongElements(read, types, lists),
       ...macrosInsideThemselves(read),
       ...missingMembers(read, types),
@@ -986,7 +1014,7 @@ export function appleSources(root = appleRoot) {
 const WHAT_IT_MEANS = {
   call: "这样的参数和它现在的声明对不上（多传、少传或改了名）",
   closure:
-    "写在这里的闭包收的参数个数，和 @Entry 现在声明的不一样（多半是别的 PR 给它加了或减了一个）",
+    "给这个环境值的闭包收的参数个数，和 @Entry 现在声明的不一样（多半是别的 PR 给它加了或减了一个）",
   element:
     "这个参数现在收的是一列我们自己的类型，这里写的还是一列圆括号（多半是别的 PR 把它从圆括号换成了那个类型）",
   macro:

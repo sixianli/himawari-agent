@@ -48,9 +48,9 @@ extension ChatInputBar {
                     }
                     .buttonStyle(round(.solid))
                     .disabled(!primaryEnabled)
-                    .help(L.text(primaryStops ? "chat.stop" : "chat.send"))
-                    .accessibilityLabel(Text(L.text(primaryStops ? "chat.stop" : "chat.send")))
-                    .accessibilityIdentifier(primaryStops ? "chat.stop" : "chat.send")
+                    .help(L.text(primaryLabel))
+                    .accessibilityLabel(Text(L.text(primaryLabel)))
+                    .accessibilityIdentifier(primaryId)
                     .transition(.opacity)
                 }
             }

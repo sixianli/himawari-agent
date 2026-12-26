@@ -35,6 +35,28 @@ struct ComposerButtonsTests {
         #expect(ComposerButtons(hasContent: true, answering: false).leading == .add)
         #expect(!ComposerButtons(hasContent: true, answering: false).finish)
     }
+
+    @Test func theWaveTakesTheEmptyInputsLastPlaceOnlyWhenTheServerOffersCalls() {
+        #expect(ComposerButtons(hasContent: false, answering: false, talks: false).primary == nil)
+        let offered = ComposerButtons(hasContent: false, answering: false, talks: true)
+        #expect(offered.primary == .talk)
+        #expect(offered.microphone)
+        #expect(ComposerButtons(hasContent: true, answering: false, talks: true).primary == .send)
+        #expect(ComposerButtons(hasContent: false, answering: true, talks: true).primary == .stop)
+        #expect(ComposerButtons(hasContent: false, answering: false, dictating: true, talks: true).primary == nil)
+    }
+
+    @Test func typingDuringACallNeverOffersASecondMicrophoneAndCanAlwaysGoBackOrStop() {
+        for answering in [false, true] {
+            let empty = ComposerButtons(hasContent: false, answering: answering, talks: true, inCall: true)
+            #expect(!empty.microphone)
+            #expect(empty.primary == .talk)
+            #expect(empty.stopBeside == answering)
+            let written = ComposerButtons(hasContent: true, answering: answering, talks: true, inCall: true)
+            #expect(!written.microphone)
+            #expect(written.primary == .send)
+        }
+    }
 }
 
 struct ComposerMetricsTests {
