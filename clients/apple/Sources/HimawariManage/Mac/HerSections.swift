@@ -1,0 +1,213 @@
+#if os(macOS)
+import HimawariCore
+import HimawariDesign
+import SwiftUI
+
+public enum HerSection: String, CaseIterable, Hashable, Sendable {
+    case approvals
+    case memory
+    case skills
+    case files
+    case projects
+    case tasks
+    case doneActions
+    case owed
+    case timers
+    case mailbox
+    case developer
+
+    public enum Group: CaseIterable, Sendable {
+        case waiting
+        case things
+        case operating
+    }
+
+    public var group: Group {
+        switch self {
+        case .approvals: .waiting
+        case .developer: .operating
+        default: .things
+        }
+    }
+
+    var entry: HerEntry? {
+        switch self {
+        case .approvals: nil
+        case .memory: .memory
+        case .skills: .skills
+        case .files: .files
+        case .projects: .projects
+        case .tasks: .tasks
+        case .doneActions: .doneActions
+        case .owed: .owed
+        case .timers: .timers
+        case .mailbox: .mailbox
+        case .developer: .developer
+        }
+    }
+
+    public var title: String { entry?.title ?? L.text("approval.title") }
+    public var icon: IconName { entry?.icon ?? .hourglass }
+}
+
+public enum HerSettingsTab: String, CaseIterable, Hashable, Sendable {
+    case personalization
+    case notifications
+    case dataAndApps
+    case safety
+    case about
+
+    public var title: String {
+        switch self {
+        case .personalization: M.personalizationTitle
+        case .notifications: M.notificationsTitle
+        case .dataAndApps: M.dataAndAppsTitle
+        case .safety: M.safetyTitle
+        case .about: M.aboutTitle
+        }
+    }
+
+    public var icon: IconName {
+        switch self {
+        case .personalization: .user
+        case .notifications: .bell
+        case .dataAndApps: .apps
+        case .safety: .lock
+        case .about: .infoCircle
+        }
+    }
+
+    var page: HerPage.Page? {
+        switch self {
+        case .personalization: .personalization
+        case .notifications: .notifications
+        case .dataAndApps: .dataAndApps
+        case .safety: nil
+        case .about: .about
+        }
+    }
+}
+
+extension HerWorkspace {
+    public func sections(doors: HerDoors) -> [HerSection] {
+        HerSection.allCases.filter { section in
+            guard let entry = section.entry else { return (doors.actions?.waitingCount ?? 0) > 0 }
+            return isAvailable(entry, doors: doors)
+        }
+    }
+}
+
+public struct HerSectionView: View {
+    private let section: HerSection
+    private let workspace: HerWorkspace
+    private let doors: HerDoors
+
+    public init(section: HerSection, workspace: HerWorkspace, doors: HerDoors) {
+        self.section = section
+        self.workspace = workspace
+        self.doors = doors
+    }
+
+    public var body: some View {
+        content
+            .navigationTitle(section.title)
+            .environment(\.heldFileStore, workspace.files)
+            .environment(\.herInSidebar, true)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch section {
+        case .approvals:
+            if let actions = doors.actions {
+                MacApprovalsPage(model: actions, openChat: doors.openChat)
+            }
+        case .memory:
+            MacMemoryPage(store: workspace.memory, rulesShownElsewhere: workspace.rulesShownInNotifications, opening: doors.opening?.memoryOpening, talk: doors.talk)
+        case .skills:
+            MacSkillsPage(store: workspace.skills, connections: workspace.connections, opening: doors.opening, talk: doors.talk)
+        case .files:
+            MacFilesPage(store: workspace.files)
+        case .projects:
+            MacProjectsPage(store: workspace.projects, links: doors.projectLinks, opening: doors.opening)
+        case .tasks:
+            doors.tasks?()
+        case .doneActions:
+            MacDoneActionsPage(store: workspace.doneActions, files: workspace.files)
+        case .owed:
+            MacOwedPage(store: workspace.owed, messageOpener: doors.messageOpener, opening: doors.opening)
+        case .timers:
+            MacTimersPage(store: workspace.timers)
+        case .mailbox:
+            MacMailboxPage(store: workspace.mailbox)
+        case .developer:
+            HerPageStack(workspace: workspace, doors: doors, inSettings: false) { path in
+                HerDestination(page: .developer, workspace: workspace, doors: doors, path: path)
+            }
+        }
+    }
+}
+
+public struct HerSettingsPane: View {
+    private let tab: HerSettingsTab
+    private let workspace: HerWorkspace
+    private let doors: HerDoors
+
+    public init(tab: HerSettingsTab, workspace: HerWorkspace, doors: HerDoors) {
+        self.tab = tab
+        self.workspace = workspace
+        self.doors = doors
+    }
+
+    public var body: some View {
+        HerPageStack(workspace: workspace, doors: doors, inSettings: true) { path in
+            if let page = tab.page {
+                HerDestination(page: page, workspace: workspace, doors: doors, path: path)
+            } else {
+                GroupedPage(M.safetyTitle) {
+                    ForEach([[HerEntry.passwords, .noMoreAsking], [.yourData, .devices]], id: \.self) { entries in
+                        Section {
+                            ForEach(entries.filter { workspace.isAvailable($0, doors: doors) }, id: \.self) { entry in
+                                NavigationLink(value: entry.page) {
+                                    HerEntryLabel(entry: entry) { nil }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct HerPageStack<Root: View>: View {
+    let workspace: HerWorkspace
+    let doors: HerDoors
+    let inSettings: Bool
+    @ViewBuilder let root: (Binding<[HerPage.Page]>) -> Root
+    @State private var path: [HerPage.Page]
+
+    init(workspace: HerWorkspace, doors: HerDoors, inSettings: Bool, @ViewBuilder root: @escaping (Binding<[HerPage.Page]>) -> Root) {
+        self.workspace = workspace
+        self.doors = doors
+        self.inSettings = inSettings
+        self.root = root
+        _path = State(initialValue: inSettings ? doors.opening?.pages ?? [] : [])
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            root($path)
+                .ownPageHeader()
+                .navigationDestination(for: HerPage.Page.self) { page in
+                    HerDestination(page: page, workspace: workspace, doors: doors, path: $path)
+                }
+        }
+        .environment(\.pageHeaderPlace, inSettings ? .settings : .window)
+        .onChange(of: doors.opening) { _, asked in
+            if inSettings, let asked { path = asked.pages }
+        }
+        .environment(\.herInSidebar, true)
+    }
+}
+#endif

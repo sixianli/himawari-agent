@@ -86,7 +86,6 @@ struct HerActionLabel: View {
 
 struct PersonalizationPage: View {
     let personal: PersonalStore
-    var skills: SkillsStore? = nil
 
     var body: some View {
         GroupedPage(M.personalizationTitle) {
@@ -99,11 +98,6 @@ struct PersonalizationPage: View {
                 if personal.canChooseModel, let model = personal.chosenModel {
                     NavigationLink(value: HerPage.Page.model) {
                         HerLinkLabel(title: M.modelRow, value: M.modelName(model))
-                    }
-                }
-                if let skills, !skills.skills.isEmpty {
-                    NavigationLink(value: HerPage.Page.skills) {
-                        HerLinkLabel(title: M.skillsTitle)
                     }
                 }
             }
@@ -360,6 +354,7 @@ struct YourDataPage: View {
                     Button(action: openDeletion) {
                         HerActionLabel(title: M.deleteRecords)
                     }
+                    .rowButton()
                 }
             }
         }

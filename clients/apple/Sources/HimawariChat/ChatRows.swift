@@ -125,7 +125,20 @@ struct ChatRowModel: Equatable {
     var optionsAnswered = false
     var projects: [String] = []
     var selecting = false
+    var steps: [StepMark] = []
     var substitution: ModelSubstitution? = nil
+}
+
+struct StepMark: Equatable, Identifiable {
+    let id: String
+    let icon: ProcessIcon
+    let title: String
+
+    static func line(_ steps: [ProcessStep]) -> [StepMark] {
+        steps.reduce(into: []) { marks, step in
+            if marks.last?.title != step.title { marks.append(StepMark(id: step.id, icon: step.icon, title: step.title)) }
+        }
+    }
 }
 
 struct BubbleQuote: Equatable {
@@ -227,17 +240,25 @@ extension ChatStore {
         let placed = BubbleLayout.place(rows.map(\.entry))
         let answered = ChatRow.answeredOptions(in: rows)
         let projects = ChatRow.latestProjects(in: rows)
+        #if os(macOS)
+        var runsWithSteps: Set<String> = []
+        #endif
         let quotes = transcriptIndex(in: threadId).quotes
         return rows.map { row in
             var text: String?
             var quote: BubbleQuote?
             var hasSteps = false
+            var steps: [StepMark] = []
             var online = true
             var substitution: ModelSubstitution?
             switch row {
             case let .message(message):
                 text = texts[message.contentRef]
-                hasSteps = finishedSteps(of: message, in: threadId) != nil
+                let finished = finishedSteps(of: message, in: threadId)
+                hasSteps = finished != nil
+                #if os(macOS)
+                if let finished, let runId = message.runId, runsWithSteps.insert(runId).inserted { steps = StepMark.line(finished) }
+                #endif
                 if message.role == .agent { substitution = message.runId.flatMap { modelSubstitution(for: $0) } }
                 if message.role == .owner, message.chosenFrom == nil { quote = self.quote(inside: text, in: threadId) }
                 if message.role == .agent { quote = quotes[message.messageId].flatMap { self.quote(ofQuestion: $0, in: threadId) } }
@@ -265,6 +286,7 @@ extension ChatStore {
                 optionsAnswered: messageId.map(answered.contains) ?? false,
                 projects: messageId.flatMap { projects[$0] } ?? [],
                 selecting: messageId != nil && messageId == look.selecting,
+                steps: steps,
                 substitution: substitution
             )
         }

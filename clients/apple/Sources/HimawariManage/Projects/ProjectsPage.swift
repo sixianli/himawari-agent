@@ -22,7 +22,7 @@ struct ProjectsPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(project.name)
                             .foregroundStyle(Color.hmText)
-                        Text("\(M.projectState(project.state)) · \(project.updatedAt.formatted(.relative(presentation: .named)))")
+                        Text(M.projectSummary(project))
                             .font(.subheadline)
                             .foregroundStyle(Color.hmMuted)
                     }
@@ -54,13 +54,12 @@ struct ProjectDetailPage: View {
     @State private var running: ProjectRunning?
 
     var body: some View {
-        GroupedPage(page?.name ?? store.projects.first { $0.projectId == projectId }?.name ?? "") {
+        ProjectFrame(page?.name ?? store.projects.first { $0.projectId == projectId }?.name ?? "") {
+            if let page, let opens {
+                ProjectOpenButton { running = ProjectRunning(threadId: opens.threadId, version: opens.version, name: page.name) }
+            }
+        } sections: {
             if let page {
-                if let opens {
-                    Section {
-                        ProjectOpenButton { running = ProjectRunning(threadId: opens.threadId, version: opens.version, name: page.name) }
-                    }
-                }
                 if page.hasSeveralLines {
                     ProjectLinesSections(store: store, page: page, links: links)
                 }
@@ -82,7 +81,7 @@ struct ProjectDetailPage: View {
                 if !page.versions.isEmpty {
                     Section {
                         ForEach(page.newestFirst) { version in
-                            NavigationLink {
+                            PageLink {
                                 ProjectVersionPage(store: store, page: page, version: version, links: links)
                             } label: {
                                 ProjectVersionRow(version: version)
@@ -127,26 +126,26 @@ struct ProjectDetailPage: View {
         let latest = page.newestFirst.first
         Section {
             if let latest {
-                NavigationLink {
+                PageLink {
                     ProjectChangesPage(store: store, projectId: page.projectId, projectName: page.name, source: .version(latest.number), links: links)
                 } label: {
                     HerLinkLabel(title: M.projectChanges, icon: .pencil)
                 }
             }
             if page.state != .done, !page.hasSeveralLines {
-                NavigationLink {
+                PageLink {
                     ProjectChangesPage(store: store, projectId: page.projectId, projectName: page.name, source: .version(nil), links: links)
                 } label: {
                     HerLinkLabel(title: M.projectChangesNow, icon: .pencilPlus)
                 }
             }
-            NavigationLink {
+            PageLink {
                 ProjectPlacePage(store: store, projectId: page.projectId, version: page.state == .done ? latest?.number : nil, path: "")
             } label: {
                 HerLinkLabel(title: M.projectFiles, icon: .folder)
             }
             if page.state.isBusy, !page.hasSeveralLines {
-                NavigationLink {
+                PageLink {
                     ProjectOutputPage(store: store, projectId: page.projectId)
                 } label: {
                     HerLinkLabel(title: M.projectOutput, icon: .terminal2)
@@ -154,7 +153,7 @@ struct ProjectDetailPage: View {
                 .accessibilityIdentifier("project.output.open")
             }
             if !page.hasSeveralLines, let steps = links.steps?(threadId) {
-                NavigationLink {
+                PageLink {
                     steps
                 } label: {
                     HerLinkLabel(title: M.projectSteps, icon: .listCheck)
@@ -180,19 +179,55 @@ struct ProjectDetailPage: View {
     }
 }
 
+private struct ProjectFrame<Top: View, Sections: View>: View {
+    let title: String
+    let top: Top
+    let sections: Sections
+
+    init(_ title: String, @ViewBuilder top: () -> Top, @ViewBuilder sections: () -> Sections) {
+        self.title = title
+        self.top = top()
+        self.sections = sections()
+    }
+
+    var body: some View {
+        #if os(macOS)
+        DetailPane(title) {
+            top
+            DetailSections { sections }
+        }
+        #else
+        GroupedPage(title) {
+            top
+            sections
+        }
+        #endif
+    }
+}
+
 struct ProjectOpenButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(M.projectOpen)
-                .frame(maxWidth: .infinity)
+        #if os(macOS)
+        DetailButtons {
+            Button(M.projectOpen, action: action)
+                .prominentButton()
+                .accessibilityIdentifier("project.open")
         }
-        .prominentButton()
-        .controlSize(.large)
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(Color.clear)
-        .accessibilityIdentifier("project.open")
+        #else
+        Section {
+            Button(action: action) {
+                Text(M.projectOpen)
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton()
+            .controlSize(.large)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .accessibilityIdentifier("project.open")
+        }
+        #endif
     }
 }
 
@@ -203,7 +238,7 @@ struct ProjectRequirementRow: View {
 
     var body: some View {
         if let check = requirement.check {
-            NavigationLink {
+            PageLink {
                 ProjectProofPage(store: store, projectId: projectId, check: check)
             } label: {
                 label
@@ -287,17 +322,15 @@ struct ProjectVersionPage: View {
     var body: some View {
         GroupedPage(version.title) {
             if version.program != nil, !page.state.isBusy {
-                Section {
-                    ProjectOpenButton { running = ProjectRunning(threadId: version.threadId, version: version.number, name: version.title) }
-                }
+                ProjectOpenButton { running = ProjectRunning(threadId: version.threadId, version: version.number, name: version.title) }
             }
             Section {
-                NavigationLink {
+                PageLink {
                     ProjectChangesPage(store: store, projectId: page.projectId, projectName: page.name, source: .version(version.number), links: links)
                 } label: {
                     HerLinkLabel(title: M.projectChanges, icon: .pencil)
                 }
-                NavigationLink {
+                PageLink {
                     ProjectPlacePage(store: store, projectId: page.projectId, version: version.number, path: "")
                 } label: {
                     HerLinkLabel(title: M.projectFiles, icon: .folder)

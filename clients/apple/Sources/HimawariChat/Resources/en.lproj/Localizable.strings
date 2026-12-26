@@ -218,6 +218,9 @@
 "chat.model.reason.gone" = "model gone";
 "chat.skill.saved" = "Saved as the skill “%@”";
 "chat.skill.changed" = "Changed the skill “%@” (version %d)";
+"chat.owed.recorded" = "Still owed. Missing: %@";
+"chat.owed.view" = "View";
+"chat.owed.separator" = ", ";
 "process.file.writing" = "Writing";
 "process.file.open" = "Opens what is written so far";
 "held.bar" = "Sending %2$d in %1$ds";
@@ -338,6 +341,13 @@
 "chat.fileNote.footer" = "Open a file to see what changed, and undo it with one tap if you don’t want it. These changes are also listed in What Himawari Did.";
 "chat.fileNote.doneActions" = "See in What Himawari Did";
 "chat.fileNote.row.spoken" = "%@, %@";
+"chat.file.saveTo" = "Save To…";
+"chat.file.version" = "Version %d";
+"chat.file.saveFailed" = "Couldn't save the file. Try another location";
+"background.toolbar" = "In the background %d";
+"attach.menu.files" = "Files…";
+"attach.menu.photos" = "Photos…";
+"attach.drop" = "Drop to attach";
 
 "online.title" = "Online computer";
 "online.sent" = "What went in";

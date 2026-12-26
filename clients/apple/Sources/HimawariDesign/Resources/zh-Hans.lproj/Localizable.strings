@@ -54,3 +54,5 @@
 "fileViewer.sharePDFFailed" = "没能生成 PDF";
 "fileViewer.shareOriginalInstead" = "分享原文件";
 "fileViewer.cancel" = "取消";
+"page.back" = "返回";
+"page.close" = "关闭";

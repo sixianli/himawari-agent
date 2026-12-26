@@ -160,7 +160,7 @@ struct MainShell: View {
         .sheet(isPresented: $herOpen) {
             StableContent(key: herSheetKey) {
                 herPage
-                    .presentationDetents([.large])
+                    .sheetHeights([.large])
                     .presentationDragIndicator(.visible)
             }
             .equatable()
@@ -214,6 +214,7 @@ struct MainShell: View {
             models: { openHer(.models) },
             skill: { name in openHer(.skill(name)) },
             doneActions: { openHer(.doneActions) },
+            owed: { itemIds in openHer(.owed(itemIds)) },
             project: { projectId in openHer(.project(projectId)) }
         )
     }
@@ -260,13 +261,7 @@ struct MainShell: View {
             opening: herOpening,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
             projectLinks: (fixedThreadId ?? lookup.threadId).map { threadId in
-                ProjectLinks(
-                    say: { words in
-                        herOpen = false
-                        Task { await chat.send(words, in: threadId) }
-                    },
-                    steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) }
-                )
+                ProjectLinks.inChat(chat, threadId: threadId) { herOpen = false }
             },
             doing: HerNow(
                 mood: { [chat, lookup, actions, fixedThreadId] in
@@ -301,6 +296,19 @@ struct MainShell: View {
     }
 }
 
+extension ProjectLinks {
+    @MainActor
+    static func inChat(_ chat: ChatStore, threadId: String, leave: @escaping () -> Void) -> ProjectLinks {
+        ProjectLinks(
+            say: { words in
+                leave()
+                Task { await chat.send(words, in: threadId) }
+            },
+            steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) }
+        )
+    }
+}
+
 struct MainChatDoors {
     let herPage: (() -> Void)?
     let approvals: () -> Void
@@ -308,6 +316,7 @@ struct MainChatDoors {
     let models: @MainActor () -> Void
     let skill: @MainActor @Sendable (String) -> Void
     let doneActions: @MainActor () -> Void
+    let owed: @MainActor ([String]) -> Void
     let project: (@MainActor (String) -> Void)?
 }
 
@@ -318,6 +327,7 @@ struct MainChat: View {
     let threadId: String
     let covered: Bool
     let doors: MainChatDoors
+    var sharedProjects: ProjectsStore? = nil
     #if os(iOS)
     let dictation: ChatDictation
     #endif
@@ -336,7 +346,7 @@ struct MainChat: View {
                 if mailbox == nil { mailbox = MailboxStore(api: model.api, confirmKey: model.confirmKey) }
                 if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
             }
-            .task { if projects == nil { projects = ProjectsStore(api: model.api, confirmKey: model.confirmKey) } }
+            .task { if sharedProjects == nil, projects == nil { projects = ProjectsStore(api: model.api, confirmKey: model.confirmKey) } }
             .environment(\.stillFrames, covered || stillFrames)
             .environment(\.chatStopRun, stopRun)
             .environment(\.chatTryAgain, tryAgain)
@@ -349,12 +359,13 @@ struct MainChat: View {
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
-            .environment(\.chatKeepsSecret, SecretKeeping.sheet(api: model.api, confirmKey: model.confirmKey))
+            .environment(\.chatKeepsSecret, SecretKeeping.form(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
             .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)
             .environment(\.chatOpensDoneActions, doors.doneActions)
+            .environment(\.chatOpensOwed, doors.owed)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)
             .task { launchAttachments = await E2EAttachment.launched() }
@@ -381,7 +392,7 @@ struct MainChat: View {
     }
 
     private var projectCard: (@MainActor (String) -> AnyView)? {
-        guard let projects, let openProject = doors.project else { return nil }
+        guard let projects = sharedProjects ?? projects, let openProject = doors.project else { return nil }
         return { [chat] projectId in
             AnyView(ProjectChatCard(store: projects, projectId: projectId, progress: { chat.backgroundWork?.subthread($0) }, openPage: openProject))
         }

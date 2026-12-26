@@ -83,7 +83,7 @@ public struct ProjectChatCard: View {
         if let threadId = page.threadId, page.state == .working, canOpenNow {
             ButtonPair {
                 Button(M.projectPeek) { running = ProjectRunning(threadId: threadId, name: page.name) }
-                    .buttonStyle(.glass)
+                    .cardButton()
             } other: {
                 see(page)
             }
@@ -97,15 +97,19 @@ public struct ProjectChatCard: View {
             }
             .controlSize(.large)
         } else {
+            #if os(macOS)
+            DetailButtons { see(page) }
+            #else
             see(page)
                 .controlSize(.large)
                 .buttonSizing(.flexible)
+            #endif
         }
     }
 
     private func see(_ page: ProjectPage) -> some View {
         Button(page.state.isBusy ? M.projectSeeProgress : M.projectSee) { openPage(page.projectId) }
-            .buttonStyle(.glass)
+            .cardButton()
     }
 
     private func load() async {
@@ -117,5 +121,15 @@ public struct ProjectChatCard: View {
         guard !canOpenNow else { return }
         let view = try? await store.program.look(threadId, nil)
         canOpenNow = view?.programs.isEmpty == false
+    }
+}
+
+private extension View {
+    func cardButton() -> some View {
+        #if os(macOS)
+        buttonStyle(.bordered)
+        #else
+        buttonStyle(.glass)
+        #endif
     }
 }

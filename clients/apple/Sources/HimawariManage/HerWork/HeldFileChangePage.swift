@@ -51,6 +51,7 @@ struct HeldFileChangeLink: View {
                         }
                     }
             }
+            .roomOnMac()
         }
     }
 }
@@ -83,26 +84,7 @@ struct HeldFileChangePage: View {
 
     var body: some View {
         content
-            .navigationTitle(change?.current?.name ?? "")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    if let change {
-                        VStack(spacing: 0) {
-                            Text(change.current?.name ?? "")
-                                .font(.headline)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Text(M.heldState(change))
-                                .font(.caption)
-                                .foregroundStyle(Color.hmMuted)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-            }
+            .notedTitle(change?.current?.name ?? "", note: change.map(M.heldState))
             .quickLookPreview($opening)
             .task(id: approvalId) {
                 do {

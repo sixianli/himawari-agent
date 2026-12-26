@@ -15,9 +15,10 @@ struct PictureButton<Label: View>: View {
 struct OwnerFilePicture: View {
     let store: OwnerFilesStore
     let file: OwnerFile
+    var size = CGSize(width: PageLayout.pictureSide, height: PageLayout.pictureSide)
 
     var body: some View {
-        FilePicture(id: file.fileId, name: file.name, mediaType: file.mediaType, playsInWebView: file.kind == .web) {
+        FilePicture(id: file.fileId, name: file.name, mediaType: file.mediaType, playsInWebView: file.kind == .web, size: size) {
             file.canOpen ? try? await store.openCopy(file) : nil
         }
     }

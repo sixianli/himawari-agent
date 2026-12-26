@@ -2,10 +2,19 @@ import CoreGraphics
 
 public enum DesignTokens {
     public enum Colors {
+        #if os(macOS)
+        public static let bg = PaletteToken(light: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 1), dark: RGBA(red: 30 / 255, green: 30 / 255, blue: 30 / 255, alpha: 1))
+        public static let bubble = PaletteToken(light: RGBA(red: 243 / 255, green: 243 / 255, blue: 244 / 255, alpha: 1), dark: RGBA(red: 41 / 255, green: 41 / 255, blue: 43 / 255, alpha: 1))
+        #else
         public static let bg = PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 30 / 255, green: 30 / 255, blue: 30 / 255, alpha: 1))
         public static let bubble = PaletteToken(light: RGBA(red: 239 / 255, green: 239 / 255, blue: 236 / 255, alpha: 1), dark: RGBA(red: 44 / 255, green: 44 / 255, blue: 43 / 255, alpha: 1))
+        #endif
         public static let bubbleCode = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 0.06))
+        #if os(macOS)
+        public static let bubbleOwner = PaletteToken(light: RGBA(red: 236 / 255, green: 236 / 255, blue: 238 / 255, alpha: 1), dark: RGBA(red: 56 / 255, green: 56 / 255, blue: 59 / 255, alpha: 1))
+        #else
         public static let bubbleOwner = PaletteToken(light: RGBA(red: 236 / 255, green: 233 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 51 / 255, green: 48 / 255, blue: 45 / 255, alpha: 1))
+        #endif
         public static let caution = PaletteToken(light: RGBA(red: 194 / 255, green: 65 / 255, blue: 12 / 255, alpha: 1), dark: RGBA(red: 255 / 255, green: 154 / 255, blue: 98 / 255, alpha: 1))
         public static let chartHistory = PaletteToken(light: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1))
         public static let chartMaterials = PaletteToken(light: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1), dark: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1))
@@ -24,22 +33,43 @@ public enum DesignTokens {
         public static let diffAddedWord = PaletteToken(light: RGBA(red: 66 / 255, green: 104 / 255, blue: 42 / 255, alpha: 0.28), dark: RGBA(red: 172 / 255, green: 205 / 255, blue: 136 / 255, alpha: 0.32))
         public static let diffRemovedLine = PaletteToken(light: RGBA(red: 167 / 255, green: 60 / 255, blue: 48 / 255, alpha: 0.1), dark: RGBA(red: 239 / 255, green: 160 / 255, blue: 149 / 255, alpha: 0.14))
         public static let diffRemovedWord = PaletteToken(light: RGBA(red: 167 / 255, green: 60 / 255, blue: 48 / 255, alpha: 0.24), dark: RGBA(red: 239 / 255, green: 160 / 255, blue: 149 / 255, alpha: 0.32))
+        #if os(macOS)
+        public static let fill = PaletteToken(light: RGBA(red: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 0.07), dark: RGBA(red: 236 / 255, green: 236 / 255, blue: 234 / 255, alpha: 0.09))
+        public static let fill2 = PaletteToken(light: RGBA(red: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 0.12), dark: RGBA(red: 236 / 255, green: 236 / 255, blue: 234 / 255, alpha: 0.16))
+        #else
         public static let fill = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.06), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.08))
         public static let fill2 = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.15))
+        #endif
         public static let glass = PaletteToken(light: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 0.74), dark: RGBA(red: 56 / 255, green: 56 / 255, blue: 56 / 255, alpha: 0.74))
         public static let glassLine = PaletteToken(light: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 0.8), dark: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 0.1))
         public static let glow = PaletteToken(light: RGBA(red: 232 / 255, green: 176 / 255, blue: 74 / 255, alpha: 0.34), dark: RGBA(red: 239 / 255, green: 178 / 255, blue: 60 / 255, alpha: 0.18))
+        #if os(macOS)
+        public static let muted = PaletteToken(light: RGBA(red: 95 / 255, green: 95 / 255, blue: 100 / 255, alpha: 1), dark: RGBA(red: 176 / 255, green: 176 / 255, blue: 178 / 255, alpha: 1))
+        public static let onBubbleOwner = PaletteToken(light: RGBA(red: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1), dark: RGBA(red: 236 / 255, green: 236 / 255, blue: 234 / 255, alpha: 1))
+        public static let onText = PaletteToken(light: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 1), dark: RGBA(red: 30 / 255, green: 30 / 255, blue: 30 / 255, alpha: 1))
+        #else
         public static let muted = PaletteToken(light: RGBA(red: 86 / 255, green: 91 / 255, blue: 80 / 255, alpha: 1), dark: RGBA(red: 180 / 255, green: 180 / 255, blue: 174 / 255, alpha: 1))
         public static let onBubbleOwner = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 1), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 1))
         public static let onText = PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 30 / 255, green: 30 / 255, blue: 30 / 255, alpha: 1))
+        #endif
         public static let scrim = PaletteToken(light: RGBA(red: 0 / 255, green: 0 / 255, blue: 0 / 255, alpha: 0.28), dark: RGBA(red: 0 / 255, green: 0 / 255, blue: 0 / 255, alpha: 0.5))
+        #if os(macOS)
+        public static let separator = PaletteToken(light: RGBA(red: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 0.11), dark: RGBA(red: 236 / 255, green: 236 / 255, blue: 234 / 255, alpha: 0.13))
+        #else
         public static let separator = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.09), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.1))
+        #endif
         public static let speak = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 1), dark: RGBA(red: 12 / 255, green: 12 / 255, blue: 12 / 255, alpha: 1))
         public static let success = PaletteToken(light: RGBA(red: 66 / 255, green: 104 / 255, blue: 42 / 255, alpha: 1), dark: RGBA(red: 172 / 255, green: 205 / 255, blue: 136 / 255, alpha: 1))
         public static let successRing = PaletteToken(light: RGBA(red: 66 / 255, green: 104 / 255, blue: 42 / 255, alpha: 0.16), dark: RGBA(red: 172 / 255, green: 205 / 255, blue: 136 / 255, alpha: 0.2))
+        #if os(macOS)
+        public static let surface = PaletteToken(light: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 1), dark: RGBA(red: 42 / 255, green: 42 / 255, blue: 44 / 255, alpha: 1))
+        public static let switchOff = PaletteToken(light: RGBA(red: 200 / 255, green: 200 / 255, blue: 204 / 255, alpha: 1), dark: RGBA(red: 85 / 255, green: 85 / 255, blue: 90 / 255, alpha: 1))
+        public static let text = PaletteToken(light: RGBA(red: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1), dark: RGBA(red: 236 / 255, green: 236 / 255, blue: 234 / 255, alpha: 1))
+        #else
         public static let surface = PaletteToken(light: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 1), dark: RGBA(red: 42 / 255, green: 42 / 255, blue: 42 / 255, alpha: 1))
         public static let switchOff = PaletteToken(light: RGBA(red: 201 / 255, green: 203 / 255, blue: 194 / 255, alpha: 1), dark: RGBA(red: 85 / 255, green: 85 / 255, blue: 79 / 255, alpha: 1))
         public static let text = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 1), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 1))
+        #endif
         public static let badge = danger
         public static let codeComment = muted
         public static let codeKeyword = text
@@ -64,15 +94,29 @@ public enum DesignTokens {
     }
 
     public enum Radius {
+        #if os(macOS)
+        public static let bubble: CGFloat = 16
+        public static let card: CGFloat = 12
+        public static let composer: CGFloat = 20
+        #else
         public static let bubble: CGFloat = 26
         public static let card: CGFloat = 28
         public static let composer: CGFloat = 31
+        #endif
         public static let glassButton: CGFloat = 24
+        #if os(macOS)
+        public static let offlineBanner: CGFloat = 14
+        #else
         public static let offlineBanner: CGFloat = 20
+        #endif
         public static let pill: CGFloat = 23
         public static let pillBig: CGFloat = 28
         public static let segment: CGFloat = 22
+        #if os(macOS)
+        public static let sheetTop: CGFloat = 12
+        #else
         public static let sheetTop: CGFloat = 38
+        #endif
         public static let voiceBar: CGFloat = 3
     }
 
@@ -80,10 +124,18 @@ public enum DesignTokens {
         public static let badge: CGFloat = 18
         public static let barChartHeight: CGFloat = 104
         public static let barRadius: CGFloat = 2
+        #if os(macOS)
+        public static let bubbleMaxWidth: CGFloat = 440
+        #else
         public static let bubbleMaxWidth: CGFloat = 290
+        #endif
         public static let budgetChartHeight: CGFloat = 172
         public static let budgetHeadroom: CGFloat = 1.08
+        #if os(macOS)
+        public static let cardPaddingX: CGFloat = 16
+        #else
         public static let cardPaddingX: CGFloat = 20
+        #endif
         public static let chatPaddingX: CGFloat = 20
         public static let composerBottom: CGFloat = 30
         public static let composerButton: CGFloat = 46
@@ -94,41 +146,87 @@ public enum DesignTokens {
         public static let composerWidth: CGFloat = 366
         public static let contextBar: CGFloat = 10
         public static let contextItemBar: CGFloat = 4
+        #if os(macOS)
+        public static let emptyMark: CGFloat = 64
+        public static let emptyMinHeight: CGFloat = 200
+        public static let fadeComposer: CGFloat = 96
+        #else
         public static let emptyMark: CGFloat = 92
         public static let emptyMinHeight: CGFloat = 300
         public static let fadeComposer: CGFloat = 130
+        #endif
         public static let fadeTop: CGFloat = 134
         public static let fadeTopSolid: CGFloat = 102
+        #if os(macOS)
+        public static let glassButton: CGFloat = 30
+        #else
         public static let glassButton: CGFloat = 48
+        #endif
         public static let hatchStripe: CGFloat = 3
         public static let markDiscRatio: CGFloat = 0.92
+        #if os(macOS)
+        public static let minTapTarget: CGFloat = 28
+        #else
         public static let minTapTarget: CGFloat = 44
+        #endif
         public static let navBarHeight: CGFloat = 64
         public static let navTop: CGFloat = 54
+        #if os(macOS)
+        public static let offlineBannerPaddingVertical: CGFloat = 5
+        public static let offlineBannerPaddingHorizontal: CGFloat = 12
+        #else
         public static let offlineBannerPaddingVertical: CGFloat = 9
         public static let offlineBannerPaddingHorizontal: CGFloat = 16
+        #endif
         public static let offlineDot: CGFloat = 8
+        #if os(macOS)
+        public static let pagePaddingX: CGFloat = 20
+        #else
         public static let pagePaddingX: CGFloat = 16
+        #endif
         public static let pairingMark: CGFloat = 148
+        #if os(macOS)
+        public static let pill: CGFloat = 28
+        #else
         public static let pill: CGFloat = 46
+        #endif
         public static let pillBig: CGFloat = 56
         public static let pillSmall: CGFloat = 36
+        #if os(macOS)
+        public static let rowGap: CGFloat = 10
+        public static let rowMinHeight: CGFloat = 34
+        #else
         public static let rowGap: CGFloat = 14
         public static let rowMinHeight: CGFloat = 60
+        #endif
         public static let scatterDot: CGFloat = 6
         public static let segmentBar: CGFloat = 12
+        #if os(macOS)
+        public static let sheetPaddingTop: CGFloat = 14
+        public static let sheetPaddingHorizontal: CGFloat = 20
+        public static let sheetPaddingBottom: CGFloat = 20
+        #else
         public static let sheetPaddingTop: CGFloat = 16
         public static let sheetPaddingHorizontal: CGFloat = 16
         public static let sheetPaddingBottom: CGFloat = 40
+        #endif
         public static let speakButton: CGFloat = 64
         public static let stackLabelWidth: CGFloat = 64
         public static let stackTotalWidth: CGFloat = 44
+        #if os(macOS)
+        public static let streamingDot: CGFloat = 7
+        #else
         public static let streamingDot: CGFloat = 9
+        #endif
         public static let swatchDot: CGFloat = 8
         public static let switchWidth: CGFloat = 52
         public static let switchHeight: CGFloat = 32
         public static let switchKnob: CGFloat = 28
+        #if os(macOS)
+        public static let textGap: CGFloat = 2
+        #else
         public static let textGap: CGFloat = 4
+        #endif
         public static let usageBar: CGFloat = 6
         public static let voiceBar: CGFloat = 5
         public static let voiceBarMin: CGFloat = 4
@@ -136,20 +234,36 @@ public enum DesignTokens {
         public static let waterfallBar: CGFloat = 14
         public static let waterfallMark: CGFloat = 2
         public static let waterfallName: CGFloat = 118
+        #if os(macOS)
+        public static let waterfallTrack: CGFloat = 24
+        #else
         public static let waterfallTrack: CGFloat = 30
+        #endif
     }
 
     public enum IconSize {
+        #if os(macOS)
+        public static let chevron: CGFloat = 11
+        public static let glassButton: CGFloat = 16
+        public static let listRow: CGFloat = 17
+        public static let processRow: CGFloat = 15
+        public static let speakSize: CGFloat = 16
+        #else
         public static let chevron: CGFloat = 14
         public static let glassButton: CGFloat = 22
         public static let listRow: CGFloat = 26
         public static let processRow: CGFloat = 24
         public static let speakSize: CGFloat = 22
+        #endif
         public static let stroke: CGFloat = 1.6
         public static let strokeChevron: CGFloat = 2.2
         public static let strokeLarge: CGFloat = 1.3
         public static let strokeSpeak: CGFloat = 2.2
+        #if os(macOS)
+        public static let todayRow: CGFloat = 16
+        #else
         public static let todayRow: CGFloat = 22
+        #endif
     }
 
     public enum ProcessRow {
@@ -158,12 +272,23 @@ public enum DesignTokens {
         public static let elapsedAfterSeconds: CGFloat = 10
         public static let fileBarHeight: CGFloat = 3
         public static let fileBarSeconds: CGFloat = 1.4
+        #if os(macOS)
+        public static let fileCardPaddingX: CGFloat = 12
+        public static let fileCardPaddingY: CGFloat = 9
+        public static let fileCardWidth: CGFloat = 280
+        #else
         public static let fileCardPaddingX: CGFloat = 14
         public static let fileCardPaddingY: CGFloat = 12
         public static let fileCardWidth: CGFloat = 300
+        #endif
         public static let fileShownCharacters: CGFloat = 30000
+        #if os(macOS)
+        public static let fontSize: CGFloat = 12
+        public static let gap: CGFloat = 6
+        #else
         public static let fontSize: CGFloat = 17
         public static let gap: CGFloat = 10
+        #endif
         public static let shimmerSeconds: CGFloat = 2.4
         public static let spinSeconds: CGFloat = 6
     }
@@ -247,67 +372,116 @@ public enum DesignTokens {
 
     public enum Mac {
         public static let buttonGap: CGFloat = 8
-        public static let buttonHeight: CGFloat = 34
-        public static let buttonPaddingX: CGFloat = 16
-        public static let cardButtonGap: CGFloat = 6
-        public static let cardButtonHeight: CGFloat = 32
-        public static let chatColumnMaxWidth: CGFloat = 760
-        public static let checklistGap: CGFloat = 14
-        public static let checklistIcon: CGFloat = 20
-        public static let checklistPadding: CGFloat = 24
-        public static let checklistRadius: CGFloat = 28
-        public static let checklistRowPadding: CGFloat = 9
+        public static let chatColumnMaxWidth: CGFloat = 680
+        public static let chatHerShare: CGFloat = 0.88
+        public static let chatMinWidth: CGFloat = 400
+        public static let chatPaddingX: CGFloat = 28
+        public static let checklistGap: CGFloat = 12
+        public static let checklistIcon: CGFloat = 17
+        public static let checklistPadding: CGFloat = 20
+        public static let checklistRadius: CGFloat = 20
+        public static let checklistRowPadding: CGFloat = 7
         public static let checklistWidth: CGFloat = 460
-        public static let chipClose: CGFloat = 14
-        public static let chipHeight: CGFloat = 28
-        public static let chipIcon: CGFloat = 15
+        public static let chipClose: CGFloat = 12
+        public static let chipHeight: CGFloat = 24
+        public static let chipIcon: CGFloat = 13
         public static let chipPaddingLeading: CGFloat = 11
         public static let chipPaddingTrailing: CGFloat = 6
-        public static let chipRadius: CGFloat = 14
+        public static let composerBottom: CGFloat = 18
+        public static let composerButton: CGFloat = 30
+        public static let composerGap: CGFloat = 6
+        public static let composerIcon: CGFloat = 18
+        public static let composerPadding: CGFloat = 5
+        public static let composerRadius: CGFloat = 20
+        public static let composerTextInset: CGFloat = 4
+        public static let detailGap: CGFloat = 22
+        public static let detailKeyGap: CGFloat = 16
+        public static let detailKeyWidth: CGFloat = 96
+        public static let detailMaxWidth: CGFloat = 540
+        public static let detailPaddingBottom: CGFloat = 40
+        public static let detailPaddingTop: CGFloat = 26
+        public static let detailPaddingX: CGFloat = 40
+        public static let detailPreview: CGFloat = 260
+        public static let detailPreviewRadius: CGFloat = 12
+        public static let detailRowGap: CGFloat = 9
+        public static let detailTitleGap: CGFloat = 6
+        public static let dropInset: CGFloat = 8
+        public static let dropRadius: CGFloat = 14
+        public static let guideChipIcon: CGFloat = 26
+        public static let guideChipPaddingX: CGFloat = 14
+        public static let guideChipPaddingY: CGFloat = 11
+        public static let guideChipRadius: CGFloat = 12
+        public static let guideEdge: CGFloat = 24
+        public static let guideGap: CGFloat = 18
+        public static let guidePadding: CGFloat = 18
+        public static let guideRadius: CGFloat = 16
+        public static let guideStep: CGFloat = 22
+        public static let guideStepGap: CGFloat = 10
+        public static let guideSwitchHeight: CGFloat = 17
+        public static let guideSwitchInset: CGFloat = 2
+        public static let guideSwitchWidth: CGFloat = 30
+        public static let guideTextGap: CGFloat = 3
+        public static let guideWidth: CGFloat = 350
+        public static let hoverGap: CGFloat = 2
+        public static let hoverPaddingX: CGFloat = 8
+        public static let hoverPaddingY: CGFloat = 3
+        public static let hoverRadius: CGFloat = 9
+        public static let hoverRoom: CGFloat = 26
         public static let inputAnswerMaxHeight: CGFloat = 320
-        public static let inputBarPaddingX: CGFloat = 8
-        public static let inputBarPaddingY: CGFloat = 6
-        public static let inputBarRadius: CGFloat = 26
-        public static let inputBarWidth: CGFloat = 500
-        public static let inputChipGap: CGFloat = 8
-        public static let inputChipsBottom: CGFloat = 2
-        public static let inputChipsTop: CGFloat = 10
+        public static let inputAnswerPaddingY: CGFloat = 14
+        public static let inputBarRadius: CGFloat = 20
+        public static let inputBarWidth: CGFloat = 640
+        public static let inputChipGap: CGFloat = 6
+        public static let inputChipPaddingTop: CGFloat = 12
+        public static let inputChipPaddingX: CGFloat = 16
+        public static let inputFootGap: CGFloat = 18
+        public static let inputFootPaddingX: CGFloat = 16
+        public static let inputFootPaddingY: CGFloat = 8
         public static let inputGap: CGFloat = 12
-        public static let inputInnerPaddingX: CGFloat = 10
-        public static let inputMark: CGFloat = 28
-        public static let inputRowHeight: CGFloat = 52
-        public static let noticeButtonHeight: CGFloat = 30
-        public static let noticeListFade: CGFloat = 24
-        public static let noticeListMaxHeight: CGFloat = 260
-        public static let noticeMark: CGFloat = 30
-        public static let noticePadding: CGFloat = 14
-        public static let noticeRadius: CGFloat = 22
-        public static let noticeWidth: CGFloat = 340
-        public static let pairingMark: CGFloat = 56
-        public static let pairingPadding: CGFloat = 24
-        public static let pairingWidth: CGFloat = 420
-        public static let panelCardPadding: CGFloat = 14
-        public static let panelCardRadius: CGFloat = 18
-        public static let panelGap: CGFloat = 10
-        public static let panelPadding: CGFloat = 12
-        public static let panelRadius: CGFloat = 26
-        public static let panelWidth: CGFloat = 350
-        public static let progressHeight: CGFloat = 6
-        public static let settingsHeight: CGFloat = 440
+        public static let inputPaddingX: CGFloat = 18
+        public static let inputPaddingY: CGFloat = 15
+        public static let inspectorMaxWidth: CGFloat = 480
+        public static let inspectorMinWidth: CGFloat = 280
+        public static let inspectorPadding: CGFloat = 18
+        public static let inspectorPreview: CGFloat = 220
+        public static let inspectorWidth: CGFloat = 340
+        public static let keyPaddingX: CGFloat = 6
+        public static let keyPaddingY: CGFloat = 1
+        public static let keyRadius: CGFloat = 5
+        public static let listAndDetailMinWidth: CGFloat = 540
+        public static let listHeaderBottom: CGFloat = 5
+        public static let listHeaderTop: CGFloat = 14
+        public static let listMinWidth: CGFloat = 240
+        public static let listPadding: CGFloat = 8
+        public static let listRowGap: CGFloat = 1
+        public static let listRowPaddingY: CGFloat = 4
+        public static let listThumbnail: CGFloat = 32
+        public static let listWidth: CGFloat = 300
+        public static let photoSide: CGFloat = 120
+        public static let searchWidth: CGFloat = 200
+        public static let settingsBackHeight: CGFloat = 28
+        public static let settingsHeight: CGFloat = 484
         public static let settingsIcon: CGFloat = 18
-        public static let settingsPaddingX: CGFloat = 18
-        public static let settingsRowPadding: CGFloat = 8
-        public static let settingsWidth: CGFloat = 500
-        public static let settingsWindowWidth: CGFloat = 520
+        public static let settingsWidth: CGFloat = 640
+        public static let sheetHeight: CGFloat = 440
+        public static let sheetWidth: CGFloat = 520
+        public static let sidebarIcon: CGFloat = 17
         public static let sidebarMaxWidth: CGFloat = 280
-        public static let sidebarMinWidth: CGFloat = 200
-        public static let sidebarWidth: CGFloat = 220
-        public static let smallButtonHeight: CGFloat = 28
+        public static let sidebarMinWidth: CGFloat = 180
+        public static let sidebarWidth: CGFloat = 210
         public static let statusBadgeGap: CGFloat = 5
         public static let statusIcon: CGFloat = 17
-        public static let talkRowHeight: CGFloat = 38
-        public static let windowMinHeight: CGFloat = 520
-        public static let windowMinWidth: CGFloat = 760
+        public static let stepLineGap: CGFloat = 10
+        public static let stepLinePaddingX: CGFloat = 8
+        public static let stepLinePaddingY: CGFloat = 4
+        public static let stepLineRadius: CGFloat = 7
+        public static let toolbarAvatar: CGFloat = 32
+        public static let toolbarGap: CGFloat = 10
+        public static let toolbarIcon: CGFloat = 16
+        public static let windowHeight: CGFloat = 700
+        public static let windowMinHeight: CGFloat = 460
+        public static let windowMinWidth: CGFloat = 620
+        public static let windowWidth: CGFloat = 1080
     }
 
     public enum Watch {
@@ -338,7 +512,11 @@ public enum DesignTokens {
     }
 
     public enum Chat {
+        #if os(macOS)
+        public static let answerBlockGap: CGFloat = 8
+        #else
         public static let answerBlockGap: CGFloat = 10
+        #endif
         public static let attachCloseButton: CGFloat = 48
         public static let attachRecentCheck: CGFloat = 24
         public static let attachRecentCount: CGFloat = 30
@@ -358,43 +536,97 @@ public enum DesignTokens {
         public static let attachTitleSize: CGFloat = 18
         public static let backgroundAlertDot: CGFloat = 6
         public static let backgroundCardGap: CGFloat = 16
+        #if os(macOS)
+        public static let backgroundCardHeaderPaddingY: CGFloat = 6
+        #else
         public static let backgroundCardHeaderPaddingY: CGFloat = 14
+        #endif
         public static let backgroundCardPaddingY: CGFloat = 6
+        #if os(macOS)
+        public static let backgroundLayerIndent: CGFloat = 16
+        public static let backgroundPageGap: CGFloat = 16
+        #else
         public static let backgroundLayerIndent: CGFloat = 20
         public static let backgroundPageGap: CGFloat = 20
+        #endif
         public static let backgroundRowLineGap: CGFloat = 3
+        #if os(macOS)
+        public static let backgroundRowPaddingY: CGFloat = 6
+        #else
         public static let backgroundRowPaddingY: CGFloat = 12
+        #endif
         public static let backgroundSectionGap: CGFloat = 8
+        #if os(macOS)
+        public static let backgroundStepPaddingY: CGFloat = 6
+        #else
         public static let backgroundStepPaddingY: CGFloat = 10
+        #endif
         public static let backgroundTagPaddingX: CGFloat = 8
         public static let backgroundTagPaddingY: CGFloat = 3
         public static let backgroundTreeLineOpacity: CGFloat = 0.5
+        #if os(macOS)
+        public static let bubbleEdge: CGFloat = 28
+        public static let bubbleGroupGap: CGFloat = 4
+        #else
         public static let bubbleEdge: CGFloat = 16
         public static let bubbleGroupGap: CGFloat = 2
+        #endif
         public static let bubbleOwnerShare: CGFloat = 0.78
         public static let bubblePaddingX: CGFloat = 14
+        #if os(macOS)
+        public static let bubblePaddingY: CGFloat = 8
+        public static let bubbleRadius: CGFloat = 16
+        #else
         public static let bubblePaddingY: CGFloat = 9
         public static let bubbleRadius: CGFloat = 20
+        #endif
         public static let bubbleSpeakerGap: CGFloat = 14
         public static let bubbleStepGap: CGFloat = 6
         public static let bubbleTimePaddingY: CGFloat = 6
+        #if os(macOS)
+        public static let bubbleUnderStepGap: CGFloat = 8
+        #else
         public static let bubbleUnderStepGap: CGFloat = 12
+        #endif
         public static let codeHeaderPaddingTop: CGFloat = 8
+        #if os(macOS)
+        public static let codePadding: CGFloat = 10
+        public static let codeRadius: CGFloat = 8
+        #else
         public static let codePadding: CGFloat = 12
         public static let codeRadius: CGFloat = 12
+        #endif
         public static let composerSwapSeconds: CGFloat = 0.2
         public static let copiedToastLift: CGFloat = 10
         public static let copiedToastPaddingHorizontal: CGFloat = 14
+        #if os(macOS)
+        public static let copiedToastPaddingVertical: CGFloat = 5
+        #else
         public static let copiedToastPaddingVertical: CGFloat = 7
+        #endif
         public static let copiedToastSeconds: CGFloat = 1.2
         public static let emptyFadeSeconds: CGFloat = 0.4
+        #if os(macOS)
+        public static let emptyMark: CGFloat = 84
+        #else
         public static let emptyMark: CGFloat = 120
+        #endif
         public static let emptyWordmarkGap: CGFloat = 14
+        #if os(macOS)
+        public static let emptyWordmarkSize: CGFloat = 18
+        public static let fileCardPadding: CGFloat = 9
+        public static let fileTile: CGFloat = 32
+        #else
         public static let emptyWordmarkSize: CGFloat = 22
         public static let fileCardPadding: CGFloat = 10
         public static let fileTile: CGFloat = 44
+        #endif
         public static let fileTileLabelShrink: CGFloat = 0.7
+        #if os(macOS)
+        public static let fileTileRadius: CGFloat = 7
+        #else
         public static let fileTileRadius: CGFloat = 10
+        #endif
         public static let inlineCodePadding: CGFloat = 3
         public static let inlineCodeRadius: CGFloat = 4
         public static let inputBottom: CGFloat = 30
@@ -411,11 +643,21 @@ public enum DesignTokens {
         public static let inputTextBesideButton: CGFloat = 8
         public static let inputTextEdge: CGFloat = 16
         public static let inputTextInset: CGFloat = 10
+        #if os(macOS)
+        public static let inputTile: CGFloat = 56
+        #else
         public static let inputTile: CGFloat = 68
+        #endif
         public static let inputTileGap: CGFloat = 8
+        #if os(macOS)
+        public static let inputTileInset: CGFloat = 6
+        public static let inputTileRemove: CGFloat = 16
+        public static let inputTileRemoveIcon: CGFloat = 8
+        #else
         public static let inputTileInset: CGFloat = 10
         public static let inputTileRemove: CGFloat = 20
         public static let inputTileRemoveIcon: CGFloat = 10
+        #endif
         public static let inputTileRemoveInset: CGFloat = 4
         public static let inputTranscriptGap: CGFloat = 12
         public static let inputWaveFloor: CGFloat = 0.25
@@ -475,19 +717,36 @@ public enum DesignTokens {
         public static let sentStripTile: CGFloat = 44
         public static let sentTileColumns: CGFloat = 4
         public static let sentTileGap: CGFloat = 6
+        #if os(macOS)
+        public static let sentTileRadius: CGFloat = 10
+        #else
         public static let sentTileRadius: CGFloat = 14
+        #endif
         public static let skillOffersMaxHeight: CGFloat = 264
         public static let skillTagIcon: CGFloat = 12
         public static let skillTagOnBubbleOpacity: CGFloat = 0.18
         public static let stepFieldLines: CGFloat = 6
         public static let stepOutputLines: CGFloat = 12
+        #if os(macOS)
+        public static let stepThumbHeight: CGFloat = 30
+        public static let stepThumbWidth: CGFloat = 48
+        #else
         public static let stepThumbHeight: CGFloat = 40
         public static let stepThumbWidth: CGFloat = 64
+        #endif
         public static let tableColumnGap: CGFloat = 16
+        #if os(macOS)
+        public static let tableFontSize: CGFloat = 13
+        #else
         public static let tableFontSize: CGFloat = 15
+        #endif
         public static let tableLabelGap: CGFloat = 12
         public static let tableRecordPadding: CGFloat = 10
+        #if os(macOS)
+        public static let tableRowPadding: CGFloat = 6
+        #else
         public static let tableRowPadding: CGFloat = 8
+        #endif
         public static let uploadRingSize: CGFloat = 38
         public static let uploadRingStroke: CGFloat = 3
         public static let uploadTrackOpacity: CGFloat = 0.35
@@ -521,13 +780,27 @@ public enum DesignTokens {
     }
 
     public enum Avatar {
+        #if os(macOS)
+        public static let backgroundPillFontSize: CGFloat = 12
+        public static let backgroundPillGap: CGFloat = 6
+        public static let backgroundPillHeight: CGFloat = 26
+        #else
         public static let backgroundPillFontSize: CGFloat = 14
         public static let backgroundPillGap: CGFloat = 8
         public static let backgroundPillHeight: CGFloat = 36
+        #endif
         public static let backgroundPillMarginTop: CGFloat = 12
+        #if os(macOS)
+        public static let backgroundPillPaddingLeft: CGFloat = 10
+        #else
         public static let backgroundPillPaddingLeft: CGFloat = 14
+        #endif
         public static let backgroundPillPaddingRight: CGFloat = 8
+        #if os(macOS)
+        public static let backgroundPillRadius: CGFloat = 13
+        #else
         public static let backgroundPillRadius: CGFloat = 18
+        #endif
         public static let busyGlowInset: CGFloat = -14
         public static let busyGlowOpacityMin: CGFloat = 0.45
         public static let busyGlowOpacityMax: CGFloat = 0.95
@@ -544,17 +817,34 @@ public enum DesignTokens {
     }
 
     public enum Options {
+        #if os(macOS)
+        public static let afterMessage: CGFloat = 10
+        #else
         public static let afterMessage: CGFloat = 14
+        #endif
         public static let chosenCaptionGap: CGFloat = 4
         public static let chosenCaptionInset: CGFloat = 8
+        #if os(macOS)
+        public static let gap: CGFloat = 6
+        public static let height: CGFloat = 30
+        public static let icon: CGFloat = 14
+        #else
         public static let gap: CGFloat = 8
         public static let height: CGFloat = 44
         public static let icon: CGFloat = 16
+        #endif
         public static let iconGap: CGFloat = 8
+        #if os(macOS)
+        public static let maxWidth: CGFloat = 320
+        public static let paddingVertical: CGFloat = 6
+        public static let paddingHorizontal: CGFloat = 14
+        public static let radius: CGFloat = 15
+        #else
         public static let maxWidth: CGFloat = 330
         public static let paddingVertical: CGFloat = 10
         public static let paddingHorizontal: CGFloat = 16
         public static let radius: CGFloat = 22
+        #endif
         public static let staleOpacity: CGFloat = 0.42
     }
 
@@ -565,8 +855,13 @@ public enum DesignTokens {
         public static let noteGap: CGFloat = 8
         public static let pageGap: CGFloat = 20
         public static let segmentGap: CGFloat = 3
+        #if os(macOS)
+        public static let segmentHeight: CGFloat = 26
+        public static let segmentInset: CGFloat = 2
+        #else
         public static let segmentHeight: CGFloat = 38
         public static let segmentInset: CGFloat = 3
+        #endif
     }
 
     public enum BubbleOwnerPresets {
@@ -581,6 +876,15 @@ public enum DesignTokens {
     }
 
     public enum TypeScale {
+        #if os(macOS)
+        public static let answer = TypeToken(size: 14, weight: 400, lineHeight: 14 * 1.6, face: .system, tracking: 0)
+        public static let badge = TypeToken(size: 11, weight: 700, lineHeight: nil, face: .system, tracking: 0)
+        public static let body = TypeToken(size: 13, weight: 400, lineHeight: 13 * 1.4, face: .system, tracking: 0)
+        public static let bubble = TypeToken(size: 14, weight: 400, lineHeight: 14 * 1.6, face: .system, tracking: 0)
+        public static let caption = TypeToken(size: 11, weight: 400, lineHeight: 11 * 1.4, face: .system, tracking: 0)
+        public static let emptyTitle = TypeToken(size: 17, weight: 600, lineHeight: nil, face: .system, tracking: 0)
+        public static let groupLabel = TypeToken(size: 11, weight: 600, lineHeight: nil, face: .system, tracking: 0)
+        #else
         public static let answer = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.45, face: .system, tracking: 0)
         public static let badge = TypeToken(size: 12, weight: 700, lineHeight: nil, face: .system, tracking: 0)
         public static let body = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.35, face: .system, tracking: 0)
@@ -588,22 +892,29 @@ public enum DesignTokens {
         public static let caption = TypeToken(size: 13, weight: 400, lineHeight: 13 * 1.4, face: .system, tracking: 0)
         public static let emptyTitle = TypeToken(size: 24, weight: 600, lineHeight: nil, face: .system, tracking: 0)
         public static let groupLabel = TypeToken(size: 15, weight: 400, lineHeight: nil, face: .system, tracking: 0)
-        public static let macAnswer = TypeToken(size: 15, weight: 500, lineHeight: 15 * 1.6, face: .system, tracking: 0)
-        public static let macButton = TypeToken(size: 14, weight: 400, lineHeight: nil, face: .system, tracking: 0)
+        #endif
+        public static let macAnswer = TypeToken(size: 14, weight: 400, lineHeight: 14 * 1.6, face: .system, tracking: 0)
         public static let macButtonSmall = TypeToken(size: 13, weight: 400, lineHeight: nil, face: .system, tracking: 0)
-        public static let macButtonSmallStrong = TypeToken(size: 13, weight: 600, lineHeight: nil, face: .system, tracking: 0)
-        public static let macButtonStrong = TypeToken(size: 14, weight: 600, lineHeight: nil, face: .system, tracking: 0)
-        public static let macChecklistTitle = TypeToken(size: 21, weight: 600, lineHeight: 21 * 1.45, face: .system, tracking: 0)
-        public static let macChip = TypeToken(size: 13, weight: 400, lineHeight: nil, face: .system, tracking: 0)
-        public static let macDraft = TypeToken(size: 17, weight: 400, lineHeight: nil, face: .system, tracking: 0)
-        public static let macInput = TypeToken(size: 19, weight: 400, lineHeight: nil, face: .system, tracking: 0)
-        public static let macLabel = TypeToken(size: 12, weight: 600, lineHeight: nil, face: .system, tracking: 0)
-        public static let macNotice = TypeToken(size: 15.5, weight: 600, lineHeight: 15.5 * 1.45, face: .system, tracking: 0)
-        public static let macRow = TypeToken(size: 15, weight: 400, lineHeight: nil, face: .system, tracking: 0)
-        public static let macRowStrong = TypeToken(size: 15, weight: 600, lineHeight: nil, face: .system, tracking: 0)
-        public static let macSentence = TypeToken(size: 16, weight: 600, lineHeight: 16 * 1.45, face: .system, tracking: 0)
-        public static let macSetting = TypeToken(size: 13.5, weight: 400, lineHeight: nil, face: .system, tracking: 0)
-        public static let macSmall = TypeToken(size: 12.5, weight: 400, lineHeight: nil, face: .system, tracking: 0)
+        public static let macChecklistTitle = TypeToken(size: 15, weight: 600, lineHeight: 15 * 1.4, face: .system, tracking: 0)
+        public static let macChip = TypeToken(size: 12, weight: 400, lineHeight: nil, face: .system, tracking: 0)
+        public static let macDetailTitle = TypeToken(size: 20, weight: 600, lineHeight: 20 * 1.35, face: .system, tracking: 0)
+        public static let macInput = TypeToken(size: 18, weight: 400, lineHeight: nil, face: .system, tracking: 0)
+        public static let macLabel = TypeToken(size: 11, weight: 600, lineHeight: nil, face: .system, tracking: 0)
+        public static let macRow = TypeToken(size: 13, weight: 400, lineHeight: nil, face: .system, tracking: 0)
+        public static let macSetting = TypeToken(size: 13, weight: 400, lineHeight: nil, face: .system, tracking: 0)
+        public static let macSmall = TypeToken(size: 11, weight: 400, lineHeight: nil, face: .system, tracking: 0)
+        public static let macToolbarTitle = TypeToken(size: 15, weight: 600, lineHeight: nil, face: .system, tracking: 0)
+        #if os(macOS)
+        public static let navTitle = TypeToken(size: 13, weight: 600, lineHeight: nil, face: .system, tracking: 0)
+        public static let offlineBanner = TypeToken(size: 12, weight: 400, lineHeight: nil, face: .system, tracking: 0)
+        public static let option = TypeToken(size: 13, weight: 400, lineHeight: 13 * 1.35, face: .system, tracking: 0)
+        public static let rowAction = TypeToken(size: 13, weight: 600, lineHeight: nil, face: .system, tracking: 0)
+        public static let secondary = TypeToken(size: 12, weight: 400, lineHeight: 12 * 1.45, face: .system, tracking: 0)
+        public static let senseTime = TypeToken(size: 12, weight: 600, lineHeight: nil, face: .rounded, tracking: 0)
+        public static let senseTitle = TypeToken(size: 20, weight: 600, lineHeight: 20 * 1.35, face: .system, tracking: 0)
+        public static let sheetTitle = TypeToken(size: 15, weight: 700, lineHeight: nil, face: .system, tracking: 0)
+        public static let title1 = TypeToken(size: 26, weight: 700, lineHeight: 32, face: .system, tracking: 0)
+        #else
         public static let navTitle = TypeToken(size: 17, weight: 600, lineHeight: nil, face: .system, tracking: 0)
         public static let offlineBanner = TypeToken(size: 14, weight: 400, lineHeight: nil, face: .system, tracking: 0)
         public static let option = TypeToken(size: 16, weight: 400, lineHeight: 16 * 1.35, face: .system, tracking: 0)
@@ -613,6 +924,7 @@ public enum DesignTokens {
         public static let senseTitle = TypeToken(size: 26, weight: 600, lineHeight: 26 * 1.4, face: .system, tracking: 0)
         public static let sheetTitle = TypeToken(size: 18, weight: 700, lineHeight: nil, face: .system, tracking: 0)
         public static let title1 = TypeToken(size: 34, weight: 700, lineHeight: 44, face: .system, tracking: 0)
+        #endif
         public static let watchAnswer = TypeToken(size: 16, weight: 400, lineHeight: nil, face: .system, tracking: 0)
         public static let watchAnswerStrong = TypeToken(size: 16, weight: 600, lineHeight: nil, face: .rounded, tracking: 0)
         public static let watchButton = TypeToken(size: 16, weight: 500, lineHeight: nil, face: .rounded, tracking: 0)

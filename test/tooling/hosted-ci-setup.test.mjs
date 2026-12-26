@@ -306,6 +306,7 @@ describe("iPhone 工作流", () => {
       workflow.jobs.iphone.steps.findIndex((each) => String(each.run).includes(text));
     const order = [
       "mac-app-and-unit-tests.sh",
+      "mac-ui-review.sh",
       "suite-build.sh",
       "dsymutil",
       "ready-simulator.sh",
@@ -331,6 +332,21 @@ describe("iPhone 工作流", () => {
     expect(run("iphone-suite.mjs").run).toContain('--pull-request-until "$TESTS_UNTIL"');
     for (const text of ["mac-app-and-unit-tests.sh", "suite-build.sh"])
       expect(run(text).if).toBeUndefined();
+  });
+
+  it("改了 Mac 界面才截 Mac 窗口，用同一次编译的 App，截图留得下来（ADR 0394 决定 14）", () => {
+    const steps = workflow.jobs.iphone.steps;
+    const review = steps.find((each) => String(each.run).includes("mac-ui-review.sh"));
+    const built = steps.find((each) => String(each.run).includes("mac-app-and-unit-tests.sh"));
+    expect(workflow.jobs.changes.outputs.mac_windows).toBe(
+      githubExpression("steps.units.outputs.mac_windows"),
+    );
+    expect(review.if).toBe(githubExpression("needs.changes.outputs.mac_windows == 'true'"));
+    expect(built.run).toContain('"$RUNNER_TEMP/mac"');
+    expect(review.run).toContain('--products "$RUNNER_TEMP/mac/Build/Products/Debug"');
+    expect(review["continue-on-error"]).toBeUndefined();
+    const kept = steps.find((each) => each.with?.name === "mac-windows");
+    expect(kept.if).toContain("(success() || failure())");
   });
 
   it("滚动测速作业用开了优化的调试版跑长对话滚动脚本，并上传结果", () => {

@@ -1,4 +1,5 @@
 import HimawariDesign
+import SwiftUI
 
 enum HerEntryGroup: String, CaseIterable, Sendable {
     case own
@@ -22,6 +23,7 @@ enum HerEntry: String, CaseIterable, Sendable {
     case projects
     case tasks
     case doneActions
+    case owed
     case timers
     case mailbox
     case settings
@@ -38,7 +40,7 @@ enum HerEntry: String, CaseIterable, Sendable {
 
     var group: HerEntryGroup {
         switch self {
-        case .memory, .skills, .files, .projects, .tasks, .doneActions, .timers, .mailbox: .own
+        case .memory, .skills, .files, .projects, .tasks, .doneActions, .owed, .timers, .mailbox: .own
         case .settings, .developer: .more
         case .personalization, .notifications, .voice, .dataAndApps: .using
         case .passwords, .noMoreAsking, .yourData, .devices: .guarding
@@ -54,6 +56,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .projects: M.projectsTitle
         case .tasks: M.tasksTitle
         case .doneActions: M.doneActionsTitle
+        case .owed: M.owedTitle
         case .timers: M.timersTitle
         case .mailbox: M.mailboxTitle
         case .settings: M.settingsTitle
@@ -78,10 +81,11 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .projects: .code
         case .tasks: .listCheck
         case .doneActions: .history
+        case .owed: .receipt
         case .timers: .alarm
         case .mailbox: .mail
         case .settings: .settings
-        case .developer: .code
+        case .developer: .terminal2
         case .personalization: .user
         case .notifications: .bell
         case .voice: .microphone
@@ -97,4 +101,8 @@ enum HerEntry: String, CaseIterable, Sendable {
     static func entries(in group: HerEntryGroup) -> [HerEntry] {
         allCases.filter { $0.group == group }
     }
+}
+
+extension EnvironmentValues {
+    @Entry var herInSidebar = false
 }

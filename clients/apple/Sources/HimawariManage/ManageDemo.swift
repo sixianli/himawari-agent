@@ -136,6 +136,12 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDoneActionBatch = "next-16-done-action-batch"
     case herDoneActionMemory = "next-16-done-action-memory"
     case herDoneActionFile = "next-18-done-action-file"
+    case herOwed = "next-21-her-owed"
+    case herOwedReady = "next-21-her-owed-ready"
+    case herOwedThing = "next-21-her-owed-thing"
+    case herOwedThingReady = "next-21-her-owed-thing-ready"
+    case herOwedPast = "next-21-her-owed-past"
+    case herWithOwed = "next-21-her-with-owed"
     case herServerStatusMemoryStopped = "next-17-her-server-status-memory-stopped"
     case herMemoryBackground = "next-17-memory-background"
     case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
@@ -199,7 +205,7 @@ public struct ManageDemoView: View {
         case .deviceAbilities:
             her([.devices, .device(ManageDemo.phoneId)])
         case .her:
-            her([], fileStore: ManageDemo.latestFileStore(), tasks: AnyView(GroupedPage(M.tasksTitle) {}), doing: doing)
+            her([], owed: OwedStore(items: []), fileStore: ManageDemo.latestFileStore(), tasks: AnyView(GroupedPage(M.tasksTitle) {}), doing: doing)
         case .herSettings:
             her([.settings])
         case .herApprovals:
@@ -483,6 +489,18 @@ public struct ManageDemoView: View {
             her([.skills, .skill(SkillShelf.notesName), .skillPackage(SkillShelf.notesName)], skills: .demoInstalled())
         case .herDoneActionFile:
             her([.doneActions, .doneActionFile(DoneActionsStore.demoFileId)], fileStore: FileChangesDemo.store())
+        case .herOwed:
+            her([.owed])
+        case .herOwedReady:
+            her([.owed], owed: .demo(ready: true))
+        case .herOwedThing:
+            her([.owed, .owedThing(OwedStore.demoDinnerId)])
+        case .herOwedThingReady:
+            her([.owed, .owedThing(OwedStore.demoDinnerId)], owed: .demo(ready: true))
+        case .herOwedPast:
+            her([.owed, .owedPast])
+        case .herWithOwed:
+            her([])
         case .herFileVersions:
             NavigationStack { FileVersionsPage(store: FileChangesDemo.store(), file: FileChangesDemo.gardenV3) }
         case .herFileChanges:
@@ -494,33 +512,43 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, tasks: AnyView? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), senses: HerSenses? = nil, opening: HerOpening? = nil, skills: SkillShelf = .demo()) -> some View {
-        KeptDemoActions(actions) { kept in
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), owed: OwedStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, tasks: AnyView? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, skills: SkillShelf = .demo()) -> some View {
+        let gateway = ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport)
+        return KeptDemoActions(actions) { kept in
             HerPage(
-                settings: ManageDemo.settingsStore(),
-                memory: ManageDemo.memoryStore(allowances: allowances),
-                skills: SkillsStore(shelf: skills),
-                quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
-                timers: timers,
-                mailbox: mailbox,
-                doneActions: doneActions,
-                connections: ConnectionsDemo.store(),
-                chatApps: chatApps,
-                agents: agents ?? ConnectionsDemo.agents(),
-                gmail: ConnectionsDemo.gmail(),
-                personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
-                files: fileStore ?? OwnerFilesStore(files: []),
-                projects: projects,
-                gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport),
-                memoryImport: memoryImport,
-                listening: DemoListening(),
-                actions: kept,
-                senses: senses,
-                tasks: tasks,
+                workspace: HerWorkspace(
+                    settings: ManageDemo.settingsStore(),
+                    memory: ManageDemo.memoryStore(allowances: allowances),
+                    skills: SkillsStore(shelf: skills),
+                    quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
+                    gateway: gateway,
+                    timers: timers,
+                    mailbox: mailbox,
+                    doneActions: doneActions,
+                    owed: owed,
+                    connections: ConnectionsDemo.store(),
+                    chatApps: chatApps,
+                    agents: agents ?? ConnectionsDemo.agents(),
+                    gmail: ConnectionsDemo.gmail(),
+                    personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
+                    files: fileStore ?? OwnerFilesStore(files: []),
+                    projects: projects,
+                    memoryImport: memoryImport
+                ),
+                doors: HerDoors(
+                    actions: kept,
+                    listening: DemoListening(),
+                    senses: senses,
+                    talk: { _ in },
+                    openChat: {},
+                    removedThisDevice: {},
+                    unsentMessages: { 0 },
+                    opening: opening,
+                    tasks: tasks.map { shown in { shown } },
+                    messageOpener: { _, _ in {} }
+                ),
                 doing: doing,
-                messageOpener: { _, _ in {} },
-                path: path,
-                opening: opening
+                path: opening?.pages ?? path
             )
         }
     }
@@ -605,6 +633,28 @@ final class DemoListening: HerListening {
     let isListening = false
     func deleteVoiceprint() {}
     func stop() {}
+}
+
+extension OwedStore {
+    static let demoDinnerId = "owed-dinner"
+
+    static func demo(ready: Bool = false) -> OwedStore {
+        OwedStore(items: demoItems(ready: ready))
+    }
+
+    static func demoItems(ready: Bool, now: Date = Date()) -> [OwedThing] {
+        func ago(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
+        func said(_ id: String, _ text: String, _ days: Double) -> OwedThing.Request {
+            OwedThing.Request(messageId: id, threadId: "thread-main", saidAt: ago(days), text: text)
+        }
+        let options = try? JSONDecoder().decode(MessageOptions.self, from: Data(#"{"setId":"set-dinner","items":[{"optionId":"call","label":"打电话订位","state":"open"},{"optionId":"dismiss","label":"不用了","state":"open"}]}"#.utf8))
+        let question = options.map { OwedThing.Question(threadId: "thread-main", messageId: "m-ask", optionId: "call", options: $0) }
+        return [
+            OwedThing(itemId: demoDinnerId, status: ready ? .asked : .owed, what: "那家店只接电话，帮我订位", missing: "打电话", progress: "店名、电话和你要的时间都查好了，只差打过去", requests: [said("m1", "那家店只接电话，帮我订位", 60), said("m9", "那家店订上了吗", 40)], question: ready ? question : nil, createdAt: ago(60), updatedAt: ago(ready ? 0.01 : 40)),
+            OwedThing(itemId: "owed-newsletter", status: .owed, what: "用你自己的邮箱订阅那份周报", missing: "自己的邮箱", progress: "订阅页打开了，填到邮箱这一栏", requests: [said("m3", "你用自己的邮箱订一份吧", 20)], createdAt: ago(20), updatedAt: ago(20)),
+            OwedThing(itemId: "owed-concert", status: .outdated, what: "抢那场演唱会的票", missing: "打电话", progress: "只查到要打电话预约", note: "演唱会已经过了", requests: [said("m4", "帮我打电话抢票", 90)], createdAt: ago(90), updatedAt: ago(10)),
+        ]
+    }
 }
 
 extension DoneActionsStore {

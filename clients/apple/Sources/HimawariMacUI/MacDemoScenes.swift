@@ -14,12 +14,12 @@ enum MacDemoScene: String, CaseIterable {
     case dropFile = "mac-2-drop-file"
     case checklist = "mac-3-checklist"
     case checklistOpen = "mac-3b-checklist-one-by-one"
-    case settings = "mac-6-settings"
-    case settingsShortcutTaken = "mac-6b-settings-shortcut-taken"
-    case settingsMessagesOn = "mac-6c-settings-messages-on"
-    case settingsMessagesNoAccess = "mac-6d-settings-messages-no-access"
-    case settingsChromeSteps = "mac-6e-settings-chrome-steps"
-    case settingsChromeConnected = "mac-6f-settings-chrome-connected"
+    case shortcutTaken = "mac-6b-settings-shortcut-taken"
+    case messagesOn = "mac-6c-settings-messages-on"
+    case messagesNoAccess = "mac-6d-settings-messages-no-access"
+    case chromeConnected = "mac-6f-settings-chrome-connected"
+    case chromeGuide = "mac-6g-chrome-guide"
+    case chromeGuideDone = "mac-6h-chrome-guide-done"
     case pairing = "mac-7-pairing"
     case chatApproval = "mac-8-chat-approval"
     case chatNothingToApprove = "mac-8b-chat-nothing-to-approve"
@@ -57,6 +57,7 @@ final class MacDemoWindow: NSWindow {
 @MainActor
 enum MacDemo {
     static let answerSentence = "配对超时后 transport 先把 request 置空，第二行的强制解包 request! 就在空值上崩了。把 sign 的结果用 guard let 接住，失败时直接把状态改成 .expired 再返回。"
+
     static let sentence = "田中把周五的会改到 15:00\n出门提醒要跟着改吗"
 
     static func home() -> HomeSnapshot {
@@ -113,7 +114,7 @@ enum MacDemo {
 
     static func mainWindow(_ main: MacMainModel) -> some View {
         MacMainView(main: main, register: { _, _ in })
-            .frame(width: DesignTokens.Mac.windowMinWidth + DesignTokens.Mac.sidebarWidth, height: DesignTokens.Mac.windowMinHeight)
+            .frame(width: DesignTokens.Mac.windowWidth, height: DesignTokens.Mac.windowHeight)
     }
 
     private static func chatWindow(waiting: Bool, chat: DemoChatState? = nil) -> AnyView {
@@ -123,49 +124,46 @@ enum MacDemo {
         return main.map { AnyView(mainWindow($0)) } ?? AnyView(EmptyView())
     }
 
+    private static func settingsPage(_ page: some View) -> AnyView {
+        AnyView(page.frame(width: DesignTokens.Mac.settingsWidth, height: DesignTokens.Mac.settingsHeight))
+    }
+
     static func view(for scene: MacDemoScene) -> AnyView {
         let app = AppModel.demo(scene == .pairing ? .signedOut(nil) : .active, host: "himawari.example.com", kind: .mac)
-        let messagesOn = scene == .settingsMessagesOn || scene == .settingsMessagesNoAccess
-        let store = MacSettingsStore(demo: settings(seesMessages: messagesOn), messagesReadable: scene != .settingsMessagesNoAccess)
-        let shortcut: GlobalShortcut.State = scene == .settingsShortcutTaken ? .taken(.optionSpace) : .active(.optionSpace)
-        let chrome = switch scene {
-        case .settingsChromeSteps: MacChromeModel(demo: .notInstalled, showingSteps: true)
-        case .settingsChromeConnected: MacChromeModel(demo: .connected)
-        default: MacChromeModel(demo: .notInstalled)
-        }
-        let menu = MenuBarModel(
-            demo: app,
-            settings: store,
-            chrome: chrome,
-            home: home(),
-            running: [RunningWork(id: "w", title: "整理“下载”文件夹", progress: DeviceProgress(done: 21, total: 38), progressLabel: "已移动 21 / 38")],
-            shortcut: shortcut
-        )
-        let input = InputBarModel(api: app.api, chat: { nil }, limits: { nil })
+        let messagesOn = scene == .messagesOn || scene == .messagesNoAccess
+        let store = MacSettingsStore(demo: settings(seesMessages: messagesOn), messagesReadable: scene != .messagesNoAccess)
+        let input = InputBarModel(api: app.api, chat: { nil }, mainThread: { DemoChatFixtures.osakaThreadId }, limits: { nil })
         switch scene {
         case .inputBar, .inputBarAnswer:
             input.begin(with: ContextSnapshot(frontApp: FrontApp(name: "Xcode", bundleId: "com.apple.dt.Xcode"), selection: "let request = try? await signer.sign(code)\nlet reply = await transport.send(request!)\nif reply.expired { state = .expired }\ntimer.invalidate()"), seesFrontmost: true)
             input.draft = "这段为什么配对超时后会崩"
             if scene == .inputBarAnswer {
-                input.preview(threadId: "demo", answer: answerSentence)
+                input.preview(question: input.draft, answer: answerSentence)
             }
-            return AnyView(InputBarView(model: input, shortcutLabel: menu.activeShortcutLabel, submit: {}))
+            return AnyView(InputBarView(model: input, submit: {}, openMain: {}, close: {}))
         case .inputBarSecret:
             input.begin(with: ContextSnapshot(), seesFrontmost: true)
             input.draft = "星の映画館的密码是Blue7River，看看有没有新券"
             input.send()
-            return AnyView(InputBarView(model: input, shortcutLabel: nil, submit: {}).environment(\.chatKeepsSecret, { _, _, _ in AnyView(EmptyView()) }))
+            return AnyView(InputBarView(model: input, submit: {}, openMain: {}, close: {}).environment(\.chatKeepsSecret, { _, _, _ in AnyView(EmptyView()) }))
         case .dropFile:
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("报价单 11 月.xlsx")
             try? Data([0x50, 0x4b, 0x03, 0x04]).write(to: file)
             input.begin(with: ContextSnapshot(), seesFrontmost: true)
             input.add(pieces: [ContextGathering.filePiece(file, source: .droppedFile, bytes: ContextGathering.fileSize(file))])
             input.draft = "和上个月的差在哪"
-            return AnyView(InputBarView(model: input, shortcutLabel: nil, submit: {}))
+            return AnyView(InputBarView(model: input, submit: {}, openMain: {}, close: {}))
         case .checklist, .checklistOpen:
             return AnyView(ChecklistView(list: checklist, expanded: scene == .checklistOpen, decline: {}, approve: {}))
-        case .settings, .settingsShortcutTaken, .settingsMessagesOn, .settingsMessagesNoAccess, .settingsChromeSteps, .settingsChromeConnected:
-            return AnyView(MacSettingsView(store: store, chrome: chrome, shortcutState: shortcut, scrolls: false))
+        case .shortcutTaken:
+            return settingsPage(MacGeneralSettings(store: store, shortcutState: .taken(.optionSpace), updater: nil))
+        case .messagesOn, .messagesNoAccess:
+            return settingsPage(MacAccessSettingsPage(store: store, chrome: MacChromeModel(demo: .notInstalled)))
+        case .chromeConnected:
+            return settingsPage(MacAccessSettingsPage(store: store, chrome: MacChromeModel(demo: .connected)))
+        case .chromeGuide, .chromeGuideDone:
+            return AnyView(MacChromeGuide(chrome: MacChromeModel(demo: scene == .chromeGuide ? .notInstalled : .connected), close: {})
+                .background(Color.hmBackground))
         case .pairing:
             return AnyView(MacSignInWindow(model: app))
         case .chatApproval, .chatNothingToApprove, .chatApprovalBehind:
@@ -206,7 +204,7 @@ enum MacDemo {
             NSApp.appearance = NSAppearance(named: appearance)
             for scene in MacDemoScene.allCases {
                 let host = NSHostingView(rootView: view(for: scene)
-                    .padding(DesignTokens.Mac.panelPadding * 2)
+                    .padding(DesignTokens.Mac.guideEdge)
                     .background(Color.hmGlow))
                 let size = host.fittingSize
                 let window = MacDemoWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless])

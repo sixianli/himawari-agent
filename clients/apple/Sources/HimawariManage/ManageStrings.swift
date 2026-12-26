@@ -77,8 +77,13 @@ enum M {
     static func chatTextValue(_ choice: ChatFontChoice, step: Int) -> String {
         "\(chatFontName(choice)) · \(chatSizeName(step))"
     }
+    #if os(iOS)
     static var chatSizeCompared: String { text("比 iPhone 系统字号", ja: "iPhone のシステム文字サイズより", en: "Compared with iPhone text size") }
     static var chatSizeFooter: String { text("滑杆的填色从默认大小那一档起算。每换一档轻震一下，回到默认震得重一点。在 iPhone“设置 → 显示与亮度 → 文字大小”的基础上调，系统字号变了，聊天也跟着变。", ja: "塗りの起点がデフォルトの大きさです。1 段階ごとに軽く振動し、デフォルトに戻ると少し強く振動します。iPhone の「設定 → 画面表示と明るさ → テキストサイズ」を基準に調整するので、システムの文字サイズを変えるとチャットも変わります。", en: "The fill starts at the default size. Each step gives a light tap, and returning to the default gives a firmer one. It adjusts on top of iPhone Settings → Display & Brightness → Text Size, so the chat still follows the system size.") }
+    #else
+    static var chatSizeCompared: String { text("比默认字号", ja: "デフォルトの文字サイズより", en: "Compared with the default size") }
+    static var chatSizeFooter: String { text("在聊天窗口按 ⌘+ 放大，⌘− 缩小，⌘0 回到默认。", ja: "チャットのウインドウで ⌘+ で拡大、⌘− で縮小、⌘0 でデフォルトに戻ります。", en: "In the chat window, press ⌘+ to zoom in, ⌘− to zoom out and ⌘0 for the default size.") }
+    #endif
     static var chatPreviewZh: String { "明天下午 3 点左右开始下雨，傍晚 6 点前停。出门记得带伞。" }
     static var chatPreviewJa: String { "雨を避けるなら、14時半に出発すれば間に合います。" }
     static var chatPreviewEn: String { "Hi Ken, running about 10 minutes behind. See you soon!" }
@@ -98,6 +103,7 @@ enum M {
     static func tasksRunning(_ count: Int) -> String {
         text("正在做 \(count) 件", ja: "\(count) 件を実行中", en: count == 1 ? "Doing 1 thing" : "Doing \(count) things")
     }
+    static var safetyTitle: String { text("安全", ja: "安全", en: "Safety") }
     static var personalizationTitle: String { text("个性化", ja: "パーソナライズ", en: "Personalization") }
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
@@ -469,6 +475,8 @@ enum M {
         let days = ClientCapabilities.memoryTrashDays
         return text("删除这条记忆，进回收站，\(days) 天内能恢复", ja: "この記憶を削除してごみ箱へ。\(days)日以内なら戻せます", en: "Delete this memory. It goes to Trash and can be restored for \(days) days")
     }
+    static var rememberedOn: String { text("记下", ja: "記憶した日", en: "Remembered") }
+    static var openLatestMemory: String { text("看改过的那条", ja: "変更後の記憶を見る", en: "See the Newer Memory") }
     static var previousVersions: String { text("以前的版本", ja: "以前の版", en: "Earlier versions") }
     static var useThisVersion: String { text("用这版", ja: "この版にする", en: "Use this") }
     static var confirmRestoreVersion: String { text("把这条记忆改回以前的版本", ja: "この記憶を以前の版に戻す", en: "Change this memory back to an earlier version") }

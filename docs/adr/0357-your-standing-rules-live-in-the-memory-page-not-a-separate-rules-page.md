@@ -11,7 +11,7 @@ superseded_by: ""
 amends: ""
 amended_by: "docs/adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md"
 date: "2026-12-18"
-covers: "clients/apple/Sources/HimawariManage/Memory/**, clients/apple/Sources/HimawariManage/MemoryRootView.swift, clients/apple/Sources/HimawariManage/HerHubPages.swift, clients/apple/Sources/HimawariManage/HerPage.swift, clients/apple/Sources/HimawariManage/HerSections.swift, clients/apple/Sources/HimawariManage/ManageStrings.swift, apps/agent-service/src/production-memory-control.ts"
+covers: "clients/apple/Sources/HimawariManage/Memory/**, clients/apple/Sources/HimawariManage/MemoryRootView.swift, clients/apple/Sources/HimawariManage/HerHubPages.swift, clients/apple/Sources/HimawariManage/HerPage.swift, clients/apple/Sources/HimawariManage/HerEntry.swift, clients/apple/Sources/HimawariManage/ManageStrings.swift, apps/agent-service/src/production-memory-control.ts"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 implementation: in_progress
 ---

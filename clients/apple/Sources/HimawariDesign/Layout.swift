@@ -1,5 +1,14 @@
 import CoreGraphics
 
+private func pageType(phone: CGFloat, mac: CGFloat, weight: CGFloat, line: CGFloat? = nil, face: TypeFace = .system, tracking: CGFloat = 0) -> TypeToken {
+    #if os(macOS)
+    let size = mac
+    #else
+    let size = phone
+    #endif
+    return TypeToken(size: size, weight: weight, lineHeight: line.map { size * $0 }, face: face, tracking: tracking)
+}
+
 public enum PageLayout {
     public static let firstGroupTop: CGFloat = 8
     public static let pictureSide: CGFloat = 130
@@ -70,7 +79,7 @@ public enum ManageLayout {
         public static let rowPaddingVertical: CGFloat = 11
         public static let rowGap: CGFloat = 14
         public static let rowTextGap: CGFloat = 2
-        public static let rowValue = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.35, face: .system, tracking: 0)
+        public static let rowValue = pageType(phone: 17, mac: 13, weight: 400, line: 1.35)
     }
 
     public enum VaultSheet {
@@ -85,9 +94,9 @@ public enum ManageLayout {
         public static let warningIcon: CGFloat = 56
         public static let warningTop: CGFloat = 24
         public static let fieldMinHeight: CGFloat = 52
-        public static let itemTitle = TypeToken(size: 20, weight: 700, lineHeight: nil, face: .system, tracking: 0)
-        public static let warningTitle = TypeToken(size: 24, weight: 700, lineHeight: 24 * 1.35, face: .system, tracking: 0)
-        public static let note = TypeToken(size: 13, weight: 400, lineHeight: 13 * 1.5, face: .system, tracking: 0)
+        public static let itemTitle = pageType(phone: 20, mac: 15, weight: 700)
+        public static let warningTitle = pageType(phone: 24, mac: 17, weight: 700, line: 1.35)
+        public static let note = pageType(phone: 13, mac: 11, weight: 400, line: 1.5)
     }
 
     public enum DeviceSheet {
@@ -97,8 +106,8 @@ public enum ManageLayout {
         public static let linkMinHeight: CGFloat = 44
         public static let detailGap: CGFloat = 22
         public static let buttonGap: CGFloat = 8
-        public static let askTitle = TypeToken(size: 24, weight: 600, lineHeight: 24 * 1.45, face: .system, tracking: 0)
-        public static let hint = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.5, face: .system, tracking: 0)
+        public static let askTitle = pageType(phone: 24, mac: 17, weight: 600, line: 1.45)
+        public static let hint = pageType(phone: 17, mac: 13, weight: 400, line: 1.5)
     }
 
 }

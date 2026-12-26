@@ -61,6 +61,7 @@ jobs:
     outputs:
       client: ${{ steps.scope.outputs.client }}
       units: ${{ steps.units.outputs.units }}
+      mac_windows: ${{ steps.units.outputs.mac_windows }}
       scenes: ${{ steps.screens.outputs.scenes }}
       audit_shards: ${{ steps.audit-scenes.outputs.shards }}
     steps:
@@ -160,6 +161,21 @@ jobs:
       - name: 编译 Mac App，用同一次编译跑全部单元测试
         timeout-minutes: 20
         run: clients/apple/scripts/mac-app-and-unit-tests.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/mac"
+      - name: 改了 Mac 界面时，用刚编好的 App 把主窗口每一页、设置窗口每一页都截下来，少一张就红（ADR 0394 决定 14）
+        timeout-minutes: 8
+        id: mac-windows
+        if: ${{ needs.changes.outputs.mac_windows == 'true' }}
+        run: bash clients/apple/scripts/mac-ui-review.sh --products "$RUNNER_TEMP/mac/Build/Products/Debug" --out "$RUNNER_TEMP/mac-windows"
+      - name: 保存 Mac 截图，改界面的人拿它和原型对照
+        timeout-minutes: 2
+        if: ${{ (success() || failure()) && steps.mac-windows.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-windows
+          path: ${{ runner.temp }}/mac-windows
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
       - name: 编译 iPhone App 和它的全部 UI 测试
         timeout-minutes: 20
         run: clients/apple/scripts/suite-build.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dd"

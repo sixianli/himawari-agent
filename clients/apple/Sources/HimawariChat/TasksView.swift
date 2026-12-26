@@ -47,9 +47,33 @@ public struct TasksPage: View {
         }
     }
 
-    private var days: [RoundDay] {
+    private var days: [RoundDay] { store.roundDays(in: threadId) }
+
+    private func title(_ message: ThreadMessage, runId: String) -> String {
+        store.roundTitle(message, runId: runId)
+    }
+
+    private var rounds: [ThreadMessage] { store.rounds(in: threadId) }
+}
+
+struct RoundDay: Identifiable {
+    let title: String
+    var rounds: [ThreadMessage]
+    var id: String { rounds.first?.messageId ?? title }
+}
+
+extension ChatStore {
+    func rounds(in threadId: String) -> [ThreadMessage] {
+        messages(in: threadId).filter { $0.role == .owner && $0.runId != nil }.reversed()
+    }
+
+    func roundTitle(_ message: ThreadMessage, runId: String) -> String {
+        roundSummaries[runId]?.title ?? texts[message.contentRef] ?? ""
+    }
+
+    func roundDays(in threadId: String) -> [RoundDay] {
         var days: [RoundDay] = []
-        for round in rounds {
+        for round in rounds(in: threadId) {
             let title = BubbleDates.date(round.committedAt).map { BubbleTime.day($0, now: Date()) } ?? ""
             if days.last?.title == title {
                 days[days.count - 1].rounds.append(round)
@@ -59,20 +83,6 @@ public struct TasksPage: View {
         }
         return days
     }
-
-    private func title(_ message: ThreadMessage, runId: String) -> String {
-        store.roundSummaries[runId]?.title ?? store.texts[message.contentRef] ?? ""
-    }
-
-    private var rounds: [ThreadMessage] {
-        store.messages(in: threadId).filter { $0.role == .owner && $0.runId != nil }.reversed()
-    }
-}
-
-private struct RoundDay: Identifiable {
-    let title: String
-    var rounds: [ThreadMessage]
-    var id: String { rounds.first?.messageId ?? title }
 }
 
 private struct RoundRow: View {
@@ -114,8 +124,7 @@ public struct RoundPage: View {
     let store: ChatStore
     let threadId: String
     let runId: String
-    @State private var failedRuns: Set<String> = []
-    @State private var treeFailed = false
+    @State private var reading = RoundReading()
 
     public init(store: ChatStore, threadId: String, runId: String) {
         self.store = store
@@ -125,56 +134,97 @@ public struct RoundPage: View {
 
     public var body: some View {
         GroupedPage(L.text("process.sheet.title")) {
-            if let words {
+            if let words = store.roundWords(runId, in: threadId) {
                 Section {
                     Text(words)
                         .foregroundStyle(Color.hmText)
                         .textSelection(.enabled)
                 } header: {
-                    sectionTitle(L.text("tasks.round.asked"))
-                }
-            }
-            if let refusal = store.refusal(ofRun: runId, in: threadId) {
-                ModelRefusalSections(refusal: refusal)
-            }
-            ForEach(runs) { run in
-                Section {
-                    runRows(run.runId)
-                } header: {
-                    if run.kind == .owner {
-                        sectionTitle(L.text("tasks.round.steps"))
-                    } else {
-                        HStack(spacing: DesignTokens.Chat.backgroundRowLineGap) {
-                            Icon(.arrowBackUp, size: DesignTokens.IconSize.chevron)
-                            sectionTitle(L.format("tasks.round.after", causes(run)))
-                        }
+                    Text(L.text("tasks.round.asked"))
                         .foregroundStyle(Color.hmMuted)
-                        .accessibilityIdentifier("tasks.round.followUp")
-                    }
                 }
             }
-            if treeFailed {
-                Section {
-                    VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
-                        Text(L.text("tasks.round.treeUnreadable"))
-                            .foregroundStyle(Color.hmMuted)
-                        Button(L.text("tasks.round.retry")) {
-                            Task { await loadTree() }
-                        }
+            RoundSections(store: store, threadId: threadId, runId: runId, reading: reading)
+        }
+        .task(id: runId) { await reading.open(runId, in: threadId, store: store) }
+    }
+}
+
+@MainActor
+@Observable
+final class RoundReading {
+    private(set) var failedRuns: Set<String> = []
+    private(set) var treeFailed = false
+
+    func open(_ runId: String, in threadId: String, store: ChatStore) async {
+        await load(runId, in: threadId, store: store)
+        await loadTree(runId, store: store)
+    }
+
+    func load(_ id: String, in threadId: String, store: ChatStore) async {
+        failedRuns.remove(id)
+        await store.showExecution(id, in: threadId)
+        if store.executions[id] == nil { failedRuns.insert(id) }
+    }
+
+    func loadTree(_ runId: String, store: ChatStore) async {
+        treeFailed = false
+        treeFailed = !(await store.loadTaskTree(runId))
+    }
+}
+
+extension ChatStore {
+    func roundWords(_ runId: String, in threadId: String) -> String? {
+        guard let message = messages(in: threadId).first(where: { $0.role == .owner && $0.runId == runId }),
+              let text = texts[message.contentRef], !text.isEmpty
+        else { return nil }
+        return text
+    }
+}
+
+struct RoundSections: View {
+    let store: ChatStore
+    let threadId: String
+    let runId: String
+    let reading: RoundReading
+
+    var body: some View {
+        if let refusal = store.refusal(ofRun: runId, in: threadId) {
+            ModelRefusalSections(refusal: refusal)
+        }
+        ForEach(runs) { run in
+            Section {
+                runRows(run.runId)
+            } header: {
+                if run.kind == .owner {
+                    sectionTitle(L.text("tasks.round.steps"))
+                } else {
+                    HStack(spacing: DesignTokens.Chat.backgroundRowLineGap) {
+                        Icon(.arrowBackUp, size: DesignTokens.IconSize.chevron)
+                        sectionTitle(L.format("tasks.round.after", causes(run)))
                     }
-                    .accessibilityIdentifier("tasks.round.treeUnreadable")
+                    .foregroundStyle(Color.hmMuted)
+                    .accessibilityIdentifier("tasks.round.followUp")
                 }
             }
         }
-        .task(id: runId) {
-            await load(runId)
-            await loadTree()
+        if reading.treeFailed {
+            Section {
+                VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
+                    Text(L.text("tasks.round.treeUnreadable"))
+                        .foregroundStyle(Color.hmMuted)
+                    Button(L.text("tasks.round.retry")) {
+                        Task { await reading.loadTree(runId, store: store) }
+                    }
+                }
+                .accessibilityIdentifier("tasks.round.treeUnreadable")
+            }
         }
     }
 
     @ViewBuilder
     private func runRows(_ id: String) -> some View {
-        switch RoundSteps.of(records: store.executions[id], failed: failedRuns.contains(id), line: store.run(id, in: threadId)?.progress?.line) {
+        switch RoundSteps.of(records: store.executions[id], failed: reading.failedRuns.contains(id), line: store.run(id, in: threadId)?.progress?.line) {
         case let .steps(steps):
             ForEach(StepTreeRow.rows(runId: id, steps: steps, work: tree?.work, under: nil)) { row in
                 StepTreeRowLink(store: store, row: row, threadId: threadId, work: tree?.work)
@@ -192,13 +242,13 @@ public struct RoundPage: View {
                 Text(L.text("tasks.round.unreadable"))
                     .foregroundStyle(Color.hmMuted)
                 Button(L.text("tasks.round.retry")) {
-                    Task { await load(id) }
+                    Task { await reading.load(id, in: threadId, store: store) }
                 }
             }
         case .loading:
             ProgressView()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .task(id: id) { await load(id) }
+                .task(id: id) { await reading.load(id, in: threadId, store: store) }
         }
     }
 
@@ -213,27 +263,9 @@ public struct RoundPage: View {
         run.causedBy.compactMap { tree?.work.subthread($0).map(BackgroundWorkText.name) }.joined(separator: L.text("tasks.round.causeSeparator"))
     }
 
-    private func load(_ id: String) async {
-        failedRuns.remove(id)
-        await store.showExecution(id, in: threadId)
-        if store.executions[id] == nil { failedRuns.insert(id) }
-    }
-
-    private func loadTree() async {
-        treeFailed = false
-        treeFailed = !(await store.loadTaskTree(runId))
-    }
-
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
             .foregroundStyle(Color.hmMuted)
-    }
-
-    private var words: String? {
-        guard let message = store.messages(in: threadId).first(where: { $0.role == .owner && $0.runId == runId }),
-              let text = store.texts[message.contentRef], !text.isEmpty
-        else { return nil }
-        return text
     }
 }
 
@@ -246,7 +278,7 @@ struct StepTreeRowLink: View {
     var body: some View {
         switch row {
         case let .step(step, runId):
-            NavigationLink {
+            PageLink {
                 StepPage(step: step, picture: picture(runId))
             } label: {
                 StepRow(step: step, picture: picture(runId))
@@ -254,7 +286,7 @@ struct StepTreeRowLink: View {
             .accessibilityLabel(Text("\(step.said), \(StepLook.took(step))"))
             .accessibilityIdentifier("tasks.step")
         case let .subthread(subthread, last):
-            NavigationLink {
+            PageLink {
                 SubthreadPage(store: store, subthreadId: subthread.subthreadId, work: work)
             } label: {
                 TreeSubthreadRow(store: store, subthread: subthread)

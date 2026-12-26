@@ -102,6 +102,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case plus
     case point
     case qrcodeOff = "qrcode-off"
+    case receipt
     case refresh
     case scan
     case search
@@ -241,6 +242,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .plus: "plus"
         case .point: "circle.fill"
         case .qrcodeOff: "qrcode"
+        case .receipt: "list.bullet.rectangle.portrait"
         case .refresh: "arrow.clockwise"
         case .scan: "viewfinder"
         case .search: "magnifyingglass"
@@ -292,6 +294,14 @@ public struct Icon: View {
         .accessibilityHidden(true)
     }
 }
+
+#if os(macOS)
+extension Icon {
+    public static func forTab(_ name: IconName) -> Image {
+        name.drawnFromTabler ? Image(name.rawValue, bundle: .module).renderingMode(.template) : Image(systemName: name.symbol)
+    }
+}
+#endif
 
 public struct RowChevron: View {
     public init() {}

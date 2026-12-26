@@ -107,6 +107,12 @@ public enum ProjectsDemo {
         ProjectChangesPage(store: store(), projectId: done, projectName: donePage.name, source: .version(2), links: ProjectLinks(say: { _ in }))
     }
 
+    #if os(macOS)
+    public static func reading() -> some View {
+        PaneStack(close: {}) { changesPage() }
+    }
+    #endif
+
     private static func ago(_ hours: Double) -> Date { Date(timeIntervalSinceNow: -hours * 3_600) }
 
     private static let pullURL = URL(string: "https://github.com/andy/kakeibo/pull/3")!

@@ -6,23 +6,30 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$himawari_apple_cache/ui-review/mac-latest"
 log="$himawari_apple_cache/ui-review/mac-build.log"
 
+products=""
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --out) [ $# -ge 2 ] || { echo "usage: clients/apple/scripts/mac-ui-review.sh [--out DIR]" >&2; exit 2; }; out="$2"; shift 2 ;;
-    *) echo "usage: clients/apple/scripts/mac-ui-review.sh [--out DIR]" >&2; exit 2 ;;
+    --out) [ $# -ge 2 ] || { echo "usage: clients/apple/scripts/mac-ui-review.sh [--products DIR] [--out DIR]" >&2; exit 2; }; out="$2"; shift 2 ;;
+    --products) [ $# -ge 2 ] || { echo "usage: clients/apple/scripts/mac-ui-review.sh [--products DIR] [--out DIR]" >&2; exit 2; }; products="$2"; shift 2 ;;
+    *) echo "usage: clients/apple/scripts/mac-ui-review.sh [--products DIR] [--out DIR]" >&2; exit 2 ;;
   esac
 done
 
-trap himawari_release_lock EXIT
-himawari_lock_derived_data mac
-derived="$himawari_locked_derived"
-mkdir -p "$(dirname "$log")"
-xcodebuild -project "$root/App/Himawari.xcodeproj" -scheme HimawariMac -configuration Debug -destination "platform=macOS" -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO build >"$log" 2>&1 || {
-  tail -40 "$log" >&2
-  echo "MAC_UI_REVIEW_FAILED build; full log: $log" >&2
-  exit 1
-}
-app="$derived/Build/Products/Debug/HimawariMac.app/Contents/MacOS/HimawariMac"
+if [ -z "$products" ]; then
+  trap himawari_release_lock EXIT
+  himawari_lock_derived_data mac
+  derived="$himawari_locked_derived"
+  mkdir -p "$(dirname "$log")"
+  xcodebuild -project "$root/App/Himawari.xcodeproj" -scheme HimawariMac -configuration Debug -destination "platform=macOS" -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO build >"$log" 2>&1 || {
+    tail -40 "$log" >&2
+    echo "MAC_UI_REVIEW_FAILED build; full log: $log" >&2
+    exit 1
+  }
+  products="$derived/Build/Products/Debug"
+fi
+app="$products/HimawariMac.app/Contents/MacOS/HimawariMac"
+[ -x "$app" ] || { echo "MAC_UI_REVIEW_FAILED no app at $app" >&2; exit 1; }
 rm -rf "$out"
 mkdir -p "$out"
 "$app" -HimawariMacDemo "$out" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN
@@ -33,5 +40,19 @@ for appearance in light dark; do
     [ -s "$out/$scene-$appearance.png" ] || { echo "MAC_UI_REVIEW_MISSING $scene-$appearance.png" >&2; missing=1; }
   done
 done
+mkdir -p "$out/windows"
+"$app" -HimawariMacWindows "$out/windows" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN &
+running=$!
+for _ in $(seq 1 "${HIMAWARI_MAC_WINDOWS_SECONDS:-420}"); do kill -0 "$running" 2>/dev/null || break; sleep 1; done
+if kill -0 "$running" 2>/dev/null; then
+  screencapture -x "$out/windows/stuck.png" || true
+  kill "$running" 2>/dev/null || true
+  echo "MAC_WINDOWS_STUCK see windows/stuck.png" >&2
+  missing=1
+fi
+[ -s "$out/windows/expected.txt" ] || { echo "MAC_WINDOWS_MISSING expected.txt" >&2; exit 1; }
+while IFS= read -r shot || [ -n "$shot" ]; do
+  [ -s "$out/windows/$shot" ] || { echo "MAC_WINDOWS_MISSING $shot" >&2; missing=1; }
+done <"$out/windows/expected.txt"
 [ "$missing" -eq 0 ] || exit 1
 echo "MAC_UI_REVIEW_DONE $out"

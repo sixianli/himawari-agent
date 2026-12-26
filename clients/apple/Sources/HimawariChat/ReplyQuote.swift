@@ -54,18 +54,3 @@ struct ReplyComposerRow: View {
         .padding(.top, DesignTokens.Chat.listGap)
     }
 }
-
-#if os(macOS)
-struct ReplyComposerBar: View {
-    let quote: BubbleQuote
-    let cancel: () -> Void
-
-    var body: some View {
-        ReplyComposerRow(quote: quote, cancel: cancel)
-            .padding(.top, DesignTokens.Chat.listMarkerGap - DesignTokens.Chat.listGap)
-            .padding(.bottom, DesignTokens.Chat.listMarkerGap)
-            .padding(.horizontal, DesignTokens.Size.composerInsetX)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous))
-    }
-}
-#endif

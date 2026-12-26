@@ -10,7 +10,7 @@ import Testing
 @Suite struct InputBarSecretTests {
     private func bar(_ words: String) -> InputBarModel {
         let app = AppModel.demo(.active, host: "himawari.example.com", kind: .mac)
-        let bar = InputBarModel(api: app.api, chat: { nil }, limits: { nil })
+        let bar = InputBarModel(api: app.api, chat: { nil }, mainThread: { "main" }, limits: { nil })
         bar.begin(with: ContextSnapshot(), seesFrontmost: false)
         bar.draft = words
         return bar

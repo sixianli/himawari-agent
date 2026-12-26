@@ -144,23 +144,24 @@ final class MacChromeModel {
     static let pollSeconds: UInt64 = 3
 
     private(set) var state: MacChromeState
-    private(set) var showingSteps: Bool
     private(set) var installFailed = false
+    @ObservationIgnored var showGuide: () -> Void = {}
     @ObservationIgnored private let api: DeviceAPI?
     @ObservationIgnored private let installer: MacChromeInstaller?
+    @ObservationIgnored private let demoFolder: URL?
 
     init(api: DeviceAPI, installer: MacChromeInstaller? = .live) {
         self.api = api
         self.installer = installer
-        showingSteps = false
+        demoFolder = nil
         state = installer?.chromeApp == nil ? .noChrome : (installer?.seen == true ? .chromeClosed : .notInstalled)
     }
 
-    init(demo state: MacChromeState, showingSteps: Bool = false) {
+    init(demo state: MacChromeState) {
         api = nil
         installer = nil
+        demoFolder = Bundle.main.bundleURL
         self.state = state
-        self.showingSteps = showingSteps
     }
 
     func watch() async {
@@ -176,7 +177,6 @@ final class MacChromeModel {
         let status = try? await api.chromeExtensionStatus()
         if status?.connected == true {
             state = .connected
-            showingSteps = false
         } else if installer.chromeApp == nil {
             state = .noChrome
         } else {
@@ -184,21 +184,24 @@ final class MacChromeModel {
         }
     }
 
-    func startInstall() {
-        showingSteps = true
-        installFailed = false
-    }
+    var extensionFolder: URL? { installer?.installedFolder ?? demoFolder }
 
-    func openChrome() {
+    func startInstall() {
         guard let installer else { return }
         do {
-            let folder = try installer.install()
-            SystemCopy.write(folder.path)
-            installer.openExtensionsPage()
+            try installer.install()
             installFailed = false
         } catch {
             installFailed = true
+            return
         }
+        installer.openExtensionsPage()
+        showGuide()
+    }
+
+    func revealExtension() {
+        guard let extensionFolder else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([extensionFolder])
     }
 }
 #endif

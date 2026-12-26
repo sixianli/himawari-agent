@@ -42,7 +42,7 @@ struct WritingFileCard: View {
         .accessibilityIdentifier("chat.file.writing")
         .sheet(isPresented: $viewing) {
             WrittenFileSheet(name: name, step: step, since: since, text: { writtenSoFar?(step.id) ?? "" }) { viewing = false }
-                .presentationDetents([.large])
+                .sheetHeights([.large])
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
                 .presentationBackground(Color.hmBackground)
         }

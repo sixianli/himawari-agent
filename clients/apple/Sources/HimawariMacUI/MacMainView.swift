@@ -16,7 +16,7 @@ struct MacMainView: View {
     var body: some View {
         Group {
             if main.isSignedIn, let chat = main.app.chat {
-                NavigationSplitView {
+                NavigationSplitView(columnVisibility: sidebarVisibility) {
                     sidebar
                         .navigationSplitViewColumnWidth(
                             min: DesignTokens.Mac.sidebarMinWidth,
@@ -27,6 +27,10 @@ struct MacMainView: View {
                     detail(chat: chat)
                 }
                 .frame(minWidth: DesignTokens.Mac.windowMinWidth, minHeight: DesignTokens.Mac.windowMinHeight)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { main.resized(to: $0) }
+                .onChange(of: main.side.openings) { main.sideOpened() }
+                .onChange(of: main.side.isOpen) { main.settleColumns() }
+                .onChange(of: main.destinations) { main.leaveWhatIsGone() }
             } else {
                 Color.clear
                     .onAppear { dismissWindow(id: MacScenes.mainWindow) }
@@ -36,17 +40,22 @@ struct MacMainView: View {
         .task(id: main.app.phase) { await main.syncWithSignIn() }
     }
 
+    private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { main.showsSidebar ? .all : .detailOnly },
+            set: { main.showsSidebar = $0 != .detailOnly }
+        )
+    }
+
     private var sidebar: some View {
-        List(selection: $main.sidebarSelection) {
+        List(selection: Binding(get: { main.selection }, set: { if let chosen = $0 { main.selection = chosen } })) {
             row(.chat)
-            let groups = main.herGroups
-            ForEach(groups.indices, id: \.self) { index in
+            ForEach(main.herGroups.joined().filter { $0.group == .waiting }, id: \.self) { row(.her($0)) }
+            ForEach(main.herGroups.filter { $0.first?.group != .waiting }, id: \.self) { sections in
                 Section {
-                    ForEach(groups[index], id: \.self) { section in
-                        row(.her(section))
-                    }
+                    ForEach(sections, id: \.self) { row(.her($0)) }
                 } header: {
-                    if index == 0 { Text(L.text("sidebar.her")).foregroundStyle(Color.hmMuted) }
+                    if sections.first?.group == .things { Text(L.text("sidebar.her")).foregroundStyle(Color.hmMuted) }
                 }
             }
         }
@@ -55,17 +64,26 @@ struct MacMainView: View {
 
     private func row(_ destination: MacDestination) -> some View {
         Label {
-            Text(MacSidebarText.title(destination))
+            Text(destination.title)
         } icon: {
-            MacSidebarIcon(destination: destination)
+            Icon(destination.icon, size: DesignTokens.Mac.sidebarIcon)
         }
-        .badge(main.badge(for: destination))
+        .badge(badge(destination))
         .tag(destination)
+        .accessibilityIdentifier("sidebar.\(destination.id)")
+    }
+
+    private func badge(_ destination: MacDestination) -> Text? {
+        switch main.badge(for: destination) {
+        case .count(let count): Text(count, format: .number)
+        case .words(let words): Text(words)
+        case nil: nil
+        }
     }
 
     @ViewBuilder
     private func detail(chat: ChatStore) -> some View {
-        switch main.selection ?? .chat {
+        switch main.selection {
         case .chat:
             MainChatPane(
                 model: main.app,
@@ -74,33 +92,33 @@ struct MacMainView: View {
                 openMemoryBatch: { main.openMemoryBatch($0) },
                 openModels: { main.openModels() },
                 openSkill: { main.openSkill($0) },
-                openDoneActions: { main.openDoneActions() }
+                openDoneActions: { main.openDoneActions() },
+                openOwed: { main.openOwed($0) },
+                openProject: { main.openProject($0) },
+                projects: main.workspace?.projects,
+                foundThread: { main.foundThread($0) }
             )
-                .frame(maxWidth: DesignTokens.Mac.chatColumnMaxWidth)
-                .frame(maxWidth: .infinity)
-                .navigationTitle(L.text("sidebar.chat"))
+            .environment(\.chatSide, main.side)
         case .her(let section):
             if let workspace = main.workspace {
                 HerSectionPane(
                     model: main.app,
                     section: section,
                     workspace: workspace,
-                    talk: { main.talk($0) },
-                    openChat: { main.selection = .chat },
-                    opensMemoryBatch: main.openedMemoryBatch,
-                    opensModels: main.opensModels,
-                    opensSkill: main.openedSkill
+                    doors: main.doors,
+                    openChat: { main.selection = .chat }
                 )
+                .id(section)
             }
         }
     }
 }
 
-enum MacSidebarText {
-    static func title(_ destination: MacDestination) -> String {
-        switch destination {
-        case .chat: L.text("sidebar.chat")
-        case .her(let section): section.title
+extension MacDestination {
+    var id: String {
+        switch self {
+        case .chat: "chat"
+        case .her(let section): section.rawValue
         }
     }
 }

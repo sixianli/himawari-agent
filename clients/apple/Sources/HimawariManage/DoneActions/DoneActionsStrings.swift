@@ -157,6 +157,7 @@ extension M {
         text(detail.zh, ja: detail.ja, en: detail.en)
     }
 
+    static var doneActionGrantLabel: String { text("凭什么做", ja: "根拠", en: "Allowed by") }
     static var doneActionWhyGroup: String { text("为什么", ja: "なぜ", en: "Why") }
 
     static func doneActionName(_ entry: DoneAction) -> String {

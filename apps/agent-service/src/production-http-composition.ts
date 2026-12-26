@@ -230,6 +230,10 @@ import { messageProjectsReader } from "./production-message-projects.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
 import type { ProductionOwed } from "./production-owed.js";
+import {
+  PRODUCTION_OWED_OPERATIONS,
+  type ProductionOwedControl,
+} from "./production-owed-control.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import { ProductionOwnerLetters } from "./production-owner-letters.js";
@@ -254,12 +258,12 @@ import {
   type ProductionProactive,
 } from "./production-proactive.js";
 import type { ProjectGithub } from "./production-project-github.js";
-import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   PRODUCTION_PROJECT_OPERATIONS,
   ProductionProjectsControl,
   type ProductionProjectsControlOptions,
 } from "./production-projects-control.js";
+import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
@@ -407,6 +411,7 @@ export interface ProductionHttpCompositionOptions {
   readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
   readonly skillNotices?: ThreadSkillNoticesPort;
   readonly threadSignals?: ThreadSignalHub;
+  readonly owedControl?: Pick<ProductionOwedControl, "query" | "execute" | "notices">;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
   readonly vault?: VaultService;
@@ -894,6 +899,7 @@ function routeOptions(
   actionsAvailable: boolean,
   skillsAvailable: boolean,
   mailboxAvailable: boolean,
+  owedAvailable: boolean,
   projectsAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
@@ -936,6 +942,7 @@ function routeOptions(
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
         ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
+        ...(owedAvailable ? PRODUCTION_OWED_OPERATIONS : []),
         ...(projectsAvailable ? PRODUCTION_PROJECT_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
@@ -1128,6 +1135,7 @@ export async function createProductionHttpComposition(
     ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
     messageProjects: messageProjectsReader(repository.projects()),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
+    ...(options.owedControl ? { owedNotices: options.owedControl } : {}),
     chatAppTitle,
     messageFiles,
     validateModelSelection: (selection, classification) => {
@@ -2017,6 +2025,7 @@ export async function createProductionHttpComposition(
           }),
         }
       : {}),
+    ...(options.owedControl ? { owedControl: options.owedControl } : {}),
     ...(options.inbox?.mainThread?.subthreads
       ? {
           timerControl: new ProductionTimerControl({
@@ -2215,6 +2224,7 @@ export async function createProductionHttpComposition(
       Boolean(options.actionControl),
       Boolean(options.skillControl),
       Boolean(ownMailbox),
+      Boolean(options.owedControl),
       Boolean(options.projects),
     ),
     gatewayV2,

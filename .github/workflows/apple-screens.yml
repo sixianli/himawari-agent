@@ -7,7 +7,7 @@ on:
         required: true
         default: 04-chat
       mac:
-        description: 勾上就截 Mac App 的全部示例场景（见 MacDemoScenes.swift），不截 iPhone
+        description: 勾上就截 Mac App 的全部示例场景，和主窗口、设置窗口的每一页（见 MacDemoScenes.swift、MacWindowDemo.swift），不截 iPhone
         type: boolean
         required: false
         default: false
@@ -48,7 +48,7 @@ jobs:
         if: ${{ inputs.mac && !inputs.mac_driver }}
         env:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
-        run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens"
+        run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens/mac"
       - run: clients/apple/scripts/spotlight-off.sh
         if: ${{ inputs.mac_driver }}
       - name: 试 Mac App 里操作别的软件的引擎

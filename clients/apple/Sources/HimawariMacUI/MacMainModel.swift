@@ -1,6 +1,8 @@
 #if os(macOS)
 import Foundation
+import HimawariChat
 import HimawariCore
+import HimawariDesign
 import HimawariManage
 import HimawariShell
 import Observation
@@ -9,73 +11,145 @@ public enum MacDestination: Hashable, Sendable {
     case chat
     case her(HerSection)
 
-    static let sidebarSections: [HerSection] = [.approvals, .memory, .timers, .personalization, .notifications, .passwords, .noMoreAsking]
+    var title: String {
+        switch self {
+        case .chat: L.text("sidebar.chat")
+        case .her(let section): section.title
+        }
+    }
+
+    var icon: IconName {
+        switch self {
+        case .chat: .message2
+        case .her(let section): section.icon
+        }
+    }
+}
+
+enum MacBadge: Equatable {
+    case count(Int)
+    case words(String)
 }
 
 @MainActor
 @Observable
 public final class MacMainModel {
-    public var selection: MacDestination? = .chat {
+    public var selection: MacDestination = .chat {
         didSet {
-            if selection != .her(.memory) { openedMemoryBatch = nil }
-            if selection != .her(.personalization) {
-                opensModels = false
-                openedSkill = nil
-            }
+            if let opening, selection != Self.place(of: opening) { self.opening = nil }
+            settleColumns()
         }
     }
-    private(set) var openedMemoryBatch: [String]?
-    private(set) var opensModels = false
-    private(set) var openedSkill: String?
+    var settingsTab: MacSettingsTab = .general
+    private(set) var opening: HerOpening?
     public private(set) var workspace: HerWorkspace?
-    public private(set) var passkeys: PasskeyStore?
+    private(set) var columns = MacColumns()
+    let side = ChatSide()
+    private var foundThreadId: String?
     @ObservationIgnored let app: AppModel
+    @ObservationIgnored var showSettings: (MacSettingsTab) -> Void = { _ in }
     @ObservationIgnored private var workspaceOrigin: String?
 
     init(app: AppModel) {
         self.app = app
     }
 
+    #if DEBUG
+    func useDemo(_ workspace: HerWorkspace) {
+        self.workspace = workspace
+    }
+    #endif
+
     var isSignedIn: Bool { app.phase == .active && app.chat != nil }
 
-    var herDestinations: [HerSection] {
-        guard let workspace else { return [] }
-        return MacDestination.sidebarSections.filter { workspace.isAvailable($0, actions: app.actions) }
+    var mainThreadId: String? { foundThreadId ?? app.deviceStore.flatMap(MainThreadLookup.remembered) }
+
+    var doors: HerDoors {
+        app.macDoors(
+            threadId: mainThreadId,
+            talk: { [weak self] in self?.talk($0) },
+            openChat: { [weak self] in self?.selection = .chat },
+            opening: opening
+        )
     }
 
     var herGroups: [[HerSection]] {
-        var groups: [[HerSection]] = []
-        for section in herDestinations {
-            if let last = groups.last?.last, last.group == section.group {
-                groups[groups.count - 1].append(section)
-            } else {
-                groups.append([section])
-            }
-        }
-        return groups
+        guard isSignedIn, let workspace else { return [] }
+        let available = workspace.sections(doors: doors)
+        return HerSection.Group.allCases
+            .map { group in available.filter { $0.group == group } }
+            .filter { !$0.isEmpty }
     }
 
     var destinations: [MacDestination] {
-        isSignedIn ? [.chat] + herDestinations.map(MacDestination.her) : []
+        isSignedIn ? [.chat] + herGroups.joined().map(MacDestination.her) : []
     }
 
-    var sidebarSelection: MacDestination? {
-        get { selection.flatMap { $0 == .chat || destinations.contains($0) ? $0 : nil } }
-        set { if let newValue { selection = newValue } }
+    func badge(for destination: MacDestination) -> MacBadge? {
+        switch destination {
+        case .her(.approvals):
+            let waiting = app.actions?.waitingCount ?? 0
+            return waiting > 0 ? .count(waiting) : nil
+        case .her(.tasks):
+            let running = app.chat?.runningRounds(in: mainThreadId) ?? 0
+            return running > 0 ? .words(L.format("sidebar.tasks.running", running)) : nil
+        case .her(.mailbox):
+            return workspace?.mailboxPausedWords.map(MacBadge.words)
+        case .her(.owed):
+            return workspace?.owedReadyWords.map(MacBadge.words)
+        default:
+            return nil
+        }
     }
 
-    var settingsSections: [HerSection] {
-        guard let workspace else { return [] }
-        return [HerSection.about, .developer].filter { workspace.isAvailable($0, actions: app.actions) }
+    func foundThread(_ threadId: String) {
+        if foundThreadId != threadId { foundThreadId = threadId }
     }
 
-    func badge(for destination: MacDestination) -> Int {
-        guard destination == .her(.approvals) else { return 0 }
-        return app.actions?.waitingCount ?? 0
+    func mainThread() async throws -> String {
+        if let mainThreadId { return mainThreadId }
+        let found = try await app.api.mainThread().threadId
+        foundThread(found)
+        return found
+    }
+
+    func leaveWhatIsGone() {
+        guard workspace != nil, !destinations.contains(selection) else { return }
+        selection = .chat
+    }
+
+    var showsSidebar: Bool {
+        get { columns.showsSidebar }
+        set {
+            columns.setSidebar(shown: newValue)
+            syncSide()
+        }
+    }
+
+    func resized(to width: CGFloat) {
+        guard width != columns.width else { return }
+        columns.resize(to: width)
+        syncSide()
+    }
+
+    func sideOpened() {
+        guard selection == .chat else { return }
+        columns.openInspector()
+        syncSide()
+    }
+
+    func settleColumns() {
+        columns.show(selection == .chat ? .chat : .listAndDetail, inspectorOpen: selection == .chat && side.isOpen)
+        syncSide()
+    }
+
+    private func syncSide() {
+        let room = columns.showsInspector || !side.isOpen
+        if side.hasRoom != room { side.hasRoom = room }
     }
 
     func talk(_ text: String) {
-        app.chat?.drafts.add(text, to: app.deviceStore.flatMap(MainThreadLookup.remembered))
+        app.chat?.drafts.add(text, to: mainThreadId)
         selection = .chat
     }
 
@@ -84,31 +158,46 @@ public final class MacMainModel {
     }
 
     func openMemoryBatch(_ batchIds: [String]) {
-        forgetsOpenedPage()
-        openedMemoryBatch = batchIds
-        selection = .her(.memory)
+        open(.memoryBatch(batchIds))
+    }
+
+    func openSkill(_ name: String) {
+        open(.skill(name))
+    }
+
+    func openProject(_ projectId: String) {
+        open(.project(projectId))
+    }
+
+    func openOwed(_ itemIds: [String]) {
+        open(.owed(itemIds))
     }
 
     func openModels() {
-        forgetsOpenedPage()
-        opensModels = true
-        selection = .her(.personalization)
+        opening = HerOpening(.models)
+        showSettings(.her(.personalization))
     }
 
     func openDoneActions() {
         selection = .her(.doneActions)
     }
 
-    func openSkill(_ name: String) {
-        forgetsOpenedPage()
-        openedSkill = name
-        selection = .her(.personalization)
+    private func open(_ target: HerOpening.Target) {
+        let opening = HerOpening(target)
+        self.opening = opening
+        if let place = Self.place(of: opening) { selection = place }
     }
 
-    private func forgetsOpenedPage() {
-        openedMemoryBatch = nil
-        opensModels = false
-        openedSkill = nil
+    private static func place(of opening: HerOpening) -> MacDestination? {
+        switch opening.target {
+        case .approvals: .her(.approvals)
+        case .memoryBatch: .her(.memory)
+        case .skill: .her(.skills)
+        case .project: .her(.projects)
+        case .doneActions: .her(.doneActions)
+        case .owed: .her(.owed)
+        case .devices, .dataExport, .models: nil
+        }
     }
 
     func go(to destination: MacDestination) {
@@ -119,19 +208,19 @@ public final class MacMainModel {
     func syncWithSignIn() async {
         guard isSignedIn else {
             workspace = nil
-            passkeys = nil
             workspaceOrigin = nil
+            foundThreadId = nil
+            side.close()
             selection = .chat
             return
         }
         let origin = app.api.http.currentCredentials.map { "\($0.origin.absoluteString)#\($0.deviceId)" }
         guard workspace == nil || origin != workspaceOrigin else { return }
-        let workspace = HerWorkspace(api: app.api, confirmKey: app.confirmKey)
+        let workspace = HerWorkspace(api: app.api, confirmKey: app.confirmKey, passkeyCeremony: app.passkeyCeremony)
         self.workspace = workspace
-        passkeys = app.passkeyCeremony.map { PasskeyStore(api: app.api, ceremony: $0) }
         workspaceOrigin = origin
         await workspace.load()
-        if let selection, selection != .her(.doneActions), !destinations.contains(selection) { self.selection = .chat }
+        leaveWhatIsGone()
     }
 }
 #endif

@@ -119,6 +119,29 @@ final class SkillsStoreTests: XCTestCase {
         XCTAssertEqual(store.importedSkills.map(\.title), ["写会议纪要"])
     }
 
+    func testClosingAnInstallForgetsTheFileAndLeavesNothingToInstall() async throws {
+        let server = SkillsServer()
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        await store.preview(try file([1]))
+        XCTAssertFalse(store.importedSkills.isEmpty)
+        store.dropImport()
+        XCTAssertNil(store.importing)
+        await store.previewAgain()
+        XCTAssertNil(store.importing)
+        let installed = await store.install(reason: "装上")
+        XCTAssertFalse(installed)
+    }
+
+    func testAFileStillBeingReadStaysClosedOnceItIsClosed() async throws {
+        let store = SkillsStore(gateway: ManageGateway(transport: SkillsServer()))
+        let picked = try file([1])
+        let reading = Task { await store.preview(picked) }
+        while store.importing != .reading { await Task.yield() }
+        store.dropImport()
+        await reading.value
+        XCTAssertNil(store.importing)
+    }
+
     func testAWholePluginIsTurnedOffTogetherAndNothingElseIs() async throws {
         let store = SkillsStore(shelf: .demoInstalled())
         await store.loadDetail(SkillShelf.notesName)

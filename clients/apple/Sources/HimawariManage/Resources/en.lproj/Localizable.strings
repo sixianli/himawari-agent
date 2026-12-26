@@ -26,6 +26,8 @@
 "approval.from.subthread" = "Subthread \"%@\"";
 "payment.page" = "See this page";
 "approval.asked.in" = "You asked in %@";
+"approval.result" = "Result";
+"approval.showInChat" = "Show in Chat";
 "approval.status.approved" = "You said OK";
 "approval.status.denied" = "You said no";
 "approval.status.expired" = "You didn't decide, it expired and wasn't done";

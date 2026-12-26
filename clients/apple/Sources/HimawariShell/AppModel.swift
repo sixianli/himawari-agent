@@ -320,6 +320,12 @@ public final class AppModel {
      "attachments":{"imageCharacters":4000000,"perMessage":4,"messageCharacters":4000000,"fileBytes":209715200,"chunkBytes":786048}}
     """.utf8))
 
+    public func useDemoMain(chat: ChatStore, store: FileLocalStore?) {
+        self.chat = chat
+        self.store = store
+        actions = .demo()
+    }
+
     public func useDemoDeviceStore(_ store: FileLocalStore?) {
         self.store = store
     }

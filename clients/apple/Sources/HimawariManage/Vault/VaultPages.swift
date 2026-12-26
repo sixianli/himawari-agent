@@ -135,8 +135,10 @@ struct VaultListPage: View {
                 Section {
                     if model.phase == .ready {
                         Button(action: add) { SettingsRow(icon: .plus, title: M.vaultAdd, chevron: true) }
+                            .rowButton()
                     }
                     Button(action: security) { SettingsRow(icon: .shieldLock, title: M.vaultSecurityTitle, chevron: true) }
+                        .rowButton()
                 } footer: {
                     Text(M.vaultIntro).foregroundStyle(Color.hmMuted)
                 }
@@ -163,6 +165,7 @@ struct VaultListPage: View {
                             detail: M.vaultUsedLine(item.origins.map(VaultAssembly.host).joined(separator: " · "), lastUse(item.id)),
                             chevron: true)
                     }
+                    .rowButton()
                 }
             }
         }

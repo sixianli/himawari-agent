@@ -50,12 +50,6 @@
     "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
   },
   {
-    "file": "Sources/HimawariMacUI/MacSettingsWindow.swift",
-    "code": "system-secondary-text",
-    "count": 3,
-    "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
-  },
-  {
     "file": "Sources/HimawariManage/Agents/AgentGrantSheet.swift",
     "code": "system-secondary-text",
     "count": 3,
@@ -274,18 +268,6 @@
     "code": "pressable-button",
     "count": 1,
     "why": "照片和文件的缩略图当按钮（总页最近三样、照片网格共用），系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariManage/Projects/ProjectChangesPage.swift",
-    "code": "page-skeleton",
-    "count": 2,
-    "why": "看改动和看代码是看内容的页，ADR 0385 第二个 PR 带来看内容的骨架 ReadingPage，合入后换上并删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariManage/Projects/ProjectOutputPage.swift",
-    "code": "page-skeleton",
-    "count": 1,
-    "why": "实时输出是看内容的页，ADR 0385 第二个 PR 带来看内容的骨架 ReadingPage，合入后换上并删掉这一条"
   },
   {
     "file": "Sources/HimawariManage/Projects/ProjectRunningPage.swift",

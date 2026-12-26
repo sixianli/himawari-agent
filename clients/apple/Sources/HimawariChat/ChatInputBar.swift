@@ -2,6 +2,11 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
+enum AttachOrigin {
+    case files
+    case photos
+}
+
 struct ChatInputBar: View {
     @Bindable var draft: ComposerDraft
     var focused: FocusState<Bool>.Binding
@@ -13,6 +18,7 @@ struct ChatInputBar: View {
     var dictating = false
     var offline = false
     var openAttach: (() -> Void)?
+    var attachFrom: ((AttachOrigin) -> Void)?
     var stop: (() -> Void)?
     var cancelQuote: () -> Void = {}
     var startDictation: () -> Void = {}

@@ -68,11 +68,19 @@ struct ChatTranscript: View, @MainActor Equatable {
     private var look: ChatRowLook {
         let width = state.width
         return ChatRowLook(
-            herWidth: width > 0 ? width - 2 * DesignTokens.Chat.bubbleEdge : .infinity,
+            herWidth: width > 0 ? Self.herWidth(width) : .infinity,
             ownerWidth: width > 0 ? width * DesignTokens.Chat.bubbleOwnerShare : DesignTokens.Size.bubbleMaxWidth,
             flashing: state.flashing,
             selecting: state.selecting
         )
+    }
+
+    private static func herWidth(_ width: CGFloat) -> CGFloat {
+        #if os(iOS)
+        width - 2 * DesignTokens.Chat.bubbleEdge
+        #else
+        width * DesignTokens.Mac.chatHerShare
+        #endif
     }
 
     private func reveal(_ request: MessageReveal) {
@@ -96,10 +104,10 @@ struct TranscriptStage: View {
     let models: [ChatRowModel]
     let actions: ChatRowActions
     let showMore: (() -> Void)?
-    @PuckSide private var puckSide: CGFloat
     @Environment(\.transcriptScrollsToTopAfter) private var scrollToTopAfter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
+    @PuckSide private var puckSide: CGFloat
     @State private var timeReveal = TimeReveal()
     @ScaledMetric(relativeTo: .caption) private var timeRevealWidth: CGFloat = 64
     @Environment(\.chatShowsSentTimes) private var showsSentTimes
@@ -113,11 +121,13 @@ struct TranscriptStage: View {
     static let widenedSettle = Duration.milliseconds(80)
     #endif
 
+    #if os(iOS)
     private var topInset: CGFloat {
         DesignTokens.Chat.puckTop + puckSide
             + (store.offlineShown || store.ongoing(in: threadId).strip != nil ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
             + DesignTokens.Chat.puckContentGap
     }
+    #endif
 
     private func farFromLatest(_ far: Bool) {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { state.farFromLatest = far }
@@ -180,22 +190,25 @@ struct TranscriptStage: View {
     private var scroll: some View {
         ScrollView {
             VStack(spacing: 0) {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(models, id: \.row.id) { model in
                         ChatRowView(model: model, actions: actions)
                             .equatable()
+                            .modifier(RaisedWhileHovered())
                     }
                 }
-                .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
-                .padding(.top, topInset)
-                .padding(.bottom, state.bottomInset)
+                .frame(maxWidth: DesignTokens.Mac.chatColumnMaxWidth)
+                .padding(.horizontal, DesignTokens.Mac.chatPaddingX)
+                .frame(maxWidth: .infinity)
+                .padding(.top, DesignTokens.Mac.detailPaddingTop)
+                .padding(.bottom, state.bottomInset + DesignTokens.Mac.hoverRoom)
                 Color.clear
                     .frame(height: .zero)
                     .id(Self.end)
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { state.fit($0) }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { state.fit(Self.column($0)) }
         .onScrollGeometryChange(for: NearTop.self) { geometry in
             NearTop(isNear: geometry.visibleRect.minY < geometry.containerSize.height, contentHeight: geometry.contentSize.height)
         } action: { _, top in
@@ -226,6 +239,10 @@ struct TranscriptStage: View {
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.never)
+    }
+
+    static func column(_ size: CGSize) -> CGSize {
+        CGSize(width: max(0, min(size.width - 2 * DesignTokens.Mac.chatPaddingX, DesignTokens.Mac.chatColumnMaxWidth)), height: size.height)
     }
 
     private struct NearTop: Equatable {

@@ -24,7 +24,7 @@ struct SkillTrialPage: View {
                     Text(M.skillTrialNote(tasks: tasks)).foregroundStyle(Color.hmMuted)
                 }
                 Section {
-                    NavigationLink(value: HerPage.Page.skillTrialWork(name)) { HerLinkLabel(title: M.skillTrialSeeWork) }
+                    SkillLink(store: store, page: .skillTrialWork(name)) { HerLinkLabel(title: M.skillTrialSeeWork) }
                 }
             }
         }

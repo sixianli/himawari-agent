@@ -1,3 +1,4 @@
+import Foundation
 import HimawariCore
 import HimawariDesign
 import SwiftUI
@@ -5,8 +6,6 @@ import SwiftUI
 struct OnlineComputerRecord: View {
     let store: ChatStore
     let subthread: BackgroundWork.Subthread
-    let unreadable: Bool
-    let load: @MainActor @Sendable () async -> Void
 
     var body: some View {
         group("online.sent", sent)
@@ -20,13 +19,13 @@ struct OnlineComputerRecord: View {
             }
             group("online.back", back(computer))
             if computer.putAway { note("online.putAway") }
-        } else if unreadable {
+        } else if store.unreadableOnlineComputers.contains(subthread.subthreadId) {
             Section {
                 Text(L.text("online.unreadable"))
                     .foregroundStyle(Color.hmMuted)
                     .accessibilityIdentifier("online.unreadable")
                 Button(L.text("tasks.round.retry")) {
-                    Task { await load() }
+                    Task { await store.loadOnlineComputer(subthread.subthreadId) }
                 }
             }
         } else {
@@ -107,6 +106,20 @@ struct OnlineComputerRecord: View {
             Text(L.text(key))
                 .foregroundStyle(Color.hmMuted)
                 .accessibilityIdentifier(key)
+        }
+    }
+}
+
+private struct OnlineComputerReading: Equatable {
+    let subthreadId: String?
+    let updatedAt: Date?
+}
+
+extension View {
+    func loadsOnlineComputer(of subthread: BackgroundWork.Subthread?, in store: ChatStore) -> some View {
+        task(id: OnlineComputerReading(subthreadId: subthread?.subthreadId, updatedAt: subthread?.updatedAt)) {
+            guard let subthread, subthread.onlineComputer == true else { return }
+            await store.loadOnlineComputer(subthread.subthreadId)
         }
     }
 }

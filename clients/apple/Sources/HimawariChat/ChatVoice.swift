@@ -44,6 +44,7 @@ extension EnvironmentValues {
     @Entry public var chatOpensSkill: (@MainActor @Sendable (_ name: String) -> Void)? = nil
     @Entry public var chatOpensDoneActions: (@MainActor () -> Void)? = nil
     @Entry public var chatNamableSkills: (@MainActor @Sendable () async -> [NamedSkill])? = nil
+    @Entry public var chatOpensOwed: (@MainActor (_ itemIds: [String]) -> Void)? = nil
     @Entry public var chatLaunchOption: (@MainActor @Sendable (_ launch: String) async throws -> Void)? = nil
     @Entry public var chatChooseOption: (@MainActor @Sendable (_ threadId: String, _ message: ThreadMessage, _ item: MessageOptions.Item) async throws -> Void)? = nil
 }

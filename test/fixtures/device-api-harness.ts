@@ -232,6 +232,12 @@ export async function harness(
       readonly repository: SqliteProductStateRepository;
       readonly clock: ManualClock;
     }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["actionControl"]>;
+    readonly owedControl?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly clock: ManualClock;
+      readonly protector: EnvelopePayloadProtector;
+      readonly commands: ThreadCommandService;
+    }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["owedControl"]>;
     readonly files?: (input: {
       readonly repository: SqliteProductStateRepository;
       readonly protector: EnvelopePayloadProtector;
@@ -554,6 +560,9 @@ export async function harness(
       store: repository.ownerPreferences(),
       clock,
     }),
+    ...(options.owedControl
+      ? { owedControl: options.owedControl({ repository, clock, protector, commands }) }
+      : {}),
     sensitiveInterceptionsControl: new ProductionSensitiveInterceptionsControl({
       configuration: { ownerId, agentId },
       store: repository.sensitiveInterceptions(),

@@ -634,6 +634,7 @@ describe("Thread Gateway v3 contracts", () => {
               skillNotices: [{ name: "expense-report", title: "做报销表", version: 1 }],
               fromChatApp: "LINE",
               sentToChatApp: null,
+              owedNotices: [{ itemId: "o-0123456789", missing: "打电话" }],
             },
           ],
           runs: [

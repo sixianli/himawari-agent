@@ -70,8 +70,9 @@ struct ChatPuck: View {
     let mood: AvatarMood
     let step: AvatarStep
     let open: (() -> Void)?
+    var side: CGFloat?
     @State private var passing: AvatarMood?
-    @PuckSide private var side: CGFloat
+    @PuckSide private var ownSide: CGFloat
 
     var body: some View {
         Group {
@@ -108,7 +109,7 @@ struct ChatPuck: View {
     }
 
     private var disc: some View {
-        GlassAvatar(side: side, mood: shown, step: step)
+        GlassAvatar(side: side ?? ownSide, mood: shown, step: step)
     }
 }
 

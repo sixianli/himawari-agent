@@ -167,6 +167,7 @@ public final class ProjectsStore {
     func page(_ projectId: String) async throws -> ProjectPage {
         let page = try await readPage(projectId)
         if seen[projectId] != page { seen[projectId] = page }
+        if phase != .unsupported, !projects.contains(where: { $0.projectId == projectId }) { await load() }
         return page
     }
 

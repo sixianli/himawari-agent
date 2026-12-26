@@ -218,6 +218,9 @@
 "chat.model.reason.gone" = "提供終了";
 "chat.skill.saved" = "スキル「%@」として保存しました";
 "chat.skill.changed" = "スキル「%@」を直しました（バージョン %d）";
+"chat.owed.recorded" = "まだできていません。足りないもの：%@";
+"chat.owed.view" = "見る";
+"chat.owed.separator" = "、";
 "process.file.writing" = "書いています";
 "process.file.open" = "書けた部分を開きます";
 "held.bar" = "%1$d 秒後に %2$d 件を送ります";
@@ -338,6 +341,13 @@
 "chat.fileNote.footer" = "ファイルを開くと変更内容を確認でき、不要ならワンタップで取り消せます。これらの変更は「やったこと」にも記録されています。";
 "chat.fileNote.doneActions" = "「やったこと」で見る";
 "chat.fileNote.row.spoken" = "%@、%@";
+"chat.file.saveTo" = "保存先を選ぶ…";
+"chat.file.version" = "第 %d 版";
+"chat.file.saveFailed" = "保存できませんでした。別の場所でもう一度";
+"background.toolbar" = "バックグラウンド %d";
+"attach.menu.files" = "ファイル…";
+"attach.menu.photos" = "写真…";
+"attach.drop" = "ここにドロップして追加";
 
 "online.title" = "ネットにつながるパソコン";
 "online.sent" = "渡したもの";

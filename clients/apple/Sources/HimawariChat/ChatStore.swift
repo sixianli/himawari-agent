@@ -55,6 +55,7 @@ public final class ChatStore {
     public internal(set) var backgroundWork: BackgroundWork?
     public internal(set) var taskTrees: [String: TaskTree] = [:]
     public internal(set) var onlineComputers: [String: OnlineComputer] = [:]
+    private(set) var unreadableOnlineComputers: Set<String> = []
     public internal(set) var roundSummaries: [String: RoundSummary] = [:]
     public internal(set) var held: [String: [DoneAction]] = [:]
     public private(set) var withdrawingHeld = false
@@ -94,7 +95,6 @@ public final class ChatStore {
     @ObservationIgnored private var listLoads = ReloadGate<Bool>()
     @ObservationIgnored private let heartbeatSeconds: @Sendable () -> TimeInterval
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
-    @ObservationIgnored private let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
     @ObservationIgnored var attachmentImages = ImageMemory()
     @ObservationIgnored private var preparingWork: [String: PreparedSend] = [:]
@@ -106,7 +106,7 @@ public final class ChatStore {
     @ObservationIgnored private let localStore: LocalStore
     @ObservationIgnored private let files: ChatFileShelf?
     @ObservationIgnored public let drafts: DraftKeeper
-    @ObservationIgnored private var wantedThreadId: String?
+    @ObservationIgnored private var viewers = ThreadViewers()
     @ObservationIgnored private var streamConnections: Int?
     @ObservationIgnored private var notice: OfflineNotice?
     @ObservationIgnored private var networkWatch: NetworkChangeWatch?
@@ -121,7 +121,6 @@ public final class ChatStore {
         api: DeviceAPI,
         store: LocalStore,
         heartbeatSeconds: @escaping @Sendable () -> TimeInterval,
-        answerLocale: AnswerLocale = .matching(preferredLanguages: Locale.preferredLanguages),
         onSessionInvalid: @escaping @MainActor () -> Void,
         onDeviceActions: @escaping @MainActor () -> Void = {},
         images: ImageFitting? = nil,
@@ -133,7 +132,6 @@ public final class ChatStore {
         drafts = DraftKeeper(store: store, files: files)
         self.images = images
         self.heartbeatSeconds = heartbeatSeconds
-        self.answerLocale = answerLocale
         outbox = Outbox(store: store)
         cache = ThreadCache(store: store)
         cacheWriter = ThreadCacheWriter(cache: cache)
@@ -181,23 +179,29 @@ public final class ChatStore {
         tasks.forEach { $0.cancel() }
         tasks.removeAll()
         events.stop()
-        unwatch()
+        viewers = ThreadViewers()
+        closeWatchedStream()
     }
 
     public func limitStreams(to connections: Int?) {
         streamConnections = connections
-        if !ExecutionStreamPolicy.allowed(streamConnections: connections) {
-            closeWatchedStream()
-        } else if let wantedThreadId {
-            watch(wantedThreadId)
-        }
+        followViewers()
     }
 
-    public func watch(_ threadId: String) {
+    public func watch(_ threadId: String, by viewer: ThreadViewers.Viewer = .chat) {
         guard !frozen else { return }
-        wantedThreadId = threadId
+        viewers.look(at: threadId, viewer)
+        followViewers()
+    }
+
+    private func followViewers() {
+        guard let threadId = viewers.shown else {
+            closeWatchedStream()
+            return
+        }
         guard ExecutionStreamPolicy.allowed(streamConnections: streamConnections) else {
             if let streamConnections { StreamDiagnostics.shared.note(.notOpened(path: "threads/\(threadId)/execution-stream", streamConnections: streamConnections)) }
+            closeWatchedStream()
             return
         }
         if watched?.threadId == threadId { return }
@@ -241,9 +245,9 @@ public final class ChatStore {
         await refreshHeld(threadId)
     }
 
-    public func unwatch() {
-        wantedThreadId = nil
-        closeWatchedStream()
+    public func unwatch(by viewer: ThreadViewers.Viewer = .chat) {
+        viewers.leave(viewer)
+        followViewers()
     }
 
     private func closeWatchedStream() {
@@ -394,7 +398,11 @@ public final class ChatStore {
     }
 
     public func streamingText(in threadId: String) -> String? {
-        streaming[threadId]?.last { $0.isShown(in: details[threadId]) && run($0.runId, in: threadId)?.inBackground != true }.flatMap(Self.words)
+        streamingReply(in: threadId).flatMap(Self.words)
+    }
+
+    private func streamingReply(in threadId: String) -> StreamingReply? {
+        streaming[threadId]?.last { $0.isShown(in: details[threadId]) && run($0.runId, in: threadId)?.inBackground != true }
     }
 
     public func streamingText(ofRun runId: String, in threadId: String) -> String? {
@@ -404,6 +412,13 @@ public final class ChatStore {
     private static func words(of reply: StreamingReply) -> String? {
         let text = reply.text
         return text.isEmpty ? nil : text
+    }
+
+    public func exchange(_ messageId: String, in threadId: String) -> ChatExchange? {
+        guard let detail = details[threadId] else { return nil }
+        return ChatExchange(messageId, in: detail, streaming: streamingReply(in: threadId).flatMap { reply in
+            Self.words(of: reply).map { (reply.runId, $0) }
+        }, text: { texts[$0] })
     }
 
     public func refreshThreads() async {
@@ -700,14 +715,14 @@ public final class ChatStore {
         }
     }
 
-    public func loadOnlineComputer(_ subthreadId: String) async -> Bool {
-        guard !frozen else { return onlineComputers[subthreadId] != nil }
+    public func loadOnlineComputer(_ subthreadId: String) async {
+        guard !frozen else { return }
         do {
             let computer = try await api.onlineComputer(subthreadId: subthreadId)
             if onlineComputers[subthreadId] != computer { onlineComputers[subthreadId] = computer }
-            return true
+            unreadableOnlineComputers.remove(subthreadId)
         } catch {
-            return false
+            unreadableOnlineComputers.insert(subthreadId)
         }
     }
 
@@ -748,19 +763,6 @@ public final class ChatStore {
         guard !frozen else { return }
         guard details[threadId] == nil else { return }
         Task { await load(threadId) }
-    }
-
-    public func newThread(requestId: String) async throws -> String {
-        let created: CreatedThread
-        do {
-            created = try await api.createThread(requestId: requestId, answerLocale: answerLocale)
-        } catch {
-            await handle(error)
-            throw error
-        }
-        knownRevisions[created.threadId] = created.threadRevision
-        await refreshThreads()
-        return created.threadId
     }
 
     private func latestRevision(of threadId: String) -> Int {
@@ -1111,7 +1113,7 @@ public final class ChatStore {
             onDeviceActions()
             Task { [weak self] in
                 guard let self else { return }
-                if let wantedThreadId { await refreshHeld(wantedThreadId) }
+                if let shown = viewers.shown { await refreshHeld(shown) }
                 await refreshBackgroundWork()
             }
             Task { [weak self] in await self?.flush() }

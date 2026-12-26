@@ -4,6 +4,9 @@ import HimawariDesign
 
 extension M {
     static var projectsTitle: String { text("项目", ja: "プロジェクト", en: "Projects") }
+    static func projectSummary(_ project: ProjectSummary) -> String {
+        "\(projectState(project.state)) · \(project.updatedAt.formatted(.relative(presentation: .named)))"
+    }
     static var projectsEmpty: String { text("还没有项目", ja: "まだプロジェクトはありません", en: "No Projects Yet") }
     static var projectsLoadFailed: String { text("没读到项目，下拉再试一次", ja: "プロジェクトを読み込めませんでした。引っ張って再試行", en: "Couldn't load projects. Pull to try again") }
     static var projectLoadFailed: String { text("没读到，稍后再试", ja: "読み込めませんでした。あとでもう一度", en: "Couldn't load. Try again later") }
@@ -29,11 +32,25 @@ extension M {
     static var projectProofNote: String { text("由没参与写代码的另一个 Himawari 验的。", ja: "コードを書いていない別の Himawari が確かめました。", en: "Checked by a separate Himawari that didn't write the code.") }
     static var projectNotCheckedYet: String { text("还没验", ja: "まだ確かめていません", en: "Not checked yet") }
     static var projectUnchecked: String { text("没验到", ja: "確かめられませんでした", en: "Couldn't be checked") }
-    static var projectTapALine: String { text("点某一行，说这里要改成什么样。", ja: "行をタップして、どう変えるかを伝えられます。", en: "Tap a line to say how it should change.") }
+    private static var pointing: String {
+        #if os(macOS)
+        "Click"
+        #else
+        "Tap"
+        #endif
+    }
+    private static var pointingInJapanese: String {
+        #if os(macOS)
+        "行をクリックして"
+        #else
+        "行をタップして"
+        #endif
+    }
+    static var projectTapALine: String { text("点某一行，说这里要改成什么样。", ja: "\(pointingInJapanese)、どう変えるかを伝えられます。", en: "\(pointing) a line to say how it should change.") }
     static var projectChangeHere: String { text("这里改成……", ja: "ここをこう変える…", en: "Change this to…") }
     static var projectSend: String { text("发给 Himawari", ja: "Himawari に送る", en: "Send to Himawari") }
     static var projectBinary: String { text("不是文字，没法逐行看", ja: "テキストではないため、行ごとに見られません", en: "Not text, so it can't be shown line by line") }
-    static var projectFileTooLarge: String { text("太大了，手机上看不了", ja: "大きすぎて表示できません", en: "Too large to show here") }
+    static var projectFileTooLarge: String { text("太大了，这里看不了", ja: "大きすぎて表示できません", en: "Too large to show here") }
     static var projectFileMissing: String { text("这个文件已经不在了", ja: "このファイルはもうありません", en: "This file is no longer there") }
     static var projectFolderEmpty: String { text("这里还没有文件", ja: "まだファイルはありません", en: "No Files Yet") }
     static var projectStarting: String { text("正在把它跑起来", ja: "起動しています", en: "Starting It Up") }

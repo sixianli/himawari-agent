@@ -203,6 +203,10 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     "撤回和取消是主人在“做过的事”里亲手点的；聊天里要补救就直接用对应的工具，照常走同意",
   ),
   notSetting(
+    "owed.change",
+    "划掉和放回去是用户在“欠着的事”里亲手点的；聊天里说一声，由工具 owed_update 照用户的话改（ADR 0377）",
+  ),
+  notSetting(
     "skills.change",
     "聊天里改、停用、恢复和换回技能走技能工具 skill_write；彻底删除只能由用户在技能页上点（ADR 0368 决定 9）",
   ),

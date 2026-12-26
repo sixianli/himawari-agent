@@ -54,3 +54,5 @@
 "fileViewer.sharePDFFailed" = "PDF を作成できませんでした";
 "fileViewer.shareOriginalInstead" = "元のファイルを共有";
 "fileViewer.cancel" = "キャンセル";
+"page.back" = "戻る";
+"page.close" = "閉じる";

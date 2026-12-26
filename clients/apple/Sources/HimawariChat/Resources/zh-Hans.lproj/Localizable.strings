@@ -218,6 +218,9 @@
 "chat.model.reason.gone" = "模型已下架";
 "chat.skill.saved" = "存成了技能“%@”";
 "chat.skill.changed" = "改了技能“%@”，现在是第 %d 版";
+"chat.owed.recorded" = "欠着了，差：%@";
+"chat.owed.view" = "查看";
+"chat.owed.separator" = "、";
 "process.file.writing" = "正在写";
 "process.file.open" = "点开看已写的部分";
 "held.bar" = "%1$d 秒后发出 %2$d 件";
@@ -338,6 +341,13 @@
 "chat.fileNote.footer" = "点开文件看改了什么，不想要可以一键撤回。这些改动也记在“做过的事”里。";
 "chat.fileNote.doneActions" = "在“做过的事”里看";
 "chat.fileNote.row.spoken" = "%@，%@";
+"chat.file.saveTo" = "存到…";
+"chat.file.version" = "第 %d 版";
+"chat.file.saveFailed" = "没存成，换个位置再试";
+"background.toolbar" = "后台在办 %d";
+"attach.menu.files" = "文件…";
+"attach.menu.photos" = "照片…";
+"attach.drop" = "松手就加进来";
 
 "online.title" = "能上网的电脑";
 "online.sent" = "送进去的";

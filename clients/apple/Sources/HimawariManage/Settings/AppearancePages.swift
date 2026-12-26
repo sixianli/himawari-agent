@@ -3,6 +3,8 @@ import HimawariDesign
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
 #endif
 
 struct AppearancePage: View {
@@ -94,11 +96,12 @@ struct ChatTextPage: View {
                     HerLinkLabel(title: M.chatFontOther)
                 }
                 .accessibilityIdentifier("chatText.otherFonts")
+                #else
+                InstalledFontPicker(preferences: preferences)
                 #endif
             } header: {
                 Text(M.chatFontSection).foregroundStyle(Color.hmMuted)
             }
-            #if os(iOS)
             Section {
                 ChatTextSizeSlider(preferences: preferences)
             } header: {
@@ -106,7 +109,6 @@ struct ChatTextPage: View {
             } footer: {
                 Text(M.chatSizeFooter).foregroundStyle(Color.hmMuted)
             }
-            #endif
         }
         #if os(iOS)
         .sheet(isPresented: $pickingFont) {
@@ -157,7 +159,6 @@ private struct ChatTextPreview: View {
     }
 }
 
-#if os(iOS)
 private struct ChatTextSizeSlider: View {
     let preferences: AppearancePreferences
 
@@ -198,6 +199,7 @@ private struct ChatTextSizeSlider: View {
     }
 }
 
+#if os(iOS)
 private struct SystemFontPicker: UIViewControllerRepresentable {
     let picked: (String?) -> Void
 
@@ -232,6 +234,25 @@ private struct SystemFontPicker: UIViewControllerRepresentable {
         func fontPickerViewControllerDidCancel(_ viewController: UIFontPickerViewController) {
             picked(nil)
         }
+    }
+}
+#endif
+
+#if os(macOS)
+private struct InstalledFontPicker: View {
+    let preferences: AppearancePreferences
+    @State private var families: [String] = []
+
+    var body: some View {
+        Picker(M.chatFontOther, selection: Binding(
+            get: { preferences.chatFont.familyName },
+            set: { if let family = $0 { preferences.choose(chatFont: .family(family)) } }
+        )) {
+            if preferences.chatFont.familyName == nil { Text(verbatim: "—").tag(String?.none) }
+            ForEach(families, id: \.self) { Text(verbatim: $0).tag(String?.some($0)) }
+        }
+        .accessibilityIdentifier("chatText.otherFonts")
+        .onAppear { families = NSFontManager.shared.availableFontFamilies }
     }
 }
 #endif

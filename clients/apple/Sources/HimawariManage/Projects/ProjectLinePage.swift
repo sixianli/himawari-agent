@@ -12,7 +12,7 @@ struct ProjectLinesSections: View {
             Section {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     if let threadId = line.threadId {
-                        NavigationLink {
+                        PageLink {
                             ProjectLineDetailPage(store: store, project: page, threadId: threadId, title: line.title, links: links)
                         } label: {
                             row(line)
@@ -148,20 +148,20 @@ struct ProjectLineDetailPage: View {
 
     private func code(_ line: ProjectLinePage) -> some View {
         Section {
-            NavigationLink {
+            PageLink {
                 ProjectChangesPage(store: store, projectId: line.projectId, projectName: project.name, source: .line(threadId: threadId, title: line.title), links: links)
             } label: {
                 HerLinkLabel(title: M.projectLineChanges, icon: .pencil)
             }
             if line.state.isBusy {
-                NavigationLink {
+                PageLink {
                     ProjectOutputPage(store: store, projectId: line.projectId, threadId: threadId)
                 } label: {
                     HerLinkLabel(title: M.projectOutput, icon: .terminal2)
                 }
             }
             if let steps = links.steps?(threadId) {
-                NavigationLink {
+                PageLink {
                     steps
                 } label: {
                     HerLinkLabel(title: M.projectSteps, icon: .listCheck)

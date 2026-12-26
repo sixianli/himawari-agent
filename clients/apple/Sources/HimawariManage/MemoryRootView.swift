@@ -314,6 +314,7 @@ struct MemoryRow: View {
             }
             .contentShape(Rectangle())
         }
+        .rowButton()
     }
 }
 

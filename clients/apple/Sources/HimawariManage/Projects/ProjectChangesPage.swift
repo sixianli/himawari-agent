@@ -22,7 +22,9 @@ struct ProjectChangesPage: View {
     let links: ProjectLinks
     @State private var changes: [ProjectChangedFile]?
     @State private var failed = false
+    #if os(iOS)
     @State private var spot: Spot?
+    #endif
 
     var body: some View {
         Group {
@@ -40,10 +42,7 @@ struct ProjectChangesPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .pageBackground()
-        .navigationTitle(M.projectChangesTitle)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .notedTitle(M.projectChangesTitle)
         .task {
             guard changes == nil else { return }
             do {
@@ -55,15 +54,19 @@ struct ProjectChangesPage: View {
                 failed = true
             }
         }
+        #if os(iOS)
         .sheet(item: $spot) { spot in
-            ProjectSuggestionSheet(spot: spot) { words in
-                links.say(M.projectSuggestion(project: projectName, path: spot.path, line: spot.line, source: source, words: words))
-            }
+            ProjectSuggestionSheet(spot: spot) { say($0, at: spot) }
         }
+        #endif
+    }
+
+    private func say(_ words: String, at spot: Spot) {
+        links.say(M.projectSuggestion(project: projectName, path: spot.path, line: spot.line, source: source, words: words))
     }
 
     private func files(_ files: [ProjectChangedFile]) -> some View {
-        ScrollView {
+        ReadingPage {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
                 Text(M.projectTapALine)
                     .font(.footnote)
@@ -72,7 +75,16 @@ struct ProjectChangesPage: View {
                     .padding(.bottom, 8)
                 ForEach(files) { file in
                     Section {
-                        ProjectChangedLines(file: file) { spot = Spot(path: file.path, line: $0) }
+                        #if os(iOS)
+                        ProjectChangedLines(file: file) { line, number, digits in
+                            ProjectLineButton(line: line, digits: digits) { spot = Spot(path: file.path, line: number) }
+                        }
+                        #else
+                        ProjectChangedLines(file: file) { line, number, digits in
+                            let spot = Spot(path: file.path, line: number)
+                            ProjectSuggestionLine(line: line, digits: digits, spot: spot) { say($0, at: spot) }
+                        }
+                        #endif
                     } header: {
                         ProjectChangedHeader(file: file)
                     }
@@ -115,9 +127,9 @@ private struct ProjectChangedHeader: View {
     }
 }
 
-private struct ProjectChangedLines: View {
+private struct ProjectChangedLines<Line: View>: View {
     let file: ProjectChangedFile
-    let choose: (Int) -> Void
+    @ViewBuilder let row: (_ line: OwnerFileDiff.Line, _ number: Int, _ digits: Int) -> Line
 
     var body: some View {
         switch file.kind {
@@ -136,14 +148,7 @@ private struct ProjectChangedLines: View {
                         .background(Color.hmFill)
                 }
                 ForEach(Array(hunk.lines.enumerated()), id: \.offset) { _, line in
-                    Button {
-                        choose(line.newNumber ?? line.oldNumber ?? 1)
-                    } label: {
-                        DiffLineRow(line: line, digits: digits, selectable: false)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(DiffLineButtonStyle())
-                    .accessibilityHint(M.projectChangeHere)
+                    row(line, line.newNumber ?? line.oldNumber ?? 1, digits)
                 }
             }
             Color.clear.frame(height: DesignTokens.Chat.backgroundSectionGap)
@@ -162,6 +167,21 @@ private struct ProjectChangedLines: View {
     }
 }
 
+private struct ProjectLineButton: View {
+    let line: OwnerFileDiff.Line
+    let digits: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            DiffLineRow(line: line, digits: digits, selectable: false)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(DiffLineButtonStyle())
+        .accessibilityHint(M.projectChangeHere)
+    }
+}
+
 private struct DiffLineButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -169,6 +189,62 @@ private struct DiffLineButtonStyle: ButtonStyle {
     }
 }
 
+#if os(macOS)
+private struct ProjectSuggestionLine: View {
+    let line: OwnerFileDiff.Line
+    let digits: Int
+    let spot: ProjectChangesPage.Spot
+    let send: (String) -> Void
+    @State private var writing = false
+
+    var body: some View {
+        ProjectLineButton(line: line, digits: digits) { writing = true }
+            .popover(isPresented: $writing, arrowEdge: .bottom) {
+                ProjectSuggestionBubble(spot: spot, send: send) { writing = false }
+            }
+    }
+}
+
+private struct ProjectSuggestionBubble: View {
+    let spot: ProjectChangesPage.Spot
+    let send: (String) -> Void
+    let close: () -> Void
+    @State private var words = ""
+    @FocusState private var writing: Bool
+
+    private var trimmed: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Mac.buttonGap) {
+            Text("\(spot.path) · \(M.projectLine(spot.line))")
+                .hmType(DesignTokens.TypeScale.secondary)
+                .foregroundStyle(Color.hmMuted)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            TextField(M.projectChangeHere, text: $words, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(3...8)
+                .focused($writing)
+                .accessibilityIdentifier("project.suggestion")
+            HStack(spacing: DesignTokens.Mac.buttonGap) {
+                Spacer()
+                Button(M.cancel, action: close)
+                    .keyboardShortcut(.cancelAction)
+                Button(M.projectSend) {
+                    close()
+                    send(trimmed)
+                }
+                .prominentButton()
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(trimmed.isEmpty)
+            }
+        }
+        .padding(DesignTokens.Mac.inspectorPadding)
+        .frame(width: DesignTokens.Mac.inspectorWidth)
+        .onAppear { writing = true }
+    }
+}
+#else
 private struct ProjectSuggestionSheet: View {
     let spot: ProjectChangesPage.Spot
     let send: (String) -> Void
@@ -209,6 +285,7 @@ private struct ProjectSuggestionSheet: View {
         .presentationDetents([.medium, .large])
     }
 }
+#endif
 
 struct ProjectPlacePage: View {
     let store: ProjectsStore
@@ -230,10 +307,7 @@ struct ProjectPlacePage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .pageBackground()
-        .navigationTitle(path.split(separator: "/").last.map(String.init) ?? M.projectFiles)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .notedTitle(path.split(separator: "/").last.map(String.init) ?? M.projectFiles)
         .task {
             guard place == nil else { return }
             do {
@@ -252,7 +326,7 @@ struct ProjectPlacePage: View {
         case .directory:
             GroupedPage {
                 ForEach(place.entries) { entry in
-                    NavigationLink {
+                    PageLink {
                         ProjectPlacePage(store: store, projectId: projectId, version: version, path: ProjectPlace.child(entry.name, of: path))
                     } label: {
                         HerLinkLabel(
@@ -279,7 +353,7 @@ private struct ProjectSourceText: View {
     let lines: [String]
 
     var body: some View {
-        ScrollView {
+        ReadingPage {
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     Text(line.isEmpty ? " " : line)

@@ -23,6 +23,11 @@ public final class SkillsStore {
         case ready(SkillImportPreview.Package, digest: String)
         case refused(String?)
         case failed
+
+        var package: SkillImportPreview.Package? {
+            if case .ready(let package, _) = self { return package }
+            return nil
+        }
     }
 
     public private(set) var importing: Importing?
@@ -166,13 +171,22 @@ public final class SkillsStore {
         try await readDiff(name, version)
     }
 
+    func change(_ skill: OwnerSkill, _ action: OwnerSkill.Action) async -> Bool {
+        await change(skill.name, action, reason: M.skillReason(action, skill.title))
+    }
+
     public func trial(_ name: String) async throws -> OwnerSkillTrialWork {
         try await readTrial(name)
     }
 
     public var importedSkills: [SkillImportPreview.Skill] {
-        if case .ready(let package, _) = importing { return package.skills }
-        return []
+        importing?.package?.skills ?? []
+    }
+
+    public func dropImport() {
+        importing = nil
+        archive = nil
+        picked = nil
     }
 
     public func previewAgain() async {
@@ -183,12 +197,15 @@ public final class SkillsStore {
         picked = url
         importing = .reading
         archive = nil
-        guard let data = await Self.contents(of: url) else {
+        let data = await Self.contents(of: url)
+        guard picked == url else { return }
+        guard let data else {
             importing = .failed
             return
         }
         do {
             let preview = try await readImport(data)
+            guard picked == url else { return }
             if let package = preview.package {
                 archive = data
                 importing = .ready(package, digest: preview.digest)
@@ -196,9 +213,9 @@ public final class SkillsStore {
                 importing = .refused(preview.problem)
             }
         } catch ManageGatewayError.rejected(status: 413, _, _) {
-            importing = .refused(M.skillImportTooLarge)
+            if picked == url { importing = .refused(M.skillImportTooLarge) }
         } catch {
-            importing = .failed
+            if picked == url { importing = .failed }
         }
     }
 

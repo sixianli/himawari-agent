@@ -98,6 +98,7 @@ struct GmailPage: View {
                 Button { selected = account } label: {
                     HerActionLabel(title: account.account ?? M.gmailTitle, value: note(account, among: accounts.count))
                 }
+                .rowButton()
             }
             if !accounts.isEmpty {
                 ConnectRow(title: M.gmailAddAccount, connecting: false, action: connect)

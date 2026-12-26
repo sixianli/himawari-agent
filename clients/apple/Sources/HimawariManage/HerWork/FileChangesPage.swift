@@ -10,13 +10,13 @@ struct FileVersionsPage: View {
     @State private var failed = false
 
     var body: some View {
-        GroupedPage(file.shownName) {
+        GroupedPage {
             if let versions {
                 Section {
                     ForEach(Array(versions.enumerated()), id: \.element.fileId) { index, version in
                         let previous = versions.indices.contains(index + 1) ? versions[index + 1] : nil
                         if let previous {
-                            NavigationLink {
+                            PageLink {
                                 FileChangesPage(store: store, file: version, base: previous, offersScope: false)
                             } label: {
                                 FileVersionRow(store: store, version: version, previous: previous)
@@ -40,16 +40,7 @@ struct FileVersionsPage: View {
                 }
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(file.name)
-                    .font(.headline)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .accessibilityLabel(M.fileVersionsOf(file.name))
-                    .accessibilityAddTraits(.isHeader)
-            }
-        }
+        .notedTitle(file.name, spoken: M.fileVersionsOf(file.name))
         .task {
             do {
                 versions = try await store.versions(of: file).sorted { $0.version > $1.version }
@@ -145,24 +136,7 @@ struct FileChangesPage: View {
             }
             content
         }
-        .navigationTitle(file.shownName)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(file.shownName)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(M.diffChangedAt(file.createdAt))
-                        .font(.caption)
-                        .foregroundStyle(Color.hmMuted)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
+        .notedTitle(file.shownName, note: M.diffChangedAt(file.createdAt))
         .quickLookPreview($opening)
         .task {
             guard offersScope else { return }

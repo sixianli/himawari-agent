@@ -1,15 +1,17 @@
 import HimawariCore
 import HimawariDesign
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SkillImportPage: View {
+    static let readable: [UTType] = [.zip, .folder, UTType(filenameExtension: "skill") ?? .zip, UTType(filenameExtension: "md") ?? .plainText]
+
     let store: SkillsStore
     let back: () -> Void
     @State private var installFailed = false
 
     private var package: SkillImportPreview.Package? {
-        if case .ready(let package, _) = store.importing { return package }
-        return nil
+        store.importing?.package
     }
 
     var body: some View {
@@ -50,7 +52,7 @@ struct SkillImportPage: View {
     private func skillsSection(_ package: SkillImportPreview.Package) -> some View {
         Section {
             ForEach(package.skills) { skill in
-                NavigationLink(value: HerPage.Page.skillImportSkill(skill.name)) {
+                SkillLink(store: store, page: .skillImportSkill(skill.name)) {
                     lines(skill.title, [skill.description, M.skillImportState(skill)].compactMap { $0 })
                 }
             }
@@ -140,7 +142,7 @@ struct SkillImportSkillPage: View {
                 #endif
         } else {
             GroupedPage(skill?.title ?? M.skillFullText) {
-                SkillWords(files: skill?.files ?? []) { .skillImportFile(name, $0) }
+                SkillWords(store: store, files: skill?.files ?? []) { .skillImportFile(name, $0) }
             }
         }
     }
@@ -154,6 +156,20 @@ struct SkillImportFilePage: View {
     var body: some View {
         SkillFileText(path: path, text: store.importedSkills.first { $0.name == name }?.files.first { $0.path == path }?.text)
     }
+}
+
+struct SkillAppLink<Label: View>: View {
+    let connection: SkillConnection
+    @ViewBuilder let label: Label
+    #if os(macOS)
+    var body: some View {
+        PageLink { ConnectSkillApp(connection: connection) } label: { label }
+    }
+    #else
+    var body: some View {
+        NavigationLink(value: HerPage.Page.addSkillApp(connection.name, connection.url)) { label }
+    }
+    #endif
 }
 
 struct SkillPackagePage: View {
@@ -192,7 +208,7 @@ struct SkillPackagePage: View {
                 if !package.connections.isEmpty {
                     Section {
                         ForEach(package.connections) { connection in
-                            NavigationLink(value: HerPage.Page.addSkillApp(connection.name, connection.url)) {
+                            SkillAppLink(connection: connection) {
                                 HerLinkLabel(title: connection.name, value: M.skillImportConnect)
                             }
                         }
