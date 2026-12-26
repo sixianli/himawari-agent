@@ -43,6 +43,9 @@ enum DemoScene: String, CaseIterable {
     case memoryTidyUps = "next-13-memory-tidy-ups"
     case memoryBatch = "next-13-memory-batch"
     case chatMemoryNotice = "next-13-chat-memory-notice"
+    case chatProjectDone = "next-19-chat-project-done"
+    case chatProjectLacking = "next-19-chat-project-lacking"
+    case chatProjectWorking = "next-19-chat-project-working"
     case chatHeld = "next-16-chat-held"
     case chatLive = "next-17-chat-live"
     case chatLiveLong = "next-17-chat-live-long"
@@ -108,6 +111,17 @@ enum DemoScene: String, CaseIterable {
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
+    case herProjects = "next-19-projects"
+    case herWithProjects = "next-19-her-with-projects"
+    case herProjectDone = "next-19-project-done"
+    case herProjectLacking = "next-19-project-lacking"
+    case herProjectWorking = "next-19-project-working"
+    case herProjectOutput = "next-19-project-output"
+    case herProjectChanges = "next-19-project-changes"
+    case herProjectLines = "next-19-project-lines"
+    case herProjectLineAsking = "next-19-project-line-asking"
+    case herProjectLineReady = "next-19-project-line-ready"
+    case chatProjectLines = "next-19-chat-project-lines"
     case herFilesPhotos = "next-15-her-files-photos"
     case herFilesWorking = "next-15-her-files-working"
     case herFileInfo = "next-15-her-file-info"
@@ -396,6 +410,18 @@ struct DemoSceneView: View {
         case .chatMemoryNotice:
             chat(DemoChatFixtures.memoryNoticed())
                 .environment(\.chatOpensMemoryBatch, { _ in })
+        case .chatProjectDone:
+            chat(DemoChatFixtures.aboutProject(ProjectsDemo.done))
+                .environment(\.chatProjectCard, ProjectsDemo.chatCard)
+        case .chatProjectLacking:
+            chat(DemoChatFixtures.aboutProject(ProjectsDemo.lacking))
+                .environment(\.chatProjectCard, ProjectsDemo.chatCard)
+        case .chatProjectLines:
+            chat(DemoChatFixtures.aboutProject(ProjectsDemo.several))
+                .environment(\.chatProjectCard, ProjectsDemo.chatCard)
+        case .chatProjectWorking:
+            chat(DemoChatFixtures.aboutProject(ProjectsDemo.working))
+                .environment(\.chatProjectCard, ProjectsDemo.chatCard)
         case .chatSkillSaved:
             chat(DemoChatFixtures.skillSaved())
                 .environment(\.chatOpensSkill, { _ in })
@@ -739,7 +765,7 @@ struct DemoSceneView: View {
             EmptyView()
         case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herSettings, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsUnread, .herAgent, .herAgentMemories, .herPersonalization, .herVoice, .herDataAndApps, .herConnectAgent, .herGmail, .herApp, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowance, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herMailboxAccounts, .herMailboxNoAccounts, .herMailboxAccount, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herFilesPhotos, .herFilesWorking, .herFileInfo, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herExport, .herExportFailed, .herExportReady, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork, .herSkillImport, .herSkillPackage:
+        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herSettings, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsUnread, .herAgent, .herAgentMemories, .herPersonalization, .herVoice, .herDataAndApps, .herConnectAgent, .herGmail, .herApp, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowance, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herMailboxAccounts, .herMailboxNoAccounts, .herMailboxAccount, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herFilesPhotos, .herFilesWorking, .herFileInfo, .herProjects, .herWithProjects, .herProjectDone, .herProjectLacking, .herProjectWorking, .herProjectOutput, .herProjectChanges, .herProjectLines, .herProjectLineAsking, .herProjectLineReady, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herExport, .herExportFailed, .herExportReady, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork, .herSkillImport, .herSkillPackage:
             EmptyView()
         }
     }

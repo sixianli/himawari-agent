@@ -116,7 +116,7 @@ describe("几条线同时做、解冲突、排队合并（真的 Pi 程序、真
     expect(bench.checks.some((asked) => heard(asked).includes("以后来的为准"))).toBe(true);
   });
 
-  it("两件事改到同一处、两边都能留：自己解开，两边的要求一起重新验收，问起来说得出两边各要什么、怎么合的", async () => {
+  it("两件事改到同一处、两边都能留：自己解开，两边的要求一起重新验收，线的页上写两边各要什么、怎么合的", async () => {
     await github.add(REPOSITORY, { "menu.txt": "首页\n" });
     const conflict = { theirs: "加导出", ours: "加图表", together: "导出和图表都在菜单里" };
     bench.answer = (asked) => {
@@ -137,11 +137,29 @@ describe("几条线同时做、解冲突、排队合并（真的 Pi 程序、真
     const again = heard(bench.checks.at(-1) as (typeof bench.checks)[number]);
     expect(again).toContain("图表能用");
     expect(again).toContain("能记一笔并看到合计");
-    const { lines } = await bench.manage({ action: "view", project: PROJECT });
-    expect(lines).toMatchObject([{ status: "done" }, { status: "done" }]);
-    const told = (lines as { pull_request: { conflict?: object } }[]).flatMap(
+    const { projects } = (await bench.ask("projects.list.read", {})) as {
+      projects: { projectId: string }[];
+    };
+    const projectId = String(projects[0]?.projectId);
+    const solved = work.told("和主分支冲突了")[0];
+    const lines = await Promise.all(
+      work
+        .merged()
+        .map(({ line }) => bench.ask("projects.line.read", { projectId, threadId: line })),
+    );
+    expect(solved).toBeDefined();
+    expect(lines.filter(({ conflict: told }) => told !== null)).toMatchObject([
+      { conflict: { ...conflict, question: null, choices: [] }, state: "done" },
+    ]);
+    const seen = await bench.manage({ action: "view", project: PROJECT });
+    const told = (seen["lines"] as { pull_request: { conflict?: object } }[]).flatMap(
       ({ pull_request: pull }) => pull.conflict ?? [],
     );
     expect(told).toMatchObject([conflict]);
+    const changesOf = (threadId: string) =>
+      bench.ask("projects.line.changes.read", { projectId, threadId });
+    const changed = await Promise.all(work.merged().map(({ line }) => changesOf(line)));
+    for (const { files } of changed) expect(files).toMatchObject([{ path: "menu.txt" }]);
+    await expect(changesOf("thread:somebody-else")).rejects.toThrow("payload.threadId");
   });
 });

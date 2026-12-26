@@ -64,6 +64,10 @@ struct TableFitTests {
         #expect(shape(phrases, width: 274, size: 49) == .records(labelWidth: nil))
     }
 
+    @Test func columnNamesMoveAboveTheValuesWhenTheyWouldSqueezeTheValuesIntoStrips() {
+        #expect(shape(laptops, width: 300, size: 40) == .records(labelWidth: nil))
+    }
+
     @Test func aSingleColumnNeverLeavesTheTable() {
         #expect(shape([["地址"], ["https:jr-central.co.jp:global:zh:timetable"]], width: 100) == .columns([100]))
     }

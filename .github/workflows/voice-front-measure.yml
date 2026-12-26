@@ -46,6 +46,9 @@ concurrency:
 defaults:
   run:
     shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
   measure:
     name: voice-front/measure

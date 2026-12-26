@@ -871,6 +871,41 @@
       ]
     },
     {
+      "feature": "项目：列表、项目页、怎么验的、看改动时点一行提意见（ADR 0366 第 5 步）",
+      "scenes": [
+        "next-19-projects",
+        "next-19-her-with-projects",
+        "next-19-project-done",
+        "next-19-project-lacking",
+        "next-19-project-working",
+        "next-19-project-output",
+        "next-19-project-changes",
+        "next-19-chat-project-done",
+        "next-19-chat-project-lacking",
+        "next-19-chat-project-working"
+      ],
+      "checks": "聊天里同一个项目只在最近一条相关的回答下面有一张卡；做好的写“做好了”、有“打开”，还差的写差几条、逐条列出来、没有“打开”，在做的写在做、不写做好了；有项目时 Himawari 页有“项目”一行、点进去是列表，没有项目时没有这一行；做好的写“几条都验过了”、有“打开”，点一条能看到验收时真的跑出来的结果；没全做到的写“还差几条”，不写都验过了，没有画面的不给“打开”；还在做的没有版本列表、能进“输出”看正在跑的命令写到哪了，做好的没有“输出”；点一行改动问要改成什么样，没写字不能发，发了就收起；图片写明不能逐行看（真的把网页打开、把意见发进聊天要连真实服务器，还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheProjectsEntryIsOnTheHimawariPageOnlyWhenThereIsAProject",
+        "HimawariUITests/SettingsPagesTests/testAFinishedProjectOpensAndShowsItsProofAndAnUnfinishedOneSaysWhatIsMissing",
+        "HimawariUITests/ChatOptionsTests/testAProjectHasOneCardUnderItsLatestAnswerThatSaysHowFarItReallyIs",
+        "HimawariUITests/SettingsPagesTests/testTappingAChangedLineAsksWhatItShouldBecomeAndSendsOnlyOnceThereAreWords"
+      ]
+    },
+    {
+      "feature": "项目：几件事同时做、一件事的页面、合并（ADR 0366 第 7 步）",
+      "scenes": [
+        "next-19-project-lines",
+        "next-19-project-line-asking",
+        "next-19-project-line-ready",
+        "next-19-chat-project-lines"
+      ],
+      "checks": "同时做的几件事按“等你、在做、在合并、合好了”分组，每行写到哪了，没开始的写在等哪一件；两边要的相反时写出问题和两个选项，这时没有“合并”；检查和验收全过、等用户点头的有“合并”，点了就写在排队、按钮收起（真的合进 GitHub、开关自动合并由服务器的集成测试测，连真实服务器还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testSeveralJobsAreGroupedByWhoTheyWaitForAndOnlyAReadyOneCanBeMerged"
+      ]
+    },
+    {
       "feature": "照片和文件：看一个文件每一版改了什么（ADR 0338 第 1 步）",
       "scenes": [
         "next-18-her-file-changes",

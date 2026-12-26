@@ -34,6 +34,7 @@ public struct ChatView: View {
     @State private var shownWhy: ShownWhy?
     @Environment(\.chatOwnerAwaited) private var ownerAwaited
     @Environment(\.chatApprovalCard) private var approvalCard
+    @Environment(\.chatProjectCard) private var projectCard
     @Environment(\.chatApprovalRuns) private var approvalRuns
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @Environment(\.chatKeepsSecret) private var keepsSecret
@@ -838,6 +839,7 @@ public struct ChatView: View {
             openNoteFile: fileChanges == nil ? nil : { noting = $0 },
             openApprovals: openApprovals,
             approvalCard: approvalCard.map { make in { runId in make(runId, { openApprovals?() }, {}) } },
+            projectCard: projectCard,
             browserPreview: { [store, threadId] runId in
                 let opening = BrowserLiveOpening(threadId: threadId, runId: runId, takeOver: false, waitsForBrowser: true)
                 return AnyView(BrowserLiveCard(
@@ -1135,6 +1137,7 @@ struct ChatRowActions {
     let openNoteFile: ((MessageFile) -> Void)?
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
+    let projectCard: (@MainActor (String) -> AnyView)?
     let browserPreview: ((String) -> AnyView)?
     let openSteps: (String) -> Void
     let streamingBubble: (_ runId: String, _ quote: BubbleQuote?, _ width: CGFloat) -> AnyView
@@ -1282,6 +1285,9 @@ struct ChatRowView: View, @MainActor Equatable {
                 if !message.files.isEmpty {
                     MessageFilesView(files: message.files, open: actions.openFile, changes: actions.fileChanges, openChanges: actions.openFileChanges)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
+                }
+                if let card = actions.projectCard {
+                    ForEach(model.projects, id: \.self) { card($0) }
                 }
                 ForEach(message.memoryNotices) { notice in
                     MemoryNoticeLine(notice: notice)

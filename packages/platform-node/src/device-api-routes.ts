@@ -74,7 +74,7 @@ import {
   type DevicePresence,
   withDeviceNotifications,
 } from "./device-notification-hub.js";
-import type { DeviceProgramPort } from "./device-program.js";
+import { type DeviceProgramPort, readProgramVersion } from "./device-program.js";
 import { DEVICE_PUSH_ERROR_CODES, DevicePushError, type DevicePushPort } from "./device-push.js";
 import type { DeviceSignedRequest } from "./device-request-signature.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
@@ -2319,7 +2319,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const { program } = options;
         if (!program) return options.rejectNotAllowed();
         if (Object.keys(json(request)).length > 0) options.rejectBody(400);
-        return options.sendJson(reply, 200, await program.open({ authentication, threadId }));
+        const version = readProgramVersion(rawQuery(request));
+        if (version === undefined) return options.rejectBody(400);
+        const view = await program.open({ authentication, threadId, version });
+        return options.sendJson(reply, 200, view);
       });
 
       device.get("/threads/*", async (request, reply) => {
@@ -2344,7 +2347,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         if (segments.length === 2 && segments[1] === "program") {
           const { program } = options;
           if (!program) return options.rejectNotAllowed();
-          return options.sendJson(reply, 200, await program.look({ authentication, threadId }));
+          const version = readProgramVersion(rawQuery(request));
+          if (version === undefined) return options.rejectBody(400);
+          const view = await program.look({ authentication, threadId, version });
+          return options.sendJson(reply, 200, view);
         }
         if (segments.length === 2 && segments[1] === "execution-stream") {
           if (!options.streamExecution) return options.rejectNotAllowed();
