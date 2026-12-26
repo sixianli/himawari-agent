@@ -29,16 +29,18 @@ public struct SenseEntryLabel: View {
 public struct SenseEntryScreen: View {
     private let model: SensesModel
     private let item: SenseItem
+    private let abilities: AnyView?
     private let back: () -> Void
 
-    public init(model: SensesModel, item: SenseItem, back: @escaping () -> Void) {
+    public init(model: SensesModel, item: SenseItem, abilities: AnyView? = nil, back: @escaping () -> Void) {
         self.model = model
         self.item = item
+        self.abilities = abilities
         self.back = back
     }
 
     public var body: some View {
-        SenseItemScreen(model: model, item: item, back: back)
+        SenseItemScreen(model: model, item: item, abilities: abilities, back: back)
             .alert(model.notice ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
                 Button(L.text("detail.ok")) { model.notice = nil }
             }

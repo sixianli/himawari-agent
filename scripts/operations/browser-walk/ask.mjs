@@ -27,9 +27,13 @@ const leave = (code, name, why) => {
 
 if (Object.keys(settings.plans).length === 0)
   leave(NOT_TODAY, "OPS_ASK_NOT_TODAY", "没跑，用模型的这一段关着");
-const model = use.uses.find(({ answeredBy }) => answeredBy)?.answeredBy ?? null;
+const model = use.answeredBy ?? null;
 if (!planOf(model, settings.plans))
-  leave(NOT_TODAY, "OPS_ASK_NOT_TODAY", "his own conversation is not answered by a paid plan");
+  leave(
+    NOT_TODAY,
+    "OPS_ASK_NOT_TODAY",
+    `his own conversation is answered by ${model ?? "no named model"}, which no paid plan covers`,
+  );
 const sentences = sentencesOf(use.uses, settings.sentencesPerDay);
 if (sentences.length === 0)
   leave(NO_QUESTIONS, "OPS_ASK_NO_QUESTIONS", "he asked for no page that can be opened again");

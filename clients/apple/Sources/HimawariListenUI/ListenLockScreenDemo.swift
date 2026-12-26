@@ -34,9 +34,9 @@ public struct LockScreenBackdrop<Content: View>: View {
     private let date: String
     private let content: Content
 
-    public init(time: String, date: String, @ViewBuilder content: () -> Content) {
-        self.time = time
-        self.date = date
+    public init(clock: Date, @ViewBuilder content: () -> Content) {
+        time = clock.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+        date = clock.formatted(.dateTime.month().day().weekday(.abbreviated))
         self.content = content()
     }
 

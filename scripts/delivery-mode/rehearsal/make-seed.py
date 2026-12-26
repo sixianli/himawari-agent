@@ -70,6 +70,7 @@ TARGETS_BY_PARAMETER = {
     'apple_push': 'applePush',
     'operator': 'operator',
     'projects_github': 'projectsGithub',
+    'voice_call': 'voiceCall',
 }
 
 

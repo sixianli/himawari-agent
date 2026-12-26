@@ -329,17 +329,19 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
         #expect(try body(exchange.requests[1])["type"] as? String == "approval.detail")
     }
 
-    @Test func changingThePolicyUsesTheServersChallengeAsTheNonce() async throws {
-        let policy = #"{"revision":4,"actions":[]}"#
+    @Test func onlyThisDevicesAbilitiesAreRead() async throws {
+        let mine = "dev_AAAAAAAAAAAAAAAAAAAAAA"
+        func ability(_ device: String, _ action: String, _ choice: String) -> String {
+            #"{"abilityId":"\#(device):\#(action)","deviceId":"\#(device)","deviceName":"iPhone","action":"\#(action)","title":{"zh-CN":"\#(action)"},"choice":"\#(choice)","choices":["do","ask","never"],"until":null}"#
+        }
+        let rows = [ability(mine, "calendar.create", "do"), ability(mine, "home.control", "never"), ability("dev_BBBBBBBBBBBBBBBBBBBBBB", "alarm.set", "ask")]
         let exchange = RecordingExchange([
-            HTTPExchangeResponse(status: 201, body: Data(#"{"challenge":"\#(challenge)","expiresAt":"2026-11-13T06:40:00.000Z"}"#.utf8)),
-            HTTPExchangeResponse(status: 200, body: Data(policy.utf8)),
+            HTTPExchangeResponse(status: 200, body: Data(#"{"payload":{"abilities":[\#(rows.joined(separator: ","))]}}"#.utf8)),
         ])
-        let change = try await api(exchange).changeActionPolicy(expectedRevision: 3, blocked: ["calendar.delete"], confirm: try SoftwareKeySigner(), reason: "r")
-        guard case let .written(view) = change else { Issue.record("expected written"); return }
-        #expect(view.revision == 4)
-        #expect(exchange.requests[0].url?.path.hasSuffix("approvals/challenge") == true)
-        #expect(try nonces(exchange.requests[1]) == [challenge, challenge])
+        let abilities = try await api(exchange).abilities()
+        #expect(abilities.map(\.action) == ["calendar.create", "home.control"])
+        #expect(abilities.map(\.choice) == [.act, .never])
+        #expect(try body(exchange.requests[0])["type"] as? String == "device.abilities.read")
     }
 }
 

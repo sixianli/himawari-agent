@@ -245,42 +245,6 @@ public struct DeviceActionView: Codable, Sendable, Equatable, Identifiable {
     public var updated: Date? { DeviceActionTime.parse(updatedAt) }
 }
 
-public struct DevicePolicyEntry: Codable, Sendable, Equatable, Identifiable {
-    public let name: String
-    public let allowed: Bool
-    public let title: LocalizedLine?
-    public var id: String { name }
-
-    public init(name: String, allowed: Bool, title: LocalizedLine? = nil) {
-        self.name = name
-        self.allowed = allowed
-        self.title = title
-    }
-
-    public var shownTitle: String {
-        let line = title?.localized() ?? ""
-        return line.isEmpty ? name : line
-    }
-}
-
-public struct DevicePolicyView: Codable, Sendable, Equatable {
-    public let revision: Int
-    public let actions: [DevicePolicyEntry]
-
-    public init(revision: Int, actions: [DevicePolicyEntry]) {
-        self.revision = revision
-        self.actions = actions
-    }
-
-    public var blocked: Set<String> { Set(actions.filter { !$0.allowed }.map(\.name)) }
-}
-
-public enum DevicePolicyChange: Sendable, Equatable {
-    case written(DevicePolicyView)
-    case conflict(DevicePolicyView)
-    case ownerPresenceRequired
-}
-
 public enum DeviceActionReportReply: Sendable, Equatable {
     case recorded(state: String, replayed: Bool)
     case refused(status: Int, code: String?)

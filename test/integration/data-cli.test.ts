@@ -11,7 +11,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Writable } from "node:stream";
+import { Readable, Writable } from "node:stream";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
   acquireStateRootLock,
@@ -24,8 +24,10 @@ import {
   EnvelopePayloadProtector,
   initializeStateRoot,
   RestrictedSecretFileSource,
+  readRealJobs,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
+import { runDataCommand } from "../../apps/admin-cli/src/data-command.ts";
 import { runAdminCli } from "../../apps/admin-cli/src/index.ts";
 import { seedThread } from "./chat-export-fixture.ts";
 import { putPayload, SECRET_PASSWORD, type Side, seedMemory } from "./data-export-fixture.ts";
@@ -306,7 +308,10 @@ async function seedBrowserUse(side: Side) {
     for (const [step, envelope] of [
       { role: "user" },
       { role: "assistant", servedModel: "claude-2/first" },
-      { role: "assistant", servedModel: "claude-2/last" },
+      {
+        role: "assistant",
+        servedModel: use.tool === "browser" ? "claude-2/last" : "opencode-go/now",
+      },
       { role: "toolResult" },
     ].entries()) {
       const ref = await putPayload(
@@ -864,13 +869,13 @@ describe("data admin CLI", () => {
         counts: { uses: 1, withheld: 1, unreadable: 0 },
       });
       const text = await readFile(path.join(out, "browser-use.json"), "utf8");
+      expect(JSON.parse(text).answeredBy).toBe("opencode-go/now");
       expect(JSON.parse(text).uses).toEqual([
         {
           at: "2026-12-20T09:00:00.000Z",
           said: "打开那个水果网站看看",
           steps: [{ action: "open", url: "https://fruit.example/" }],
           endedAt: "https://www.fruit.example/ja",
-          answeredBy: "claude-2/last",
         },
       ]);
       expect(text).not.toContain(SECRET_PASSWORD);
@@ -931,6 +936,95 @@ describe("data admin CLI", () => {
     const stopped = path.join(source.root, "owed-stopped");
     expect((await run([...base, "--out", stopped])).code).not.toBe(0);
     await expect(readdir(stopped)).rejects.toThrow();
+  });
+
+  describe("[ADR-0400] load-real-jobs", () => {
+    const list = {
+      id: "round-1",
+      title: "真事重跑",
+      limitMicros: 4_000_000,
+      jobs: [
+        {
+          id: "job-01",
+          title: "查天气",
+          said: "东京明天要带伞吗",
+          needs: ["说了要不要带伞"],
+          stopAt: "回一段话就行",
+        },
+      ],
+    };
+    const load = async (
+      source: Awaited<ReturnType<typeof prepare>>,
+      content: unknown,
+      flags: readonly string[] = ["--live"],
+    ) =>
+      runDataCommand(
+        [
+          "data",
+          "load-real-jobs",
+          ...flags,
+          "--config",
+          source.configurationPath,
+          "--secret-dir",
+          source.secretDirectory,
+          "--operator",
+          "real-jobs",
+        ],
+        sink().stream,
+        () => "2026-12-26T00:00:00.000Z",
+        Readable.from([JSON.stringify(content)]),
+      );
+    const kept = (source: Awaited<ReturnType<typeof prepare>>) =>
+      path.join(source.root, "state", "evals", "real-jobs.sealed.json");
+
+    it("keeps the list encrypted while the service runs, says only how many jobs it has, and takes no second list", async () => {
+      const source = await prepare("real-jobs", false);
+      const serviceLock = await acquireStateRootLock(path.join(source.root, "state"));
+      try {
+        const report = await load(source, list);
+        expect(report).toMatchObject({ counts: { jobs: 1, limitMicros: 4_000_000 } });
+        expect(JSON.stringify(report)).not.toContain("天气");
+        const stored = await readFile(kept(source), "utf8");
+        for (const words of ["天气", "带伞"]) {
+          expect(stored).not.toContain(words);
+          expect(stored).not.toContain(Buffer.from(words).toString("base64").slice(0, 6));
+        }
+        const opened = await readRealJobs({
+          scope: { ownerId: createOwnerId(OWNER), agentId: createAgentId(AGENT) },
+          stateRoot: path.join(source.root, "state"),
+          protector: new EnvelopePayloadProtector({
+            keys: new RestrictedSecretFileSource(source.secretDirectory),
+            activeKey: { keyRef: "payload-kek", kekVersion: "v1", dekVersion: "dek-v1" },
+          }),
+        });
+        expect(opened).toEqual(list);
+        await expect(load(source, { ...list, id: "round-2" })).rejects.toThrow("REAL_JOBS_WAITING");
+        expect(await readFile(kept(source), "utf8")).toBe(stored);
+      } finally {
+        await serviceLock.release();
+      }
+    });
+
+    it.each([
+      ["no jobs", { ...list, jobs: [] }],
+      ["the same job twice", { ...list, jobs: [...list.jobs, ...list.jobs] }],
+      ["a job without what it needs", { ...list, jobs: [{ ...list.jobs[0], needs: [] }] }],
+      ["no spending limit", { ...list, limitMicros: 0 }],
+      [
+        "a job id that could carry words into the log",
+        { ...list, jobs: [{ ...list.jobs[0], id: "查天气" }] },
+      ],
+    ])("REVERSE: refuses a list with %s and keeps nothing", async (_, content) => {
+      const source = await prepare("real-jobs-refused", false);
+      await expect(load(source, content)).rejects.toThrow("REAL_JOBS_INVALID");
+      await expect(readFile(kept(source))).rejects.toThrow();
+    });
+
+    it("REVERSE: refuses to run without --live", async () => {
+      const source = await prepare("real-jobs-stopped", false);
+      await expect(load(source, list, [])).rejects.toThrow("ADMIN_DATA_ARGUMENT_INVALID");
+      await expect(readFile(kept(source))).rejects.toThrow();
+    });
   });
 
   it("[EVAL-CHATS][reverse] --live is refused for anything but export-chats", async () => {

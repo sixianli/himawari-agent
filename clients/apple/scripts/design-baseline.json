@@ -276,9 +276,27 @@
     "why": "照片和文件的缩略图当按钮（总页最近三样、照片网格共用），系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
-    "code": "switch-forgets-tap",
+    "file": "Sources/HimawariManage/Projects/ProjectChangesPage.swift",
+    "code": "page-skeleton",
+    "count": 2,
+    "why": "看改动和看代码是看内容的页，ADR 0385 第二个 PR 带来看内容的骨架 ReadingPage，合入后换上并删掉这一条"
+  },
+  {
+    "file": "Sources/HimawariManage/Projects/ProjectOutputPage.swift",
+    "code": "page-skeleton",
     "count": 1,
-    "why": "这个开关由 ADR 0370 的后一个 PR 整个换成三选一，换掉时删这条登记"
+    "why": "实时输出是看内容的页，ADR 0385 第二个 PR 带来看内容的骨架 ReadingPage，合入后换上并删掉这一条"
+  },
+  {
+    "file": "Sources/HimawariManage/Projects/ProjectRunningPage.swift",
+    "code": "page-skeleton",
+    "count": 1,
+    "why": "起不来时那段日志可能很长，只有日志自己能滚，不是整页的滚动容器"
+  },
+  {
+    "file": "Sources/HimawariManage/Projects/ProjectChatCard.swift",
+    "code": "page-skeleton",
+    "count": 1,
+    "why": "它是聊天里的项目卡片，不是总页下面的页面，和聊天里别的卡片用同一个外框"
   }
 ]
