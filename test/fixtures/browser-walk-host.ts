@@ -37,6 +37,7 @@ export async function walkOnTheHost(options: {
   readonly directory: string;
   readonly config: object;
   readonly uses: readonly object[];
+  readonly answeredBy?: string;
   readonly popularList: string;
   readonly journal?: string;
   readonly arguments?: readonly string[];
@@ -59,7 +60,7 @@ export async function walkOnTheHost(options: {
     await cp(options.release, serving, { recursive: true, verbatimSymlinks: true });
   const programs = {
     [path.join(serving, "bin/himawari")]:
-      `[ "$1" = data ] || exec "${options.release}/bin/himawari" "$@"; while [ "$1" != --out ]; do shift; done; mkdir -p "$2"; cat > "$2/browser-use.json" <<'USE'\n${JSON.stringify({ uses: options.uses })}\nUSE\necho '{"counts":{"uses":${options.uses.length}}}'`,
+      `[ "$1" = data ] || exec "${options.release}/bin/himawari" "$@"; while [ "$1" != --out ]; do shift; done; mkdir -p "$2"; cat > "$2/browser-use.json" <<'USE'\n${JSON.stringify({ answeredBy: options.answeredBy ?? null, uses: options.uses })}\nUSE\necho '{"counts":{"uses":${options.uses.length}}}'`,
     [path.join(directory, "runuser")]: 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"',
     [path.join(directory, "journalctl")]: `cat <<'LOG'\n${options.journal ?? ""}\nLOG`,
     [path.join(directory, "systemd-run")]: SYSTEMD_RUN,
