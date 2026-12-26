@@ -7,6 +7,7 @@ import {
   type DeviceActionIntent,
   type DeviceActionResolution,
   type JsonObject,
+  mayActDirectly,
   type PermissionDecision,
   ReadOnlyDeviceActionAuthorization,
   type ToolActionRegistry,
@@ -50,14 +51,15 @@ function verdict(permission: PermissionDecision): DeviceActionAuthorization {
 export function productionDeviceActionAuthorization(
   options: ProductionDeviceActionAuthorizationOptions,
 ): DeviceActionAuthorizationPort {
-  const reads = new ReadOnlyDeviceActionAuthorization();
+  const direct = new ReadOnlyDeviceActionAuthorization();
   const locale = options.locale ?? "zh-CN";
   return {
     authorize: async (intent) => {
-      const direct = await reads.authorize(intent);
-      if (direct.decision === "allow") return direct;
+      const read = await direct.authorize(intent);
+      if (read.decision === "allow") return read;
       const row = options.registry.forCapability(DEVICE_ACTION_CAPABILITY_REF);
       if (!row) return { decision: "deny", reasonCode: "authorization_denied" };
+      const reads = intent.actionKind === "READ";
       const permission = await options.ownerScope.authorize(
         {
           runId: intent.runId as RunId,
@@ -77,8 +79,14 @@ export function productionDeviceActionAuthorization(
           actionKind: intent.actionKind,
           disclosure: intent.disclosure,
           reversible: intent.reversible,
-          sideEffect: intent.reversible ? "reversible" : "irreversible",
-          undo: !intent.reversible ? "none" : intent.undoable ? "program" : "assisted",
+          sideEffect: reads ? "none" : intent.reversible ? "reversible" : "irreversible",
+          undo: reads
+            ? "not_listed"
+            : !intent.reversible
+              ? "none"
+              : intent.undoable
+                ? "program"
+                : "assisted",
           ownerPresenceRequired: intent.ownerPresence,
         },
         identity,
@@ -90,6 +98,15 @@ export function productionDeviceActionAuthorization(
             ...(intent.target ? [intent.target] : []),
           ],
           display: approvalDisplay(intent, locale),
+          onceOnly: !mayActDirectly(intent.actionKind),
+          ...(intent.ownerChoice
+            ? {
+                ownerChoice: {
+                  ...intent.ownerChoice,
+                  title: intent.title[locale] ?? intent.action,
+                },
+              }
+            : {}),
         },
       );
       return verdict(permission);

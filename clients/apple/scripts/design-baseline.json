@@ -270,12 +270,6 @@
     "why": "照片和文件的缩略图当按钮（总页最近三样、照片网格共用），系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
-    "code": "switch-forgets-tap",
-    "count": 1,
-    "why": "这个开关由 ADR 0370 的后一个 PR 整个换成三选一，换掉时删这条登记"
-  },
-  {
     "file": "Sources/HimawariManage/Projects/ProjectRunningPage.swift",
     "code": "page-skeleton",
     "count": 1,

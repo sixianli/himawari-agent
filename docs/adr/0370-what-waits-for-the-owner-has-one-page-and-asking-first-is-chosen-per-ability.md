@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0307-external-agents-and-the-memory-hub.md, docs/adr/0257-consequential-tool-calls-go-through-one-authorization-exit.md"
 date: "2026-12-22"
-covers: "apps/agent-service/src/production-home.ts, apps/agent-service/src/production-mcp-sync.ts, apps/agent-service/src/action-rule-switches.ts, packages/application/src/rules/action-rules.ts, packages/application/src/services/device-action-service.ts, clients/apple/Sources/HimawariManage/DeviceActions/**, clients/apple/Sources/HimawariManage/Agents/**, clients/apple/Sources/HimawariManage/Memory/MemoryModels.swift"
+covers: "apps/agent-service/src/production-home.ts, apps/agent-service/src/production-mcp-sync.ts, apps/agent-service/src/owner-allowances.ts, apps/agent-service/src/owner-scope-authorization.ts, apps/agent-service/src/production-device-control.ts, packages/application/src/rules/action-rules.ts, packages/application/src/services/device-abilities.ts, packages/application/src/services/device-action-service.ts, clients/apple/Sources/HimawariManage/DeviceActions/**, clients/apple/Sources/HimawariManage/Agents/**, clients/apple/Sources/HimawariManage/Memory/MemoryModels.swift"
 verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 ---
 
@@ -60,7 +60,7 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 4. 别的 agent 存的记忆在 App 里写成“你说的”：`clients/apple/Sources/HimawariManage/Memory/MemoryModels.swift:239` 的 `provenance` 只认导入批次和推断，其余都算 `.toldBy`。
 5. 删除刹车（一天删得太多就停下问你）现在碰不到：`packages/persistence-sqlite/src/sqlite-mcp-memory-sync-operations.ts:383` 只收 `service_token` 进门的删除，而没有任何入口给出这个值，助手程序也还没做。
 6. 日历、提醒事项这些能力现在每样一个开关，只有开和关，放在“设备”里这台设备的页面和提醒事项页（日历页、通讯录页只管 Himawari 能看到什么）：`clients/apple/Sources/HimawariManage/DeviceActions/DeviceActionViews.swift:582` 的 `AbilityToggle`，存在服务端的 `blockedActions`。
-7. 服务端已有的“每次都问”开关按内置规则分（`apps/agent-service/src/action-rule-switches.ts`）。把 `action_preauthorize_owner_data` 这条打开，连建提醒都要等你同意（`test/integration/tool-action-registry.test.ts` 的“lets the owner switch a just-do-it built-in rule to ask every time and back”，本次跑过，通过）。开子线程、记待办、给你选项这些 Himawari 自己的步骤在 `apps/agent-service/src/production-tool-actions.ts` 里和建提醒是同一种登记，照规则表达式也会一起变成先问；这一句是读代码的推断。
+7. 服务端已有的“每次都问”开关按内置规则分（[action-rule-switches.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/action-rule-switches.ts)）。把 `action_preauthorize_owner_data` 这条打开，连建提醒都要等你同意（`test/integration/tool-action-registry.test.ts` 的“lets the owner switch a just-do-it built-in rule to ask every time and back”，本次跑过，通过）。开子线程、记待办、给你选项这些 Himawari 自己的步骤在 `apps/agent-service/src/production-tool-actions.ts` 里和建提醒是同一种登记，照规则表达式也会一起变成先问；这一句是读代码的推断。
 8. 花钱、发给别人、删外部数据先问，由 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 7 定，PR 1510 正在补齐。读过外来内容（网页、邮件）后，改动也先问，同一条决定。
 9. 生产事实（`production-ops` 的 `db-size`，运行 50903038041，2026-12-22 06:29 JST）：`mcp_connections`、`external_memory_proposals`、`mcp_project_approvals`、`mcp_sync_entries`、`mcp_sync_attention` 都是 0 行。所以现在没有东西卡着，这份方案是在第一个 agent 接进来之前补好路。
 
@@ -114,10 +114,10 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 | 5 | 已做 | `test/integration/mcp-write.test.ts`「[direct][ADR 0370] saves synced memories at once on a connection set to direct save」；`test/integration/mcp-write.test.ts`「[direct][ADR 0370] saves what was still waiting when the owner switches the connection to direct save and it is sent again」 | |
 | 6 | 已做 | `clients/apple/App/UITests/ApprovalsTests.swift`「testAnAgentsPageLeadsToWhatItSavedAndUndoingABatchEmptiesIt」；`clients/apple/App/UITests/ApprovalsTests.swift`「testAnAgentsPageSwitchesOnlyProjectsAlreadyAnswered」；`test/integration/mcp-write.test.ts`「[ADR 0370] undoing from the agent's page counts as declined, so the same text does not ask again」 | |
 | 7 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryBasisTests.swift`「testWhatAnAgentSavedNamesThatAgentInsteadOfTheOwner」 | |
-| 8 | 没做 | main 上还没有代码，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
-| 9 | 没做 | main 上还没有代码，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
-| 10 | 没做 | main 上还没有代码，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
-| 11 | 没做 | main 上还没有代码，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
+| 8 | 已做 | `test/integration/device-actions.test.ts`「[ADR 0370] every ability has one of three answers, the choices come from the registry, and nothing that deletes offers doing it directly」；`test/integration/device-action-approval.test.ts`「[ADR 0370] an ability set to ask first asks even for what never asked before, and the card says the owner set it that way」；`packages/persistence-sqlite/test/device-ability-choices-migration.contract.test.ts`「[ADR 0370] carries every ability the owner had turned off over as not allowed, and leaves the rest unanswered」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheCalendarPageOffersThreeAnswersPerAbilityAndKeepsTheOneChosen」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheRemindersPageOffersTheSameThreeAnswers」 | |
+| 9 | 已做 | `test/integration/device-action-approval.test.ts`「[ADR 0370] doing it directly still asks after outside content, for a delete, for sending to people and for owner presence」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testDeletingCalendarEventsCanNeverBeDoneWithoutAsking」 | |
+| 10 | 已做 | `test/integration/device-action-approval.test.ts`「[ADR 0370] saying from now on on a card answers for the whole ability, and setting it back to ask first takes that back」；`test/integration/device-action-approval.test.ts`「[ADR 0370] a few days on a card counts for the ability until it ends」 | |
+| 11 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[ADR-0370] the rule command no longer takes the per-rule ask-every-time switch」；`test/integration/tool-action-registry.test.ts`「[ADR-0370] a new revision of a built-in rule renews its standing authorization, and an off switch left by the deleted per-rule switches no longer asks」 | |
 | 12 | 没做 | 照原文先不放：删除刹车的卡片和 Mac 上的助手程序一起做，现在没有东西能触发它。到期时重新看助手程序有没有排上 | 2027-01-05 |
 
 <a id="options"></a>

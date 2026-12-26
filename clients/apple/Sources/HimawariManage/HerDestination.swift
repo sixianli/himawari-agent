@@ -13,6 +13,11 @@ struct HerDestination: View {
             .measuresScrollHitches(page.screen)
     }
 
+    private func abilities(of item: SenseItem) -> AnyView? {
+        guard let actions = doors.actions, let permissionId = item.permissionId else { return nil }
+        return AnyView(SenseAbilities(model: actions, permissionId: permissionId))
+    }
+
     @ViewBuilder
     private var content: some View {
         switch page {
@@ -30,7 +35,7 @@ struct HerDestination: View {
             DataAndAppsPage(connections: workspace.connections, chatApps: workspace.chatApps, agents: workspace.agents, actions: doors.actions, senses: doors.senses)
         case .sense(let item):
             if let senses = doors.senses {
-                senses.screen(item) { path.leave(page) }
+                senses.screen(item, abilities(of: item)) { path.leave(page) }
             }
         case .yourData:
             YourDataPage(openDeletion: doors.openDeletion)

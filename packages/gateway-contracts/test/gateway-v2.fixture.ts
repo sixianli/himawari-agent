@@ -290,6 +290,36 @@ export const governanceMessages = [
       { days: [0, 6], start: "23:00", end: "09:00" },
     ],
   }),
+  fixture("query", "device.abilities.read", {}),
+  fixture("snapshot", "device.abilities.snapshot", {
+    abilities: [
+      {
+        abilityId: "dev_0123456789abcdefghijkl:calendar.create",
+        deviceId: "dev_0123456789abcdefghijkl",
+        deviceName: "iPhone",
+        action: "calendar.create",
+        title: { "zh-CN": "新建日程", en: "Create an event", ja: "予定を作成" },
+        choice: "do",
+        choices: ["do", "ask", "never"],
+        until: "2026-12-25T00:00:00.000Z",
+      },
+      {
+        abilityId: "dev_0123456789abcdefghijkl:calendar.delete",
+        deviceId: "dev_0123456789abcdefghijkl",
+        deviceName: "iPhone",
+        action: "calendar.delete",
+        title: { "zh-CN": "删除日程", en: "Delete an event", ja: "予定を削除" },
+        choice: "ask",
+        choices: ["ask", "never"],
+        until: null,
+      },
+    ],
+    generatedAt: "2026-12-22T00:00:00.000Z",
+  }),
+  fixture("command", "device.ability.set", {
+    abilityId: "dev_0123456789abcdefghijkl:calendar.create",
+    choice: "ask",
+  }),
   fixture("query", "device.list.read", {}),
   fixture("snapshot", "device.list.snapshot", {
     devices: [
@@ -2186,24 +2216,6 @@ export const governanceMessages = [
   fixture("query", "memory.rules.read", {}),
   fixture("snapshot", "memory.rules.snapshot", {
     rules: [],
-    builtIn: [
-      {
-        ruleId: "action_preauthorize_owner_data",
-        revision: 1,
-        outcome: "allow_preauthorized",
-        examplesHit: 2,
-        examplesMiss: 6,
-        askFirst: false,
-      },
-      {
-        ruleId: "action_ask_after_external_content",
-        revision: 1,
-        outcome: "ask_owner",
-        examplesHit: 2,
-        examplesMiss: 3,
-        askFirst: null,
-      },
-    ],
     allowances: [
       {
         allowanceId: "allowance:0123456789abcdef",

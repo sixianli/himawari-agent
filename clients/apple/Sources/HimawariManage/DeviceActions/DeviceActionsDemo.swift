@@ -3,16 +3,16 @@ import Foundation
 import HimawariCore
 
 public extension DeviceActionsModel {
-    static func demo(empty: Bool = false, offline: Bool = false) -> DeviceActionsModel {
+    static func demo(empty: Bool = false, calendarAllowed: Bool = false, offline: Bool = false) -> DeviceActionsModel {
         guard !empty else {
-            return DeviceActionsModel(pending: [], handled: [], recent: [], policy: nil, permissions: [])
+            return DeviceActionsModel(pending: [], handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
         }
         return DeviceActionsModel(
             pending: DeviceActionsDemo.pending,
             handled: DeviceActionsDemo.handled,
             recent: DeviceActionsDemo.recent,
-            policy: DeviceActionsDemo.policy,
-            permissions: DeviceActionsDemo.permissions,
+            abilityStore: AbilitiesDemoServer.store(DeviceActionsDemo.abilities),
+            permissions: DeviceActionsDemo.permissions(calendar: calendarAllowed ? .authorized : .notDetermined),
             sourceNames: DeviceActionsDemo.sourceNames,
             permissionOfAction: DeviceActionsDemo.permissionOfAction,
             readOnlyActions: ["calendar.read", "device_reminder.read"],
@@ -25,47 +25,47 @@ public extension DeviceActionsModel {
     }
 
     static func demoHeldFile() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], policy: nil, permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoSignUp() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.signUp, handled: [], recent: [], policy: nil, permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.signUp, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoAskedInLine() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.askedInLine, handled: [], recent: [], policy: nil, permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.askedInLine, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoBooking() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.booking, handled: [], recent: [], policy: nil, permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.booking, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoPayment(runId: String, changed: Bool = false) -> DeviceActionsModel {
-        DeviceActionsModel(pending: changed ? DeviceActionsDemo.changedPayment(runId: runId) : DeviceActionsDemo.payment(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
+        DeviceActionsModel(pending: changed ? DeviceActionsDemo.changedPayment(runId: runId) : DeviceActionsDemo.payment(runId: runId), handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoHandOver(runId: String) -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.handOver(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.handOver(runId: runId), handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoOpensSite(runId: String, waiting: Bool = true) -> DeviceActionsModel {
-        DeviceActionsModel(pending: waiting ? DeviceActionsDemo.opensSite(runId: runId) : [], handled: [], recent: [], policy: nil, permissions: [])
+        DeviceActionsModel(pending: waiting ? DeviceActionsDemo.opensSite(runId: runId) : [], handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoOnlineFile() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.onlineFile, handled: [], recent: [], policy: nil, permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.onlineFile, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoOnlineSubmit() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.onlineSubmit, handled: [], recent: [], policy: nil, permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.onlineSubmit, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoMacChrome(away: Bool) -> DeviceActionsModel {
-        DeviceActionsModel(pending: away ? DeviceActionsDemo.macChromeAway : DeviceActionsDemo.macChromeConnected, handled: [], recent: [], policy: nil, permissions: [])
+        DeviceActionsModel(pending: away ? DeviceActionsDemo.macChromeAway : DeviceActionsDemo.macChromeConnected, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
-    static var demoPermission: PermissionState { DeviceActionsDemo.permissions[0] }
-    static var demoDeniedPermission: PermissionState { DeviceActionsDemo.permissions[2] }
+    static var demoPermission: PermissionState { DeviceActionsDemo.permissions()[0] }
+    static var demoDeniedPermission: PermissionState { DeviceActionsDemo.permissions()[2] }
 }
 
 enum DeviceActionsDemo {
@@ -307,31 +307,24 @@ enum DeviceActionsDemo {
     ]
     """)
 
-    static let policy: DevicePolicyView = decode("""
-    {"revision":3,"actions":[
-      {"name":"calendar.read","allowed":true,"title":{"zh-CN":"看日历","en":"Look at the calendar","ja":"カレンダーを見る"}},
-      {"name":"device_reminder.read","allowed":true,"title":{"zh-CN":"看提醒事项","en":"Look at reminders","ja":"リマインダーを見る"}},
-      {"name":"calendar.create","allowed":true,"title":{"zh-CN":"在日历里加事","en":"Add calendar events","ja":"カレンダーに予定を追加"}},
-      {"name":"calendar.delete","allowed":false,"title":{"zh-CN":"删日历里的事","en":"Delete calendar events","ja":"カレンダーの予定を削除"}},
-      {"name":"device_reminder.create","allowed":true,"title":{"zh-CN":"在提醒事项里加一条","en":"Add reminders","ja":"リマインダーを追加"}},
-      {"name":"contact.update","allowed":true,"title":{"zh-CN":"改通讯录里的电话和邮箱","en":"Edit contact phones and emails","ja":"連絡先の電話とメールを変更"}},
-      {"name":"home.control","allowed":true,"title":{"zh-CN":"开关家里的灯和设备","en":"Control home devices","ja":"家のデバイスを操作"}},
-      {"name":"alarm.set","allowed":true,"title":{"zh-CN":"定闹钟","en":"Set alarms","ja":"アラームをセット"}}
-    ]}
-    """)
-
-    static let sourceNames: [String: String] = [
-        "alarm.set": "闹钟",
-        "calendar.create": "日历",
-        "calendar.delete": "日历",
-        "device_reminder.create": "提醒事项",
-        "contact.update": "通讯录",
-        "home.control": "家庭",
+    static let abilities: [DeviceAbility] = decode("""
+    [
+      {"abilityId":"dev_demo:calendar.read","deviceId":"dev_demo","action":"calendar.read","title":{"zh-CN":"看日历","en":"Look at the calendar","ja":"カレンダーを見る"},"choice":"do","choices":["do","ask","never"],"until":null},
+      {"abilityId":"dev_demo:calendar.create","deviceId":"dev_demo","action":"calendar.create","title":{"zh-CN":"在日历里加事","en":"Add calendar events","ja":"カレンダーに予定を追加"},"choice":"do","choices":["do","ask","never"],"until":null},
+      {"abilityId":"dev_demo:calendar.update","deviceId":"dev_demo","action":"calendar.update","title":{"zh-CN":"改日历里的事","en":"Change calendar events","ja":"カレンダーの予定を変更"},"choice":"do","choices":["do","ask","never"],"until":"2026-12-25T03:00:00.000Z"},
+      {"abilityId":"dev_demo:calendar.delete","deviceId":"dev_demo","action":"calendar.delete","title":{"zh-CN":"删日历里的事","en":"Delete calendar events","ja":"カレンダーの予定を削除"},"choice":"ask","choices":["ask","never"],"until":null},
+      {"abilityId":"dev_demo:device_reminder.read","deviceId":"dev_demo","action":"device_reminder.read","title":{"zh-CN":"看提醒事项","en":"Look at reminders","ja":"リマインダーを見る"},"choice":"do","choices":["do","ask","never"],"until":null},
+      {"abilityId":"dev_demo:device_reminder.create","deviceId":"dev_demo","action":"device_reminder.create","title":{"zh-CN":"在提醒事项里加一条","en":"Add reminders","ja":"リマインダーを追加"},"choice":"do","choices":["do","ask","never"],"until":null},
+      {"abilityId":"dev_demo:contact.update","deviceId":"dev_demo","action":"contact.update","title":{"zh-CN":"改通讯录里的电话和邮箱","en":"Edit contact phones and emails","ja":"連絡先の電話とメールを変更"},"choice":"do","choices":["do","ask","never"],"until":null},
+      {"abilityId":"dev_demo:home.control","deviceId":"dev_demo","action":"home.control","title":{"zh-CN":"开关家里的灯和设备","en":"Control home devices","ja":"家のデバイスを操作"},"choice":"ask","choices":["do","ask","never"],"until":null},
+      {"abilityId":"dev_demo:alarm.set","deviceId":"dev_demo","action":"alarm.set","title":{"zh-CN":"定闹钟","en":"Set alarms","ja":"アラームをセット"},"choice":"never","choices":["do","ask","never"],"until":null}
     ]
+    """)
 
     static let permissionOfAction: [String: String] = [
         "calendar.read": "calendar",
         "calendar.create": "calendar",
+        "calendar.update": "calendar",
         "calendar.delete": "calendar",
         "device_reminder.read": "reminders",
         "device_reminder.create": "reminders",
@@ -340,12 +333,65 @@ enum DeviceActionsDemo {
         "alarm.set": "alarms",
     ]
 
-    static let permissions: [PermissionState] = [
-        PermissionState(id: "calendar", name: "日历", purpose: "Himawari 替你在日历里加事、改时间、删掉取消的安排。做之前会先读一遍，做完再读回来确认真的改好了。", settingsPath: "“设置 › 隐私与安全性 › 日历”", status: .notDetermined),
-        PermissionState(id: "reminders", name: "提醒事项", purpose: "Himawari 替你在提醒事项里加一条，或者把做完的勾掉。", settingsPath: "“设置 › 隐私与安全性 › 提醒事项”", status: .authorized),
-        PermissionState(id: "contacts", name: "通讯录", purpose: "Himawari 替你改联系人的电话和邮箱。", settingsPath: "“设置 › 隐私与安全性 › 通讯录”", status: .denied),
-        PermissionState(id: "home", name: "家庭", purpose: "Himawari 替你开关家里的灯、调空调温度。", settingsPath: "“设置 › 隐私与安全性 › 家庭”", status: .authorized),
-        PermissionState(id: "alarms", name: "闹钟", purpose: "Himawari 用自己的闹钟替你定时间叫你。", settingsPath: "“设置 › Himawari”", status: .notDetermined),
+    static let sourceNames: [String: String] = [
+        "alarm.set": "闹钟",
+        "calendar.create": "日历",
+        "calendar.update": "日历",
+        "calendar.delete": "日历",
+        "device_reminder.create": "提醒事项",
+        "contact.update": "通讯录",
+        "home.control": "家庭",
     ]
+
+    static func permissions(calendar: DevicePermissionStatus = .notDetermined) -> [PermissionState] {
+        [
+            PermissionState(id: "calendar", name: "日历", purpose: "Himawari 替你在日历里加事、改时间、删掉取消的安排。做之前会先读一遍，做完再读回来确认真的改好了。", settingsPath: "“设置 › 隐私与安全性 › 日历”", status: calendar),
+            PermissionState(id: "reminders", name: "提醒事项", purpose: "Himawari 替你在提醒事项里加一条，或者把做完的勾掉。", settingsPath: "“设置 › 隐私与安全性 › 提醒事项”", status: .authorized),
+            PermissionState(id: "contacts", name: "通讯录", purpose: "Himawari 替你改联系人的电话和邮箱。", settingsPath: "“设置 › 隐私与安全性 › 通讯录”", status: .denied),
+            PermissionState(id: "home", name: "家庭", purpose: "Himawari 替你开关家里的灯、调空调温度。", settingsPath: "“设置 › 隐私与安全性 › 家庭”", status: .authorized),
+            PermissionState(id: "alarms", name: "闹钟", purpose: "Himawari 用自己的闹钟替你定时间叫你。", settingsPath: "“设置 › Himawari”", status: .notDetermined),
+        ]
+    }
+}
+
+actor AbilitiesDemoServer: DeviceTransport {
+    private static let deviceId = "dev_demo"
+    private var abilities: [DeviceAbility]
+
+    private init(_ abilities: [DeviceAbility]) {
+        self.abilities = abilities
+    }
+
+    @MainActor
+    static func store(_ abilities: [DeviceAbility]) -> AbilitiesStore {
+        AbilitiesStore(gateway: ManageGateway(transport: AbilitiesDemoServer(abilities))) { deviceId }
+    }
+
+    nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
+        if path == ManageGateway.challengePath {
+            return DeviceResponse(status: 201, body: Data(#"{"challenge":"demo","expiresAt":"2999-01-01T00:00:00Z"}"#.utf8))
+        }
+        struct Request: Decodable {
+            struct Payload: Decodable {
+                let abilityId: String?
+                let choice: DeviceAbilityChoice?
+            }
+            let payload: Payload
+        }
+        struct Reply: Encodable {
+            struct Payload: Encodable { let abilities: [DeviceAbility] }
+            let payload: Payload
+        }
+        let asked = try JSONDecoder().decode(Request.self, from: json).payload
+        if let abilityId = asked.abilityId, let choice = asked.choice { await set(abilityId, choice) }
+        return DeviceResponse(status: 200, body: try JSONEncoder().encode(Reply(payload: Reply.Payload(abilities: await abilities))))
+    }
+
+    private func set(_ abilityId: String, _ choice: DeviceAbilityChoice) {
+        abilities = abilities.map { ability in
+            guard ability.id == abilityId else { return ability }
+            return DeviceAbility(abilityId: ability.abilityId, deviceId: ability.deviceId, action: ability.action, title: ability.title, choice: choice, choices: ability.choices)
+        }
+    }
 }
 #endif

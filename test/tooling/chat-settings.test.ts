@@ -205,6 +205,16 @@ describe("[ADR 0315] 聊天里改设置的设置目录", () => {
     expect(quiet && chatSettingTier(quiet, { ...hours, enabled: false })).toBe(2);
   });
 
+  it("[ADR 0370] 从聊天里把一样能力改成先问我、不许是第 1 档，改成直接做是第 3 档，要同意卡", () => {
+    const ability = findChatSetting("device.ability.set");
+    const abilityId = "dev_AAAAAAAAAAAAAAAAAAAAAA:calendar.create";
+    const tier = (choice: string) =>
+      ability && chatSettingTier(ability, { abilityId, choice } as never);
+    expect(tier("ask")).toBe(1);
+    expect(tier("never")).toBe(1);
+    expect(tier("do")).toBe(3);
+  });
+
   it("手机上不要面容的“自己这边的改动”，从聊天里改仍按设置目录自己的档位，不降成第 1 档", () => {
     for (const type of ["device.rename", "owner.preferences.set", "proactive.settings.set"]) {
       const setting = findChatSetting(type);

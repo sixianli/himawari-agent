@@ -28,12 +28,14 @@ export type ClientCapabilityTier = (typeof CLIENT_CAPABILITY_TIERS)[number];
 
 export type ClientRequestKind = "query" | "command";
 
+export type TightenPayload = Readonly<Record<string, boolean | readonly string[]>>;
+
 export interface ClientCapabilityEntry {
   readonly gateway: ClientGateway;
   readonly type: string;
   readonly kind: ClientRequestKind;
   readonly tier: ClientCapabilityTier;
-  readonly tightenPayload?: Readonly<Record<string, boolean>>;
+  readonly tightenPayload?: TightenPayload;
   readonly tightenOpenKeys?: readonly string[];
   readonly ownSide?: true;
   readonly reason?: string;
@@ -65,7 +67,7 @@ function ownSideChange(gateway: ClientGateway, type: string): ClientCapabilityEn
 function tightenOrChange(
   gateway: ClientGateway,
   type: string,
-  tightenPayload: Readonly<Record<string, boolean>>,
+  tightenPayload: TightenPayload,
   tightenOpenKeys: readonly string[] = [],
 ): ClientCapabilityEntry {
   return {
@@ -208,6 +210,8 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "device.list.read"),
   ownSideChange("v2", "device.rename"),
   change("v2", "device.revoke"),
+  query("v2", "device.abilities.read"),
+  tightenOrChange("v2", "device.ability.set", { choice: ["ask", "never"] }, ["abilityId"]),
   query("v2", "server.status.read"),
   query("v2", "developer.screen.read"),
   routine("v2", "app.report.submit"),
@@ -351,7 +355,7 @@ export function findClientCapability(
 
 function sameFlags(
   payload: unknown,
-  expected: Readonly<Record<string, boolean>>,
+  expected: TightenPayload,
   openKeys: readonly string[],
 ): boolean {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
@@ -360,7 +364,10 @@ function sameFlags(
   return (
     openKeys.every((key) => Object.hasOwn(actual, key)) &&
     keys.length === Object.keys(expected).length &&
-    keys.every((key) => Object.hasOwn(expected, key) && actual[key] === expected[key])
+    keys.every((key) => {
+      const wanted = Object.hasOwn(expected, key) ? expected[key] : undefined;
+      return Array.isArray(wanted) ? wanted.includes(actual[key]) : actual[key] === wanted;
+    })
   );
 }
 

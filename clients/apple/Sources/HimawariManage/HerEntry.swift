@@ -85,7 +85,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .timers: .alarm
         case .mailbox: .mail
         case .settings: .settings
-        case .developer: .code
+        case .developer: .terminal2
         case .personalization: .user
         case .notifications: .bell
         case .voice: .microphone

@@ -43,7 +43,6 @@ import {
   MEMORY_TRASH_RETENTION_DAYS,
 } from "@himawari-agent/gateway-contracts";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
-import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import {
   capImportCandidates,
   type ImportDuplicateVerdict,
@@ -260,7 +259,6 @@ export class ProductionMemoryControl {
       | "listFloating"
       | "moveFloating"
     >;
-    readonly actionRules?: Pick<BuiltInActionRuleSwitches, "list" | "setAskFirst">;
     readonly allowances?: Pick<OwnerAllowances, "list" | "days">;
     readonly reviews?: MemoryReviewStorePort;
     readonly payloads: PayloadStorePort;
@@ -763,7 +761,6 @@ export class ProductionMemoryControl {
       type: "memory.rules.snapshot",
       payload: {
         rules: [],
-        builtIn: [...((await this.options.actionRules?.list()) ?? [])],
         allowances: [...((await this.options.allowances?.list()) ?? [])],
         allowanceDays: (await this.options.allowances?.days()) ?? APPROVAL_ALLOWANCE_DAYS_DEFAULT,
         generatedAt: this.options.clock.now(),
@@ -1664,20 +1661,10 @@ export class ProductionMemoryControl {
       }
     }
     if (command.type === "memory.rule.respond") {
-      const switches = this.options.actionRules;
-      if (!switches)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.INVALID_OPERATION,
-          "MEMORY_OPERATION_NOT_INSTALLED",
-        );
-      const { target, action } = command.payload;
-      if (action !== "ask_first" && action !== "allow_directly")
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.INVALID_OPERATION,
-          "MEMORY_RULE_ACTION_UNSUPPORTED",
-        );
-      await switches.setAskFirst(target, action === "ask_first");
-      return { resultRef: target, replayed: false };
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "MEMORY_RULE_ACTION_UNSUPPORTED",
+      );
     }
     if (command.type === "memory.review.respond") {
       const reviews = this.#reviews();
