@@ -1537,7 +1537,8 @@
     "52102854616",
     "52102989910",
     "52105917168",
-    "52108076947"
+    "52108076947",
+    "52109288006"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3668,10 +3669,66 @@
           "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
           "e2e:HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52109288006",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
+            "state": "passed",
+            "seconds": 122.565
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
+            "state": "failed",
+            "why": "没有轮到跑"
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack",
+            "state": "passed",
+            "seconds": 126.386
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testANoSubmitsNoBookingAndAPageThatOrdersHimawariAboutGetsNeitherTheEmailNorACard",
+            "state": "passed",
+            "seconds": 121.021
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent",
+            "state": "passed",
+            "seconds": 103.014
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAFileHimawariWroteOpensFromItsAnswer",
+            "state": "passed",
+            "seconds": 127.994
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testEveryRowOnTheHimawariPageOpensAndSwipesBack",
+            "state": "passed",
+            "seconds": 51.729
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping",
+            "state": "passed",
+            "seconds": 44.246
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAMessageWrittenOfflineIsSentOnceTheServerIsBack",
+            "state": "passed",
+            "seconds": 35.323
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
+            "state": "passed",
+            "seconds": 40.097
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway",
+            "state": "passed",
+            "seconds": 32.032
+          }
+        ]
       },
       {
         "id": "part-11",
