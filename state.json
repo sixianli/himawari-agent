@@ -159,10 +159,21 @@
         "units": [
           "audit:4/10"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52035969627",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:4/10",
+            "state": "failed",
+            "scenes": [
+              "next-18-her-file-changes-too-large",
+              "next-22-her-skill-trial-work",
+              "online-computer-blocked"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-6",
@@ -1296,7 +1307,8 @@
     "52029336849",
     "52027846522",
     "52034111696",
-    "52031088988"
+    "52031088988",
+    "52035969627"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
