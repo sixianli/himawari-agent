@@ -1895,7 +1895,8 @@
       "52101058925",
       "52101188350",
       "52102854616",
-      "52102989910"
+      "52102989910",
+      "52105917168"
     ],
     "tasks": [
       {
@@ -3003,8 +3004,8 @@
           "ui:HimawariUITests/PhotoUploadTests/testAChatWithoutAPhotoOnItsWayShowsNoUploadLine",
           "ui:HimawariUITests/ChatOptionsTests/testAMessageThatNamedASkillShowsItAndNeverTheTag"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52105917168",
         "failures": 0,
         "results": null
       },
