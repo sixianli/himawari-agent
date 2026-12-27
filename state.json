@@ -1526,7 +1526,8 @@
     "52087543474",
     "52087545771",
     "52092229838",
-    "52089353191"
+    "52089353191",
+    "52094105872"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1975,8 +1976,8 @@
           "ui:HimawariUITests/ChatComposerTests/testAPaymentWhoseTotalChangedSaysItWasNotPaidAndAsksForTheNewTotal",
           "ui:HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone"
         ],
-        "state": "running",
-        "run": "52094105872",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
