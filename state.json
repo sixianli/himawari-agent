@@ -1572,7 +1572,8 @@
     "52155544882",
     "52156713155",
     "52157544270",
-    "52162561913"
+    "52162561913",
+    "52164500511"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3938,8 +3939,46 @@
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52164500511",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize",
+            "state": "failed",
+            "seconds": 43.389
+          },
+          {
+            "unit": "scroll",
+            "state": "failed",
+            "seconds": 1216
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
+            "state": "passed",
+            "seconds": 110.525
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+            "state": "passed",
+            "seconds": 60.486
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+            "state": "passed",
+            "seconds": 126.94
+          }
+        ]
+      },
+      {
+        "id": "rerun-2",
+        "kind": "tests",
+        "units": [
+          "scroll",
+          "ui:HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
