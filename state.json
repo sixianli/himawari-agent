@@ -1870,7 +1870,8 @@
     "claim": "",
     "runs": [
       "52084369825",
-      "52086207650"
+      "52086207650",
+      "52087543474"
     ],
     "tasks": [
       {
@@ -1895,8 +1896,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52087543474",
         "failures": 0,
         "results": null
       },
