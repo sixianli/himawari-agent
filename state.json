@@ -1,345 +1,89 @@
 {
-  "audits": [],
-  "audit": {
-    "id": "51984621739",
-    "base": null,
-    "head": "dbca154aed846b99f3d98355486d9e6a6b5a4b80",
-    "units": [
-      "build",
-      "audit:0/10",
-      "audit:1/10",
-      "audit:2/10",
-      "audit:3/10",
-      "audit:4/10",
-      "audit:5/10",
-      "audit:6/10",
-      "audit:7/10",
-      "audit:8/10",
-      "audit:9/10",
-      "scroll"
-    ],
-    "known": [],
-    "nightly": true,
-    "onlyReports": true,
-    "at": "2026-12-26T17:45:28.344Z",
-    "macs": 2,
-    "claim": "",
-    "runs": [
-      "52003633724",
-      "52006697071",
-      "52011453369",
-      "52013326398",
-      "52017684156",
-      "52019512650",
-      "52021325707",
-      "52023170131",
-      "52024975911",
-      "52029336849",
-      "52031088988",
-      "52035969627",
-      "52040802796",
-      "52044563436",
-      "52048486326",
-      "52052857978",
-      "52056280886",
-      "52059952089"
-    ],
-    "tasks": [
-      {
-        "id": "audit-build",
-        "kind": "build",
-        "units": [
-          "build"
-        ],
-        "state": "done",
-        "run": "52003633724",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
-      },
-      {
-        "id": "audit-1",
-        "kind": "audit",
-        "units": [
-          "audit:0/10"
-        ],
-        "state": "done",
-        "run": "52006697071",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:0/10",
-            "state": "failed",
-            "scenes": [
-              "next-19-chat-model-substituted",
-              "next-20-mailbox-account",
-              "next-8-step-words"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-2",
-        "kind": "audit",
-        "units": [
-          "audit:1/10"
-        ],
-        "state": "done",
-        "run": "52013326398",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:1/10",
-            "state": "failed",
-            "scenes": [
-              "next-14-her-bubble-color",
-              "next-15-her-agent",
-              "next-3-her-data",
-              "next-8-step-failed"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-3",
-        "kind": "audit",
-        "units": [
-          "audit:2/10"
-        ],
-        "state": "done",
-        "run": "52024975911",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:2/10",
-            "state": "failed",
-            "scenes": [
-              "next-16-done-action-try",
-              "next-19-chat-photo-offline",
-              "next-19-project-line-ready",
-              "next-20-chat-file-note",
-              "next-20-mailbox-forwarded",
-              "next-3-her-connect-agent",
-              "next-9-timer-recurring",
-              "online-computer-round"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-4",
-        "kind": "audit",
-        "units": [
-          "audit:3/10"
-        ],
-        "state": "done",
-        "run": "52031088988",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:3/10",
-            "state": "failed",
-            "scenes": [
-              "19-senses-1-overview",
-              "next-14-her-developer-recall",
-              "next-19-chat-project-lines",
-              "next-22-her-skill-trial",
-              "next-3-her-gmail",
-              "next-5-chat-json",
-              "online-computer"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-5",
-        "kind": "audit",
-        "units": [
-          "audit:4/10"
-        ],
-        "state": "done",
-        "run": "52035969627",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:4/10",
-            "state": "failed",
-            "scenes": [
-              "next-18-her-file-changes-too-large",
-              "next-22-her-skill-trial-work",
-              "online-computer-blocked"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-6",
-        "kind": "audit",
-        "units": [
-          "audit:5/10"
-        ],
-        "state": "done",
-        "run": "52040802796",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:5/10",
-            "state": "failed",
-            "scenes": [
-              "19-senses-6h-share-said-before",
-              "next-14-her-developer-toolerror",
-              "next-16-done-action-batch",
-              "next-19-project-done",
-              "next-20-mailbox-letter-sent",
-              "next-23-her-skill-import",
-              "online-computer-file-card",
-              "voice-7-lock-screen"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-7",
-        "kind": "audit",
-        "units": [
-          "audit:6/10"
-        ],
-        "state": "done",
-        "run": "52044563436",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:6/10",
-            "state": "failed",
-            "scenes": [
-              "19-senses-6i-share-first-time-on-a-site",
-              "next-15-her-file-info",
-              "next-19-project-lacking",
-              "next-21-browser-refused",
-              "next-23-her-skill-package",
-              "online-computer-submit-card"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-8",
-        "kind": "audit",
-        "units": [
-          "audit:7/10"
-        ],
-        "state": "done",
-        "run": "52048486326",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:7/10",
-            "state": "failed",
-            "scenes": [
-              "next-15-her-waiting",
-              "next-18-done-action-file",
-              "next-19-project-working",
-              "next-20-chat-booking-card",
-              "next-20-her-export-ready",
-              "next-21-browser-on-phone",
-              "next-23-jobs-several",
-              "next-23-vault-payments",
-              "next-3-her"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-9",
-        "kind": "audit",
-        "units": [
-          "audit:8/10"
-        ],
-        "state": "done",
-        "run": "52052857978",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:8/10",
-            "state": "failed",
-            "scenes": [
-              "next-19-project-output",
-              "next-2-chat-format",
-              "next-20-chat-sign-up-card",
-              "next-20-her-approval-from-push",
-              "next-20-mailbox-accounts",
-              "next-23-vault-no-payments",
-              "next-3-her-settings"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-10",
-        "kind": "audit",
-        "units": [
-          "audit:9/10"
-        ],
-        "state": "done",
-        "run": "52056280886",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:9/10",
-            "state": "failed",
-            "scenes": [
-              "next-19-project-changes",
-              "next-20-her-approvals-offline",
-              "next-20-mailbox-accounts-empty",
-              "next-22-browser-working",
-              "next-3-her-allowances-empty",
-              "next-8-step-json"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "scroll",
-        "kind": "scroll",
-        "units": [
-          "scroll"
-        ],
-        "state": "done",
-        "run": "52059952089",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "scroll",
-            "state": "passed"
-          }
-        ]
-      },
-      {
-        "id": "conclude",
-        "kind": "conclude",
-        "units": [],
-        "state": "running",
-        "run": "52059952089",
-        "failures": 0,
-        "results": null
-      }
-    ],
-    "replacedRuns": []
-  },
+  "audits": [
+    {
+      "sha": "dbca154aed846b99f3d98355486d9e6a6b5a4b80",
+      "startedAt": "2026-12-26T17:45:28.344Z",
+      "red": [
+        "audit:0/10",
+        "audit:1/10",
+        "audit:2/10",
+        "audit:3/10",
+        "audit:4/10",
+        "audit:5/10",
+        "audit:6/10",
+        "audit:7/10",
+        "audit:8/10",
+        "audit:9/10"
+      ],
+      "unrun": [],
+      "scenes": [
+        "next-19-chat-model-substituted",
+        "next-20-mailbox-account",
+        "next-8-step-words",
+        "next-14-her-bubble-color",
+        "next-15-her-agent",
+        "next-3-her-data",
+        "next-8-step-failed",
+        "next-16-done-action-try",
+        "next-19-chat-photo-offline",
+        "next-19-project-line-ready",
+        "next-20-chat-file-note",
+        "next-20-mailbox-forwarded",
+        "next-3-her-connect-agent",
+        "next-9-timer-recurring",
+        "online-computer-round",
+        "19-senses-1-overview",
+        "next-14-her-developer-recall",
+        "next-19-chat-project-lines",
+        "next-22-her-skill-trial",
+        "next-3-her-gmail",
+        "next-5-chat-json",
+        "online-computer",
+        "next-18-her-file-changes-too-large",
+        "next-22-her-skill-trial-work",
+        "online-computer-blocked",
+        "19-senses-6h-share-said-before",
+        "next-14-her-developer-toolerror",
+        "next-16-done-action-batch",
+        "next-19-project-done",
+        "next-20-mailbox-letter-sent",
+        "next-23-her-skill-import",
+        "online-computer-file-card",
+        "voice-7-lock-screen",
+        "19-senses-6i-share-first-time-on-a-site",
+        "next-15-her-file-info",
+        "next-19-project-lacking",
+        "next-21-browser-refused",
+        "next-23-her-skill-package",
+        "online-computer-submit-card",
+        "next-15-her-waiting",
+        "next-18-done-action-file",
+        "next-19-project-working",
+        "next-20-chat-booking-card",
+        "next-20-her-export-ready",
+        "next-21-browser-on-phone",
+        "next-23-jobs-several",
+        "next-23-vault-payments",
+        "next-3-her",
+        "next-19-project-output",
+        "next-2-chat-format",
+        "next-20-chat-sign-up-card",
+        "next-20-her-approval-from-push",
+        "next-20-mailbox-accounts",
+        "next-23-vault-no-payments",
+        "next-3-her-settings",
+        "next-19-project-changes",
+        "next-20-her-approvals-offline",
+        "next-20-mailbox-accounts-empty",
+        "next-22-browser-working",
+        "next-3-her-allowances-empty",
+        "next-8-step-json"
+      ],
+      "unfinished": [],
+      "at": "2026-12-27T05:45:42.836Z"
+    }
+  ],
+  "audit": null,
   "version": 1,
   "rounds": [
     {
