@@ -210,10 +210,24 @@
         "units": [
           "audit:6/10"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52044563436",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:6/10",
+            "state": "failed",
+            "scenes": [
+              "19-senses-6i-share-first-time-on-a-site",
+              "next-15-her-file-info",
+              "next-19-project-lacking",
+              "next-21-browser-refused",
+              "next-23-her-skill-package",
+              "online-computer-submit-card"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-8",
@@ -1329,7 +1343,8 @@
     "52035969627",
     "52035893597",
     "52042090338",
-    "52040802796"
+    "52040802796",
+    "52044563436"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
