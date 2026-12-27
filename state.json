@@ -236,10 +236,27 @@
         "units": [
           "audit:7/10"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52048486326",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:7/10",
+            "state": "failed",
+            "scenes": [
+              "next-15-her-waiting",
+              "next-18-done-action-file",
+              "next-19-project-working",
+              "next-20-chat-booking-card",
+              "next-20-her-export-ready",
+              "next-21-browser-on-phone",
+              "next-23-jobs-several",
+              "next-23-vault-payments",
+              "next-3-her"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-9",
@@ -1346,7 +1363,8 @@
     "52042090338",
     "52040802796",
     "52044563436",
-    "52043853725"
+    "52043853725",
+    "52048486326"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
