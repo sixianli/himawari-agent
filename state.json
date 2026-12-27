@@ -1542,7 +1542,8 @@
     "52112586668",
     "52113876632",
     "52117799281",
-    "52119762388"
+    "52119762388",
+    "52123808100"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3947,8 +3948,8 @@
           "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
         ],
-        "state": "running",
-        "run": "52123808100",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
