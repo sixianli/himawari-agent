@@ -1907,7 +1907,8 @@
     "runs": [
       "52130435012",
       "52132071170",
-      "52132068695"
+      "52132068695",
+      "52137212762"
     ],
     "tasks": [
       {
@@ -1996,8 +1997,8 @@
           "ui:HimawariUITests/ChatComposerTests/testAPaymentWhoseTotalChangedSaysItWasNotPaidAndAsksForTheNewTotal",
           "ui:HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52137212762",
         "failures": 0,
         "results": null
       },
