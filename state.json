@@ -1574,7 +1574,8 @@
     "52157544270",
     "52162561913",
     "52164500511",
-    "52170304434"
+    "52170304434",
+    "52175185267"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4002,8 +4003,8 @@
         "units": [
           "ui:HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize"
         ],
-        "state": "running",
-        "run": "52175185267",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
