@@ -1573,7 +1573,8 @@
     "52156713155",
     "52157544270",
     "52162561913",
-    "52164500511"
+    "52164500511",
+    "52170304434"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3978,8 +3979,30 @@
           "scroll",
           "ui:HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52170304434",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize",
+            "state": "failed",
+            "seconds": 76.241
+          },
+          {
+            "unit": "scroll",
+            "state": "passed",
+            "seconds": 1231
+          }
+        ]
+      },
+      {
+        "id": "locate-1",
+        "kind": "locate",
+        "units": [
+          "ui:HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
