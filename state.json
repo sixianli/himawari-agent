@@ -1906,7 +1906,8 @@
       "52108076947",
       "52109288006",
       "52112586668",
-      "52113876632"
+      "52113876632",
+      "52117799281"
     ],
     "tasks": [
       {
@@ -3908,8 +3909,8 @@
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52117799281",
         "failures": 0,
         "results": null
       }
