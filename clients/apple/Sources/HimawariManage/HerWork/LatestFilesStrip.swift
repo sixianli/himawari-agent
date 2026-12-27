@@ -20,7 +20,6 @@ struct LatestFilesStrip: View {
         }
         .padding(.leading, HerLayout.latestFilesLeading)
         .frame(minHeight: HerLayout.latestFileHeight, alignment: .top)
-        .listRowInsets(HerLayout.latestFilesInsets)
         .listRowSeparator(.hidden, edges: .top)
         #if os(iOS)
         .fileViewer($viewing)
