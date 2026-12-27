@@ -1520,7 +1520,8 @@
     "52059952089",
     "52061264283",
     "52069464287",
-    "52078207678"
+    "52078207678",
+    "52084369825"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1876,8 +1877,8 @@
         "units": [
           "build"
         ],
-        "state": "running",
-        "run": "52084369825",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
