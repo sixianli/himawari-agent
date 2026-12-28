@@ -97,6 +97,31 @@ describe("[ADR-0406-D1] 找回的旧对话：用户的话全留，长回答只�
   });
 });
 
+describe("[ADR-0412-D7] 每一段旧对话各自带着真正附出去的那段字", () => {
+  const turnsOf = (hits: readonly ConversationTurnHit[]) =>
+    conversationRecallText(hits, { maximumTokens: LIMIT, timeZone: fixedTimeZone("Asia/Tokyo") })
+      ?.turns ?? [];
+
+  it("每段只有自己的内容，拼起来就是附给主模型的正文", () => {
+    const hits = [
+      hit(1, longQuestion("搬家"), longAnswer("搬家")),
+      hit(11, "体检几点", longAnswer("体检")),
+    ];
+    const [moving, checkup] = turnsOf(hits).map(({ text }) => text);
+    expect(moving).toContain(longAnswer("搬家"));
+    expect(moving).not.toContain("体检");
+    expect(checkup).toContain("用户：体检几点");
+    expect(checkup).not.toContain("体检的最后一句");
+    expect(shown(hits).endsWith([moving, checkup].join("\n\n"))).toBe(true);
+  });
+
+  it("反向：整段都已经随另一段附过的，不再带字", () => {
+    const later = hit(11, "体检几点", "上午九点。");
+    const texts = turnsOf([{ ...hit(1, "搬家怎么安排", "分三步走。"), after: later.lines }, later]);
+    expect(texts.map(({ text }) => text.length > 0)).toEqual([true, false]);
+  });
+});
+
 describe("[ADR-0406-D2] 一轮最多附 9,000 token，中文英文一样算", () => {
   const many = (asked: string, answered: string) =>
     Array.from({ length: 400 }, (_, index) =>
