@@ -104,6 +104,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = {
   params: words("具体条件", "Details", "条件"),
   fields: words("要填的格子", "Fields", "入力欄"),
   options: words("选项", "Options", "選択肢"),
+  decline: words("拒绝的按钮", "Decline button", "断るボタン"),
   label: words("选项", "Label", "選択肢"),
   item: words("保险箱里的哪一项", "Vault Item", "金庫の項目"),
   device: words("设备", "Device", "デバイス"),
