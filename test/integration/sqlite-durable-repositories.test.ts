@@ -416,9 +416,9 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       };
       await expect(store.complete(completed, 1)).resolves.toEqual(completed);
       await expect(store.complete(completed, 1)).resolves.toEqual(completed);
-      await expect(store.create({ ...receipt, commandType: "approval.allowance.revoke" })).rejects.toMatchObject(
-        { code: PORT_ERROR_CODES.DUPLICATE },
-      );
+      await expect(
+        store.create({ ...receipt, commandType: "approval.allowance.revoke" }),
+      ).rejects.toMatchObject({ code: PORT_ERROR_CODES.DUPLICATE });
       await reopened.close();
       await rm(resource.stateRoot, { recursive: true });
     });
