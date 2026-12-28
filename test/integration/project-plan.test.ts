@@ -186,6 +186,7 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
         alsoDo("首页", { after: ["记一笔"] }),
       ],
     });
+    await bench.manage({ action: "auto_merge", project: PROJECT, on: false });
     await bench.until(() => asking("把“合计”加上").length > 0);
     const states = async () =>
       Object.fromEntries((await board()).lines.map(({ line, status }) => [line, status]));
@@ -434,6 +435,7 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
       done_when: names.map((name) => `${name}能用`),
       lines: names.map((name, index) => alsoDo(name, { covers: [index + 1] })),
     });
+    await bench.manage({ action: "auto_merge", project: PROJECT, on: false });
     await bench.until(
       () => work.pulls().filter(({ merge }) => merge === "asked").length === names.length,
     );
@@ -574,5 +576,71 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     );
     await as(done);
     expect((await board()).status).toBe("done");
+  });
+
+  it("已有仓库有别人在用：几件先合进项目自己的总分支，总验过了问一次才合进原来的主分支；反向：没点头、没合进去都不放行“做完了”", async () => {
+    makes();
+    const repository = REPOSITORY;
+    const shared = github.repository(repository) as NonNullable<
+      ReturnType<FakeGithub["repository"]>
+    >;
+    shared.people = ["andy", "friend"];
+    const main = () => github.files(repository, "refs/heads/main");
+    const done = { action: "say", kind: "done", text: "记账网页做完了" };
+    await bench.manage({
+      ...START,
+      repository,
+      lines: [alsoDo("地基", { covers: [1] }), alsoDo("合计", { covers: [2] })],
+    });
+    await bench.until(() => work.merged().length === 2);
+    expect(await main()).toEqual(["README.md"]);
+    expect(new Set(shared.pulls.map(({ base }) => base)).size).toBe(1);
+    expect(shared.pulls[0]?.base).toMatch(/^himawari-project-/u);
+    const checked = () =>
+      bench.until(async () =>
+        as({ action: "final_check" }).then(
+          () => true,
+          () => false,
+        ),
+      );
+    await checked();
+    await bench.until(async () =>
+      (await bench.coordinatorMessages()).includes("要合进仓库原来的主分支"),
+    );
+    await expect(as(done)).rejects.toMatchObject({ code: "NOT_DONE" });
+    await expect(as({ action: "merge", said: "同意" })).rejects.toMatchObject({
+      code: "NEEDS_OWNER_WORDS",
+    });
+    expect(await main()).toEqual(["README.md"]);
+    await bench.manage({ action: "merge", project: PROJECT });
+    expect(await main()).toHaveLength(3);
+    await as(done);
+    expect((await board()).status).toBe("done");
+  });
+
+  it("已有仓库只有用户自己在用就直接用它的主分支；合了会上线的，先进项目自己的总分支", async () => {
+    makes();
+    const alone = await github.add("andy/alone");
+    const site = await github.add("andy/site");
+    site.released = true;
+    const trunks = (repository: string) =>
+      github.git(
+        repository,
+        "for-each-ref",
+        "--format=%(refname)",
+        "refs/heads/himawari-project-*",
+      );
+    for (const [project, repository] of [
+      ["自己用的", alone.fullName],
+      ["有网站的", site.fullName],
+    ])
+      await bench.manage({
+        ...START,
+        project,
+        repository,
+        lines: [alsoDo("地基", { covers: [1, 2] })],
+      });
+    expect(await trunks(alone.fullName)).toBe("");
+    expect(await trunks(site.fullName)).toMatch(/^refs\/heads\/himawari-project-[0-9a-f]{8}$/u);
   });
 });

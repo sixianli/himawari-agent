@@ -211,6 +211,16 @@ export type RepositoryChoice =
 
 type PullTogether = Pick<ProjectPullRecord, "number" | "headCommit">;
 
+export interface ProjectLanding {
+  readonly branch: string;
+  readonly commit: string;
+  readonly number: number;
+  readonly url: string;
+  readonly since: string;
+  readonly checks: ProjectPullChecks;
+  readonly items: readonly PullCheck[];
+}
+
 interface RunningTogether {
   readonly members: readonly PullTogether[];
   readonly branch: string;
@@ -244,6 +254,9 @@ const togetherRef = (projectId: string, commit: string) =>
   `project-together:${digest([projectId, commit], 32)}`;
 const notTogetherRef = (projectId: string, members: readonly PullTogether[]) =>
   `project-not-together:${digest([projectId, members.map(({ number, headCommit }) => [number, headCommit])], 32)}`;
+const targetRef = (projectId: string) => `project-target-branch:${digest(projectId, 32)}`;
+const trunkOf = (projectId: string) => `himawari-project-${digest(projectId, 8)}`;
+const landingPrefix = (projectId: string) => `himawari-land-${digest(projectId, 8)}-`;
 const noCommitYet = ({ status }: GithubAnswer) => [404, 409, 422].includes(status);
 const brokenHere = ({ state, redBefore }: PullCheck) => state === "failed" && !redBefore;
 const redBeforeRef = (projectId: string) => `project-red-before:${digest(projectId, 32)}`;
@@ -300,17 +313,159 @@ export class ProjectGithub {
     home: { readonly repository: string; readonly defaultBranch: string },
     madeHere: boolean,
   ): Promise<ProjectRepositoryRecord> {
+    const { repository, defaultBranch } = home;
+    const own =
+      !madeHere && (await this.#shared(repository).catch(() => true))
+        ? await this.#ownTrunk(projectId, repository, defaultBranch)
+        : undefined;
     const record = await this.#options.store.connect({
       ...this.#scope,
       projectId,
-      repository: home.repository,
-      defaultBranch: home.defaultBranch,
+      repository,
+      defaultBranch: own ?? defaultBranch,
       madeHere,
       now: this.#options.clock.now(),
     });
     await this.#hook(record.repository);
     if (!madeHere) await this.#rememberRed(record);
     return record;
+  }
+
+  async #shared(repository: string): Promise<boolean> {
+    const about = object(await this.#get(repository, `/repos/${repository}`));
+    if (Number(about["forks_count"] ?? 0) > 0 || Number(about["stargazers_count"] ?? 0) > 0)
+      return true;
+    const nothingYet = ({ status }: GithubAnswer) => status === 204;
+    const people = list(
+      await this.#get(repository, `/repos/${repository}/contributors?per_page=${PAGE}`, nothingYet),
+    ).filter(({ type }) => type === "User");
+    if (people.length > 1) return true;
+    const released = list(
+      await this.#get(
+        repository,
+        `/repos/${repository}/deployments?per_page=1`,
+        ({ status }) => status === 403 || status === 404,
+      ),
+    );
+    return released.length > 0;
+  }
+
+  async #ownTrunk(
+    projectId: string,
+    repository: string,
+    defaultBranch: string,
+  ): Promise<string | undefined> {
+    const found = object(
+      await this.#get(
+        repository,
+        `/repos/${repository}/commits/${encodeURIComponent(defaultBranch)}`,
+        noCommitYet,
+      ),
+    );
+    if (typeof found["sha"] !== "string") return undefined;
+    const trunk = trunkOf(projectId);
+    const { status } = await this.#write(repository, "POST", "/git/refs", {
+      ref: `refs/heads/${trunk}`,
+      sha: found["sha"],
+    });
+    if (status !== 201 && status !== 422) throw new GithubAppError("GITHUB_REFUSED", status);
+    await this.#keep(targetRef(projectId), defaultBranch);
+    return trunk;
+  }
+
+  async target({ projectId, defaultBranch }: ProjectRepositoryRecord): Promise<string | undefined> {
+    if (defaultBranch !== trunkOf(projectId)) return undefined;
+    return (await this.#kept(targetRef(projectId))) as string | undefined;
+  }
+
+  async bringTargetIn(home: ProjectRepositoryRecord): Promise<"clashes" | "together"> {
+    const target = await this.target(home);
+    if (target === undefined) return "together";
+    const { status } = await this.#write(home.repository, "POST", "/merges", {
+      base: home.defaultBranch,
+      head: target,
+    });
+    if (status === 409) return "clashes";
+    if (status !== 201 && status !== 204) throw new GithubAppError("GITHUB_REFUSED", status);
+    return "together";
+  }
+
+  async landing(
+    home: ProjectRepositoryRecord,
+    title: string,
+    wanted?: string,
+  ): Promise<ProjectLanding | undefined> {
+    const { projectId, repository } = home;
+    const target = await this.target(home);
+    const commit = wanted ?? (await this.#mainNow(home)).commit;
+    if (target === undefined || commit === undefined) return undefined;
+    const branch = `${landingPrefix(projectId)}${commit.slice(0, 12)}`;
+    if (await this.#landed(repository, target, commit, branch)) return undefined;
+    const open = await this.#landingNow(home);
+    if (open?.commit === commit) return open;
+    if (open) await this.#dropTogether(home, open.branch, open.number);
+    await this.#dropBranch(repository, branch);
+    await this.#must(repository, "POST", "/git/refs", { ref: `refs/heads/${branch}`, sha: commit });
+    await this.#must(repository, "POST", "/pulls", {
+      title,
+      head: branch,
+      base: target,
+      body: `项目总分支 ${home.defaultBranch} 上验过的一版，用户点头以后合进 ${target}。`,
+    });
+    return this.#landingNow(home);
+  }
+
+  async #landed(
+    repository: string,
+    target: string,
+    commit: string,
+    branch: string,
+  ): Promise<boolean> {
+    const compared = object(
+      await this.#get(
+        repository,
+        `/repos/${repository}/compare/${encodeURIComponent(target)}...${commit}?per_page=1`,
+      ),
+    );
+    if (list(compared["files"]).length === 0) return true;
+    const [owner] = repository.split("/") as [string];
+    const pulls = list(
+      await this.#get(
+        repository,
+        `/repos/${repository}/pulls?state=closed&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=${PAGE}`,
+      ),
+    );
+    return pulls.some(
+      ({ head, merged_at }) => object(head)["ref"] === branch && typeof merged_at === "string",
+    );
+  }
+
+  async #landingNow(home: ProjectRepositoryRecord): Promise<ProjectLanding | undefined> {
+    const { projectId, repository } = home;
+    const open = list(
+      await this.#get(repository, `/repos/${repository}/pulls?state=open&per_page=${PAGE}`),
+    ).find(({ head }) => String(object(head)["ref"]).startsWith(landingPrefix(projectId)));
+    if (!open) return undefined;
+    const { ref, sha } = object(open["head"]);
+    const commit = String(sha);
+    return {
+      branch: String(ref),
+      commit,
+      number: Number(open["number"]),
+      url: String(open["html_url"]),
+      since: new Date(Date.parse(String(open["created_at"]))).toISOString(),
+      ...(await this.#checks({ ...home, defaultBranch: String(ref) }, commit)),
+    };
+  }
+
+  async askedToLand(home: ProjectRepositoryRecord): Promise<ProjectLanding | undefined> {
+    return (await this.target(home)) === undefined ? undefined : this.#landingNow(home);
+  }
+
+  async land(home: ProjectRepositoryRecord, landing: ProjectLanding): Promise<PullMergeAttempt> {
+    const landed = await this.#mergeNow(home.repository, landing.number, landing.commit);
+    if (landed.kind === "merged") await this.#dropBranch(home.repository, landing.branch);
+    return landed;
   }
 
   async #rememberRed(home: ProjectRepositoryRecord): Promise<void> {
@@ -499,6 +654,8 @@ export class ProjectGithub {
     const before = known?.number === number ? known : undefined;
     const headCommit = String(object(pull["head"])["sha"]);
     const open = pull["state"] === "open";
+    if (open && object(pull["base"])["ref"] !== home.defaultBranch)
+      await this.#must(home.repository, "PATCH", `/pulls/${number}`, { base: home.defaultBranch });
     const mergeable = typeof pull["mergeable"] === "boolean" ? pull["mergeable"] : null;
     const lookedAt = this.#options.clock.now();
     const { checks, items } = await this.#checks(home, headCommit);
@@ -747,7 +904,15 @@ export class ProjectGithub {
 
   async merge(
     { repository }: ProjectRepositoryRecord,
-    { record: { headCommit, number } }: PullLook,
+    { record }: Pick<PullLook, "record">,
+  ): Promise<PullMergeAttempt> {
+    return this.#mergeNow(repository, record.number, record.headCommit);
+  }
+
+  async #mergeNow(
+    repository: string,
+    number: number,
+    headCommit: string,
   ): Promise<PullMergeAttempt> {
     const found = object(await this.#get(repository, `/repos/${repository}`));
     const method = MERGE_METHODS.find(({ allowed }) => found[allowed] !== false)?.method;

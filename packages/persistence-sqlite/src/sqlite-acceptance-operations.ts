@@ -8,7 +8,7 @@ import {
   type AcceptanceRefusal,
   type AcceptanceResultRecord,
   type AcceptanceStorePort,
-  PUBLISHES_NOTHING_REQUIREMENT_ID,
+  ADVISORY_REQUIREMENT_IDS,
 } from "@himawari-agent/application/acceptance";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -334,7 +334,7 @@ export class SqliteAcceptanceOperations {
         results.length === requirementIds.length &&
         results.every(
           ({ outcome, requirementId }) =>
-            outcome === "met" || requirementId === PUBLISHES_NOTHING_REQUIREMENT_ID,
+            outcome === "met" || ADVISORY_REQUIREMENT_IDS.includes(requirementId),
         ),
       startedAt: row.startedAt,
       endedAt: row.endedAt,

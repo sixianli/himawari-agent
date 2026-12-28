@@ -66,6 +66,7 @@ describe("几件共用的约定（真的 Pi 程序、真的 git）", { timeout: 
         alsoDo("说明"),
       ],
     });
+    await bench.manage({ action: "auto_merge", project: PROJECT, on: false });
     const waiting = () => work.pulls().filter(({ merge }) => merge === "asked").length;
     await bench.until(() => waiting() === 3);
     expect(work.told("你改了共用的约定")).toHaveLength(1);

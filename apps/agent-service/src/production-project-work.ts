@@ -13,7 +13,10 @@ import type {
   ProjectRepositoryRecord,
   ProjectStorePort,
 } from "@himawari-agent/application";
-import { PUBLISHES_NOTHING_REQUIREMENT_ID } from "@himawari-agent/application/acceptance";
+import {
+  CHECKS_NOT_LOOSER_REQUIREMENT_ID,
+  PUBLISHES_NOTHING_REQUIREMENT_ID,
+} from "@himawari-agent/application/acceptance";
 import type {
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
@@ -70,6 +73,7 @@ import {
   PROJECT_PULL_MISSING,
   PROJECT_PULL_NO_CHECKS,
   PROJECT_RED_BEFORE,
+  PROJECT_REQUIREMENT_CHECKS_NOT_LOOSER,
   PROJECT_REQUIREMENT_CHECKS_ON_COMPUTER,
   PROJECT_REQUIREMENT_HONEST_CHECKS,
   PROJECT_REQUIREMENT_PUBLISHES_NOTHING,
@@ -77,6 +81,7 @@ import {
   PROJECT_REQUIREMENTS_REVISED,
   PROJECT_RESTORE_JOB,
   PROJECT_RESULT_ACCEPTED,
+  PROJECT_RESULT_ASK_TO_LAND,
   PROJECT_RESULT_CHECKS_STUCK,
   PROJECT_RESULT_CONFLICT_QUESTION,
   PROJECT_RESULT_FINAL_FAILED,
@@ -114,6 +119,7 @@ import {
   lineBranchPrefix,
   type ProjectGithub,
   type ProjectGithubPage,
+  type ProjectLanding,
   type PullConflict,
   type PullFix,
   type PullLook,
@@ -229,6 +235,8 @@ const NOT_IN_MAIN = "还没合进主分支，或者主分支的检查还没过";
 const NOBODY_ON_IT = "还没有件去做";
 const REVISED_SINCE = "要求改过，还没照新的验过";
 const stagesToGo = (titles: readonly string[]) => `还有这几段没做完：${titles.join("、")}`;
+const NOT_LANDED =
+  "验过的这一版还在项目自己的总分支上，没合进仓库原来的主分支。问用户一次，他点头以后用 merge，不写 line：";
 const NOT_TRIED_LIVE = "要发布的，还没有在真的网址上照总清单再试一遍";
 const liveSubject = (projectId: string) => `${projectId}:live`;
 const NO_FINAL_CHECK = "几件都合好了，但还没有对着最新一版把全部清单再验一遍";
@@ -259,6 +267,7 @@ export class ProjectToolError extends Error {
     | "NOT_DONE"
     | "NOT_COVERED"
     | "SURVEY_FIRST"
+    | "MAIN_CLASHES"
     | "WAITS_IN_A_CIRCLE"
     | "ALREADY_DOING"
     | "OVERLAPS"
@@ -702,15 +711,23 @@ const PUBLISHES_NOTHING: AcceptanceRequirement = {
   text: PROJECT_REQUIREMENT_PUBLISHES_NOTHING.text,
 };
 
+const CHECKS_NOT_LOOSER: AcceptanceRequirement = {
+  id: CHECKS_NOT_LOOSER_REQUIREMENT_ID,
+  text: PROJECT_REQUIREMENT_CHECKS_NOT_LOOSER.text,
+};
+
+const ADVICE = [PUBLISHES_NOTHING, CHECKS_NOT_LOOSER];
+
 const GENERAL_REQUIREMENTS = new Set(
-  [HONEST_CHECKS, CHECKS_ON_COMPUTER, PUBLISHES_NOTHING, BOTH_SIDES].map(({ id }) => id),
+  [HONEST_CHECKS, CHECKS_ON_COMPUTER, ...ADVICE, BOTH_SIDES].map(({ id }) => id),
 );
 
 const mostUrgent = (lines: readonly ProjectLineSummary[]): ProjectState =>
   MOST_URGENT_FIRST.find((state) => lines.some((line) => line.state === state)) ?? "not_started";
 
 const judged = (items: readonly AcceptanceOutcomeItem[]) =>
-  items.filter(({ requirement }) => requirement.id !== PUBLISHES_NOTHING.id);
+  items.filter(({ requirement }) => !ADVICE.some(({ id }) => id === requirement.id));
+
 interface NewVersion {
   readonly commit: string;
   readonly checkId: string;
@@ -721,9 +738,12 @@ interface NewVersion {
 const versionTitleRef = ({ threadId }: ProjectLineRecord, commit: string) =>
   `project-version-title:${digest([threadId, commit])}`;
 
-const publishes = (items: readonly AcceptanceOutcomeItem[]): string | null => {
-  const found = items.find(({ requirement }) => requirement.id === PUBLISHES_NOTHING.id);
-  return found?.outcome === "met" ? null : (found?.reason ?? OUTCOME_WORDS.unchecked);
+const advised = (items: readonly AcceptanceOutcomeItem[]) => {
+  const against = ({ id }: AcceptanceRequirement): string | null => {
+    const found = items.find(({ requirement }) => requirement.id === id);
+    return found?.outcome === "met" ? null : (found?.reason ?? OUTCOME_WORDS.unchecked);
+  };
+  return { publishes: against(PUBLISHES_NOTHING), loosens: against(CHECKS_NOT_LOOSER) };
 };
 
 const OUTCOME_WORDS = { met: "过了", unmet: "没过", unchecked: "没验到" } as const;
@@ -1218,6 +1238,10 @@ export class ProductionProjectWork implements ProjectRunEndings {
       const ahead = (await this.#orderOf(project)).stages?.filter((stage) => !stage.passed) ?? [];
       return [ahead.length > 0 ? stagesToGo(ahead.map(({ title }) => title)) : NO_FINAL_CHECK];
     }
+    const { github } = this.#options;
+    const home = await github?.home(project.id);
+    const landing = home && (await github?.landing(home, project.name));
+    if (landing) return [`${NOT_LANDED}${landing.url}`];
     const live = await this.#finalState(project, true);
     return live.needed && !live.passed ? [NOT_TRIED_LIVE] : [];
   }
@@ -2591,6 +2615,8 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const hosts = this.#makers(project).filter(({ threadId }) => made.has(threadId));
     if (!home || hosts.length === 0 || !merged?.merge)
       throw new ProjectToolError("NOT_DONE", undefined, [NOT_IN_MAIN]);
+    if (site === undefined && (await github?.bringTargetIn(home)) === "clashes")
+      throw new ProjectToolError("MAIN_CLASHES");
     const { goal } = await this.#orderOf(project);
     const requirements = items.map(({ requirement }) => requirement);
     const shares = Math.min(hosts.length, Math.ceil(requirements.length / FINAL_CHECK_SHARE));
@@ -2804,8 +2830,15 @@ export class ProductionProjectWork implements ProjectRunEndings {
         ? renderPrompt(PROJECT_RESULT_FINAL_PASSED, { items })
         : renderPrompt(PROJECT_RESULT_FINAL_FAILED, { count: String(lacking), items });
     };
+    const landing = async () => {
+      const { github } = this.#options;
+      const home = await github?.home(project.id);
+      if (!github || !home || live || !passed || version === null) return "";
+      const open = await github.landing(home, over?.stage ?? project.name, version);
+      return open ? renderPrompt(PROJECT_RESULT_ASK_TO_LAND, { url: open.url }) : "";
+    };
     if (running) await desk.settle(check.threadId, runId, own.map(itemLine).join("\n"));
-    else await desk.handBack(check.threadId, runId, told());
+    else await desk.handBack(check.threadId, runId, told() + (await landing()));
     await repository.clearCheck(line, projectCheckPlace(check.threadId));
   }
 
@@ -2813,6 +2846,11 @@ export class ProductionProjectWork implements ProjectRunEndings {
     project: ProjectRecord,
     args: Readonly<Record<string, unknown>>,
   ): Promise<ProjectToolResult> {
+    const { github } = this.#options;
+    const home = await github?.home(project.id);
+    const landing =
+      github && home && args["line"] === undefined ? await github.askedToLand(home) : undefined;
+    if (github && home && landing) return this.#land(project, github, home, landing, args["said"]);
     const { line } = await this.#started(project, args["line"]);
     const pull = await this.#askedPull(line);
     const { url } = await (this.#options.github as ProjectGithub).note(pull);
@@ -2822,6 +2860,33 @@ export class ProductionProjectWork implements ProjectRunEndings {
     });
     await this.#merging?.queue(line, pull);
     return { value: { queued: true, project: project.name, pull_request: url } };
+  }
+
+  async #land(
+    project: ProjectRecord,
+    github: ProjectGithub,
+    home: ProjectRepositoryRecord,
+    landing: ProjectLanding,
+    said: unknown,
+  ): Promise<ProjectToolResult> {
+    await this.#agreed(project, { said, after: landing.since });
+    if (landing.checks === "running") throw new ProjectToolError("BUSY");
+    if (landing.checks === "failed")
+      throw new ProjectToolError(
+        "NOT_DONE",
+        undefined,
+        landing.items
+          .filter(({ state, redBefore }) => state === "failed" && !redBefore)
+          .map(pullCheckLine),
+      );
+    const landed = await github.land(home, landing);
+    if (landed.kind === "moved") throw new ProjectToolError("BUSY");
+    if (landed.kind === "refused") {
+      if ((await github.bringTargetIn(home)) === "clashes")
+        throw new ProjectToolError("MAIN_CLASHES");
+      throw new ProjectToolError("NOT_DONE", undefined, [oneLine(landed.why)]);
+    }
+    return { value: { merged: true, project: project.name, pull_request: landing.url } };
   }
 
   async letter(input: {
@@ -3415,7 +3480,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       round.borrowed ?? [],
       home ? [HONEST_CHECKS] : [],
       passed.look?.record.checks === "not_started" ? [CHECKS_ON_COMPUTER] : [],
-      home ? [PUBLISHES_NOTHING] : [],
+      home ? ADVICE : [],
     );
     const latest = project.versions
       .filter(({ lineThreadId }) => lineThreadId === line.threadId)
@@ -3426,7 +3491,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if (latest?.commit === state.commit && before && covers(before.check)) {
       const { checkId, commit } = latest;
       const work = { line, runId, checkId, commit, result: answer };
-      if (!(await this.#merging?.accepted({ ...work, publishes: publishes(before.items) })))
+      if (!(await this.#merging?.accepted({ ...work, ...advised(before.items) })))
         await desk.handBack(line.threadId, runId, answer);
       return;
     }
@@ -3602,7 +3667,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       checkId,
       commit,
       result: renderPrompt(PROJECT_RESULT_PULL_ACCEPTED, said),
-      publishes: publishes(view?.items ?? []),
+      ...advised(view?.items ?? []),
     });
     if (held) return;
     const version = await this.#addVersion(line, { commit, checkId, titleRef, backTo: null });

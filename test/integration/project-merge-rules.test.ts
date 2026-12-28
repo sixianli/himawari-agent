@@ -85,6 +85,7 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
     expect(started).toMatchObject({
       lines: [{ title: "登录" }, { title: "退出", waits: true }, { title: "改密码", waits: true }],
     });
+    await bench.manage({ action: "auto_merge", project: PROJECT, on: false });
     await bench.manage({ action: "drop", project: PROJECT, line: "改密码" });
     await expect(
       bench.manage({ action: "drop", project: PROJECT, line: "登录" }),
@@ -154,14 +155,32 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
     expect((await lineOf("做记账网页"))?.state).toBe("merging");
   });
 
-  it("开着自动合也先问：改了检查配置的、合了会对外发布的；在聊天里和在 App 里都能点合并", async () => {
+  it("反向：改了检查配置但没参与的看过没放松，照样自动合，不问", async () => {
+    await github.add(REPOSITORY);
+    bench.answer = (asked) =>
+      ranTool(asked)
+        ? { text: "做好了" }
+        : work.make(
+            asked,
+            "加检查",
+            "mkdir -p .github/workflows && echo a > .github/workflows/a.yml",
+          );
+    await bench.open({ repository: REPOSITORY });
+    await autoMerge();
+    await bench.until(() => work.merged().length === 1);
+    expect(await bench.coordinatorMessages()).not.toContain("改了 .github 里的检查");
+  });
+
+  it("开着自动合也先问：放松了检查的、合了会对外发布的；在聊天里和在 App 里都能点合并", async () => {
     await github.add(REPOSITORY);
     bench.check = checker({
       look: "ls",
       judge: (_seen, requirement) =>
         requirement.includes("对外发布") && requirement.includes("合并这个 PR")
           ? { outcome: "unmet", reason: "推送主分支会把网站发到 ledger.example" }
-          : { outcome: "met", reason: "真的试过" },
+          : requirement.includes("没有放松仓库的检查")
+            ? { outcome: "unmet", reason: "把测试那一步改成允许失败" }
+            : { outcome: "met", reason: "真的试过" },
     });
     bench.answer = (asked) => {
       if (ranTool(asked)) return { text: "做好了" };
@@ -180,6 +199,7 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
       (await bench.coordinatorMessages()).includes("改了 .github 里的检查"),
     );
     expect(await bench.coordinatorMessages()).toContain("推送主分支会把网站发到 ledger.example");
+    expect(await bench.coordinatorMessages()).toContain("把测试那一步改成允许失败");
     expect(await bench.coordinatorMessages()).toContain(
       "他在项目页点“合并”，或者在聊天里明确说合并以后",
     );
@@ -203,7 +223,7 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
     ]);
   });
 
-  it("已有的仓库一开始不自动合；GitHub 不让合就把原话交给用户；仓库有合并队列就照它排", async () => {
+  it("用户关掉自动合以后每个都等他点；GitHub 不让合就把原话交给用户；仓库有合并队列就照它排", async () => {
     const repository = await github.add(REPOSITORY);
     bench.answer = (asked) => {
       if (ranTool(asked)) return { text: "做好了" };
@@ -212,6 +232,7 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
         : work.make(asked, "第一件", "echo a > a.txt");
     };
     await bench.open({ repository: REPOSITORY, also: [alsoDo("第二件")] });
+    await bench.manage({ action: "auto_merge", project: PROJECT, on: false });
     await bench.until(waiting(2));
     await work.stays(work.merged);
     repository.refuseMerge = "At least 1 approving review is required";

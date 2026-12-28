@@ -1870,9 +1870,9 @@
     "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "projects.github": {
-    "sha256": "c208d0d9eb753ea1c1a79ec9d5cbe242457191e10b52ea879b1d81e5ff39ca7a",
-    "changedIn": "ADR 0366",
-    "reason": "第 6、7 步：接 GitHub、几条线同时做、排队合并"
+    "sha256": "e1469f4d791e9edda8fec1142df09a71b3451ad52122a91d5f373d9368962b74",
+    "changedIn": "ADR 0414",
+    "reason": "已有仓库先进项目自己的总分支：主分支是哪条要写明"
   },
   "projects.later-words": {
     "sha256": "c7b32bf6a1b6b3700a112a51a73d7b6b263a3476302189f602ab4b83e5bd90f5",
@@ -2000,9 +2000,9 @@
     "reason": "几件事同时做、解冲突、排队合并的说明"
   },
   "projects.pull.ask-checks": {
-    "sha256": "538560b51a9bfc00f27f650c394306697169bfde31fff4438373d297d98b2c38",
-    "changedIn": "ADR 0366",
-    "reason": "几件事同时做、解冲突、排队合并的说明"
+    "sha256": "580a2e4f53b996f860fc2a06d2d3dc42504a670800833168b5c0346fdcf691a0",
+    "changedIn": "ADR 0414",
+    "reason": "改检查配置由没参与的看；已有仓库先进项目自己的总分支"
   },
   "projects.pull.ask-off": {
     "sha256": "8eb102293f1c154bf654cd50f1c4e02f6e7edca51a765d77965ea275c7aff8e8",
@@ -2099,6 +2099,11 @@
     "changedIn": "ADR 0366",
     "reason": "几件事同时做、解冲突、排队合并的说明"
   },
+  "projects.requirement.checks-not-looser": {
+    "sha256": "d48480fb23f087f9b0b8e7f9047d0f771a7c4bc8e659447620b9a0f64ac18ddf",
+    "changedIn": "ADR 0414",
+    "reason": "改检查配置由没参与的看；已有仓库先进项目自己的总分支"
+  },
   "projects.requirement.checks-on-computer": {
     "sha256": "b5794a604f83b70b932ecfc1d5a122c01dc2c03a92b80834162dbf85f88af4c8",
     "changedIn": "ADR 0366",
@@ -2138,6 +2143,11 @@
     "sha256": "dbb24605ac806001d848f1bc9b91f98d7c538ddf1a7fb1ee2279bc5a51f0d83b",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.result.ask-to-land": {
+    "sha256": "cbd6f8b1aff87bf653222457f809dd1f328215b9d53e1b934f43161d05a80626",
+    "changedIn": "ADR 0414",
+    "reason": "改检查配置由没参与的看；已有仓库先进项目自己的总分支"
   },
   "projects.result.checks-stuck": {
     "sha256": "4468a656e0ba00e92a0bf4358089be74d691af7e699a697527ccf82f784da892",
@@ -4185,9 +4195,9 @@
     "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
   },
   "tools.result.project.rejected": {
-    "sha256": "374e2d85f85040509c02ed44db1de10b8b54f83e7514853b12fe5bf3c05ca322",
+    "sha256": "00050ba809fc9b014bafebcb0fb615d8963afbf4e1ad5216d597f2fb6eb1bc28",
     "changedIn": "ADR 0414",
-    "reason": "改已有的大仓库先摸底：先派只读的查清楚，开工前就没过的检查不算到自己头上"
+    "reason": "改检查配置由没参与的看；已有仓库先进项目自己的总分支"
   },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",

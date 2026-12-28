@@ -12,7 +12,7 @@ import type {
   ProjectVersionRecord,
   ProjectWordsRecord,
 } from "@himawari-agent/application";
-import { PUBLISHES_NOTHING_REQUIREMENT_ID } from "@himawari-agent/application/acceptance";
+import { ADVISORY_REQUIREMENT_IDS } from "@himawari-agent/application/acceptance";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -818,7 +818,7 @@ export class SqliteProjectOperations {
                LEFT JOIN acceptance_results result ON result.check_id = requirement.check_id
                  AND result.requirement_id = requirement.requirement_id
                WHERE requirement.check_id = checked.id AND result.outcome IS NOT 'met'
-                 AND requirement.requirement_id <> @advisory
+                 AND requirement.requirement_id NOT IN (SELECT value FROM json_each(@advisory))
              )
              AND (checked.version = @commit OR EXISTS (
                SELECT 1 FROM project_versions back
@@ -833,7 +833,7 @@ export class SqliteProjectOperations {
           commit: input.commit,
           projectId: input.projectId,
           backTo: input.backTo,
-          advisory: PUBLISHES_NOTHING_REQUIREMENT_ID,
+          advisory: JSON.stringify(ADVISORY_REQUIREMENT_IDS),
         });
       if (!passed) return this.fail("PORT_CONFLICT", "PROJECT_VERSION_NOT_ACCEPTED");
       this.database

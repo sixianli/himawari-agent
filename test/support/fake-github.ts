@@ -32,7 +32,7 @@ export interface FakeComment {
 interface FakePull {
   readonly number: number;
   readonly head: string;
-  readonly base: string;
+  base: string;
   readonly title: string;
   readonly created_at: string;
   state: "open" | "closed";
@@ -53,6 +53,8 @@ interface FakeRepository {
   mergeQueue: boolean;
   refuseMerge: string | null;
   refuseRules: string | null;
+  people: readonly string[];
+  released: boolean;
   readonly hooks: {
     readonly id: number;
     config: Record<string, string>;
@@ -126,6 +128,8 @@ export async function fakeGithub(): Promise<FakeGithub> {
       directory,
       pulls: [],
       hooks: [],
+      people: ["andy"],
+      released: false,
       madeByGithub: new Set<string>(),
       mergeQueue: false,
       refuseMerge: null,
@@ -279,6 +283,10 @@ export async function fakeGithub(): Promise<FakeGithub> {
         200,
         {
           ahead_by: await count(`${from}..${to}`),
+          files: (await inside(repository, "diff", "--name-only", `${from}...${to}`))
+            .split("\n")
+            .filter(Boolean)
+            .map((filename) => ({ filename })),
           behind_by: await count(`${to}..${from}`),
           commits: listed
             .split("\n")
@@ -515,8 +523,22 @@ export async function fakeGithub(): Promise<FakeGithub> {
       await inside(repository, "update-ref", String(body["ref"]), String(body["sha"]));
       return [201, {}];
     }
+    if (rest === "/contributors")
+      return [200, repository.people.map((login) => ({ login, type: "User" }))];
+    if (rest === "/deployments") return [200, repository.released ? [{ id: 1 }] : []];
     if (rest === "/merges" && method === "POST") {
       const into = `refs/heads/${String(body["base"])}`;
+      const known = await inside(
+        repository,
+        "merge-base",
+        "--is-ancestor",
+        String(body["head"]),
+        into,
+      ).then(
+        () => true,
+        () => false,
+      );
+      if (known) return [204];
       const commit = await merged(repository, into, String(body["head"]));
       if (commit === null) return [409, { message: "Merge conflict" }];
       await inside(repository, "update-ref", into, commit);
@@ -548,7 +570,7 @@ export async function fakeGithub(): Promise<FakeGithub> {
     const pull = repository.pulls.find((one) => String(one.number) === number);
     if (kind && !pull) return [404];
     if (pull) {
-      if (tail === undefined && method === "PATCH") pull.state = body["state"] as FakePull["state"];
+      if (tail === undefined && method === "PATCH") Object.assign(pull, body);
       if (tail === undefined) return [200, await shown(repository, pull)];
       if (method === "PUT") return act(repository, pull, tail, body);
       if (tail === "files")

@@ -52,6 +52,7 @@ export interface AcceptedWork {
   readonly commit: string;
   readonly result: string;
   readonly publishes: string | null;
+  readonly loosens: string | null;
 }
 
 export interface ProjectMergingOptions {
@@ -106,14 +107,16 @@ export class ProjectMerging {
 
   async accepted(work: AcceptedWork): Promise<boolean> {
     const { github, desk, keepText, now } = this.#options;
-    const { line, runId, checkId, commit, result, publishes } = work;
+    const { line, runId, checkId, commit, result, publishes, loosens } = work;
     const home = await github.home(line.projectId);
     const pull = await github.latest(line);
     if (!home || !pull || pull.state === "closed" || pull.merge?.state === "merged") return false;
     const reasons = [
       ...(home.autoMerge ? [] : [PROJECT_PULL_ASK_OFF.text]),
-      ...((await github.changesChecks(home, pull.number)) ? [PROJECT_PULL_ASK_CHECKS.text] : []),
-      ...(publishes === null
+      ...(loosens !== null && (await github.changesChecks(home, pull.number))
+        ? [renderPrompt(PROJECT_PULL_ASK_CHECKS, { why: oneLine(loosens) })]
+        : []),
+      ...(publishes === null || (await github.target(home)) !== undefined
         ? []
         : [renderPrompt(PROJECT_PULL_ASK_PUBLISHES, { why: oneLine(publishes) })]),
     ];
