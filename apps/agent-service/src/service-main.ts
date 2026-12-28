@@ -1950,8 +1950,8 @@ export async function startTenantRuntime(
         ? new JudgmentMonitor((observed) => health?.observe(observed))
         : undefined;
       const judge = judgments
-        ? modelComposition.composition.judge?.(judgments, (kind, failure) => {
-            judgmentMonitor?.record(kind, failure);
+        ? modelComposition.composition.judge?.(judgments, (kind, failure, askedAt) => {
+            judgmentMonitor?.record(kind, failure, askedAt);
             if (failure)
               writeServiceDiagnostic(errorOutput, {
                 component: "agent-service",

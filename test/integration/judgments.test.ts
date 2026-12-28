@@ -554,7 +554,7 @@ describe("[ADR-0403] judgments that keep going unanswered", () => {
     service = await startJudgmentService({
       kinds: ["ownerIntent", "outsideEffect"],
       answer: (asked) => (up || !asksForIntent(asked) ? { choice: "none", confidence: 90 } : null),
-      onOutcome: (kind, failure) => monitor.record(kind, failure),
+      onOutcome: (kind, failure, askedAt) => monitor.record(kind, failure, askedAt),
     });
     const { judge } = service;
     const ask = (kind: "ownerIntent" | "outsideEffect") =>
@@ -583,6 +583,36 @@ describe("[ADR-0403] judgments that keep going unanswered", () => {
     up = true;
     await ask("ownerIntent");
     expect(seen.at(-1)).toMatchObject({ status: "healthy", reasonCode: null });
+  });
+
+  it("count several asked at the same moment as one, so one slow round is not trouble but three are", async () => {
+    const seen: DependencyHealth[] = [];
+    const monitor = new JudgmentMonitor((health) => seen.push(health));
+    service = await startJudgmentService({
+      kinds: ["recallPick"],
+      settings: { timeoutMs: 150 },
+      answer: () => undefined,
+      onOutcome: (kind, failure, askedAt) => monitor.record(kind, failure, askedAt),
+    });
+    const { judge } = service;
+    const round = () =>
+      Promise.allSettled(
+        ["一", "二", "三", "四"].map((part) =>
+          judge.judge({
+            kind: "recallPick",
+            instructions: "用得上吗",
+            choices: ["needed", "not_needed"],
+            data: { part },
+          }),
+        ),
+      );
+
+    await round();
+    expect(seen.at(-1)).toMatchObject({ status: "healthy", reasonCode: null });
+    await round();
+    expect(seen.at(-1)).toMatchObject({ status: "healthy", reasonCode: null });
+    await round();
+    expect(seen.at(-1)).toMatchObject({ status: "degraded", reasonCode: "JUDGMENT_TIMED_OUT" });
   });
 });
 
