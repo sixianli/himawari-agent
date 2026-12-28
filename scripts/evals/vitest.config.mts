@@ -45,6 +45,7 @@ export default defineConfig({
       "scripts/evals/memory-use-live.eval.ts",
       "scripts/evals/recall-openings-live.eval.ts",
       "scripts/evals/recall-pick-live.eval.ts",
+      "scripts/evals/recall-use-live.eval.ts",
       "scripts/evals/run-ending-live.eval.ts",
     ],
     testTimeout: 3_600_000,
