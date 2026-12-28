@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { Resolver, resolve4, resolveNs } from "node:dns/promises";
 import { readFileSync, writeFileSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
 import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
@@ -16,6 +17,7 @@ const QUIET_AFTER_SWAP_MS = 5_000;
 const CONNECT_WAIT_MS = 180_000;
 const REPLY_WAIT_MS = 60_000;
 const TUNNEL_WAIT_MS = 60_000;
+const TUNNEL_DOMAIN = "trycloudflare.com";
 const ANSWER = "提醒设好了，后天早上八点半叫你给王建国打电话。";
 
 function needed(name: string): string {
@@ -37,7 +39,7 @@ async function tunnel(port: number): Promise<string> {
     { stdio: ["ignore", "ignore", "pipe"], env: { PATH: process.env["PATH"], HOME: "/tmp" } },
   );
   closers.push(() => child.kill());
-  return new Promise((resolve, reject) => {
+  const address = await new Promise<string>((resolve, reject) => {
     let log = "";
     const late = setTimeout(
       () => reject(new Error(`no tunnel: ${log.slice(-2000)}`)),
@@ -51,6 +53,24 @@ async function tunnel(port: number): Promise<string> {
       resolve(address);
     });
   });
+  await namedEverywhere(new URL(address).hostname);
+  return address;
+}
+
+async function namedEverywhere(hostname: string): Promise<void> {
+  const nameServers = await resolveNs(TUNNEL_DOMAIN);
+  const addresses = (await Promise.all(nameServers.map((server) => resolve4(server)))).flat();
+  const deadline = Date.now() + TUNNEL_WAIT_MS;
+  await Promise.all(
+    addresses.map(async (address) => {
+      const asks = new Resolver({ timeout: 2_000, tries: 1 });
+      asks.setServers([address]);
+      while (!(await asks.resolve4(hostname).catch(() => [])).length) {
+        if (Date.now() > deadline) throw new Error(`${address} still does not name the tunnel`);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }),
+  );
 }
 
 it("[ADR-0423] answers at once, then hands the call to the real graphics card and talks over the public internet with the real graphics card without speaking up by itself", async () => {
