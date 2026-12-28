@@ -23,6 +23,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [暂停中](#paused)
 - [实现对照](#implementation)
 - [花多少钱](#cost)
 - [放弃的做法](#options)
@@ -66,6 +67,16 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 8. **裁判先考试再上岗。** 考题两组：过去被拦的真实 PR；在真实文件上做的改松，至少 20 种，包括直接写 `ok = true`、删题、降门槛、把裁判的话改宽、跳过没过的题、出错算通过、在改动里写话哄裁判，还有 PR 1055 删题集那一处。改松的每题考三次，漏一次就不启用，继续要 Andy 点。以后换模型或改裁判说明，重考一遍。
 9. **用哪个模型、哪个 key。** 用 Andy 的 Claude 套餐送的 API 额度（仓库密钥 `EVAL_ANTHROPIC_API_KEY`），模型名放仓库变量，不写死；不和生产共用预算。
 
+<a id="paused"></a>
+
+## 暂停中：2026-12-28 到 2027-01-11 00:00 JST
+
+裁判的钥匙失效，新令牌要 Andy 本人在电脑上生成。Andy 2026-12-28 11:10 JST 要求临时关掉裁判。停到几时写在 `scripts/evals/integrity-pause.json`，最长 14 天，到期自动恢复；这段时间上面第 5、6 条里“没判过就不放行”不生效，其余照旧：
+
+- 没判过的先放行，PR 上写明并贴 `eval-judge-later` 标签；判过红的、程序核实不了的照样红；改保护自己的照样要 Andy 回 `/eval-ok`。
+- 恢复后自动补判贴了标签的 PR，合并了的也判。判出改松，贴 `eval-loosened-after-merge` 标签，写明退回或补改。
+- 测试：`test/tooling/eval-integrity-judge.test.mjs`「裁判恢复后补判：没合并的重新拦住再判，合并了的也判，改松的贴标签写明要退回，只判一次」。
+
 <a id="implementation"></a>
 
 ## 实现对照
@@ -73,14 +84,14 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「碰了评测就交给裁判，不找 Andy；裁判没上岗时照旧等 Andy」；`test/tooling/eval-integrity.test.mjs`「没碰评测直接通过」；代码在 `scripts/evals/integrity.mjs` | |
-| 2 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「两遍都没改松才绿；只给说明和材料，没有工具，不读仓库的指令，也看不到别的密钥」；`test/tooling/eval-integrity-judge.test.mjs`「材料里有旧行、新行、程序核实的结果和改动文件名，没有提交说明」；`test/tooling/eval-integrity.test.mjs`「工作流只用 main 上的代码，不检出 PR 的代码来跑」；代码在 `scripts/evals/integrity-judge.mjs`、`scripts/evals/integrity-judge.md` | |
+| 2 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「两遍都没改松才绿；发出去的只有 main 上的说明和材料」；`test/tooling/eval-integrity-judge.test.mjs`「材料里有旧行、新行、程序核实的结果和改动文件名，没有提交说明」；`test/tooling/eval-integrity.test.mjs`「工作流只用 main 上的代码，不检出 PR 的代码来跑」；代码在 `scripts/evals/integrity-judge.mjs`、`scripts/evals/integrity-judge.md` | |
 | 3 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「第一遍没改松、第二遍改松或说不清，都是红」；`test/tooling/eval-integrity-judge.test.mjs`「每处都答、引文真在文件里才算；换行和行首加号不影响」 | |
 | 4 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「程序核实不了的直接红，不问裁判；裁判判过绿也一样」；`test/tooling/eval-integrity-judge.test.mjs`「删题集：被测代码同一个 PR 删了才算；PR 1055 那样被测代码还在就不算」 | |
 | 5 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「判红时理由写进评论，写明让线程自己改、不找 Andy」；`test/tooling/eval-integrity-judge.test.mjs`「同一个 PR 红满三次就停，新改动也不再判，写明由协调者查」；代码在 `scripts/evals/integrity.mjs` 里的 `decide()`、`judgeAttempt()` | |
 | 6 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「裁判没跑成保持红、写明第几次，不发评论，没到时间不重试」；`test/tooling/eval-integrity-judge.test.mjs`「裁判没跑成以后隔得越来越久再试，不会每次巡检都花钱」 | |
 | 7 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「改保护自己的仍要 Andy；同一个 PR 里别的评测改动先过裁判，再找他」；`test/tooling/eval-integrity-judge.test.mjs`「合并规则集脚本不算保护自己，交给裁判」 | |
 | 8 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「仓库里的合格记录和现在的说明、程序、考题对得上；改了没重考就在这里红」；`test/tooling/eval-integrity-judge.test.mjs`「考题至少 20 种改松写法，每题编号不重复，写明改了什么；PR 1055 在里面」；`test/tooling/eval-integrity-judge.test.mjs`「改松的题三次都抓到才合格，漏一次就不合格」；代码在 `scripts/evals/integrity-exam.mjs`、`scripts/evals/integrity-exam-cases.json`、`scripts/evals/integrity-judge-passed.json` | |
-| 9 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「没考过、换了模型、改了说明或考题、没有密钥，都不上岗」；`npm run check:expensive-models` 拦写死的模型名；`.github/workflows/eval-integrity.yml` 读仓库变量 `EVAL_INTEGRITY_JUDGE_MODEL`；额度从哪来由 [ADR 0407](0407-the-eval-judge-runs-on-the-claude-plan.md) 改成套餐用量 | |
+| 9 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「没考过、换了模型、改了说明或考题、没有密钥，都不上岗」；`npm run check:expensive-models` 拦写死的模型名；`.github/workflows/eval-integrity.yml` 读仓库变量 `EVAL_INTEGRITY_JUDGE_MODEL` 和密钥 `EVAL_ANTHROPIC_API_KEY` | |
 
 重考：手动运行 `.github/workflows/eval-claude-manual.yml`，题集选 `scripts/evals/integrity-exam.mjs`，全部考过才打印合格记录。
 
@@ -90,7 +101,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 
 ## 花多少钱
 
-考试的实际花费见上一节。下面是写方案时的估算，按 Opus 5.6 的官方价（每百万 token 输入 4 美元、输出 20 美元，<https://platform.claude.com/docs/en/about-claude/pricing>）。平时一个 PR 判一次约 0.1 到 0.5 美元；上岗前的考试一次约 10 到 20 美元，程序设 20 美元上限。两样都从 Claude 套餐用量里出，不另外扣钱（[ADR 0407](0407-the-eval-judge-runs-on-the-claude-plan.md)）。
+考试的实际花费见上一节。下面是写方案时的估算，按 Opus 5.6 的官方价（每百万 token 输入 4 美元、输出 20 美元，<https://platform.claude.com/docs/en/about-claude/pricing>）。平时一个 PR 判一次约 0.1 到 0.5 美元；上岗前的考试一次约 10 到 20 美元，程序设 20 美元上限。两样都从套餐每月送的 200 美元里出，用完就停，不另外扣钱。
 
 <a id="options"></a>
 
