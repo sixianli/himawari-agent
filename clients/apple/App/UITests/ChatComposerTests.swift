@@ -478,12 +478,10 @@ final class ChatComposerTests: XCTestCase {
         let app = DemoApp.launch("next-20-chat-file-note")
         let note = app.descendants(matching: .any)["chat.fileNote.m3"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 10), "a round that changed a file and said nothing shows no note")
-        XCTAssertTrue(app.staticTexts["这一轮改了 1 个文件，Himawari 没提"].exists, "the note does not say how many files changed")
-        let row = app.buttons["chat.fileNote.file.garden-3"]
-        XCTAssertTrue(row.exists, "the note does not list the changed file")
-        XCTAssertTrue(app.waitFor(5) { row.label.contains("改了") && row.label.contains("加了 3 行，删了 2 行") }, "the file row does not count this round's lines: \(row.label)")
+        XCTAssertEqual(note.label, "顺手改了 sunflower-garden.html", "the line does not say which file changed, or says more than that")
+        XCTAssertLessThan(note.frame.height, 60, "the note takes more than one line")
         attachScreenshot("file change note", app: app)
-        row.tap()
+        note.tap()
         let undo = app.buttons["done-action-file-undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 10), "the file opened from the note offers no undo")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加上第 5 行：<title>向日葵后院</title>")).firstMatch.exists, "the file opened from the note does not show this round's changes")
@@ -491,9 +489,32 @@ final class ChatComposerTests: XCTestCase {
         undo.tap()
         XCTAssertTrue(app.waitFor(10) { !undo.exists }, "undoing the file did not take")
         app.buttons[SourceText.zh("HimawariChat", "chat.file.changes.close")].firstMatch.tap()
-        XCTAssertTrue(app.waitFor(5) { row.label.contains("已撤回") }, "the note does not show the file as undone: \(row.label)")
-        app.buttons["chat.fileNote.doneActions"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["demo.doneActions.opened"].firstMatch.waitForExistence(timeout: 5), "the note's link does not open what Himawari did")
+        XCTAssertTrue(app.waitFor(5) { note.label == "顺手改了 sunflower-garden.html · 已撤回" }, "the line does not show the file as undone: \(note.label)")
+        attachScreenshot("file change note undone", app: app)
+    }
+
+    func testARoundThatChangedSeveralFilesListsThemAndOnlyTheUndoneOneSaysSo() {
+        let app = DemoApp.launch("next-20-chat-file-notes")
+        let note = app.descendants(matching: .any)["chat.fileNote.m3"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "a round that changed three files and said nothing shows no note")
+        XCTAssertEqual(note.label, "顺手改了 3 个文件")
+        note.tap()
+        let garden = app.buttons["chat.fileNote.file.garden-3"].firstMatch
+        let cover = app.buttons["chat.fileNote.file.cover-2"].firstMatch
+        XCTAssertTrue(garden.waitForExistence(timeout: 10), "tapping the line does not list the files")
+        XCTAssertTrue(cover.exists && app.buttons["chat.fileNote.file.log-2"].firstMatch.exists, "the list leaves out a changed file")
+        attachScreenshot("file change note list", app: app)
+        garden.tap()
+        let undo = app.buttons["done-action-file-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 10), "the file opened from the list offers no undo")
+        undo.tap()
+        XCTAssertTrue(app.waitFor(10) { !undo.exists }, "undoing the file did not take")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { garden.exists && garden.label.contains("已撤回") }, "the list does not show the file as undone")
+        XCTAssertFalse(cover.label.contains("已撤回"), "a file that was not undone says it was")
+        app.buttons[SourceText.zh("HimawariChat", "chat.file.changes.close")].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { note.isHittable }, "closing the list did not return to the chat")
+        XCTAssertEqual(note.label, "顺手改了 3 个文件", "the line says undone while two files are still changed")
     }
 
     func testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved() {

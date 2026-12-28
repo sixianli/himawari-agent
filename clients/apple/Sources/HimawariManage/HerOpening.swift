@@ -9,7 +9,6 @@ public struct HerOpening: Equatable, Sendable {
         case dataExport
         case models
         case skill(String)
-        case doneActions
         case project(String)
     }
 
@@ -22,7 +21,7 @@ public struct HerOpening: Equatable, Sendable {
 
     var root: HerPage.Root {
         switch target {
-        case .tasks, .approvals, .doneActions: .tasks
+        case .tasks, .approvals: .tasks
         case .devices, .memoryBatch, .dataExport, .models, .skill, .project: .himawari
         }
     }
@@ -36,7 +35,6 @@ public struct HerOpening: Equatable, Sendable {
         case .dataExport: [.yourData, .exportData]
         case .models: [.model]
         case .skill(let name): [.skills, .skill(name)]
-        case .doneActions: [.doneActions]
         case .project(let projectId): [.projects, .project(projectId)]
         }
     }
