@@ -102,6 +102,7 @@ import {
   type OwnerScopeAuthorization,
   type OwnerScopeIntentExtras,
 } from "./owner-scope-authorization.js";
+import { type ArgumentProblem, argumentProblems } from "./production-action-arguments.js";
 import {
   APP_ACTION_EXTERNAL_ORIGIN,
   type AppCallAccess,
@@ -374,6 +375,14 @@ function ledgerOutcome(
   if (marker === "app" && record["isError"] === true)
     return { state: "not_done", errorCode: "APP_REPORTED_ERROR" };
   return { state: "done", errorCode: null };
+}
+
+interface ToolRejection {
+  readonly errorCode: string;
+  readonly note: string;
+  readonly problems?: readonly ArgumentProblem[];
+  readonly open?: string;
+  readonly lines?: readonly string[];
 }
 
 class TellFirst {
@@ -1974,6 +1983,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       (error) => ({
         errorCode: error instanceof BrowserFileError ? error.code : onlineErrorCode(error),
         note: TOOL_RESULT_ONLINE_REJECTED.text,
+        ...argumentProblems(error),
       }),
     );
   }
@@ -2155,7 +2165,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           readonly displayImages?: RuntimeToolSettledResult["modelImages"];
         }>)
       | undefined,
-    failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
+    failure: (error: unknown) => ToolRejection,
   ): Promise<RuntimeToolExecutionResult> {
     await this.#options.assertRunActive(invocation.runId);
     if (!this.#exposed.has(invocation.runId) || !run) reject();
@@ -2207,7 +2217,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       readonly images?: RuntimeToolSettledResult["modelImages"];
       readonly displayImages?: RuntimeToolSettledResult["modelImages"];
     }>,
-    failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
+    failure: (error: unknown) => ToolRejection,
   ): Promise<RuntimeToolExecutionResult> {
     const key = digest([invocation.runId, invocation.toolCallId]);
     await this.#claimCall(invocation, marker);
@@ -2258,14 +2268,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     } catch (error) {
       if (error instanceof OwnerScopeStop) return this.#stopped(invocation, marker, error.result);
       await this.#options.assertRunActive(invocation.runId);
-      const { errorCode, note } = failure(error);
+      const { errorCode, note, ...more } = failure(error);
       result = {
         dispatchState: "accepted",
         outcome: "failed",
         resultRef: null,
         errorCode,
         externalActionId: null,
-        modelContent: JSON.stringify({ error: errorCode, note }),
+        modelContent: JSON.stringify({ error: errorCode, ...more, note }),
       };
     }
     const committed = await this.#writeJson(invocation, resultKey, result, recorded);

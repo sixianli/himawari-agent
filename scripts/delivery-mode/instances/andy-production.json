@@ -54,6 +54,11 @@
         "minConfidence": 900,
         "timeoutMs": 8000
       },
+      "taskBrief": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
       "browserSubmission": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
