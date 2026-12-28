@@ -27,6 +27,7 @@ export interface PortableSnapshot {
   readonly decisionPayloads: readonly Row[];
   readonly sourceInsights: readonly Row[];
   readonly processedMessages: readonly Row[];
+  readonly soul: readonly Row[];
   readonly rules: readonly Row[];
   readonly ruleHistory: readonly Row[];
   readonly payloads: ReadonlyMap<string, PayloadRecord | { readonly unavailable: true }>;
@@ -286,6 +287,11 @@ export function readSnapshot(
             ORDER BY processed_at, message_id`,
           )
         : [];
+      const soul = all(
+        `SELECT version, content_ref, source, restored_from, created_at
+        FROM soul_versions WHERE owner_id = @ownerId AND agent_id = @agentId
+        ORDER BY version`,
+      );
       const rules = all(
         `SELECT rule_id, revision, parameters, status, source, source_memory_id, updated_at,
           suspend_reason, suggestion
@@ -302,6 +308,7 @@ export function readSnapshot(
       for (const row of [
         ...memories,
         ...history,
+        ...soul,
         ...decisions,
         ...decisionPayloads,
         ...sourceInsights,
@@ -397,6 +404,7 @@ export function readSnapshot(
         decisionPayloads,
         sourceInsights,
         processedMessages,
+        soul,
         rules,
         ruleHistory,
         payloads,

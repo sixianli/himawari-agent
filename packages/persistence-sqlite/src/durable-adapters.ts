@@ -76,6 +76,7 @@ import type {
   SessionDeletionStatePort,
   SessionDeviceStatePort,
   SkillTrialStorePort,
+  SoulStorePort,
   SubthreadStorePort,
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
@@ -872,6 +873,16 @@ export class SqliteDurableAdapters {
       grade: (input) => this.context.write("skillTrial.grade", input),
       settle: (input) => this.context.write("skillTrial.settle", input),
       spentMicros: (input) => this.context.read("skillTrial.spentMicros", input),
+    });
+  }
+
+  soul(): SoulStorePort {
+    return Object.freeze<SoulStorePort>({
+      versions: (input) => this.context.read("soul.versions", input),
+      save: (input) => this.context.write("soul.save", input),
+      proposals: (input) => this.context.read("soul.proposals", input),
+      propose: (input) => this.context.write("soul.propose", input),
+      settleProposal: (input) => this.context.write("soul.settleProposal", input),
     });
   }
 

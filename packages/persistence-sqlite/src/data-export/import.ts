@@ -353,6 +353,7 @@ export async function importPortableExport(
     conversationReviewChanges: 0,
     decisions: parsed.decisions.length,
     markdownMemories: parsed.manifest.counts.markdownMemories,
+    soulVersions: 0,
     rules: rulePlans.length,
     enforcedRules: enforcedRuleCount(rulePlans.map(({ rule }) => rule)),
     externalProposals: proposalPlans.length,

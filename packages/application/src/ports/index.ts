@@ -88,6 +88,7 @@ export * from "./run-payload-artifacts.js";
 export * from "./runtime-history.js";
 export * from "./sensitive-interceptions.js";
 export * from "./skill-trials.js";
+export * from "./soul.js";
 export * from "./standing-request.js";
 export * from "./submission-check.js";
 export * from "./subthreads.js";

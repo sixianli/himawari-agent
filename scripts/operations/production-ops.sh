@@ -3059,6 +3059,14 @@ const all = (sql, ...values) => {
 };
 const rowsOf = (value) => (Array.isArray(value) ? value : []);
 const originName = (value) => (/^[A-Za-z0-9_.:-]{1,80}$/u.test(value) ? value.replace(/[0-9a-f]{12,}/gu, "id") : "other");
+const inView = ({ id, source_thread_id: thread, recorded_at: recordedAt }) => {
+  const written = rowsOf(all("SELECT h.source_thread_id AS thread, h.occurred_at AS at, h.content_ref = m.content_ref AS same FROM memory_history_events h JOIN memory_records m ON m.id = h.memory_id WHERE h.memory_id = ? ORDER BY same DESC, h.occurred_at LIMIT 1", id))[0];
+  const [from, at] = [written?.thread ?? thread, written?.at ?? recordedAt];
+  const last = rowsOf(all("SELECT max(sequence) AS sequence FROM thread_messages WHERE thread_id = ? AND committed_at <= ?", from, at))[0]?.sequence ?? 0;
+  const said = rowsOf(all("SELECT m.sequence, m.committed_at AS at, length(p.ciphertext) AS bytes FROM thread_messages m LEFT JOIN payloads p ON p.ref = m.content_ref WHERE m.thread_id = ? AND m.sequence <= ? AND m.sequence > ? AND m.role = 'owner' AND m.internal = 0 AND m.message_status = 'committed' AND m.id NOT LIKE 'message:inbox:%' ORDER BY m.sequence DESC", from, last, last - 200));
+  const minutes = (moment) => Math.round((Date.parse(at) - Date.parse(moment)) / 60000);
+  return { same_text: written?.same ?? null, owner_messages: said.length, within_day: said.filter(({ at: moment }) => minutes(moment) <= 1440).length, nearest: said.slice(0, 6).map(({ at: moment, bytes }) => ({ minutes: minutes(moment), bytes })) };
+};
 const memories = all("SELECT id, category, inference, evidence_verified, confidence_permille, policy_version, revision, recorded_at, updated_at, superseded_by IS NOT NULL AS superseded, last_used_at, source_thread_id FROM memory_records WHERE status = 'active' AND tentative = 1 ORDER BY recorded_at");
 if (!Array.isArray(memories)) console.log(`OPS_MEMTENT_RECORD ${JSON.stringify(memories)}`);
 for (const [index, memory] of rowsOf(memories).entries()) {
@@ -3067,9 +3075,12 @@ for (const [index, memory] of rowsOf(memories).entries()) {
   const history = all("SELECT kind, occurred_at, quote_ref IS NOT NULL AS quoted FROM memory_history_events WHERE memory_id = ? ORDER BY occurred_at", memory.id);
   const thread = rowsOf(all("SELECT origin, status FROM threads WHERE id = ?", memory.source_thread_id))[0] ?? null;
   const { id, source_thread_id: _thread, ...plain } = memory;
-  console.log(`OPS_MEMTENT_RECORD ${JSON.stringify({ n: index + 1, id_kind: id.split(":").slice(0, 2).join(":"), ...plain, source_kinds: [...new Set(sources.map(({ source_type: type, source_id: ref }) => `${type}:${ref.split(":")[0].slice(0, 24)}`))].sort(), external_origins: [...new Set(external.map(({ source_id: ref }) => originName(ref.slice(ref.lastIndexOf("|") + 1))))].sort(), thread, history })}`);
+  const origin = rowsOf(all("SELECT origin FROM memory_records WHERE id = ?", memory.id))[0]?.origin ?? null;
+  console.log(`OPS_MEMTENT_RECORD ${JSON.stringify({ n: index + 1, origin, in_view: inView(memory), id_kind: id.split(":").slice(0, 2).join(":"), ...plain, source_kinds: [...new Set(sources.map(({ source_type: type, source_id: ref }) => `${type}:${ref.split(":")[0].slice(0, 24)}`))].sort(), external_origins: [...new Set(external.map(({ source_id: ref }) => originName(ref.slice(ref.lastIndexOf("|") + 1))))].sort(), thread, history })}`);
 }
 console.log(`OPS_MEMTENT_GROUPS ${JSON.stringify(all("SELECT m.policy_version, m.status, m.tentative, m.inference, m.evidence_verified, EXISTS (SELECT 1 FROM memory_provenance p WHERE p.memory_id = m.id AND p.source_id LIKE 'external-content:%') AS external, count(*) AS n, min(m.recorded_at) AS first_at, max(m.recorded_at) AS last_at FROM memory_records m GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 2, 3, 4, 5, 6"))}`);
+console.log(`OPS_MEMTENT_ORIGINS ${JSON.stringify(all("SELECT origin, status, count(*) AS n FROM memory_records GROUP BY 1, 2 ORDER BY 1, 2"))}`);
+console.log(`OPS_MEMTENT_RECHECKS ${JSON.stringify(all("SELECT b.started_at, b.finished_at, b.status, (SELECT count(*) FROM memory_change_batch_items i WHERE i.batch_id = b.id) AS items FROM memory_change_batches b WHERE b.kind = 'recheck' ORDER BY b.started_at"))}`);
 const marks = all("SELECT s.key, s.value_json, t.origin FROM product_state_records s LEFT JOIN threads t ON 'context-external-content:thread:' || t.id = s.key WHERE s.key LIKE 'context-external-content:thread:%' AND t.origin = 'owner'");
 if (!Array.isArray(marks)) console.log(`OPS_MEMTENT_MARK ${JSON.stringify(marks)}`);
 for (const mark of rowsOf(marks)) {

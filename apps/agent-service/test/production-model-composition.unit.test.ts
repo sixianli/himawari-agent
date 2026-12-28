@@ -823,6 +823,7 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     protector: adapters.payloadProtector,
     clock: adapters.clock,
     ids: adapters.ids,
+    soul: async () => ({ version: 3, text: "说话\n只说结论。" }),
     proposalBoard: async (threadId) => `【提案记录】\n- for ${threadId}`,
     unneededBoard: async (threadId) =>
       threadId === "thread:main" ? "【不该做记录】\n- said" : undefined,
@@ -839,8 +840,11 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     new TextDecoder().decode(call.plaintext),
   );
   expect(instruction).not.toContain("后台在办");
-  expect(instruction).toContain("要不要开口，看后果轻重");
+  expect(instruction).toContain("什么事该主动、什么事该克制，照 Soul");
   expect(instruction).toContain("“不该做”记录");
+  expect(instruction).toMatch(
+    /\n# Soul 第 3 版\n[^#]+\n说话\n只说结论。\n\n（Soul 到这里结束）[^\n]+$/u,
+  );
   expect(environment).toContain("联网搜索：本轮没有。");
   expect(
     environment?.endsWith(

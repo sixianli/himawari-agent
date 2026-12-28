@@ -42,6 +42,7 @@ import {
   CHAT_RUNTIME_ENVIRONMENT_SANDBOX_COMMANDS,
   CHAT_RUNTIME_ENVIRONMENT_SEARCH,
   CHAT_RUNTIME_ENVIRONMENT_WORKSPACE,
+  CHAT_SOUL_SECTION,
   renderPrompt,
   SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
@@ -80,6 +81,7 @@ export function createProductionRunPolicy(options: {
     contextWindow: number | undefined,
     runId: RunExecutionSource["runId"],
   ) => Promise<string | undefined>;
+  readonly soul?: () => Promise<{ readonly version: number; readonly text: string } | undefined>;
   readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
@@ -204,18 +206,21 @@ export function createProductionRunPolicy(options: {
     ]
       .filter(Boolean)
       .join("\n\n");
-    const who =
-      options.runsInSubthread && (await options.runsInSubthread(source.runId))
-        ? SUBTHREAD_IDENTITY.text
-        : HIMAWARI_IDENTITY;
+    const inSubthread = (await options.runsInSubthread?.(source.runId)) === true;
+    const soul = inSubthread ? undefined : await options.soul?.();
+    const sections = [
+      inSubthread ? SUBTHREAD_IDENTITY.text : HIMAWARI_IDENTITY,
+      capabilities,
+      ...(soul
+        ? [renderPrompt(CHAT_SOUL_SECTION, { version: String(soul.version), soul: soul.text })]
+        : []),
+    ];
     const identity = {
       runId: source.runId,
       purpose: "context" as const,
       operationKey: runArtifactKey(
         "run-system-instruction",
-        `v7:${createHash("sha256")
-          .update(JSON.stringify([who, capabilities]))
-          .digest("hex")}`,
+        `v7:${createHash("sha256").update(JSON.stringify(sections)).digest("hex")}`,
       ),
     };
     let instruction = await options.artifacts.lookup(identity);
@@ -224,7 +229,7 @@ export function createProductionRunPolicy(options: {
         ownerId: source.ownerId,
         agentId: source.agentId,
         ref: options.ids.next("run-system-instruction"),
-        plaintext: new TextEncoder().encode(`${who}\n\n${capabilities}`),
+        plaintext: new TextEncoder().encode(sections.join("\n\n")),
         dataClassification: source.dataClassification,
         contentType: "text/plain",
         createdAt: options.clock.now(),

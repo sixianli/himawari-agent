@@ -23,6 +23,7 @@ import * as settingsEntries from "./settings.js";
 import * as sitePostEntries from "./site-post.js";
 import * as skillTrialsEntries from "./skill-trials.js";
 import * as skillsEntries from "./skills.js";
+import * as soulEntries from "./soul.js";
 import * as subthreadsEntries from "./subthreads.js";
 import * as toolRecoveryEntries from "./tool-recovery.js";
 import * as toolsEntries from "./tools.js";
@@ -68,6 +69,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(realJobsEntries),
         ...Object.values(skillTrialsEntries),
         ...Object.values(skillsEntries),
+        ...Object.values(soulEntries),
         ...Object.values(subthreadsEntries),
         ...Object.values(toolRecoveryEntries),
         ...Object.values(toolsEntries),

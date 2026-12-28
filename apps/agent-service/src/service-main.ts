@@ -349,6 +349,8 @@ import {
   type SkillTrialServices,
 } from "./production-skill-composition.js";
 import { skillNoticesReader } from "./production-skill-notices.js";
+import { createProductionSoul } from "./production-soul-composition.js";
+import { soulNoticesReader } from "./production-soul-notices.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
@@ -2307,6 +2309,32 @@ export async function startTenantRuntime(
         intentLifetimeMs: configuration.deadlines.approvalWaitMs ?? APPROVAL_WAIT_DEFAULT_MS,
         allowances: ownerAllowances,
       });
+      const soul = createProductionSoul({
+        configuration,
+        repository,
+        authorization: repository.authorizationStore(),
+        threads: repository.threadRepository(),
+        payloads,
+        protector: recallProtector,
+        clock: { now: () => clock.now() },
+        ownerScope,
+        registry: toolActions,
+        memory: memoryWriter,
+        ...(standingRequest ? { standingRequest } : {}),
+        threadOf: async (runId) =>
+          (
+            await requireValue(repository)
+              .runExecutionSource(configuration.ownerId, configuration.agentId)
+              .read(runId as never)
+          )?.threadId,
+        onFailure: (step, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "soul.failed",
+            step,
+            code: stableErrorCode(error),
+          }),
+      });
       fileChangeAsker = productionFileChangeAsker({ ownerScope, registry: toolActions });
       vault = new VaultService({
         store: repository.vault(),
@@ -3125,6 +3153,7 @@ export async function startTenantRuntime(
         }),
         skills: skills.tools,
         skillWriter: skills.writer,
+        soul,
         trials,
         trialTools: skillTrials.tools,
         vault: new ProductionVaultTools({
@@ -4920,6 +4949,16 @@ export async function startTenantRuntime(
             recoveryBoard: (threadId) => recovery.board(threadId),
             skillIndex: async (contextWindow, runId) =>
               skills.book.indexText(contextWindow, await trials?.skillIn(runId)),
+            soul: () =>
+              soul.book.current().catch((error: unknown) => {
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "soul.failed",
+                  step: "read",
+                  code: stableErrorCode(error),
+                });
+                return undefined;
+              }),
             runsInSubthread: async (runId) =>
               (await subthreads.conversation(runId))?.kind === "subthread",
           }),
@@ -4983,6 +5022,7 @@ export async function startTenantRuntime(
         tasks: subthreads,
         settings: settingsTools,
         skills: skills.writer,
+        soul: soul.writer,
         owed,
       });
       const actionControl = new ProductionActionControl({
@@ -5000,6 +5040,7 @@ export async function startTenantRuntime(
             ...(deviceActions ? { devices: deviceActions.service } : {}),
             settings: settingsTools,
             skills: skills.writer,
+            soul: soul.writer,
             ...(computer?.files
               ? {
                   files: new ProductionFileChangeUndo({
@@ -5059,6 +5100,8 @@ export async function startTenantRuntime(
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
+        soul,
+        soulNotices: soulNoticesReader(soul.book, soul.writer),
         ...(computer?.placeFile ? { computer } : {}),
         threadSignals,
         actionTryUndo,
