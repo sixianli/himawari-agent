@@ -2,8 +2,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
+import { openQualifiedDatabase } from "../src/index.ts";
 import { schemaCatalog } from "../src/schema-catalog.ts";
+import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
 
@@ -16,9 +17,9 @@ describe("[ADR-0416] the table that keeps how each step came out", () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-step-results-table-"));
     directories.push(directory);
     const file = path.join(directory, "product.sqlite");
+    await copyMigratedDatabase(file);
     const database = openQualifiedDatabase(file);
     try {
-      applyMigrations(database, await loadBundledMigrations());
       const parents = database.pragma("foreign_key_list(step_results)") as {
         table: string;
         on_delete: string;
