@@ -142,11 +142,11 @@ describe("action gate", () => {
       }),
     ).toThrow(/例子不符/u);
     expect(() => assertRuleExamples({ ...preauthorize, expression: "true" })).toThrow(/例子不符/u);
-    expect(() => assertRuleExamples({ ...preauthorize, outcome: "raise_floor" })).toThrow(
+    expect(() => assertRuleExamples({ ...preauthorize, outcome: "defer_to_quiet_hours" })).toThrow(
       /不能用在闸门/u,
     );
     expect(() =>
-      assertRuleExamples({ ...preauthorize, gate: "mail_item", expression: "true" }),
+      assertRuleExamples({ ...preauthorize, gate: "push_delivery", expression: "true" }),
     ).toThrow(/不能用在闸门/u);
   });
 

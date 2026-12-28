@@ -2,7 +2,7 @@ const STILL_AFTER_MS = 120;
 const TOUCH_MOVES_PAGE_MS = 400;
 const AFTER_A_LOOK_MS = 150;
 const QUEUED_FRAMES = { few: 1, many: 2 };
-const FINGER_WAITS_MS = 500;
+const FINGER_WAITS_MS = 3_000;
 
 export const MOVING_SCALE = 1.5;
 
@@ -99,6 +99,7 @@ export class Picture {
   #quietUntil = Number.NEGATIVE_INFINITY;
   #timer = null;
   #stopped = false;
+  #scrolled = 0;
 
   constructor(cdp, { size, shape, flight, document, offer, sharp, finger }) {
     this.#cdp = cdp;
@@ -136,6 +137,10 @@ export class Picture {
     this.#unsure = true;
     this.#sharpened = false;
     if (!this.#sharpening) this.#sharpenSoon();
+  }
+
+  get scrolled() {
+    return this.#scrolled;
   }
 
   touched() {
@@ -184,6 +189,7 @@ export class Picture {
 
   #take({ data, metadata, sessionId }) {
     if (this.#stopped) return;
+    this.#scrolled = metadata.scrollOffsetY;
     const last = this.#last;
     const document = this.#document();
     const now = performance.now();
@@ -226,9 +232,9 @@ export class Picture {
     if (!this.#sharpened) this.#sharpenSoon();
   }
 
-  #send({ data, width, height, drawnAt, asked }) {
+  #send({ data, width, height, drawnAt, asked, answeredAt }) {
     this.#unsure = false;
-    if (this.#offer({ data, width, height }, { drawnAt, asked })) this.#flight.sent();
+    if (this.#offer({ data, width, height }, { drawnAt, asked, answeredAt })) this.#flight.sent();
   }
 
   #canSharpen({ width }) {
@@ -258,7 +264,11 @@ export class Picture {
     const startedAt = performance.now() - tookMs;
     if (data && !this.#stopped && this.#movedAt < startedAt && document === this.#document()) {
       if (data === this.#sent) this.#quietUntil = performance.now() + AFTER_A_LOOK_MS;
-      else this.#send({ data, width, height, drawnAt: Date.now() - tookMs, asked: true });
+      else {
+        const answeredAt = Date.now();
+        const drawnAt = answeredAt - tookMs;
+        this.#send({ data, width, height, drawnAt, asked: true, answeredAt });
+      }
       this.#sent = this.#unsure ? null : data;
     }
     await new Promise((resolve) => setTimeout(resolve, tookMs));

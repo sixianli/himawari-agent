@@ -33,11 +33,13 @@ export async function skillFilesDiff(
   return Promise.all(
     changed.map(async (path) => {
       const [was, is] = [old.get(path) ?? NOTHING, now.get(path) ?? NOTHING];
-      const diff = await fileByteDiff(configuration, [was.byteLength, is.byteLength], async () => [
-        is,
-        was,
-      ]);
-      return { path, text: diff.kind === "lines" ? (utf8Text(is) ?? null) : null, ...diff };
+      const { afterText, ...diff } = await fileByteDiff(
+        path,
+        configuration,
+        [was.byteLength, is.byteLength],
+        async () => [is, was],
+      );
+      return { path, text: afterText, ...diff };
     }),
   );
 }

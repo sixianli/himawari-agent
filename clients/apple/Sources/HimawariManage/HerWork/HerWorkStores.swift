@@ -9,7 +9,7 @@ public enum LoadPhase: Equatable, Sendable {
     case failed
 }
 
-private func unsupported(_ error: Error) -> Bool {
+func unsupported(_ error: Error) -> Bool {
     guard let error = error as? ManageGatewayError else { return false }
     switch error {
     case .unknownType, .notOnPhone: return true
@@ -33,7 +33,7 @@ public final class SpokenExplanationStore {
     public init(gateway: ManageGateway, messageId: String) {
         self.messageId = messageId
         read = { id in
-            try SpokenExplanation.decode(try await gateway.read(.v2, "decision.spoken.read", payload: ["messageId": .string(id)]))
+            try await gateway.read(.v2, "decision.spoken.read", payload: ["messageId": .string(id)], decode: SpokenExplanation.decode)
         }
         send = { id, rating in
             _ = try await gateway.command(
@@ -91,21 +91,15 @@ public final class SpokenExplanationStore {
 @MainActor
 @Observable
 public final class OwnerFilesStore {
-    public private(set) var phase: LoadPhase = .loading
-    public private(set) var files: [OwnerFile] = []
+    public private(set) var available = true
     public private(set) var loadingMore = false
-    public var filter: OwnerFileFilter = .all
+    public var section: OwnerFile.Section = .files
     public var search = ""
 
-    private struct Query: Equatable {
-        let filter: OwnerFileFilter
-        let search: String
-    }
+    private var pages: [OwnerFileQuery: OwnerFilePage] = [:]
+    private var failures: Set<OwnerFileQuery> = []
 
-    @ObservationIgnored private var shown: Query?
-    @ObservationIgnored private var nextCursor: String?
-    @ObservationIgnored private var generation = 0
-    @ObservationIgnored private let read: (OwnerFileFilter, String, String?) async throws -> OwnerFilePage
+    @ObservationIgnored private let read: (OwnerFileQuery, String?, Int) async throws -> OwnerFilePage
     @ObservationIgnored private let fetch: (OwnerFile) async throws -> Data
     @ObservationIgnored private let readVersions: (String) async throws -> [OwnerFile]
     @ObservationIgnored private let readDiff: (String, String?) async throws -> OwnerFileDiff
@@ -114,26 +108,24 @@ public final class OwnerFilesStore {
     public init(gateway: ManageGateway, api: DeviceAPI) {
         readHeld = { approvalId in
             let payload: JSONValue = ["approvalRequestId": .string(approvalId)]
-            return try HeldFileChange.decode(try await gateway.read(.v2, "files.held.read", payload: payload))
+            return try await gateway.read(.v2, "files.held.read", payload: payload, decode: HeldFileChange.decode)
         }
         readDiff = { fileId, baseId in
             let payload: JSONValue = ["fileId": .string(fileId), "baseFileId": baseId.map { .string($0) } ?? .null]
-            return try OwnerFileDiff.decode(try await gateway.read(.v2, "files.diff.read", payload: payload))
+            return try await gateway.read(.v2, "files.diff.read", payload: payload, decode: OwnerFileDiff.decode)
         }
         readVersions = { fileId in
             let payload: JSONValue = ["fileId": .string(fileId)]
-            return try OwnerFileVersions.decode(try await gateway.read(.v2, "files.versions.read", payload: payload)).versions
+            return try await gateway.read(.v2, "files.versions.read", payload: payload, decode: OwnerFileVersions.decode).versions
         }
-        read = { filter, search, cursor in
-            let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        read = { query, cursor, limit in
             let payload: JSONValue = [
-                "kind": filter.payload.kind.map { .string($0) } ?? .null,
-                "origin": filter.payload.origin.map { .string($0) } ?? .null,
+                "section": query.payload.section.map { .string($0) } ?? .null,
                 "before": cursor.map { .string($0) } ?? .null,
-                "limit": .number(Double(OwnerFilePage.pageLimit)),
-                "search": query.isEmpty ? .null : .string(query),
+                "limit": .number(Double(limit)),
+                "search": query.payload.search.map { .string($0) } ?? .null,
             ]
-            return try OwnerFilePage.decode(try await gateway.read(.v2, "files.list.read", payload: payload))
+            return try await gateway.read(.v2, "files.section.read", payload: payload, decode: OwnerFilePage.decode)
         }
         fetch = { file in
             try await api.http.send(DeviceRequest(method: "GET", path: "files/content/\(file.fileId)"))
@@ -156,67 +148,78 @@ public final class OwnerFilesStore {
             }
             return diff
         }
-        read = { filter, search, _ in
-            guard let shown else { throw ManageGatewayError.unknownType(.v2, "files.list.read") }
-            let kept = shown.filter { file in
-                switch filter {
-                case .all: true
-                case .kind(let kind): file.kind == kind
-                case .uploaded: file.origin == .uploaded
-                }
-            }
-            return OwnerFilePage(files: OwnerFileFilter.matching(kept, search: search), nextCursor: nil)
+        read = { query, _, limit in
+            guard let shown else { throw ManageGatewayError.unknownType(.v2, "files.section.read") }
+            var paths: Set<String> = []
+            let newest = shown.filter { paths.insert("\($0.threadId)/\($0.name)").inserted }
+            return OwnerFilePage(files: Array(Self.demo(newest, query).prefix(limit)), nextCursor: nil)
         }
         fetch = { file in contents[file.fileId] ?? Data() }
         readVersions = { fileId in
             guard let file = (shown ?? []).first(where: { $0.fileId == fileId }) else { return [] }
             return (shown ?? []).filter { $0.threadId == file.threadId && $0.name == file.name }.sorted { $0.version > $1.version }
         }
-        self.files = files ?? []
-        phase = files == nil ? .unsupported : .loaded
+        available = files != nil
     }
 
-    public var hasMore: Bool { nextCursor != nil }
-
-    public func load() async {
-        generation += 1
-        let mine = generation
-        let wanted = Query(filter: filter, search: search.trimmingCharacters(in: .whitespacesAndNewlines))
-        if let shown, shown.filter != wanted.filter { forget() }
-        if phase == .failed { phase = .loading }
-        do {
-            let page = try await read(wanted.filter, wanted.search, nil)
-            guard mine == generation else { return }
-            files = page.files
-            nextCursor = page.nextCursor
-            shown = wanted
-            phase = .loaded
-        } catch {
-            guard mine == generation else { return }
-            if unsupported(error) {
-                phase = .unsupported
-            } else if shown != wanted {
-                forget()
-                phase = .failed
+    private static func demo(_ files: [OwnerFile], _ query: OwnerFileQuery) -> [OwnerFile] {
+        func section(_ file: OwnerFile) -> OwnerFile.Section { file.section ?? (file.kind == .image ? .photos : .files) }
+        return files.filter { file in
+            switch query {
+            case .finished: section(file) != .working
+            case .section(let wanted): section(file) == wanted
+            case .search(let words): file.name.localizedStandardContains(words) || file.shownName.localizedStandardContains(words)
             }
         }
     }
 
-    private func forget() {
-        files = []
-        nextCursor = nil
-        shown = nil
-        phase = .loading
+    public static let latestShown = 3
+    static let latestRead = 12
+
+    public var query: OwnerFileQuery { OwnerFileQuery(section: section, search: search) }
+    public var files: [OwnerFile] { pages[query]?.files ?? [] }
+    public var hasMore: Bool { pages[query]?.nextCursor != nil }
+    public var phase: LoadPhase { phase(of: query) }
+    public var latest: [OwnerFile] { Array((pages[.finished]?.files ?? []).filter(\.canOpen).prefix(Self.latestShown)) }
+    public var latestPhase: LoadPhase { phase(of: .finished) }
+
+    private func phase(of query: OwnerFileQuery) -> LoadPhase {
+        if !available { return .unsupported }
+        if pages[query] != nil { return .loaded }
+        return failures.contains(query) ? .failed : .loading
+    }
+
+    public func load() async { await load(query, limit: OwnerFilePage.pageLimit) }
+
+    public func loadLatest() async { await load(.finished, limit: Self.latestRead) }
+
+    private func load(_ wanted: OwnerFileQuery, limit: Int) async {
+        failures.remove(wanted)
+        do {
+            let page = try await read(wanted, nil, limit)
+            available = true
+            if case .search = wanted {
+                guard wanted == query else { return }
+                pages = pages.filter { if case .search = $0.key { false } else { true } }
+            }
+            pages[wanted] = page
+        } catch {
+            if unsupported(error) {
+                available = false
+            } else if !Task.isCancelled {
+                failures.insert(wanted)
+            }
+        }
     }
 
     public func loadMore() async {
-        guard let cursor = nextCursor, !loadingMore else { return }
-        let mine = generation
+        let wanted = query
+        guard let shown = pages[wanted], let cursor = shown.nextCursor, !loadingMore else { return }
         loadingMore = true
         defer { loadingMore = false }
-        guard let page = try? await read(filter, search, cursor), mine == generation else { return }
-        files += page.files.filter { file in !files.contains { $0.fileId == file.fileId } }
-        nextCursor = page.nextCursor
+        guard let page = try? await read(wanted, cursor, OwnerFilePage.pageLimit), pages[wanted]?.nextCursor == cursor else { return }
+        let added = page.files.filter { file in !shown.files.contains { $0.fileId == file.fileId } }
+        pages[wanted] = OwnerFilePage(files: shown.files + added, nextCursor: page.nextCursor)
     }
 
     public func localCopy(_ file: OwnerFile) async throws -> URL {

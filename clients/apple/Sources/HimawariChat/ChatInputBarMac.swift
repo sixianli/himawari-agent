@@ -54,8 +54,8 @@ extension ChatInputBar {
         .controlSize(.large)
         .tint(Color.hmText)
         .disabled(!primaryEnabled)
-        .accessibilityLabel(Text(L.text(primaryStops ? "chat.stop" : "chat.send")))
-        .accessibilityIdentifier(primaryStops ? "chat.stop" : "chat.send")
+        .accessibilityLabel(Text(L.text(primaryLabel)))
+        .accessibilityIdentifier(primaryId)
         if primaryEnabled {
             button.prominentButton(.bordered)
         } else {

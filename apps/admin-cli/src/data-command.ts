@@ -25,7 +25,9 @@ import {
   createDataExportTextPolicy,
   EnvelopePayloadProtector,
   JsonFileConfigurationPort,
+  parseRealJobRound,
   RestrictedSecretFileSource,
+  writeRealJobs,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
 import { BROWSER_USE_FILE, buildBrowserUseExport } from "./browser-use-export.js";
@@ -51,11 +53,18 @@ const ACTIONS = [
   "export-run-trace",
   "export-browser-use",
   "export-owed",
+  "load-real-jobs",
   "inspect",
   "import",
 ] as const;
 const WINDOW_ACTIONS: readonly DataAction[] = ["export-run-trace", "export-browser-use"];
-const LIVE_ACTIONS: readonly DataAction[] = ["export-chats", "export-owed", ...WINDOW_ACTIONS];
+const LIVE_ONLY_ACTIONS: readonly DataAction[] = ["export-owed", "load-real-jobs"];
+const LIVE_ACTIONS: readonly DataAction[] = [
+  "export-chats",
+  ...LIVE_ONLY_ACTIONS,
+  ...WINDOW_ACTIONS,
+];
+const REAL_JOBS_LIMIT = 1024 * 1024;
 
 type DataAction = (typeof ACTIONS)[number];
 
@@ -102,7 +111,7 @@ function parse(arguments_: readonly string[]): ParsedData {
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
   if (WINDOW_ACTIONS.includes(action) && (!flags.has("--live") || !values.has("--since")))
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
-  if (action === "export-owed" && !flags.has("--live"))
+  if (LIVE_ONLY_ACTIONS.includes(action) && !flags.has("--live"))
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
   return { action, values, flags };
 }
@@ -115,6 +124,18 @@ async function readPassphrase(file: string | undefined): Promise<string | undefi
   const text = (await readFile(file, "utf8")).replace(/\r?\n$/, "");
   if (text.length < 12) throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
   return text;
+}
+
+async function readAll(input: AsyncIterable<Uint8Array | string>): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of input) {
+    const bytes = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+    size += bytes.byteLength;
+    if (size > REAL_JOBS_LIMIT) throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 function requirePayloadKey(configuration: Awaited<ReturnType<JsonFileConfigurationPort["load"]>>) {
@@ -133,6 +154,7 @@ export async function runDataCommand(
   arguments_: readonly string[],
   output: NodeJS.WritableStream,
   now: () => string = () => new Date().toISOString(),
+  input: AsyncIterable<Uint8Array | string> = process.stdin,
 ): Promise<unknown> {
   const { action, values, flags } = parse(arguments_);
   if (action === "inspect") {
@@ -220,6 +242,19 @@ export async function runDataCommand(
     keys: new RestrictedSecretFileSource(secretDirectory),
     activeKey: { keyRef: payloadKey.ref, kekVersion: payloadKey.version, dekVersion: "dek-v1" },
   });
+  if (action === "load-real-jobs") {
+    const round = parseRealJobRound(await readAll(input));
+    await writeRealJobs(
+      { scope, protector, stateRoot: configuration.stateRoot, now: now() },
+      round,
+    );
+    return Object.freeze({
+      outputSchemaVersion: 1,
+      command: "data.load-real-jobs",
+      operator,
+      counts: { jobs: round.jobs.length, limitMicros: round.limitMicros },
+    });
+  }
   const passphrase = await readPassphrase(values.get("--passphrase-file"));
   const live = flags.has("--live");
   const databasePath = path.join(configuration.stateRoot, "data", "product.sqlite");

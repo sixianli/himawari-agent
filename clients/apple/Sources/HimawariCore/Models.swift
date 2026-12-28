@@ -303,6 +303,7 @@ public struct DeviceConfiguration: Codable, Sendable, Equatable {
     public let attachments: AttachmentLimits?
     public let perception: PerceptionSummary?
     public var chatModels: ChatModels? = nil
+    public var voiceCalls: Bool? = nil
 
     public var acceptsChatAttachments: Bool { attachments != nil }
 
@@ -400,12 +401,26 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var options: MessageOptions? = nil
     public var chosenFrom: ChosenOption? = nil
     public var spoken = false
+    public var call: MessageCall? = nil
     public var files: [MessageFile] = []
     public var memoryNotices: [MemoryNotice] = []
+    public var letters: [MessageLetter] = []
+    public var projects: [String] = []
     public var skillNotices: [SkillNotice] = []
     public var fromChatApp: String? = nil
     public var sentToChatApp: String? = nil
     public var id: String { messageId }
+}
+
+public struct MessageLetter: Codable, Sendable, Equatable, Identifiable {
+    public let mailId: String
+    public let sender: MailboxMail.Sender
+    public var id: String { mailId }
+
+    public init(mailId: String, sender: MailboxMail.Sender) {
+        self.mailId = mailId
+        self.sender = sender
+    }
 }
 
 public struct SkillNotice: Codable, Sendable, Equatable, Identifiable {
@@ -434,9 +449,6 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
     public let trashed: Int
     public let unsure: Int
     public let stale: Int
-    public let rulesChanged: Int
-    public let rulesWaiting: Int
-    public let rulesUnsure: Int
     public var id: String { batchId }
 
     public init(
@@ -446,10 +458,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
         changed: Int,
         trashed: Int,
         unsure: Int,
-        stale: Int,
-        rulesChanged: Int = 0,
-        rulesWaiting: Int = 0,
-        rulesUnsure: Int = 0
+        stale: Int
     ) {
         self.batchId = batchId
         self.batchIds = batchIds.flatMap { $0.isEmpty ? nil : $0 } ?? [batchId]
@@ -458,9 +467,6 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
         self.trashed = trashed
         self.unsure = unsure
         self.stale = stale
-        self.rulesChanged = rulesChanged
-        self.rulesWaiting = rulesWaiting
-        self.rulesUnsure = rulesUnsure
     }
 
     public init(from decoder: any Decoder) throws {
@@ -472,10 +478,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
             changed: try container.decode(Int.self, forKey: .changed),
             trashed: try container.decode(Int.self, forKey: .trashed),
             unsure: try container.decode(Int.self, forKey: .unsure),
-            stale: try container.decode(Int.self, forKey: .stale),
-            rulesChanged: try container.decodeIfPresent(Int.self, forKey: .rulesChanged) ?? 0,
-            rulesWaiting: try container.decodeIfPresent(Int.self, forKey: .rulesWaiting) ?? 0,
-            rulesUnsure: try container.decodeIfPresent(Int.self, forKey: .rulesUnsure) ?? 0
+            stale: try container.decode(Int.self, forKey: .stale)
         )
     }
 }
@@ -494,11 +497,36 @@ extension ThreadMessage {
         options = try? container.decodeIfPresent(MessageOptions.self, forKey: .options)
         chosenFrom = try? container.decodeIfPresent(ChosenOption.self, forKey: .chosenFrom)
         spoken = (try? container.decodeIfPresent(Bool.self, forKey: .spoken)) ?? false
+        call = try? container.decodeIfPresent(MessageCall.self, forKey: .call)
         files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
         memoryNotices = (try? container.decodeIfPresent([MemoryNotice].self, forKey: .memoryNotices)) ?? []
+        letters = (try? container.decodeIfPresent([MessageLetter].self, forKey: .letters)) ?? []
+        projects = (try? container.decodeIfPresent([String].self, forKey: .projects)) ?? []
         skillNotices = (try? container.decodeIfPresent([SkillNotice].self, forKey: .skillNotices)) ?? []
         fromChatApp = try? container.decodeIfPresent(String.self, forKey: .fromChatApp)
         sentToChatApp = try? container.decodeIfPresent(String.self, forKey: .sentToChatApp)
+    }
+}
+
+public struct MessageCall: Codable, Sendable, Equatable {
+    public enum Ending: Sendable, Equatable {
+        case saidHere
+        case stoppedReading
+    }
+
+    public let callId: String
+    public let cut: Bool
+    public let lastWordsRef: String?
+
+    public init(callId: String, cut: Bool = false, lastWordsRef: String? = nil) {
+        self.callId = callId
+        self.cut = cut
+        self.lastWordsRef = lastWordsRef
+    }
+
+    public var ending: Ending? {
+        guard cut else { return nil }
+        return lastWordsRef == nil ? .saidHere : .stoppedReading
     }
 }
 

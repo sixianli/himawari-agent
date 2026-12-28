@@ -62,7 +62,11 @@ async function github(runs, { broken = false, refusedFirst = 0 } = {}) {
     const url = new URL(request.url, "http://127.0.0.1");
     response.setHeader("content-type", "application/json");
     if (url.pathname === "/repos/owner/name/actions/workflows/deploy-production.yml/runs") {
-      response.end(JSON.stringify({ workflow_runs: runs.map((entry) => entry.run) }));
+      const asked = url.searchParams.get("status");
+      const listed = runs.map(({ run }) => ({ status: "completed", ...run }));
+      response.end(
+        JSON.stringify({ workflow_runs: listed.filter((run) => !asked || run.status === asked) }),
+      );
       return;
     }
     const jobs = url.pathname.match(/^\/repos\/owner\/name\/actions\/runs\/(\d+)\/jobs$/);
@@ -132,6 +136,15 @@ describe("失败后自动上线刹车", () => {
     expect(result.stdout).toContain("DEPLOY_BRAKE_ON last=259 failure");
     expect(result.output).toBe("braked=true\n");
     expect(result.summary).toContain("运行 259");
+  });
+
+  it("[I-261225-oh3a] 失败的那次在列表里还没更新成已结束，也照样刹住", async () => {
+    const failed = deployRun(259, "failure");
+    Object.assign(failed.run, { status: "in_progress", conclusion: null });
+    const waiting = deployRun(260);
+    Object.assign(waiting.run, { status: "queued", conclusion: null });
+    const result = await brake(await github([waiting, failed, deployRun(258, "success")]));
+    expect(result.stdout).toContain("DEPLOY_BRAKE_ON last=259 failure");
   });
 
   it("[I-261209-4it5] 刹住时这一步失败，运行显示失败并写明没有上线，不显示成功", async () => {

@@ -29,6 +29,8 @@ function recordingGmail() {
         account: "andy@example.com",
         connectedAt: "2026-11-26T08:00:00.000Z",
         added: false,
+        mark: null,
+        access: null,
       },
     ],
     begin: async (input) => {
@@ -58,6 +60,8 @@ function recordingGmail() {
           account: null,
           connectedAt: null,
           added: true,
+          mark: null,
+          access: null,
         },
       };
     },
@@ -123,6 +127,8 @@ describe("[PG-12] the iPhone asks the server for the Gmail sign-in page", () => 
             account: "andy@example.com",
             connectedAt: "2026-11-26T08:00:00.000Z",
             added: false,
+            mark: null,
+            access: null,
           },
         ],
       },
@@ -267,6 +273,8 @@ describe("[CONN-ADD-1] the iPhone adds any remote MCP app by its address", () =>
           account: null,
           connectedAt: null,
           added: true,
+          mark: null,
+          access: null,
         },
       },
     });

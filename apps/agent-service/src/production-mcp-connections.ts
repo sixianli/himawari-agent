@@ -18,6 +18,26 @@ export function mcpConnectionSubject(connectionId: string): string {
   return `${MCP_CONNECTION_SUBJECT_PREFIX}${connectionId}`;
 }
 
+export function mcpConnectionOfSubject(subjectRef: string): string {
+  return subjectRef.startsWith(MCP_CONNECTION_SUBJECT_PREFIX)
+    ? subjectRef.slice(MCP_CONNECTION_SUBJECT_PREFIX.length)
+    : subjectRef;
+}
+
+export interface McpAgentNames {
+  of(source: { readonly subjectRef: string; readonly client: string }): string;
+}
+
+export async function mcpAgentNames(
+  store: Pick<McpConnectionStorePort, "list">,
+  scope: McpConnectionScope,
+): Promise<McpAgentNames> {
+  const names = new Map((await store.list(scope)).map(({ id, name }) => [id, name]));
+  return {
+    of: ({ subjectRef, client }) => names.get(mcpConnectionOfSubject(subjectRef)) ?? client,
+  };
+}
+
 export function mcpUsageDay(instant: string, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,

@@ -6,7 +6,7 @@ approved_version: "3d89efe2ab58"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrMLzZc9sV8iuU94JVJQjcyD"
 approved_at: "2026-12-25T01:43:00Z"
 approved_choice: "同意（3d89efe2ab58）"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md, docs/adr/0305-recognizing-and-masking-secrets.md"
@@ -129,7 +129,7 @@ flowchart LR
 | 3 | 没做 | 你 2026-12-25 同意，另开编码线程写 | 2027-01-15 |
 | 4 | 没做 | 你 2026-12-25 同意，另开编码线程写 | 2027-01-15 |
 | 5 | 没做 | 聊天框停一下、存起来、照常发已写，由 `ChatPasswordTests` 和 `TypedSecretTests` 证明；还差两处，和决定 1 一起做：有卡在等时单独一个词也停，存好后在聊天里留一行 | 2027-01-15 |
-| 6 | 没做 | 你 2026-12-25 同意，另开编码线程写 | 2027-01-15 |
+| 6 | 已做 | `clients/apple/App/UITests/EndToEndTests.swift`「testAddingByHandTakesOnlyWebsitePasswords」 | — |
 | 7 | 没做 | 你 2026-12-25 同意，另开编码线程写 | 2027-01-15 |
 | 8 | 没做 | 遮盖本身已在生产上；“照常发”以后仍会遮，要等决定 5 一起验 | 2027-01-15 |
 

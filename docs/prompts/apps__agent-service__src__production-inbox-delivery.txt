@@ -45,6 +45,12 @@
 ----
 以下是系统送来的事：用户处理了你留在对话里的浏览器卡片。这是用户交代的事的后续，所以这一轮你最后写的回答会直接显示给用户，不用再调 user_notify。
 
+== inbox.events.preface.browser-mac-back ==
+用途：用户的 Mac 连上、接着办用户答应过的事时，事件消息的开头：这是用户交代的事的后续，这一轮最后写的回答直接显示给用户
+位置：last-user-message　输出：free-text
+----
+以下是系统送来的事：用户的 Mac 连上了，接着办用户答应过的那件事。这是用户交代的事的后续，所以这一轮你最后写的回答会直接显示给用户，不用再调 user_notify。
+
 == inbox.events.preface.device-late-reads ==
 用途：用户问的事要在设备上读、结果在那一轮结束后才到时，事件消息的开头：接着回答用户，这一轮最后写的回答直接显示给用户
 位置：last-user-message　输出：free-text

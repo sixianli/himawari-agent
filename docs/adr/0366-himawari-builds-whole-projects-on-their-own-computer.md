@@ -167,6 +167,8 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 
 生产用量来自运维 `tool-context` 运行 50890494769（2026-12-21）和 `computers` 运行 50502941249（2026-12-19）。
 
+**这几处已由 [ADR 0414](0414-one-coordinator-runs-a-whole-project-until-the-final-check.md) 改掉，以那边为准：** 决定 2 里“之后要改验收清单……才再问”，改成你开口要改就直接改；决定 9 里“主对话派活”，改成每个项目的统筹派；决定 12 的项目页，改成顶上一行点开的计划，点进一条线是一段对话；决定 15 里“和现在一样只有主对话”，改成在项目对话里也能说。下面保留你同意时的原文。
+
 <a id="decision"></a>
 
 ## 决定
@@ -236,7 +238,7 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 | 2 | 没做 | 开工单只问一次、小改不再出单、放哪个 GitHub 仓库、要不要自动合都做了（`test/integration/project-acceptance.test.ts`、`test/integration/project-merge-rules.test.ts`）。差：聊天里照原型画的那张卡，在第 5 步，没有 PR | 2027-01-05 |
 | 3 | 已做 | `packages/runtime-sandbox/test/project-computer.unit.test.ts`「项目电脑不能和浏览器、草稿、程序目录混用，也不能只放行几个网站、换掉出口的证书；没配置就直接拒绝」；`packages/runtime-sandbox/test/project-computer.unit.test.ts`「不同的人、项目、线各不相同，也不和平时的电脑重名」；`packages/runtime-sandbox/test/project-computer-host.unit.test.ts`「开着的那台用原来的出口位置和口令接着能问模型；没开过的线照实说没有；磁盘不够时说清是等磁盘」 | |
 | 4 | 已做 | `test/integration/project-pi-remote.test.ts`「派活：Pi 自己跑命令、写文件、答完，过程一步步报回来；同一条线接着上一次的会话」 | |
-| 5 | 已做 | 用官方 Pi 加 `gh`、不装扩展（前提 24）。开 PR、修检查：`test/integration/project-github.test.ts`「检查没过：把没过的几项打回去修，修好了才验收」；解冲突：`test/integration/project-merging.test.ts`「两件事改到同一处、两边都能留：自己解开，两边的要求一起重新验收，问起来说得出两边各要什么、怎么合的」 | |
+| 5 | 已做 | 用官方 Pi 加 `gh`、不装扩展（前提 24）。开 PR、修检查：`test/integration/project-github.test.ts`「检查没过：把没过的几项打回去修，修好了才验收」；解冲突：`test/integration/project-merging.test.ts`「两件事改到同一处、两边都能留：自己解开，两边的要求一起重新验收，线的页上写两边各要什么、怎么合的」 | |
 | 6 | 已做 | `test/integration/project-acceptance.test.ts`「先给用户看开工单，同意以后才开工；做完由另一个从头开始的代理验，全过了存成第 1 版」；`test/integration/project-acceptance.test.ts`「反向：故意留一个坏功能，做的人说做好了也验得出来，打回去改好、换一个代理重新验过才算」；`test/integration/project-acceptance.test.ts`「反向：同一条改了两次还没过，就停下说还差哪一条，不说做完，也不存成一版」；`test/integration/project-acceptance.test.ts`「反向：说“过了”却没有证据，不收；一直拿不出证据就算没验到，不存成一版」；`test/integration/project-acceptance.test.ts`「反向：验的人改了代码再说过了，这次的结果不算数」；`packages/persistence-sqlite/test/acceptance-checks.unit.test.ts`「[ADR-0366-D6][ADR-0369-D7] a piece of work only counts as done when someone else checked this version and showed evidence」 | |
 | 7 | 没做 | 服务器这边能打开跑着的程序了（[PR 1715](https://github.com/sixianli/himawari-agent/pull/1715)，`test/integration/project-program.test.ts`「反向：没登录、过期、拿别的项目的票、用过一次的票、普通聊天、验收的线、不认识的线，都打不开」）。差：App 里的“打开”按钮在第 5 步，没有 PR | 2027-01-05 |
 | 8 | 已做 | `packages/runtime-sandbox/test/github-egress.unit.test.ts`「真的 git 拉私有仓库、推自己的分支都行，电脑里一直没有凭据；反向：主分支推不动」；`packages/runtime-sandbox/test/github-gate.unit.test.ts`「反向：主分支、别人的分支、标签、藏在后面的第二个分支都推不了，看不懂的也不放」；`test/integration/project-github.test.ts`「新建私有仓库，检查跑完才验收，验收里自动带上“没有靠删测试变绿”，都过了自动合进主分支、打上版本标签、删掉自己的分支」 | |

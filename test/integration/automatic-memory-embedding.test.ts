@@ -272,7 +272,7 @@ describe("embedding one automatic lookup through the real invocation records", (
     const turns = new ConversationTurnService({
       store: repository.conversationTurns(),
       threads: repository.threadRepository(),
-      readText: async ({ ref }) => texts.get(ref),
+      readTexts: async ({ refs }) => Promise.allSettled(refs.map(async (ref) => texts.get(ref))),
       embedder: shared.follower,
       embeddableClassifications: ["public", "private"],
       minimumSimilarity: PROFILE.chatMinimumSimilarity,

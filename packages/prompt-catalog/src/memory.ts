@@ -117,22 +117,6 @@ export const MEMORY_CASCADE = fixedPrompt({
   ].join("\n"),
 });
 
-export const MEMORY_CASCADE_RULES = fixedPrompt({
-  id: "memory.cascade.rules",
-  purpose:
-    "级联修改时主人有长期规则才加的一段：规则的匹配条件写的正是被改掉的事实时给出改好的条件，拿不准的标出来",
-  usedBy: ["apps/agent-service/src/production-memory-cascade.ts"],
-  layer: "background",
-  output: "json",
-  parser: "parseCascade",
-  text: [
-    "JSON 里还有 rules：主人立下、由程序执行的长期规则（id 是规则编号，summary 是说明，type 是规则类型，params 是匹配条件）。规则是主人定的，事实变了不等于主人的意愿变了。",
-    "只有某条规则的匹配条件写的正是这次被改掉的那个事实（例如规则按主人旧公司的邮箱域名匹配，而主人换了公司），才给它一项 update：type 照抄原来的类型，params 按改后的事实改好匹配条件，其余条件原样保留，summary 用一句话说明改后的规则；写法见下面“立规则时的说明”，那段说明里关于 quote、inferred 和工具返回的话与这次无关。",
-    "觉得某条规则可能受这次改动影响、但拿不准该不该改或该改成什么，给它一项 unsure；不受影响的规则不输出。",
-    '规则的项和记忆的项放在同一个 changes 数组里，用 rule 代替 number：{"rule":"R1","action":"update","type":"...","params":{...},"summary":"..."} 或 {"rule":"R2","action":"unsure"}。',
-  ].join("\n"),
-});
-
 export const MEMORY_CASCADE_IMPORTED = fixedPrompt({
   id: "memory.cascade.imported",
   purpose:
@@ -264,6 +248,33 @@ export const OWNER_AGENDA_ENDING = templatePrompt({
   layer: "last-user-message",
   output: "free-text",
   segments: [slot("day"), text("截止")],
+});
+
+export const OWNER_RULES_HEADER = fixedPrompt({
+  id: "memory.owner-rules.header",
+  purpose: "用户的规矩那一段的第一行：说明这些是用户的要求，每条后面的编号怎么用",
+  usedBy: ["packages/application/src/services/owner-profile-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户对 Himawari 的要求（用户亲口说过的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：",
+});
+
+export const OWNER_RULES_HEADER_WITH_NAME = fixedPrompt({
+  id: "memory.owner-rules.header-with-name",
+  purpose: "用户的规矩那一段的第一行，段里还有用户在设置里填的称呼时用",
+  usedBy: ["packages/application/src/services/owner-profile-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户对 Himawari 的要求（用户亲口说过或在设置里填写的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：",
+});
+
+export const OWNER_RULE_LINE = templatePrompt({
+  id: "memory.owner-rules.line",
+  purpose: "用户的一条规矩和它的记忆编号",
+  usedBy: ["packages/application/src/services/owner-profile-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [slot("text"), text("（编号 "), slot("number"), text("）")],
 });
 
 export const OWNER_AGENDA_UNREMINDED = templatePrompt({

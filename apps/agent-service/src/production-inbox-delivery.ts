@@ -21,6 +21,7 @@ import {
   INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
   INBOX_HAND_OVER_PREFACE,
+  INBOX_MAC_BACK_PREFACE,
   INBOX_OWN_WORK_ASK,
   INBOX_OWN_WORK_SOURCE,
   INBOX_OWNER_MAIL_AGAIN,
@@ -45,6 +46,10 @@ import type {
   InboxDeliveryEvent,
   InboxDeliveryResult,
 } from "./production-inbox-worker.js";
+import {
+  BROWSER_MAC_AWAY_EVENT_KIND,
+  BROWSER_MAC_BACK_EVENT_KIND,
+} from "./production-mac-chrome-cards.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
 import { OWED_EVENT_KIND, OWED_LOOKBACK_EVENT_KIND } from "./production-owed.js";
 import { OWN_MAIL_OWNER_EVENT_KIND } from "./production-own-mailbox.js";
@@ -62,6 +67,7 @@ import {
   SUBTHREAD_CONTINUE_EVENT_KIND,
   SUBTHREAD_EVENT_KIND,
 } from "./production-subthreads.js";
+import { TOOL_RECOVERED_EVENT_KIND } from "./production-tool-recovery.js";
 import { UNTOLD_RESULTS_EVENT_KIND } from "./production-untold-results.js";
 
 type Admission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
@@ -74,6 +80,7 @@ const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 const OWN_QUESTION_KINDS: ReadonlySet<string> = new Set([
   REVIEW_EVENT_KIND,
   OWED_EVENT_KIND,
+  TOOL_RECOVERED_EVENT_KIND,
   OWED_LOOKBACK_EVENT_KIND,
 ]);
 const POLL_MS = 1_000;
@@ -163,6 +170,8 @@ type OwnWork = ReadonlyMap<string, { readonly basis: string }>;
 const ANSWERED_KINDS: readonly { readonly kind: string; readonly preface: string }[] = [
   { kind: SUBTHREAD_EVENT_KIND, preface: INBOX_SUBTHREAD_RESULTS_PREFACE.text },
   { kind: BROWSER_HAND_OVER_EVENT_KIND, preface: INBOX_HAND_OVER_PREFACE.text },
+  { kind: BROWSER_MAC_AWAY_EVENT_KIND, preface: INBOX_HAND_OVER_PREFACE.text },
+  { kind: BROWSER_MAC_BACK_EVENT_KIND, preface: INBOX_MAC_BACK_PREFACE.text },
   { kind: OWN_MAIL_OWNER_EVENT_KIND, preface: INBOX_OWNER_MAIL_PREFACE.text },
   { kind: PHONE_CALL_EVENT_KIND, preface: INBOX_PHONE_CALL_PREFACE.text },
   { kind: DEVICE_LATE_READ_EVENT_KIND, preface: INBOX_DEVICE_LATE_READS_PREFACE.text },
@@ -173,7 +182,9 @@ function answeredPrefaces(events: readonly InboxDeliveryEvent[], own: OwnWork): 
   const asked = new Set(
     events.filter(({ entry }) => !own.has(entry.id)).map(({ entry }) => entry.sourceKind),
   );
-  return ANSWERED_KINDS.filter(({ kind }) => asked.has(kind)).map(({ preface }) => preface);
+  return [
+    ...new Set(ANSWERED_KINDS.filter(({ kind }) => asked.has(kind)).map(({ preface }) => preface)),
+  ];
 }
 
 const isOwnerLetter = ({ entry }: InboxDeliveryEvent): boolean =>
@@ -228,13 +239,14 @@ export interface InboxDeliveryOptions {
   readonly mainThread: Pick<ProductionMainThread, "ensure">;
   readonly threads: Pick<
     ThreadRepositoryPort,
-    "read" | "listRuns" | "readRunThought" | "makeWay" | "listSetAside"
+    "read" | "listRuns" | "readRunThought" | "makeWay" | "listSetAside" | "setRunAside"
   >;
   readonly commands: Pick<ThreadCommandService, "admitOwnerMessage">;
   readonly runs: Pick<RunLifecyclePort, "readRun">;
   readonly ledger: Pick<DecisionLedgerPort, "recordSpoken">;
   readonly externalContent: Pick<ContextExternalContent, "mark">;
   readonly handedBack?: (runId: RunId, approvalId: string) => Promise<void>;
+  readonly macBack?: (runId: RunId, approvalId: string) => Promise<void>;
   readonly registry: InboxRunRegistry;
   readonly searchTexts: Pick<Map<string, string>, "set" | "delete">;
   readonly payloads: PayloadStorePort;
@@ -394,7 +406,6 @@ export class ProductionInboxDelivery implements InboxDelivery {
         await this.#remind(run).catch(() => undefined);
         throw error;
       }
-      if (status === "yielded") return { status: "yield" };
       const reminded = await this.#remind(run);
       if (status !== "completed") {
         if (reminded && run.events.every(isReminderEvent))
@@ -711,6 +722,8 @@ export class ProductionInboxDelivery implements InboxDelivery {
     for (const { entry } of events)
       if (entry.sourceKind === BROWSER_HAND_OVER_EVENT_KIND && entry.sourceVersion === "approved")
         await this.#options.handedBack?.(runId, entry.sourceRef);
+      else if (entry.sourceKind === BROWSER_MAC_BACK_EVENT_KIND)
+        await this.#options.macBack?.(runId, entry.sourceRef);
   }
 
   async #markOutside(runId: RunId, events: readonly InboxDeliveryEvent[]): Promise<void> {
@@ -793,7 +806,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     runId: RunId,
     contentRef: string,
     signal: AbortSignal,
-    yieldToOwner: boolean,
+    forMain: boolean,
     parkOnApproval = false,
     whenSlow?: () => Promise<unknown>,
   ): Promise<string> {
@@ -826,19 +839,13 @@ export class ProductionInboxDelivery implements InboxDelivery {
       const stored = await this.#options.runs.readRun(runId);
       if (stored && TERMINAL.has(stored.run.status)) return stored.run.status;
       if (parkOnApproval && stored?.run.status === "awaiting_approval") return stored.run.status;
-      if (
-        yieldToOwner &&
-        this.#options.cancelRun &&
-        (await this.#ownerWaiting(threadId)) &&
-        !(await this.#madeWay(runId)) &&
-        (await cancel())
-      )
-        return "yielded";
+      if (forMain && (await this.#ownerWaiting(threadId)) && !(await this.#madeWay(runId)))
+        await this.#makeWayForOwner(runId);
       if (approval.tooLong(stored?.run.status)) {
         await cancel();
         return "approval_overdue";
       }
-      if (yieldToOwner) await this.#pause(this.#options.pollMs ?? POLL_MS, signal);
+      if (forMain) await this.#pause(this.#options.pollMs ?? POLL_MS, signal);
       else await sleep(this.#options.pollMs ?? POLL_MS, signal);
     }
   }
@@ -865,6 +872,17 @@ export class ProductionInboxDelivery implements InboxDelivery {
       runIds: [runId],
     });
     return aside.length > 0;
+  }
+
+  async #makeWayForOwner(runId: RunId): Promise<void> {
+    const setAside = await this.#options.threads.setRunAside({
+      ownerId: this.#options.ownerId as OwnerId,
+      agentId: this.#options.agentId as AgentId,
+      runId,
+      reason: "owner_message",
+      now: this.#options.clock.now(),
+    });
+    if (setAside) this.#options.madeWay?.();
   }
 
   async #ownerWaiting(main: ThreadId): Promise<boolean> {

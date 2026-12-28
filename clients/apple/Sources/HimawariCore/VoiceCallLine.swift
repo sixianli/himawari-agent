@@ -1,0 +1,323 @@
+import Foundation
+
+public protocol VoiceCallSpeaker: AnyObject, Sendable {
+    func begin(reply: Int)
+    func play(_ sound: Data)
+    func stop() -> Int
+    func finishPlaying(reply: Int) async
+}
+
+public enum VoiceCaptured: Sendable, Equatable {
+    case sound(Data)
+    case heard(VoiceHeard)
+    case settled(throughMs: Int)
+}
+
+public enum VoiceCallUpdate: Sendable, Equatable {
+    case connecting
+    case live
+    case reconnecting
+    case heard(VoiceHeard)
+    case speaking(reply: Int, readsMessageId: String?, atMs: Int)
+    case saying(reply: Int, text: String)
+    case said(reply: Int)
+    case stopped(reply: Int)
+    case kept(VoiceKept)
+    case ended(VoiceCallEnd)
+}
+
+public struct VoiceCallPatience: Sendable, Equatable {
+    public var giveUpSeconds: TimeInterval
+    public var longestPauseSeconds: TimeInterval
+    public var backlogMs: Int
+    public var goodbyeSeconds: TimeInterval
+
+    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 2_000, goodbyeSeconds: TimeInterval = 8) {
+        self.giveUpSeconds = giveUpSeconds
+        self.longestPauseSeconds = longestPauseSeconds
+        self.backlogMs = backlogMs
+        self.goodbyeSeconds = goodbyeSeconds
+    }
+}
+
+public actor VoiceCallLine {
+    public static let micBytesPerMs = 32
+    public typealias Connect = @Sendable (_ callId: String) async throws -> VoiceCallChannel
+
+    public nonisolated let updates: AsyncStream<VoiceCallUpdate>
+
+    private enum Outgoing {
+        case frame(VoiceCallFrame)
+        case sound(Data)
+    }
+
+    private struct Heard {
+        let piece: VoiceHeard
+        var sent: Bool
+    }
+
+    private enum Watch {
+        case over
+        case redial
+        case lost(wasConnected: Bool, refused: Bool)
+    }
+
+    private let connect: Connect
+    private let speaker: VoiceCallSpeaker
+    private let settle: @Sendable (_ throughMs: Int) -> Void
+    private let patience: VoiceCallPatience
+    private let now: @Sendable () -> Date
+    private let pause: @Sendable (TimeInterval) async -> Void
+    private let publish: AsyncStream<VoiceCallUpdate>.Continuation
+    private var callId = VoiceCallLine.newCallId()
+    private var channel: VoiceCallChannel?
+    private var outbox: [Outgoing] = []
+    private var queuedSoundBytes = 0
+    private var pumping = false
+    private var micMs = 0
+    private var unkept: [Heard] = []
+    private var skipsSound = false
+    private var redials = false
+    private var over = false
+
+    public init(
+        connect: @escaping Connect,
+        speaker: VoiceCallSpeaker,
+        settle: @escaping @Sendable (_ throughMs: Int) -> Void,
+        patience: VoiceCallPatience = VoiceCallPatience(),
+        now: @escaping @Sendable () -> Date = { Date() },
+        pause: @escaping @Sendable (TimeInterval) async -> Void = { seconds in try? await Task.sleep(for: .seconds(seconds)) }
+    ) {
+        self.connect = connect
+        self.speaker = speaker
+        self.settle = settle
+        self.patience = patience
+        self.now = now
+        self.pause = pause
+        (updates, publish) = AsyncStream.makeStream(of: VoiceCallUpdate.self)
+    }
+
+    var waitingSoundMs: Int { queuedSoundBytes / Self.micBytesPerMs }
+
+    public static func newCallId() -> String {
+        UUID().uuidString.lowercased()
+    }
+
+    public func run() async {
+        publish.yield(.connecting)
+        var failures = 0
+        var lostSince = now()
+        while !over, !Task.isCancelled {
+            switch await talk() {
+            case .over:
+                break
+            case .redial:
+                failures = 0
+                lostSince = now()
+                publish.yield(.reconnecting)
+            case let .lost(wasConnected, refused):
+                if refused {
+                    finish(.failed)
+                    break
+                }
+                if wasConnected {
+                    failures = 0
+                    lostSince = now()
+                }
+                if now().timeIntervalSince(lostSince) >= patience.giveUpSeconds {
+                    finish(.failed)
+                    break
+                }
+                guard !over else { break }
+                publish.yield(.reconnecting)
+                await pause(min(patience.longestPauseSeconds, DeviceEventStream.backoff(failures: failures)))
+                failures += 1
+            }
+        }
+        finish(.owner)
+    }
+
+    public func take(_ captured: VoiceCaptured) {
+        guard !over else { return }
+        switch captured {
+        case let .sound(sound):
+            sendSound(sound)
+        case let .heard(piece):
+            publish.yield(.heard(piece))
+            if piece.isFinal, !piece.text.isEmpty { unkept.append(Heard(piece: piece, sent: false)) }
+            send(.heard(piece))
+        case let .settled(throughMs):
+            send(.settled(throughMs: throughMs))
+        }
+    }
+
+    public func hangUp() async {
+        guard !over else { return }
+        _ = speaker.stop()
+        skipsSound = true
+        guard channel != nil else {
+            finish(.owner)
+            return
+        }
+        send(.end)
+        await pause(patience.goodbyeSeconds)
+        finish(.owner)
+    }
+
+    private func finish(_ reason: VoiceCallEnd) {
+        guard !over else { return }
+        over = true
+        _ = speaker.stop()
+        publish.yield(.ended(reason))
+        publish.finish()
+        channel?.close()
+        channel = nil
+    }
+
+    private func talk() async -> Watch {
+        let channel: VoiceCallChannel
+        do {
+            channel = try await connect(callId)
+        } catch {
+            return .lost(wasConnected: false, refused: Self.refused(error))
+        }
+        guard !over else {
+            channel.close()
+            return .over
+        }
+        self.channel = channel
+        startOutbox()
+        defer {
+            channel.close()
+            if self.channel === channel { self.channel = nil }
+        }
+        var connected = false
+        do {
+            while let arrival = try await channel.receive() {
+                connected = true
+                hear(arrival)
+                if over { return .over }
+                if redials {
+                    redials = false
+                    callId = Self.newCallId()
+                    return .redial
+                }
+            }
+            return over ? .over : .lost(wasConnected: connected, refused: false)
+        } catch {
+            return over ? .over : .lost(wasConnected: connected, refused: !connected && Self.refused(error))
+        }
+    }
+
+    private static func refused(_ error: Error) -> Bool {
+        guard case let DeviceAPIError.server(status, _, _) = error else { return false }
+        return (400 ..< 500).contains(status) && status != 408 && status != 429
+    }
+
+    private func hear(_ arrival: VoiceCallArrival) {
+        switch arrival {
+        case let .sound(sound):
+            if !skipsSound { speaker.play(sound) }
+        case let .news(news):
+            hear(news)
+        }
+    }
+
+    private func hear(_ news: VoiceCallNews) {
+        switch news {
+        case let .state(live):
+            publish.yield(live ? .live : .connecting)
+        case let .settle(throughMs):
+            settle(throughMs)
+        case let .speaking(reply, readsMessageId):
+            skipsSound = false
+            speaker.begin(reply: reply)
+            publish.yield(.speaking(reply: reply, readsMessageId: readsMessageId, atMs: micMs))
+        case let .saying(reply, text):
+            publish.yield(.saying(reply: reply, text: text))
+        case let .said(reply):
+            Task { [speaker, publish] in
+                await speaker.finishPlaying(reply: reply)
+                publish.yield(.said(reply: reply))
+            }
+        case let .stop(reply):
+            skipsSound = true
+            send(.stopped(reply: reply, playedMs: speaker.stop()))
+            publish.yield(.stopped(reply: reply))
+        case let .kept(kept):
+            unkept.removeAll { $0.piece.middleMs <= kept.throughMs }
+            publish.yield(.kept(kept))
+        case let .ended(reason):
+            switch reason {
+            case .closing, .phoneGone:
+                unkept.removeAll { $0.sent }
+                skipsSound = false
+                redials = true
+            case .owner, .quiet, .elsewhere, .credit, .failed:
+                finish(reason)
+            }
+        }
+    }
+
+    private func startOutbox() {
+        outbox = [.frame(.mic(atMs: micMs))] + unkept.map { .frame(.heard($0.piece)) }
+        queuedSoundBytes = 0
+        pump()
+    }
+
+    private func send(_ frame: VoiceCallFrame) {
+        guard channel != nil else { return }
+        if case let .heard(piece) = frame, !piece.isFinal,
+           case let .frame(.heard(waiting))? = outbox.last, !waiting.isFinal {
+            outbox.removeLast()
+        }
+        outbox.append(.frame(frame))
+        pump()
+    }
+
+    private func sendSound(_ sound: Data) {
+        let startsAt = micMs
+        micMs += sound.count / Self.micBytesPerMs
+        guard channel != nil else { return }
+        if waitingSoundMs > patience.backlogMs {
+            outbox.removeAll { if case .sound = $0 { true } else { false } }
+            queuedSoundBytes = 0
+            outbox.append(.frame(.mic(atMs: startsAt)))
+        }
+        outbox.append(.sound(sound))
+        queuedSoundBytes += sound.count
+        pump()
+    }
+
+    private func pump() {
+        guard !pumping, let channel, !outbox.isEmpty else { return }
+        pumping = true
+        Task {
+            await drain(into: channel)
+            pumping = false
+            pump()
+        }
+    }
+
+    private func drain(into channel: VoiceCallChannel) async {
+        while self.channel === channel, let next = outbox.first {
+            outbox.removeFirst()
+            do {
+                switch next {
+                case let .frame(frame):
+                    try await channel.send(frame)
+                    if case let .heard(piece) = frame, piece.isFinal, let index = unkept.firstIndex(where: { $0.piece == piece }) {
+                        unkept[index].sent = true
+                    }
+                case let .sound(sound):
+                    queuedSoundBytes = max(0, queuedSoundBytes - sound.count)
+                    try await channel.send(sound: sound)
+                }
+            } catch {
+                if self.channel === channel { outbox = [] }
+                channel.close()
+                return
+            }
+        }
+    }
+}

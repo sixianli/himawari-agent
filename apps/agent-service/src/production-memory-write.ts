@@ -17,6 +17,9 @@ import {
   type ProductMemoryStatePort,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
+  type StandingRequestChange,
+  type StandingRequestConfirmation,
+  type StandingRequestQuestion,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
@@ -28,6 +31,7 @@ import {
 import { containsCredential } from "@himawari-agent/sensitive-capture";
 import { externalContentSourceRefs } from "./context-external-content.js";
 import { quoteFromOwnerMessage } from "./production-memory-candidates.js";
+import { quotesPartOfSentence, quotesWholeSentences } from "./standing-request.js";
 
 export const MEMORY_SAVE_CAPABILITY_REF = "memory.save";
 export const MEMORY_UPDATE_CAPABILITY_REF = "memory.update";
@@ -44,6 +48,7 @@ export const DEFAULT_MEMORY_WRITES_PER_RUN = 50;
 const QUOTE_LIMIT = 500;
 const OWNER_MESSAGES_CHECKED = 6;
 const MESSAGES_SCANNED = 200;
+const RULE_IMPORTANCE = 900;
 const TRACKED_RUNS = 256;
 const PEOPLE_LIMIT = 8;
 const NAME_LIMIT = 64;
@@ -53,7 +58,7 @@ const UPDATE_ARGUMENTS = ["number", "text", "source", "quote", "basedOn", "peopl
 export const MEMORY_SOURCES = ["owner_said", "owner_agreed", "inferred"] as const;
 export type MemorySource = (typeof MEMORY_SOURCES)[number];
 const SOURCE_SET: ReadonlySet<string> = new Set(MEMORY_SOURCES);
-const FORGET_ARGUMENTS = ["number"];
+const FORGET_ARGUMENTS = ["number", "quote"];
 const CATEGORY_SET: ReadonlySet<string> = new Set(MEMORY_CATEGORIES);
 
 export type MemoryWriteErrorCode =
@@ -65,7 +70,10 @@ export type MemoryWriteErrorCode =
   | "MEMORY_WRITE_OWNER_WORDS_KEPT"
   | "MEMORY_WRITE_BASIS_INVALID"
   | "MEMORY_WRITE_NOT_FOUND"
-  | "MEMORY_WRITE_RULE_CATEGORY"
+  | "MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS"
+  | "MEMORY_WRITE_RULE_QUOTE_NOT_WHOLE"
+  | "MEMORY_WRITE_RULE_NOT_CONFIRMED"
+  | "MEMORY_WRITE_RULE_CHECK_UNANSWERED"
   | "MEMORY_WRITE_RUN_LIMIT"
   | "MEMORY_WRITE_CHANGED"
   | "MEMORY_WRITE_PAUSED"
@@ -120,7 +128,7 @@ export function memoryWriteToolDescriptors(
         properties: {
           text,
           source,
-          category: { type: "string", enum: MEMORY_CATEGORIES.filter((name) => name !== "rule") },
+          category: { type: "string", enum: [...MEMORY_CATEGORIES] },
           quote,
           basedOn,
           people,
@@ -155,7 +163,7 @@ export function memoryWriteToolDescriptors(
       description: TOOL_MEMORY_FORGET.text,
       parameters: {
         type: "object",
-        properties: { number: { type: "integer", minimum: 1 } },
+        properties: { number: { type: "integer", minimum: 1 }, quote },
         required: ["number"],
         additionalProperties: false,
       },
@@ -180,6 +188,9 @@ export interface ProductionMemoryWriterOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly limits: MemoryWriteLimits;
+  readonly standingRequest?: (
+    question: StandingRequestQuestion,
+  ) => Promise<StandingRequestConfirmation>;
 }
 
 export interface MemoryWriteInput {
@@ -196,6 +207,34 @@ export interface MemoryWriteInput {
   readonly ownerTexts?: readonly string[];
   readonly batchId?: string;
   readonly mayReplaceOwnerWords?: boolean;
+  readonly ownerChose?: boolean;
+}
+
+export interface MemoryForgetInput {
+  readonly runId: string;
+  readonly number: number;
+  readonly threadId?: string | null;
+  readonly quote?: string;
+  readonly externalOrigins?: readonly string[];
+  readonly ownerChose?: boolean;
+}
+
+interface CheckedWrite {
+  readonly text: string;
+  readonly quote: string | null;
+  readonly derivation: MemoryDerivationWrite | undefined;
+  readonly tentative: boolean;
+  readonly verified: boolean;
+  readonly source: MemorySource;
+  readonly inferred: boolean;
+  readonly ownerMessage: string | null;
+  readonly agreedTo: string | null;
+}
+
+interface StandingWords {
+  readonly quote: string | null;
+  readonly ownerMessage: string | null;
+  readonly before: string | null;
 }
 
 export interface MemoryWriteResult {
@@ -278,24 +317,8 @@ export class ProductionMemoryWriter {
         ownerMessage: null,
         agreedTo: null,
       };
-    const threadId = input.threadId;
     const missing = { said: false, ownerMessage: null, agreedTo: null };
-    if (threadId === null) return missing;
-    const { ownerId, agentId } = this.#scope();
-    const thread = await this.#options.threads.read(
-      ownerId,
-      agentId,
-      threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>,
-    );
-    if (!thread) return missing;
-    const messages = await this.#options.threads.listMessages(
-      ownerId,
-      agentId,
-      threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>,
-      Math.max(0, thread.messageWatermark - MESSAGES_SCANNED),
-      MESSAGES_SCANNED,
-    );
-    const committed = messages.filter(({ status }) => status === "committed");
+    const committed = await this.#recentMessages(input.threadId);
     const owners = committed.filter(({ role }) => role === "owner").slice(-OWNER_MESSAGES_CHECKED);
     for (const message of owners.reverse()) {
       const text = await this.#readText(message.contentRef);
@@ -309,6 +332,125 @@ export class ProductionMemoryWriter {
       };
     }
     return missing;
+  }
+
+  async #recentMessages(threadId: string | null) {
+    if (threadId === null) return [];
+    const { ownerId, agentId } = this.#scope();
+    const id = threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>;
+    const thread = await this.#options.threads.read(ownerId, agentId, id);
+    if (!thread) return [];
+    const messages = await this.#options.threads.listMessages(
+      ownerId,
+      agentId,
+      id,
+      Math.max(0, thread.messageWatermark - MESSAGES_SCANNED),
+      MESSAGES_SCANNED,
+    );
+    return messages.filter(({ status }) => status === "committed");
+  }
+
+  async #standingWords(input: {
+    readonly change: StandingRequestChange;
+    readonly rule: string | null;
+    readonly existing: string | null;
+    readonly source: MemorySource;
+    readonly quote: string;
+    readonly threadId: string | null;
+    readonly external: boolean;
+    readonly ownerChose: boolean;
+  }): Promise<StandingWords> {
+    if (input.source === "inferred" || input.quote.length === 0)
+      throw new MemoryWriteError("MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS");
+    const visible = (await this.#recentMessages(input.threadId)).filter(
+      ({ role, internal }) => internal !== true && (role === "owner" || role === "agent"),
+    );
+    const owners = visible.filter(({ role }) => role === "owner").slice(-OWNER_MESSAGES_CHECKED);
+    let partly = false;
+    for (const message of owners.reverse()) {
+      const said = await this.#readText(message.contentRef);
+      if (said === undefined) continue;
+      if (!quotesWholeSentences(said, input.quote)) {
+        partly ||= quotesPartOfSentence(said, input.quote);
+        continue;
+      }
+      const previous = visible[visible.indexOf(message) - 1];
+      const before = previous?.role === "agent" ? previous : undefined;
+      if (input.source === "owner_agreed" && !before) continue;
+      if (input.external && !input.ownerChose)
+        await this.#confirmStanding({
+          change: input.change,
+          ownerMessage: said,
+          quote: input.quote,
+          himawariBefore: before ? ((await this.#readText(before.contentRef)) ?? null) : null,
+          rule: input.rule,
+          existing: input.existing,
+        });
+      return {
+        quote: input.quote,
+        ownerMessage: String(message.contentRef),
+        before: before ? String(before.contentRef) : null,
+      };
+    }
+    if (input.ownerChose) return { quote: null, ownerMessage: null, before: null };
+    throw new MemoryWriteError(
+      partly ? "MEMORY_WRITE_RULE_QUOTE_NOT_WHOLE" : "MEMORY_WRITE_QUOTE_NOT_OWNER",
+    );
+  }
+
+  async #confirmStanding(question: StandingRequestQuestion): Promise<void> {
+    const answer = (await this.#options.standingRequest?.(question)) ?? "unanswered";
+    if (answer === "confirmed") return;
+    throw new MemoryWriteError(
+      answer === "not_confirmed"
+        ? "MEMORY_WRITE_RULE_NOT_CONFIRMED"
+        : "MEMORY_WRITE_RULE_CHECK_UNANSWERED",
+    );
+  }
+
+  #checkedText(input: Pick<MemoryWriteInput, "text">, quote: string): string {
+    const text = input.text.trim();
+    if (text.length === 0) throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
+    if ([...text].length > this.#options.limits.maximumCharacters)
+      throw new MemoryWriteError("MEMORY_WRITE_TOO_LONG");
+    if (containsCredential(text) || containsCredential(quote))
+      throw new MemoryWriteError("MEMORY_WRITE_SECRET");
+    return text;
+  }
+
+  async #checkedRule(
+    input: MemoryWriteInput,
+    existing?: ProductMemoryRecord,
+  ): Promise<CheckedWrite> {
+    const quote = input.quote?.trim() ?? "";
+    const text = this.#checkedText(input, quote);
+    if (input.ownerTexts || (input.basedOn?.length ?? 0) > 0)
+      throw new MemoryWriteError("MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS");
+    const source = input.source ?? "owner_said";
+    const words = await this.#standingWords({
+      change: existing ? "replace" : "add",
+      rule: text,
+      existing: existing ? ((await this.#readText(existing.contentRef)) ?? null) : null,
+      source,
+      quote,
+      threadId: input.threadId,
+      external: (input.externalOrigins?.length ?? 0) > 0,
+      ownerChose: input.ownerChose === true,
+    });
+    return {
+      text:
+        source === "owner_said" && words.quote !== null && words.quote !== text
+          ? `${words.quote}\n${text}`
+          : text,
+      quote: words.quote,
+      derivation: undefined,
+      tentative: false,
+      verified: true,
+      source,
+      inferred: false,
+      ownerMessage: words.ownerMessage,
+      agreedTo: source === "owner_agreed" ? words.before : null,
+    };
   }
 
   async #writeText(ref: string, text: string): Promise<ProductMemoryRecord["dataClassification"]> {
@@ -329,25 +471,9 @@ export class ProductionMemoryWriter {
     return storedClassification(payload.dataClassification);
   }
 
-  async #checked(
-    input: MemoryWriteInput,
-    target?: MemoryId,
-  ): Promise<{
-    readonly text: string;
-    readonly quote: string | null;
-    readonly derivation: MemoryDerivationWrite | undefined;
-    readonly tentative: boolean;
-    readonly source: MemorySource;
-    readonly ownerMessage: string | null;
-    readonly agreedTo: string | null;
-  }> {
-    const text = input.text.trim();
+  async #checked(input: MemoryWriteInput, target?: MemoryId): Promise<CheckedWrite> {
     const quote = input.quote?.trim() ?? "";
-    if (text.length === 0) throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
-    if ([...text].length > this.#options.limits.maximumCharacters)
-      throw new MemoryWriteError("MEMORY_WRITE_TOO_LONG");
-    if (containsCredential(text) || containsCredential(quote))
-      throw new MemoryWriteError("MEMORY_WRITE_SECRET");
+    const text = this.#checkedText(input, quote);
     const basedOn = input.basedOn ?? [];
     const external = (input.externalOrigins?.length ?? 0) > 0;
     const source = input.source ?? (quote.length > 0 ? "owner_said" : "inferred");
@@ -389,7 +515,9 @@ export class ProductionMemoryWriter {
       quote: quote.length === 0 ? null : quote,
       derivation,
       tentative: external || source === "owner_agreed",
+      verified: source === "owner_said" && !external,
       source,
+      inferred: source !== "owner_said",
       ownerMessage,
       agreedTo,
     };
@@ -453,11 +581,12 @@ export class ProductionMemoryWriter {
 
   async save(input: MemoryWriteInput): Promise<MemoryWriteResult> {
     const category = input.category ?? "other";
-    if (category === "rule") throw new MemoryWriteError("MEMORY_WRITE_RULE_CATEGORY");
     if (!CATEGORY_SET.has(category)) throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
-    const checked = await this.#checked(input);
     const key = hash(input.key);
     const memoryId = `memory:chat:${key}` as MemoryId;
+    if (category === "rule" && (await this.#options.state.read(memoryId)))
+      return { number: await this.#numberOf(memoryId), memoryId, replayed: true };
+    const checked = await (category === "rule" ? this.#checkedRule(input) : this.#checked(input));
     const existing = await this.#options.state.read(memoryId);
     if (existing) return { number: await this.#numberOf(memoryId), memoryId, replayed: true };
     await this.#assertCapturing();
@@ -481,17 +610,17 @@ export class ProductionMemoryWriter {
             ...(checked.agreedTo ? [checked.agreedTo] : []),
             ...externalContentSourceRefs(memoryId, input.externalOrigins ?? []),
           ],
-          inference: checked.source !== "owner_said",
-          confidencePermille: checked.source === "owner_said" ? 1000 : 700,
+          inference: checked.inferred,
+          confidencePermille: checked.inferred ? 700 : 1000,
           policyVersion: MEMORY_WRITE_POLICY_VERSION,
           attributes: {
             category,
-            importancePermille: 500,
+            importancePermille: category === "rule" ? RULE_IMPORTANCE : 500,
             entities: [],
             validFrom: null,
             validTo: null,
             supersededBy: null,
-            evidenceVerified: checked.source === "owner_said" && !checked.tentative,
+            evidenceVerified: checked.verified,
             ...(checked.tentative ? { tentative: true } : {}),
           },
         },
@@ -501,14 +630,7 @@ export class ProductionMemoryWriter {
       undefined,
       checked.derivation,
     );
-    await this.#afterWrite(
-      "save",
-      input,
-      memoryId,
-      contentRef,
-      category,
-      checked.source !== "owner_said",
-    );
+    await this.#afterWrite("save", input, memoryId, contentRef, category, checked.inferred);
     return { number: await this.#numberOf(memoryId), memoryId, replayed: false };
   }
 
@@ -522,8 +644,6 @@ export class ProductionMemoryWriter {
       record.agentId !== this.#scope().agentId
     )
       throw new MemoryWriteError("MEMORY_WRITE_NOT_FOUND");
-    if (record.attributes?.category === "rule")
-      throw new MemoryWriteError("MEMORY_WRITE_RULE_CATEGORY");
     return record;
   }
 
@@ -534,7 +654,10 @@ export class ProductionMemoryWriter {
     if (target.contentRef === contentRef)
       return { number: input.number, memoryId: target.id, replayed: true };
     await this.#assertCapturing();
-    const checked = await this.#checked(input, target.id);
+    const isRule = target.attributes?.category === "rule";
+    const checked = await (isRule
+      ? this.#checkedRule(input, target)
+      : this.#checked(input, target.id));
     if (
       checked.source === "inferred" &&
       !target.inference &&
@@ -559,8 +682,8 @@ export class ProductionMemoryWriter {
             ...externalContentSourceRefs(target.id, input.externalOrigins ?? []),
           ],
           dataClassification: classification,
-          inference: checked.source !== "owner_said",
-          confidencePermille: checked.source === "owner_said" ? 1000 : 700,
+          inference: checked.inferred,
+          confidencePermille: checked.inferred ? 700 : 1000,
           policyVersion: MEMORY_WRITE_POLICY_VERSION,
           attributes: {
             ...withoutTentative(
@@ -574,7 +697,7 @@ export class ProductionMemoryWriter {
                 evidenceVerified: false,
               },
             ),
-            evidenceVerified: checked.source === "owner_said" && !checked.tentative,
+            evidenceVerified: checked.verified,
             ...(checked.tentative ? { tentative: true } : {}),
           },
           ...(quoteRef ? { quoteRef } : {}),
@@ -595,26 +718,35 @@ export class ProductionMemoryWriter {
       target.id,
       contentRef,
       target.attributes?.category ?? null,
-      checked.source !== "owner_said",
+      checked.inferred,
     );
     return { number: input.number, memoryId: target.id, replayed: false };
   }
 
-  async forget(input: {
-    readonly runId: string;
-    readonly number: number;
-  }): Promise<{ number: number; memoryId: MemoryId; replayed: boolean }> {
+  async forget(
+    input: MemoryForgetInput,
+  ): Promise<{ number: number; memoryId: MemoryId; replayed: boolean }> {
     const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number: input.number });
     const existing = memoryId ? await this.#options.state.read(memoryId) : undefined;
     if (
       existing?.status === "trashed" &&
       existing.ownerId === this.#scope().ownerId &&
-      existing.agentId === this.#scope().agentId &&
-      existing.attributes?.category !== "rule"
+      existing.agentId === this.#scope().agentId
     )
       return { number: input.number, memoryId: existing.id, replayed: true };
     await this.#assertCapturing();
     const target = await this.#target(input.number);
+    if (target.attributes?.category === "rule")
+      await this.#standingWords({
+        change: "withdraw",
+        rule: null,
+        existing: (await this.#readText(target.contentRef)) ?? null,
+        source: "owner_said",
+        quote: input.quote?.trim() ?? "",
+        threadId: input.threadId ?? null,
+        external: (input.externalOrigins?.length ?? 0) > 0,
+        ownerChose: input.ownerChose === true,
+      });
     this.#countWrite(input.runId);
     const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
     await this.#options.memory.trash(target.id, generation);
@@ -721,8 +853,7 @@ export class ProductionMemoryWriter {
     return (
       record !== undefined &&
       record.ownerId === this.#scope().ownerId &&
-      record.agentId === this.#scope().agentId &&
-      record.attributes?.category !== "rule"
+      record.agentId === this.#scope().agentId
     );
   }
 }
@@ -730,6 +861,7 @@ export class ProductionMemoryWriter {
 export interface ProductionMemoryWriteToolsOptions {
   readonly writer: Pick<ProductionMemoryWriter, "save" | "update" | "forget">;
   readonly onAudit?: (record: MemoryWriteAuditRecord) => void;
+  readonly ownerChose?: (invocation: RuntimeToolInvocation, tool: string) => Promise<boolean>;
 }
 
 function onlyKnown(args: Record<string, unknown>, allowed: readonly string[]): void {
@@ -779,6 +911,12 @@ function actionOf(capabilityRef: string): MemoryWriteAction {
   return "save";
 }
 
+const TOOL_OF_ACTION: Readonly<Record<MemoryWriteAction, string>> = {
+  save: "memory_create",
+  update: "memory_update",
+  forget: "memory_delete",
+};
+
 function wholeNumber(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
     throw new MemoryWriteError("MEMORY_WRITE_INPUT_INVALID");
@@ -788,10 +926,12 @@ function wholeNumber(value: unknown): number {
 export class ProductionMemoryWriteTools {
   readonly #writer: ProductionMemoryWriteToolsOptions["writer"];
   readonly #onAudit: ProductionMemoryWriteToolsOptions["onAudit"];
+  readonly #ownerChose: ProductionMemoryWriteToolsOptions["ownerChose"];
 
   constructor(options: ProductionMemoryWriteToolsOptions) {
     this.#writer = options.writer;
     this.#onAudit = options.onAudit;
+    this.#ownerChose = options.ownerChose;
   }
 
   async run(
@@ -826,6 +966,7 @@ export class ProductionMemoryWriteTools {
   ): Promise<unknown> {
     const args = invocation.arguments as Record<string, unknown>;
     const runId = String(invocation.runId);
+    const action = actionOf(String(invocation.capabilityRef));
     const common = {
       key: `${invocation.runId}:${invocation.toolCallId}`,
       runId,
@@ -833,10 +974,19 @@ export class ProductionMemoryWriteTools {
       ...(provenance.externalOrigins?.length
         ? { externalOrigins: provenance.externalOrigins }
         : {}),
+      ...((await this.#ownerChose?.(invocation, TOOL_OF_ACTION[action])) === true
+        ? { ownerChose: true as const }
+        : {}),
     };
     if (invocation.capabilityRef === MEMORY_FORGET_CAPABILITY_REF) {
       onlyKnown(args, FORGET_ARGUMENTS);
-      const forgotten = await this.#writer.forget({ runId, number: wholeNumber(args["number"]) });
+      const quote = optionalText(args["quote"], QUOTE_LIMIT);
+      const { key: _key, ...asked } = common;
+      const forgotten = await this.#writer.forget({
+        ...asked,
+        number: wholeNumber(args["number"]),
+        ...(quote === undefined ? {} : { quote }),
+      });
       return { forgotten: true, number: forgotten.number };
     }
     const text = args["text"];

@@ -2,9 +2,6 @@ import HimawariCore
 import HimawariDesign
 import os
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#endif
 
 private struct DayLoadKey: Equatable {
     let collecting: Bool
@@ -12,35 +9,43 @@ private struct DayLoadKey: Equatable {
 }
 
 struct SenseDetailView: View {
-    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "senses")
     let model: SensesModel
     let item: SenseItem
-    let back: () -> Void
+    var abilities: AnyView? = nil
     @State private var confirming = false
     @State private var stopping = false
-    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        SenseSheet(title: item.name, back: back) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.Senses.listGap) {
-                    switchCard
-                    if !item.isMirror, collecting || hasLines { todaySection }
-                    keepSection
-                    dangerLink
+        GroupedPage(item.name) {
+            Section {
+                SenseSwitchRow(model: model, item: item) { on in
+                    if !on, item.isMirror { stopping = true } else { await model.setSwitch(item, on: on) }
                 }
-                .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
+            } footer: {
+                if let footer { Text(footer).foregroundStyle(Color.hmMuted) }
             }
-            .scrollIndicators(.hidden)
-            .refreshable { await model.loadDay(item) }
+            if let abilities { abilities }
+            if !item.isMirror, collecting || !lines.isEmpty { todaySection }
+            if !item.isMirror {
+                Section {
+                    DetailFact(L.text("detail.kept"), L.text("intro.keepUntilDeleted"))
+                } header: {
+                    Text(L.text("detail.keepSection")).foregroundStyle(Color.hmMuted)
+                }
+            }
+            if item.isMirror ? model.serverCopyRemovable(item) : model.canDelete {
+                Section {
+                    Button(removalTitle, role: .destructive) { confirming = true }
+                        .foregroundStyle(Color.hmDanger)
+                        .disabled(model.working == item)
+                }
+            }
         }
+        .refreshable { await model.loadDay(item) }
         .task(id: DayLoadKey(collecting: collecting, active: scenePhase == .active)) {
             guard scenePhase == .active else { return }
             await model.keepDayLoaded(item)
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.reloadAlways() }
         }
         .confirmationDialog(L.format("detail.stopTitle", item.name), isPresented: $stopping, titleVisibility: .visible) {
             Button(L.text("detail.stopKeep")) { Task { await model.turnOff(item) } }
@@ -49,361 +54,101 @@ struct SenseDetailView: View {
         } message: {
             Text(L.text("detail.stopBody"))
         }
-        .confirmationDialog(confirmTitle, isPresented: $confirming, titleVisibility: .visible) {
-            Button(confirmButton, role: .destructive) {
+        .confirmationDialog(item.isMirror ? item.text("deleteAll") : L.format("detail.deleteConfirmTitle", item.name), isPresented: $confirming, titleVisibility: .visible) {
+            Button(L.text("detail.delete"), role: .destructive) {
                 Task {
                     if item.isMirror { await model.turnOffAndClear(item) } else { await model.deleteAll(item) }
                 }
             }
             Button(L.text("detail.cancel"), role: .cancel) {}
         } message: {
-            Text(confirmBody)
+            Text(item.isMirror ? item.text("confirm") : L.format("detail.deleteConfirmBody", item.name))
         }
     }
 
-    private var collecting: Bool {
-        let state = model.state(item)
-        return state == .on || state == .serverPaused
+    private var collecting: Bool { model.collecting(item) }
+
+    private var lines: [SenseLine] {
+        if case let .loaded(day) = model.days[item] { return SenseLines.lines(day) }
+        return []
     }
 
-    private var day: PerceptionDaySnapshot? {
-        if case let .loaded(day) = model.days[item] { return day }
-        return nil
+    private var removalTitle: String {
+        item.isMirror ? item.text("deleteAll") : L.format("detail.deleteAll", item.name)
     }
 
-    private var lines: [SenseLine] { day.map(SenseLines.lines) ?? [] }
-
-    private var hasLines: Bool { !lines.isEmpty }
-
-    private var switchCard: some View {
-        ServerSwitch(isOn: collecting) { on in
-            Self.logger.notice("switch \(item.rawValue, privacy: .public) set on=\(on)")
-            if !on, item.isMirror {
-                stopping = true
-            } else {
-                await model.setSwitch(item, on: on)
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
-                Text(item.text("headline"))
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                if let caption {
-                    Text(caption)
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                }
-            }
-        }
-        .disabled(model.working == item)
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-        .himawariCard(padding: EdgeInsets(top: 0, leading: DesignTokens.Size.cardPaddingX, bottom: 0, trailing: DesignTokens.Size.cardPaddingX))
-    }
-
-    private var caption: String? {
+    private var footer: String? {
         if model.state(item) == .serverPaused { return SenseState.serverPaused.label }
-        if item.isMirror {
-            return model.mirrorCounts[item].map { L.format("item.\(item.rawValue).synced", $0) }
-        }
-        return day.map { L.format("detail.today", $0.total) }
+        guard item.isMirror else { return nil }
+        let synced = model.mirrorCounts[item].map { L.format("item.\(item.rawValue).synced", $0) }
+        return [synced, item.text("keep")].compactMap(\.self).joined(separator: "\n")
     }
 
-    @ViewBuilder
     private var todaySection: some View {
-        GroupedSection(Text(L.text("detail.todayList"))) {
+        Section {
             switch model.days[item] {
             case .failed:
-                note(L.text("detail.loadFailed"))
+                SenseNote(text: L.text("detail.loadFailed"))
             case .loaded where lines.isEmpty:
-                note(L.text("detail.nothingYet"))
+                SenseNote(text: L.text("detail.nothingYet"))
             case .loaded:
-                ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                    if index > 0 { RowSeparator() }
+                ForEach(lines) { line in
                     NavigationLink {
                         SenseRecordView(item: item, line: line)
                     } label: {
-                        SenseLineRow(line: line)
+                        TimedRow(time: SenseLines.time(line.at), name: line.title, note: nil)
                     }
-                    .buttonStyle(.pressable)
                 }
             case .loading, nil:
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight)
+                ProgressView().frame(maxWidth: .infinity)
             }
+        } header: {
+            Text(lines.isEmpty ? L.text("detail.todayList") : L.format("detail.today", lines.count))
+                .foregroundStyle(Color.hmMuted)
         }
     }
+}
 
-    private func note(_ text: String) -> some View {
+struct SenseSwitchRow: View {
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "senses")
+    let model: SensesModel
+    let item: SenseItem
+    let change: @MainActor (Bool) async -> Void
+
+    var body: some View {
+        ServerSwitch(isOn: model.collecting(item)) { on in
+            Self.logger.notice("switch \(item.rawValue, privacy: .public) set on=\(on)")
+            await change(on)
+        } label: {
+            Text(item.text("headline")).foregroundStyle(Color.hmText)
+        }
+        .disabled(model.working == item)
+    }
+}
+
+struct SenseNote: View {
+    let text: String
+
+    var body: some View {
         Text(text)
-            .hmType(DesignTokens.TypeScale.secondary)
+            .font(.body)
             .foregroundStyle(Color.hmMuted)
-            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private var keepSection: some View {
-        GroupedSection(Text(L.text("detail.keepSection"))) {
-            if item.isMirror {
-                note(item.text("keep"))
-            } else if let retention = model.retention(item) {
-                NavigationLink {
-                    SenseRetentionView(model: model, item: item, retention: retention)
-                } label: {
-                    SenseValueRow(title: L.text("detail.route"), value: L.format("detail.routeDays", retention.days), showsChevron: true)
-                }
-                .buttonStyle(.pressable)
-            } else {
-                SenseValueRow(title: L.text("detail.kept"), value: L.text("intro.keepUntilDeleted"), showsChevron: false)
-            }
-            if item.retentionKey != nil {
-                RowSeparator()
-                placesRow
-            }
-            if let always = model.always[item] {
-                RowSeparator()
-                ServerSwitch(isOn: always) { _ in
-                    if model.alwaysNeedsSettings(item) { openSystemSettings() } else { await model.requestAlways(item) }
-                } label: {
-                    VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
-                        Text(L.text("detail.always"))
-                            .hmType(DesignTokens.TypeScale.body)
-                            .foregroundStyle(Color.hmText)
-                        Text(L.text(always ? "detail.alwaysOn" : model.alwaysNeedsSettings(item) ? "detail.alwaysSettings" : "detail.alwaysDetail"))
-                            .hmType(DesignTokens.TypeScale.caption)
-                            .foregroundStyle(Color.hmMuted)
-                    }
-                }
-                .disabled(!collecting)
-                .frame(minHeight: DesignTokens.Size.rowMinHeight)
-            }
-        }
-    }
-
-    private func openSystemSettings() {
-        #if canImport(UIKit)
-        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-        #endif
-    }
-
-    private var placesRow: some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
-            SenseValueRow(title: L.text("detail.places"), value: L.text("detail.placesKept"), showsChevron: false)
-            if model.canDelete {
-                Button(role: .destructive) { confirming = true } label: {
-                    Text(L.text("detail.delete"))
-                        .hmType(DesignTokens.TypeScale.body)
-                        .foregroundStyle(Color.hmDanger)
-                        .frame(minHeight: DesignTokens.Size.minTapTarget)
-                }
-                .disabled(model.working == item)
-            }
-        }
-    }
-
-    private var showsDangerLink: Bool {
-        item.isMirror ? model.serverCopyRemovable(item) : model.canDelete && item.retentionKey == nil
-    }
-
-    @ViewBuilder
-    private var dangerLink: some View {
-        if showsDangerLink {
-            Button(role: .destructive) { confirming = true } label: {
-                Text(item.isMirror ? item.text("deleteAll") : L.format("detail.deleteAll", item.name))
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmDanger)
-                    .frame(minHeight: DesignTokens.Size.minTapTarget)
-                    .padding(.horizontal, DesignTokens.Senses.footnotePaddingX)
-            }
-            .disabled(model.working == item)
-        }
-    }
-
-    private var confirmTitle: String {
-        item.isMirror ? item.text("deleteAll") : L.format("detail.deleteConfirmTitle", item.name)
-    }
-
-    private var confirmBody: String {
-        item.isMirror ? item.text("confirm") : L.format("detail.deleteConfirmBody", item.name)
-    }
-
-    private var confirmButton: String {
-        L.text("detail.delete")
-    }
-}
-
-struct SenseValueRow: View {
-    let title: String
-    let value: String
-    let showsChevron: Bool
-
-    var body: some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
-            Text(title)
-                .hmType(DesignTokens.TypeScale.body)
-                .foregroundStyle(Color.hmText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(value)
-                .hmType(DesignTokens.TypeScale.secondary)
-                .foregroundStyle(Color.hmMuted)
-            if showsChevron {
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                    .foregroundStyle(Color.hmMuted)
-            }
-        }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-        .contentShape(Rectangle())
-    }
-}
-
-struct SenseLineRow: View {
-    let line: SenseLine
-
-    var body: some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
-            Text(SenseLines.time(line.at))
-                .hmType(DesignTokens.TypeScale.senseTime)
-                .foregroundStyle(Color.hmMuted)
-                .monospacedDigit()
-                .frame(width: DesignTokens.Senses.timeColumn, alignment: .leading)
-            Text(line.title)
-                .hmType(DesignTokens.TypeScale.body)
-                .foregroundStyle(Color.hmText)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                .foregroundStyle(Color.hmMuted)
-        }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-        .contentShape(Rectangle())
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 struct SenseRecordView: View {
     let item: SenseItem
     let line: SenseLine
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SenseSheet(title: item.name, back: { dismiss() }) {
-            ScrollView {
-                GroupedSection {
-                    ForEach(Array(facts.enumerated()), id: \.offset) { index, fact in
-                        if index > 0 { RowSeparator() }
-                        VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
-                            Text(fact.label)
-                                .hmType(DesignTokens.TypeScale.caption)
-                                .foregroundStyle(Color.hmMuted)
-                            Text(fact.value)
-                                .hmType(DesignTokens.TypeScale.body)
-                                .foregroundStyle(Color.hmText)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight, alignment: .leading)
-                    }
-                }
-                .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
+        DetailPage(item.name) {
+            DetailText(L.text("record.what"), line.title)
+            if let text = line.record.text, line.record.type == "clipboard.item" {
+                DetailText(L.text("record.text"), text)
             }
-            .scrollIndicators(.hidden)
+        } facts: {
+            DetailFact(L.text("record.time"), line.at.formatted(date: .abbreviated, time: .shortened))
         }
-    }
-
-    private var facts: [(label: String, value: String)] {
-        let record = line.record
-        var result: [(String, String)] = [
-            (L.text("record.time"), line.at.formatted(date: .abbreviated, time: .shortened)),
-            (L.text("record.what"), line.title),
-        ]
-        if let place = record.value("placeName") { result.append((L.text("record.place"), place)) }
-        if let latitude = record.number("latitude"), let longitude = record.number("longitude") {
-            var value = String(format: "%.5f, %.5f", latitude, longitude)
-            if let accuracy = record.number("accuracyMeters") {
-                value += "\n" + L.format("record.accuracy", accuracy.formatted(.number.precision(.fractionLength(0))))
-            }
-            result.append((L.text("record.coordinate"), value))
-        }
-        if let text = record.text, record.type == "clipboard.item" { result.append((L.text("record.text"), text)) }
-        return result
-    }
-}
-
-struct SenseRetentionView: View {
-    let model: SensesModel
-    let item: SenseItem
-    let retention: PerceptionRetentionSetting
-    @State private var text: String
-    @Environment(\.dismiss) private var dismiss
-
-    init(model: SensesModel, item: SenseItem, retention: PerceptionRetentionSetting) {
-        self.model = model
-        self.item = item
-        self.retention = retention
-        _text = State(initialValue: String(retention.days))
-    }
-
-    private var value: Int? { Int(text.trimmingCharacters(in: .whitespaces)) }
-
-    private var valid: Bool { value.map(retention.accepts) ?? false }
-
-    var body: some View {
-        SenseSheet(title: L.text("detail.\(item.retentionLabel)"), back: { dismiss() }) {
-            VStack(alignment: .leading, spacing: DesignTokens.Senses.listGap) {
-                GroupedSection {
-                    HStack(spacing: DesignTokens.Size.rowGap) {
-                        TextField("", text: $text)
-                            .hmType(DesignTokens.TypeScale.body)
-                            .senseNumberKeyboard()
-                        Text(L.text("detail.daysUnit"))
-                            .hmType(DesignTokens.TypeScale.body)
-                            .foregroundStyle(Color.hmMuted)
-                    }
-                    .frame(minHeight: DesignTokens.Size.rowMinHeight)
-                }
-                Text(rangeNote)
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-                    .padding(.horizontal, DesignTokens.Senses.footnotePaddingX)
-                Spacer()
-                Button {
-                    guard let value else { return }
-                    Task {
-                        await model.setRetention(item, days: value)
-                        dismiss()
-                    }
-                } label: {
-                    Text(L.text("detail.save"))
-                }
-                .prominentButton()
-                .controlSize(.large)
-                .buttonSizing(.flexible)
-                .disabled(!valid || value == retention.days)
-                .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
-            }
-        }
-    }
-
-    private var rangeNote: String {
-        var note = L.format("detail.defaultDays", retention.defaultDays)
-        if let maxDays = retention.maxDays {
-            note += " " + L.format("detail.range", retention.minDays ?? 1, maxDays)
-        }
-        return note
-    }
-}
-
-extension SenseItem {
-    var retentionLabel: String {
-        retentionKey == "track" ? "track" : "kept"
-    }
-}
-
-extension View {
-    @ViewBuilder
-    func senseNumberKeyboard() -> some View {
-        #if os(iOS)
-        keyboardType(.numberPad)
-        #else
-        self
-        #endif
     }
 }

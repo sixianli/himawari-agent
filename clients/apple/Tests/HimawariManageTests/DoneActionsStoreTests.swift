@@ -6,6 +6,7 @@ import XCTest
 private actor ActionLog: DeviceTransport {
     private var total: Int
     private(set) var reads = 0
+    private(set) var asked: [JSONValue?] = []
     private var refusesReads = false
     private let pageSize = 20
 
@@ -29,6 +30,7 @@ private actor ActionLog: DeviceTransport {
         }
         if refusesReads { return DeviceResponse(status: 503, body: Data(#"{"error":{"code":"BUSY"}}"#.utf8)) }
         reads += 1
+        if case let .object(payload)? = body["payload"] { asked.append(payload["only"]) }
         var newest = total
         if case let .object(payload)? = body["payload"], case let .object(before)? = payload["before"], case let .string(id)? = before["entryId"] {
             newest = Int(id.dropFirst())! - 1
@@ -48,6 +50,17 @@ private actor ActionLog: DeviceTransport {
 final class DoneActionsStoreTests: XCTestCase {
     private func store(_ log: ActionLog) -> DoneActionsStore {
         DoneActionsStore(gateway: ManageGateway(transport: log, makeIdentifier: { "0123456789abcdef0123" }))
+    }
+
+    func testThePaymentsListAsksOnlyForPaymentsAndTheFullListAsksForEverything() async {
+        let log = ActionLog(total: 50)
+        let gateway = ManageGateway(transport: log, makeIdentifier: { "0123456789abcdef0123" })
+        let payments = DoneActionsStore(gateway: gateway, only: .payments)
+        await payments.load()
+        await payments.loadMore()
+        await DoneActionsStore(gateway: gateway).load()
+        let asked = await log.asked
+        XCTAssertEqual(asked, [.string("payments"), .string("payments"), nil])
     }
 
     func testUndoingAnOldEntryKeepsItAndEverythingAlreadyOnScreen() async throws {

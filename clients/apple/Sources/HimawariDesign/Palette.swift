@@ -142,7 +142,7 @@ public enum TextScale {
     }
 
     #if os(iOS)
-    static func uiStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
+    public static func uiStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
         switch style {
         case .largeTitle: .largeTitle
         case .title: .title1

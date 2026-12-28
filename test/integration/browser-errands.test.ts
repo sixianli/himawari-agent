@@ -6,6 +6,7 @@ import type { Server as SocketServer } from "node:net";
 import path from "node:path";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { browserAt } from "../../scripts/operations/browser-walk/browser-at.mjs";
 import {
   CALL_MS,
   ComputerOnThisMachine,
@@ -275,6 +276,22 @@ describe("the browser errands an operator walks in production", () => {
         "picture_comes_back_after_the_app_was_away",
         "use_it_again_after_the_computer_went_to_sleep",
       ]);
+      const felt = output
+        .split("\n")
+        .filter((line) => line.startsWith("OPS_ERRAND_FEEL "))
+        .flatMap((line) => JSON.parse(line.slice(line.indexOf("["))));
+      expect(felt.map(({ what }) => what).sort()).toEqual([
+        "drag",
+        "scroll",
+        "scroll",
+        "scroll",
+        "tap",
+        "type",
+      ]);
+      const [dragged] = felt.filter(({ what }) => what === "drag");
+      expect(dragged.pictures).toBeGreaterThan(1);
+      expect(dragged.firstMs).toBeGreaterThan(0);
+      expect(dragged.firstMs).toBeLessThan(5_000);
       expect(output).toContain("OPS_ERRANDS_RESULT failed=0");
       expect(status).toBe(0);
       expect(stopped).toEqual(["stop --time 10 mine"]);
@@ -304,6 +321,24 @@ describe("the browser errands an operator walks in production", () => {
       expect(output).toMatch(/OPS_ERRAND drag_a_small_slider_by_hand FAIL .*moved 0/u);
       expect(output).toContain("OPS_ERRANDS_RESULT failed=3");
       expect(status).toBe(1);
+    },
+    WALK_MS,
+  );
+
+  it(
+    "[I-261226-cu2q] keeps Chromium's own warning about a leaked password from covering the page",
+    async () => {
+      const { step } = browserAt({
+        socketPath: path.join(directory, "computers.sock"),
+        ownerId: OWNER,
+        browser: BROWSER,
+        session: "a".repeat(32),
+      });
+      await step({ action: "open", url: SITES.plain.url });
+      const profile = path.join(directory, "home/.himawari/browser/profile/Default/Preferences");
+      const { plugins, profile: person } = JSON.parse(await readFile(profile, "utf8"));
+      expect(person.password_manager_leak_detection).toBe(false);
+      expect(plugins.always_open_pdf_externally).toBe(true);
     },
     WALK_MS,
   );

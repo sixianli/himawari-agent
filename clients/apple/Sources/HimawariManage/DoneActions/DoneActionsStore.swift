@@ -18,6 +18,10 @@ public final class DoneActionsStore {
         case tryUndo = "try_undo"
     }
 
+    public enum Kind: String, Sendable {
+        case payments
+    }
+
     public struct Page: Sendable {
         let threadId: String?
         let before: DoneAction?
@@ -37,7 +41,7 @@ public final class DoneActionsStore {
     @ObservationIgnored private let send: ([String], Change) async throws -> Void
     @ObservationIgnored private let hold: (Int) async throws -> Void
 
-    public init(gateway: ManageGateway) {
+    public init(gateway: ManageGateway, only: Kind? = nil) {
         read = { page in
             var before: JSONValue = .null
             if let entry = page.before {
@@ -46,11 +50,12 @@ public final class DoneActionsStore {
                     "entryId": .string(entry.entryId),
                 ]
             }
-            let payload: JSONValue = [
+            var payload: [String: JSONValue] = [
                 "threadId": page.threadId.map { .string($0) } ?? .null,
                 "before": before,
             ]
-            return try DoneActionsSnapshot.decode(try await gateway.read(.v2, "actions.read", payload: payload))
+            if let only { payload["only"] = .string(only.rawValue) }
+            return try await gateway.read(.v2, "actions.read", payload: .object(payload), decode: DoneActionsSnapshot.decode)
         }
         send = { ids, change in
             _ = try await gateway.command(
@@ -93,8 +98,6 @@ public final class DoneActionsStore {
             phase = .unsupported
         }
     }
-
-    public var undoableCount: Int { DoneActionList.undoableCount(entries) }
 
     public func groups(now: Date) -> [DoneActionGroup] { DoneActionList.groups(entries, now: now) }
 
@@ -190,5 +193,11 @@ final class DoneActionsDemoBackend: @unchecked Sendable {
 
     init(snapshot: DoneActionsSnapshot?) {
         self.snapshot = snapshot
+    }
+}
+
+extension DoneAction {
+    var structuredPreview: String? {
+        preview.flatMap { JSONReading.of($0) == nil ? nil : $0 }
     }
 }

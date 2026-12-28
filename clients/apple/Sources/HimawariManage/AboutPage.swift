@@ -5,8 +5,7 @@ import SwiftUI
 struct AboutPage: View {
     let server: String?
     var status: ServerStatusStore? = nil
-    var showsChangelog = false
-    let back: () -> Void
+    var handover: AnyView? = nil
 
     static var versionLine: String? {
         let info = Bundle.main.infoDictionary
@@ -24,28 +23,30 @@ struct AboutPage: View {
     }
 
     var body: some View {
-        SettingsPage(title: M.aboutTitle) {
-            SettingsGroup(label: nil) {
-                SettingsRow(icon: nil, title: M.aboutVersion, value: Self.versionLine ?? "-")
-                SettingsRow(icon: nil, title: M.aboutServer, detail: server ?? M.aboutNotConnected)
-                if server != nil, let status {
-                    SettingsRow(icon: nil, title: M.aboutService, value: Self.serviceLine(status.phase))
-                }
-            }
-            if showsChangelog, !Changelog.bundled().isEmpty {
-                SettingsGroup(label: nil) {
+        GroupedPage(M.aboutTitle) {
+            Section {
+                DetailFact(M.aboutVersion, Self.versionLine ?? "-")
+                if !Changelog.bundled().isEmpty {
                     NavigationLink(value: HerPage.Page.changelog) {
-                        SettingsRow(icon: nil, title: M.changelogTitle)
+                        HerLinkLabel(title: M.changelogTitle)
                     }
                 }
+                if server == nil {
+                    DetailFact(M.aboutServer, M.aboutNotConnected)
+                } else if let status {
+                    DetailFact(M.aboutService, Self.serviceLine(status.phase))
+                }
             }
-            SettingsGroup(label: M.aboutLicenses) {
-                ForEach(Array(ThirdPartyLicenses.all.enumerated()), id: \.element.id) { index, item in
-                    if let url = URL(string: item.repository) {
-                        Link(destination: url) {
-                            SettingsRow(icon: nil, title: item.name, value: item.license)
-                        }
-                    }
+            if let handover {
+                Section {
+                    handover
+                } header: {
+                    Text(M.handItOver).foregroundStyle(Color.hmMuted)
+                }
+            }
+            Section {
+                NavigationLink(value: HerPage.Page.licenses) {
+                    HerLinkLabel(title: M.aboutLicenses)
                 }
             }
         }

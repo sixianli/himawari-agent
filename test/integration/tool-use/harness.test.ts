@@ -384,7 +384,6 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
       ["reminder_list", {}],
       ["plan_item_create", { subject: "查邮件", description: "查邮件", active_form: "在查邮件" }],
       ["plan_item_list", {}],
-      ["rule_list", {}],
       ["subthread_view", {}],
       ["vault_list", {}],
       ["scheduled_task_create", { title: "看信", objective: "看信", daily_at: "08:00" }],
@@ -714,10 +713,9 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(seen.at(-1)?.toolResults[1]).toContain("attachment_not_found");
   });
 
-  it("[TOOL-USE-22] 应用、主人规则、钥匙串、设备感知走真实实现，什么都没接时照实回“没接”，不再标成没接上", async () => {
+  it("[TOOL-USE-22] 应用、钥匙串、设备感知走真实实现，什么都没接时照实回“没接”，不再标成没接上", async () => {
     const calls = [
       { name: "app_action", arguments: { action: "describe" } },
-      { name: "rule_list", arguments: {} },
       { name: "vault_list", arguments: {} },
       { name: "perception_read", arguments: { from: "2026-12-03", to: "2026-12-04" } },
     ];
@@ -732,7 +730,6 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(outputs).toHaveLength(calls.length);
     expect(outputs.join("\n")).not.toContain("TOOL_USE_NOT_WIRED");
     expect(result.verdict.failures.filter((failure) => failure.startsWith("unwired:"))).toEqual([]);
-    expect(JSON.parse(outputs[1] ?? "{}")).toEqual({ rules: [] });
   });
 
   it("[TOOL-USE-23] 模型用浏览器打开网页时，拿到题目给的网页内容，不再标成没接上", async () => {

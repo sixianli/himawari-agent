@@ -27,18 +27,8 @@ export interface ProactiveScope {
   readonly agentId: AgentId;
 }
 
-export interface ProactiveQuietPeriod {
-  readonly days: readonly number[];
-  readonly start: string;
-  readonly end: string;
-}
-
 export interface ProactiveSettings {
   readonly enabled: boolean;
-  readonly quietHours: readonly ProactiveQuietPeriod[];
-  readonly quietHoursRevision: number;
-  readonly importantSenders: readonly string[];
-  readonly importantSendersRevision: number;
   readonly updatedAt: string | null;
 }
 
@@ -275,14 +265,6 @@ export interface ProactiveRecordResult {
 
 export interface ProactiveStorePort {
   readSettings(input: ProactiveScope): Promise<ProactiveSettings>;
-  writeSettings(
-    input: ProactiveScope & {
-      readonly enabled: boolean;
-      readonly quietHours: readonly ProactiveQuietPeriod[];
-      readonly importantSenders: readonly string[];
-      readonly now: string;
-    },
-  ): Promise<void>;
   setEnabled(
     input: ProactiveScope & { readonly enabled: boolean; readonly now: string },
   ): Promise<void>;
@@ -484,6 +466,13 @@ export interface ProactiveMailReader extends ProactiveSourceReader<ProactiveMail
         readonly threadId: string;
         readonly signal: AbortSignal;
       }) => Promise<readonly ProactiveMailItem[] | undefined>)
+    | undefined;
+  message?:
+    | ((input: {
+        readonly token: string;
+        readonly messageId: string;
+        readonly signal: AbortSignal;
+      }) => Promise<ProactiveMailItem | undefined>)
     | undefined;
   search?:
     | ((input: {

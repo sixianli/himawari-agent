@@ -31,6 +31,7 @@ import type {
   DeviceActionStorePort,
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
+  FileLabelStorePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
@@ -64,6 +65,7 @@ import type {
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
+  PayloadBatchPort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
@@ -77,8 +79,6 @@ import type {
   ReliableEventPort,
   ReliableEventRecord,
   ReviewPrereviewStorePort,
-  RuleReviewOwnerStorePort,
-  RuleReviewStorePort,
   RunCheckpointStore,
   RunDispatchPort,
   RunExecutionSourcePort,
@@ -101,9 +101,11 @@ import type {
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
+  ToolRecoveryStorePort,
   TraceStorePort,
   TrialStorePort,
   VaultStorePort,
+  VoiceCallStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
 import {
@@ -609,6 +611,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.payloadStore(ownerId, agentId);
   }
 
+  payloadBatch(ownerId: OwnerId, agentId: AgentId): PayloadBatchPort {
+    return this.durable.payloadBatch(ownerId, agentId);
+  }
+
   runPayloadArtifactPort(
     ownerId: OwnerId,
     agentId: AgentId,
@@ -749,6 +755,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.missedRecords();
   }
 
+  toolRecovery(): ToolRecoveryStorePort {
+    return this.durable.toolRecovery();
+  }
+
   owed(): OwedStorePort {
     return this.durable.owed();
   }
@@ -807,10 +817,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   memoryCaptureBacklog(): MemoryCaptureBacklogPort {
     return this.durable.memoryCaptureBacklog();
-  }
-
-  ruleReviews(): RuleReviewStorePort & RuleReviewOwnerStorePort {
-    return this.durable.ruleReviews();
   }
 
   memoryReviews(): MemoryReviewStorePort {
@@ -909,12 +915,20 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.cacheKeepalive();
   }
 
+  voiceCalls(): VoiceCallStorePort {
+    return this.durable.voiceCalls();
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return this.durable.modelRouteAlerts();
   }
 
   ownerPreferences(): OwnerPreferencesStorePort {
     return this.durable.ownerPreferences();
+  }
+
+  fileLabels(): FileLabelStorePort {
+    return this.durable.fileLabels();
   }
 
   threadArtifacts(): ThreadArtifactStorePort {

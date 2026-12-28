@@ -375,12 +375,11 @@ describe.each(["worker", "direct"] as const)("decision chain through %s", (execu
             ruleId: "floor_important_sender",
             revision: null,
             current: false,
-            kind: "important_sender",
+            kind: "unknown",
             origin: null,
             source: null,
             status: null,
             changedAt: null,
-            memory: null,
             wording: null,
             tests: { state: "unavailable", total: 0, failedAt: null },
             mailCount: 2,
@@ -394,7 +393,6 @@ describe.each(["worker", "direct"] as const)("decision chain through %s", (execu
             source: null,
             status: null,
             changedAt: null,
-            memory: null,
             wording: null,
             tests: { state: "unavailable", total: 0, failedAt: null },
             mailCount: 1,
@@ -709,217 +707,66 @@ describe.each(["worker", "direct"] as const)("decision chain through %s", (execu
     }
   });
 
-  it("[P2-7] shows each rule as the version the check used: wording, source, revision and examples run now", async () => {
+  it("[P2-7][ADR-0374] shows quiet hours as the version the check used, and only the id of a rule that no longer exists", async () => {
     const f = await fixture();
     try {
-      const proactive = f.repository.proactive();
-      const settings = (senders: string[], now: string) =>
-        proactive.writeSettings({
-          ...scope,
-          enabled: true,
-          quietHours: [{ days: [1, 2], start: "22:00", end: "06:30" }],
-          importantSenders: senders,
-          now,
-        });
-      await settings(["boss@corp.example"], "2026-11-01T00:00:00.000Z");
-      await settings(["bank.example"], "2026-11-02T00:00:00.000Z");
+      const rules = f.repository.ownerRules();
+      const ruleId = "owner:0123456789abcdef01234567";
+      const night = [{ days: [1, 2], start: "22:00", end: "06:30" }];
+      await rules.create({
+        ...scope,
+        ruleId,
+        parameters: {
+          type: "push_quiet_hours",
+          summary: "周一二 22:00 到 06:30 不推送",
+          params: { periods: night },
+        },
+        source: "owner setting",
+        now: "2026-11-01T00:00:00.000Z",
+      });
+      await rules.setStatus({
+        ...scope,
+        ruleId,
+        status: "retired",
+        expectedRevision: 1,
+        reason: "owner_undo",
+        now: "2026-11-02T00:00:00.000Z",
+      });
       await recordGmail(
         f.repository,
         "gmail-versions",
         gmailInputs({
-          ruleIds: [
-            "floor_important_sender@1",
-            "floor_money_words@2",
-            "quiet_hours@1",
-            "suppress_small_amount@1",
-          ],
-          floorHits: { "mail-1": ["floor_important_sender", "floor_money_words"] },
-          ruleHits: { "mail-2": ["suppress_small_amount@1"] },
+          ruleIds: [`${ruleId}@1`, `${ruleId}@2`, "__proto__", "floor_important_sender@1"],
+          floorHits: { "mail-1": ["floor_important_sender"] },
           memoryIds: [],
           memoryByMail: {},
           usedMemoryIds: [],
         }),
       );
-      const chain = await chainOf(f.control, "gmail-versions");
-      const byId = new Map(chain.rules.items.map((item) => [item.ruleId, item]));
-      expect(byId.get("floor_important_sender")).toEqual({
-        ruleId: "floor_important_sender",
-        revision: 1,
-        current: false,
-        kind: "important_sender",
-        origin: "owner_setting",
-        source: "ADR 0106 第 4 条；主人的设置“重要发件人”",
+      const { items } = (await chainOf(f.control, "gmail-versions")).rules;
+      const at = (id: string, revision: number | null) =>
+        items.find((item) => item.ruleId === id && item.revision === revision);
+      expect(at(ruleId, 1)).toMatchObject({
+        kind: "push_quiet_hours",
+        source: "owner setting",
         status: "active",
         changedAt: "2026-11-01T00:00:00.000Z",
-        memory: null,
-        wording: { values: ["boss@corp.example"], quietHours: [], amount: null },
-        tests: { state: "passed", total: 2, failedAt: null },
-        mailCount: 1,
-      });
-      expect(byId.get("floor_money_words")).toMatchObject({
-        kind: "money_words",
-        origin: "built_in",
-        revision: 2,
-        source: "ADR 0106 第 4 条；ADR 0209；ADR 0248",
-        tests: { state: "passed", failedAt: null },
-        mailCount: 1,
-      });
-      expect(byId.get("floor_money_words")?.wording?.values).toEqual([]);
-      expect(byId.get("quiet_hours")).toMatchObject({
-        kind: "quiet_hours",
-        revision: 1,
-        wording: { quietHours: [{ days: [1, 2], start: "22:00", end: "06:30" }] },
+        wording: { summary: "周一二 22:00 到 06:30 不推送", quietHours: night },
         tests: { state: "passed", failedAt: null },
         mailCount: 0,
       });
-      expect(byId.get("suppress_small_amount")).toMatchObject({
-        kind: "amount_threshold",
-        revision: 1,
-        wording: null,
-        tests: { state: "unavailable" },
-        mailCount: 1,
+      expect(at(ruleId, 2)).toMatchObject({
+        status: "retired",
+        changedAt: "2026-11-02T00:00:00.000Z",
       });
-    } finally {
-      await f.repository.close();
-    }
-  });
-
-  it("[P2-7] shows the default quiet hours and an empty important list for revision 0, and nothing for a bare id with no row", async () => {
-    const f = await fixture();
-    try {
-      await recordGmail(
-        f.repository,
-        "gmail-defaults",
-        gmailInputs({
-          ruleIds: ["__proto__", "floor_important_sender@0", "quiet_hours", "quiet_hours@0"],
-          floorHits: {},
-          memoryIds: [],
-          memoryByMail: {},
-          usedMemoryIds: [],
-        }),
-      );
-      const chain = await chainOf(f.control, "gmail-defaults");
-      const items = chain.rules.items;
-      expect(
-        items.find((item) => item.ruleId === "quiet_hours" && item.revision === 0),
-      ).toMatchObject({
-        current: false,
-        changedAt: null,
-        wording: { quietHours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }] },
-        tests: { state: "passed", failedAt: null },
-      });
-      expect(items.find((item) => item.ruleId === "floor_important_sender")).toMatchObject({
-        revision: 0,
-        wording: { values: [] },
-        tests: { state: "passed", total: 1 },
-      });
-      expect(
-        items.find((item) => item.ruleId === "quiet_hours" && item.revision === null),
-      ).toMatchObject({
-        current: false,
-        wording: null,
-        tests: { state: "unavailable" },
-      });
-      expect(items.find((item) => item.ruleId === "__proto__")).toMatchObject({
-        kind: "unknown",
-        current: false,
-        wording: null,
-      });
-    } finally {
-      await f.repository.close();
-    }
-  });
-
-  it("[P2-7] shows the rule's own words when it came from a rule memory, and its review state", async () => {
-    const f = await fixture();
-    try {
-      await seedMemories(f);
-      await f.repository.proactive().writeSettings({
-        ...scope,
-        enabled: true,
-        quietHours: [],
-        importantSenders: ["bank.example"],
-        now: "2026-11-01T00:00:00.000Z",
-      });
-      f.sql((database) => {
-        database
-          .prepare(
-            "UPDATE rule_book_rules SET source_memory_id = 'memory-a', status = 'needs_review', review_after = updated_at WHERE rule_id = 'floor_important_sender'",
-          )
-          .run();
-      });
-      await recordGmail(
-        f.repository,
-        "gmail-memory-rule",
-        gmailInputs({
-          ruleIds: ["floor_important_sender"],
-          floorHits: { "mail-1": ["floor_important_sender"] },
-          memoryIds: [],
-          memoryByMail: {},
-          usedMemoryIds: [],
-        }),
-      );
-      const chain = await chainOf(f.control, "gmail-memory-rule");
-      expect(chain.rules.items).toMatchObject([
-        {
-          ruleId: "floor_important_sender",
-          current: true,
-          status: "needs_review",
-          memory: { memoryId: "memory-a", state: "visible", text: TEXTS["payload-a"] },
-          wording: { values: ["bank.example"] },
-          tests: { state: "passed" },
-        },
-      ]);
-    } finally {
-      await f.repository.close();
-    }
-  });
-
-  it("[P2-7] refuses an important sender with a control character and still reads a chain whose stored list has one", async () => {
-    const f = await fixture();
-    try {
-      await expect(
-        f.repository.proactive().writeSettings({
-          ...scope,
-          enabled: true,
-          quietHours: [],
-          importantSenders: ["bank\n.example"],
-          now: "2026-11-01T00:00:00.000Z",
-        }),
-      ).rejects.toThrow();
-      await f.repository.proactive().writeSettings({
-        ...scope,
-        enabled: true,
-        quietHours: [],
-        importantSenders: ["bank.example", "x\u0080y.example"],
-        now: "2026-11-01T00:00:00.000Z",
-      });
-      expect((await f.repository.proactive().readSettings(scope)).importantSenders).toEqual([
-        "bank.example",
-        "x\u0080y.example",
-      ]);
-      f.sql((database) => {
-        database
-          .prepare(
-            "UPDATE rule_book_rules SET parameters = ? WHERE rule_id = 'floor_important_sender'",
-          )
-          .run(JSON.stringify({ senders: ["bank\n.example"] }));
-      });
-      await recordGmail(
-        f.repository,
-        "gmail-control-sender",
-        gmailInputs({
-          ruleIds: ["floor_important_sender"],
-          floorHits: { "mail-1": ["floor_important_sender"] },
-          memoryIds: [],
-          memoryByMail: {},
-          usedMemoryIds: [],
-        }),
-      );
-      const chain = await chainOf(f.control, "gmail-control-sender");
-      expect(chain.rules.items).toMatchObject([
-        { ruleId: "floor_important_sender", current: true, wording: { values: ["bank .example"] } },
-      ]);
+      for (const gone of [at("__proto__", null), at("floor_important_sender", 1)])
+        expect(gone).toMatchObject({
+          kind: "unknown",
+          current: false,
+          wording: null,
+          tests: { state: "unavailable" },
+        });
+      expect(at("floor_important_sender", 1)?.mailCount).toBe(1);
     } finally {
       await f.repository.close();
     }

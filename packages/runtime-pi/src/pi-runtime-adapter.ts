@@ -165,6 +165,14 @@ import {
   toolResultClearingTriggerTokens,
   windowFullTokens,
 } from "./compaction-prefix.js";
+import {
+  type LineFailure,
+  lineFailureOf,
+  lineFailureWords,
+  resentOnceWhenCut,
+  STREAM_FAILED,
+  STREAM_WITHOUT_ENDING,
+} from "./dropped-model-line.js";
 import { restoreModelStream, withPlaceholderLegend } from "./egress-context.js";
 import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
@@ -421,6 +429,10 @@ export interface PiAgentRuntimeAdapterDependencies {
     readonly remember: (request: RuntimeRequest, snapshot: CacheKeepaliveSnapshot) => Promise<void>;
     readonly onFailure: (error: unknown) => void;
   };
+  readonly onModelStreamResent?: (
+    request: RuntimeRequest,
+    failure: { readonly code: string; readonly message: string },
+  ) => void;
   readonly onModelStreamFailed?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -866,12 +878,12 @@ function providerStatusOf(errorMessage: string | undefined): string | undefined 
   );
 }
 
-const MODEL_REFUSAL_CODES: Readonly<Record<ModelRefusalReason, string>> = {
+const MODEL_REFUSAL_CODES = {
   key_rejected: "PI_MODEL_KEY_REJECTED",
   quota_exceeded: "PI_MODEL_QUOTA_EXCEEDED",
   refused: "PI_MODEL_REFUSED",
   gone: "PI_MODEL_GONE",
-};
+} as const satisfies Readonly<Record<ModelRefusalReason, string>>;
 const PROVIDER_STATUS_CAUSE = "PROVIDER_STATUS_";
 const MODEL_REFUSAL_FAILURES: ReadonlySet<string> = new Set(Object.values(MODEL_REFUSAL_CODES));
 
@@ -884,6 +896,28 @@ function modelRefusalOf(
   return answered?.refusal != null && String(answered.status) === status
     ? answered.refusal.reason
     : readProviderRefusal(Number(status), "").reason;
+}
+
+const LINE_FAILURE_CODES = {
+  cut: "PI_MODEL_STREAM_CUT",
+  unreachable: "PI_MODEL_UNREACHABLE",
+} as const satisfies Readonly<Record<LineFailure, string>>;
+
+export type ModelFailureCode =
+  | (typeof MODEL_REFUSAL_CODES)[ModelRefusalReason]
+  | (typeof LINE_FAILURE_CODES)[LineFailure]
+  | typeof PI_CONTEXT_WINDOW_EXHAUSTED
+  | typeof PI_REQUEST_HEAD_DIVERGED
+  | "PI_MODEL_RATE_LIMITED"
+  | "PI_MODEL_UNAVAILABLE"
+  | "PI_MODEL_CALL_BLOCKED"
+  | "PI_MODEL_ERROR";
+
+function heldBackByUs(errorMessage: string | undefined): boolean {
+  return (
+    errorMessage !== undefined &&
+    (errorMessage.startsWith("Model invocation ") || errorMessage.startsWith("Model budget "))
+  );
 }
 
 function refusedForAnUnknownReason(
@@ -900,7 +934,7 @@ function refusedForAnUnknownReason(
 export function modelFailureCode(
   errorMessage: string | undefined,
   answered: ModelResponse | undefined,
-): string {
+): ModelFailureCode {
   if (errorMessage === PI_CONTEXT_WINDOW_EXHAUSTED) return PI_CONTEXT_WINDOW_EXHAUSTED;
   const refused = modelRefusalOf(errorMessage, answered);
   if (refused !== null) return MODEL_REFUSAL_CODES[refused];
@@ -908,7 +942,11 @@ export function modelFailureCode(
   if (status === "429") return "PI_MODEL_RATE_LIMITED";
   if (status !== undefined && Number(status) >= 500 && Number(status) <= 599)
     return "PI_MODEL_UNAVAILABLE";
-  return "PI_MODEL_ERROR";
+  if (status !== undefined) return "PI_MODEL_ERROR";
+  if (errorMessage === PI_REQUEST_HEAD_DIVERGED) return PI_REQUEST_HEAD_DIVERGED;
+  if (heldBackByUs(errorMessage)) return "PI_MODEL_CALL_BLOCKED";
+  const line = lineFailureOf(errorMessage, answered?.status);
+  return line === null ? "PI_MODEL_ERROR" : LINE_FAILURE_CODES[line];
 }
 
 export function modelFailureCause(errorMessage: string | undefined): {
@@ -951,14 +989,11 @@ async function withProviderWords(
 
 export function loggableModelFailure(errorMessage: string | undefined): string {
   const message = errorMessage ?? "";
-  if (
-    message.startsWith("Model invocation ") ||
-    message === "Model budget accounting is unavailable" ||
-    message === PI_REQUEST_HEAD_DIVERGED
-  )
-    return message;
+  if (heldBackByUs(message) || message === PI_REQUEST_HEAD_DIVERGED) return message;
   const status = providerStatusOf(message);
-  return status === undefined ? "provider_message_withheld" : `provider_status_${status}`;
+  return status === undefined
+    ? (lineFailureWords(message) ?? "provider_message_withheld")
+    : `provider_status_${status}`;
 }
 
 function epoch(occurredAt: string): number {
@@ -1670,9 +1705,7 @@ function relayAdmittedPiStream(
       output.push(
         piErrorEvent(
           model,
-          accountedUnknown
-            ? "Model provider stream ended without a terminal event"
-            : "Model budget accounting is unavailable",
+          accountedUnknown ? STREAM_WITHOUT_ENDING : "Model budget accounting is unavailable",
         ),
       );
     } catch {
@@ -1681,7 +1714,7 @@ function relayAdmittedPiStream(
       );
       output.push(
         accountedUnknown
-          ? piErrorEvent(model, "Model provider stream failed")
+          ? piErrorEvent(model, STREAM_FAILED)
           : piErrorEvent(model, "Model budget accounting is unavailable"),
       );
     } finally {
@@ -2317,6 +2350,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     let messageSequence = 0;
     let servedModel: string | undefined;
     let lastModelResponse: ModelResponse | undefined;
+    const startedAfresh = request.continuationRef === undefined;
+    let workDone = false;
     const runLog: RunLogPointers = {
       assistantRef: undefined,
       toolEndedAt: new Map(),
@@ -3142,13 +3177,26 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             this.#dependencies.onCompactionSummaryRequest?.(request, {
               sharedHead: shared !== undefined,
             });
-          const admit = async (
+          const cutMidway = (errorMessage: string | undefined): boolean => {
+            if (options?.signal?.aborted || (!workDone && startedAfresh)) return false;
+            const code = modelFailureCode(errorMessage, lastModelResponse);
+            if (code !== LINE_FAILURE_CODES.cut) return false;
+            this.#dependencies.onModelStreamResent?.(request, {
+              code,
+              message: loggableModelFailure(errorMessage),
+            });
+            return true;
+          };
+          const admit = async (...sent: Parameters<typeof send>) =>
+            resentOnceWhenCut(await send(...sent), cutMidway, () => send(...sent));
+          const send = async (
             target: PiModelBinding,
             targetModel: Model<Api>,
             targetOptions: SimpleStreamOptions | undefined,
             targetForward: PiStreamFunction,
           ) => {
             const sentAt = this.now();
+            lastModelResponse = undefined;
             const stream = await admitPiStream(
               { ...request, dataClassification: this.#visibleOf(request) },
               target,
@@ -3416,6 +3464,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           const delivered = steeredMessageKey(event.message);
           undelivered = undelivered.filter((message) => steeredMessageKey(message) !== delivered);
         }
+        if (event.type === "tool_execution_start") workDone = true;
         if (event.type === "message_start") answerSaid = false;
         if (event.type === "message_end" && event.message.role === "assistant")
           answerSaid =

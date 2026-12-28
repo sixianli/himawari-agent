@@ -9,6 +9,7 @@ import type { JsonValue } from "./canonical.js";
 import {
   assertRuleHistory,
   enforcedRuleCount,
+  obsoleteRule,
   type PortableRule,
   type PortableRuleVersion,
   ruleParametersKey,
@@ -58,6 +59,7 @@ export interface ImportReport {
     readonly historyEventsWithoutOriginal: number;
     readonly decisionTextsWithoutOriginal: number;
     readonly rulesWithoutOriginal: number;
+    readonly obsoleteRules: number;
     readonly externalProposalsWithoutOriginal: number;
     readonly evidenceNotImported: boolean;
   };
@@ -274,6 +276,7 @@ export async function importPortableExport(
     return restored;
   };
   let rulesWithout = 0;
+  let obsoleteRules = 0;
   const rulePlans: { rule: PortableRule; history: PortableRuleVersion[] }[] = [];
   for (const rule of parsed.rules) {
     const current = restoreVersion(rule.ruleId, rule, ruleParametersKey(rule.ruleId));
@@ -285,6 +288,10 @@ export async function importPortableExport(
       continue;
     }
     assertRuleHistory({ ...current, history: history as PortableRuleVersion[] });
+    if (obsoleteRule(current.ruleId, current.parameters)) {
+      obsoleteRules += 1;
+      continue;
+    }
     rulePlans.push({
       rule: { ...current, sourceMemoryId: keptMemoryLink(current.sourceMemoryId) },
       history: (history as PortableRuleVersion[]).map((version) => ({
@@ -383,6 +390,7 @@ export async function importPortableExport(
       historyEventsWithoutOriginal: historyWithout,
       decisionTextsWithoutOriginal: decisionWithout,
       rulesWithoutOriginal: rulesWithout,
+      obsoleteRules,
       externalProposalsWithoutOriginal: proposalsWithout,
       evidenceNotImported: evidence === null && parsed.manifest.counts.sealedEvidenceRows > 0,
     },

@@ -293,6 +293,7 @@ describe("技能试跑：做、验、比、会不会被读到、存下", () => {
       clock: f.clock,
       trials: f.skillTrials,
       fileDiff: { maximumBytes: 65_536, timeoutMilliseconds: 1000 },
+      imports: f.imports,
     });
     const read = (name: string) =>
       control.query({ type: "skills.trial.read", payload: { name } } as never);
@@ -394,7 +395,7 @@ describe("写技能的工具：自己总结的先试再存", () => {
     expect(await f.book.find(SKILL)).toMatchObject({ version: 1, enabled: true });
     const trial = String(output["trial"]);
     await f.playUntil(async () => (await f.stateOf(trial)) !== "running");
-    expect(f.reports.map((outcome) => skillTrialReport(outcome))).toEqual([
+    expect(f.reports.map((outcomes) => skillTrialReport(outcomes))).toEqual([
       expect.stringContaining(`- ${DATES}：带着它 2/2，不带它 0/2`),
     ]);
   });
