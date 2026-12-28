@@ -2339,6 +2339,11 @@
     "changedIn": "ADR 0417",
     "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
   },
+  "steps.results": {
+    "sha256": "3c85310f142cfab88b032e965a60b587d84732e3b4e994b8432f41a5c57c382f",
+    "changedIn": "ADR 0416",
+    "reason": "步骤页要让不懂技术的人一眼看懂每一步的结果：打开步骤页时由后台模型照原始记录写一句话，数字只许用记录里有的，写不出就不写；真模型考试里它会自己数个数、写状态码，所以写明不许并给例子"
+  },
   "subthreads.approval-results": {
     "sha256": "0b2ec92bcfc7ca18ae62fb4cde5e387fa5c66ee9c3fa85e40586a1e29b0999fc",
     "changedIn": "ADR 0397",

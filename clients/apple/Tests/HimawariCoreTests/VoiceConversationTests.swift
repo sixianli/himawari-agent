@@ -18,18 +18,28 @@ private final class StagedGear: VoiceCallGear, @unchecked Sendable {
     let sound = StagedSound()
     let microphone: AsyncStream<VoiceCaptured>.Continuation
     let tell: AsyncStream<VoiceGearNews>.Continuation
+    private let neverOpens: Bool
+    private let neverFinishesWords: Bool
 
-    init() {
+    init(neverOpens: Bool = false, neverFinishesWords: Bool = false) {
+        self.neverOpens = neverOpens
+        self.neverFinishesWords = neverFinishesWords
         (captured, microphone) = AsyncStream.makeStream(of: VoiceCaptured.self)
         (news, tell) = AsyncStream.makeStream(of: VoiceGearNews.self)
     }
 
     var speaker: VoiceCallSpeaker { sound }
-    func open() async throws {}
+    func mayListen() async -> Bool { true }
+    func open() async throws { if neverOpens { await Self.forever() } }
     func settle(throughMs: Int) {}
     func mute(_ muted: Bool) {}
     func levels() -> [Double] { [] }
     func close() async {}
+    func finishWords() async { if neverFinishesWords { await Self.forever() } }
+
+    private static func forever() async {
+        while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
+    }
 }
 
 private final class StagedChannel: VoiceCallChannel, @unchecked Sendable {
@@ -91,6 +101,39 @@ final class VoiceConversationTests: XCTestCase {
     func testLosingTheMicrophoneForGoodEndsTheCallAndSaysWhy() async {
         let conversation = await call()
         gear.tell.yield(.lost)
+        await until { !conversation.active }
+        XCTAssertEqual(conversation.notice, .microphoneFailed)
+    }
+
+    private func conversation(gears: [StagedGear], channels: [StagedChannel], patience: VoiceCallPatience = VoiceCallPatience()) -> VoiceConversation {
+        var gears = gears
+        let waiting = AsyncStream<StagedChannel>.makeStream()
+        channels.forEach { waiting.continuation.yield($0) }
+        return VoiceConversation(
+            connect: { _, _ in
+                for await channel in waiting.stream { return channel }
+                throw CancellationError()
+            },
+            usage: { VoiceUsage(spokenSeconds: 0, leftSeconds: nil, usedMicros: 0, creditMicros: 0, usedUp: false, resetsAt: "") },
+            gear: { gears.removeFirst() },
+            patience: patience
+        )
+    }
+
+    func testTheNextCallConnectsEvenIfTheLastCallNeverFinishesItsWords() async {
+        let channels = [StagedChannel(), StagedChannel()]
+        channels.forEach { $0.server.yield(.news(.state(live: true))) }
+        let conversation = conversation(gears: [StagedGear(neverFinishesWords: true), StagedGear()], channels: channels)
+        for _ in 0 ..< 2 {
+            conversation.start(in: "main")
+            await until { conversation.connection == .live }
+            conversation.hangUp()
+        }
+    }
+
+    func testAMicrophoneThatNeverOpensEndsTheCallAndSaysSo() async {
+        let conversation = conversation(gears: [StagedGear(neverOpens: true)], channels: [], patience: VoiceCallPatience(microphoneSeconds: 1))
+        conversation.start(in: "main")
         await until { !conversation.active }
         XCTAssertEqual(conversation.notice, .microphoneFailed)
     }

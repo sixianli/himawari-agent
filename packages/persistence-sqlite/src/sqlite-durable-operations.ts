@@ -142,6 +142,7 @@ import { SqliteRunPayloadArtifactOperations } from "./sqlite-run-payload-artifac
 import { SqliteSensitiveInterceptionOperations } from "./sqlite-sensitive-interception-operations.ts";
 import { SqliteSkillTrialOperations } from "./sqlite-skill-trial-operations.ts";
 import { SqliteSoulOperations } from "./sqlite-soul-operations.ts";
+import { SqliteStepResultOperations } from "./sqlite-step-result-operations.ts";
 import { SqliteSubthreadOperations } from "./sqlite-subthread-operations.ts";
 import { SqliteThreadArtifactOperations } from "./sqlite-thread-artifact-operations.ts";
 import { SqliteThreadOperations } from "./sqlite-thread-operations.ts";
@@ -491,6 +492,7 @@ export class SqliteDurableOperations {
   private readonly perception: SqlitePerceptionOperations;
   private readonly threadArtifacts: SqliteThreadArtifactOperations;
   private readonly fileLabels: SqliteFileLabelOperations;
+  private readonly stepResults: SqliteStepResultOperations;
   private readonly threadPromptBundles: SqliteThreadPromptBundleOperations;
   private readonly sensitiveInterceptions: SqliteSensitiveInterceptionOperations;
   private readonly memoryBook: SqliteMemoryBookOperations;
@@ -659,6 +661,7 @@ export class SqliteDurableOperations {
     this.perception = new SqlitePerceptionOperations(database, fail, assertDiskHeadroom);
     this.threadArtifacts = new SqliteThreadArtifactOperations(database, fail, assertDiskHeadroom);
     this.fileLabels = new SqliteFileLabelOperations(database, fail, assertDiskHeadroom);
+    this.stepResults = new SqliteStepResultOperations(database, fail, assertDiskHeadroom);
     this.threadPromptBundles = new SqliteThreadPromptBundleOperations(
       database,
       fail,
@@ -889,6 +892,7 @@ export class SqliteDurableOperations {
       return this.deviceActions.execute(operation, payload);
     if (operation.startsWith("perception.")) return this.perception.execute(operation, payload);
     if (operation.startsWith("fileLabel.")) return this.fileLabels.execute(operation, payload);
+    if (operation.startsWith("stepResult.")) return this.stepResults.execute(operation, payload);
     if (operation.startsWith("threadArtifact."))
       return this.threadArtifacts.execute(operation, payload);
     if (operation.startsWith("threadPromptBundle."))

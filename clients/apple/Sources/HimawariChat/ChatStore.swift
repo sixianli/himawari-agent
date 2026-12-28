@@ -53,6 +53,8 @@ public final class ChatStore {
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
+    var stepResults: [String: [String: StepResult]] = [:]
+    var writingSteps: [String: Set<String>] = [:]
     public internal(set) var taskTrees: [String: TaskTree] = [:]
     public internal(set) var onlineComputers: [String: OnlineComputer] = [:]
     public internal(set) var roundSummaries: [String: RoundSummary] = [:]
@@ -64,7 +66,7 @@ public final class ChatStore {
     private(set) var askedBrowser: BrowserLiveOpening?
     public private(set) var pendingReveal: MessageReveal?
 
-    @ObservationIgnored private let api: DeviceAPI
+    @ObservationIgnored let api: DeviceAPI
     @ObservationIgnored private var stepImages = ImageMemory()
     @ObservationIgnored private var indexes: [String: TranscriptIndex] = [:]
     @ObservationIgnored private(set) var readings = RunReadings()
@@ -96,7 +98,7 @@ public final class ChatStore {
     @ObservationIgnored private var listLoads = ReloadGate<Bool>()
     @ObservationIgnored private let heartbeatSeconds: @Sendable () -> TimeInterval
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
-    @ObservationIgnored private let answerLocale: AnswerLocale
+    @ObservationIgnored let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
     @ObservationIgnored var attachmentImages = ImageMemory()
     @ObservationIgnored private var preparingWork: [String: PreparedSend] = [:]

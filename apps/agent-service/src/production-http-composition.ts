@@ -308,6 +308,10 @@ import {
   spokenMessagesReader,
 } from "./production-spoken-decisions.js";
 import {
+  ProductionStepResults,
+  type ProductionStepResultsOptions,
+} from "./production-step-results.js";
+import {
   cancelSubthreadRuns,
   localTime,
   type ProductionSubthreads,
@@ -398,6 +402,10 @@ export interface ProductionHttpCompositionOptions {
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
   >;
   readonly appFieldTitles?: AppFieldTitles;
+  readonly stepResults?: Pick<
+    ProductionStepResultsOptions,
+    "externalTag" | "generate" | "onFailure"
+  >;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
@@ -1133,6 +1141,20 @@ export async function createProductionHttpComposition(
     protector: payloadProtector,
   });
   const threadAdapter = new ProductThreadGatewayAdapter({
+    ...(options.stepResults
+      ? {
+          stepResults: new ProductionStepResults({
+            ...options.stepResults,
+            ownerId,
+            agentId,
+            store: repository.stepResults(),
+            execution,
+            payloads: repository.payloadStore(ownerId, agentId),
+            protector: payloadProtector,
+            clock: { now: clock },
+          }),
+        }
+      : {}),
     ...(backgroundWork
       ? {
           backgroundWork: {

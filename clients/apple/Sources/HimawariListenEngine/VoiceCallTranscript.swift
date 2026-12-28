@@ -1,16 +1,17 @@
-#if os(iOS)
+#if os(iOS) || os(macOS)
 @preconcurrency import AVFoundation
 import Foundation
 import HimawariCore
-import HimawariListenEngine
 
-final class VoiceCallTranscript: @unchecked Sendable {
+package final class VoiceCallTranscript: @unchecked Sendable {
     private struct Sound {
         let rate: Double
         var samples: [Float]
     }
 
     private static let mostWaitingSeconds = 60.0
+    private static let settleWait = Duration.seconds(1)
+    private static let lastWordsWait = Duration.seconds(5)
     private static let resultsWait = 12
     private static let resultsPause = Duration.milliseconds(10)
 
@@ -23,11 +24,11 @@ final class VoiceCallTranscript: @unchecked Sendable {
     private var making: Task<Void, Never>?
     private var settling: Task<Void, Never>?
 
-    init(tell: @escaping @Sendable (VoiceCaptured) -> Void) {
+    package init(tell: @escaping @Sendable (VoiceCaptured) -> Void) {
         self.tell = tell
     }
 
-    func start(locale: Locale) {
+    package func start(locale: Locale) {
         let making = Task { [weak self] in
             do {
                 let pipeline = try await SpeechPipeline.make(preferred: locale, sensitivity: .medium, engine: .dictation, keepsEverySound: true)
@@ -43,7 +44,7 @@ final class VoiceCallTranscript: @unchecked Sendable {
         lock.withLock { self.making = making }
     }
 
-    func take(_ samples: [Float], rate: Double) {
+    package func take(_ samples: [Float], rate: Double) {
         lock.withLock {
             if let pipeline {
                 if let buffer = Self.buffer(samples, rate: rate) { pipeline.feed(buffer) }
@@ -59,7 +60,7 @@ final class VoiceCallTranscript: @unchecked Sendable {
         }
     }
 
-    func settle(throughMs: Int) {
+    package func settle(throughMs: Int) {
         lock.withLock {
             settling = Task { [previous = settling, making] in
                 await previous?.value
@@ -70,15 +71,14 @@ final class VoiceCallTranscript: @unchecked Sendable {
         }
     }
 
-    func finish() async {
+    package func finish() async {
         let last = lock.withLock {
-            let making = pipeline == nil ? making : nil
+            if pipeline == nil { making?.cancel() }
             listens = false
             waiting = []
-            making?.cancel()
-            let finishing = Task { [previous = settling, pipeline] in
-                await previous?.value
-                await pipeline?.finish()
+            pipeline?.endInput()
+            let finishing = Task { [pipeline] in
+                await pipeline?.finish(within: Self.lastWordsWait)
                 promote(throughMs: .max)
             }
             settling = finishing
@@ -92,7 +92,7 @@ final class VoiceCallTranscript: @unchecked Sendable {
     private func settled(_ throughMs: Int) async {
         let (pipeline, startsAtMs) = lock.withLock { (self.pipeline, words.startsAtMs) }
         if let pipeline {
-            await pipeline.finalize(through: Double(max(0, throughMs - startsAtMs)) / 1000)
+            await pipeline.finalize(through: Double(max(0, throughMs - startsAtMs)) / 1000, within: Self.settleWait)
             for _ in 0 ..< Self.resultsWait where lock.withLock({ words.unsettled(throughMs: throughMs) }) {
                 try? await Task.sleep(for: Self.resultsPause)
             }
@@ -113,7 +113,9 @@ final class VoiceCallTranscript: @unchecked Sendable {
         lock.withLock {
             guard listens else { return false }
             for sound in waiting {
-                if let buffer = Self.buffer(sound.samples, rate: sound.rate) { made.feed(buffer) }
+                for piece in VoicePCM.pieces(sound.samples, rate: sound.rate) {
+                    if let buffer = Self.buffer(piece, rate: sound.rate) { made.feed(buffer) }
+                }
             }
             waiting = []
             pipeline = made
@@ -140,7 +142,7 @@ final class VoiceCallTranscript: @unchecked Sendable {
 
     private static func buffer(_ samples: [Float], rate: Double) -> AVAudioPCMBuffer? {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else { return nil }
-        return VoiceCallSound.buffer(samples, format: format)
+        return AVAudioPCMBuffer.holding(samples, format: format)
     }
 }
 #endif

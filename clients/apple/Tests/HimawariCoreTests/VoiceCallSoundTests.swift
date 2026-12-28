@@ -115,4 +115,12 @@ final class VoiceCallSoundTests: XCTestCase {
         words.startsAtMs = 10_000
         XCTAssertEqual(words.heard("喂", isFinal: true, from: 0.5, to: 1)?.fromMs, 10_500)
     }
+
+    func testSoundThatWaitedIsHandedOverInShortPiecesWithNothingLost() {
+        let waited = (0 ..< 48_500).map(Float.init)
+        let pieces = VoicePCM.pieces(waited, rate: 48_000)
+        XCTAssertTrue(pieces.allSatisfy { $0.count <= 960 })
+        XCTAssertEqual(pieces.flatMap { $0 }, waited)
+        XCTAssertTrue(VoicePCM.pieces([], rate: 48_000).isEmpty)
+    }
 }

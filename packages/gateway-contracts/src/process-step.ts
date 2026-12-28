@@ -802,6 +802,12 @@ function mention(value: unknown, shape: Shape): string {
     : line;
 }
 
+const UNNAMED_STEP: Words = { "zh-CN": "在做一步", en: "Working on a step", ja: "作業中" };
+
+export function unnamedStepText(locale: string): string {
+  return UNNAMED_STEP[processStepLocale(locale)];
+}
+
 export function processStepWritesWholeFile(toolName: string): boolean {
   return entryFor(toolName)?.writesWholeFile === true;
 }

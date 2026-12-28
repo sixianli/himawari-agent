@@ -2,6 +2,7 @@
 @preconcurrency import AVFoundation
 import Foundation
 import HimawariCore
+import HimawariListenEngine
 
 public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
     public let captured: AsyncStream<VoiceCaptured>
@@ -39,9 +40,10 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
 
     public var speaker: VoiceCallSpeaker { sound }
 
+    public func mayListen() async -> Bool { await AVAudioApplication.requestRecordPermission() }
+
     public func open() async throws {
         await makeRoom()
-        guard await AVAudioApplication.requestRecordPermission() else { throw VoiceCallProblem.microphoneDenied }
         transcript.start(locale: locale)
         do {
             try await sound.start()
@@ -58,9 +60,10 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
 
     public func close() async {
         await sound.close()
-        await transcript.finish()
         await giveRoomBack()
     }
+
+    public func finishWords() async { await transcript.finish() }
 }
 
 private final class VoiceMicrophonePacker: @unchecked Sendable {
@@ -68,7 +71,7 @@ private final class VoiceMicrophonePacker: @unchecked Sendable {
     private var converter: AVAudioConverter?
 
     func pack(_ samples: [Float], rate: Double) -> Data {
-        guard let format, let heard = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1), let input = VoiceCallSound.buffer(samples, format: heard) else { return Data() }
+        guard let format, let heard = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1), let input = AVAudioPCMBuffer.holding(samples, format: heard) else { return Data() }
         if converter?.inputFormat != heard { converter = AVAudioConverter(from: heard, to: format) }
         let room = AVAudioFrameCount(Double(samples.count) * format.sampleRate / rate) + 64
         guard let converter, let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: room) else { return Data() }
