@@ -505,11 +505,25 @@ public enum DemoChatFixtures {
     public static let fileNoteMessageId = "m3"
 
     public static func fileNote() -> DemoChatState {
+        fileNote([changedNoteFile], text: "这一轮改了 1 个文件，Himawari 没提：sunflower-garden.html")
+    }
+
+    public static func fileNotes() -> DemoChatState {
+        fileNote([
+            changedNoteFile,
+            ["fileId": "cover-2", "name": "cover.png", "kind": "image", "mediaType": "image/png", "sizeBytes": 2_048, "version": 2],
+            ["fileId": "log-2", "name": "travel-log.csv", "kind": "data", "mediaType": "text/csv", "sizeBytes": 3_400_000, "version": 2],
+        ], text: "这一轮改了 3 个文件，Himawari 没提：sunflower-garden.html、cover.png、travel-log.csv")
+    }
+
+    private static var changedNoteFile: [String: Any] {
+        ["fileId": changedFileId, "name": "sunflower-garden.html", "kind": "web", "mediaType": "text/html", "sizeBytes": 4_096, "version": 3]
+    }
+
+    private static func fileNote(_ files: [[String: Any]], text: String) -> DemoChatState {
         let start = todayAt(14, 56)
         var note = message(fileNoteMessageId, 3, role: "system", runId: fileNoteRunId, at: start.addingTimeInterval(120))
-        note["files"] = [
-            ["fileId": changedFileId, "name": "sunflower-garden.html", "kind": "web", "mediaType": "text/html", "sizeBytes": 4_096, "version": 3],
-        ] as [[String: Any]]
+        note["files"] = files
         return osaka(
             messages: [
                 message("m1", 1, role: "owner", runId: fileNoteRunId, at: start),
@@ -520,7 +534,7 @@ public enum DemoChatFixtures {
             texts: [
                 "text:m1": "把向日葵改成晶能塔，再加一个冰塔",
                 "text:m2": "好，我先看一下现在的代码，马上改。",
-                "text:\(fileNoteMessageId)": "这一轮改了 1 个文件，Himawari 没提：sunflower-garden.html",
+                "text:\(fileNoteMessageId)": text,
             ]
         )
     }

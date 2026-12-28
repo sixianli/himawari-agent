@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 import HimawariCore
 import SwiftUI
@@ -113,3 +114,4 @@ public struct DemoStepResults: View {
         return store
     }
 }
+#endif

@@ -8,7 +8,12 @@ import { parse } from "yaml";
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const GATE = path.join(ROOT, "scripts/operations/prep-time-gate.mjs");
 const registered = JSON.parse(readFileSync(path.join(ROOT, "ci/prep-time-targets.json"), "utf8"));
-const targets = { ...registered, countRoundsFrom: "2026-01-01T00:00:00Z" };
+const LONG_AGO = "2026-01-01T00:00:00Z";
+const targets = {
+  ...registered,
+  countRoundsFrom: LONG_AGO,
+  recallPick: { ...registered.recallPick, countRoundsFrom: LONG_AGO },
+};
 const [owner, background] = targets.groups;
 const directories = [];
 
@@ -190,6 +195,36 @@ describe("回答前准备时间的生产门槛", () => {
     expect(slowRest.output).toContain(`PREP_TIME_SLOW ${owner.name}`);
     expect(slowRest.output).toContain("RECALL_PICK_OK");
     expect(slowRest.status).toBe(1);
+  });
+
+  it("[I-261229-z7fb] 才几轮、但每一轮都到了上限，当场红；有一轮挑成了就不算", () => {
+    const { p90Ms } = targets.recallPick;
+    const never = picked(p90Ms + 10).slice(0, 5);
+    const broken = gate(never);
+    expect(broken.output).toContain("RECALL_PICK_NEVER_ANSWERS");
+    expect(broken.status).toBe(1);
+    const once = gate(
+      never.map((round, index) => (index === 0 ? { ...round, pick_ms: 400 } : round)),
+    );
+    expect(once.output).toContain("RECALL_PICK_TOO_FEW");
+    expect(once.status).toBe(0);
+  });
+
+  it("挑旧对话只数修好以后的轮次；没写从几点数起就报错", () => {
+    const before = gate(picked(targets.recallPick.p90Ms + 10), {
+      ...targets,
+      recallPick: {
+        ...targets.recallPick,
+        countRoundsFrom: new Date(Date.now() + HOUR_MS).toISOString(),
+      },
+    });
+    expect(before.output).toContain("RECALL_PICK_TOO_FEW");
+    const unset = gate(picked(400), {
+      ...targets,
+      recallPick: { ...targets.recallPick, countRoundsFrom: undefined },
+    });
+    expect(unset.output).toContain("RECALL_PICK_COUNT_ROUNDS_FROM_INVALID");
+    expect(unset.status).not.toBe(0);
   });
 
   it("没写挑旧对话的上限时报错，不当成通过", () => {

@@ -44,7 +44,11 @@ export interface PiJudgeOptions {
   readonly fetch?: FetchFunction;
   readonly onResponse?: (response: ModelResponse) => void;
   readonly onUsage?: (usage: JudgmentUsage) => void;
-  readonly onOutcome?: (kind: JudgmentKind, failure: JudgmentFailure | null) => void;
+  readonly onOutcome?: (
+    kind: JudgmentKind,
+    failure: JudgmentFailure | null,
+    askedAt: number,
+  ) => void;
 }
 
 type Asks<Choice extends string> = Readonly<Record<string, JudgmentAsk<Choice>>>;
@@ -106,6 +110,7 @@ export class PiJudge implements JudgmentPort {
     const settings = this.settings(kind);
     if (settings === undefined) throw new JudgmentFailure("NOT_CONFIGURED");
     const { onOutcome } = this.#options;
+    const askedAt = performance.now();
     try {
       const answers = await this.#ask(
         data,
@@ -125,11 +130,11 @@ export class PiJudge implements JudgmentPort {
       const read = Object.fromEntries(
         Object.entries(asks).map(([id, { choices }]) => [id, parseJudgment(answers[id], choices)]),
       );
-      onOutcome?.(kind, null);
+      onOutcome?.(kind, null, askedAt);
       return read;
     } catch (error) {
       const failure = error instanceof JudgmentFailure ? error : new JudgmentFailure("UNREACHABLE");
-      if (failure.code !== "CANCELLED") onOutcome?.(kind, failure);
+      if (failure.code !== "CANCELLED") onOutcome?.(kind, failure, askedAt);
       throw failure;
     }
   }
