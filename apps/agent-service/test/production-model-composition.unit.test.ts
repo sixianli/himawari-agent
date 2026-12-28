@@ -23,7 +23,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { parseProductConfiguration } from "@himawari-agent/platform-node";
-import { SUBTHREAD_IDENTITY } from "@himawari-agent/prompt-catalog";
+import { PROJECT_COORDINATOR_IDENTITY, SUBTHREAD_IDENTITY } from "@himawari-agent/prompt-catalog";
 import type {
   ConfiguredPiModelDescriptor,
   PiModelRuntime,
@@ -653,6 +653,56 @@ it("selects trusted Run policy and binds instruction content across configuratio
   await expect(policy({ ...source, dataClassification: "restricted" })).rejects.toThrow(
     "RUN_POLICY_MODEL_DISCLOSURE_DENIED",
   );
+});
+
+it("项目的统筹只带自己的身份和这个项目的记录，不带主对话的提示、技能和提醒；别的对话照旧", async () => {
+  const adapters = createReferenceAdapterSet();
+  const configuration = {
+    ...selectedEmbeddingConfiguration(temporaryDirectory),
+    runPolicy: { version: "policy-v1", memoryLimit: 10 },
+  };
+  const written = vi.spyOn(adapters.payloadProtector, "protect");
+  const policy = createProductionRunPolicy({
+    configuration,
+    artifacts: adapters.runPayloadArtifacts,
+    protector: adapters.payloadProtector,
+    handles: { listRunExecutionHandles: async () => [] },
+    clock: adapters.clock,
+    ids: adapters.ids,
+    proposalBoard: async () => "主对话的提议",
+    projectBoard: async (threadId) => (threadId === "coordinator" ? "项目的记录" : undefined),
+    runsInSubthread: async () => true,
+  });
+  const said = async (threadId: string) => {
+    written.mockClear();
+    const made = await policy({
+      ownerId: configuration.ownerId,
+      agentId: configuration.agentId,
+      runId: `run-${threadId}` as RunExecutionSource["runId"],
+      sessionId: "session" as RunExecutionSource["sessionId"],
+      threadId: threadId as NonNullable<RunExecutionSource["threadId"]>,
+      triggerId: "trigger" as RunExecutionSource["triggerId"],
+      sourceType: "external_event",
+      sourceId: "event",
+      payloadRef: "content",
+      dataClassification: "private",
+      occurredAt: "2026-09-10T23:04:00.000Z",
+    });
+    const [system, environment] = written.mock.calls.map(([{ plaintext }]) =>
+      new TextDecoder().decode(plaintext),
+    );
+    return { made, system, environment };
+  };
+  const coordinator = await said("coordinator");
+  expect(coordinator.system).toBe(PROJECT_COORDINATOR_IDENTITY.text);
+  expect(coordinator.environment).toContain("项目的记录");
+  expect(coordinator.environment).not.toContain("主对话的提议");
+  expect(coordinator.made.ownThreadOnly).toBe(true);
+  const other = await said("other");
+  expect(other.system?.startsWith(SUBTHREAD_IDENTITY.text)).toBe(true);
+  expect(other.environment).toContain("主对话的提议");
+  expect(other.environment).not.toContain("项目的记录");
+  expect(other.made.ownThreadOnly).toBeUndefined();
 });
 
 it("keeps a conversation on the model the owner chose, and falls back to the default only when that model is gone", async () => {

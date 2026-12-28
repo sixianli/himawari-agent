@@ -776,6 +776,56 @@ describe("Task 9 Memory and context formation", () => {
     expect(steps).toEqual(["search.started", "history.read", "search.finished", "recall.started"]);
   });
 
+  it("项目的统筹：不带记忆、常备档案和以前的对话，也不去找；反向：别的对话照旧带", async () => {
+    const recall = foundConversations({
+      payloadRef: "payload-conversation-recall-01",
+      dataClassification: "private",
+      turns: [],
+    });
+    const { adapters } = createService();
+    await seedMemory(adapters, {
+      id: "memory-beef",
+      contentRef: "payload-memory-beef",
+      sourceRef: "trace-memory-beef",
+      searchTerms: ["beef"],
+      dataClassification: "private",
+    });
+    const compose = vi.fn(async () => ({ blocks: [], memoryIds: [], unlisted: [] }));
+    const search = vi.fn((input: Parameters<typeof adapters.memory.search>[0]) =>
+      adapters.memory.search(input),
+    );
+    const service = new ContextFormationService({
+      memory: { search },
+      pick: new RecallPickJudgment(judging.judge),
+      trace: new SessionTraceRecorder({
+        trace: adapters.trace,
+        artifacts: adapters.runPayloadArtifacts,
+        protector: adapters.payloadProtector,
+        audit: adapters.audit,
+        clock: adapters.clock,
+        ids: adapters.ids,
+      }),
+      artifacts: adapters.runPayloadArtifacts,
+      payloads: adapters.payload,
+      protector: adapters.payloadProtector,
+      clock: adapters.clock,
+      ids: adapters.ids,
+      conversations: recall,
+      profile: { compose },
+    });
+    const formed = await service.form({
+      ...request("external_event"),
+      runId: createRunId("run-coordinator"),
+      ownThreadOnly: true,
+    });
+    expect(formed.selected).toEqual([]);
+    expect([compose, search].map(({ mock }) => mock.calls.length)).toEqual([0, 0]);
+    expect(recall.requests).toEqual([]);
+    await service.form({ ...request("external_event"), runId: createRunId("run-other") });
+    expect([compose, search].map(({ mock }) => mock.calls.length)).toEqual([1, 1]);
+    expect(recall.requests).toHaveLength(1);
+  });
+
   it("[ADR-0286] brings every memory the judge says is needed, with no count cap, and leaves out unrelated ones", async () => {
     needed = (item) => !item.includes("piano");
     const written: DecisionLedgerWrite[] = [];

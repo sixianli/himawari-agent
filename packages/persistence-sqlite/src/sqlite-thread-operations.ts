@@ -198,6 +198,7 @@ const THREAD_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId, revi
   created_at AS createdAt, updated_at AS updatedAt FROM threads`;
 
 const MAXIMUM_MESSAGE_SPANS = 500;
+const PROJECT_MESSAGE_PREFIX = "message:project:";
 
 const MESSAGE_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId,
   thread_id AS threadId, turn_id AS turnId, run_id AS runId, sequence, role,
@@ -2789,6 +2790,15 @@ export class SqliteThreadOperations {
       ),
       lateResults: Object.freeze(
         messages.flatMap((message) => {
+          if (message.id.startsWith(PROJECT_MESSAGE_PREFIX))
+            return message.sequence > (base?.turnIndex ?? 0)
+              ? [
+                  Object.freeze({
+                    messageId: message.id,
+                    question: this.readProjectQuestion(message.runId),
+                  }),
+                ]
+              : [];
           const aside = message.runId === null ? undefined : asides.get(message.runId);
           return aside !== undefined &&
             message.role === "agent" &&
@@ -2798,6 +2808,24 @@ export class SqliteThreadOperations {
         }),
       ),
     };
+  }
+
+  private readProjectQuestion(
+    runId: string | null,
+  ): ThreadContextSnapshot["lateResults"][number]["question"] {
+    const row = this.database
+      .prepare(
+        `SELECT m.id AS messageId, m.content_ref AS contentRef,
+                m.classification AS dataClassification
+         FROM project_words w JOIN thread_messages m ON m.id = w.message_id
+         WHERE w.said_run_id = ? ORDER BY m.sequence DESC LIMIT 1`,
+      )
+      .get(runId) as
+      | { messageId: MessageId; contentRef: PayloadRef; dataClassification: RecordedClassification }
+      | undefined;
+    return row
+      ? Object.freeze({ ...row, dataClassification: storedClassification(row.dataClassification) })
+      : null;
   }
 
   private readNativeHistory(

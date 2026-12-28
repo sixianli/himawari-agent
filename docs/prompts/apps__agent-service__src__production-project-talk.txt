@@ -1,0 +1,50 @@
+调用点：apps/agent-service/src/production-project-talk.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== projects.coordinator.brief ==
+用途：统筹收到的第一条消息的开头：它管哪个项目
+位置：last-user-message　输出：free-text
+运行时填入：project（下面用 ⟦名字⟧ 标出）
+----
+你来统筹这个项目：⟦project⟧
+
+== projects.coordinator.earlier ==
+用途：交代项目以前，用户聊到这件事的原话，由程序照抄给统筹
+位置：last-user-message　输出：free-text
+运行时填入：words（下面用 ⟦名字⟧ 标出）
+----
+用户以前聊到这件事时说的，由程序照抄：
+⟦words⟧
+
+== projects.coordinator.idea ==
+用途：项目是 Himawari 自己想到、用户在卡上点头的，把卡上写的内容带给统筹
+位置：last-user-message　输出：free-text
+运行时填入：idea（下面用 ⟦名字⟧ 标出）
+----
+这个项目是 Himawari 提出来、用户在卡上点头同意的，卡上写的是：
+⟦idea⟧
+
+== projects.coordinator.repository ==
+用途：用户说了代码放在哪个仓库时，告诉统筹
+位置：last-user-message　输出：free-text
+运行时填入：repository（下面用 ⟦名字⟧ 标出）
+----
+代码放在：⟦repository⟧
+
+== projects.coordinator.words ==
+用途：用户在主对话里对这个项目说的话，由程序照抄给统筹
+位置：last-user-message　输出：free-text
+运行时填入：words（下面用 ⟦名字⟧ 标出）
+----
+用户说，由程序照抄：
+⟦words⟧
+
+== projects.words-column ==
+用途：派给做的那件的话里，用户原话那一栏，由程序照抄；和另一栏统筹的理解分开
+位置：last-user-message　输出：free-text
+运行时填入：words（下面用 ⟦名字⟧ 标出）
+----
+【用户的原话】由程序照抄，每句前面是说的时间，后说的算：
+⟦words⟧
+
+下面是统筹写的，是它的理解。和用户的原话对不上的地方，照原话做，并在交回里写明哪里对不上。

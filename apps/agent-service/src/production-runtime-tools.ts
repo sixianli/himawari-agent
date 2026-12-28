@@ -214,6 +214,7 @@ import {
   phoneCallStopDescriptor,
 } from "./production-phone-call-tool.js";
 import {
+  coordinatorToolDescriptor,
   type ProductionProjectWork,
   type ProjectApproval,
   projectToolDescriptor,
@@ -960,6 +961,21 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   async #describe(
     runId: RuntimeRequest["runId"] | null,
   ): Promise<readonly RuntimeToolDescriptor[]> {
+    const conversation =
+      runId !== null && this.#options.subthreads
+        ? await this.#options.subthreads.conversation(runId)
+        : undefined;
+    if (runId !== null && conversation?.coordinates !== undefined) {
+      this.#exposed.add(runId);
+      return withActionReason(
+        this.#registry,
+        withToolGuidelines(
+          this.#registry.offer([coordinatorToolDescriptor(), toolResultRecallDescriptor()], {
+            readOnly: false,
+          }),
+        ),
+      );
+    }
     const descriptors: RuntimeToolDescriptor[] = [];
     const coding = this.#options.coding;
     if (coding) {
@@ -1028,10 +1044,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.reminders) descriptors.push(...reminderToolDescriptors());
     if (this.#options.memoryWrite)
       descriptors.push(...memoryWriteToolDescriptors(this.#options.memoryWrite.limits));
-    const conversation =
-      runId !== null && this.#options.subthreads
-        ? await this.#options.subthreads.conversation(runId)
-        : undefined;
     const kind = runId === null ? "main" : conversation?.kind;
     if (this.#options.tellOwner && kind !== "subthread") descriptors.push(tellOwnerDescriptor());
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
@@ -2205,6 +2217,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           readonly contentClassification?: DataClassification;
           readonly images?: RuntimeToolSettledResult["modelImages"];
           readonly displayImages?: RuntimeToolSettledResult["modelImages"];
+          readonly closingWords?: string;
         }>)
       | undefined,
     failure: (error: unknown) => ToolRejection,
@@ -2258,6 +2271,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       readonly contentClassification?: DataClassification;
       readonly images?: RuntimeToolSettledResult["modelImages"];
       readonly displayImages?: RuntimeToolSettledResult["modelImages"];
+      readonly closingWords?: string;
     }>,
     failure: (error: unknown) => ToolRejection,
   ): Promise<RuntimeToolExecutionResult> {
@@ -2279,7 +2293,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     let result: RuntimeToolExecutionResult;
     let recorded = invocation.dataClassification;
     try {
-      const { value, contentClassification, images, displayImages } = await run(invocation);
+      const { value, contentClassification, images, displayImages, closingWords } =
+        await run(invocation);
       recorded = highestClassification(
         invocation.dataClassification,
         contentClassification ? [contentClassification] : [],
@@ -2306,6 +2321,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         ...(images && images.length > 0 ? { modelImages: images } : {}),
         ...(displayImageRef ? { displayImageRef } : {}),
         ...(recorded === invocation.dataClassification ? {} : { contentClassification: recorded }),
+        ...(closingWords === undefined ? {} : { closingWords }),
       };
     } catch (error) {
       if (error instanceof OwnerScopeStop) return this.#stopped(invocation, marker, error.result);

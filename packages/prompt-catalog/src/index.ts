@@ -17,6 +17,7 @@ export * from "./owed.js";
 export * from "./perception.js";
 export * from "./phone.js";
 export * from "./proactive.js";
+export * from "./project-coordinator.js";
 export * from "./projects.js";
 export * from "./real-jobs.js";
 export * from "./review.js";

@@ -48,10 +48,30 @@ export interface ProjectVersionRecord {
   readonly createdAt: string;
 }
 
+export interface ProjectWordsRecord {
+  readonly id: string;
+  readonly projectId: string;
+  readonly messageId: string;
+  readonly questionMessageId: string | null;
+  readonly saidThreadId: string;
+  readonly saidRunId: string;
+  readonly saidAt: string;
+}
+
+export interface ProjectLimitRecord {
+  readonly budgetMicros: number | null;
+}
+
+export interface HeardProjectWordsRecord extends ProjectWordsRecord {
+  readonly heardByRunId: string;
+  readonly heardStatus: "completed" | "failed" | "cancelled";
+}
+
 export interface ProjectRecord {
   readonly id: string;
   readonly name: string;
   readonly createdAt: string;
+  readonly coordinatorThreadId: string | null;
   readonly order: ProjectOrderRecord | null;
   readonly lines: readonly ProjectLineRecord[];
   readonly versions: readonly ProjectVersionRecord[];
@@ -59,6 +79,64 @@ export interface ProjectRecord {
 }
 
 export interface ProjectStorePort {
+  create(
+    input: OwnerRuleScope & {
+      readonly projectId: string;
+      readonly projectName: string;
+      readonly now: string;
+    },
+  ): Promise<ProjectRecord>;
+  setCoordinator(
+    input: OwnerRuleScope & {
+      readonly projectId: string;
+      readonly threadId: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  coordinatedBy(
+    input: OwnerRuleScope & { readonly threadId: string },
+  ): Promise<ProjectRecord | undefined>;
+  keepWords(
+    input: OwnerRuleScope & {
+      readonly id: string;
+      readonly projectId: string;
+      readonly messageId: string;
+      readonly questionMessageId?: string;
+      readonly saidRunId: string;
+      readonly now: string;
+    },
+  ): Promise<boolean>;
+  listWords(
+    input: OwnerRuleScope & { readonly projectId: string },
+  ): Promise<readonly ProjectWordsRecord[]>;
+  listHeardWords(
+    input: OwnerRuleScope & { readonly sourceKind: string },
+  ): Promise<readonly HeardProjectWordsRecord[]>;
+  listOwnerMessages(
+    input: OwnerRuleScope & {
+      readonly threadId: string;
+      readonly before: number | null;
+      readonly limit: number;
+    },
+  ): Promise<readonly { readonly messageId: string; readonly sequence: number }[]>;
+  questionBefore(input: OwnerRuleScope & { readonly messageId: string }): Promise<string | null>;
+  noteQuestion(
+    input: OwnerRuleScope & {
+      readonly projectId: string;
+      readonly subject: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  askedAt(
+    input: OwnerRuleScope & { readonly projectId: string; readonly subject: string },
+  ): Promise<string | null>;
+  readLimit(input: OwnerRuleScope): Promise<ProjectLimitRecord | null>;
+  setLimit(
+    input: OwnerRuleScope & { readonly budgetMicros: number | null; readonly now: string },
+  ): Promise<void>;
+  markAnswered(
+    input: OwnerRuleScope & { readonly id: string; readonly now: string },
+  ): Promise<void>;
   placeOrder(
     input: OwnerRuleScope & {
       readonly projectId: string;

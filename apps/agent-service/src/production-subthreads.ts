@@ -14,6 +14,7 @@ import type {
   OwnerTimeZoneReader,
   PayloadProtectorPort,
   PayloadStorePort,
+  ProjectRecord,
   ProjectStorePort,
   ResultEntryRecord,
   ResultGoneReason,
@@ -163,6 +164,10 @@ export const RESULT_BOARD_EVENT_KIND = "result_board";
 export const SUBTHREAD_CONTINUE_EVENT_KIND = "subthread_continue";
 export const DEFAULT_SUBTHREAD_BUDGET_MICROS = 500_000;
 export const TIMER_EVENT_KIND = "timer";
+export const PROJECT_WORDS_EVENT_KIND = "project_words";
+const PROJECT_MESSAGE_PREFIX = "message:project:";
+export const projectMessageId = (key: string) => PROJECT_MESSAGE_PREFIX + key;
+export const isProjectMessage = (id: string) => id.startsWith(PROJECT_MESSAGE_PREFIX);
 const TIMER_TICK_MS = 10_000;
 const NOT_PASSED_ON = {
   not_in_background: "UNKNOWN_JOB",
@@ -709,7 +714,7 @@ export interface ProductionSubthreadsOptions {
   readonly traces?: Pick<TraceStorePort, "readRun">;
   readonly ledger?: Pick<ActionLedgerStorePort, "list" | "withdraw">;
   readonly toolActions?: Pick<ToolActionRegistry, "forTool" | "forCapability">;
-  readonly projects?: Pick<ProjectStorePort, "readBudget" | "readLine">;
+  readonly projects?: Pick<ProjectStorePort, "coordinatedBy" | "read" | "readBudget" | "readLine">;
   readonly timeZone: OwnerTimeZoneReader;
   readonly timerTickMs?: number;
   readonly onTimerFailure?: (error: unknown) => void;
@@ -759,7 +764,31 @@ export interface SubthreadOrigin {
   readonly basis: string;
 }
 
+export interface SaidMessage {
+  readonly messageId: string;
+  readonly runId: string;
+  readonly saidAt: string;
+  readonly at: string;
+  readonly text: string;
+  readonly question?: { readonly messageId: string; readonly text: string };
+}
+
 export interface ProjectDesk {
+  mainThread(): Promise<string | undefined>;
+  localTime(iso: string): string;
+  said(runId: string): Promise<readonly SaidMessage[]>;
+  messages(
+    threadId: string,
+    wanted: readonly {
+      readonly messageId: string;
+      readonly questionMessageId?: string | undefined;
+    }[],
+    runId?: string,
+  ): Promise<readonly SaidMessage[]>;
+  passWords(
+    threadId: string,
+    words: { readonly sourceRef: string; readonly text: string },
+  ): Promise<void>;
   line(threadId: string): Promise<SubthreadRecord | undefined>;
   open(input: {
     readonly openKey: string;
@@ -772,6 +801,7 @@ export interface ProjectDesk {
     readonly toolCallId?: string;
     readonly budgetMicros?: number;
     readonly register?: (threadId: string) => Promise<unknown>;
+    readonly event?: { readonly kind: string; readonly sourceRef: string };
   }): Promise<SubthreadRecord>;
   conversation(runId: string): ReturnType<ProductionSubthreads["conversation"]>;
   defaultBudgetMicros(): Promise<number>;
@@ -915,6 +945,19 @@ export class ProductionSubthreads {
       verbatim: true,
     });
     registry.register({
+      kind: PROJECT_WORDS_EVENT_KIND,
+      describe: "用户对项目说的话",
+      label: {
+        zh: "你对项目说了话后",
+        en: "After you said something about a project",
+        ja: "プロジェクトについて話したあと",
+      },
+      externalContent: false,
+      fromOwner: false,
+      priority: 4,
+      verbatim: true,
+    });
+    registry.register({
       kind: RESULT_BOARD_EVENT_KIND,
       describe: "结果板",
       label: {
@@ -934,12 +977,23 @@ export class ProductionSubthreads {
     return (await this.#options.store.read({ ...this.#scope, threadId })) ? "subthread" : "other";
   }
 
-  async conversation(
-    runId: string,
-  ): Promise<{ readonly threadId: string; readonly kind: ConversationKind } | undefined> {
+  async conversation(runId: string): Promise<
+    | {
+        readonly threadId: string;
+        readonly kind: ConversationKind;
+        readonly coordinates?: string;
+      }
+    | undefined
+  > {
     const threadId = await this.#options.threadOf(runId);
     if (!threadId) return undefined;
-    return { threadId, kind: await this.kindOfThread(threadId) };
+    const kind = await this.kindOfThread(threadId);
+    const project = kind === "subthread" ? await this.#coordinated(threadId) : undefined;
+    return { threadId, kind, ...(project ? { coordinates: project.id } : {}) };
+  }
+
+  async #coordinated(threadId: string): Promise<ProjectRecord | undefined> {
+    return this.#options.projects?.coordinatedBy({ ...this.#scope, threadId });
   }
 
   async open(threadId: string): Promise<SubthreadRecord | undefined> {
@@ -957,11 +1011,15 @@ export class ProductionSubthreads {
     const timers = events.filter((event) => event.sourceKind === TIMER_EVENT_KIND);
     const board = events.filter((event) => event.sourceKind === RESULT_BOARD_EVENT_KIND);
     const continuing = events.filter((event) => event.sourceKind === SUBTHREAD_CONTINUE_EVENT_KIND);
+    const words = events.filter((event) => event.sourceKind === PROJECT_WORDS_EVENT_KIND);
+    const reports = events.filter((event) => event.sourceKind === SUBTHREAD_EVENT_KIND);
     const notes = events.filter(
       (event) =>
         event.sourceKind !== RESULT_BOARD_EVENT_KIND &&
         event.sourceKind !== SUBTHREAD_CONTINUE_EVENT_KIND &&
         event.sourceKind !== TIMER_EVENT_KIND &&
+        event.sourceKind !== PROJECT_WORDS_EVENT_KIND &&
+        event.sourceKind !== SUBTHREAD_EVENT_KIND &&
         !event.sourceRef.startsWith("brief:"),
     );
     return [
@@ -971,6 +1029,8 @@ export class ProductionSubthreads {
       ...continuing.slice(-1).map((event) => event.text),
       ...(notes.length > 0 ? [SUBTHREAD_MESSAGES_PREFACE.text] : []),
       ...notes.map((event) => event.text),
+      ...reports.map((event) => event.text),
+      ...words.map((event) => event.text),
     ].join("\n\n");
   }
 
@@ -1091,9 +1151,12 @@ export class ProductionSubthreads {
   }
 
   async #upward(subthread: SubthreadRecord): Promise<string | null> {
-    return subthread.parentThreadId === (await this.#options.mainThread.read())
-      ? null
-      : subthread.parentThreadId;
+    if (subthread.parentThreadId !== (await this.#options.mainThread.read()))
+      return subthread.parentThreadId;
+    const { projects } = this.#options;
+    const line = await projects?.readLine({ ...this.#scope, threadId: subthread.threadId });
+    const project = line && (await projects?.read({ ...this.#scope, projectId: line.projectId }));
+    return project?.coordinatorThreadId ?? null;
   }
 
   #cap(subthread: SubthreadRecord): number | null {
@@ -1122,7 +1185,7 @@ export class ProductionSubthreads {
     const limits: { node: SubthreadRecord; cap: number; spent: number }[] = [];
     let node: SubthreadRecord | undefined = subthread;
     while (node) {
-      const cap = this.#cap(node);
+      const cap = (await this.#coordinated(node.threadId)) ? null : this.#cap(node);
       const shared =
         cap === null
           ? undefined
@@ -1380,6 +1443,35 @@ export class ProductionSubthreads {
 
   get projectDesk(): ProjectDesk {
     return {
+      mainThread: () => this.#options.mainThread.read(),
+      localTime: (iso) => localTime(iso, this.#timeZone),
+      said: async (runId) => {
+        const threadId = await this.#options.threadOf(runId);
+        if (!threadId) return [];
+        const ids = await this.#ownerMessagesOf(runId);
+        return this.#said(
+          threadId,
+          ids.map((messageId) => ({ messageId })),
+          runId,
+        );
+      },
+      messages: (threadId, wanted) => this.#said(threadId, wanted),
+      passWords: async (threadId, { sourceRef, text }) => {
+        await this.#exchange({
+          threadId,
+          direction: "to_subthread",
+          kind: "message",
+          text,
+          key: sourceRef,
+        });
+        await this.#submit({
+          kind: PROJECT_WORDS_EVENT_KIND,
+          sourceRef,
+          text,
+          threadId,
+          externalContent: false,
+        });
+      },
       line: (threadId) => this.#options.store.read({ ...this.#scope, threadId }),
       open: async (input) => {
         const above = await this.#options.store.read({
@@ -2003,6 +2095,53 @@ export class ProductionSubthreads {
     return said.map(({ messageId }) => messageId);
   }
 
+  async #said(
+    threadId: string,
+    wanted: Parameters<ProjectDesk["messages"]>[1],
+    runId?: string,
+  ): Promise<readonly SaidMessage[]> {
+    const ids = [
+      ...new Set(
+        wanted.flatMap(({ messageId, questionMessageId }) => [
+          messageId,
+          ...(questionMessageId === undefined ? [] : [questionMessageId]),
+        ]),
+      ),
+    ];
+    if (ids.length === 0) return [];
+    const messages = await this.#options.threads.readCommittedMessagesByIds({
+      ...(this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">),
+      threadId: threadId as MessagesQuery["threadId"],
+      messageIds: ids.map((id) => id as MessagesQuery["messageIds"][number]),
+    });
+    const found = new Map<string, (typeof messages)[number]>(
+      messages.filter(({ internal }) => !internal).map((message) => [message.id, message]),
+    );
+    const said: SaidMessage[] = [];
+    for (const { messageId, questionMessageId } of wanted) {
+      const message = found.get(messageId);
+      const text = message?.role === "owner" ? await this.#text(message.contentRef) : undefined;
+      const run = runId ?? message?.runId;
+      if (!message || text === undefined || !run) continue;
+      const asking = questionMessageId === undefined ? undefined : found.get(questionMessageId);
+      const question =
+        asking?.role === "agent" && asking.sequence < message.sequence
+          ? await this.#text(asking.contentRef)
+          : undefined;
+      said.push({
+        messageId,
+        runId: run,
+        saidAt: message.committedAt,
+        at: localTime(message.committedAt, this.#timeZone),
+        text,
+        ...(question === undefined || questionMessageId === undefined
+          ? {}
+          : { question: { messageId: questionMessageId, text: question } }),
+      });
+    }
+    return said.sort((one, other) => one.saidAt.localeCompare(other.saidAt));
+  }
+
   async #ownerWords(main: string, ids: readonly string[]): Promise<string> {
     const messages = await this.#options.threads.readCommittedMessagesByIds({
       ...(this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">),
@@ -2187,6 +2326,7 @@ export class ProductionSubthreads {
     readonly basisRef?: string;
     readonly budgetMicros?: number;
     readonly register?: (threadId: string) => Promise<unknown>;
+    readonly event?: { readonly kind: string; readonly sourceRef: string };
   }): Promise<SubthreadRecord> {
     const { openKey, parentThreadId, runId } = input;
     const threadId = subthreadIdOf(openKey);
@@ -2234,8 +2374,8 @@ export class ProductionSubthreads {
       key: "brief",
     });
     await this.#submit({
-      kind: MAIN_NOTE_EVENT_KIND,
-      sourceRef: `brief:${threadId}`,
+      kind: input.event?.kind ?? MAIN_NOTE_EVENT_KIND,
+      sourceRef: input.event?.sourceRef ?? `brief:${threadId}`,
       text: input.text,
       threadId,
       externalContent: await this.#marked(parentThreadId),
@@ -2284,7 +2424,11 @@ export class ProductionSubthreads {
     const subthread = await this.#child(main, args["subthread"]);
     const text = textArgument(args["text"], FIELD_LIMIT);
     const budgetMicros = budgetArgument(args["budget"]);
-    if (await this.isProjectLine(subthread.threadId)) throw new SubthreadToolError("PROJECT_LINE");
+    if (
+      (await this.isProjectLine(subthread.threadId)) ||
+      (await this.#coordinated(subthread.threadId))
+    )
+      throw new SubthreadToolError("PROJECT_LINE");
     if (subthread.status !== "open") throw new SubthreadToolError("SUBTHREAD_CLOSED");
     await this.#fund(subthread, budgetMicros);
     const asking =

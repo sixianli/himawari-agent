@@ -48,6 +48,7 @@ export interface RunExecutionPolicy {
   readonly runtimeEnvironmentRef?: string;
   readonly capabilityHandleRefs: readonly string[];
   readonly memoryLimit: number;
+  readonly ownThreadOnly?: true;
 }
 
 interface FrozenRunInput {
@@ -286,6 +287,7 @@ export class RunExecutionInputService {
           : { memoryQueryText: frozen.memoryQueryText }),
         memoryQueryTerms: [],
         memoryLimit: policy.memoryLimit,
+        ...(policy.ownThreadOnly ? { ownThreadOnly: true as const } : {}),
         capabilities: policy.capabilities,
         ...(policy.runtimeEnvironmentRef
           ? { runtimeEnvironmentRef: policy.runtimeEnvironmentRef }

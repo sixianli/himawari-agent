@@ -34,14 +34,18 @@ it("[ADR-0366] 每一张项目和验收的表都登记了归谁管、怎么加�
       "acceptance_requirements",
       "acceptance_results",
       "acceptance_runs",
+      "project_coordinators",
+      "project_limits",
       "project_lines",
       "project_merges",
       "project_orders",
       "project_planned_lines",
       "project_pulls",
+      "project_questions",
       "project_repositories",
       "project_runs",
       "project_versions",
+      "project_words",
       "projects",
     ]);
     for (const name of created)

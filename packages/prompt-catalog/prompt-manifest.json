@@ -1784,6 +1784,41 @@
     "changedIn": "ADR 0366",
     "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
   },
+  "projects.coordinator.board": {
+    "sha256": "f4e96c1e85418ab03fa85faa2b38f4b38454433bafffa64c4b45a27076cd13f5",
+    "changedIn": "ADR 0414",
+    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
+  },
+  "projects.coordinator.brief": {
+    "sha256": "9da2fd8fac2db575e863d1d5b5dcdb1009ec83ecebe242ccea618f39cc4b2778",
+    "changedIn": "ADR 0414",
+    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
+  },
+  "projects.coordinator.earlier": {
+    "sha256": "4cfa86e1c85e500de7a98e5fb5448bcde69387ea72f4d91e07fa579f22ee79d7",
+    "changedIn": "ADR 0414",
+    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
+  },
+  "projects.coordinator.idea": {
+    "sha256": "ba835dc6ee3404acd00d8ed5d26efe71e1c9410ea451fcf60dfe94b6aaccd6f8",
+    "changedIn": "ADR 0414",
+    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
+  },
+  "projects.coordinator.identity": {
+    "sha256": "b4014549ec75e537f85a34516f5e22ecc50f6ab75c6a790d44b39ac9883ef18f",
+    "changedIn": "ADR 0414",
+    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
+  },
+  "projects.coordinator.repository": {
+    "sha256": "6e8a7024198cdd77a305d1eb5e21613055e764621b0416e2201c60005246ca08",
+    "changedIn": "ADR 0414",
+    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
+  },
+  "projects.coordinator.words": {
+    "sha256": "0aa84412e706bbc78d965009ff9e2633b1a7a72dcdcbb06c6ebf809a3d8b6ff0",
+    "changedIn": "ADR 0414",
+    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
+  },
   "projects.failed": {
     "sha256": "1a908849de6bc02b2ebd50baf4b0646795d5599d51634d3706635e6933bd6fe7",
     "changedIn": "ADR 0376",
@@ -2033,6 +2068,11 @@
     "sha256": "a3821471d6de7e1d2302c6a7872bfd244b9bb667d9ad2855c5486665ca21e62e",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.words-column": {
+    "sha256": "6cab9452d411f1bc93368865661cce2c930df273eac99fc202dd856d04dd97d0",
+    "changedIn": "ADR 0414",
+    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
   },
   "proposals.board.header": {
     "sha256": "6a0d0e6ae0bf4133f93dea6a3a5393ee81d924b0bb9e7c3de95da802cd9f921e",
@@ -3400,9 +3440,9 @@
     "reason": "收件人全是用户自己的邮箱时直接发，不出确认卡"
   },
   "tools.manage-project": {
-    "sha256": "21cb12a80af133fb02f467242fce271b5115b9ea55aecd41eef51db29b5427ac",
-    "changedIn": "ADR 0366",
-    "reason": "几件事同时做、解冲突、排队合并的说明"
+    "sha256": "c334177eabdba827406752d1d4710c813e4771e813b4ba5bc789f4df21ca88b1",
+    "changedIn": "ADR 0414",
+    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
   },
   "tools.memory-forget": {
     "sha256": "e6f45dc671387b29b1249edea69f323ed195c1aee0ca85fb69b35a7fd73c5c82",
@@ -3975,9 +4015,9 @@
     "reason": "参数不对时告诉模型哪几项要怎么写"
   },
   "tools.result.project.rejected": {
-    "sha256": "f30a9ca426636c05e4218d3a67a9d27c502f70ce30d89126686254b8aceaf4b3",
-    "changedIn": "I-261228-47ok",
-    "reason": "INPUT_INVALID 时 problems 会写明是哪一栏、哪里不对；原来只说“参数不对”，模型猜不出漏了哪栏，连试十次都没开成（I-261228-47ok）"
+    "sha256": "b805e393482ff52615ff6f49f89d2216b190cbe30b24e0d8387785966237418f",
+    "changedIn": "ADR 0414",
+    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
   },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
@@ -4083,6 +4123,11 @@
     "sha256": "ebc4c59de6d2b83f8be111513dadf74264a4189b5ac3225f364826f8d64aecbc",
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "tools.run-project": {
+    "sha256": "aadbcad77d07c6682808fb680e02b81b702dc6dcc426788feb6def6413cdcf08",
+    "changedIn": "ADR 0414",
+    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
   },
   "tools.schedule-task": {
     "sha256": "a9d6e1dd4e605583f21fafb8943ee50f93e74f08e7c71db0bc3e7a41af8f65e0",

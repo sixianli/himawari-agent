@@ -85,7 +85,7 @@ describe("能上网的电脑从派活到收掉（真的 Pi 程序、真的任务
     await returned(line);
     const said = heard(bench.asked[0] as never);
     expect(said).toContain("把两个城市的房租画成图");
-    expect(said).not.toContain("主人的私房话");
+    expect(said).not.toContain("用户的私房话");
     expect(await bench.cards()).toEqual([]);
     expect(bench.projects.limits).toEqual([]);
     const messages = await reported("图画好了");
