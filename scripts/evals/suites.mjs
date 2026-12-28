@@ -5,7 +5,9 @@ import path from "node:path";
 
 export const SUITE_SCHEMA = "himawari-eval-suite.v1";
 export const ROUND_SCHEMA = "himawari-eval-round.v3";
+export const CARRIED_SCHEMA = "himawari-eval-carried.v1";
 export const RESULT_SCHEMA = "himawari-eval-result.v1";
+export const PRODUCTION_CONFIG = "scripts/delivery-mode/instances/andy-production.json";
 const EVALS_DIRECTORY = "evals";
 export const PROMPT_MANIFEST_PATH = "packages/prompt-catalog/prompt-manifest.json";
 const BUDGET_FILE = "evals/budget.json";
@@ -27,6 +29,7 @@ const FIELDS = [
   "questions",
   "watch",
   "prompts",
+  "production",
   "judges",
   "gate",
   "weekly",
@@ -309,6 +312,16 @@ function manifestProblems(id, manifest, { features, files, root, promptIds }) {
         if (!(promptIds ?? []).some((promptId) => promptMatches(pattern, promptId)))
           problems.push(`EVAL_SUITE_PROMPTS ${where} ${pattern} 对不上提示词目录包里的任何编号`);
   }
+  if (manifest.production !== undefined) {
+    if (!isStringList(manifest.production, { allowEmpty: false }))
+      field(
+        `production 必须是至少一项的列表，每项是 ${PRODUCTION_CONFIG} 里 configTargets 下的位置`,
+      );
+    else
+      for (const place of manifest.production)
+        if (productionValue(root, place) === undefined)
+          problems.push(`EVAL_SUITE_PRODUCTION ${where} 生产配置里没有 ${place}`);
+  }
   const runnable = manifest.run !== null && manifest.run !== undefined;
   if (!isStringList(manifest.watch, { allowEmpty: !runnable }))
     field("watch 必须是改哪些文件时要跑的路径列表，能重跑的题集至少一项");
@@ -484,6 +497,45 @@ export function questionsSha256(root, manifest) {
     hash.update("\0");
   }
   return hash.digest("hex");
+}
+
+function productionValue(root, place) {
+  return listAt(
+    JSON.parse(readFileSync(path.join(root, PRODUCTION_CONFIG), "utf8")).configTargets,
+    place,
+  );
+}
+
+export function examInputsSha256(root, manifest, files) {
+  const named = manifest.prompts ?? [];
+  const shas =
+    named.length === 0
+      ? {}
+      : readPromptShas(readFileSync(path.join(root, PROMPT_MANIFEST_PATH), "utf8"));
+  const prompts = Object.entries(shas).filter(([id]) =>
+    named.some((pattern) => promptMatches(pattern, id)),
+  );
+  const watched = files.filter((file) => manifest.watch.some((glob) => globMatches(glob, file)));
+  return createHash("sha256")
+    .update(
+      canonical({
+        questions: questionsSha256(root, manifest),
+        prompts: Object.fromEntries(prompts),
+        production: Object.fromEntries(
+          (manifest.production ?? []).map((place) => [place, productionValue(root, place)]),
+        ),
+        run: manifest.run,
+        watched: Object.fromEntries(
+          watched.map((file) => [
+            file,
+            createHash("sha256")
+              .update(readFileSync(path.join(root, file)))
+              .digest("hex"),
+          ]),
+        ),
+      }),
+    )
+    .digest("hex");
 }
 
 function canonical(value) {

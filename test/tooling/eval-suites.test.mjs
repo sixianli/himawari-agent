@@ -738,6 +738,45 @@ describe("npm run eval", () => {
     expect(changed.stdout).not.toContain("EVAL_PROMPT_UNCLAIMED chat.file-safety");
   });
 
+  it("[ADR-0412-D6] the fingerprint of an exam moves with its code, prompt, production setting and questions, and with nothing else", () => {
+    const configuration = "scripts/delivery-mode/instances/andy-production.json";
+    const settings = (timeoutMs) =>
+      JSON.stringify({ configTargets: { judgments: { pick: { timeoutMs }, other: timeoutMs } } });
+    const root = fixture({
+      suites: {
+        recall: suite({ prompts: ["chat."], production: ["judgments.pick.timeoutMs"] }),
+      },
+      files: { ...PROMPT_MANIFEST_FILES, [configuration]: settings(1000), "README.md": "一" },
+    });
+    spawnSync("git", ["add", "-A"], { cwd: root });
+    const print = () => run(root, "--suite", "recall", "--inputs").stdout.trim();
+    const first = print();
+    expect(first).toMatch(/^[0-9a-f]{64}$/u);
+    writeFileSync(join(root, "README.md"), "二");
+    const manifestPath = join(root, "packages/prompt-catalog/prompt-manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest["memory.capture"].sha256 = "e".repeat(64);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    expect(print()).toBe(first);
+    manifest["chat.file-safety"].sha256 = "d".repeat(64);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    const reworded = print();
+    writeFileSync(join(root, configuration), settings(2000));
+    const retimed = print();
+    writeFileSync(join(root, "src/memory/index.ts"), "export const changed = true;\n");
+    expect(new Set([first, reworded, retimed, print()]).size).toBe(4);
+    const rounds = join(root, "rounds.jsonl");
+    expect(run(root, "--suite", "recall", "--record-to", rounds).status).toBe(0);
+    expect(run(root, "--suite", "recall", "--carry", "--record-to", rounds).status).toBe(0);
+    const [taken, carried] = readFileSync(rounds, "utf8").trim().split("\n").map(JSON.parse);
+    expect(taken.inputsSha256).toBe(print());
+    expect(carried).toMatchObject({
+      schema: "himawari-eval-carried.v1",
+      suite: "recall",
+      inputsSha256: taken.inputsSha256,
+    });
+  });
+
   it("skips a model suite unless spending is allowed, and passes its budget when it is", () => {
     const root = fixture({
       suites: {

@@ -10,7 +10,11 @@ import type {
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
 import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
-import { CHAT_IDENTITY, CHAT_SPEAK_FIRST_REMINDER } from "@himawari-agent/prompt-catalog";
+import {
+  CHAT_IDENTITY,
+  CHAT_SPEAK_FIRST_REMINDER,
+  COMPACTION_SUMMARY_CLOSING,
+} from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type CacheKeepaliveSnapshot,
@@ -565,7 +569,10 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     );
     expect(summarized?.body["system"]).toEqual(asked?.body["system"]);
     expect(summarized?.body["tools"]).toEqual(asked?.body["tools"]);
-    expect(result.messages[0]).toMatchObject({ role: "compactionSummary", summary: SUMMARY });
+    expect(result.messages[0]).toMatchObject({
+      role: "compactionSummary",
+      summary: `${SUMMARY}\n\n${COMPACTION_SUMMARY_CLOSING.text}`,
+    });
     expect(JSON.stringify(result.messages)).not.toContain("旧问题0");
     expect(result.messages.at(-1)).toMatchObject({
       role: "assistant",
@@ -663,7 +670,10 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
       promptTokens: snapshot.promptTokens,
     });
     if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
-    expect(result.messages[0]).toMatchObject({ role: "compactionSummary", summary: SUMMARY });
+    expect(result.messages[0]).toMatchObject({
+      role: "compactionSummary",
+      summary: `${SUMMARY}\n\n${COMPACTION_SUMMARY_CLOSING.text}`,
+    });
     expect(JSON.stringify(result.messages)).not.toContain("旧问题0");
     expect(f.usages.map(({ purpose }) => purpose)).toEqual(["chat", "compaction"]);
   });
@@ -842,7 +852,10 @@ describe("[ADR-0410-D3] the main chat is summarized behind the talk instead of i
     await f.turn("写摘要时说的第一条");
     await f.turn("写摘要时说的第二条");
     const messages = result.messagesLater(f.projection.saved ?? []) ?? [];
-    expect(messages[0]).toMatchObject({ role: "compactionSummary", summary: SUMMARY });
+    expect(messages[0]).toMatchObject({
+      role: "compactionSummary",
+      summary: `${SUMMARY}\n\n${COMPACTION_SUMMARY_CLOSING.text}`,
+    });
     const kept = JSON.stringify(messages);
     expect(kept).not.toContain("旧问题0");
     expect(kept).toContain("写摘要时说的第一条");
