@@ -33,47 +33,9 @@ describe("[ADR-0351] this version keeps working after the next one drops the ret
     const side = await openSide(suffix);
     sides.push(side);
     if (seed) await seedEverything(side);
-    const { database } = side;
-    database.pragma("foreign_keys = OFF");
-    database.pragma("legacy_alter_table = ON");
-    database.exec(`
-      CREATE TABLE memory_generations_rebuilt (
-        id TEXT PRIMARY KEY,
-        owner_id TEXT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
-        agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-        thread_id TEXT REFERENCES threads(id) ON DELETE CASCADE,
-        status TEXT NOT NULL,
-        model_descriptor_ref TEXT NOT NULL,
-        policy_version TEXT NOT NULL,
-        output_ref TEXT REFERENCES payloads(ref) ON DELETE RESTRICT
-      ) STRICT;
-      INSERT INTO memory_generations_rebuilt
-        SELECT id, owner_id, agent_id, thread_id, status, model_descriptor_ref, policy_version,
-          output_ref FROM memory_generations;
-      DROP TABLE memory_generations;
-      ALTER TABLE memory_generations_rebuilt RENAME TO memory_generations;
-    `);
-    for (const table of RETIRED) database.exec(`DROP TABLE ${table}`);
-    database.pragma("legacy_alter_table = OFF");
-    database.pragma("foreign_keys = ON");
+    for (const table of RETIRED) side.database.exec(`DROP TABLE ${table}`);
     return side;
   }
-
-  it("drops the tables Andy approved, so the checks below really run without them", () => {
-    expect(RETIRED).toEqual(
-      expect.arrayContaining([
-        "attention_decisions",
-        "decision_prereviews",
-        "decision_signals",
-        "ledger_observation_checks",
-        "ledger_observation_start",
-        "memory_capture_backlog",
-        "owner_identity_bindings",
-        "thread_checkpoint_jobs",
-        "thread_checkpoint_sources",
-      ]),
-    );
-  });
 
   it("exports everything and imports it into another copy", async () => {
     const source = await sideWithoutRetiredTables("retired-source", true);

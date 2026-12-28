@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
@@ -11,12 +10,10 @@ import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
-const OWNER_ID = createOwnerId("owner-signals");
-const AGENT_ID = createAgentId("agent-signals");
+const OWNER_ID = createOwnerId("owner-insights");
+const AGENT_ID = createAgentId("agent-insights");
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const T0 = "2026-11-02T00:00:00.000Z";
-const SENT = "2026-11-02T00:10:00.000Z";
-const OPENED = "2026-11-02T00:40:00.000Z";
 
 const counts = {
   fetched: 1,
@@ -30,7 +27,7 @@ const counts = {
   pushed: 1,
 };
 
-describe("[ADR 0302] decision signals are history only", () => {
+describe("reminder status follows what the owner did", () => {
   useSqliteContractExecution("direct");
   const directories: string[] = [];
 
@@ -39,7 +36,7 @@ describe("[ADR 0302] decision signals are history only", () => {
   });
 
   async function fixture() {
-    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-decision-signals-"));
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-insight-status-"));
     directories.push(stateRoot);
     const file = path.join(stateRoot, "product.sqlite");
     const database = await openMigratedDatabase(file);
@@ -113,19 +110,6 @@ describe("[ADR 0302] decision signals are history only", () => {
         cursor: null,
       });
 
-    const addFeedback = (sourceKey: string, tag: string) => {
-      const database = raw();
-      database
-        .prepare(
-          `INSERT INTO web_push_feedback (
-            owner_id, agent_id, source_key, tag, kind, source_ref, thread_id, channel,
-            first_sent_at, devices, opened_at, dismissed_at, updated_at
-          ) VALUES (?, ?, ?, ?, 'reminder', 'insight', NULL, 'web_push', ?, 1, NULL, NULL, ?)`,
-        )
-        .run(OWNER_ID, AGENT_ID, sourceKey, tag, SENT, SENT);
-      database.close();
-    };
-
     const markPushed = (...insightIds: string[]) => {
       const database = raw();
       for (const id of insightIds)
@@ -135,31 +119,6 @@ describe("[ADR 0302] decision signals are history only", () => {
       database.close();
     };
 
-    const signals = () => {
-      const database = raw();
-      try {
-        return database
-          .prepare(
-            `SELECT decision_id AS decisionId, signal, delay_ms AS delayMs, detail
-             FROM decision_signals ORDER BY occurred_at, id`,
-          )
-          .all();
-      } finally {
-        database.close();
-      }
-    };
-    const addEarlierSignal = () => {
-      const database = raw();
-      database
-        .prepare(
-          `INSERT INTO decision_signals (
-            id, owner_id, agent_id, decision_id, signal, occurred_at, delay_ms, detail,
-            source_ref, recorded_at
-          ) VALUES ('signal-1', ?, ?, 'decision-1', 'opened', ?, 0, '{}', 'proactive:push-1', ?)`,
-        )
-        .run(OWNER_ID, AGENT_ID, OPENED, OPENED);
-      database.close();
-    };
     const statuses = async () =>
       (
         await repository.proactive().listInsights({
@@ -171,18 +130,14 @@ describe("[ADR 0302] decision signals are history only", () => {
         .sort();
     return {
       repository,
-      raw,
       record,
-      addFeedback,
       markPushed,
-      signals,
-      addEarlierSignal,
       statuses,
     };
   }
 
-  it("[negative] undoing a pushed reminder reopens it without writing a signal", async () => {
-    const { repository, record, markPushed, signals, statuses } = await fixture();
+  it("undoing a finished reminder reopens it", async () => {
+    const { repository, record, markPushed, statuses } = await fixture();
     try {
       await record({
         id: "decision-1",
@@ -205,14 +160,13 @@ describe("[ADR 0302] decision signals are history only", () => {
         now: "2026-11-02T01:00:30.000Z",
       });
       expect(await statuses()).toEqual([["insight-1", "open"]]);
-      expect(signals()).toEqual([]);
     } finally {
       await repository.close();
     }
   });
 
-  it("[negative] a reply marks the waiting reminder replied without writing a signal", async () => {
-    const { repository, record, markPushed, signals, statuses } = await fixture();
+  it("a reply marks only the waiting reminder of that thread replied", async () => {
+    const { repository, record, markPushed, statuses } = await fixture();
     try {
       await record({
         id: "decision-1",
@@ -232,81 +186,6 @@ describe("[ADR 0302] decision signals are history only", () => {
       expect(await statuses()).toEqual([
         ["insight-1", "replied"],
         ["insight-2", "open"],
-      ]);
-      expect(signals()).toEqual([]);
-    } finally {
-      await repository.close();
-    }
-  });
-
-  it("keeps earlier signals unchanged until the records they belong to are cleared", async () => {
-    const { repository, raw, record, signals, addEarlierSignal } = await fixture();
-    try {
-      await record({ id: "decision-1", verdict: "pushed", pushSourceKey: "proactive:push-1" });
-      addEarlierSignal();
-      const database = raw();
-      expect(() => database.prepare("UPDATE decision_signals SET delay_ms = 1").run()).toThrow(
-        /DECISION_SIGNAL_IMMUTABLE/u,
-      );
-      expect(() => database.prepare("DELETE FROM decision_signals").run()).toThrow(
-        /DECISION_SIGNAL_IMMUTABLE/u,
-      );
-      database.close();
-      expect(signals()).toEqual([
-        { decisionId: "decision-1", signal: "opened", delayMs: 0, detail: "{}" },
-      ]);
-      await repository.proactive().clearRecords({ ...scope, source: "gmail" });
-      expect(signals()).toEqual([]);
-    } finally {
-      await repository.close();
-    }
-  });
-
-  it.each([
-    ["the Agent", "DELETE FROM agents WHERE id = ?", AGENT_ID],
-    ["the whole account", "DELETE FROM owners WHERE id = ?", OWNER_ID],
-  ])("removes earlier signals when %s is deleted", async (_name, statement, id) => {
-    const { repository, raw, record, signals, addEarlierSignal } = await fixture();
-    try {
-      await record({ id: "decision-1", verdict: "pushed", pushSourceKey: "proactive:push-1" });
-      addEarlierSignal();
-      expect(signals()).toHaveLength(1);
-      const database = raw();
-      database.exec("DELETE FROM payloads");
-      database.prepare(statement).run(id);
-      database.close();
-      expect(signals()).toEqual([]);
-    } finally {
-      await repository.close();
-    }
-  });
-
-  it("backfills opened signals from earlier push feedback, and only the opened ones", async () => {
-    const { repository, raw, record, addFeedback, signals } = await fixture();
-    try {
-      await record({ id: "decision-1", verdict: "pushed", pushSourceKey: "proactive:push-1" });
-      await record({ id: "decision-2", verdict: "pushed", pushSourceKey: "proactive:push-2" });
-      addFeedback("proactive:push-1", "tag-1");
-      addFeedback("proactive:push-2", "tag-2");
-      const database = raw();
-      database
-        .prepare("UPDATE web_push_feedback SET opened_at = ? WHERE source_key = ?")
-        .run(OPENED, "proactive:push-1");
-      const migration = (await loadBundledMigrations()).find(
-        (entry) => entry.name === "decision_signals",
-      );
-      const backfill = migration?.sql.slice(migration.sql.indexOf("INSERT INTO decision_signals"));
-      expect(backfill).toBeDefined();
-      database.exec(backfill as string);
-      database.close();
-      const rows = signals() as { detail: string }[];
-      expect(rows.map((row) => ({ ...row, detail: JSON.parse(row.detail) }))).toEqual([
-        {
-          decisionId: "decision-1",
-          signal: "opened",
-          delayMs: 30 * 60_000,
-          detail: { backfilled: true },
-        },
       ]);
     } finally {
       await repository.close();

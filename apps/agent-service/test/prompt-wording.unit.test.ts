@@ -171,7 +171,6 @@ const CLAIMS: readonly Claim[] = [
       "chat.turn.context-material-marker",
       "chat.turn.runtime-environment-marker",
       "chat.turn-aborted",
-      "chat.turn-aborted.legacy",
       "chat.tool-loop-stopped",
       "chat.tool-loop-rejected",
       "chat.identity",
