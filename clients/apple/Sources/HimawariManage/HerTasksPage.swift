@@ -6,7 +6,7 @@ public struct HerWork {
     let jobs: @MainActor () -> Int
     let finishedToday: @MainActor () -> Int
     let underWay: @MainActor (_ openApprovals: @escaping () -> Void) -> AnyView
-    let finished: @MainActor (_ last: AnyView) -> AnyView
+    let finished: @MainActor () -> AnyView
     let rounds: @MainActor () -> AnyView
     let refresh: @MainActor () async -> Void
 
@@ -14,7 +14,7 @@ public struct HerWork {
         jobs: @escaping @MainActor () -> Int,
         finishedToday: @escaping @MainActor () -> Int,
         underWay: @escaping @MainActor (_ openApprovals: @escaping () -> Void) -> AnyView,
-        finished: @escaping @MainActor (_ last: AnyView) -> AnyView,
+        finished: @escaping @MainActor () -> AnyView,
         rounds: @escaping @MainActor () -> AnyView,
         refresh: @escaping @MainActor () async -> Void
     ) {
@@ -66,10 +66,10 @@ struct HerTasksPage: View {
                     Text(M.comingUp).foregroundStyle(Color.hmMuted)
                 }
             }
-            if finished > 0 { work?.finished(AnyView(allTasks)) }
+            if finished > 0 { work?.finished() }
             Section {
                 if upcoming.isEmpty { allTimers }
-                if finished == 0 { allTasks }
+                allTasks
                 if shown.contains(.doneActions) {
                     NavigationLink(value: HerPage.Page.doneActions) {
                         VStack(alignment: .leading, spacing: SL.rowTextGap) {

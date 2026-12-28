@@ -188,11 +188,9 @@ public struct OngoingJobSections: View {
 
 public struct FinishedTodaySections: View {
     let store: ChatStore
-    let last: AnyView?
 
-    public init(store: ChatStore, last: AnyView? = nil) {
+    public init(store: ChatStore) {
         self.store = store
-        self.last = last
     }
 
     public var body: some View {
@@ -201,7 +199,6 @@ public struct FinishedTodaySections: View {
             Section {
                 MatterRow(matter: matter)
                 SubthreadRows(store: store, matter: matter)
-                if matter.id == finished.last?.id { last }
             } header: {
                 if matter.id == finished.first?.id { Text(L.text("background.doneToday")).foregroundStyle(Color.hmMuted) }
             }

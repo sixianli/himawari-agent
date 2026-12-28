@@ -43,7 +43,7 @@ extension HerWork {
             jobs: { chat.ongoing(in: threadId).jobs.count },
             finishedToday: { chat.finishedToday.count },
             underWay: { openApprovals in AnyView(OngoingJobSections(store: chat, threadId: threadId, openApprovals: openApprovals, close: close)) },
-            finished: { last in AnyView(FinishedTodaySections(store: chat, last: last)) },
+            finished: { AnyView(FinishedTodaySections(store: chat)) },
             rounds: { AnyView(TasksPage(store: chat, threadId: threadId)) },
             refresh: { await chat.refreshBackgroundWork() }
         )
