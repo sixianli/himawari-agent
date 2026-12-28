@@ -218,28 +218,67 @@ struct ChatTextStyle {
     }
 }
 
+public struct ChatTypeface {
+    let textSize: DynamicTypeSize
+    let boldText: Bool
+    let choice: ChatFontChoice
+
+    @MainActor
+    public func font(_ token: TypeToken, semibold: Bool = false, script: ChatScript = .chinese) -> CTFont {
+        let size = token.size * TextScale.ratio(for: textSize, style: token.textStyle)
+        guard let style = ChatTextStyle(token, textSize: textSize, boldText: boldText) else {
+            return ChatFont.platform(size: size, semibold: semibold, choice: choice, script: script) as CTFont
+        }
+        return ChatFont.platform(size: size, semibold: semibold, choice: choice, script: script, following: style) as CTFont
+    }
+}
+
+@propertyWrapper
+public struct ChatFace: DynamicProperty {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.legibilityWeight) private var legibilityWeight
+    @Environment(\.chatFont) private var choice
+
+    public init() {}
+
+    public var wrappedValue: ChatTypeface {
+        ChatTypeface(textSize: dynamicTypeSize, boldText: legibilityWeight == .bold, choice: choice)
+    }
+}
+
 struct ChatType: ViewModifier {
     let token: TypeToken
     let semibold: Bool
     let script: ChatScript
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.legibilityWeight) private var legibilityWeight
-    @Environment(\.chatFont) private var choice
+    @ChatFace private var face
 
     func body(content: Content) -> some View {
         let ratio = TextScale.ratio(for: dynamicTypeSize, style: token.textStyle)
         content
-            .font(Font(font(size: token.size * ratio) as CTFont))
+            .font(Font(face.font(token, semibold: semibold, script: script)))
             .tracking(token.tracking)
             .typesettingLanguage(Locale.Language(identifier: ChatFont.fullWidthPunctuationTypesetting))
             .hmLineHeight(token.lineHeight.map { $0 * ratio })
     }
+}
 
-    private func font(size: CGFloat) -> PlatformFont {
-        guard let style = ChatTextStyle(token, textSize: dynamicTypeSize, boldText: legibilityWeight == .bold) else {
-            return ChatFont.platform(size: size, semibold: semibold, choice: choice, script: script)
+extension TypeToken {
+    public static let chatCode: TypeToken = {
+        let answer = DesignTokens.TypeScale.answer
+        let size = answer.size * DesignTokens.Chat.answerCodeShare
+        return TypeToken(size: size, weight: answer.weight, lineHeight: size * DesignTokens.Chat.answerCodeLine, face: answer.face, tracking: 0)
+    }()
+
+    public static func chatHeading(level: Int) -> TypeToken {
+        let answer = DesignTokens.TypeScale.answer
+        let step: CGFloat = switch level {
+        case ...1: DesignTokens.Chat.answerTitleStep
+        case 2: DesignTokens.Chat.answerSectionStep
+        default: 0
         }
-        return ChatFont.platform(size: size, semibold: semibold, choice: choice, script: script, following: style)
+        let size = answer.size + step
+        return TypeToken(size: size, weight: answer.weight, lineHeight: size * DesignTokens.Chat.answerHeadingLine, face: answer.face, tracking: answer.tracking)
     }
 }
 

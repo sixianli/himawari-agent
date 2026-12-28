@@ -49,7 +49,7 @@ enum AnswerPainter {
         }
         context.setFillColor(palette.fill)
         for mark in box.marks {
-            context.addPath(CGPath(roundedRect: flipped(mark), cornerWidth: DesignTokens.Chat.inlineCodeRadius, cornerHeight: DesignTokens.Chat.inlineCodeRadius, transform: nil))
+            context.addPath(AnswerMark(rect: flipped(mark.rect), starts: mark.starts, ends: mark.ends).path)
             context.fillPath()
         }
         for line in box.lines {
@@ -553,7 +553,7 @@ extension AnswerStyle {
         let scale = max(environment.displayScale, 1)
         return AnswerStyle(
             width: (width * scale).rounded(.down) / scale,
-            bodyScale: TextScale.ratio(for: environment.dynamicTypeSize, style: .body),
+            bodyScale: TextScale.ratio(for: environment.dynamicTypeSize, style: DesignTokens.TypeScale.answer.textStyle),
             smallScale: TextScale.ratio(for: environment.dynamicTypeSize, style: DesignTokens.TypeScale.secondary.textStyle),
             captionScale: TextScale.ratio(for: environment.dynamicTypeSize, style: DesignTokens.TypeScale.caption.textStyle),
             dark: environment.colorScheme == .dark,
