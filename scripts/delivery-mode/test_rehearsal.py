@@ -90,7 +90,7 @@ class ExpectTest(unittest.TestCase):
     def test_the_seed_carries_the_public_fetch_route_every_deploy_packet_reads(self):
         with tempfile.TemporaryDirectory() as directory:
             template = Path(directory) / 'template.json'
-            template.write_text(json.dumps({'stateRoot': '/var/lib/himawari/state', 'runPolicy': {'coding': {'hostId': 'himawari-prod-host', 'workerInstanceId': 'execution-worker:himawari-prod-deployment'}}}))
+            template.write_text(json.dumps({'stateRoot': '/var/lib/himawari/state', 'runPolicy': {'coding': {'hostId': 'himawari-prod-host'}}}))
             instance = Path(directory) / 'instance.json'
             instance.write_text(json.dumps({'configTargets': {'publicFetchMaximumBytes': 102400}}))
             seed = Path(directory) / 'seed'

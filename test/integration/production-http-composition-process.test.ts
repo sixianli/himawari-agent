@@ -779,7 +779,7 @@ const WORKSPACE_PATH = "/srv/himawari/workspace-installed";
 
 type ServiceEvent = Readonly<Record<string, unknown>> & { readonly event: string };
 
-async function writeRelease(name: string, options: { readonly worker: boolean }): Promise<string> {
+async function writeRelease(name: string): Promise<string> {
   const prefix = path.join(testRoot, "releases", name);
   await mkdir(path.join(prefix, "bin"), { recursive: true });
   const launch = async (entry: string, command: readonly string[]) =>
@@ -793,14 +793,10 @@ async function writeRelease(name: string, options: { readonly worker: boolean })
     "--no-global-search-paths",
     path.join(repositoryRoot, "test/fixtures/production-service-main-child.mjs"),
   ]);
-  if (options.worker)
-    await launch("himawari-execution-worker", [
-      path.join(runtimePrefix, "bin/himawari-execution-worker"),
-    ]);
   return prefix;
 }
 
-async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
+async function startSupervisedPair(env: NodeJS.ProcessEnv) {
   const handoverFile = path.join(testRoot, "handover.json");
   const supervisor = spawn(
     process.execPath,
@@ -809,9 +805,8 @@ async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
         repositoryRoot,
         "scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs",
       ),
-      ...["--prefix", await writeRelease("serving", { worker: true })],
+      ...["--prefix", await writeRelease("serving")],
       ...["--config", configurationPath],
-      ...["--worker-token-file", tokenPath],
       ...["--handover-file", handoverFile],
     ],
     { cwd: testRoot, stdio: ["pipe", "pipe", "pipe"], env },
@@ -877,7 +872,7 @@ async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
         { mode: 0o600 },
       );
       await request("start-next", {
-        prefix: await writeRelease("next", { worker: false }),
+        prefix: await writeRelease("next"),
         config: configurationPath,
       });
       await waitForEvent("startup.step", { step: "standby" });
@@ -986,7 +981,6 @@ async function openInstalledMain(
       purpose: "model-provider-auth",
       scope: "agent",
     },
-    { ref: "worker-process-token", version: "v1", purpose: "worker-auth", scope: "local-services" },
   ];
   await writeFile(path.join(secretDirectory, "magpie-api-key.v1"), "local-provider-fixture", {
     mode: 0o600,
@@ -1003,15 +997,6 @@ async function openInstalledMain(
     fencingToken: authority.fencingToken,
     transferId: null,
   });
-  const tokenPath = path.join(layout.runtime, "worker-token.json");
-  await writeFile(
-    tokenPath,
-    JSON.stringify({
-      tokenRef: "worker-process-token",
-      tokenValue: "0123456789abcdef0123456789abcdef",
-    }),
-    { mode: 0o600 },
-  );
   const args = ["--config", configurationPath, "--profile", "production"];
   const env = {
     ...process.env,
@@ -1043,7 +1028,7 @@ async function openInstalledMain(
     const ready = await waitForChildReady(main);
     return { main, address: ready.address };
   };
-  const pair = options.supervised ? await startSupervisedPair(tokenPath, env) : undefined;
+  const pair = options.supervised ? await startSupervisedPair(env) : undefined;
   let running = pair ? undefined : await start();
   const stop = async () => {
     if (pair) return stopChild(pair.supervisor);

@@ -68,9 +68,9 @@ verified_at: a3f705d778276632dab441d539cb70d267a7d51c
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 第一次上线的代码已写（服务不等执行进程、守护进程看包里有没有它、占位程序）；还差上线后重启一次、第二次删代码。线程「删掉旧进程沙箱整套代码」 | 2027-01-08 |
+| 1 | 已做 | `test/integration/production-http-composition-process.test.ts`「[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stays connected」：两个都不带执行进程的版本，靠守护进程换手 |  |
 | 2 | 已做 | `test/tooling/pair-supervisor-handover.test.mjs`「[ADR 0411] runs only the agent of a release that ships no worker, and both programs again after going back to one that does」 |  |
-| 3 | 没做 | 等 PR 1864 上线后推删表迁移 | 2027-01-08 |
+| 3 | 已做 | `packages/persistence-sqlite/test/drop-old-sandbox-tables-migration.contract.test.ts`「[ADR 0411] drops the old sandbox tables and keeps every reservation, its index and its revision triggers」 |  |
 | 4 | 没做 | 第二次上线后读回 | 2027-01-08 |
 
 <a id="options"></a>

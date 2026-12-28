@@ -5,7 +5,7 @@ import path from "node:path";
 import process from "node:process";
 
 const requiredArguments = ["--prefix", "--config"];
-const optionalArguments = ["--worker-token-file", "--handover-file"];
+const optionalArguments = ["--handover-file"];
 const values = new Map();
 for (let index = 2; index < process.argv.length; index += 2) {
   const name = process.argv[index];
@@ -29,7 +29,6 @@ if (requiredArguments.some((name) => !values.has(name)) || process.getuid?.() ==
 
 const STOP_TIMEOUT_MS = 30000;
 const WORKER_COMMAND = "himawari-execution-worker";
-const workerTokenFile = values.get("--worker-token-file");
 const pairRunId = randomUUID();
 const handoverFile = values.get("--handover-file");
 let current = generation(values.get("--prefix"), values.get("--config"));
@@ -121,7 +120,6 @@ function startChild(target, name, entry) {
     [
       "--config",
       target.config,
-      ...(target.hasWorker && workerTokenFile ? ["--worker-token-file", workerTokenFile] : []),
       "--profile",
       "production",
     ],

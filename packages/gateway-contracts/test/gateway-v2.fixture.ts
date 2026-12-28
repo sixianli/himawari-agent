@@ -903,10 +903,10 @@ export const governanceMessages = [
         alertedAt: null,
       },
       {
-        name: "worker",
+        name: "authority",
         required: true,
         status: "blocked",
-        reasonCode: "WORKER_STARTING",
+        reasonCode: "AUTHORITY_UNAVAILABLE",
         since: "2026-11-26T07:41:00.000Z",
         alertedAt: null,
       },

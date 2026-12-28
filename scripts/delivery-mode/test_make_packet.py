@@ -88,7 +88,7 @@ def production_facts(running='eleventh', date='2026-10-26', public_fetch=102400,
         'serviceGid': 988,
         'nodeSha256': 'e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2',
         'active': 'active',
-        'execStart': ['ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/' + running + '-' + compact + '/pair-supervisor.mjs --prefix ' + prefix + ' --config /etc/himawari/config.json --worker-token-file /var/lib/himawari/state/secrets/worker-token.json'],
+        'execStart': ['ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/' + running + '-' + compact + '/pair-supervisor.mjs --prefix ' + prefix + ' --config /etc/himawari/config.json --handover-file /etc/himawari/handover.json'],
         'staticRoot': prefix + '/share/control-center',
         'modelCount': 1,
         'model': {'contextWindow': context_window, 'maxTokens': max_tokens},
@@ -979,7 +979,7 @@ class TemplateTest(RenderedPacket):
     def test_a_unit_written_by_first_install_is_recognized(self):
         prefix = '/opt/himawari/releases/2026-11-25-0a1b2c3d'
         facts = production_facts(
-            execStart=['ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/first-install/pair-supervisor.mjs --prefix ' + prefix + ' --config /etc/himawari/config.json --worker-token-file /var/lib/himawari/state/secrets/worker-token.json'],
+            execStart=['ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/first-install/pair-supervisor.mjs --prefix ' + prefix + ' --config /etc/himawari/config.json --handover-file /etc/himawari/handover.json'],
             staticRoot=prefix + '/share/control-center',
         )
         derived = packet_maker.interpret_discovery(facts, INSTANCE, 'twelfth')
@@ -1732,7 +1732,7 @@ class ProductionRehearsalTest(unittest.TestCase):
         frozen, s0 = self.inputs(self.grant())
         with tempfile.TemporaryDirectory() as directory:
             configuration = Path(directory) / 'config.json'
-            configuration.write_text('{"runPolicy": {"coding": {"workerInstanceId": "worker-1"}}}')
+            configuration.write_text('{"runPolicy": {"coding": {"hostId": "host-1"}}}')
             configuration.chmod(0o600)
             frozen['service']['oldConfigSha256'] = binding.digest(configuration.read_bytes())
             check = lambda uid: binding.check_production_authorization(frozen, s0, configuration_path=str(configuration), service_uid=uid, service_gid=os.getgid())[1]
@@ -2444,7 +2444,7 @@ class RetiredConfigurationTest(unittest.TestCase):
         retired = packet_maker.RETIRED_CONFIGURATION
         function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function').replace('__PKT_RETIRED_CONFIGURATION_JSON__', json.dumps(retired))
         self.assertNotIn('__PKT_', function)
-        aged = {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}}}
+        aged = {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}, 'coding': {'grantRef': 'g'}, 'publicSearch': {'providers': ['exa-public']}, 'publicFetch': {'maximumBytes': 1}}}
         for path, keys in retired.items():
             section = aged
             for part in path.split('.'):
@@ -2461,7 +2461,7 @@ class RetiredConfigurationTest(unittest.TestCase):
         self.assertEqual(removed, [path + '.' + key for path, keys in retired.items() for key in keys])
         for known in ('runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold'):
             self.assertIn(known, removed)
-        self.assertEqual(configuration, {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}}})
+        self.assertEqual(configuration, {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}, 'coding': {'grantRef': 'g'}, 'publicSearch': {'providers': ['exa-public']}, 'publicFetch': {'maximumBytes': 1}}})
         self.assertEqual(untouched, {'runPolicy': {'version': '1'}})
 
     def test_I120_the_retired_field_list_is_written_once_and_rendered_into_the_packet(self):

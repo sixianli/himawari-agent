@@ -171,7 +171,7 @@ describe("server status", () => {
           ready: true,
           status: "degraded",
           dependencies: [
-            { name: "worker", required: true, status: "healthy", reasonCode: null },
+            { name: "authority", required: true, status: "healthy", reasonCode: null },
             {
               name: "model-provider",
               required: false,
@@ -191,7 +191,7 @@ describe("server status", () => {
     const snapshot = await control.query(query);
     expect((snapshot.payload as unknown as { dependencies: unknown[] }).dependencies).toEqual([
       {
-        name: "worker",
+        name: "authority",
         required: true,
         status: "healthy",
         reasonCode: null,
@@ -217,7 +217,9 @@ describe("server status", () => {
           live: true,
           ready: true,
           status: "healthy",
-          dependencies: [{ name: "worker", required: true, status: "healthy", reasonCode: null }],
+          dependencies: [
+            { name: "authority", required: true, status: "healthy", reasonCode: null },
+          ],
         }),
       },
       clock: { now: () => "2026-11-26T08:00:00.000Z" as never },

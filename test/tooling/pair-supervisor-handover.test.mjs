@@ -30,7 +30,7 @@ function release(root, name, { agentExitsAfterMs, agentOnTerm, worker = true } =
     ].join("\n");
   if (worker) {
     const workerCommand = path.join(prefix, "bin", "himawari-execution-worker");
-    writeFileSync(workerCommand, worker === true ? body("worker") : worker);
+    writeFileSync(workerCommand, body("worker"));
     chmodSync(workerCommand, 0o755);
   }
   writeFileSync(
@@ -50,17 +50,7 @@ function setup({ oldRelease } = {}) {
   const oldConfig = oldRelease ? path.join(root, "old.json") : "/etc/himawari/old.json";
   const child = spawn(
     process.execPath,
-    [
-      supervisor,
-      "--prefix",
-      old,
-      "--config",
-      oldConfig,
-      "--worker-token-file",
-      "/var/lib/token.json",
-      "--handover-file",
-      handoverFile,
-    ],
+    [supervisor, "--prefix", old, "--config", oldConfig, "--handover-file", handoverFile],
     { stdio: ["ignore", "pipe", "pipe"], ...serviceAccount },
   );
   running.push(child);
@@ -268,34 +258,12 @@ describe("pair supervisor hands the service over between releases", () => {
     expect(spawned(back.generation)).toEqual(["worker", "agent"]);
     for (const role of ["worker", "agent"])
       expect(pair.lines.find(started(role, "back")).args).toBe(
-        "--config /etc/himawari/old.json --worker-token-file /var/lib/token.json --profile production",
+        "--config /etc/himawari/old.json --profile production",
       );
     pair.request({ requestId: "r4", action: "retire-current" });
     await pair.waitFor(event("pair.retired", { current: back.generation }));
     pair.child.kill("SIGTERM");
     expect(await pair.exited).toBe(0);
-  });
-
-  it("[ADR 0411] the placeholder worker says it is ready, waits, and leaves when told to", async () => {
-    const pair = setup();
-    await pair.waitFor(started("agent", "old"));
-    pair.request({
-      requestId: "r1",
-      action: "start-next",
-      prefix: release(pair.root, "new", {
-        worker: `#!/bin/sh\nexec '${process.execPath}' '${path.resolve("apps/execution-worker/src/main.ts")}' "$@"\n`,
-      }),
-      config: "/etc/himawari/new.json",
-    });
-    await pair.waitFor(event("startup.step", { component: "execution-worker", step: "qualified" }));
-    await pair.waitFor(event("service.ready", { component: "execution-worker" }));
-    pair.request({ requestId: "r2", action: "retire-current" });
-    await pair.waitFor(event("pair.retired"));
-    expect(pair.child.exitCode).toBeNull();
-    pair.child.kill("SIGTERM");
-    expect(await pair.exited).toBe(0);
-    expect(pair.lines.some(event("service.stopped", { component: "execution-worker" }))).toBe(true);
-    expect(pair.lines.filter(event("pair.child_exit", { name: "worker" })).at(-1).code).toBe(0);
   });
 
   it("refuses a request file that others can write", async () => {

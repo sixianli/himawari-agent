@@ -82,15 +82,6 @@ export const allowedInternalDependencies = new Map([
     ]),
   ],
   [
-    "@himawari-agent/execution-worker",
-    new Set([
-      "@himawari-agent/application",
-      "@himawari-agent/execution-contracts",
-      "@himawari-agent/platform-node",
-      "@himawari-agent/testing",
-    ]),
-  ],
-  [
     "@himawari-agent/admin-cli",
     new Set([
       "@himawari-agent/application",
@@ -107,7 +98,6 @@ export const nodeImportAllowedPackages = new Set([
   "@himawari-agent/platform-node",
   "@himawari-agent/testing",
   "@himawari-agent/agent-service",
-  "@himawari-agent/execution-worker",
   "@himawari-agent/admin-cli",
 ]);
 

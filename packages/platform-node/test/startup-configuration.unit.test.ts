@@ -1272,7 +1272,7 @@ it("parses private search without allowing a mixed directory grant", () => {
   }
 });
 
-it("[ADR 0411] reads tool routes with or without the retired worker id and never hands it on", () => {
+it("[ADR 0411] reads tool routes and refuses the retired worker id", () => {
   const raw = config("/tmp/config-fixture");
   const search = {
     scopeSource: "private_temp",
@@ -1302,8 +1302,9 @@ it("[ADR 0411] reads tool routes with or without the retired worker id and never
   const current = parsed({});
   expect(current?.publicSearch).toEqual(search);
   expect(current?.coding).toMatchObject({ hostId: "host", grantId: "directory" });
-  expect(parsed({ workerInstanceId: "worker" })).toEqual(current);
-  expect(() => parsed({ workerInstance: "worker" })).toThrow();
+  expect(() => parsed({ workerInstanceId: "worker" })).toThrow(
+    expect.objectContaining({ code: "CONFIGURATION_UNKNOWN_FIELD" }),
+  );
 });
 
 it("parses ordered web providers and a fetch route without accepting unregistered or secret-only providers", () => {

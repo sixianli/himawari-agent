@@ -5,7 +5,7 @@ version: "0.2"
 supersedes: ""
 superseded_by: ""
 date: "2026-12-17"
-covers: "package.json, scripts/boundary-policy.mjs, scripts/check-boundaries.mjs, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/agent-service/src/production-http-composition.ts, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/production-magpie-models.ts, apps/execution-worker/src/main.ts, apps/admin-cli/src/index.ts, packages/platform-node/src/device-api-routes.ts, packages/runtime-pi/package.json, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Package.swift, clients/chrome-extension/manifest.json"
+covers: "package.json, scripts/boundary-policy.mjs, scripts/check-boundaries.mjs, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/agent-service/src/production-http-composition.ts, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/production-magpie-models.ts, apps/admin-cli/src/index.ts, packages/platform-node/src/device-api-routes.ts, packages/runtime-pi/package.json, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Package.swift, clients/chrome-extension/manifest.json"
 verified_at: "a0f2206a344b39eaf527a74fef8720def92a5d8a"
 ---
 
@@ -34,7 +34,6 @@ verified_at: "a0f2206a344b39eaf527a74fef8720def92a5d8a"
 - **外部 agent。** 别的 agent 经 MCP（模型上下文协议）入口 `/api/mcp/v1` 读记忆、提议记忆和规则，授权走 `/api/mcp-auth/v1` 的 OAuth（[ADR 0307](adr/0307-external-agents-and-the-memory-hub.md)）。
 - **生产机。** 一台 Oracle 东京的 ARM 机（linux-arm64）。服务 `himawari-prod.service` 运行成对启动程序 `pair-supervisor.mjs`，它看版本目录里有哪些程序就拉起哪些，任一个退出就一起重启：
   - Agent 服务（`apps/agent-service`）：HTTP 网关、模型循环、授权、记忆、收件箱、提醒和系统主动提醒，以及对 SQLite 的全部写入。
-  - 占位程序（`apps/execution-worker`）：原来的执行进程已拿掉，Agent 服务不再等它；它只等停止信号，留给还没换掉的旧启动程序，服务重启一次以后删掉（[ADR 0411](adr/0411-remove-the-idle-worker-process-and-the-old-sandbox-tables.md)）。
 
   同一台机上还有：模型路由 `magpie.service`；以 root 运行的电脑宿主服务 `himawari-computers.service`（管理每人一台电脑）；每小时备份、心跳、每日 TestFlight 触发等 systemd 定时器。
 - **每人一台电脑。** 每个用户一个长期 Docker 容器，用 gVisor（`runsc`，给容器一个用户态内核）隔离，带自己的磁盘和出口代理（`packages/runtime-sandbox/src/user-computer/`）。七个编码工具在主人自己的电脑里跑（`apps/agent-service/src/production-computer-tools.ts`）；浏览器在同一套机制的第二台“浏览器电脑”里跑 Chromium，手机能看实时画面、卡住时主人接手（`apps/agent-service/src/production-browser-tools.ts`，[ADR 0298 的“每人一台电脑”](adr/0298-where-tools-run.md#user-computers)、[ADR 0330](adr/0330-watch-himawaris-browser-live-and-take-over-when-it-is-stuck.md)）。
@@ -58,12 +57,11 @@ domain、calibration、prompt-catalog、sensitive-capture、gateway-contracts、
 application        → domain、gateway-contracts、execution-contracts、sensitive-capture、calibration、prompt-catalog
 runtime-pi         → application、sensitive-capture、prompt-catalog
 memory-engine      → application、domain、sensitive-capture、prompt-catalog
-persistence-sqlite → application、domain、calibration、gateway-contracts、execution-contracts
+persistence-sqlite → application、domain、calibration、gateway-contracts
 platform-node      → application、domain、gateway-contracts、execution-contracts、sensitive-capture、prompt-catalog
 runtime-sandbox    → execution-contracts
-testing            → application、domain、gateway-contracts、execution-contracts
+testing            → application、domain、gateway-contracts
 agent-service      → 组装上面大多数包
-execution-worker   → 不依赖内部包
 admin-cli          → application、persistence-sqlite、platform-node
 ```
 
@@ -75,7 +73,7 @@ admin-cli          → application、persistence-sqlite、platform-node
 | --- | --- |
 | `domain` | 身份、所有权、Run 状态机等纯规则，不碰数据库和 Node |
 | `gateway-contracts` | 客户端和服务器之间的命令、查询、事件格式 |
-| `execution-contracts` | 电脑里执行程序的输入格式，以及原执行进程的协议（随占位程序一起删） |
+| `execution-contracts` | 电脑里执行程序的输入格式 |
 | `application` | 产品的端口（接口）和应用服务：上下文形成、授权、收件箱、记忆读写等 |
 | `persistence-sqlite` | SQLite 上的全部存储、迁移、恢复点、导出 |
 | `memory-engine` | 自研记忆引擎：写入校验、检索、整理 |

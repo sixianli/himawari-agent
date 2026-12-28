@@ -118,12 +118,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
         purpose: "model-provider-auth",
         scope: "agent",
       },
-      {
-        ref: "worker-process-token",
-        version: "v1",
-        purpose: "worker-auth",
-        scope: "local-services",
-      },
       ...(input.projectsGithub
         ? [
             {

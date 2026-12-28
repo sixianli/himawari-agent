@@ -35,12 +35,11 @@ def with_public_fetch(config, targets):
     run_policy = config.setdefault('runPolicy', {})
     maximum = targets.get('publicFetchMaximumBytes')
     coding = run_policy.get('coding') or {}
-    if 'publicFetch' in run_policy or not isinstance(maximum, int) or not coding.get('hostId') or not coding.get('workerInstanceId'):
+    if 'publicFetch' in run_policy or not isinstance(maximum, int) or not coding.get('hostId'):
         return
     run_policy['publicFetch'] = {
         'scopeSource': 'private_temp',
         'hostId': coding['hostId'],
-        'workerInstanceId': coding['workerInstanceId'],
         'capabilityRef': 'himawari.public-fetch',
         'capabilityVersion': '1.0.0',
         'maximumBytes': maximum,
