@@ -338,15 +338,17 @@ export class ProjectMerging {
   }
 
   async #itsTurn(home: ProjectRepositoryRecord, line: ProjectLineRecord): Promise<boolean> {
-    const { github, lines } = this.#options;
+    const { desk, github, lines } = this.#options;
     const { projectId, threadId } = line;
     const [pulls, all] = [await github.pulls(projectId), await lines(projectId)];
     const lineOf = (pull: ProjectPullRecord) => all.find((one) => one.threadId === pull.threadId);
     const broken = await this.#repairMain(projectId, await github.mainChecks(home));
     const waitsForAnother = (after: string | null | undefined) =>
       after != null && pulls.filter((pull) => pull.threadId === after).at(-1)?.state !== "merged";
-    const [first] = pulls
-      .filter(queued)
+    const waiting = [];
+    for (const pull of pulls.filter(queued))
+      if ((await desk.line(pull.threadId))?.status !== "stopped") waiting.push(pull);
+    const [first] = waiting
       .filter((pull) => !broken || lineOf(pull)?.repairsMain === true)
       .filter((pull) => !waitsForAnother(lineOf(pull)?.afterThreadId))
       .sort((one, other) => one.merge.acceptedAt.localeCompare(other.merge.acceptedAt));

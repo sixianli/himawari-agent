@@ -4572,6 +4572,7 @@ export async function startTenantRuntime(
             event: "runs.room_unknown",
             code: stableErrorCode(error),
           }),
+        summaryFromRecord: async (threadId) => projectWork?.takeOver(threadId),
         onCompactionSummaryRequest: (request, summary) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

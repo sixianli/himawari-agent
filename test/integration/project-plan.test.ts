@@ -175,6 +175,42 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     );
   });
 
+  it("全部停下：在做的停住、没开始的不开始；只接着做一件时别的继续停着；说接着做就全部接上", async () => {
+    let hold = true;
+    makes((asked) => hold && heard(asked).includes("把“合计”加上"));
+    await bench.manage({
+      ...START,
+      lines: [
+        alsoDo("合计", { covers: [2] }),
+        alsoDo("记一笔", { covers: [1] }),
+        alsoDo("首页", { after: ["记一笔"] }),
+      ],
+    });
+    await bench.until(() => asking("把“合计”加上").length > 0);
+    const states = async () =>
+      Object.fromEntries((await board()).lines.map(({ line, status }) => [line, status]));
+    await bench.until(async () => (await states())["记一笔"] === "waiting_merge");
+    expect(await as({ action: "stop" })).toMatchObject({
+      stopped: ["合计"],
+      not_starting: ["首页"],
+    });
+    hold = false;
+    expect(await states()).toMatchObject({ 合计: "stopped", 首页: "stopped" });
+    await bench.manage({ action: "merge", project: PROJECT, line: "记一笔" });
+    await bench.until(() => work.merged().length === 1);
+    await autoMerge();
+    await work.stays(() => asking("把“首页”加上").length);
+    expect(await as({ action: "resume", line: "首页" })).toMatchObject({
+      resumed: [],
+      will_start: ["首页"],
+    });
+    await bench.until(() => work.merged().length === 2);
+    expect((await states())["合计"]).toBe("stopped");
+    expect(await as({ action: "resume" })).toMatchObject({ resumed: ["合计"] });
+    await bench.until(() => work.merged().length === 3);
+    expect(work.told("上一次中途断了")).toHaveLength(1);
+  });
+
   it("反向：清单没人做、互相等成一圈、会改到同一处没定先后、同一条已经有人在做，都不开工，说清是哪几件", async () => {
     makes(() => true);
     const refused = (lines: object[], code: string, told: string[]) =>

@@ -18,6 +18,7 @@ import {
   PROJECT_COORDINATOR_EARLIER,
   PROJECT_COORDINATOR_IDEA,
   PROJECT_COORDINATOR_REPOSITORY,
+  PROJECT_COORDINATOR_TAKES_OVER,
   PROJECT_COORDINATOR_WORDS,
   PROJECT_WORDS_COLUMN,
   renderPrompt,
@@ -147,6 +148,13 @@ export class ProjectTalk {
     );
     if (words.length === 0) return undefined;
     return renderPrompt(PROJECT_WORDS_COLUMN, { words: this.#lines(words) });
+  }
+
+  async takeOver(project: ProjectRecord): Promise<string> {
+    return renderPrompt(PROJECT_COORDINATOR_TAKES_OVER, {
+      project: project.name,
+      words: this.#lines(await this.#words(project)),
+    });
   }
 
   async said(

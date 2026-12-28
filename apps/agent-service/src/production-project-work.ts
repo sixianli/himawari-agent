@@ -163,6 +163,7 @@ export const PROJECT_ACTIONS = [
   "forget",
   "change",
   "stop",
+  "resume",
   "merge",
   "auto_merge",
   "restore",
@@ -312,6 +313,7 @@ export interface ProjectOrder {
   readonly since?: string;
   readonly stages?: readonly ProjectStage[];
   readonly revisions?: readonly ProjectRevision[];
+  readonly held?: readonly string[];
 }
 
 interface ProjectStage {
@@ -599,6 +601,7 @@ export const PROJECT_FIELDS: Readonly<Record<ProjectAction, ActionFields>> = {
   forget: { required: ["note"], optional: [] },
   change: { required: ["text"], optional: ["line", "title", "done_when"] },
   stop: { required: [], optional: ["line"] },
+  resume: { required: [], optional: ["line"] },
   merge: { required: ["said"], optional: ["line"] },
   auto_merge: { required: ["on"], optional: ["said"] },
   restore: { required: ["version"], optional: [] },
@@ -799,7 +802,9 @@ export class ProductionProjectWork implements ProjectRunEndings {
       case "change":
         return this.#change(invocation, project, args);
       case "stop":
-        return this.#stopLines(project, args);
+        return this.#stopLines(invocation, project, args);
+      case "resume":
+        return this.#resume(invocation, project, args);
       case "restore":
         return this.#restore(invocation, project, coordinator, args);
       case "budget":
@@ -933,6 +938,11 @@ export class ProductionProjectWork implements ProjectRunEndings {
     );
   }
 
+  async takeOver(threadId: string): Promise<string | undefined> {
+    const project = await this.#options.store.coordinatedBy({ ...this.#scope, threadId });
+    return project && this.#talk.takeOver(project);
+  }
+
   async board(threadId: string): Promise<string | undefined> {
     const { store, clock, desk } = this.#options;
     const project = await store.coordinatedBy({ ...this.#scope, threadId });
@@ -988,18 +998,67 @@ export class ProductionProjectWork implements ProjectRunEndings {
   }
 
   async #stopLines(
+    invocation: RuntimeToolInvocation,
     project: ProjectRecord,
     args: Readonly<Record<string, unknown>>,
   ): Promise<ProjectToolResult> {
     const named =
       args["line"] === undefined ? undefined : (await this.#started(project, args["line"])).line;
     const stopped = [];
+    const planned = named ? [] : await this.#plansOf(project);
+    if (planned.length > 0)
+      await this.#rewriteOrder(project, [invocation.runId, invocation.toolCallId], (order) => ({
+        ...order,
+        held: planned.map(({ id }) => id),
+      }));
     for (const line of named ? [named] : this.#makers(project)) {
+      await this.#stopCheck(project, line);
       if ((await this.#options.desk.line(line.threadId))?.status !== "open") continue;
       await this.#options.desk.stop(line.threadId);
       stopped.push((await this.#round(line)).title);
     }
-    return { value: { stopped } };
+    return {
+      value: {
+        stopped,
+        ...(planned.length > 0 ? { not_starting: planned.map(({ plan }) => plan.title) } : {}),
+      },
+    };
+  }
+
+  async #resume(
+    invocation: RuntimeToolInvocation,
+    project: ProjectRecord,
+    args: Readonly<Record<string, unknown>>,
+  ): Promise<ProjectToolResult> {
+    const { desk, github, store, clock } = this.#options;
+    const { line: first } = await this.#started(project);
+    if ((await desk.remainingMicros(first.threadId)) <= 0)
+      throw new ProjectToolError("OVER_BUDGET");
+    const pieces = await this.#pieces(project);
+    const wanted = args["line"] === undefined ? pieces : [this.#pieceNamed(pieces, args["line"])];
+    const { held = [] } = await this.#orderOf(project);
+    const freed = wanted.filter(({ plannedId }) => plannedId && held.includes(plannedId));
+    if (freed.length > 0)
+      await this.#rewriteOrder(project, [invocation.runId, invocation.toolCallId], (order) => ({
+        ...order,
+        held: (order.held ?? []).filter((id) => !freed.some(({ plannedId }) => plannedId === id)),
+      }));
+    const resumed = [];
+    for (const { line, title, threadId } of wanted) {
+      if (!line || (await desk.line(threadId))?.status !== "stopped") continue;
+      if ((await github?.latest(line))?.merge?.state === "queued")
+        await store.resumeLine({ ...this.#scope, threadId, now: clock.now() });
+      else
+        await this.#goOn(line, line.requirementsRef as string, PROJECT_LINE_CONTINUE.text, [
+          invocation.runId,
+          invocation.toolCallId,
+          threadId,
+        ]);
+      resumed.push(title);
+    }
+    const home = await github?.home(project.id);
+    if (home) await github?.heard(home.repository);
+    return { value: { resumed, will_start: freed.map(({ title }) => title) } };
   }
 
   async #code(
@@ -1300,6 +1359,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const { desk, github } = this.#options;
     const pulls = (await github?.pulls(project.id)) ?? [];
     const planned = await this.#plansOf(project);
+    const held = planned.length > 0 ? ((await this.#orderOf(project)).held ?? []) : [];
     const makers = await Promise.all(
       (await this.#live(project)).map(async (line) => ({
         threadId: line.threadId,
@@ -1316,10 +1376,10 @@ export class ProductionProjectWork implements ProjectRunEndings {
     );
     return [
       ...makers,
-      ...planned.map(({ plan, afterThreadIds, plannedAt }) => ({
+      ...planned.map(({ id, plan, afterThreadIds, plannedAt }) => ({
         threadId: null,
         title: plan.title,
-        state: "waiting" as const,
+        state: held.includes(id) ? ("stopped" as const) : ("waiting" as const),
         after: afterThreadIds[0] ?? null,
         repairsMain: false,
         updatedAt: plannedAt,
@@ -1383,6 +1443,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     for (const planned of (await this.#options.github?.plannedLines()) ?? [])
       try {
         const project = await this.#projectById(planned.projectId);
+        if (project.order && (await this.#orderOf(project)).held?.includes(planned.id)) continue;
         const ready = await this.#ready(project, planned.afterThreadIds);
         if (!ready) continue;
         await this.#openJob(project, await this.#get<ProjectPlan>(planned.contentRef), ready);

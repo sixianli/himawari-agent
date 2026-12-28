@@ -1844,6 +1844,11 @@
     "changedIn": "ADR 0414",
     "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
   },
+  "projects.coordinator.takes-over": {
+    "sha256": "21152a9741fa7b9abcd076800a061dccad56a9b3d24a30933fb6808e988780e5",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 4 步：大项目分段做；改一条要求由程序算出动到哪几件；全部停下和接着做；上下文快满时从记录接着管"
+  },
   "projects.coordinator.words": {
     "sha256": "0aa84412e706bbc78d965009ff9e2633b1a7a72dcdcbb06c6ebf809a3d8b6ff0",
     "changedIn": "ADR 0414",
@@ -4270,9 +4275,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.run-project": {
-    "sha256": "a7922e6e3a70d32421a0afb7b4c3611c0f5aebf5bee0e85f97c514055a09f3a6",
+    "sha256": "902e8ef94a380cfe0185a2580bfbdd86007a3bd591fb5e6458f5a8d5f57d96e3",
     "changedIn": "ADR 0414",
-    "reason": "统筹第 4 步：大项目分段做，每段从头试过才排下一段；用户改一条要求，程序算出动到哪几件"
+    "reason": "统筹第 4 步：大项目分段做；改一条要求由程序算出动到哪几件；全部停下和接着做；上下文快满时从记录接着管"
   },
   "tools.schedule-task": {
     "sha256": "a9d6e1dd4e605583f21fafb8943ee50f93e74f08e7c71db0bc3e7a41af8f65e0",

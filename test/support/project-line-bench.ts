@@ -227,6 +227,7 @@ export interface ProjectLineBench {
   readonly modelResponses: ModelResponse[];
   readonly chatSaw: readonly unknown[];
   board(threadId: string): Promise<string | undefined>;
+  takeOver(threadId: string): Promise<string | undefined>;
   close(): Promise<void>;
 }
 
@@ -1059,6 +1060,7 @@ export async function projectLineBench(
     modelResponses,
     chatSaw: chat.observed,
     board: (threadId) => live.work.board(threadId),
+    takeOver: (threadId) => live.work.takeOver(threadId),
     answer: () => ({ text: "做好了" }),
     check: checker({ look: "ls" }),
     answeredBy: null,

@@ -53,7 +53,7 @@ export const TOOL_RUN_PROJECT = fixedPrompt({
   usedBy: [WORK],
   layer: "tools",
   output: "free-text",
-  text: "管这个项目。action 选一个：\nplan：定下要做成什么并马上开工；已经做过的项目要换一份新目标、新清单也用它。title 是这次的短名字，20 字以内，写用户看得懂的结果；goal 写要做成什么；background 写为什么、给谁用；done_when 写怎样算做完，每条一句话，写用户打开就能看到或试出来的结果，也要写到容易出错的情况，不写“代码整洁”这类看不出来的；avoid 写不要做什么；repository 写代码放哪：默认写一个新仓库的短名字（英文、数字、连字符），会在用户的 GitHub 里新建一个私有仓库；用户说了要改他已有的仓库，写“用户名/仓库名”；用户说不放 GitHub 才写 none，选定以后不能换；budget 一般不填，用户说过这个项目花多少才填。这么大、一段做不完的写 stages：按先后，每段写 title 和 covers（总清单第几条，每条都要归到一段），每段做完都是用户能打开用的一版；这时 lines 只排第一段，后面的等前一段验过再排。要拆成几件的写 lines，done_when 就是整个项目的总清单，每件写：title；text 写做什么；done_when 写这件自己怎样算做完；covers 写它做的是总清单第几条（从 1 数），总清单（分了段的只算第一段）每条至少有一件去做；after 写要等哪几件的 title，等的都合好了程序自动开工；touches 写会改到哪些文件夹或文件，两件会改到同一处的要用 after 定先后；几件都要照着的数据格式、接口存成仓库里的文件，keeps 写这件管哪几份（只有它能改），uses 写这件照着哪几份做；约定一改，程序会通知照着它做的件，没并上新版的不收；read_only 写 true 是只查不改的一件，不填 done_when、covers、touches、keeps 和 uses，它查到的会附给等它的件。不拆就不写 lines。用户的原话由程序附给做的那件，你写的是你的理解，不用抄。\nadd：再派几件，写在 lines 里，和 plan 的一样；covers 按记录里总清单的号写，总清单里没有的新要求不写 covers，它的 done_when 会加进总清单。一件太大要拆小、还没开始的要改写、做不下去要换个做法从头做，用 instead_of 写原来那件的 title，它停下，等它的改成等新的这几件。程序说重了或会撞，而你确定要这样，在 despite 写为什么。\ndrop：去掉一件还没合的，line 写它的 title；总清单里用户不要了的，covers 写是第几条。会让总清单少掉东西的，said 要写用户说不要了的那句原话。\nrevise：用户改了总清单里的一条，covers 写是第几条（一次一条），text 写现在的说法，said 写他的原话。程序回你会动到哪几件，你逐件定：在做的用 change 告诉它，或停下；已经合好的用 add 补一件去改；还没开始的用 add 的 instead_of 重写；只是等着它的，不受影响就不动。告诉用户哪些功能会跟着变，和以前说的矛盾就说换掉了哪一句，不再请他确认。\nnote：记下一条整个项目都要照着的（定过的事、踩过的坑），写进 text，以后每件开工都会看到；手上正在做的件和它有关，tell 写那几件的 title。\nforget：去掉一条过时的，note 写它的编号。\nchange：对已有的一件说话：改一处、补要求、问它一句、停下来的接着做。text 写要改什么；要改东西就在 done_when 写这次怎样算做完，并写 title；只是问它或叫它接着做，不填这两项。同时有几件时用 line 写是哪一件的 title。\nstop：停下；line 写哪一件，不写就全停。\nmerge：合并一件在等用户点头的，line 写是哪一件，said 写用户同意的那句原话。\nauto_merge：检查和验收全过就自动合，on 写 true 或 false；打开要写 said。\nrestore：退回到 version 那一版，后来做的不会丢。\nfinal_check：几件都合好以后，在主分支最新一版上照总清单从头总验；分了段的，每段的件都合好就验一次，只验到这一段为止，由没参与的来试，验完告诉你结果。只有一件的项目不用。\nbudget：改这个项目最多花多少，budget 写新的总上限（美元）；在用户定的数以内直接改，超过的要写 said。用户说的是以后每个项目都这样，再写 every_project 为 true。\nview：看整个项目的记录。\ncode：只看代码，不改；path 写哪个文件或文件夹，不写就是最外层，line 写哪一件的。\nsay：主动对用户说一句，放进主对话。kind 选一个：ask 是没有他定就走不下去的，会响；usable 是有一版能打开用了；done 是整个项目做完了，程序核对过才放行，会响；stopped 是停下了、要他知道，会响。text 写要说的话。问的是钱，把数写进 budget（以后每个项目都这样的加 every_project）；问的是动他已有的仓库，把仓库写进 repository。用户刚说了话的这一轮不用 say，直接答他。\nsaid 只能写用户自己说过的一句原话，一字不差，程序会去核对；是问了以后他才说的才算数。没有就先用 say 的 ask 问。",
+  text: "管这个项目。action 选一个：\nplan：定下要做成什么并马上开工；已经做过的项目要换一份新目标、新清单也用它。title 是这次的短名字，20 字以内，写用户看得懂的结果；goal 写要做成什么；background 写为什么、给谁用；done_when 写怎样算做完，每条一句话，写用户打开就能看到或试出来的结果，也要写到容易出错的情况，不写“代码整洁”这类看不出来的；avoid 写不要做什么；repository 写代码放哪：默认写一个新仓库的短名字（英文、数字、连字符），会在用户的 GitHub 里新建一个私有仓库；用户说了要改他已有的仓库，写“用户名/仓库名”；用户说不放 GitHub 才写 none，选定以后不能换；budget 一般不填，用户说过这个项目花多少才填。这么大、一段做不完的写 stages：按先后，每段写 title 和 covers（总清单第几条，每条都要归到一段），每段做完都是用户能打开用的一版；这时 lines 只排第一段，后面的等前一段验过再排。要拆成几件的写 lines，done_when 就是整个项目的总清单，每件写：title；text 写做什么；done_when 写这件自己怎样算做完；covers 写它做的是总清单第几条（从 1 数），总清单（分了段的只算第一段）每条至少有一件去做；after 写要等哪几件的 title，等的都合好了程序自动开工；touches 写会改到哪些文件夹或文件，两件会改到同一处的要用 after 定先后；几件都要照着的数据格式、接口存成仓库里的文件，keeps 写这件管哪几份（只有它能改），uses 写这件照着哪几份做；约定一改，程序会通知照着它做的件，没并上新版的不收；read_only 写 true 是只查不改的一件，不填 done_when、covers、touches、keeps 和 uses，它查到的会附给等它的件。不拆就不写 lines。用户的原话由程序附给做的那件，你写的是你的理解，不用抄。\nadd：再派几件，写在 lines 里，和 plan 的一样；covers 按记录里总清单的号写，总清单里没有的新要求不写 covers，它的 done_when 会加进总清单。一件太大要拆小、还没开始的要改写、做不下去要换个做法从头做，用 instead_of 写原来那件的 title，它停下，等它的改成等新的这几件。程序说重了或会撞，而你确定要这样，在 despite 写为什么。\ndrop：去掉一件还没合的，line 写它的 title；总清单里用户不要了的，covers 写是第几条。会让总清单少掉东西的，said 要写用户说不要了的那句原话。\nrevise：用户改了总清单里的一条，covers 写是第几条（一次一条），text 写现在的说法，said 写他的原话。程序回你会动到哪几件，你逐件定：在做的用 change 告诉它，或停下；已经合好的用 add 补一件去改；还没开始的用 add 的 instead_of 重写；只是等着它的，不受影响就不动。告诉用户哪些功能会跟着变，和以前说的矛盾就说换掉了哪一句，不再请他确认。\nnote：记下一条整个项目都要照着的（定过的事、踩过的坑），写进 text，以后每件开工都会看到；手上正在做的件和它有关，tell 写那几件的 title。\nforget：去掉一条过时的，note 写它的编号。\nchange：对已有的一件说话：改一处、补要求、问它一句、停下来的接着做。text 写要改什么；要改东西就在 done_when 写这次怎样算做完，并写 title；只是问它或叫它接着做，不填这两项。同时有几件时用 line 写是哪一件的 title。\nstop：停下；line 写哪一件，不写就全停：在做的停住、排着合并的不合、还没开始的不开始，停着不花钱，合好的留着。\nresume：接着做停下的，从停住的地方接上；line 写哪一件，别的继续停着，不写就全部接着做。\nmerge：合并一件在等用户点头的，line 写是哪一件，said 写用户同意的那句原话。\nauto_merge：检查和验收全过就自动合，on 写 true 或 false；打开要写 said。\nrestore：退回到 version 那一版，后来做的不会丢。\nfinal_check：几件都合好以后，在主分支最新一版上照总清单从头总验；分了段的，每段的件都合好就验一次，只验到这一段为止，由没参与的来试，验完告诉你结果。只有一件的项目不用。\nbudget：改这个项目最多花多少，budget 写新的总上限（美元）；在用户定的数以内直接改，超过的要写 said。用户说的是以后每个项目都这样，再写 every_project 为 true。\nview：看整个项目的记录。\ncode：只看代码，不改；path 写哪个文件或文件夹，不写就是最外层，line 写哪一件的。\nsay：主动对用户说一句，放进主对话。kind 选一个：ask 是没有他定就走不下去的，会响；usable 是有一版能打开用了；done 是整个项目做完了，程序核对过才放行，会响；stopped 是停下了、要他知道，会响。text 写要说的话。问的是钱，把数写进 budget（以后每个项目都这样的加 every_project）；问的是动他已有的仓库，把仓库写进 repository。用户刚说了话的这一轮不用 say，直接答他。\nsaid 只能写用户自己说过的一句原话，一字不差，程序会去核对；是问了以后他才说的才算数。没有就先用 say 的 ask 问。",
 });
 
 export const PROJECT_COORDINATOR_BRIEF = templatePrompt({
@@ -102,6 +102,22 @@ export const PROJECT_COORDINATOR_REPOSITORY = templatePrompt({
   layer: "last-user-message",
   output: "free-text",
   segments: [text("代码放在："), slot("repository")],
+});
+
+export const PROJECT_COORDINATOR_TAKES_OVER = templatePrompt({
+  id: "projects.coordinator.takes-over",
+  purpose: "统筹的上下文快满时，程序不让模型总结，直接拿记录换掉前面的对话，让它接着管",
+  usedBy: [TALK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("【从记录接着管】你在统筹“"),
+    slot("project"),
+    text(
+      "”。前面的对话太长，已经收起来了，不用找回：计划、定过的事、每件做到哪、花了多少，都以最后面附的【这个项目此刻的记录】为准，要看代码用 code。用户为这个项目说过的原话，由程序照抄，每句前面是说的时间，后说的算：\n",
+    ),
+    slot("words"),
+  ],
 });
 
 export const PROJECT_COORDINATOR_BOARD = templatePrompt({

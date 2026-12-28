@@ -221,6 +221,9 @@ describe("每个项目一个统筹（真的 Pi 程序、真的任务树和账本
     await bench.until(() => bench.runs(subthread as string)[0]?.status === "cancelled");
     expect(await bench.board(coordinator)).toContain("能记一笔");
     expect(await bench.board(mainOf(coordinator))).toBeUndefined();
+    expect(await bench.takeOver(coordinator)).toContain("【从记录接着管】你在统筹“");
+    for (const other of [mainOf(coordinator), subthread as string])
+      expect(await bench.takeOver(other)).toBeUndefined();
     expect(await bench.board(subthread as string)).toBeUndefined();
   });
 });

@@ -424,6 +424,7 @@ export interface PiAgentRuntimeAdapterDependencies {
     request: RuntimeRequest,
     summary: { readonly sharedHead: boolean },
   ) => void;
+  readonly summaryFromRecord?: (threadId: string) => Promise<string | undefined>;
   readonly cacheRetention?: (request: RuntimeRequest) => Promise<CacheRetention | undefined>;
   readonly cacheKeepalive?: {
     readonly turnStarted: (request: RuntimeRequest) => () => void;
@@ -1261,6 +1262,15 @@ function himawariSummaryContext(requested: TranscriptContext): Context | undefin
     messages: rest.filter((message) => message.role !== "system"),
   };
 }
+
+const NOTHING_USED: AssistantMessage["usage"] = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
 
 function compactionSettings(model: Model<Api>, compactsAhead = false): SettingsManager {
   return SettingsManager.inMemory(
@@ -2182,6 +2192,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       cwd: this.#dependencies.cwd,
     });
     if (plan === undefined) return { outcome: "not_needed" };
+    const compacted = (summary: string, usage: AssistantMessage["usage"]): IdleCompactionOutcome => ({
+      outcome: "compacted",
+      messages: plan.compacted(summary, usage),
+      messagesLater: (history) => plan.compactedLater(summary, usage, history),
+    });
+    const record = await this.#dependencies.summaryFromRecord?.(input.threadId);
+    if (record !== undefined) return compacted(record, NOTHING_USED);
     const reply = await this.#sendWhileIdle(
       input,
       binding,
@@ -2192,12 +2209,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     const outcome = summaryReply(reply);
     if ("failure" in outcome)
       return { outcome: "failed", reason: loggableModelFailure(outcome.failure) };
-    const { summary } = outcome;
-    return {
-      outcome: "compacted",
-      messages: plan.compacted(summary, reply.usage),
-      messagesLater: (history) => plan.compactedLater(summary, reply.usage, history),
-    };
+    return compacted(outcome.summary, reply.usage);
   }
 
   async cacheAfterCompaction(
@@ -2771,6 +2783,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                   )
                     return { cancel: true };
                 }
+                const record =
+                  request.threadId === null
+                    ? undefined
+                    : await this.#dependencies.summaryFromRecord?.(request.threadId);
+                if (record !== undefined)
+                  return {
+                    compaction: {
+                      summary: record,
+                      firstKeptEntryId: event.preparation.firstKeptEntryId,
+                      tokensBefore: event.preparation.tokensBefore,
+                    },
+                  };
                 const failed = (reason: string) => {
                   if (!event.signal.aborted)
                     this.#dependencies.onModelStreamFailed?.(request, {

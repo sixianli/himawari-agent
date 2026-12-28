@@ -1580,6 +1580,33 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(JSON.stringify(projection.saved)).toContain("PI_REQUEST_HEAD_DIVERGED");
   });
 
+  it("[ADR-0414-D7] a conversation whose record is kept elsewhere starts over from that record, and no model is asked to summarize it", async () => {
+    const asked: string[] = [];
+    const { bodies } = await conversation(
+      [{ prompt: "第三问" }],
+      () => {
+        PROMPT_TOKENS = 30_000;
+        return { text: "好" };
+      },
+      (projection) => {
+        projection.saved = OVER_THE_LINE_SAVED;
+      },
+      {
+        promptBundles: new FrozenPromptBundles(),
+        summaryFromRecord: async (threadId) => {
+          asked.push(threadId);
+          return "从记录接着管：先能记账";
+        },
+      },
+    );
+    expect(asked).toHaveLength(1);
+    expect(bodies).toHaveLength(1);
+    const [answered] = bodies.map((body) => JSON.parse(body));
+    expect(JSON.stringify(answered.messages[1])).toContain("从记录接着管：先能记账");
+    expect(JSON.stringify(answered)).not.toContain("第一问alpha bravo");
+    expect(JSON.stringify(answered.messages.at(-1))).toContain("第三问");
+  });
+
   it("[COMPACT-6] [I-261224-vdw1] a summary written when a new message arrives repeats the conversation, asks in our own words, and the new message follows a note that it comes first", async () => {
     const shared: boolean[] = [];
     const { bodies, turnEvents } = await conversation(
