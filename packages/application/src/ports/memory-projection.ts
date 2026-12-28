@@ -39,10 +39,6 @@ export interface MemorySource {
   readonly id: string;
 }
 
-export function isMemorySourceType(value: unknown): value is MemorySourceType {
-  return typeof value === "string" && (MEMORY_SOURCE_TYPES as readonly string[]).includes(value);
-}
-
 export function memorySources(
   record: Pick<ProductMemoryRecord, "sourceRefs" | "sourceTypes">,
 ): readonly MemorySource[] {

@@ -17,10 +17,7 @@ import {
   type GatewayV2Query,
   gatewayV2MessageSchema,
 } from "@himawari-agent/gateway-contracts";
-import {
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   createGmailReader,

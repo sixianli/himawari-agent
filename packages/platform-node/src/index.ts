@@ -46,7 +46,6 @@ export * from "./service-runtime.js";
 export * from "./site-post.js";
 export * from "./speech/local-speech.js";
 export * from "./speech-synthesis.js";
-export * from "./startup-coordinator.js";
 export * from "./state-root-layout.js";
 export * from "./strict-configuration.js";
 export * from "./text-admission.js";

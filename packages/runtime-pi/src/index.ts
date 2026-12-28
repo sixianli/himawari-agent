@@ -39,7 +39,6 @@ export {
   type HostReadOnlyToolResult,
 } from "./host-read-only-executor.js";
 export { draftNote, type InterruptedDraft } from "./interrupted-draft.js";
-export { type LegacyPiRunHistory, qualifyLegacyPiHistory } from "./legacy-pi-history.js";
 export {
   fitPiResultOutput,
   PI_RESULT_OUTPUT_ENVELOPE_RESERVE,
@@ -75,7 +74,6 @@ export {
   type PiRuntimeResourcePort,
   type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";
-export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
 export {
   boundPictureModel,
   type PictureModel,

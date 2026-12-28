@@ -195,48 +195,6 @@ export function freezeGovernedActionIntent(intent: GovernedActionIntent): Govern
   return copy;
 }
 
-export interface ActionIntentClarification {
-  readonly complete: false;
-  readonly missingFields: readonly string[];
-}
-
-export function assessActionIntentCompleteness(
-  candidate: Partial<GovernedActionIntent>,
-): { readonly complete: true; readonly intent: GovernedActionIntent } | ActionIntentClarification {
-  const missing: string[] = [];
-  for (const field of [
-    "targets",
-    "resourceRefs",
-    "capabilityRef",
-    "capabilityVersion",
-    "operation",
-    "frequency",
-    "estimatedCostMicros",
-    "disclosure",
-    "recipients",
-  ] as const) {
-    const value = candidate[field];
-    if (
-      value === undefined ||
-      value === null ||
-      value === "" ||
-      (Array.isArray(value) && value.length === 0 && field !== "recipients")
-    ) {
-      missing.push(field);
-    }
-  }
-  if (missing.length > 0)
-    return Object.freeze({ complete: false, missingFields: Object.freeze(missing) });
-  try {
-    return Object.freeze({
-      complete: true,
-      intent: freezeGovernedActionIntent(candidate as GovernedActionIntent),
-    });
-  } catch {
-    return Object.freeze({ complete: false, missingFields: Object.freeze(["invalid_semantics"]) });
-  }
-}
-
 export interface CapabilityAuthorizationFacts {
   readonly lifecycle: CapabilityRegistryLifecycle;
   readonly manifest: Pick<CapabilityManifest, "version" | "operations" | "health"> & {

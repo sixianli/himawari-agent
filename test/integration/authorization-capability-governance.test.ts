@@ -7,7 +7,6 @@ import {
   ApprovalService,
   type AutomaticReviewOutcome,
   actionIntentFingerprint,
-  assessActionIntentCompleteness,
   type CapabilityArtifactVerifierPort,
   CapabilityHandleService,
   CapabilityLifecycleService,
@@ -269,15 +268,6 @@ describe("S4 authorization and capability governance", () => {
         policyOverride: "ALLOW",
       } as never),
     ).toThrowError(expect.objectContaining({ code: PORT_ERROR_CODES.INVALID_OPERATION }));
-    const {
-      targets: _targets,
-      resourceRefs: _resourceRefs,
-      ...incomplete
-    } = intent({ id: "clarification" });
-    expect(assessActionIntentCompleteness(incomplete)).toEqual({
-      complete: false,
-      missingFields: ["targets", "resourceRefs"],
-    });
   });
 
   it("orders active/health/scope and deterministic DENY before Grant or bounded READ ALLOW", async () => {

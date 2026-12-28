@@ -64,7 +64,6 @@ import type {
   ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
-  ReliableEventSinkPort,
   RunCheckpointStore,
   RunDispatchCandidate,
   RunDispatchPort,
@@ -2031,52 +2030,5 @@ export class SqliteDurableAdapters {
     now: string,
   ): Promise<SqliteStartupRecovery> {
     return this.context.write("recovery.run", { scope, now });
-  }
-}
-
-export interface SqliteReliableEventPublisherOptions {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly outbox: SqliteReliableEventOutbox;
-  readonly sink: ReliableEventSinkPort;
-  readonly claimId: () => string;
-  readonly now: () => string;
-  readonly claimDurationMs?: number;
-}
-
-export class SqliteReliableEventPublisher {
-  private readonly options: SqliteReliableEventPublisherOptions;
-
-  constructor(options: SqliteReliableEventPublisherOptions) {
-    this.options = options;
-  }
-
-  async publishBatch(limit: number): Promise<readonly ReliableEventClaim["event"][]> {
-    const claimedAt = this.options.now();
-    const expiresAt = new Date(
-      new Date(claimedAt).valueOf() + (this.options.claimDurationMs ?? 30_000),
-    ).toISOString();
-    const claimId = this.options.claimId();
-    const claims = await this.options.outbox.claim({
-      ownerId: this.options.ownerId,
-      agentId: this.options.agentId,
-      claimId,
-      claimedAt,
-      expiresAt,
-      limit,
-    });
-    const published = [];
-    for (const claim of claims) {
-      const delivery = await this.options.sink.publish(claim.event);
-      published.push(
-        await this.options.outbox.acknowledge({
-          eventId: claim.event.id,
-          claimId,
-          publishedAt: this.options.now(),
-          acknowledgementRef: `${delivery.outcome}:${delivery.eventId}`,
-        }),
-      );
-    }
-    return published;
   }
 }

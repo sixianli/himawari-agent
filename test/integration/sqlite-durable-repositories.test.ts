@@ -8,8 +8,6 @@ import type {
   GovernanceMutationReceipt,
   GovernedCapabilityExecutionHandle,
   GovernedGrantRecord,
-  ReliableEventRecord,
-  ReliableEventSinkPort,
   SessionDeletionRecord,
   TraceEvent,
 } from "@himawari-agent/application";
@@ -36,7 +34,6 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
   type SqliteRecoveryAuthorityScope,
-  SqliteReliableEventPublisher,
 } from "@himawari-agent/persistence-sqlite";
 import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
@@ -1178,21 +1175,23 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       const recovery = await reopened.startupRecovery(RECOVERY_SCOPE);
       expect(recovery.recoveredExpiredClaimIds).toEqual(["event-replay-01"]);
       expect((await reopened.startupRecovery(RECOVERY_SCOPE)).recoveredExpiredClaimIds).toEqual([]);
-      const sink: ReliableEventSinkPort = {
-        publish: async (event: ReliableEventRecord) => {
-          observed.push(event.id);
-          return { eventId: event.id, outcome: "duplicate" };
-        },
-      };
-      const publisher = new SqliteReliableEventPublisher({
+      const outbox = reopened.reliableEventOutbox();
+      const secondClaim = await outbox.claim({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
-        outbox: reopened.reliableEventOutbox(),
-        sink,
-        claimId: () => "claim-after-restart",
-        now: () => T2,
+        claimId: "claim-after-restart",
+        claimedAt: T2,
+        expiresAt: new Date(Date.parse(T2) + 30_000).toISOString(),
+        limit: 10,
       });
-      expect((await publisher.publishBatch(10)).map(({ id }) => id)).toEqual(["event-replay-01"]);
+      observed.push(...secondClaim.map(({ event }) => event.id));
+      const published = await outbox.acknowledge({
+        eventId: "event-replay-01",
+        claimId: "claim-after-restart",
+        publishedAt: T2,
+        acknowledgementRef: "duplicate:event-replay-01",
+      });
+      expect(published.id).toBe("event-replay-01");
       expect(observed).toEqual(["event-replay-01", "event-replay-01"]);
       const deduplicator = reopened.reliableEventConsumerDeduplicator();
       expect(

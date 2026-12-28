@@ -79,7 +79,6 @@ export * from "./recall-citations.js";
 export * from "./recall-pick-judgment.js";
 export * from "./recall-use-judgment.js";
 export * from "./recent-authentication-service.js";
-export * from "./reliable-event-publisher.js";
 export * from "./remote-execution-backend.js";
 export * from "./run-account.js";
 export * from "./run-coordinator.js";
@@ -108,7 +107,6 @@ export { resolveSandboxNetworkAuthorization } from "./sandbox-network-authorizat
 export * from "./sandbox-resource-recovery.js";
 export * from "./sandbox-scope-service.js";
 export * from "./sensitive-interception-recorder.js";
-export * from "./session-deletion-coordinator.js";
 export * from "./session-trace-recorder.js";
 export * from "./skill-trial-steps.js";
 export * from "./skill-trial-verdict.js";

@@ -15,7 +15,6 @@ export * from "./chat-apps.js";
 export * from "./common.js";
 export * from "./configuration.js";
 export * from "./context-projection.js";
-export * from "./conversation.js";
 export * from "./conversation-turns.js";
 export * from "./coordination.js";
 export * from "./decision-ledger.js";
