@@ -149,7 +149,10 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(ask.waitForNonExistence(timeout: 10), "the project card is still waiting after it was answered")
         XCTAssertEqual(try waitingCount(in: app), before - 1, "answering the project card did not lower the number by one")
         XCTAssertTrue(button(startingWith: agentCardTitle, in: app).exists, "answering the project card also took the memories card away")
-        handledSegment(in: app).tap()
+        let handled = handledSegment(in: app)
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(handled, in: app), "the handled segment can't be scrolled back into view")
+        handled.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { handled.isSelected }, "tapping the handled segment did not switch to it")
         let answered = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "大阪行程", "放进来了")).firstMatch
         XCTAssertTrue(answered.waitForExistence(timeout: 5), "the answered project is not under handled")
     }
