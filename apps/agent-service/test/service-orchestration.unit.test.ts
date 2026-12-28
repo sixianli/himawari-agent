@@ -276,7 +276,6 @@ beforeEach(() => {
       retryableJobOccurrenceIds: [],
       expiredWorkLeaseOccurrenceIds: [],
       blockedOccurrenceIds: [],
-      pendingDeliveryRequestIds: [],
     })),
   };
   for (const key of [

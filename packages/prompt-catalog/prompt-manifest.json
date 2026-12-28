@@ -2114,11 +2114,6 @@
     "changedIn": "ADR 0400",
     "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
   },
-  "review.prereview": {
-    "sha256": "dbd24a93b5d00bca98bcc23b6c7178d7f9bfc408b829a77b3a8ee7907dd63e68",
-    "changedIn": "提示词改版 PR④",
-    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
-  },
   "reviews.board.header": {
     "sha256": "ffd18fefb380e30bcff11d178a904755cc722aff21cc80818d7d4913893a1b14",
     "changedIn": "ADR 0341 决定 1–4、8",

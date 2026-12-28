@@ -81,7 +81,7 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 
 ## B 写在提示词里的规则（软偏好）
 
-所有文字都在提示词目录 `packages/prompt-catalog/src/` 里，完整原文看对应文件和编号；表里只摘关键句。它们只能靠模型自觉，程序不检查模型有没有照做。测试只能证明“这段文字在提示词里”，证明不了模型行为。`apps/agent-service/test/prompt-rendering-golden.unit.test.ts` 给 `chat.identity`、`memory.capture` 等整段提示词存了逐字快照，改一个字就失败；下面“测试”列写“无”的软规则，意思是除了这份快照之外没有专门的用例。
+所有文字都在提示词目录 `packages/prompt-catalog/src/` 里，完整原文看对应文件和编号；表里只摘关键句。它们只能靠模型自觉，程序不检查模型有没有照做。测试只能证明“这段文字在提示词里”，证明不了模型行为。`apps/agent-service/test/prompt-rendering-golden.unit.test.ts` 给 `chat.identity` 等整段提示词存了逐字快照，改一个字就失败；下面“测试”列写“无”的软规则，意思是除了这份快照之外没有专门的用例。
 
 <a id="soft-mail"></a>
 

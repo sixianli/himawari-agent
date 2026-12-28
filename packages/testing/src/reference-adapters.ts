@@ -1,8 +1,5 @@
 import type {
   AgentRuntimePort,
-  AttentionDecision,
-  AttentionPort,
-  AttentionStatePort,
   AuditLedgerPort,
   AuthorityLeasePort,
   AuthorizationStorePort,
@@ -10,8 +7,6 @@ import type {
   CapabilityInvocationEvent,
   CapabilityPort,
   ClockPort,
-  DeliveryAttemptResult,
-  DeliveryPort,
   ExternalActionReconciliationPort,
   IdGeneratorPort,
   MemoryPort,
@@ -36,7 +31,7 @@ import type {
   WorkerRunEvent,
   WorkerRunPort,
 } from "@himawari-agent/application";
-import { createAgentId, createOwnerId, type AgentId, type OwnerId } from "@himawari-agent/domain";
+import { type AgentId, createAgentId, createOwnerId, type OwnerId } from "@himawari-agent/domain";
 import {
   DeterministicIdGenerator,
   type FailureScheduler,
@@ -44,10 +39,8 @@ import {
   NO_FAILURES,
 } from "./deterministic.js";
 import {
-  DeterministicDeliveryPort,
   DeterministicPayloadProtector,
   IdempotentRuntimeToolPort,
-  InMemoryAttentionStatePort,
   InMemoryAuditLedger,
   InMemoryAuthorityLeasePort,
   InMemoryAuthorizationStore,
@@ -63,7 +56,6 @@ import {
   InMemorySessionDeletionState,
   InMemoryTraceStore,
   ScriptedAgentRuntime,
-  ScriptedAttentionPort,
   ScriptedCapabilityPort,
   ScriptedExternalActionReconciliationPort,
   ScriptedModelPort,
@@ -88,11 +80,6 @@ export interface ReferenceAdapterOptions {
   readonly capability?: {
     readonly descriptors: readonly CapabilityDescriptor[];
     readonly events: readonly CapabilityInvocationEvent[];
-  };
-  readonly attention?: { readonly decision: AttentionDecision };
-  readonly delivery?: {
-    readonly results: Readonly<Record<string, DeliveryAttemptResult>>;
-    readonly defaultResult?: DeliveryAttemptResult;
   };
 }
 
@@ -119,9 +106,6 @@ export interface ReferenceAdapterSet {
   readonly secret: SecretPort;
   readonly reconciliation: ExternalActionReconciliationPort;
   readonly scheduler: SchedulerPort;
-  readonly attention: AttentionPort;
-  readonly attentionState: AttentionStatePort;
-  readonly delivery: DeliveryPort;
   readonly authority: AuthorityLeasePort;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
@@ -133,12 +117,6 @@ export function createReferenceAdapterSet(
   const clock = options.clock ?? new ManualClock();
   const ids = options.ids ?? new DeterministicIdGenerator();
   const failures = options.failures ?? NO_FAILURES;
-  const attentionDecision = options.attention?.decision ?? {
-    candidateId: "attention-default",
-    level: "SILENT" as const,
-    reasonCode: "default_silent",
-    interruptAuthorizationRef: null,
-  };
   const authority = new InMemoryAuthorityLeasePort(clock, failures);
   const productState = new InMemoryProductStateRepository(authority, failures);
   const payloadProtector = new DeterministicPayloadProtector();
@@ -183,12 +161,6 @@ export function createReferenceAdapterSet(
     secret: new InMemorySecretPort(ids, failures),
     reconciliation: new ScriptedExternalActionReconciliationPort(),
     scheduler: new InMemoryScheduler(failures),
-    attention: new ScriptedAttentionPort(attentionDecision),
-    attentionState: new InMemoryAttentionStatePort(failures),
-    delivery: new DeterministicDeliveryPort(
-      options.delivery?.results,
-      options.delivery?.defaultResult,
-    ),
     authority,
     clock,
     ids,
