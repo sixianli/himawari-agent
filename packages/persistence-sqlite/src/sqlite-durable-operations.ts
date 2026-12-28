@@ -49,6 +49,7 @@ import {
   approvalOutlivesRun,
   isApprovalResolutionReplay,
 } from "@himawari-agent/application/action-intent-snapshot";
+import { DEVICE_ABILITY_KEY_PREFIX } from "@himawari-agent/application/device-actions";
 import type {
   AgentId,
   BackgroundJobState,
@@ -147,6 +148,7 @@ import { SqliteThreadPromptBundleOperations } from "./sqlite-thread-prompt-bundl
 import { SqliteToolRecoveryOperations } from "./sqlite-tool-recovery-operations.ts";
 import { SqliteTrialOperations } from "./sqlite-trial-operations.ts";
 import { SqliteVaultOperations } from "./sqlite-vault-operations.ts";
+import { SqliteVoiceCallOperations } from "./sqlite-voice-call-operations.ts";
 import { SqliteWebPushOperations } from "./sqlite-web-push-operations.ts";
 
 export type SqliteApplicationFailure = (
@@ -384,6 +386,48 @@ function traceRecordExtras({
   return JSON.stringify(extras);
 }
 
+const MAXIMUM_PAYLOADS_PER_READ = 1000;
+
+interface PayloadRow {
+  readonly ref: string;
+  readonly dataClassification: PayloadRecord["dataClassification"];
+  readonly contentType: string | null;
+  readonly storageKind: "sqlite_blob" | "ciphertext_file";
+  readonly ciphertext: Uint8Array | null;
+  readonly ciphertextPath: string | null;
+  readonly encryptionAlgorithm: string | null;
+  readonly keyRef: string | null;
+  readonly encryptionMetadataJson: string | null;
+  readonly contentDigest: string;
+  readonly createdAt: string;
+}
+
+function payloadFromRow(row: PayloadRow): PayloadRecord {
+  const encryption = row.encryptionMetadataJson
+    ? (JSON.parse(row.encryptionMetadataJson) as PayloadRecord["encryption"])
+    : {
+        algorithm: row.encryptionAlgorithm ?? "unknown",
+        keyRef: row.keyRef ?? "unknown",
+      };
+  return {
+    ref: row.ref,
+    dataClassification: row.dataClassification,
+    contentType: row.contentType ?? "application/octet-stream",
+    ciphertext: row.ciphertext ? new Uint8Array(row.ciphertext) : new Uint8Array(),
+    encryption,
+    storage:
+      row.storageKind === "ciphertext_file" && row.ciphertextPath
+        ? {
+            kind: "ciphertext_file",
+            relativePath: row.ciphertextPath,
+            ciphertextDigest: encryption.ciphertextDigest ?? "unknown",
+          }
+        : { kind: "inline" },
+    contentDigest: row.contentDigest,
+    createdAt: row.createdAt,
+  };
+}
+
 export class SqliteDurableOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -431,6 +475,7 @@ export class SqliteDurableOperations {
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
   private readonly cacheKeepalive: SqliteCacheKeepaliveOperations;
+  private readonly voiceCalls: SqliteVoiceCallOperations;
   private readonly modelUsage: SqliteModelUsageOperations;
   private readonly runObservations: SqliteRunObservationOperations;
   private readonly modelRequestTexts: SqliteModelRequestTextOperations;
@@ -589,6 +634,7 @@ export class SqliteDurableOperations {
     this.modelRouteAlerts = new SqliteModelRouteAlertOperations(database, fail, assertDiskHeadroom);
     this.ownerTimeZones = new SqliteOwnerTimeZoneOperations(database, fail, assertDiskHeadroom);
     this.cacheKeepalive = new SqliteCacheKeepaliveOperations(database, fail, assertDiskHeadroom);
+    this.voiceCalls = new SqliteVoiceCallOperations(database, fail, assertDiskHeadroom);
     this.modelUsage = new SqliteModelUsageOperations(database, fail, assertDiskHeadroom);
     this.runObservations = new SqliteRunObservationOperations(database, fail, assertDiskHeadroom);
     this.modelRequestTexts = new SqliteModelRequestTextOperations(
@@ -804,7 +850,7 @@ export class SqliteDurableOperations {
       return this.projectGithub.execute(operation, payload);
     if (operation.startsWith("project.")) return this.projects.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
-    if (operation.startsWith("ruleReview.") || operation.startsWith("memoryReview."))
+    if (operation.startsWith("memoryReview."))
       return this.correctionReview.execute(operation, payload);
     if (operation.startsWith("decisionLedger."))
       return this.decisionLedger.execute(operation, payload);
@@ -820,6 +866,7 @@ export class SqliteDurableOperations {
       return this.ownerTimeZones.execute(operation, payload);
     if (operation.startsWith("cacheKeepalive."))
       return this.cacheKeepalive.execute(operation, payload);
+    if (operation.startsWith("voiceCalls.")) return this.voiceCalls.execute(operation, payload);
     if (operation.startsWith("modelUsage.")) return this.modelUsage.execute(operation, payload);
     if (operation.startsWith("runObservations."))
       return this.runObservations.execute(operation, payload);
@@ -909,6 +956,10 @@ export class SqliteDurableOperations {
         );
       case "payload.get":
         return this.getPayload(payload as { ownerId: string; agentId: string; ref: string });
+      case "payload.getMany":
+        return this.getPayloads(
+          payload as { ownerId: string; agentId: string; refs: readonly string[] },
+        );
       case "payload.delete":
         return this.deletePayload(payload as { ownerId: string; agentId: string; ref: string });
       case "audit.append":
@@ -1948,54 +1999,28 @@ export class SqliteDurableOperations {
     agentId: string;
     ref: string;
   }): PayloadRecord | undefined {
-    const row = this.database
-      .prepare(
-        `SELECT ref, classification AS dataClassification, content_type AS contentType,
+    return this.getPayloads({ ...input, refs: [input.ref] })[0];
+  }
+
+  private getPayloads(input: {
+    ownerId: string;
+    agentId: string;
+    refs: readonly string[];
+  }): readonly (PayloadRecord | undefined)[] {
+    if (!Array.isArray(input.refs) || input.refs.length > MAXIMUM_PAYLOADS_PER_READ)
+      this.fail("PORT_INVALID_OPERATION", "Payload selection is invalid");
+    const statement = this.database.prepare(
+      `SELECT ref, classification AS dataClassification, content_type AS contentType,
           storage_kind AS storageKind, ciphertext, ciphertext_path AS ciphertextPath,
           encryption_algorithm AS encryptionAlgorithm, key_ref AS keyRef,
           encryption_metadata_json AS encryptionMetadataJson,
           content_digest AS contentDigest, created_at AS createdAt
         FROM payloads WHERE ref = ? AND owner_id = ? AND agent_id = ? AND lifecycle_state = 'active'`,
-      )
-      .get(input.ref, input.ownerId, input.agentId) as
-      | {
-          readonly ref: string;
-          readonly dataClassification: PayloadRecord["dataClassification"];
-          readonly contentType: string | null;
-          readonly storageKind: "sqlite_blob" | "ciphertext_file";
-          readonly ciphertext: Uint8Array | null;
-          readonly ciphertextPath: string | null;
-          readonly encryptionAlgorithm: string | null;
-          readonly keyRef: string | null;
-          readonly encryptionMetadataJson: string | null;
-          readonly contentDigest: string;
-          readonly createdAt: string;
-        }
-      | undefined;
-    if (!row) return undefined;
-    const encryption = row.encryptionMetadataJson
-      ? (JSON.parse(row.encryptionMetadataJson) as PayloadRecord["encryption"])
-      : {
-          algorithm: row.encryptionAlgorithm ?? "unknown",
-          keyRef: row.keyRef ?? "unknown",
-        };
-    return {
-      ref: row.ref,
-      dataClassification: row.dataClassification,
-      contentType: row.contentType ?? "application/octet-stream",
-      ciphertext: row.ciphertext ? new Uint8Array(row.ciphertext) : new Uint8Array(),
-      encryption,
-      storage:
-        row.storageKind === "ciphertext_file" && row.ciphertextPath
-          ? {
-              kind: "ciphertext_file",
-              relativePath: row.ciphertextPath,
-              ciphertextDigest: encryption.ciphertextDigest ?? "unknown",
-            }
-          : { kind: "inline" },
-      contentDigest: row.contentDigest,
-      createdAt: row.createdAt,
-    };
+    );
+    return input.refs.map((ref) => {
+      const row = statement.get(ref, input.ownerId, input.agentId) as PayloadRow | undefined;
+      return row && payloadFromRow(row);
+    });
   }
 
   private deletePayload(input: { ownerId: string; agentId: string; ref: string }): boolean {
@@ -2306,6 +2331,21 @@ export class SqliteDurableOperations {
   private assertApprovalPolicyCurrent(approval: ApprovalRequest): void {
     if (!approval.policyAuthorization) return;
     const source = approval.policyAuthorization;
+    if (source.key.startsWith(DEVICE_ABILITY_KEY_PREFIX)) {
+      const chosen = this.database
+        .prepare(
+          `SELECT revision, choice FROM device_ability_choices
+            WHERE device_id || ':' || action = ? AND owner_id = ? AND agent_id = ?`,
+        )
+        .get(
+          source.key.slice(DEVICE_ABILITY_KEY_PREFIX.length),
+          approval.ownerId,
+          approval.agentId,
+        ) as { revision: number; choice: string } | undefined;
+      if (chosen?.revision !== source.revision || chosen.choice !== "do")
+        this.fail("PORT_NOT_AUTHORITATIVE", "Owner policy revoked or changed");
+      return;
+    }
     const row = this.database
       .prepare(
         "SELECT revision, value_json AS valueJson FROM product_state_records WHERE key = ? AND owner_id = ? AND agent_id = ?",

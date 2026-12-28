@@ -43,7 +43,7 @@ verified_at: "b05988a45"
 4. Claude 添加连接器时填名字和网址，“OAuth client”可选用 Claude 的公开身份、自动注册或自己的客户端编号和密钥；页面提示“Custom connectors allow connections to unverified services”（[Claude 文档：Remote MCP](https://claude.com/docs/connectors/custom/remote-mcp)）。
 5. ChatGPT：“ChatGPT prioritizes CIMD when it is available”，DCR “lets ChatGPT create and reuse a dedicated client_id”（[Apps SDK：Authentication](https://developers.openai.com/apps-sdk/build/auth)）；“We respect the `readOnlyHint` tool annotation… Tools without this hint are treated as write actions”（[ChatGPT 开发者模式](https://developers.openai.com/api/docs/guides/developer-mode)）。
 6. 官方 SDK `@modelcontextprotocol/client` 2.0.0 的 `auth()`：提供方的 `clientInformation()` 返回空时，对方声明支持 CIMD 且提供方给了 `clientMetadataUrl` 就用 CIMD，否则调用 `registerClient` 做动态注册，结果交给 `saveClientInformation` 保存；保存时带上登录服务器的 `issuer`，换了登录服务器会丢弃旧身份重新取（`node_modules/@modelcontextprotocol/client/dist/index.mjs` 第 698–731 行）。
-7. 设备接口里，用面容 ID 签名的请求带 `authenticated.confirmed`，放宽权限的操作（例如 `actions/policy`）没有它就回 403 `DEVICE_OWNER_PRESENCE_REQUIRED`（`packages/platform-node/src/device-api-routes.ts` 第 1443–1456 行）。
+7. 设备接口里，用面容 ID 签名的请求带 `authenticated.confirmed`，放宽权限的操作（例如 `connections/add`）没有它就回 403 `DEVICE_OWNER_PRESENCE_REQUIRED`（`packages/platform-node/src/device-api-routes.ts` 第 1443–1456 行）。
 8. ADR 0311 第 7 条（Andy 定）：没标信任的应用，也就是 Andy 自己填网址加的，所有工具一律先问，包括它自称只读的（`docs/adr/0311-connecting-apps-through-remote-mcp.md` 第 71 行）。
 
 <a id="decision"></a>

@@ -264,6 +264,11 @@
     "changedIn": "ADR 0395",
     "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
   },
+  "chat.call-talk-note": {
+    "sha256": "4c69bef4aef4266f4316810c42da5f5bece3bca1d6906b40405ef71bc47bddc5",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：告诉主模型两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改念出来，以及附上的闲聊只供理解背景"
+  },
   "chat.capabilities.header": {
     "sha256": "00eed134b80091d474a19a06b21aa258023925f3019a584a6bf52370e974e837",
     "changedIn": "提示词改版 PR②",
@@ -360,9 +365,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "4dfbc5d08cfc5e87f61ec3702099131ea511891a553222d3c584665dddb4dcac",
-    "changedIn": "ADR 0369、0377、0390、0397、0400、0410",
-    "reason": "七处改动合在一起：小事不再每件开子线程，按每件活的大小判断；前后相连的长活不管多久都自己做到底；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果；做事一节末尾加四句：走不通先换路，几种办法里有不用用户动手的就先做，交之前自己打开看过、跑过，小事拿不准选最合理的做完再说选了什么；做一样东西时第一次回复只说一句、建好文件夹，内容之后再想"
+    "sha256": "dabb38515bb4713a5467faec079f89b2916d6eb7167466e8b1bac2d0fd750702",
+    "changedIn": "ADR 0369、0377、0390、0397、0400、0410，事故 I-261228-i0t0",
+    "reason": "八处改动合在一起：小事不再每件开子线程，按每件活的大小判断；前后相连的长活不管多久都自己做到底；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果；做事一节末尾加四句：走不通先换路，几种办法里有不用用户动手的就先做，交之前自己打开看过、跑过，小事拿不准选最合理的做完再说选了什么；做一样东西时第一次回复只说一句、建好文件夹，内容之后再想；说原因要重现过或有出处，自测要在真的程序里跑，不拿自己写的替身算数"
   },
   "chat.named-skill.attached": {
     "sha256": "eaa4353c4cd463bd8025ee5bfaf413b03bd1e297870c5c01d2f01a56355b5edb",
@@ -378,6 +383,11 @@
     "sha256": "1fc3cfeccc8c9893499a8b09ff0e6d66f1f5e730e656ddb6d8713047de013a74",
     "changedIn": "ADR 0368",
     "reason": "输入框点名技能：全文附在那条消息前面，带文件的说明怎么拿，用不了的如实说"
+  },
+  "chat.owner-call-turn": {
+    "sha256": "92751a1933b8be4afb68e22a7735be434508bfa7de1291a5115c602814db2a09",
+    "changedIn": "ADR 0393",
+    "reason": "名字要写进日程、消息、记录时照写，用不上时才写成对方"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -3320,9 +3330,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-save": {
-    "sha256": "bde4ca2e9320e62a8e9b892ec0e10ca75d72298bc0cd2fef4d2e5ebab08bca6e",
+    "sha256": "36db3803f0dca8c1a1fbdc1023eabafbe8f7a3a34475412c18876ce4ef910f93",
     "changedIn": "ADR 0374",
-    "reason": "规矩改用它记，说一次就生效；写明哪些不算规矩、归设置管的去改设置",
+    "reason": "设置管的事改没改成都不存成规矩；说了记下了就要真的调用；照已有规矩办事时不重复存",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["“以后……一律……”", "“以后一律”"],
@@ -3350,9 +3360,9 @@
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "tools.online-computer": {
-    "sha256": "d20946f72c6a30de7b07cc689a325c100c9a3de20c83924d9dddf226cc0bd927",
-    "changedIn": "ADR 0376",
-    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+    "sha256": "cc62fdf0188ad495f1075557295c11a3ae50aeeffc185ebfe8d71a0a1ee42188",
+    "changedIn": "I-261228-47ok",
+    "reason": "写明 start 时哪七栏每次都要填；原来只逐栏讲意思，模型以为 background、avoid、matter 可以不填，被退回好几次（I-261228-47ok）"
   },
   "tools.open-nested-subthread": {
     "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",
@@ -3815,9 +3825,9 @@
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
   "tools.result.online-computer.rejected": {
-    "sha256": "845945b4220a7a0930dd6826c56a64c9edc0d82225a6a1795a392b5812fe20fc",
-    "changedIn": "ADR 0376",
-    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+    "sha256": "5935a8f68acc6b55ff60f253c9f9a52aa8b0ad4f2ccedb434006883c72be32eb",
+    "changedIn": "I-261228-47ok",
+    "reason": "INPUT_INVALID 时 problems 会写明是哪一栏、哪里不对；原来只说“参数不对”，模型猜不出漏了哪栏，连试十次都没开成（I-261228-47ok）"
   },
   "tools.result.owed.not-offered": {
     "sha256": "80516919f8b3628dd598127d6b8fd8a03e9a4402d0d46085975104c681c9d08c",
@@ -3880,9 +3890,9 @@
     "reason": "参数不对时告诉模型哪几项要怎么写"
   },
   "tools.result.project.rejected": {
-    "sha256": "f6ba47f04cf49c349ecb5adaa7e53ac4282e5dc09e4556e74fe0ade5176e5a87",
-    "changedIn": "ADR 0366",
-    "reason": "几件事同时做、解冲突、排队合并的说明"
+    "sha256": "f30a9ca426636c05e4218d3a67a9d27c502f70ce30d89126686254b8aceaf4b3",
+    "changedIn": "I-261228-47ok",
+    "reason": "INPUT_INVALID 时 problems 会写明是哪一栏、哪里不对；原来只说“参数不对”，模型猜不出漏了哪栏，连试十次都没开成（I-261228-47ok）"
   },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
@@ -3900,9 +3910,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.result.settings-changed": {
-    "sha256": "2582b1f6c07405ef576ba8fd88a5b12225d4eb395cefd71e266f194fa4fb04ed",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "7991d19729d8023c6178f60c3a14a10de16919e8ab7805e009d7c071faa73bf7",
+    "changedIn": "ADR 0374",
+    "reason": "设置改好就不再另存规矩；说了记下了就要真的调用；照已有规矩办事时不重复存"
   },
   "tools.result.settings-invalid": {
     "sha256": "7cbf85b1c0b93ae1249ba2a999831ab98e5b3fd3534ef1ef7f1c4d95da6baca2",
@@ -4000,9 +4010,9 @@
     "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
   "tools.settings-change": {
-    "sha256": "4e6273af6e03ed92ceae2b5917323d36e3b318512a393e0fe1477e767e892aaa",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "d4fdb89d3a768546a9d92de7b8776f37a55859b44033ad5ff2bc3938f2fa216e",
+    "changedIn": "ADR 0374",
+    "reason": "每件事要不要先问用户已能在对话里改（ADR 0370），两条设置工具的说明写清它在这里改、一类事要改全、改不成不用问的照实说"
   },
   "tools.settings-change.setting": {
     "sha256": "5ad09f15439c55f0ff59232303108b85c6ec4b3cfe8272731904e388fa65535d",
@@ -4015,9 +4025,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.settings-list": {
-    "sha256": "58b52bb240beb3f289438837a6da1079665b9b508339d3716397c23c1cf82c91",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "a086032ea1e8eecf9f2b34e62f7e2b50864af56007b66fb45798306a567caf49",
+    "changedIn": "ADR 0374",
+    "reason": "每件事要不要先问用户已能在对话里改（ADR 0370），两条设置工具的说明写清它在这里改、一类事要改全、改不成不用问的照实说"
   },
   "tools.settings-list.setting": {
     "sha256": "ee53b1fd152e43198ea888873e157cfaf4019f7cc9e3931284964a46f3cee288",
@@ -4229,9 +4239,29 @@
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
+  "voice.front-hands-over": {
+    "sha256": "037bba4cb867f87b7c945494df84a11d7fd6154efef84c1b7a227ec94456cdb1",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：要查、要办、要记的事都让语音前台转交，不自己答应或瞎编"
+  },
+  "voice.front-name": {
+    "sha256": "f1968a98fd04d0accfa3d7805dcaaaefba190a0701f20ba971a5137f146999c8",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：告诉语音前台它是谁、和谁说话"
+  },
+  "voice.front-never-claims": {
+    "sha256": "2d9bc9fdaddc4e84af5aab2df0167370b5d0e8e7a51545d10fc83b7a73b51246",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：结果回来之前，语音前台不许说已经办好、记下"
+  },
   "voice.sight-question": {
     "sha256": "63b975de31da843db873485a13b4a33f5b6c54f1f8619c4a1486d30775eb594a",
     "changedIn": "ADR 0401",
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
+  },
+  "voice.turn-question": {
+    "sha256": "c6f99060a85a8d85a7273e7645c1f430e47261277e3d395f2438ad8fe54d875f",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：前台没转交的话由判断模型看要不要补交给主模型，免得漏办事"
   }
 }

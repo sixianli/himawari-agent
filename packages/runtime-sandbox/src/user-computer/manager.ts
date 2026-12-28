@@ -170,6 +170,7 @@ const CAPABILITIES = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SE
 const CPU_SHARES_BELOW_SERVICES = 512;
 const KILL_AFTER_SECONDS = 2;
 const CLIENT_GRACE_MS = 10_000;
+const KILLED_EXIT_CODE = 137;
 const BROWSER_STOP_SECONDS = 30;
 const LIVE_LINE_LIMIT = 64 * 1024;
 const DRAFT_KEY_MARK = "-draft-";
@@ -2355,6 +2356,13 @@ export class UserComputerManager
     if (outcome.state === "done") return outcome.result;
     if (outcome.state === "missing" && startFailure !== undefined)
       throw new UserComputerError("COMPUTER_UNAVAILABLE", startFailure);
+    if (outcome.state === "lost" && startFailure !== undefined)
+      return {
+        exitCode: KILLED_EXIT_CODE,
+        stdout: new Uint8Array(),
+        stderr: new Uint8Array(),
+        truncated: false,
+      };
     throw computerCommandUnknown();
   }
 

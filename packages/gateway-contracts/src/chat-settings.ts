@@ -252,6 +252,11 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Rename a device",
     ja: "デバイス名の変更",
   }),
+  setting("device.ability.set", "device.abilities.read", 3, {
+    zh: "Himawari 能替你做的每件事：直接做、先问我、不许",
+    en: "Each thing Himawari can do for you: do it, ask me first, or never",
+    ja: "Himawari ができること：すぐ実行・先に確認・許可しない",
+  }),
   setting("device.revoke", "device.list.read", 4, {
     zh: "移除一台设备",
     en: "Remove a device",

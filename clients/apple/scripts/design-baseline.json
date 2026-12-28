@@ -1,17 +1,5 @@
 [
   {
-    "file": "Sources/HimawariChat/ChatTranscript.swift",
-    "code": "compared-on-main-only",
-    "count": 1,
-    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
-  },
-  {
-    "file": "Sources/HimawariChat/ChatView.swift",
-    "code": "compared-on-main-only",
-    "count": 1,
-    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
-  },
-  {
     "file": "Sources/HimawariChat/FilePreviewCard.swift",
     "code": "system-secondary-text",
     "count": 1,
@@ -246,12 +234,6 @@
     "why": "“删除记录”打开的是删除确认流程（弹层），不是下一页"
   },
   {
-    "file": "Sources/HimawariManage/Memory/RuleDetailPage.swift",
-    "code": "drill-in-button",
-    "count": 1,
-    "why": "在记忆页自己的跳转里（navigationDestination(item:)），外层导航路径只收 HerPage.Page，要和记忆页一起改；行上已有箭头"
-  },
-  {
     "file": "Sources/HimawariManage/MemoryBatchPage.swift",
     "code": "drill-in-button",
     "count": 1,
@@ -274,12 +256,6 @@
     "code": "pressable-button",
     "count": 1,
     "why": "照片和文件的缩略图当按钮（总页最近三样、照片网格共用），系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
-    "code": "switch-forgets-tap",
-    "count": 1,
-    "why": "这个开关由 ADR 0370 的后一个 PR 整个换成三选一，换掉时删这条登记"
   },
   {
     "file": "Sources/HimawariManage/Projects/ProjectChangesPage.swift",

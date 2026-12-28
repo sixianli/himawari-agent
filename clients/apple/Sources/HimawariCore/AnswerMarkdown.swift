@@ -3,12 +3,37 @@ import Foundation
 public enum AnswerBlock: Equatable, Sendable {
     case paragraph(String)
     case heading(level: Int, text: String)
-    case bullets([String])
-    case numbered(start: Int, items: [String])
+    case list([AnswerListItem])
     case quote(String)
     case code(language: String?, text: String)
     case table(header: [String], rows: [[String]])
     case rule
+}
+
+public struct AnswerListItem: Equatable, Sendable {
+    public enum Marker: Equatable, Sendable {
+        case bullet
+        case number(Int)
+    }
+
+    public let marker: Marker
+    public let depth: Int
+    public let text: String
+
+    public init(_ marker: Marker, depth: Int = 0, _ text: String) {
+        self.marker = marker
+        self.depth = depth
+        self.text = text
+    }
+
+    public var sign: String {
+        switch marker {
+        case .bullet: depth == 0 ? "•" : "–"
+        case let .number(number): "\(number)."
+        }
+    }
+
+    public var isBullet: Bool { marker == .bullet }
 }
 
 public enum AnswerMarkdown {
@@ -121,6 +146,26 @@ public enum AnswerMarkdown {
         return (number, after.trimmingCharacters(in: .whitespaces))
     }
 
+    static func listItem(_ line: String) -> (indent: Int, number: Int?, text: String)? {
+        if let text = bullet(line) { return (indent(line), nil, text) }
+        if let (number, text) = numbered(line) { return (indent(line), number, text) }
+        return nil
+    }
+
+    static func indent(_ line: String) -> Int {
+        line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+    }
+
+    static func withoutIndent(_ line: String, upTo indent: Int) -> String {
+        var rest = Substring(line)
+        var left = indent
+        while left > 0, let first = rest.first, first == " " || first == "\t" {
+            rest.removeFirst()
+            left -= first == "\t" ? 4 : 1
+        }
+        return String(rest)
+    }
+
     static func quote(_ line: String) -> String? {
         let trimmed = line.drop(while: { $0 == " " })
         guard trimmed.first == ">" else { return nil }
@@ -159,12 +204,9 @@ public enum AnswerMarkdown {
                 } else if trimmed.contains("|"), index + 1 < lines.count, AnswerMarkdown.isDelimiterRow(lines[index + 1]) {
                     flush()
                     table()
-                } else if AnswerMarkdown.bullet(line) != nil {
+                } else if AnswerMarkdown.listItem(line) != nil {
                     flush()
-                    list(numbered: false)
-                } else if AnswerMarkdown.numbered(line) != nil {
-                    flush()
-                    list(numbered: true)
+                    list()
                 } else if AnswerMarkdown.quote(line) != nil {
                     flush()
                     quoteBlock()
@@ -185,6 +227,7 @@ public enum AnswerMarkdown {
 
         mutating func fence(opening: String) {
             let language = opening.dropFirst(3).trimmingCharacters(in: .whitespaces)
+            let indent = AnswerMarkdown.indent(lines[index])
             index += 1
             var body: [String] = []
             while index < lines.count {
@@ -192,7 +235,7 @@ public enum AnswerMarkdown {
                     index += 1
                     break
                 }
-                body.append(lines[index])
+                body.append(AnswerMarkdown.withoutIndent(lines[index], upTo: indent))
                 index += 1
             }
             blocks.append(.code(language: language.isEmpty ? nil : language, text: body.joined(separator: "\n")))
@@ -213,25 +256,47 @@ public enum AnswerMarkdown {
             blocks.append(.table(header: header, rows: rows))
         }
 
-        mutating func list(numbered: Bool) {
-            var items: [String] = []
-            var start = 1
-            while index < lines.count {
-                let line = lines[index]
-                if numbered, let (number, text) = AnswerMarkdown.numbered(line) {
-                    if items.isEmpty { start = number }
-                    items.append(text)
-                } else if !numbered, let text = AnswerMarkdown.bullet(line) {
-                    items.append(text)
-                } else if !items.isEmpty, line.hasPrefix("  "), !line.trimmingCharacters(in: .whitespaces).isEmpty,
-                          AnswerMarkdown.bullet(line) == nil, AnswerMarkdown.numbered(line) == nil {
-                    items[items.count - 1] += "\n" + line.trimmingCharacters(in: .whitespaces)
-                } else {
-                    break
+        mutating func list() {
+            var items: [AnswerListItem] = []
+            var levels: [(indent: Int, number: Int?)] = []
+            while let next = nextLineOfTheList(from: index, inside: levels.last?.indent) {
+                let line = lines[next]
+                guard let found = AnswerMarkdown.listItem(line) else {
+                    let last = items.removeLast()
+                    items.append(AnswerListItem(last.marker, depth: last.depth, last.text + "\n" + line.trimmingCharacters(in: .whitespaces)))
+                    index = next + 1
+                    continue
                 }
-                index += 1
+                while levels.count > 1, let last = levels.last, found.indent < last.indent { levels.removeLast() }
+                if let last = levels.last, found.indent < last.indent + Self.childIndent {
+                    if levels.count == 1, let first = items.first, first.isBullet != (found.number == nil) { break }
+                    levels[levels.count - 1].indent = min(last.indent, found.indent)
+                } else {
+                    levels.append((found.indent, nil))
+                }
+                let level = levels.count - 1
+                levels[level].number = found.number.map { number in levels[level].number.map { $0 + 1 } ?? number }
+                items.append(AnswerListItem(levels[level].number.map { .number($0) } ?? .bullet, depth: level, found.text))
+                index = next + 1
             }
-            blocks.append(numbered ? .numbered(start: start, items: items) : .bullets(items))
+            blocks.append(.list(items))
+        }
+
+        private static let childIndent = 2
+
+        private func nextLineOfTheList(from start: Int, inside indent: Int?) -> Int? {
+            var next = start
+            while next < lines.count, lines[next].trimmingCharacters(in: .whitespaces).isEmpty { next += 1 }
+            guard next < lines.count, !startsItsOwnBlock(at: next) else { return nil }
+            if AnswerMarkdown.listItem(lines[next]) != nil { return next }
+            guard let indent, AnswerMarkdown.indent(lines[next]) >= indent + Self.childIndent else { return nil }
+            return next
+        }
+
+        private func startsItsOwnBlock(at line: Int) -> Bool {
+            let trimmed = lines[line].trimmingCharacters(in: .whitespaces)
+            return trimmed.hasPrefix("```") || AnswerMarkdown.isRule(trimmed)
+                || (trimmed.contains("|") && line + 1 < lines.count && AnswerMarkdown.isDelimiterRow(lines[line + 1]))
         }
 
         mutating func quoteBlock() {

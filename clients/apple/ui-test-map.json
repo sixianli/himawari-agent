@@ -37,6 +37,18 @@
       ]
     },
     {
+      "feature": "日历、提醒事项页：每样能力选直接做、先问我、不许（ADR 0370）",
+      "scenes": ["next-15-her-calendar", "next-15-her-calendar-intro", "next-15-her-reminders"],
+      "checks": "日历页和提醒事项页各列自己的能力，日历还没开同步时也有，点开能选直接做、先问我、不许，选完那一行就写着新选的；删日历里的事没有“直接做”；页上写着读过网页或邮件后照样先问；别的应用的能力不出现在这一页",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersThreeAnswersPerAbilityAndKeepsTheOneChosen",
+        "HimawariUITests/SettingsPagesTests/testDeletingCalendarEventsCanNeverBeDoneWithoutAsking",
+        "HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn",
+        "HimawariUITests/SettingsPagesTests/testTheRemindersPageOffersTheSameThreeAnswers",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
       "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页最下面有“最近的整理”一行，点进去一批一行，再点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一行（演示里撤回不会真发出去）",
@@ -70,6 +82,29 @@
         "HimawariUITests/ChatComposerTests/testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot",
         "HimawariUITests/ChatComposerTests/testAnAnswerCutOffByTheConnectionStopsSayingItIsWorkingAndOneStillConnectedKeepsGoing",
         "HimawariUITests/ChatComposerTests/testARoundThatWentWrongSaysSoAndOffersRetryWhileAnAnsweredOneDoesNot"
+      ]
+    },
+    {
+      "feature": "和 Himawari 说话（ADR 0365）：声波圆钮、通话条、插话停在哪、办事和等同意、断线重连、额度用完、锁屏卡片",
+      "scenes": [
+        "voice-1-entry",
+        "voice-2-connecting",
+        "voice-3-cut",
+        "voice-4-working",
+        "voice-5-asking",
+        "voice-6-reconnecting",
+        "voice-7-lock-screen",
+        "voice-8-used-up"
+      ],
+      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，先写正在接通再写在听，输入框换成通话条，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；接通中、等同意、重连各写各的，只有重连时顶上有连接提示；额度用完说一次，关掉后还能打字和听写；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里",
+      "tests": [
+        "HimawariUITests/VoiceCallTests/testTheWaveIsOnlyThereWhenTheServerOffersCallsAndSendTakesItsPlaceOnceSomethingIsWritten",
+        "HimawariUITests/VoiceCallTests/testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat",
+        "HimawariUITests/VoiceCallTests/testCuttingInShowsWhereTheAnswerStoppedAndAnUninterruptedChatDoesNot",
+        "HimawariUITests/VoiceCallTests/testTheCallSaysItIsConnectingWaitingForAnOKOrTryingAgain",
+        "HimawariUITests/VoiceCallTests/testRunningOutOfVoiceTimeSaysSoOnceAndTypingStillWorks",
+        "HimawariUITests/VoiceCallTests/testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt",
+        "HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff"
       ]
     },
     {
@@ -366,6 +401,7 @@
       "feature": "记忆：列表、详情、编辑、历史版本、回收站",
       "scenes": [
         "05-memory",
+        "05-memory-without-rules",
         "06-memory-detail",
         "18-memory-more-1-edit",
         "next-4-memory-versions",
@@ -375,14 +411,6 @@
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
         "HimawariUITests/SettingsPagesTests/testWhatYouTypedIntoAMemoryIsStillThereAfterGoingBackWithoutSaving"
-      ]
-    },
-    {
-      "feature": "记忆页的规矩一组和规则详情",
-      "scenes": ["18-memory-more-3-rule-detail"],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
-      "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
     {
@@ -1187,11 +1215,20 @@
     {
       "feature": "长对话里跟到最新和看历史不跳：发完马上开始回答、收起键盘后回答结尾仍在输入框上方；往上看旧消息时后面来新消息，正在看的那行不动",
       "scenes": ["next-17-chat-live-long", "next-17-chat-arrivals"],
-      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点；同一个长对话快速往上滑 14 次、再往下滑 14 次，每条消息只许量一次高度（滑动不掉帧），有一条量了两次以上、或者写完的消息滑动时改了高度就算失败，量到的消息不到 40 条也算失败",
+      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点；同一个长对话快速往上滑 18 次、再往下滑 18 次，每条消息只许量一次高度（滑动不掉帧），有一条量了两次以上、或者写完的消息滑动时改了高度就算失败，量到的消息不到 40 条也算失败",
       "tests": [
         "HimawariUITests/ChatComposerTests/testInALongChatTheAnswerThatStartsRightAfterSendingEndsInViewAfterTheKeyboardCloses",
         "HimawariUITests/ChatComposerTests/testReadingEarlierMessagesStaysStillWhileNewMessagesArrive",
         "HimawariUITests/ChatRowHeightTests/testScrollingThroughALongChatMeasuresEachRowOnce"
+      ]
+    },
+    {
+      "feature": "聊天排版（ADR 0420）：长消息、多段落、标题、列表、代码和链接混排；字不贴着头像和“回到底部”按钮",
+      "scenes": ["next-22-chat-mixed-words"],
+      "checks": "平时头像不到 60 点宽，最大字号时不到 80 点；默认和最大字号各往回翻五次，每次停下来头像和按钮两侧 4 点内都没有字；按钮 44 点、在正中间",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testNoWordsShowRightBesideHimawariOrTheJumpButtonAndHimawariIsSmallWhenIdle",
+        "HimawariUITests/ChatComposerTests/testNoWordsShowRightBesideHimawariOrTheJumpButtonAtTheLargestTextSize"
       ]
     },
     {

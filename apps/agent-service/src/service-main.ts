@@ -129,7 +129,6 @@ import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import { isPublicEgressAddress } from "@himawari-agent/runtime-sandbox/public-address";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
-import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { actionThingReaders } from "./action-things.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { BrowserWarmth } from "./browser-warmth.js";
@@ -1921,6 +1920,7 @@ export async function startTenantRuntime(
           command: input.command,
           reasonCode: "OWNER_REQUESTED_STOP",
         });
+        browser?.approvalOver(input.runId);
       };
       const payloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const artifacts = repository.runPayloadArtifactPort(
@@ -1968,17 +1968,21 @@ export async function startTenantRuntime(
           ...siteField(error),
         });
       const turnProtector = protector;
+      const payloadBatch = repository.payloadBatch(configuration.ownerId, configuration.agentId);
       const conversationTurns = turnProtector
         ? new ConversationTurnService({
             store: repository.conversationTurns(),
             threads: repository.threadRepository(),
-            readText: async ({ ownerId, agentId, ref }) => {
-              const payload = await payloads.get(ref);
-              if (!payload || payload.contentType !== "text/plain") return undefined;
-              return new TextDecoder("utf-8", { fatal: true }).decode(
-                await turnProtector.unprotect({ ownerId, agentId, payload }),
-              );
-            },
+            readTexts: async ({ ownerId, agentId, refs }) =>
+              Promise.allSettled(
+                (await payloadBatch.getMany(refs)).map(async (payload) =>
+                  payload?.contentType === "text/plain"
+                    ? new TextDecoder("utf-8", { fatal: true }).decode(
+                        await turnProtector.unprotect({ ownerId, agentId, payload }),
+                      )
+                    : undefined,
+                ),
+              ),
             embedder: memoryComposition.conversationEmbedder,
             embeddableClassifications: memoryComposition.projection.embeddableClassifications,
             minimumSimilarity: memoryComposition.projection.minimumSimilarity,
@@ -2245,6 +2249,13 @@ export async function startTenantRuntime(
         },
         owed: () => owedThings,
       });
+      const ownerAllowances = new OwnerAllowances({
+        configuration,
+        state: repository,
+        store: repository.authorizationStore(),
+        authority: () => invocationAuthority().lease,
+        clock,
+      });
       const ownerScope = new OwnerScopeAuthorization({
         configuration,
         externalContent,
@@ -2272,13 +2283,7 @@ export async function startTenantRuntime(
         clock,
         ids,
         intentLifetimeMs: configuration.deadlines.approvalWaitMs ?? APPROVAL_WAIT_DEFAULT_MS,
-        allowances: new OwnerAllowances({
-          configuration,
-          state: repository,
-          store: repository.authorizationStore(),
-          authority: () => invocationAuthority().lease,
-          clock,
-        }),
+        allowances: ownerAllowances,
       });
       fileChangeAsker = productionFileChangeAsker({ ownerScope, registry: toolActions });
       vault = new VaultService({
@@ -2321,6 +2326,10 @@ export async function startTenantRuntime(
         timeZone: ownerTimeZone,
         now: () => clock.now(),
         authorization: productionDeviceActionAuthorization({ ownerScope, registry: toolActions }),
+        standing: {
+          active: (ability) => ownerAllowances.activeForAbility(ability),
+          withdraw: (ability) => ownerAllowances.withdrawForAbility(ability),
+        },
         openRequests: deviceLateReads.opening({
           requestOpen: async (input) => {
             await applePush?.requestOpen(input);
@@ -4981,6 +4990,7 @@ export async function startTenantRuntime(
       http = await createProductionHttpComposition({
         ownerScreens,
         ownerTimeZone,
+        judge,
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
@@ -5144,12 +5154,6 @@ export async function startTenantRuntime(
           service: activeDurableMemory,
           externalProposals,
           mcpSync: mcpSyncStore,
-          actionRules: new BuiltInActionRuleSwitches({
-            configuration,
-            state: repository,
-            authority: () => invocationAuthority().lease,
-            clock,
-          }),
           allowances: new OwnerAllowances({
             configuration,
             state: repository,
@@ -5187,6 +5191,14 @@ export async function startTenantRuntime(
         onCommandAccepted: () => {
           runs?.loop.wakeup();
         },
+        onVoiceFailure: (stage, callId, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice_call.failed",
+            stage,
+            callId: callId ?? "none",
+            code: stableErrorCode(error),
+          }),
         onSlowRequest: (request) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

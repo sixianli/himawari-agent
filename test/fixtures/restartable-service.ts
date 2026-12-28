@@ -95,6 +95,7 @@ export interface RestartableServiceScript {
   readonly toolBatches: readonly (readonly ScriptedToolCall[] | FauxProviderFailure)[];
   readonly answers: readonly (string | FauxProviderFailure)[];
   readonly tools: (service: ServiceForTools) => RestartableServiceTools;
+  readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly replies?: readonly ScriptedReply[];
   readonly recovery?: () => ProductionToolRecovery;
   readonly systemClock?: boolean;
@@ -253,6 +254,7 @@ export async function openRestartableService(script: RestartableServiceScript) {
         })),
     });
     const composed = createProductionRunComposition({
+      ...(script.onRunSettled ? { onRunSettled: script.onRunSettled } : {}),
       timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       configuration: {

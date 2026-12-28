@@ -195,10 +195,13 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     const service = new ConversationTurnService({
       store: repository.conversationTurns(),
       threads: repository.threadRepository(),
-      readText: async ({ ref }) => {
-        if (unreadable.has(ref)) throw new Error("fixture payload read failure");
-        return texts.get(ref);
-      },
+      readTexts: async ({ refs }) =>
+        Promise.allSettled(
+          refs.map(async (ref) => {
+            if (unreadable.has(ref)) throw new Error("fixture payload read failure");
+            return texts.get(ref);
+          }),
+        ),
       embedder,
       onIndexFailure: (error) => failures.push(error),
       embeddableClassifications: ["public", "private", "sensitive"],
@@ -539,7 +542,8 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       const narrow = new ConversationTurnService({
         store: resource.repository.conversationTurns(),
         threads: resource.repository.threadRepository(),
-        readText: async ({ ref }) => resource.texts.get(ref),
+        readTexts: async ({ refs }) =>
+          Promise.allSettled(refs.map(async (ref) => resource.texts.get(ref))),
         embedder: resource.embedder,
         embeddableClassifications: ["public"],
         minimumSimilarity: 0.5,
@@ -1132,6 +1136,117 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     };
     return { resource, ask, slots, failures };
   }
+
+  it("[I-261222-tysi] hands back a batch of stored texts in the order asked, and nothing for one that is missing, deleted or someone else's", async () => {
+    const resource = await fixture();
+    try {
+      const payloads = resource.repository.payloadStore(OWNER_ID, AGENT_ID);
+      const batch = resource.repository.payloadBatch(OWNER_ID, AGENT_ID);
+      const protector = new DeterministicPayloadProtector();
+      for (const ref of ["batch-a", "batch-b", "batch-c"])
+        await payloads.put(
+          await protector.protect({
+            ownerId: OWNER_ID,
+            agentId: AGENT_ID,
+            ref,
+            contentType: "text/plain",
+            dataClassification: "private",
+            plaintext: new TextEncoder().encode(`原话 ${ref}`),
+            createdAt: "2026-11-24T00:00:00.000Z",
+          }),
+        );
+      await payloads.delete("batch-b");
+      const refs = ["batch-c", "batch-missing", "batch-b", "batch-a", "batch-c"];
+      const found = await batch.getMany(refs);
+      expect(found.map((payload) => payload?.ref)).toEqual([
+        "batch-c",
+        undefined,
+        undefined,
+        "batch-a",
+        "batch-c",
+      ]);
+      expect(found[3]).toEqual(await payloads.get("batch-a"));
+      const [first] = found;
+      if (!first) throw new Error("Expected the stored text");
+      expect(new TextDecoder().decode(await protector.unprotect({ payload: first }))).toBe(
+        "原话 batch-c",
+      );
+      const stranger = resource.repository.payloadBatch(
+        createOwnerId("owner-conversation-turns-stranger"),
+        AGENT_ID,
+      );
+      expect(await stranger.getMany(["batch-a"])).toEqual([undefined]);
+      await expect(
+        batch.getMany(Array.from({ length: 1001 }, () => "batch-a")),
+      ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
+  it("[I-261222-tysi] reads forty old turns in a handful of trips instead of one trip per message", async () => {
+    const resource = await fixture();
+    try {
+      const turns = 40;
+      resource.add(
+        Array.from({ length: turns }, (_, index): Row[] => {
+          const at = new Date(Date.parse("2026-10-01T00:00:00.000Z") + index * 60_000);
+          return [
+            [BOOKS, index * 2 + 1, "owner", "private", at.toISOString(), "想看科幻小说"],
+            [BOOKS, index * 2 + 2, "agent", "private", at.toISOString(), `科幻小说 ${index}`],
+          ];
+        }).flat(),
+      );
+      await resource.service.indexDue({ ...resource.scope, limit: 100 });
+      const trips = { spans: 0, texts: 0, single: 0 };
+      const read: string[] = [];
+      const threads = resource.repository.threadRepository();
+      const service = new ConversationTurnService({
+        store: resource.repository.conversationTurns(),
+        threads: {
+          read: threads.read,
+          listMessages: (...input) => {
+            trips.single += 1;
+            return threads.listMessages(...input);
+          },
+          listMessageSpans: (query) => {
+            trips.spans += 1;
+            return threads.listMessageSpans(query);
+          },
+        },
+        readTexts: ({ refs }) => {
+          trips.texts += 1;
+          read.push(...refs);
+          return Promise.allSettled(refs.map(async (ref) => resource.texts.get(ref)));
+        },
+        embedder: resource.embedder,
+        embeddableClassifications: ["public", "private", "sensitive"],
+        minimumSimilarity: 0.5,
+        timeZone: fixedTimeZone("Asia/Tokyo"),
+        now: () => "2026-11-24T00:00:00.000Z",
+      });
+      const reachable = {
+        ...resource.scope,
+        excludeThreadId: NOW,
+        allowedClassifications: [...ALL],
+      };
+      const candidates = await service.candidates({ ...reachable, query: "科幻小说", limit: 100 });
+      expect(candidates.complete).toBe(true);
+      const hits = await service.withNeighbours(candidates.hits, reachable);
+      expect(
+        hits.filter(({ lines }) => lines.some(({ text }) => text === "想看科幻小说")),
+      ).toHaveLength(turns);
+      const middle = hits.find(({ turn }) => turn.firstSequence === 21);
+      expect(middle?.lines.map(({ sequence }) => sequence)).toEqual([21, 22]);
+      expect(middle?.before?.map(({ sequence }) => sequence)).toEqual([19, 20]);
+      expect(middle?.after?.map(({ sequence }) => sequence)).toEqual([23, 24]);
+      expect(trips.single).toBe(0);
+      expect(trips.spans + trips.texts).toBeLessThanOrEqual(8);
+      expect(read).toHaveLength(new Set(read).size);
+    } finally {
+      await resource.repository.close();
+    }
+  });
 
   it("[自动原话] brings back what Himawari itself recommended in an old conversation, with day, conversation and sequence", async () => {
     const { resource, ask, slots, failures } = await recallFixture();

@@ -87,6 +87,53 @@ describe("测试不许断言某一步在几秒内做完", () => {
     ).toEqual([]);
   });
 
+  it("[I-261222-fy6b] 传给产品代码的极短等待也拦：PR 1564 只给道别留 0.2 秒，Mac 忙时单条测试跑了 2.8 秒，计时先到", () => {
+    const file = "clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift";
+    const red =
+      "    init(_ plan: [Result<Bool, Error>] = [], patience: VoiceCallPatience = VoiceCallPatience(longestPauseSeconds: 0.01, goodbyeSeconds: 0.2)) {";
+    expect(run({ [file]: red })).toEqual([`TEST_CLOCK_LIMIT ${file} allowed=0 found=1`]);
+    expect(
+      run({ [file]: "    let quick = LocationPatience(limit: .milliseconds(150))" }),
+    ).toHaveLength(1);
+    expect(
+      run({
+        [file]: [
+          "    let longerThanTheTest = LocationPatience(limit: .seconds(3600))",
+          "        let rig = Rig(pause: { _ in for await _ in goodbye {} })",
+          "        let line = VoiceCallLine(patience: VoiceCallPatience(giveUpSeconds: 120))",
+        ].join("\n"),
+      }),
+    ).toEqual([]);
+  });
+
+  it("[I-261222-fy6b] 秒表藏在帮手函数里的也拦：把 1927 踢出队列的就是这样写的", () => {
+    const red = [
+      "async function dragSlider(name: string) {",
+      "  const lastMoveAt = Date.now();",
+      "  return (places.at(-1)?.at ?? 0) - lastMoveAt;",
+      "}",
+      'expect(await dragSlider("deep")).toBeLessThan(250);',
+    ].join("\n");
+    expect(run({ [PAGE]: red })).toEqual([`TEST_CLOCK_LIMIT ${PAGE} allowed=0 found=1`]);
+    expect(
+      run({
+        [PAGE]: "const since = () => Date.now() - started;\nexpect(since()).toBeLessThan(900);",
+      }),
+    ).toEqual([`TEST_CLOCK_LIMIT ${PAGE} allowed=0 found=1`]);
+  });
+
+  it("[I-261222-fy6b] 反向：帮手函数不看钟，或者看钟的帮手没拿去比上限，都不算", () => {
+    const counted = [
+      "async function dragSlider(name: string) {",
+      "  return places.length;",
+      "}",
+      "const since = () => Date.now() - started;",
+      'expect(await dragSlider("slider")).toBeLessThan(15);',
+      "expect(since()).toBeGreaterThan(0);",
+    ].join("\n");
+    expect(run({ [PAGE]: counted })).toEqual([]);
+  });
+
   it("名单里的旧写法只许减少", () => {
     expect(run({ [PAGE]: RED_IN_THE_MERGE_QUEUE }, { [PAGE]: 1 })).toEqual([]);
     expect(run({ [PAGE]: "" }, { [PAGE]: 1 })).toEqual([

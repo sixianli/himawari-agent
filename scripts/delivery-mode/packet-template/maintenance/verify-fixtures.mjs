@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync, renameSync 
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { readDirectoryGrants, historyDigests, historyRow, readS0State, readExistingWorkspace, historyTables } from "../s0-db/read-s0-db.mjs";
-import { approvedEmbeddingDescriptor, approvedHttpSocket, approvedRunPolicyAdditions, approvedRuntimeDirectory, approvedSecretReferences, approvedSpeech, configurationStage, historyIgnoredColumns, historyIgnoredColumnsFor, migrationExpectedLedger, newPrefix, oldStaticRoot, requireAppliedConfigurationStage, staticRootConfiguration, staticRootConfigurationBytes } from "./maintenance-common.mjs";
+import { approvedEmbeddingDescriptor, approvedHttpSocket, approvedRunPolicyAdditions, approvedRuntimeDirectory, approvedSecretReferences, approvedSpeech, approvedVoiceCall, configurationStage, historyIgnoredColumns, historyIgnoredColumnsFor, migrationExpectedLedger, newPrefix, oldStaticRoot, requireAppliedConfigurationStage, staticRootConfiguration, staticRootConfigurationBytes } from "./maintenance-common.mjs";
 import { validateWorkspacePlan, verifyExistingGrant, verifyWorkspaceIdentity } from "./workspace-grant.mjs";
 
 const require = createRequire(path.join(process.cwd(), "package.json"));
@@ -52,6 +52,7 @@ if (approvedEmbeddingDescriptor !== null) {
   expectedStaticConfiguration.memory.dimensions = approvedEmbeddingDescriptor.dimensions;
 }
 if (approvedSpeech !== null) expectedStaticConfiguration.speech = structuredClone(approvedSpeech);
+if (approvedVoiceCall !== null) expectedStaticConfiguration.voiceCall = structuredClone(approvedVoiceCall);
 for (const [key, value] of Object.entries(approvedRunPolicyAdditions)) expectedStaticConfiguration.runPolicy[key] = structuredClone(value);
 if (approvedHttpSocket !== null) {
   const { listenHost: _host, listenPort: _port, ...http } = expectedStaticConfiguration.http;

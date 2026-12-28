@@ -213,6 +213,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
   readonly #keys: HostSecretMaterialSource;
   readonly #activeKey: PayloadProtectorKeyDescriptor;
   readonly #randomBytes: (length: number) => Uint8Array;
+  readonly #resolving = new Map<string, Promise<Uint8Array>>();
 
   constructor(options: EnvelopePayloadProtectorOptions) {
     this.#keys = options.keys;
@@ -387,9 +388,20 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
     );
   }
 
+  #sharedWhileResolving(keyRef: string, kekVersion: string): Promise<Uint8Array> {
+    const name = JSON.stringify([keyRef, kekVersion]);
+    const running = this.#resolving.get(name);
+    if (running) return running;
+    const resolving = this.#keys
+      .resolve(keyRef, kekVersion)
+      .finally(() => this.#resolving.delete(name));
+    this.#resolving.set(name, resolving);
+    return resolving;
+  }
+
   async #resolveKek(keyRef: string, kekVersion: string): Promise<Uint8Array> {
     try {
-      const key = await this.#keys.resolve(keyRef, kekVersion);
+      const key = await this.#sharedWhileResolving(keyRef, kekVersion);
       if (key.byteLength !== 32) throw new Error("invalid key length");
       return key;
     } catch {

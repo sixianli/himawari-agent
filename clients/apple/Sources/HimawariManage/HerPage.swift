@@ -524,17 +524,12 @@ public struct HerPage: View {
             DataAndAppsPage(connections: connections, chatApps: chatApps, agents: agents, actions: actions, senses: senses)
         case .sense(let item):
             if let senses {
-                senses.screen(item) { path.leave(page) }
+                senses.screen(item, abilities(of: item)) { path.leave(page) }
             }
         case .yourData:
             YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
         case .memory:
-            MemoryRootView(
-                store: memory,
-                opening: opening?.memoryOpening,
-                rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
-                talk: talk
-            )
+            MemoryRootView(store: memory, opening: opening?.memoryOpening)
         case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork, .skillImport, .skillImportSkill, .skillImportFile, .skillPackage:
             SkillPages(store: skills, page: page, talk: talk, open: { path.append($0) }) { path.leave(page) }
         case .notifications:
@@ -675,6 +670,11 @@ public struct HerPage: View {
                 pop: { path.leave(page) },
                 backToList: { if path.last == page { path.removeAll { if case .vault(let r) = $0 { r != .list } else { false } } } }))
         }
+    }
+
+    private func abilities(of item: SenseItem) -> AnyView? {
+        guard let actions, let permissionId = item.permissionId else { return nil }
+        return AnyView(SenseAbilities(model: actions, permissionId: permissionId))
     }
 
     private func finishImport() {

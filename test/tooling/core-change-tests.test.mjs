@@ -353,6 +353,44 @@ describe("judgeCoreChanges narrowing", () => {
       "CORE_CHANGE_UNTESTED src/x.ts reverted, yet every test this PR changed still passes",
     ]);
   });
+
+  it("runs again without stopping early when both copies of a red test were cut off unfinished, and REVERSE: a skipped test is no reason to (the PR 1935 case)", async () => {
+    const runs = [];
+    const judge = (stoppedEarly, undone) => {
+      let undoing = false;
+      runs.length = 0;
+      return judgeCoreChanges({
+        changes: [
+          { file: "src/x.ts", before: "export const x = 1;", after: "export const x = 2;" },
+        ],
+        tests: ["t/a.test.ts"],
+        declared: new Map(),
+        runTests: (_files, { stopAtFirstFailure = false } = {}) => {
+          runs.push([undoing, stopAtFirstFailure]);
+          if (!undoing) return new Map([["t/a.test.ts::a", "passed"]]);
+          return new Map([["t/a.test.ts::a", stopAtFirstFailure ? stoppedEarly : undone]]);
+        },
+        swap: async (_change, run) => {
+          undoing = true;
+          const outcomes = await run();
+          undoing = false;
+          return outcomes;
+        },
+      });
+    };
+    const caught = await judge("pending", "failed");
+    expect(caught.errors).toEqual([]);
+    expect(caught.notices).toEqual(["CORE_CHANGE_CAUGHT src/x.ts by t/a.test.ts::a"]);
+    expect(runs.slice(0, 2)).toEqual([
+      [true, true],
+      [true, false],
+    ]);
+    expect((await judge("pending", "passed")).errors).toEqual([
+      "CORE_CHANGE_UNTESTED src/x.ts reverted, yet every test this PR changed still passes",
+    ]);
+    await judge("skipped", "failed");
+    expect(runs).not.toContainEqual([true, false]);
+  });
 });
 
 describe("judgeCoreChanges order", () => {

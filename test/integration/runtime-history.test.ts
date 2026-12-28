@@ -314,4 +314,40 @@ describe("protected runtime history", () => {
     broken = false;
     expect((await service.loadPrepared(next, reference, "private")).messages).toEqual(messages);
   });
+
+  it("[I-261222-tysi] reads a long saved history in overlapping pages, in order, instead of one message after another", async () => {
+    const f = fixture();
+    const long = Array.from({ length: 150 }, (_, index) => ({
+      role: "user",
+      content: `第 ${index} 句`,
+      timestamp: index + 1,
+    }));
+    const reference = await f.service.save({
+      runId: createRunId("history-run-long"),
+      dataClassification: "private",
+      messages: long,
+    });
+    let turns = 0;
+    let waiting: (() => void)[] = [];
+    const service = new RuntimeHistoryService({
+      ...f.dependencies,
+      payloads: {
+        get: async (ref) => {
+          await new Promise<void>((resolve) => {
+            waiting.push(resolve);
+            if (waiting.length === 1)
+              setImmediate(() => {
+                turns += 1;
+                const ready = waiting;
+                waiting = [];
+                for (const release of ready.reverse()) release();
+              });
+          });
+          return f.dependencies.payloads.get(ref);
+        },
+      },
+    });
+    expect((await service.load(reference, "private")).messages).toEqual(long);
+    expect(turns).toBeLessThanOrEqual(3);
+  });
 });

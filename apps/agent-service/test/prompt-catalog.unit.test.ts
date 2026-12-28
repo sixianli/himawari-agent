@@ -59,6 +59,10 @@ const KNOWN_TOOL_RESULT_STATUS: readonly (readonly [string, string])[] = [
     '"工具在你的电脑里没有返回结果：PI_RUNNER_EXEC',
   ],
   [
+    "apps/agent-service/src/production-computer-tools.ts",
+    '"跑这一步的程序中途被结束了，没有留下结果：PI_RUNNE',
+  ],
+  [
     "packages/application/src/services/runtime-tool-authorization.ts",
     "`自动审查建议调整本次请求（$" + "{decision.autom",
   ],
@@ -427,6 +431,21 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
     const texts = catalog.trustedPromptTexts(fixed);
     expect(texts.length).toBeGreaterThanOrEqual(fixed.length);
     expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(expect.arrayContaining([...texts]));
+  });
+
+  it("[ADR-0365] lists every word the voice front and its judge are given in the catalog and trusts its fixed text", () => {
+    const fixed = [
+      catalog.VOICE_TURN_QUESTION,
+      catalog.VOICE_FRONT_NAME,
+      catalog.VOICE_FRONT_HANDS_OVER,
+      catalog.VOICE_FRONT_NEVER_CLAIMS,
+    ];
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      expect.arrayContaining(fixed.map(({ id }) => id)),
+    );
+    expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(
+      expect.arrayContaining([...catalog.trustedPromptTexts(fixed)]),
+    );
   });
 
   it("[ADR-0341] tells the model that one reminder holds one matter, timed by that matter's own time", () => {

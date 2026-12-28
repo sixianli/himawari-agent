@@ -381,7 +381,7 @@ export async function ingestStore(input: {
   const turnIndex = new ConversationTurnService({
     store: repository.conversationTurns(),
     threads: repository.threadRepository(),
-    readText: ({ ref }) => readRef(ref),
+    readTexts: ({ refs }) => Promise.allSettled(refs.map(readRef)),
     embedder: input.embedder,
     embeddableClassifications: ["public", "private", "sensitive"],
     minimumSimilarity: input.minimumSimilarity,

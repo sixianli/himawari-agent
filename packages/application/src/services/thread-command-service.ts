@@ -25,7 +25,12 @@ import type { DataClassification, PayloadRef } from "../ports/common.js";
 import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
 import { OWNER_MESSAGE_INBOX_KIND } from "../ports/inbox.js";
 import type { ClockPort } from "../ports/system.js";
-import type { ThreadRepositoryPort } from "../ports/threads.js";
+import type {
+  CallSpeechRef,
+  KeepCallLinesInput,
+  StopCallReadingInput,
+  ThreadRepositoryPort,
+} from "../ports/threads.js";
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -200,6 +205,7 @@ export class ThreadCommandService {
     readonly occurredAt?: string;
     readonly internal?: true;
     readonly visibleAnswer?: true;
+    readonly call?: CallSpeechRef;
     readonly retryOf?: RunId;
   }) {
     const occurredAt = input.occurredAt ?? this.dependencies.clock.now();
@@ -248,6 +254,7 @@ export class ThreadCommandService {
           : {}),
         ...(input.internal === true ? { internal: true } : {}),
         ...(input.internal === true && input.visibleAnswer === true ? { visibleAnswer: true } : {}),
+        ...(input.call ? { call: input.call } : {}),
         ...(input.retryOf ? { retryOf: input.retryOf } : {}),
       }),
       occurredAt,
@@ -325,6 +332,47 @@ export class ThreadCommandService {
         ...(input.role ? { role: input.role } : {}),
       }),
       committedAt: this.dependencies.clock.now(),
+      authority: this.dependencies.authority(),
+    });
+  }
+
+  keepCallLines(
+    input: Omit<
+      KeepCallLinesInput,
+      "idempotencyKey" | "semanticFingerprint" | "authority" | "saidAt"
+    > & { readonly idempotencyKey: string },
+  ) {
+    return this.dependencies.repository.keepCallLines({
+      ...input,
+      idempotencyKey: createIdempotencyKey(input.idempotencyKey),
+      semanticFingerprint: threadCommandFingerprint({
+        type: "thread.call.keep_lines",
+        threadId: input.threadId,
+        callId: input.callId,
+        lines: input.lines,
+      }),
+      saidAt: this.dependencies.clock.now(),
+      authority: this.dependencies.authority(),
+    });
+  }
+
+  stopCallReading(
+    input: Omit<
+      StopCallReadingInput,
+      "idempotencyKey" | "semanticFingerprint" | "authority" | "stoppedAt"
+    > & { readonly idempotencyKey: string },
+  ) {
+    return this.dependencies.repository.stopCallReading({
+      ...input,
+      idempotencyKey: createIdempotencyKey(input.idempotencyKey),
+      semanticFingerprint: threadCommandFingerprint({
+        type: "thread.call.stop_reading",
+        threadId: input.threadId,
+        callId: input.callId,
+        messageId: input.messageId,
+        lastWordsRef: input.lastWordsRef,
+      }),
+      stoppedAt: this.dependencies.clock.now(),
       authority: this.dependencies.authority(),
     });
   }
