@@ -1,22 +1,7 @@
 {
   "version": 1,
   "stopped": null,
-  "candidate": {
-    "branch": "mq/52317065027-1",
-    "sha": "c390c76dc9ce97f54819f8beb56d9a06099b1628",
-    "base": "c44646858e0ff14b7545ddd8d598c0a2707464a6",
-    "prs": [
-      {
-        "number": 1941,
-        "head": "79b4ed63b75e29c7f95ab8d7fecec25b831e4ce7",
-        "tree": "59942884c4fd2a033e0c48e8c470848934dd10f5"
-      }
-    ],
-    "createdAt": "2026-12-28T14:39:21.222Z",
-    "runId": 52317295855,
-    "fromGroup": false,
-    "rehearse": false
-  },
+  "candidate": null,
   "groups": [],
   "undecided": 0,
   "reviewBroken": 0
