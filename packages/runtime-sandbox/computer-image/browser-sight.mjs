@@ -190,6 +190,10 @@ export class Sight {
     this.look();
   }
 
+  get asking() {
+    return this.#asking;
+  }
+
   askOwner(asking) {
     this.#asking = asking;
     this.look();

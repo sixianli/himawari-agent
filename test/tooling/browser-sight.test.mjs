@@ -193,3 +193,14 @@ describe("[I-261224-1qh9] a last picture of the page before that comes after the
     expect(sight.drew({ drawnAt: answeredAt + 1, asked: false })).toBe(true);
   });
 });
+
+describe("[ADR-0415] whether the page is waiting for the owner", () => {
+  it("says so from the moment the owner is asked until the question is over", () => {
+    const sight = newSight(pageHeardOn(newChannel()));
+    expect(sight.asking).toBe(false);
+    sight.askOwner(true);
+    expect(sight.asking).toBe(true);
+    sight.askOwner(false);
+    expect(sight.asking).toBe(false);
+  });
+});

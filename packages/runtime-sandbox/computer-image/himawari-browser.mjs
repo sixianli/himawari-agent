@@ -964,6 +964,8 @@ export function validateRequest(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "ref");
   if (action === "ask_owner" && typeof request.waiting !== "boolean")
     throw new BrowserError("BROWSER_INPUT_INVALID", "waiting");
+  if (request.approval !== undefined && (action !== "ask_owner" || request.approval !== true))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "approval");
   if (action === "type" && typeof request.text !== "string")
     throw new BrowserError("BROWSER_INPUT_INVALID", "text");
   if (action === "type" && request.submit !== undefined && typeof request.submit !== "boolean")
@@ -1331,6 +1333,7 @@ class BrowserSession {
   #entering = false;
   #lastUrl = null;
   #reopened = false;
+  #awaitsApproval = false;
   #shapes = null;
   #screen = DESKTOP;
   #navigations = null;
@@ -1510,6 +1513,10 @@ class BrowserSession {
 
   inUse() {
     return this.#running || this.#controller !== null || this.watched();
+  }
+
+  awaitsOwner() {
+    return this.#awaitsApproval || this.#sight.asking;
   }
 
   async settle() {
@@ -1876,13 +1883,17 @@ class BrowserSession {
     if (request.action === "hand_back") return this.#handBack(validateRequest(request));
     if (request.action === "ask_owner") {
       validateRequest(request);
-      this.#sight.askOwner(request.waiting);
+      if (request.approval) this.#awaitsApproval = request.waiting;
+      else this.#sight.askOwner(request.waiting);
       return Promise.resolve({ ok: true });
     }
     if (request.action === "download") return this.#handOverFile(validateRequest(request));
     if (request.action === "upload") return this.#takeFile(validateRequest(request));
     if (this.#controller !== null) throw new BrowserError("BROWSER_USER_IN_CONTROL");
-    if (request.action !== "status") this.#sight.askOwner(false);
+    if (request.action !== "status") {
+      this.#sight.askOwner(false);
+      this.#awaitsApproval = false;
+    }
     this.#controlledMs = 0;
     const acting = this.#run(request, proxy);
     this.#busy = acting.catch(() => undefined);
@@ -3873,6 +3884,7 @@ class BrowserSessions {
     const name = this.#nameOf(request);
     if (!this.#sessions.has(name) && request.action === "hand_back")
       return { ok: true, inControl: false, operatedSeconds: 0 };
+    if (!this.#sessions.has(name) && request.action === "ask_owner") return { ok: true };
     const entry = this.#entryOf(request, now);
     const { session } = entry;
     try {
@@ -3945,10 +3957,13 @@ class BrowserSessions {
         return;
       }
     const byUse = [...this.#sessions].sort(([, a], [, b]) => a.usedAt - b.usedAt);
-    const latest = byUse.findLast(([, { own }]) => !own)?.[0];
     for (const [name, entry] of byUse) {
-      const idle = name !== latest && now - entry.usedAt > IDLE_TAB_MS;
-      if (entry.session.inUse() || !(idle || lowOnMemory())) continue;
+      if (entry.session.inUse()) {
+        entry.usedAt = now;
+        continue;
+      }
+      const idle = now - entry.usedAt > IDLE_TAB_MS && !entry.session.awaitsOwner();
+      if (!(idle || lowOnMemory())) continue;
       await this.inTurn({ session: name }, async () => {
         if (entry.session.inUse() || this.#sessions.get(name) !== entry) return;
         this.#sessions.delete(name);
