@@ -1229,8 +1229,8 @@ final class SettingsPagesTests: XCTestCase {
     func testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone() {
         let app = DemoApp.launch("next-13-memory-tidy-ups")
         let tidyUps = app.buttons["最近的整理"].firstMatch
-        XCTAssertTrue(tidyUps.waitForExistence(timeout: 10), "the memory page has no recent tidy-ups row")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tidyUps, in: app), "could not scroll to the recent tidy-ups row")
+        XCTAssertTrue(app.navigationBars["记忆"].waitForExistence(timeout: 10), "the memory page did not show")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tidyUps, in: app), "the memory page has no recent tidy-ups row")
         tidyUps.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "顺带改了 2 条")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the cascade batch is not listed")
