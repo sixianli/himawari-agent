@@ -133,12 +133,12 @@ jobs:
       - name: 真打一通：真服务器的代码、真显卡、真声音，两边隔着公网
         if: ${{ inputs.work == 'call' }}
         env:
-          TUNNEL: https://pkg.cloudflare.com/cloudflared/pool/main/c/cloudflared/cloudflared_2026.12.2_amd64.deb
+          TUNNEL: https://pkg.cloudflare.com/cloudflared/pool/main/c/cloudflared/cloudflared_2026.12.2_
           TUNNEL_SHA256: a260a36f2ca67f64f71c8cdfda0e1c7a5c8bc32c6da0bb186f4a3e4481a11ac9
         run: |
           npm ci --ignore-scripts
           npm rebuild better-sqlite3
-          curl -fsSL --retry 3 --max-time 120 "$TUNNEL" -o "$RUNNER_TEMP/cloudflared.deb"
+          curl -fsSL --retry 3 --max-time 120 "$TUNNEL$(dpkg --print-architecture).deb" -o "$RUNNER_TEMP/cloudflared.deb"
           echo "$TUNNEL_SHA256  $RUNNER_TEMP/cloudflared.deb" | sha256sum -c -
           dpkg-deb -x "$RUNNER_TEMP/cloudflared.deb" "$RUNNER_TEMP/tunnel"
           mkdir -p "$OUT"

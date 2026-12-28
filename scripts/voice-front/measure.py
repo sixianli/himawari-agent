@@ -359,12 +359,13 @@ def report(out):
     links = [target["seconds"] for target in front.get("links", [])]
     link = max(links, default=0.0)
     judged = read(out / "judged.json") or []
+    near = plan.load("front.json")["machine"]["places"][0]["region"]
     return {
         "linkSecondsAdded": link,
         "frontHungUp": gates.hung_up(calls),
         "gates": [
             gates.score_connect(read(out / "connect.json") or [], limits["connect"]),
-            gates.score_reply(calls, limits["reply"], link),
+            gates.score_reply(calls, limits["reply"], link, gates.is_far(front, near)),
             gates.score_interrupt(calls, limits["interrupt"], link),
             gates.score_meaning(judged, limits["meaning"], read(out / "reviewed.json") or {}),
             gates.score_handoff(judged, limits["handoff"]),
