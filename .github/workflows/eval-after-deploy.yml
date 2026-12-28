@@ -126,6 +126,7 @@ jobs:
         id: exams
         env:
           ROUNDS: ${{ runner.temp }}/rounds.jsonl
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           EVAL_JUDGE_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           EVAL_JUDGE_MODEL_COST: '{"input":0.021,"output":0,"cacheRead":0.021,"cacheWrite":0.021}'
           EVAL_JUDGMENT: '{"timeoutMs":20000}'
@@ -146,6 +147,10 @@ jobs:
             fi
             if [ "$RETAKE" != on ]; then
               echo "${suite}：该重考了，但自动重考先停着（考试和生产共用套餐额度，事故 I-261229-2yxe）" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if ! quota="$(node scripts/evals/leave-quota-for-production.mjs)"; then
+              echo "${suite}：该重考了，这次没考。${quota}" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
             before="$(wc -l < "$ROUNDS")"

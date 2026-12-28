@@ -67,7 +67,7 @@ describe("上线后评测工作流 [I-261209-09wb]", () => {
   });
 
   const examsStep = steps.find((step) => step.id === "exams");
-  const examsWhen = (taken, retake = "on") => {
+  const examsWhen = (taken, { retake = "on", quotaLeft = true } = {}) => {
     const checkout = mkdtempSync(path.join(tmpdir(), "exams-after-deploy-"));
     directories.push(checkout);
     mkdirSync(path.join(checkout, "scripts/evals"), { recursive: true });
@@ -79,6 +79,10 @@ const carried = rest.includes("--carry");
 appendFileSync(rest.at(-1), JSON.stringify({ suite, carried, questions: carried ? undefined : [{}] }) + "\\n");
 process.exit(carried ? 0 : 1);
 `,
+    );
+    writeFileSync(
+      path.join(checkout, "scripts/evals/leave-quota-for-production.mjs"),
+      `console.log("quota told"); process.exitCode = ${quotaLeft ? 0 : 1};`,
     );
     const rounds = path.join(checkout, "rounds.jsonl");
     const output = path.join(checkout, "output");
@@ -108,12 +112,23 @@ process.exit(carried ? 0 : 1);
     expect(examsStep.env.RETAKE).toBe("off");
     const { rounds, output, summary } = examsWhen(
       { "recall-pick": "", "memory-use": "true" },
-      examsStep.env.RETAKE,
+      { retake: examsStep.env.RETAKE },
     );
     expect(rounds).toMatchObject([{ suite: "memory-use", carried: true }]);
     expect(rounds).toHaveLength(1);
     expect(output).toBe("");
     expect(summary).toContain("recall-pick：该重考了");
+  });
+
+  it("[I-261229-2yxe] 套餐额度用到一半：该重考的也不考、不记成考过，写明原因；没变的照样沿用", () => {
+    const { rounds, output, summary } = examsWhen(
+      { "recall-pick": "", "memory-use": "true" },
+      { quotaLeft: false },
+    );
+    expect(rounds).toMatchObject([{ suite: "memory-use", carried: true }]);
+    expect(rounds).toHaveLength(1);
+    expect(output).toBe("");
+    expect(summary).toContain("recall-pick：该重考了，这次没考。quota told");
   });
 
   it("[ADR-0412-D6] 依据的东西没变、这周考过，就只记一笔沿用；变了才重考，没过线也送成绩并记下考过", () => {
