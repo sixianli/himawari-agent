@@ -29,6 +29,7 @@ export interface RecalledConversationTurn {
   readonly day: string;
   readonly startedAt: string;
   readonly preview: string;
+  readonly text: string;
   readonly files: readonly ShownMessageFile[];
 }
 
@@ -156,7 +157,7 @@ export function conversationRecallText(
   );
   const shownLines = new Set<string>();
   const shownUnder = new Map<string, number>();
-  const blocks = chosen.flatMap(({ hit, lines, limit }) => {
+  const passages = chosen.map(({ hit, lines, limit }) => {
     const fresh = lines
       .filter((line) => {
         const key = lineKey(hit, line);
@@ -169,16 +170,16 @@ export function conversationRecallText(
     const head = fresh[0]?.sequence;
     if (text !== undefined && head !== undefined)
       for (const line of fresh) shownUnder.set(lineKey(hit, line), head);
-    return text === undefined ? [] : [text];
+    return text;
   });
   return Object.freeze({
-    text: [header, ...blocks].join("\n\n"),
+    text: [header, ...passages.filter((text) => text !== undefined)].join("\n\n"),
     dataClassification: highestClassification(
       "private",
       chosen.flatMap(({ lines }) => lines.map((line) => line.dataClassification)),
     ),
     turns: Object.freeze(
-      chosen.map(({ hit, day }) => {
+      chosen.map(({ hit, day }, index) => {
         const shown = shownMessageText(
           (hit.lines.find((line) => line.role === "owner") ?? hit.lines[0])?.text ?? "",
         );
@@ -190,6 +191,7 @@ export function conversationRecallText(
           day,
           startedAt: hit.turn.startedAt,
           preview: clipped(shown.text, PREVIEW_CHARACTERS),
+          text: passages[index] ?? "",
           files: Object.freeze(shown.files.map((file) => Object.freeze({ ...file }))),
         });
       }),

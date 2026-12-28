@@ -36,6 +36,7 @@ import {
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
   RecallPickJudgment,
+  RecallUseJudgment,
   RUN_LOG_RETENTION_DAYS,
   RunAccountReader,
   RunLogRetentionService,
@@ -314,6 +315,7 @@ import {
   RealEvalSampleExpiry,
 } from "./production-real-eval.js";
 import { createRealJobs, type ProductionRealJobs } from "./production-real-jobs.js";
+import { ProductionRecallUse } from "./production-recall-use.js";
 import { recordReleaseStart, runningRelease } from "./production-release-start.js";
 import { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { ProductionReminderTools, ProductionReminderWriter } from "./production-reminder-writer.js";
@@ -1027,6 +1029,7 @@ export async function startTenantRuntime(
   let trials: ProductionTrials | undefined;
   let skillTrials: SkillTrialServices | undefined;
   let realJobs: ProductionRealJobs | undefined;
+  let recallUse: ProductionRecallUse | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
@@ -1113,6 +1116,11 @@ export async function startTenantRuntime(
     name: "real-jobs",
     stopAccepting: () => realJobs?.stopAccepting(),
     close: () => realJobs?.close(),
+  });
+  lifecycle.register({
+    name: "recall-use",
+    stopAccepting: () => undefined,
+    close: () => recallUse?.close(),
   });
   lifecycle.register({
     name: "skill-trials",
@@ -1939,8 +1947,8 @@ export async function startTenantRuntime(
         ? new JudgmentMonitor((observed) => health?.observe(observed))
         : undefined;
       const judge = judgments
-        ? modelComposition.composition.judge?.(judgments, (kind, failure) => {
-            judgmentMonitor?.record(kind, failure);
+        ? modelComposition.composition.judge?.(judgments, (kind, failure, askedAt) => {
+            judgmentMonitor?.record(kind, failure, askedAt);
             if (failure)
               writeServiceDiagnostic(errorOutput, {
                 component: "agent-service",
@@ -4370,6 +4378,31 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      const recallUseProtector = protector;
+      if (judge?.settings("recallUse") && recallUseProtector)
+        recallUse = new ProductionRecallUse({
+          judgment: new RecallUseJudgment(judge),
+          readText: async (payloadRef) => {
+            const payload = await payloads.get(payloadRef);
+            return payload?.contentType.startsWith("text/")
+              ? new TextDecoder("utf-8", { fatal: true }).decode(
+                  await recallUseProtector.unprotect({
+                    ownerId: configuration.ownerId,
+                    agentId: configuration.agentId,
+                    payload,
+                  }),
+                )
+              : undefined;
+          },
+          stateRoot: configuration.stateRoot,
+          clock: { now: () => clock.now() },
+          onFailure: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "recall-use.failed",
+              code: stableErrorCode(error),
+            }),
+        });
       runs = createProductionRunComposition({
         endings: owedThings.endings(endings),
         recovery,
@@ -4807,6 +4840,7 @@ export async function startTenantRuntime(
         protector,
         memory,
         ...(judge?.settings("recallPick") ? { recallPick: new RecallPickJudgment(judge) } : {}),
+        ...(recallUse ? { answeredWithRecall: (round) => recallUse?.answered(round) } : {}),
         ...(conversationTurns
           ? {
               conversationRecall: new ProductionConversationRecall({
