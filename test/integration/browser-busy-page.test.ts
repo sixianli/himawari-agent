@@ -188,6 +188,45 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     CALL_MS,
   );
 
+  it.each([
+    { finger: "stays down longer than the page is busy", stepMs: 400 },
+    { finger: "is gone before the page has a moment", stepMs: 16 },
+  ])(
+    "drags a slider that only knows the mouse, though the page was already busy when the finger came down and the finger $finger",
+    async ({ stepMs }) => {
+      places = [];
+      const live = await takeOverBusyPage("knob");
+      const y = 380 / PHONE.height;
+      live.send({ type: "press", phase: "down", x: 0.1, y });
+      for (let step = 1; step <= 10; step += 1) {
+        await pause(stepMs);
+        live.send({ type: "press", phase: "move", x: 0.1 + step * 0.06, y });
+      }
+      live.send({ type: "press", phase: "up", x: 0.7, y });
+      await done;
+      await expect
+        .poll(() => places, { timeout: 10_000 })
+        .toEqual([{ x: Math.round(0.7 * PHONE.width), moves: 0 }]);
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "REVERSE: does not drag with the mouse what a quick swipe has already scrolled",
+    async () => {
+      places = [];
+      const live = await takeOverBusyPage("knob");
+      await swipe(live, 0.95, 0.05);
+      await pictureAfter(live, true);
+      await done;
+      await live.picturesUntilStill(600);
+      expect(places).toEqual([]);
+      await live.close();
+    },
+    CALL_MS,
+  );
+
   it(
     "still scrolls a busy page that only knows the mouse",
     async () => {
