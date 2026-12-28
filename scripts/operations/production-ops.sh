@@ -3479,7 +3479,7 @@ app_health_report() {
     echo "OPS_APP_HEALTH unavailable node=$node_bin database=$database"
     return
   fi
-  (cd /tmp && "$node_bin" --no-warnings - "$database" "$app_symbols_dir" <<'JS'
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$app_symbols_dir" 3< <("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"device.stream_opened"' | grep -F '"lastDrop"') <<'JS'
 const { DatabaseSync } = require("node:sqlite");
 const { readFileSync } = require("node:fs");
 const { gunzipSync } = require("node:zlib");
@@ -3506,8 +3506,29 @@ for (const rows of grouped(reports, (row) => `${row.platform}|${row.app_build}|$
   const durations = rows.map((row) => row.duration_ms);
   console.log(`OPS_APP_REPORTS ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, kind: rows[0].kind, n: rows.length, p50_ms: quantile(durations, 0.5), p95_ms: quantile(durations, 0.95), first: rows[0].occurred_at, last: rows.at(-1).occurred_at })}`);
 }
+const platforms = new Map(all("SELECT id, kind FROM paired_devices WHERE ? IS NOT NULL").map((row) => [row.id, { iphone: "ios", mac: "macos", watch: "watchos" }[row.kind]]));
+const reconnects = readFileSync(3, "utf8").split("\n").flatMap((line) => {
+  try {
+    const { timestamp, deviceId, path, lastDrop, lastConnected, lastStatus, lastError, offline, attempts } = JSON.parse(line);
+    return [{ at: Date.parse(timestamp), platform: platforms.get(deviceId) ?? "unknown", why: { path, drop: lastDrop, connected_s: lastConnected, status: lastStatus, error: lastError, offline_s: offline, attempts } }];
+  } catch {
+    return [];
+  }
+});
+const matchMs = 5000;
+const reconnectedBy = (row) => {
+  const back = Date.parse(row.occurred_at) + (row.duration_ms ?? 0);
+  const near = reconnects.filter(({ at, platform }) => platform === row.platform && Math.abs(at - back) <= matchMs);
+  return near.sort((left, right) => Math.abs(left.at - back) - Math.abs(right.at - back))[0]?.why ?? null;
+};
+const crashes = reports.filter(({ kind }) => kind === "crash").map((row) => Date.parse(row.occurred_at));
+const secondsAfterCrash = (row) => {
+  const before = crashes.filter((at) => at <= Date.parse(row.occurred_at));
+  return before.length ? Math.round((Date.parse(row.occurred_at) - Math.max(...before)) / 1000) : null;
+};
 for (const row of reports.filter(({ kind }) => kind === "server_unreachable"))
-  console.log(`OPS_APP_OFFLINE ${JSON.stringify({ at: row.occurred_at, platform: row.platform, build: row.app_build, ms: row.duration_ms })}`);
+  console.log(`OPS_APP_OFFLINE ${JSON.stringify({ at: row.occurred_at, platform: row.platform, build: row.app_build, ms: row.duration_ms, after_crash_s: secondsAfterCrash(row), back: reconnectedBy(row) })}`);
+console.log(`OPS_APP_RECONNECTS ${JSON.stringify(Object.fromEntries([...grouped(reconnects, ({ platform, why }) => `${platform}|${why.drop}|${why.status ?? "-"}|${why.error ?? "-"}`)].map(([key, rows]) => [key, rows.length])))}`);
 const scrollRows = all("SELECT source, screen, period_start, period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s AS ratio, platform, app_build FROM app_scroll_hitches WHERE period_end >= ? ORDER BY period_end");
 const isLateFrame = (row) => row.source === "app" && String(row.screen).includes(":late:");
 const scrolls = scrollRows.filter((row) => !isLateFrame(row));
@@ -3578,6 +3599,9 @@ const mainThread = (text) => {
     return [];
   }
 };
+const crashFrames = (row) => (row.call_stack === null ? ["no stack kept"] : mainThread(row.call_stack));
+for (const rows of grouped(reports.filter(({ kind }) => kind === "crash"), (row) => `${row.platform}|${row.app_build}|${crashFrames(row).join(">")}`).values())
+  console.log(`OPS_APP_CRASHES ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, n: rows.length, frames: crashFrames(rows[0]).slice(0, 12), at: rows.map((row) => row.occurred_at) })}`);
 for (const row of reports.filter((report) => report.call_stack !== null).slice(-20))
   console.log(`OPS_APP_STUCK ${JSON.stringify({ at: row.occurred_at, kind: row.kind, build: row.app_build, ms: row.duration_ms, frames: mainThread(row.call_stack).slice(0, 24) })}`);
 console.log(`OPS_APP_HEALTH reports=${reports.length} scrolls=${scrolls.length} symbol_tables=${[...tables.values()].filter(Boolean).length}/${tables.size}`);
