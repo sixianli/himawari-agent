@@ -26,11 +26,7 @@ import {
   ConfiguredPiModelBindingPort,
   type ConfiguredPiModelDescriptor,
 } from "@himawari-agent/runtime-pi";
-import {
-  createReferenceAdapterSet,
-  ScriptedWorkerRunPort,
-  testModelEgress,
-} from "@himawari-agent/testing";
+import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BackgroundRoomNotice } from "../../apps/agent-service/src/production-background-room.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
@@ -234,7 +230,6 @@ async function service(
         throw new Error("AT_ONCE_TOOL_UNEXPECTED");
       },
     },
-    workers: new ScriptedWorkerRunPort(),
     policy: async ({ runId }) => {
       await new Promise<void>((resolve) => working.set(runId, resolve));
       working.delete(runId);

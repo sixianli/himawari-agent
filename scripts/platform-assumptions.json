@@ -1,6 +1,5 @@
 {
   "lib64": {
-    "apps/agent-service/src/sandbox-command-inventory.ts": 2,
     "scripts/delivery-mode/test_make_packet.py": 3
   },
   "linux-x64": {
@@ -36,7 +35,6 @@
     "test/tooling/gate-lifecycle.test.mjs": 1
   },
   "x86_64": {
-    "apps/agent-service/test/sandbox-command-inventory.unit.test.ts": 1,
     "ci/toolchain-lock.json": 38,
     "scripts/ci/install-tools.mjs": 2,
     "scripts/delivery-mode/check-template-neutral.py": 1,

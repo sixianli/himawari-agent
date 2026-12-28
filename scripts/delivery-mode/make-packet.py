@@ -425,6 +425,7 @@ def speech_target(target):
 
 
 VOICE_CALL_TARGET_RANGES = {'frontWaitSeconds': (10, 1800), 'quietSeconds': (10, 3600)}
+VOICE_CALL_TALK_MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}')
 VOICE_CALL_SECRET_PURPOSE = 'voice-front-host'
 VOICE_CALL_SECRET_SCOPE = 'agent'
 VOICE_FRONT_SETTINGS = REPO / 'scripts/voice-front/front.json'
@@ -433,7 +434,8 @@ VOICE_FRONT_SETTINGS = REPO / 'scripts/voice-front/front.json'
 def voice_call_target(target):
     if target is None:
         return None, []
-    if not isinstance(target, dict) or set(target) != set(VOICE_CALL_TARGET_RANGES) or any(type(target[key]) is not int or not low <= target[key] <= high for key, (low, high) in VOICE_CALL_TARGET_RANGES.items()):
+    talk = {} if not isinstance(target, dict) or 'talkModelRef' not in target else {'talkModelRef': target['talkModelRef']}
+    if not isinstance(target, dict) or set(target) - set(talk) != set(VOICE_CALL_TARGET_RANGES) or not all(isinstance(value, str) and VOICE_CALL_TALK_MODEL.fullmatch(value) for value in talk.values()) or any(type(target[key]) is not int or not low <= target[key] <= high for key, (low, high) in VOICE_CALL_TARGET_RANGES.items()):
         refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
     front = json.loads(VOICE_FRONT_SETTINGS.read_text())
     host, session = front['host'], front['session']
@@ -443,6 +445,7 @@ def voice_call_target(target):
         'monthlyCreditMicros': front['monthlyCapUsd'] * 1_000_000,
         'frontWaitSeconds': target['frontWaitSeconds'],
         'quietSeconds': target['quietSeconds'],
+        **talk,
     }
     return voice_call, [{**host['secret'], 'purpose': VOICE_CALL_SECRET_PURPOSE, 'scope': VOICE_CALL_SECRET_SCOPE}]
 

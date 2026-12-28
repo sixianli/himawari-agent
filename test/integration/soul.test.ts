@@ -153,7 +153,6 @@ async function setup(answer: StandingRequestConfirmation = "confirmed") {
     state: repository,
     authority: () => SERVICE_AUTHORITY.lease,
     source,
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     ledger,
     clock,

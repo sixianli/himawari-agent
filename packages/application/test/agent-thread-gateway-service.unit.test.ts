@@ -272,7 +272,6 @@ describe("AgentThreadGatewayService execution watch", () => {
         runId: "run-01",
         runRevision: 1,
         traceSequence: 3,
-        resourceRevision: null,
         observedAt: "2026-08-28T00:00:00.000Z",
       },
     });

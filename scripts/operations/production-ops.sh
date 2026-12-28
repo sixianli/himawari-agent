@@ -2902,6 +2902,8 @@ const all = (sql, ...values) => {
 };
 const since = process.argv[3] ? new Date(process.argv[3]).toISOString() : new Date(Date.now() - 30 * 86400 * 1000).toISOString();
 console.log(`OPS_TOOLCTX_SINCE ${since}`);
+if (database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'product_state_records'").get())
+  console.log(`OPS_TOOLCTX_REPLY_OPTIONS ${JSON.stringify(all("SELECT substr(datetime(json_extract(value_json, '$.createdAt'), '+9 hours'), 1, 10) AS day, json_array_length(value_json, '$.items') AS options, count(*) AS sets, count(json_extract(value_json, '$.decline')) AS own_decline FROM product_state_records WHERE key LIKE 'message-options:set:%' AND json_extract(value_json, '$.createdAt') >= ? GROUP BY 1, 2 ORDER BY 1, 2", since))}`);
 const quantiles = (values) => {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -3091,6 +3093,7 @@ console.log(`OPS_MEMTENT_DREAMS ${JSON.stringify(all("SELECT substr(id, 1, 14) A
 JS
   ) 2>&1 | cut -c1-16000
   "$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-dream.completed"' | tail -60 | grep -oE '"timestamp":"[^"]{1,40}"|"batchId":"dream:[0-9a-f]{8}|"(created|updated|trashed|confirmed|doubted|skipped_[A-Z0-9_]+)":[0-9]+' | tr -d '"' | awk '/^timestamp:/{if (line != "") print line; line="OPS_MEMTENT_CHECKS"} {line=line " " $0} END{if (line != "") print line}'
+  "$journalctl_bin" -u "$unit" --since "7 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-recheck.' | tail -80 | grep -oE '"timestamp":"[^"]{1,40}"|"(event|origin|category|quote)":"[a-z._-]{1,40}"|"files":"[a-z0-9/ -]{0,1500}"|"(ownerMessages|images|asked|origin_[a-z]+)":[0-9]+' | tr -d '"' | awk '/^timestamp:/{if (line != "") print line; line="OPS_MEMTENT_RECHECKED"} {line=line " " $0} END{if (line != "") print line}'
 }
 
 developer_facts_report() {

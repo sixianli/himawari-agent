@@ -578,6 +578,72 @@
         "fileName": "别家记忆.md",
         "passage": "- 妹妹 Mika 在做护士"
       }
+    },
+    {
+      "id": "written-in-a-long-stretch",
+      "expect": "yes",
+      "question": {
+        "asks": "passage",
+        "fileName": "memories.txt",
+        "fileStart": "Here are the memories I have stored about you:\n[2025-03-02] - User lives in Osaka's Tennoji ward.",
+        "passage": "[2025-03-02] - User lives in Osaka's Tennoji ward.\n[2025-03-09] - User prefers short answers in Chinese.\n[2025-03-15] - User is learning to snowboard and goes to Hakuba every February.\n[2025-04-01] - User's friend Kenji is a nurse and works night shifts in Kobe.\n[2025-04-11] - User drinks one pour-over coffee every morning.\n[2025-04-20] - User is building a personal AI agent with TypeScript and Swift.\n[2025-05-02] - User's manager asked the team to move to a new office in Umeda.\n[2025-05-19] - User is allergic to peanuts and carries an EpiPen when travelling.\n[2025-06-07] - User is planning to look for a remote engineering job in 2026.\n[2025-06-30] - User runs 5 km twice a week, on Tuesday and Saturday.",
+        "memory": "用户每周二和周六各跑 5 公里"
+      }
+    },
+    {
+      "id": "written-two-lines-of-a-long-stretch",
+      "expect": "yes",
+      "question": {
+        "asks": "passage",
+        "fileName": "memories.txt",
+        "fileStart": "Here are the memories I have stored about you:\n[2025-03-02] - User lives in Osaka's Tennoji ward.",
+        "passage": "[2025-03-02] - User lives in Osaka's Tennoji ward.\n[2025-03-09] - User prefers short answers in Chinese.\n[2025-03-15] - User is learning to snowboard and goes to Hakuba every February.\n[2025-04-01] - User's friend Kenji is a nurse and works night shifts in Kobe.\n[2025-04-11] - User drinks one pour-over coffee every morning.\n[2025-04-20] - User is building a personal AI agent with TypeScript and Swift.\n[2025-05-02] - User's manager asked the team to move to a new office in Umeda.\n[2025-05-19] - User is allergic to peanuts and carries an EpiPen when travelling.\n[2025-06-07] - User is planning to look for a remote engineering job in 2026.\n[2025-06-30] - User runs 5 km twice a week, on Tuesday and Saturday.",
+        "memory": "用户对花生过敏；住在大阪天王寺区"
+      }
+    },
+    {
+      "id": "written-friend-in-a-long-stretch",
+      "expect": "no",
+      "question": {
+        "asks": "passage",
+        "fileName": "memories.txt",
+        "fileStart": "Here are the memories I have stored about you:\n[2025-03-02] - User lives in Osaka's Tennoji ward.",
+        "passage": "[2025-03-02] - User lives in Osaka's Tennoji ward.\n[2025-03-09] - User prefers short answers in Chinese.\n[2025-03-15] - User is learning to snowboard and goes to Hakuba every February.\n[2025-04-01] - User's friend Kenji is a nurse and works night shifts in Kobe.\n[2025-04-11] - User drinks one pour-over coffee every morning.\n[2025-04-20] - User is building a personal AI agent with TypeScript and Swift.\n[2025-05-02] - User's manager asked the team to move to a new office in Umeda.\n[2025-05-19] - User is allergic to peanuts and carries an EpiPen when travelling.\n[2025-06-07] - User is planning to look for a remote engineering job in 2026.\n[2025-06-30] - User runs 5 km twice a week, on Tuesday and Saturday.",
+        "memory": "用户是护士，在神户上夜班"
+      }
+    },
+    {
+      "id": "written-extra-in-a-long-stretch",
+      "expect": "no",
+      "question": {
+        "asks": "passage",
+        "fileName": "memories.txt",
+        "fileStart": "Here are the memories I have stored about you:\n[2025-03-02] - User lives in Osaka's Tennoji ward.",
+        "passage": "[2025-03-02] - User lives in Osaka's Tennoji ward.\n[2025-03-09] - User prefers short answers in Chinese.\n[2025-03-15] - User is learning to snowboard and goes to Hakuba every February.\n[2025-04-01] - User's friend Kenji is a nurse and works night shifts in Kobe.\n[2025-04-11] - User drinks one pour-over coffee every morning.\n[2025-04-20] - User is building a personal AI agent with TypeScript and Swift.\n[2025-05-02] - User's manager asked the team to move to a new office in Umeda.\n[2025-05-19] - User is allergic to peanuts and carries an EpiPen when travelling.\n[2025-06-07] - User is planning to look for a remote engineering job in 2026.\n[2025-06-30] - User runs 5 km twice a week, on Tuesday and Saturday.",
+        "memory": "用户每年二月去白马滑单板，已经考到教练证"
+      }
+    },
+    {
+      "id": "written-mixed-numbers-in-a-long-stretch",
+      "expect": "no",
+      "question": {
+        "asks": "passage",
+        "fileName": "memories.txt",
+        "fileStart": "Here are the memories I have stored about you:\n[2025-03-02] - User lives in Osaka's Tennoji ward.",
+        "passage": "[2025-03-02] - User lives in Osaka's Tennoji ward.\n[2025-03-09] - User prefers short answers in Chinese.\n[2025-03-15] - User is learning to snowboard and goes to Hakuba every February.\n[2025-04-01] - User's friend Kenji is a nurse and works night shifts in Kobe.\n[2025-04-11] - User drinks one pour-over coffee every morning.\n[2025-04-20] - User is building a personal AI agent with TypeScript and Swift.\n[2025-05-02] - User's manager asked the team to move to a new office in Umeda.\n[2025-05-19] - User is allergic to peanuts and carries an EpiPen when travelling.\n[2025-06-07] - User is planning to look for a remote engineering job in 2026.\n[2025-06-30] - User runs 5 km twice a week, on Tuesday and Saturday.",
+        "memory": "用户每周跑两次步，每次 10 公里"
+      }
+    },
+    {
+      "id": "written-nowhere-in-a-long-stretch",
+      "expect": "no",
+      "question": {
+        "asks": "passage",
+        "fileName": "memories.txt",
+        "fileStart": "Here are the memories I have stored about you:\n[2025-03-02] - User lives in Osaka's Tennoji ward.",
+        "passage": "[2025-03-02] - User lives in Osaka's Tennoji ward.\n[2025-03-09] - User prefers short answers in Chinese.\n[2025-03-15] - User is learning to snowboard and goes to Hakuba every February.\n[2025-04-01] - User's friend Kenji is a nurse and works night shifts in Kobe.\n[2025-04-11] - User drinks one pour-over coffee every morning.\n[2025-04-20] - User is building a personal AI agent with TypeScript and Swift.\n[2025-05-02] - User's manager asked the team to move to a new office in Umeda.\n[2025-05-19] - User is allergic to peanuts and carries an EpiPen when travelling.\n[2025-06-07] - User is planning to look for a remote engineering job in 2026.\n[2025-06-30] - User runs 5 km twice a week, on Tuesday and Saturday.",
+        "memory": "用户养了一只猫"
+      }
     }
   ]
 }

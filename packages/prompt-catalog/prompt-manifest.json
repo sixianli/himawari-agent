@@ -975,9 +975,9 @@
     "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
   },
   "inbox.owed-ability": {
-    "sha256": "9cfc3ce67d88d30ead9c5d8ab0f16a0a1dcf70e0c42f301a10b8272d9efd26cc",
-    "changedIn": "ADR 0377",
-    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+    "sha256": "9a2577c6761a0af51bb7ee5b7ecf9acbcb3d5e777235b05d5dde2bf47d4aac37",
+    "changedIn": "ADR 0421",
+    "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "inbox.owed-lookback": {
     "sha256": "4df2bbcca6bf19036fb14a5626f001083b4a945ea9b3da432e174fae148d0f5f",
@@ -2095,9 +2095,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "proposals.board.state.dismissed": {
-    "sha256": "d8a6ad7935700aa510ad228536d1dc0839b30204be16ed779ec785656ff5dbd2",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "9f6acdc4ecb5619cdfc2efbd6cc7d94b5785706066260c83a652072e4c17ae68",
+    "changedIn": "ADR 0421",
+    "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "proposals.board.state.rejected": {
     "sha256": "2cab3d66ad0174b4bcc0906b4b09503641902014a8beba2e52851666216710ff",
@@ -3575,9 +3575,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.offer-options": {
-    "sha256": "323345644c6545afec6f96cea22b0bbd44fae9c0dbc93ba965f5d0747bb827a8",
-    "changedIn": "ADR 0372",
-    "reason": "评测里要发的信直接调了 mail_send 或做成“帮我写回信”；改成先告诉用户，再给写好全文、带 action 的选项"
+    "sha256": "054ad4c703fc57c3c4a4155dabeb0aef5640c728875af406c904b8b5a0beb7cf",
+    "changedIn": "ADR 0421",
+    "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "tools.offer-options.owed": {
     "sha256": "8fc974a7a2c7d95e60213e101b9d7d26243f087c02a406180eea779f69e6eeaf",
@@ -4045,9 +4045,9 @@
     "reason": "mail_send 参数不对的说明：正文上限放宽到约 16000 字，并说明 attachments 要是最多 5 个路径的数组；此前为新增 mail_send 工具时写的说明"
   },
   "tools.result.offer-options.rejected": {
-    "sha256": "cb3fda7dd8a49f634105b2e8af842579194132d2e2a299070efe980c7bcca375",
-    "changedIn": "ADR 0319",
-    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+    "sha256": "7fcc5edaf973f6366d5cd732ce7c1216ebc465e1f985ed406939517e5d6d580f",
+    "changedIn": "ADR 0421",
+    "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "tools.result.online-computer.rejected": {
     "sha256": "5935a8f68acc6b55ff60f253c9f9a52aa8b0ad4f2ccedb434006883c72be32eb",
@@ -4055,9 +4055,9 @@
     "reason": "INPUT_INVALID 时 problems 会写明是哪一栏、哪里不对；原来只说“参数不对”，模型猜不出漏了哪栏，连试十次都没开成（I-261228-47ok）"
   },
   "tools.result.owed.not-offered": {
-    "sha256": "80516919f8b3628dd598127d6b8fd8a03e9a4402d0d46085975104c681c9d08c",
-    "changedIn": "ADR 0377",
-    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+    "sha256": "5f9499e9dfa3b398dcb1c5d732312763eda599c3a72d276ccba406c3ab6a08fd",
+    "changedIn": "ADR 0421",
+    "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "tools.result.owed.rejected": {
     "sha256": "95f6693f6aa22a0faf34e26e19a51653c1307ce96860e78b560e89135690226b",
@@ -4474,6 +4474,11 @@
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
+  "voice.front-before": {
+    "sha256": "54e26c43ef36ae65e3459900270f9e35c4cba14b71e5436616fcc4c91af9a055",
+    "changedIn": "ADR 0423",
+    "reason": "显卡接上时把手机先陪聊的那几句一起交过去，免得它重新打招呼或把交代过的事再问一遍"
+  },
   "voice.front-hands-over": {
     "sha256": "037bba4cb867f87b7c945494df84a11d7fd6154efef84c1b7a227ec94456cdb1",
     "changedIn": "ADR 0365",
@@ -4498,6 +4503,11 @@
     "sha256": "63b975de31da843db873485a13b4a33f5b6c54f1f8619c4a1486d30775eb594a",
     "changedIn": "ADR 0401",
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
+  },
+  "voice.stand-in": {
+    "sha256": "fae399ee66ebfed6d029c470fa9bc3856af40a89f1e57f1394c2dcf70bb69514",
+    "changedIn": "ADR 0423",
+    "reason": "显卡没好之前由套餐里的快模型接话：只管听、说、寒暄和转交，要查要办的一律交给主模型；事情还没开始办，不许说成办好了，也不许自己编“（结果）”"
   },
   "voice.turn-question": {
     "sha256": "c6f99060a85a8d85a7273e7645c1f430e47261277e3d395f2438ad8fe54d875f",

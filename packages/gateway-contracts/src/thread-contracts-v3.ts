@@ -763,7 +763,6 @@ export const threadExecutionChangedSchema = object({
     runId: machineString,
     runRevision: integer(1),
     traceSequence: integer(0),
-    resourceRevision: nullable(machineString),
     observedAt: timestamp,
   }),
 });

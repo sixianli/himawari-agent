@@ -3,11 +3,7 @@ import type {
   AuditLedgerPort,
   AuthorityLeasePort,
   AuthorizationStorePort,
-  CapabilityDescriptor,
-  CapabilityInvocationEvent,
-  CapabilityPort,
   ClockPort,
-  ExternalActionReconciliationPort,
   IdGeneratorPort,
   MemoryPort,
   ModelDescriptor,
@@ -27,8 +23,6 @@ import type {
   SessionDeletionStatePort,
   StateStorePort,
   TraceStorePort,
-  WorkerRunEvent,
-  WorkerRunPort,
 } from "@himawari-agent/application";
 import { type AgentId, createAgentId, createOwnerId, type OwnerId } from "@himawari-agent/domain";
 import {
@@ -43,7 +37,6 @@ import {
   InMemoryAuditLedger,
   InMemoryAuthorityLeasePort,
   InMemoryAuthorizationStore,
-  InMemoryCapabilityRegistryStore,
   InMemoryMemoryPort,
   InMemoryPayloadStore,
   InMemoryProductStateRepository,
@@ -54,10 +47,7 @@ import {
   InMemorySessionDeletionState,
   InMemoryTraceStore,
   ScriptedAgentRuntime,
-  ScriptedCapabilityPort,
-  ScriptedExternalActionReconciliationPort,
   ScriptedModelPort,
-  ScriptedWorkerRunPort,
 } from "./in-memory/index.js";
 
 export interface ReferenceAdapterOptions {
@@ -73,11 +63,6 @@ export interface ReferenceAdapterOptions {
   readonly runtimeTools?: {
     readonly descriptors: readonly RuntimeToolDescriptor[];
     readonly execution?: RuntimeToolExecutionResult;
-  };
-  readonly workers?: { readonly events: readonly WorkerRunEvent[] };
-  readonly capability?: {
-    readonly descriptors: readonly CapabilityDescriptor[];
-    readonly events: readonly CapabilityInvocationEvent[];
   };
 }
 
@@ -97,11 +82,7 @@ export interface ReferenceAdapterSet {
   readonly model: ModelPort;
   readonly runtime: AgentRuntimePort;
   readonly runtimeTools: RuntimeToolPort;
-  readonly workers: WorkerRunPort;
-  readonly capability: CapabilityPort;
-  readonly capabilityRegistry: InMemoryCapabilityRegistryStore;
   readonly secret: SecretPort;
-  readonly reconciliation: ExternalActionReconciliationPort;
   readonly scheduler: SchedulerPort;
   readonly authority: AuthorityLeasePort;
   readonly clock: ClockPort;
@@ -125,7 +106,6 @@ export function createReferenceAdapterSet(
     failures,
   );
   const authorization = new InMemoryAuthorizationStore(failures);
-  const capabilityRegistry = new InMemoryCapabilityRegistryStore(failures, authorization);
 
   return Object.freeze({
     state: productState,
@@ -148,14 +128,7 @@ export function createReferenceAdapterSet(
         : {}),
       ...(options.runtimeTools?.execution ? { execution: options.runtimeTools.execution } : {}),
     }),
-    workers: new ScriptedWorkerRunPort(options.workers?.events),
-    capability: new ScriptedCapabilityPort(
-      options.capability?.descriptors,
-      options.capability?.events,
-    ),
-    capabilityRegistry,
     secret: new InMemorySecretPort(ids, failures),
-    reconciliation: new ScriptedExternalActionReconciliationPort(),
     scheduler: new InMemoryScheduler(failures),
     authority,
     clock,

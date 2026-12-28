@@ -18,6 +18,7 @@ import type {
   PayloadProtectionRequest,
   PayloadProtectorPort,
   PayloadStorePort,
+  PhoneTalkModelPort,
   ProactiveModelInvoker,
   ProductConfiguration,
   RuntimeRequest,
@@ -35,12 +36,15 @@ import {
   admissionCostForConfiguredPiModel,
   ConfiguredPiModelBindingPort,
   type ConfiguredPiModelDescriptor,
+  type JudgmentUsage,
+  PHONE_TALK_LIMITS,
   PiJudge,
   type PiJudgeOptions,
   type PiModelBindingPort,
   type PiModelRuntimeFactory,
   PiModelTransport,
   type PiModelTransportOptions,
+  PiPhoneTalk,
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
 import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
@@ -59,6 +63,7 @@ export type AuxiliaryTextRequest = Pick<
 >;
 
 const JUDGMENT_PURPOSE = "judgment" satisfies ModelUsagePurpose;
+const VOICE_TALK_PURPOSE = "other" satisfies ModelUsagePurpose;
 
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
@@ -160,6 +165,7 @@ export interface ProductionModelComposition {
     judgments: JudgmentsConfiguration,
     onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
   ): JudgmentPort;
+  voiceTalk?(modelRef: string): PhoneTalkModelPort;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
@@ -659,6 +665,42 @@ export function createProductionModelComposition(
     }
   };
 
+  const recordUsage = (purpose: ModelUsagePurpose, name: string) => (usage: JudgmentUsage) => {
+    if (options.usage === undefined) return;
+    const invocationId = `${name}:${randomUUID()}`;
+    void options.usage.store
+      .record({
+        ...usage,
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        runId: invocationId as RunId,
+        invocationId,
+        purpose,
+        source: "model-port",
+        cacheReported: true,
+        occurredAt: options.clock.now(),
+      })
+      .catch(options.usage.onFailure);
+  };
+
+  const voiceTalk: NonNullable<ProductionModelComposition["voiceTalk"]> = (modelRef) =>
+    new PiPhoneTalk({
+      ...PHONE_TALK_LIMITS,
+      modelRef,
+      binding: () => piModels.resolve(modelRef),
+      egress: options.egress,
+      egressContext: {
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        threadId: null,
+        source: "chat",
+        purpose: VOICE_TALK_PURPOSE,
+      },
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+      onUsage: recordUsage(VOICE_TALK_PURPOSE, "voice-talk"),
+    });
+
   const judge: NonNullable<ProductionModelComposition["judge"]> = (judgments, onOutcome) =>
     new PiJudge({
       models: piModels,
@@ -674,28 +716,13 @@ export function createProductionModelComposition(
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
       onOutcome,
-      onUsage: (usage) => {
-        if (options.usage === undefined) return;
-        const invocationId = `${JUDGMENT_PURPOSE}:${randomUUID()}`;
-        void options.usage.store
-          .record({
-            ...usage,
-            ownerId: options.ownerId,
-            agentId: options.agentId,
-            runId: invocationId as RunId,
-            invocationId,
-            purpose: JUDGMENT_PURPOSE,
-            source: "model-port",
-            cacheReported: true,
-            occurredAt: options.clock.now(),
-          })
-          .catch(options.usage.onFailure);
-      },
+      onUsage: recordUsage(JUDGMENT_PURPOSE, JUDGMENT_PURPOSE),
     });
 
   return Object.freeze({
     model,
     judge,
+    voiceTalk,
     piModels,
     transport,
     payloadBoundary,

@@ -221,14 +221,14 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
         }
         const calledThreadId = DEVICE_VOICE_CALL_PATH.exec(path)?.[1];
         if (calledThreadId && request.method === "GET" && voice) {
-          const callId = readVoiceCallQuery(rawQuery);
-          if (!callId) throw new LiveRefused(400);
+          const asked = readVoiceCallQuery(rawQuery);
+          if (!asked) throw new LiveRefused(400);
           const { authentication, device } = await authenticated(request, path, rawQuery);
           await voice.phone(request, socket, head, {
             authentication,
             deviceId: device.id,
             threadId: calledThreadId,
-            callId,
+            ...asked,
           });
           return;
         }

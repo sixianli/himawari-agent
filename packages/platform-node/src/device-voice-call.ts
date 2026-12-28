@@ -29,6 +29,7 @@ export interface DeviceVoiceCallRequest {
   readonly deviceId: string;
   readonly threadId: string;
   readonly callId: string;
+  readonly speaksItself: boolean;
 }
 
 export interface DeviceVoiceCallLine {
@@ -44,10 +45,18 @@ export interface DeviceVoiceCallOptions {
   readonly close: () => Promise<void>;
 }
 
-export function readVoiceCallQuery(rawQuery: string): string | null {
+export function readVoiceCallQuery(
+  rawQuery: string,
+): Pick<DeviceVoiceCallRequest, "callId" | "speaksItself"> | null {
   const parameters = new URLSearchParams(rawQuery);
   const callId = parameters.get("call") ?? "";
-  return parameters.size === 1 && VOICE_CALL_ID_PATTERN.test(callId) ? callId : null;
+  const voices = parameters.getAll("voice");
+  const speaksItself = voices.length === 1 && voices[0] === "phone";
+  return parameters.size === 1 + voices.length &&
+    (voices.length === 0 || speaksItself) &&
+    VOICE_CALL_ID_PATTERN.test(callId)
+    ? { callId, speaksItself }
+    : null;
 }
 
 function bytes(data: RawData): Uint8Array {

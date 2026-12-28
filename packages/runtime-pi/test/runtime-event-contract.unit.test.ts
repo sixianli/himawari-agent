@@ -35,8 +35,6 @@ const request = {
   modelRef: "model-events",
   systemInstructionRef: "system-events",
   contextEnvelopeRef: "context-events",
-  capabilityHandleRefs: ["handle-events"],
-  workerResultRefs: [],
   budget: { maxTurns: 2 },
   correlationId: "correlation-events",
   dataClassification: "private",
@@ -53,7 +51,7 @@ const request = {
 } as unknown as RuntimeRequest;
 const descriptor: RuntimeToolDescriptor = {
   capabilityRef: "search",
-  capabilityHandleRef: "handle-events",
+  capabilityHandleRef: null,
   name: "search",
   description: "Search approved fixtures",
   parameters: { type: "object", properties: {} },

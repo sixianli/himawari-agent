@@ -8,10 +8,7 @@ import {
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { parseProductConfiguration } from "@himawari-agent/platform-node";
-import {
-  InMemoryAuthorizationStore,
-  InMemoryCapabilityRegistryStore,
-} from "@himawari-agent/testing";
+import { InMemoryAuthorizationStore } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
 import { executeProductionCodingRequest } from "../src/production-coding-workflow.js";
 import type { ProductionComputerTools } from "../src/production-computer-tools.js";
@@ -106,7 +103,6 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
         key === hostDirectoryGrantStateKey(grant.id)
           ? { key, revision: grant.revision, value: grant }
           : undefined,
-      capabilityStore: () => new InMemoryCapabilityRegistryStore(undefined, store),
       authorizationStore: () => store,
       runExecutionSource: () => ({ read: readSource }),
       runDispatch: () => ({ assertHeld }),

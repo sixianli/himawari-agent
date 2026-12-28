@@ -136,7 +136,6 @@ import { ProductionApprovalAnswers } from "./production-approval-answers.js";
 import {
   createProductionApprovalGateway,
   PRODUCTION_APPROVAL_OPERATIONS,
-  PRODUCTION_CAPABILITY_OPERATIONS,
 } from "./production-approval-gateway.js";
 import {
   handedBackTo,
@@ -411,6 +410,7 @@ export interface ProductionHttpCompositionOptions {
   readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
   readonly judge?: ProductionVoiceOptions["judge"];
+  readonly voiceTalk?: ProductionVoiceOptions["voiceTalk"];
   readonly onWordsNotJudged?: (error: unknown) => void;
   readonly voiceFrontHost?: ProductionVoiceOptions["host"];
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
@@ -943,7 +943,6 @@ function routeOptions(
         ...PRODUCTION_SERVER_STATUS_OPERATIONS,
         ...(operatorInstance ? PRODUCTION_DEVELOPER_OPERATIONS : []),
         ...PRODUCTION_APP_REPORT_OPERATIONS,
-        ...PRODUCTION_CAPABILITY_OPERATIONS,
         ...PRODUCTION_DEVICE_OPERATIONS,
         ...PRODUCTION_HOME_OPERATIONS,
         ...PRODUCTION_WAITING_OPERATIONS,
@@ -1113,20 +1112,6 @@ export async function createProductionHttpComposition(
     protector: payloadProtector,
     ...(options.live ? { live: options.live } : {}),
     ...(options.appFieldTitles ? { appFieldTitles: options.appFieldTitles } : {}),
-    resources: {
-      readInventory: async (scope) => {
-        if (scope.ownerId !== ownerId || scope.agentId !== agentId)
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-            "THREAD_EXECUTION_RESOURCE_SCOPE_MISMATCH",
-          );
-        return repository
-          .sandboxExecutionPreparations(ownerId, agentId)
-          .readRunInventory({ runId: scope.runId });
-      },
-      now: clock,
-      digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
-    },
   });
   const messageFiles = threadMessageFilesReader(repository.threadArtifacts(), threads);
   const chatAppTitle = (app: string) =>
@@ -1794,6 +1779,7 @@ export async function createProductionHttpComposition(
   const voice = createProductionVoice({
     configuration,
     judge: options.judge,
+    voiceTalk: options.voiceTalk,
     resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
     ...(options.soul ? { soul: async () => (await options.soul?.book.current())?.text } : {}),
     store: repository.voiceCalls(),

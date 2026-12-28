@@ -126,6 +126,24 @@ private func until(_ met: @Sendable () async -> Bool) async throws {
     try await happenings.until(met)
 }
 
+private final class WrittenVoice: VoiceSpeech, @unchecked Sendable {
+    private let lock = NSLock()
+    private var said: [String] = []
+    private let holds: Bool
+
+    init(holds: Bool = false) { self.holds = holds }
+
+    var sentences: [String] { lock.withLock { said } }
+
+    func sound(saying sentence: String) -> AsyncStream<Data> {
+        lock.withLock { said.append(sentence) }
+        let (sounds, arrive) = AsyncStream.makeStream(of: Data.self)
+        arrive.yield(Data(count: 96 * 100))
+        if !holds { arrive.finish() }
+        return sounds
+    }
+}
+
 private actor Updates {
     private(set) var all: [VoiceCallUpdate] = []
     func add(_ update: VoiceCallUpdate) {
@@ -149,20 +167,23 @@ private final class MinuteHand: @unchecked Sendable {
 private struct Rig {
     let exchange: Exchange
     let speaker = CountingSpeaker()
+    let voice: WrittenVoice
     let line: VoiceCallLine
     let updates = Updates()
     let settles: AsyncStream<Int>
 
     init(
         _ plan: [Result<Bool, Error>] = [],
+        voice: WrittenVoice = WrittenVoice(),
         now: @escaping @Sendable () -> Date = { Date() },
         pause: @escaping @Sendable (TimeInterval) async -> Void = { _ in await Task.yield() }
     ) {
         let exchange = Exchange(plan)
         self.exchange = exchange
+        self.voice = voice
         let (settles, settle) = AsyncStream.makeStream(of: Int.self)
         self.settles = settles
-        let line = VoiceCallLine(connect: { try await exchange.dial($0) }, speaker: speaker, settle: { settle.yield($0) }, now: now, pause: pause)
+        let line = VoiceCallLine(connect: { try await exchange.dial($0) }, speaker: speaker, speech: voice, settle: { settle.yield($0) }, now: now, pause: pause)
         self.line = line
         let updates = updates
         Task { for await update in line.updates { await updates.add(update) } }
@@ -197,6 +218,56 @@ private struct Rig {
         try await until { rig.speaker.playedMs == 80 }
         try await until { await rig.updates.all.contains(.speaking(reply: 2, readsMessageId: "m9", atMs: 0)) }
         #expect(rig.speaker.stopped == 1)
+    }
+
+    @Test func aReplyInThePhonesVoiceIsReadSentenceBySentenceAndReportedWhenItHasBeenHeard() async throws {
+        let rig = Rig()
+        let channel = try await rig.exchange.channel(0)
+        channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null,"voice":"phone"}"#)
+        channel.tell(#"{"type":"saying","reply":1,"text":"好，我查一下。你是从"}"#)
+        try await until { rig.voice.sentences == ["好，我查一下。"] }
+        channel.tell(#"{"type":"saying","reply":1,"text":"家走吗"}"#)
+        #expect(channel.frames.allSatisfy { if case .played = $0 { false } else { true } })
+        channel.tell(#"{"type":"said","reply":1}"#)
+        try await until { channel.frames.contains(.played(reply: 1, playedMs: 200)) }
+        #expect(rig.voice.sentences == ["好，我查一下。", "你是从家走吗"])
+        #expect(await rig.updates.all.contains(.saying(reply: 1, text: "家走吗")))
+        #expect(await rig.updates.all.last == .said(reply: 1))
+    }
+
+    @Test func aMessageReadAloudInThePhonesVoiceIsNotWrittenUnderTheMessageAgain() async throws {
+        let rig = Rig()
+        let channel = try await rig.exchange.channel(0)
+        channel.tell(#"{"type":"speaking","reply":3,"readsMessageId":"m9","voice":"phone"}"#)
+        channel.tell(#"{"type":"saying","reply":3,"text":"提醒设好了。"}"#)
+        channel.tell(#"{"type":"said","reply":3}"#)
+        try await until { channel.frames.contains(.played(reply: 3, playedMs: 100)) }
+        #expect(await rig.updates.all.allSatisfy { if case .saying = $0 { false } else { true } })
+    }
+
+    @Test func cuttingInOnThePhonesVoiceStopsItAndNothingMoreOfThatReplyIsSaid() async throws {
+        let rig = Rig(voice: WrittenVoice(holds: true))
+        let channel = try await rig.exchange.channel(0)
+        channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null,"voice":"phone"}"#)
+        channel.tell(#"{"type":"saying","reply":1,"text":"坐九点半的新干线。八点五十出门。"}"#)
+        try await until { rig.speaker.playedMs == 100 }
+        channel.tell(#"{"type":"stop","reply":1}"#)
+        try await until { channel.frames.contains(.stopped(reply: 1, playedMs: 100)) }
+        channel.tell(#"{"type":"saying","reply":1,"text":"路上小心。"}"#)
+        channel.tell(#"{"type":"said","reply":1}"#)
+        channel.tell(#"{"type":"speaking","reply":2,"readsMessageId":null,"voice":"phone"}"#)
+        channel.tell(#"{"type":"saying","reply":2,"text":"好，你说。"}"#)
+        try await until { rig.voice.sentences.contains("好，你说。") }
+        #expect(rig.voice.sentences == ["坐九点半的新干线。", "好，你说。"])
+        #expect(channel.frames.allSatisfy { if case .played = $0 { false } else { true } })
+    }
+
+    @Test func theServerSaysWhichVoiceIsInUseAndWhy() {
+        let read = { (json: String) in VoiceCallNews.decode(Data(json.utf8)) }
+        #expect(read(#"{"type":"state","state":"live","voice":"phone","why":null}"#) == .state(live: true, voice: .phone(why: nil)))
+        #expect(read(#"{"type":"state","state":"live","voice":"phone","why":"credit"}"#) == .state(live: true, voice: .phone(why: .credit)))
+        #expect(read(#"{"type":"state","state":"live","voice":"machine","why":null}"#) == .state(live: true, voice: .machine))
+        #expect(read(#"{"type":"state","state":"live"}"#) == .state(live: true, voice: .machine))
     }
 
     @Test func afterALostConnectionItComesBackToTheSameCallAndSaysWhatWasHeardMeanwhile() async throws {
@@ -250,7 +321,7 @@ private struct Rig {
         let channel = try await rig.exchange.channel(0)
         try await until { !channel.frames.isEmpty }
         channel.tell(#"{"type":"state","state":"live"}"#)
-        try await until { await rig.updates.all.contains(.live) }
+        try await until { await rig.updates.all.contains { if case .live = $0 { true } else { false } } }
         #expect(await rig.updates.all.filter { $0 == .reconnecting }.count == 2)
     }
 

@@ -138,7 +138,6 @@ async function setup() {
       state: repository,
       authority,
       source,
-      installedCapabilities: { inspect: async () => undefined },
       registry,
       ledger,
       clock,

@@ -591,7 +591,7 @@ export class ProductionToolRecovery {
     tools: Pick<RuntimeToolPort, "listAuthorized" | "preflight" | "execute">,
     signal: AbortSignal,
   ): Promise<void> {
-    const offered = await tools.listAuthorized(request.runId, request.capabilityHandleRefs);
+    const offered = await tools.listAuthorized(request.runId);
     if (!offered.some(({ capabilityRef }) => capabilityRef === step.capabilityRef)) return;
     const invocation: RuntimeToolInvocation = {
       runId: request.runId,
