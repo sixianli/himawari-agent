@@ -43,8 +43,10 @@ describe("[ADR-0421] a message offers at most three choices and one way to decli
     expect(description).toContain("一组选项只回答一个问题，彼此不重叠");
     expect(description).toContain("讲解、展开、追问不做成选项");
     expect(description).not.toContain("给几个、给什么由你判断");
-    expect(offerOptionsDescriptor().parameters).toMatchObject({
-      properties: { options: { maxItems: 3 }, decline: { type: "string" } },
+    expect(offerOptionsDescriptor()).toMatchObject({
+      parameters: {
+        properties: { options: { maxItems: 3 }, decline: { type: "string" } },
+      },
     });
   });
 
