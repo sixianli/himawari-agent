@@ -805,6 +805,21 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func soulChanged(inUse: Bool = true) -> DemoChatState {
+        let start = todayAt(14, 48)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+        reply["soulNotices"] = [[
+            "version": 2,
+            "current": inUse,
+            "changes": [["before": "先给结论，再补必要的细节。简单的事几句话说完，不堆标题和列表。", "after": "只说结论。要细节时再展开。"]],
+        ]]
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), reply],
+            runs: [.done("run:0a", for: "m1")],
+            texts: ["text:m1": "以后跟我说话只说结论，我要细节再问你", "text:m2": "改好了，以后只说结论。"]
+        )
+    }
+
     public static let namableSkills = [
         NamedSkill(name: "expense-report", title: "做报销表", description: "把收据整理成报销表时用"),
         NamedSkill(name: "documents", title: "做文档", description: "做 Word、Excel、PDF，或读 PDF 时用"),
@@ -913,6 +928,26 @@ public enum DemoChatFixtures {
             ],
             runs: [],
             texts: ["text:m1": releaseQuestion, "text:m2": releaseAnswer]
+        )
+    }
+
+    static let titlesQuestion = "这两条你觉得哪条该写进我的职业原则？"
+    static let titlesAnswer = "两条都站得住，我更偏向第二条。《复利不只在钱上》讲每天多做一点，十年后差距惊人，适合提醒自己别断。《先问为什么》讲动手前先弄清真问题，你这个月三次返工都是因为跳过了这一步。"
+
+    public static func withTwoCandidates() -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(9), options: options("set-3", state: "open", [
+                    ("o1", "采用《先问为什么》", nil),
+                    ("o2", "采用《复利不只在钱上》", nil),
+                    ("o3", "两条都写进去", nil),
+                    (MessageOptions.dismissId, "都不要", nil),
+                ])),
+            ],
+            runs: [],
+            texts: ["text:m1": titlesQuestion, "text:m2": titlesAnswer]
         )
     }
 

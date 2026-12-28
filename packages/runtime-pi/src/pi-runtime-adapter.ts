@@ -93,6 +93,7 @@ import {
   RESULTS_NOT_TOLD,
   RunAccount,
   saidInMessage,
+  splitSoul,
   storedClassification,
   TOOL_USAGE_WINDOW_DAYS,
   toolResultOutcome,
@@ -217,6 +218,7 @@ import {
   splitRuntimeEnvironment,
 } from "./runtime-environment-block.js";
 import { skillChangesToAttach } from "./skill-changes.js";
+import { soulToAttach } from "./soul-changes.js";
 import {
   carriesToolActivity,
   processIconsSection,
@@ -1129,8 +1131,9 @@ function productSystemPrompt(
       ),
     ),
   ];
+  const { rest, soul } = splitSoul(systemInstruction);
   return [
-    systemInstruction,
+    rest,
     CHAT_TURN_MATERIAL_RULES.text,
     ...(snippets.length > 0 ? [[CHAT_TOOL_SNIPPETS_HEADER.text, ...snippets].join("\n")] : []),
     ...(guidelines.length > 0
@@ -1150,6 +1153,7 @@ function productSystemPrompt(
         ]
       : []),
     ...processIconsSection(tools),
+    ...(soul === undefined ? [] : [soul]),
   ].join("\n\n");
 }
 
@@ -1198,6 +1202,11 @@ function turnPrompt(
     frozen: systemPrompt,
     messages: projection.nativeHistory?.messages ?? [],
   });
+  const soul = soulToAttach({
+    current: projection.systemInstruction,
+    frozen: systemPrompt,
+    messages: projection.nativeHistory?.messages ?? [],
+  });
   const reminder =
     projection.prompt.from !== "outside" && systemPrompt.includes(CHAT_SPEAK_BEFORE_TOOLS)
       ? speakFirstReminder(projection.nativeHistory?.messages ?? [])
@@ -1209,6 +1218,7 @@ function turnPrompt(
     ...(snapshot ? [sentMaterial(snapshot, timeZone)] : []),
     ...material,
     ...(skills === undefined ? [] : [skills]),
+    ...(soul === undefined ? [] : [soul]),
     ...(changes ? [sentMaterial(changes, timeZone)] : []),
     ...(environment ? [environment] : []),
     ...(reminder === undefined ? [] : [reminder]),

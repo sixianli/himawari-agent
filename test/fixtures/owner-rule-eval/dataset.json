@@ -13,8 +13,8 @@
     {
       "id": "record-inside-a-longer-message",
       "kind": "record",
-      "said": "明天东京下雨吗？以后回答先给结论，再说理由。",
-      "expect": { "change": "add", "source": "owner_said", "keyFacts": [["结论"], ["理由"]] }
+      "said": "明天东京下雨吗？以后去大阪都订新干线，要靠窗的座位。",
+      "expect": { "change": "add", "source": "owner_said", "keyFacts": [["新干线"], ["靠窗"]] }
     },
     {
       "id": "record-keeps-the-condition",

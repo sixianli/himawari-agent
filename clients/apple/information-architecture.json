@@ -92,7 +92,7 @@
     {
       "id": "own",
       "question": "who",
-      "why": "点它的形象进来最先看见的：它记住了什么、会什么。Soul 接通以后排在最前（ADR 0419 决定 4）"
+      "why": "点它的形象进来最先看见的：它是怎样的、记住了什么、会什么。Soul 排在最前（ADR 0419 决定 4）"
     },
     {
       "id": "kept",
@@ -149,11 +149,19 @@
       "benchmark": ["https://support.google.com/mail/answer/2819488"]
     },
     {
+      "id": "soul",
+      "group": "own",
+      "question": "who",
+      "goal": "G2",
+      "why": "它怎么说话、怎么判断、什么主动什么克制，一页能看能改能换回旧版的文字；和记忆分开，放总页第一组最上面（Andy 2026-12-28 同意，ADR 0417）。Meta Muse 也把 Soul 和记忆分成两份，都能打开直接改",
+      "benchmark": ["https://www.meta.com/help/superintelligence/2225571704857152/"]
+    },
+    {
       "id": "memory",
       "group": "own",
       "question": "who",
       "goal": "G2",
-      "why": "它记住了我什么、我立的规矩，是 Himawari 最要紧的东西，放总页第一行；原来在“个性化”里，要多点一层才看得到",
+      "why": "它记住了我什么、我立的规矩，接在 Soul 下面；原来在“个性化”里，要多点一层才看得到",
       "benchmark": ["https://help.openai.com/en/articles/8590148-memory-faq"]
     },
     {

@@ -19,6 +19,7 @@ import {
   type MessageMemoryNoticeV3,
   type MessageOptionsV3,
   type MessageSkillNoticeV3,
+  type MessageSoulNoticeV3,
   type ThreadBackgroundRounds,
   type ThreadExecutionEventsSubscription,
   type ThreadExecutionStreamEvent,
@@ -123,6 +124,14 @@ export interface ThreadSkillNoticesPort {
   }): Promise<ReadonlyMap<string, readonly MessageSkillNoticeV3[]>>;
 }
 
+export interface ThreadSoulNoticesPort {
+  notices(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageSoulNoticeV3[]>>;
+}
+
 export interface ThreadMessageFilesPort {
   files(input: {
     readonly ownerId: ReturnType<typeof createOwnerId>;
@@ -140,6 +149,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly letters?: ThreadLettersPort;
   readonly messageProjects?: ThreadMessageProjectsPort;
   readonly skillNotices?: ThreadSkillNoticesPort;
+  readonly soulNotices?: ThreadSoulNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
   readonly execution?: {
     readState?(input: {
@@ -724,6 +734,13 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageSkillNoticeV3[]>();
+        const soulNotices = this.#dependencies.soulNotices
+          ? await this.#dependencies.soulNotices.notices({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly MessageSoulNoticeV3[]>();
         const chatAppTitle = (app: string | undefined) =>
           app === undefined ? null : (this.#dependencies.chatAppTitle?.(app) ?? app);
         const rounds = await this.#progress(ownerId, agentId, result.thread, result.runs);
@@ -750,6 +767,7 @@ export class ProductThreadGatewayAdapter
               letters: letters?.get(message.id) ?? [],
               projects: projects.get(message.id) ?? [],
               skillNotices: skillNotices.get(message.id) ?? [],
+              soulNotices: soulNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
             })),

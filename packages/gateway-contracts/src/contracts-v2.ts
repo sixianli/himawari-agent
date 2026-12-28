@@ -46,11 +46,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "proactive.settings.set",
   "proactive.pause",
   "proactive.insight.respond",
-  "proactive.decision.rate",
-  "proactive.audit.respond",
   "proactive.review.read",
   "proactive.review.snapshot",
-  "proactive.review.rate",
   "proactive.review.checkup",
   "proactive.source.manage",
   "proactive.account.disconnect",
@@ -72,10 +69,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.overview.snapshot",
   "memory.basis.read",
   "memory.basis.snapshot",
-  "memory.classify.read",
-  "memory.classify.snapshot",
-  "memory.import.duplicates.read",
-  "memory.import.duplicates.snapshot",
   "memory.import.preview.read",
   "memory.import.preview.snapshot",
   "decision.chain.read",
@@ -112,7 +105,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.mcpSync.projectDecide",
   "memory.mcpSync.attentionResolve",
   "memory.mutate",
-  "grant.revoke",
   "capability.review",
   "capability.install.approve",
   "capability.update.respond",
@@ -123,12 +115,9 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "approval.detail",
   "capability.list",
   "capability.detail",
-  "grant.list",
-  "grant.detail",
   "collection.snapshot",
   "approval.snapshot",
   "capability.snapshot",
-  "grant.snapshot",
   "device.list.read",
   "device.list.snapshot",
   "device.rename",
@@ -187,6 +176,11 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "skills.import.snapshot",
   "skills.import",
   "skills.package.change",
+  "soul.read",
+  "soul.snapshot",
+  "soul.version.read",
+  "soul.version.snapshot",
+  "soul.change",
   "server.status.read",
   "server.status.snapshot",
   "developer.screen.read",
@@ -472,7 +466,6 @@ const quietPeriodsSchema: Schema<readonly InferSchema<typeof quietPeriodSchema>[
     return periods;
   },
 };
-const proactiveRatingSchema = enumeration(["useful", "unneeded", "missed"]);
 const proactiveCountsSchema = object({
   fetched: integer(0),
   skipped: integer(0),
@@ -524,24 +517,9 @@ const proactiveOverviewSnapshotSchema = object({
         priority: nullable(enumeration(["high", "medium", "low"])),
         status: enumeration(["open", "replied", "done", "muted"]),
         pushed: booleanValue,
-        rating: nullable(proactiveRatingSchema),
         updatedAt: timestamp,
       }),
     ),
-    audit: object({
-      active: booleanValue,
-      since: timestamp,
-      items: array(
-        object({
-          messageId: machineString,
-          from: proactiveTextSchema(320),
-          subject: proactiveTextSchema(500),
-          link: proactiveTextSchema(512),
-          rating: nullable(proactiveRatingSchema),
-        }),
-      ),
-      pending: integer(0),
-    }),
     decisions: array(
       object({
         id: machineString,
@@ -557,16 +535,8 @@ const proactiveOverviewSnapshotSchema = object({
         ]),
         reasonCode: machineString,
         counts: proactiveCountsSchema,
-        rating: nullable(proactiveRatingSchema),
       }),
     ),
-    metrics: object({
-      spoke: integer(0),
-      hits: integer(0),
-      misfires: integer(0),
-      missed: integer(0),
-      reviewed: integer(0),
-    }),
     generatedAt: timestamp,
   }),
 });
@@ -2055,6 +2025,75 @@ const skillsChangeCommandSchema = object({
     version: nullable(integer(1)),
   }),
 });
+export const SOUL_VERSION_SOURCES = [
+  "factory",
+  "owner_edit",
+  "chat",
+  "proposal",
+  "restored",
+] as const;
+export const SOUL_PROPOSAL_KINDS = ["noticed", "rules", "factory"] as const;
+export const SOUL_CHANGE_ACTIONS = ["edit", "restore"] as const;
+const soulText = codePointString(100_000, { allowLineBreaks: true });
+const soulVersionFields = {
+  version: integer(1),
+  source: enumeration(SOUL_VERSION_SOURCES),
+  restoredFrom: nullable(integer(1)),
+  createdAt: timestamp,
+  current: booleanValue,
+};
+const soulChangesSchema = array(
+  object({
+    before: nullable(soulText),
+    after: nullable(soulText),
+    below: nullable(soulText),
+  }),
+);
+const soulQuotesSchema = array(object({ text: soulText, saidAt: nullable(timestamp) }));
+const soulQuerySchema = object({ ...envelope("query", "soul.read"), payload: object({}) });
+const soulSnapshotSchema = object({
+  ...envelope("snapshot", "soul.snapshot"),
+  payload: object({
+    version: integer(1),
+    text: soulText,
+    maximumCharacters: integer(1),
+    versions: array(object(soulVersionFields)),
+    proposal: nullable(
+      object({
+        approvalId: nullable(machineString),
+        kind: enumeration(SOUL_PROPOSAL_KINDS),
+        changes: soulChangesSchema,
+        quotes: soulQuotesSchema,
+        rules: array(soulText),
+        expiresAt: timestamp,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const soulVersionQuerySchema = object({
+  ...envelope("query", "soul.version.read"),
+  payload: object({ version: integer(1) }),
+});
+const soulVersionSnapshotSchema = object({
+  ...envelope("snapshot", "soul.version.snapshot"),
+  payload: object({
+    ...soulVersionFields,
+    text: soulText,
+    changes: soulChangesSchema,
+    quotes: soulQuotesSchema,
+    generatedAt: timestamp,
+  }),
+});
+const soulChangeCommandSchema = object({
+  ...commandEnvelope("soul.change"),
+  payload: object({
+    action: enumeration(SOUL_CHANGE_ACTIONS),
+    expectedVersion: integer(1),
+    text: nullable(soulText),
+    version: nullable(integer(1)),
+  }),
+});
 export const FILE_HELD_CHANGE_KINDS = ["modified", "deleted"] as const;
 export const FILE_HELD_STATES = [
   "pending",
@@ -2712,42 +2751,9 @@ const proactiveInsightRespondCommandSchema = object({
   ...commandEnvelope("proactive.insight.respond"),
   payload: object({
     insightId: machineString,
-    action: enumeration(["done", "mute", "reopen", "rate"]),
-    rating: nullable(proactiveRatingSchema),
+    action: enumeration(["done", "mute", "reopen"]),
   }),
 });
-const proactiveDecisionRateCommandSchema = object({
-  ...commandEnvelope("proactive.decision.rate"),
-  payload: object({ decisionId: machineString, rating: nullable(proactiveRatingSchema) }),
-});
-const proactiveMessageIdsSchema: Schema<readonly string[]> = {
-  parse(input, path = "$") {
-    const ids = array(machineString).parse(input, path);
-    if (ids.length < 1 || ids.length > 500)
-      throw new ContractValidationError(path, "expected 1 to 500 message ids");
-    return ids;
-  },
-};
-const proactiveAuditRespondCommandSchema = object({
-  ...commandEnvelope("proactive.audit.respond"),
-  payload: object({
-    action: enumeration(["review", "rate"]),
-    messageIds: proactiveMessageIdsSchema,
-    rating: nullable(proactiveRatingSchema),
-  }),
-});
-const proactiveReviewKinds = [
-  "proactive",
-  "memory_candidate",
-  "consolidation",
-  "context_truncation",
-  "retrieval_degrade",
-  "external_read",
-  "rule_review",
-  "memory_review",
-  "mail",
-  "checkup",
-] as const;
 export const MEMORY_CHECKUP_REASONS = [
   "conflict",
   "unused",
@@ -2755,27 +2761,17 @@ export const MEMORY_CHECKUP_REASONS = [
   "source_unavailable",
 ] as const;
 export const MEMORY_CHECKUP_ACTIONS = ["confirm", "delete", "merge"] as const;
-const proactiveReviewCheckupSchema = object({
+const proactiveReviewItemSchema = object({
+  key: machineString,
   reason: enumeration(MEMORY_CHECKUP_REASONS),
   action: nullable(enumeration(MEMORY_CHECKUP_ACTIONS)),
+  pickedAt: timestamp,
   memoryId: machineString,
+  text: proactiveTextSchema(200),
+  textHidden: booleanValue,
   relatedMemoryId: nullable(machineString),
   relatedText: proactiveTextSchema(200),
   keptMemoryId: nullable(machineString),
-});
-const proactiveReviewItemSchema = object({
-  key: machineString,
-  source: enumeration(["ledger", "mail", "checkup"]),
-  kind: enumeration(proactiveReviewKinds),
-  outcome: machineString,
-  decidedAt: timestamp,
-  acted: booleanValue,
-  rating: nullable(proactiveRatingSchema),
-  text: proactiveTextSchema(200),
-  textHidden: booleanValue,
-  category: nullable(machineString),
-  fetched: nullable(integer(0)),
-  checkup: nullable(proactiveReviewCheckupSchema),
 });
 const proactiveReviewQuerySchema = object({
   ...envelope("query", "proactive.review.read"),
@@ -2784,37 +2780,10 @@ const proactiveReviewQuerySchema = object({
 const proactiveReviewSnapshotSchema = object({
   ...envelope("snapshot", "proactive.review.snapshot"),
   payload: object({
-    day: timestamp,
-    capacity: integer(1),
-    sampled: integer(0),
-    notSampled: integer(0),
-    hiddenByModel: integer(0),
     items: array(proactiveReviewItemSchema),
-    folded: object({ total: integer(0), items: array(proactiveReviewItemSchema) }),
     memoryUnusedDays: integer(1),
     generatedAt: timestamp,
   }),
-});
-const proactiveReviewRatingsSchema: Schema<
-  readonly {
-    readonly key: string;
-    readonly rating: InferSchema<typeof proactiveRatingSchema> | null;
-  }[]
-> = {
-  parse(input, path = "$") {
-    const ratings = array(
-      object({ key: machineString, rating: nullable(proactiveRatingSchema) }),
-    ).parse(input, path);
-    if (ratings.length < 1 || ratings.length > 50)
-      throw new ContractValidationError(path, "expected 1 to 50 ratings");
-    if (new Set(ratings.map(({ key }) => key)).size !== ratings.length)
-      throw new ContractValidationError(path, "expected distinct review keys");
-    return ratings;
-  },
-};
-const proactiveReviewRateCommandSchema = object({
-  ...commandEnvelope("proactive.review.rate"),
-  payload: object({ ratings: proactiveReviewRatingsSchema }),
 });
 const proactiveReviewCheckupCommandSchema = object({
   ...commandEnvelope("proactive.review.checkup"),
@@ -3046,59 +3015,6 @@ const memoryBasisSnapshotSchema = object({
       }),
     ),
     complete: booleanValue,
-  }),
-});
-export const MEMORY_CLASSIFY_MAXIMUM = 500;
-const memoryClassifyRefsSchema = array(machineString);
-const memoryClassifyQuerySchema = object({
-  ...envelope("query", "memory.classify.read"),
-  payload: object({
-    contentRefs: {
-      parse(input, path = "$.payload.contentRefs") {
-        const refs = memoryClassifyRefsSchema.parse(input, path);
-        if (refs.length < 1 || refs.length > MEMORY_CLASSIFY_MAXIMUM)
-          throw new ContractValidationError(path, "must hold 1 to 500 refs");
-        return refs;
-      },
-    },
-  }),
-});
-const memoryClassifySnapshotSchema = object({
-  ...envelope("snapshot", "memory.classify.snapshot"),
-  payload: object({
-    items: array(
-      object({
-        contentRef: machineString,
-        category: enumeration(MEMORY_CATEGORY_NAMES),
-        failed: booleanValue,
-      }),
-    ),
-  }),
-});
-export const MEMORY_IMPORT_DUPLICATES_MAXIMUM = 500;
-const memoryImportDuplicatesQuerySchema = object({
-  ...envelope("query", "memory.import.duplicates.read"),
-  payload: object({
-    contentRefs: {
-      parse(input, path = "$.payload.contentRefs") {
-        const refs = memoryClassifyRefsSchema.parse(input, path);
-        if (refs.length < 1 || refs.length > MEMORY_IMPORT_DUPLICATES_MAXIMUM)
-          throw new ContractValidationError(path, "must hold 1 to 500 refs");
-        return refs;
-      },
-    },
-  }),
-});
-const memoryImportDuplicatesSnapshotSchema = object({
-  ...envelope("snapshot", "memory.import.duplicates.snapshot"),
-  payload: object({
-    items: array(
-      object({
-        contentRef: machineString,
-        verdict: enumeration(["same", "unsure", "different", "skipped"]),
-        memoryId: nullable(machineString),
-      }),
-    ),
   }),
 });
 export const MEMORY_IMPORT_PREVIEW_FILES_MAXIMUM = 10;
@@ -3832,15 +3748,6 @@ export const mutateMemoryCommandSchema = object({
   },
 });
 
-export const revokeGrantCommandSchema = object({
-  ...commandEnvelope("grant.revoke"),
-  payload: object({
-    grantId: machineString,
-    expectedRevision: integer(1),
-    reasonCode: machineString,
-  }),
-});
-
 export const reviewCapabilityCommandSchema = object({
   ...commandEnvelope("capability.review"),
   payload: object({ capabilityRef: machineString, expectedRevision: integer(1) }),
@@ -3947,16 +3854,6 @@ export const capabilityDetailQuerySchema = object({
   payload: object({ capabilityRef: machineString }),
 });
 
-export const grantListQuerySchema = object({
-  ...envelope("query", "grant.list"),
-  payload: object({ includeRevoked: booleanValue, ...pagePayload }),
-});
-
-export const grantDetailQuerySchema = object({
-  ...envelope("query", "grant.detail"),
-  payload: object({ grantId: machineString }),
-});
-
 export const collectionSnapshotSchema = object({
   ...envelope("snapshot", "collection.snapshot"),
   payload: object({
@@ -3971,7 +3868,6 @@ export const collectionSnapshotSchema = object({
       "sessions",
       "devices",
       "capabilities",
-      "grants",
       "workspaces",
       "suggestions",
       "improvements",
@@ -4230,48 +4126,6 @@ export const capabilitySnapshotSchema = object({
   }),
 });
 
-const grantDetailLinesSchema = array(boundedString(300));
-const grantDetailSchema = object({
-  "zh-CN": grantDetailLinesSchema,
-  en: grantDetailLinesSchema,
-  ja: grantDetailLinesSchema,
-});
-
-export const grantSnapshotSchema = object({
-  ...envelope("snapshot", "grant.snapshot"),
-  payload: object({
-    grantId: machineString,
-    revision: integer(1),
-    kind: enumeration(["one_time", "long_term"]),
-    status: enumeration(["active", "exhausted", "expired", "revoked"]),
-    capabilityRef: machineString,
-    capabilityVersion: machineString,
-    operations: array(machineString),
-    exactResourceRef: nullable(boundedString()),
-    resourceIdentities: array(boundedString()),
-    resourcePrefixes: array(boundedString()),
-    maxDataClassification: classificationSchema,
-    disclosure: enumeration(["none", "same_owner", "named_recipients", "public"]),
-    sideEffects: array(enumeration(["none", "reversible", "irreversible"])),
-    recipientRefs: array(boundedString(512)),
-    maxCostMicrosPerUse: integer(0),
-    maxFrequency: frequencySnapshotSchema,
-    validFrom: timestamp,
-    expiresAt: timestamp,
-    uses: integer(0),
-    maxUses: integer(1),
-    spentCostMicros: integer(0),
-    maxTotalCostMicros: integer(0),
-    sourceApprovalRequestId: machineString,
-    revokedAt: nullable(timestamp),
-    revocationReasonCode: nullable(machineString),
-    affectedTaskRefs: array(machineString),
-    label: nullable(approvalDisplayText(301)),
-    detail: grantDetailSchema,
-    generatedAt: timestamp,
-  }),
-});
-
 export const streamEventV2Schema = object({
   ...envelope("event", "stream.event"),
   payload: object({
@@ -4304,11 +4158,8 @@ const schemasByType = {
   "proactive.settings.set": proactiveSettingsSetCommandSchema,
   "proactive.pause": proactivePauseCommandSchema,
   "proactive.insight.respond": proactiveInsightRespondCommandSchema,
-  "proactive.decision.rate": proactiveDecisionRateCommandSchema,
-  "proactive.audit.respond": proactiveAuditRespondCommandSchema,
   "proactive.review.read": proactiveReviewQuerySchema,
   "proactive.review.snapshot": proactiveReviewSnapshotSchema,
-  "proactive.review.rate": proactiveReviewRateCommandSchema,
   "proactive.review.checkup": proactiveReviewCheckupCommandSchema,
   "proactive.source.manage": proactiveSourceManageCommandSchema,
   "proactive.account.disconnect": proactiveAccountDisconnectCommandSchema,
@@ -4381,6 +4232,11 @@ const schemasByType = {
   "skills.import.snapshot": skillsImportSnapshotSchema,
   "skills.import": skillsImportCommandSchema,
   "skills.package.change": skillsPackageChangeCommandSchema,
+  "soul.read": soulQuerySchema,
+  "soul.snapshot": soulSnapshotSchema,
+  "soul.version.read": soulVersionQuerySchema,
+  "soul.version.snapshot": soulVersionSnapshotSchema,
+  "soul.change": soulChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
   "developer.screen.read": developerScreenQuerySchema,
@@ -4456,10 +4312,6 @@ const schemasByType = {
   "memory.overview.snapshot": memoryOverviewSnapshotSchema,
   "memory.basis.read": memoryBasisQuerySchema,
   "memory.basis.snapshot": memoryBasisSnapshotSchema,
-  "memory.classify.read": memoryClassifyQuerySchema,
-  "memory.classify.snapshot": memoryClassifySnapshotSchema,
-  "memory.import.duplicates.read": memoryImportDuplicatesQuerySchema,
-  "memory.import.duplicates.snapshot": memoryImportDuplicatesSnapshotSchema,
   "memory.import.preview.read": memoryImportPreviewQuerySchema,
   "memory.import.preview.snapshot": memoryImportPreviewSnapshotSchema,
   "decision.chain.read": decisionChainQuerySchema,
@@ -4496,7 +4348,6 @@ const schemasByType = {
   "memory.mcpSync.projectDecide": memoryMcpSyncProjectDecideCommandSchema,
   "memory.mcpSync.attentionResolve": memoryMcpSyncAttentionResolveCommandSchema,
   "memory.mutate": mutateMemoryCommandSchema,
-  "grant.revoke": revokeGrantCommandSchema,
   "capability.review": reviewCapabilityCommandSchema,
   "capability.install.approve": approveCapabilityInstallationCommandSchema,
   "capability.update.respond": respondCapabilityUpdateCommandSchema,
@@ -4507,12 +4358,9 @@ const schemasByType = {
   "approval.detail": approvalDetailQuerySchema,
   "capability.list": capabilityListQuerySchema,
   "capability.detail": capabilityDetailQuerySchema,
-  "grant.list": grantListQuerySchema,
-  "grant.detail": grantDetailQuerySchema,
   "collection.snapshot": collectionSnapshotSchema,
   "approval.snapshot": approvalSnapshotSchema,
   "capability.snapshot": capabilitySnapshotSchema,
-  "grant.snapshot": grantSnapshotSchema,
   "stream.event": streamEventV2Schema,
 } as const satisfies Record<GatewayV2MessageType, Schema<unknown>>;
 

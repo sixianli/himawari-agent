@@ -22,6 +22,7 @@ import {
   OPENCODE_GO_MODEL,
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
+import { withFactorySoul } from "./main-thread-system.ts";
 import { type ShortReplyQuestion, scoreShortReply } from "./short-reply-score.mjs";
 
 const QUESTIONS_FILE = "test/fixtures/short-reply-eval/questions.json";
@@ -68,6 +69,7 @@ const model: Model<Api> = {
   cost: PRICE,
   contextWindow: 1_000_000,
   maxTokens: MAX_TOKENS,
+  headers: { "x-opencode-session": "himawari-short-reply-eval" },
 };
 
 const tools: Tool[] = [
@@ -123,6 +125,7 @@ function fillerRound(index: number): readonly [string, string] {
 
 function recalled(question: ShortReplyQuestion): string {
   const line = (sequence: number, role: "owner" | "agent", text: string) => ({
+    messageId: `message:eval-${sequence}`,
     sequence,
     role,
     committedAt: new Date(START - (2_000 - sequence) * MINUTE).toISOString(),
@@ -199,9 +202,11 @@ async function ask(messages: Message[]): Promise<AssistantMessage> {
   if (!budget)
     throw new Error("EVAL_CONFIRM_COST_REQUIRED 设 EVAL_CONFIRM_COST 作为这次最多花的美元数");
   const context = {
-    systemPrompt: [CHAT_IDENTITY, CHAT_TURN_MATERIAL_RULES, CHAT_TASK_BOUNDARY]
-      .map((entry) => entry.text)
-      .join("\n\n"),
+    systemPrompt: withFactorySoul(
+      [CHAT_IDENTITY, CHAT_TURN_MATERIAL_RULES, CHAT_TASK_BOUNDARY]
+        .map((entry) => entry.text)
+        .join("\n\n"),
+    ),
     tools,
     messages,
   };

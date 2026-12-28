@@ -635,6 +635,16 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Recording a check result",
     ja: "確認の結果を記録",
   }),
+  soul_update: entry("bulb", "scroll.edit", {
+    "zh-CN": "改 Soul",
+    en: "Changing the Soul",
+    ja: "Soul を変更",
+  }),
+  soul_propose: entry("bulb", "scroll.ask", {
+    "zh-CN": "提议改 Soul",
+    en: "Suggesting a Soul change",
+    ja: "Soul の変更を提案",
+  }),
   skill_write: {
     ...entry(
       "bulb",

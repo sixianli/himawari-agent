@@ -54,6 +54,7 @@
   "file-type-txt": 1.5,
   "file-zip": 1.5,
   "fingerprint": 1.5,
+  "flower": 1.5,
   "folder": 1.5,
   "folder-symlink": 1.5,
   "git-pull-request": 1.5,
