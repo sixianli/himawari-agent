@@ -11,7 +11,7 @@ covers: "packages/prompt-catalog/src/chat.ts, apps/agent-service/src/production-
 verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 ---
 
-# ADR 0416：Himawari 有自己的 Soul，和对你的记忆分开
+# ADR 0417：Himawari 有自己的 Soul，和对你的记忆分开
 
 <a id="contents"></a>
 
