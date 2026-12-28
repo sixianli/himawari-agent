@@ -1,8 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-implementation: not_started
+decision_status: accepted
+approved_version: "cb8dcfd668d7"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr9F4RRYkGGeZYeJ1peBPZ8f"
+approved_at: "2026-12-28T06:34:56Z"
+approved_choice: "同意，字号 16"
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0347-the-chat-top-himawari-becomes-a-truer-sunflower-that-shows-its-state-with-light.md"
@@ -52,6 +56,21 @@ verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 6. **浮着的东西底下不留能读的字。** 正文滚到头像和“回到底部”按钮后面之前就完全淡出。按钮改成 44 点、居中。
 7. **头像平时 52 点；Himawari 在忙而且聊天停在最新处时 87 点。** 位置仍在正中，点开仍是 Himawari 页。各自随系统字号放大。取代 ADR 0347 决定第 4 条的固定 87 点。系统开了“减弱动态效果”时直接换大小，不播动画。
 8. **数值都放 `tokens.json`，** iPhone 和 Mac 共用间距；Mac 的字号仍照 [ADR 0394](0394-the-mac-app-is-laid-out-for-a-mac-and-not-a-phone-page-in-a-window.md)。表格不动。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「headingsStepDownInThreeSizesWithMoreRoomAboveThanBelow」。字号和行高是 `tokens.json` 的 `type.answer`、`type.bubble` | |
+| 2 | 已做 | `clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「headingsStepDownInThreeSizesWithMoreRoomAboveThanBelow」；`clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「theLastLineOfAHeadingKeepsAtLeastThreeCharacters」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「listItemsKeepOneGapOneTextEdgeAndTheirNumbersLineUpOnTheRight」；`clients/apple/Tests/HimawariCoreTests/AnswerMarkdownTests.swift`「itemsUnderAnItemKeepTheirLevelAndTheNumbersGoOn」 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「everyFullLineOfAParagraphEndsAtTheSameRightEdgeAndTheLastOneIsLeftAlone」；`clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「twoMarksInARowTakeOneAndAHalfCharactersAndEnglishStandsAQuarterFromChinese」；`clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「spacingOnlyChangesHowItLooksNotTheWords」。摊进字缝只在 iPhone：Mac 的回答由系统文字控件排，右边不会一样齐 | |
+| 5 | 已做 | `clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「inlineCodeIsSmallerThanTheWordsAndOnlyItsTwoEndsAreRound」 | |
+| 6 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testNoWordsShowRightBesideHimawariOrTheJumpButtonAndHimawariIsSmallWhenIdle」。头像和按钮各带一圈底色，两边的字照常显示，和 2026-12-09 定的“除了 logo 别处都能显示字”（[I-261130-t6s2](../incidents-and-gates.md)）一致 | |
+| 7 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「himawariGrowsOnlyWhileBusyAtTheLatestMessage」；`clients/apple/App/UITests/ChatComposerTests.swift`「testNoWordsShowRightBesideHimawariOrTheJumpButtonAndHimawariIsSmallWhenIdle」 | |
+| 8 | 已做 | `npm run check:apple-design` 拦下写在界面代码里的数值；数值在 `docs/assets/apple-clients/2026-11-25-v4/tokens.json` 的 `chat.answer`、`chat.edge`、`chat.puck` | |
 
 <a id="options"></a>
 

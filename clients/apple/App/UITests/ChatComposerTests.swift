@@ -119,6 +119,37 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
     }
 
+    func testNoWordsShowRightBesideHimawariOrTheJumpButtonAndHimawariIsSmallWhenIdle() {
+        let app = DemoApp.launch("next-22-chat-mixed-words", appearance: "light")
+        let puck = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
+        let transcript = app.collectionViews["chat.transcript"]
+        XCTAssertTrue(puck.waitForExistence(timeout: 10) && transcript.waitForExistence(timeout: 10), "the chat is not on screen")
+        XCTAssertLessThan(puck.frame.width, 60, "an idle Himawari takes \(puck.frame.width) points")
+        attachScreenshot("mixed-words-latest", app: app)
+        let jump = app.buttons["chat.jumpLatest"].firstMatch
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        var checkedJump = 0
+        for (step, distance) in [260.0, 330, 310, 290, 170].enumerated() {
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)))
+            Thread.sleep(forTimeInterval: 1.5)
+            attachScreenshot("mixed-words-back-\(step)", app: app)
+            XCTAssertLessThan(inkTouching(puck.frame, in: app), 0.01, "words run up against Himawari after \(step + 1) drags")
+            guard jump.isHittable else { continue }
+            checkedJump += 1
+            XCTAssertEqual(jump.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 1, "the jump button is not in the middle")
+            XCTAssertEqual(jump.frame.width, 44, accuracy: 1)
+            XCTAssertLessThan(inkTouching(jump.frame, in: app), 0.01, "words run up against the jump button after \(step + 1) drags")
+        }
+        XCTAssertGreaterThan(checkedJump, 1, "the jump button hardly ever showed, so nothing was checked around it")
+    }
+
+    private func inkTouching(_ circle: CGRect, in app: XCUIApplication) -> Double {
+        let window = app.windows.firstMatch
+        guard let image = window.screenshot().image.cgImage else { return .nan }
+        let sides = [(circle.minX - 4)...(circle.minX - 1), (circle.maxX + 1)...(circle.maxX + 4)]
+        return InkSample.share(of: image, in: window.frame, rows: (circle.midY - 6)...(circle.midY + 6), columns: sides)
+    }
+
     func testADemoSceneAskedForTheDarkLookIsDrawnDarkWhateverTheSavedAppearance() {
         let light = DemoApp.launch("04-chat", appearance: "light")
         Thread.sleep(forTimeInterval: 1)
