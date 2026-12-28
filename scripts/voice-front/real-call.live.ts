@@ -3,11 +3,16 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
 import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
+import { startQuickTalker } from "../../test/fixtures/quick-talker.ts";
 import { closeVoiceCallServers, voiceCallServer } from "../../test/fixtures/voice-call-server.ts";
 import front from "./front.json" with { type: "json" };
 
 const MIC_BYTES_PER_MS = 32;
 const LEAD_MS = 1_000;
+const GREETING = "你好呀，听得见吗";
+const GREETING_MS = 1_900;
+const LISTENS_FROM_MS = 3_000;
+const QUIET_AFTER_SWAP_MS = 5_000;
 const CONNECT_WAIT_MS = 180_000;
 const REPLY_WAIT_MS = 60_000;
 const TUNNEL_WAIT_MS = 60_000;
@@ -48,7 +53,7 @@ async function tunnel(port: number): Promise<string> {
   });
 }
 
-it("[ADR-0365] talks over the public internet with the real graphics card through the real server", async () => {
+it("[ADR-0423] answers at once, then hands the call to the real graphics card and talks over the public internet with the real graphics card without speaking up by itself", async () => {
   const saidPath = needed("VOICE_CALL_SAID");
   const said = readFileSync(saidPath);
   const words = readFileSync(saidPath.replace(/\.pcm$/u, ".txt"), "utf8");
@@ -56,8 +61,12 @@ it("[ADR-0365] talks over the public internet with the real graphics card throug
   const port = await ownPort();
   const publicOrigin = await tunnel(port);
   const { places, preferFirstSeconds, startupSeconds } = front.machine;
+  const talk = await startQuickTalker(() => "【闲聊】听得见，你说吧。");
+  closers.push(() => void talk.close());
   const s = await voiceCallServer({
     port,
+    talk,
+    handOver: (heard) => heard !== GREETING,
     classNames: places.map(({ className }) => className),
     preferFirstSeconds,
     startupSeconds,
@@ -71,14 +80,28 @@ it("[ADR-0365] talks over the public internet with the real graphics card throug
   const keep = () =>
     writeFileSync(needed("VOICE_CALL_REPORT"), `${JSON.stringify(report, null, 2)}\n`);
   const dialedAt = Date.now();
-  const phone = await s.dial(randomUUID());
+  const phone = await s.dial(randomUUID(), s.client, "&voice=phone");
   const arrivals: { readonly at: number; readonly message: unknown }[] = [];
   phone.socket.on("message", (data, binary) => {
     if (!binary) arrivals.push({ at: Date.now() - dialedAt, message: JSON.parse(data.toString()) });
   });
   try {
-    await phone.hears("state", ({ state }) => state === "live", CONNECT_WAIT_MS);
-    report["connectMs"] = Date.now() - dialedAt;
+    await phone.hears("state", ({ state }) => state === "live");
+    report["liveMs"] = Date.now() - dialedAt;
+    phone.tell({ type: "mic", at: GREETING_MS });
+    phone.tell({ type: "heard", from: 0, to: GREETING_MS, text: GREETING, final: true });
+    const greeted = await phone.hears("said");
+    report["greetedMs"] = Date.now() - dialedAt;
+    phone.tell({ type: "played", reply: greeted.reply, playedMs: 1_000 });
+    phone.tell({ type: "settled", through: GREETING_MS });
+    await phone.hears("state", ({ voice }) => voice === "machine", CONNECT_WAIT_MS);
+    report["machineMs"] = Date.now() - dialedAt;
+    await new Promise((resolve) => setTimeout(resolve, QUIET_AFTER_SWAP_MS));
+    const spokeUp = phone.told.filter(
+      (message) => message.type === "speaking" && message.voice === "machine",
+    );
+    report["spokeUpAfterSwap"] = spokeUp.length;
+    expect(spokeUp).toEqual([]);
     phone.talkLike(
       {
         said: [
@@ -91,10 +114,11 @@ it("[ADR-0365] talks over the public internet with the real graphics card throug
         ],
       },
       Buffer.concat([Buffer.alloc(LEAD_MS * MIC_BYTES_PER_MS), said]),
+      LISTENS_FROM_MS,
     );
     const kept = await phone.hears(
       "kept",
-      ({ ownerMessageId }) => ownerMessageId !== null,
+      ({ ownerMessageId, throughMs }) => ownerMessageId !== null && throughMs > LISTENS_FROM_MS,
       REPLY_WAIT_MS,
     );
     report["keptMs"] = Date.now() - dialedAt;

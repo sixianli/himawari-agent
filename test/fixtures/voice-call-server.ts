@@ -290,7 +290,11 @@ async function dial(
           ),
         waitMs,
       ),
-    talkLike: (call: Pick<RecordedVoiceCall, "said">, voice: Buffer = Buffer.alloc(0)) => {
+    talkLike: (
+      call: Pick<RecordedVoiceCall, "said">,
+      voice: Buffer = Buffer.alloc(0),
+      startsAtMs = 0,
+    ) => {
       const startedAt = Date.now();
       let sent = 0;
       const mic = setInterval(() => {
@@ -302,7 +306,7 @@ async function dial(
           sent += MIC_STEP_MS;
         }
       }, MIC_STEP_MS);
-      tell({ type: "mic", at: 0 });
+      tell({ type: "mic", at: startsAtMs });
       socket.on("message", (data, binary) => {
         if (binary) return;
         const message = JSON.parse(data.toString()) as VoicePhoneMessage;
@@ -311,8 +315,8 @@ async function dial(
           if (said.to * 1000 <= Date.now() - startedAt)
             tell({
               type: "heard",
-              from: Math.round(said.from * 1000),
-              to: Math.round(said.to * 1000),
+              from: startsAtMs + Math.round(said.from * 1000),
+              to: startsAtMs + Math.round(said.to * 1000),
               text: said.phone,
               final: true,
             });
