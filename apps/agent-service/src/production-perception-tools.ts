@@ -214,6 +214,7 @@ export class PerceptionToolError extends Error {
 
 export interface PerceptionToolHooks {
   readonly authorize: () => Promise<void>;
+  readonly holdInTrial: () => Promise<void>;
   readonly markExternalContent: () => Promise<void>;
 }
 
@@ -280,7 +281,7 @@ export class ProductionPerceptionTools {
   ): Promise<PerceptionToolResult> {
     return invocation.capabilityRef === PERCEPTION_READ_CAPABILITY_REF
       ? this.#read(invocation, hooks)
-      : this.#action(invocation);
+      : this.#action(invocation, hooks);
   }
 
   #kinds(raw: unknown): readonly PerceptionRecordType[] | null | undefined {
@@ -504,7 +505,10 @@ export class ProductionPerceptionTools {
     });
   }
 
-  async #action(invocation: RuntimeToolInvocation): Promise<PerceptionToolResult> {
+  async #action(
+    invocation: RuntimeToolInvocation,
+    hooks: PerceptionToolHooks,
+  ): Promise<PerceptionToolResult> {
     const args = invocation.arguments;
     const action = args["action"];
     const device = args["device"];
@@ -607,6 +611,7 @@ export class ProductionPerceptionTools {
       const { disabledSenses } = await this.#options.store.readSettings(this.#options.scope);
       if (disabledSenses.includes(definition.readsSense)) return healthSwitchedOff(target.id);
     }
+    if (definition.confirm) await hooks.holdInTrial();
     const outcome = await this.#options.perform(request);
     if (outcome.state === "succeeded" && definition.readsSense !== undefined)
       await this.#used(invocation, [definition.readsSense]);
