@@ -850,7 +850,7 @@ export class SqliteDurableOperations {
       return this.projectGithub.execute(operation, payload);
     if (operation.startsWith("project.")) return this.projects.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
-    if (operation.startsWith("ruleReview.") || operation.startsWith("memoryReview."))
+    if (operation.startsWith("memoryReview."))
       return this.correctionReview.execute(operation, payload);
     if (operation.startsWith("decisionLedger."))
       return this.decisionLedger.execute(operation, payload);
