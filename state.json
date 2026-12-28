@@ -2336,7 +2336,8 @@
       "52356873671",
       "52359025526",
       "52359813098",
-      "52361852731"
+      "52361852731",
+      "52362813645"
     ],
     "tasks": [
       {
@@ -2637,8 +2638,8 @@
           "ui:HimawariUITests/PhotoUploadTests/testAChatWithoutAPhotoOnItsWayShowsNoUploadLine",
           "ui:HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52362813645",
         "failures": 0,
         "results": null
       },
