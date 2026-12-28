@@ -1084,6 +1084,11 @@
     "changedIn": "ADR 0412",
     "reason": "新增：从以前的对话和清单没列出的记忆里逐条挑出回应时用得上的，取代相似度门槛；连同上一轮对话一起判断"
   },
+  "judgment.recall-use": {
+    "sha256": "9e3d9254407861fc0cca2468d789d862b08b2c9f02af548f6aede9f3d1f73a5f",
+    "changedIn": "ADR 0412",
+    "reason": "新增：回答写完后逐段判断附上的以前对话有没有在回答里用上，只记成绩，不影响回答；用“拿掉这一段还写不写得出来”来判"
+  },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
     "changedIn": "提示词改版 PR②",
@@ -3400,9 +3405,9 @@
     "reason": "收件人全是用户自己的邮箱时直接发，不出确认卡"
   },
   "tools.manage-project": {
-    "sha256": "21cb12a80af133fb02f467242fce271b5115b9ea55aecd41eef51db29b5427ac",
+    "sha256": "65909b583b69b1b7ca2d9aff08cc2d38ef05c5abb3d18f91e8ed591e6704f16e",
     "changedIn": "ADR 0366",
-    "reason": "几件事同时做、解冲突、排队合并的说明"
+    "reason": "这个工具平常不在一开始给的那批里，模型先只看到第一句；第一句没写能改用户 GitHub 上已有的仓库，真 GitHub 考试（运行 52333178595）里模型就去开网页、说要用户先连 GitHub"
   },
   "tools.memory-forget": {
     "sha256": "e6f45dc671387b29b1249edea69f323ed195c1aee0ca85fb69b35a7fd73c5c82",

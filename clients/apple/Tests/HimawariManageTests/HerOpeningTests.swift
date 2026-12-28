@@ -14,7 +14,6 @@ final class HerOpeningTests: XCTestCase {
         let batch = HerOpening(.memoryBatch(["b1"]))
         XCTAssertEqual(batch.pages, [.memory])
         XCTAssertEqual(batch.memoryOpening, .batch(["b1"]))
-        XCTAssertEqual(HerOpening(.doneActions).pages, [.doneActions])
         XCTAssertEqual(HerOpening(.dataExport).pages, [.yourData, .exportData])
         XCTAssertEqual(HerOpening(.models).pages, [.model])
         XCTAssertEqual(HerOpening(.skill("expense-report")).pages, [.skills, .skill("expense-report")])

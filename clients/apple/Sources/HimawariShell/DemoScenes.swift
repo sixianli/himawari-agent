@@ -75,6 +75,7 @@ enum DemoScene: String, CaseIterable {
     case chatPaymentCard = "next-23-chat-payment-card"
     case chatPaymentChanged = "next-23-chat-payment-changed"
     case chatFileNote = "next-20-chat-file-note"
+    case chatFileNotes = "next-20-chat-file-notes"
     case chatHandOverLive = "next-20-chat-hand-over-live"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
     case chatBrowserStarts = "next-20-chat-browser-starts"
@@ -494,7 +495,9 @@ struct DemoSceneView: View {
         case .chatPaymentChanged:
             DemoPaymentChat(changed: true)
         case .chatFileNote:
-            DemoFileNoteChat()
+            DemoFileNoteChat(DemoChatFixtures.fileNote())
+        case .chatFileNotes:
+            DemoFileNoteChat(DemoChatFixtures.fileNotes())
         case .jobsWaiting:
             DemoJobsChat(.waiting)
         case .jobsWorking:
@@ -824,15 +827,14 @@ extension AttachmentLimits {
 struct DemoFileNoteChat: View {
     @State private var files = FileChangesDemo.store()
     @State private var doneActions = FileChangesDemo.noteDoneActions()
-    @State private var opened = false
+    private let state: DemoChatState
+
+    init(_ state: DemoChatState) {
+        self.state = state
+    }
 
     var body: some View {
-        ChatView(store: .demo(DemoChatFixtures.fileNote()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: files, doneActions: doneActions))
-            .environment(\.chatOpensDoneActions, { opened = true })
-            .sheet(isPresented: $opened) {
-                Text(verbatim: "done-actions")
-                    .accessibilityIdentifier("demo.doneActions.opened")
-            }
+        ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: files, doneActions: doneActions))
     }
 }
 

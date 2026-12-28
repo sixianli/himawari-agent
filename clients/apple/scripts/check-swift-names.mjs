@@ -111,8 +111,9 @@ export function codeOnly(source) {
   return out.join("");
 }
 
-function holds(condition, platform) {
+function holds(condition, platform, debug) {
   const words = condition
+    .replace(/\bDEBUG\b/gu, String(debug))
     .replace(/\bos\((\w+)\)/gu, (_, name) => String(name === platform))
     .replace(/\btargetEnvironment\(\w+\)/gu, "false")
     .replace(/\bcanImport\((\w+)\)/gu, (_, name) =>
@@ -127,7 +128,7 @@ function holds(condition, platform) {
   return either(words);
 }
 
-export function codeOn(platform, code) {
+export function codeOn(platform, code, { debug = true } = {}) {
   const open = [];
   return code
     .split("\n")
@@ -136,12 +137,12 @@ export function codeOn(platform, code) {
       if (!directive) return open.every(({ taken }) => taken) ? line : "";
       const [, word, condition] = directive;
       if (word === "if") {
-        const taken = holds(condition, platform);
+        const taken = holds(condition, platform, debug);
         open.push({ taken, done: taken });
       } else if (word === "endif") open.pop();
       else {
         const level = open.at(-1);
-        level.taken = !level.done && (word === "else" || holds(condition, platform));
+        level.taken = !level.done && (word === "else" || holds(condition, platform, debug));
         level.done ||= level.taken;
       }
       return "";
@@ -955,7 +956,7 @@ export function declaredInHistory(root = appleRoot, revision = "HEAD") {
   };
 }
 
-function problemsIn(files, onceNamed) {
+function problemsIn(files, onceNamed, looked = () => true) {
   const types = describe(files);
   const parts = [...types.values()].flat();
   const entries = closureEntries(files);
@@ -972,7 +973,7 @@ function problemsIn(files, onceNamed) {
     ]),
     globals: new Set(files.flatMap(({ code }) => [...namesDeclaredIn(bodyAtDepthOne(code))])),
   };
-  return files.flatMap((read) =>
+  return files.filter(looked).flatMap((read) =>
     [
       ...wrongPatterns(read, types),
       ...namesOutOfScope(read, types, everywhere),
@@ -992,6 +993,62 @@ function problemsIn(files, onceNamed) {
       text,
     })),
   );
+}
+
+const SHIPPED = /^(?:Sources|App\/(?!UITests\/))/u;
+
+function onlyInDebug(debugTypes, releaseTypes, debugFiles, releaseFiles) {
+  const globals = (files) =>
+    new Set(files.flatMap(({ code }) => [...namesDeclaredIn(bodyAtDepthOne(code))]));
+  const kept = globals(releaseFiles);
+  const names = new Set([...globals(debugFiles)].filter((name) => !kept.has(name)));
+  const members = new Map();
+  for (const [type, parts] of debugTypes) {
+    const release = releaseTypes.get(type) ?? [];
+    if (release.length < parts.length) names.add(type);
+    const has = (list, field) => new Set(list.flatMap((part) => [...part[field]]));
+    const stillNamed = has(release, "names");
+    for (const name of has(parts, "names")) if (!stillNamed.has(name)) names.add(name);
+    const stillThere = has(release, "members");
+    const gone = [...has(parts, "members")].filter((name) => !stillThere.has(name));
+    for (const name of gone) names.add(name);
+    if (release.length > 0) members.set(type, new Set(gone));
+  }
+  return { names, members };
+}
+
+function debugOnlyMembers({ file, code }, members) {
+  return [...code.matchAll(/(?<![\w@.])([A-Z]\w*)\.`?(\w+)`?/gu)]
+    .filter(([, type, member]) => members.get(type)?.has(member))
+    .map((match) => ({
+      file,
+      line: code.slice(0, match.index).split("\n").length,
+      text: `${match[1]}.${match[2]}`,
+    }));
+}
+
+function missingInRelease(platform, read, onceNamed) {
+  const shipped = read.filter(({ file }) => SHIPPED.test(file));
+  const viewed = (debug) =>
+    shipped.map(({ file, code }) => ({ file, code: codeOn(platform, code, { debug }) }));
+  const debugFiles = viewed(true);
+  const releaseFiles = viewed(false);
+  const debugTypes = describe(debugFiles);
+  const { names, members } = onlyInDebug(
+    debugTypes,
+    describe(releaseFiles),
+    debugFiles,
+    releaseFiles,
+  );
+  const declared = [...debugTypes].flatMap(([name, parts]) =>
+    parts.some(({ kind, nested }) => kind !== "extension" && !nested) ? [name] : [],
+  );
+  const mentions = ({ code }) => (code.match(/\w+/gu) ?? []).some((word) => names.has(word));
+  return [
+    ...problemsIn(releaseFiles, onceNamed, mentions),
+    ...typesGone(releaseFiles, declared).filter(({ file }) => builtFor(platform, file)),
+    ...releaseFiles.filter(mentions).flatMap((file) => debugOnlyMembers(file, members)),
+  ].map((problem) => ({ ...problem, kind: "debug_only" }));
 }
 
 export function findSwiftNameProblems(
@@ -1018,6 +1075,10 @@ export function findSwiftNameProblems(
     ]) {
       found.set(`${problem.file}:${problem.line} ${problem.text}`, problem);
     }
+    for (const problem of missingInRelease(platform, read, onceNamed)) {
+      const key = `${problem.file}:${problem.line} ${problem.text}`;
+      if (!found.has(key)) found.set(key, problem);
+    }
   }
   return [...found.values()];
 }
@@ -1033,6 +1094,8 @@ const WHAT_IT_MEANS = {
   call: "这样的参数和它现在的声明对不上（多传、少传或改了名）",
   closure:
     "给这个环境值的闭包收的参数个数，和 @Entry 现在声明的不一样（多半是别的 PR 给它加了或减了一个）",
+  debug_only:
+    "这个名字（或这种写法）只写在 #if DEBUG 里，TestFlight 出包编的是 Release，编到这里就失败；只给示例用的文件整个放进 #if DEBUG",
   element:
     "这个参数现在收的是一列我们自己的类型，这里写的还是一列圆括号（多半是别的 PR 把它从圆括号换成了那个类型）",
   macro:
@@ -1056,7 +1119,7 @@ function main(root) {
     );
   if (problems.length > 0)
     console.error(
-      "SWIFT_NAMES_HELP 苹果代码在 Mac 上一定编不过。常见原因是合进来的另一个 PR 改了声明，git 不报冲突，或者搬家时删了旧的、没带到新文件（事故 I-112）；照现在的声明改用的地方",
+      "SWIFT_NAMES_HELP 苹果代码在 Mac 上一定编不过。常见原因是合进来的另一个 PR 改了声明，git 不报冲突，搬家时删了旧的、没带到新文件，或者示例代码漏了 #if DEBUG（事故 I-112）；照现在的声明改用的地方",
     );
   console.log(
     `SWIFT_NAMES ${problems.length === 0 ? "passed" : "failed"} files=${sources.length} once-declared=${history.onceDeclared.size} once-cases=${history.onceCases.size} once-named=${history.onceNamed.size} errors=${problems.length}`,

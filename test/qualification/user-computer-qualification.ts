@@ -1580,6 +1580,24 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
     expect(shot.images?.[0]?.data.length ?? 0).toBeGreaterThan(1000);
   }, 300_000);
 
+  it("[I-261228-mjnl] 浏览器画画面用的内存在内存里，不落到硬盘上", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { container } = computerNames(computerKey(owner, "browser"));
+    const [sizeKb = 0, usedKb = 0] =
+      execFileSync(
+        dockerExecutable,
+        ["exec", container, "df", "--output=size,used", "-k", "/dev/shm"],
+        { encoding: "utf8" },
+      )
+        .trim()
+        .split("\n")[1]
+        ?.trim()
+        .split(/\s+/u)
+        .map(Number) ?? [];
+    expect(sizeKb).toBe(512 * 1024);
+    expect(usedKb).toBeGreaterThan(0);
+  });
+
   it("点链接去了别的公开网站也照样打开；反向：内网地址照样拒绝", async () => {
     const read = await use("read", { action: "read" });
     const link = /\[((?:f\d+)?e\d+) link /u.exec((read.value as { text: string }).text)?.[1];
