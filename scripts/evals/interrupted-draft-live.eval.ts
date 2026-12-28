@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Script } from "node:vm";
-import { parseStreamingJson } from "@earendil-works/pi-ai/utils/json-parse.js";
+import { parseStreamingJson } from "@earendil-works/pi-ai";
 import { draftNote, fileBeingWritten, type InterruptedDraft } from "@himawari-agent/runtime-pi";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";

@@ -610,6 +610,7 @@ export interface RuntimeSteerNote {
   readonly ref: string;
   readonly modelContent: string;
   readonly images?: readonly RuntimeProjectionImage[];
+  readonly cutsIn?: true;
 }
 
 export interface RuntimeStepEnd {
@@ -628,6 +629,7 @@ export interface RuntimeToolPort {
   followStepEnds?(runId: RunId): RuntimeStepEnd;
   carriedNotes?(runId: RunId): Promise<readonly RuntimeSteerNote[]>;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
+  wordsHeard?(runId: RunId, refs: readonly string[], at: string): void;
   subscribeBackground?(
     runId: RunId,
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
