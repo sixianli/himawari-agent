@@ -27,6 +27,7 @@ let computers: SocketServer;
 let formIsBroken = false;
 let fileIsBroken = false;
 let sliderIsBroken = false;
+let articleIsRefused = false;
 const stopped: string[] = [];
 
 const FORM = `<title>form</title><form action="/sent" method="post"><input name="who" aria-label="Your name">
@@ -104,6 +105,8 @@ beforeAll(async () => {
             ? `<title>in</title><script>history.replaceState(null, "", "/inside")</script><p>signed in</p>`
             : "<title>out</title><p>wrong</p>",
         );
+      if (pathname === "/article" && articleIsRefused)
+        return html(response, "<title>refused</title><p>too many requests</p>");
       if (pathname === "/slider")
         return html(
           response,
@@ -186,7 +189,7 @@ const SITES = {
     box: "^checkbox",
     ticked: "\\(checked\\)\\] first[\\s\\S]*\\(unchecked\\)\\] second",
   },
-  article: { url: `${SITE}/article` },
+  article: { url: `${SITE}/article`, text: "line 10" },
   long: { url: `${SITE}/long` },
   stuck: { url: `${SITE}/stuck` },
   plain: { url: `${SITE}/plain`, text: "plain words" },
@@ -313,14 +316,21 @@ describe("the browser errands an operator walks in production", () => {
       formIsBroken = true;
       fileIsBroken = true;
       sliderIsBroken = true;
+      articleIsRefused = true;
       const { status, output } = await walk();
       formIsBroken = false;
       fileIsBroken = false;
       sliderIsBroken = false;
+      articleIsRefused = false;
       expect(output).toMatch(/OPS_ERRAND bring_back_a_pdf FAIL .*paper\.pdf is not a PDF/u);
       expect(output).toMatch(/OPS_ERRAND fill_in_and_send_a_form FAIL .*expected|does not say/u);
       expect(output).toMatch(/OPS_ERRAND drag_a_small_slider_by_hand FAIL .*moved 0/u);
-      expect(output).toContain("OPS_ERRANDS_RESULT failed=3");
+      expect(output).toMatch(/OPS_ERRAND_FEEL drag_a_small_slider_by_hand \[/u);
+      expect(output).toMatch(/OPS_ERRAND_PICTURE drag_a_small_slider_by_hand \S{100}/u);
+      expect(output).toMatch(
+        /OPS_ERRAND push_a_long_article_up_by_hand FAIL .*does not say line 10/u,
+      );
+      expect(output).toContain("OPS_ERRANDS_RESULT failed=4");
       expect(status).toBe(1);
     },
     WALK_MS,

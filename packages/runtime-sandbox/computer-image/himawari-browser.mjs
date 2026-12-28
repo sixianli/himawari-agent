@@ -1256,12 +1256,8 @@ async function launchBrowser(directory, place, screen = DESKTOP) {
       proxy: { server: wayOut.server },
       ...Shapes.options(screen, agents),
       env,
-      args: [
-        "--proxy-bypass-list=<-loopback>",
-        "--disable-dev-shm-usage",
-        ...args,
-        ...trustedSpkiArgs(),
-      ],
+      ignoreDefaultArgs: ["--disable-dev-shm-usage"],
+      args: ["--proxy-bypass-list=<-loopback>", ...args, ...trustedSpkiArgs()],
     });
     context.once("close", () => void wayOut.close());
     return {
@@ -1363,7 +1359,13 @@ class BrowserSession {
     driver: () => (this.#controller ? "owner" : this.#running ? "himawari" : null),
     shape: () => (this.#page && this.#shapes?.of(this.#page).mobile ? "phone" : "desk"),
     changed: (state, before) => {
-      trace("state", { phase: state.phase, before, ms: state.ms, attempt: state.attempt });
+      trace("state", {
+        phase: state.phase,
+        before,
+        ms: state.ms,
+        attempt: state.attempt,
+        loadingMs: state.loading?.ms,
+      });
       for (const watcher of this.#watchers) watcher.tell(state);
     },
     drawable: () => {
@@ -3265,7 +3267,7 @@ export class LiveView {
         maxHeight: message.maxHeight,
         quality: message.quality,
       };
-      await this.#picture?.resize(this.#frame);
+      void this.#picture?.resize(this.#frame).catch(() => undefined);
       return;
     }
     if (message.type === "control") {
@@ -3371,7 +3373,8 @@ export class LiveView {
     const page = this.#page;
     const aiming = this.#aim(cdp, message);
     const { outcome, value: held = null } = await turn.until(aiming);
-    if (outcome !== "done")
+    const slidesAtOnce = outcome === "hurried" && this.#session.touches(page);
+    if (outcome !== "done" && !slidesAtOnce)
       void aiming.then((late) => late?.hold.evaluate(releasePickers)).catch(() => undefined);
     if (outcome === "overtaken" || page !== this.#page || cdp !== this.#cdp) {
       trace("live.overtaken", { why: "waiting_to_press" });
@@ -3399,8 +3402,9 @@ export class LiveView {
       held.onlyMouse = only;
     });
     this.#pressed = pressed;
-    if (outcome === "hurried" && this.#session.touches(page)) {
+    if (slidesAtOnce) {
       this.#glide(pressed, x, y, at);
+      void aiming.then((late) => this.#foundLate(cdp, pressed, late)).catch(() => undefined);
       return;
     }
     const pressing = hand
@@ -3418,6 +3422,40 @@ export class LiveView {
   #glide(pressed, x, y, at) {
     trace("live.glide", { from: pressed.moved ? "moving" : "start" });
     pressed.hand.glide(x, y, at);
+  }
+
+  async #foundLate(cdp, pressed, held) {
+    if (!held) return;
+    const byMouse = await this.#session.unlessLeaving(held.byMouse, this.#control.limitMs);
+    held.onlyMouse = byMouse === true;
+    if (this.#pressed === pressed) {
+      pressed.held = held;
+      this.#handToMouse(cdp, pressed);
+      return;
+    }
+    await pressed.lifting;
+    const lifted = this.#pressed === null && this.#lastHand === pressed.hand;
+    if (lifted && cdp === this.#cdp) this.#handToMouse(cdp, { ...pressed, held, lifted });
+    await held.hold.evaluate(releasePickers);
+  }
+
+  #handToMouse(cdp, pressed) {
+    const { hand: finger, held, from, x, y, lifted } = pressed;
+    if (!finger.gliding || !held?.onlyMouse || !this.#isFar(pressed, x, y)) return;
+    if (this.#movesThePage(pressed, x, y)) return;
+    const mouse = mouseOn(cdp);
+    this.#lastHand = mouse;
+    const switching = finger
+      .letGo()
+      .then(() => mouse.down(from.x, from.y))
+      .then(() => mouse.move(x, y))
+      .then(() => (lifted ? mouse.up(x, y) : undefined));
+    Object.assign(pressed, { hand: mouse, switching, settling: switching });
+    switching.catch(() => undefined);
+  }
+
+  #isFar({ from }, x, y) {
+    return Math.hypot(x - from.x, y - from.y) * this.#zoom >= MOUSE_TAKES_OVER_AFTER;
   }
 
   #dropPress(pressed) {
@@ -3456,6 +3494,7 @@ export class LiveView {
       if (later === "overtaken") return this.#dropPress(pressed);
     } else if (outcome === "overtaken") return this.#dropPress(pressed);
     Object.assign(pressed, { x, y, moved: true, message });
+    this.#handToMouse(cdp, pressed);
     this.#seeIfItScrolls(pressed);
   }
 
@@ -3490,9 +3529,12 @@ export class LiveView {
     }
     const { hand, held, moved } = pressed;
     this.#pressed = null;
+    Object.assign(pressed, { x, y });
     if (hand.gliding) {
-      if (await this.#pageAnswers()) await hand.up(x, y, at);
-      else await hand.letGo(x, y);
+      pressed.lifting = this.#pageAnswers().then((answers) =>
+        answers ? hand.up(x, y, at) : hand.letGo(x, y),
+      );
+      await pressed.lifting;
     } else {
       if (moved && held) {
         const { value: slides } = await turn.until(this.#slides(held));
@@ -3553,9 +3595,7 @@ export class LiveView {
   }
 
   async #settleHand(cdp, pressed, x, y) {
-    const { held, from } = pressed;
-    const far = Math.hypot(x - from.x, y - from.y) * this.#zoom;
-    if (!held || far < MOUSE_TAKES_OVER_AFTER) return;
+    if (!pressed.held || !this.#isFar(pressed, x, y)) return;
     pressed.settling ??= this.#chooseHand(cdp, pressed);
     await pressed.settling;
   }
