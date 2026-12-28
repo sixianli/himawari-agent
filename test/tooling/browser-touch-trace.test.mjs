@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { traceTouch } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
+import { EventEmitter } from "node:events";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  LiveView,
+  traceTouch,
+} from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
 
 function noted() {
   const notes = [];
@@ -50,6 +54,24 @@ describe("[I-261218-m2at] the browser's own log tells whether the owner's finger
         step: "failed",
         code: "Input.dispatchTouchEvent",
       },
+    ]);
+  });
+});
+
+describe("[I-261228-mjnl] how good the line to the phone was", () => {
+  it("is noted once, when the owner stops watching", () => {
+    const lines = [];
+    const write = vi.spyOn(process.stderr, "write").mockImplementation((line) => {
+      lines.push(JSON.parse(line));
+      return true;
+    });
+    onTestFinished(() => write.mockRestore());
+    const phone = Object.assign(new EventEmitter(), { destroyed: true });
+    new LiveView({ unwatch: () => undefined }, phone, {});
+    phone.emit("close");
+    phone.emit("close");
+    expect(lines.filter(({ event }) => event === "live.line")).toEqual([
+      expect.objectContaining({ pictures: 0, kilobytes: 0 }),
     ]);
   });
 });

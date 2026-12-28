@@ -2818,7 +2818,7 @@ async function claimDaemon(files) {
   return null;
 }
 
-class LiveView {
+export class LiveView {
   #session;
   #socket;
   #frame;
