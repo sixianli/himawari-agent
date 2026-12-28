@@ -311,23 +311,6 @@ export const DRAFT_CALL = templatePrompt({
   ],
 });
 
-export const DRAFT_FILE = templatePrompt({
-  id: "chat.said-while-working.draft-file",
-  purpose: "停下前正在写的文件，写到的部分已经替模型存好（ADR 0418 决定 2）",
-  usedBy: ["packages/runtime-pi/src/interrupted-draft.ts"],
-  layer: "appended-message",
-  output: "free-text",
-  segments: [
-    text("\n正在写文件 "),
-    slot("path"),
-    text(
-      "，写到一半。写到的部分已经原样存进这个文件，不用整份重写：用一次 edit，要改的地方改掉，再把最后一行换成“最后一行加上后面还没写的”。存进去的内容：\n",
-    ),
-    slot("content"),
-    text("\n"),
-  ],
-});
-
 export const BACKGROUND_JOBS_HEADER = fixedPrompt({
   id: "chat.turn.background-jobs-header",
   purpose: "还在后台做的事的清单开头：说明它们自己会做完，别重做（ADR 0395 决定 5）",

@@ -179,7 +179,7 @@ import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
 import { lastSummaryId } from "./history-kept-since.js";
 import { planIdleCompaction, requestAfterCompaction } from "./idle-compaction.js";
-import { draftNote, type InterruptedDraft } from "./interrupted-draft.js";
+import { withDraft } from "./interrupted-draft.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
 import { leastThinkingLevel } from "./model-presentation.js";
 import { himawariBuiltinToolText } from "./pi-builtin-tool-text.js";
@@ -866,11 +866,6 @@ function followUpMessage(note: RuntimeSteerNote): SteeredMessage {
     display: false,
     details: { ref: note.ref },
   };
-}
-
-function withDraft(note: RuntimeSteerNote, draft: InterruptedDraft | undefined): RuntimeSteerNote {
-  const kept = draft && draftNote(draft, null);
-  return kept ? { ...note, modelContent: `${kept}\n${note.modelContent}` } : note;
 }
 
 const MODEL_REQUEST_MAX_RETRIES = 2;

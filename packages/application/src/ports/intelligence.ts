@@ -630,6 +630,7 @@ export interface RuntimeToolPort {
   carriedNotes?(runId: RunId): Promise<readonly RuntimeSteerNote[]>;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
   wordsHeard?(runId: RunId, refs: readonly string[], at: string): void;
+  wordsHeld?(runId: RunId, ref: string): void;
   subscribeBackground?(
     runId: RunId,
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,

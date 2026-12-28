@@ -1,14 +1,14 @@
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { RuntimeSteerNote } from "@himawari-agent/application/runtime-port";
 import {
   DRAFT_ANSWER,
   DRAFT_CALL,
-  DRAFT_FILE,
   DRAFT_KEPT,
   DRAFT_THOUGHT,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 
 const THOUGHT_CHARACTERS = 24_000;
-const WHOLE_LINES = /^[\s\S]*\n/u;
 
 export interface InterruptedDraft {
   readonly thought: string;
@@ -19,31 +19,40 @@ export interface InterruptedDraft {
   }[];
 }
 
-export interface DraftFile {
-  readonly path: string;
-  readonly content: string;
-}
-
-export function fileBeingWritten({ calls }: InterruptedDraft): DraftFile | null {
-  const last = calls.at(-1);
-  if (last?.name !== "write") return null;
-  const { path, content } = last.arguments;
-  if (typeof path !== "string" || path === "" || typeof content !== "string") return null;
-  const written = WHOLE_LINES.exec(content)?.[0] ?? "";
-  return written === "" ? null : { path, content: written };
-}
-
-export function draftNote(draft: InterruptedDraft, saved: DraftFile | null): string | null {
-  const calls = saved === null ? draft.calls : draft.calls.slice(0, -1);
+export function draftNote(draft: InterruptedDraft): string | null {
   const parts = [
     draft.thought.trim() === ""
       ? ""
       : renderPrompt(DRAFT_THOUGHT, { thought: draft.thought.slice(-THOUGHT_CHARACTERS) }),
     draft.answer.trim() === "" ? "" : renderPrompt(DRAFT_ANSWER, { answer: draft.answer }),
-    ...calls.map(({ name, arguments: input }) =>
+    ...draft.calls.map(({ name, arguments: input }) =>
       renderPrompt(DRAFT_CALL, { tool: name, input: JSON.stringify(input) }),
     ),
-    saved === null ? "" : renderPrompt(DRAFT_FILE, { path: saved.path, content: saved.content }),
   ].join("");
   return parts === "" ? null : renderPrompt(DRAFT_KEPT, { draft: parts });
+}
+
+export function draftOf(
+  { content }: AssistantMessage,
+  { wordsStay }: { readonly wordsStay: boolean } = { wordsStay: true },
+): InterruptedDraft {
+  return {
+    thought: content
+      .flatMap((part) => (part.type === "thinking" ? [part.thinking] : []))
+      .join("\n"),
+    answer: wordsStay
+      ? ""
+      : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
+    calls: content.flatMap((part) =>
+      part.type === "toolCall" ? [{ name: part.name, arguments: part.arguments }] : [],
+    ),
+  };
+}
+
+export function withDraft(
+  note: RuntimeSteerNote,
+  draft: InterruptedDraft | undefined,
+): RuntimeSteerNote {
+  const kept = draft && draftNote(draft);
+  return kept ? { ...note, modelContent: `${kept}\n${note.modelContent}` } : note;
 }

@@ -876,6 +876,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     this.#options.steering?.heard?.(runId, refs, at);
   }
 
+  wordsHeld(runId: RuntimeRequest["runId"], ref: string): void {
+    this.#options.steering?.held?.(runId, ref);
+  }
+
   #stepsMakeWay(runId: string): boolean {
     const steps = [...(this.#stepsInHand.get(runId) ?? [])];
     for (const { makeWay } of steps) makeWay?.();

@@ -6,7 +6,6 @@ approved_version: "3363151f8da7"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr8dkM9GipxwDUTTrLEhRr7V"
 approved_at: "2026-12-28T07:27:13Z"
 approved_choice: "同意，照原型做"
-implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0395-each-job-stays-under-the-message-that-asked-for-it.md"
@@ -106,14 +105,14 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 没有这道判断，先等 3 秒再另开一轮；等考试过了线再写；本线程“让执行中能随时插话”接着写 | 2027-01-11 |
-| 2 | 没做 | 只在一次回答结束时才递话，半成品被 Pi 丢掉；本线程“让执行中能随时插话”接着写 | 2027-01-11 |
-| 3 | 没做 | 命令只有够久才转到旁边，搜索和读网页要等它做完，同意卡不会因新话收回；本线程“让执行中能随时插话”接着写 | 2027-01-11 |
-| 4 | 没做 | 模型看得到做好的东西，但没有要求它说清被取代的要求；本线程“让执行中能随时插话”接着写 | 2027-01-11 |
-| 5 | 没做 | 服务器没有“接进哪件、几点”，App 没有回执；本线程“让执行中能随时插话”接着写 | 2027-01-11 |
-| 6 | 没做 | 没有改判断的入口；本线程“让执行中能随时插话”接着写 | 2027-01-11 |
-| 7 | 没做 | 话先存后送已经有；做完那一刻到的话会另开一轮，没有带上成品；本线程“让执行中能随时插话”接着写 | 2027-01-11 |
-| 8 | 没做 | 没有超时记事故，也没有开关；本线程“让执行中能随时插话”接着写 | 2027-01-11 |
+| 1 | 已做 | `test/integration/owner-messages-inbox.test.ts`「goes into the job at once, without the three-second wait or a round of its own, and says when it was heard」；`test/integration/owner-messages-inbox.test.ts`「REVERSE: when the judge is not sure, or gives no answer, the old way decides」 |  |
+| 2 | 已做 | `packages/runtime-pi/test/cut-in.compat.test.ts`「[ADR-0418] [I-261228-tr1q] stops thinking at once when the owner changes the job, and takes the thought along」；`packages/runtime-pi/test/cut-in.compat.test.ts`「[ADR-0418] keeps the words already shown, and goes on after them」；`test/integration/project-pi-remote.test.ts`「[ADR-0418] [I-261228-tr1q] 写到一半说要改：当场停下，带着写了的接着做，只收尾一次，读到才记」 |  |
+| 3 | 已做 | `apps/agent-service/test/production-background-commands.unit.test.ts`「[ADR-0418] the owner speaking sends the command on in the background at once; REVERSE: another command's owner words do not」；`apps/agent-service/test/production-runtime-tools.unit.test.ts`「stops a step that only looks something up, and tells the model why」；`apps/agent-service/test/production-runtime-tools.unit.test.ts`「REVERSE: a step that changes something is finished first, and the words are marked as waiting for it」；正等你同意的那件由主模型带话并决定收不收回旧卡，`test/integration/owner-messages-inbox.test.ts`「a job waiting for the owner's yes is left to the main model, at once」；项目电脑里自己跑的命令不能转到旁边，回执写“这一步停不下来”，`test/integration/project-pi-remote.test.ts`「[ADR-0418] 正在跑命令时说要改：不掐断命令，写明在等它，做完马上读到」 |  |
+| 4 | 已做 | `test/integration/owner-messages-inbox.test.ts`「hears three in a row, two of them at odds, each once, in order, each with its own receipt」；要它先说改什么留什么、做完说明被取代的，写在提示词 `OWNER_WORDS_CUT_IN` 里 |  |
+| 5 | 已做 | `packages/application/test/round-receipt.unit.test.ts`「says joined only once the job's own request carried the sentence」；`packages/application/test/round-receipt.unit.test.ts`「REVERSE: claims nothing for an ordinary message, an undecided one, or a job that gave up unheard」；App 上的样子由 `clients/apple/App/UITests/WordsReceiptTests.swift` 查 |  |
+| 6 | 已做 | `test/integration/owner-messages-inbox.test.ts`「the owner says it was not about the job: the job is told to undo it, and it is answered on its own」；`test/integration/owner-messages-inbox.test.ts`「the owner says it was about the job after all: its own answer stops and the job hears it once」 |  |
+| 7 | 已做 | `test/integration/owner-messages-inbox.test.ts`「words that arrive just as the job ends are answered in a new round on what it made」；`test/integration/owner-messages-inbox.test.ts`「sending the same change twice after a lost connection is heard once and keeps one receipt」；`test/integration/owner-messages-inbox.test.ts`「words already in the job's prompt after a restart count as heard with its first request」；`test/integration/project-pi-remote.test.ts`「[ADR-0418] 换版本前后带过来的话只送一次」 |  |
+| 8 | 已做 | `test/tooling/prep-time-gate.test.mjs`「12 月 27 日那句 47 秒才读到会红，5 秒内读到就过」；`test/integration/owner-messages-inbox.test.ts`「REVERSE: with the switch off the change waits for the whole thought, as it did on 2026-12-27」 |  |
 
 <a id="cost-and-risk"></a>
 
@@ -140,9 +139,20 @@ flowchart LR
 - **每句话都打断。** 你只是问一句邮件，也会把手上的活停掉。
 - **发之前让你选“改这件还是另开”。** 每句话多点一次，而你的话里已经说清楚了。
 
-<a id="unknown"></a>
+<a id="exam"></a>
 
-## 还没核实的
+## 考试成绩（2026-12-28，都走套餐，合计 0.61 美元）
 
-- 判断模型认插话有多准，没考过。
-- 带草稿接着做能省多少时间，没量过。
+- **判断（运行 52248880003）。** 把另一件事当成改手上这件 0/171，该当场听的认出 174/174，中位 0.09 秒。
+- **带草稿（运行 52251301882、52253003563，DeepSeek）。** 从说完到做好的秒数，“等”是等这一步做完再读：
+
+| 题 | 在这一步的哪里说 | 等 | 带草稿 |
+| --- | --- | --- | --- |
+| 网页 | 三成处 | 169 | 121 |
+| 网页 | 七成处 | 116 | 71 |
+| 长回答 | 三成处 | 125 | 109 |
+| 长回答 | 七成处 | 104 | 60 |
+| 小游戏，四遍 | 三成处 | 292、197、213、没做完 | 没做完、220、247、没做完 |
+| 小游戏，四遍 | 七成处 | 228、139、156、没做完 | 259、133、147、142 |
+
+“没做完”是 8 步以内没有收尾，两种做法都有。小游戏在三成处说时，带草稿两遍都慢约 30 秒，因为没写完的整份文件要重写。照“怎么算做成”第 1 条，这一点已再问 Andy。写到一半的文件存进电脑再改，试过一次比带草稿文字慢，没有采用。

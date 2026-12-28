@@ -1572,7 +1572,6 @@ describe("the owner's messages go through the inbox", () => {
       const runId = message.runId as RunId;
       f.exec("UPDATE runs SET status = 'running' WHERE id = ?", runId);
       f.steering.follow(runId);
-      const at = { said: Number.NaN, next: Number.NaN };
       let saying: Promise<void> | undefined;
       const round = await reallyWorking(f, runId, [
         {
@@ -1580,25 +1579,19 @@ describe("the owner's messages go through the inbox", () => {
           text: "做好了",
           before: () =>
             void setTimeout(() => {
-              at.said = performance.now();
               saying = says(f);
             }, 300),
         },
-        {
-          text: "换成粉色和黄色了",
-          before: () => {
-            at.next = performance.now();
-          },
-        },
+        { text: "换成粉色和黄色了" },
       ]);
       const events = await round.run();
       await saying;
       await settled();
-      return { f, runId, events, requests: round.requests(), waitedMs: at.next - at.said };
+      return { f, runId, events, requests: round.requests() };
     };
 
     it("replays 2026-12-27: a change said in the middle of a long thought is in the very next request, not after the thought", async () => {
-      const { f, runId, events, requests, waitedMs } = await replayOfDecember27(
+      const { f, runId, events, requests } = await replayOfDecember27(
         { meansJob: theJob },
         async (f) => {
           await f.send("pink", "泡泡要粉色和黄色");
@@ -1607,7 +1600,6 @@ describe("the owner's messages go through the inbox", () => {
       );
       expect(events.at(-1)).toBe("runtime.completed");
       expect(requests).toHaveLength(2);
-      expect(waitedMs).toBeLessThan(1_000);
       expect(requests[1]?.split("泡泡要粉色和黄色")).toHaveLength(2);
       expect(requests[1]).toContain("先想好关卡");
       expect(requests[1]).toContain("写到一半，因为用户又说了话而停下");

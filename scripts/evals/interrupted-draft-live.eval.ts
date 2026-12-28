@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Script } from "node:vm";
 import { parseStreamingJson } from "@earendil-works/pi-ai";
-import { draftNote, fileBeingWritten, type InterruptedDraft } from "@himawari-agent/runtime-pi";
+import { draftNote, type InterruptedDraft } from "@himawari-agent/runtime-pi";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { createEvalBudget, type EvalUsage } from "./eval-budget.mjs";
@@ -319,22 +319,18 @@ async function trial(task: Task, run: number): Promise<Outcome[]> {
       answer,
       calls: calls.map(({ name, input }) => ({ name, arguments: parseStreamingJson(input) })),
     };
-    const kept = (saved: ReturnType<typeof fileBeingWritten>) => {
-      const note = draftNote(draft, saved);
-      return finish(
-        [
-          ...opening,
-          ...(note === null ? [] : [{ role: "user", content: note }]),
-          { role: "user", content: task.said },
-        ],
-        new Map(saved === null ? [] : [[saved.path, saved.content]]),
-      );
-    };
-    const file = fileBeingWritten(draft);
+    const note = draftNote(draft);
+    const kept = finish(
+      [
+        ...opening,
+        ...(note === null ? [] : [{ role: "user", content: note }]),
+        { role: "user", content: task.said },
+      ],
+      new Map(),
+    );
     return [
       outcome(`${cut} 等做完`, saidAtMs, base.tookMs - saidAtMs, waiting),
-      outcome(`${cut} 带草稿文字`, saidAtMs, 0, kept(null)),
-      ...(file === null ? [] : [outcome(`${cut} 草稿存成文件`, saidAtMs, 0, kept(file))]),
+      outcome(`${cut} 带草稿文字`, saidAtMs, 0, kept),
     ];
   });
   return Promise.all(outcomes);

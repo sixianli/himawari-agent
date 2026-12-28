@@ -29,16 +29,6 @@
 ⟦input⟧
 
 
-== chat.said-while-working.draft-file ==
-用途：停下前正在写的文件，写到的部分已经替模型存好（ADR 0418 决定 2）
-位置：appended-message　输出：free-text
-运行时填入：path、content（下面用 ⟦名字⟧ 标出）
-----
-
-正在写文件 ⟦path⟧，写到一半。写到的部分已经原样存进这个文件，不用整份重写：用一次 edit，要改的地方改掉，再把最后一行换成“最后一行加上后面还没写的”。存进去的内容：
-⟦content⟧
-
-
 == chat.said-while-working.draft-thought ==
 用途：停下前已经想到的（ADR 0418 决定 2）
 位置：appended-message　输出：free-text

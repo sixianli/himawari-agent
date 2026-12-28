@@ -489,11 +489,6 @@
     "changedIn": "ADR 0418",
     "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
   },
-  "chat.said-while-working.draft-file": {
-    "sha256": "14bad7d55a84c95187828837be15b8d23b05b724d52d3741baa3c6b36ac2a7f2",
-    "changedIn": "ADR 0418",
-    "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
-  },
   "chat.said-while-working.draft-thought": {
     "sha256": "ae454dfdf14be1a99b3851f0cd6dded7e4a9b8789b4474b1bc2bcaaa4c032a0a",
     "changedIn": "ADR 0418",

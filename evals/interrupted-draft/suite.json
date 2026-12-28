@@ -17,8 +17,7 @@
     "chat.said-while-working.draft",
     "chat.said-while-working.draft-thought",
     "chat.said-while-working.draft-answer",
-    "chat.said-while-working.draft-call",
-    "chat.said-while-working.draft-file"
+    "chat.said-while-working.draft-call"
   ],
   "judges": ["scripts/evals/interrupted-draft-live.eval.ts"],
   "weekly": false,

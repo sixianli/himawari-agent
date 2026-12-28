@@ -8,7 +8,6 @@ import {
   type ThreadCommandService,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import { createIdempotencyKey } from "@himawari-agent/domain";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 
 type Admission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
@@ -145,7 +144,8 @@ export class ProductionWordsPlacement {
     await this.#options.cancelRun?.({
       runId,
       command: {
-        idempotencyKey: createIdempotencyKey(`words-placed:${fingerprint}`),
+        idempotencyKey:
+          `words-placed:${fingerprint}` as CancelCoordinatedRunInput["command"]["idempotencyKey"],
         commandFingerprint: fingerprint,
         payloadRef: resultRef,
       },

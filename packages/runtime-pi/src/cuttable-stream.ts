@@ -3,23 +3,11 @@ import {
   type AssistantMessageEventStream,
   createAssistantMessageEventStream,
 } from "@earendil-works/pi-ai";
-import type { InterruptedDraft } from "./interrupted-draft.js";
+import { draftOf, type InterruptedDraft } from "./interrupted-draft.js";
 
 export interface CutAnswer {
   readonly draft: InterruptedDraft;
   letGo(): void;
-}
-
-function draftOf({ content }: AssistantMessage): InterruptedDraft {
-  return {
-    thought: content
-      .flatMap((part) => (part.type === "thinking" ? [part.thinking] : []))
-      .join("\n"),
-    answer: "",
-    calls: content.flatMap((part) =>
-      part.type === "toolCall" ? [{ name: part.name, arguments: part.arguments }] : [],
-    ),
-  };
 }
 
 export class AnswerInHand {
