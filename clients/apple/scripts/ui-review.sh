@@ -35,12 +35,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ "$only" = ",release," ]; then
-  APPLE_TEAM_ID="${APPLE_TEAM_ID:-WS6PVS5YQP}" HIMAWARI_BUILD_NUMBER="${HIMAWARI_BUILD_NUMBER:-1}" "$root/scripts/testflight.sh" archive
-  echo "UI_REVIEW_RELEASE archived"
-  exit 0
-fi
-
 scenes=()
 while IFS= read -r scene; do scenes+=("$scene"); done < <(sed -nE 's/^ *case [a-zA-Z]+ = "([^"]+)"$/\1/p' "$root/Sources/HimawariShell/DemoScenes.swift")
 [ ${#scenes[@]} -gt 0 ] || { echo "UI_REVIEW_FAILED no demo scenes found" >&2; exit 1; }

@@ -185,37 +185,6 @@ function takeScreens({ args = [], load = "3", broken = "", stuckBoot = "" } = {}
   };
 }
 
-function releaseBuild() {
-  const box = mkdtempSync(path.join(tmpdir(), "release-build-"));
-  temporary.push(box);
-  const calls = path.join(box, "calls");
-  mkdirSync(path.join(box, "bin"));
-  const xcodebuild = path.join(box, "bin/xcodebuild");
-  writeFileSync(
-    xcodebuild,
-    `#!/usr/bin/env bash\necho "$*" >> "$CALLS"\n[ -z "$BUILD_FAILS" ] || exit 65\n`,
-  );
-  chmodSync(xcodebuild, 0o755);
-  const run = (env) =>
-    spawnSync(
-      path.join(repositoryRoot, "clients/apple/scripts/ui-review.sh"),
-      ["--only", "release", "--out", path.join(box, "screens")],
-      {
-        encoding: "utf8",
-        timeout: 60_000,
-        env: {
-          ...process.env,
-          PATH: `${path.join(box, "bin")}:${process.env.PATH}`,
-          HIMAWARI_APPLE_CACHE: path.join(box, "cache"),
-          HIMAWARI_TESTFLIGHT_WORK: path.join(box, "work"),
-          CALLS: calls,
-          ...env,
-        },
-      },
-    );
-  return { box, calls, run };
-}
-
 const FOUR = ["04-chat-dark.png", "04-chat-light.png", "05-memory-dark.png", "05-memory-light.png"];
 
 describe("截图脚本用 PR 检查已经编好的 App 和已经开着的模拟器（ADR 0373）", () => {
@@ -258,19 +227,6 @@ describe("截图脚本用 PR 检查已经编好的 App 和已经开着的模拟�
     expect(status).toBe(1);
     expect(output).toContain("scene 05-memory never reported that it was on screen");
     expect(shots).toEqual(["04-chat-light.png"]);
-  });
-
-  it("[I-112] 场景只填 release 就照出包的方式编一次 Release，不截图；编不过就红", () => {
-    const { box, calls, run } = releaseBuild();
-    const passed = run({ BUILD_FAILS: "" });
-    expect(readFileSync(calls, "utf8")).toMatch(
-      /archive .*-scheme Himawari -configuration Release/u,
-    );
-    expect(passed.stdout).not.toContain("UI_REVIEW_BUILD");
-    expect(existsSync(path.join(box, "screens"))).toBe(false);
-    const failed = run({ BUILD_FAILS: "1" });
-    expect(failed.status).not.toBe(0);
-    expect(failed.stdout).not.toContain("UI_REVIEW_RELEASE archived");
   });
 
   it("只给了 App 或只给了模拟器、拿它去更新快照，都拒绝", () => {
@@ -346,4 +302,15 @@ describe("PR 的 Mac 检查里顺手截图（ADR 0373）", () => {
       expect(result.stdout).not.toContain("TOOK");
     } else expect(result.stdout).toContain(`--until ${5000 + expected}\n`);
   });
+});
+
+it("[I-112] 手动截图的工作流只填 release，就照出包的方式归档一次，不截图也不上传", () => {
+  const { steps } = parse(
+    readFileSync(path.join(repositoryRoot, ".github/workflows/apple-screens.yml"), "utf8"),
+  ).jobs.screens;
+  const release = steps.find((step) => step.run?.includes("testflight.sh"));
+  const shoot = steps.find((step) => step.run?.includes("/ui-review.sh"));
+  expect(release.run).toBe("clients/apple/scripts/testflight.sh archive");
+  expect(release.if).toContain("inputs.scenes == 'release'");
+  expect(shoot.if).toContain("inputs.scenes != 'release'");
 });
