@@ -209,7 +209,8 @@ function userMessage(item: Case): string {
                 item.review.about === undefined
                   ? REVIEW_FOCUS_WHOLE.text
                   : renderPrompt(REVIEW_FOCUS_ABOUT, { about: item.review.about }),
-              rules: "",
+              owed: "",
+        rules: "",
             }),
           },
         ]

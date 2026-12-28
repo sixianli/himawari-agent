@@ -153,6 +153,7 @@ function reviewMessage(review: Review, id: string): string {
         focus: review.about
           ? renderPrompt(REVIEW_FOCUS_ABOUT, { about: review.about })
           : REVIEW_FOCUS_WHOLE.text,
+        owed: "",
         rules: "",
       }),
     },
