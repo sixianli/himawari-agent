@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { fingerOn } from "../../packages/runtime-sandbox/computer-image/browser-hand.mjs";
 import { Inbox } from "../../packages/runtime-sandbox/computer-image/browser-inbox.mjs";
 import {
@@ -137,6 +137,7 @@ describe("[I-261228-mjnl] a finger the page has no time for", () => {
     await finger.down(10, 600);
     finger.glide(10, 600, 1_000);
     await finger.move(10, 500, 1_001);
+    await expect.poll(() => opened[1].sent.length).toBe(3);
     await finger.move(10, 400, 1_040);
     await expect.poll(() => opened[1].sent.length).toBe(4);
     expect(opened[0].detached).toBe(true);
@@ -147,7 +148,36 @@ describe("[I-261228-mjnl] a finger the page has no time for", () => {
       "mouseMoved",
     ]);
     const times = opened[1].sent.slice(1).map(([, { timestamp }]) => Math.round(timestamp * 1000));
-    expect(times).toEqual([1_000, 1_006, 1_040]);
+    expect(times).toEqual([1_000, 1_017, 1_040]);
+  });
+
+  it("catches up like a real finger, one move for each picture on the screen, because Chromium loses moves that come all at once", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    onTestFinished(() => vi.useRealTimers());
+    const { opened, open } = sessions();
+    const finger = fingerOn(open);
+    finger.glide(10, 600, Date.now());
+    const [, session] = opened;
+    const sentAt = [];
+    const send = session.send;
+    session.send = (method, params) => {
+      sentAt.push([params.type ?? params.enabled, params.y, Date.now()]);
+      return send(method, params);
+    };
+    const startedAt = Date.now();
+    for (const y of [500, 400, 300]) await finger.move(10, y, startedAt);
+    const left = finger.letGo(10, 300);
+    await vi.advanceTimersByTimeAsync(200);
+    await left;
+    expect(sentAt.map(([what, y]) => [what, y])).toEqual([
+      [true, undefined],
+      ["mousePressed", 600],
+      ["mouseMoved", 300],
+      [false, undefined],
+    ]);
+    const [, pressedAt, movedAt, leftAt] = sentAt.map(([, , at]) => at);
+    expect(movedAt - pressedAt).toBe(17);
+    expect(leftAt - movedAt).toBe(17);
   });
 
   it("stops being a touch at once when it leaves, so what comes next is not taken for it", async () => {

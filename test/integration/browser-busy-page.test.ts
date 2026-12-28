@@ -152,6 +152,18 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     CALL_MS,
   );
 
+  it.each([8, 12, 16])(
+    "goes as far as the finger went when the page turns busy under a quick swipe, one move every %i ms",
+    async (everyMs) => {
+      const live = await takeOverBusyPage("midway");
+      await swipe(live, 0.95, 0.05, everyMs);
+      await pictureAfter(live, true);
+      await done;
+      await live.close();
+    },
+    CALL_MS,
+  );
+
   it(
     "does not make a swipe wait for a tap the page has not answered, and does not land that tap on whatever is there by then",
     async () => {
@@ -211,6 +223,18 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
       await telling.act({ action: "read" });
       await live.close();
       expect(await told()).toBe(FRAMES);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "leaves a note of how many pictures the phone got and how long one took, once the owner stops watching",
+    async () => {
+      const live = await takeOverBusyPage("noted");
+      await live.close();
+      await expect
+        .poll(() => browser.log())
+        .toMatch(/"event":"live.line","pictures":[1-9]\d*,"kilobytes":\d+,"backMs":\d+/u);
     },
     CALL_MS,
   );
