@@ -648,6 +648,23 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     await shell(userA, "rm workspace/notes/keep.txt workspace/notes/beside.txt");
   }, 300_000);
 
+  it("在用户的电脑里用真浏览器查网页：好的放行，第一下点了没声音、缺图、脚本出错的都拦下", async () => {
+    const skill = path.resolve("apps/agent-service/src/skills/web-pages");
+    const files = await Promise.all(
+      ["check_page.mjs", "selftest.sh"].map(async (name) => ({
+        name,
+        body: (await readFile(path.join(skill, name))).toString("base64"),
+      })),
+    );
+    const placed = files.map(({ name, body }) => `printf %s ${body} | base64 -d > "$at/${name}"`);
+    const checked = await shell(
+      userA,
+      ['at="$(mktemp -d)"', ...placed, 'sh "$at/selftest.sh" 2>&1'].join(" && "),
+    );
+    expect(decode(checked.stdout)).toContain("SKILL_SELFTEST_OK web-pages");
+    expect(checked.exitCode).toBe(0);
+  }, 300_000);
+
   it("内存不够时先关最久没用的空闲电脑，还不够就报在等什么", async () => {
     clock += 20 * 60 * 1000;
     await manager.stopIdle();
