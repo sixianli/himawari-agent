@@ -573,6 +573,25 @@ export interface SpeechConfiguration {
   readonly maximumCharacters: number;
 }
 
+export interface VoiceCallConfiguration {
+  readonly host: {
+    readonly app: string;
+    readonly classNames: readonly string[];
+    readonly preferFirstSeconds: number;
+    readonly startupSeconds: number;
+    readonly method: string;
+    readonly secretRef: string;
+  };
+  readonly session: {
+    readonly voice: string;
+    readonly promptLanguage: "zh" | "en";
+    readonly decode: Readonly<Record<string, number>>;
+  };
+  readonly monthlyCreditMicros: number;
+  readonly frontWaitSeconds: number;
+  readonly quietSeconds: number;
+}
+
 export interface ProductConfiguration {
   readonly schemaVersion: string;
   readonly deploymentId: DeploymentId;
@@ -587,6 +606,7 @@ export interface ProductConfiguration {
   readonly http?: HttpConfiguration;
   readonly identity?: IdentityConfiguration;
   readonly speech?: SpeechConfiguration;
+  readonly voiceCall?: VoiceCallConfiguration;
   readonly modelDescriptors: readonly ConfiguredModelDescriptor[];
   readonly memory: ConfiguredMemoryDescriptor;
   readonly repositoryAllowlistRefs: readonly string[];

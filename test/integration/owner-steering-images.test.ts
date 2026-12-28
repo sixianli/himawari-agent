@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { RuntimeSteerNote } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -6,6 +9,7 @@ import {
   createRunId,
   createThreadId,
 } from "@himawari-agent/domain";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -15,13 +19,35 @@ import {
   legacyClassification,
   ManualClock,
 } from "@himawari-agent/testing";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.js";
+import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 const OWNER_ID = createOwnerId("owner-steering-images");
 const AGENT_ID = createAgentId("agent-steering-images");
 const RUN_ID = createRunId("run-steering-images");
 const NOW = "2026-12-03T02:30:54.000Z";
+
+let stateRoot: string;
+let repository: SqliteProductStateRepository;
+
+beforeAll(async () => {
+  stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-steering-images-"));
+  await mkdir(path.join(stateRoot, "data"));
+  const databasePath = path.join(stateRoot, "data", "product.sqlite");
+  await copyMigratedDatabase(databasePath);
+  repository = await SqliteProductStateRepository.open({
+    stateRoot,
+    databasePath,
+    minimumFreeBytes: 0,
+    now: () => NOW,
+  });
+});
+
+afterAll(async () => {
+  await repository.close();
+  await rm(stateRoot, { recursive: true, force: true });
+});
 
 function createFixture() {
   const clock = new ManualClock(NOW);
@@ -75,7 +101,7 @@ async function steerWith(content: string, extra: Extra[]) {
   const steering = new ProductionOwnerSteering({
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    threads: { readCommittedMessagesByIds: async () => [] },
+    threads: repository.threadRepository(),
     payloads: fixture.adapters.payload,
     protector: fixture.protector,
     skills: {
