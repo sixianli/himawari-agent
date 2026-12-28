@@ -234,12 +234,6 @@
     "why": "“删除记录”打开的是删除确认流程（弹层），不是下一页"
   },
   {
-    "file": "Sources/HimawariManage/Memory/RuleDetailPage.swift",
-    "code": "drill-in-button",
-    "count": 1,
-    "why": "在记忆页自己的跳转里（navigationDestination(item:)），外层导航路径只收 HerPage.Page，要和记忆页一起改；行上已有箭头"
-  },
-  {
     "file": "Sources/HimawariManage/MemoryBatchPage.swift",
     "code": "drill-in-button",
     "count": 1,

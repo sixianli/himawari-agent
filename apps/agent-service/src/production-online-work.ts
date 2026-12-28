@@ -37,13 +37,19 @@ import type {
   UserComputerProjects,
 } from "@himawari-agent/runtime-sandbox/computers";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
+import {
+  ActionArgumentsError,
+  type ActionFields,
+  actionArguments,
+  missingArguments,
+  wrongArgument,
+} from "./production-action-arguments.js";
 import type { BrowserUpload } from "./production-browser-files.js";
 import { chatFileName, formatFileSize } from "./production-chat-files.js";
 import { computerOf, LineFileError, type ProjectLineFiles } from "./production-line-files.js";
 import {
   budgetArgument,
   matterArgument,
-  onlyArguments,
   type ProjectDesk,
   type ProjectRunEndings,
   subthreadIdOf,
@@ -74,7 +80,6 @@ const digest = (value: unknown, length = 32) =>
 
 export class OnlineToolError extends Error {
   readonly code:
-    | "INPUT_INVALID"
     | "NOT_HERE"
     | "SITES_REQUIRED"
     | "SITES_INVALID"
@@ -203,49 +208,48 @@ export function onlineToolDescriptor(): RuntimeToolDescriptor {
   };
 }
 
-const ALLOWED: Readonly<Record<OnlineAction, readonly string[]>> = {
-  start: [
-    "title",
-    "matter",
-    "objective",
-    "background",
-    "done_when",
-    "avoid",
-    "deliver",
-    "setup",
-    "files",
-    "sites",
-    "publish_to",
-    "publish_what",
-    "publish_seen_by",
-    "budget",
-  ],
-  change: ["subthread", "text", "budget"],
+export const ONLINE_FIELDS: Readonly<Record<OnlineAction, ActionFields>> = {
+  start: {
+    required: ["title", "matter", "objective", "background", "done_when", "avoid", "deliver"],
+    optional: [
+      "setup",
+      "files",
+      "sites",
+      "publish_to",
+      "publish_what",
+      "publish_seen_by",
+      "budget",
+    ],
+  },
+  change: { required: ["subthread", "text"], optional: ["budget"] },
 };
 
-function strings(value: unknown): readonly string[] {
+const SUBMISSION_FIELDS = ["publish_to", "publish_what", "publish_seen_by"];
+
+function strings(args: Readonly<Record<string, unknown>>, field: string): readonly string[] {
+  const value = args[field];
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length === 0) throw new OnlineToolError("INPUT_INVALID");
+  if (!Array.isArray(value)) throw wrongArgument(field, "not_allowed_value");
   return [...new Set(value.map((item) => textArgument(item, PATH_LIMIT)))];
 }
 
-function sitesArgument(value: unknown): readonly string[] {
-  const sites = strings(value).map((site) => site.toLowerCase());
+function sitesArgument(args: Readonly<Record<string, unknown>>, field: string): readonly string[] {
+  const sites = strings(args, field).map((site) => site.toLowerCase());
   if (sites.some((site) => site.length > SITE_LIMIT || !SITE.test(site)))
     throw new OnlineToolError("SITES_INVALID");
   return sites;
 }
 
 function submissionArgument(args: Readonly<Record<string, unknown>>): OnlineSubmission | null {
-  const { publish_to: to, publish_what: what, publish_seen_by: seenBy } = args;
-  if (to === undefined && what === undefined && seenBy === undefined) return null;
-  const sites = sitesArgument(to);
-  if (sites.length === 0 || sites.some((site) => site.startsWith("*")))
-    throw new OnlineToolError("SITES_INVALID");
+  const missing = missingArguments(args, SUBMISSION_FIELDS);
+  if (missing.length === SUBMISSION_FIELDS.length) return null;
+  if (missing.length > 0) throw new ActionArgumentsError(missing);
+  const sites = sitesArgument(args, "publish_to");
+  if (sites.some((site) => site.startsWith("*"))) throw new OnlineToolError("SITES_INVALID");
   return {
     sites,
-    what: textArgument(what, SHOWN_LIMIT),
-    seenBy: textArgument(seenBy, SHOWN_LIMIT),
+    what: textArgument(args["publish_what"], SHOWN_LIMIT),
+    seenBy: textArgument(args["publish_seen_by"], SHOWN_LIMIT),
   };
 }
 
@@ -329,10 +333,7 @@ export class ProductionOnlineWork implements ProjectRunEndings {
     const conversation = await this.#options.desk.conversation(invocation.runId);
     if (conversation?.kind !== "main" && conversation?.kind !== "subthread")
       throw new OnlineToolError("NOT_HERE");
-    const { action, ...args } = invocation.arguments as Readonly<Record<string, unknown>>;
-    if (!ONLINE_ACTIONS.includes(action as OnlineAction))
-      throw new OnlineToolError("INPUT_INVALID");
-    onlyArguments(args, ALLOWED[action as OnlineAction]);
+    const { action, args } = actionArguments(invocation.arguments, ONLINE_FIELDS);
     return action === "start"
       ? this.#start(invocation, conversation, args, hooks)
       : this.#change(invocation, conversation.threadId, args, hooks);
@@ -360,10 +361,10 @@ export class ProductionOnlineWork implements ProjectRunEndings {
     });
     const wantedSetup =
       args["setup"] === undefined ? null : textArgument(args["setup"], TEXT_LIMIT);
-    const paths = strings(args["files"]);
+    const paths = strings(args, "files");
     const submission = submissionArgument(args);
     const wantedSites = [
-      ...new Set([...sitesArgument(args["sites"]), ...(submission?.sites ?? [])]),
+      ...new Set([...sitesArgument(args, "sites"), ...(submission?.sites ?? [])]),
     ];
     const { layers, budgetMicros } = await desk.room(conversation, budgetArgument(args["budget"]));
     const uploads: {
@@ -809,6 +810,7 @@ export class ProductionOnlineWork implements ProjectRunEndings {
 }
 
 export const onlineErrorCode = (error: unknown): string =>
+  error instanceof ActionArgumentsError ||
   error instanceof OnlineToolError ||
   error instanceof SubthreadToolError ||
   error instanceof LineFileError
