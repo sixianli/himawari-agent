@@ -59,6 +59,10 @@ const KNOWN_TOOL_RESULT_STATUS: readonly (readonly [string, string])[] = [
     '"工具在你的电脑里没有返回结果：PI_RUNNER_EXEC',
   ],
   [
+    "apps/agent-service/src/production-computer-tools.ts",
+    '"跑这一步的程序中途被结束了，没有留下结果：PI_RUNNE',
+  ],
+  [
     "packages/application/src/services/runtime-tool-authorization.ts",
     "`自动审查建议调整本次请求（$" + "{decision.autom",
   ],
