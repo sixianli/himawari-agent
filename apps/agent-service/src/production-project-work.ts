@@ -74,6 +74,14 @@ import {
   type ProductionAcceptance,
 } from "./production-acceptance.js";
 import {
+  ActionArgumentsError,
+  type ActionFields,
+  actionArguments,
+  argumentProblems,
+  missingArguments,
+  wrongArgument,
+} from "./production-action-arguments.js";
+import {
   lineBranchPrefix,
   type ProjectGithub,
   type ProjectGithubPage,
@@ -92,7 +100,6 @@ import { type ProjectRepository, versionTag } from "./production-project-reposit
 import {
   budgetArgument,
   oneLine,
-  onlyArguments,
   type ProjectDesk,
   type ProjectRunEndings,
   subthreadIdOf,
@@ -151,7 +158,6 @@ export const projectCheckPlace = (threadId: string) => `check-${digest(threadId,
 
 export class ProjectToolError extends Error {
   readonly code:
-    | "INPUT_INVALID"
     | "NOT_HERE"
     | "UNKNOWN_PROJECT"
     | "UNKNOWN_VERSION"
@@ -183,10 +189,13 @@ export class ProjectToolError extends Error {
 
 export const projectToolRejection = (error: unknown) => ({
   errorCode:
-    error instanceof ProjectToolError || error instanceof SubthreadToolError
+    error instanceof ActionArgumentsError ||
+    error instanceof ProjectToolError ||
+    error instanceof SubthreadToolError
       ? error.code
       : "PROJECT_UNAVAILABLE",
   note: TOOL_RESULT_PROJECT_REJECTED.text,
+  ...argumentProblems(error),
   ...(error instanceof ProjectToolError && error.open ? { open: error.open } : {}),
   ...(error instanceof ProjectToolError && error.lines ? { lines: error.lines } : {}),
 });
@@ -377,31 +386,24 @@ export function projectToolDescriptor(): RuntimeToolDescriptor {
   };
 }
 
-const ALLOWED: Readonly<Record<ProjectAction, readonly string[]>> = {
-  start: [
-    "project",
-    "title",
-    "goal",
-    "background",
-    "done_when",
-    "avoid",
-    "budget",
-    "repository",
-    "also",
-  ],
-  add: ["project", "title", "text", "done_when", "after"],
-  drop: ["project", "line"],
-  change: ["project", "line", "text", "title", "done_when"],
-  merge: ["project", "line"],
-  auto_merge: ["project", "on"],
-  restore: ["project", "version"],
-  budget: ["project", "budget"],
-  view: ["project"],
+export const PROJECT_FIELDS: Readonly<Record<ProjectAction, ActionFields>> = {
+  start: {
+    required: ["project", "title", "goal", "background", "done_when", "avoid"],
+    optional: ["budget", "repository", "also"],
+  },
+  add: { required: ["project", "title", "text", "done_when"], optional: ["after"] },
+  drop: { required: ["project", "line"], optional: [] },
+  change: { required: ["project", "text"], optional: ["line", "title", "done_when"] },
+  merge: { required: ["project"], optional: ["line"] },
+  auto_merge: { required: ["project", "on"], optional: [] },
+  restore: { required: ["project", "version"], optional: [] },
+  budget: { required: ["project", "budget"], optional: [] },
+  view: { required: [], optional: ["project"] },
 };
 
 function requirementsArgument(value: unknown): readonly AcceptanceRequirement[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > REQUIREMENTS_LIMIT)
-    throw new ProjectToolError("INPUT_INVALID");
+  if (!Array.isArray(value) || value.length === 0) throw wrongArgument("done_when", "missing");
+  if (value.length > REQUIREMENTS_LIMIT) throw wrongArgument("done_when", "too_many");
   const texts = value.map((item) => oneLine(textArgument(item, REQUIREMENT_LIMIT)));
   return [...new Set(texts)].map((text) => ({ id: `r:${digest(text)}`, text }));
 }
@@ -538,11 +540,8 @@ export class ProductionProjectWork implements ProjectRunEndings {
   ): Promise<{ readonly value: unknown }> {
     const conversation = await this.#options.desk.conversation(invocation.runId);
     if (conversation?.kind !== "main") throw new ProjectToolError("NOT_HERE");
-    const { action, ...args } = invocation.arguments as Readonly<Record<string, unknown>>;
-    if (!PROJECT_ACTIONS.includes(action as ProjectAction))
-      throw new ProjectToolError("INPUT_INVALID");
-    onlyArguments(args, ALLOWED[action as ProjectAction]);
-    switch (action as ProjectAction) {
+    const { action, args } = actionArguments(invocation.arguments, PROJECT_FIELDS);
+    switch (action) {
       case "start":
         return this.#start(invocation, conversation.threadId, args, hooks.authorize);
       case "add":
@@ -988,7 +987,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if (also.length > 0 && choice?.kind === "none") throw new ProjectToolError("NEEDS_GITHUB");
     const titles = [order.title];
     for (const { title, after } of also) {
-      if (titles.includes(title)) throw new ProjectToolError("INPUT_INVALID");
+      if (titles.includes(title)) throw wrongArgument("also.title", "used_twice");
       if (after !== undefined && !titles.includes(after))
         throw new ProjectToolError("UNKNOWN_LINE", undefined, titles);
       titles.push(title);
@@ -1105,8 +1104,8 @@ export class ProductionProjectWork implements ProjectRunEndings {
 
   #sideJobs(value: unknown): readonly ProjectSideJob[] {
     if (value === undefined) return [];
-    if (!Array.isArray(value) || value.length > ALSO_LIMIT)
-      throw new ProjectToolError("INPUT_INVALID");
+    if (!Array.isArray(value)) throw wrongArgument("also", "not_allowed_value");
+    if (value.length > ALSO_LIMIT) throw wrongArgument("also", "too_many");
     return value.map((item) => {
       const args = item as Readonly<Record<string, unknown>>;
       return {
@@ -1353,7 +1352,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
   ): Promise<{ readonly value: unknown }> {
     const { project } = await this.#started(args["project"]);
     const on = args["on"];
-    if (typeof on !== "boolean") throw new ProjectToolError("INPUT_INVALID");
+    if (typeof on !== "boolean") throw wrongArgument("on", "not_allowed_value");
     const home = await this.#options.github?.home(project.id);
     if (!home) throw new ProjectToolError("NEEDS_GITHUB");
     await authorize(
@@ -1392,9 +1391,9 @@ export class ProductionProjectWork implements ProjectRunEndings {
         throw new ProjectToolError("GITHUB_NOT_CONNECTED");
       return { choice: { kind: "none" }, words: PLACE_WORDS.none({}) };
     }
-    if (asked === undefined) throw new ProjectToolError("INPUT_INVALID");
+    if (asked === undefined) throw wrongArgument("repository", "missing");
     const choice = await this.#onGithub(() => github.choose(asked));
-    if (!choice) throw new ProjectToolError("INPUT_INVALID");
+    if (!choice) throw wrongArgument("repository", "not_allowed_value");
     return {
       choice,
       words: PLACE_WORDS[choice.kind](
@@ -1552,7 +1551,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
   ): Promise<{ readonly value: unknown }> {
     const { project } = await this.#started(args["project"]);
     const budgetMicros = budgetArgument(args["budget"]);
-    if (budgetMicros === undefined) throw new ProjectToolError("INPUT_INVALID");
+    if (budgetMicros === undefined) throw wrongArgument("budget", "missing");
     const order = project.order as NonNullable<ProjectRecord["order"]>;
     const spent = project.spentMicros - order.spentBeforeMicros;
     if (budgetMicros <= spent) throw new ProjectToolError("BUDGET_TOO_LOW");
@@ -2248,15 +2247,13 @@ export class ProductionProjectWork implements ProjectRunEndings {
   }
 
   #name(value: unknown): string {
-    const name = oneLine(textArgument(value, NAME_LIMIT));
-    if (name === "") throw new ProjectToolError("INPUT_INVALID");
-    return name;
+    return oneLine(textArgument(value, NAME_LIMIT));
   }
 
   #title(value: unknown): string {
-    const title = oneLine(textArgument(value, TITLE_LIMIT));
-    if (title === "") throw new ProjectToolError("INPUT_INVALID");
-    return title;
+    if (missingArguments({ title: value }, ["title"]).length > 0)
+      throw wrongArgument("title", "missing");
+    return oneLine(textArgument(value, TITLE_LIMIT));
   }
 
   async #get<Value>(ref: string): Promise<Value> {
