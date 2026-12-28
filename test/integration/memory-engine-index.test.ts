@@ -214,6 +214,7 @@ describe.each(["worker", "direct"] as const)("memory engine index through %s", (
               validTo: null,
               supersededBy: null,
               evidenceVerified: true,
+              origin: "owner",
               ...memory.attributes,
             },
           },
@@ -266,6 +267,7 @@ describe.each(["worker", "direct"] as const)("memory engine index through %s", (
         validTo: null,
         supersededBy: null,
         evidenceVerified: true,
+        origin: "owner",
       });
       expect(daughter?.providerRecordId).toBe("memory-index:memory-engine-daughter");
       expect(
@@ -509,6 +511,7 @@ describe.each(["worker", "direct"] as const)("memory engine index through %s", (
               validTo: null,
               supersededBy: null,
               evidenceVerified: true,
+              origin: "owner",
             },
           },
           supersedes: createMemoryId("memory-engine-coffee"),

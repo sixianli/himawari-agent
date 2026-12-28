@@ -105,7 +105,7 @@ const SEEDS: readonly Seed[] = [
     text: "出差时喝便利店的牛奶",
     at: "2026-11-05T00:00:00.000Z",
     confidence: 700,
-    attributes: { tentative: true },
+    attributes: { origin: "mail" },
   },
   { id: "stale", text: "主人以前住在足立区", at: T0 },
   {
@@ -114,7 +114,7 @@ const SEEDS: readonly Seed[] = [
     at: "2026-11-01T00:00:00.000Z",
     usedAt: RECENT,
     confidence: 600,
-    attributes: { tentative: true },
+    attributes: { origin: "mail" },
   },
   {
     id: "lost",
@@ -302,6 +302,7 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
               validTo: null,
               supersededBy: null,
               evidenceVerified: true,
+              origin: "owner",
               ...seed.attributes,
             },
           },
@@ -448,7 +449,7 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
       const record = await state.read(createMemoryId(id));
       return {
         status: record?.status,
-        tentative: record?.attributes?.tentative === true,
+        origin: record?.attributes?.origin,
         supersededBy: record?.attributes?.supersededBy ?? null,
         validTo: record?.attributes?.validTo ?? null,
       };
@@ -462,7 +463,7 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
     expect(confirmed).toMatchObject({ action: "confirm", undoneAt: null });
     expect(await read("unsure")).toMatchObject({
       status: "active",
-      tentative: false,
+      origin: "owner",
     });
     await expect(
       checkup.act({ id: item("unsure").id, action: "delete", keep: null }),
@@ -472,7 +473,7 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
     expect(unconfirmed.undoneAt).not.toBeNull();
     expect(await read("unsure")).toMatchObject({
       status: "active",
-      tentative: true,
+      origin: "mail",
     });
 
     await checkup.act({ id: item("stale").id, action: "delete", keep: null });
@@ -480,7 +481,7 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
     await checkup.undo(item("stale").id);
     expect(await read("stale")).toMatchObject({
       status: "active",
-      tentative: false,
+      origin: "owner",
     });
 
     const before = {
@@ -506,7 +507,7 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
     });
     expect(await read("milk-new")).toMatchObject({
       status: "active",
-      tentative: false,
+      origin: "owner",
     });
     await checkup.undo(item("milk-new").id);
     expect(await read("milk-old")).toEqual(before.old);
@@ -627,11 +628,11 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
       action: "merge",
       keep: createMemoryId("milk-new"),
     });
-    expect((await state.read(createMemoryId("milk-new")))?.attributes?.tentative).not.toBe(true);
+    expect((await state.read(createMemoryId("milk-new")))?.attributes?.origin).toBe("owner");
     await expect(checkup.undo(pair.id)).rejects.toThrow("revise failed");
     expect((await state.read(createMemoryId("milk-old")))?.status).toBe("active");
     expect(await checkup.undo(pair.id)).toMatchObject({ action: null });
-    expect((await state.read(createMemoryId("milk-new")))?.attributes?.tentative).toBe(true);
+    expect((await state.read(createMemoryId("milk-new")))?.attributes?.origin).toBe("mail");
   });
 
   it("[negative] reports both errors and keeps the item undoable when taking a failed merge back also fails", async () => {

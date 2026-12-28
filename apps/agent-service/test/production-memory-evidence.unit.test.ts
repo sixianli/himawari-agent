@@ -1,21 +1,22 @@
+import { textHoldsQuote } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
-import { quoteFromOwnerMessage, reminderSchedule } from "../src/production-memory-candidates.js";
+import { reminderSchedule } from "../src/production-reminder-schedule.js";
 
 describe("memory evidence from the Owner's own words", () => {
   it("accepts a verbatim quote regardless of spacing, punctuation and width", () => {
     const message = "请记住，我最喜欢的颜色是蓝色。另外我女儿叫小葵。";
-    expect(quoteFromOwnerMessage("我最喜欢的颜色是蓝色", message)).toBe(true);
-    expect(quoteFromOwnerMessage("“我 最喜欢的颜色，是蓝色”", message)).toBe(true);
-    expect(quoteFromOwnerMessage("我叫ANDY", "我叫 Ａｎｄｙ")).toBe(true);
+    expect(textHoldsQuote("我最喜欢的颜色是蓝色", message)).toBe(true);
+    expect(textHoldsQuote("“我 最喜欢的颜色，是蓝色”", message)).toBe(true);
+    expect(textHoldsQuote("我叫ANDY", "我叫 Ａｎｄｙ")).toBe(true);
   });
 
   it("rejects paraphrases, inventions and fragments that are too short", () => {
     const message = "请记住，我最喜欢的颜色是蓝色。另外我女儿叫小葵。";
-    expect(quoteFromOwnerMessage("我喜欢蓝色", message)).toBe(false);
-    expect(quoteFromOwnerMessage("我住在杭州西湖边上", message)).toBe(false);
-    expect(quoteFromOwnerMessage("蓝色", message)).toBe(false);
-    expect(quoteFromOwnerMessage("", "绿色")).toBe(false);
-    expect(quoteFromOwnerMessage("绿色", "绿色")).toBe(true);
+    expect(textHoldsQuote("我喜欢蓝色", message)).toBe(false);
+    expect(textHoldsQuote("我住在杭州西湖边上", message)).toBe(false);
+    expect(textHoldsQuote("蓝色", message)).toBe(false);
+    expect(textHoldsQuote("", "绿色")).toBe(false);
+    expect(textHoldsQuote("绿色", "绿色")).toBe(true);
   });
 
   it("reminds exactly at the local due time unless a lead is asked for, and drops impossible dates", () => {

@@ -36,9 +36,12 @@ import {
   type GatewayV2Command,
   type GatewayV2Query,
   type GatewayV2Snapshot,
+  isReferenceOrigin,
+  MEMORY_IMPORT_FILE_NAME_MAXIMUM,
   MEMORY_IMPORT_PREVIEW_ITEMS_MAXIMUM,
   MEMORY_SOURCE_REF_MAX_LENGTH,
   MEMORY_TRASH_RETENTION_DAYS,
+  type MemoryOriginName,
 } from "@himawari-agent/gateway-contracts";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
 import {
@@ -63,7 +66,9 @@ import {
   type ProductionMemoryClassifier,
   UNCLASSIFIED,
 } from "./production-memory-classification.js";
+import { undoMemoryImport } from "./production-memory-file-import.js";
 import type { ProductionImportDuplicateChecker } from "./production-memory-import-duplicates.js";
+import { shownAsChange } from "./production-memory-notices.js";
 import {
   ProductionReminderWriter,
   REMINDER_MEMORY_ID_PREFIX,
@@ -301,6 +306,7 @@ export class ProductionMemoryControl {
   ): Promise<{
     readonly contentRef: string;
     readonly stance: string | null;
+    readonly origin: MemoryOriginName | null;
     readonly copied: boolean;
   }> {
     if (current.status !== "active" || (current.attributes?.supersededBy ?? null) !== null)
@@ -325,7 +331,12 @@ export class ProductionMemoryControl {
         "MEMORY_VERSION_ALREADY_CURRENT",
       );
     if (sameClassification(payload.dataClassification, current.dataClassification))
-      return { contentRef: event.contentRef, stance: event.stance, copied: false };
+      return {
+        contentRef: event.contentRef,
+        stance: event.stance,
+        origin: event.origin,
+        copied: false,
+      };
     if (
       classificationRank(payload.dataClassification) >
       classificationRank(current.dataClassification)
@@ -349,9 +360,9 @@ export class ProductionMemoryControl {
     } catch (error) {
       if (!(error instanceof ApplicationPortError) || error.code !== PORT_ERROR_CODES.DUPLICATE)
         throw error;
-      return { contentRef: copy.ref, stance: event.stance, copied: false };
+      return { contentRef: copy.ref, stance: event.stance, origin: event.origin, copied: false };
     }
-    return { contentRef: copy.ref, stance: event.stance, copied: true };
+    return { contentRef: copy.ref, stance: event.stance, origin: event.origin, copied: true };
   }
 
   async #replacedInto(memoryId: MemoryId, headId: MemoryId): Promise<boolean> {
@@ -622,7 +633,7 @@ export class ProductionMemoryControl {
           undone: false,
         });
       const kind = batch.kind;
-      if (rows.length === 0 || batch.finishedAt === null || kind === "episode") continue;
+      if (rows.length === 0 || batch.finishedAt === null || !shownAsChange(kind)) continue;
       views.push({
         batchId: batch.id,
         kind,
@@ -631,6 +642,42 @@ export class ProductionMemoryControl {
         because: kind === "cascade" ? await this.#cascadeBecause(batch.id) : null,
         items: rows,
         rules: [],
+      });
+    }
+    return views;
+  }
+
+  async sourceRecheckViews(): Promise<OverviewSnapshot["payload"]["sourceRechecks"]> {
+    const changeBatches = this.options.changeBatches;
+    if (!changeBatches) return [];
+    const { ownerId, agentId } = this.options.configuration;
+    const batches = (
+      await changeBatches.store.list({ ownerId, agentId, limit: CHANGE_BATCHES_LISTED })
+    ).filter(({ kind, status }) => kind === "recheck" && status === "completed");
+    const views: OverviewSnapshot["payload"]["sourceRechecks"][number][] = [];
+    for (const batch of batches) {
+      if (batch.finishedAt === null) continue;
+      const items = await changeBatches.store.listItems(batch.id);
+      if (items.length === 0) continue;
+      const records = await this.options.state.readMany({
+        ownerId,
+        agentId,
+        memoryIds: items.map(({ memoryId }) => memoryId),
+      });
+      const rows: OverviewSnapshot["payload"]["sourceRechecks"][number]["items"][number][] = [];
+      for (const memory of records)
+        rows.push({
+          memoryId: memory.id,
+          text: isModelVisible(memory.dataClassification)
+            ? singleLine(await this.readText(memory.contentRef).catch(() => "")) || null
+            : null,
+          origin: memory.attributes?.origin ?? "unchecked",
+        });
+      views.push({
+        batchId: batch.id,
+        finishedAt: batch.finishedAt,
+        undone: batch.undoneAt !== null,
+        items: rows,
       });
     }
     return views;
@@ -897,6 +944,7 @@ export class ProductionMemoryControl {
           kind: event.kind,
           text: eventText,
           stance: event.stance,
+          origin: event.origin,
           quote: event.quoteRef ? (await textOfRef(event.quoteRef)) || null : null,
           sourceThreadId: event.sourceThreadId,
           sourceDeleted: event.sourceDeleted,
@@ -917,7 +965,8 @@ export class ProductionMemoryControl {
           updatedAt: memory.updatedAt,
           supersededBy: memory.attributes?.supersededBy ?? null,
           validTo: memory.attributes?.validTo ?? null,
-          tentative: memory.attributes?.tentative === true,
+          tentative: isReferenceOrigin(memory.attributes?.origin ?? "unchecked"),
+          origin: memory.attributes?.origin ?? "unchecked",
           category: memory.attributes?.category ?? "other",
           subCategory: memory.attributes?.subCategory ?? null,
           status: memory.status,
@@ -1015,6 +1064,7 @@ export class ProductionMemoryControl {
       item ? [item] : [],
     );
     const changeBatches = await this.changeBatchViews();
+    const sourceRechecks = await this.sourceRecheckViews();
     const outline = await this.options.profile?.outline({
       ownerId,
       agentId,
@@ -1080,10 +1130,11 @@ export class ProductionMemoryControl {
     );
     const imports = (
       await this.options.book.listImportBatches({ ...scope, limit: IMPORTS_SHOWN })
-    ).map(({ id, source, itemCount, createdAt, undoneAt }) => ({
+    ).map(({ id, source, itemCount, createdAt, undoneAt, file }) => ({
       batchId: id,
       source,
       itemCount,
+      fileName: file?.name.slice(0, MEMORY_IMPORT_FILE_NAME_MAXIMUM) ?? null,
       createdAt,
       undone: undoneAt !== null,
     }));
@@ -1096,6 +1147,7 @@ export class ProductionMemoryControl {
         memories,
         profile,
         changeBatches,
+        sourceRechecks,
         reminders,
         upcoming,
         cancelled,
@@ -1291,6 +1343,7 @@ export class ProductionMemoryControl {
     readonly subCategory: string | null;
     readonly policyVersion: string;
     readonly importBatchId: string | null;
+    readonly origin: "owner" | "import";
   }): Promise<ProductMemoryRecord> {
     const payload = await this.options.payloads.get(input.contentRef);
     if (!payload)
@@ -1326,6 +1379,7 @@ export class ProductionMemoryControl {
             validTo: null,
             supersededBy: null,
             evidenceVerified: false,
+            origin: input.origin,
             ...(subCategory ? { subCategory } : {}),
             ...(input.importBatchId ? { importBatchId: input.importBatchId } : {}),
           },
@@ -1344,6 +1398,7 @@ export class ProductionMemoryControl {
       subCategory,
       policyVersion: OWNER_POLICY_VERSION,
       importBatchId: null,
+      origin: "owner",
     });
     if (pinned)
       await this.options.book.setProfilePin({
@@ -1392,6 +1447,7 @@ export class ProductionMemoryControl {
       itemCount: items.length,
       createdAt: this.options.clock.now(),
       undoneAt: null,
+      file: null,
     });
     for (const [ordinal, item] of items.entries())
       await this.#createMemory({
@@ -1401,6 +1457,7 @@ export class ProductionMemoryControl {
         subCategory: item.subCategory,
         policyVersion: IMPORT_POLICY_VERSION,
         importBatchId: batchId,
+        origin: "import",
       });
     return { resultRef: batchId, replayed: false };
   }
@@ -1451,6 +1508,7 @@ export class ProductionMemoryControl {
         itemCount: kept.length,
         createdAt: now,
         undoneAt: null,
+        file: null,
       });
       for (const [ordinal, item] of kept.entries()) {
         const record = await this.#createMemory({
@@ -1460,6 +1518,7 @@ export class ProductionMemoryControl {
           subCategory: null,
           policyVersion: IMPORT_POLICY_VERSION,
           importBatchId: batchId,
+          origin: "import",
         });
         if (cascades)
           await cascades.requestCascadeForNew({
@@ -1475,25 +1534,9 @@ export class ProductionMemoryControl {
 
   async #importUndo(command: Command<"memory.import.undo">) {
     const { batchId } = command.payload;
-    const { ownerId, agentId } = this.options.configuration;
-    const undone = await this.options.book.markImportUndone({
-      ownerId,
-      agentId,
-      id: batchId,
-      undoneAt: this.options.clock.now(),
-    });
-    if (!undone)
+    const { state, book, memory, clock } = this.options;
+    if (!(await undoMemoryImport({ scope: this.#scope(), state, book, memory, clock }, batchId)))
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_IMPORT_NOT_FOUND");
-    const members = [
-      ...(await this.options.state.listActive(ownerId, agentId)),
-      ...(await this.#inactive()),
-    ].filter(
-      (memory) =>
-        memory.attributes?.importBatchId === batchId &&
-        (memory.status === "active" || memory.status === "archived"),
-    );
-    for (const memory of members)
-      await this.options.memory.trash(memory.id, await this.#generationFor(memory.id));
     return { resultRef: batchId, replayed: false };
   }
 
@@ -1752,6 +1795,7 @@ export class ProductionMemoryControl {
             expectedRevision,
             contentRef: restored.contentRef,
             stance: restored.stance,
+            origin: restored.origin,
             generationId,
           });
           await this.#resolveMemoryReview(current.id);

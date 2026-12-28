@@ -169,6 +169,7 @@ describe("memory page, reminders and rules", () => {
     });
     const writes: MemoryWriteAuditRecord[] = [];
     const writer = new ProductionMemoryWriter({
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       memory,
       state: repository.productMemoryState(),
@@ -182,7 +183,13 @@ describe("memory page, reminders and rules", () => {
     });
     const writeTools = new ProductionMemoryWriteTools({
       writer,
+      files: {
+        import: async () => {
+          throw new Error("no file is imported here");
+        },
+      },
       onAudit: (record) => writes.push(record),
+      outsideOrigin: () => undefined,
     });
     let toolCalls = 0;
     const tool =
@@ -2464,6 +2471,7 @@ describe("memory page, reminders and rules", () => {
       {
         batchId: "memory-import-codex-1",
         source: "codex",
+        fileName: null,
         itemCount: 2,
         createdAt: T0,
         undone: false,

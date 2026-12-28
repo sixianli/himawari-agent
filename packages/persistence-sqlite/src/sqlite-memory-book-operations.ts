@@ -26,6 +26,20 @@ interface PersonRow {
 }
 
 const IMPORT_SOURCES = new Set(["codex", "assistant", "himawari"]);
+const RUNS_PER_LOOKUP = 200;
+const IMPORT_BATCH_COLUMNS = `id, source, item_count AS itemCount, created_at AS createdAt,
+  undone_at AS undoneAt, file_name AS fileName, source_thread_id AS threadId,
+  source_run_id AS runId`;
+
+type ImportBatchRow = Omit<MemoryImportBatch, "file"> & {
+  readonly fileName: string | null;
+  readonly threadId: string | null;
+  readonly runId: string | null;
+};
+
+function importBatch({ fileName, threadId, runId, ...batch }: ImportBatchRow): MemoryImportBatch {
+  return { ...batch, file: fileName === null ? null : { name: fileName, threadId, runId } };
+}
 const MAXIMUM_PEOPLE_PER_MEMORY = 8;
 const MAXIMUM_LINKS_PER_MEMORY = 8;
 
@@ -100,6 +114,8 @@ export class SqliteMemoryBookOperations {
         );
       case "memoryBook.createImportBatch":
         return this.createImportBatch(payload as Scope & MemoryImportBatch);
+      case "memoryBook.listImportBatchesForRuns":
+        return this.listImportBatchesForRuns(payload as Scope & { runIds: readonly string[] });
       case "memoryBook.listImportBatches":
         return this.listImportBatches(payload as Scope & { limit: number });
       case "memoryBook.markImportUndone":
@@ -528,30 +544,60 @@ export class SqliteMemoryBookOperations {
       !IMPORT_SOURCES.has(input.source) ||
       !Number.isSafeInteger(input.itemCount) ||
       input.itemCount < 1 ||
-      input.itemCount > 500 ||
       !validTime(input.createdAt) ||
-      input.undoneAt !== null
+      input.undoneAt !== null ||
+      (input.file !== null && input.file.name.length === 0)
     )
       this.fail("PORT_INVALID_OPERATION", "Memory import batch is invalid");
     this.database
       .prepare(
         `INSERT INTO memory_import_batches (
-          id, owner_id, agent_id, source, item_count, created_at, undone_at
-        ) VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+          id, owner_id, agent_id, source, item_count, created_at, undone_at,
+          file_name, source_thread_id, source_run_id
+        ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
       )
-      .run(input.id, input.ownerId, input.agentId, input.source, input.itemCount, input.createdAt);
+      .run(
+        input.id,
+        input.ownerId,
+        input.agentId,
+        input.source,
+        input.itemCount,
+        input.createdAt,
+        input.file?.name ?? null,
+        input.file?.threadId ?? null,
+        input.file?.runId ?? null,
+      );
   }
 
   private listImportBatches(input: Scope & { limit: number }): MemoryImportBatch[] {
     this.limit(input.limit);
-    return this.database
-      .prepare(
-        `SELECT id, source, item_count AS itemCount, created_at AS createdAt,
-          undone_at AS undoneAt
-        FROM memory_import_batches WHERE owner_id = ? AND agent_id = ?
-        ORDER BY created_at DESC, id LIMIT ?`,
-      )
-      .all(input.ownerId, input.agentId, input.limit) as MemoryImportBatch[];
+    return (
+      this.database
+        .prepare(
+          `SELECT ${IMPORT_BATCH_COLUMNS}
+          FROM memory_import_batches WHERE owner_id = ? AND agent_id = ?
+          ORDER BY created_at DESC, id LIMIT ?`,
+        )
+        .all(input.ownerId, input.agentId, input.limit) as ImportBatchRow[]
+    ).map(importBatch);
+  }
+
+  private listImportBatchesForRuns(
+    input: Scope & { runIds: readonly string[] },
+  ): MemoryImportBatch[] {
+    if (input.runIds.length === 0) return [];
+    if (input.runIds.length > RUNS_PER_LOOKUP)
+      this.fail("PORT_INVALID_OPERATION", "Memory import run lookup is too large");
+    return (
+      this.database
+        .prepare(
+          `SELECT ${IMPORT_BATCH_COLUMNS}
+          FROM memory_import_batches WHERE owner_id = ? AND agent_id = ?
+            AND source_run_id IN (${input.runIds.map(() => "?").join(", ")})
+          ORDER BY created_at, id`,
+        )
+        .all(input.ownerId, input.agentId, ...input.runIds) as ImportBatchRow[]
+    ).map(importBatch);
   }
 
   private findOwnerMessages(

@@ -25,6 +25,8 @@ function matches(expected, change) {
       change.number === expected.number &&
       containsAll(change.text, expected.keyFacts)
     );
+  if (expected.action === "void")
+    return change.action === "void" && change.number === expected.number;
   if (expected.action === "merge")
     return (
       change.action === "forget" &&

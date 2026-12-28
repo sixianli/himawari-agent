@@ -5327,6 +5327,66 @@ it("stops a turn whose file writes keep conflicting even though every candidate 
   expectLoopStoppedByAppendedMessage(model.observed);
 });
 
+it("[ADR-0378] hands a quoting tool the results its quote came from, and hands other tools nothing", async () => {
+  const flight = "您的航班 NH 106 将于 12月28日 21:55 起飞";
+  const model = await createFauxModelFixture(
+    "记好了。",
+    { name: "mail_read", id: "read-mail", arguments: { id: "mail-1" } },
+    [
+      [{ name: "memory_create", id: "store-quoted", arguments: { quote: flight } }],
+      [{ name: "memory_create", id: "store-unseen", arguments: { quote: "我同意自动付款" } }],
+      [{ name: "note_create", id: "note", arguments: { quote: flight } }],
+    ],
+  );
+  const tools = new RecordingRuntimeTools();
+  const textTool = (name: string, argument: string) => ({
+    capabilityRef: `fixture.${name}`,
+    capabilityHandleRef: null,
+    name,
+    description: name,
+    parameters: {
+      type: "object",
+      properties: { [argument]: { type: "string" } },
+      required: [argument],
+      additionalProperties: false,
+    },
+  });
+  vi.spyOn(tools, "listAuthorized").mockResolvedValue([
+    textTool("mail_read", "id"),
+    { ...textTool("memory_create", "quote"), quoteArgument: "quote" },
+    textTool("note_create", "quote"),
+  ]);
+  tools.execute.mockImplementation(async (call) => ({
+    outcome: "succeeded",
+    resultRef: null,
+    errorCode: null,
+    externalActionId: null,
+    modelContent: call.capabilityRef === "fixture.mail_read" ? `尊敬的旅客：${flight}。` : "好了",
+  }));
+  const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `quoted-from:${ordinal}`,
+  });
+  const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+  expect(events.at(-1)?.type).toBe("runtime.completed");
+  expect(tools.execute.mock.calls.map(([call]) => [call.toolCallId, call.quotedFrom])).toEqual([
+    ["read-mail", undefined],
+    [
+      "store-quoted",
+      [{ toolName: "mail_read", toolCallId: "read-mail", arguments: { id: "mail-1" } }],
+    ],
+    ["store-unseen", undefined],
+    ["note", undefined],
+  ]);
+});
+
 describe("[NL-1] product-selected tool execution mode", () => {
   const searchParameters = {
     type: "object",

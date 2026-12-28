@@ -47,6 +47,7 @@ export * from "./memory-checkup.js";
 export * from "./memory-dates.js";
 export * from "./memory-derivation.js";
 export * from "./memory-episodes.js";
+export * from "./memory-evidence.js";
 export * from "./memory-projection.js";
 export * from "./memory-reminders.js";
 export * from "./memory-review.js";

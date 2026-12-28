@@ -3,6 +3,7 @@ import {
   developerScreenQueryPayloadSchema,
   developerScreenSnapshotPayloadSchema,
 } from "./developer-screens.js";
+import { MEMORY_ORIGIN_NAMES } from "./memory-source.js";
 import {
   array,
   booleanValue,
@@ -1283,7 +1284,12 @@ export const MEMORY_BACKGROUND_STATES = [
   "gave_up",
   "not_running",
 ] as const;
-export const MEMORY_BACKGROUND_WORK = ["memory-episode", "memory-dream", "memory-cascade"] as const;
+export const MEMORY_BACKGROUND_WORK = [
+  "memory-episode",
+  "memory-dream",
+  "memory-cascade",
+  "memory-recheck",
+] as const;
 export const MEMORY_BACKGROUND_DREAM_STATES = ["off", "waiting", "due"] as const;
 export const HOME_KEY_MAXIMUM = 160;
 export const HOME_BINDING_MAXIMUM = 2048;
@@ -1466,7 +1472,7 @@ const serverStatusSnapshotSchema = object({
         workingSince: nullable(timestamp),
         queue: array(
           object({
-            name: enumeration(["memory-episode", "memory-cascade"] as const),
+            name: enumeration(["memory-episode", "memory-cascade", "memory-recheck"] as const),
             count: integer(0),
             oldestAt: nullable(timestamp),
             more: booleanValue,
@@ -2898,6 +2904,7 @@ export const MEMORY_HISTORY_KIND_NAMES = [
   "edited",
   "restored",
 ] as const;
+export const MEMORY_IMPORT_FILE_NAME_MAXIMUM = 256;
 export const MEMORY_IMPORT_SOURCE_NAMES = ["codex", "assistant", "himawari"] as const;
 const memoryLabelSchema = boundedString(32);
 const memoryNameSchema = boundedString(64);
@@ -3089,6 +3096,7 @@ const decisionChainSnapshotSchema = object({
           status: nullable(enumeration(["active", "archived", "trashed"])),
           inference: booleanValue,
           tentative: booleanValue,
+          origin: nullable(enumeration(MEMORY_ORIGIN_NAMES)),
           usedByModel: booleanValue,
           changedSinceDecision: booleanValue,
           supersededBy: nullable(
@@ -3222,6 +3230,7 @@ const memoryOverviewSnapshotSchema = object({
         supersededBy: nullable(machineString),
         validTo: nullable(boundedString(32)),
         tentative: booleanValue,
+        origin: enumeration(MEMORY_ORIGIN_NAMES),
         category: enumeration(MEMORY_CATEGORY_NAMES),
         subCategory: nullable(memoryLabelSchema),
         status: enumeration(["active", "archived", "trashed"]),
@@ -3238,6 +3247,7 @@ const memoryOverviewSnapshotSchema = object({
             kind: enumeration(MEMORY_HISTORY_KIND_NAMES),
             text: boundedString(2000),
             stance: nullable(boundedString(16)),
+            origin: nullable(enumeration(MEMORY_ORIGIN_NAMES)),
             quote: nullable(boundedString(2000)),
             sourceThreadId: nullable(machineString),
             sourceDeleted: booleanValue,
@@ -3274,6 +3284,20 @@ const memoryOverviewSnapshotSchema = object({
             summary: boundedString(200),
             beforeSummary: nullable(boundedString(200)),
             undone: booleanValue,
+          }),
+        ),
+      }),
+    ),
+    sourceRechecks: array(
+      object({
+        batchId: machineString,
+        finishedAt: timestamp,
+        undone: booleanValue,
+        items: array(
+          object({
+            memoryId: machineString,
+            text: nullable(boundedString(2000)),
+            origin: enumeration(MEMORY_ORIGIN_NAMES),
           }),
         ),
       }),
@@ -3329,6 +3353,7 @@ const memoryOverviewSnapshotSchema = object({
         batchId: machineString,
         source: enumeration(MEMORY_IMPORT_SOURCE_NAMES),
         itemCount: integer(1),
+        fileName: nullable(boundedString(MEMORY_IMPORT_FILE_NAME_MAXIMUM)),
         createdAt: timestamp,
         undone: booleanValue,
       }),
@@ -3394,6 +3419,7 @@ const memorySearchSnapshotSchema = object({
         text: boundedString(2000),
         category: enumeration(MEMORY_CATEGORY_NAMES),
         tentative: booleanValue,
+        origin: enumeration(MEMORY_ORIGIN_NAMES),
         updatedAt: timestamp,
       }),
     ),
