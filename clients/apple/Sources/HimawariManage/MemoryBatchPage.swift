@@ -25,7 +25,6 @@ struct MemoryBatchPage: View {
                 rows(Self.rows(batches, \.writes), label: M.batchChanged, foot: nil)
                 rows(Self.rows(batches, \.unsure), label: M.batchUnsure, foot: M.batchUnsureFoot)
                 rows(Self.rows(batches, \.stale), label: M.batchStale, foot: M.batchUnsureFoot)
-                ruleRows(batches.flatMap { $0.rules ?? [] }, showsKept: batches.allSatisfy(\.undone))
                 if batches.allSatisfy(\.undone) {
                     Section {
                     } footer: {
@@ -85,16 +84,6 @@ struct MemoryBatchPage: View {
         }
     }
 
-    @ViewBuilder private func ruleRows(_ rules: [MemoryChangeBatch.Rule], showsKept: Bool) -> some View {
-        if !rules.isEmpty {
-            SettingsGroup(label: M.batchRules) {
-                ForEach(Array(rules.enumerated()), id: \.offset) { _, rule in
-                    BatchRuleRow(rule: rule, showsKept: showsKept)
-                }
-            }
-        }
-    }
-
     private func undo() {
         let batches = batchIds.compactMap { store.changeBatch($0) }.filter { $0.canUndo && !$0.undone }
         guard !batches.isEmpty else { return }
@@ -111,30 +100,6 @@ struct MemoryBatchPage: View {
                 failed = true
             }
         }
-    }
-}
-
-struct BatchRuleRow: View {
-    let rule: MemoryChangeBatch.Rule
-    let showsKept: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: SL.rowTextGap) {
-            Text(rule.summary)
-                .foregroundStyle(Color.hmText)
-            Text(detail)
-                .font(.footnote)
-                .foregroundStyle(Color.hmMuted)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var detail: String {
-        var parts = [M.batchRuleAction(rule.action)]
-        if let before = rule.beforeSummary, before != rule.summary { parts.append(M.batchBefore(before)) }
-        if showsKept, rule.isWrite, !rule.undone { parts.append(M.batchItemKept) }
-        return parts.joined(separator: " · ")
     }
 }
 
