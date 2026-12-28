@@ -114,9 +114,8 @@ struct MainShell: View {
     @State private var lookupAttempt = 0
     @Environment(\.scenePhase) private var scenePhase
     @State private var listening: ListeningController?
-    @State private var herOpen: Bool
+    @State private var herSheet: HerSheet?
     @State private var herListenOpen = false
-    @State private var herOpening: HerOpening?
     @State private var herVoiceprintOpen = false
     @State private var browserSignIn: PendingApproval?
     #if os(iOS)
@@ -129,7 +128,7 @@ struct MainShell: View {
         actionsOverride = actions
         fixedThreadId = threadId
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
-        _herOpen = State(initialValue: herOpen)
+        _herSheet = State(initialValue: herOpen ? HerSheet(opening: nil) : nil)
     }
 
     private var actions: DeviceActionsModel? { actionsOverride ?? model.actions }
@@ -158,9 +157,9 @@ struct MainShell: View {
                 ListenOverlay(controller: listening)
             }
         }
-        .sheet(isPresented: $herOpen) {
-            StableContent(key: herSheetKey) {
-                herPage
+        .sheet(item: $herSheet) { sheet in
+            StableContent(key: herSheetKey(sheet.opening)) {
+                herPage(sheet.opening)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
@@ -184,13 +183,12 @@ struct MainShell: View {
         .onDisappear { NotificationRouter.shared.mainChatOnScreen = false }
         .onChange(of: herOpen) { _, open in NotificationRouter.shared.mainChatOnScreen = !open }
         .onChange(of: chat.revealRequest) { _, request in
-            if request != nil { herOpen = false }
+            if request != nil { herSheet = nil }
         }
         .onChange(of: NotificationRouter.shared.opening, initial: true) { _, asked in
             guard let asked else { return }
             NotificationRouter.shared.opening = nil
-            herOpening = asked
-            herOpen = true
+            herSheet = HerSheet(opening: asked)
         }
         .agentGrantPrompt(
             api: model.api,
@@ -213,8 +211,7 @@ struct MainShell: View {
     private var doors: MainChatDoors {
         MainChatDoors(
             herPage: {
-                herOpening = nil
-                herOpen = true
+                herSheet = HerSheet(opening: nil)
             },
             tasks: { openHer(.tasks) },
             approvals: { openHer(.approvals(approvalId: nil)) },
@@ -227,22 +224,23 @@ struct MainShell: View {
     }
 
     private func openHer(_ target: HerOpening.Target) {
-        herOpening = HerOpening(target)
-        herOpen = true
+        herSheet = HerSheet(opening: HerOpening(target))
     }
 
-    private var herSheetKey: HerSheetKey {
+    private var herOpen: Bool { herSheet != nil }
+
+    private func herSheetKey(_ opening: HerOpening?) -> HerSheetKey {
         HerSheetKey(
             listening: listening.map(ObjectIdentifier.init),
             actions: actions.map(ObjectIdentifier.init),
             senses: model.senses.map(ObjectIdentifier.init),
             passkeys: model.passkeyCeremony != nil,
-            opening: herOpening,
+            opening: opening,
             threadId: fixedThreadId ?? lookup.threadId
         )
     }
 
-    private var herPage: some View {
+    private func herPage(_ opening: HerOpening?) -> some View {
         HerPage(
             api: model.api,
             confirmKey: model.confirmKey,
@@ -255,22 +253,22 @@ struct MainShell: View {
                 { (close: @escaping () -> Void) -> AnyView in AnyView(PerceptionDeletionView(model: PerceptionDeletionModel(senses: senses), close: close)) }
             },
             talk: { text in
-                herOpen = false
+                herSheet = nil
                 chat.drafts.add(text, to: fixedThreadId ?? lookup.threadId)
             },
-            close: { herOpen = false },
+            close: { herSheet = nil },
             removedThisDevice: {
-                herOpen = false
+                herSheet = nil
                 model.removedThisDevice()
             },
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
-            opening: herOpening,
-            work: (fixedThreadId ?? lookup.threadId).map { threadId in HerWork.inChat(chat, threadId: threadId) { herOpen = false } },
+            opening: opening,
+            work: (fixedThreadId ?? lookup.threadId).map { threadId in HerWork.inChat(chat, threadId: threadId) { herSheet = nil } },
             projectLinks: (fixedThreadId ?? lookup.threadId).map { threadId in
                 ProjectLinks(
                     say: { words in
-                        herOpen = false
+                        herSheet = nil
                         Task { await chat.send(words, in: threadId) }
                     },
                     steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) }
@@ -290,11 +288,8 @@ struct MainShell: View {
         }
         .modifier(ActsOnWork(model: model, actions: actions, browserSignIn: $browserSignIn))
         .environment(\.openBrowserLive) { [chat] opening in
-            herOpen = false
+            herSheet = nil
             chat.showBrowser(opening)
-        }
-        .onDisappear {
-            herOpening = nil
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {

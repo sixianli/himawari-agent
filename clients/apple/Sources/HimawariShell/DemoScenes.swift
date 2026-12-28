@@ -941,8 +941,7 @@ private struct DemoApprovalCards: ViewModifier {
 struct DemoJobsChat: View {
     @State private var store: ChatStore
     @State private var actions: DeviceActionsModel
-    @State private var opening: HerOpening?
-    @State private var opened = false
+    @State private var sheet: HerSheet?
 
     init(_ scene: DemoChatFixtures.Jobs) {
         self.init(DemoChatFixtures.jobs(scene), actions: .demoOpensSite(runId: DemoChatFixtures.sitesRunId, waiting: scene == .waiting || scene == .several))
@@ -956,22 +955,17 @@ struct DemoJobsChat: View {
     }
 
     var body: some View {
-        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId, openHerPage: { open(nil) }, openTasks: { open(HerOpening(.tasks)) })
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId, openHerPage: { sheet = HerSheet(opening: nil) }, openTasks: { sheet = HerSheet(opening: HerOpening(.tasks)) })
             .environment(\.chatAwaitingOwner, actions.waitingCount)
             .modifier(DemoApprovalCards(actions: actions))
             .environment(\.chatApprovalRuns, waiting)
             .environment(\.chatStopRun, { [store] _, run in store.demoStop(run.runId) })
-            .sheet(isPresented: $opened) {
-                ManageDemoView(opening: opening, work: .inChat(store, threadId: DemoChatFixtures.osakaThreadId) { opened = false }, actions: actions) { opened = false }
+            .sheet(item: $sheet) { asked in
+                ManageDemoView(opening: asked.opening, work: .inChat(store, threadId: DemoChatFixtures.osakaThreadId) { sheet = nil }, actions: actions) { sheet = nil }
                     .modifier(DemoApprovalCards(actions: actions))
                     .environment(\.chatStopRun, { [store] _, run in store.demoStop(run.runId) })
             }
             .environment(\.chatTryAgain, { [store] _, runId in await store.demoTryAgain(runId) })
-    }
-
-    private func open(_ asked: HerOpening?) {
-        opening = asked
-        opened = true
     }
 
     private var waiting: Set<String> {

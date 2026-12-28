@@ -133,7 +133,7 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
     }
 
     func testTheTasksPageListsMattersInTheOrderTheyHappen() {
-        let app = DemoApp.launch("next-8-background-sheet")
+        let app = DemoApp.launch("next-8-background-own")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the tasks page has no list")
         XCTAssertTrue(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "等你同意")).firstMatch.waitForExistence(timeout: 5), "what waits for the owner is not on the tasks page")
