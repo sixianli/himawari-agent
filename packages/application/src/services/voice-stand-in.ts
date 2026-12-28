@@ -37,6 +37,7 @@ export interface VoiceStandInOptions {
 
 interface StandInReply {
   readonly writing: AbortController | null;
+  readonly mark: string;
   remembered: VoiceSaid | null;
   said: string;
   written: boolean;
@@ -69,7 +70,12 @@ export function readStandInWords(output: string): {
   if (text.startsWith(chats))
     return { handsOver: false, words: text.slice(chats.length).trimStart() };
   const markStillComing = [handsOver, chats].some((mark) => mark.startsWith(text));
-  return { handsOver: false, words: markStillComing ? "" : text };
+  return { handsOver: !markStillComing, words: "" };
+}
+
+function withoutMark({ role, text }: VoiceSaid): VoiceSaid {
+  const mark = Object.values(VOICE_STAND_IN_MARKS).find((known) => text.startsWith(known)) ?? "";
+  return { role, text: role === "owner" ? text : text.slice(mark.length) };
 }
 
 export function standInRequest(said: readonly VoiceSaid[]): {
@@ -79,7 +85,7 @@ export function standInRequest(said: readonly VoiceSaid[]): {
   return {
     system: VOICE_STAND_IN.text,
     messages: said.map(({ role, text }) => ({
-      role: role === "owner" ? "user" : "assistant",
+      role: role === "owner" || text.startsWith(RESULT_MARK) ? "user" : "assistant",
       content: text,
     })),
   };
@@ -218,7 +224,7 @@ export class VoiceStandIn implements VoiceFront {
       this.#restSoon();
       return;
     }
-    this.#startReply(waiting.note, null);
+    this.#startReply(waiting.note, null, RESULT_MARK);
     this.#say(waiting.text);
     this.#written(`${RESULT_MARK}${waiting.text}`);
   }
@@ -232,7 +238,7 @@ export class VoiceStandIn implements VoiceFront {
     if (this.#machine === "connected") {
       this.#machine = "beginning";
       this.#machineKnows = this.#said.length;
-      this.#front?.begin([...this.#said]);
+      this.#front?.begin(this.#said.map(withoutMark));
     } else if (this.#machine === "ready") {
       for (const { role, text } of this.#said.slice(this.#machineKnows))
         if (role === "owner") this.#front?.alreadyAsked(text);
@@ -258,7 +264,8 @@ export class VoiceStandIn implements VoiceFront {
       const { handsOver, words } = readStandInWords(output);
       if (this.#thinking === thinking && (handsOver || words !== "")) heard(handsOver);
       if (words === "" || this.#thinking === thinking) return;
-      answer.reply ??= this.#startReply(null, writing);
+      const { handsOver: marksTask, chats } = VOICE_STAND_IN_MARKS;
+      answer.reply ??= this.#startReply(null, writing, handsOver ? marksTask : chats);
       const { said } = answer.reply;
       if (words.startsWith(said)) this.#say(words.slice(said.length));
     };
@@ -280,12 +287,16 @@ export class VoiceStandIn implements VoiceFront {
       this.#options.onFailure(error);
     }
     if (this.#thinking === thinking) heard(false);
-    if (answer.reply) this.#written(output || answer.reply.said);
+    if (answer.reply) this.#written(output || `${answer.reply.mark}${answer.reply.said}`);
     else this.#next();
   }
 
-  #startReply(reads: VoiceNote | null, writing: AbortController | null): StandInReply {
-    const reply: StandInReply = { writing, remembered: null, said: "", written: false };
+  #startReply(
+    reads: VoiceNote | null,
+    writing: AbortController | null,
+    mark: string,
+  ): StandInReply {
+    const reply: StandInReply = { writing, mark, remembered: null, said: "", written: false };
     this.#reply = reply;
     this.#options.handlers.onEvent({ type: "reply_started", reads });
     return reply;
@@ -327,7 +338,7 @@ export class VoiceStandIn implements VoiceFront {
     this.#reply = null;
     this.#cancel("played");
     reply.writing?.abort();
-    const cut: VoiceSaid = { role: "himawari", text: `${reply.said}${CUT_MARK}` };
+    const cut: VoiceSaid = { role: "himawari", text: `${reply.mark}${reply.said}${CUT_MARK}` };
     if (reply.remembered) this.#said.splice(this.#said.indexOf(reply.remembered), 1, cut);
     else this.#said.push(cut);
     handlers.onEvent({ type: "reply_stopped" });

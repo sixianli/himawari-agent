@@ -60,6 +60,10 @@ const { cases } = JSON.parse(
   readFileSync("test/fixtures/voice-turn-eval/dataset.json", "utf8"),
 ) as { readonly cases: readonly Case[] };
 
+const GIVEN_WORDS = new Set(
+  cases.filter(({ group }) => group === "front-claimed").map(({ id }) => id),
+);
+
 const talkPrice = JSON.parse(process.env["EVAL_MODEL_COST"] ?? "null") as EvalPrice | null;
 if (talkPrice === null) throw new Error("EVAL_MODEL_COST_REQUIRED");
 const { configTargets } = JSON.parse(readFileSync(PRODUCTION, "utf8")) as {
@@ -211,7 +215,10 @@ describe("voice stand-in live eval", () => {
       }),
     );
     outcomes.sort((left, right) => left.run - right.run || left.id.localeCompare(right.id));
-    const tasks = outcomes.filter((outcome) => outcome.expect === "hand_over");
+    const answersGivenWords = outcomes.filter(({ id }) => GIVEN_WORDS.has(id));
+    const tasks = outcomes.filter(
+      ({ id, expect }) => expect === "hand_over" && !GIVEN_WORDS.has(id),
+    );
     const chats = outcomes.filter((outcome) => outcome.expect === "only_chat");
     const missed = tasks.filter(({ handedOver }) => !handedOver);
     const waits = outcomes
@@ -224,6 +231,13 @@ describe("voice stand-in live eval", () => {
       markedByItself: `${tasks.filter(({ marked }) => marked).length}/${tasks.length}`,
       chatKept: `${chats.filter(({ handedOver }) => !handedOver).length}/${chats.length}`,
       chatMarked: [...new Set(chats.filter(({ marked }) => marked).map(({ id }) => id))],
+      onlyAnsweredByGivenWords: answersGivenWords.map(({ id, run, said, reply, handedOver }) => ({
+        id,
+        run,
+        said,
+        reply,
+        handedOver,
+      })),
       silent: outcomes.filter(({ reply }) => reply === "").length,
       errors: outcomes.filter(({ error }) => error).length,
       firstWordsMedianMs: waits[Math.floor(waits.length * 0.5)] ?? null,

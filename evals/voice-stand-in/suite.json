@@ -1,6 +1,6 @@
 {
   "schema": "himawari-eval-suite.v1",
-  "title": "语音通话：显卡没好前由快模型接话，该办的事一件不漏，第一句来得够快（ADR 0423）",
+  "title": "语音通话：显卡没好前由快模型接话，该办的事一件不漏，不编结果，第一句来得够快（ADR 0423）",
   "features": ["conversation"],
   "set": "capability",
   "cost": "model",

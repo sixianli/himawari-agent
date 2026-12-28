@@ -319,7 +319,38 @@ describe("手机先陪着聊，显卡在后面开", () => {
     await s.clock.settle();
     expect(s.exchanges).toEqual([{ owner: "讲个笑话", reply: "从前有一", cut: true }]);
     await s.clock.pass(900);
-    expect(s.latest().messages.at(1)?.content).toContain("说到一半被打断");
+    expect(s.latest().messages.at(1)?.content).toMatch(/^【闲聊】从前有一只猫.*说到一半被打断/u);
+  });
+
+  it("念过的结果不混进它自己说过的话，免得它学着编结果", async () => {
+    const s = await setup({ machine: false });
+    await s.speak("你好");
+    await s.clock.pass(900);
+    s.latest().ends("【闲聊】你好。");
+    await s.clock.settle();
+    s.settleWords();
+    await s.playOut();
+    s.tell({
+      type: "answered",
+      runId: "r",
+      messageId: "answer-1",
+      answer: { outcome: "done", text: "草稿写好了，发吗？" },
+    });
+    await s.playOut();
+    await s.speak("发吧");
+    await s.clock.pass(900);
+    expect(s.latest().messages).toEqual([
+      { role: "user", content: "你好" },
+      { role: "assistant", content: "【闲聊】你好。" },
+      { role: "user", content: expect.stringMatching(/^（结果）草稿写好了/u) },
+      { role: "user", content: "发吧" },
+    ]);
+    s.latest().ends("（结果）已经发给陈晓雯了。");
+    await s.clock.settle();
+    s.settleWords();
+    await s.clock.settle();
+    expect(s.of("saying").at(-1)?.text).toContain("草稿写好了");
+    expect(s.asked.map(({ text }) => text)).toEqual(["发吧"]);
   });
 
   it("显卡好了，趁你们都停下来才换，前面的话一起交过去", async () => {
@@ -338,7 +369,7 @@ describe("手机先陪着聊，显卡在后面开", () => {
     expect(s.known).toEqual([
       [
         { role: "owner", text: "你好呀" },
-        { role: "himawari", text: "【闲聊】你好。" },
+        { role: "himawari", text: "你好。" },
       ],
     ]);
     s.front().onReady();
@@ -432,7 +463,8 @@ describe("快模型写的标记", () => {
     ["【转交】", true, ""],
     ["【转交】我看一下", true, "我看一下"],
     ["【闲聊】你好", false, "你好"],
-    ["没写标记", false, "没写标记"],
+    ["没写标记", true, ""],
+    ["（结果）已经发给陈晓雯了。", true, ""],
   ])("%s", (output, handsOver, words) => {
     expect(readStandInWords(output)).toEqual({ handsOver, words });
   });
