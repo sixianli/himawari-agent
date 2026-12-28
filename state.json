@@ -1763,7 +1763,8 @@
     "52198738853",
     "52198937873",
     "52200733632",
-    "52200959488"
+    "52200959488",
+    "52202730990"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2415,8 +2416,8 @@
           "ui:HimawariUITests/ApprovalsTests/testWithoutAnythingFromAgentsOnlyHimawarisOwnRequestsWait",
           "ui:HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone"
         ],
-        "state": "running",
-        "run": "52202730990",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
