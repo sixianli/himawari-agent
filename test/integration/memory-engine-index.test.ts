@@ -241,7 +241,7 @@ describe.each(["worker", "direct"] as const)("memory engine index through %s", (
     } finally {
       unembedded.close();
     }
-    return { stateRoot, repository, content, embedder, vectorFailures, service };
+    return { stateRoot, repository, content, embedder, vectorFailures, provider, service };
   }
 
   async function search(
@@ -327,6 +327,37 @@ describe.each(["worker", "direct"] as const)("memory engine index through %s", (
       expect(await search(resource, "青霉素")).toContain("memory-engine-allergy");
     } finally {
       await resource.repository.close();
+    }
+  });
+
+  it("[ADR-0412-D3] looks only among the memories it is given, however little they resemble the question, and REVERSE keeps the similarity floor when not told otherwise", async () => {
+    const { repository, provider, service } = await fixture();
+    try {
+      const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
+      const question = { ...scope, query: "Hermes 是哪台机器", limit: 1 };
+      const coffee = createMemoryId("memory-engine-coffee");
+      const ids = async (search: ReturnType<typeof provider.search>) =>
+        (await search).map(({ productMemoryId }) => productMemoryId);
+      expect(await ids(provider.search(question))).toEqual(["memory-engine-hermes"]);
+      expect(await ids(provider.search({ ...question, among: [coffee] }))).toEqual([coffee]);
+      expect(await ids(provider.search({ ...question, among: [] }))).toEqual([]);
+
+      const found = async (anySimilarity: boolean) =>
+        (
+          await service.search({
+            ...scope,
+            queryRef: "payload-query",
+            queryText: "Hermes 是哪台机器",
+            minimumSimilarity: 0.9,
+            policy: { limit: 5, allowedClassifications: ["public", "private"] },
+            among: [coffee],
+            anySimilarity,
+          })
+        ).map(({ memory }) => memory.id);
+      expect(await found(true)).toEqual([coffee]);
+      expect(await found(false)).toEqual([]);
+    } finally {
+      await repository.close();
     }
   });
 

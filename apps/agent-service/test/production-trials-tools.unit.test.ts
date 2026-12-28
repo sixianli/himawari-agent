@@ -8,6 +8,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it, vi } from "vitest";
 import { ONLINE_CAPABILITY_REF, type OnlineWorkHooks } from "../src/production-online-work.js";
+import { ProductionPerceptionTools } from "../src/production-perception-tools.js";
 import {
   ProductionRuntimeTools,
   type ProductionRuntimeToolsOptions,
@@ -169,6 +170,64 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     const shown = await trial.recordAction.mock.calls[0]?.[3]?.display?.();
     expect(shown?.displayTitle).toBe("发邮件给 a@example.com");
     expect(shown?.bodyPreview).toContain("这是周报");
+  });
+
+  function phone() {
+    const perform = vi.fn(async () => ({ state: "waiting_owner" as const }));
+    const actions = [
+      { name: "calendar.create", confirm: true, parameters: {} },
+      { name: "location.current", confirm: false, parameters: {} },
+    ];
+    const perception = new ProductionPerceptionTools({
+      devices: async () => [
+        {
+          id: "iphone",
+          name: "iPhone",
+          kind: "iphone",
+          status: "active",
+          supportedActions: actions.map(({ name }) => name),
+        },
+      ],
+      actions: () => actions,
+      perform,
+    } as unknown as ConstructorParameters<typeof ProductionPerceptionTools>[0]);
+    return { perform, perception };
+  }
+  const exam = {
+    action: "calendar.create",
+    arguments: { title: "考试", start: "2026-12-27T09:00", end: "2026-12-27T10:00" },
+  };
+
+  it("让手机建日程：只记下，手机没有收到，也没有给用户发确认卡", async () => {
+    const { perform, perception } = phone();
+    const trial = trials();
+    const { tools, authorize } = await offered({ trials: trial, perception });
+    expect(await tools.execute(call("device.action", exam))).toMatchObject({
+      outcome: "succeeded",
+      modelContent: RECORDED.modelContent,
+    });
+    expect(perform).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
+    expect(
+      trial.recordAction.mock.calls.map(([, made, row]) => [made.arguments, row?.tool]),
+    ).toEqual([[exam, "device_action"]]);
+  });
+
+  it("反向：试跑里只读手机的事照常真做；不是试跑时建日程照常发给手机，由手机上的确认卡来问", async () => {
+    const reading = phone();
+    const trial = trials();
+    const inTrial = await offered({ trials: trial, perception: reading.perception });
+    await inTrial.tools.execute(call("device.action", { action: "location.current" }));
+    expect(reading.perform).toHaveBeenCalledTimes(1);
+    expect(trial.recordAction).not.toHaveBeenCalled();
+
+    const real = phone();
+    const outside = trials(false);
+    const { tools, authorize } = await offered({ trials: outside, perception: real.perception });
+    await tools.execute(call("device.action", exam));
+    expect(real.perform).toHaveBeenCalledTimes(1);
+    expect(authorize).not.toHaveBeenCalled();
+    expect(outside.recordAction).not.toHaveBeenCalled();
   });
 
   it("开能上网的电脑：记下打算让它做什么，电脑没有开", async () => {

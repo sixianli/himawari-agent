@@ -114,6 +114,32 @@ describe("回答前准备时间的生产门槛", () => {
     expect(result.status).not.toBe(0);
   });
 
+  const picked = (pick, prep = owner.medianMs) =>
+    rounds("run:", prep + pick).map((round) => ({ ...round, pick_ms: pick }));
+
+  it("[ADR-0412] 挑旧对话用的时间单独算：不超上限就不红，也不算进准备时间", () => {
+    const result = gate(picked(targets.recallPick.medianMs));
+    expect(result.output).toContain(`PREP_TIME_OK ${owner.name}：中位 ${owner.medianMs} 毫秒`);
+    expect(result.output).toContain("RECALL_PICK_OK");
+    expect(result.status).toBe(0);
+  });
+
+  it("[ADR-0412] REVERSE：挑得太慢会红；准备的其余部分变慢，也不会被挑旧对话盖住", () => {
+    const slowPick = gate(picked(targets.recallPick.medianMs + 1));
+    expect(slowPick.output).toContain("RECALL_PICK_SLOW");
+    expect(slowPick.status).toBe(1);
+    const slowRest = gate(picked(targets.recallPick.medianMs, owner.medianMs + 1));
+    expect(slowRest.output).toContain(`PREP_TIME_SLOW ${owner.name}`);
+    expect(slowRest.output).toContain("RECALL_PICK_OK");
+    expect(slowRest.status).toBe(1);
+  });
+
+  it("没写挑旧对话的上限时报错，不当成通过", () => {
+    const result = gate(rounds("run:", owner.medianMs), { ...targets, recallPick: undefined });
+    expect(result.output).toContain("RECALL_PICK_LIMIT_INVALID");
+    expect(result.status).not.toBe(0);
+  });
+
   const recovered = (count, options) =>
     rounds("run:", owner.medianMs, options).map((round, index) =>
       index === 0 ? { ...round, conversation_recoveries: count } : round,

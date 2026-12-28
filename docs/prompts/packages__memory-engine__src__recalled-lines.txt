@@ -1,0 +1,9 @@
+调用点：packages/memory-engine/src/recalled-lines.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== memory.conversation-recall.more ==
+用途：自动带上的旧对话里，Himawari 自己的长回答只给了开头时接在末尾的标记：从第几条打开能看全文
+位置：last-user-message　输出：free-text
+运行时填入：sequence（下面用 ⟦名字⟧ 标出）
+----
+……（后面还有，用 conversation_open 从序号 ⟦sequence⟧ 看全文）
