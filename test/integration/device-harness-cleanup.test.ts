@@ -15,6 +15,6 @@ it("[I-261218-itwp] closes the server and its database before deleting their dir
   await removeDeviceHarnessDirectories();
   expect(h.app.server.listening).toBe(false);
   await expect(h.repository.pairedDevices().listDevices({ ownerId, agentId })).rejects.toThrow(
-    "closed",
+    "not running",
   );
 });
