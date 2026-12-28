@@ -1,9 +1,15 @@
-import { TOOL_MANAGE_PROJECT, TOOL_ONLINE_COMPUTER } from "@himawari-agent/prompt-catalog";
+import {
+  TOOL_MANAGE_PROJECT,
+  TOOL_ONLINE_COMPUTER,
+  TOOL_RESULT_ONLINE_REJECTED,
+} from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import {
   type ActionArgumentsError,
   type ActionFields,
+  type ArgumentFault,
   actionArguments,
+  wrongArgument,
 } from "../src/production-action-arguments.js";
 import { ONLINE_FIELDS, onlineToolDescriptor } from "../src/production-online-work.js";
 import {
@@ -82,6 +88,21 @@ describe("[I-261228-47ok] 按 action 分的工具，参数不对时说清是哪�
     expect(TOOL_ONLINE_COMPUTER.text).toContain(
       `${ONLINE_FIELDS.start.required.join("、")} 这七栏每次都要填`,
     );
+  });
+
+  it("程序会写的每一种不对，退回的说明里都讲了是什么意思", () => {
+    const explained = (note: string, faults: readonly ArgumentFault[]) => {
+      expect(note).toContain("problems");
+      for (const fault of faults) expect(note).toContain(`${fault} 是`);
+    };
+    const common = ["missing", "not_for_this_action", "not_allowed_value"] as const;
+    const refused = projectToolRejection(wrongArgument("also.title", "used_twice"));
+    expect(refused).toMatchObject({
+      errorCode: "INPUT_INVALID",
+      problems: [{ field: "also.title", problem: "used_twice" }],
+    });
+    explained(refused.note, [...common, "used_twice", "too_many"]);
+    explained(TOOL_RESULT_ONLINE_REJECTED.text, common);
   });
 
   it("项目工具被退回时，带上现有几件事的名字或要打开的链接", () => {
