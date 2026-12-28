@@ -62,7 +62,7 @@
     "box": "^checkbox $",
     "ticked": "checkbox \"\" \\(checked\\)\\] checkbox 1"
   },
-  "article": { "url": "https://zh.wikipedia.org/wiki/%E5%90%91%E6%97%A5%E8%91%B5" },
+  "article": { "url": "https://www.rfc-editor.org/rfc/rfc9110.html", "text": "HTTP Semantics" },
   "long": { "url": "https://the-internet.herokuapp.com/infinite_scroll" },
   "stuck": { "url": "https://the-internet.herokuapp.com/slow_external" },
   "plain": { "url": "https://www.wikipedia.org/", "text": "Wikipedia" }
