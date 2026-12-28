@@ -106,6 +106,28 @@ describe("测试不许断言某一步在几秒内做完", () => {
     ).toEqual([]);
   });
 
+  it("[I-261222-fy6b] Swift 测试等一件事时自己限几秒或转多少圈的也拦：PR 1930 没碰语音，却红在这里的 5 秒上", () => {
+    const file = "clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift";
+    const reds = [
+      "    let deadline = Date().addingTimeInterval(5)\n    while await !what() {\n        if Date() > deadline { throw Hung() }\n    }",
+      "        while !met(), clock.now < until { try? await Task.sleep(for: .milliseconds(20)) }",
+      "        while ContinuousClock.now < deadline {",
+      "        for _ in 0 ..< 400 where !met() { try? await Task.sleep(for: .milliseconds(5)) }",
+    ];
+    for (const red of reds)
+      expect(run({ [file]: red })).toEqual([`TEST_CLOCK_LIMIT ${file} allowed=0 found=1`]);
+    expect(
+      run({
+        [file]: [
+          "        for await _ in news where await met() { return }",
+          "@Suite(.timeLimit(.minutes(5))) struct VoiceCallLineTests {",
+          "        for _ in 0 ..< 50 { transcript.take(sound(0.02), rate: Self.rate) }",
+          "        now: @escaping @Sendable () -> Date = { Date() },",
+        ].join("\n"),
+      }),
+    ).toEqual([]);
+  });
+
   it("[I-261222-fy6b] 秒表藏在帮手函数里的也拦：把 1927 踢出队列的就是这样写的", () => {
     const red = [
       "async function dragSlider(name: string) {",
