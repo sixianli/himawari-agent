@@ -7,6 +7,11 @@ export const PAGE_SILENT_MS = 100;
 export const cannotWait = ({ message, far }) =>
   NEVER_WAITS.has(message.type) || (message.type === "press" && far === true);
 
+const slides = ({ message }) => message.type === "press" && message.phase === "move";
+
+const slidesOn = (before, next) =>
+  before !== undefined && slides(before) && slides(next) && before.finger === next.finger;
+
 export function within(work, limitMs) {
   let timer;
   const late = new Promise((resolve) => {
@@ -55,6 +60,7 @@ export class Inbox {
   }
 
   put(item) {
+    if (slidesOn(this.#waiting.at(-1), item)) this.#waiting.pop();
     this.#waiting.push(item);
     if (this.#now) void this.#watch();
     else void this.#work();

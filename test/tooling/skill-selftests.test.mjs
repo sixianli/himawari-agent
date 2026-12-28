@@ -26,7 +26,8 @@ function skillsMissingSelftest(directory) {
 describe("[I-261204-ug4w] 技能用到的命令，电脑镜像里必须都有", () => {
   it("每个会运行命令的技能都带自检脚本", () => {
     expect(skillsMissingSelftest(skills)).toEqual([]);
-    expect(readdirSync(path.join(skills, "documents"))).toContain(SELFTEST);
+    for (const name of ["documents", "web-pages"])
+      expect(readdirSync(path.join(skills, name))).toContain(SELFTEST);
   });
 
   it("REVERSE: 去掉文档技能的自检脚本（事故时的样子），检查就点名它", () => {

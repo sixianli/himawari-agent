@@ -276,6 +276,22 @@ describe("the browser errands an operator walks in production", () => {
         "picture_comes_back_after_the_app_was_away",
         "use_it_again_after_the_computer_went_to_sleep",
       ]);
+      const felt = output
+        .split("\n")
+        .filter((line) => line.startsWith("OPS_ERRAND_FEEL "))
+        .flatMap((line) => JSON.parse(line.slice(line.indexOf("["))));
+      expect(felt.map(({ what }) => what).sort()).toEqual([
+        "drag",
+        "scroll",
+        "scroll",
+        "scroll",
+        "tap",
+        "type",
+      ]);
+      const [dragged] = felt.filter(({ what }) => what === "drag");
+      expect(dragged.pictures).toBeGreaterThan(1);
+      expect(dragged.firstMs).toBeGreaterThan(0);
+      expect(dragged.firstMs).toBeLessThan(5_000);
       expect(output).toContain("OPS_ERRANDS_RESULT failed=0");
       expect(status).toBe(0);
       expect(stopped).toEqual(["stop --time 10 mine"]);
