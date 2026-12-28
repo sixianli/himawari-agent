@@ -29,8 +29,11 @@ import { createEvalBudget } from "../../scripts/evals/eval-budget.mjs";
 import { API_KEY, EVAL_MODEL, EVAL_UPSTREAM } from "../../scripts/evals/eval-model.ts";
 import { judgeUnderTest } from "../../scripts/evals/judge-under-test.ts";
 import { agentId, type Harness, ownerId } from "../fixtures/device-api-harness.ts";
+import { startModelRelay } from "../integration/tool-use/relay.ts";
 
 const JUDGE_CAP_USD = 0.05;
+const ANSWER_CAP_USD = 0.05;
+const ANSWER_TOKENS = 4_096;
 const CONTEXT_WINDOW = 200_000;
 const INDEX_BATCH = 100;
 const PROVIDER_REQUEST_MS = 60_000;
@@ -47,7 +50,7 @@ export interface RealModels {
   close(): Promise<void>;
 }
 
-function answeringModel(): ConfiguredPiModelDescriptor {
+function answeringModel(baseUrl: string): ConfiguredPiModelDescriptor {
   return {
     ref: `real:${EVAL_MODEL.model}`,
     routingClass: "primary",
@@ -57,12 +60,12 @@ function answeringModel(): ConfiguredPiModelDescriptor {
     version: "v1",
     name: EVAL_MODEL.model,
     api: "openai-completions",
-    baseUrl: EVAL_UPSTREAM,
+    baseUrl,
     reasoning: false,
     input: ["text"],
     cost: EVAL_MODEL.cost,
     contextWindow: CONTEXT_WINDOW,
-    maxTokens: 4_096,
+    maxTokens: ANSWER_TOKENS,
     capabilities: ["text", "tool_calling"],
     disclosure: "external_remote",
     secretRequirement: {
@@ -111,7 +114,14 @@ export async function realModels(
     readonly note: (line: string) => void;
   },
 ): Promise<RealModels> {
-  const descriptor = answeringModel();
+  const relay = await startModelRelay({
+    upstream: EVAL_UPSTREAM,
+    apiKey: API_KEY,
+    fetch: (url, init) => fetch(url, init as RequestInit),
+    budget: createEvalBudget({ capUsd: ANSWER_CAP_USD, price: EVAL_MODEL.cost }),
+    defaultMaxOutputTokens: ANSWER_TOKENS,
+  });
+  const descriptor = answeringModel(relay.baseUrl);
   const { embedder, profile, close } = await realEmbedder(options.embeddingState);
   const failed = (what: string) => (error: unknown) =>
     options.note(`${what} ${error instanceof Error ? error.message : String(error)}`);
@@ -173,6 +183,9 @@ export async function realModels(
         indexed += more;
       }
     },
-    close,
+    close: async () => {
+      await relay.close();
+      await close();
+    },
   };
 }
