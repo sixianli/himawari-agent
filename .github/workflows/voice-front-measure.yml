@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       work:
-        description: account 只查账号；prepare 只部署和下载模型（都不开显卡）；pools 不装模型，只比几种选机器的办法各要等多久；connect 量接通要多久；talk 打测试电话；tune 用另一组句子比较几种接话设置；call 用真服务器的代码真打一通
+        description: account 只查账号和前台最近的日志；prepare 只部署和下载模型（都不开显卡）；pools 不装模型，只比几种选机器的办法各要等多久；connect 量接通要多久；talk 打测试电话；tune 用另一组句子比较几种接话设置；call 用真服务器的代码真打一通
         required: true
         type: choice
         options:
@@ -146,11 +146,11 @@ jobs:
           VOICE_CALL_SAID="$OUT/said.pcm" VOICE_CALL_REPORT="$OUT/call.json" VOICE_CALL_TUNNEL="$RUNNER_TEMP/tunnel/usr/bin/cloudflared" \
             npx vitest run --config scripts/voice-front/vitest.config.mts
       - name: 留下模型服务的日志
-        if: ${{ always() && inputs.work != 'account' && inputs.work != 'pools' }}
+        if: ${{ always() && inputs.work != 'pools' }}
         run: |
           mkdir -p "$OUT"
           modal app logs himawari-voice-front --tail 1000 --timestamps > "$OUT/front.log" || true
-          tail -60 "$OUT/front.log"
+          tail -200 "$OUT/front.log"
       - name: 没跑完就关掉显卡机器
         if: ${{ (failure() || cancelled()) && inputs.work != 'account' && inputs.work != 'pools' && inputs.work != 'call' }}
         run: |
