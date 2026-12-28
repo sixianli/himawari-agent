@@ -211,7 +211,7 @@ jobs:
         if: ${{ always() }}
         run: |
           for file in .ci-output/eval-judgments/*.json; do
-            node -e 'const { outcomes, ...told } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify({ ...told, failed: outcomes.filter(({ error, trials }) => error || trials?.some(({ ok }) => !ok)) }, null, 1))' "$file"
+            node -e 'const { outcomes, ...told } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); if (outcomes) console.log(JSON.stringify({ ...told, failed: outcomes.filter(({ error, trials }) => error || trials?.some(({ ok }) => !ok)) }, null, 1))' "$file"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ always() }}
