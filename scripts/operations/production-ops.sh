@@ -372,14 +372,14 @@ window_failures_report() {
   end=$(( start + 3 * 3600 ))
   work="$(mktemp -d)"
   "$journalctl_bin" -u "$unit" --since "@$start" --until "@$end" --no-pager -q -o cat 2>/dev/null \
-    | grep -E '"event":"[a-z_.-]*(failed|rejected|error)[a-z_.-]*"|"terminalStatus":"failed"' > "$work/service" || true
+    | grep -E '"event":"[a-z_.-]*(failed|rejected|error)[a-z_.-]*"|"event":"judgment\.unanswered"|"terminalStatus":"failed"' > "$work/service" || true
   for side in $side_units; do
     "$journalctl_bin" -u "$side" --since "@$start" --until "@$end" --no-pager -q -o cat 2>/dev/null \
       | grep -E ' (answered|failed|error|refused|timeout|reset)' >> "$work/side" || true
   done
   touch "$work/side"
   head -400 "$work/service" | while IFS= read -r line; do
-    echo "OPS_TIMELINE_WINDOW_FAILURE $(grep -oE '"(timestamp|event|runId|code|diagnosticCode|reasonCode|terminalStatus|status)":"?[A-Za-z0-9_.:+-]*"?|"message":"provider_status_[0-9]+"' <<< "$line" | tr '\n' ' ')"
+    echo "OPS_TIMELINE_WINDOW_FAILURE $(grep -oE '"(timestamp|event|kind|runId|code|diagnosticCode|reasonCode|terminalStatus|status)":"?[A-Za-z0-9_.:+-]*"?|"message":"provider_status_[0-9]+"' <<< "$line" | tr '\n' ' ')"
   done
   head -400 "$work/side" | grep -oE '^[0-9/]+ [0-9:]+ [a-z-]+: .* (answered|failed: ?) ?[0-9]{3}' \
     | sed -E 's#^([0-9/]+ [0-9:]+) ([a-z-]+): .*(answered|failed:) ?([0-9]{3})$#OPS_TIMELINE_WINDOW_GATEWAY at=\1 part=\2 status=\4#' || true
