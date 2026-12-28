@@ -227,6 +227,10 @@ jobs:
           done
           set -e
           { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|RULES|MEMTENT|TOOLCTX|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|VOICE_FRONT|COMPUTERS|PROBE|ERRAND |ERRANDS|WALK|ASK|OWN_USE|DRAFT|DEPLOY|BACKUP|PUSH|PHONE_LINE|CHAT_APPS|SPEECH|CONNECTION|CACHE_PROBE|JUDGE|RESTORE)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" = 64 ] && grep -qE '^OPS_REFUSED [A-Z_]+_(AT|SINCE|INPUT)_INVALID:' ops.log; then
+            echo "::warning::派的时候输入写错了，生产机上什么都没有执行，也没有结果，照 OPS_REFUSED 那一行改好重派。它不是生产故障，所以不记成失败去拦别的 PR（事故 I-261225-c2ru）"
+            exit 0
+          fi
           exit "$status"
       - name: 清掉钥匙
         if: ${{ always() }}
