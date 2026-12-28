@@ -1774,7 +1774,8 @@
     "52215132916",
     "52227225459",
     "52227227307",
-    "52232829949"
+    "52232829949",
+    "52232827474"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3920,10 +3921,71 @@
           "e2e:HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52232827474",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite",
+            "state": "passed",
+            "seconds": 118.376
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
+            "state": "passed",
+            "seconds": 131.4
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot",
+            "state": "passed",
+            "seconds": 105.487
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent",
+            "state": "passed",
+            "seconds": 83.478
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testABigFileIsSentWholeAndTheServerKeepsEveryByte",
+            "state": "passed",
+            "seconds": 118.371
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongConversationScrollsToItsStartAndBack",
+            "state": "passed",
+            "seconds": 68.417
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationSendingKeepsTheMessagesOnScreen",
+            "state": "passed",
+            "seconds": 59.033
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongAnswerNeverCoversTheQuestionAndItsNewestLineStaysInViewFromTheFirstWordToTheEnd",
+            "state": "passed",
+            "seconds": 53.553
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
+            "state": "passed",
+            "seconds": 45.194
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone",
+            "state": "passed",
+            "seconds": 40.874
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords",
+            "state": "passed",
+            "seconds": 66.216
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+            "state": "passed",
+            "seconds": 107.6
+          }
+        ]
       },
       {
         "id": "part-12",
