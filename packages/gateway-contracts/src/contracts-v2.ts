@@ -2138,6 +2138,7 @@ export const PROJECT_PLACE_KINDS = ["directory", "text", "binary", "too_large", 
 export const PROJECT_PULL_STATES = ["open", "merged", "closed"] as const;
 export const PROJECT_PULL_CHECKS = ["none", "running", "passed", "failed", "not_started"] as const;
 export const PROJECT_PULL_CHECK_STATES = ["running", "passed", "failed", "not_started"] as const;
+export const PROJECT_STAGE_STATES = ["passed", "now", "later"] as const;
 export const PROJECT_EVIDENCE_KINDS = ["screenshot", "command_output", "text", "file"] as const;
 const projectRequirementsSchema = array(
   object({
@@ -2222,6 +2223,21 @@ const projectsPageSnapshotSchema = object({
     spentMicros: integer(0),
     orderSpentMicros: integer(0),
     budgetMicros: nullable(integer(0)),
+    plan: object({
+      talkThreadId: nullable(machineString),
+      waitsUntil: nullable(timestamp),
+      finalCheck: booleanValue,
+      stages: array(
+        object({ title: boundedString(256), state: enumeration(PROJECT_STAGE_STATES) }),
+      ),
+      checklist: array(
+        object({
+          text: boundedString(4096),
+          met: booleanValue,
+          stage: nullable(integer(0)),
+        }),
+      ),
+    }),
     generatedAt: timestamp,
   }),
 });
@@ -2317,6 +2333,18 @@ const projectsLineSnapshotSchema = object({
       }),
     ),
     fixes: array(object({ checks: array(boundedString(1024)), fixed: booleanValue })),
+    steps: array(object({ text: boundedString(1024), done: booleanValue })),
+    takenOver: booleanValue,
+    letters: array(
+      object({
+        from: boundedString(256),
+        to: boundedString(256),
+        about: boundedString(4096),
+        text: boundedString(65_536),
+        at: timestamp,
+        answered: booleanValue,
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });

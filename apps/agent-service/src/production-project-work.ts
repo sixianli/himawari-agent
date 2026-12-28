@@ -127,7 +127,12 @@ import {
   type PullLook,
   type RepositoryChoice,
 } from "./production-project-github.js";
-import { type LetterPiece, ProjectLetters, relatedPieces } from "./production-project-letters.js";
+import {
+  type LetterPiece,
+  ProjectLetters,
+  relatedPieces,
+  type ShownLetter,
+} from "./production-project-letters.js";
 import {
   BOTH_SIDES,
   CHECKS_END_WITHIN_MS,
@@ -489,12 +494,30 @@ export interface ProjectLineSummary {
 }
 
 export interface ProjectLinePage extends ProjectLineSummary {
+  readonly steps: readonly ProjectStep[];
+  readonly takenOver: boolean;
+  readonly letters: readonly ShownLetter[];
   readonly line: ProjectLineRecord;
   readonly requirements: ProjectPage["requirements"];
   readonly pull: ProjectGithubPage["pull"];
   readonly branch: string | null;
   readonly conflict: PullConflict | null;
   readonly fixes: readonly PullFix[];
+}
+
+export interface ProjectPlanShown {
+  readonly talkThreadId: string | null;
+  readonly waitsUntil: string | null;
+  readonly finalCheck: boolean;
+  readonly stages: readonly {
+    readonly title: string;
+    readonly state: "passed" | "now" | "later";
+  }[];
+  readonly checklist: readonly {
+    readonly text: string;
+    readonly met: boolean;
+    readonly stage: number | null;
+  }[];
 }
 
 export interface ProjectPage extends ProjectSummary {
@@ -691,8 +714,11 @@ const together = (
 const numbered = (requirements: readonly AcceptanceRequirement[]) =>
   requirements.map(({ text }, index) => `${index + 1}. ${text}`).join("\n");
 
+const nowIn = (stages: readonly ProjectStage[]) =>
+  stages.findIndex(({ passed }) => passed === undefined);
+
 const laterOn = ({ stages = [] }: Pick<ProjectOrder, "stages">): ReadonlySet<string> => {
-  const now = stages.findIndex(({ passed }) => passed === undefined);
+  const now = nowIn(stages);
   return new Set(now < 0 ? [] : stages.slice(now + 1).flatMap(({ covers }) => covers));
 };
 
@@ -1327,6 +1353,58 @@ export class ProductionProjectWork implements ProjectRunEndings {
     return shown.sort((one, other) => other.updatedAt.localeCompare(one.updatedAt));
   }
 
+  async plan(projectId: string): Promise<ProjectPlanShown | undefined> {
+    const project = await this.#options.store.read({ ...this.#scope, projectId });
+    if (!project) return undefined;
+    const talkThreadId = project.coordinatorThreadId;
+    if (!project.order)
+      return { talkThreadId, waitsUntil: null, finalCheck: false, stages: [], checklist: [] };
+    const order = await this.#orderOf(project);
+    const stages = order.stages ?? [];
+    const later = laterOn(order);
+    const whole = await this.#finalState(project);
+    const finalCheck = whole.latest !== undefined && later.size === 0;
+    const passed = finalCheck
+      ? new Set(
+          whole.items
+            .filter(({ outcome }) => outcome === "met")
+            .map(({ requirement }) => requirement.id),
+        )
+      : await this.#passedBeforeMerging(project);
+    const { waits } = order;
+    return {
+      talkThreadId,
+      waitsUntil: waits?.told && waits.until > this.#options.clock.now() ? waits.until : null,
+      finalCheck,
+      stages: stages.map(({ title, passed: over }, index) => ({
+        title,
+        state: over !== undefined ? "passed" : nowIn(stages) === index ? "now" : "later",
+      })),
+      checklist: (await this.#wholeList(project)).map(({ id, text }) => {
+        const stage = stages.findIndex(({ covers }) => covers.includes(id));
+        return { text, met: passed.has(id), stage: stage < 0 ? null : stage };
+      }),
+    };
+  }
+
+  async #passedBeforeMerging(project: ProjectRecord): Promise<ReadonlySet<string>> {
+    const pieces = await this.#pieces(project);
+    const asks = pieces.map((piece) => ({
+      over: piece.over,
+      ids: [...piece.covers, ...this.#ownAsks(piece).map(({ id }) => id)],
+    }));
+    const alone = pieces.find(({ job, line }) => job === undefined && line)?.line;
+    const [latest] = alone ? await this.#checksOf(alone, 1) : [];
+    const met = judged(latest?.items ?? [])
+      .filter(({ outcome }) => outcome === "met")
+      .map(({ requirement }) => requirement.id);
+    const waiting = new Set(asks.filter(({ over }) => !over).flatMap(({ ids }) => ids));
+    return new Set([
+      ...met,
+      ...asks.flatMap(({ over, ids }) => (over ? ids.filter((id) => !waiting.has(id)) : [])),
+    ]);
+  }
+
   async page(projectId: string, threadId?: string): Promise<ProjectPage | undefined> {
     const record = await this.#options.store.read({ ...this.#scope, projectId });
     if (!record) return undefined;
@@ -1393,8 +1471,18 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if (!page?.line || !summary) return undefined;
     const pull = await github?.latest(page.line);
     const noted = pull && (await github?.note(pull));
+    const round = page.line.requirementsRef ? await this.#round(page.line) : undefined;
+    const pieces = await this.#pieces(page.record);
     return {
       ...summary,
+      steps: round?.steps ?? [],
+      takenOver: round?.session !== undefined,
+      letters: await this.#letters.shown(
+        projectId,
+        (id) => pieces.find((piece) => piece.threadId === id)?.title ?? id,
+        LETTERS_SHOWN,
+        threadId,
+      ),
       line: page.line,
       after: page.lines.find((one) => one.threadId === summary.after)?.title ?? null,
       requirements: page.requirements,

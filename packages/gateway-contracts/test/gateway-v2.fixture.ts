@@ -1307,6 +1307,19 @@ export const governanceMessages = [
     spentMicros: 3_200_000,
     orderSpentMicros: 3_200_000,
     budgetMicros: 5_000_000,
+    plan: {
+      talkThreadId: "thread-coordinator-01",
+      waitsUntil: null,
+      finalCheck: false,
+      stages: [
+        { title: "能记一笔", state: "now" },
+        { title: "导出表格", state: "later" },
+      ],
+      checklist: [
+        { text: "能记一笔", met: true, stage: 0 },
+        { text: "能导出表格", met: false, stage: 1 },
+      ],
+    },
     generatedAt: "2026-12-22T05:21:00.000Z",
   }),
   fixture("query", "projects.check.read", {
@@ -1401,6 +1414,21 @@ export const governanceMessages = [
       choices: ["先看全年", "先看这个月"],
     },
     fixes: [{ checks: ["test"], fixed: true }],
+    steps: [
+      { text: "算出本月合计", done: true },
+      { text: "画出图表", done: false },
+    ],
+    takenOver: false,
+    letters: [
+      {
+        from: "加图表",
+        to: "能记一笔",
+        about: "src/entry.ts",
+        text: "金额存的是分还是元",
+        at: "2026-12-22T05:10:00.000Z",
+        answered: true,
+      },
+    ],
     generatedAt: "2026-12-22T05:21:00.000Z",
   }),
   fixture("query", "projects.line.changes.read", {
