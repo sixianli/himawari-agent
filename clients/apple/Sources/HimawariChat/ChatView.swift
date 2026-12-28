@@ -107,7 +107,7 @@ public struct ChatView: View {
 
     public var body: some View {
         MainWork.shared.note("chat-view")
-        return withFeed
+        return MainWork.shared.measure("chat-body") { withFeed }
     }
 
     private var stage: some View {
