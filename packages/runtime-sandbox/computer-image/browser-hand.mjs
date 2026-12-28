@@ -2,7 +2,7 @@ import { upwards } from "./browser-page-scripts.mjs";
 
 const CHROMIUM_FINGER_STOPPED_MS = 60;
 const LEAST_MOVE = 0.5;
-const CHROMIUM_DROPS_MOVES_WITHIN_MS = 5;
+const REAL_FINGER_EVERY_MS = 17;
 
 export const MOUSE_TAKES_OVER_AFTER = 24;
 
@@ -74,6 +74,8 @@ class Finger {
   #session;
   #gliding = false;
   #slidAt = 0;
+  #slides = [];
+  #sliding = Promise.resolve();
 
   constructor(open) {
     this.#open = open;
@@ -106,12 +108,12 @@ class Finger {
   async hover() {}
 
   async letGo() {
-    if (this.#gliding) this.leave();
+    if (this.#gliding) await this.leave();
     else await this.#touch("touchCancel", []);
   }
 
   glide(x, y, at) {
-    this.leave();
+    void this.leave();
     this.#gliding = true;
     this.#slidAt = 0;
     this.#session = this.#open();
@@ -122,14 +124,32 @@ class Finger {
     this.#slide("mousePressed", x, y, at);
   }
 
-  leave() {
-    if (this.#gliding)
+  async leave() {
+    const session = this.#session;
+    if (this.#gliding) {
+      await this.#sliding;
       this.#send("Emulation.setEmitTouchEventsForMouse", { enabled: false }).catch(() => undefined);
-    this.#session.then((session) => session.detach()).catch(() => undefined);
+    }
+    session.then((left) => left.detach()).catch(() => undefined);
   }
 
   #slide(type, x, y, at) {
-    this.#slidAt = Math.max(at, this.#slidAt + CHROMIUM_DROPS_MOVES_WITHIN_MS + 1);
+    const waiting = this.#slides.at(-1);
+    if (type === "mouseMoved" && waiting?.type === type) {
+      Object.assign(waiting, { x, y, at });
+      return;
+    }
+    const slide = { type, x, y, at };
+    this.#slides.push(slide);
+    this.#sliding = this.#sliding.then(async () => {
+      this.#slides.shift();
+      this.#sendSlide(slide);
+      await new Promise((resolve) => setTimeout(resolve, REAL_FINGER_EVERY_MS));
+    });
+  }
+
+  #sendSlide({ type, x, y, at }) {
+    this.#slidAt = Math.max(at, this.#slidAt + REAL_FINGER_EVERY_MS);
     this.#send("Input.dispatchMouseEvent", {
       type,
       x,

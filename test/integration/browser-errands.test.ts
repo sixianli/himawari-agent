@@ -49,6 +49,7 @@ const PAGES: Readonly<Record<string, string>> = {
   document.addEventListener("mousemove", (event) => { if (from === null) return; const moved = Math.max(0, Math.min(340, event.clientX - from)); knob.style.left = moved + "px"; document.querySelector("#price").value = "$" + Math.round(moved); });
   document.addEventListener("mouseup", () => { from = null; });</script>`,
   "/tick": `<meta name="viewport" content="width=device-width"><title>tick</title><p><input type="checkbox"> first</p><p><input type="checkbox"> second</p>`,
+  "/article": `<meta name="viewport" content="width=device-width"><title>article</title>${Array.from({ length: 200 }, (_, line) => `<p>line ${line}</p>`).join("")}`,
   "/long": `<meta name="viewport" content="width=device-width"><title>long</title><p style="height:2000px">start</p><script>addEventListener("scroll", () => { document.body.insertAdjacentHTML("beforeend", "<p>more</p>"); }, { once: true });</script>`,
   "/plain": "<title>plain</title><p>plain words</p>",
 };
@@ -185,6 +186,7 @@ const SITES = {
     box: "^checkbox",
     ticked: "\\(checked\\)\\] first[\\s\\S]*\\(unchecked\\)\\] second",
   },
+  article: { url: `${SITE}/article` },
   long: { url: `${SITE}/long` },
   stuck: { url: `${SITE}/stuck` },
   plain: { url: `${SITE}/plain`, text: "plain words" },
@@ -271,6 +273,7 @@ describe("the browser errands an operator walks in production", () => {
         "sign_in_by_taking_over",
         "drag_a_small_slider_by_hand",
         "tick_a_small_box_by_hand",
+        "push_a_long_article_up_by_hand",
         "push_a_long_page_up_by_hand",
         "stop_a_stuck_page_then_open_another",
         "picture_comes_back_after_the_app_was_away",
@@ -282,9 +285,7 @@ describe("the browser errands an operator walks in production", () => {
         .flatMap((line) => JSON.parse(line.slice(line.indexOf("["))));
       expect(felt.map(({ what }) => what).sort()).toEqual([
         "drag",
-        "scroll",
-        "scroll",
-        "scroll",
+        ...Array.from({ length: 6 }, () => "scroll"),
         "tap",
         "type",
       ]);

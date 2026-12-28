@@ -103,6 +103,13 @@ async function feel(what, live, act) {
   });
 }
 
+async function pushUp(live) {
+  for (let push = 0; push < FINGER_PUSHES; push += 1) {
+    await feel("scroll", live, () => drag(live, { x: 0.5, y: 0.8 }, { x: 0.5, y: 0.2 }));
+    await pause(FINGER_RESTS_MS);
+  }
+}
+
 const errands = {
   async search_and_open_a_result() {
     const home = await step({ action: "open", url: sites.search.url });
@@ -218,14 +225,16 @@ const errands = {
     );
     return expectPage(after, { text: sites.tick.ticked });
   },
+  async push_a_long_article_up_by_hand() {
+    await step({ action: "open", url: sites.article.url });
+    const after = await byHand(null, pushUp);
+    if (felt.some(({ pictures }) => pictures === 0))
+      throw new Error("pushing the article up showed nothing new");
+    return after;
+  },
   async push_a_long_page_up_by_hand() {
     const page = await step({ action: "open", url: sites.long.url });
-    const after = await byHand(null, async (live) => {
-      for (let push = 0; push < FINGER_PUSHES; push += 1) {
-        await feel("scroll", live, () => drag(live, { x: 0.5, y: 0.8 }, { x: 0.5, y: 0.2 }));
-        await pause(FINGER_RESTS_MS);
-      }
-    });
+    const after = await byHand(null, pushUp);
     if (after.text.length <= page.text.length)
       throw new Error("pushing the page up brought nothing more to read");
     return after;
