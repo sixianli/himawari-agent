@@ -31,10 +31,15 @@ jobs:
         run: |
           say -v '?' | grep -i zh || true
           say -v Tingting -o "$RUNNER_TEMP/said.aiff" "明天早上八点半叫我起床，然后帮我查一下大阪的天气"
-          swiftc -swift-version 6 -parse-as-library -package-name himawari -O \
-            clients/apple/Sources/HimawariListenEngine/SpeechPipeline.swift \
-            scripts/voice-front/phone/DictationProbe.swift -o "$RUNNER_TEMP/dictation-probe"
-          "$RUNNER_TEMP/dictation-probe" "$RUNNER_TEMP/said.aiff"
+          mkdir -p "$RUNNER_TEMP/bare"
+          sed 's/= \[detector, module\]/= [module]/' clients/apple/Sources/HimawariListenEngine/SpeechPipeline.swift > "$RUNNER_TEMP/bare/SpeechPipeline.swift"
+          ! cmp -s clients/apple/Sources/HimawariListenEngine/SpeechPipeline.swift "$RUNNER_TEMP/bare/SpeechPipeline.swift"
+          for source in clients/apple/Sources/HimawariListenEngine "$RUNNER_TEMP/bare"; do
+            echo "PROBE ===== $(basename "$source")"
+            swiftc -swift-version 6 -parse-as-library -package-name himawari -O \
+              "$source/SpeechPipeline.swift" scripts/voice-front/phone/DictationProbe.swift -o "$RUNNER_TEMP/dictation-probe"
+            "$RUNNER_TEMP/dictation-probe" "$RUNNER_TEMP/said.aiff"
+          done
       - name: 只跑通话听写的测试
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: swift test --package-path clients/apple --filter VoiceCallTranscriptTests 2>&1 | grep -vE '^\[[0-9]+/' | tail -80

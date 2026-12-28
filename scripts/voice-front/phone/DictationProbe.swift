@@ -15,10 +15,17 @@ import Foundation
 
     static func samples(_ kind: Kind, speech: [Float]) -> [Float] {
         switch kind {
-        case .tone: (0 ..< 144_000).map { Float(0.2 * sin(2 * .pi * 220 * Double($0) / 48_000)) }
+        case .tone: (0 ..< 144_000).map(hum)
         case .silence: [Float](repeating: 0, count: 144_000)
         case .speech: speech
         }
+    }
+
+    static func note(_ line: String) { FileHandle.standardOutput.write(Data((line + "\n").utf8)) }
+
+    static func hum(_ place: Int) -> Float {
+        let angle: Double = 2.0 * Double.pi * 220.0 * Double(place) / 48_000.0
+        return Float(0.2 * sin(angle))
     }
 
     static func buffer(_ samples: ArraySlice<Float>) -> AVAudioPCMBuffer {
@@ -28,13 +35,13 @@ import Foundation
         return buffer
     }
 
-    static func timed(_ name: String, limit: Double = 8, _ work: @escaping @Sendable () async -> Void) async {
+    static func timed(_ name: String, limit: Double = 5, _ work: @escaping @Sendable () async -> Void) async {
         let start = ContinuousClock.now
         let (ends, end) = AsyncStream.makeStream(of: Bool.self)
         Task { await work(); end.yield(true) }
         Task { try? await Task.sleep(for: .seconds(limit)); end.yield(false) }
         for await done in ends {
-            print("PROBE   \(name): \(done ? "返回" : "没返回") \((ContinuousClock.now - start).formatted(.units(allowed: [.milliseconds])))")
+            note("PROBE   \(name): \(done ? "返回" : "没返回") \((ContinuousClock.now - start).formatted(.units(allowed: [.milliseconds])))")
             return
         }
     }
@@ -50,7 +57,6 @@ import Foundation
     }
 
     static func main() async throws {
-        setbuf(stdout, nil)
         let file = try AVAudioFile(forReading: URL(fileURLWithPath: CommandLine.arguments[1]))
         let read = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!
         try file.read(into: read)
@@ -59,26 +65,30 @@ import Foundation
         nonisolated(unsafe) var supplied = false
         var problem: NSError?
         converter.convert(to: turned, error: &problem) { _, status in
-            status.pointee = supplied ? .endOfStream : .haveData
+            guard !supplied else {
+                status.pointee = .endOfStream
+                return nil
+            }
             supplied = true
+            status.pointee = .haveData
             return read
         }
         let speech = Array(UnsafeBufferPointer(start: turned.floatChannelData![0], count: Int(turned.frameLength)))
-        print("PROBE 说话的录音 \(speech.count / 48) 毫秒")
+        note("PROBE 说话的录音 \(speech.count / 48) 毫秒")
         for paced in [false, true] {
-            for kind in Kind.allCases {
+            for kind in Kind.allCases where !(paced && kind == .silence) {
                 for step in ["直接收尾", "中间定稿一次再收尾", "定稿没等完就收尾"] {
                     let notes = Notes()
                     let clock = ContinuousClock.now
                     let pipeline = try await SpeechPipeline.make(preferred: Locale(identifier: "zh-CN"), sensitivity: .medium, engine: .dictation, keepsEverySound: true)
                     try await pipeline.start { notes.add($0.text) }
-                    print("PROBE \(kind.rawValue) \(paced ? "按真实速度" : "一口气") \(step)，准备 \((ContinuousClock.now - clock).formatted(.units(allowed: [.milliseconds])))")
+                    note("PROBE \(kind.rawValue) \(paced ? "按真实速度" : "一口气") \(step)，准备 \((ContinuousClock.now - clock).formatted(.units(allowed: [.milliseconds])))")
                     await feed(pipeline, samples(kind, speech: speech), paced: paced)
                     if step == "中间定稿一次再收尾" { await timed("定稿到 0.5 秒") { await pipeline.finalize(through: 0.5) } }
                     if step == "定稿没等完就收尾" { Task { await pipeline.finalize(through: 1) } }
                     await timed("收尾") { await pipeline.finish() }
                     await timed("立刻取消") { await pipeline.cancel() }
-                    print("PROBE   \(notes.last)")
+                    note("PROBE   \(notes.last)")
                 }
             }
         }
