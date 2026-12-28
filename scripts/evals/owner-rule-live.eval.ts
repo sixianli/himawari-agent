@@ -20,6 +20,8 @@ import { describe, expect, it } from "vitest";
 import { inboxEventsMessage } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { memoryWriteToolDescriptors } from "../../apps/agent-service/src/production-memory-write.ts";
 import { settingsToolDescriptors } from "../../apps/agent-service/src/production-settings-tools.ts";
+import { soulProposeDescriptor } from "../../apps/agent-service/src/production-soul-proposals.ts";
+import { soulUpdateDescriptor } from "../../apps/agent-service/src/production-soul-writer.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { contextBlockMarker } from "../../packages/runtime-pi/src/runtime-environment-block.ts";
 import {
@@ -165,6 +167,8 @@ describe("standing requests live eval", () => {
           tools: [
             ...memoryWriteToolDescriptors({ maximumCharacters: 300, maximumWritesPerRun: 50 }),
             ...settingsToolDescriptors(),
+            soulUpdateDescriptor(),
+            soulProposeDescriptor(),
             tellOwnerDescriptor(),
           ],
         });
