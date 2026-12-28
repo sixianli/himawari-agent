@@ -2894,7 +2894,7 @@ class LiveView {
     this.#kept = null;
     if (document !== sight.document) return;
     this.#send(message);
-    this.#flight.sent();
+    this.#flight.sent(message.data.length);
   }
 
   #offer(page, picture, drawing) {
@@ -3200,6 +3200,7 @@ class LiveView {
     this.#cdp = null;
     this.#picture?.stop();
     this.#picture = null;
+    trace("live.line", this.#flight.told());
     if (!this.#socket.destroyed) this.#socket.end(`${JSON.stringify({ type: "end", reason })}\n`);
   }
 
