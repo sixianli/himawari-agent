@@ -11,7 +11,7 @@ covers: "clients/apple/Sources/HimawariChat/AnswerLayout.swift, clients/apple/So
 verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 ---
 
-# ADR 0419：聊天只有一套字号和间距，浮着的东西底下不留能读的字
+# ADR 0420：聊天只有一套字号和间距，浮着的东西底下不留能读的字
 
 <a id="ask"></a>
 
