@@ -23,6 +23,7 @@ public struct MemoryItem: Decodable, Sendable, Identifiable, Hashable {
         public let kind: String
         public let text: String
         public let quote: String?
+        public var origin: String? = nil
         public let sourceThreadId: String?
         public let sourceDeleted: Bool
         public let at: String
@@ -44,8 +45,29 @@ public struct MemoryItem: Decodable, Sendable, Identifiable, Hashable {
     public let importBatchId: String?
     public let history: [History]
     public var savedBy: String? = nil
+    public var origin: String? = nil
 
     public var id: String { memoryId }
+}
+
+public enum MemoryOrigin: String, Sendable, Hashable {
+    case owner
+    case file
+    case imported = "import"
+    case agent
+    case reminder
+    case inferred
+    case mail
+    case web
+    case app
+    case document
+    case perception
+    case outside
+    case unchecked
+
+    init(named name: String?) {
+        self = name.flatMap(Self.init(rawValue:)) ?? .unchecked
+    }
 }
 
 public struct MemorySummary: Equatable, Sendable {
@@ -55,6 +77,25 @@ public struct MemorySummary: Equatable, Sendable {
 public struct MemoryImport: Decodable, Sendable, Hashable {
     public let batchId: String
     public let source: String
+    public let itemCount: Int
+    public var fileName: String? = nil
+    public let createdAt: String
+    public let undone: Bool
+}
+
+public struct MemorySourceRecheck: Decodable, Sendable, Hashable {
+    public struct Item: Decodable, Sendable, Hashable, Identifiable {
+        public let memoryId: String
+        public let text: String?
+        public let origin: String
+
+        public var id: String { memoryId }
+    }
+
+    public let batchId: String
+    public let finishedAt: String
+    public let undone: Bool
+    public let items: [Item]
 }
 
 public struct MemoryOverview: Decodable, Sendable {
@@ -62,6 +103,7 @@ public struct MemoryOverview: Decodable, Sendable {
     public let imports: [MemoryImport]
     public let capturePaused: Bool
     public var changeBatches: [MemoryChangeBatch]? = nil
+    public var sourceRechecks: [MemorySourceRecheck]? = nil
 }
 
 public struct MemoryChangeBatch: Decodable, Sendable, Hashable, Identifiable {
@@ -151,8 +193,9 @@ public struct MemoryGroup: Identifiable, Sendable, Equatable {
 public enum MemoryProvenance: Equatable, Sendable {
     case toldBy(date: Date?)
     case inferred
-    case imported(source: String)
-    case savedBy(agent: String)
+    case imported(source: String?)
+    case savedBy(agent: String?)
+    case written(in: MemoryOrigin, date: Date?)
 }
 
 enum MemoryOrganizer {
@@ -171,20 +214,29 @@ enum MemoryOrganizer {
     }
 
     static func provenance(_ item: MemoryItem, imports: [MemoryImport]) -> MemoryProvenance {
-        if let batch = item.importBatchId, let source = imports.first(where: { $0.batchId == batch })?.source {
-            return .imported(source: source)
+        let origin = MemoryOrigin(named: item.origin)
+        let date = Timestamp.parse(item.recordedAt)
+        switch origin {
+        case .owner: return .toldBy(date: date)
+        case .inferred: return .inferred
+        case .imported: return .imported(source: batch(of: item, in: imports)?.source)
+        case .agent: return .savedBy(agent: item.savedBy)
+        case .file, .reminder, .mail, .web, .app, .document, .perception, .outside, .unchecked:
+            return .written(in: origin, date: date)
         }
-        if let agent = item.savedBy { return .savedBy(agent: agent) }
-        if item.inference { return .inferred }
-        return .toldBy(date: Timestamp.parse(item.recordedAt))
+    }
+
+    static func batch(of item: MemoryItem, in imports: [MemoryImport]) -> MemoryImport? {
+        item.importBatchId.flatMap { id in imports.first { $0.batchId == id } }
     }
 }
 
 public enum MemoryBasis: Equatable, Sendable {
     case said(date: Date?, quote: String?)
     case inferred
-    case imported(source: String)
-    case savedBy(agent: String)
+    case imported(source: String?)
+    case savedBy(agent: String?)
+    case written(in: MemoryOrigin, date: Date?, quote: String?)
 }
 
 extension MemoryOrganizer {
@@ -193,10 +245,13 @@ extension MemoryOrganizer {
         case .imported(let source): return .imported(source: source)
         case .inferred: return .inferred
         case .savedBy(let agent): return .savedBy(agent: agent)
-        case .toldBy(let date):
-            let quote = item.history.first { $0.quote?.isEmpty == false }?.quote
-            return .said(date: date, quote: quote)
+        case .toldBy(let date): return .said(date: date, quote: quote(item))
+        case .written(let origin, let date): return .written(in: origin, date: date, quote: quote(item))
         }
+    }
+
+    private static func quote(_ item: MemoryItem) -> String? {
+        item.history.first { $0.quote?.isEmpty == false && ($0.origin == nil || $0.origin == item.origin) }?.quote
     }
 }
 

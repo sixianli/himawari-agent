@@ -1241,6 +1241,41 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(plain.buttons["最近的整理"].firstMatch.exists, "a memory page without batches shows a recent tidy-ups row")
     }
 
+    func testEachMemorySaysWhereItCameFromAndOnlyTheOwnersWordsSayYouSaid() {
+        let app = DemoApp.launch("next-22-memory-sources")
+        let row = { (text: String) in app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(row("对花生过敏").waitForExistence(timeout: 10), "the memory page did not show")
+        XCTAssertTrue(row("对花生过敏").label.contains("你说的"), "the owner's own words are not marked as said by the owner")
+        XCTAssertTrue(row("住在东京北区").label.contains("你给的文件"), "a memory from a file does not say so")
+        XCTAssertTrue(row("去大阪的航班").label.contains("来自邮件"), "a memory from a mail does not say so")
+        XCTAssertFalse(row("去大阪的航班").label.contains("你说的"), "a memory from a mail is shown as said by the owner")
+        app.terminate()
+        let mail = DemoApp.launch("next-22-memory-from-mail")
+        XCTAssertTrue(mail.descendants(matching: .any)["memory-detail-text"].firstMatch.waitForExistence(timeout: 10), "the memory from a mail did not open")
+        XCTAssertFalse(mail.descendants(matching: .any)["memory-file-batch"].firstMatch.exists, "a memory from a mail offers a file to open")
+    }
+
+    func testAMemoryFromAFileOpensThatFilesMemoriesWithAnUndo() {
+        let app = DemoApp.launch("next-22-memory-from-file")
+        let file = app.descendants(matching: .any)["memory-file-batch"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 10), "the memory does not name the file it came from")
+        file.tap()
+        XCTAssertTrue(app.navigationBars["记忆导出.md"].firstMatch.waitForExistence(timeout: 10), "the file page is not titled with the file")
+        XCTAssertTrue(app.buttons["memory-file-undo"].firstMatch.exists, "the file page has no undo")
+        XCTAssertFalse(app.staticTexts["对花生过敏"].firstMatch.exists, "the file page lists a memory that did not come from the file")
+        app.terminate()
+        let direct = DemoApp.launch("next-22-memory-file")
+        XCTAssertTrue(direct.buttons["memory-file-undo"].firstMatch.waitForExistence(timeout: 10), "opening the file's batch from the chat does not show the file page")
+    }
+
+    func testRecheckedSourcesListWhereEachMemoryCameFromWithAnUndo() {
+        let app = DemoApp.launch("next-22-memory-recheck")
+        XCTAssertTrue(app.buttons["memory-recheck-undo"].firstMatch.waitForExistence(timeout: 10), "the recheck page has no undo")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("来自邮件").exists, "the recheck page does not say which memory came from a mail")
+        XCTAssertTrue(line("你说的").exists, "the recheck page does not say which memory the owner said")
+    }
+
     func testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames() {
         let app = DemoApp.launch("next-14-her-developer-app")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }

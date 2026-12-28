@@ -65,16 +65,16 @@ public struct MemoryRootView: View {
             MemoryTrashPage(store: store) { trashOpen = false }
         }
         .navigationDestination(isPresented: $tidyUpsOpen) {
-            MemoryTidyUpsPage(batches: store.recentBatches) { tidiedBatch = [$0] }
+            MemoryTidyUpsPage(batches: store.recentBatches, rechecks: store.recentRechecks) { tidiedBatch = [$0] }
                 .navigationDestination(item: $tidiedBatch) { batchIds in
-                    MemoryBatchPage(store: store, batchIds: batchIds, openMemory: { tidiedMemory = store.memory($0) }) { tidiedBatch = nil }
+                    MemoryBatchDestination(store: store, batchIds: batchIds, openMemory: { tidiedMemory = store.memory($0) }) { tidiedBatch = nil }
                         .navigationDestination(item: $tidiedMemory) { item in
                             MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { tidiedMemory = nil }
                         }
                 }
         }
         .navigationDestination(item: $openBatch) { batchIds in
-            MemoryBatchPage(store: store, batchIds: batchIds, openMemory: openMemory) { openBatch = nil }
+            MemoryBatchDestination(store: store, batchIds: batchIds, openMemory: openMemory) { openBatch = nil }
         }
     }
 
@@ -142,7 +142,7 @@ public struct MemoryRootView: View {
                         Text(M.rememberNew).foregroundStyle(Color.hmText)
                     }
                 }
-                if !store.recentBatches.isEmpty {
+                if !store.recentBatches.isEmpty || !store.recentRechecks.isEmpty {
                     MemoryRow(text: M.recentTidyUps) { tidyUpsOpen = true }
                 }
                 if !store.trashed.isEmpty {
@@ -159,18 +159,48 @@ public struct MemoryRootView: View {
     }
 }
 
+struct MemoryBatchDestination: View {
+    let store: MemoryStore
+    let batchIds: [String]
+    let openMemory: (String) -> Void
+    let back: () -> Void
+
+    var body: some View {
+        if let batchId = batchIds.first, store.fileBatch(batchId) != nil {
+            MemoryFilePage(store: store, batchId: batchId)
+        } else if let batchId = batchIds.first, store.recheck(batchId) != nil {
+            MemoryRecheckPage(store: store, batchId: batchId)
+        } else {
+            MemoryBatchPage(store: store, batchIds: batchIds, openMemory: openMemory, back: back)
+        }
+    }
+}
+
 struct MemoryTidyUpsPage: View {
+    struct Row: Equatable, Identifiable {
+        let id: String
+        let text: String
+        let finishedAt: String
+    }
+
     let batches: [MemoryChangeBatch]
+    let rechecks: [MemorySourceRecheck]
     let open: (String) -> Void
 
     var body: some View {
         GroupedPage(M.recentTidyUps) {
             Section {
-                ForEach(batches) { batch in
-                    MemoryRow(text: M.batchRow(batch)) { open(batch.batchId) }
+                ForEach(Self.rows(batches: batches, rechecks: rechecks)) { row in
+                    MemoryRow(text: row.text) { open(row.id) }
                 }
             }
         }
+    }
+
+    static func rows(batches: [MemoryChangeBatch], rechecks: [MemorySourceRecheck]) -> [Row] {
+        let changed = batches.map { Row(id: $0.batchId, text: M.batchRow($0), finishedAt: $0.finishedAt) }
+        let checked = rechecks.map { Row(id: $0.batchId, text: M.recheckRow($0), finishedAt: $0.finishedAt) }
+        return (changed + checked).sorted { $0.finishedAt > $1.finishedAt }
     }
 }
 
@@ -217,20 +247,11 @@ struct RememberedList: View {
         ForEach(groups) { group in
             Section {
                 ForEach(group.items) { item in
-                    MemoryRow(text: item.text, detail: detail(store.provenance(item))) { open(item) }
+                    MemoryRow(text: item.text, detail: M.provenance(store.provenance(item))) { open(item) }
                 }
             } header: {
                 Text(group.label).foregroundStyle(Color.hmMuted)
             }
-        }
-    }
-
-    private func detail(_ provenance: MemoryProvenance) -> String {
-        switch provenance {
-        case .inferred: M.inferred
-        case .imported(let source): M.imported(source)
-        case .savedBy(let agent): M.savedByAgent(agent)
-        case .toldBy(let date): M.toldBy(date.map(M.shortDate))
         }
     }
 }

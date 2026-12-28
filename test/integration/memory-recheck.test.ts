@@ -50,11 +50,30 @@ const EXPORTED_IN_ONE_LINE = JSON.stringify([
   { id: 200, memory: "每天早上喝一杯手冲咖啡" },
 ]);
 
+const FACTS = ["天王寺", "手冲咖啡", "滑雪", "钢琴", "素食", "左撇子", "夜跑", "养猫"];
+const FACTS_FAR_APART = FACTS.flatMap((fact) => [
+  `- 用户的情况：${fact}`,
+  ...Array.from({ length: 40 }, (_, index) => `- 第 ${index} 条不相干的项目记录，讲的是部署和日志`),
+]).join("\n");
+const IN_ANOTHER_LANGUAGE = [
+  ...Array.from(
+    { length: 700 },
+    (_, index) => `- Album number ${index} is on the wish list of the shop`,
+  ),
+  "- Gets hives from shrimp",
+  ...Array.from(
+    { length: 700 },
+    (_, index) => `- Poster number ${index} is on the wall of the shop`,
+  ),
+].join("\n");
+
+const meaningOf = async (text: string) =>
+  new Float32Array(/shrimp|虾/u.test(text) ? [0, 1] : [1, 0]);
 const embedder: Embedder = {
   model: "fixture-embedding",
   dimensions: 2,
-  embedQuery: async () => new Float32Array([1, 0]),
-  embedDocument: async () => new Float32Array([1, 0]),
+  embedQuery: meaningOf,
+  embedDocument: meaningOf,
 };
 
 const answers: Readonly<Record<string, (question: MemoryEvidenceQuestion) => boolean>> = {
@@ -64,10 +83,18 @@ const answers: Readonly<Record<string, (question: MemoryEvidenceQuestion) => boo
     question.memory.includes("花生"),
   passage: (question) =>
     question.asks === "passage" &&
-    ["天王寺", "手冲咖啡", "自动付款"].some(
-      (word) =>
-        question.passage.slice(0, PASSAGE_THE_JUDGE_READS).includes(word) &&
-        question.memory.includes(word),
+    FACTS.filter((fact) => question.memory.includes(fact)).every((fact) =>
+      question.passage.slice(0, PASSAGE_THE_JUDGE_READS).includes(fact),
+    ) &&
+    [
+      ["天王寺", "天王寺"],
+      ["手冲咖啡", "手冲咖啡"],
+      ["自动付款", "自动付款"],
+      ["shrimp", "虾"],
+    ].some(
+      ([written = "", remembered = ""]) =>
+        question.passage.slice(0, PASSAGE_THE_JUDGE_READS).includes(written) &&
+        question.memory.includes(remembered),
     ),
   store_file: (question) =>
     question.asks === "store_file" &&
@@ -265,6 +292,7 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
         store,
         book,
         writer,
+        embedder,
         evidence: async (question): Promise<MemoryEvidenceAnswer> => {
           asked.push(question);
           if (judge.silent) return "unanswered";
@@ -522,5 +550,26 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
       ],
     ]);
     expect(JSON.stringify(results)).not.toMatch(/滑雪|别家记忆/u);
+  });
+
+  it("[I-261229-qqxp] places a memory drawn from many far apart lines of a long file, asking about each file at most twice", async () => {
+    const f = await fixture(undefined, { file: FACTS_FAR_APART });
+    await f.waiting("whole", `主人的情况：${FACTS.join("，")}`, {
+      at: at(13, 3),
+      marks: ["owner_attachment", "web_search"],
+    });
+    await f.recheck().runDue(f.request);
+    expect(await f.origins()).toEqual({ whole: "file" });
+    expect(f.asked.filter(({ asks }) => asks === "passage").length).toBeLessThanOrEqual(2);
+  });
+
+  it("[I-261229-qqxp] finds the line by its meaning when the file is in another language", async () => {
+    const f = await fixture(undefined, { file: IN_ANOTHER_LANGUAGE });
+    await f.waiting("shrimp", "主人不能吃虾", {
+      at: at(13, 3),
+      marks: ["owner_attachment", "web_search"],
+    });
+    await f.recheck().runDue(f.request);
+    expect(await f.origins()).toEqual({ shrimp: "file" });
   });
 });
