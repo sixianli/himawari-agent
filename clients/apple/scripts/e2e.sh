@@ -110,6 +110,8 @@ xcrun simctl keychain "$udid" add-root-cert "$ca"
 bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$derived/Build/Products/Debug-iphonesimulator/Himawari.app/Info.plist")"
 xcrun simctl privacy "$udid" grant motion "$bundle"
 echo "IOS_E2E_MOTION_GRANTED $bundle"
+xcrun simctl privacy "$udid" grant photos "$bundle"
+echo "IOS_E2E_PHOTOS_GRANTED $bundle"
 echo "IOS_E2E_BACKEND $control"
 "$here/wait-host-settled.sh"
 
