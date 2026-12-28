@@ -34,6 +34,7 @@ package final class SpeechPipeline: @unchecked Sendable {
     private let inputBuilder: AsyncStream<AnalyzerInput>.Continuation
     private let lock = NSLock()
     private var converter: AVAudioConverter?
+    private var fedFrames: AVAudioFramePosition = 0
     private var resultsTask: Task<Void, Never>?
 
     package static func make(preferred locale: Locale, sensitivity: SpeechDetector.SensitivityLevel, engine: SpeechEngine = .transcriber, farField: Bool = false, keepsEverySound: Bool = false) async throws -> SpeechPipeline {
@@ -120,15 +121,21 @@ package final class SpeechPipeline: @unchecked Sendable {
 
     package func feed(_ buffer: AVAudioPCMBuffer) {
         guard let converted = convert(buffer) else { return }
+        lock.withLock { fedFrames += AVAudioFramePosition(converted.frameLength) }
         inputBuilder.yield(AnalyzerInput(buffer: converted))
     }
 
     package func finalize(through seconds: TimeInterval) async {
-        try? await analyzer.finalize(through: CMTime(seconds: seconds, preferredTimescale: CMTimeScale(format.sampleRate)))
+        let asked = AVAudioFramePosition(seconds * format.sampleRate)
+        let reachable = min(asked, lock.withLock { fedFrames })
+        guard reachable > 0 else { return }
+        try? await analyzer.finalize(through: CMTime(value: reachable, timescale: CMTimeScale(format.sampleRate)))
     }
 
+    package func endInput() { inputBuilder.finish() }
+
     package func finish() async {
-        inputBuilder.finish()
+        endInput()
         try? await analyzer.finalizeAndFinishThroughEndOfInput()
         await resultsTask?.value
     }

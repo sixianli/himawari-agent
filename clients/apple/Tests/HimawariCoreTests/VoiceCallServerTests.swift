@@ -40,6 +40,8 @@ private final class RecordedGear: VoiceCallGear, @unchecked Sendable {
 
     var speaker: VoiceCallSpeaker { sound }
 
+    func mayListen() async -> Bool { true }
+
     func open() async throws {
         let microphone = Task { [capture] in
             while !Task.isCancelled {
@@ -63,6 +65,8 @@ private final class RecordedGear: VoiceCallGear, @unchecked Sendable {
     func say(_ piece: VoiceHeard) { capture.yield(.heard(piece)) }
     func mute(_ muted: Bool) {}
     func levels() -> [Double] { [] }
+
+    func finishWords() async {}
 
     func close() async {
         lock.withLock { microphone }?.cancel()

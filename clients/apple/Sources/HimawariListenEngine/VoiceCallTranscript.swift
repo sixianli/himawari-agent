@@ -71,13 +71,15 @@ package final class VoiceCallTranscript: @unchecked Sendable {
 
     package func finish() async {
         let last = lock.withLock {
-            let making = pipeline == nil ? making : nil
+            if pipeline == nil { making?.cancel() }
             listens = false
             waiting = []
-            making?.cancel()
+            pipeline?.endInput()
             let finishing = Task { [previous = settling, pipeline] in
-                await previous?.value
-                await pipeline?.finish()
+                if let pipeline {
+                    await previous?.value
+                    await pipeline.finish()
+                }
                 promote(throughMs: .max)
             }
             settling = finishing

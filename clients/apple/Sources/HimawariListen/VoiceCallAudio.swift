@@ -40,9 +40,10 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
 
     public var speaker: VoiceCallSpeaker { sound }
 
+    public func mayListen() async -> Bool { await AVAudioApplication.requestRecordPermission() }
+
     public func open() async throws {
         await makeRoom()
-        guard await AVAudioApplication.requestRecordPermission() else { throw VoiceCallProblem.microphoneDenied }
         transcript.start(locale: locale)
         do {
             try await sound.start()
@@ -59,9 +60,10 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
 
     public func close() async {
         await sound.close()
-        await transcript.finish()
         await giveRoomBack()
     }
+
+    public func finishWords() async { await transcript.finish() }
 }
 
 private final class VoiceMicrophonePacker: @unchecked Sendable {
