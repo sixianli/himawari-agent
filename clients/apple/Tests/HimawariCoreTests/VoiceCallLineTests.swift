@@ -1,0 +1,265 @@
+import Foundation
+import Testing
+@testable import HimawariCore
+
+private struct Hung: Error {}
+
+private final class TapeChannel: VoiceCallChannel, @unchecked Sendable {
+    enum Sent: Equatable {
+        case frame(VoiceCallFrame)
+        case sound(Int)
+    }
+
+    let callId: String
+    private let lock = NSLock()
+    private var log: [Sent] = []
+    private var shut = false
+    private let arrivals: AsyncThrowingStream<VoiceCallArrival, Error>
+    private let arrive: AsyncThrowingStream<VoiceCallArrival, Error>.Continuation
+    private let blocksSending: Bool
+
+    init(callId: String, blocksSending: Bool = false) {
+        self.callId = callId
+        self.blocksSending = blocksSending
+        (arrivals, arrive) = AsyncThrowingStream.makeStream(of: VoiceCallArrival.self)
+    }
+
+    var sent: [Sent] { lock.withLock { log } }
+    var frames: [VoiceCallFrame] { sent.compactMap { if case let .frame(frame) = $0 { frame } else { nil } } }
+    var closed: Bool { lock.withLock { shut } }
+
+    func tell(_ json: String) {
+        if let news = VoiceCallNews.decode(Data(json.utf8)) { arrive.yield(.news(news)) }
+    }
+
+    func play(_ bytes: Int) { arrive.yield(.sound(Data(count: bytes))) }
+    func drop() { arrive.finish(throwing: Hung()) }
+
+    func send(_ frame: VoiceCallFrame) async throws {
+        try await wait()
+        lock.withLock { log.append(.frame(frame)) }
+    }
+
+    func send(sound: Data) async throws {
+        try await wait()
+        lock.withLock { log.append(.sound(sound.count)) }
+    }
+
+    private func wait() async throws {
+        while blocksSending, !closed { try await Task.sleep(for: .milliseconds(5)) }
+        if closed { throw Hung() }
+    }
+
+    func receive() async throws -> VoiceCallArrival? {
+        for try await arrival in arrivals { return arrival }
+        return nil
+    }
+
+    func close() {
+        lock.withLock { shut = true }
+        arrive.finish()
+    }
+}
+
+private final class CountingSpeaker: VoiceCallSpeaker, @unchecked Sendable {
+    private let lock = NSLock()
+    private var bytes = 0
+    private var stops = 0
+
+    func begin(reply: Int) { lock.withLock { bytes = 0 } }
+    func play(_ sound: Data) { lock.withLock { bytes += sound.count } }
+    func stop() -> Int { lock.withLock { stops += 1; return bytes / 96 } }
+    func finishPlaying(reply: Int) async {}
+    var playedMs: Int { lock.withLock { bytes / 96 } }
+    var stopped: Int { lock.withLock { stops } }
+}
+
+private actor Exchange {
+    private(set) var channels: [TapeChannel] = []
+    private var plan: [Result<Bool, Error>]
+
+    init(_ plan: [Result<Bool, Error>] = []) { self.plan = plan }
+
+    func dial(_ callId: String) throws -> VoiceCallChannel {
+        let next = plan.isEmpty ? .success(false) : plan.removeFirst()
+        let channel = TapeChannel(callId: callId, blocksSending: try next.get())
+        channels.append(channel)
+        return channel
+    }
+
+    func channel(_ index: Int) async throws -> TapeChannel {
+        try await until { await self.channels.count > index }
+        return channels[index]
+    }
+}
+
+private func until(_ what: @Sendable () async -> Bool) async throws {
+    let deadline = Date().addingTimeInterval(5)
+    while await !what() {
+        if Date() > deadline { throw Hung() }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
+private actor Updates {
+    private(set) var all: [VoiceCallUpdate] = []
+    func add(_ update: VoiceCallUpdate) { all.append(update) }
+}
+
+private final class MinuteHand: @unchecked Sendable {
+    private let lock = NSLock()
+    private var minutes = 0
+
+    func nextMinute() -> Date {
+        lock.withLock {
+            minutes += 1
+            return Date(timeIntervalSince1970: TimeInterval(minutes * 60))
+        }
+    }
+}
+
+private struct Rig {
+    let exchange: Exchange
+    let speaker = CountingSpeaker()
+    let line: VoiceCallLine
+    let updates = Updates()
+    let settles: AsyncStream<Int>
+
+    init(
+        _ plan: [Result<Bool, Error>] = [],
+        now: @escaping @Sendable () -> Date = { Date() },
+        pause: @escaping @Sendable (TimeInterval) async -> Void = { _ in await Task.yield() }
+    ) {
+        let exchange = Exchange(plan)
+        self.exchange = exchange
+        let (settles, settle) = AsyncStream.makeStream(of: Int.self)
+        self.settles = settles
+        let line = VoiceCallLine(connect: { try await exchange.dial($0) }, speaker: speaker, settle: { settle.yield($0) }, now: now, pause: pause)
+        self.line = line
+        let updates = updates
+        Task { for await update in line.updates { await updates.add(update) } }
+        Task { await line.run() }
+    }
+}
+
+@Suite struct VoiceCallLineTests {
+    private let second = Data(count: 32_000)
+
+    @Test func soundAndWordsReachTheServerInTheOrderTheyWereCaptured() async throws {
+        let rig = Rig()
+        let channel = try await rig.exchange.channel(0)
+        let words = VoiceHeard(fromMs: 0, toMs: 900, text: "你好", isFinal: true)
+        await rig.line.take(.sound(second))
+        await rig.line.take(.heard(words))
+        await rig.line.take(.settled(throughMs: 1000))
+        try await until { channel.sent.count == 4 }
+        #expect(channel.sent == [.frame(.mic(atMs: 0)), .sound(32_000), .frame(.heard(words)), .frame(.settled(throughMs: 1000))])
+    }
+
+    @Test func whenToldToStopItReportsHowMuchWasPlayedAndPlaysNothingUntilTheNextReply() async throws {
+        let rig = Rig()
+        let channel = try await rig.exchange.channel(0)
+        channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null}"#)
+        channel.play(96 * 700)
+        channel.tell(#"{"type":"stop","reply":1}"#)
+        channel.play(96 * 400)
+        try await until { channel.frames.contains(.stopped(reply: 1, playedMs: 700)) }
+        channel.tell(#"{"type":"speaking","reply":2,"readsMessageId":"m9"}"#)
+        channel.play(96 * 80)
+        try await until { rig.speaker.playedMs == 80 }
+        try await until { await rig.updates.all.contains(.speaking(reply: 2, readsMessageId: "m9", atMs: 0)) }
+        #expect(rig.speaker.stopped == 1)
+    }
+
+    @Test func afterALostConnectionItComesBackToTheSameCallAndSaysWhatWasHeardMeanwhile() async throws {
+        let rig = Rig()
+        let first = try await rig.exchange.channel(0)
+        first.tell(#"{"type":"state","state":"live"}"#)
+        let kept = VoiceHeard(fromMs: 0, toMs: 400, text: "已经留下的", isFinal: true)
+        let sent = VoiceHeard(fromMs: 500, toMs: 900, text: "发过没确认的", isFinal: true)
+        await rig.line.take(.sound(second))
+        await rig.line.take(.heard(kept))
+        await rig.line.take(.heard(sent))
+        try await until { first.frames.contains(.heard(sent)) }
+        first.tell(#"{"type":"kept","throughMs":450,"ownerMessageId":"m1","reply":null,"replyMessageId":null}"#)
+        try await until { await rig.updates.all.contains { if case .kept = $0 { true } else { false } } }
+        first.drop()
+        try await until { first.closed }
+        let meanwhile = VoiceHeard(fromMs: 1200, toMs: 1900, text: "断网时说的", isFinal: true)
+        await rig.line.take(.heard(meanwhile))
+        let second = try await rig.exchange.channel(1)
+        #expect(second.callId == first.callId)
+        try await until { second.frames.contains(.heard(meanwhile)) }
+        #expect(second.frames.first == .mic(atMs: 1000))
+        #expect(second.frames.contains(.heard(sent)))
+        #expect(!second.frames.contains(.heard(kept)))
+        #expect(await rig.updates.all.contains(.reconnecting))
+    }
+
+    @Test func whenTheServerIsReplacedItDialsANewCallByItself() async throws {
+        let rig = Rig()
+        let first = try await rig.exchange.channel(0)
+        let handled = VoiceHeard(fromMs: 0, toMs: 400, text: "旧服务器已经收下", isFinal: true)
+        await rig.line.take(.heard(handled))
+        try await until { first.frames.contains(.heard(handled)) }
+        first.tell(#"{"type":"ended","reason":"closing"}"#)
+        let second = try await rig.exchange.channel(1)
+        #expect(second.callId != first.callId)
+        try await until { !second.frames.isEmpty }
+        #expect(!second.frames.contains(.heard(handled)))
+        #expect(await !rig.updates.all.contains { if case .ended = $0 { true } else { false } })
+    }
+
+    @Test func aRefusalEndsTheCallInsteadOfTryingForever() async throws {
+        let rig = Rig([.failure(DeviceAPIError.server(status: 404, code: nil))])
+        try await until { await rig.updates.all.last == .ended(.failed) }
+        #expect(await rig.exchange.channels.isEmpty)
+    }
+
+    @Test func aServerThatIsBrieflyAwayIsTriedAgain() async throws {
+        let away = Result<Bool, Error>.failure(DeviceAPIError.server(status: 503, code: nil))
+        let rig = Rig([away, away])
+        let channel = try await rig.exchange.channel(0)
+        try await until { !channel.frames.isEmpty }
+        #expect(await rig.updates.all.filter { $0 == .reconnecting }.count == 2)
+    }
+
+    @Test func itGivesUpWhenNothingAnswersForTooLong() async throws {
+        let away = Result<Bool, Error>.failure(DeviceAPIError.server(status: 503, code: nil))
+        let clock = MinuteHand()
+        let rig = Rig(Array(repeating: away, count: 200), now: { clock.nextMinute() })
+        try await until { await rig.updates.all.last == .ended(.failed) }
+    }
+
+    @Test func endingTellsTheServerAndWaitsForItsGoodbye() async throws {
+        let (goodbye, stopWaiting) = AsyncStream.makeStream(of: Void.self)
+        let rig = Rig(pause: { _ in for await _ in goodbye {} })
+        let channel = try await rig.exchange.channel(0)
+        try await until { !channel.frames.isEmpty }
+        let ending = Task { await rig.line.hangUp() }
+        try await until { channel.frames.last == .end }
+        channel.tell(#"{"type":"kept","throughMs":10,"ownerMessageId":"m1","reply":null,"replyMessageId":null}"#)
+        channel.tell(#"{"type":"ended","reason":"owner"}"#)
+        try await until { await rig.updates.all.last == .ended(.owner) }
+        #expect(await rig.updates.all.contains { if case .kept = $0 { true } else { false } })
+        stopWaiting.finish()
+        await ending.value
+    }
+
+    @Test func endingWithoutAGoodbyeStillEndsTheCall() async throws {
+        let rig = Rig()
+        let channel = try await rig.exchange.channel(0)
+        try await until { !channel.frames.isEmpty }
+        await rig.line.hangUp()
+        try await until { await rig.updates.all.last == .ended(.owner) }
+        #expect(channel.closed)
+    }
+
+    @Test func aSlowNetworkDropsOldSoundInsteadOfFallingBehind() async throws {
+        let rig = Rig([.success(true)])
+        let slow = try await rig.exchange.channel(0)
+        for _ in 0 ..< 10 { await rig.line.take(.sound(second)) }
+        #expect(await rig.line.waitingSoundMs <= 3_000)
+        #expect(slow.sent.isEmpty)
+    }
+}

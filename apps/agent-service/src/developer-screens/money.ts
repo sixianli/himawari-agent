@@ -12,7 +12,7 @@ import {
   spendIn,
   within,
 } from "./context.js";
-import { DAY_MS, dollars, localParts, percent, row, wholeDollars } from "./format.js";
+import { DAY_MS, dollars, localParts, percent, row, spokenTime, wholeDollars } from "./format.js";
 import { money, runRow } from "./runs.js";
 import {
   columns,
@@ -221,6 +221,37 @@ function dailyBlock(
   });
 }
 
+function atLeast(seconds: number): string {
+  const step = seconds >= 2 * 3600 ? 3600 : seconds >= 600 ? 600 : 60;
+  const whole = spokenTime(Math.floor(seconds / step) * step);
+  return seconds < 60 ? whole : `约 ${whole}`;
+}
+
+function voiceRows({ voice, timeZone }: ScreenContext) {
+  if (!voice) return [];
+  const { spokenSeconds, leftSeconds, creditMicros, usedUp, resetsAt } = voice;
+  const { month, date } = localParts(Date.parse(resetsAt), timeZone);
+  const again = `${month} 月 ${date} 日重新算`;
+  const left = usedUp ? "用完了" : leftSeconds === null ? null : atLeast(leftSeconds);
+  return [
+    row({
+      title: "这个月说了",
+      value: spokenSeconds === 0 ? "还没说过" : spokenTime(spokenSeconds),
+    }),
+    ...(left === null
+      ? []
+      : [
+          row({
+            title: "还剩",
+            value: left,
+            detail: usedUp
+              ? `${again}，打字和听写照常`
+              : `只用送的 ${Math.round(creditMicros / 1e6)} 美元，${again}`,
+          }),
+        ]),
+  ];
+}
+
 export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
   const monthly = context.target === MONTH;
   const list = slots(context);
@@ -271,6 +302,7 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
         }),
       ),
     ),
+    ...section("语音通话", day ? [] : voiceRows(context)),
     ...section(
       day ? `${day.spoken}最贵的几轮` : "最贵的几轮",
       top.map(({ run, micros }) =>

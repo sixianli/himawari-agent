@@ -85,6 +85,10 @@ import {
   type ProductionProactive,
 } from "./production-proactive.js";
 import {
+  PRODUCTION_PROJECT_OPERATIONS,
+  type ProductionProjectsControl,
+} from "./production-projects-control.js";
+import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   type ProductionQuietHoursControl,
 } from "./production-quiet-hours-control.js";
@@ -162,6 +166,7 @@ export function createProductionApprovalGateway(options: {
   readonly memorySearchControl?: Pick<ProductionMemorySearch, "query">;
   readonly dataExportControl?: ProductionDataExportControl;
   readonly filesControl?: ProductionFilesControl;
+  readonly projectsControl?: ProductionProjectsControl;
   readonly loginDevicesControl?: ProductionLoginDevicesControl;
   readonly mcpConnectionsControl?: ProductionMcpConnectionsControl;
   readonly perceptionControl?: Pick<ProductionPerceptionControl, "query" | "execute">;
@@ -265,7 +270,13 @@ export function createProductionApprovalGateway(options: {
                                                       : query.type.startsWith("skills.") &&
                                                           options.skillControl
                                                         ? options.skillControl.query(query)
-                                                        : searchAuthorization.query(query),
+                                                        : query.type.startsWith("projects.") &&
+                                                            options.projectsControl
+                                                          ? options.projectsControl.query(
+                                                              query,
+                                                              context,
+                                                            )
+                                                          : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -378,6 +389,8 @@ export function createProductionApprovalGateway(options: {
           return options.webPushControl.execute(command);
         if (command.type.startsWith("proactive.") && options.proactiveControl)
           return options.proactiveControl.execute(command);
+        if (command.type.startsWith("projects.") && options.projectsControl)
+          return options.projectsControl.execute(command);
         if (command.type.startsWith("quiet_hours.") && options.quietHoursControl)
           return options.quietHoursControl.execute(command);
         if (command.type.startsWith("owner.preferences.") && options.ownerPreferencesControl)
@@ -446,6 +459,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.memorySearchControl ? PRODUCTION_MEMORY_SEARCH_OPERATIONS : []),
       ...(options.dataExportControl ? PRODUCTION_DATA_EXPORT_OPERATIONS : []),
       ...(options.filesControl ? PRODUCTION_FILES_OPERATIONS : []),
+      ...(options.projectsControl ? PRODUCTION_PROJECT_OPERATIONS : []),
       ...(options.loginDevicesControl ? PRODUCTION_LOGIN_DEVICE_OPERATIONS : []),
       ...(options.mcpConnectionsControl ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),
       ...(options.perceptionControl ? PRODUCTION_PERCEPTION_OPERATIONS : []),

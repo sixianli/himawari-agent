@@ -65,6 +65,7 @@ import type {
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
+  PayloadBatchPort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
@@ -104,6 +105,7 @@ import type {
   TraceStorePort,
   TrialStorePort,
   VaultStorePort,
+  VoiceCallStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
 import {
@@ -609,6 +611,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.payloadStore(ownerId, agentId);
   }
 
+  payloadBatch(ownerId: OwnerId, agentId: AgentId): PayloadBatchPort {
+    return this.durable.payloadBatch(ownerId, agentId);
+  }
+
   runPayloadArtifactPort(
     ownerId: OwnerId,
     agentId: AgentId,
@@ -907,6 +913,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   cacheKeepalive(): CacheKeepaliveStorePort {
     return this.durable.cacheKeepalive();
+  }
+
+  voiceCalls(): VoiceCallStorePort {
+    return this.durable.voiceCalls();
   }
 
   modelRouteAlerts(): ModelRouteAlertPort {

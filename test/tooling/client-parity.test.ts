@@ -56,7 +56,14 @@ const TIER_CASES: Readonly<Record<ClientCapabilityEntry["tier"], string>> = {
 function capabilityLine(entry: ClientCapabilityEntry): string {
   const tighten = entry.tightenPayload
     ? `[${Object.entries(entry.tightenPayload)
-        .map(([key, value]) => `${swiftString(key)}: ${value}`)
+        .map(
+          ([key, value]) =>
+            `${swiftString(key)}: [${
+              typeof value === "boolean"
+                ? `.bool(${value})`
+                : value.map((item) => `.string(${swiftString(item)})`).join(", ")
+            }]`,
+        )
         .join(", ")}]`
     : "nil";
   const open = `[${(entry.tightenOpenKeys ?? []).map(swiftString).join(", ")}]`;
@@ -99,16 +106,19 @@ public struct ClientCapability: Sendable, Hashable {
     public let type: String
     public let kind: ClientRequestKind
     public let tier: ClientCapabilityTier
-    public let tightenPayload: [String: Bool]?
+    public let tightenPayload: [String: [JSONValue]]?
     public let tightenOpenKeys: [String]
 
     public func requiredTier(payload: JSONValue) -> ClientCapabilityTier {
         guard
             let tightenPayload,
             Set(tightenOpenKeys).isSubset(of: payload.keys),
-            let flags = payload.flags(ignoring: tightenOpenKeys)
+            case let .object(fields) = payload
         else { return tier }
-        return flags == tightenPayload ? .tighten : tier
+        let fixed = fields.filter { !tightenOpenKeys.contains($0.key) }
+        let tightens = fixed.count == tightenPayload.count
+            && fixed.allSatisfy { tightenPayload[$0.key]?.contains($0.value) == true }
+        return tightens ? .tighten : tier
     }
 }
 

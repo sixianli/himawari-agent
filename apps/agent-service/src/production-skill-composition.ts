@@ -52,6 +52,7 @@ export interface SkillTrialParts {
 
 export interface SkillTrialServices {
   readonly trials: ProductionSkillTrials;
+  readonly checks: ProductionTrialChecks;
   readonly reports: SkillTrialReports;
   readonly tools: {
     descriptors(runId: string): Promise<readonly RuntimeToolDescriptor[]>;
@@ -150,6 +151,7 @@ export function createSkillTrials(
   const offers = [checks, reading, planner];
   return {
     trials: skillTrials,
+    checks,
     reports,
     tools: {
       descriptors: async (runId) =>

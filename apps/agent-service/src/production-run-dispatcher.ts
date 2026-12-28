@@ -105,7 +105,7 @@ export interface ProductionRunDispatcherOptions {
   }) => RunExecutionLeaseId;
   readonly background?: {
     adopt(lease: RunExecutionLease): void;
-    recover(): Promise<number>;
+    recover(executing: ReadonlySet<string>): Promise<number>;
   };
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
 }
@@ -463,7 +463,7 @@ export class ProductionRunDispatcher {
     await authority.assertActive();
 
     const reconciled = await this.recover();
-    await background?.recover();
+    await background?.recover(new Set(this.#executing));
 
     if (!this.isAccepting()) return nothing(reconciled);
     const withOwnRoom = await this.launchClaimed(

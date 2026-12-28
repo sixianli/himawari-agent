@@ -101,11 +101,12 @@ export class ProductionBackgroundRuns {
     await Promise.allSettled([...this.#held.values()]);
   }
 
-  async recover(): Promise<number> {
+  async recover(executing: ReadonlySet<string>): Promise<number> {
+    const handledWhenListed = new Set([...executing, ...this.#held.keys()]);
     const records = (await this.#options.runs.listBackgroundRuns?.()) ?? [];
     let finished = 0;
     for (const record of records) {
-      if (this.#held.has(record.runId) || record.leaseLive) continue;
+      if (handledWhenListed.has(record.runId) || record.leaseLive) continue;
       const { resume } = this.#options;
       if (resume && record.runStatus === "running") {
         this.#keep(record.runId, this.#follow(record, resume));

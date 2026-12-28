@@ -15,6 +15,7 @@ export const PI_CONTAINER_WORKSPACE_ROOT = "/workspaces";
 export const PI_COMPUTER_WORKSPACE = "/home/himawari/workspace";
 export const PI_CONTAINER_RUNNER_PATH =
   "/opt/himawari/node_modules/@himawari-agent/agent-service/dist/capability-programs/container-pi-main.js";
+export const PI_CONTAINER_RUNNER_INPUT_VARIABLE = "HIMAWARI_TOOL_INPUT";
 
 const parametersJson: Schema<string> = {
   parse(value, location = "$") {

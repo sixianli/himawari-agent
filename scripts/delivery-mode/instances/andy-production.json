@@ -73,7 +73,16 @@
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 800,
         "timeoutMs": 10000
+      },
+      "voiceTurn": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
       }
+    },
+    "voiceCall": {
+      "frontWaitSeconds": 180,
+      "quietSeconds": 180
     },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,

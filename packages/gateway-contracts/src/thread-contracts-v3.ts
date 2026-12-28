@@ -471,6 +471,13 @@ export const messageMemoryNoticeV3Schema = object({
 });
 export type MessageMemoryNoticeV3 = InferSchema<typeof messageMemoryNoticeV3Schema>;
 
+export const messageCallV3Schema = object({
+  callId: machineString,
+  cut: booleanValue,
+  lastWordsRef: nullable(machineString),
+});
+export type MessageCallV3 = InferSchema<typeof messageCallV3Schema>;
+
 export const messageLetterV3Schema = object({
   mailId: machineString,
   sender: enumeration(["owner", "site", "other", "delivery"]),
@@ -497,9 +504,11 @@ export const threadMessageSummaryV3Schema = object({
   options: nullable(messageOptionsV3Schema),
   chosenFrom: nullable(chosenOptionV3Schema),
   spoken: booleanValue,
+  call: nullable(messageCallV3Schema),
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
   letters: array(messageLetterV3Schema),
+  projects: array(machineString),
   skillNotices: array(messageSkillNoticeV3Schema),
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
