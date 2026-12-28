@@ -341,7 +341,7 @@ export interface OwnerFile {
 
 type VisibleMessages = readonly Pick<
   Awaited<ReturnType<ThreadRepositoryPort["listMessages"]>>[number],
-  "role" | "contentRef"
+  "role" | "contentRef" | "committedAt"
 >[];
 
 export interface MemoryConversation {
@@ -351,8 +351,11 @@ export interface MemoryConversation {
     readonly ref: string;
     readonly before: string | null;
   }[];
-  readonly files: readonly OwnerFile[];
-  readonly turns: readonly MemoryEvidenceTurn[];
+  readonly files: readonly (OwnerFile & {
+    readonly sentAt: string;
+    readonly turns: readonly MemoryEvidenceTurn[];
+  })[];
+  readonly images: number;
 }
 
 export interface MemoryWriteResult {
@@ -469,27 +472,31 @@ export class ProductionMemoryWriter {
 
   async conversationAt(threadId: string, until: string): Promise<MemoryConversation> {
     const visible = await this.#visibleMessages(threadId, until);
+    const texts = await Promise.all(visible.map(({ contentRef }) => this.#readText(contentRef)));
     const owners: MemoryConversation["owners"][number][] = [];
-    for (const message of visible
-      .filter(({ role }) => role === "owner")
-      .slice(-OWNER_MESSAGES_CHECKED)
-      .reverse()) {
-      const text = await this.#readText(message.contentRef);
-      if (text === undefined) continue;
-      const previous = visible[visible.indexOf(message) - 1];
+    const files: MemoryConversation["files"][number][] = [];
+    let images = 0;
+    for (const [index, message] of [...visible.entries()].reverse()) {
+      const text = texts[index];
+      if (message.role !== "owner" || text === undefined) continue;
       owners.push({
         text: namedAttachments(text),
         saidOn: localDay(message.committedAt, this.#options.timeZone),
         ref: String(message.contentRef),
-        before:
-          previous?.role === "agent" ? ((await this.#readText(previous.contentRef)) ?? null) : null,
+        before: visible[index - 1]?.role === "agent" ? (texts[index - 1] ?? null) : null,
       });
+      images += attachmentTags(text).filter(({ kind }) => kind === "image").length;
+      const attached = await this.#filesIn(message, text);
+      if (attached.length === 0) continue;
+      const around = visible.filter(
+        (_, at) =>
+          (at >= index - 1 && at < index - 1 + CONVERSATION_TURNS_SHOWN) ||
+          at >= visible.length - CONVERSATION_TURNS_SHOWN,
+      );
+      const turns = await this.#turnsOf(around);
+      files.push(...attached.map((file) => ({ ...file, sentAt: message.committedAt, turns })));
     }
-    return {
-      owners,
-      files: await this.#filesOf(visible),
-      turns: await this.#turnsOf(visible),
-    };
+    return { owners, files, images };
   }
 
   async #visibleMessages(threadId: string | null, until?: string) {
@@ -503,21 +510,26 @@ export class ProductionMemoryWriter {
   async #filesOf(visible: VisibleMessages): Promise<readonly OwnerFile[]> {
     const owners = visible.filter(({ role }) => role === "owner").slice(-OWNER_MESSAGES_CHECKED);
     const files: OwnerFile[] = [];
-    for (const message of owners.reverse()) {
-      const text = (await this.#readText(message.contentRef)) ?? "";
-      for (const { name, ref, original, kind } of attachmentTags(text)) {
-        if (kind === "image") continue;
-        files.push({
+    for (const message of owners.reverse())
+      files.push(
+        ...(await this.#filesIn(message, (await this.#readText(message.contentRef)) ?? "")),
+      );
+    return files;
+  }
+
+  async #filesIn(message: VisibleMessages[number], text: string): Promise<readonly OwnerFile[]> {
+    return Promise.all(
+      attachmentTags(text)
+        .filter(({ kind }) => kind !== "image")
+        .map(async ({ name, ref, original, kind }) => ({
           name,
           ref,
           original,
           kind,
           messageRef: String(message.contentRef),
           card: (await this.#readText(ref)) ?? "",
-        });
-      }
-    }
-    return files;
+        })),
+    );
   }
 
   async #inboxOrigins(
@@ -537,12 +549,12 @@ export class ProductionMemoryWriter {
   }
 
   async #conversation(threadId: string | null): Promise<readonly MemoryEvidenceTurn[]> {
-    return this.#turnsOf(await this.#visibleMessages(threadId));
+    return this.#turnsOf((await this.#visibleMessages(threadId)).slice(-CONVERSATION_TURNS_SHOWN));
   }
 
   async #turnsOf(visible: VisibleMessages): Promise<readonly MemoryEvidenceTurn[]> {
     return Promise.all(
-      visible.slice(-CONVERSATION_TURNS_SHOWN).map(async ({ role, contentRef }) => ({
+      visible.map(async ({ role, contentRef }) => ({
         from: role === "owner" ? ("user" as const) : ("himawari" as const),
         text: namedAttachments((await this.#readText(contentRef)) ?? ""),
       })),

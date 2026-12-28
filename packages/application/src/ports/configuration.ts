@@ -571,6 +571,7 @@ export interface VoiceCallConfiguration {
     readonly promptLanguage: "zh" | "en";
     readonly decode: Readonly<Record<string, number>>;
   };
+  readonly talkModelRef?: string;
   readonly monthlyCreditMicros: number;
   readonly frontWaitSeconds: number;
   readonly quietSeconds: number;

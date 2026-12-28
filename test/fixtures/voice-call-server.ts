@@ -24,6 +24,7 @@ import {
   signedRequest,
 } from "./device-api-harness.ts";
 import { startJudgmentService } from "./judgment-service.ts";
+import { QUICK_TALKER, type QuickTalker } from "./quick-talker.ts";
 import { type RecordedVoiceCall, RecordedVoiceFrontHost } from "./recorded-voice-front.ts";
 
 export const VOICE_CREDIT_MICROS = 30_000_000;
@@ -85,6 +86,7 @@ export async function voiceCallServer(
     readonly frontWaitSeconds?: number;
     readonly port?: number;
     readonly missesRunNews?: boolean;
+    readonly talk?: QuickTalker;
     readonly soul?: () => string;
     readonly modal?: { readonly publicOrigin: string; readonly credential: string };
   } = {},
@@ -125,12 +127,14 @@ export async function voiceCallServer(
               secretRef: "voice-front",
             },
             session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
+            ...(options.talk ? { talkModelRef: QUICK_TALKER } : {}),
             monthlyCreditMicros: VOICE_CREDIT_MICROS,
             frontWaitSeconds: options.frontWaitSeconds ?? 30,
             quietSeconds: 180,
           },
         } as unknown as ProductConfiguration,
         judge: judge.judge,
+        ...(options.talk ? { voiceTalk: options.talk.talk } : {}),
         resolveSecret: async (ref) => options.modal?.credential ?? `${ref}-key`,
         store: parts.repository.voiceCalls(),
         threads: parts.repository.threadRepository(),
@@ -225,7 +229,8 @@ export async function voiceCallServer(
       threads.readCallSpeech({ ownerId, agentId, messageIds: messageIds as never }),
     wakes: () => wakes,
     stop,
-    dial: (callId: string, device = client) => dial(h, device, port, threadId, callId),
+    dial: (callId: string, device = client, voice = "") =>
+      dial(h, device, port, threadId, `call=${callId}${voice}`),
   };
 }
 
@@ -255,10 +260,10 @@ async function dial(
   client: PairedClient,
   port: number,
   threadId: string,
-  callId: string,
+  query: string,
 ) {
   const path = `/api/device/v1/threads/${threadId}/voice`;
-  const socket = connect(h, client, port, path, `call=${callId}`);
+  const socket = connect(h, client, port, path, query);
   const told: VoicePhoneMessage[] = [];
   let soundBytes = 0;
   socket.on("message", (data, binary) => {
@@ -287,7 +292,11 @@ async function dial(
           ),
         waitMs,
       ),
-    talkLike: (call: Pick<RecordedVoiceCall, "said">, voice: Buffer = Buffer.alloc(0)) => {
+    talkLike: (
+      call: Pick<RecordedVoiceCall, "said">,
+      voice: Buffer = Buffer.alloc(0),
+      startsAtMs = 0,
+    ) => {
       const startedAt = Date.now();
       let sent = 0;
       const mic = setInterval(() => {
@@ -299,7 +308,7 @@ async function dial(
           sent += MIC_STEP_MS;
         }
       }, MIC_STEP_MS);
-      tell({ type: "mic", at: 0 });
+      tell({ type: "mic", at: startsAtMs });
       socket.on("message", (data, binary) => {
         if (binary) return;
         const message = JSON.parse(data.toString()) as VoicePhoneMessage;
@@ -308,8 +317,8 @@ async function dial(
           if (said.to * 1000 <= Date.now() - startedAt)
             tell({
               type: "heard",
-              from: Math.round(said.from * 1000),
-              to: Math.round(said.to * 1000),
+              from: startsAtMs + Math.round(said.from * 1000),
+              to: startsAtMs + Math.round(said.to * 1000),
               text: said.phone,
               final: true,
             });
