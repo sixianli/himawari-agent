@@ -27,6 +27,8 @@ import {
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_SKILL_CHANGES_MARKER,
   CHAT_SKILL_CHANGES_NONE,
+  CHAT_SOUL_CHANGED_MARKER,
+  CHAT_SOUL_SECTION,
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
   CONVERSATION_RECALL_TURN,
@@ -1380,6 +1382,59 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     it("REVERSE: an unchanged list attaches nothing", async () => {
       const { last } = await run([instruction(documents), instruction(documents)]);
       for (const text of last) expect(text).not.toContain(CHAT_SKILL_CHANGES_MARKER.text);
+    });
+  });
+
+  describe("[ADR-0417] changing the Soul during a conversation leaves the request head alone", () => {
+    const FRONT = "你是 Himawari。\n\n# 本轮能力\n- 联网搜索照常。";
+    const soulOf = (version: number, soul: string) =>
+      `${FRONT}\n\n${renderPrompt(CHAT_SOUL_SECTION, { version: String(version), soul })}`;
+    const run = async (instructions: readonly string[]) => {
+      const { bodies } = await conversation(
+        instructions.map((systemInstruction, index) => ({
+          prompt: `第${index}轮`,
+          blocks: [ownerProfile],
+          systemInstruction,
+        })),
+        (index) => ({ text: `回答${index}` }),
+        () => undefined,
+        { promptBundles: new FrozenPromptBundles() },
+      );
+      return bodies.map((body) => ({ body, parts: requestPartsOf(body) ?? [] }));
+    };
+    const first = soulOf(1, "说话\n先给结论。");
+    const second = soulOf(2, "说话\n只说结论。");
+
+    it("keeps the Soul last in the system prompt and attaches each new version once, in full", async () => {
+      const sent = await run([first, second, second, soulOf(3, "说话\n先给结论。")]);
+      expect(findConversationBreak(sent.map(({ body }) => body))).toBeNull();
+      const system = sent[0]?.parts.filter(({ section }) => section === "system") ?? [];
+      expect(system.at(-1)).toMatchObject({ kind: "soul", name: "Soul 第 1 版" });
+      const { messages } = JSON.parse(sent[0]?.body ?? "{}") as { messages: { content: string }[] };
+      expect(messages[0]?.content.endsWith(first.split("\n").at(-1) as string)).toBe(true);
+      const attached = sent.map(({ parts }) =>
+        parts
+          .filter(({ section, kind }) => section === "material" && kind === "soul")
+          .map(({ name }) => name),
+      );
+      expect(attached).toEqual([[], ["Soul 第 2 版"], [], ["Soul 第 3 版"]]);
+      const last = (JSON.parse(sent[1]?.body ?? "{}") as { messages: unknown[] }).messages.at(-1);
+      expect(JSON.stringify(last)).toContain(CHAT_SOUL_CHANGED_MARKER.text);
+      expect(JSON.stringify(last)).toContain("只说结论。");
+    });
+
+    it("changing the Soul leaves the other material word for word, and REVERSE an unchanged Soul attaches nothing", async () => {
+      const [same, changed] = await Promise.all([run([first, first]), run([first, second])]);
+      const others = (sent: Awaited<ReturnType<typeof run>>) =>
+        sent.map(({ parts }) =>
+          parts
+            .filter(
+              ({ kind, section }) => !["soul", "time"].includes(kind) && section !== "history",
+            )
+            .map(({ name, digest }) => [name, digest]),
+        );
+      expect(others(changed)).toEqual(others(same));
+      expect(same[1]?.body).not.toContain(CHAT_SOUL_CHANGED_MARKER.text);
     });
   });
 

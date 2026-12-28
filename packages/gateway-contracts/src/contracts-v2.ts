@@ -186,6 +186,11 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "skills.import.snapshot",
   "skills.import",
   "skills.package.change",
+  "soul.read",
+  "soul.snapshot",
+  "soul.version.read",
+  "soul.version.snapshot",
+  "soul.change",
   "server.status.read",
   "server.status.snapshot",
   "developer.screen.read",
@@ -2046,6 +2051,75 @@ const skillsChangeCommandSchema = object({
   payload: object({
     name: machineString,
     action: enumeration(SKILL_CHANGE_ACTIONS),
+    version: nullable(integer(1)),
+  }),
+});
+export const SOUL_VERSION_SOURCES = [
+  "factory",
+  "owner_edit",
+  "chat",
+  "proposal",
+  "restored",
+] as const;
+export const SOUL_PROPOSAL_KINDS = ["noticed", "rules", "factory"] as const;
+export const SOUL_CHANGE_ACTIONS = ["edit", "restore"] as const;
+const soulText = codePointString(100_000, { allowLineBreaks: true });
+const soulVersionFields = {
+  version: integer(1),
+  source: enumeration(SOUL_VERSION_SOURCES),
+  restoredFrom: nullable(integer(1)),
+  createdAt: timestamp,
+  current: booleanValue,
+};
+const soulChangesSchema = array(
+  object({
+    before: nullable(soulText),
+    after: nullable(soulText),
+    below: nullable(soulText),
+  }),
+);
+const soulQuotesSchema = array(object({ text: soulText, saidAt: nullable(timestamp) }));
+const soulQuerySchema = object({ ...envelope("query", "soul.read"), payload: object({}) });
+const soulSnapshotSchema = object({
+  ...envelope("snapshot", "soul.snapshot"),
+  payload: object({
+    version: integer(1),
+    text: soulText,
+    maximumCharacters: integer(1),
+    versions: array(object(soulVersionFields)),
+    proposal: nullable(
+      object({
+        approvalId: nullable(machineString),
+        kind: enumeration(SOUL_PROPOSAL_KINDS),
+        changes: soulChangesSchema,
+        quotes: soulQuotesSchema,
+        rules: array(soulText),
+        expiresAt: timestamp,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const soulVersionQuerySchema = object({
+  ...envelope("query", "soul.version.read"),
+  payload: object({ version: integer(1) }),
+});
+const soulVersionSnapshotSchema = object({
+  ...envelope("snapshot", "soul.version.snapshot"),
+  payload: object({
+    ...soulVersionFields,
+    text: soulText,
+    changes: soulChangesSchema,
+    quotes: soulQuotesSchema,
+    generatedAt: timestamp,
+  }),
+});
+const soulChangeCommandSchema = object({
+  ...commandEnvelope("soul.change"),
+  payload: object({
+    action: enumeration(SOUL_CHANGE_ACTIONS),
+    expectedVersion: integer(1),
+    text: nullable(soulText),
     version: nullable(integer(1)),
   }),
 });
@@ -4355,6 +4429,11 @@ const schemasByType = {
   "skills.import.snapshot": skillsImportSnapshotSchema,
   "skills.import": skillsImportCommandSchema,
   "skills.package.change": skillsPackageChangeCommandSchema,
+  "soul.read": soulQuerySchema,
+  "soul.snapshot": soulSnapshotSchema,
+  "soul.version.read": soulVersionQuerySchema,
+  "soul.version.snapshot": soulVersionSnapshotSchema,
+  "soul.change": soulChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
   "developer.screen.read": developerScreenQuerySchema,

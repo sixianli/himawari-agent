@@ -491,6 +491,14 @@ export const messageSkillNoticeV3Schema = object({
 });
 export type MessageSkillNoticeV3 = InferSchema<typeof messageSkillNoticeV3Schema>;
 
+const soulLine = codePointString(100_000, { allowLineBreaks: true });
+export const messageSoulNoticeV3Schema = object({
+  version: integer(1),
+  current: booleanValue,
+  changes: array(object({ before: nullable(soulLine), after: nullable(soulLine) })),
+});
+export type MessageSoulNoticeV3 = InferSchema<typeof messageSoulNoticeV3Schema>;
+
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
   sequence: integer(1),
@@ -510,6 +518,7 @@ export const threadMessageSummaryV3Schema = object({
   letters: array(messageLetterV3Schema),
   projects: array(machineString),
   skillNotices: array(messageSkillNoticeV3Schema),
+  soulNotices: array(messageSoulNoticeV3Schema),
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
 });

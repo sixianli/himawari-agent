@@ -79,6 +79,7 @@ import {
   TOOL_RESULT_SETTINGS_REJECTED,
   TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_SKILL_WRITE_INVALID,
+  TOOL_RESULT_SOUL_INVALID,
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
   TOOL_RESULT_TRIAL_TOOL_FAILED,
@@ -251,6 +252,16 @@ import {
   skillToolDescriptors,
 } from "./production-skills.js";
 import {
+  type ProductionSoulProposals,
+  SOUL_PROPOSE_CAPABILITY_REF,
+  soulProposeDescriptor,
+} from "./production-soul-proposals.js";
+import {
+  type ProductionSoulWriter,
+  SoulToolError,
+  soulUpdateDescriptor,
+} from "./production-soul-writer.js";
+import {
   childSubthreadDescriptors,
   mainSubthreadDescriptors,
   type ProductionSubthreads,
@@ -327,6 +338,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-vault": { prefix: "vault", reasonCode: "VAULT_OWNER_SCOPE" },
   "himawari-skill": { prefix: "skill", reasonCode: "SKILL_READ" },
   "himawari-trial": { prefix: "trial", reasonCode: "TRIAL_OWNER_SCOPE" },
+  "owner-soul": { prefix: "soul", reasonCode: "SOUL_OWNER_SCOPE" },
   "owner-skill": { prefix: "skill-write", reasonCode: "SKILL_WRITE_OWNER_SCOPE" },
   "conversation-context": { prefix: "context-recall", reasonCode: "CONTEXT_RECALL_RUNTIME" },
 });
@@ -780,6 +792,10 @@ export interface ProductionRuntimeToolsOptions {
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
   readonly skillWriter?: Pick<ProductionSkillWriter, "run">;
+  readonly soul?: {
+    readonly writer: Pick<ProductionSoulWriter, "run">;
+    readonly proposals: Pick<ProductionSoulProposals, "run">;
+  };
   readonly trials?: Pick<ProductionTrials, "of" | "recordAction">;
   readonly trialTools?: {
     descriptors(runId: string): Promise<readonly RuntimeToolDescriptor[]>;
@@ -1014,6 +1030,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.owed && kind === "main") descriptors.push(...owedToolDescriptors());
     if (this.#options.recovery && kind === "main") descriptors.push(...toolRecoveryDescriptors());
     if (this.#options.skillWriter && kind !== "subthread") descriptors.push(skillWriteDescriptor());
+    if (this.#options.soul && kind !== "subthread") descriptors.push(soulUpdateDescriptor());
+    if (this.#options.soul && kind === "main") descriptors.push(soulProposeDescriptor());
     if (this.#options.subthreads && kind === "subthread") {
       descriptors.push(...subthreadSideDescriptors());
       if (conversation && (await this.#options.subthreads.canOpenSubthreads(conversation.threadId)))
@@ -1223,6 +1241,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         );
     if (row.targetType === "owner-settings" && this.#options.settings)
       return (invocation, _gate, gateFor) => this.#settings(invocation, row, gateFor);
+    if (row.targetType === "owner-soul" && this.#options.soul)
+      return (invocation, gate) => this.#soul(invocation, gate);
     if (row.targetType === "owner-skill" && this.#options.skillWriter)
       return (invocation, gate, gateFor) =>
         this.#skillWrite(invocation, gate, gateFor?.(skillTrialRow(row)));
@@ -1673,6 +1693,31 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         error instanceof SkillWriteError
           ? { errorCode: error.code, note: error.note }
           : { errorCode: "SKILL_WRITE_FAILED", note: TOOL_RESULT_SKILL_WRITE_INVALID.text },
+    );
+  }
+  async #soul(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const soul = this.#options.soul;
+    const proposing = invocation.capabilityRef === SOUL_PROPOSE_CAPABILITY_REF;
+    return this.#ownerScoped(
+      invocation,
+      "soul",
+      proposing ? undefined : gate,
+      soul
+        ? async (call) => ({
+            value: proposing
+              ? await soul.proposals.run(call)
+              : await soul.writer.run(call, {
+                  external: ((await this.#provenance(call)).externalOrigins?.length ?? 0) > 0,
+                }),
+          })
+        : undefined,
+      (error) =>
+        error instanceof SoulToolError
+          ? { errorCode: error.code, note: error.note }
+          : { errorCode: "SOUL_FAILED", note: TOOL_RESULT_SOUL_INVALID.text },
     );
   }
   async #vault(
@@ -2156,6 +2201,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "settings"
       | "skill"
       | "skill-write"
+      | "soul"
       | "trial",
     gate: OwnerScopeGate,
     run:
@@ -2210,6 +2256,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "settings"
       | "skill"
       | "skill-write"
+      | "soul"
       | "trial",
     gate: OwnerScopeGate,
     run: (call: RuntimeToolInvocation) => Promise<{

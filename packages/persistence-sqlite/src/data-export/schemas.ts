@@ -218,6 +218,18 @@ export const EXTERNAL_PROPOSAL_SCHEMA: JsonSchema = objectOf(
   "其他 agent 通过 MCP 提议的一条记忆和它的处理结果。content 为 null 表示正文已按规则删掉（拒绝满 30 天，或被替换）。content 被扣留时 textSha256 为 null，摘要和原文一起在密封文件里。keys 是各客户端的固定编号现在指向这一条的；unkeyedClients 是不带编号送过这段正文的客户端。",
 );
 
+export const SOUL_VERSION_SCHEMA: JsonSchema = objectOf(
+  {
+    version: integer(1),
+    source: text(1, 64),
+    restoredFrom: nullable(integer(1)),
+    createdAt: timestamp,
+    content: EXPORTED_TEXT_SCHEMA,
+  },
+  [],
+  "Himawari 的 Soul（它怎么说话、怎么判断）的一版，从第 1 版到现在用的每一版都在。source 是怎么来的：factory 出厂，owner_edit 在 App 里改，chat 在聊天里说，proposal 是它提议、用户同意，restored 是换回 restoredFrom 那一版。",
+);
+
 const exportedPayload = nullable({ type: "object" });
 const scalarMap: JsonSchema = { type: "object" };
 const day: JsonSchema = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
@@ -622,6 +634,7 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       decisions: integer(0),
       decisionSignals: integer(0),
       markdownMemories: integer(0),
+      soulVersions: integer(0),
       rules: integer(0),
       enforcedRules: integer(0),
       externalProposals: integer(0),
@@ -651,6 +664,7 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       "decisions",
       "decisionSignals",
       "markdownMemories",
+      "soulVersions",
       "rules",
       "enforcedRules",
       "externalProposals",
@@ -697,6 +711,7 @@ export const SCHEMA_FILES: readonly { readonly path: string; readonly schema: Js
     { path: "schema/perception-records.schema.json", schema: PERCEPTION_RECORD_SCHEMA },
     { path: "schema/perception-settings.schema.json", schema: PERCEPTION_SETTINGS_SCHEMA },
     { path: "schema/rules.schema.json", schema: RULE_SCHEMA },
+    { path: "schema/soul.schema.json", schema: SOUL_VERSION_SCHEMA },
     { path: "schema/track-points.schema.json", schema: TRACK_POINT_SCHEMA },
   ]);
 
@@ -717,6 +732,7 @@ export const DATA_FILES = Object.freeze({
   consolidations: "data/consolidations.jsonl",
   conversationReviews: "data/conversation-reviews.jsonl",
   decisions: "data/decisions.jsonl",
+  soul: "data/soul.jsonl",
   rules: "data/rules.jsonl",
   externalProposals: "data/external-memory-proposals.jsonl",
 } as const);

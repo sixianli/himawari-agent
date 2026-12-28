@@ -806,6 +806,7 @@ function web() {
     "productMemoryState",
     "memoryBook",
     "ownerSkills",
+    "soul",
     "skillTrials",
     "acceptance",
     "memoryReminders",

@@ -623,6 +623,13 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
     if (id !== null && kept === null) droppedRuleMemoryLinks += 1;
     return kept;
   };
+  const soulLines: JsonValue[] = snapshot.soul.map((row) => ({
+    version: num(row["version"]),
+    source: str(row["source"]),
+    restoredFrom: row["restored_from"] === null ? null : num(row["restored_from"]),
+    createdAt: str(row["created_at"]),
+    content: requiredText(str(row["content_ref"]), `soul/${num(row["version"])}/content`),
+  }));
   let droppedRuleSuggestions = 0;
   const ruleHistory = group(snapshot.ruleHistory, "rule_id");
   const ruleLines: PortableRule[] = snapshot.rules.map((row) => {
@@ -734,6 +741,7 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
         DATA_EXPORT_ERROR_CODES.LINE_INVALID,
         `规则 ${ruleLines[index]?.ruleId ?? ""} 连同历史超过单行上限`,
       );
+  put(DATA_FILES.soul, "data", jsonLines(soulLines), soulLines.length);
   put(DATA_FILES.rules, "data", rulesText, ruleLines.length);
   put(DATA_FILES.externalProposals, "data", jsonLines(proposalLines), proposalLines.length);
   for (const { path, schema } of SCHEMA_FILES)
@@ -807,6 +815,12 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
       count: droppedRuleMemoryLinks,
       reason: "那条记忆已删除或分级为受限，不在导出里；链接置空，规则本身照常导出",
     },
+    {
+      what: "等你同意的 Soul 改法",
+      count: null,
+      reason:
+        "只是待你点头的提议，不导出；Soul 的每一版在 data/soul.jsonl 里，只供查看，导入时不恢复，可以把其中一版的文字贴回 Soul 页",
+    },
     { what: "对话和消息", count: null, reason: "不属于本格式；记忆的来源对话编号也不导出" },
     { what: "每日摘要", count: null, reason: "属于对话，随对话一起，不在本格式内" },
     {
@@ -859,6 +873,7 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
     decisions: decisionLines.length,
     decisionSignals,
     markdownMemories: markdown.count,
+    soulVersions: soulLines.length,
     rules: ruleLines.length,
     enforcedRules: enforcedRuleCount(ruleLines),
     externalProposals: proposalLines.length,

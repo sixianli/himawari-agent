@@ -60,6 +60,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = {
   oldText: words("改之前", "Before", "変更前"),
   newText: words("改之后", "After", "変更後"),
   edits: words("改动", "Edits", "変更"),
+  below: words("加在哪一行下面", "Added Below", "追加する位置"),
   before: words("到什么时候", "Until", "いつまで"),
   after: words("从什么时候", "From", "いつから"),
   from: words("从", "From", "から"),

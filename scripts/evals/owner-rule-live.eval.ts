@@ -9,7 +9,6 @@ import {
 import type { RuntimeProjection } from "@himawari-agent/application/runtime-port";
 import { chatSettingsCatalog } from "@himawari-agent/gateway-contracts";
 import {
-  CHAT_IDENTITY,
   MEMORY_SNAPSHOT_HEADER,
   OWNER_RULE_LINE,
   OWNER_RULES_HEADER,
@@ -30,6 +29,7 @@ import {
   chatToolClient,
 } from "./chat-tool-client.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
+import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 import {
   gradeStandingRequest,
   type StandingRequestCase,
@@ -161,7 +161,7 @@ describe("standing requests live eval", () => {
           model,
           budget,
           session: `himawari-owner-rule-eval-${model}`,
-          system: CHAT_IDENTITY.text,
+          system: MAIN_THREAD_SYSTEM,
           tools: [
             ...memoryWriteToolDescriptors({ maximumCharacters: 300, maximumWritesPerRun: 50 }),
             ...settingsToolDescriptors(),

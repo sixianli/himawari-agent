@@ -28,6 +28,7 @@ import {
   PERSON_SCHEMA,
   type PerceptionFileKey,
   RULE_SCHEMA,
+  SOUL_VERSION_SCHEMA,
 } from "./schemas.js";
 import {
   DATA_EXPORT_ERROR_CODES,
@@ -272,6 +273,11 @@ export interface ParsedPortable {
   readonly externalProposals: readonly ParsedExternalProposal[];
 }
 
+interface ParsedSoulVersion {
+  readonly version: number;
+  readonly restoredFrom: number | null;
+}
+
 export function assertSafePath(path: string): void {
   if (
     path.length === 0 ||
@@ -439,6 +445,14 @@ export function parsePortable(
     CONVERSATION_REVIEW_SCHEMA,
   );
   const decisions = parseLines<ParsedDecision>(files, DATA_FILES.decisions, DECISION_SCHEMA);
+  const soul = parseLines<ParsedSoulVersion>(files, DATA_FILES.soul, SOUL_VERSION_SCHEMA);
+  soul.forEach(({ version, restoredFrom }, index) => {
+    if (version !== index + 1 || (restoredFrom !== null && restoredFrom >= version))
+      throw new DataExportError(
+        DATA_EXPORT_ERROR_CODES.REFERENCE_BROKEN,
+        `Soul 第 ${version} 版的次序或换回的版本`,
+      );
+  });
   const rules = parseLines<PortableRule>(files, DATA_FILES.rules, RULE_SCHEMA);
   const externalProposals = parseLines<ParsedExternalProposal>(
     files,
@@ -583,6 +597,7 @@ export function parsePortable(
     decisions: decisions.length,
     decisionSignals: decisions.reduce((total, { signals }) => total + signals.length, 0),
     markdownMemories: manifest.counts.markdownMemories,
+    soulVersions: soul.length,
     rules: rules.length,
     enforcedRules: enforcedRuleCount(rules),
     externalProposals: externalProposals.length,

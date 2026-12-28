@@ -27,6 +27,7 @@ import {
   SETTINGS_UNDO_CAPABILITY_REF,
 } from "./production-settings-tools.js";
 import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
+import { SOUL_UPDATE_CAPABILITY_REF } from "./production-soul-writer.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 
 export interface ActionUndoTarget {
@@ -209,6 +210,7 @@ export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
   OWED_RECORD_CAPABILITY_REF,
   OWED_UPDATE_CAPABILITY_REF,
   SKILL_WRITE_CAPABILITY_REF,
+  SOUL_UPDATE_CAPABILITY_REF,
 ]);
 
 type Wording = Readonly<{ zh: string; en: string; ja: string }>;
@@ -365,6 +367,17 @@ export const ACTION_UNDO_WORDING: ReadonlyMap<string, ActionUndoWording> = new M
       },
     ),
   ],
+  [
+    SOUL_UPDATE_CAPABILITY_REF,
+    wording(
+      { zh: "换回改之前的 Soul", en: "Restore the Soul", ja: "変更前の Soul に戻す" },
+      {
+        zh: "已换回改之前的 Soul",
+        en: "The Soul is back to how it was before.",
+        ja: "変更前の Soul に戻しました。",
+      },
+    ),
+  ],
 ]);
 
 export const ACTION_TRY_UNDO_WORDING: ActionUndoWording = wording(
@@ -410,6 +423,9 @@ export function actionUndoHandlers(options: {
   readonly skills?: {
     planUndo(output: unknown): Promise<ActionUndoPlan>;
   };
+  readonly soul?: {
+    planUndo(output: unknown): Promise<ActionUndoPlan>;
+  };
   readonly files?: {
     planUndo(entry: ActionLedgerEntry): Promise<ActionUndoPlan>;
   };
@@ -418,7 +434,9 @@ export function actionUndoHandlers(options: {
   };
 }): ReadonlyMap<string, ActionUndoHandler> {
   const handlers = new Map<string, ActionUndoHandler>();
-  const { memory, reminders, tasks, devices, settings, files, owed, skills } = options;
+  const { memory, reminders, tasks, devices, settings, files, owed, skills, soul } = options;
+  if (soul)
+    handlers.set(SOUL_UPDATE_CAPABILITY_REF, async ({ output }) => soul.planUndo(await output()));
   if (skills)
     handlers.set(SKILL_WRITE_CAPABILITY_REF, async ({ output }) => skills.planUndo(await output()));
   if (files) handlers.set(FILE_CHANGE_CAPABILITY_REF, async ({ entry }) => files.planUndo(entry));

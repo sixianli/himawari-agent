@@ -64,6 +64,8 @@ import {
 } from "./production-settings-tools.js";
 import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
 import { SKILL_CAPABILITY_REF } from "./production-skills.js";
+import { SOUL_PROPOSE_CAPABILITY_REF } from "./production-soul-proposals.js";
+import { SOUL_UPDATE_CAPABILITY_REF } from "./production-soul-writer.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 import { TELL_OWNER_CAPABILITY_REF } from "./production-tell-owner.js";
 import { THREAD_TASK_CAPABILITY_PREFIX } from "./production-thread-tasks.js";
@@ -491,6 +493,32 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-skill",
     standingRuleChange: false,
     detail: skillWriteDetail,
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "soul_update",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: SOUL_UPDATE_CAPABILITY_REF,
+    operation: "update",
+    targetType: "owner-soul",
+    standingRuleChange: false,
+    detail: detail({ zh: "改 Soul", en: "Change the Soul", ja: "Soul を変更" }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "soul_propose",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: SOUL_PROPOSE_CAPABILITY_REF,
+    operation: "propose",
+    targetType: "owner-soul",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "提议改 Soul",
+      en: "Suggest a Soul change",
+      ja: "Soul の変更を提案",
+    }),
   },
   {
     ...READ_DEFAULTS,

@@ -47,11 +47,11 @@ import {
   TOOL_OWED_REVIEW_DONE,
   TOOL_OWED_UPDATE,
 } from "@himawari-agent/prompt-catalog";
+import { messageText } from "./owner-quotes.js";
 import type { PresentAbility, ProductionAbilities } from "./production-abilities.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import type { InboxRunEvent, InboxRunRegistry } from "./production-inbox-delivery.js";
 import { REVIEW_EVENT_KIND } from "./production-reviews.js";
-import { messageText } from "./production-skill-writer.js";
 import { localTime } from "./production-subthreads.js";
 
 export const OWED_EVENT_KIND = "owed";
