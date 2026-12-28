@@ -1989,7 +1989,8 @@
     "52388718709",
     "52388715680",
     "52390804427",
-    "52391443262"
+    "52391443262",
+    "52397184671"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3558,8 +3559,8 @@
           "ui:HimawariUITests/ShareToHimawariTests/testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne",
           "ui:HimawariUITests/WaitBudgetTests/testTheTwoStalledRunsOf20261221WaitLongEnoughForTheAnswer"
         ],
-        "state": "running",
-        "run": "52397184671",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
