@@ -518,13 +518,37 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
       { encoding: "utf8" },
     );
     expect(seeded.status).toBe(0);
+    const journal = path.join(directory, "timing-journal");
+    const timing = JSON.stringify({
+      component: "agent-service",
+      event: "run.timing",
+      runId: "run:a",
+      totalMs: 900,
+      note: "dinner",
+      "recall.find.n": 1,
+      "recall.find.ms": 210,
+      "recall.find.max": 210,
+      "recall.find.at": 160,
+      "recall.find.end": 370,
+      "run.read.n": 2,
+      "run.read.ms": 9,
+      "run.read.max": 6,
+      "run.read.at": 1,
+      "run.read.end": 30,
+    });
+    writeFileSync(journal, `#!/bin/bash\necho 'not json "event":"run.timing"'\necho '${timing}'\n`);
+    chmodSync(journal, 0o755);
     const { child } = run("run-timeline", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_JOURNALCTL: journal,
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain(
       'OPS_TIMELINE_RUN {"id":"run:a","thread_id":"thread:a","status":"completed"',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_SPANS {"id":"run:a","total":900,"spans":[["run.read",2,9,6,1,30],["recall.find",1,210,210,160,370]]}',
     );
     expect(child.stdout).not.toContain("OPS_TIMELINE_WINDOW");
     expect(child.stdout).toContain('"total_ms":4000');

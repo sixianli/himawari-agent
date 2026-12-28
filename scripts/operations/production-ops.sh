@@ -2741,7 +2741,22 @@ else {
 }
 JS
   ) 2>&1 | cut -c1-12000
-  echo "OPS_TIMELINE_JOURNAL $("$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"run\.timing".*' | grep -oE '"(runId|totalMs|terminalStatus)":"?[^,"]*"?|"(model\.admission|tool\.execute|pi\.next_event|pi\.consumer|trace\.record|db\.run|context\.form|memory\.search|runtime\.first_event)\.(n|ms|max)":[0-9]+' | tr '\n' ' ' | cut -c1-6000)"
+  "$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"run.timing"' | tail -40 | (cd /tmp && "$node_bin" -e '
+for (const line of require("node:fs").readFileSync(0, "utf8").split("\n")) {
+  let timing;
+  try {
+    timing = JSON.parse(line.slice(line.indexOf("{")));
+  } catch {
+    continue;
+  }
+  const number = (name) => (Number.isFinite(timing[name]) ? timing[name] : null);
+  const spans = Object.keys(timing)
+    .filter((name) => /^[a-z_]+\.[a-z_]+\.n$/.test(name))
+    .map((name) => name.slice(0, -2))
+    .map((name) => [name, ...["n", "ms", "max", "at", "end"].map((part) => number(`${name}.${part}`))])
+    .sort((a, b) => a[4] - b[4]);
+  console.log(`OPS_TIMELINE_SPANS ${JSON.stringify({ id: String(timing.runId).replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 22), total: number("totalMs"), spans })}`);
+}') 2>&1 | cut -c1-4000 || true
 }
 
 run_steps_report() {
