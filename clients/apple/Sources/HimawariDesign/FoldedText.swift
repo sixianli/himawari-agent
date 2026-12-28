@@ -13,7 +13,7 @@ public struct FoldedText: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Chat.answerBlockGap / 2) {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.cardGroupGap / 2) {
             Text(text)
                 .hmType(DesignTokens.TypeScale.secondary)
                 .foregroundStyle(Color.hmText)

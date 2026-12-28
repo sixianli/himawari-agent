@@ -1086,6 +1086,25 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     expect(shell.isError).toBe(false);
   }, 300_000);
 
+  it("在用户的电脑里用真浏览器查网页：手指第一下点了没声音的游戏拦下，鼠标点得响的照实说", async () => {
+    const checker = await readFile(
+      path.resolve("apps/agent-service/src/skills/web-pages/check_page.mjs"),
+    );
+    const game = Buffer.from(
+      '<!DOCTYPE html><body><p id="needs-browser">open</p><script>document.querySelector("p").remove();let a;addEventListener("pointerdown",()=>{navigator.audioSession.type="playback";a??=new AudioContext();a.resume()})</script>',
+    );
+    const checked = await call(grantA, "bash", {
+      command: [
+        'at="$(mktemp -d)"',
+        `printf %s ${checker.toString("base64")} | base64 -d > "$at/check_page.mjs"`,
+        `printf %s ${game.toString("base64")} | base64 -d > "$at/game.html"`,
+        '{ node "$at/check_page.mjs" "$at/game.html"; echo "exit=$?"; }',
+      ].join(" && "),
+    });
+    expect(text(checked)).toContain('"sound":{"phone":"blocked","desktop":"on"}');
+    expect(text(checked)).toContain("exit=1");
+  }, 300_000);
+
   it("[I-COMPUTER-HOME] 用 pip、npm 装的软件落在家目录，这一轮的电脑收掉、下一轮另开以后照样能用；放进 /tmp 的东西跟着这一轮没了", async () => {
     const installRun = `run-install-${run}`;
     const installed = await call(

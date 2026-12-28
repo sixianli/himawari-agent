@@ -147,6 +147,11 @@ export function testOutcomes(report, root, { asked = [], exitCode = 0 } = {}) {
   return outcomes;
 }
 
+function stoppedBeforeNamingTheFailure(outcomes) {
+  const statuses = [...outcomes.values()];
+  return statuses.includes("pending") && !statuses.includes("failed");
+}
+
 export function newlyFailing(before, after, files) {
   const ran = new Set(files);
   const caught = [];
@@ -482,14 +487,13 @@ export async function judgeCoreChanges({
       .map(([key]) => key);
   };
   const undoneRun = async (change, group, lane, { casesOnly = false } = {}) => {
+    const options = { lane, ...(casesOnly ? { cases: casesOf(group) } : {}) };
     const outcomes = await swap(
       change,
-      () =>
-        runTests(group, {
-          stopAtFirstFailure: true,
-          lane,
-          ...(casesOnly ? { cases: casesOf(group) } : {}),
-        }),
+      async () => {
+        const stopped = await runTests(group, { stopAtFirstFailure: true, ...options });
+        return stoppedBeforeNamingTheFailure(stopped) ? runTests(group, options) : stopped;
+      },
       lane,
     );
     const failures = [...outcomes]

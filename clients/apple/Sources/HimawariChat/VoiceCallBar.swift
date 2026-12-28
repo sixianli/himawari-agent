@@ -235,7 +235,7 @@ struct VoiceUsedUpSheet: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, DesignTokens.Size.pagePaddingX)
-            .padding(.top, DesignTokens.Chat.answerBlockGap * 2)
+            .padding(.top, DesignTokens.Chat.cardGroupGap * 2)
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {

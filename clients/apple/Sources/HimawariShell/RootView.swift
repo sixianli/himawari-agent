@@ -433,7 +433,7 @@ struct MainChat: View {
 }
 
 struct MainThreadConnecting: View {
-    @PuckSide private var puckSide: CGFloat
+    @PuckSide(DesignTokens.Chat.puckRestSize, upTo: DesignTokens.Chat.puckRestLargestSize) private var puckSide: CGFloat
 
     var body: some View {
         VStack(spacing: DesignTokens.Chat.puckBannerGap) {
