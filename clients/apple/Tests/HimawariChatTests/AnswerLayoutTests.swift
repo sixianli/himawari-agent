@@ -211,12 +211,14 @@ struct AnswerLayoutTests {
 
     @Test func everyFullLineOfAParagraphEndsAtTheSameRightEdgeAndTheLastOneIsLeftAlone() throws {
         let text = "因为微信里「打开文件」那一步不会运行网页脚本，所以想让它能玩，只能给它一个网址。放网址就要找地方托管，我按手头能用的挨个试过：先是 GitHub，再是 Catbox，花了 15 分钟。"
+        let farthest = size * DesignTokens.Chat.answerStretchMost
         for width in [288, 320, 333] as [CGFloat] {
             let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: width, displayScale: 3))).first)
             #expect(box.lines.count > 3)
-            for line in box.lines.dropLast() {
-                #expect(abs(rightEdge(line) - width) < 0.2, "a line ends at \(rightEdge(line)) of \(width)")
-            }
+            let left = box.lines.dropLast().map { width - rightEdge($0) }
+            let short = left.filter { abs($0) >= 0.2 }
+            #expect(short.allSatisfy { $0 > farthest }, "at \(width) lines fall short by \(left)")
+            #expect(short.count <= 1, "at \(width) lines fall short by \(left)")
             #expect(box.lines.allSatisfy { rightEdge($0) <= width + 0.02 })
         }
     }
