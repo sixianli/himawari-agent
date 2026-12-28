@@ -540,10 +540,9 @@ struct AvatarPlaybackTests {
     }
 
     private func waitUntil(_ reached: () throws -> Bool) async throws -> Bool {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while ContinuousClock.now < deadline {
+        for _ in 0 ..< 2_000 {
             if try reached() { return true }
-            try await Task.sleep(for: .milliseconds(5))
+            try await Task.sleep(for: .milliseconds(10))
         }
         return try reached()
     }
