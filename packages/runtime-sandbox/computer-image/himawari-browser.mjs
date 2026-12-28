@@ -1363,7 +1363,13 @@ class BrowserSession {
     driver: () => (this.#controller ? "owner" : this.#running ? "himawari" : null),
     shape: () => (this.#page && this.#shapes?.of(this.#page).mobile ? "phone" : "desk"),
     changed: (state, before) => {
-      trace("state", { phase: state.phase, before, ms: state.ms, attempt: state.attempt });
+      trace("state", {
+        phase: state.phase,
+        before,
+        ms: state.ms,
+        attempt: state.attempt,
+        loadingMs: state.loading?.ms,
+      });
       for (const watcher of this.#watchers) watcher.tell(state);
     },
     drawable: () => {
@@ -3265,7 +3271,7 @@ export class LiveView {
         maxHeight: message.maxHeight,
         quality: message.quality,
       };
-      await this.#picture?.resize(this.#frame);
+      void this.#picture?.resize(this.#frame).catch(() => undefined);
       return;
     }
     if (message.type === "control") {
