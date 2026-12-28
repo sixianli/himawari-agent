@@ -62,8 +62,8 @@ const isProjectQuery = (query: GatewayV2Query): query is ProjectQuery =>
   (PRODUCTION_PROJECT_OPERATIONS as readonly string[]).includes(query.type);
 
 const checksShown = (items: readonly PullCheck[]) =>
-  items.map(({ name, url, state }) => ({
-    name: name.slice(0, 1024),
+  items.map(({ name, url, state, redBefore }) => ({
+    name: `${name.slice(0, 1000)}${redBefore ? "（开工前就没过）" : ""}`,
     url: url.startsWith("https://") && url.length <= 2048 ? url : null,
     state,
   }));

@@ -369,4 +369,56 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     expect(left.order.done_when).toEqual(["2. 能看每月合计"]);
     expect(left.lines.map(({ line }) => line)).not.toContain("记一笔");
   });
+
+  it("用户已有的大仓库要先派只看不改的摸底，查完才放行拆开做；反向：小仓库、只有一件的不用摸底", async () => {
+    const big = "andy/big";
+    await github.add(
+      big,
+      Object.fromEntries(Array.from({ length: 300 }, (_, index) => [`src/${index}.txt`, "旧代码"])),
+    );
+    makes(() => true);
+    const halves = [alsoDo("前半", { covers: [1] }), alsoDo("后半", { covers: [2] })];
+    const start = { ...START, repository: big };
+    await expect(bench.manage({ ...start, lines: halves })).rejects.toMatchObject({
+      code: "SURVEY_FIRST",
+    });
+    await bench.manage({ ...start, lines: [LOOK, { ...LOOK, title: "查测试怎么跑" }] });
+    await bench.until(async () => (await board()).lines.every(({ status }) => status === "done"));
+    await as({ action: "add", lines: halves });
+    expect((await board()).lines.map(({ line }) => line)).toEqual(
+      expect.arrayContaining(["前半", "后半"]),
+    );
+    await bench.manage({
+      ...start,
+      project: "另一个",
+      lines: [alsoDo("整个", { covers: [1, 2] })],
+    });
+    await bench.manage({ ...START, project: "小的", lines: halves });
+  });
+
+  it("接手前就没过的检查不算到这几件头上、不挡合并；反向：主分支上修好以后又没过的，照样要修", async () => {
+    let main = "";
+    github.checks = (commit) => [
+      { name: "test" },
+      { name: "lint", conclusion: commit === main ? "success" : "failure" },
+    ];
+    makes();
+    await bench.manage({
+      ...START,
+      lines: [alsoDo("地基", { covers: [1] }), alsoDo("首页", { covers: [2], after: ["地基"] })],
+    });
+    expect(heard((await bench.until(() => asking("把“地基”加上")[0])) as AskedModel)).toContain(
+      "以前主分支上就没过：lint",
+    );
+    await bench.until(() => work.pulls().length === 1);
+    await autoMerge();
+    await bench.until(async () => {
+      if (work.merged().length !== 1) return false;
+      main = await github.git(REPOSITORY, "rev-parse", "refs/heads/main");
+      return true;
+    });
+    expect(work.told("检查没过")).toEqual([]);
+    await bench.until(() => work.told("上有检查没过").length > 0);
+    expect(work.merged()).toHaveLength(1);
+  });
 });

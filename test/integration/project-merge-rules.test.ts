@@ -103,8 +103,9 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
 
   it("主分支自己坏了：单开一条线先修，别的等它；修好了接着合，不重复开", async () => {
     await github.add(REPOSITORY);
+    let broken = false;
     github.checks = async (commit) => {
-      const onMain = (await work.mainHistory()).includes(commit);
+      const onMain = broken && (await work.mainHistory()).includes(commit);
       const fixed = (await github.files(REPOSITORY, commit)).includes("fixed.txt");
       return [{ name: "test", conclusion: onMain && !fixed ? "failure" : "success" }];
     };
@@ -115,6 +116,7 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
         : work.make(asked, "记一笔", "echo a > a.txt");
     };
     await bench.open({ repository: REPOSITORY });
+    broken = true;
     await autoMerge();
     await bench.until(() => work.merged().length === 2);
     const order = bench.query<{ repairs: number }>(
@@ -130,10 +132,11 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
 
   it("反向：主分支连着修了两次还是坏的，就停下来告诉用户，不接着开线花钱，别的也不合进去", async () => {
     await github.add(REPOSITORY);
+    let broken = false;
     github.checks = async (commit) => [
       {
         name: "test",
-        conclusion: (await work.mainHistory()).includes(commit) ? "failure" : "success",
+        conclusion: broken && (await work.mainHistory()).includes(commit) ? "failure" : "success",
       },
     ];
     bench.answer = (asked) =>
@@ -141,6 +144,7 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
         ? { text: "做好了" }
         : work.make(asked, "改一点", `date +%N > ${work.branchOf(asked).split("/")[1]}.txt`);
     await bench.open({ repository: REPOSITORY });
+    broken = true;
     await autoMerge();
     await bench.until(async () => (await bench.coordinatorMessages()).includes("主分支还没修好"));
     expect(await bench.coordinatorMessages()).toContain("连着合了 2 次修复");

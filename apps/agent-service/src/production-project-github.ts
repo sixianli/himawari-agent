@@ -119,6 +119,7 @@ export interface PullCheck {
   readonly url: string;
   readonly state: PullCheckState;
   readonly why?: string;
+  readonly redBefore?: true;
 }
 
 export interface ProjectGithubPage {
@@ -208,6 +209,8 @@ export type RepositoryChoice =
   | { readonly kind: "new"; readonly name: string }
   | { readonly kind: "existing"; readonly repository: string; readonly defaultBranch: string };
 
+type RepositoryPlace = Pick<ProjectRepositoryRecord, "repository" | "defaultBranch">;
+
 export interface ProjectGithubOptions {
   readonly ownerId: OwnerRuleScope["ownerId"];
   readonly agentId: OwnerRuleScope["agentId"];
@@ -224,6 +227,12 @@ export interface ProjectGithubOptions {
   readonly lookAgainAfterMs?: number;
   readonly onFailure?: (code: string, error: unknown) => void;
 }
+
+const noCommitYet = ({ status }: GithubAnswer) => [404, 409, 422].includes(status);
+const brokenHere = ({ state, redBefore }: PullCheck) => state === "failed" && !redBefore;
+const redBeforeRef = (projectId: string) => `project-red-before:${digest(projectId, 32)}`;
+const greenSinceRef = (projectId: string, name: string) =>
+  `project-green-since:${digest([projectId, name], 32)}`;
 
 const withoutMerge = ({ merge: _merge, ...pull }: ProjectPullRecord) => pull;
 
@@ -284,7 +293,43 @@ export class ProjectGithub {
       now: this.#options.clock.now(),
     });
     await this.#hook(record.repository);
+    if (!madeHere) await this.#rememberRed(record);
     return record;
+  }
+
+  async #rememberRed(home: ProjectRepositoryRecord): Promise<void> {
+    const ref = redBeforeRef(home.projectId);
+    try {
+      if (await this.#kept(ref)) return;
+      const { items } = await this.#mainNow(home);
+      await this.#keep(
+        ref,
+        items.filter(({ state }) => state === "failed").map(({ name }) => name),
+      );
+    } catch (error) {
+      this.#options.onFailure?.("PROJECT_GITHUB_RED_BEFORE_FAILED", error);
+    }
+  }
+
+  async redBefore({ projectId }: ProjectRepositoryRecord): Promise<readonly string[]> {
+    const names = ((await this.#kept(redBeforeRef(projectId))) ?? []) as readonly string[];
+    const still = await Promise.all(
+      names.map(async (name) => !(await this.#kept(greenSinceRef(projectId, name)))),
+    );
+    return names.filter((_name, index) => still[index]);
+  }
+
+  async files({ repository, defaultBranch }: RepositoryPlace): Promise<number> {
+    const { tree, truncated } = object(
+      await this.#get(
+        repository,
+        `/repos/${repository}/git/trees/${encodeURIComponent(defaultBranch)}?recursive=1`,
+        noCommitYet,
+      ),
+    );
+    return truncated === true
+      ? Number.POSITIVE_INFINITY
+      : list(tree).filter(({ type }) => type === "blob").length;
   }
 
   home(projectId: string): Promise<ProjectRepositoryRecord | undefined> {
@@ -361,13 +406,18 @@ export class ProjectGithub {
       conflict: null,
     };
     if (record.noteRef === null) return empty;
-    const payload = await this.#options.payloads.get(record.noteRef as never);
-    if (!payload) return empty;
-    return JSON.parse(
-      new TextDecoder().decode(
-        await this.#options.protector.unprotect({ ...this.#scope, payload }),
-      ),
-    ) as PullNote;
+    return ((await this.#kept(record.noteRef)) as PullNote | undefined) ?? empty;
+  }
+
+  async #kept(ref: string): Promise<unknown> {
+    const payload = await this.#options.payloads.get(ref as never);
+    return payload
+      ? JSON.parse(
+          new TextDecoder().decode(
+            await this.#options.protector.unprotect({ ...this.#scope, payload }),
+          ),
+        )
+      : undefined;
   }
 
   async page(
@@ -435,7 +485,7 @@ export class ProjectGithub {
     const open = pull["state"] === "open";
     const mergeable = typeof pull["mergeable"] === "boolean" ? pull["mergeable"] : null;
     const lookedAt = this.#options.clock.now();
-    const { checks, items } = await this.#checks(home.repository, headCommit);
+    const { checks, items } = await this.#checks(home, headCommit);
     const heardUntil = before?.heardUntil ?? time(pull["created_at"]);
     const comments = open ? await this.#comments(home.repository, number, heardUntil) : [];
     const note = before ? await this.note(before) : undefined;
@@ -464,7 +514,7 @@ export class ProjectGithub {
       url: String(pull["html_url"]),
       title: String(pull["title"]),
       items,
-      failing: items.filter(({ state }) => state === "failed"),
+      failing: items.filter(brokenHere),
       notStarted: items.filter(({ state }) => state === "not_started"),
       tries: note?.tries ?? {},
       onComputer: note?.onComputer ?? false,
@@ -526,18 +576,22 @@ export class ProjectGithub {
 
   async #keepNote({ threadId, number }: ProjectPullRecord, note: PullNote): Promise<string> {
     const ref = `project-pull-looked:${digest([threadId, number, note], 32)}`;
-    if (!(await this.#options.payloads.get(ref as never)))
-      await this.#options.payloads.put(
-        await this.#options.protector.protect({
-          ...this.#scope,
-          ref,
-          contentType: "application/json",
-          dataClassification: "private",
-          plaintext: new TextEncoder().encode(JSON.stringify(note)),
-          createdAt: this.#options.clock.now(),
-        }),
-      );
+    await this.#keep(ref, note);
     return ref;
+  }
+
+  async #keep(ref: string, value: unknown): Promise<void> {
+    if (await this.#options.payloads.get(ref as never)) return;
+    await this.#options.payloads.put(
+      await this.#options.protector.protect({
+        ...this.#scope,
+        ref,
+        contentType: "application/json",
+        dataClassification: "private",
+        plaintext: new TextEncoder().encode(JSON.stringify(value)),
+        createdAt: this.#options.clock.now(),
+      }),
+    );
   }
 
   async stopWaiting(line: ProjectGithubLine): Promise<void> {
@@ -552,21 +606,35 @@ export class ProjectGithub {
       });
   }
 
-  async mainChecks({ repository, defaultBranch }: ProjectRepositoryRecord): Promise<{
+  async mainChecks(home: ProjectRepositoryRecord): Promise<{
     readonly commit: string;
     readonly checks: ProjectPullChecks;
     readonly items: readonly PullCheck[];
     readonly failing: readonly PullCheck[];
   }> {
+    const { commit, checks, items } = await this.#mainNow(home);
+    if (commit === undefined) throw new GithubAppError("GITHUB_REFUSED", 404);
+    for (const name of await this.redBefore(home))
+      if (items.some((item) => item.name === name && item.state === "passed"))
+        await this.#keep(greenSinceRef(home.projectId, name), commit);
+    return { commit, checks, items, failing: items.filter(brokenHere) };
+  }
+
+  async #mainNow(home: ProjectRepositoryRecord): Promise<{
+    readonly commit: string | undefined;
+    readonly checks: ProjectPullChecks;
+    readonly items: readonly PullCheck[];
+  }> {
+    const { repository, defaultBranch } = home;
     const main = object(
       await this.#get(
         repository,
         `/repos/${repository}/commits/${encodeURIComponent(defaultBranch)}`,
+        noCommitYet,
       ),
     );
-    const commit = String(main["sha"]);
-    const { checks, items } = await this.#checks(repository, commit);
-    return { commit, checks, items, failing: items.filter(({ state }) => state === "failed") };
+    if (typeof main["sha"] !== "string") return { commit: undefined, checks: "none", items: [] };
+    return { commit: main["sha"], ...(await this.#checks(home, main["sha"])) };
   }
 
   async behind(home: ProjectRepositoryRecord, headCommit: string): Promise<boolean> {
@@ -753,9 +821,11 @@ export class ProjectGithub {
   }
 
   async #checks(
-    repository: string,
+    home: ProjectRepositoryRecord,
     commit: string,
   ): Promise<{ readonly checks: ProjectPullChecks; readonly items: readonly PullCheck[] }> {
+    const { repository } = home;
+    const redBefore = await this.redBefore(home);
     const runs: Json[] = [];
     for (let page = 1; page <= PAGES; page += 1) {
       const answer = object(
@@ -776,7 +846,7 @@ export class ProjectGithub {
         ),
       )["statuses"],
     );
-    const items: readonly PullCheck[] = [
+    const found: readonly PullCheck[] = [
       ...(await Promise.all(
         runs.map(async (run) => ({
           name: String(run["name"]),
@@ -791,9 +861,14 @@ export class ProjectGithub {
         state: statusState(state),
       })),
     ];
+    const items = found.map((item) =>
+      item.state === "failed" && redBefore.includes(item.name)
+        ? { ...item, redBefore: true as const }
+        : item,
+    );
     const has = (state: PullCheckState) => items.some((item) => item.state === state);
     if (has("running")) return { checks: "running", items };
-    if (has("failed")) return { checks: "failed", items };
+    if (items.some(brokenHere)) return { checks: "failed", items };
     if (has("not_started")) return { checks: "not_started", items };
     return { checks: items.length === 0 ? "none" : "passed", items };
   }

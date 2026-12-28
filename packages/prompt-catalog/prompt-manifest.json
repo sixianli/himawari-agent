@@ -2079,6 +2079,11 @@
     "changedIn": "ADR 0366",
     "reason": "几件事同时做、解冲突、排队合并的说明"
   },
+  "projects.red-before": {
+    "sha256": "3faf6367464af8781e6f8f0a27bcaf8a364687997afe7c05688ec939b365433b",
+    "changedIn": "ADR 0414",
+    "reason": "改已有的大仓库先摸底：先派只读的查清楚，开工前就没过的检查不算到自己头上"
+  },
   "projects.repair-main": {
     "sha256": "451f507601d19aa85c4b0daf595eaeedfa8e442b65484a4ebf81943b12968630",
     "changedIn": "ADR 0366",
@@ -4165,9 +4170,9 @@
     "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
   },
   "tools.result.project.rejected": {
-    "sha256": "63fe06717108e5b33e2f85114f9b28d19c2a176f53aee870fac0d8197fec8700",
+    "sha256": "374e2d85f85040509c02ed44db1de10b8b54f83e7514853b12fe5bf3c05ca322",
     "changedIn": "ADR 0414",
-    "reason": "统筹第 3 步：几件共用的约定存成仓库里的文件，只有一件能改，别的照着做，改了由程序通知"
+    "reason": "改已有的大仓库先摸底：先派只读的查清楚，开工前就没过的检查不算到自己头上"
   },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
@@ -4275,9 +4280,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.run-project": {
-    "sha256": "902e8ef94a380cfe0185a2580bfbdd86007a3bd591fb5e6458f5a8d5f57d96e3",
+    "sha256": "83098b70083c62e427d53cb77a830efc1a5b4e7fe863ebfdc5215927b21170d4",
     "changedIn": "ADR 0414",
-    "reason": "统筹第 4 步：大项目分段做；改一条要求由程序算出动到哪几件；全部停下和接着做；上下文快满时从记录接着管"
+    "reason": "改已有的大仓库先摸底：先派只读的查清楚，开工前就没过的检查不算到自己头上"
   },
   "tools.schedule-task": {
     "sha256": "a9d6e1dd4e605583f21fafb8943ee50f93e74f08e7c71db0bc3e7a41af8f65e0",

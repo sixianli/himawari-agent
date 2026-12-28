@@ -267,6 +267,10 @@ export async function fakeGithub(): Promise<FakeGithub> {
     }
     const [, ref] = /^\/commits\/([^/]+)$/u.exec(rest) ?? [];
     if (ref) {
+      const known = await inside(repository, "rev-parse", "--verify", `${ref}^{commit}`).catch(
+        () => undefined,
+      );
+      if (known === undefined) return [422, { message: `No commit found for SHA: ${ref}` }];
       const [sha = "", ...parents] = (
         await inside(repository, "log", "-1", "--format=%H %P", ref)
       ).split(" ");
@@ -279,6 +283,14 @@ export async function fakeGithub(): Promise<FakeGithub> {
           committer: { login: own ? "web-flow" : "someone" },
           commit: { verification: { verified: own } },
         },
+      ];
+    }
+    const [, branch] = /^\/git\/trees\/([^/?]+)$/u.exec(rest) ?? [];
+    if (branch) {
+      const names = await inside(repository, "ls-tree", "-r", "--name-only", branch);
+      return [
+        200,
+        { truncated: false, tree: names.split("\n").map((path) => ({ path, type: "blob" })) },
       ];
     }
     if (/^\/rules\/branches\/[^/]+$/u.test(rest)) {

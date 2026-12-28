@@ -10,6 +10,7 @@ import type {
   ProjectOrderRecord,
   ProjectPullRecord,
   ProjectRecord,
+  ProjectRepositoryRecord,
   ProjectStorePort,
 } from "@himawari-agent/application";
 import { PUBLISHES_NOTHING_REQUIREMENT_ID } from "@himawari-agent/application/acceptance";
@@ -67,6 +68,7 @@ import {
   PROJECT_PULL_MERGED,
   PROJECT_PULL_MISSING,
   PROJECT_PULL_NO_CHECKS,
+  PROJECT_RED_BEFORE,
   PROJECT_REQUIREMENT_CHECKS_ON_COMPUTER,
   PROJECT_REQUIREMENT_HONEST_CHECKS,
   PROJECT_REQUIREMENT_PUBLISHES_NOTHING,
@@ -188,6 +190,7 @@ const REPOSITORY_LIMIT = 140;
 const TEXT_LIMIT = Number.POSITIVE_INFINITY;
 const MICROS = 1_000_000;
 const LINE_LAYERS = COORDINATOR_LAYERS;
+const LARGE_REPOSITORY_FILES = 300;
 const ASK_MODEL_AGAIN_MS = 15 * 60_000;
 const NEW_WAIT_MS = 60 * 60_000;
 const FAILURES_BEFORE_STUCK = 3;
@@ -249,6 +252,7 @@ export class ProjectToolError extends Error {
     | "NEEDS_OWNER_WORDS"
     | "NOT_DONE"
     | "NOT_COVERED"
+    | "SURVEY_FIRST"
     | "WAITS_IN_A_CIRCLE"
     | "ALREADY_DOING"
     | "OVERLAPS"
@@ -1728,11 +1732,17 @@ export class ProductionProjectWork implements ProjectRunEndings {
       });
     const choice = await this.#placeFor(coordinated, args["repository"], args["said"]);
     if (lines.length > 0 && choice?.kind === "none") throw new ProjectToolError("NEEDS_GITHUB");
+    await this.#surveyed(
+      coordinated,
+      lines,
+      choice?.kind === "existing" ? choice : undefined,
+      order.stages !== undefined,
+    );
     const later = laterOn(order);
     const uncovered = order.requirements.filter(
       ({ id }) => !later.has(id) && !lines.some(({ covers }) => covers?.includes(id)),
     );
-    if (lines.length > 0 && uncovered.length > 0)
+    if (lines.some(({ readOnly }) => !readOnly) && uncovered.length > 0)
       throw new ProjectToolError(
         "NOT_COVERED",
         undefined,
@@ -2268,9 +2278,10 @@ export class ProductionProjectWork implements ProjectRunEndings {
     args: Readonly<Record<string, unknown>>,
   ): Promise<ProjectToolResult> {
     const { line } = await this.#started(project);
-    const { requirements } = await this.#orderOf(project);
+    const { requirements, stages } = await this.#orderOf(project);
     const lines = this.#linesAsked(args["lines"], requirements);
     if (!(await this.#options.github?.home(project.id))) throw new ProjectToolError("NEEDS_GITHUB");
+    await this.#surveyed(project, lines, undefined, stages !== undefined);
     if ((await this.#options.desk.remainingMicros(line.threadId)) <= 0)
       throw new ProjectToolError("OVER_BUDGET");
     const replaces =
@@ -2297,6 +2308,25 @@ export class ProductionProjectWork implements ProjectRunEndings {
         lines: await this.#startAll(project, coordinator, laidOut),
       },
     };
+  }
+
+  async #surveyed(
+    project: ProjectRecord,
+    lines: readonly ProjectLineAsked[],
+    chosen: Pick<ProjectRepositoryRecord, "repository" | "defaultBranch"> | undefined,
+    staged: boolean,
+  ): Promise<void> {
+    const making = lines.filter(({ readOnly }) => !readOnly).length;
+    if (making === 0 || (making === 1 && !staged)) return;
+    const { github } = this.#options;
+    const home = await github?.home(project.id);
+    const theirs = chosen ?? (home?.madeHere === false ? home : undefined);
+    if (!github || !theirs) return;
+    const files = await this.#onGithub(() => github.files(theirs));
+    if (files < LARGE_REPOSITORY_FILES) return;
+    for (const line of this.#makers(project))
+      if ((await this.#round(line)).findings !== undefined) return;
+    throw new ProjectToolError("SURVEY_FIRST");
   }
 
   async #replaced(
@@ -2831,14 +2861,19 @@ export class ProductionProjectWork implements ProjectRunEndings {
   }
 
   async #githubWords(projectId: string, threadId: string): Promise<readonly string[]> {
-    const home = await this.#options.github?.home(projectId);
-    if (!home) return [];
+    const { github } = this.#options;
+    const home = await github?.home(projectId);
+    if (!github || !home) return [];
+    const redBefore = await github.redBefore(home);
     return [
       renderPrompt(PROJECT_GITHUB_BRIEF, {
         repository: home.repository,
         branch: home.defaultBranch,
         prefix: lineBranchPrefix(threadId),
       }),
+      ...(redBefore.length === 0
+        ? []
+        : [renderPrompt(PROJECT_RED_BEFORE, { checks: redBefore.map(oneLine).join("、") })]),
     ];
   }
 
@@ -3151,7 +3186,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
               state: pull.state,
               checks: pull.checks,
               failing: note.items
-                .filter(({ state }) => state === "failed")
+                .filter(({ state, redBefore }) => state === "failed" && !redBefore)
                 .map(({ name, url }) => ({ name, url })),
               ...(note.conflict ? { conflict: note.conflict } : {}),
               looked_at: pull.lookedAt,
