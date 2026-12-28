@@ -69,6 +69,7 @@ const model: Model<Api> = {
   cost: PRICE,
   contextWindow: 1_000_000,
   maxTokens: MAX_TOKENS,
+  headers: { "x-opencode-session": "himawari-short-reply-eval" },
 };
 
 const tools: Tool[] = [

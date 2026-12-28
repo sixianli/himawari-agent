@@ -159,6 +159,7 @@ async function send(
         "content-type": "application/json",
         "x-api-key": API_KEY,
         "anthropic-version": "2023-06-01",
+        "x-opencode-session": "himawari-finish-the-job-eval",
       },
       body: JSON.stringify({
         model: MODEL,
