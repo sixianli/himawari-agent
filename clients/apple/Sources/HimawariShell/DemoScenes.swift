@@ -261,6 +261,7 @@ enum DemoScene: String, CaseIterable {
     case chatReplied = "next-5-chat-replied"
     case chatReplying = "next-5-chat-replying"
     case chatOptions = "next-2-chat-options"
+    case chatOptionsTwoCandidates = "next-23-chat-options-two-candidates"
     case chatOptionsUnreachable = "next-2-chat-options-unreachable"
     case chatOptionChosen = "next-2-chat-options-chosen"
     case chatAttach = "next-2-chat-attach"
@@ -654,6 +655,9 @@ struct DemoSceneView: View {
                 .environment(\.chatStartsReplyTo, "m2")
         case .chatOptions:
             chat(DemoChatFixtures.withOptions())
+                .environment(\.chatChooseOption, { _, _, _ in })
+        case .chatOptionsTwoCandidates:
+            chat(DemoChatFixtures.withTwoCandidates())
                 .environment(\.chatChooseOption, { _, _, _ in })
         case .chatOptionsUnreachable:
             chat(DemoChatFixtures.withOptions())

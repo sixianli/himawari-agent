@@ -1360,6 +1360,45 @@ db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:d
     }
   });
 
+  it("tool-context counts how many options each set under a reply had, by Tokyo day, without the words on them", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE product_state_records (key TEXT PRIMARY KEY, value_json TEXT)");
+const put = (key, value) => db.prepare("INSERT INTO product_state_records VALUES (?, ?)").run(key, JSON.stringify(value));
+const items = (count) => Array.from({ length: count }, (_, index) => ({ optionId: "o" + index, label: "Osaka title" }));
+put("message-options:set:a", { createdAt: "2026-12-27T16:00:00.000Z", items: items(6) });
+put("message-options:set:b", { createdAt: "2026-12-28T03:00:00.000Z", items: items(2), decline: "Osaka none" });
+put("message-options:set:c", { createdAt: "2026-12-28T04:00:00.000Z", items: items(2) });
+put("message-options:set:old", { createdAt: "2026-12-01T04:00:00.000Z", items: items(9) });
+put("message-options:run:a", { setId: "a" });`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status, seeded.stderr).toBe(0);
+    const { child } = run(
+      "tool-context",
+      directory,
+      { HIMAWARI_OPS_NODE: process.execPath, HIMAWARI_OPS_DATABASE: database },
+      "2026-12-20T00:00:00Z\n",
+    );
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      `OPS_TOOLCTX_REPLY_OPTIONS ${JSON.stringify([
+        { day: "2026-12-28", options: 2, sets: 2, own_decline: 1 },
+        { day: "2026-12-28", options: 6, sets: 1, own_decline: 0 },
+      ])}\n`,
+    );
+    expect(child.stdout).not.toContain("Osaka");
+  });
+
   it("tool-context lists, per model, how much cache was left right after a tool was appended mid-round", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");

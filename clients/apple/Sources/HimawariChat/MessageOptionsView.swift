@@ -10,7 +10,7 @@ struct MessageOptionsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Options.gap) {
+        OptionRowsLayout(gap: DesignTokens.Options.gap) {
             if !answered {
                 ForEach(options.items) { item in
                     button(item)
@@ -36,12 +36,10 @@ struct MessageOptionsView: View {
                     .multilineTextAlignment(.leading)
             }
             .foregroundStyle(Color.hmText)
-            .padding(.vertical, DesignTokens.Options.paddingVertical)
-            .frame(minHeight: DesignTokens.Options.height)
+            .frame(minHeight: DesignTokens.Options.height - 2 * DesignTokens.Options.glassEdge)
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.roundedRectangle(radius: DesignTokens.Options.radius))
-        .frame(maxWidth: DesignTokens.Options.maxWidth, alignment: .leading)
         .opacity(item.isOpen ? 1 : DesignTokens.Options.staleOpacity)
         .disabled(!tappable(item))
         .accessibilityHint(item.action?.summary ?? item.reason ?? "")
@@ -62,6 +60,30 @@ struct MessageOptionsView: View {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { answered = false }
             }
         }
+    }
+}
+
+struct OptionRowsLayout: Layout {
+    let gap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let placed = place(subviews, in: proposal.width)
+        return CGSize(width: placed.frames.map(\.maxX).max() ?? 0, height: placed.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, place(subviews, in: bounds.width).frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    private func place(_ subviews: Subviews, in width: CGFloat?) -> (frames: [CGRect], height: CGFloat) {
+        let room = width ?? .infinity
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: room, height: nil)) }
+        return OptionRows.place(sizes, in: room, gap: gap)
     }
 }
 
