@@ -36,6 +36,7 @@ import {
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
+  RecallPickJudgment,
   RUN_LOG_RETENTION_DAYS,
   RunAccountReader,
   RunLogRetentionService,
@@ -52,7 +53,11 @@ import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/devel
 import { storedClassification } from "@himawari-agent/application/runtime-port";
 import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import { chatSettingsCatalog } from "@himawari-agent/gateway-contracts";
-import { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
+import {
+  ConversationTurnService,
+  conversationRecallTokens,
+  MemoryEpisodeService,
+} from "@himawari-agent/memory-engine";
 import {
   inspectDeploymentAuthorityReadOnly,
   SQLITE_PERSISTENCE_ERROR_CODES,
@@ -2016,12 +2021,14 @@ export async function startTenantRuntime(
       const primaryModel = configuration.modelDescriptors.find(
         (descriptor) => descriptor.role === "primary",
       );
+      const primaryContextWindow =
+        primaryModel && "contextWindow" in primaryModel ? primaryModel.contextWindow : undefined;
       const toolPageCharacters = toolResultCharacters(
-        primaryModel && "contextWindow" in primaryModel ? primaryModel.contextWindow : undefined,
+        primaryContextWindow,
         configuration.memory.toolResultShare ?? DEFAULT_TOOL_RESULT_SHARE,
       );
       const memorySnapshotCharacters = toolResultCharacters(
-        primaryModel && "contextWindow" in primaryModel ? primaryModel.contextWindow : undefined,
+        primaryContextWindow,
         MEMORY_SNAPSHOT_WINDOW_SHARE,
       );
       const conversationTools = conversationTurns
@@ -4799,6 +4806,7 @@ export async function startTenantRuntime(
         },
         protector,
         memory,
+        ...(judge?.settings("recallPick") ? { recallPick: new RecallPickJudgment(judge) } : {}),
         ...(conversationTurns
           ? {
               conversationRecall: new ProductionConversationRecall({
@@ -4806,9 +4814,8 @@ export async function startTenantRuntime(
                 payloads,
                 protector,
                 embedWithin: (context, operation) => memory.embedWithin(context, operation),
-                maximumCharacters: toolPageCharacters,
+                maximumTokens: conversationRecallTokens(primaryContextWindow),
                 providerRequestMs: configuration.deadlines.providerRequestMs,
-                relevance: memoryComposition.projection.relevance,
                 timeZone: ownerTimeZone,
                 now: () => clock.now(),
                 onFailure: (error) =>

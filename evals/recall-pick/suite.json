@@ -1,0 +1,52 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "该附哪几段旧对话、哪几条记忆，挑得对不对",
+  "features": ["memory", "conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "evals/memory-retrieval/dataset.json",
+      "list": "queries",
+      "id": "id"
+    },
+    {
+      "file": "evals/memory-retrieval/holdout.json",
+      "list": "queries",
+      "id": "id"
+    },
+    {
+      "file": "evals/memory-retrieval/long-mail.json",
+      "list": "queries",
+      "id": "id"
+    },
+    {
+      "file": "evals/memory-retrieval/conversations.json",
+      "list": "queries",
+      "id": "id"
+    },
+    {
+      "file": "evals/memory-retrieval/follow-ups.json",
+      "list": "queries",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/memory-engine/src/conversation-turns.ts",
+    "packages/application/src/services/recall-pick-judgment.ts",
+    "test/integration/memory-retrieval-eval/**",
+    "scripts/evals/recall-pick-live.eval.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["judgment.recall-pick"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/recall-pick-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 1
+  },
+  "judges": ["scripts/evals/recall-pick-score.mjs"]
+}

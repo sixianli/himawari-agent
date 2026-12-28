@@ -6,7 +6,6 @@ approved_version: "4f594ef4c188"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrVXKzRxLowY2vzsVLHPtUwz"
 approved_at: "2026-12-12T09:00:49Z"
 approved_choice: "同意(版本 4f594ef4c188)"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 date: "2026-12-12"
@@ -78,7 +77,7 @@ verified_at: "9d3219b54cbfaaee3aaa4af3c884241d3f98a0cc"
 | 4 | 已做 | `test/integration/context-formation.test.ts`「selects relevant permitted memories with provenance and traces each formation phase」；`test/integration/run-write-volume.test.ts`「[ADR-0329] a turn with five tool calls writes its content once」 | |
 | 5 | 已做 | `packages/platform-node/test/payload-protector.unit.test.ts`「compresses before encrypting, so repeated text is stored small and still opens」；`packages/platform-node/test/payload-protector.unit.test.ts`「[ADR 0331] still opens a payload stored in the frozen uncompressed v1 envelope under the old sensitive label」 | |
 | 6 | 已做 | `test/integration/session-trace.test.ts`「keeps concurrent runtime and authorization records without sequence collisions」 | |
-| 7 | 没做 | 14 天、90 天到期删已做：`test/integration/run-log-retention.test.ts`「removes a finished turn's run logs after 14 days and keeps the conversation, answer and thread」；`test/integration/run-log-retention.test.ts`「keeps a failed turn's run logs for 90 days」。差：“Andy 标过的轮次留 90 天”没有标记入口（App 和后台都没有）。协调者在问 Andy 还要不要做 | 2027-01-05 |
+| 7 | 已做 | 14 天、90 天到期删已做：`test/integration/run-log-retention.test.ts`「removes a finished turn's run logs after 14 days and keeps the conversation, answer and thread」；`test/integration/run-log-retention.test.ts`「keeps a failed turn's run logs for 90 days」。“Andy 标过的轮次留 90 天”不做：一直没有标记入口，Andy 2026-12-28 选了不做 | |
 | 8 | 已做 | `test/integration/legacy-run-storage-conversion.test.ts`「turns an old whole snapshot into the conversation record and then removes the snapshot」；库文件已在 2026-12-14 上线时重写过一次，2.19 GB 变成 627 MB，用完的整理命令随 PR 1530 删掉 | |
 | 9 | 已做 | `test/integration/run-write-volume.test.ts`「writes no more beside the conversation when the tool results grow, and keeps per-turn bookkeeping under its ceiling」；`packages/application/test/run-artifact-registry.unit.test.ts`「[ADR-0329] every run artifact kind is registered with a reader and a retention」 | |
 
@@ -103,7 +102,7 @@ verified_at: "9d3219b54cbfaaee3aaa4af3c884241d3f98a0cc"
 - **写入量门槛怎么量（第 9 条）。** `test/integration/run-write-volume.test.ts` 用真实的生产组装跑两轮各调 5 次工具的回答，工具结果一轮每个 300 字节、一轮 6000 字节。“除新内容外”指全文副本：除对话记录条目和最终回答外，两轮多写的字节相差不超过 1 KB（改之前多写约 142 KB，第 4 步之前约 65 KB，现在约 3 字节）。每轮还有不随内容变的固定记账（每条过程记录本身、给手机的通知、计费），实测约 188 KB（改之前约 338 KB），做不到几 KB，另设上限 200 KB，做完下一条后按实测收紧。
 - **压缩后的载荷记下原文大小（第 5 条）。** 压缩后密文大小不再等于原文大小，聊天导出估算大小、沙箱读取设上限都要原文大小。`zstd-aes-256-gcm-envelope-v2` 信封多存一个 `plaintextBytes`：解压时用它设上限并核对，读取方用 `payloadPlaintextBytes()` 取。它不进认证数据，这样退回到只认 v1 写入的版本时仍能读新写的载荷。
 - **过程记录行里不重复各列（第 3 条）。** 每条过程记录原来占三行：`trace_events` 一行（`record_json` 把各列整份重复一遍，每条约 590 字节）、`payloads` 一行（`encryption_metadata_json` 每条约 500 字节）、`run_payload_artifacts` 一行。已做：`record_json` 只存列里没有的字段，读时把列补回去，每轮固定记账从约 188 KB 降到约 160 KB，门槛上限收到 168 KB。没做：把小载荷并进同一行、把加密信息压成只留必需字节。实测这两项每轮再省约 53 KB，按每天约 10 轮、留 14 天算，稳定后只少约 8 MB；代价是加密信息和载荷读法两次改存储格式，每次都要先上能读新格式的版本、再上写新格式的版本（防止上线失败退回旧版本后读不了），还要改导出、恢复点、密钥轮换等十来处读加密信息的地方。8 MB 不值这个风险，所以不做；以后库里过程记录的占比再变大，再按这里的实测重新算。
-- **每天删到期运行日志（第 7 条）。** 哪种数据算运行日志、留几天，都写在登记表 `packages/application/src/ports/run-artifact-registry.ts`，删除代码里不写种类和天数；登记表没有的种类不删，只计数写进诊断日志。服务启动时删一次，之后每 24 小时一次，每个事务最多 20 轮，事务之间让出事件循环，不长时间占写锁。“Andy 标过的轮次留 90 天”现在没有标记入口（App 和后台都没有），没做；以后加入口时在删除查询里加一个条件。
+- **每天删到期运行日志（第 7 条）。** 哪种数据算运行日志、留几天，都写在登记表 `packages/application/src/ports/run-artifact-registry.ts`，删除代码里不写种类和天数；登记表没有的种类不删，只计数写进诊断日志。服务启动时删一次，之后每 24 小时一次，每个事务最多 20 轮，事务之间让出事件循环，不长时间占写锁。第 7 条里“Andy 标过的轮次留 90 天”不做，也没有标记入口（Andy 2026-12-28 选的）；失败和超时的照旧留 90 天。
 - **一次清掉旧数据（第 8 条）具体分三处做，都在上线流程里，但不全在停服那几分钟。** 理由是停服时间越短越好，而删除可以小批量在线做，不挡聊天。
   - 旧快照转成对话记录：新版本服务启动、开始接单之前做（上线流程要等服务就绪才算成功，所以这一步仍在上线窗口里）。不只转每个线程最新那份，而是所有快照都转：同一线程后一份和前一份开头相同的部分只存一次（新段落挂在前一段后面），总条目数和真实消息数同量级，比只留最新一份多存的很少，换来任何旧引用（分叉对话、存量上下文信封）都还能读。还有没结束的轮次挂着旧格式工具检查点时拒绝启动，上线自动退回，等那些轮次结束（审批最长等 7 天）再上。
   - 删旧副本、旧快照、检查点全文和过期运行日志：服务起来后在后台按登记表小批量删，快照只在本轮已有对话记录后删，读不出的快照留着。

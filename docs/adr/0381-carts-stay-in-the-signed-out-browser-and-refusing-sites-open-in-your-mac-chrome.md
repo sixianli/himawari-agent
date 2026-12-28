@@ -92,7 +92,7 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 登录过的店放进你账号的购物车，已经写进浏览器工具的说明（`packages/prompt-catalog/src/tools.ts`），没登录的走第 2 到 4 条。差：没有一条测试或考题盯着模型真会这样选，由做购物车的线程补 | 2027-01-05 |
+| 1 | 没做 | 该放进谁的购物车已写进浏览器工具的说明（`packages/prompt-catalog/src/tools.ts`）。差：没有一道考题盯着模型真会这样选，浏览器办事题集（`evals/browser-errands/suite.json`）里也没有；由做浏览器的线程下一次加题时补 | 2027-01-31 |
 | 2 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] still has the cart after the computer was turned off, even one the shop kept only until the browser closes」；`test/integration/browser-kept.test.ts`「[ADR-0381] forgets a site nobody used for the number of days it was told, and keeps one used since」 | |
 | 3 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] is one browser for every conversation, each with its own page」；`test/integration/browser-kept.test.ts`「[ADR-0381] goes back to the page a conversation was on, and asks for a fresh look before a number from the old page is used」 | |
 | 4 | 已做 | `test/integration/browser-hand-over.test.ts`「[ADR-0381] leaves a card with no deadline that says where it stopped, and tells the model to end this turn instead of waiting」；`test/integration/browser-hand-over.test.ts`「[ADR-0381] loads the page again from the card after the computer was turned off, lets the owner work on it, and queues what happened for Himawari to read」；`test/integration/browser-card-outlives-turn.test.ts`「tells the model the page was shut in between, instead of doing the step blind」；`clients/apple/App/UITests/EndToEndTests.swift`「testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite」 | |

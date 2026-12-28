@@ -257,6 +257,7 @@ const indexScope = `m.owner_id = @ownerId AND m.agent_id = @agentId AND m.status
   AND i.memory_revision = m.revision
   AND (@includeTentative = 1 OR m.tentative = 0)
   AND (@tentativeOnly = 0 OR m.tentative = 1)
+  AND (@among IS NULL OR m.id IN (SELECT value FROM json_each(@among)))
   AND (@includeHistory = 1 OR m.valid_to IS NULL OR m.valid_to > @now)`;
 
 const projectionJobSelect = `SELECT id, memory_id AS memoryId,
@@ -408,6 +409,7 @@ export class SqliteMemoryOperations {
             includeHistory?: boolean;
             includeTentative?: boolean;
             tentativeOnly?: boolean;
+            among?: readonly string[];
           },
         );
       case "memoryEpisode.upsert":
@@ -1193,6 +1195,7 @@ export class SqliteMemoryOperations {
     includeHistory?: boolean;
     includeTentative?: boolean;
     tentativeOnly?: boolean;
+    among?: readonly string[];
   }): MemoryIndexSearchResult {
     if (
       !Number.isSafeInteger(input.limit) ||
@@ -1210,6 +1213,7 @@ export class SqliteMemoryOperations {
       includeHistory: input.includeHistory === true ? 1 : 0,
       includeTentative: input.includeTentative === true || input.tentativeOnly === true ? 1 : 0,
       tentativeOnly: input.tentativeOnly === true ? 1 : 0,
+      among: input.among ? JSON.stringify(input.among) : null,
     };
     let vector: MemoryIndexCandidate[] = [];
     let vectorEngine: MemoryIndexSearchResult["vectorEngine"] = "none";

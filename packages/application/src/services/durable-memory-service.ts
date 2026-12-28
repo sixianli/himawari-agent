@@ -421,6 +421,8 @@ export class DurableMemoryService {
     readonly recordUse?: boolean;
     readonly excludeCategories?: readonly MemoryCategory[];
     readonly includeTentative?: boolean;
+    readonly among?: readonly string[];
+    readonly anySimilarity?: boolean;
   }): Promise<readonly ProductMemorySearchResult[]> {
     const query = input.queryText ?? (await this.options.content.readText(input.queryRef));
     const providerHits = await this.options.provider.search({
@@ -429,10 +431,13 @@ export class DurableMemoryService {
       query,
       limit: Math.min(1000, Math.max(input.policy.limit * 4, input.policy.limit)),
       ...(input.scope ? { scope: input.scope } : {}),
-      ...(input.minimumSimilarity === undefined
-        ? {}
-        : { minimumSimilarity: input.minimumSimilarity }),
-      relevanceCutoff: true,
+      ...(input.anySimilarity === true
+        ? { minimumSimilarity: 0 }
+        : input.minimumSimilarity === undefined
+          ? {}
+          : { minimumSimilarity: input.minimumSimilarity }),
+      relevanceCutoff: input.anySimilarity !== true,
+      ...(input.among ? { among: input.among } : {}),
       ...(input.includeTentative === true ? { includeTentative: true } : {}),
     });
     const productRecords = await this.options.state.readMany({

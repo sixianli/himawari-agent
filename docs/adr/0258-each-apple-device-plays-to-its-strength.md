@@ -148,13 +148,13 @@ implementation: in_progress
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | iPhone 和 Mac 两端已做，Mac 主窗口就是聊天（`clients/apple/Sources/HimawariMacUI/MacMainView.swift`）。差：Apple Watch 没有 App（main 上没有 watchOS 目标），随身麦克风的配对页没有。PRD v0.4 把 Apple Watch 排到下一版（`docs/prd-v0.4.md`：“以后要做，排到下一版”），开下一版时再改到期日 | 2027-01-05 |
+| 1 | 没做 | iPhone 和 Mac 两端已做，Mac 主窗口就是聊天（`clients/apple/Sources/HimawariMacUI/MacMainView.swift`）。差：Apple Watch 没有 App（main 上没有 watchOS 目标），随身麦克风的配对页没有。PRD v0.4 把 Apple Watch 排到下一版（`docs/prd-v0.4.md`：“以后要做，排到下一版”），所以这一版不做 | 2027-03-31 |
 | 2 | 已做 | 网页整个删掉了：不再出现「control-center、webapp」；App 里感知到的内容放在“数据和应用”页：`clients/apple/App/UITests/SensesPageTests.swift`「testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom」 | |
 | 3 | 已做 | `test/tooling/client-parity.test.ts`「Swift 的消息清单和原生页清单由能力表生成，没有手改」；代码和文件夹那组操作：不再出现「host-workspaces」。服务器状态后来放进 App 的开发者入口（ADR 0327 决定 6） | |
 | 4 | 已做 | `test/integration/perception-extraction.test.ts`「puts the episode in the inbox once, with its id, time and kinds but none of what was heard」；`test/integration/perception-extraction.test.ts`「hands next-step proposals and finished to-dos to the proposal port without acting on them」 | |
 | 5 | 已做 | `npm run check:proactive-sources` | |
 | 6 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0285] an external-event run that read outside content asks the owner too, instead of being refused」；`test/integration/perception-extraction.test.ts`「keeps things that were not said by the owner, or scored low, only as tentative memories」 | |
-| 7 | 没做 | 服务器有每天上限和读数（`test/integration/perception-extraction.test.ts`「stops at the daily cost limit, says so, and picks the episode up the next day」）。差：手机上看不见也改不了感知的上限和用量，`perception.usage.read` 在 `ci/operations-pending.json` 里登记“缺：调用方”。还没派线程，协调者排在后面（和 ADR 0230 决定 9 是同一件事） | 2027-01-05 |
+| 7 | 没做 | 服务器有每天上限和读数（`test/integration/perception-extraction.test.ts`「stops at the daily cost limit, says so, and picks the episode up the next day」）。差：手机上看不见也改不了感知的上限和用量，`perception.usage.read` 在 `ci/operations-pending.json` 里登记“缺：调用方”。和 ADR 0230 决定 9 是同一件事，跟它一起定 | 2027-01-31 |
 | 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/ServerValueTests.swift`「aNewKindOfStepNeverSpinsOrAsksForApprovalWhateverItsPhase」；`test/integration/push-channels.test.ts`「[IOS-4] gives each approval button its own one-time token and marks the presence-required approve button」；`clients/apple/Tests/HimawariCoreTests/ApprovalPushTests.swift`「readsTheServersButtonsInOrder」 | |
 | 9 | 已做 | `npm run check:design-sources`；`npm run check:apple-design`。基线后来换成 Andy 2026-12-05 定的 Claude iOS 风格，见 docs/ui-ux-design-guide.md | |
 | 10 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」；`clients/apple/App/UITests/EndToEndTests.swift`「testEveryRowOnTheHimawariPageOpensAndSwipesBack」。头像样子后来由 ADR 0328、0347 改定 | |
