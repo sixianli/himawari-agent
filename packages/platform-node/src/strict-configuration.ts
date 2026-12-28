@@ -64,6 +64,7 @@ import {
   type SpeechConfiguration,
   type ToolRefusalConfiguration,
   type ToolRouteConfiguration,
+  type VoiceCallConfiguration,
   WEB_FETCH_MAXIMUM_BYTES,
   WEB_PROVIDER_IDS,
   WEB_PROVIDERS,
@@ -532,6 +533,64 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
   });
 }
 
+export const VOICE_FRONT_SECRET_PURPOSE = "voice-front-host";
+
+function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
+  const field = "configuration.voiceCall";
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    ["host", "session", "monthlyCreditMicros", "frontWaitSeconds", "quietSeconds"],
+    field,
+  );
+  const host = record(input["host"], `${field}.host`);
+  rejectUnknown(
+    host,
+    ["app", "classNames", "preferFirstSeconds", "startupSeconds", "method", "secretRef"],
+    `${field}.host`,
+  );
+  const classNames = stringArray(host["classNames"], `${field}.host.classNames`);
+  if (classNames.length === 0)
+    throw invalid(`${field}.host.classNames`, "must name at least one graphics card");
+  const session = record(input["session"], `${field}.session`);
+  rejectUnknown(session, ["voice", "promptLanguage", "decode"], `${field}.session`);
+  const promptLanguage = session["promptLanguage"];
+  if (promptLanguage !== "zh" && promptLanguage !== "en")
+    throw invalid(`${field}.session.promptLanguage`, "must be zh or en");
+  const decode = record(session["decode"], `${field}.session.decode`);
+  for (const [name, setting] of Object.entries(decode))
+    if (!/^[a-z][a-z_]{0,63}$/u.test(name) || !Number.isFinite(setting))
+      throw invalid(`${field}.session.decode.${name}`, "must be a named number");
+  return Object.freeze({
+    host: Object.freeze({
+      app: safeReference(host["app"], `${field}.host.app`),
+      classNames,
+      preferFirstSeconds: integer(
+        host["preferFirstSeconds"],
+        `${field}.host.preferFirstSeconds`,
+        0,
+        60,
+      ),
+      startupSeconds: integer(host["startupSeconds"], `${field}.host.startupSeconds`, 60, 3600),
+      method: safeReference(host["method"], `${field}.host.method`),
+      secretRef: safeReference(host["secretRef"], `${field}.host.secretRef`),
+    }),
+    session: Object.freeze({
+      voice: safeReference(session["voice"], `${field}.session.voice`),
+      promptLanguage,
+      decode: Object.freeze({ ...decode }) as Readonly<Record<string, number>>,
+    }),
+    monthlyCreditMicros: integer(
+      input["monthlyCreditMicros"],
+      `${field}.monthlyCreditMicros`,
+      1,
+      1_000_000_000,
+    ),
+    frontWaitSeconds: integer(input["frontWaitSeconds"], `${field}.frontWaitSeconds`, 10, 1800),
+    quietSeconds: integer(input["quietSeconds"], `${field}.quietSeconds`, 10, 3600),
+  });
+}
+
 function parseNumberMap(value: unknown, field: string): Readonly<Record<string, number>> {
   const input = record(value, field);
   const result: Record<string, number> = {};
@@ -959,8 +1018,6 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
       "intervalMs",
       "perCheckMs",
       "dailyCostMicros",
-      "ruleReplayDays",
-      "ruleReplayMailsPerOutcome",
       "reviewBudgetSeconds",
       "reviewSecondsPerItem",
       "reviewSilentSharePermille",
@@ -991,8 +1048,6 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
     intervalMs: optional("intervalMs", 900_000, 60_000, 86_400_000),
     perCheckMs: optional("perCheckMs", 180_000, 10_000, 900_000),
     dailyCostMicros,
-    ruleReplayDays: optional("ruleReplayDays", 30, 1, 365),
-    ruleReplayMailsPerOutcome: optional("ruleReplayMailsPerOutcome", 300, 10, 5_000),
   });
 }
 
@@ -1767,6 +1822,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "http",
       "identity",
       "speech",
+      "voiceCall",
       "modelDescriptors",
       "memory",
       "repositoryAllowlistRefs",
@@ -1827,6 +1883,8 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     input["identity"] === undefined ? undefined : parseIdentityConfiguration(input["identity"]);
   const speech =
     input["speech"] === undefined ? undefined : parseSpeechConfiguration(input["speech"]);
+  const voiceCall =
+    input["voiceCall"] === undefined ? undefined : parseVoiceCallConfiguration(input["voiceCall"]);
   if ((http === undefined) !== (identity === undefined)) {
     throw invalid("configuration", "http and identity must be configured together");
   }
@@ -2055,6 +2113,19 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     if (!descriptor || descriptor.provider !== "magpie" || descriptor.role !== "primary")
       throw invalid("configuration.speech.magpieModelRef", "must name a configured Magpie model");
   }
+  if (voiceCall) {
+    assertIdentitySecretReference(
+      secretReferences,
+      voiceCall.host.secretRef,
+      VOICE_FRONT_SECRET_PURPOSE,
+      "configuration.voiceCall.host.secretRef",
+    );
+    if (!runPolicy?.judgments?.voiceTurn)
+      throw invalid(
+        "configuration.voiceCall",
+        "requires configuration.runPolicy.judgments.voiceTurn, which decides what a call hands over",
+      );
+  }
   const review = runPolicy?.automaticReview;
   if (review) {
     const descriptor = modelDescriptors.find(({ ref }) => ref === review.modelRef);
@@ -2081,6 +2152,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     ...(http === undefined ? {} : { http }),
     ...(identity === undefined ? {} : { identity }),
     ...(speech === undefined ? {} : { speech }),
+    ...(voiceCall === undefined ? {} : { voiceCall }),
     modelDescriptors,
     memory: Object.freeze({
       version: safeReference(memory["version"], "configuration.memory.version"),

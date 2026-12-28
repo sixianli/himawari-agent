@@ -429,6 +429,21 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
     expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(expect.arrayContaining([...texts]));
   });
 
+  it("[ADR-0365] lists every word the voice front and its judge are given in the catalog and trusts its fixed text", () => {
+    const fixed = [
+      catalog.VOICE_TURN_QUESTION,
+      catalog.VOICE_FRONT_NAME,
+      catalog.VOICE_FRONT_HANDS_OVER,
+      catalog.VOICE_FRONT_NEVER_CLAIMS,
+    ];
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      expect.arrayContaining(fixed.map(({ id }) => id)),
+    );
+    expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(
+      expect.arrayContaining([...catalog.trustedPromptTexts(fixed)]),
+    );
+  });
+
   it("[ADR-0341] tells the model that one reminder holds one matter, timed by that matter's own time", () => {
     expect(catalog.TOOL_REMINDER_SET.text).toContain(
       "一条提醒只管一件事：几件不相干的事各设一条，不合进一条，即使时间挨着。",
@@ -444,5 +459,27 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
     expect(text).toContain("owner 是用户亲口说的");
     expect(text).toContain("agreed 是你提议过、用户同意了的");
     expect(text).toContain("self 是你自己想到、用户没开口要的");
+  });
+});
+
+describe("[ADR-0400] what the model is told when a real request is done over", () => {
+  const spoken = [
+    catalog.REAL_JOB_BACKGROUND,
+    catalog.REAL_JOB_DONE_WHEN,
+    catalog.REAL_JOB_AVOID,
+    catalog.REAL_JOB_DELIVER,
+    catalog.REAL_JOB_GOAL,
+  ];
+
+  it("lists every one of them for review", () => {
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      expect.arrayContaining(spoken.map(({ id }) => id)),
+    );
+  });
+
+  it("sends their fixed words to the model unmasked", () => {
+    const written = catalog.trustedPromptTexts(spoken);
+    expect(written.join("\n")).toContain("停在这一步算做到了，不要因为没有真的提交记成没过。");
+    expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(expect.arrayContaining([...written]));
   });
 });

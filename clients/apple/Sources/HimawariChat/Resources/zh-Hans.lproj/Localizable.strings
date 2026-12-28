@@ -338,6 +338,27 @@
 "chat.fileNote.footer" = "点开文件看改了什么，不想要可以一键撤回。这些改动也记在“做过的事”里。";
 "chat.fileNote.doneActions" = "在“做过的事”里看";
 "chat.fileNote.row.spoken" = "%@，%@";
+"voice.start" = "和 Himawari 说话";
+"voice.back" = "回到说话";
+"voice.type" = "打字";
+"voice.mute" = "静音";
+"voice.unmute" = "取消静音";
+"voice.end" = "结束";
+"voice.status.connecting" = "正在接通，可以先说";
+"voice.status.listening" = "在听";
+"voice.status.speaking" = "在说，可以插话";
+"voice.status.working" = "在办事";
+"voice.status.asking" = "等你同意，说或点都行";
+"voice.status.muted" = "已静音";
+"voice.status.reconnecting" = "连不上，正在重连";
+"voice.cut" = "说到这里停下了";
+"voice.cut.reading" = "念到一半停下了";
+"voice.usedUp.title" = "这个月的语音用完了";
+"voice.usedUp.body" = "送的额度用完了，没有扣你的钱。打字和听写照常用，下个月恢复。";
+"voice.usedUp.bodySpoken" = "送的额度用完了，这个月说了 %@，没有扣你的钱。打字和听写照常用，下个月恢复。";
+"voice.usedUp.ok" = "知道了";
+"voice.problem.microphone" = "麦克风没开起来，再点一次试试";
+"voice.problem.failed" = "没接通，再点一次试试";
 
 "online.title" = "能上网的电脑";
 "online.sent" = "送进去的";

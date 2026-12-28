@@ -485,6 +485,16 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Updating something it still owes you",
     ja: "できなかったことを更新",
   }),
+  recovery_wait_create: entry("history", "clock.wait", {
+    "zh-CN": "等工具恢复再接着办",
+    en: "Waiting for a tool to come back",
+    ja: "ツールの復旧を待つ",
+  }),
+  recovery_wait_cancel: entry("history", "clock.drop", {
+    "zh-CN": "不再等工具恢复",
+    en: "No longer waiting for a tool",
+    ja: "ツールの復旧待ちをやめる",
+  }),
   owed_review_done: entry("list-check", "note.read", {
     "zh-CN": "看完有没有漏记的欠着的事",
     en: "Finished checking for things it forgot to note",
@@ -546,22 +556,6 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     "zh-CN": "取消提醒",
     en: "Cancelling a reminder",
     ja: "リマインダー取消",
-  }),
-  rule_create: entry(
-    "list-check",
-    "scroll.make",
-    { "zh-CN": "立一条长期规则", en: "Setting a standing rule", ja: "常設ルールを設定" },
-    plain("text", { "zh-CN": "立规则：{}", en: "Rule: {}", ja: "ルール：{}" }),
-  ),
-  rule_list: entry("list-check", "scroll.read", {
-    "zh-CN": "查看长期规则",
-    en: "Checking standing rules",
-    ja: "常設ルールを確認",
-  }),
-  rule_revoke: entry("list-check", "scroll.drop", {
-    "zh-CN": "撤销长期规则",
-    en: "Undoing a standing rule",
-    ja: "常設ルールを取消",
   }),
   tool_search: entry(
     "stack-2",
@@ -762,8 +756,6 @@ const PREVIOUS_TOOL_NAMES: Readonly<Record<string, string>> = {
   tell_owner: "user_notify",
   offer_options: "reply_options_create",
   record_proposal_outcome: "proposal_outcome_record",
-  rule_set: "rule_create",
-  rule_undo: "rule_revoke",
   tool_result_recall: "tool_result_get",
 };
 

@@ -6,6 +6,7 @@ import { connect, createServer } from "node:net";
 import { freemem, totalmem } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { chromium } from "playwright-core";
 import { dragsOnlyByMouse, handOn, MOUSE_TAKES_OVER_AFTER } from "./browser-hand.mjs";
 import { carryDatabases, leftOver, moveIn } from "./browser-move.mjs";
@@ -136,6 +137,8 @@ const LIVE_TEXT_LIMIT = 4096;
 const LASTING_REFUSALS = new Set([403, 451]);
 const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
 const LIVE_SPOT_TIMEOUT_MS = 2000;
+const LIVE_SPOT_AGAIN_MS = 250;
+const LIVE_SPOT_WITHIN_MS = 20_000;
 const LIVE_STUCK_MS = 3_000;
 const LIVE_ANSWER_TIMEOUT_MS = 5000;
 const LIVE_ANSWER_LIMIT = 4096;
@@ -680,7 +683,7 @@ class Uploads {
   }
 }
 
-async function openPdfsAsFiles(directory) {
+async function keepChromiumOutOfTheWay(directory) {
   const file = path.join(directory, "Default", "Preferences");
   let preferences = {};
   try {
@@ -688,9 +691,13 @@ async function openPdfsAsFiles(directory) {
   } catch {
     await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   }
-  if (preferences.plugins?.always_open_pdf_externally === true) return;
-  preferences.plugins = { ...preferences.plugins, always_open_pdf_externally: true };
-  await writeFile(file, JSON.stringify(preferences), { mode: 0o600 });
+  const wanted = {
+    ...preferences,
+    plugins: { ...preferences.plugins, always_open_pdf_externally: true },
+    profile: { ...preferences.profile, password_manager_leak_detection: false },
+  };
+  if (isDeepStrictEqual(wanted, preferences)) return;
+  await writeFile(file, JSON.stringify(wanted), { mode: 0o600 });
 }
 
 function watchRequests(context) {
@@ -1239,7 +1246,7 @@ async function launchBrowser(directory, place, screen = DESKTOP) {
     await rm(path.join(directory, name), { force: true });
   for (const folder of [DOWNLOADS_FOLDER, UPLOADS_FOLDER])
     await rm(path.join(directory, folder), { recursive: true, force: true });
-  await openPdfsAsFiles(directory);
+  await keepChromiumOutOfTheWay(directory);
   const executablePath = process.env["HIMAWARI_BROWSER_EXECUTABLE"] || undefined;
   const agents = await agentsOf(executablePath ?? chromium.executablePath());
   const wayOut = await openWayOut();
@@ -1682,16 +1689,17 @@ class BrowserSession {
   async spotBox(ref) {
     const page = this.#page;
     if (!page || page.isClosed()) return null;
-    const target = await this.#locate(page, ref, { actionTimeoutMs: LIVE_SPOT_TIMEOUT_MS }).catch(
-      () => null,
-    );
-    if (!target) return null;
+    const target = this.#frameOf(page, ref).locator(`[${REF_ATTRIBUTE}="${ref}"]`);
+    const found = await within(target.count(), LIVE_SPOT_TIMEOUT_MS, null);
+    if (found === null) return null;
+    if (found !== 1) throw new BrowserError("BROWSER_REF_UNKNOWN", ref);
     await target.scrollIntoViewIfNeeded({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => undefined);
     await target
       .evaluate(outFromUnder, undefined, { timeout: LIVE_SPOT_TIMEOUT_MS })
       .catch(() => undefined);
     const box = await target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
-    const view = await page.evaluate(seenPart).catch(() => null);
+    const seen = page.evaluate(seenPart).catch(() => null);
+    const view = await within(seen, LIVE_SPOT_TIMEOUT_MS, null);
     return box && view ? { box, view } : null;
   }
 
@@ -2820,6 +2828,7 @@ class LiveView {
   #flight = new Flight();
   #zoom = 1;
   #mode = "view";
+  #lookingFor = null;
   #pressed = null;
   #focusAsked = 0;
   #pointed = null;
@@ -3222,6 +3231,7 @@ class LiveView {
       return;
     }
     if (message.type === "control") {
+      this.#lookingFor = null;
       if (message.mode === "takeover") {
         this.#setAnswers(message.asks === true);
         await this.#session.takeOver(this);
@@ -3262,6 +3272,7 @@ class LiveView {
     if (!cdp || !this.#picture) return;
     this.#picture?.touched();
     this.#session.ownerTouched();
+    this.#lookingFor = null;
     if (message.type === "tap" || message.phase === "down") await this.#picture?.fingerDown();
     if (!this.#pressed) await this.#measureZoom(cdp);
     const x = (message.x ?? 0) * this.#size.width;
@@ -3496,9 +3507,28 @@ class LiveView {
   }
 
   async #reportSpot(ref) {
-    const spot = await this.#session.spotBox(ref).catch(() => null);
-    if (!spot) return;
-    this.#send({ type: "spot", box: this.#share(spot.box, spot.view) });
+    const looking = Symbol(ref);
+    this.#lookingFor = looking;
+    const started = Date.now();
+    const page = this.#page;
+    const wanted = () => this.#lookingFor === looking && !this.#ended && this.#page === page;
+    const note = (step) => trace("live.spot", { step, ms: Date.now() - started });
+    while (wanted()) {
+      let spot;
+      try {
+        spot = await this.#session.spotBox(ref);
+      } catch {
+        return note("gone");
+      }
+      if (spot && wanted()) {
+        note("done");
+        this.#send({ type: "spot", box: this.#share(spot.box, spot.view) });
+        return;
+      }
+      if (Date.now() - started > LIVE_SPOT_WITHIN_MS) break;
+      await new Promise((resolve) => setTimeout(resolve, LIVE_SPOT_AGAIN_MS));
+    }
+    note(wanted() ? "late" : "left");
   }
 
   #share(box, size) {

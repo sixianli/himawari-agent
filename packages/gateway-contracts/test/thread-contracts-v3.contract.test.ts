@@ -614,6 +614,7 @@ describe("Thread Gateway v3 contracts", () => {
               options: null,
               chosenFrom: null,
               spoken: false,
+              call: { callId: "call-1", cut: true, lastWordsRef: "call-stopped:1" },
               files: [],
               memoryNotices: [
                 {
@@ -624,12 +625,13 @@ describe("Thread Gateway v3 contracts", () => {
                   trashed: 0,
                   unsure: 1,
                   stale: 0,
-                  rulesChanged: 1,
+                  rulesChanged: 0,
                   rulesWaiting: 0,
                   rulesUnsure: 0,
                 },
               ],
               letters: [{ mailId: "own-mail:one", sender: "owner" }],
+              projects: ["project:01"],
               skillNotices: [{ name: "expense-report", title: "做报销表", version: 1 }],
               fromChatApp: "LINE",
               sentToChatApp: null,

@@ -15,11 +15,6 @@ import {
   type OwedSaid,
   type OwedState,
 } from "./production-owed.js";
-import {
-  RULE_SET_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
-  ruleKeyFor,
-} from "./production-owner-rules.js";
 import { DEVICE_ACTION_CAPABILITY_REF } from "./production-perception-tools.js";
 import { PHONE_CALL_PLACE_CAPABILITY_REF } from "./production-phone-call-tool.js";
 import {
@@ -79,8 +74,6 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
     REMINDER_CANCEL_CAPABILITY_REF,
     { zh: "取消的提醒", en: "Canceled reminder", ja: "取り消したリマインダー" },
   ],
-  [RULE_SET_CAPABILITY_REF, { zh: "规则", en: "Rule", ja: "ルール" }],
-  [RULE_UNDO_CAPABILITY_REF, { zh: "撤销的规则", en: "Removed rule", ja: "取り消したルール" }],
   [SCHEDULED, { zh: "定时任务", en: "Scheduled task", ja: "定期タスク" }],
   [CONDITION_CREATE, { zh: "条件任务", en: "Conditional task", ja: "条件付きタスク" }],
   [
@@ -121,7 +114,6 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
 export const ACTION_REMOVES_THING: ReadonlySet<string> = new Set([
   MEMORY_FORGET_CAPABILITY_REF,
   REMINDER_CANCEL_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
   CONDITION_CANCEL,
 ]);
 
@@ -238,12 +230,6 @@ export function actionThingReaders(options: {
       | undefined
     >;
   };
-  readonly rules?: {
-    describeAction(input: {
-      readonly key?: string;
-      readonly ruleId?: string;
-    }): Promise<{ readonly text: string; readonly live: boolean } | undefined>;
-  };
   readonly tasks?: {
     describeScheduled(
       runId: string,
@@ -313,7 +299,7 @@ export function actionThingReaders(options: {
   };
 }): ReadonlyMap<string, ActionThingReader> {
   const readers = new Map<string, ActionThingReader>();
-  const { memory, reminders, rules, tasks, settings, skills, owed } = options;
+  const { memory, reminders, tasks, settings, skills, owed } = options;
   if (memory) {
     const remembered =
       (action: MemoryWriteAction): ActionThingReader =>
@@ -356,35 +342,6 @@ export function actionThingReaders(options: {
     };
     readers.set(REMINDER_SET_CAPABILITY_REF, reminder);
     readers.set(REMINDER_CANCEL_CAPABILITY_REF, reminder);
-  }
-  if (rules) {
-    const rule =
-      (
-        lookup: (
-          entry: ActionLedgerEntry,
-          output: unknown,
-        ) => {
-          readonly key?: string;
-          readonly ruleId?: string;
-        },
-      ): ActionThingReader =>
-      async (entry, output) => {
-        const found = await rules.describeAction(lookup(entry, await output()));
-        return found
-          ? { text: same(found.text), before: null, facts: [], live: found.live, open: null }
-          : undefined;
-      };
-    readers.set(
-      RULE_SET_CAPABILITY_REF,
-      rule((entry) => ({ key: ruleKeyFor(entry.runId, entry.toolCallId) })),
-    );
-    readers.set(
-      RULE_UNDO_CAPABILITY_REF,
-      rule((_entry, output) => {
-        const ruleId = field(field(output, "undone"), "ruleId");
-        return typeof ruleId === "string" ? { ruleId } : {};
-      }),
-    );
   }
   if (tasks) {
     readers.set(SCHEDULED, async (entry) => {

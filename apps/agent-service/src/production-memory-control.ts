@@ -8,7 +8,6 @@ import {
   type DecisionLedgerPort,
   type DurableMemoryService,
   isModelVisible,
-  type MailMatchParameters,
   type McpMemorySyncStorePort,
   MEMORY_REVIEW_EXPAND_BATCH,
   MEMORY_REVIEW_LIST_LIMIT,
@@ -23,7 +22,6 @@ import {
   type MemoryReviewStorePort,
   type MemorySourceMessage,
   modelVisibleCeiling,
-  OWNER_RULE_SUMMARY_LIMIT,
   type OwnerProfileService,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -31,7 +29,6 @@ import {
   type ProductConfiguration,
   type ProductMemoryRecord,
   type ProductMemoryStatePort,
-  type RuleReviewOwnerStorePort,
   reviewMemoryVisible,
   type UnitOfWorkPort,
 } from "@himawari-agent/application";
@@ -44,10 +41,8 @@ import {
   MEMORY_IMPORT_PREVIEW_ITEMS_MAXIMUM,
   MEMORY_SOURCE_REF_MAX_LENGTH,
   MEMORY_TRASH_RETENTION_DAYS,
-  RULE_CONDITION_FIELDS,
 } from "@himawari-agent/gateway-contracts";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
-import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import {
   capImportCandidates,
   type ImportDuplicateVerdict,
@@ -71,7 +66,6 @@ import {
   UNCLASSIFIED,
 } from "./production-memory-classification.js";
 import type { ProductionImportDuplicateChecker } from "./production-memory-import-duplicates.js";
-import { OwnerRuleError, type ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import {
   ProductionReminderWriter,
   REMINDER_MEMORY_ID_PREFIX,
@@ -135,12 +129,6 @@ const CHANGE_BATCHES_LISTED = 20;
 const CASCADE_BATCH_PREFIX = "cascade:";
 const CHANGE_BATCHES_SHOWN_MS = 7 * 24 * 60 * 60_000;
 
-function ruleSummary(parameters: unknown, ruleId: string): string {
-  const summary = (parameters as { readonly summary?: unknown } | null)?.summary;
-  return typeof summary === "string" && summary.trim().length > 0
-    ? summary.trim().slice(0, OWNER_RULE_SUMMARY_LIMIT)
-    : ruleId;
-}
 const REMINDERS_SHOWN = 10;
 const UPCOMING_SHOWN = 20;
 const UPCOMING_WINDOW_MS = 60 * 24 * 3_600_000;
@@ -154,13 +142,6 @@ const OWNER_POLICY_VERSION = "memory-owner:v1";
 const OWNER_RULE_IMPORTANCE = 800;
 const OWNER_MEMORY_IMPORTANCE = 500;
 const IMPORT_POLICY_VERSION = "memory-import:v1";
-
-function unsupportedRuleAction(): never {
-  throw new ApplicationPortError(
-    PORT_ERROR_CODES.INVALID_OPERATION,
-    "MEMORY_RULE_ACTION_UNSUPPORTED",
-  );
-}
 
 function nextYear(instant: string): string {
   const date = new Date(instant);
@@ -237,13 +218,6 @@ export async function expandMemoryReviews(
   return expanded;
 }
 
-export type OwnerRuleControl = Pick<
-  ProductionOwnerRuleWriter,
-  "list" | "undo" | "confirm" | "reconfirm"
->;
-
-const RULE_QUOTE_CHAIN_MAX_DEPTH = 8;
-
 export class ProductionMemoryControl {
   private readonly options: {
     readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
@@ -269,13 +243,7 @@ export class ProductionMemoryControl {
     readonly changeBatches?: {
       readonly store: Pick<
         MemoryChangeBatchStorePort,
-        | "list"
-        | "listItems"
-        | "listFlags"
-        | "listRules"
-        | "read"
-        | "requestCascadeForNew"
-        | "cascadeRequest"
+        "list" | "listItems" | "listFlags" | "read" | "requestCascadeForNew" | "cascadeRequest"
       >;
       readonly undo: (batchId: string) => Promise<unknown>;
     };
@@ -291,13 +259,8 @@ export class ProductionMemoryControl {
       | "listFloating"
       | "moveFloating"
     >;
-    readonly ownerRules?: OwnerRuleControl;
-    readonly actionRules?: Pick<BuiltInActionRuleSwitches, "list" | "setAskFirst">;
     readonly allowances?: Pick<OwnerAllowances, "list" | "days">;
-    readonly reviews?: {
-      readonly memories: MemoryReviewStorePort;
-      readonly rules: RuleReviewOwnerStorePort;
-    };
+    readonly reviews?: MemoryReviewStorePort;
     readonly payloads: PayloadStorePort;
     readonly protector: PayloadProtectorPort;
     readonly clock: ClockPort;
@@ -488,39 +451,6 @@ export class ProductionMemoryControl {
     ]);
   }
 
-  async rulesNeedingReview() {
-    const rules = ((await this.options.ownerRules?.list()) ?? []).filter(
-      ({ status }) => status === "needs_review",
-    );
-    return Promise.all(
-      rules.map(async (rule) => ({
-        ...rule,
-        dataClassification: await this.#ruleClassification(rule.sourceMemoryId),
-      })),
-    );
-  }
-
-  async #ruleClassification(
-    sourceMemoryId: string | null,
-  ): Promise<ProductMemoryRecord["dataClassification"]> {
-    const { ownerId, agentId } = this.options.configuration;
-    const record = sourceMemoryId
-      ? await this.options.state.read(sourceMemoryId as MemoryId).catch(() => undefined)
-      : undefined;
-    if (
-      !record ||
-      record.ownerId !== ownerId ||
-      record.agentId !== agentId ||
-      record.status === "trashed" ||
-      record.status === "deletion_pending" ||
-      record.status === "deleted_verified"
-    )
-      return "private";
-    return classificationRank(record.dataClassification) > classificationRank("private")
-      ? record.dataClassification
-      : "private";
-  }
-
   async dueReminderViews(limit: number) {
     const { ownerId, agentId } = this.options.configuration;
     const now = this.options.clock.now();
@@ -701,21 +631,8 @@ export class ProductionMemoryControl {
           beforeText: null,
           undone: false,
         });
-      const rules = (await changeBatches.store.listRules(batch.id)).map((rule) => ({
-        ruleId: rule.ruleId,
-        action: rule.action,
-        summary: ruleSummary(rule.afterParameters ?? rule.beforeParameters, rule.ruleId),
-        beforeSummary:
-          rule.action === "unsure" ? null : ruleSummary(rule.beforeParameters, rule.ruleId),
-        undone: rule.undoneRevision !== null,
-      }));
       const kind = batch.kind;
-      if (
-        (rows.length === 0 && rules.length === 0) ||
-        batch.finishedAt === null ||
-        kind === "episode"
-      )
-        continue;
+      if (rows.length === 0 || batch.finishedAt === null || kind === "episode") continue;
       views.push({
         batchId: batch.id,
         kind,
@@ -723,7 +640,7 @@ export class ProductionMemoryControl {
         undone: batch.undoneAt !== null,
         because: kind === "cascade" ? await this.#cascadeBecause(batch.id) : null,
         items: rows,
-        rules,
+        rules: [],
       });
     }
     return views;
@@ -835,118 +752,15 @@ export class ProductionMemoryControl {
     };
   }
 
-  async #ruleQuote(
-    sourceMemoryId: string | null,
-    summary: string,
-  ): Promise<{
-    readonly quote: string | null;
-    readonly quoteSuperseded: boolean;
-    readonly quoteLatestMemoryId: string | null;
-  }> {
-    const none = { quote: null, quoteSuperseded: false, quoteLatestMemoryId: null };
-    if (!sourceMemoryId) return none;
-    const record = await this.options.state.read(sourceMemoryId as MemoryId);
-    if (!record || !this.#quotable(record)) return none;
-    const text = await this.readText(record.contentRef).catch(() => null);
-    const suffix = `\n${summary}`;
-    if (text === null || !text.endsWith(suffix)) return none;
-    const quote = singleLine(text.slice(0, text.length - suffix.length));
-    if (quote.length === 0 || quote.length > 500) return none;
-    const supersededBy = record.attributes?.supersededBy ?? null;
-    if (record.status !== "active" || supersededBy === null)
-      return { quote, quoteSuperseded: false, quoteLatestMemoryId: null };
-    return {
-      quote,
-      quoteSuperseded: true,
-      quoteLatestMemoryId: await this.#latestVersion(supersededBy as MemoryId, record.id),
-    };
-  }
-
-  #quotable(record: ProductMemoryRecord): boolean {
-    const { ownerId, agentId } = this.options.configuration;
-    return (
-      record.ownerId === ownerId &&
-      record.agentId === agentId &&
-      record.status !== "deletion_pending" &&
-      record.status !== "deleted_verified" &&
-      record.status !== "trashed" &&
-      reviewMemoryVisible(record.dataClassification)
-    );
-  }
-
-  async #latestVersion(first: MemoryId, sourceId: MemoryId): Promise<string | null> {
-    const seen = new Set<MemoryId>([sourceId]);
-    let next: MemoryId = first;
-    for (;;) {
-      if (seen.has(next) || seen.size > RULE_QUOTE_CHAIN_MAX_DEPTH) return null;
-      seen.add(next);
-      const record = await this.options.state.read(next);
-      if (!record || !this.#quotable(record)) return null;
-      const after = (record.attributes?.supersededBy ?? null) as MemoryId | null;
-      if (after === null) return record.status === "active" ? record.id : null;
-      next = after;
-    }
-  }
-
-  async #ruleLastUsed(
-    ruleIds: ReadonlySet<string>,
-  ): Promise<
-    Map<string, { readonly at: string; readonly kind: string; readonly decisionId: string }>
-  > {
-    const found = new Map<
-      string,
-      { readonly at: string; readonly kind: string; readonly decisionId: string }
-    >();
-    const ledger = this.options.ledger;
-    if (!ledger || ruleIds.size === 0) return found;
-    const { ownerId, agentId } = this.options.configuration;
-    const all = [...ruleIds];
-    for (let start = 0; start < all.length; start += 64)
-      for (const use of await ledger.lastRuleUses({
-        ownerId,
-        agentId,
-        ruleIds: all.slice(start, start + 64),
-      }))
-        if (/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(use.decisionId))
-          found.set(use.ruleId, { at: use.decidedAt, kind: use.kind, decisionId: use.decisionId });
-    return found;
-  }
-
   async #rules(
     query: Extract<GatewayV2Query, { type: "memory.rules.read" }>,
   ): Promise<GatewayV2Snapshot> {
-    const control = this.options.ownerRules;
-    if (!control)
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        "MEMORY_OPERATION_NOT_INSTALLED",
-      );
-    const listed = (await control.list()).filter((rule) => rule.status !== "retired");
-    const lastUsed = await this.#ruleLastUsed(new Set(listed.map(({ ruleId }) => ruleId)));
-    const rules = await Promise.all(
-      listed.map(async (rule) => {
-        const summary = Array.from(rule.summary).slice(0, 200).join("");
-        return {
-          ruleId: rule.ruleId,
-          type: rule.type.slice(0, 64),
-          summary,
-          status: rule.status as "active" | "needs_review",
-          enforced: rule.enforced,
-          updatedAt: rule.updatedAt,
-          ...(await this.#ruleQuote(rule.sourceMemoryId, rule.summary)),
-          sourceMemoryId: rule.sourceMemoryId,
-          changes: Math.max(0, rule.revision - 1),
-          lastUsed: lastUsed.get(rule.ruleId) ?? null,
-        };
-      }),
-    );
     return {
       ...query,
       kind: "snapshot",
       type: "memory.rules.snapshot",
       payload: {
-        rules,
-        builtIn: [...((await this.options.actionRules?.list()) ?? [])],
+        rules: [],
         allowances: [...((await this.options.allowances?.list()) ?? [])],
         allowanceDays: (await this.options.allowances?.days()) ?? APPROVAL_ALLOWANCE_DAYS_DEFAULT,
         generatedAt: this.options.clock.now(),
@@ -954,24 +768,23 @@ export class ProductionMemoryControl {
     };
   }
 
-  #reviews() {
+  #reviews(): MemoryReviewStorePort {
     const reviews = this.options.reviews;
-    const control = this.options.ownerRules;
-    if (!reviews || !control)
+    if (!reviews)
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
         "MEMORY_OPERATION_NOT_INSTALLED",
       );
-    return { reviews, control };
+    return reviews;
   }
 
   async #review(
     query: Extract<GatewayV2Query, { type: "memory.review.read" }>,
   ): Promise<GatewayV2Snapshot> {
-    const { reviews, control } = this.#reviews();
+    const reviews = this.#reviews();
     const scope = this.#scope();
-    await expandMemoryReviews(reviews.memories, scope, () => this.options.clock.now());
-    const items = await reviews.memories.listOpen({ ...scope, limit: MEMORY_REVIEW_LIST_LIMIT });
+    await expandMemoryReviews(reviews, scope, () => this.options.clock.now());
+    const items = await reviews.listOpen({ ...scope, limit: MEMORY_REVIEW_LIST_LIMIT });
     const records = new Map(
       (
         await this.options.state.readMany({
@@ -1001,46 +814,20 @@ export class ProductionMemoryControl {
         flaggedAt: item.flaggedAt,
       });
     }
-    const summaries = new Map(
-      (await control.list()).map((rule) => [rule.ruleId, rule.summary] as const),
-    );
-    const clip = (text: string) => Array.from(text).slice(0, 200).join("");
-    const rules = (await reviews.rules.listOpen({ ...scope, limit: MEMORY_REVIEW_LIST_LIMIT })).map(
-      (rule) => ({
-        ruleId: rule.ruleId,
-        revision: rule.revision,
-        status: rule.status,
-        summary: clip(summaries.get(rule.ruleId) ?? ""),
-        suggestion: rule.suggestion ? clip(rule.suggestion.summary) : null,
-        suggestionConditions: rule.suggestion
-          ? RULE_CONDITION_FIELDS.flatMap((field) => {
-              const params = rule.suggestion?.params;
-              const values =
-                params && field in params ? (params as MailMatchParameters)[field] : [];
-              return values.length ? [{ field, values: values.map(clip) }] : [];
-            })
-          : [],
-        suspendReason: rule.suspendReason,
-        rechecking: rule.rechecking,
-        sourceMemoryId: rule.sourceMemoryId,
-        updatedAt: rule.updatedAt,
-      }),
-    );
     return {
       ...query,
       kind: "snapshot",
       type: "memory.review.snapshot",
       payload: {
         memories,
-        rules,
-        agreement: await reviews.memories.agreement(scope),
+        agreement: await reviews.agreement(scope),
         generatedAt: this.options.clock.now(),
       },
     };
   }
 
   async #resolveMemoryReview(memoryId: MemoryId): Promise<void> {
-    await this.options.reviews?.memories.resolve({
+    await this.options.reviews?.resolve({
       ...this.#scope(),
       memoryId,
       resolution: "owner_edited",
@@ -1873,90 +1660,37 @@ export class ProductionMemoryControl {
         throw error;
       }
     }
-    if (
-      command.type === "memory.rule.respond" &&
-      (command.payload.action === "ask_first" || command.payload.action === "allow_directly")
-    ) {
-      const switches = this.options.actionRules;
-      if (!switches)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.INVALID_OPERATION,
-          "MEMORY_OPERATION_NOT_INSTALLED",
-        );
-      await switches.setAskFirst(command.payload.target, command.payload.action === "ask_first");
-      return { resultRef: command.payload.target, replayed: false };
+    if (command.type === "memory.rule.respond") {
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "MEMORY_RULE_ACTION_UNSUPPORTED",
+      );
     }
     if (command.type === "memory.review.respond") {
-      const { reviews } = this.#reviews();
-      const { target, action, expectedRevision } = command.payload;
-      const now = this.options.clock.now();
-      if (action === "dismiss") {
-        const resolved = await reviews.memories.resolve({
-          ...this.#scope(),
-          memoryId: target as MemoryId,
-          resolution: "owner_dismissed",
-          now,
-        });
-        if (resolved === 0)
-          throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_REVIEW_NOT_FOUND");
-        return { resultRef: target, replayed: false };
-      }
-      if (expectedRevision === null)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.INVALID_OPERATION,
-          "RULE_REVIEW_REVISION_REQUIRED",
-        );
-      const acted = await reviews.rules.act({
+      const reviews = this.#reviews();
+      const { target } = command.payload;
+      const resolved = await reviews.resolve({
         ...this.#scope(),
-        ruleId: target,
-        expectedRevision,
-        action,
-        now,
+        memoryId: target as MemoryId,
+        resolution: "owner_dismissed",
+        now: this.options.clock.now(),
       });
-      if (!acted) throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "RULE_REVIEW_CHANGED");
+      if (resolved === 0)
+        throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_REVIEW_NOT_FOUND");
       return { resultRef: target, replayed: false };
     }
     if (command.type === "memory.review.reportMissed") {
-      const { reviews } = this.#reviews();
+      const reviews = this.#reviews();
       const { memoryId, upstreamMemoryId } = command.payload;
       if (memoryId === upstreamMemoryId)
         throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "MEMORY_REVIEW_SELF");
-      const recorded = await reviews.memories.reportMissed({
+      const recorded = await reviews.reportMissed({
         ...this.#scope(),
         memoryId: memoryId as MemoryId,
         upstreamMemoryId: upstreamMemoryId as MemoryId,
         now: this.options.clock.now(),
       });
       return { resultRef: memoryId, replayed: !recorded };
-    }
-    if (command.type === "memory.rule.respond") {
-      const control = this.options.ownerRules;
-      if (!control)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.INVALID_OPERATION,
-          "MEMORY_OPERATION_NOT_INSTALLED",
-        );
-      const { target, action } = command.payload;
-      try {
-        const result =
-          action === "confirm"
-            ? (await control.confirm(target)).ruleId
-            : action === "reconfirm"
-              ? (await control.reconfirm(target)).ruleId
-              : action === "undo"
-                ? (await control.undo(target)).ruleId
-                : unsupportedRuleAction();
-        return { resultRef: result ?? target, replayed: false };
-      } catch (error) {
-        if (error instanceof OwnerRuleError)
-          throw new ApplicationPortError(
-            error.code === "RULE_NOT_FOUND"
-              ? PORT_ERROR_CODES.NOT_FOUND
-              : PORT_ERROR_CODES.INVALID_OPERATION,
-            error.code,
-          );
-        throw error;
-      }
     }
     if (command.type === "memory.reminder.respond") {
       if (!this.options.reminders)

@@ -106,10 +106,12 @@ final class ApprovalAnswerTests: XCTestCase {
         await model.refresh()
         await model.loadHandled()
         XCTAssertEqual(model.pendingPhase, .failed)
+        XCTAssertNil(model.knownWaitingCount, "a list that was not read is counted as a number")
         XCTAssertEqual(model.handledPhase, .failed)
         server.readsWork(true)
         await model.tryAgain()
         XCTAssertEqual(model.pendingPhase, .loaded)
+        XCTAssertEqual(model.knownWaitingCount, 1)
         XCTAssertEqual(model.handledPhase, .loaded)
         XCTAssertEqual(model.pending.map(\.id), ["apr_1"])
     }

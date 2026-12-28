@@ -14,6 +14,7 @@ struct ChatTranscript: View, Equatable {
     nonisolated let store: ChatStore
     nonisolated let threadId: String
     nonisolated let state: TranscriptState
+    nonisolated let call: VoiceConversation?
     nonisolated let approvals: ApprovalCards
     nonisolated let offers: ChatRowActions.Offers
     let actions: ChatRowActions
@@ -21,10 +22,11 @@ struct ChatTranscript: View, Equatable {
     @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(store: ChatStore, threadId: String, state: TranscriptState, approvals: ApprovalCards, actions: ChatRowActions, doors: TranscriptDoors) {
+    init(store: ChatStore, threadId: String, state: TranscriptState, call: VoiceConversation?, approvals: ApprovalCards, actions: ChatRowActions, doors: TranscriptDoors) {
         self.store = store
         self.threadId = threadId
         self.state = state
+        self.call = call
         self.approvals = approvals
         self.actions = actions
         self.doors = doors
@@ -32,14 +34,14 @@ struct ChatTranscript: View, Equatable {
     }
 
     nonisolated static func == (lhs: ChatTranscript, rhs: ChatTranscript) -> Bool {
-        lhs.store === rhs.store && lhs.threadId == rhs.threadId && lhs.state === rhs.state
+        lhs.store === rhs.store && lhs.threadId == rhs.threadId && lhs.state === rhs.state && lhs.call === rhs.call
             && lhs.approvals == rhs.approvals && lhs.offers == rhs.offers
     }
 
     var body: some View {
         let window = state.window(minRowHeight: minRowHeight)
         let (page, models) = MainWork.shared.measure("chat-rows") {
-            let page = store.rowPage(in: threadId, approvals: approvals, closedBrowsers: state.closedBrowsers, limit: window.rowLimit)
+            let page = store.rowPage(in: threadId, approvals: approvals, captions: call?.captionSpots(in: threadId) ?? [], closedBrowsers: state.closedBrowsers, limit: window.rowLimit)
             return (page, store.rowModels(of: page.rows, in: threadId, look: look))
         }
         MainThreadWatch.setContext("rows=\(page.rows.count)/\(store.messages(in: threadId).count)")
@@ -50,6 +52,7 @@ struct ChatTranscript: View, Equatable {
             store: store,
             threadId: threadId,
             state: state,
+            reconnecting: store.offlineShown || call?.connection == .reconnecting,
             models: models,
             actions: actions,
             showMore: page.hidesOlder ? { state.showMore(than: window) } : nil
@@ -104,6 +107,7 @@ struct TranscriptStage: View {
     let store: ChatStore
     let threadId: String
     let state: TranscriptState
+    let reconnecting: Bool
     let models: [ChatRowModel]
     let actions: ChatRowActions
     let showMore: (() -> Void)?
@@ -126,7 +130,7 @@ struct TranscriptStage: View {
 
     private var topInset: CGFloat {
         DesignTokens.Chat.puckTop + puckSide
-            + (store.offlineShown || store.ongoing(in: threadId).strip != nil ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
+            + (reconnecting || store.ongoing(in: threadId).strip != nil ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
             + DesignTokens.Chat.puckContentGap
     }
 

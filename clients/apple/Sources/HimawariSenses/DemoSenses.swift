@@ -12,6 +12,7 @@ public enum DemoSensesScene: Int, CaseIterable, Sendable {
     case health
     case healthOff
     case healthPermission
+    case calendarIntro
 }
 
 @MainActor
@@ -66,6 +67,9 @@ public final class DemoSensesService: SensesService {
             on = [.location, .calendar, .health, .photos]
             opening = .photos
         case .calendarOff:
+            on = [.location, .health, .photos]
+            opening = .calendar
+        case .calendarIntro:
             on = [.location, .health, .photos]
             opening = .calendar
         case .health:

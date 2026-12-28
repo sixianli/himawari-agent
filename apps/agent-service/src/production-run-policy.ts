@@ -77,6 +77,7 @@ export function createProductionRunPolicy(options: {
   readonly reviewBoard?: (threadId: string) => Promise<string | undefined>;
   readonly onlineComputers?: boolean;
   readonly owedBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly recoveryBoard?: (threadId: string) => Promise<string | undefined>;
   readonly skillIndex?: (
     contextWindow: number | undefined,
     runId: RunExecutionSource["runId"],
@@ -188,6 +189,10 @@ export function createProductionRunPolicy(options: {
         : undefined;
     const owed =
       source.threadId && options.owedBoard ? await options.owedBoard(source.threadId) : undefined;
+    const recovery =
+      source.threadId && options.recoveryBoard
+        ? await options.recoveryBoard(source.threadId)
+        : undefined;
     const environment = [
       notice,
       board,
@@ -197,6 +202,7 @@ export function createProductionRunPolicy(options: {
       conditions,
       reviews,
       owed,
+      recovery,
       approvals,
       unhandled,
     ]

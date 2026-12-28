@@ -691,6 +691,8 @@ export async function skillTrialBench(input: {
     (await repository.skillTrials().read({ ...scope, id }))?.state;
 
   return {
+    scope,
+    stateRoot,
     repository,
     trials,
     checks,

@@ -50,6 +50,9 @@ let judged: {
   ownerWords: string[];
 }[] = [];
 let judgeIsUp = true;
+let pageIsUp = true;
+let observed: (readonly [string, boolean])[] = [];
+let repeated: string | undefined;
 let tools: ProductionRuntimeTools;
 let sequence = 0;
 
@@ -95,6 +98,13 @@ beforeAll(async () => {
     toolActions: productionToolActionRegistry(),
     browser,
     ownerScope,
+    recovery: {
+      run: async () => ({ value: null }),
+      repeats: ({ arguments: { url } }) => url === repeated,
+      observe: async (_invocation, { tool }, worked) => {
+        observed.push([tool, worked]);
+      },
+    },
     outboundContent: new OutboundContentGate({
       judge: {
         check: new OutboundContentJudgment(judgment.judge),
@@ -142,7 +152,9 @@ beforeAll(async () => {
       hostWeb: {
         execute: async (request: { arguments: { url: string } }) => {
           fetched.push(request.arguments.url);
-          return { ok: true, code: null, output: "page words" };
+          return pageIsUp
+            ? { ok: true, code: null, output: "page words" }
+            : { ok: false, code: "WEB_FETCH_FAILED", output: "" };
         },
       },
     } as never,
@@ -161,6 +173,9 @@ beforeEach(() => {
   fetched = [];
   judged = [];
   judgeIsUp = true;
+  pageIsUp = true;
+  observed = [];
+  repeated = undefined;
 });
 
 const browse = (args: Record<string, unknown>, id = `call:browse:${++sequence}`) => call(id, args);
@@ -270,6 +285,37 @@ describe("[ADR-0376] what leaves for a website is checked first", () => {
       const page = `${SITE}/judge-down`;
       expect(await run(read(page))).toMatchObject({ errorCode: "OUTBOUND_CONTENT_RETURNED" });
       expect(fetched).toEqual([]);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0400] a page that would not load counts as broken, an address held back does not",
+    async () => {
+      await run(read(`${CARRYING}&held=1`));
+      expect(observed).toEqual([]);
+      const page = `${SITE}/broken`;
+      pageIsUp = false;
+      expect(await run(read(page))).toMatchObject({ outcome: "failed" });
+      pageIsUp = true;
+      expect(await run(read(page))).toMatchObject({ outcome: "succeeded" });
+      expect(observed).toEqual([
+        ["web_fetch", false],
+        ["web_fetch", true],
+      ]);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0400] trying the same failed address again does not check it a second time, any other address still is",
+    async () => {
+      repeated = `${CARRYING}&again-later=1`;
+      expect(await run(read(repeated))).toMatchObject({ outcome: "succeeded" });
+      expect(judged).toEqual([]);
+      const other = `${CARRYING}&another=1`;
+      expect(await run(read(other))).toMatchObject({ errorCode: "OUTBOUND_CONTENT_RETURNED" });
+      expect(fetched).toEqual([repeated]);
     },
     CALL_MS,
   );

@@ -3,28 +3,38 @@ on:
   workflow_dispatch:
     inputs:
       work:
-        description: connect 只量接通要多久；talk 打全部测试电话
+        description: account 只查账号；prepare 只部署和下载模型（都不开显卡）；pools 不装模型，只比几种选机器的办法各要等多久；connect 量接通要多久；talk 打测试电话；tune 用另一组句子比较几种接话设置
         required: true
         type: choice
         options:
+          - account
+          - prepare
+          - pools
           - connect
           - talk
+          - tune
       gpu_minutes:
         description: 这一次最多用多少分钟显卡（到了就停）
         required: true
         type: string
+        default: "0"
       trials:
-        description: connect 量几次
+        description: connect、pools 量几次
         required: false
         type: string
         default: "1"
       gap_minutes:
-        description: connect 每两次之间隔几分钟
+        description: connect、pools 每两次之间隔几分钟
         required: false
         type: string
         default: "0"
       only:
         description: talk 只打这些电话（逗号分隔的编号，留空打全部）
+        required: false
+        type: string
+        default: ""
+      place:
+        description: 只用 front.json 里的哪一种显卡（留空：connect 两种一起开，talk、tune 用第一种）
         required: false
         type: string
         default: ""
@@ -36,6 +46,9 @@ concurrency:
 defaults:
   run:
     shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
   measure:
     name: voice-front/measure
@@ -44,12 +57,21 @@ jobs:
     timeout-minutes: 355
     env:
       OUT: ${{ github.workspace }}/.ci-output/voice-front
-      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
     steps:
-      - name: 没有 Modal 凭据就在这里停
+      - name: 没有 Modal 凭据就在这里停，有就去掉粘贴时带进来的空白
+        env:
+          PASTED_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          PASTED_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: |
-          [ -n "$MODAL_TOKEN_ID" ] && [ -n "$MODAL_TOKEN_SECRET" ] || { echo "::error::仓库还没有 MODAL_TOKEN_ID 和 MODAL_TOKEN_SECRET 两个密钥"; exit 1; }
+          keep() {
+            local clean
+            clean="$(printf '%s' "$2" | tr -d '[:space:]')"
+            [ -n "$clean" ] || { echo "::error::仓库还没有密钥 $1"; exit 1; }
+            echo "::add-mask::$clean"
+            echo "$1=$clean" >> "$GITHUB_ENV"
+          }
+          keep MODAL_TOKEN_ID "$PASTED_ID"
+          keep MODAL_TOKEN_SECRET "$PASTED_SECRET"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 1
@@ -63,12 +85,35 @@ jobs:
         run: |
           python scripts/voice-front/test_voice_front.py
           python scripts/voice-front/test_call.py
+          python scripts/voice-front/test_line.py
+          python scripts/voice-front/test_front_server.py
+      - name: 查账号：权限、本月已用；这次最多会用的加上去超过每月送的额度就停
+        working-directory: scripts/voice-front
+        env:
+          GPU_MINUTES: ${{ inputs.gpu_minutes }}
+        run: python measure.py account --out "$OUT" --gpu-minutes "$GPU_MINUTES"
       - name: 部署，并把模型放进 Modal 的存储（只用处理器）
+        if: ${{ inputs.work != 'account' && inputs.work != 'pools' }}
         working-directory: scripts/voice-front
         run: |
           modal deploy front_app.py
           python measure.py prepare --out "$OUT"
+      - name: 比几种选机器的办法各要等多久
+        if: ${{ inputs.work == 'pools' }}
+        working-directory: scripts/voice-front
+        env:
+          GPU_MINUTES: ${{ inputs.gpu_minutes }}
+          TRIALS: ${{ inputs.trials }}
+          GAP_MINUTES: ${{ inputs.gap_minutes }}
+        run: |
+          modal deploy pool_app.py
+          python measure.py pools --out "$OUT" \
+            --gpu-minutes "$GPU_MINUTES" --trials "$TRIALS" --gap-minutes "$GAP_MINUTES"
+      - name: 量完就停掉比机器用的小程序
+        if: ${{ always() && inputs.work == 'pools' }}
+        run: modal app stop himawari-voice-pools --yes || true
       - name: 用显卡量
+        if: ${{ inputs.work == 'connect' || inputs.work == 'talk' || inputs.work == 'tune' }}
         working-directory: scripts/voice-front
         env:
           WORK: ${{ inputs.work }}
@@ -76,15 +121,30 @@ jobs:
           TRIALS: ${{ inputs.trials }}
           GAP_MINUTES: ${{ inputs.gap_minutes }}
           ONLY: ${{ inputs.only }}
+          PLACE: ${{ inputs.place }}
         run: |
           python measure.py "$WORK" --out "$OUT" --cache "$RUNNER_TEMP/speech" \
-            --gpu-minutes "$GPU_MINUTES" --trials "$TRIALS" --gap-minutes "$GAP_MINUTES" --only "$ONLY"
+            --gpu-minutes "$GPU_MINUTES" --trials "$TRIALS" --gap-minutes "$GAP_MINUTES" --only "$ONLY" --place "$PLACE"
+      - name: 留下模型服务的日志
+        if: ${{ always() && inputs.work != 'account' && inputs.work != 'pools' }}
+        run: |
+          mkdir -p "$OUT"
+          modal app logs himawari-voice-front --tail 1000 --timestamps > "$OUT/front.log" || true
+          tail -60 "$OUT/front.log"
+      - name: 没跑完就关掉显卡机器
+        if: ${{ (failure() || cancelled()) && inputs.work != 'account' && inputs.work != 'pools' }}
+        run: |
+          modal app stop himawari-voice-front --yes || true
+      - name: 跑完再查一次用了多少
+        if: ${{ always() && inputs.work != 'account' }}
+        working-directory: scripts/voice-front
+        run: python measure.py account --out "$OUT"
       - name: 算分
-        if: ${{ always() }}
+        if: ${{ always() && (inputs.work == 'connect' || inputs.work == 'talk' || inputs.work == 'tune') }}
         working-directory: scripts/voice-front
         run: python measure.py score --out "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 留下成绩和录音（只有合成语音，没有用户数据）
-        if: ${{ always() }}
+        if: ${{ always() && (inputs.work == 'pools' || inputs.work == 'connect' || inputs.work == 'talk' || inputs.work == 'tune') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: voice-front-${{ github.run_id }}

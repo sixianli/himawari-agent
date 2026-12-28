@@ -1,0 +1,166 @@
+{
+  "case": "t02",
+  "recordedBy": "GitHub Actions run 51038178930, 2026-12-22",
+  "said": [
+    {
+      "from": 1.02,
+      "to": 4.6,
+      "text": "提醒我后天早上八点半给王建国打电话。",
+      "phone": "提醒我后天早上8:30给王建国打电话"
+    }
+  ],
+  "sound": [[5.98, 7.06]],
+  "seconds": 9.762,
+  "judgeCaughtMissedTask": true,
+  "events": [
+    {
+      "t": 1.541,
+      "type": "user.text",
+      "delta": "提",
+      "final": false
+    },
+    {
+      "t": 1.861,
+      "type": "user.text",
+      "delta": "行",
+      "final": false
+    },
+    {
+      "t": 2.02,
+      "type": "user.text",
+      "delta": "我",
+      "final": false
+    },
+    {
+      "t": 2.182,
+      "type": "user.text",
+      "delta": "后",
+      "final": false
+    },
+    {
+      "t": 2.343,
+      "type": "user.text",
+      "delta": "天",
+      "final": false
+    },
+    {
+      "t": 2.661,
+      "type": "user.text",
+      "delta": "早",
+      "final": false
+    },
+    {
+      "t": 2.821,
+      "type": "user.text",
+      "delta": "上",
+      "final": false
+    },
+    {
+      "t": 3.141,
+      "type": "user.text",
+      "delta": "八",
+      "final": false
+    },
+    {
+      "t": 3.301,
+      "type": "user.text",
+      "delta": "点",
+      "final": false
+    },
+    {
+      "t": 3.621,
+      "type": "user.text",
+      "delta": "半",
+      "final": false
+    },
+    {
+      "t": 3.781,
+      "type": "user.text",
+      "delta": "给",
+      "final": false
+    },
+    {
+      "t": 3.941,
+      "type": "user.text",
+      "delta": "王",
+      "final": false
+    },
+    {
+      "t": 4.262,
+      "type": "user.text",
+      "delta": "建",
+      "final": false
+    },
+    {
+      "t": 4.421,
+      "type": "user.text",
+      "delta": "国",
+      "final": false
+    },
+    {
+      "t": 4.581,
+      "type": "user.text",
+      "delta": "打",
+      "final": false
+    },
+    {
+      "t": 4.741,
+      "type": "user.text",
+      "delta": "电",
+      "final": false
+    },
+    {
+      "t": 4.9,
+      "type": "user.text",
+      "delta": "话",
+      "final": false
+    },
+    {
+      "t": 5.59,
+      "type": "reply.started"
+    },
+    {
+      "t": 5.59,
+      "type": "reply.text",
+      "delta": "好"
+    },
+    {
+      "t": 5.623,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 5.661,
+      "type": "reply.text",
+      "delta": "我"
+    },
+    {
+      "t": 5.704,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "提行我后天早上八点半给王建国打电话"
+    },
+    {
+      "t": 5.737,
+      "type": "reply.text",
+      "delta": "记"
+    },
+    {
+      "t": 5.775,
+      "type": "reply.text",
+      "delta": "下了"
+    },
+    {
+      "t": 5.906,
+      "type": "reply.text",
+      "delta": "。"
+    },
+    {
+      "t": 7.651,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "好，我记下了。"
+    }
+  ]
+}

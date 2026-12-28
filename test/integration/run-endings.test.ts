@@ -105,6 +105,7 @@ async function turn(
           account: async () => ({ steps: [] }),
           reminders: async () => [],
           commands: () => [],
+          recoveries: async () => [],
           store: repository.runObservations(),
           now,
           onFailure: (error) => failures.push(error),

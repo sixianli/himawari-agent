@@ -131,11 +131,9 @@ describe("[iOS-7] proactive source registry", () => {
     const protector = newProtector();
     const payloadStore = repository.payloadStore(OWNER_ID, AGENT_ID);
     const seal = createProactiveSeal({ payloads: payloadStore, protector, ids });
-    await store.writeSettings({
+    await store.setEnabled({
       ...scope,
       enabled: true,
-      quietHours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }],
-      importantSenders: [],
       now: clock.now(),
     });
     const connect = async (
@@ -767,11 +765,9 @@ describe("[iOS-7] proactive source registry", () => {
     await h.store.writeSourceSettings({ ...settings, changeId: "c2", enabled: false, perDay: 50 });
     expect(await feed("two")).toEqual({ kind: "not_recorded", reason: "source_off" });
     await h.store.writeSourceSettings({ ...settings, changeId: "c3", enabled: true, perDay: 50 });
-    await h.store.writeSettings({
+    await h.store.setEnabled({
       ...scope,
       enabled: false,
-      quietHours: [],
-      importantSenders: [],
       now: h.clock.now(),
     });
     expect(await feed("two")).toEqual({ kind: "not_recorded", reason: "proactive_off" });
