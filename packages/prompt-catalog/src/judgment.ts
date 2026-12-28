@@ -36,7 +36,7 @@ export const RECALL_PICK_EACH = fixedPrompt({
   layer: "background",
   output: "structured-choice",
   parser: "parseJudgment",
-  text: "照 rule 里写的规则判断 items 里的一条：Himawari 回应 said 时用得上它，选 needed；用不上或者说不准，选 not_needed。",
+  text: "照 rule 里写的规则判断 items 里的一条，该选 needed 还是 not_needed。",
 });
 
 export const RECALL_PICK_QUESTION = fixedPrompt({
