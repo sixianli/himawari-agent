@@ -90,6 +90,16 @@ struct StepResultReadingTests {
         #expect(server.asks.count { $0.write } == 2)
     }
 
+    @Test func aVisitThatJustEndedNeverMarksTheNextVisitAsSettled() async throws {
+        let server = ResultsServer(unwritable: ["a"])
+        let chat = try chat(server, steps: [("a", .completed)])
+        for visit in 1 ... 300 {
+            chat.readStepResults(ofRun: "run", in: "t", visit: StepResultVisit())
+            while chat.writingSteps["run"]?.isEmpty == false { await Task.yield() }
+            try #require(server.asks.count { $0.write } == visit)
+        }
+    }
+
     @Test func aLongRoundIsWrittenInSmallBatchesSoTheFirstStepsDoNotWaitForTheLast() async throws {
         let ids = (1 ... 20).map { "s\($0)" }
         let server = ResultsServer()

@@ -23,7 +23,6 @@ extension ChatStore {
     }
 
     private func fillStepResults(_ itemIds: [String], ofRun runId: String, in threadId: String) async {
-        defer { settle(itemIds, ofRun: runId) }
         let kept = await withTaskGroup(of: [StepResult]?.self) { group in
             for batch in itemIds.inBatches(of: DeviceAPI.stepResultsPerRead) {
                 group.addTask { await self.askForStepResults(batch, ofRun: runId, in: threadId, write: false) }
@@ -35,8 +34,8 @@ extension ChatStore {
             }
             return reachable
         }
-        guard kept else { return }
-        let unwritten = itemIds.filter { stepResults[runId]?[$0] == nil }
+        let unwritten = kept ? itemIds.filter { stepResults[runId]?[$0] == nil } : []
+        settle(itemIds.filter { !unwritten.contains($0) }, ofRun: runId)
         await withTaskGroup(of: (batch: [String], results: [StepResult]?).self) { group in
             for batch in unwritten.inBatches(of: DeviceAPI.stepsWrittenAtOnce) {
                 group.addTask { (batch, await self.askForStepResults(batch, ofRun: runId, in: threadId, write: true)) }

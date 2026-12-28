@@ -1099,6 +1099,11 @@
     "changedIn": "ADR 0412",
     "reason": "新增：从以前的对话和清单没列出的记忆里逐条挑出回应时用得上的，取代相似度门槛；连同上一轮对话一起判断"
   },
+  "judgment.recall-use": {
+    "sha256": "9e3d9254407861fc0cca2468d789d862b08b2c9f02af548f6aede9f3d1f73a5f",
+    "changedIn": "ADR 0412",
+    "reason": "新增：回答写完后逐段判断附上的以前对话有没有在回答里用上，只记成绩，不影响回答；用“拿掉这一段还写不写得出来”来判"
+  },
   "mcp.find-memories": {
     "sha256": "831641fb5a8fc8c7a44f63dedc270c1d7a4cca5cbf70a1b255ff912a05c84e75",
     "changedIn": "ADR 0378",

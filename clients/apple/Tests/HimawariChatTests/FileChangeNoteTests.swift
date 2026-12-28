@@ -9,16 +9,20 @@ struct FileChangeNoteTests {
         MessageFile(fileId: id, name: "\(id).html", kind: .web, mediaType: "text/html", sizeBytes: 10, version: version)
     }
 
-    @Test func aRoundThatOnlyMadeNewFilesSaysItCreatedThem() {
-        let title = FileChangeNote.title([file("wps-login-check", version: 1)])
-        #expect(title == String(format: L.text("chat.fileNote.created"), locale: Locale.current, 1))
-        #expect(FileChangeNote.kind(file("wps-login-check", version: 1)) == L.text("chat.fileNote.kind.created"))
+    @Test func oneFileIsNamedAndSeveralAreCounted() {
+        let old = file("yard-defense", version: 2)
+        let new = file("wps-login-check", version: 1)
+        #expect(FileChangeNote.line([old]) { _ in false } == L.format("chat.fileNote.changed.one", old.name))
+        #expect(FileChangeNote.line([new]) { _ in false } == L.format("chat.fileNote.created.one", new.name))
+        #expect(FileChangeNote.line([old, new]) { _ in false } == L.format("chat.fileNote.changed.many", 2))
+        #expect(FileChangeNote.line([new, file("levels", version: 1)]) { _ in false } == L.format("chat.fileNote.created.many", 2))
     }
 
-    @Test func aRoundThatChangedAnExistingFileSaysItChangedThemAll() {
-        let files = [file("yard-defense", version: 2), file("levels", version: 1)]
-        #expect(FileChangeNote.title(files) == String(format: L.text("chat.fileNote.changed"), locale: Locale.current, 2))
-        #expect(FileChangeNote.kind(files[0]) == L.text("chat.fileNote.kind.modified"))
+    @Test func theLineSaysUndoneOnlyWhenEveryFileWasPutBack() {
+        let files = [file("yard-defense", version: 2), file("levels", version: 2)]
+        let said = L.format("chat.fileNote.changed.many", 2)
+        #expect(FileChangeNote.line(files) { $0.fileId == "levels" } == said)
+        #expect(FileChangeNote.line(files) { _ in true } == L.format("chat.fileNote.undoneLine", said))
     }
 
     @Test func aSystemNoteFromTheServerKeepsItsRoleAndFiles() throws {

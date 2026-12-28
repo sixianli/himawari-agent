@@ -18,6 +18,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "memoryEvidence",
   "saidWhileWorking",
   "recallPick",
+  "recallUse",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 

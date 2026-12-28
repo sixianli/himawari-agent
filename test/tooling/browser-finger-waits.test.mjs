@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { chromium } from "playwright-core";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { fingerOn } from "../../packages/runtime-sandbox/computer-image/browser-hand.mjs";
@@ -6,6 +7,7 @@ import {
   lettingTouchesPass,
   ownSessionOf,
 } from "../../packages/runtime-sandbox/computer-image/browser-playwright.mjs";
+import { Shapes } from "../../packages/runtime-sandbox/computer-image/browser-shape.mjs";
 
 const press = (finger, phase, far = false) => ({ message: { type: "press", phase }, finger, far });
 const never = () => new Promise(() => undefined);
@@ -73,6 +75,27 @@ describe("[I-261228-mjnl] who waits for a page that does not answer", () => {
     await settled();
     expect(answering.outcomes).toEqual([]);
     expect(tapping.outcomes).toEqual([]);
+  });
+});
+
+describe("[I-261228-mjnl] a page whose next page has not answered, so Chromium holds back every script", () => {
+  const png = async () => ({ data: "picture" });
+
+  it("is only waited for a moment after a picture was taken, and the finger may go on", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => vi.useRealTimers());
+    const page = Object.assign(new EventEmitter(), { mainFrame: () => ({ evaluate: never }) });
+    const phone = { width: 402, height: 720, scale: 3, mobile: true };
+    const shapes = new Shapes({ newCDPSession: async () => ({ send: png }) }, phone, {});
+    await shapes.sharp(page, { send: png }, { format: "jpeg", quality: 70 });
+    let free = false;
+    void shapes.finger(page).ready.then(() => {
+      free = true;
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(free).toBe(false);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(free).toBe(true);
   });
 });
 
