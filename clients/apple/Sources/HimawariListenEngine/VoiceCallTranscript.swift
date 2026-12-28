@@ -1,10 +1,9 @@
-#if os(iOS)
+#if os(iOS) || os(macOS)
 @preconcurrency import AVFoundation
 import Foundation
 import HimawariCore
-import HimawariListenEngine
 
-final class VoiceCallTranscript: @unchecked Sendable {
+package final class VoiceCallTranscript: @unchecked Sendable {
     private struct Sound {
         let rate: Double
         var samples: [Float]
@@ -23,11 +22,11 @@ final class VoiceCallTranscript: @unchecked Sendable {
     private var making: Task<Void, Never>?
     private var settling: Task<Void, Never>?
 
-    init(tell: @escaping @Sendable (VoiceCaptured) -> Void) {
+    package init(tell: @escaping @Sendable (VoiceCaptured) -> Void) {
         self.tell = tell
     }
 
-    func start(locale: Locale) {
+    package func start(locale: Locale) {
         let making = Task { [weak self] in
             do {
                 let pipeline = try await SpeechPipeline.make(preferred: locale, sensitivity: .medium, engine: .dictation, keepsEverySound: true)
@@ -43,7 +42,7 @@ final class VoiceCallTranscript: @unchecked Sendable {
         lock.withLock { self.making = making }
     }
 
-    func take(_ samples: [Float], rate: Double) {
+    package func take(_ samples: [Float], rate: Double) {
         lock.withLock {
             if let pipeline {
                 if let buffer = Self.buffer(samples, rate: rate) { pipeline.feed(buffer) }
@@ -59,7 +58,7 @@ final class VoiceCallTranscript: @unchecked Sendable {
         }
     }
 
-    func settle(throughMs: Int) {
+    package func settle(throughMs: Int) {
         lock.withLock {
             settling = Task { [previous = settling, making] in
                 await previous?.value
@@ -70,7 +69,7 @@ final class VoiceCallTranscript: @unchecked Sendable {
         }
     }
 
-    func finish() async {
+    package func finish() async {
         let last = lock.withLock {
             let making = pipeline == nil ? making : nil
             listens = false
@@ -140,7 +139,7 @@ final class VoiceCallTranscript: @unchecked Sendable {
 
     private static func buffer(_ samples: [Float], rate: Double) -> AVAudioPCMBuffer? {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else { return nil }
-        return VoiceCallSound.buffer(samples, format: format)
+        return AVAudioPCMBuffer.holding(samples, format: format)
     }
 }
 #endif

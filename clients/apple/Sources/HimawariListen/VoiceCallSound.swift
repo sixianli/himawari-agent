@@ -2,6 +2,7 @@
 @preconcurrency import AVFoundation
 import Foundation
 import HimawariCore
+import HimawariListenEngine
 
 final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
     private struct Rig {
@@ -92,7 +93,7 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
         queue.async { [self] in
             guard let rig, rig.engine.isRunning, let speakerFormat, let buffer = Self.buffer(pcm16: sound, format: speakerFormat) else { return }
             let ticket = lock.withLock { playback.queue(frames: Int(buffer.frameLength)) }
-            if ticket.silence > 0, let silence = Self.buffer([Float](repeating: 0, count: ticket.silence), format: speakerFormat) {
+            if ticket.silence > 0, let silence = AVAudioPCMBuffer.holding([Float](repeating: 0, count: ticket.silence), format: speakerFormat) {
                 rig.player.scheduleBuffer(silence, completionHandler: nil)
             }
             let level = Self.level(of: buffer)
@@ -275,17 +276,8 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
         }
     }
 
-    static func buffer(_ samples: [Float], format: AVAudioFormat) -> AVAudioPCMBuffer? {
-        guard !samples.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)), let channel = buffer.floatChannelData?[0] else { return nil }
-        buffer.frameLength = AVAudioFrameCount(samples.count)
-        samples.withUnsafeBufferPointer { source in
-            if let base = source.baseAddress { channel.update(from: base, count: samples.count) }
-        }
-        return buffer
-    }
-
     private static func buffer(pcm16: Data, format: AVAudioFormat) -> AVAudioPCMBuffer? {
-        buffer(VoicePCM.samples(pcm16), format: format)
+        AVAudioPCMBuffer.holding(VoicePCM.samples(pcm16), format: format)
     }
 
     private static func level(of samples: [Float]) -> Double {

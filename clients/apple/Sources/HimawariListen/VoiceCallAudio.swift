@@ -2,6 +2,7 @@
 @preconcurrency import AVFoundation
 import Foundation
 import HimawariCore
+import HimawariListenEngine
 
 public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
     public let captured: AsyncStream<VoiceCaptured>
@@ -68,7 +69,7 @@ private final class VoiceMicrophonePacker: @unchecked Sendable {
     private var converter: AVAudioConverter?
 
     func pack(_ samples: [Float], rate: Double) -> Data {
-        guard let format, let heard = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1), let input = VoiceCallSound.buffer(samples, format: heard) else { return Data() }
+        guard let format, let heard = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1), let input = AVAudioPCMBuffer.holding(samples, format: heard) else { return Data() }
         if converter?.inputFormat != heard { converter = AVAudioConverter(from: heard, to: format) }
         let room = AVAudioFrameCount(Double(samples.count) * format.sampleRate / rate) + 64
         guard let converter, let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: room) else { return Data() }
