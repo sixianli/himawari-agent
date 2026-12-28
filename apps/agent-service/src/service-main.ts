@@ -1962,17 +1962,21 @@ export async function startTenantRuntime(
           ...siteField(error),
         });
       const turnProtector = protector;
+      const payloadBatch = repository.payloadBatch(configuration.ownerId, configuration.agentId);
       const conversationTurns = turnProtector
         ? new ConversationTurnService({
             store: repository.conversationTurns(),
             threads: repository.threadRepository(),
-            readText: async ({ ownerId, agentId, ref }) => {
-              const payload = await payloads.get(ref);
-              if (!payload || payload.contentType !== "text/plain") return undefined;
-              return new TextDecoder("utf-8", { fatal: true }).decode(
-                await turnProtector.unprotect({ ownerId, agentId, payload }),
-              );
-            },
+            readTexts: async ({ ownerId, agentId, refs }) =>
+              Promise.allSettled(
+                (await payloadBatch.getMany(refs)).map(async (payload) =>
+                  payload?.contentType === "text/plain"
+                    ? new TextDecoder("utf-8", { fatal: true }).decode(
+                        await turnProtector.unprotect({ ownerId, agentId, payload }),
+                      )
+                    : undefined,
+                ),
+              ),
             embedder: memoryComposition.conversationEmbedder,
             embeddableClassifications: memoryComposition.projection.embeddableClassifications,
             minimumSimilarity: memoryComposition.projection.minimumSimilarity,

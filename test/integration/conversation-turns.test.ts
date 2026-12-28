@@ -189,10 +189,13 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     const service = new ConversationTurnService({
       store: repository.conversationTurns(),
       threads: repository.threadRepository(),
-      readText: async ({ ref }) => {
-        if (unreadable.has(ref)) throw new Error("fixture payload read failure");
-        return texts.get(ref);
-      },
+      readTexts: async ({ refs }) =>
+        Promise.allSettled(
+          refs.map(async (ref) => {
+            if (unreadable.has(ref)) throw new Error("fixture payload read failure");
+            return texts.get(ref);
+          }),
+        ),
       embedder,
       onIndexFailure: (error) => failures.push(error),
       embeddableClassifications: ["public", "private", "sensitive"],
@@ -533,7 +536,8 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       const narrow = new ConversationTurnService({
         store: resource.repository.conversationTurns(),
         threads: resource.repository.threadRepository(),
-        readText: async ({ ref }) => resource.texts.get(ref),
+        readTexts: async ({ refs }) =>
+          Promise.allSettled(refs.map(async (ref) => resource.texts.get(ref))),
         embedder: resource.embedder,
         embeddableClassifications: ["public"],
         minimumSimilarity: 0.5,
@@ -1110,6 +1114,67 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     };
     return { resource, ask, slots, failures };
   }
+
+  it("[I-261222-tysi] reads forty old turns in a handful of trips instead of one trip per message", async () => {
+    const resource = await fixture();
+    try {
+      const turns = 40;
+      resource.add(
+        Array.from({ length: turns }, (_, index): Row[] => {
+          const at = new Date(Date.parse("2026-10-01T00:00:00.000Z") + index * 60_000);
+          return [
+            [BOOKS, index * 2 + 1, "owner", "private", at.toISOString(), "想看科幻小说"],
+            [BOOKS, index * 2 + 2, "agent", "private", at.toISOString(), `科幻小说 ${index}`],
+          ];
+        }).flat(),
+      );
+      await resource.service.indexDue({ ...resource.scope, limit: 100 });
+      const trips = { spans: 0, texts: 0, single: 0 };
+      const read: string[] = [];
+      const threads = resource.repository.threadRepository();
+      const service = new ConversationTurnService({
+        store: resource.repository.conversationTurns(),
+        threads: {
+          read: threads.read,
+          listMessages: (...input) => {
+            trips.single += 1;
+            return threads.listMessages(...input);
+          },
+          listMessageSpans: (query) => {
+            trips.spans += 1;
+            return threads.listMessageSpans(query);
+          },
+        },
+        readTexts: ({ refs }) => {
+          trips.texts += 1;
+          read.push(...refs);
+          return Promise.allSettled(refs.map(async (ref) => resource.texts.get(ref)));
+        },
+        embedder: resource.embedder,
+        embeddableClassifications: ["public", "private", "sensitive"],
+        minimumSimilarity: 0.5,
+        timeZone: fixedTimeZone("Asia/Tokyo"),
+        now: () => "2026-11-24T00:00:00.000Z",
+      });
+      const hits = await service.recall({
+        ...resource.scope,
+        query: "科幻小说",
+        excludeThreadId: NOW,
+        allowedClassifications: [...ALL],
+        maximumCharacters: 20_000,
+      });
+      expect(hits).toHaveLength(turns);
+      const middle = hits.find(({ turn }) => turn.firstSequence === 21);
+      expect(middle?.lines.map(({ sequence }) => sequence)).toEqual([21, 22]);
+      expect(middle?.before?.map(({ sequence }) => sequence)).toEqual([19, 20]);
+      expect(middle?.after?.map(({ sequence }) => sequence)).toEqual([23, 24]);
+      expect(trips.single).toBe(0);
+      expect(trips.spans + trips.texts).toBeLessThanOrEqual(8);
+      expect(read).toHaveLength(new Set(read).size);
+    } finally {
+      await resource.repository.close();
+    }
+  });
 
   it("[自动原话] brings back what Himawari itself recommended in an old conversation, with day, conversation and sequence", async () => {
     const { resource, ask, slots, failures } = await recallFixture();
