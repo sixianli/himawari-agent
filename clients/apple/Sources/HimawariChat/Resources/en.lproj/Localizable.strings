@@ -121,6 +121,7 @@
 "background.waiting.all" = "· %d in all";
 "background.stopJob" = "Stop this";
 "background.allDone" = "All done";
+"background.underWay" = "In progress";
 "background.doneToday" = "Done today";
 "background.jump.hint" = "Goes back to what you asked";
 "background.ownIdea" = "Something Himawari is doing";
@@ -173,7 +174,9 @@
 "chat.attachment.counter" = "%d / %d";
 "chat.file.tile.unreadable" = "Can’t read";
 "chat.file.tile.paused" = "Waiting for network";
-"tasks.title" = "Tasks";
+"tasks.title" = "All Tasks";
+"tasks.door" = "Tasks";
+"tasks.door.waiting" = "Tasks, %d waiting for your OK";
 "tasks.empty" = "Nothing asked yet";
 "tasks.round.asked" = "You said";
 "tasks.round.steps" = "Steps";

@@ -22,12 +22,6 @@ public enum PageLayout {
 public enum HerLayout {
     public static let portraitSide: CGFloat = 64
     public static let portraitGap: CGFloat = 6
-    public static let latestFileHeight: CGFloat = 52
-    public static let latestFileRadius: CGFloat = 10
-    public static let latestFileGap: CGFloat = 10
-    public static let latestFileNameGap: CGFloat = 6
-    public static let latestFilesLeading: CGFloat = 36
-    public static let latestFilesInsets = EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16)
 }
 
 public enum ButtonPairLayout {
