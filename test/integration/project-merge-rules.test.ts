@@ -76,18 +76,19 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
       done_when: ["登录能用"],
       avoid: "不要上线",
       repository: REPOSITORY,
-      also: [alsoDo("退出", { after: "登录" }), alsoDo("改密码", { after: "登录" })],
+      lines: [
+        alsoDo("登录", { covers: [1] }),
+        alsoDo("退出", { after: ["登录"] }),
+        alsoDo("改密码", { after: ["登录"] }),
+      ],
     });
     expect(started).toMatchObject({
-      also: [
-        { title: "退出", waits: true },
-        { title: "改密码", waits: true },
-      ],
+      lines: [{ title: "登录" }, { title: "退出", waits: true }, { title: "改密码", waits: true }],
     });
     await bench.manage({ action: "drop", project: PROJECT, line: "改密码" });
     await expect(
       bench.manage({ action: "drop", project: PROJECT, line: "登录" }),
-    ).rejects.toMatchObject({ code: "UNKNOWN_LINE", lines: ["退出"] });
+    ).rejects.toMatchObject({ code: "WAITED_ON", lines: ["退出"] });
     await bench.until(waiting(2));
     expect(bench.query("SELECT 1 FROM project_planned_lines")).toHaveLength(0);
     expect((await lineOf("退出"))?.state).toBe("waiting_merge");

@@ -256,7 +256,7 @@ export class ProductionProjects {
     this.#working.set(computerOf(line), {
       request,
       binding,
-      payer: line.checksThreadId ?? line.threadId,
+      payer: line.threadId,
       calls: new Set(),
       doing: check ? "checking" : "making",
       commands: new Map(),

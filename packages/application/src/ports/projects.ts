@@ -78,7 +78,35 @@ export interface ProjectRecord {
   readonly spentMicros: number;
 }
 
+export interface ProjectNoteRecord {
+  readonly id: string;
+  readonly contentRef: string;
+  readonly notedAt: string;
+}
+
 export interface ProjectStorePort {
+  drop(
+    input: OwnerRuleScope & {
+      readonly projectId: string;
+      readonly subject: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  listDrops(input: OwnerRuleScope & { readonly projectId: string }): Promise<readonly string[]>;
+  addNote(
+    input: OwnerRuleScope & {
+      readonly id: string;
+      readonly projectId: string;
+      readonly contentRef: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  removeNote(
+    input: OwnerRuleScope & { readonly projectId: string; readonly id: string },
+  ): Promise<boolean>;
+  listNotes(
+    input: OwnerRuleScope & { readonly projectId: string },
+  ): Promise<readonly ProjectNoteRecord[]>;
   create(
     input: OwnerRuleScope & {
       readonly projectId: string;

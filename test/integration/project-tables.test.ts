@@ -8,6 +8,7 @@ import { expect, it } from "vitest";
 const ON_GITHUB = [
   "project_merges",
   "project_planned_lines",
+  "project_planned_waits",
   "project_pulls",
   "project_repositories",
 ];
@@ -35,11 +36,14 @@ it("[ADR-0366] 每一张项目和验收的表都登记了归谁管、怎么加�
       "acceptance_results",
       "acceptance_runs",
       "project_coordinators",
+      "project_drops",
       "project_limits",
       "project_lines",
       "project_merges",
+      "project_notes",
       "project_orders",
       "project_planned_lines",
+      "project_planned_waits",
       "project_pulls",
       "project_questions",
       "project_repositories",

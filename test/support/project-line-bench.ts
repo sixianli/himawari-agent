@@ -968,7 +968,7 @@ export async function projectLineBench(
         ...(rest["repository"] === undefined ? [] : [`代码放 ${rest["repository"]}`]),
         ...(rest["budget"] === undefined ? [] : [`最多花 ${rest["budget"]} 美元`]),
       ].join("，");
-    const says = ["start", "merge", "auto_merge", "budget"].includes(action as string);
+    const says = ["start", "merge", "auto_merge", "budget", "drop"].includes(action as string);
     if (says || coordinatorOf(project) === undefined)
       await inMain(agreeing, { action: action === "start" ? "start" : "tell", project });
     return asCoordinator(project, {
@@ -1167,19 +1167,32 @@ export async function projectLineBench(
         ) as GatewayV2Command,
       );
     },
-    open: async (input) =>
-      (
-        await manage({
-          action: "start",
-          project: "记账网页",
-          title: "做记账网页",
-          goal: "做一个记账网页",
-          background: "给家里用",
-          done_when: ["能记一笔并看到合计"],
-          avoid: "不要上线",
-          ...input,
-        })
-      )["subthread"] as string,
+    open: async ({ also, ...input }) => {
+      const order = {
+        title: "做记账网页",
+        goal: "做一个记账网页",
+        done_when: ["能记一笔并看到合计"],
+        ...input,
+      };
+      const { title, goal, done_when } = order;
+      const started = await manage({
+        action: "start",
+        project: "记账网页",
+        background: "给家里用",
+        avoid: "不要上线",
+        ...order,
+        ...(Array.isArray(also)
+          ? {
+              lines: [
+                { title, text: goal, done_when, covers: done_when.map((_, index) => index + 1) },
+                ...also,
+              ],
+            }
+          : {}),
+      });
+      const [first] = (started["lines"] ?? [started]) as { subthread: string }[];
+      return first?.subthread as string;
+    },
     send: (said, doneWhen) =>
       manage({
         action: "change",

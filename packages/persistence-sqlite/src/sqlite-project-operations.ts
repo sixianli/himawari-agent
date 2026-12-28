@@ -4,6 +4,7 @@ import type {
   LeftOnlineComputer,
   ProjectLimitRecord,
   ProjectLineRecord,
+  ProjectNoteRecord,
   ProjectOrderRecord,
   ProjectRecord,
   ProjectStorePort,
@@ -95,6 +96,16 @@ export class SqliteProjectOperations {
         return this.listHeardWords(payload as Input<"listHeardWords">);
       case "project.markAnswered":
         return this.markAnswered(payload as Input<"markAnswered">);
+      case "project.drop":
+        return this.drop(payload as Input<"drop">);
+      case "project.listDrops":
+        return this.listDrops(payload as Input<"listDrops">);
+      case "project.addNote":
+        return this.addNote(payload as Input<"addNote">);
+      case "project.removeNote":
+        return this.removeNote(payload as Input<"removeNote">);
+      case "project.listNotes":
+        return this.listNotes(payload as Input<"listNotes">);
       case "project.placeOrder":
         return this.placeOrder(payload as Input<"placeOrder">);
       case "project.read":
@@ -331,6 +342,69 @@ export class SqliteProjectOperations {
            AND project_id IN (SELECT id FROM projects WHERE owner_id = ? AND agent_id = ?)`,
       )
       .run(input.now, input.id, input.ownerId, input.agentId);
+  }
+
+  private drop(input: Input<"drop">): void {
+    if (!text(input.subject, 256) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Project drop is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO project_drops (project_id, subject, dropped_at)
+         SELECT id, @subject, @now FROM projects
+         WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
+         ON CONFLICT (project_id, subject) DO NOTHING`,
+      )
+      .run(input);
+  }
+
+  private listDrops(input: Input<"listDrops">): readonly string[] {
+    return this.database
+      .prepare(
+        `SELECT dropped.subject FROM project_drops dropped
+         JOIN projects project ON project.id = dropped.project_id
+         WHERE dropped.project_id = @projectId AND project.owner_id = @ownerId
+           AND project.agent_id = @agentId
+         ORDER BY dropped.dropped_at, dropped.subject`,
+      )
+      .pluck()
+      .all(input) as string[];
+  }
+
+  private addNote(input: Input<"addNote">): void {
+    if (!text(input.id, 128) || !text(input.contentRef, 256) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Project note is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO project_notes (id, project_id, content_ref, noted_at)
+         SELECT @id, id, @contentRef, @now FROM projects
+         WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
+         ON CONFLICT (id) DO NOTHING`,
+      )
+      .run(input);
+  }
+
+  private removeNote(input: Input<"removeNote">): boolean {
+    const removed = this.database
+      .prepare(
+        `DELETE FROM project_notes WHERE id = @id AND project_id = @projectId
+           AND project_id IN (SELECT id FROM projects WHERE owner_id = @ownerId AND agent_id = @agentId)`,
+      )
+      .run(input);
+    return removed.changes === 1;
+  }
+
+  private listNotes(input: Input<"listNotes">): readonly ProjectNoteRecord[] {
+    return this.database
+      .prepare(
+        `SELECT note.id, note.content_ref AS contentRef, note.noted_at AS notedAt
+         FROM project_notes note JOIN projects project ON project.id = note.project_id
+         WHERE note.project_id = @projectId AND project.owner_id = @ownerId
+           AND project.agent_id = @agentId
+         ORDER BY note.noted_at, note.id`,
+      )
+      .all(input) as ProjectNoteRecord[];
   }
 
   private placeOrder(input: Input<"placeOrder">): ProjectRecord {

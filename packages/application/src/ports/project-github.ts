@@ -32,7 +32,7 @@ export interface ProjectMergeRecord {
 export interface ProjectPlannedLine {
   readonly id: string;
   readonly projectId: string;
-  readonly afterThreadId: string;
+  readonly afterThreadIds: readonly string[];
   readonly runId: string;
   readonly contentRef: string;
   readonly plannedAt: string;

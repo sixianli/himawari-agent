@@ -1810,9 +1810,9 @@
     "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
   },
   "projects.coordinator.identity": {
-    "sha256": "b4014549ec75e537f85a34516f5e22ecc50f6ab75c6a790d44b39ac9883ef18f",
+    "sha256": "c8d39ee8b3b88cb3f011bf3ed676e4ceaa419a8093590832d314dacb20ddffb2",
     "changedIn": "ADR 0414",
-    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
+    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "projects.coordinator.repository": {
     "sha256": "6e8a7024198cdd77a305d1eb5e21613055e764621b0416e2201c60005246ca08",
@@ -1829,6 +1829,11 @@
     "changedIn": "ADR 0376",
     "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
   },
+  "projects.findings": {
+    "sha256": "06840780e4331cbeacd3c1d0e9edff13ddb5a159bc6f2663db7758d2dbea5754",
+    "changedIn": "ADR 0414",
+    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
+  },
   "projects.github": {
     "sha256": "c208d0d9eb753ea1c1a79ec9d5cbe242457191e10b52ea879b1d81e5ff39ca7a",
     "changedIn": "ADR 0366",
@@ -1843,6 +1848,11 @@
     "sha256": "fcf2a380b028033f2a3114f9f814193d92a120248bfa2da19bb4e588815380da",
     "changedIn": "ADR 0366",
     "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.look": {
+    "sha256": "18d91f5f7038ac87502fbcb4039c6dd3614bf4f4da1605c79c60ac01bf5fae51",
+    "changedIn": "ADR 0414",
+    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "projects.no-commits": {
     "sha256": "634821f4d0d27597a83527d32572e64dac5bea1b2ad2903b2c5a420bb687fff5",
@@ -1883,6 +1893,16 @@
     "sha256": "2d9dd8ebbebf3de9f3ea00c5dea375c39f3969fe4a3d08afe6f3ae58a42d5ce2",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.note-added": {
+    "sha256": "f09bf1ba9e623d6db70d793f054932f3909d899ca418e2eb2bd4618afb78834d",
+    "changedIn": "ADR 0414",
+    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
+  },
+  "projects.notes": {
+    "sha256": "eb0f1c7f21abf7ba523cef6359a06dc36362388726fabb9582336c94e528ee89",
+    "changedIn": "ADR 0414",
+    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "projects.order": {
     "sha256": "ab11f7ad769efe620029fbe1885bf1a27121dbd70b57a5e2a2c3f0ffdb461907",
@@ -2043,6 +2063,21 @@
     "sha256": "4fe09cd09ced2242a93ab97731e2973dc673274e0a47e5f6c4851b2ce0004313",
     "changedIn": "ADR 0366",
     "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.result.final-failed": {
+    "sha256": "9ff117d97097a714a3e621b0d8a89c9beb85e1d3ed29899ee879db8667ebc1f1",
+    "changedIn": "ADR 0414",
+    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
+  },
+  "projects.result.final-not-checked": {
+    "sha256": "d096fdfbe1b761969123834a9b321e8d1324c5e1b6ffa49e3c1fe1dc9fc42aa6",
+    "changedIn": "ADR 0414",
+    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
+  },
+  "projects.result.final-passed": {
+    "sha256": "685cf96cd5f3100aa06e4d849b324c0e42a72d8c59fc316ce47a07a8926cda33",
+    "changedIn": "ADR 0414",
+    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "projects.result.main-stuck": {
     "sha256": "b4c950af53601b08379fec3b79d695af1a0cfddde9f08482f01e0cd27d73d190",
@@ -3447,7 +3482,7 @@
   "tools.manage-project": {
     "sha256": "ded44e3874b045b186ae209892cbe278a43f09a1f8b9389b8a8a764507601acc",
     "changedIn": "ADR 0414",
-    "reason": "每个项目一个统筹：主对话只带话；第一句写清能改用户 GitHub 上已有的仓库，模型没展开这个工具时只看得到第一句"
+    "reason": "统筹按总清单拆成几件、写明先后和会改到哪里；说明第一句写清也能改用户 GitHub 上已有的仓库，模型没展开这个工具时只看得到第一句"
   },
   "tools.memory-forget": {
     "sha256": "e6f45dc671387b29b1249edea69f323ed195c1aee0ca85fb69b35a7fd73c5c82",
@@ -4020,9 +4055,9 @@
     "reason": "参数不对时告诉模型哪几项要怎么写"
   },
   "tools.result.project.rejected": {
-    "sha256": "b805e393482ff52615ff6f49f89d2216b190cbe30b24e0d8387785966237418f",
+    "sha256": "bfcfcc4c207d03408e7dc9bfefcc4d6750a683e7d5fc73344c37ef2166d8753d",
     "changedIn": "ADR 0414",
-    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
+    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
@@ -4130,9 +4165,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.run-project": {
-    "sha256": "aadbcad77d07c6682808fb680e02b81b702dc6dcc426788feb6def6413cdcf08",
+    "sha256": "9ac59390a368e315c4a6544ff2c8d262b6f8117024a7d4efe3eb5c9d91c0fe20",
     "changedIn": "ADR 0414",
-    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
+    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "tools.schedule-task": {
     "sha256": "a9d6e1dd4e605583f21fafb8943ee50f93e74f08e7c71db0bc3e7a41af8f65e0",

@@ -138,6 +138,10 @@ case "$command" in
     git -C "$work" fetch -q --force origin "refs/tags/$1:refs/tags/$1"
     git -C "$work" tag -f "$1-from" "$1^1" > /dev/null
     ;;
+  main)
+    git -C "$work" fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1"
+    git -C "$work" rev-parse "refs/remotes/origin/$1"
+    ;;
   conflict)
     if [ -f "$HOME/.himawari/conflict.json" ]; then head -c ${CONFLICT_FILE_BYTES} "$HOME/.himawari/conflict.json"; fi
     ;;
@@ -260,6 +264,10 @@ export class ProjectRepository {
 
   async takeMerged(line: Line, number: number): Promise<void> {
     await this.#git(line, "merged", versionTag(number));
+  }
+
+  main(line: Line, branch: string): Promise<string> {
+    return this.#git(line, "main", branch);
   }
 
   async conflict(line: Line): Promise<ProjectConflictTold | undefined> {
