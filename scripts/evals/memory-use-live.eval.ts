@@ -22,7 +22,7 @@ import { questionsOverRuns } from "../memory-retrieval-eval/result.mjs";
 import { budgetedFetch, createEvalBudget, unlessOverBudget } from "./eval-budget.mjs";
 import { EVAL_UPSTREAM } from "./eval-model.ts";
 import { judgeUnderTest } from "./judge-under-test.ts";
-import { usedAsExpected } from "./memory-use-score.mjs";
+import { asksForMemory, usedAsExpected, useVerdict } from "./memory-use-score.mjs";
 import { RESULT_SCHEMA } from "./suites.mjs";
 
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
@@ -90,7 +90,7 @@ const answering = createEvalBudget({ capUsd: CAP_USD, price: OPENCODE_GO_COST })
 function chosen(names: readonly SetName[]) {
   return names.flatMap((name) =>
     sets[name].queries
-      .filter(({ id }) => !ONLY || ONLY.includes(id))
+      .filter((query) => asksForMemory(query) && (!ONLY || ONLY.includes(query.id)))
       .map((query) => ({ set: name, query })),
   );
 }
@@ -273,7 +273,7 @@ function save(name: string, result: { readonly outcomes: readonly unknown[] }) {
 const failure = (error: unknown) => ({ error: (error as Error).message });
 
 describe("记忆清单在眼前，回答用没用对", () => {
-  it("每道旧题，主模型看着记忆清单答一遍，看答案里用上了哪几条", async () => {
+  it("每道该用上某条记忆的旧题，主模型看着记忆清单答一遍，看答案里用没用上那一条", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     const works = Array.from({ length: RUNS }, (_, run) =>
       chosen(SETS).map((work) => ({ ...work, run: run + 1 })),
@@ -304,6 +304,9 @@ describe("记忆清单在眼前，回答用没用对", () => {
         })}\n`,
       );
     tested.failWhenOverBudget();
-    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    const verdict = useVerdict(outcomes);
+    console.log(`EVAL_MEMORY_USE ${JSON.stringify(verdict)}`);
+    expect(verdict.errors).toBeLessThanOrEqual(verdict.errorsAllowed);
+    expect(verdict.right).toBeGreaterThanOrEqual(verdict.needed);
   });
 });

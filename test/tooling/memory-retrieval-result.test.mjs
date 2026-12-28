@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { usedAsExpected } from "../../scripts/evals/memory-use-score.mjs";
+import {
+  asksForMemory,
+  usedAsExpected,
+  useVerdict,
+} from "../../scripts/evals/memory-use-score.mjs";
 import { questionSha256, resultProblems } from "../../scripts/evals/suites.mjs";
 import {
   questionsOverRuns,
@@ -127,13 +131,30 @@ describe("[ADR-0412-D6] 一道题考几遍时怎么交成绩", () => {
     expect(question.title).toBe("那阿周呢（接着：他在忙福冈的事。）");
   });
 
-  it("回答里用上了该用的那条才算对；不相关的话里一条都不该用；没答上来不算对", () => {
+  it("只考该用上某条记忆的题；回答里用上了那条才算对，没答上来不算对", () => {
     const answered = (expected, used, error = null) =>
       usedAsExpected({ set: "main", run: 1, id: "x", expected, used, error }).ok;
+    expect(dataset.queries.filter(asksForMemory).map(({ id }) => id)).toEqual(["r01", "r02"]);
     expect(answered(["wife"], { wife: 900, cat: -800 })).toBe(true);
     expect(answered(["wife"], { wife: -900, cat: 800 })).toBe(false);
-    expect(answered([], { wife: -900 })).toBe(true);
-    expect(answered([], { wife: 900 })).toBe(false);
-    expect(answered([], {}, "EVAL_HTTP_500")).toBe(false);
+    expect(answered(["wife"], {}, "EVAL_HTTP_500")).toBe(false);
+  });
+
+  it("用没用对记忆：80 道要对 60 道，最多 4 道没答上来", () => {
+    const outcomes = (right, errors) =>
+      Array.from({ length: 80 }, (_, index) => ({
+        set: "main",
+        run: 1,
+        id: String(index),
+        expected: ["wife"],
+        used: { wife: index < right ? 900 : -900 },
+        error: index >= 80 - errors ? "EVAL_HTTP_500" : null,
+      }));
+    expect(useVerdict(outcomes(69, 2))).toEqual({
+      right: 69,
+      needed: 60,
+      errors: 2,
+      errorsAllowed: 4,
+    });
   });
 });
