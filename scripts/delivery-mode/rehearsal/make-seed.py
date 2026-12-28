@@ -31,6 +31,9 @@ def secret_material(purpose):
     return secrets.token_hex(32)
 
 
+ROUTE_IDENTITY = ('hostId', 'workerInstanceId')
+
+
 def with_public_fetch(config, targets):
     run_policy = config.setdefault('runPolicy', {})
     maximum = targets.get('publicFetchMaximumBytes')
@@ -39,7 +42,7 @@ def with_public_fetch(config, targets):
         return
     run_policy['publicFetch'] = {
         'scopeSource': 'private_temp',
-        'hostId': coding['hostId'],
+        **{name: coding[name] for name in ROUTE_IDENTITY if name in coding},
         'capabilityRef': 'himawari.public-fetch',
         'capabilityVersion': '1.0.0',
         'maximumBytes': maximum,
