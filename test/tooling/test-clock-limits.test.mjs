@@ -106,6 +106,34 @@ describe("测试不许断言某一步在几秒内做完", () => {
     ).toEqual([]);
   });
 
+  it("[I-261222-fy6b] 秒表藏在帮手函数里的也拦：把 1927 踢出队列的就是这样写的", () => {
+    const red = [
+      "async function dragSlider(name: string) {",
+      "  const lastMoveAt = Date.now();",
+      "  return (places.at(-1)?.at ?? 0) - lastMoveAt;",
+      "}",
+      'expect(await dragSlider("deep")).toBeLessThan(250);',
+    ].join("\n");
+    expect(run({ [PAGE]: red })).toEqual([`TEST_CLOCK_LIMIT ${PAGE} allowed=0 found=1`]);
+    expect(
+      run({
+        [PAGE]: "const since = () => Date.now() - started;\nexpect(since()).toBeLessThan(900);",
+      }),
+    ).toEqual([`TEST_CLOCK_LIMIT ${PAGE} allowed=0 found=1`]);
+  });
+
+  it("[I-261222-fy6b] 反向：帮手函数不看钟，或者看钟的帮手没拿去比上限，都不算", () => {
+    const counted = [
+      "async function dragSlider(name: string) {",
+      "  return places.length;",
+      "}",
+      "const since = () => Date.now() - started;",
+      'expect(await dragSlider("slider")).toBeLessThan(15);',
+      "expect(since()).toBeGreaterThan(0);",
+    ].join("\n");
+    expect(run({ [PAGE]: counted })).toEqual([]);
+  });
+
   it("名单里的旧写法只许减少", () => {
     expect(run({ [PAGE]: RED_IN_THE_MERGE_QUEUE }, { [PAGE]: 1 })).toEqual([]);
     expect(run({ [PAGE]: "" }, { [PAGE]: 1 })).toEqual([
