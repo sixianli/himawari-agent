@@ -120,7 +120,7 @@ verified_at: "d983b739"
 | 7 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D7] asks for the owner's consent once per approval」 |  |
 | 8 | 没做 | 显卡用一次就作废的票连回服务器已做；iPhone 打开系统的回声消除写好了，还差在真手机上试过，由语音线程做 | 2027-01-05 |
 | 9 | 已做 | `test/integration/voice-credit.test.ts`「[ADR-0365] counts calls Modal has not billed yet, from asking for the card until it goes idle」；`apps/agent-service/test/developer-pages.unit.test.ts`「[ADR-0365-D9] 语音通话写这个月说了多久、还剩多久；没说过、用完了、点了某一天各有各的写法」 |  |
-| 10 | 没做 | 五项量过了，还差接通和中文两项没过；门槛改由 [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md) 管，仍由语音线程做 | 2027-01-05 |
+| 10 | 已做 | 五项都过了；门槛由 [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md) 和 [ADR 0408](0408-voice-calls-may-answer-from-farther-away.md) 管；`scripts/voice-front/test_voice_front.py`「test_reply_from_a_far_card_may_take_a_little_longer」 |  |
 
 代码和测试在哪：
 
