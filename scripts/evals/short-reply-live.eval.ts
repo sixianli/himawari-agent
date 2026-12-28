@@ -125,6 +125,7 @@ function fillerRound(index: number): readonly [string, string] {
 
 function recalled(question: ShortReplyQuestion): string {
   const line = (sequence: number, role: "owner" | "agent", text: string) => ({
+    messageId: `message:eval-${sequence}`,
     sequence,
     role,
     committedAt: new Date(START - (2_000 - sequence) * MINUTE).toISOString(),
