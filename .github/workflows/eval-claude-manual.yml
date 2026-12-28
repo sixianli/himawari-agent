@@ -17,6 +17,7 @@ on:
           - scripts/evals/whole-projects-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/owner-rule-live.eval.ts
+          - scripts/evals/soul-live.eval.ts
           - scripts/evals/memory-source-live.eval.ts
           - scripts/evals/memory-dream-live.eval.ts
           - scripts/evals/long-job-live.eval.ts

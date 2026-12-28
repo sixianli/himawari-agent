@@ -657,7 +657,8 @@ describe("[PROMPT-WORDING] [ADR-0400] the main conversation is told to see a job
     expect(HIMAWARI_IDENTITY).toContain("一条路走不通，先换一条再试");
     expect(HIMAWARI_IDENTITY).toContain("不用用户动手就能先做的，就先做那一种");
     expect(HIMAWARI_IDENTITY).toContain("交出去之前自己先打开看过");
-    expect(HIMAWARI_IDENTITY).toContain("小事拿不准，就选最合理的一种做完");
+    expect(catalog.SOUL_FACTORY.text).toContain("小事拿不准，选最合理的做完再说");
+    expect(HIMAWARI_IDENTITY).not.toContain("小事拿不准");
   });
 
   it("REVERSE: a refusal by the user or by others is not a way to get around", () => {

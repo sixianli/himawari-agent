@@ -94,6 +94,7 @@ export * from "./sandbox-execution.js";
 export * from "./sandbox-execution-journal.js";
 export * from "./sensitive-interceptions.js";
 export * from "./skill-trials.js";
+export * from "./soul.js";
 export * from "./standing-request.js";
 export * from "./submission-check.js";
 export * from "./subthreads.js";

@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  CHAT_IDENTITY,
   CHAT_MEMORY_SNAPSHOT_MARKER,
   MEMORY_SNAPSHOT_HEADER,
 } from "@himawari-agent/prompt-catalog";
@@ -15,6 +14,7 @@ import {
   perMillion,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 import { scoreWriteTrials } from "./memory-write-score.mjs";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
@@ -76,7 +76,7 @@ const tools = memoryWriteToolDescriptors({
     parameters: descriptor.parameters,
   },
 }));
-const system = CHAT_IDENTITY.text;
+const system = MAIN_THREAD_SYSTEM;
 const usage = { prompt: 0, cached: 0, completion: 0, calls: 0 };
 let spentUsd = 0;
 

@@ -211,6 +211,10 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     "skills.package.change",
     "按包停用是用户在插件包那一页上拨的；聊天里停用走技能工具 skill_write，一个个停",
   ),
+  notSetting(
+    "soul.change",
+    "聊天里改 Soul 走工具 soul_update，要核对用户的原话；整页编辑和换回旧版由用户在 Soul 页上做（ADR 0417 决定 7、8）",
+  ),
   setting(
     "sensitive.interceptions.clear",
     { type: "sensitive.interceptions.read", payload: { before: null } },

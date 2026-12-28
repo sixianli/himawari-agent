@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ownerMessagesPrompt } from "@himawari-agent/application";
-import { CHAT_IDENTITY, CHAT_RUNTIME_ENVIRONMENT_MARKER } from "@himawari-agent/prompt-catalog";
+import { CHAT_RUNTIME_ENVIRONMENT_MARKER } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { defaultThinkingLevel } from "../../apps/agent-service/src/production-device-chat-models.ts";
@@ -16,6 +16,7 @@ import {
   type EvalPrice,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODEL =
@@ -119,7 +120,7 @@ async function askThroughMessages(content: string): Promise<Answer> {
       model: MODEL,
       max_tokens: 4096,
       output_config: { effort: EFFORT },
-      system: [{ type: "text", text: CHAT_IDENTITY.text, cache_control: { type: "ephemeral" } }],
+      system: [{ type: "text", text: MAIN_THREAD_SYSTEM, cache_control: { type: "ephemeral" } }],
       tools: [{ name, description, input_schema: parameters }],
       messages: [{ role: "user", content }],
     },
@@ -144,7 +145,7 @@ async function askThroughChat(content: string): Promise<Answer> {
       max_tokens: 4096,
       tools: [{ type: "function", function: ERRAND }],
       messages: [
-        { role: "system", content: CHAT_IDENTITY.text },
+        { role: "system", content: MAIN_THREAD_SYSTEM },
         { role: "user", content },
       ],
     },

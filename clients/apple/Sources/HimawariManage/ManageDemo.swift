@@ -154,6 +154,11 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herSkillTrialWork = "next-22-her-skill-trial-work"
     case herSkillImport = "next-23-her-skill-import"
     case herSkillPackage = "next-23-her-skill-package"
+    case herSoul = "next-26-her-soul"
+    case herSoulTooLong = "next-26-her-soul-too-long"
+    case herSoulProposal = "next-26-her-soul-proposal"
+    case herSoulVersions = "next-26-her-soul-versions"
+    case herSoulVersion = "next-26-her-soul-version"
 }
 
 public enum ManageDemoMemoryBackground: Sendable {
@@ -503,6 +508,16 @@ public struct ManageDemoView: View {
             her([.skills, .skillImport])
         case .herSkillPackage:
             her([.skills, .skill(SkillShelf.notesName), .skillPackage(SkillShelf.notesName)], skills: .demoInstalled())
+        case .herSoul:
+            her([.soul])
+        case .herSoulTooLong:
+            her([.soul], soul: .tooLong())
+        case .herSoulProposal:
+            her([.soul], actions: .demoSoul(), soul: .demo(proposing: true))
+        case .herSoulVersions:
+            her([.soul, .soulVersions])
+        case .herSoulVersion:
+            her([.soul, .soulVersions, .soulVersion(1)])
         case .herDoneActionFile:
             her([.doneActions, .doneActionFile(DoneActionsStore.demoFileId)], fileStore: FileChangesDemo.store())
         case .herFileVersions:
@@ -516,11 +531,12 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), senses: HerSenses? = nil, opening: HerOpening? = nil, skills: SkillShelf = .demo(), close: @escaping () -> Void = {}) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), senses: HerSenses? = nil, opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), close: @escaping () -> Void = {}) -> some View {
         KeptDemoActions(actions) { kept in
             HerPage(
                 settings: ManageDemo.settingsStore(),
                 memory: ManageDemo.memoryStore(allowances: allowances),
+                soul: SoulStore(shelf: soul),
                 skills: SkillsStore(shelf: skills),
                 quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
                 timers: timers,

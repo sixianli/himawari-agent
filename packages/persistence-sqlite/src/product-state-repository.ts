@@ -92,6 +92,7 @@ import type {
   SessionDeletionStatePort,
   SessionDeviceStatePort,
   SkillTrialStorePort,
+  SoulStorePort,
   StateRecord,
   SubthreadStorePort,
   ThreadArtifactStorePort,
@@ -723,6 +724,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   skillTrials(): SkillTrialStorePort {
     return this.durable.skillTrials();
+  }
+
+  soul(): SoulStorePort {
+    return this.durable.soul();
   }
 
   ownerSkills(): OwnerSkillStorePort {

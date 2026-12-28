@@ -14,6 +14,7 @@ import type {
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
   ThreadSkillNoticesPort,
+  ThreadSoulNoticesPort,
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
@@ -297,6 +298,8 @@ import {
   type ProductionSkillControl,
 } from "./production-skill-control.js";
 import { skillTrialAnswered } from "./production-skill-trial-reports.js";
+import type { SoulServices } from "./production-soul-composition.js";
+import { PRODUCTION_SOUL_OPERATIONS } from "./production-soul-control.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
@@ -424,6 +427,8 @@ export interface ProductionHttpCompositionOptions {
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
   readonly skillNotices?: ThreadSkillNoticesPort;
+  readonly soul?: Pick<SoulServices, "book" | "control" | "proposals" | "reports" | "start">;
+  readonly soulNotices?: ThreadSoulNoticesPort;
   readonly threadSignals?: ThreadSignalHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
@@ -910,6 +915,7 @@ function routeOptions(
   timersAvailable: boolean,
   actionsAvailable: boolean,
   skillsAvailable: boolean,
+  soulAvailable: boolean,
   mailboxAvailable: boolean,
   projectsAvailable: boolean,
 ): HttpGatewayServerOptions {
@@ -952,6 +958,7 @@ function routeOptions(
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
         ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
+        ...(soulAvailable ? PRODUCTION_SOUL_OPERATIONS : []),
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
         ...(projectsAvailable ? PRODUCTION_PROJECT_OPERATIONS : []),
       ],
@@ -1165,6 +1172,7 @@ export async function createProductionHttpComposition(
     ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
     messageProjects: messageProjectsReader(repository.projects()),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
+    ...(options.soulNotices ? { soulNotices: options.soulNotices } : {}),
     chatAppTitle,
     messageFiles,
     validateModelSelection: (selection, classification) => {
@@ -1667,6 +1675,12 @@ export async function createProductionHttpComposition(
     skillTrials.reports.attach(inbox.inbox);
     skillTrials.trials.wake();
   }
+  const soul = mainThreadInbox ? options.soul : undefined;
+  if (soul) {
+    soul.reports.registerSource(inbox.inbox.sources);
+    soul.reports.attach(inbox.inbox);
+    soul.start();
+  }
   mainThreadInbox?.realJobs?.wake();
   const proactive = options.proactive;
   if (proactive) {
@@ -1781,6 +1795,7 @@ export async function createProductionHttpComposition(
     configuration,
     judge: options.judge,
     resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
+    ...(options.soul ? { soul: async () => (await options.soul?.book.current())?.text } : {}),
     store: repository.voiceCalls(),
     threads,
     commands: threadCommands,
@@ -2027,12 +2042,14 @@ export async function createProductionHttpComposition(
     browserHandOvers ||
     macChromeCards ||
     options.heldFiles ||
+    soul ||
     skillTrials
       ? {
           onApprovalResolved: async (approval) => {
             if (await browserHandOvers?.answered(approval)) return;
             if (await macChromeCards?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
+            if (await soul?.proposals.answered(approval)) return;
             await options.deviceActions?.service.reconcile(approval.id);
             await options.heldFiles?.(approval);
             if (skillTrials) await skillTrialAnswered(approval, skillTrials.trials);
@@ -2096,6 +2113,7 @@ export async function createProductionHttpComposition(
     }),
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),
     ...(options.skillControl ? { skillControl: options.skillControl } : {}),
+    ...(options.soul ? { soulControl: options.soul.control } : {}),
     ...(ownMailbox
       ? {
           mailboxControl: new ProductionMailboxControl({
@@ -2312,6 +2330,7 @@ export async function createProductionHttpComposition(
       Boolean(options.inbox?.mainThread?.subthreads),
       Boolean(options.actionControl),
       Boolean(options.skillControl),
+      Boolean(options.soul),
       Boolean(ownMailbox),
       Boolean(options.projects),
     ),

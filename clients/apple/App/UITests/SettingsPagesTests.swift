@@ -20,7 +20,7 @@ final class SettingsPagesTests: XCTestCase {
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page has no list")
         let bottom = app.windows.firstMatch.frame.maxY
-        for title in ["记忆", "技能", "照片和文件", "Himawari 的邮箱", "设置"] {
+        for title in ["Soul", "记忆", "技能", "照片和文件", "Himawari 的邮箱", "设置"] {
             let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 5), "\(title) is missing from the Himawari page")
             XCTAssertTrue(row.isHittable && row.frame.maxY <= bottom, "\(title) cannot be seen without scrolling the Himawari page: \(row.frame), the screen ends at \(bottom)")
@@ -784,6 +784,62 @@ final class SettingsPagesTests: XCTestCase {
         back.tap()
         XCTAssertTrue(app.buttons["换回第 2 版"].waitForExistence(timeout: 5), "going back to version 1 does not offer version 2 again")
         XCTAssertFalse(app.buttons["换回第 1 版"].exists, "version 1 is still offered after going back to it")
+    }
+
+    func testTheSoulPageShowsItsWordsAndSavesAnEditAsANewVersion() throws {
+        let app = DemoApp.launch("next-26-her-soul")
+        XCTAssertTrue(app.staticTexts["只说结论。要细节时再展开。"].waitForExistence(timeout: 10), "the Soul page does not show its words")
+        XCTAssertFalse(app.buttons["soul.proposal"].exists, "the page says a change is suggested when none is")
+        app.buttons["编辑"].firstMatch.tap()
+        let words = app.textViews["soul.text"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 5), "the words cannot be edited")
+        let save = app.buttons["存"].firstMatch
+        XCTAssertFalse(save.isEnabled, "nothing changed and it can still be saved")
+        words.typeText("多问一句。")
+        XCTAssertTrue(save.isEnabled, "a changed text cannot be saved")
+        save.tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5), "saving does not close the editor")
+        let version = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "第 3 版")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(version, in: app), "saving did not make a new version")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["花钱、发信、删东西照样先问你，写在这里也不会变。"].firstMatch, in: app), "the page does not say that spending, sending and deleting still ask first")
+    }
+
+    func testASoulThatIsTooLongSaysByHowMuchAndCannotBeSaved() throws {
+        let app = DemoApp.launch("next-26-her-soul-too-long")
+        let edit = app.buttons["编辑"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "the Soul page offers no edit")
+        edit.tap()
+        let words = app.textViews["soul.text"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 5), "the words cannot be edited")
+        words.typeText("再多几个字")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "多了", "删掉一些才能存")).firstMatch.exists, "a text that is too long does not say by how much")
+        XCTAssertFalse(app.buttons["存"].firstMatch.isEnabled, "a text that is too long can be saved")
+    }
+
+    func testAnOlderSoulShowsItsWordsAndGoesBackAsANewVersion() throws {
+        let app = DemoApp.launch("next-26-her-soul-versions")
+        let changed = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "你在聊天里说的")).firstMatch
+        XCTAssertTrue(changed.waitForExistence(timeout: 10), "the versions do not say how each came about")
+        changed.tap()
+        XCTAssertTrue(app.staticTexts["以后跟我说话只说结论，我要细节再问你"].waitForExistence(timeout: 5), "the version does not show the words it came from")
+        XCTAssertFalse(app.buttons["换回这一版"].exists, "the version in use offers going back to itself")
+        app.terminate()
+
+        let first = DemoApp.launch("next-26-her-soul-version")
+        let back = first.buttons["换回这一版"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "an older version cannot be returned to")
+        back.tap()
+        XCTAssertTrue(first.buttons.matching(NSPredicate(format: "label CONTAINS %@", "换回第 1 版")).firstMatch.waitForExistence(timeout: 5), "going back did not make a new version")
+    }
+
+    func testASuggestedChangeToTheSoulOpensTheCardWithItsReasons() throws {
+        let app = DemoApp.launch("next-26-her-soul-proposal")
+        let suggested = app.buttons["soul.proposal"].firstMatch
+        XCTAssertTrue(suggested.waitForExistence(timeout: 10), "the Soul page does not say a change is waiting")
+        suggested.tap()
+        XCTAssertTrue(app.buttons["照这样改"].firstMatch.waitForExistence(timeout: 5), "the card cannot be agreed to")
+        XCTAssertTrue(app.buttons["不改"].firstMatch.exists, "the card cannot be turned down")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "又是一堆，你直接定")).firstMatch.exists, "the card cuts off the words it is based on")
     }
 
     func testASkillCanBeNamedInTheChatAndTakenOutInTwoFormatsAndOneThatIsOffCannotBeNamed() throws {
