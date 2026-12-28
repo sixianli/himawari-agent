@@ -276,7 +276,8 @@ export class ProductionMemoryRecheck {
         continue;
       for (const { memoryId, afterRevision } of await this.#options.store.listItems(id))
         if (undoneAt !== null) putBack.add(memoryId);
-        else if (afterRevision !== null) unplaced.set(memoryId, afterRevision);
+        else if (afterRevision !== null)
+          unplaced.set(memoryId, Math.max(afterRevision, unplaced.get(memoryId) ?? 0));
     }
     const again = active.filter(
       ({ id, revision, attributes }) =>
