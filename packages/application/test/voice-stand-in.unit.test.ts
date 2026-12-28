@@ -108,6 +108,7 @@ async function setup({
           },
         }
       : "credit",
+    soul: () => undefined,
     pace: { pauseMs: 900, quietBeforeSwapMs: 600, longestPerLetterMs: 400, playedReportMs: 5_000 },
     words: {
       restIsWritten: "……剩下的写在聊天里了。",
