@@ -140,6 +140,30 @@ package final class SpeechPipeline: @unchecked Sendable {
         await resultsTask?.value
     }
 
+    package func finish(within limit: Duration) async {
+        if await Self.ends(within: limit, { await self.finish() }) { return }
+        _ = await Self.ends(within: limit) { await self.cancel() }
+    }
+
+    package func finalize(through seconds: TimeInterval, within limit: Duration) async {
+        _ = await Self.ends(within: limit) { await self.finalize(through: seconds) }
+    }
+
+    private static func ends(within limit: Duration, _ work: @escaping @Sendable () async -> Void) async -> Bool {
+        let (ends, end) = AsyncStream.makeStream(of: Bool.self)
+        Task {
+            await work()
+            end.yield(true)
+        }
+        let late = Task {
+            try? await Task.sleep(for: limit)
+            end.yield(false)
+        }
+        defer { late.cancel() }
+        for await inTime in ends { return inTime }
+        return false
+    }
+
     package func cancel() async {
         inputBuilder.finish()
         await analyzer.cancelAndFinishNow()

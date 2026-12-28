@@ -32,7 +32,7 @@ jobs:
           say -v '?' | grep -i zh || true
           say -v Tingting -o "$RUNNER_TEMP/said.aiff" "明天早上八点半叫我起床，然后帮我查一下大阪的天气"
           mkdir -p "$RUNNER_TEMP/bare"
-          sed 's/= \[detector, module\]/= [module]/' clients/apple/Sources/HimawariListenEngine/SpeechPipeline.swift > "$RUNNER_TEMP/bare/SpeechPipeline.swift"
+          sed 's/= min(asked, lock.withLock { fedFrames })/= asked/' clients/apple/Sources/HimawariListenEngine/SpeechPipeline.swift > "$RUNNER_TEMP/bare/SpeechPipeline.swift"
           ! cmp -s clients/apple/Sources/HimawariListenEngine/SpeechPipeline.swift "$RUNNER_TEMP/bare/SpeechPipeline.swift"
           for source in clients/apple/Sources/HimawariListenEngine "$RUNNER_TEMP/bare"; do
             echo "PROBE ===== $(basename "$source")"

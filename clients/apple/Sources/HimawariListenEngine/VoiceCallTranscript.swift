@@ -10,6 +10,8 @@ package final class VoiceCallTranscript: @unchecked Sendable {
     }
 
     private static let mostWaitingSeconds = 60.0
+    private static let settleWait = Duration.seconds(1)
+    private static let lastWordsWait = Duration.seconds(5)
     private static let resultsWait = 12
     private static let resultsPause = Duration.milliseconds(10)
 
@@ -75,11 +77,8 @@ package final class VoiceCallTranscript: @unchecked Sendable {
             listens = false
             waiting = []
             pipeline?.endInput()
-            let finishing = Task { [previous = settling, pipeline] in
-                if let pipeline {
-                    await previous?.value
-                    await pipeline.finish()
-                }
+            let finishing = Task { [pipeline] in
+                await pipeline?.finish(within: Self.lastWordsWait)
                 promote(throughMs: .max)
             }
             settling = finishing
@@ -93,7 +92,7 @@ package final class VoiceCallTranscript: @unchecked Sendable {
     private func settled(_ throughMs: Int) async {
         let (pipeline, startsAtMs) = lock.withLock { (self.pipeline, words.startsAtMs) }
         if let pipeline {
-            await pipeline.finalize(through: Double(max(0, throughMs - startsAtMs)) / 1000)
+            await pipeline.finalize(through: Double(max(0, throughMs - startsAtMs)) / 1000, within: Self.settleWait)
             for _ in 0 ..< Self.resultsWait where lock.withLock({ words.unsettled(throughMs: throughMs) }) {
                 try? await Task.sleep(for: Self.resultsPause)
             }
@@ -114,7 +113,9 @@ package final class VoiceCallTranscript: @unchecked Sendable {
         lock.withLock {
             guard listens else { return false }
             for sound in waiting {
-                if let buffer = Self.buffer(sound.samples, rate: sound.rate) { made.feed(buffer) }
+                for piece in VoicePCM.pieces(sound.samples, rate: sound.rate) {
+                    if let buffer = Self.buffer(piece, rate: sound.rate) { made.feed(buffer) }
+                }
             }
             waiting = []
             pipeline = made
