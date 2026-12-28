@@ -211,7 +211,7 @@ Gitleaks 是 CI 里扫描仓库有没有误提交密钥的工具。它把不是�
 | 6 | 已做 | `test/tooling/merge-queue.test.mjs`「PR 上三项必需检查（ci/required、apple/iphone、eval-integrity）没全过时不进候选，也不摘标签，失败的也一样；之后过了才进候选」；`test/tooling/main-claim.test.mjs`「只把失败或超时的被看作业列为失败，取消和其他工作流的作业不算」；`test/tooling/main-iphone.test.mjs`「全过是全绿，用时记下来给下一轮分份用」 | |
 | 7 | 已做 | `test/tooling/merge-queue.test.mjs`「把就绪的 PR 按加标签顺序合成候选，推到唯一的 mq 分支并以当前 main 为基线触发 CI」；`test/tooling/merge-queue.test.mjs`「多个 PR 的候选失败后拆成两半分别测；单个 PR 的候选失败才移出队列」；`test/tooling/merge-queue.test.mjs`「候选的 CI 通过后逐个合并，每次合并后核对 main 的树和候选一致，去掉标签并删掉候选分支」 | |
 | 8 | 已做 | `test/tooling/gitleaks-allowlist.test.mjs`「其余每条白名单都同时限定规则、文件路径和值的形状」；`test/tooling/gitleaks-allowlist.test.mjs`「反向：路径限定的白名单不覆盖别的文件，值的形状限定也不放过真实形状的密钥」；`npm run check:gitleaks` | |
-| 9 | 没做 | 差：没有工作流按时间跑覆盖率，`.github/workflows/quality.yml` 的定时触发没开。要不要还做，由 CI 提速线程一起定，还没派线程，协调者排在后面 | 2027-01-05 |
+| 9 | 没做 | 没有工作流按时间跑覆盖率，也没有哪条规则或哪个人用这个数。2026-12-28 已请 Andy 定还要不要做 | 2027-01-12 |
 
 <a id="not-yet"></a>
 

@@ -116,15 +116,15 @@ Link 是 Stripe（美国的网上收款公司）给个人用的付款服务：�
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/browser-payment.test.ts`「copies the shop, the things and the total from the page, asks once with no lasting permission, presses once and closes the books against the order」；`test/integration/browser-payment.test.ts`「asks nothing while the card says a number or a sentence the page does not have」 | |
-| 2 | 没做 | 店里存着的卡、会自动续费和没存卡时交回 Andy 点，都随决定 1 做了；Link 这条路等决定 10 试过再接，由付款线程做 | 2027-01-06 |
+| 2 | 没做 | 店里存着的卡、会自动续费和没存卡时交回 Andy 点，都随决定 1 做了；差：Link 这条路。付款卡 2026-12-26 已上线（[PR 1734](https://github.com/sixianli/himawari-agent/pull/1734)），先等 Andy 用它真付一次，再接 Link，由付款线程做 | 2027-01-31 |
 | 3 | 已做 | `test/integration/browser-payment.test.ts`「ordinary clicks and keys cannot press the pay button」；`test/integration/ios-e2e-backend.test.ts`「[ADR-0398][reverse] a no to the payment card, or a yes for another total, places no order」 | |
 | 4 | 已做 | `test/integration/browser-payment.test.ts`「pays nothing when %s, although the page on screen still looks the same」；`test/integration/browser-payment.test.ts`「asks with a new card that says what was agreed, what it is now and what changed」；`test/integration/browser-payment.test.ts`「a restart does not let an old yes cover a new total」 | |
 | 5 | 已做 | `test/integration/browser-payment.test.ts`「after the shop goes silent nothing presses again, on any later turn, until the order list settles it」；`test/integration/browser-payment.test.ts`「only says it was not placed after ten minutes and an order list without it, and then may ask again」 | |
-| 6 | 没做 | 真卡号没有地方能存；一次性卡号随 Link 一起做，由付款线程做 | 2027-01-06 |
+| 6 | 没做 | 真卡号没有地方能存；差：一次性卡号，随 Link 做。付款卡 2026-12-26 已上线（[PR 1734](https://github.com/sixianli/himawari-agent/pull/1734)），先等 Andy 用它真付一次，再接 Link，由付款线程做 | 2027-01-31 |
 | 7 | 已做 | `test/integration/browser-payment.test.ts`「follows the shop to the bank's own page, leaves the check to the owner and closes the books once the owner is through」 | |
 | 8 | 已做 | `test/integration/browser-payment.test.ts`「tells at once when the order carries another amount than the one agreed」；`test/integration/browser-payment.test.ts`「takes no order number, amount or cancelling date the order page does not show」；`test/integration/action-undo.test.ts`「[ADR-0398] the payments list holds what was paid and what may have been paid, and nothing else」；取消和退货走提交卡：`test/integration/browser-submission.test.ts`「shows time, people, price, what is handed over and what else happens, and one yes fills the form, submits it and passes the site's own confirm page」 | |
 | 9 | 已做 | `test/integration/browser-payment.test.ts`「leaves the last step to the owner, with the shop's own words, when its terms keep AI from ordering」 | |
-| 10 | 没做 | 付款卡在生产走通后，由付款线程写好步骤和花费请 Andy 注册 | 2027-01-06 |
+| 10 | 没做 | 差：写好 Link 的步骤和花费请 Andy 注册。付款卡 2026-12-26 已上线（[PR 1734](https://github.com/sixianli/himawari-agent/pull/1734)），先等 Andy 用它真付一次，再接 Link，由付款线程做 | 2027-01-31 |
 
 三处照实说明：
 

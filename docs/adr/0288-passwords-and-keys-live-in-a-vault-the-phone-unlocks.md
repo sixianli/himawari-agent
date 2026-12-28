@@ -63,12 +63,12 @@ implementation: in_progress
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 网页填密码这一路已做：`test/integration/browser-vault.test.ts`「fills username and password from the vault, submits, and never shows them to the model」。差：API key 还没进保险箱走出口替换，见第 5 条 | 2027-01-05 |
+| 1 | 没做 | 网页填密码这一路已做：`test/integration/browser-vault.test.ts`「fills username and password from the vault, submits, and never shows them to the model」。差：API key 还没进保险箱走出口替换，见第 5 条。2026-12-28 已请 Andy 定还要不要做 | 2027-01-12 |
 | 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/VaultSessionTests.swift`「firstItemCreatesTheMasterKeyAndASignedManifest」；`clients/apple/Tests/HimawariCoreTests/VaultSessionTests.swift`「refusesAServerThatEditsTheListOrRollsItBack」；`test/integration/vault-canary.test.ts`「upload, list, approve and release leave no copy in the database, responses, tool results or push」 | |
 | 3 | 已做 | `test/integration/vault-approval.test.ts`「releases the values once after a confirmed approval and never twice」；`test/integration/vault-approval.test.ts`「refuses an approval without the Face ID confirmation signature」；`test/integration/vault-approval.test.ts`「hands over two-step codes the phone computed without the seed」 | |
 | 4 | 已做 | `test/integration/browser-vault.test.ts`「refuses an item whose site is not this page without asking the owner」；`test/integration/browser-vault.test.ts`「fills nothing when the owner declines on the phone」 | |
-| 5 | 没做 | 没做：没有出口守门程序，`apps/execution-worker/src/program-secret-injection.ts` 仍把真值交给沙箱程序。还没派线程，协调者排在后面 | 2027-01-05 |
-| 6 | 没做 | 五道检查里有四道（`npm run check:vault-canary`、`npm run check:vault-contract`、`npm run check:vault-approval`、`npm run check:vault-recovery`）。差 `check:vault-egress`，和第 5 条一起做。还没派线程，协调者排在后面 | 2027-01-05 |
+| 5 | 没做 | 没有出口守门程序。原来要改掉的那条路已经没有了：把真值交给沙箱程序的代码随旧沙箱一起删了，密码页也不再收 API key（[PR 1877](https://github.com/sixianli/himawari-agent/pull/1877)），所以现在没有真值会流出去，也没有东西在等它。2026-12-28 已请 Andy 定还要不要做 | 2027-01-12 |
+| 6 | 没做 | 五道检查里有四道（`npm run check:vault-canary`、`npm run check:vault-contract`、`npm run check:vault-approval`、`npm run check:vault-recovery`）。差 `check:vault-egress`，和第 5 条是同一件事。2026-12-28 已请 Andy 定还要不要做 | 2027-01-12 |
 
 <a id="industry"></a>
 

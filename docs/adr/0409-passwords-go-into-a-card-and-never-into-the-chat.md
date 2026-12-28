@@ -124,14 +124,14 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 你 2026-12-25 同意，另开编码线程写 | 2027-01-15 |
-| 2 | 没做 | 你 2026-12-25 同意，另开编码线程写 | 2027-01-15 |
-| 3 | 没做 | 你 2026-12-25 同意，另开编码线程写 | 2027-01-15 |
-| 4 | 没做 | 你 2026-12-25 同意，另开编码线程写 | 2027-01-15 |
-| 5 | 没做 | 聊天框停一下、存起来、照常发已写，由 `ChatPasswordTests` 和 `TypedSecretTests` 证明；还差两处，和决定 1 一起做：有卡在等时单独一个词也停，存好后在聊天里留一行 | 2027-01-15 |
+| 1 | 没做 | 写在 [PR 1912](https://github.com/sixianli/himawari-agent/pull/1912)，没进 main。Andy 2026-12-28 说密码输入卡先不做，等他说要做再接着合 | 2027-01-31 |
+| 2 | 没做 | 写在 [PR 1912](https://github.com/sixianli/himawari-agent/pull/1912)，没进 main。Andy 2026-12-28 说密码输入卡先不做，等他说要做再接着合 | 2027-01-31 |
+| 3 | 没做 | 写在 [PR 1912](https://github.com/sixianli/himawari-agent/pull/1912)，没进 main。Andy 2026-12-28 说密码输入卡先不做，等他说要做再接着合 | 2027-01-31 |
+| 4 | 没做 | 写在 [PR 1912](https://github.com/sixianli/himawari-agent/pull/1912)，没进 main。Andy 2026-12-28 说密码输入卡先不做，等他说要做再接着合 | 2027-01-31 |
+| 5 | 没做 | 写在 [PR 1912](https://github.com/sixianli/himawari-agent/pull/1912)，没进 main。Andy 2026-12-28 说密码输入卡先不做，等他说要做再接着合 | 2027-01-31 |
 | 6 | 已做 | `clients/apple/App/UITests/EndToEndTests.swift`「testAddingByHandTakesOnlyWebsitePasswords」 | — |
-| 7 | 没做 | 你 2026-12-25 同意，另开编码线程写 | 2027-01-15 |
-| 8 | 没做 | 遮盖本身已在生产上；“照常发”以后仍会遮，要等决定 5 一起验 | 2027-01-15 |
+| 7 | 没做 | 写在 [PR 1912](https://github.com/sixianli/himawari-agent/pull/1912)，没进 main。Andy 2026-12-28 说密码输入卡先不做，等他说要做再接着合 | 2027-01-31 |
+| 8 | 没做 | 写在 [PR 1912](https://github.com/sixianli/himawari-agent/pull/1912)，没进 main。Andy 2026-12-28 说密码输入卡先不做，等他说要做再接着合 | 2027-01-31 |
 
 <a id="delivery-order"></a>
 
