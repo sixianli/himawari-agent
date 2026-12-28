@@ -109,6 +109,7 @@ async function send(request: object, budget: Budget): Promise<readonly Block[]> 
         "content-type": "application/json",
         "x-api-key": API_KEY,
         "anthropic-version": "2023-06-01",
+        "x-opencode-session": "himawari-reply-options-eval",
       },
       body: JSON.stringify({ model: MODEL, max_tokens: 8000, ...request }),
     }).catch((error: Error) => unlessOverBudget(error));
