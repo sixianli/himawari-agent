@@ -11,7 +11,6 @@ export const SERVICE_RUNTIME_ERROR_CODES = Object.freeze({
 
 export interface ServiceArguments {
   readonly configurationPath: string;
-  readonly workerTokenPath: string;
   readonly profile: "production";
 }
 
@@ -25,11 +24,11 @@ export function parseServiceArguments(arguments_: readonly string[]): ServiceArg
     }
     values.set(name, value);
   }
+  const accepted = new Set(["--config", "--worker-token-file", "--profile"]);
   if (
-    values.size !== 3 ||
     !values.has("--config") ||
-    !values.has("--worker-token-file") ||
-    !values.has("--profile")
+    !values.has("--profile") ||
+    [...values.keys()].some((name) => !accepted.has(name))
   ) {
     throw new Error(SERVICE_RUNTIME_ERROR_CODES.ARGUMENT_INVALID);
   }
@@ -38,7 +37,6 @@ export function parseServiceArguments(arguments_: readonly string[]): ServiceArg
   }
   return Object.freeze({
     configurationPath: values.get("--config") as string,
-    workerTokenPath: values.get("--worker-token-file") as string,
     profile: "production",
   });
 }

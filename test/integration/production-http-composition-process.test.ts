@@ -779,7 +779,7 @@ const WORKSPACE_PATH = "/srv/himawari/workspace-installed";
 
 type ServiceEvent = Readonly<Record<string, unknown>> & { readonly event: string };
 
-async function writeRelease(name: string): Promise<string> {
+async function writeRelease(name: string, options: { readonly worker: boolean }): Promise<string> {
   const prefix = path.join(testRoot, "releases", name);
   await mkdir(path.join(prefix, "bin"), { recursive: true });
   const launch = async (entry: string, command: readonly string[]) =>
@@ -793,9 +793,10 @@ async function writeRelease(name: string): Promise<string> {
     "--no-global-search-paths",
     path.join(repositoryRoot, "test/fixtures/production-service-main-child.mjs"),
   ]);
-  await launch("himawari-execution-worker", [
-    path.join(runtimePrefix, "bin/himawari-execution-worker"),
-  ]);
+  if (options.worker)
+    await launch("himawari-execution-worker", [
+      path.join(runtimePrefix, "bin/himawari-execution-worker"),
+    ]);
   return prefix;
 }
 
@@ -808,7 +809,7 @@ async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
         repositoryRoot,
         "scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs",
       ),
-      ...["--prefix", await writeRelease("serving")],
+      ...["--prefix", await writeRelease("serving", { worker: true })],
       ...["--config", configurationPath],
       ...["--worker-token-file", tokenPath],
       ...["--handover-file", handoverFile],
@@ -876,7 +877,7 @@ async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
         { mode: 0o600 },
       );
       await request("start-next", {
-        prefix: await writeRelease("next"),
+        prefix: await writeRelease("next", { worker: false }),
         config: configurationPath,
       });
       await waitForEvent("startup.step", { step: "standby" });
@@ -930,7 +931,6 @@ async function openInstalledMain(
       ? {
           coding: {
             hostId: "host-installed",
-            workerInstanceId: `execution-worker:${deploymentId}`,
             grantId: WORKSPACE_GRANT_ID,
             capabilityRef: "installed.coding",
             capabilityVersion: "1.0.0",
@@ -1012,14 +1012,7 @@ async function openInstalledMain(
     }),
     { mode: 0o600 },
   );
-  const args = [
-    "--config",
-    configurationPath,
-    "--worker-token-file",
-    tokenPath,
-    "--profile",
-    "production",
-  ];
+  const args = ["--config", configurationPath, "--profile", "production"];
   const env = {
     ...process.env,
     NODE_PATH: "",
@@ -1047,22 +1040,8 @@ async function openInstalledMain(
       mainDiagnostics += chunk.toString("utf8");
       process.stderr.write(`[installed-main-error] ${chunk.toString("utf8")}`);
     });
-    const worker = spawn(path.join(runtimePrefix, "bin/himawari-execution-worker"), args, {
-      cwd: testRoot,
-      stdio: ["pipe", "pipe", "pipe"],
-      env,
-    });
-    children.add(worker);
-    let workerDiagnostic = "";
-    worker.stderr.on("data", (chunk: Buffer) => {
-      workerDiagnostic += chunk.toString("utf8");
-    });
-    const ready = await waitForChildReady(main).catch((error: unknown) => {
-      throw new Error(
-        `${error instanceof Error ? error.message : "SERVICE_START_FAILED"}; Worker: ${workerDiagnostic}`,
-      );
-    });
-    return { main, worker, address: ready.address };
+    const ready = await waitForChildReady(main);
+    return { main, address: ready.address };
   };
   const pair = options.supervised ? await startSupervisedPair(tokenPath, env) : undefined;
   let running = pair ? undefined : await start();
@@ -1070,7 +1049,6 @@ async function openInstalledMain(
     if (pair) return stopChild(pair.supervisor);
     if (!running) return;
     await stopChild(running.main);
-    await stopChild(running.worker);
   };
   const serving = () => {
     if (!running) throw new Error("SUPERVISED_PAIR_HAS_NO_SEPARATE_PROCESSES");
@@ -1439,10 +1417,6 @@ it("[R2-L5] executes authenticated HTTP requests and persists what each model ca
       restoredDatabase.close();
     }
     expect(providerRequests.filter(isChatCall).length).toBe(chatCallsBeforeRestart);
-    await stopChild(service.running().worker);
-    const unavailable = await httpRequest(service.running().address, "/health/ready");
-    expect(unavailable.status).toBe(503);
-    expect(unavailable.body).not.toMatchObject({ status: "ready" });
   } finally {
     chatReply = undefined;
     await service.stop();
@@ -2005,7 +1979,6 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
     await reconfigure(service, (raw) => {
       raw.runPolicy["publicSearch"] = {
         hostId: "host-installed",
-        workerInstanceId: "worker-installed",
         capabilityRef: "installed.search",
         capabilityVersion: "1.0.0",
         maximumBytes: 4096,
@@ -3085,7 +3058,6 @@ it("[ADR-0351] a new release with one more tool still continues the round it too
     nextRunPolicy: {
       publicSearch: {
         hostId: "host-installed",
-        workerInstanceId: "worker-installed",
         capabilityRef: "installed.search",
         capabilityVersion: "1.0.0",
         maximumBytes: 4096,

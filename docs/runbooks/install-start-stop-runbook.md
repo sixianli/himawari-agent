@@ -34,7 +34,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 - 适用：在一台新的 Ubuntu 机器（linux-arm64 或 linux-x64）上第一次装生产；装好后放上线用的钥匙；平时启动、停止、查看生产服务；生成 App 第一次登录或找回用的设置码。
 - 不适用：日常上线和回滚（交付模式里的 `ci-deploy.sh`、`deploy.sh`、`rollback.sh`）；备份和恢复（[生产数据机外备份 Runbook](production-offsite-backup-runbook.md)）；网页入口和 Cloudflare 登录（[生产网页入口 Runbook](production-web-entry-runbook.md)）。
-- 目标：生产机上的服务 `himawari-prod.service`（一个单元里同时管 Agent 和 Worker 两个进程，任一个退出就一起重启）、程序目录 `/opt/himawari`、配置 `/etc/himawari/config.json`、状态目录 `/var/lib/himawari/state`。
+- 目标：生产机上的服务 `himawari-prod.service`（一个单元里管 Agent 进程和一个只等停止信号的占位程序 `himawari-execution-worker`，任一个退出就一起重启；占位程序随 [ADR 0411](../adr/0411-remove-the-idle-worker-process-and-the-old-sandbox-tables.md) 的第二次上线删掉）、程序目录 `/opt/himawari`、配置 `/etc/himawari/config.json`、状态目录 `/var/lib/himawari/state`。
 
 <a id="authoritative-sources"></a>
 
@@ -104,7 +104,7 @@ journalctl -u himawari-door.service -n 50 --no-pager
 
 配置里有 `http.listenSocketPath` 时，服务不再自己听端口，外面进来的请求先到门口 `himawari-door.service`（Caddy 反向代理，听实例文件 `door.listen`），再转到这个套接字（[ADR 0351](../adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md#decision)）。只停 `himawari-prod.service` 时门口还开着：请求会被接住、等服务重新起来，最长等到实例文件里的 Cloudflare 回源超时减余量。要让外面立刻看到断开，再停 `himawari-door.service`。
 
-停止时 systemd 先发 SIGTERM，35 秒内没退出再强制结束。不要只停 Agent 或只停 Worker：两个进程由同一个单元成对管理。
+停止时 systemd 先发 SIGTERM，35 秒内没退出再强制结束。不要单独停其中一个进程：它们由同一个单元管理。
 
 <a id="app-sign-in-setup-code"></a>
 

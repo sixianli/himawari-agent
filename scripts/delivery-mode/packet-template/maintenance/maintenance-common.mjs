@@ -255,7 +255,6 @@ function collectTidyState(database) {
     schema: { current: Number(one(database, "SELECT value FROM schema_metadata WHERE key='current_sequence'").value), minimumWriter: Number(one(database, "SELECT value FROM schema_metadata WHERE key='minimum_writer_sequence'").value) },
     ledger: rows(database, "SELECT sequence,name,phase,digest,applied_at FROM schema_migration_ledger ORDER BY sequence", []),
     history: historyDigests(database, historyIgnoredColumns),
-    capabilities: rows(database, "SELECT id,version,status,revision,integrity,record_json FROM capability_declarations ORDER BY id", []).map(({ record_json: recordJson, ...row }) => ({ ...row, recordSha256: sha(recordJson) })),
     authorization: rows(database, "SELECT key,revision,value_json FROM product_state_records WHERE key LIKE 'host-workspace:directory-grant:%' ORDER BY key", []).map(({ value_json: valueJson, ...row }) => ({ ...row, valueSha256: sha(valueJson) })),
     integrity: rows(database, "PRAGMA integrity_check", []).map((row) => row.integrity_check).join(","),
     foreignKeys: rows(database, "PRAGMA foreign_key_check", []).length,
@@ -272,18 +271,14 @@ export function historyIgnoredColumnsFor(ledger) {
   return Object.freeze(Object.fromEntries(Object.entries(merged).map(([table, columns]) => [table, Object.freeze(columns)])));
 }
 export const historyIgnoredColumns = historyIgnoredColumnsFor(migrationExpectedLedger);
-const migrationComparedSections = Object.freeze(["history", "capabilities", "authorization", "releaseReceipts", "integrity", "foreignKeys"]);
-
-function migrationContentState(database) {
-  return { ...collectTidyState(database), releaseReceipts: rows(database, "SELECT environment_id AS environmentId,basis,stop_fence AS stopFence,accepted_at AS acceptedAt,proof_json AS proofJson,authority_json AS authorityJson FROM execution_environment_release_receipts ORDER BY environment_id", []) };
-}
+const migrationComparedSections = Object.freeze(["history", "authorization", "integrity", "foreignKeys"]);
 
 export function readMigrationContent(filename) {
   safeFile(filename, [fixed.uid]);
   const opened = openReadonly(sqliteDriverRoot, filename);
   try {
     opened.exec("BEGIN");
-    const state = migrationContentState(opened);
+    const state = collectTidyState(opened);
     opened.exec("COMMIT");
     return state;
   } finally {

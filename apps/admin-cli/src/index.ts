@@ -264,18 +264,13 @@ function stateLayout(stateRoot: string, runtimeDirectory: string) {
     cache: path.join(stateRoot, "cache"),
     payloadCiphertext: path.join(stateRoot, "data", "payload-ciphertext"),
     authorityFile: path.join(stateRoot, "authority.json"),
-    agentServiceBootBindingFile: path.join(runtimeDirectory, "agent-service.boot.json"),
   });
 }
 
-async function resourceStatus(
-  resourcePath: string,
-  expected: "directory" | "socket",
-): Promise<"available" | "missing" | "unsafe"> {
+async function directoryStatus(resourcePath: string): Promise<"available" | "missing" | "unsafe"> {
   const info = await lstat(resourcePath).catch(() => undefined);
   if (!info) return "missing";
-  const expectedType = expected === "directory" ? info.isDirectory() : info.isSocket();
-  return expectedType && (info.mode & 0o077) === 0 ? "available" : "unsafe";
+  return info.isDirectory() && (info.mode & 0o077) === 0 ? "available" : "unsafe";
 }
 
 async function doctor(configurationPath: string) {
@@ -292,9 +287,8 @@ async function doctor(configurationPath: string) {
         : "unavailable",
     schema: sqlite?.managed ? "available" : "unavailable",
     sqlite: sqlite?.quickCheck === "ok" ? "available" : "unavailable",
-    payload: await resourceStatus(layout.payloadCiphertext, "directory"),
-    worker: await resourceStatus(path.join(layout.runtime, "execution.sock"), "socket"),
-    memory: await resourceStatus(configuration.memory.storagePath, "directory"),
+    payload: await directoryStatus(layout.payloadCiphertext),
+    memory: await directoryStatus(configuration.memory.storagePath),
     identity: configuration.identity || configuration.publicMode ? "unavailable" : "not-required",
   });
   const ready = Object.entries(dependencies).every(

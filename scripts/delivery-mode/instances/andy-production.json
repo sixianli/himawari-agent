@@ -194,7 +194,6 @@
     "maxBytes": 1073741824
   },
   "startupReadyBudgetSeconds": 90,
-  "startupReadyMarginSeconds": 15,
   "handoffProbe": {
     "intervalSeconds": 0.25,
     "cloudflareOriginTimeoutSeconds": 125,

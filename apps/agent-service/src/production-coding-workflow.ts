@@ -148,8 +148,7 @@ export async function executeProductionCodingRequest(
     !call.executionDeadlineAt ||
     `${binding.capabilityRef}.${tool}` !== call.capabilityRef ||
     binding.threadId !== call.context.threadId ||
-    binding.modelRef !== call.context.modelRef ||
-    binding.workerInstanceId !== ctx.workerInstanceId()
+    binding.modelRef !== call.context.modelRef
   )
     return failed("CODING_BINDING_UNAVAILABLE");
   const grant = binding.grant;

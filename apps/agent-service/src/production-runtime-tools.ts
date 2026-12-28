@@ -44,7 +44,6 @@ import {
   type ToolPlaceMark,
   WEB_FETCH_MAXIMUM_OFFSET,
 } from "@himawari-agent/application";
-import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import {
   renderPrompt,
   STEP_STOPPED_FOR_OWNER,
@@ -877,7 +876,6 @@ export interface ProductionRuntimeToolsOptions {
   readonly fileRead?: ProductionFileReadServices;
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
-  readonly peer: () => ExecutionAdmissionPeerBinding;
   readonly authority: () => CapabilityInvocationAuthority;
   readonly assertRunActive: (runId: RuntimeRequest["runId"]) => Promise<void>;
   readonly assertAuthority?: () => Promise<void>;
@@ -2971,7 +2969,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         (await this.#carriedAuthorities(invocation.runId)).some(
           (authority) => digest(authority) === digest(previous),
         ),
-      workerInstanceId: () => this.#options.peer().workerInstanceId,
       movedToBackground: () => this.#background?.movedToBackground(invocation) ?? false,
       answerNow: () => this.#background?.answerNow(invocation) ?? true,
       assertActive: async () => {

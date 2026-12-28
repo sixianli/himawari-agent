@@ -84,7 +84,6 @@ const OFFLINE_NETWORK: CodingNetworkFacts = {
 function codingRoute(approval?: "workspace_auto" | "ask") {
   return {
     hostId: HOST_ID,
-    workerInstanceId: "worker-workspace-auto",
     grantId: GRANT_ID,
     capabilityRef: CAPABILITY_REF,
     capabilityVersion: CAPABILITY_VERSION,

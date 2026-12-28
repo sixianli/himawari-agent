@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-const requiredArguments = ["--prefix", "--config", "--worker-token-file"];
-const optionalArguments = ["--handover-file"];
+const requiredArguments = ["--prefix", "--config"];
+const optionalArguments = ["--worker-token-file", "--handover-file"];
 const values = new Map();
 for (let index = 2; index < process.argv.length; index += 2) {
   const name = process.argv[index];
@@ -28,6 +28,8 @@ if (requiredArguments.some((name) => !values.has(name)) || process.getuid?.() ==
 }
 
 const STOP_TIMEOUT_MS = 30000;
+const WORKER_COMMAND = "himawari-execution-worker";
+const workerTokenFile = values.get("--worker-token-file");
 const pairRunId = randomUUID();
 const handoverFile = values.get("--handover-file");
 let current = generation(values.get("--prefix"), values.get("--config"));
@@ -41,6 +43,7 @@ function generation(prefix, config) {
     id: randomUUID(),
     prefix,
     config,
+    hasWorker: existsSync(path.join(prefix, "bin", WORKER_COMMAND)),
     runtimeDirectory: runtimeDirectoryIn(config),
     children: new Map(),
     started: false,
@@ -118,8 +121,7 @@ function startChild(target, name, entry) {
     [
       "--config",
       target.config,
-      "--worker-token-file",
-      values.get("--worker-token-file"),
+      ...(target.hasWorker && workerTokenFile ? ["--worker-token-file", workerTokenFile] : []),
       "--profile",
       "production",
     ],
@@ -208,7 +210,7 @@ function markHandoverStop(directory, requestId) {
 }
 
 async function startGeneration(target) {
-  await startChild(target, "worker", "himawari-execution-worker");
+  if (target.hasWorker) await startChild(target, "worker", WORKER_COMMAND);
   if (!stopping && target.children.get("worker")?.settled !== true)
     await startChild(target, "agent", "himawari-agent-service");
 }

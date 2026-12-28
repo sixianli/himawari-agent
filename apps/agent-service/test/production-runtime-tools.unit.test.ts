@@ -207,13 +207,11 @@ function hostOptions(f: ReturnType<typeof fixture>, execute: HostExecute) {
       capabilityVersion: "1.0.0",
       enabledTools: ["read"] as const,
       hostId: "host:test",
-      workerInstanceId: "worker-instance",
       grantId: "directory:test",
       maximumBytes: 4096,
     },
     fileRead: {
       binding: async () => ({
-        workerInstanceId: "worker-instance",
         revision: 1,
         hostId: "host:test",
         capabilityRef: "coding",
@@ -703,7 +701,6 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
   const base = hostOptions(f, execute);
   const route = {
     hostId: "host:test",
-    workerInstanceId: "worker-instance",
     capabilityRef: "search",
     capabilityVersion: "1.0.0",
     maximumBytes: 4096,
@@ -759,7 +756,6 @@ it("[NL-11] tells the model how to continue reading a long page with offset", as
   );
   const route = {
     hostId: "host:test",
-    workerInstanceId: "worker-instance",
     capabilityRef: "fetch",
     capabilityVersion: "1.0.0",
     maximumBytes: 100 * 1024,
@@ -1076,7 +1072,6 @@ function everyToolOptions(f: ReturnType<typeof fixture>) {
   );
   const route = {
     hostId: "host:test",
-    workerInstanceId: "worker-instance",
     capabilityRef: "web",
     capabilityVersion: "1.0.0",
     maximumBytes: 4096,
@@ -1683,7 +1678,6 @@ it("[I-261215-gshp] 网页原文里的 UTC 时间原样给模型，只有系统�
   );
   const route = {
     hostId: "host:test",
-    workerInstanceId: "worker-instance",
     capabilityRef: "coding",
     capabilityVersion: "1.0.0",
     maximumBytes: 100 * 1024,

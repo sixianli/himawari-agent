@@ -95,7 +95,7 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
       agentId,
       runPolicy: {
         ...parsed.runPolicy,
-        coding: { ...ROUTE, workerInstanceId: authority.workerInstanceId },
+        coding: { ...ROUTE },
       },
     },
     repository: {
@@ -129,7 +129,6 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
         agentId,
         now: clock.now,
         authorityFence: () => authority.lease.fencingToken,
-        workerInstanceId: () => authority.workerInstanceId,
         assertActive: async () => {},
         load: async (key) => saved.get(key),
         save: async (key, value) => {

@@ -23,11 +23,6 @@
       "count": 1
     },
     {
-      "path": "test/integration/execution-worker-process.test.ts",
-      "kind": "real-wait",
-      "count": 2
-    },
-    {
       "path": "test/integration/production-approval-subscription.test.ts",
       "kind": "real-wait",
       "count": 1

@@ -228,7 +228,6 @@ async function setup(
       clock,
       coding: {
         hostId: "host:workspace",
-        workerInstanceId: "worker:workspace",
         grantId: WORKSPACE_GRANT,
         capabilityRef: "project.coding",
         capabilityVersion: "1",
