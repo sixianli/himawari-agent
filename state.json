@@ -1969,7 +1969,8 @@
     "52362813645",
     "52364772385",
     "52365707481",
-    "52367636910"
+    "52367636910",
+    "52374684389"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3131,8 +3132,8 @@
           "ui:HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions",
           "ui:HimawariUITests/ChatComposerTests/testAShortRoundShowsNoClockAndNoSize"
         ],
-        "state": "running",
-        "run": "52374684389",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
