@@ -107,6 +107,7 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
     const view = {
       ready: false,
       frames: 0,
+      framesAt: [],
       url: null,
       ended: null,
       control: null,
@@ -141,6 +142,7 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
         }
         if (message.type === "frame") {
           view.frames += 1;
+          view.framesAt.push(Date.now());
           view.url = message.url ?? null;
           view.frame = message.data;
           socket.write(`${JSON.stringify({ type: "ack" })}\n`);
@@ -174,7 +176,7 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
               done(
                 reject,
                 new Error(
-                  `live view never showed ${what}: ${JSON.stringify({ ...view, frame: undefined })}`,
+                  `live view never showed ${what}: ${JSON.stringify({ ...view, frame: undefined, framesAt: undefined })}`,
                 ),
               ),
             waitMs,
