@@ -156,7 +156,9 @@ async function hear(messages: readonly Message[]): Promise<Heard> {
     });
     if (!response.ok || !response.body) {
       usage = {};
-      throw new Error(`EVAL_MODEL_REFUSED_${response.status}`);
+      throw new Error(
+        `EVAL_MODEL_REFUSED_${response.status} ${(await response.text()).slice(0, 300)}`,
+      );
     }
     let rest = "";
     const decoder = new TextDecoder();
