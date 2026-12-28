@@ -101,6 +101,18 @@ def with_earlier_deploy_targets(config, targets, make_packet):
     return sorted(additions)
 
 
+def without_what_earlier_deploys_retired(config, make_packet):
+    dropped = []
+    for section, names in getattr(packet_maker(make_packet), 'RETIRED_CONFIGURATION', {}).items():
+        holder = config
+        for step in section.split('.'):
+            holder = holder.get(step) if isinstance(holder, dict) else None
+        for name in names if isinstance(holder, dict) else []:
+            if holder.pop(name, None) is not None:
+                dropped.append(section + '.' + name)
+    return sorted(dropped)
+
+
 def with_door(config, instance):
     socket_path = (instance.get('door') or {}).get('socket')
     if not socket_path:
@@ -126,6 +138,7 @@ def main():
     if door:
         print('REHEARSAL_SEED_DOOR ' + door)
     if len(sys.argv) == 5:
+        print('REHEARSAL_SEED_RETIRED ' + ','.join(without_what_earlier_deploys_retired(config, Path(sys.argv[4]))))
         print('REHEARSAL_SEED_RUN_POLICY ' + ','.join(with_earlier_deploy_targets(config, targets, Path(sys.argv[4]))))
     config_path = seed / 'etc/himawari/config.json'
     config_path.parent.mkdir(parents=True, exist_ok=True)
