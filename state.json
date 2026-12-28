@@ -1965,7 +1965,8 @@
     "52356873671",
     "52359025526",
     "52359813098",
-    "52361852731"
+    "52361852731",
+    "52362813645"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2640,8 +2641,8 @@
           "ui:HimawariUITests/PhotoUploadTests/testAChatWithoutAPhotoOnItsWayShowsNoUploadLine",
           "ui:HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff"
         ],
-        "state": "running",
-        "run": "52362813645",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
