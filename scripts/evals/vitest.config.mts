@@ -6,6 +6,8 @@ export default defineConfig({
     include: [
       "scripts/evals/owner-rule-live.eval.ts",
       "scripts/evals/standing-request-live.eval.ts",
+      "scripts/evals/memory-evidence-live.eval.ts",
+      "scripts/evals/memory-source-live.eval.ts",
       "scripts/evals/owner-intent-live.eval.ts",
       "scripts/evals/signed-in-site-live.eval.ts",
       "scripts/evals/browser-step-live.eval.ts",

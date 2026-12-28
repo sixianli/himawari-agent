@@ -263,6 +263,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Forgetting a memory",
     ja: "記憶を取り消す",
   }),
+  memory_import: entry("pencil-plus", "diary.tick", {
+    "zh-CN": "把整份文件存成记忆",
+    en: "Saving a file as memories",
+    ja: "ファイルを記憶に保存",
+  }),
   conversation_search: entry(
     "message-2",
     "bubble.find",

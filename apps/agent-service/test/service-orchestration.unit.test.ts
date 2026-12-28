@@ -808,6 +808,7 @@ function web() {
     "ownerSkills",
     "skillTrials",
     "acceptance",
+    "unitOfWork",
     "memoryReminders",
     "ownerRules",
     "memoryReviews",

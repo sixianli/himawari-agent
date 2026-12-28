@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
   type CapabilityAuthorizationFacts,
   type DataClassification,
@@ -29,6 +30,7 @@ import { MEMORY_OPEN_CAPABILITY_REF } from "./production-memory-open.js";
 import { MEMORY_RECALL_CAPABILITY_REF } from "./production-memory-recall.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
@@ -998,6 +1000,27 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-memory-write",
     standingRuleChange: false,
     detail: detail({ zh: "作废一条记忆", en: "Forget a memory", ja: "記憶を無効化" }, "number"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "memory_import",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: MEMORY_IMPORT_CAPABILITY_REF,
+    operation: "import",
+    targetType: "owner-memory-write",
+    standingRuleChange: false,
+    detail: (input, locale) => {
+      const wording = {
+        zh: "把文件存成记忆",
+        en: "Save a file as memories",
+        ja: "ファイルを記憶に保存",
+      }[locale];
+      const file = clip(
+        typeof input["path"] === "string" ? path.posix.basename(input["path"]) : "",
+      );
+      return file.length === 0 ? wording : `${wording}: ${file}`;
+    },
   },
   {
     ...OWNER_WRITE_DEFAULTS,
