@@ -94,6 +94,26 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertEqual(plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", "技能")).count, 0, "an answer that saved no skill shows a skill line")
     }
 
+    func testAReplyThatChangedTheSoulCanBeTakenBackAndAnOlderOneCannot() {
+        let app = DemoApp.launch("next-26-chat-soul-changed")
+        let undo = app.buttons["chat.soul.undo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 10), "a reply that changed the Soul cannot be taken back")
+        XCTAssertTrue(app.buttons["chat.soul.open"].firstMatch.exists, "the reply does not lead to the Soul page")
+        undo.tap()
+        XCTAssertTrue(app.staticTexts["换回来了，和改之前一样"].firstMatch.waitForExistence(timeout: 5), "taking it back says nothing")
+        XCTAssertFalse(undo.exists, "it can be taken back twice")
+        app.terminate()
+
+        let older = DemoApp.launch("next-26-chat-soul-older")
+        XCTAssertTrue(older.buttons["chat.soul.open"].firstMatch.waitForExistence(timeout: 10), "an older change does not lead to the Soul page")
+        XCTAssertFalse(older.buttons["chat.soul.undo"].exists, "a change that is no longer in use can still be taken back")
+        older.terminate()
+
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertFalse(plain.buttons["chat.soul.open"].exists, "an ordinary answer shows a Soul change")
+    }
+
     func testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot() {
         let app = DemoApp.launch("next-20-chat-from-line")
         XCTAssertTrue(app.staticTexts["来自 LINE"].firstMatch.waitForExistence(timeout: 10), "a message from LINE does not say where it came from")

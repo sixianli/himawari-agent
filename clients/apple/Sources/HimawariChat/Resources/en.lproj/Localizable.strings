@@ -228,6 +228,12 @@
 "chat.model.reason.gone" = "model gone";
 "chat.skill.saved" = "Saved as the skill “%@”";
 "chat.skill.changed" = "Changed the skill “%@” (version %d)";
+"chat.soul.before" = "Before";
+"chat.soul.after" = "After";
+"chat.soul.undo" = "Undo";
+"chat.soul.undone" = "Back to how it was before";
+"chat.soul.failed" = "Couldn't Go Back. Try Again";
+"chat.soul.open" = "View Soul";
 "process.file.writing" = "Writing";
 "process.file.open" = "Opens what is written so far";
 "held.bar" = "Sending %2$d in %1$ds";

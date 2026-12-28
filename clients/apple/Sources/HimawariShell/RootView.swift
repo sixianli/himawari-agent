@@ -217,6 +217,7 @@ struct MainShell: View {
             approvals: { openHer(.approvals(approvalId: nil)) },
             memoryBatch: { batchIds in openHer(.memoryBatch(batchIds)) },
             models: { openHer(.models) },
+            soul: { openHer(.soul) },
             skill: { name in openHer(.skill(name)) },
             doneActions: { openHer(.doneActions) },
             project: { projectId in openHer(.project(projectId)) }
@@ -312,6 +313,7 @@ struct MainChatDoors {
     let approvals: () -> Void
     let memoryBatch: @MainActor ([String]) -> Void
     let models: @MainActor () -> Void
+    let soul: (@MainActor @Sendable () -> Void)?
     let skill: @MainActor @Sendable (String) -> Void
     let doneActions: @MainActor () -> Void
     let project: (@MainActor (String) -> Void)?
@@ -359,6 +361,8 @@ struct MainChat: View {
             .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)
+            .environment(\.chatOpensSoul, doors.soul)
+            .environment(\.chatUndoesSoul, undoSoul)
             .environment(\.chatOpensDoneActions, doors.doneActions)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)
@@ -391,6 +395,19 @@ struct MainChat: View {
         let confirmKey = model.confirmKey
         return { message in
             AnyView(SpokenExplanationCard(api: api, confirmKey: confirmKey, messageId: message.messageId))
+        }
+    }
+
+    private var undoSoul: @MainActor @Sendable (SoulNotice) async throws -> Void {
+        let undoer = SoulUndoer(api: model.api, confirmKey: model.confirmKey)
+        return { [chat, threadId] notice in
+            do {
+                try await undoer.undo(notice)
+            } catch {
+                await chat.load(threadId)
+                throw error
+            }
+            await chat.load(threadId)
         }
     }
 

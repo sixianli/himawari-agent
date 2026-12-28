@@ -53,10 +53,7 @@
     "grant.detail": "授权管理：契约和页面已有，生产网关还没装配（没进已安装清单、没有路由到处理方）。装进已安装清单后移出名单。网页删除后也没有客户端调用",
     "grant.list": "授权管理：契约和页面已有，生产网关还没装配（没进已安装清单、没有路由到处理方）。装进已安装清单后移出名单。网页删除后也没有客户端调用",
     "grant.revoke": "授权管理：契约和页面已有，生产网关还没装配（没进已安装清单、没有路由到处理方）。装进已安装清单后移出名单。网页删除后也没有客户端调用",
-    "thread.message.submit": "主对话发消息的旧类型：iPhone 和 Mac App 发消息走设备接口（clients/apple/Sources/HimawariCore/DeviceAPI.swift），不用这个网关操作；唯一的调用方是上线验收里的 r2l6 探测，2026-12-10 随删沙箱编程路线删掉（事故 I-261210-lo65）（缺：调用方）。后端和测试留着；删沙箱路线后续步骤里决定删掉这个操作还是改用它",
-    "soul.read": "iPhone 和 Mac 的 Soul 页是紧接着的下一个 PR（ADR 0417 决定 7、10），合进去时从这里移除",
-    "soul.version.read": "iPhone 和 Mac 的 Soul 页是紧接着的下一个 PR（ADR 0417 决定 7、10），合进去时从这里移除",
-    "soul.change": "iPhone 和 Mac 的 Soul 页是紧接着的下一个 PR（ADR 0417 决定 7、10），合进去时从这里移除"
+    "thread.message.submit": "主对话发消息的旧类型：iPhone 和 Mac App 发消息走设备接口（clients/apple/Sources/HimawariCore/DeviceAPI.swift），不用这个网关操作；唯一的调用方是上线验收里的 r2l6 探测，2026-12-10 随删沙箱编程路线删掉（事故 I-261210-lo65）（缺：调用方）。后端和测试留着；删沙箱路线后续步骤里决定删掉这个操作还是改用它"
   },
   "notInstalled": {}
 }

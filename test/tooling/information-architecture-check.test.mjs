@@ -93,6 +93,7 @@ describe("the Himawari page information architecture check", () => {
 
   it("fails on the page as it was before ADR 0419, with matters listed under who Himawari is", () => {
     const own = [
+      "soul",
       "memory",
       "skills",
       "files",

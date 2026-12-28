@@ -8,6 +8,7 @@ public struct HerOpening: Equatable, Sendable {
         case memoryBatch([String])
         case dataExport
         case models
+        case soul
         case skill(String)
         case doneActions
         case project(String)
@@ -23,7 +24,7 @@ public struct HerOpening: Equatable, Sendable {
     var root: HerPage.Root {
         switch target {
         case .tasks, .approvals, .doneActions: .tasks
-        case .devices, .memoryBatch, .dataExport, .models, .skill, .project: .himawari
+        case .devices, .memoryBatch, .dataExport, .models, .soul, .skill, .project: .himawari
         }
     }
 
@@ -35,6 +36,7 @@ public struct HerOpening: Equatable, Sendable {
         case .memoryBatch: [.memory]
         case .dataExport: [.yourData, .exportData]
         case .models: [.model]
+        case .soul: [.soul]
         case .skill(let name): [.skills, .skill(name)]
         case .doneActions: [.doneActions]
         case .project(let projectId): [.projects, .project(projectId)]
