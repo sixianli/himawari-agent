@@ -1,3 +1,4 @@
+import { OWED_ABILITY_EVENT } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import { offerOptionsDescriptor } from "../src/production-message-options.js";
 import { HIMAWARI_IDENTITY } from "../src/production-run-policy.js";
@@ -32,5 +33,30 @@ describe("[ADR-0372] what Himawari thinks of itself is half done before the user
     const description = JSON.stringify(offerOptionsDescriptor());
     expect(description).toContain("能先写好、填好的具体动作就带 action");
     expect(description).toContain("先替用户做好再说，不要做成选项等用户点");
+  });
+});
+
+describe("[ADR-0421] a message offers at most three choices and one way to decline", () => {
+  const description = JSON.stringify(offerOptionsDescriptor());
+
+  it("asks one question per set and keeps explaining out of the options", () => {
+    expect(description).toContain("一组选项只回答一个问题，彼此不重叠");
+    expect(description).toContain("讲解、展开、追问不做成选项");
+    expect(description).not.toContain("给几个、给什么由你判断");
+    expect(offerOptionsDescriptor().parameters).toMatchObject({
+      properties: { options: { maxItems: 3 }, decline: { type: "string" } },
+    });
+  });
+
+  it("asks an open question in words instead of offering options", () => {
+    expect(description).toContain(
+      "答案是开放的（预算多少、哪天方便），或者一句话就问清了，就直接问，不给选项",
+    );
+  });
+
+  it("asks about at most three owed things at a time", () => {
+    expect(JSON.stringify(OWED_ABILITY_EVENT.segments)).toContain(
+      "一次最多问 3 件，超过就先问最要紧的，其余接着欠、下次再问",
+    );
   });
 });
