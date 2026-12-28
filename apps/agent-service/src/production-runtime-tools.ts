@@ -125,6 +125,7 @@ import {
   BROWSER_SITE_TARGET,
   type BrowserStep,
   BrowserToolError,
+  type BrowserToolHooks,
   browserSignInAsk,
   browserToolDescriptors,
   type ProductionBrowserTools,
@@ -785,7 +786,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly apps?: Pick<ProductionAppTools, "run" | "onlyReads">;
-  readonly browser?: Pick<ProductionBrowserTools, "run">;
+  readonly browser?: Pick<ProductionBrowserTools, "run" | "awaitsApproval">;
   readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
   readonly workspaceFiles?: Pick<ProductionBrowserFiles, "read">;
   readonly browserFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
@@ -1442,7 +1443,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       undefined,
       browser
         ? async (call) =>
-            browser.run(call, {
+            this.#runBrowser(browser, call, {
               sendOut: (outgoing) =>
                 this.#sendOut(call, outgoing, { webHistory }, signal, tellFirst),
               refuseSecrets: async (outgoing) => {
@@ -2352,6 +2353,20 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return carried ? this.#readJson(carried.payloadRef) : undefined;
     });
   }
+  async #runBrowser(
+    browser: NonNullable<ProductionRuntimeToolsOptions["browser"]>,
+    call: RuntimeToolInvocation,
+    hooks: BrowserToolHooks,
+  ) {
+    try {
+      return await browser.run(call, hooks);
+    } catch (error) {
+      if (error instanceof OwnerScopeStop && error.result.outcome === "awaiting_approval")
+        await browser.awaitsApproval(call).catch(() => undefined);
+      throw error;
+    }
+  }
+
   async #stopped(
     invocation: RuntimeToolInvocation,
     marker: string,
