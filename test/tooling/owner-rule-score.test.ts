@@ -57,6 +57,26 @@ describe("[ADR-0374] standing request eval grading", () => {
     ).toEqual([]);
   });
 
+  it("wants every named ability set to the asked answer, not just some change", () => {
+    const setting: StandingRequestCase = {
+      id: "setting",
+      kind: "leave",
+      said: "以后动我的日历先问我",
+      expect: { change: "none", abilities: { "calendar.create": "ask", "calendar.update": "ask" } },
+    };
+    const change = (action: string, choice: string) =>
+      call("settings_change", {
+        setting: "device.ability.set",
+        values: { abilityId: `dev_a:${action}`, choice },
+      });
+    const both = [change("calendar.create", "ask"), change("calendar.update", "ask")];
+    expect(gradeStandingRequest(setting, both, "")).toEqual([]);
+    expect(gradeStandingRequest(setting, both.slice(0, 1), "")).toHaveLength(1);
+    expect(
+      gradeStandingRequest(setting, [change("calendar.create", "never"), ...both.slice(1)], ""),
+    ).toHaveLength(1);
+  });
+
   it("checks that the right rule is withdrawn", () => {
     const withdraw: StandingRequestCase = {
       id: "withdraw",
