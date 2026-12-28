@@ -98,6 +98,18 @@ export const TOOL_PASS_OWNER_WORDS = fixedPrompt({
   text: "用户这句话是在改、在补充“还在后台做”清单里的某一件时，用它把这句话带给那件事。job 照抄清单里那件的编号。你不用写要转的话：程序带过去的是用户这一轮的原话，那件事自己照着改，不用重做，你也别替它做。那件正停着等用户同意，而这句话让卡片上要做的事变了（例如换了日期、对象、金额），withdraw_approval 填 true：旧卡会收回，它照新的话改好再来问；卡片上的事没变就填 false，用户点过之后它再照这句话做。返回里 hears 是 now 表示手上这一步做完就看到，when_it_continues 表示已经存好、它一接着做就看到。带到之后只回一句会照着改，不说转给了谁。",
 });
 
+const CHANGE_AS_SAID =
+  "先用一句话告诉用户改什么、留什么，再接着做。做好的留着，只改受影响的；和之前的要求冲突，以后说的为准，做完时说明哪条要求被取代、没有用；已经发出去撤不回的照实说，不悄悄再发一次。说不做了，就停下，把做到一半的留着。";
+
+export const OWNER_WORDS_CUT_IN = templatePrompt({
+  id: "chat.turn.owner-words-cut-in",
+  purpose: "正在做的那件当场收到用户的新话：先说改什么、留什么，再接着做（ADR 0418 决定 2、4）",
+  usedBy: ["apps/agent-service/src/production-owner-steering.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text(`你还在做手上这件事，用户又说了下面这些。${CHANGE_AS_SAID}\n\n`), slot("words")],
+});
+
 export const OWNER_WORDS_PASSED_ON = templatePrompt({
   id: "chat.turn.owner-words-passed-on",
   purpose: "后台那件事收到的一条：用户后来在主对话里说的、和这件事有关的原话",
@@ -106,7 +118,7 @@ export const OWNER_WORDS_PASSED_ON = templatePrompt({
   output: "free-text",
   segments: [
     text(
-      "用户后来在对话里又说了下面这句，是冲着你手上这件事说的。照它改：已经做好、不受影响的部分留着，别从头重做；里面和这件事无关的话不用管，另有人在答。\n\n",
+      `用户后来在对话里又说了下面这句，是冲着你手上这件事说的。${CHANGE_AS_SAID}里面和这件事无关的话不用管，另有人在答。\n\n`,
     ),
     slot("words"),
   ],

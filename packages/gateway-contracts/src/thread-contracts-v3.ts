@@ -563,6 +563,13 @@ const roundLineSchema: Schema<RoundLine> = {
   },
 };
 
+const ownerWordsReceiptSchema = object({
+  kind: enumeration(["sending", "waiting_for_step", "joined", "job_done", "separate"]),
+  jobRunId: machineString,
+  jobMessageId: nullable(machineString),
+  heardAt: nullable(timestamp),
+});
+
 export const threadRoundProgressSchema = object({
   messageId: nullable(machineString),
   forMessageId: nullable(machineString),
@@ -571,6 +578,7 @@ export const threadRoundProgressSchema = object({
   waitedForRunId: nullable(machineString),
   inBackground: booleanValue,
   line: roundLineSchema,
+  receipt: nullable(ownerWordsReceiptSchema),
 });
 export type ThreadRoundProgress = InferSchema<typeof threadRoundProgressSchema>;
 

@@ -63,6 +63,7 @@ import {
 } from "./production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "./production-reviews.js";
 import {
+  MAIN_NOTE_EVENT_KIND,
   type ProductionSubthreads,
   SUBTHREAD_CONTINUE_EVENT_KIND,
   SUBTHREAD_EVENT_KIND,
@@ -268,7 +269,7 @@ export interface InboxDeliveryOptions {
     | "isProjectLine"
     | "settleProjectRuns"
   >;
-  readonly steerRun?: (runId: string, ref: string, text: string) => boolean;
+  readonly steerRun?: (runId: string, ref: string, text: string, fromAbove: boolean) => boolean;
   readonly checkpoints?: Pick<RunCheckpointStore, "read">;
   readonly reminders?: Pick<ProductionReminderInbox, "ensureTold">;
   readonly reminderGraceMs?: number;
@@ -598,6 +599,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
           projectLine
             ? projectLineMessage(events)
             : (this.#options.subthreads?.subthreadMessage(subthreadEvents(events)) ?? ""),
+          events.every(({ entry }) => entry.sourceKind === MAIN_NOTE_EVENT_KIND),
         );
     if (!heard) return { status: "yield" };
     await this.#markOutside(runId, events);

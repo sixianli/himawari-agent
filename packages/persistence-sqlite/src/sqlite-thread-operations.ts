@@ -6,6 +6,7 @@ import type {
   CarryOwnerWordsInput,
   ClaimMainThreadInput,
   CommitAssistantMessageInput,
+  DecideOwnerWordsInput,
   FoldedOwnerMessage,
   FoldOwnerRunsInput,
   FoldOwnerRunsResult,
@@ -84,6 +85,7 @@ import {
   setRunsWaitingForOwnerAside,
 } from "./sqlite-run-set-aside.ts";
 import { noteRunInTheWay, readRoundFacts } from "./sqlite-run-start.ts";
+import { decideOwnerWords, markOwnerWords, unheardOwnerWords } from "./sqlite-word-receipts.ts";
 
 interface ThreadRow {
   readonly id: string;
@@ -340,6 +342,26 @@ export class SqliteThreadOperations {
         return listSetAside(this.database, (payload as { input: SetAsideLookup }).input);
       case "thread.readRoundFacts":
         return readRoundFacts(this.database, (payload as { query: RoundFactsQuery }).query);
+      case "thread.decideOwnerWords":
+        return this.database
+          .transaction(() =>
+            decideOwnerWords(this.database, (payload as { input: DecideOwnerWordsInput }).input),
+          )
+          .immediate();
+      case "thread.markOwnerWords":
+        return this.database
+          .transaction(() =>
+            markOwnerWords(
+              this.database,
+              (payload as { input: Parameters<typeof markOwnerWords>[1] }).input,
+            ),
+          )
+          .immediate();
+      case "thread.unheardOwnerWords":
+        return unheardOwnerWords(
+          this.database,
+          (payload as { input: Parameters<typeof unheardOwnerWords>[1] }).input,
+        );
       case "thread.makeWay":
         return this.makeWay((payload as { input: MakeWayInput }).input);
       case "thread.foldOwnerRuns":
@@ -2003,17 +2025,18 @@ export class SqliteThreadOperations {
           row.folded === 1 ||
           row.sourceType !== "user_message" ||
           chatAppOfProof(row.proof) !== chatAppOfProof(head.proof) ||
-          row.selection !== head.selection ||
+          (row.selection !== head.selection && !input.meantForIt) ||
           row.turnIndex <= head.turnIndex ||
-          (
-            between.all(
-              head.threadId,
-              input.ownerId,
-              input.agentId,
-              head.turnIndex,
-              row.turnIndex,
-            ) as { runId: string }[]
-          ).some(({ runId: middle }) => !joined.has(middle))
+          (!input.meantForIt &&
+            (
+              between.all(
+                head.threadId,
+                input.ownerId,
+                input.agentId,
+                head.turnIndex,
+                row.turnIndex,
+              ) as { runId: string }[]
+            ).some(({ runId: middle }) => !joined.has(middle)))
         )
           return { ...about, head: state, folded: [] };
         joined.add(runId);

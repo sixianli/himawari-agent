@@ -322,6 +322,7 @@ export interface InboxConfiguration {
   readonly ownerWaitSeconds?: number;
   readonly reminderWaitSeconds?: number;
   readonly eventWaitSeconds?: number;
+  readonly ownerHeardWithinSeconds?: number;
   readonly subthreadLayers?: number;
   readonly subthreadTreeBudgetDollars?: number;
 }
@@ -354,6 +355,7 @@ export const INBOX_SETTING_DEFINITIONS = Object.freeze([
   { key: "ownerWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
   { key: "reminderWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
   { key: "eventWaitSeconds", unit: "seconds", minimum: 1, maximum: 3600, defaultValue: 60 },
+  { key: "ownerHeardWithinSeconds", unit: "seconds", minimum: 0, maximum: 60, defaultValue: 5 },
   { key: "subthreadLayers", unit: "layers", minimum: 2, maximum: 10, defaultValue: 3 },
   {
     key: "subthreadTreeBudgetDollars",
@@ -387,6 +389,7 @@ export const INBOX_LOOP_DEFAULTS = Object.freeze({
   ownerWaitSeconds: inboxSettingDefinition("ownerWaitSeconds").defaultValue,
   reminderWaitSeconds: inboxSettingDefinition("reminderWaitSeconds").defaultValue,
   eventWaitSeconds: inboxSettingDefinition("eventWaitSeconds").defaultValue,
+  ownerHeardWithinSeconds: inboxSettingDefinition("ownerHeardWithinSeconds").defaultValue,
 });
 
 export interface ToolRefusalConfiguration {

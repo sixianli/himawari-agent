@@ -3000,6 +3000,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       let steeredCount = 0;
       const heardNotes = new Set<string>();
       let toldNext: readonly string[] = [];
+      let toldThePrompt = false;
       let caughtUpOnCarriedNotes = false;
       const hearCarriedNotes = async (active: AgentSession | undefined): Promise<void> => {
         if (!active || caughtUpOnCarriedNotes) return;
@@ -3198,9 +3199,12 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               "settle_estimate",
               toolLoadingOf,
             );
-            if (told.length > 0 && !inHand?.hungUp) {
+            if (inHand && !inHand.hungUp) {
+              if (!toldThePrompt) this.#dependencies.tools.wordsHeard?.(request.runId, [], sentAt);
+              toldThePrompt = true;
               toldNext = toldNext.filter((ref) => !told.includes(ref));
-              this.#dependencies.tools.wordsHeard?.(request.runId, told, sentAt);
+              if (told.length > 0)
+                this.#dependencies.tools.wordsHeard?.(request.runId, told, sentAt);
             }
             if (keepWarm)
               void stream.result().then(

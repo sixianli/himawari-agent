@@ -59,6 +59,7 @@ export interface FoldOwnerRunsInput {
   readonly limit: number;
   readonly now: string;
   readonly whileRunning?: true;
+  readonly meantForIt?: true;
 }
 
 export type FoldHeadState = "open" | "starting" | "running" | "closed";
@@ -119,7 +120,49 @@ export interface RoundFacts {
   readonly waitedForRunId: RunId | null;
   readonly setAside: boolean;
   readonly sourceKind: string | null;
+  readonly receipt: OwnerWordsReceiptFacts | null;
 }
+
+export const OWNER_WORDS_MEANT = Object.freeze([
+  "this_job",
+  "job_done",
+  "something_else",
+  "not_sure",
+] as const);
+export type OwnerWordsMeant = (typeof OWNER_WORDS_MEANT)[number];
+
+export interface OwnerWordsReceipt {
+  readonly messageId: MessageId;
+  readonly jobRunId: RunId;
+  readonly meant: OwnerWordsMeant;
+  readonly saidAt: string;
+  readonly heldAt: string | null;
+  readonly heardAt: string | null;
+}
+
+export interface OwnerWordsReceiptFacts extends Omit<OwnerWordsReceipt, "messageId"> {
+  readonly jobMessageId: MessageId | null;
+  readonly jobStatus: ThreadRunSummaryRecord["status"];
+}
+
+export interface DecideOwnerWordsInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly messageId: MessageId;
+  readonly jobRunId: RunId;
+  readonly meant: OwnerWordsMeant;
+  readonly saidAt: string;
+  readonly now: string;
+}
+
+export interface MarkOwnerWordsInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly messageIds: readonly MessageId[];
+  readonly now: string;
+}
+
+export type UnheardOwnerWords = Pick<OwnerWordsReceipt, "messageId" | "jobRunId" | "meant">;
 
 export interface FoldedOwnerMessage {
   readonly runId: RunId;
@@ -529,6 +572,15 @@ export interface ThreadRepositoryPort {
     threadId: ThreadId,
   ): Promise<readonly ThreadRunSummaryRecord[]>;
   readRoundFacts(query: RoundFactsQuery): Promise<readonly RoundFacts[]>;
+  decideOwnerWords(input: DecideOwnerWordsInput): Promise<void>;
+  markOwnerWords(
+    input: MarkOwnerWordsInput & { readonly as: "held" | "heard" },
+  ): Promise<readonly OwnerWordsReceipt[]>;
+  unheardOwnerWords(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): Promise<readonly UnheardOwnerWords[]>;
   unfoldOwnerRun(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;

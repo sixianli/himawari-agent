@@ -241,6 +241,24 @@ export const SAID_WHILE_WORKING_QUESTION = fixedPrompt({
   ].join("\n"),
 });
 
+export const JOB_STEP_THINKING = fixedPrompt({
+  id: "chat.said-while-working.step-thinking",
+  purpose: "告诉判断模型手上那件正在想（ADR 0418 决定 1）",
+  usedBy: ["packages/application/src/services/round-progress.ts"],
+  layer: "background",
+  output: "free-text",
+  text: "在想怎么做",
+});
+
+export const JOB_STEP_ANSWERING = fixedPrompt({
+  id: "chat.said-while-working.step-answering",
+  purpose: "告诉判断模型手上那件正在写回答（ADR 0418 决定 1）",
+  usedBy: ["packages/application/src/services/round-progress.ts"],
+  layer: "background",
+  output: "free-text",
+  text: "正在写给用户的回答",
+});
+
 export const DRAFT_KEPT = templatePrompt({
   id: "chat.said-while-working.draft",
   purpose:

@@ -57,6 +57,7 @@ class Projection implements RuntimeProjectionPort {
 class Tools implements RuntimeToolPort {
   readonly written: string[] = [];
   readonly heard: { readonly refs: readonly string[]; readonly at: string }[] = [];
+  promptsHeard = 0;
   listener: ((note: RuntimeSteerNote) => boolean) | undefined;
   during: (() => void) | undefined;
 
@@ -101,7 +102,8 @@ class Tools implements RuntimeToolPort {
   }
 
   wordsHeard(_runId: string, refs: readonly string[], at: string) {
-    this.heard.push({ refs, at });
+    if (refs.length === 0) this.promptsHeard += 1;
+    else this.heard.push({ refs, at });
   }
 
   say(ref: string, modelContent: string, cutsIn = true) {
@@ -193,6 +195,7 @@ it("[ADR-0418] [I-261228-tr1q] stops thinking at once when the owner changes the
   expect(next).toContain("写到一半，因为用户又说了话而停下");
   expect(next).not.toContain("做好了");
   expect(round.tools.heard).toEqual([{ refs: ["owner-follow-up:1"], at: NOW }]);
+  expect(round.tools.promptsHeard).toBe(1);
 });
 
 it("[ADR-0418] keeps the words already shown, and goes on after them", async () => {
