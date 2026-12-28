@@ -55,6 +55,7 @@ import type {
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
+  PayloadBatchPort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
@@ -351,6 +352,12 @@ export class SqliteDurableAdapters {
       put: (payload) => this.context.write("payload.put", { ownerId, agentId, payload }),
       get: (ref) => this.context.read("payload.get", { ownerId, agentId, ref }),
       delete: (ref) => this.context.write("payload.delete", { ownerId, agentId, ref }),
+    });
+  }
+
+  payloadBatch(ownerId: OwnerId, agentId: AgentId): PayloadBatchPort {
+    return Object.freeze<PayloadBatchPort>({
+      getMany: (refs) => this.context.read("payload.getMany", { ownerId, agentId, refs }),
     });
   }
 
@@ -1964,6 +1971,7 @@ export class SqliteDurableAdapters {
           afterSequence,
           limit,
         }),
+      listMessageSpans: (query) => this.context.read("thread.listMessageSpans", { query }),
       readContextSnapshot: (query) => this.context.read("thread.readContextSnapshot", { query }),
       readLatestRuntimeHistory: (ownerId, agentId, threadId) =>
         this.context.read("thread.readLatestRuntimeHistory", { ownerId, agentId, threadId }),
