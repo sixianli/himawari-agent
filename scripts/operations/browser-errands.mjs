@@ -86,6 +86,12 @@ function numberIn(answer, pattern) {
 
 const felt = [];
 
+function showPicture(name, { stepImage, screenshot }) {
+  const picture = (stepImage ?? screenshot)?.data ?? "";
+  for (let at = 0; at < picture.length; at += PICTURE_LINE)
+    console.log(`OPS_ERRAND_PICTURE ${name} ${picture.slice(at, at + PICTURE_LINE)}`);
+}
+
 async function feel(what, live, act) {
   const startedAt = Date.now();
   await act();
@@ -226,7 +232,7 @@ const errands = {
     return expectPage(after, { text: sites.tick.ticked });
   },
   async push_a_long_article_up_by_hand() {
-    await step({ action: "open", url: sites.article.url });
+    expectPage(await step({ action: "open", url: sites.article.url }), sites.article);
     const after = await byHand(null, pushUp);
     if (felt.some(({ pictures }) => pictures === 0))
       throw new Error("pushing the article up showed nothing new");
@@ -280,19 +286,18 @@ for (const [name, errand] of Object.entries(errands)) {
   felt.length = 0;
   try {
     const page = await errand();
-    if (felt.length > 0) console.log(`OPS_ERRAND_FEEL ${name} ${JSON.stringify(felt)}`);
     console.log(
       `OPS_ERRAND ${name} PASS ${JSON.stringify({ seconds: seconds(), url: page.page?.url, title: page.page?.title })}`,
     );
-    const picture = page.stepImage?.data ?? "";
-    for (let at = 0; at < picture.length; at += PICTURE_LINE)
-      console.log(`OPS_ERRAND_PICTURE ${name} ${picture.slice(at, at + PICTURE_LINE)}`);
+    showPicture(name, page);
   } catch (error) {
     failed += 1;
     console.log(
       `OPS_ERRAND ${name} FAIL ${JSON.stringify({ seconds: seconds(), why: String(error?.message ?? error).slice(0, 400) })}`,
     );
+    showPicture(name, await step({ action: "screenshot" }).catch(() => ({})));
   }
+  if (felt.length > 0) console.log(`OPS_ERRAND_FEEL ${name} ${JSON.stringify(felt)}`);
 }
 console.log(`OPS_ERRANDS_RESULT failed=${failed}`);
 process.exitCode = failed === 0 ? 0 : 1;
