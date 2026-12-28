@@ -16,6 +16,7 @@ const FINGER_MOVES = 15;
 const FINGER_MOVE_MS = 16;
 const FINGER_RESTS_MS = 500;
 const FINGER_PUSHES = 3;
+const FEEL_FOR_MS = 1_500;
 const PICTURE_LINE = 6_000;
 
 function expectPage(answer, { url, text }) {
@@ -81,6 +82,25 @@ function numberIn(answer, pattern) {
   const found = new RegExp(pattern, "u").exec(answer.text ?? "");
   if (!found) throw new Error(`page ${answer.page?.url} shows no ${pattern}`);
   return Number(found[1]);
+}
+
+const felt = [];
+
+async function feel(what, live, act) {
+  const startedAt = Date.now();
+  await act();
+  const endedAt = Date.now();
+  await pause(FEEL_FOR_MS);
+  const seen = live.view.framesAt.filter((at) => at > startedAt);
+  const during = seen.filter((at) => at <= endedAt);
+  const stops = [startedAt, ...during, endedAt];
+  felt.push({
+    what,
+    firstMs: seen.length > 0 ? seen[0] - startedAt : null,
+    behindMs: seen.length > 0 ? Math.max(0, seen[seen.length - 1] - endedAt) : null,
+    longestStopMs: Math.max(...stops.slice(1).map((at, index) => at - stops[index])),
+    pictures: seen.length,
+  });
 }
 
 const errands = {
@@ -164,7 +184,7 @@ const errands = {
         throw new Error(`Himawari could act during the takeover: ${refused.failure ?? "ok"}`);
       const handedBack = step({ action: "hand_back" });
       live.send({ type: "tap", x: x + width / 2, y: y + height / 2 });
-      live.send({ type: "text", text: shown.name });
+      await feel("type", live, async () => live.send({ type: "text", text: shown.name }));
       live.send({ type: "key", key: "Tab" });
       live.send({ type: "text", text: shown.word });
       live.send({ type: "key", key: "Enter" });
@@ -185,7 +205,7 @@ const errands = {
     const before = numberIn(page, value);
     const after = await byHand(refOf(page, handle), (live, spot) => {
       const from = middleOf(spot);
-      return drag(live, from, { ...from, x: from.x + across });
+      return feel("drag", live, () => drag(live, from, { ...from, x: from.x + across }));
     });
     const moved = numberIn(after, value) - before;
     if (moved < least) throw new Error(`the slider moved ${moved}, expected at least ${least}`);
@@ -194,7 +214,7 @@ const errands = {
   async tick_a_small_box_by_hand() {
     const page = await step({ action: "open", url: sites.tick.url });
     const after = await byHand(refOf(page, sites.tick.box), async (live, spot) =>
-      live.send({ type: "tap", ...middleOf(spot) }),
+      feel("tap", live, async () => live.send({ type: "tap", ...middleOf(spot) })),
     );
     return expectPage(after, { text: sites.tick.ticked });
   },
@@ -202,7 +222,7 @@ const errands = {
     const page = await step({ action: "open", url: sites.long.url });
     const after = await byHand(null, async (live) => {
       for (let push = 0; push < FINGER_PUSHES; push += 1) {
-        await drag(live, { x: 0.5, y: 0.8 }, { x: 0.5, y: 0.2 });
+        await feel("scroll", live, () => drag(live, { x: 0.5, y: 0.8 }, { x: 0.5, y: 0.2 }));
         await pause(FINGER_RESTS_MS);
       }
     });
@@ -248,8 +268,10 @@ let failed = 0;
 for (const [name, errand] of Object.entries(errands)) {
   const started = Date.now();
   const seconds = () => Number(((Date.now() - started) / 1000).toFixed(1));
+  felt.length = 0;
   try {
     const page = await errand();
+    if (felt.length > 0) console.log(`OPS_ERRAND_FEEL ${name} ${JSON.stringify(felt)}`);
     console.log(
       `OPS_ERRAND ${name} PASS ${JSON.stringify({ seconds: seconds(), url: page.page?.url, title: page.page?.title })}`,
     );

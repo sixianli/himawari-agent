@@ -172,6 +172,7 @@ async function open(
     toolBatches,
     answers: ["办好了"],
     systemClock: true,
+    onRunSettled: (runId, status) => running.browser?.settled(runId, status),
     tools: (parts) => {
       running.browser = browserTools({
         memory: parts.browserMemory,
@@ -185,6 +186,7 @@ async function open(
   expect(await openLogin(service.threadId)).toEqual(loginRefs);
   return {
     service,
+    stopped: (runId: string) => running.browser?.approvalOver(runId),
     signInFromPhone: (values: Record<string, string>) =>
       deviceBrowser({
         ownerId: service.ownerId,
@@ -248,6 +250,39 @@ describe("a browser step that waits for the owner survives a new version taking 
       expect(await service.statusOf(runId)).toBe("completed");
       expect(sentToModel(service.observed.at(-1))).toContain(`${SIGN_IN_SITE}/login`);
       expect(await service.waitingCards()).toEqual([]);
+    },
+    TEST_MS,
+  );
+
+  it.each(["approves", "declines", "stops the job"])(
+    "[ADR-0415] tells the browser to keep the page while a card waits, and lets it go once the owner %s",
+    async (then) => {
+      const { service, stopped } = await open([
+        [browserCall("click", { action: "click", ref: loginRefs.button })],
+      ]);
+      const from = computer.calls.length;
+      const heldFor = () =>
+        computer.calls
+          .slice(from)
+          .map(({ stdin }) => JSON.parse(new TextDecoder().decode(stdin) || "{}"))
+          .filter(({ action, approval }) => action === "ask_owner" && approval === true)
+          .map(({ session, waiting }) => ({ session, waiting }));
+      const runId = await service.ownerSays();
+      await service.pump();
+      const [card] = await service.waitingCards();
+      const page = { session: expect.stringMatching(/^[0-9a-f]{16,64}$/) };
+      expect(heldFor()).toEqual([{ ...page, waiting: true }]);
+      if (then === "stops the job") stopped(runId);
+      else {
+        await service.answer(card, then === "approves");
+        await service.pump();
+      }
+      await vi.waitFor(() =>
+        expect(heldFor()).toEqual([
+          { ...page, waiting: true },
+          { ...page, waiting: false },
+        ]),
+      );
     },
     TEST_MS,
   );
