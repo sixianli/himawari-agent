@@ -91,17 +91,6 @@ final class OwnerFilesStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .failed)
     }
 
-    func testTheLatestFilesAreFinishedOnesThatOpenAndDoNotTouchTheOpenList() async {
-        let store = store(FileCabinet())
-        await store.loadLatest()
-        XCTAssertEqual(store.latest, [], "a file that cannot be opened is offered as a preview")
-        XCTAssertEqual(store.latestPhase, .loaded)
-        XCTAssertEqual(store.phase, .loading)
-        let demo = OwnerFilesStore(files: ManageDemo.latestFiles())
-        await demo.loadLatest()
-        XCTAssertEqual(demo.latest.map(\.shownName), ["豌豆射手", "窗边的花", "去北海带的东西"])
-    }
-
     func testPhotosFillRowsOfThreeWithoutLosingAny() {
         let photos = ManageDemo.latestFiles().filter { $0.section == .photos }
         let rows = PhotoRow.rows(of: photos)

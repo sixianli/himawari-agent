@@ -57,10 +57,6 @@ extension ChatStore {
         )
         return mood.passes ? .idle : mood
     }
-
-    public func runningRounds(in threadId: String?) -> Int {
-        threadId.flatMap { details[$0] }?.runs.filter(\.isWorking).count ?? 0
-    }
 }
 
 extension AvatarStep {
