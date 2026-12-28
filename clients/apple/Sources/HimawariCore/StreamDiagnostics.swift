@@ -10,6 +10,10 @@ public enum StreamDropReason: String, Sendable, Equatable {
     public var planned: Bool {
         self == .serverRotated || self == .restarted
     }
+
+    var connectionInDoubt: Bool {
+        self == .restarted || self == .silent || self == .failed
+    }
 }
 
 public enum StreamProblem: Sendable, Equatable {

@@ -415,6 +415,56 @@ public enum DemoChatFixtures {
         )
     }
 
+    static let mixedWhy = """
+    因为微信里「打开文件」那一步不会运行网页脚本，所以想让它能玩，只能给它一个网址。放网址就要找地方托管，我按手头能用的挨个试过：
+
+    - **GitHub 新建仓库**：不行，你的 GitHub 连接没有创建仓库的权限（返回 403）。
+    - **云端浏览器登 GitHub**：没登录，保险箱里也没有 GitHub 账号密码。
+    - **catbox.moe**：最后剩下的路——匿名公开文件站，不用注册，传上去就返回一个 `https://files.catbox.moe/xxx.html` 的链接，微信点链接就是网页，能跑脚本。所以选了它。
+    """
+    static let mixedTrip = """
+    # 周末去箱根，两天一晚的安排
+    我按你说的「不赶、能泡汤、少换车」排了一版（天气看的是周五晚上的预报）。下面先说结论，再说每段怎么走。
+    ## 第一天：新宿出发，中午到强罗
+    1. 坐小田急浪漫特快，从新宿直达箱根汤本，约 85 分钟
+       - 靠左的 A 座能看到富士山，晴天才有
+       - 票在 `EMot` 里买，座位先到先得
+    2. 换登山电车到强罗，车上会折返三次，慢慢爬上去
+    3. 行李交给「箱根のキャリーサービス」，当天送到旅馆
+
+    ## 住哪里，以及为什么没有选最便宜的那一家旅馆
+    > 你上次说过：房间里要有自己的汤池，晚饭不要太晚。
+
+    - **强羅花扇**：每间带露天汤池，18:00 开饭，评分4.7，两人约 9.8 万日元。
+
+    - **箱根湯本ホテル**：便宜一半，但汤池是公用的。
+    - 订单页在 `https://www.odakyu-travel.co.jp/hakone/2027/detail.html`，或者看[官方说明](https://example.com)。
+
+    ### 当天的时间表
+    ```json
+    { "depart": "09:20", "arrive": "10:45", "seat": "A" }
+    ```
+    8. 大涌谷看火山口
+    9. 坐海盗船到元箱根
+    10. 走一段旧街道，约 40 分钟，回到汤本坐车
+    11. 晚上 19:30 前到新宿
+    """
+
+    public static func mixedWords() -> DemoChatState {
+        let start = todayAt(14, 20)
+        let said = [
+            ("owner", "为什么我把这个 HTML 文件转发到微信，然后在微信里面打开的时候就用不了呢？只有一个空白的页面"),
+            ("agent", mixedWhy),
+            ("owner", "好，先这样。周末想去箱根，帮我排一下"),
+            ("agent", mixedTrip),
+        ]
+        return osaka(
+            messages: said.enumerated().map { message("m\($0.offset)", $0.offset + 1, role: $0.element.0, at: start.addingTimeInterval(Double($0.offset) * 90)) },
+            runs: [],
+            texts: Dictionary(uniqueKeysWithValues: said.enumerated().map { ("text:m\($0.offset)", $0.element.1) })
+        )
+    }
+
     public static let changedFileId = "garden-3"
     public static let freshFileId = "rules-1"
 

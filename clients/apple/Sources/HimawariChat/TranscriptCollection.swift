@@ -16,6 +16,7 @@ struct TranscriptCollection: UIViewRepresentable {
     let latestJumps: Int
     let reduceMotion: Bool
     let farFromLatest: (Bool) -> Void
+    let nearLatest: (Bool) -> Void
     let nearTop: () -> Void
     let scrollsToTopAfter: Double?
 
@@ -93,8 +94,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var lastLatestJumps = 0
     private var reduceMotion = false
     private var farFromLatest: (Bool) -> Void = { _ in }
+    private var nearLatest: (Bool) -> Void = { _ in }
     private var nearTop: () -> Void = {}
     private var wasFar = false
+    private var wasNear = true
     private var sizeWatch: NSKeyValueObservation?
     private var nearTopHeight: CGFloat?
     private var userTouched = false
@@ -239,6 +242,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         timeReveal = transcript.timeReveal
         reduceMotion = transcript.reduceMotion
         farFromLatest = transcript.farFromLatest
+        nearLatest = transcript.nearLatest
         nearTop = transcript.nearTop
         let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
         if view.contentInset != insets {
@@ -422,6 +426,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     private func contentSizeChanged() {
+        if let view, !pinned { noteWhetherNear(latestOffset(in: view) - view.contentOffset.y) }
         guard view != nil, !userMoving, !settling else { return }
         if !landed {
             scrollToLatest(animated: false)
@@ -464,6 +469,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         guard let view else { return }
         let gap = latestOffset(in: view) - view.contentOffset.y
         if userTouched, view.isTracking || view.isDragging || view.isDecelerating { pinned = gap <= 1 }
+        noteWhetherNear(gap)
         let far = gap > view.bounds.height
         if far != wasFar {
             wasFar = far
@@ -475,6 +481,13 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             nearTopHeight = view.contentSize.height
             nearTop()
         }
+    }
+
+    private func noteWhetherNear(_ gap: CGFloat) {
+        let near = pinned || gap <= DesignTokens.Chat.edgeLatestWithin
+        guard near != wasNear else { return }
+        wasNear = near
+        nearLatest(near)
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
