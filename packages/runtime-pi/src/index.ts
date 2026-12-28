@@ -38,6 +38,12 @@ export {
   type HostReadOnlyToolName,
   type HostReadOnlyToolResult,
 } from "./host-read-only-executor.js";
+export {
+  type DraftFile,
+  draftNote,
+  fileBeingWritten,
+  type InterruptedDraft,
+} from "./interrupted-draft.js";
 export { type LegacyPiRunHistory, qualifyLegacyPiHistory } from "./legacy-pi-history.js";
 export {
   fitPiResultOutput,

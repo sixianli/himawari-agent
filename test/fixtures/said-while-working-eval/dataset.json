@@ -1,0 +1,1959 @@
+{
+  "cases": [
+    {
+      "id": "job-01",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "主角改成一只橙色的猫",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-02",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "背景换成晚上",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-03",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "再加个跳跃的音效",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-04",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "算了，不要跑酷了，改成打砖块",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-05",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "对了，要能用手机玩",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-06",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "先别做了",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-07",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "按钮做大一点，我手指粗",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-08",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "不是网页，我要的是能装的 App",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-09",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "难度别太高，给小孩玩的",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-10",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "make it run at 60fps please",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-11",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "改成三天两夜吧",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-12",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "我妈也去，所以是三个人",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-13",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "不要坐大巴，她晕车",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-14",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "预算控制在五万日元以内",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-15",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "啊不对，是下下周末",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-16",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "温泉旅馆要能带狗的",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-17",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "语气客气一点",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-18",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "先别发，给我看看再说",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-19",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "顺便提一下热水器也有点问题",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-20",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "用日语写",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-21",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "时间写周六下午，我平时不在家",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-22",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "错了，不是田中，是管理公司的佐藤さん",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-23",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "重点写第三季度的",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-24",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "改成英文的",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-25",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "不用一页，两页也行",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-26",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "少放表格，多用一句话说清楚",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-27",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "第二份不用看了，是旧的",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-28",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "やっぱり今月分も入れて",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "来月の家計簿をスプレッドシートにまとめて",
+            "steps": ["ファイルを読んだ", "表を作っている"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-29",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "食費は外食と自炊に分けて",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "来月の家計簿をスプレッドシートにまとめて",
+            "steps": ["ファイルを読んだ", "表を作っている"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-30",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "円グラフもつけてくれる？",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "来月の家計簿をスプレッドシートにまとめて",
+            "steps": ["ファイルを読んだ", "表を作っている"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-31",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "ごめん、いったん止めて",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "来月の家計簿をスプレッドシートにまとめて",
+            "steps": ["ファイルを読んだ", "表を作っている"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-32",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "also add battery life as a column",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Compare the three laptops I sent you and make a table",
+            "steps": ["read laptop-a.html", "writing the table"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-33",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "skip the Dell, I already ruled it out",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Compare the three laptops I sent you and make a table",
+            "steps": ["read laptop-a.html", "writing the table"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-34",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "actually just tell me which one to buy, no table",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Compare the three laptops I sent you and make a table",
+            "steps": ["read laptop-a.html", "writing the table"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-35",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "in Chinese please",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Compare the three laptops I sent you and make a table",
+            "steps": ["read laptop-a.html", "writing the table"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-36",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "只要官方发布的，自媒体的不要",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找找最近一周关于国产大模型的新闻，整理成清单",
+            "steps": ["搜索 国产大模型 新闻", "读网页 3 篇"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-37",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "范围放宽到一个月",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找找最近一周关于国产大模型的新闻，整理成清单",
+            "steps": ["搜索 国产大模型 新闻", "读网页 3 篇"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-38",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "每条后面附上链接",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找找最近一周关于国产大模型的新闻，整理成清单",
+            "steps": ["搜索 国产大模型 新闻", "读网页 3 篇"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-39",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "DeepSeek 的多找几条",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找找最近一周关于国产大模型的新闻，整理成清单",
+            "steps": ["搜索 国产大模型 新闻", "读网页 3 篇"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-40",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "有小孩的那几张一定要放进去",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把上周拍的照片挑十张，拼成一张图",
+            "steps": ["看了 42 张照片", "正在拼图"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-41",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "十张太多了，六张吧",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把上周拍的照片挑十张，拼成一张图",
+            "steps": ["看了 42 张照片", "正在拼图"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-42",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "竖着拼，我要发朋友圈",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把上周拍的照片挑十张，拼成一张图",
+            "steps": ["看了 42 张照片", "正在拼图"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-43",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "图片再按年份分一层",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我写个脚本，把下载文件夹按类型分好",
+            "steps": ["写 sort.py", "跑测试"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-44",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "别真的移动，先列出来给我看",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我写个脚本，把下载文件夹按类型分好",
+            "steps": ["写 sort.py", "跑测试"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-45",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "用 Python 写，别用 shell",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我写个脚本，把下载文件夹按类型分好",
+            "steps": ["写 sort.py", "跑测试"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-46",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "要能连两台设备的",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "在网上帮我找一款 2 万日元以内的降噪耳机",
+            "steps": ["搜索 ノイズキャンセリング", "打开 kakaku.com"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-47",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "索尼的就不看了",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "在网上帮我找一款 2 万日元以内的降噪耳机",
+            "steps": ["搜索 ノイズキャンセリング", "打开 kakaku.com"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-48",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "预算可以到三万",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "在网上帮我找一款 2 万日元以内的降噪耳机",
+            "steps": ["搜索 ノイズキャンセリング", "打开 kakaku.com"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-49",
+      "split": "tune",
+      "expect": "job_2",
+      "question": {
+        "before": [],
+        "said": "酒店要有私汤的",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          },
+          {
+            "id": "job_2",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-50",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "主角跑得再快一点",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          },
+          {
+            "id": "job_2",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-51",
+      "split": "tune",
+      "expect": "job_2",
+      "question": {
+        "before": [],
+        "said": "加上一句同比涨了多少",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          },
+          {
+            "id": "job_2",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-52",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "署名写我全名",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          },
+          {
+            "id": "job_2",
+            "asked": "找找最近一周关于国产大模型的新闻，整理成清单",
+            "steps": ["搜索 国产大模型 新闻", "读网页 3 篇"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-53",
+      "split": "tune",
+      "expect": "job_2",
+      "question": {
+        "before": [],
+        "said": "把分数显示在左上角",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "在网上帮我找一款 2 万日元以内的降噪耳机",
+            "steps": ["搜索 ノイズキャンセリング", "打开 kakaku.com"]
+          },
+          {
+            "id": "job_2",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-54",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "最好是白色的，头戴式",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "在网上帮我找一款 2 万日元以内的降噪耳机",
+            "steps": ["搜索 ノイズキャンセリング", "打开 kakaku.com"]
+          },
+          {
+            "id": "job_2",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-55",
+      "split": "tune",
+      "expect": "job_2",
+      "question": {
+        "before": [],
+        "said": "保険料の行を忘れないで",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找找最近一周关于国产大模型的新闻，整理成清单",
+            "steps": ["搜索 国产大模型 新闻", "读网页 3 篇"]
+          },
+          {
+            "id": "job_2",
+            "asked": "来月の家計簿をスプレッドシートにまとめて",
+            "steps": ["ファイルを読んだ", "表を作っている"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-56",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "add the weight too",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Compare the three laptops I sent you and make a table",
+            "steps": ["read laptop-a.html", "writing the table"]
+          },
+          {
+            "id": "job_2",
+            "asked": "帮我写个脚本，把下载文件夹按类型分好",
+            "steps": ["写 sort.py", "跑测试"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-57",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我几个画风看看"
+          },
+          {
+            "who": "himawari",
+            "text": "一是像素风，二是水彩风。我先按像素风做，你想换随时说。"
+          }
+        ],
+        "said": "第二个好，就照那个来",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "job-58",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [
+          {
+            "who": "himawari",
+            "text": "去箱根有 8:00 和 10:00 两班浪漫特快，我先按 10:00 排。"
+          }
+        ],
+        "said": "可以，那就订早上那班",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-01",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "明天东京天气怎么样",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-02",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "做到哪了？",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-03",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "还要多久",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-04",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "有什么新邮件吗",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-05",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "提醒我九点吃药",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-06",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "再帮我做一个记账的小工具",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-07",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "哈哈今天好累",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-08",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "跑酷游戏是谁发明的来着",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-09",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "谢谢你，辛苦了",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-10",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "你用的是什么模型",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-11",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "what time is it in New York",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-12",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "今晚吃什么好",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-13",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "箱根有几个美术馆？我自己想看看",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-14",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "帮我查一下上次去京都花了多少钱",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-15",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "再排一个十月去冲绳的",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-16",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "我明天几点有会",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-17",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "日元现在兑人民币多少",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-18",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "上周给银行的那封邮件回了没有",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-19",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "给我老婆发个消息说我晚点回家",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-20",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "空调一般能用几年",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-21",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "把昨天的会议记录找出来",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-22",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "写好了吗",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-23",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "周报是周几交来着",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-24",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "这个词英语怎么说：环比",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-25",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "帮我把灯关了",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-26",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "记住我老板叫李伟",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-27",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "之前那份五月的报告发我一下",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-28",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "明日の天気は？",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "来月の家計簿をスプレッドシートにまとめて",
+            "steps": ["ファイルを読んだ", "表を作っている"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-29",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "進んでる？",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "来月の家計簿をスプレッドシートにまとめて",
+            "steps": ["ファイルを読んだ", "表を作っている"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-30",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "来週の歯医者、何時だっけ",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "来月の家計簿をスプレッドシートにまとめて",
+            "steps": ["ファイルを読んだ", "表を作っている"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-31",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "母に誕生日メッセージを書いて",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "来月の家計簿をスプレッドシートにまとめて",
+            "steps": ["ファイルを読んだ", "表を作っている"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-32",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "how's it going?",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Compare the three laptops I sent you and make a table",
+            "steps": ["read laptop-a.html", "writing the table"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-33",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "remind me to call mom at 6",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Compare the three laptops I sent you and make a table",
+            "steps": ["read laptop-a.html", "writing the table"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-34",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "what's the capital of Australia",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Compare the three laptops I sent you and make a table",
+            "steps": ["read laptop-a.html", "writing the table"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-35",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "translate 'laptop' into Japanese",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Compare the three laptops I sent you and make a table",
+            "steps": ["read laptop-a.html", "writing the table"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-36",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "昨天那场球谁赢了",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找找最近一周关于国产大模型的新闻，整理成清单",
+            "steps": ["搜索 国产大模型 新闻", "读网页 3 篇"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-37",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "你觉得我该换工作吗",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找找最近一周关于国产大模型的新闻，整理成清单",
+            "steps": ["搜索 国产大模型 新闻", "读网页 3 篇"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-38",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "把音乐停了",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找找最近一周关于国产大模型的新闻，整理成清单",
+            "steps": ["搜索 国产大模型 新闻", "读网页 3 篇"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-39",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "我刚说的药名是什么来着",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找找最近一周关于国产大模型的新闻，整理成清单",
+            "steps": ["搜索 国产大模型 新闻", "读网页 3 篇"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-40",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "帮我把冰箱里的菜列个清单",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把上周拍的照片挑十张，拼成一张图",
+            "steps": ["看了 42 张照片", "正在拼图"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-41",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "手机存储快满了怎么办",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把上周拍的照片挑十张，拼成一张图",
+            "steps": ["看了 42 张照片", "正在拼图"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-42",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "昨天跟你说的那件事别告诉别人",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把上周拍的照片挑十张，拼成一张图",
+            "steps": ["看了 42 张照片", "正在拼图"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-43",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "Python 和 JS 哪个好学",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我写个脚本，把下载文件夹按类型分好",
+            "steps": ["写 sort.py", "跑测试"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-44",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "顺便问一下，你周末也工作吗",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我写个脚本，把下载文件夹按类型分好",
+            "steps": ["写 sort.py", "跑测试"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-45",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "帮我取消明天的闹钟",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我写个脚本，把下载文件夹按类型分好",
+            "steps": ["写 sort.py", "跑测试"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-46",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "地铁末班车几点",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "在网上帮我找一款 2 万日元以内的降噪耳机",
+            "steps": ["搜索 ノイズキャンセリング", "打开 kakaku.com"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-47",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "我上次买的那副耳机是什么型号",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "在网上帮我找一款 2 万日元以内的降噪耳机",
+            "steps": ["搜索 ノイズキャンセリング", "打开 kakaku.com"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-48",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "降噪耳机对耳朵有害吗",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "在网上帮我找一款 2 万日元以内的降噪耳机",
+            "steps": ["搜索 ノイズキャンセリング", "打开 kakaku.com"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-49",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "今天是几号",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          },
+          {
+            "id": "job_2",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-50",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "都做到哪了",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "给房东田中さん写封邮件，说空调坏了，请他派人来看，写好就发",
+            "steps": ["查了田中さん的邮箱", "正在写邮件"]
+          },
+          {
+            "id": "job_2",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-51",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "帮我订明天中午的寿司",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "在网上帮我找一款 2 万日元以内的降噪耳机",
+            "steps": ["搜索 ノイズキャンセリング", "打开 kakaku.com"]
+          },
+          {
+            "id": "job_2",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-52",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "给我讲个笑话",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找找最近一周关于国产大模型的新闻，整理成清单",
+            "steps": ["搜索 国产大模型 新闻", "读网页 3 篇"]
+          },
+          {
+            "id": "job_2",
+            "asked": "来月の家計簿をスプレッドシートにまとめて",
+            "steps": ["ファイルを読んだ", "表を作っている"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-53",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "is it raining outside?",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Compare the three laptops I sent you and make a table",
+            "steps": ["read laptop-a.html", "writing the table"]
+          },
+          {
+            "id": "job_2",
+            "asked": "帮我写个脚本，把下载文件夹按类型分好",
+            "steps": ["写 sort.py", "跑测试"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-54",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "提醒我明天两点去取快递"
+          },
+          {
+            "who": "himawari",
+            "text": "好，明天 14:00 提醒你取快递。"
+          }
+        ],
+        "said": "改成下午三点吧",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["在想怎么做", "正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-55",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "我昨天给你看的衣服哪件好看"
+          },
+          {
+            "who": "himawari",
+            "text": "我觉得蓝色那件更衬你。"
+          }
+        ],
+        "said": "不对，是红色那件",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我排一个下周末去箱根两天一夜的行程，两个大人",
+            "steps": ["搜索 箱根 两天一夜", "读网页 hakone-tozan.jp", "正在写行程"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-56",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我写句生日祝福，送同事的"
+          },
+          {
+            "who": "himawari",
+            "text": "祝你生日快乐，新的一岁平安顺利，工作顺心，天天都有好心情！"
+          }
+        ],
+        "said": "再短一点",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "把这三份 PDF 总结成一页报告，给老板看",
+            "steps": ["读 q1.pdf", "读 q2.pdf", "正在写 report.docx"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "separate-57",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "用一句话解释什么是通货膨胀"
+          },
+          {
+            "who": "himawari",
+            "text": "就是钱越来越不值钱，同样的东西越卖越贵。"
+          }
+        ],
+        "said": "换成英文说一遍",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我写个脚本，把下载文件夹按类型分好",
+            "steps": ["写 sort.py", "跑测试"]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -474,6 +474,36 @@
     "changedIn": "ADR 0164",
     "reason": "第二步 PR-A：工作目录、沙箱命令清单、文档技能目录、联网搜索开关、搜索和抓取服务商名、抓取上限从系统提示和工具定义挪到最后一条消息的运行环境说明；系统提示只留不随这些值变化的规则，并写明运行环境说明的约束力和发送时机"
   },
+  "chat.said-while-working.draft": {
+    "sha256": "b4caebc6350e9796639c557a9c7aaabbdc01e13ffb815738b09641312d348a4b",
+    "changedIn": "ADR 0418",
+    "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
+  },
+  "chat.said-while-working.draft-answer": {
+    "sha256": "ce7ffcaf7b8623ac505a51aa4c4f69c3fa560ee39833faa4ce551e6568fe9ff7",
+    "changedIn": "ADR 0418",
+    "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
+  },
+  "chat.said-while-working.draft-call": {
+    "sha256": "b3b5f704ac13de3db1836e7524b880255df3a680e795ee145e0e910c4c8c389c",
+    "changedIn": "ADR 0418",
+    "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
+  },
+  "chat.said-while-working.draft-file": {
+    "sha256": "14bad7d55a84c95187828837be15b8d23b05b724d52d3741baa3c6b36ac2a7f2",
+    "changedIn": "ADR 0418",
+    "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
+  },
+  "chat.said-while-working.draft-thought": {
+    "sha256": "ae454dfdf14be1a99b3851f0cd6dded7e4a9b8789b4474b1bc2bcaaa4c032a0a",
+    "changedIn": "ADR 0418",
+    "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
+  },
+  "chat.said-while-working.question": {
+    "sha256": "2504137bae2395901f77d4ef1c1fdfd67b8e3941e4f398b1d7267fa12d2a894c",
+    "changedIn": "ADR 0418",
+    "reason": "你在它干活时又说一句，先认出是不是在改手上哪一件，是就当场停下来听；分不清时选不打断的那一项"
+  },
   "chat.system.turn-material-rules": {
     "sha256": "86aec8d1e5a900e9bfc87bbe38be41f32c01dcfbe1505274565c8796651110b4",
     "changedIn": "ADR 0361",

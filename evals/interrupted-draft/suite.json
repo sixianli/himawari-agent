@@ -1,0 +1,30 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "写到一半被你的新话停下：带着草稿接着做，比等这一步做完再听更快做好，新要求也都做到",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/interrupted-draft-eval/dataset.json",
+      "list": "tasks",
+      "id": "id"
+    }
+  ],
+  "watch": ["packages/runtime-pi/src/interrupted-draft.ts"],
+  "prompts": [
+    "chat.said-while-working.draft",
+    "chat.said-while-working.draft-thought",
+    "chat.said-while-working.draft-answer",
+    "chat.said-while-working.draft-call",
+    "chat.said-while-working.draft-file"
+  ],
+  "judges": ["scripts/evals/interrupted-draft-live.eval.ts"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/interrupted-draft-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 0.5
+  }
+}

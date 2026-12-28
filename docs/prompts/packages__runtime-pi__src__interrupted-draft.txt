@@ -1,0 +1,50 @@
+调用点：packages/runtime-pi/src/interrupted-draft.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== chat.said-while-working.draft ==
+用途：用户的新话让正在写的那次回答当场停下时，把已经想到、写到一半的带回给同一个模型（ADR 0418 决定 2）
+位置：appended-message　输出：free-text
+运行时填入：draft（下面用 ⟦名字⟧ 标出）
+----
+你刚才那次回答写到一半，因为用户又说了话而停下。下面是停下前已经想到和写到的，还没有交给用户，也没有执行。它是你自己的草稿：能用的接着用，不从头再想一遍；和用户新说的冲突的照新说的改。
+⟦draft⟧
+
+== chat.said-while-working.draft-answer ==
+用途：停下前已经写给用户的（ADR 0418 决定 2）
+位置：appended-message　输出：free-text
+运行时填入：answer（下面用 ⟦名字⟧ 标出）
+----
+
+写给用户的，用户已经看到，接着往下写，不重复：
+⟦answer⟧
+
+
+== chat.said-while-working.draft-call ==
+用途：停下前写到一半、没有执行的工具调用（ADR 0418 决定 2）
+位置：appended-message　输出：free-text
+运行时填入：tool、input（下面用 ⟦名字⟧ 标出）
+----
+
+正要用 ⟦tool⟧，写到一半，没有执行：
+⟦input⟧
+
+
+== chat.said-while-working.draft-file ==
+用途：停下前正在写的文件，写到的部分已经替模型存好（ADR 0418 决定 2）
+位置：appended-message　输出：free-text
+运行时填入：path、content（下面用 ⟦名字⟧ 标出）
+----
+
+正在写文件 ⟦path⟧，写到一半。写到的部分已经原样存进这个文件，不用整份重写：用一次 edit，要改的地方改掉，再把最后一行换成“最后一行加上后面还没写的”。存进去的内容：
+⟦content⟧
+
+
+== chat.said-while-working.draft-thought ==
+用途：停下前已经想到的（ADR 0418 决定 2）
+位置：appended-message　输出：free-text
+运行时填入：thought（下面用 ⟦名字⟧ 标出）
+----
+
+想到的：
+⟦thought⟧
+
