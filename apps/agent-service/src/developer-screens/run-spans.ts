@@ -15,6 +15,7 @@ export const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
 
 const PURPOSES: Readonly<Record<string, string>> = {
   "thread-title": "起标题",
+  "step-result": "写步骤的结果",
   "memory-capture": "记下记忆",
   "memory-episode": "记这一段",
   "memory-consolidation": "整理记忆",

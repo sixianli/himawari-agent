@@ -40,6 +40,7 @@ import {
   type ThreadRepositoryPort,
   type ThreadRunSummaryRecord,
 } from "../ports/index.js";
+import { STEP_RESULTS_PER_QUERY } from "../ports/step-results.js";
 import type { ClockPort } from "../ports/system.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { splitRecallCitations } from "./recall-citations.js";
@@ -178,6 +179,15 @@ export interface ProductThreadGatewayAdapterDependencies {
         readonly resourcesPending: boolean;
       } | null;
     }): Promise<ThreadExecutionObservation>;
+  };
+  readonly stepResults?: {
+    resultsOf(input: {
+      readonly threadId: string;
+      readonly runId: string;
+      readonly locale: string;
+      readonly itemIds: readonly string[];
+      readonly write: boolean;
+    }): Promise<readonly import("@himawari-agent/gateway-contracts").ThreadStepResults[number][]>;
   };
   readonly backgroundWork?: {
     read(): Promise<import("@himawari-agent/gateway-contracts").ThreadBackgroundWork>;
@@ -551,6 +561,26 @@ export class ProductThreadGatewayAdapter
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.online_computer_snapshot"),
           payload: { subthreadId: query.payload.subthreadId, computer, generatedAt },
+        });
+      }
+      case "thread.step_results": {
+        if (!this.#dependencies.stepResults)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_STEP_RESULTS_NOT_INSTALLED",
+          );
+        if (query.payload.itemIds.length > STEP_RESULTS_PER_QUERY)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.INVALID_OPERATION,
+            "THREAD_STEP_RESULTS_TOO_MANY",
+          );
+        return parseResult({
+          ...responseEnvelope(query, "snapshot", "thread.step_results_snapshot"),
+          payload: {
+            runId: query.payload.runId,
+            results: await this.#dependencies.stepResults.resultsOf(query.payload),
+            generatedAt,
+          },
         });
       }
       case "thread.rounds": {

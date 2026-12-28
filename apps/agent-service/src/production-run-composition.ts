@@ -132,6 +132,7 @@ import {
   ProductionRunTimings,
   type RunTimingDiagnostic,
 } from "./production-run-timing.js";
+import type { StepResultCall } from "./production-step-results.js";
 import { ProductionThreadTitles } from "./production-thread-titles.js";
 import { createProductionTitledRuntime } from "./production-titled-runtime.js";
 import type { ProductionToolRecovery } from "./production-tool-recovery.js";
@@ -158,6 +159,12 @@ export interface ProductionRunCompositionOptions {
     prompt: string,
     admission: TrustedModelAdmissionGate,
     files: number,
+  ) => Promise<string>;
+  readonly generateStepResults?: (
+    request: MemoryWorkRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    call: StepResultCall,
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
   readonly mainModel?: Pick<MainModel, "consider" | "afterCompaction">;
@@ -1044,6 +1051,34 @@ export function createProductionRunComposition(options: ProductionRunComposition
         describeFailure: (error) => ({ code: captureErrorCode(error), charged: true }),
       })
     : undefined;
+  const { generateStepResults } = options;
+  const writeStepResults = generateStepResults
+    ? async (prompt: string, call: StepResultCall): Promise<string> => {
+        const context = await memoryBackgroundContext(undefined);
+        if (!context) throw new Error("STEP_RESULTS_MODEL_UNAVAILABLE");
+        return generateStepResults(
+          {
+            ...context,
+            threadId: call.threadId as MemoryWorkRequest["threadId"],
+            runId: `step-results:${call.runId}` as MemoryWorkRequest["runId"],
+          },
+          prompt,
+          backgroundModelAdmission(
+            {
+              ownerId,
+              agentId,
+              budget: memoryBudget,
+              assertActive: () => authority.assertActive(),
+              now: () => clock.now(),
+            },
+            { kind: "round-titles", threadId: call.threadId, claimedBy: claimant() },
+            `round-titles:${call.threadId}`,
+            "STEP_RESULT_MODEL_CALLS_EXHAUSTED",
+          ),
+          call,
+        );
+      }
+    : undefined;
   async function memoryBackgroundContext(
     latest: MemoryWorkRequest | undefined,
   ): Promise<MemoryWorkRequest | undefined> {
@@ -1256,6 +1291,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     loop,
     titles,
     roundTitleBackground,
+    writeStepResults,
     memoryBackground,
     memoryBackgroundStatus,
     background,

@@ -1,4 +1,5 @@
 import { DATA_CLASSIFICATIONS } from "./contracts.js";
+import { PROCESS_STEP_LOCALES } from "./process-step.js";
 import { STEP_FIELD_ROLES } from "./step-fields.js";
 import {
   array,
@@ -52,6 +53,8 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.background_work_snapshot",
   "thread.task_tree",
   "thread.task_tree_snapshot",
+  "thread.step_results",
+  "thread.step_results_snapshot",
   "thread.online_computer",
   "thread.online_computer_snapshot",
   "thread.rounds",
@@ -1082,7 +1085,36 @@ const threadRoundsSnapshotSchema = object({
   payload: object({ rounds: threadRoundsSchema, generatedAt: timestamp }),
 });
 
+const threadStepResultsQuerySchema = object({
+  ...envelope("query", "thread.step_results"),
+  payload: object({
+    threadId: machineString,
+    runId: machineString,
+    locale: enumeration(PROCESS_STEP_LOCALES),
+    itemIds: array(machineString),
+    write: booleanValue,
+  }),
+});
+export const threadStepResultsSchema = array(
+  object({
+    itemId: machineString,
+    title: nullable(boundedString(200)),
+    result: boundedString(300),
+  }),
+);
+export type ThreadStepResults = InferSchema<typeof threadStepResultsSchema>;
+const threadStepResultsSnapshotSchema = object({
+  ...envelope("snapshot", "thread.step_results_snapshot"),
+  payload: object({
+    runId: machineString,
+    results: threadStepResultsSchema,
+    generatedAt: timestamp,
+  }),
+});
+
 const schemasByType = {
+  "thread.step_results": threadStepResultsQuerySchema,
+  "thread.step_results_snapshot": threadStepResultsSnapshotSchema,
   "thread.online_computer": threadOnlineComputerQuerySchema,
   "thread.online_computer_snapshot": threadOnlineComputerSnapshotSchema,
   "thread.rounds": threadRoundsQuerySchema,

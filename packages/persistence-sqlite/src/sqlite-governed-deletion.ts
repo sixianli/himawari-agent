@@ -1340,6 +1340,7 @@ export class SqliteGovernedDeletionAdapter {
       ["inbox_deliveries", "result_ref"],
       ["round_titles", "title_ref"],
       ["file_labels", "title_ref"],
+      ["step_results", "result_ref"],
     ] as const;
     for (const [table, column] of bindings) {
       refs.push(

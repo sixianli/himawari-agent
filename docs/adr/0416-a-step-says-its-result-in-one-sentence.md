@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "9d41fb9c5d96"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrP5iqDk8LitaZ54SAgiP6Fk"
+approved_at: "2026-12-28T07:24:27Z"
+approved_choice: "同意，照原型改"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -55,6 +59,20 @@ verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 5. **打开步骤页时才写，一轮一起写，写好存下来。** 没打开过的不写。写的时候标题和成没成已经看得到，写好就地补上。
 6. **成没成只看程序的记录，不由模型说。** 句子里的数字在原始记录里找不到，就不用这句。写不出来时只写“做完了”或“没做成”，不拿原始数据顶上，下次打开再写。
 7. **不加新入口。** 仍从长按回答的“查看步骤”和“任务”进。子任务的步骤用同一套。开发者页不变。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
+| 2 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
+| 3 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
+| 4 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
+| 5 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
+| 6 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
+| 7 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
 
 <a id="options"></a>
 

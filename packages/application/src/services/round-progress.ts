@@ -2,6 +2,7 @@ import {
   stepTextOnOwnerMac,
   type ThreadExecutionRecord,
   type ThreadRoundProgress,
+  unnamedStepText,
 } from "@himawari-agent/gateway-contracts";
 import type { RoundFacts, ThreadRunSummaryRecord } from "../ports/threads.js";
 import {
@@ -74,7 +75,7 @@ function stepText(
   records: readonly ThreadExecutionRecord[],
   answerLocale: string,
 ): string {
-  const own = step.text || step.name;
+  const own = step.text || unnamedStepText(answerLocale);
   const about = records.filter(({ itemId, kind }) => itemId === step.itemId && kind === "status");
   const place = about.findLast(({ name }) => isToolPlaceEvent(name));
   if (place?.name !== OWNER_MAC_PLACE_RECORD_NAME) return own;

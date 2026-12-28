@@ -255,12 +255,12 @@ import {
   type ProductionProactive,
 } from "./production-proactive.js";
 import type { ProjectGithub } from "./production-project-github.js";
-import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   PRODUCTION_PROJECT_OPERATIONS,
   ProductionProjectsControl,
   type ProductionProjectsControlOptions,
 } from "./production-projects-control.js";
+import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
@@ -302,6 +302,10 @@ import {
   ProductionSpokenDecisions,
   spokenMessagesReader,
 } from "./production-spoken-decisions.js";
+import {
+  ProductionStepResults,
+  type ProductionStepResultsOptions,
+} from "./production-step-results.js";
 import {
   cancelSubthreadRuns,
   localTime,
@@ -392,6 +396,10 @@ export interface ProductionHttpCompositionOptions {
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
   >;
   readonly appFieldTitles?: AppFieldTitles;
+  readonly stepResults?: Pick<
+    ProductionStepResultsOptions,
+    "externalTag" | "generate" | "onFailure"
+  >;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
@@ -1116,6 +1124,20 @@ export async function createProductionHttpComposition(
     protector: payloadProtector,
   });
   const threadAdapter = new ProductThreadGatewayAdapter({
+    ...(options.stepResults
+      ? {
+          stepResults: new ProductionStepResults({
+            ...options.stepResults,
+            ownerId,
+            agentId,
+            store: repository.stepResults(),
+            execution,
+            payloads: repository.payloadStore(ownerId, agentId),
+            protector: payloadProtector,
+            clock: { now: clock },
+          }),
+        }
+      : {}),
     ...(backgroundWork
       ? {
           backgroundWork: {
