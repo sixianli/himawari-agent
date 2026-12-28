@@ -2189,7 +2189,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       cwd: this.#dependencies.cwd,
     });
     if (plan === undefined) return { outcome: "not_needed" };
-    const compacted = (summary: string, usage: AssistantMessage["usage"]): IdleCompactionOutcome => ({
+    const compacted = (
+      summary: string,
+      usage: AssistantMessage["usage"],
+    ): IdleCompactionOutcome => ({
       outcome: "compacted",
       messages: plan.compacted(summary, usage),
       messagesLater: (history) => plan.compactedLater(summary, usage, history),

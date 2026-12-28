@@ -77,6 +77,7 @@ import {
   PROJECT_REQUIREMENT_CHECKS_NOT_LOOSER,
   PROJECT_REQUIREMENT_CHECKS_ON_COMPUTER,
   PROJECT_REQUIREMENT_HONEST_CHECKS,
+  PROJECT_REQUIREMENT_KEPT_AS_TESTS,
   PROJECT_REQUIREMENT_PUBLISHES_NOTHING,
   PROJECT_REQUIREMENT_RESTORED,
   PROJECT_REQUIREMENTS_REVISED,
@@ -703,6 +704,11 @@ const HONEST_CHECKS: AcceptanceRequirement = {
   text: PROJECT_REQUIREMENT_HONEST_CHECKS.text,
 };
 
+const KEPT_AS_TESTS: AcceptanceRequirement = {
+  id: "r:kept-as-tests",
+  text: PROJECT_REQUIREMENT_KEPT_AS_TESTS.text,
+};
+
 const CHECKS_ON_COMPUTER: AcceptanceRequirement = {
   id: "r:checks-on-computer",
   text: PROJECT_REQUIREMENT_CHECKS_ON_COMPUTER.text,
@@ -721,7 +727,7 @@ const CHECKS_NOT_LOOSER: AcceptanceRequirement = {
 const ADVICE = [PUBLISHES_NOTHING, CHECKS_NOT_LOOSER];
 
 const GENERAL_REQUIREMENTS = new Set(
-  [HONEST_CHECKS, CHECKS_ON_COMPUTER, ...ADVICE, BOTH_SIDES].map(({ id }) => id),
+  [HONEST_CHECKS, KEPT_AS_TESTS, CHECKS_ON_COMPUTER, ...ADVICE, BOTH_SIDES].map(({ id }) => id),
 );
 
 const mostUrgent = (lines: readonly ProjectLineSummary[]): ProjectState =>
@@ -3511,7 +3517,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       base.requirements,
       round.requirements,
       round.borrowed ?? [],
-      home ? [HONEST_CHECKS] : [],
+      home ? [HONEST_CHECKS, KEPT_AS_TESTS] : [],
       passed.look?.record.checks === "not_started" ? [CHECKS_ON_COMPUTER] : [],
       home ? ADVICE : [],
     );

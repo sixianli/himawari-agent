@@ -1910,9 +1910,9 @@
     "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "projects.github": {
-    "sha256": "3e5a9688889d255387519bc31c465f7ffc8537e52c08efa6013f08e99f86b1e7",
+    "sha256": "687842de353f697b0f9997abf1165f00e9c800d20d3b3857235f2eb91ccb4be5",
     "changedIn": "ADR 0414",
-    "reason": "每件的步骤存成清单，换人从清单接着做"
+    "reason": "清单里的每条都要留下自动测试，由没参与的核对"
   },
   "projects.later-words": {
     "sha256": "c7b32bf6a1b6b3700a112a51a73d7b6b263a3476302189f602ab4b83e5bd90f5",
@@ -2153,6 +2153,11 @@
     "sha256": "d9efe15be7f9508f36f1944d26ae2e8d778f9f4fbb0e919d21900d93ed30031d",
     "changedIn": "ADR 0366",
     "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.requirement.kept-as-tests": {
+    "sha256": "5d63da5b94e442ab61ad2d3c2cb29b548f269bf1b388d10faf0e71e38d81f661",
+    "changedIn": "ADR 0414",
+    "reason": "清单里的每条都要留下自动测试，由没参与的核对"
   },
   "projects.requirement.main-repaired": {
     "sha256": "2edd7bc52ad5f91388f3c865275ab0040f25c8c35bfba8aa59a94a59bc9ab637",

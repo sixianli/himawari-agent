@@ -193,6 +193,26 @@ describe(
       );
     });
 
+    it("清单里的每条都要有自动测试留在仓库：没留的打回去补，补上才合", async () => {
+      await github.add(REPOSITORY);
+      bench.check = checker({
+        look: "ls",
+        judge: (seen, requirement) =>
+          requirement.includes("都有自动测试留在仓库里") && !seen.includes("a.test.js")
+            ? { outcome: "unmet", reason: "记一笔没有留下自动测试" }
+            : { outcome: "met", reason: "真的试过" },
+      });
+      bench.answer = (asked) => {
+        if (ranTool(asked)) return { text: "做好了" };
+        const file = lastSaid(asked).includes("没有留下自动测试") ? "a.test.js" : "a.js";
+        return { run: push(asked, `echo ${file} > ${file}`) };
+      };
+      await bench.open({ repository: REPOSITORY });
+      await bench.until(async () => (await bench.coordinatorMessages()).includes("验收全过了"));
+      expect(told("没有留下自动测试")).toHaveLength(1);
+      expect(await github.files(REPOSITORY, "refs/heads/main")).toContain("a.test.js");
+    });
+
     it("用户在 PR 里的评论照着改；反向：陌生人和机器人的评论、假冒签名的通知都叫不动它", async () => {
       bench.answer = (asked, count) =>
         ranTool(asked) ? { text: "改好了" } : { run: push(asked, `echo ${count} > a.txt`) };
