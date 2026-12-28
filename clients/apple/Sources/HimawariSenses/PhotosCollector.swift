@@ -6,7 +6,7 @@ import Photos
 @MainActor
 public final class PhotosCollector: NSObject, SenseCollector {
     public let item = SenseItem.photos
-    static let sinceName = "photos-since"
+    public static let sinceName = "photos-since"
     private var sink: SenseSink?
     private var registered = false
 

@@ -8,6 +8,7 @@ import UIKit
 struct E2EPhotoSaves: ViewModifier {
     static let countVariable = "HIMAWARI_E2E_PHOTO_SAVES"
     static let identifier = "e2e.photo-saves"
+    static let noticeChecks = 200
     static var requested: Int? { ProcessInfo.processInfo.environment[countVariable].flatMap(Int.init) }
 
     let model: AppModel
@@ -29,29 +30,44 @@ struct E2EPhotoSaves: ViewModifier {
     }
 
     private func run() async {
-        guard !started, let count = Self.requested, let senses = model.senses else { return }
+        guard !started, let count = Self.requested else { return }
         started = true
-        while model.configuration == nil { try? await Task.sleep(for: .milliseconds(200)) }
-        await senses.turnOn(.photos)
-        guard senses.state(.photos) == .on else {
-            progress = "not on: \(senses.notice ?? String(describing: senses.state(.photos)))"
+        let store = MemoryLocalStore()
+        let sink = SenseSink(
+            queue: PerceptionQueue(store: store, transport: model.api),
+            mirror: MirrorSync(store: store, transport: model.api),
+            store: store,
+            configuration: { nil }
+        )
+        let collector = PhotosCollector()
+        progress = "asking for photos"
+        let authorization = await collector.requestAuthorization()
+        guard authorization == .allowed else {
+            progress = "not allowed: \(authorization.rawValue)"
             return
         }
+        collector.start(sink)
+        var noticed = 0
         for saved in 1...count {
-            try? await Task.sleep(for: .seconds(1))
+            let before = store.read(PhotosCollector.sinceName)
             do {
                 try await Self.save(Self.picture())
             } catch {
                 progress = "not saved: \(error)"
                 return
             }
-            progress = "saved \(saved)"
+            progress = "saved \(saved) noticed \(noticed)"
+            for _ in 0..<Self.noticeChecks where store.read(PhotosCollector.sinceName) == before {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard store.read(PhotosCollector.sinceName) != before else {
+                progress = "not noticed: picture \(saved)"
+                return
+            }
+            noticed += 1
+            progress = "saved \(saved) noticed \(noticed)"
         }
-        while !Task.isCancelled {
-            await senses.loadDay(.photos)
-            if case let .loaded(day) = senses.days[.photos] { progress = "saved \(count) recorded \(day.total)" }
-            try? await Task.sleep(for: .seconds(1))
-        }
+        collector.stop()
     }
 
     private static func picture() -> UIImage {

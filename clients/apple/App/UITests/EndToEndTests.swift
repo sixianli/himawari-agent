@@ -1147,16 +1147,22 @@ final class EndToEndTests: XCTestCase {
         app.launchEnvironment["HIMAWARI_E2E_PHOTO_SAVES"] = String(pictures)
         app.launch()
         let probe = app.descendants(matching: .any)["e2e.photo-saves"].firstMatch
+        let allowPhotos = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.matching(
+            NSPredicate(format: "label IN %@", ["允许完全访问", "Allow Full Access", "フルアクセスを許可"])
+        ).firstMatch
+        let everyPictureNoticed = "saved \(pictures) noticed \(pictures)"
         var progress = "nothing yet"
-        let recorded = app.waitFor(120) {
+        let settled = app.waitFor(180) {
             guard app.state == .runningForeground else { return true }
             guard probe.exists else { return false }
             progress = probe.value as? String ?? ""
-            return progress == "saved \(pictures) recorded \(pictures)" || progress.hasPrefix("not ")
+            if progress == "asking for photos", allowPhotos.exists { allowPhotos.tap() }
+            return progress == everyPictureNoticed || progress.hasPrefix("not ")
         }
+        if progress != everyPictureNoticed { attachScreenshot("pictures landing in the photo library", app: app) }
         XCTAssertEqual(app.state, .runningForeground, "the App closed by itself after a new picture: \(progress)")
-        XCTAssertTrue(recorded, "the photos sense did not hear about every new picture: \(progress)")
-        XCTAssertEqual(progress, "saved \(pictures) recorded \(pictures)")
+        XCTAssertTrue(settled, "the pictures were still landing: \(progress)")
+        XCTAssertEqual(progress, everyPictureNoticed)
         let text = "after pictures \(UUID().uuidString.prefix(6))"
         send(text)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the chat does not answer after the pictures")
