@@ -21,6 +21,23 @@ if (location.host.startsWith("midway")) addEventListener("scroll", work, { once:
 else fetch("/go").then(work);
 </script></body></html>`;
 
+const LAST_MOVE = 30;
+const slider = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>slider</title>
+<style>body{margin:0}#knob{position:absolute;top:300px;left:0;width:80px;height:80px;background:#06f}</style></head>
+<body><div id="knob"></div><script>
+const knob = document.getElementById("knob");
+let moves = 0;
+knob.addEventListener("touchmove", (event) => {
+  event.preventDefault();
+  const until = Date.now() + (moves === 0 ? 800 : 60);
+  while (Date.now() < until);
+  moves += 1;
+  const x = Math.round(event.touches[0].clientX);
+  knob.style.left = x + "px";
+  fetch("/at?x=" + x + "&moves=" + moves);
+}, { passive: false });
+</script></body></html>`;
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself", () => {
@@ -29,19 +46,27 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
   let doneAt = 0;
   let doneSaid: () => void = () => undefined;
   let done = Promise.resolve();
+  let places: { x: number; moves: number; at: number }[] = [];
 
   beforeAll(
     () =>
       browser.start((request, response) => {
-        const { pathname } = new URL(request.url ?? "/", "http://page.invalid");
+        const { pathname, searchParams } = new URL(request.url ?? "/", "http://page.invalid");
         if (pathname === "/go") letGo = () => response.end("go");
         else if (pathname === "/done") {
           doneAt = Date.now();
           doneSaid();
           response.end("ok");
+        } else if (pathname === "/at") {
+          places.push({
+            x: Number(searchParams.get("x")),
+            moves: Number(searchParams.get("moves")),
+            at: Date.now(),
+          });
+          response.end("ok");
         } else {
           response.writeHead(200, { "content-type": "text/html" });
-          response.end(page);
+          response.end(request.headers.host?.startsWith("slider") ? slider : page);
         }
       }),
     CALL_MS,
@@ -134,6 +159,28 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
       const read = await readPage();
       expect(read).toContain("pay");
       expect(read).not.toContain("clicked");
+    },
+    CALL_MS,
+  );
+
+  it(
+    "keeps a slider under the finger on a page that is slower than the finger",
+    async () => {
+      places = [];
+      const live = await takeOverBusyPage("slider");
+      const at = (move: number) => 0.1 + move * 0.02;
+      live.send({ type: "press", phase: "down", x: at(0), y: 0.47 });
+      let lastMoveAt = 0;
+      for (let move = 1; move <= LAST_MOVE; move += 1) {
+        await pause(30);
+        live.send({ type: "press", phase: "move", x: at(move), y: 0.47 });
+        lastMoveAt = Date.now();
+      }
+      await expect.poll(() => places.at(-1)?.x, { timeout: 10_000 }).toBe(281);
+      const behind = (places.at(-1)?.at ?? 0) - lastMoveAt;
+      live.send({ type: "press", phase: "up", x: at(LAST_MOVE), y: 0.47 });
+      await live.close();
+      expect(behind).toBeLessThan(500);
     },
     CALL_MS,
   );

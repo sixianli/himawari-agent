@@ -3308,6 +3308,11 @@ class LiveView {
       return;
     }
     if (!cdp || !this.#picture) return;
+    const goesOn = message.type === "press" && message.phase !== "down";
+    if (!goesOn && !this.#session.sight.picture) {
+      trace("live.refused", { action: message.type, code: "BROWSER_PAGE_LEFT" });
+      return;
+    }
     this.#picture?.touched();
     this.#session.ownerTouched();
     this.#lookingFor = null;

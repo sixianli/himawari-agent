@@ -73,6 +73,60 @@ describe("[I-261228-mjnl] who waits for a page that does not answer", () => {
   });
 });
 
+describe("[I-261228-mjnl] a finger that moves faster than the page can follow", () => {
+  const move = (finger, x) => ({ message: { type: "press", phase: "move", x }, finger });
+
+  function slowInbox() {
+    const ran = [];
+    let next = Promise.withResolvers();
+    const waits = new Inbox({
+      run: async ({ message, finger }) => {
+        ran.push([finger, message.phase, message.x]);
+        await next.promise;
+      },
+      answers: async () => true,
+    });
+    const answer = async () => {
+      next.resolve();
+      next = Promise.withResolvers();
+      await settled();
+    };
+    return { waits, ran, answer };
+  }
+
+  it("goes straight to where the finger is now, and lifts it there", async () => {
+    const { waits, ran, answer } = slowInbox();
+    waits.put(press(1, "down"));
+    for (const x of [1, 2, 3]) waits.put(move(1, x));
+    await answer();
+    for (const x of [4, 5, 6]) waits.put(move(1, x));
+    waits.put(press(1, "up"));
+    await answer();
+    await answer();
+    expect(ran).toEqual([
+      [1, "down", undefined],
+      [1, "move", 3],
+      [1, "move", 6],
+      [1, "up", undefined],
+    ]);
+  });
+
+  it("REVERSE: never joins two fingers, and skips nothing the page keeps up with", async () => {
+    const { waits, ran, answer } = slowInbox();
+    waits.put(move(1, 1));
+    waits.put(move(1, 2));
+    waits.put(press(1, "up"));
+    waits.put(press(2, "down"));
+    waits.put(move(2, 3));
+    for (let turn = 0; turn < 5; turn += 1) await answer();
+    waits.put(move(2, 4));
+    await answer();
+    waits.put(move(2, 5));
+    await answer();
+    expect(ran.map(([, , x]) => x)).toEqual([1, 2, undefined, undefined, 3, 4, 5]);
+  });
+});
+
 describe("[I-261228-mjnl] a finger the page has no time for", () => {
   it("goes on as a touch the browser scrolls with by itself, without waiting for an answer", async () => {
     const { opened, open } = sessions();

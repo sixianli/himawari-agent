@@ -98,7 +98,8 @@ export class Sight {
     const arrive = (loader) => {
       if (view.doc.loader === loader) return;
       const next = view.next?.loader === loader ? view.next : null;
-      view.doc = { ...UNSEEN, loader, url: next?.url ?? page.url(), readyAt: Date.now() };
+      const stays = this.#visible(view.doc) ? siteName(view.doc.url) : view.doc.stays;
+      view.doc = { ...UNSEEN, loader, url: next?.url ?? page.url(), readyAt: Date.now(), stays };
       view.since = next?.at ?? Date.now();
       if (next) view.next = null;
     };
@@ -205,8 +206,8 @@ export class Sight {
   }
 
   get picture() {
-    const { phase, why } = this.#facts();
-    return !NO_PICTURE.has(phase) && why !== REFUSED_LATELY;
+    const { phase, why, quiet } = this.#facts();
+    return !quiet && !NO_PICTURE.has(phase) && why !== REFUSED_LATELY;
   }
 
   get address() {
@@ -265,7 +266,7 @@ export class Sight {
     for (const look of [...this.#waiting]) look();
     clearTimeout(this.#timer);
     const facts = this.#facts();
-    const early = facts.quiet ? facts.at + this.#settleMs - Date.now() : 0;
+    const early = facts.quiet ? (facts.at ?? facts.loading.at) + this.#settleMs - Date.now() : 0;
     if (early > 0) {
       this.#timer = setTimeout(() => this.look(), early);
       this.#timer.unref?.();
@@ -327,7 +328,10 @@ export class Sight {
       if (doc.url === BLANK_URL && !next) return { phase: "idle" };
       const url = view.next?.url ?? doc.url;
       const site = siteName(url);
-      return { phase: "opening", site, url, at: next?.at ?? view.since, attempt: 1, quiet: true };
+      const at = next?.at ?? view.since;
+      if (doc.stays !== undefined)
+        return { phase: "shown", site: doc.stays, loading: { site, at }, quiet: true };
+      return { phase: "opening", site, url, at, attempt: 1, quiet: true };
     }
     const site = siteName(doc.url);
     if (doc.unreachable) return { ...this.#notOpened("other"), site };
