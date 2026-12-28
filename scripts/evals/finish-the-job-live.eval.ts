@@ -163,7 +163,7 @@ async function send(
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 8000,
+        max_tokens: 24_000,
         cache_control: { type: "ephemeral" },
         system,
         tools,
