@@ -10,20 +10,32 @@ struct TranscriptDoors {
     #endif
 }
 
-struct ChatTranscript: View, @MainActor Equatable {
-    let store: ChatStore
-    let threadId: String
-    let state: TranscriptState
-    let call: VoiceConversation?
-    let approvals: ApprovalCards
+struct ChatTranscript: View, Equatable {
+    nonisolated let store: ChatStore
+    nonisolated let threadId: String
+    nonisolated let state: TranscriptState
+    nonisolated let call: VoiceConversation?
+    nonisolated let approvals: ApprovalCards
+    nonisolated let offers: ChatRowActions.Offers
     let actions: ChatRowActions
     let doors: TranscriptDoors
     @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static func == (lhs: ChatTranscript, rhs: ChatTranscript) -> Bool {
+    init(store: ChatStore, threadId: String, state: TranscriptState, call: VoiceConversation?, approvals: ApprovalCards, actions: ChatRowActions, doors: TranscriptDoors) {
+        self.store = store
+        self.threadId = threadId
+        self.state = state
+        self.call = call
+        self.approvals = approvals
+        self.actions = actions
+        self.doors = doors
+        offers = actions.offers
+    }
+
+    nonisolated static func == (lhs: ChatTranscript, rhs: ChatTranscript) -> Bool {
         lhs.store === rhs.store && lhs.threadId == rhs.threadId && lhs.state === rhs.state && lhs.call === rhs.call
-            && lhs.approvals == rhs.approvals && lhs.actions.offers == rhs.actions.offers
+            && lhs.approvals == rhs.approvals && lhs.offers == rhs.offers
     }
 
     var body: some View {
