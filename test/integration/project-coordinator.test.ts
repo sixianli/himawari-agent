@@ -87,7 +87,9 @@ describe("每个项目一个统筹（真的 Pi 程序、真的任务树和账本
     );
     const saw = JSON.stringify(bench.chatSaw.at(-1));
     expect(saw).toContain("现在怎么样了");
-    expect(saw.split("做个记账网页").length).toBeGreaterThan(2);
+    expect(saw).toMatch(
+      /<background_result>用户当时说：做个记账网页[^<]*告诉用户：[^<]*好<\/background_result>/u,
+    );
     expect(pushes()).toHaveLength(0);
   });
 
