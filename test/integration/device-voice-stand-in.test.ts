@@ -81,6 +81,11 @@ describe("一点就聊：手机先陪着说，显卡在后面开", () => {
     const [start] = s.host.toFront.filter(({ type }) => type === "session.start");
     expect(String(start?.["scene_instructions"])).toContain("用户：提醒我后天八点打电话");
     expect(String(start?.["scene_instructions"])).toContain("后天八点会提醒你。");
+    expect(talk.used).toEqual(
+      Array.from({ length: 2 }, () =>
+        expect.objectContaining({ purpose: "other", inputTokens: 40, outputTokens: 12 }),
+      ),
+    );
     expect(talk.asked.at(1)?.map(({ role }) => role)).toEqual([
       "system",
       "user",

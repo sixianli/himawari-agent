@@ -1,16 +1,16 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { ModelEgress, type PhoneTalkModelPort } from "@himawari-agent/application";
-import {
-  ConfiguredPiModelBindingPort,
-  PHONE_TALK_LIMITS,
-  PiPhoneTalk,
-} from "@himawari-agent/runtime-pi";
+import type { ModelUsageStorePort, PhoneTalkModelPort } from "@himawari-agent/application";
+import { createAgentId, createOwnerId } from "@himawari-agent/domain";
+import { PHONE_TALK_LIMITS } from "@himawari-agent/runtime-pi";
+import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
+import { createProductionModelComposition } from "../../apps/agent-service/src/production-model-composition.js";
 
 export const QUICK_TALKER = "magpie:opencode-go/quick-talker";
 
 export interface QuickTalker {
-  readonly talk: () => PhoneTalkModelPort;
+  readonly talk: (modelRef: string) => PhoneTalkModelPort;
+  readonly used: Parameters<ModelUsageStorePort["record"]>[0][];
   readonly asked: { readonly role: string; readonly content: unknown }[][];
   close(): Promise<void>;
 }
@@ -48,7 +48,23 @@ export async function startQuickTalker(
     response.end("data: [DONE]\n\n");
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const models = new ConfiguredPiModelBindingPort({
+  const used: QuickTalker["used"] = [];
+  const adapters = createReferenceAdapterSet();
+  const models = createProductionModelComposition({
+    egress: testModelEgress(),
+    ownerId: createOwnerId("owner-quick-talker"),
+    agentId: createAgentId("agent-quick-talker"),
+    handles: adapters.secret,
+    payloads: adapters.payload,
+    protector: adapters.payloadProtector,
+    ids: adapters.ids,
+    clock: { now: () => new Date().toISOString() },
+    usage: {
+      store: { record: async (observation) => void used.push(observation) } as ModelUsageStorePort,
+      onFailure: (error) => {
+        throw error;
+      },
+    },
     descriptors: [
       {
         ref: QUICK_TALKER,
@@ -70,20 +86,18 @@ export async function startQuickTalker(
         secretRequirement: { secretRef: "k", secretVersion: "v1", purpose: "model-provider-auth" },
       },
     ],
-    secretSource: { productionSuitable: true, resolve: async () => "loopback-fixture-key" },
+    secretSource: {
+      kind: "macos-keychain",
+      productionSuitable: true,
+      resolve: async () => "loopback-fixture-key",
+    },
   });
-  const talk = new PiPhoneTalk({
-    ...PHONE_TALK_LIMITS,
-    binding: () => models.resolve(QUICK_TALKER),
-    modelRef: QUICK_TALKER,
-    egress: new ModelEgress({
-      key: async () => new Uint8Array(32),
-      sign: (key, message) => Uint8Array.from([...key, ...new TextEncoder().encode(message)]),
-    }),
-  });
+  const { voiceTalk } = models;
+  if (!voiceTalk) throw new Error("the production composition offers no voice talker");
   return {
-    talk: () => talk,
+    talk: voiceTalk,
     asked,
+    used,
     close: async () => {
       await models.close();
       server.closeAllConnections();
