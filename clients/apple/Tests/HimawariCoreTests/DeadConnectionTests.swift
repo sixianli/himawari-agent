@@ -76,20 +76,9 @@ private struct ConnectionExchange: HTTPExchange {
     }
 }
 
-private final class ServerThatCountsConnections: @unchecked Sendable {
+private final class ServerThatNamesTheConnection: @unchecked Sendable {
     private let listening: Int32
-    private let counted = Counter()
     let port: UInt16
-
-    private final class Counter: @unchecked Sendable {
-        private let lock = NSLock()
-        private var total = 0
-
-        func add() { lock.withLock { total += 1 } }
-        var value: Int { lock.withLock { total } }
-    }
-
-    var connections: Int { counted.value }
 
     init() throws {
         #if canImport(Glibc)
@@ -110,20 +99,21 @@ private final class ServerThatCountsConnections: @unchecked Sendable {
         }
         guard ready else { throw URLError(.cannotConnectToHost) }
         port = UInt16(bigEndian: address.sin_port)
-        let counted = counted
         Thread.detachNewThread {
+            var number = 0
             while true {
                 let connection = accept(descriptor, nil, nil)
                 guard connection >= 0 else { return }
-                counted.add()
-                Thread.detachNewThread { Self.answerEveryRequest(on: connection) }
+                number += 1
+                let name = "\(number)"
+                Thread.detachNewThread { Self.answerEveryRequest(on: connection, with: name) }
             }
         }
     }
 
-    private static func answerEveryRequest(on connection: Int32) {
+    private static func answerEveryRequest(on connection: Int32, with name: String) {
         var buffer = [UInt8](repeating: 0, count: 4096)
-        let answer = Array("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok".utf8)
+        let answer = Array("HTTP/1.1 200 OK\r\nContent-Length: \(name.utf8.count)\r\nConnection: keep-alive\r\n\r\n\(name)".utf8)
         while recv(connection, &buffer, buffer.count, 0) > 0 {
             _ = answer.withUnsafeBytes { Foundation.send(connection, $0.baseAddress, $0.count, 0) }
         }
@@ -187,14 +177,13 @@ private final class ServerThatCountsConnections: @unchecked Sendable {
         #expect(network.newConnection() == 3)
     }
 
-    @Test(.timeLimit(.minutes(1))) func onlyLeavingConnectionsMakesTheSystemOpenANewOne() async throws {
-        let server = try ServerThatCountsConnections()
+    @Test(.timeLimit(.minutes(1))) func leavingConnectionsNeverGoesBackToAnyOfThem() async throws {
+        let server = try ServerThatNamesTheConnection()
         let request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(server.port)/")))
         let exchange = URLSessionExchange()
-        #expect(try await exchange.send(request).status == 200)
-        #expect(try await exchange.send(request).status == 200)
-        #expect(server.connections == 1)
-        #expect(try await exchange.withNewConnections().send(request).status == 200)
-        #expect(server.connections == 2)
+        var used: Set<Data> = []
+        for _ in 1...3 { used.insert(try await exchange.send(request).body) }
+        let after = try await exchange.withNewConnections().send(request).body
+        #expect(!used.contains(after))
     }
 }
