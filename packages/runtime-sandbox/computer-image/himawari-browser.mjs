@@ -1256,12 +1256,8 @@ async function launchBrowser(directory, place, screen = DESKTOP) {
       proxy: { server: wayOut.server },
       ...Shapes.options(screen, agents),
       env,
-      args: [
-        "--proxy-bypass-list=<-loopback>",
-        "--disable-dev-shm-usage",
-        ...args,
-        ...trustedSpkiArgs(),
-      ],
+      ignoreDefaultArgs: ["--disable-dev-shm-usage"],
+      args: ["--proxy-bypass-list=<-loopback>", ...args, ...trustedSpkiArgs()],
     });
     context.once("close", () => void wayOut.close());
     return {
