@@ -15,6 +15,7 @@ struct TasksButton: View {
         GlassCircleButton(Text(waiting > 0 ? L.format("tasks.door.waiting", waiting) : L.text("tasks.door")), size: DesignTokens.Size.minTapTarget, action: open) {
             Icon(.listCheck, size: DesignTokens.IconSize.glassButton)
         }
+        .background { CircleHalo(inner: DesignTokens.Size.minTapTarget / 2, outer: DesignTokens.Size.minTapTarget / 2 + DesignTokens.Chat.edgeHaloRing) }
         .overlay(alignment: .topTrailing) {
             if waiting > 0 { badge }
         }
