@@ -51,7 +51,7 @@ struct ReceiptLine: View {
                 words
             }
             .hmType(DesignTokens.TypeScale.caption)
-            .foregroundStyle(receipt.kind == .joined ? Color.hmSuccess : Color.hmMuted)
+            .foregroundStyle(receipt.kind == .joined ? DesignTokens.Colors.success.color : Color.hmMuted)
             .padding(.top, DesignTokens.Chat.bubbleStepGap)
             .padding(.trailing, DesignTokens.Chat.bubbleStepGap)
             .frame(maxWidth: maxWidth, minHeight: DesignTokens.Size.minTapTarget, alignment: .topTrailing)

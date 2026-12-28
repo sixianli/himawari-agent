@@ -820,6 +820,22 @@ function missingNestedMembers({ file, code }, types) {
   return problems;
 }
 
+const OUR_COLOURS = /\bstatic\s+(?:let|var)\s+(hm[A-Z]\w*)\s*:\s*Color\b/gu;
+const USES_OUR_COLOUR = /\bColor\.(hm[A-Z]\w*)/gu;
+
+function coloursDeclared(files) {
+  return new Set(
+    files.flatMap(({ code }) => [...code.matchAll(OUR_COLOURS)].map(([, name]) => name)),
+  );
+}
+
+function missingColours({ code }, declared) {
+  if (declared.size === 0) return [];
+  return [...code.matchAll(USES_OUR_COLOUR)]
+    .filter(([, name]) => !declared.has(name))
+    .map(({ index, 1: name }) => ({ index, kind: "member", text: `Color.${name}` }));
+}
+
 const NAMES_A_TYPE =
   /\b(?:struct|class|actor|enum|protocol|typealias|associatedtype|macro|precedencegroup|import|let|var|func|case)\s+`?([A-Z]\w*)/gu;
 const GENERIC_NAMES =
@@ -945,6 +961,7 @@ function problemsIn(files, onceNamed) {
   const entries = closureEntries(files);
   const lists = listParameters(files);
   const methods = methodsDeclared(files);
+  const colours = coloursDeclared(files);
   for (const { payloads } of parts) for (const name of payloads.keys()) methods.delete(name);
   const everywhere = {
     everyone: new Set([
@@ -967,6 +984,7 @@ function problemsIn(files, onceNamed) {
       ...macrosInsideThemselves(read),
       ...missingMembers(read, types),
       ...missingNestedMembers(read, types),
+      ...missingColours(read, colours),
     ].map(({ index, kind, text }) => ({
       file: read.file,
       line: read.code.slice(0, index).split("\n").length,
