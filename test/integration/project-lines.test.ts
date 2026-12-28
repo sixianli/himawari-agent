@@ -287,11 +287,17 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
   });
 
   it("[ADR-0414-D10] 叫过一次还断：换一个从头开始的代理，只给它原来的任务和存好的进度，接着做完", async () => {
+    const steps = [
+      { text: "先写一半", done: true },
+      { text: "再写另一半", done: false },
+    ];
     bench.answer = (asked) => {
       const told = heard(asked);
       if (told.includes("【你来接着做】"))
         return ranTool(asked) ? { text: "接着做好了" } : { run: `cat half.txt && ${COMMIT}` };
-      return ranTool(asked) || told.includes("上一次中途断了，或者")
+      if (!told.includes("存好了，接着做。"))
+        return { tool: "project_steps", arguments: { steps } };
+      return told.includes("HALF-DONE-MARK") || told.includes("上一次中途断了，或者")
         ? { status: 400 }
         : { run: "echo HALF-DONE-MARK > half.txt" };
     };
@@ -308,6 +314,11 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     const task = "输入两个数，得到它们的和";
     expect(heard(first as AskedModel)).toContain(task);
     expect(heard(taken[0] as AskedModel)).toContain(task);
+    expect(heard(taken[0] as AskedModel)).toContain(
+      String.raw`做完了：先写一半\n没做完：再写另一半`,
+    );
+    expect(heard(first as AskedModel)).not.toContain("前一个代理存的步骤");
+    expect(await bench.asCoordinator("记账网页", { action: "view" })).toMatchObject({ steps });
     expect(heard(taken.at(-1) as AskedModel)).toContain("HALF-DONE-MARK");
   });
 

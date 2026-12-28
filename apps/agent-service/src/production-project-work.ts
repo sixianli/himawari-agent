@@ -47,6 +47,7 @@ import {
   PROJECT_LINE_CALLED,
   PROJECT_LINE_CONTINUE,
   PROJECT_LINE_LATER_WORDS,
+  PROJECT_LINE_STEPS_LEFT,
   PROJECT_LINE_STUCK,
   PROJECT_LINE_STUCK_AGAIN,
   PROJECT_LINE_TAKEN_OVER,
@@ -159,7 +160,7 @@ import {
   textArgument,
 } from "./production-subthreads.js";
 import { SubthreadToolError } from "./production-thread-tasks.js";
-import type { ProjectLetter } from "./project-letter-extension.js";
+import type { ProjectLetter, ProjectStep } from "./project-letter-extension.js";
 import { recordProjectMerge } from "./project-merge-entry.js";
 
 export const PROJECT_TOOL = "project_manage";
@@ -438,6 +439,7 @@ interface ProjectRound {
   readonly job?: ProjectJob;
   readonly brief?: string;
   readonly session?: string;
+  readonly steps?: readonly ProjectStep[];
 }
 
 export type ProjectState =
@@ -2908,6 +2910,26 @@ export class ProductionProjectWork implements ProjectRunEndings {
     });
   }
 
+  async steps(input: {
+    readonly threadId: string;
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly steps: readonly ProjectStep[];
+  }): Promise<void> {
+    const { threadId, runId, toolCallId, steps } = input;
+    const at = { ...this.#scope, threadId };
+    for (let kept = false; !kept; ) {
+      const line = await this.#options.store.readLine(at);
+      if (!line?.requirementsRef) return;
+      const insteadOf = line.requirementsRef;
+      const requirementsRef = await this.#putRound([threadId, runId, toolCallId, insteadOf], {
+        ...(await this.#round(line)),
+        steps,
+      });
+      kept = await this.#options.store.setRequirements({ ...at, requirementsRef, insteadOf });
+    }
+  }
+
   async #correspondents(project: ProjectRecord): Promise<readonly LetterPiece[]> {
     return Promise.all(
       (await this.#pieces(project)).map(async (piece) => ({
@@ -3316,7 +3338,9 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const { github } = this.#options;
     const pull = await github?.latest(line);
     const note = pull && (await github?.note(pull));
+    const { steps } = line.requirementsRef ? await this.#round(line) : {};
     return {
+      ...(steps ? { steps } : {}),
       ...(latest
         ? {
             latest_check: {
@@ -3426,6 +3450,15 @@ export class ProductionProjectWork implements ProjectRunEndings {
         ...(later.length === 0
           ? []
           : [renderPrompt(PROJECT_LINE_LATER_WORDS, { words: later.join("\n") })]),
+        ...(round.steps
+          ? [
+              renderPrompt(PROJECT_LINE_STEPS_LEFT, {
+                steps: round.steps
+                  .map(({ text, done }) => `${done ? "做完了" : "没做完"}：${oneLine(text)}`)
+                  .join("\n"),
+              }),
+            ]
+          : []),
       ].join("\n\n"),
     );
   }

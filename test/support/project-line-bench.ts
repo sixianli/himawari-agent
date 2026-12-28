@@ -682,6 +682,7 @@ export async function projectLineBench(
       acceptance,
       onReportRefused: (threadId, code) => failures.push({ threadId, code }),
       onLetter: (input) => work.letter(input),
+      onSteps: (input) => work.steps(input),
       sessionOf: (line) => work.sessionOf(line),
       store: repository.projects(),
       computers,

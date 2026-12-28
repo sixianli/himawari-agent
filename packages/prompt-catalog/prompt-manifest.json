@@ -1870,9 +1870,9 @@
     "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "projects.github": {
-    "sha256": "e1469f4d791e9edda8fec1142df09a71b3451ad52122a91d5f373d9368962b74",
+    "sha256": "3e5a9688889d255387519bc31c465f7ffc8537e52c08efa6013f08e99f86b1e7",
     "changedIn": "ADR 0414",
-    "reason": "已有仓库先进项目自己的总分支：主分支是哪条要写明"
+    "reason": "每件的步骤存成清单，换人从清单接着做"
   },
   "projects.later-words": {
     "sha256": "c7b32bf6a1b6b3700a112a51a73d7b6b263a3476302189f602ab4b83e5bd90f5",
@@ -2223,6 +2223,11 @@
     "sha256": "a3821471d6de7e1d2302c6a7872bfd244b9bb667d9ad2855c5486665ca21e62e",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.steps-left": {
+    "sha256": "5de3446021d6a24164a64ac102ddf01f37ad3ec9c7c21e8efe5725f398868072",
+    "changedIn": "ADR 0414",
+    "reason": "每件的步骤存成清单，换人从清单接着做"
   },
   "projects.stuck": {
     "sha256": "1cf1cc09811612a6b327b89bb6edb54c6b3f6c387aa6efb297682803fcde8362",
@@ -3784,6 +3789,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.project-steps": {
+    "sha256": "f0f6b732da96b39d7da178f6acd1a531e87b942d1d34e96f17f7208cc0e1f19d",
+    "changedIn": "ADR 0414",
+    "reason": "每件的步骤存成清单，换人从清单接着做"
+  },
   "tools.project-tell": {
     "sha256": "baf4ebf0ed7d48dc6533ef1b6f1f1b79a631df4c2bdcc149478c138af330769f",
     "changedIn": "ADR 0414",
@@ -4188,6 +4198,11 @@
     "sha256": "723e952562f51322c9f878cb2a7967aba11192f802efe35f9cd9ed375c5abaf9",
     "changedIn": "ADR 0402",
     "reason": "参数不对时告诉模型哪几项要怎么写"
+  },
+  "tools.result.project-steps.sent": {
+    "sha256": "466f36ec6f4c6d916e8afd2f7e40f148eef864e84f5414e2c7681cb0e9c3f0f8",
+    "changedIn": "ADR 0414",
+    "reason": "每件的步骤存成清单，换人从清单接着做"
   },
   "tools.result.project-tell.sent": {
     "sha256": "49cd137226a4c4c84ef616ac2c26fc85cf87c6a9da1993400aa9318cd3ca21ce",

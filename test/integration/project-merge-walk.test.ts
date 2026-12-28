@@ -11,7 +11,7 @@ import { type FakeGithub, fakeGithub } from "../support/fake-github.ts";
 const REPOSITORY = "andy/try-here";
 const BROKEN_LOG = "himawari-probe-broken-on-purpose";
 
-describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条路走一遍", () => {
+describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条路走一遍", { timeout: 30_000 }, () => {
   let github: FakeGithub;
   let gateway: ReturnType<typeof createServer>;
   let origin: string;

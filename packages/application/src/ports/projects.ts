@@ -248,8 +248,12 @@ export interface ProjectStorePort {
     input: OwnerRuleScope & { readonly threadId: string },
   ): Promise<ProjectLineRecord | undefined>;
   setRequirements(
-    input: OwnerRuleScope & { readonly threadId: string; readonly requirementsRef: string },
-  ): Promise<void>;
+    input: OwnerRuleScope & {
+      readonly threadId: string;
+      readonly requirementsRef: string;
+      readonly insteadOf?: string;
+    },
+  ): Promise<boolean>;
   setReminders(
     input: OwnerRuleScope & { readonly threadId: string; readonly reminders: number },
   ): Promise<void>;

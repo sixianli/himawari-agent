@@ -4406,6 +4406,7 @@ export async function startTenantRuntime(
               computers: projectParts.computers,
               acceptance: projectParts.acceptance,
               onLetter: async (input) => projectWork?.letter(input),
+              onSteps: async (input) => projectWork?.steps(input),
               sessionOf: async (line) => projectWork?.sessionOf(line),
               onReportRefused: (threadId, code) =>
                 writeServiceDiagnostic(errorOutput, {

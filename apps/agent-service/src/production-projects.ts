@@ -20,6 +20,8 @@ import {
   ONLINE_PI_INSTRUCTIONS,
   PROJECT_CHECK_INSTRUCTIONS,
   PROJECT_PI_INSTRUCTIONS,
+  PROJECT_STEPS_DESCRIPTION,
+  PROJECT_STEPS_SENT,
   PROJECT_TELL_DESCRIPTION,
   PROJECT_TELL_SENT,
   renderPrompt,
@@ -56,7 +58,9 @@ import {
 
 import {
   PROJECT_LETTER_TOOL,
+  PROJECT_STEPS_TOOL,
   type ProjectLetter,
+  type ProjectStep,
   projectLetterExtension,
 } from "./project-letter-extension.js";
 
@@ -70,6 +74,12 @@ export interface ProductionProjectsOptions {
   readonly acceptance: Pick<ProductionAcceptance, "addRun" | "report">;
   readonly onReportRefused?: (threadId: string, code: string) => void;
   readonly sessionOf: (line: ProjectLineRecord) => Promise<string | undefined>;
+  readonly onSteps: (input: {
+    readonly threadId: string;
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly steps: readonly ProjectStep[];
+  }) => Promise<void>;
   readonly onLetter: (input: {
     readonly threadId: string;
     readonly runId: string;
@@ -179,8 +189,8 @@ export const REPORT_WORDING = {
 
 const NO_TOOLS = "export default () => {};";
 const LETTERS = projectLetterExtension({
-  description: PROJECT_TELL_DESCRIPTION.text,
-  sent: PROJECT_TELL_SENT.text,
+  letters: { description: PROJECT_TELL_DESCRIPTION.text, sent: PROJECT_TELL_SENT.text },
+  steps: { description: PROJECT_STEPS_DESCRIPTION.text, sent: PROJECT_STEPS_SENT.text },
 });
 
 const EVIDENCE_KINDS: Readonly<Record<string, AcceptanceEvidence["kind"]>> = {
@@ -345,6 +355,15 @@ export class ProductionProjects {
         toolCallId: result.toolCallId,
         letter: (result.result as { readonly details: ProjectLetter }).details,
       });
+    if (result.toolName === PROJECT_STEPS_TOOL && line.checksThreadId === null) {
+      const { steps } = (result.result as { readonly details: { steps: ProjectStep[] } }).details;
+      return this.#options.onSteps({
+        threadId: line.threadId,
+        runId: request.runId,
+        toolCallId: result.toolCallId,
+        steps: steps.map(({ text, done }) => ({ text: redactMachineSecrets(text), done })),
+      });
+    }
     if (result.toolName !== ACCEPTANCE_REPORT_TOOL || line.checksThreadId === null) return;
     const report = (result.result as { readonly details: AcceptanceReport }).details;
     const answer = await this.#options.acceptance.report({

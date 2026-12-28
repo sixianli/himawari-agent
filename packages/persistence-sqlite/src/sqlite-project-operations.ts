@@ -758,15 +758,17 @@ export class SqliteProjectOperations {
       .run(input.now, input.ownerId, input.agentId, input.projectId);
   }
 
-  private setRequirements(input: Input<"setRequirements">): void {
+  private setRequirements(input: Input<"setRequirements">): boolean {
     if (!text(input.requirementsRef, 256))
       this.fail("PORT_INVALID_OPERATION", "Project line is invalid");
-    this.database
+    const { changes } = this.database
       .prepare(
-        `UPDATE project_lines SET requirements_ref = ?
-         WHERE owner_id = ? AND agent_id = ? AND thread_id = ?`,
+        `UPDATE project_lines SET requirements_ref = @requirementsRef
+         WHERE owner_id = @ownerId AND agent_id = @agentId AND thread_id = @threadId
+           AND (@insteadOf IS NULL OR requirements_ref = @insteadOf)`,
       )
-      .run(input.requirementsRef, input.ownerId, input.agentId, input.threadId);
+      .run({ ...input, insteadOf: input.insteadOf ?? null });
+    return changes === 1;
   }
 
   private setReminders(input: Input<"setReminders">): void {
