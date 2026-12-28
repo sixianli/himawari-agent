@@ -4360,7 +4360,7 @@ export async function startTenantRuntime(
           ...(response.provider === null ? {} : { provider: response.provider }),
         });
       };
-      const { generateTitle } = modelComposition.composition;
+      const { generateTitle, generateStepResults } = modelComposition.composition;
       const projects =
         projectParts && projectModelSocketPath
           ? new ProductionProjects({
@@ -4624,6 +4624,19 @@ export async function startTenantRuntime(
           : {}),
         ...(modelComposition.composition.generateFileLabels
           ? { generateFileLabels: modelComposition.composition.generateFileLabels }
+          : {}),
+        ...(generateStepResults
+          ? {
+              generateStepResults: (request, prompt, gate, call) =>
+                modelJobs.run({
+                  job: "step-results",
+                  mainModelRef: request.modelRef,
+                  materialTokens: approximateTokens(prompt),
+                  ask: (modelRef, again) =>
+                    generateStepResults({ ...request, modelRef }, prompt, gate, call, again),
+                  check: call.check,
+                }),
+            }
           : {}),
         onIdleCompaction: (observation) =>
           writeServiceDiagnostic(errorOutput, {
@@ -5042,6 +5055,21 @@ export async function startTenantRuntime(
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
         appFieldTitles: (app, tool) => appConnections?.fieldTitles(app, tool) ?? {},
+        ...(runs?.writeStepResults
+          ? {
+              stepResults: {
+                externalTag: () => modelEgress.externalTag(),
+                generate: runs.writeStepResults,
+                onFailure: (error) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "step-results.failed",
+                    code: stableErrorCode(error),
+                    ...siteField(error),
+                  }),
+              },
+            }
+          : {}),
         untoldResults,
         webPush: {
           presence: webPushPresence,

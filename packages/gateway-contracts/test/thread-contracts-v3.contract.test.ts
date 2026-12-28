@@ -295,6 +295,36 @@ describe("Thread Gateway v3 contracts", () => {
     };
     expect(threadGatewayMessageSchema.parse(rounds)).toEqual(rounds);
     expect(() => threadGatewayMessageSchema.parse({ ...rounds, payload: {} })).toThrow();
+    const stepResults = {
+      ...envelope,
+      kind: "query",
+      type: "thread.step_results",
+      payload: {
+        threadId: "thread:main",
+        runId: "run:main:1",
+        locale: "ja",
+        itemIds: ["tool:1"],
+        write: true,
+      },
+    };
+    expect(threadGatewayMessageSchema.parse(stepResults)).toEqual(stepResults);
+    expect(() =>
+      threadGatewayMessageSchema.parse({
+        ...stepResults,
+        payload: { ...stepResults.payload, locale: "fr" },
+      }),
+    ).toThrow();
+    const stepResultsSnapshot = {
+      ...envelope,
+      kind: "snapshot",
+      type: "thread.step_results_snapshot",
+      payload: {
+        runId: "run:main:1",
+        results: [{ itemId: "tool:1", title: null, result: "未読が 3 通ありました" }],
+        generatedAt: "2026-11-25T00:02:00.000Z",
+      },
+    };
+    expect(threadGatewayMessageSchema.parse(stepResultsSnapshot)).toEqual(stepResultsSnapshot);
     const roundsSnapshot = {
       ...envelope,
       kind: "snapshot",

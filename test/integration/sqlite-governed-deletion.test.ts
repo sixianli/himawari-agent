@@ -100,6 +100,7 @@ async function fixture(): Promise<Fixture> {
     { ref: "payload-memory" },
     { ref: "payload-round-title" },
     { ref: "payload-file-title" },
+    { ref: "payload-step-result" },
   ]) {
     insertPayload(database, payload);
   }
@@ -202,6 +203,12 @@ async function fixture(): Promise<Fixture> {
     .prepare(
       `INSERT INTO file_labels (artifact_id, owner_id, agent_id, run_id, title_ref, role, created_at)
       VALUES ('file-delete', ?, ?, 'run-delete', 'payload-file-title', 'result', ?)`,
+    )
+    .run(OWNER_ID, AGENT_ID, T0);
+  database
+    .prepare(
+      `INSERT INTO step_results (run_id, item_id, locale, owner_id, agent_id, result_ref, created_at)
+      VALUES ('run-delete', 'tool:one', 'zh-CN', ?, ?, 'payload-step-result', ?)`,
     )
     .run(OWNER_ID, AGENT_ID, T0);
   database
@@ -451,6 +458,13 @@ describe("SQLite governed deletion", () => {
       scalar(
         resource.databasePath,
         "SELECT COUNT(*) FROM payloads WHERE ref = 'payload-file-title'",
+      ),
+    ).toBe(0);
+    expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM step_results")).toBe(0);
+    expect(
+      scalar(
+        resource.databasePath,
+        "SELECT COUNT(*) FROM payloads WHERE ref = 'payload-step-result'",
       ),
     ).toBe(0);
     expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM scheduled_jobs")).toBe(1);

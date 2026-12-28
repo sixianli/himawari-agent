@@ -100,6 +100,7 @@ import type {
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
+import type { StepResultStorePort } from "@himawari-agent/application/step-results";
 import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
 import type {
   EventSubscription,
@@ -1877,6 +1878,13 @@ export class SqliteDurableAdapters {
       get: (input) => this.context.read("threadPromptBundle.get", input),
       create: (input) => this.context.write("threadPromptBundle.create", input),
       requestRebuild: (input) => this.context.write("threadPromptBundle.requestRebuild", input),
+    });
+  }
+
+  stepResults(): StepResultStorePort {
+    return Object.freeze<StepResultStorePort>({
+      read: (input) => this.context.read("stepResult.read", input),
+      record: (input) => this.context.write("stepResult.record", input),
     });
   }
 

@@ -976,8 +976,17 @@
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"
     },
     {
-      "feature": "步骤页和聊天里的 JSON：先给看得懂的，再给能折叠的原始数据（ADR 0385）",
-      "scenes": ["next-8-step-json", "next-8-step-words", "next-8-step-failed", "next-5-chat-json"],
+      "feature": "步骤先说做了什么、成没成、结果，数据收进“原始记录”（ADR 0416）",
+      "scenes": ["next-8-step-results", "next-8-step-failed"],
+      "checks": "列表不点开就看得到每步做了什么和结果，没做成的写原因，标题写共几步、几步没做成；没写出结果的只写“做完了”；列表和点进一步都不出现工具名、参数和返回数据；点“原始记录”后工具名和数据一条不少",
+      "tests": [
+        "HimawariUITests/BackgroundWorkTests/testARoundSaysWhatEachStepDidAndHowItEndedWithoutOpeningAnyOfThem",
+        "HimawariUITests/BackgroundWorkTests/testAStepShowsItsResultAndKeepsEverythingElseInTheFullRecord"
+      ]
+    },
+    {
+      "feature": "步骤的“原始记录”和聊天里的 JSON：先给看得懂的，再给能折叠的原始数据（ADR 0385）",
+      "scenes": ["next-8-step-json", "next-8-step-words", "next-5-chat-json"],
       "checks": "网页步骤先出正文、作者、喜欢，“从哪来的”单独一组，给模型看的提醒和分页字段、花括号都不出现；切到“原始数据”后字段一个不少，套在字符串里的 JSON 也拆开了，点“复制”变成“已复制”；结果只是几个字的步骤没有“原始数据”；聊天里挤成一行的 JSON 自动分行，能点开看两种样子，不是 JSON 的代码块没有这个按钮",
       "tests": [
         "HimawariUITests/BackgroundWorkTests/testAStepShowsTheContentFirstAndTheRawDataAsATreeThatFolds",
