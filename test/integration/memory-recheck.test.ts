@@ -332,7 +332,7 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
       (await store.list({ ...scope, limit: 10 })).filter(({ kind }) => kind === "recheck");
     const undo = (batchId: string) =>
       undoMemoryChangeBatch({ store, state, memory, book, clock }, scope, batchId);
-    const settledByEarlierRecheck = async (id: string) => {
+    const settledByEarlierRecheck = async (id: string, settledAt = at(21)) => {
       const memoryId = `memory:chat:${id}` as never;
       const before = await state.read(memoryId);
       if (!before) throw new Error("the memory is missing");
@@ -343,12 +343,12 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
         quoteRef: null,
         generationId: generation,
       });
-      const batchId = `recheck:${id}`;
+      const batchId = `recheck:${id}:${settledAt}`;
       await store.begin({
         ...scope,
         id: batchId,
         kind: "recheck",
-        startedAt: at(21),
+        startedAt: settledAt,
         claimedBy: "earlier",
       });
       await store.recordItem({
@@ -367,7 +367,7 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
         status: "completed",
         sourceThrough: null,
         errorCode: null,
-        finishedAt: at(21),
+        finishedAt: settledAt,
         charged: false,
       });
       return batchId;
@@ -516,6 +516,18 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
       coffee: "unchecked",
       skiing: "outside",
     });
+    expect(await f.recheck().backlog(scope)).toMatchObject({ count: 0 });
+  });
+
+  it("[I-261229-qqxp] checks again what two earlier checks in a row could not place", async () => {
+    const f = await fixture();
+    await f.waiting("peanut", "主人对花生过敏", { at: at(7, 1), marks: ["web_search"] });
+    await f.settledByEarlierRecheck("peanut", at(21));
+    await f.settledByEarlierRecheck("peanut", at(22));
+
+    expect(await f.recheck().backlog(scope)).toMatchObject({ count: 1 });
+    await f.recheck().runDue(f.request);
+    expect(await f.origins()).toEqual({ peanut: "owner" });
     expect(await f.recheck().backlog(scope)).toMatchObject({ count: 0 });
   });
 
