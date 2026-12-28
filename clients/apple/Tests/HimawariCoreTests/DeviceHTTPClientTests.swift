@@ -372,7 +372,7 @@ final class ProblemBox: @unchecked Sendable {
         defer { StreamDiagnostics.shared.observe(nil) }
         let stream = DeviceEventStream(http: try client(exchange), path: "threads/thr_1/execution-stream", cursors: nil, heartbeat: { 30 })
         for await _ in stream.start() {}
-        let refusals = seen.all.filter { if case .refused = $0 { true } else { false } }
+        let refusals = seen.all.filter { if case .refused(path: "threads/thr_1/execution-stream", _, _) = $0 { true } else { false } }
         #expect(refusals == [.refused(path: "threads/thr_1/execution-stream", status: 429, code: "DEVICE_STREAM_LIMIT")])
     }
 

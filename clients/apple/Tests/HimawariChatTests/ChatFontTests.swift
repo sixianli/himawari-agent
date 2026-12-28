@@ -110,4 +110,22 @@ struct ChatFontTests {
         let sentence = "Book the 9:30 train, then (maybe) lunch."
         #expect(abs(width(of: sentence, typesetting: language, choice: .system) - width(of: sentence, typesetting: "en", choice: .system)) < 0.5)
     }
+
+    private func width(ofOwnerWords text: String) -> Double {
+        let view = ChatWords(text, DesignTokens.TypeScale.bubble).fixedSize()
+        #if canImport(UIKit)
+        return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 2000, height: 2000)).width
+        #else
+        return NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: 2000, height: 2000)).width
+        #endif
+    }
+
+    @Test func yourOwnWordsShareTheBlankBetweenMarksAndStandAQuarterFromEnglish() {
+        let one = width(ofOwnerWords: "价价价价") / 4
+        #expect(abs(width(ofOwnerWords: "价，「价") - 3.5 * one) < 1)
+        let latin = width(ofOwnerWords: "Mac")
+        let apart = 2 * one + latin + 0.5 * Double(DesignTokens.TypeScale.bubble.size)
+        #expect(abs(width(ofOwnerWords: "价Mac价") - apart) < 1)
+        #expect(abs(width(ofOwnerWords: "价 Mac 价") - apart) < 1)
+    }
 }

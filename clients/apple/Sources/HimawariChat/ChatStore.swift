@@ -262,6 +262,7 @@ public final class ChatStore {
 
     private func restartConnections() {
         notice?.retrying()
+        api.http.leaveConnections(of: api.http.connectionRound)
         events.restartConnection()
         watched?.stream.restartConnection()
     }
