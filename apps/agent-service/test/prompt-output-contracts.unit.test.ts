@@ -101,6 +101,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "eval.real-memory.question",
         "files.labels",
         "judgment.one-of-several",
+        "judgment.recall-pick",
         "memory.cascade",
         "memory.cascade.imported",
         "perception.extract",

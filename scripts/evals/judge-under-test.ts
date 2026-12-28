@@ -22,6 +22,7 @@ const API_KEY = process.env["EVAL_JUDGE_API_KEY"]?.trim() || "proxy-injected";
 const CONTEXT_WINDOW = 200_000;
 const MOST_ANSWER_TOKENS = 4_096;
 const BETWEEN_REQUESTS_MS = 200;
+const REFUSAL_CHARACTERS = 300;
 const THRESHOLDS = [0, 700, 800, 900, 950];
 
 export interface JudgmentUnderTest {
@@ -53,12 +54,13 @@ interface Spending {
   readonly budget: EvalBudget;
   readonly price: EvalPrice;
   readonly waits: number[];
+  readonly unanswered: string[];
   nextAt: number;
   over?: EvalBudgetExceeded;
 }
 
 function planFetch(spending: Spending): typeof fetch {
-  const { budget, price, waits } = spending;
+  const { budget, price, waits, unanswered } = spending;
   return async (input, init) => {
     const body = JSON.parse(String(init?.body)) as { model: string };
     body.model = body.model.slice(body.model.lastIndexOf("/") + 1);
@@ -76,6 +78,10 @@ function planFetch(spending: Spending): typeof fetch {
       throw error;
     });
     if (response.ok) waits.push(Math.round(performance.now() - started));
+    else
+      unanswered.push(
+        `${response.status} ${(await response.clone().text()).slice(0, REFUSAL_CHARACTERS)}`,
+      );
     return response;
   };
 }
@@ -94,7 +100,7 @@ export function judgeUnderTest(
   const price = JSON.parse(process.env["EVAL_JUDGE_MODEL_COST"] ?? "null") as EvalPrice | null;
   if (price === null) throw new Error("EVAL_JUDGE_MODEL_COST_REQUIRED");
   const budget = budgetAt(price);
-  const spending: Spending = { budget, price, waits: [], nextAt: 0 };
+  const spending: Spending = { budget, price, waits: [], unanswered: [], nextAt: 0 };
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [
       {
@@ -138,6 +144,9 @@ export function judgeUnderTest(
       }),
       judgments,
       fetch: planFetch(spending),
+      onOutcome: (_kind, failure) => {
+        if (failure) spending.unanswered.push(failure.message);
+      },
     }),
     described: () => {
       const sorted = spending.waits.toSorted((left, right) => left - right);
@@ -147,6 +156,7 @@ export function judgeUnderTest(
         spentUsd: budget.spentUsd,
         medianMs: sorted[Math.floor(sorted.length * 0.5)] ?? null,
         p95Ms: sorted[Math.floor(sorted.length * 0.95)] ?? null,
+        unanswered: spending.unanswered,
         ...(spending.over ? { stoppedEarly: spending.over.message } : {}),
       };
     },

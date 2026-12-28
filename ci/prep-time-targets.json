@@ -22,6 +22,10 @@
       "waitedForOthersMs": 68000
     }
   ],
+  "recallPick": {
+    "medianMs": 500,
+    "p90Ms": 1000
+  },
   "firstWords": {
     "idPrefix": "run:",
     "exceptPrefixes": ["run:inbox:"],

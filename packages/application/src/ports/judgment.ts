@@ -16,6 +16,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "phoneFacts",
   "phoneConfirmation",
   "saidWhileWorking",
+  "recallPick",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 
