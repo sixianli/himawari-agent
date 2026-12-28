@@ -648,23 +648,6 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     await shell(userA, "rm workspace/notes/keep.txt workspace/notes/beside.txt");
   }, 300_000);
 
-  it("在用户的电脑里用真浏览器查网页：好的放行，第一下点了没声音、缺图、脚本出错的都拦下", async () => {
-    const skill = path.resolve("apps/agent-service/src/skills/web-pages");
-    const files = await Promise.all(
-      ["check_page.mjs", "selftest.sh"].map(async (name) => ({
-        name,
-        body: (await readFile(path.join(skill, name))).toString("base64"),
-      })),
-    );
-    const placed = files.map(({ name, body }) => `printf %s ${body} | base64 -d > "$at/${name}"`);
-    const checked = await shell(
-      userA,
-      ['at="$(mktemp -d)"', ...placed, 'sh "$at/selftest.sh" 2>&1'].join(" && "),
-    );
-    expect(decode(checked.stdout)).toContain("SKILL_SELFTEST_OK web-pages");
-    expect(checked.exitCode).toBe(0);
-  }, 300_000);
-
   it("内存不够时先关最久没用的空闲电脑，还不够就报在等什么", async () => {
     clock += 20 * 60 * 1000;
     await manager.stopIdle();
@@ -1101,6 +1084,22 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
       "/home/himawari/workspace\nplan.md\nhome=/home/himawari tmp=/tmp",
     );
     expect(shell.isError).toBe(false);
+  }, 300_000);
+
+  it("在用户的电脑里用真浏览器查网页：好的放行，第一下点了没声音、缺图、脚本出错的都拦下", async () => {
+    const skill = path.resolve("apps/agent-service/src/skills/web-pages");
+    const files = await Promise.all(
+      ["check_page.mjs", "selftest.sh"].map(async (name) => ({
+        name,
+        body: (await readFile(path.join(skill, name))).toString("base64"),
+      })),
+    );
+    const placed = files.map(({ name, body }) => `printf %s ${body} | base64 -d > "$at/${name}"`);
+    const checked = await call(grantA, "bash", {
+      command: ['at="$(mktemp -d)"', ...placed, 'sh "$at/selftest.sh" 2>&1'].join(" && "),
+    });
+    expect(text(checked)).toContain("SKILL_SELFTEST_OK web-pages");
+    expect(checked.isError).toBe(false);
   }, 300_000);
 
   it("[I-COMPUTER-HOME] 用 pip、npm 装的软件落在家目录，这一轮的电脑收掉、下一轮另开以后照样能用；放进 /tmp 的东西跟着这一轮没了", async () => {
