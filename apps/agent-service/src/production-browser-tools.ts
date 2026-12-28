@@ -1188,6 +1188,7 @@ export class ProductionBrowserTools {
   readonly #mayUse = new Map<string, Set<string>>();
   readonly #mayUseOnMac = new Map<string, Set<string>>();
   readonly #handedBack = new Map<string, string>();
+  readonly #awaiting = new Map<string, readonly Pick<BrowserTabTurn, "session" | "own">[]>();
   readonly #macBack = new Map<string, { readonly approvalId: string; readonly site: string }>();
   readonly #movedToMac = new Map<string, Set<string>>();
   readonly #macDeclined = new Map<string, Set<string>>();
@@ -2305,6 +2306,38 @@ export class ProductionBrowserTools {
     );
   }
 
+  async awaitsApproval(invocation: RuntimeToolInvocation): Promise<void> {
+    const { runId } = invocation;
+    const threadId = invocation.context?.threadId;
+    if (!threadId) return;
+    const deadline = this.#deviceDeadline();
+    for (const own of [false, true]) {
+      const session = await this.#tabs.leftBy(threadId, runId, own, deadline);
+      if (session === null || this.#onMac.has(session)) continue;
+      const page = { session, ...(own ? { own } : {}) };
+      this.#awaiting.set(runId, [...(this.#awaiting.get(runId) ?? []), page]);
+      await this.#holdForApproval(page, true, deadline);
+    }
+  }
+
+  #holdForApproval(
+    page: Pick<BrowserTabTurn, "session" | "own">,
+    waiting: boolean,
+    deadline: string,
+  ): Promise<unknown> {
+    return this.#exec(
+      { action: "ask_owner", approval: true, waiting, ...page, ...this.#limits(deadline) },
+      deadline,
+    );
+  }
+
+  approvalOver(runId: string): void {
+    const pages = this.#awaiting.get(runId) ?? [];
+    this.#awaiting.delete(runId);
+    for (const page of pages)
+      void this.#holdForApproval(page, false, this.#deviceDeadline()).catch(() => undefined);
+  }
+
   async ownerDeclined({ threadId, runId, handOver }: Omit<LeftHandOver, "id">): Promise<void> {
     const deadline = this.#deviceDeadline();
     const own = handOver.own === true;
@@ -2888,6 +2921,7 @@ export class ProductionBrowserTools {
 
   settled(runId: string, status: "completed" | "failed" | "cancelled"): void {
     this.#cards.settled(runId);
+    this.approvalOver(runId);
     this.#mayUse.delete(runId);
     this.#mayUseOnMac.delete(runId);
     this.#macBack.delete(runId);

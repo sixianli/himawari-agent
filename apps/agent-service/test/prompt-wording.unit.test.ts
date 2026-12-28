@@ -645,6 +645,13 @@ describe("[PROMPT-WORDING] episode summaries name Himawari instead of 她 or 他
   });
 });
 
+describe("[PROMPT-WORDING] [I-261228-i0t0] the main conversation tells tested facts from guesses", () => {
+  it("says a cause only when it was reproduced or sourced, and tests in the real program", () => {
+    expect(HIMAWARI_IDENTITY).toContain("重现过或查到出处的才说成原因，没有就说是推测");
+    expect(HIMAWARI_IDENTITY).toContain("自己写的替身跑通了不算试过");
+  });
+});
+
 describe("[PROMPT-WORDING] [ADR-0400] the main conversation is told to see a job through", () => {
   it("asks it to try another way, do what needs no user, open what it made, and settle small choices", () => {
     expect(HIMAWARI_IDENTITY).toContain("一条路走不通，先换一条再试");
