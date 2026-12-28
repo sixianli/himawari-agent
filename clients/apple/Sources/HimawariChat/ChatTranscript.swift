@@ -131,7 +131,7 @@ struct TranscriptStage: View {
     private var topInset: CGFloat {
         DesignTokens.Chat.puckTop + puckSide
             + (reconnecting || store.ongoing(in: threadId).strip != nil ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
-            + DesignTokens.Chat.puckContentGap
+            + DesignTokens.Chat.edgeHaloRing
     }
 
     private func farFromLatest(_ far: Bool) {
@@ -151,6 +151,7 @@ struct TranscriptStage: View {
             latestJumps: state.latestJumps,
             reduceMotion: reduceMotion,
             farFromLatest: farFromLatest,
+            nearLatest: { state.nearLatest = $0 },
             nearTop: { showMore?() },
             scrollsToTopAfter: scrollToTopAfter
         )
@@ -225,6 +226,8 @@ struct TranscriptStage: View {
             max(0, (geometry.contentSize.height - geometry.visibleRect.maxY).rounded())
         } action: { _, gap in
             if atLatest != (gap <= 1) { atLatest = gap <= 1 }
+            let near = gap <= DesignTokens.Chat.edgeLatestWithin
+            if state.nearLatest != near { state.nearLatest = near }
             if !atLatest, !userHasScrolled, !landedOnLatest { position.scrollTo(edge: .bottom) }
         }
         .task(id: atLatest && !models.isEmpty) {
@@ -252,13 +255,11 @@ struct TranscriptStage: View {
 
 struct JumpToLatestSpot: View {
     let state: TranscriptState
-    let edge: CGFloat
 
     var body: some View {
         JumpToLatestButton { state.goToLatest() }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.horizontal, edge)
-            .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, DesignTokens.Chat.edgeJumpGap)
             .onAppear { MainWork.shared.note(MainWork.jumpButtonBuilt) }
             .opacity(state.farFromLatest ? 1 : 0)
             .disabled(!state.farFromLatest)
