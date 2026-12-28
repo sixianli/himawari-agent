@@ -763,6 +763,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...(options.tools.subscribeSteer
             ? { subscribeSteer: options.tools.subscribeSteer.bind(options.tools) }
             : {}),
+          carriedNotes: async (runId) => (await options.tools.carriedNotes?.(runId)) ?? [],
+          wordsHeard: (runId, refs, at) => options.tools.wordsHeard?.(runId, refs, at),
+          wordsHeld: (runId, ref) => options.tools.wordsHeld?.(runId, ref),
           ...(options.onProjectPiFailure ? { onFailure: options.onProjectPiFailure } : {}),
           now: () => clock.now(),
           stopGraceMs: PROJECT_PI_STOP_GRACE_MS,

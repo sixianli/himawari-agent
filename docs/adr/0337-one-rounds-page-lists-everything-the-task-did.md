@@ -74,7 +74,7 @@ implementation: in_progress
 | 2 | 已做 | `clients/apple/App/UITests/EndToEndTests.swift`「testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage」；`clients/apple/Tests/HimawariCoreTests/BackgroundWorkTests.swift`「placesEachSubthreadUnderTheStepThatOpenedItAndNothingElse」；`packages/gateway-contracts/test/process-step.contract.test.ts`「gives subtasks their own icon and never the puzzle or a bare dot」 | |
 | 3 | 已做 | `clients/apple/App/UITests/EndToEndTests.swift`「testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage」；`clients/apple/App/UITests/BackgroundWorkTests.swift`「testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom」 | |
 | 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/BackgroundWorkTests.swift`「readsRoundTitlesAndSubthreadCounts」；`test/integration/subthreads.test.ts`「[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads」 | |
-| 5 | 没做 | 代码已做：读不到子任务时照实说、能重试（`clients/apple/Sources/HimawariChat/ChatStore.swift` 的 `loadTaskTree`）。差：证明它的测试已写好，但苹果测试要占一台 Mac，随下一个改 App 的 PR 一起放进来 | 2027-01-05 |
+| 5 | 没做 | 代码已做：读不到子任务时照实说、能重试（`clients/apple/Sources/HimawariChat/ChatStore.swift` 的 `loadTaskTree`）。差：证明它的测试已写好，但苹果测试要占一台 Mac，随下一个改 App 的 PR 一起放进来。2026-12-28 核对：测试还没放进来，没编译过 | 2027-01-31 |
 | 6 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads」；`test/integration/subthreads.test.ts`「[ADR-0337] REVERSE: a failed model call leaves every round untitled for the next try, an unusable answer falls back to the opening words, and a round started by a subthread's result gets no title」 | |
 
 <a id="delivery-order"></a>

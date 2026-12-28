@@ -129,8 +129,8 @@ flowchart LR
 | 2 | 已做 | 六种都考过，成绩见[考试成绩](#exam)；配置在 `scripts/delivery-mode/instances/andy-production.json`；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0403] reads which model answers each judgment and rejects a gap, a stranger or a value out of range」；没考过的题不许在生产打开：`test/tooling/judged-prompts.test.mjs`「passes for the real repository」；派给能上网的电脑的任务说明单独一种 taskBrief，12-25 考过后写进配置 |  |
 | 3 | 已做 | `packages/runtime-pi/test/pi-judge.compat.test.ts`「REVERSE: never rounds a probability up to a threshold it did not reach」；`packages/runtime-pi/test/pi-judge.compat.test.ts`「REVERSE: refuses an answer whose own probabilities favour another option」 |  |
 | 4 | 已做 | `test/integration/judgments.test.ts`「REVERSE: has no answer when either question goes unanswered or the action is too long to send」；`test/integration/judgments.test.ts`「REVERSE: says so when that judgment has no model, and asks nobody」；`test/integration/judgments.test.ts`「REVERSE: says nothing about any of them when the judge is out of reach」 |  |
-| 5 | 没做 | Claude 供应商 2026-12-24 已删，看图和“盯着”改用谁由看画面的线程（PR 1682）另出方案 | 2027-01-06 |
-| 6 | 没做 | 考试已改用仓库密钥 `EVAL_OPENCODE_API_KEY`，上限由 `scripts/evals/eval-budget.mjs` 拦；这把和生产的钥匙同属一个套餐，套餐的月额度仍然共用，没有程序拦累计 | 2027-01-06 |
+| 5 | 没做 | Claude 供应商 2026-12-24 已删，看图和“盯着”改用谁由看画面的线程另出方案。Andy 2026-12-28 说看画面先不做，等他说要做再接着做 | 2027-01-31 |
+| 6 | 已做 | 单独的钥匙是仓库密钥 `EVAL_OPENCODE_API_KEY`，每次都要写上限、到了就停；它和生产同属一个套餐，月额度是共用的。`test/tooling/eval-budget.test.mjs`「没设上限就不能开跑」；`test/tooling/eval-budget.test.mjs`「运行 50281299206 那样快到上限时，下一次可能超过上限的请求不发，花费不越过上限」 | |
 | 7 | 已做 | `test/integration/judgments.test.ts`「show up in the server status after three in a row with the reason, and clear on the next answer」；上线后的检查是 `.github/workflows/eval-after-deploy.yml` 的 judges/after-deploy，`test/tooling/production-ops.test.mjs`「[I-261224-r0w5] REVERSE: fails when a judging model is gone from the gateway」；2026-12-25 真的跑过：加供应商之前连着报红，加了之后转绿（运行 51645516582） |  |
 | 8 | 已做 | `test/tooling/no-vercel.test.mjs`「REVERSE: leaves alone recorded results, documents and names that only look alike」；`test/tooling/no-vercel.test.mjs`「keeps this repository free of it」 |  |
 

@@ -4,6 +4,9 @@ import {
   CHAT_OWNER_CALL_TURN,
   CHAT_OWNER_SPOKEN_TURN,
   CHAT_ROUND_TRIED_AGAIN,
+  OWNER_WORDS_MOVED_HERE,
+  OWNER_WORDS_ON_THEIR_OWN,
+  renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type {
   AuthorityFence,
@@ -368,6 +371,15 @@ export class RunExecutionInputService {
     return this.#freeze(source);
   }
 
+  async #whyAgain(
+    { moved }: NonNullable<RunExecutionSource["retryOf"]>,
+    read: (ref: string) => Promise<string>,
+  ): Promise<string> {
+    if (!moved) return CHAT_ROUND_TRIED_AGAIN.text;
+    if (moved.to === "own" || moved.askedRef === null) return OWNER_WORDS_ON_THEIR_OWN.text;
+    return renderPrompt(OWNER_WORDS_MOVED_HERE, { asked: await read(moved.askedRef) });
+  }
+
   async #foldedMessages(source: RunExecutionSource): Promise<
     | {
         readonly prompt: NonNullable<FrozenRunInput["foldedPrompt"]>;
@@ -432,7 +444,7 @@ export class RunExecutionInputService {
       });
     const text = [
       ownerMessagesPrompt(parts),
-      ...(source.retryOf ? [CHAT_ROUND_TRIED_AGAIN.text] : []),
+      ...(source.retryOf ? [await this.#whyAgain(source.retryOf, read)] : []),
     ].join("\n\n");
     const dataClassification = highestClassification(source.dataClassification, [
       ...folded.map(({ dataClassification }) => dataClassification),

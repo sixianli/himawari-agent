@@ -46,6 +46,7 @@ import {
 } from "@himawari-agent/application";
 import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import {
+  STEP_STOPPED_FOR_OWNER,
   TOOL_RESULT_APP_ACTION_FAILED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_CONVERSATION_INPUT_INVALID,
@@ -731,10 +732,23 @@ function reject(): never {
   throw new ApplicationPortError(PORT_ERROR_CODES.HANDLE_REVOKED, "Runtime tool is not authorized");
 }
 
+interface StepInHand {
+  makeWay?: () => void;
+}
+
+const STOPPED_FOR_OWNER: RuntimeToolExecutionResult = Object.freeze({
+  dispatchState: "accepted",
+  outcome: "succeeded",
+  resultRef: null,
+  errorCode: null,
+  externalActionId: null,
+  modelContent: STEP_STOPPED_FOR_OWNER.text,
+});
+
 export interface ProductionRuntimeToolsOptions {
   readonly timeZone: OwnerTimeZoneReader;
   readonly steering?: Pick<ProductionOwnerSteering, "subscribe" | "follow"> &
-    Partial<Pick<ProductionOwnerSteering, "carriedNotes">>;
+    Partial<Pick<ProductionOwnerSteering, "carriedNotes" | "heard" | "held">>;
   readonly coding?: NonNullable<ProductConfiguration["runPolicy"]>["coding"];
   readonly codingNetwork?: CodingNetworkFacts;
   readonly publicSearch?: NonNullable<ProductConfiguration["runPolicy"]>["publicSearch"];
@@ -831,6 +845,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     string,
     { fingerprint: string; result: Promise<RuntimeToolExecutionResult> }
   >();
+  readonly #stepsInHand = new Map<string, Set<StepInHand>>();
   readonly #background: ProductionBackgroundCommands | undefined;
   constructor(options: ProductionRuntimeToolsOptions) {
     this.#options = options;
@@ -848,7 +863,27 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     runId: RuntimeRequest["runId"],
     listener: (note: RuntimeSteerNote) => boolean,
   ): () => void {
-    return this.#options.steering?.subscribe(runId, listener) ?? (() => undefined);
+    const { steering } = this.#options;
+    if (!steering) return () => undefined;
+    return steering.subscribe(runId, (note) => {
+      const told = listener(note);
+      if (told && note.cutsIn && !this.#stepsMakeWay(runId)) steering.held?.(runId, note.ref);
+      return told;
+    });
+  }
+
+  wordsHeard(runId: RuntimeRequest["runId"], refs: readonly string[], at: string): void {
+    this.#options.steering?.heard?.(runId, refs, at);
+  }
+
+  wordsHeld(runId: RuntimeRequest["runId"], ref: string): void {
+    this.#options.steering?.held?.(runId, ref);
+  }
+
+  #stepsMakeWay(runId: string): boolean {
+    const steps = [...(this.#stepsInHand.get(runId) ?? [])];
+    for (const { makeWay } of steps) makeWay?.();
+    return steps.every(({ makeWay }) => makeWay !== undefined);
   }
 
   async carriedNotes(runId: RuntimeRequest["runId"]): Promise<readonly RuntimeSteerNote[]> {
@@ -2455,12 +2490,42 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     value: RuntimeToolInvocation,
     options: Parameters<RuntimeToolPort["execute"]>[1] = {},
   ): Promise<RuntimeToolExecutionResult> {
-    const result = await this.#observed(value, options);
+    const result = await this.#untilOwnerSpeaks(value, options);
     if (this.#codingTool(value) !== undefined || result.modelContent === "") return result;
     const modelContent = localizeUtcInstants(result.modelContent, this.#options.timeZone.current());
     return modelContent === result.modelContent
       ? result
       : ({ ...result, modelContent } as RuntimeToolExecutionResult);
+  }
+
+  async #untilOwnerSpeaks(
+    value: RuntimeToolInvocation,
+    options: NonNullable<Parameters<RuntimeToolPort["execute"]>[1]>,
+  ): Promise<RuntimeToolExecutionResult> {
+    const step: StepInHand = {};
+    const steps = this.#stepsInHand.get(value.runId) ?? new Set<StepInHand>();
+    this.#stepsInHand.set(value.runId, steps.add(step));
+    try {
+      if (this.#background && this.#codingTool(value) === "bash") {
+        step.makeWay = () => this.#background?.makeWayForOwner(value);
+        return await this.#observed(value, options);
+      }
+      const read = this.#readTool(value);
+      if (!read || !(await read.onlyReads().catch(() => false)))
+        return await this.#observed(value, options);
+      const stop = new AbortController();
+      const stopped = new Promise<RuntimeToolExecutionResult>((resolve) => {
+        step.makeWay = () => {
+          resolve(STOPPED_FOR_OWNER);
+          stop.abort();
+        };
+      });
+      const signal = options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
+      return await Promise.race([stopped, this.#observed(value, { ...options, signal })]);
+    } finally {
+      steps.delete(step);
+      if (steps.size === 0) this.#stepsInHand.delete(value.runId);
+    }
   }
 
   async #observed(

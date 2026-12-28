@@ -313,6 +313,10 @@ enum DemoScene: String, CaseIterable {
     case jobsFailed = "next-23-jobs-failed"
     case jobsFinished = "next-23-jobs-finished"
     case jobsSeveral = "next-23-jobs-several"
+    case wordsJoined = "next-24-words-joined"
+    case wordsSeparate = "next-24-words-separate"
+    case wordsHeld = "next-24-words-held"
+    case wordsJustDone = "next-24-words-just-done"
     case handoverTyping = "19-senses-6-share-sheet"
     case handoverTooMany = "19-senses-6b-share-too-many"
     case handoverQueued = "19-senses-6c-share-queued"
@@ -502,6 +506,14 @@ struct DemoSceneView: View {
             DemoJobsChat(.finished)
         case .jobsSeveral:
             DemoJobsChat(.several)
+        case .wordsJoined:
+            DemoWordsChat(.joined)
+        case .wordsSeparate:
+            DemoWordsChat(.separate)
+        case .wordsHeld:
+            DemoWordsChat(.held)
+        case .wordsJustDone:
+            DemoWordsChat(.justDone)
         case .chatHandOverLive:
             DemoHandOverChat()
         case .chatHandOverStepMoves:
@@ -954,6 +966,19 @@ struct DemoJobsChat: View {
     private var waiting: Set<String> {
         let ended = Set((store.details[DemoChatFixtures.osakaThreadId]?.runs ?? []).filter(\.hasEnded).map(\.runId))
         return Set(actions.pending.map(\.intent.runId)).subtracting(ended)
+    }
+}
+
+struct DemoWordsChat: View {
+    @State private var store: ChatStore
+
+    init(_ scene: DemoChatFixtures.Words) {
+        _store = State(initialValue: .demo(DemoChatFixtures.words(scene)))
+    }
+
+    var body: some View {
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatPlaceWords, { [store] _, messageId, jobRunId in await store.demoPlaceWords(messageId, changing: jobRunId) })
     }
 }
 

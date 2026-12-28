@@ -2692,6 +2692,18 @@ else
     const start = Date.parse(run.created_at);
     console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), pick_ms: offset(Date.parse(run.candidates_at), run.picked_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), answer_ms: offset(start, run.answer_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, conversation_recoveries: run.conversation_recoveries, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [], ...stood(start, run) })}`);
   }
+const wordsSaid = all(
+  "SELECT w.message_id, w.job_run_id, w.meant, w.said_at, w.held_at, w.heard_at, r.status AS job_status FROM owner_word_receipts w JOIN runs r ON r.id = w.job_run_id WHERE w.said_at > ? ORDER BY w.said_at",
+  new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
+);
+if (!Array.isArray(wordsSaid)) console.log(`OPS_TIMELINE_WORDS ${JSON.stringify(wordsSaid)}`);
+else {
+  const readAt = new Date().toISOString();
+  for (const words of wordsSaid) {
+    const said = Date.parse(words.said_at);
+    console.log(`OPS_TIMELINE_WORDS ${JSON.stringify({ message: words.message_id.slice(0, 24), job: words.job_run_id.slice(0, 22), meant: words.meant, said_at: words.said_at, held: words.held_at !== null, heard_ms: offset(said, words.heard_at), so_far_ms: offset(said, readAt), job_status: words.job_status })}`);
+  }
+}
 const parsed = (text) => {
   try {
     return JSON.parse(text);
@@ -2741,7 +2753,22 @@ else {
 }
 JS
   ) 2>&1 | cut -c1-12000
-  echo "OPS_TIMELINE_JOURNAL $("$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"run\.timing".*' | grep -oE '"(runId|totalMs|terminalStatus)":"?[^,"]*"?|"(model\.admission|tool\.execute|pi\.next_event|pi\.consumer|trace\.record|db\.run|context\.form|memory\.search|runtime\.first_event)\.(n|ms|max)":[0-9]+' | tr '\n' ' ' | cut -c1-6000)"
+  "$journalctl_bin" -u "$unit" --since "24 hours ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"run.timing"' | tail -40 | (cd /tmp && "$node_bin" -e '
+for (const line of require("node:fs").readFileSync(0, "utf8").split("\n")) {
+  let timing;
+  try {
+    timing = JSON.parse(line.slice(line.indexOf("{")));
+  } catch {
+    continue;
+  }
+  const number = (name) => (Number.isFinite(timing[name]) ? timing[name] : null);
+  const spans = Object.keys(timing)
+    .filter((name) => /^[a-z_]+\.[a-z_]+\.n$/.test(name))
+    .map((name) => name.slice(0, -2))
+    .map((name) => [name, ...["n", "ms", "max", "at", "end"].map((part) => number(`${name}.${part}`))])
+    .sort((a, b) => a[4] - b[4]);
+  console.log(`OPS_TIMELINE_SPANS ${JSON.stringify({ id: String(timing.runId).replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 22), total: number("totalMs"), spans })}`);
+}') 2>&1 | cut -c1-4000 || true
 }
 
 run_steps_report() {

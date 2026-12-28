@@ -264,7 +264,7 @@ export class ProjectPi implements RemotePi {
   }
 
   async steer(prompt: RemotePiPrompt): Promise<void> {
-    await this.#call(["send", prompt.id], {
+    await this.#call(["send", [prompt.id, ...(prompt.alsoCarries ?? [])].join("\n")], {
       stdin: record({
         id: prompt.id,
         type: "prompt",
@@ -273,6 +273,10 @@ export class ProjectPi implements RemotePi {
         ...images(prompt),
       }),
     });
+  }
+
+  async interrupt(id: string): Promise<void> {
+    await this.#call(["send", id], { stdin: record({ id, type: "abort" }) });
   }
 
   async stop(): Promise<void> {

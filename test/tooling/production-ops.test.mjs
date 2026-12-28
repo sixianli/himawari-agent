@@ -518,13 +518,37 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
       { encoding: "utf8" },
     );
     expect(seeded.status).toBe(0);
+    const journal = path.join(directory, "timing-journal");
+    const timing = JSON.stringify({
+      component: "agent-service",
+      event: "run.timing",
+      runId: "run:a",
+      totalMs: 900,
+      note: "dinner",
+      "recall.find.n": 1,
+      "recall.find.ms": 210,
+      "recall.find.max": 210,
+      "recall.find.at": 160,
+      "recall.find.end": 370,
+      "run.read.n": 2,
+      "run.read.ms": 9,
+      "run.read.max": 6,
+      "run.read.at": 1,
+      "run.read.end": 30,
+    });
+    writeFileSync(journal, `#!/bin/bash\necho 'not json "event":"run.timing"'\necho '${timing}'\n`);
+    chmodSync(journal, 0o755);
     const { child } = run("run-timeline", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_JOURNALCTL: journal,
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain(
       'OPS_TIMELINE_RUN {"id":"run:a","thread_id":"thread:a","status":"completed"',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_SPANS {"id":"run:a","total":900,"spans":[["run.read",2,9,6,1,30],["recall.find",1,210,210,160,370]]}',
     );
     expect(child.stdout).not.toContain("OPS_TIMELINE_WINDOW");
     expect(child.stdout).toContain('"total_ms":4000');
@@ -589,6 +613,8 @@ db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool TEXT, duration_m
 db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, output_tokens INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, source TEXT, started_at TEXT, settled_at TEXT)");
 db.exec("CREATE TABLE run_starts (run_id TEXT, waited_for_run_id TEXT, started_at TEXT)");
+db.exec("CREATE TABLE owner_word_receipts (message_id TEXT, job_run_id TEXT, meant TEXT, said_at TEXT, held_at TEXT, heard_at TEXT)");
+for (const [message, said, held, heard] of rows.words) db.prepare("INSERT INTO owner_word_receipts VALUES (?, 'run:spoken', 'this_job', ?, ?, ?)").run(message, said, held, heard);
 db.prepare("INSERT INTO runs VALUES ('run:spoken', 't', 'completed', ?, ?)").run(rows.start, rows.end);
 db.prepare("INSERT INTO run_starts VALUES ('run:spoken', 'run:old-job', ?)").run(rows.began);
 db.prepare("INSERT INTO runs VALUES ('run:gave-up', 't', 'cancelled', ?, ?)").run(rows.start, rows.end);
@@ -603,6 +629,10 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
           end: at(20),
           first: at(4),
           tool: at(7),
+          words: [
+            ["message:pink", at(5), null, at(7)],
+            ["message:saturday", at(6), at(6), null],
+          ],
           events: [
             ["memory.candidates", at(0.2)],
             ["memory.selection", at(0.55)],
@@ -643,6 +673,14 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
       waited_ms: 20_000,
       waited_for: "run:old-job",
     });
+    const words = child.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("OPS_TIMELINE_WORDS "))
+      .map((line) => JSON.parse(line.slice("OPS_TIMELINE_WORDS ".length)));
+    expect(words).toMatchObject([
+      { message: "message:pink", job: "run:spoken", held: false, heard_ms: 2000 },
+      { message: "message:saturday", held: true, heard_ms: null, job_status: "completed" },
+    ]);
   });
 
   it("run-timeline given a start time lists every run in the next three hours with subthread hand-backs and message commits, without any conversation text", () => {
@@ -1368,7 +1406,8 @@ const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT)");
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
-const at = (seconds) => new Date(Date.now() - 60000 + seconds * 1000).toISOString();
+const start = Date.now() - 60000;
+const at = (seconds) => new Date(start + seconds * 1000).toISOString();
 const listed = ["tools", "tool", "web_search", 800, "a"];
 const loaded = ["steps", "tool", "calendar_read", 300, "b"];
 for (const [run, model, read] of [["lost", "deepseek", 8192], ["kept", "claude", 222000], ["none", "gemini", 0]])

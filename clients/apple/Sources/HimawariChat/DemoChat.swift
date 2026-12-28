@@ -68,6 +68,24 @@ extension ChatStore {
         }
     }
 
+    public func demoPlaceWords(_ messageId: String, changing jobRunId: String?) {
+        details = details.mapValues { detail in
+            ThreadDetail(thread: detail.thread, messages: detail.messages, runs: detail.runs.map { run in
+                guard let progress = run.progress, progress.messageId == messageId, let receipt = progress.receipt else { return run }
+                var moved = jobRunId == nil
+                    ? DemoChatFixtures.DemoRun.working("\(run.runId):own", for: messageId, .thinking, since: Date())
+                    : DemoChatFixtures.DemoRun(runId: run.runId, question: messageId, status: "cancelled", line: .done)
+                moved.receipt = RoundProgress.Receipt(
+                    kind: jobRunId == nil ? .separate : .joined,
+                    jobRunId: jobRunId ?? receipt.jobRunId,
+                    jobMessageId: receipt.jobMessageId,
+                    heardAt: jobRunId == nil ? nil : DemoChatFixtures.now
+                )
+                return moved.summary(revision: run.revision + 1)
+            }, nextSequence: detail.nextSequence)
+        }
+    }
+
     public func demoStopBackground(_ threadId: String, matter: String?) {
         guard let work = backgroundWork else { return }
         let matters = work.matters.map { item in
@@ -175,6 +193,7 @@ public enum DemoChatFixtures {
         let line: ProcessLine
         var inBackground = false
         var receivedAt = DemoChatFixtures.todayAt(14, 22)
+        var receipt: RoundProgress.Receipt?
 
         static func done(_ runId: String, for question: String?) -> DemoRun {
             DemoRun(runId: runId, question: question, status: "completed", line: .done)
@@ -217,7 +236,7 @@ public enum DemoChatFixtures {
                 runId: runId,
                 revision: revision,
                 status: status,
-                progress: RoundProgress(messageId: question, forMessageId: question, receivedAt: receivedAt, startedAt: line == .queued ? nil : receivedAt, inBackground: inBackground, line: line)
+                progress: RoundProgress(messageId: question, forMessageId: question, receivedAt: receivedAt, startedAt: line == .queued ? nil : receivedAt, inBackground: inBackground, line: line, receipt: receipt)
             )
         }
     }
@@ -1337,6 +1356,75 @@ public extension DemoChatFixtures {
 
     enum Jobs: Equatable, Sendable {
         case waiting, working, queued, failed, finished, several
+    }
+
+    enum Words: Equatable, Sendable {
+        case joined, separate, held, justDone
+    }
+
+    static let gameRunId = "run:own:game"
+    static let wordsRunId = "run:own:words"
+
+    static func words(_ scene: Words) -> DemoChatState {
+        let asked = todayAt(12, 26)
+        let said = todayAt(12, 28)
+        let mail = scene == .held
+        var game: DemoRun = switch scene {
+        case .joined: .step(gameRunId, for: "game", "在改配色和声音", icon: "pencil", since: now.addingTimeInterval(-14))
+        case .separate: .step(gameRunId, for: "game", "在写游戏页面", icon: "pencil", since: now.addingTimeInterval(-130)).aside
+        case .held: .step(gameRunId, for: "game", "正在发出邮件", icon: "mail", since: now.addingTimeInterval(-3))
+        case .justDone: .done(gameRunId, for: "game")
+        }
+        game = game.received(at: asked)
+        var words: DemoRun = switch scene {
+        case .joined: DemoRun(runId: wordsRunId, question: "words", status: "cancelled", line: .done)
+        case .separate: .done(wordsRunId, for: "words")
+        case .held: .queued(wordsRunId, for: "words")
+        case .justDone: .step(wordsRunId, for: "words", "在加计分", icon: "pencil", since: now.addingTimeInterval(-5))
+        }
+        words = words.received(at: said)
+        let kind: RoundProgress.Receipt.Kind = switch scene {
+        case .joined: .joined
+        case .separate: .separate
+        case .held: .waitingForStep
+        case .justDone: .jobDone
+        }
+        words.receipt = RoundProgress.Receipt(
+            kind: kind,
+            jobRunId: gameRunId,
+            jobMessageId: "game",
+            heardAt: scene == .joined ? said : nil
+        )
+        let wordsSaid = switch scene {
+        case .joined: "泡泡要粉色和黄色，戳破要有声音"
+        case .separate: "明天东京几度？"
+        case .held: "改成周六"
+        case .justDone: "加一个计分"
+        }
+        var texts = [
+            "text:game": mail ? "给田中发邮件，说周五见" : "做一个戳泡泡的小游戏，给宝宝玩",
+            "text:words": wordsSaid,
+        ]
+        var messages = [message("game", 1, role: "owner", runId: gameRunId, at: asked)]
+        if scene == .justDone {
+            messages.append(message("game-answer", 2, role: "agent", runId: gameRunId, at: said))
+            texts["text:game-answer"] = "做好了，点开就能玩。"
+        }
+        messages.append(message("words", messages.count + 1, role: "owner", runId: wordsRunId, at: said))
+        if scene == .joined || scene == .separate {
+            let run = scene == .joined ? gameRunId : wordsRunId
+            messages.append(message("words-answer", messages.count + 1, role: "agent", runId: run, at: said.addingTimeInterval(5)))
+            texts["text:words-answer"] = scene == .joined ? "好，换成粉色和黄色，加上声音。写好的玩法留着，从配色那步改起。" : "明天东京 4 到 11 度，晴。"
+        }
+        var state = osaka(messages: messages, runs: [game, words], texts: texts)
+        state.executions[gameRunId] = [
+            ExecutionRecord(id: "game-1", sequence: 1, itemId: "page", kind: .tool, phase: .started, name: "write", occurredAt: asked.addingTimeInterval(20), activity: mail ? "正在发出邮件" : "写游戏页面", activityIcon: mail ? "mail" : "pencil"),
+        ]
+        state.backgroundWork = BackgroundWork(matters: [], rounds: [game].filter(\.inBackground).compactMap { run in
+            let summary = run.summary()
+            return summary.progress.map { BackgroundWork.Round(runId: run.runId, threadId: osakaThreadId, revision: summary.revision, status: summary.status, title: nil, progress: $0) }
+        })
+        return state
     }
 
     static let sitesRunId = "run:own:sites"
