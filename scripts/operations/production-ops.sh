@@ -46,6 +46,7 @@ release_history_days="${HIMAWARI_OPS_RELEASE_HISTORY_DAYS:-40}"
 release_record_limit="${HIMAWARI_OPS_RELEASE_RECORD_LIMIT:-4096}"
 eval_record_key="${HIMAWARI_OPS_EVAL_RECORD_KEY:-/etc/himawari-eval-record/key.pem}"
 eval_rounds="${HIMAWARI_OPS_EVAL_ROUNDS:-$state_root/state/evals/rounds.jsonl}"
+recall_use="${HIMAWARI_OPS_RECALL_USE:-$state_root/state/evals/recall-use.jsonl}"
 eval_record_limit="${HIMAWARI_OPS_EVAL_RECORD_LIMIT:-8388608}"
 app_symbols_dir="${HIMAWARI_OPS_APP_SYMBOLS:-$state_root/state/app-symbols}"
 app_symbols_limit="${HIMAWARI_OPS_APP_SYMBOLS_LIMIT:-67108864}"
@@ -135,7 +136,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, real-jobs, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, model-wait, chat-apps, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -3696,6 +3697,44 @@ if [[ "$action" == tool-context ]]; then
   tool_context_since="${tool_context_since//[[:space:]]/}"
   [[ -z "$tool_context_since" ]] || tool_context_since="$(start_time_in_utc "$tool_context_since")" || refuse TOOLCTX_SINCE_INVALID "the time to start from must look like 2026-12-20T01:15Z or 2026-12-20T10:15+09:00"
   tool_context_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+recall_use_report() {
+  if [[ ! -e "$recall_use" ]]; then
+    echo "OPS_RECALL_USE none"
+    return 0
+  fi
+  "$node_bin" --input-type=module -e '
+import { readFileSync } from "node:fs";
+const rounds = readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+const dayMs = 86_400_000;
+const jstMs = 32_400_000;
+const monday = (at) => {
+  const local = Date.parse(at) + jstMs;
+  const weekday = (new Date(local).getUTCDay() + 6) % 7;
+  return new Date(local - weekday * dayMs).toISOString().slice(0, 10);
+};
+const weeks = new Map();
+for (const { at, passages } of rounds) {
+  const week = monday(at);
+  const sum = weeks.get(week) ?? { week, rounds: 0, passages: 0, judged: 0, used: 0, cited: 0 };
+  sum.rounds += 1;
+  sum.passages += passages.length;
+  sum.judged += passages.filter(({ used }) => used !== null).length;
+  sum.used += passages.filter(({ used }) => used === true).length;
+  sum.cited += passages.filter(({ cited }) => cited === true).length;
+  weeks.set(week, sum);
+}
+for (const week of weeks.values()) console.log(`OPS_RECALL_USE_WEEK ${JSON.stringify(week)}`);
+for (const { at, runId, passages } of rounds.slice(-40))
+  console.log(`OPS_RECALL_USE_ROUND ${JSON.stringify({ at, runId, used: passages.map(({ used }) => used), cited: passages.map(({ cited }) => cited) })}`);
+' "$recall_use" || refuse RECALL_USE_UNREADABLE "$recall_use could not be read" 70
+}
+
+if [[ "$action" == recall-use ]]; then
+  recall_use_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

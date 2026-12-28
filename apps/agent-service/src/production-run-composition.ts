@@ -118,7 +118,10 @@ import {
 } from "./production-memory-episodes.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
 import type { ProductionProjects } from "./production-projects.js";
-import { ProductionRecallCitations } from "./production-recall-citations.js";
+import {
+  type AnsweredWithRecall,
+  ProductionRecallCitations,
+} from "./production-recall-citations.js";
 import { ProductionRoundTitles } from "./production-round-titles.js";
 import {
   ProductionRunDispatchLoop,
@@ -219,6 +222,7 @@ export interface ProductionRunCompositionOptions {
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversationRecall?: ContextConversationRecallPort;
   readonly recallPick?: RecallPickPort;
+  readonly answeredWithRecall?: (answered: AnsweredWithRecall) => void;
   readonly namedSkills?: NamedSkillPort;
   readonly tools: RuntimeToolPort;
   readonly backgroundCommands?: ProductionBackgroundCommands;
@@ -352,7 +356,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     }),
     { record: "trace.record" },
   );
-  const recallCitations = new ProductionRecallCitations((input) => trace.record(input));
+  const recallCitations = new ProductionRecallCitations(
+    (input) => trace.record(input),
+    options.answeredWithRecall,
+  );
   const markToolPlace = toolPlaceRecorder({
     trace: repository.traceStore(),
     record: (input) => trace.record(input),

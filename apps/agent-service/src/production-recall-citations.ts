@@ -13,6 +13,13 @@ import {
 
 const RETAINED_RUNS = 200;
 
+export interface AnsweredWithRecall {
+  readonly runId: string;
+  readonly said: { readonly text: string } | { readonly payloadRef: string };
+  readonly reply: string;
+  readonly passages: readonly { readonly text: string; readonly cited: boolean }[];
+}
+
 function remember<V>(map: Map<string, V>, key: string, value: V): void {
   map.delete(key);
   map.set(key, value);
@@ -25,10 +32,17 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
 export class ProductionRecallCitations {
   readonly #recalled = new Map<string, ContextConversationRecall>();
   readonly #cited = new Map<string, readonly RecallCitation[]>();
+  readonly #said = new Map<string, AnsweredWithRecall["said"]>();
+  readonly #replies = new Map<string, string>();
+  readonly #answered: ((answered: AnsweredWithRecall) => void) | undefined;
   readonly #record: (input: RecordTraceInput) => Promise<unknown>;
 
-  constructor(record: (input: RecordTraceInput) => Promise<unknown>) {
+  constructor(
+    record: (input: RecordTraceInput) => Promise<unknown>,
+    answered?: (answered: AnsweredWithRecall) => void,
+  ) {
     this.#record = record;
+    this.#answered = answered;
   }
 
   conversations(port: ContextConversationRecallPort): ContextConversationRecallPort {
@@ -41,8 +55,16 @@ export class ProductionRecallCitations {
             ...found,
             attach: async (needed, complete) => {
               const recalled = await found.attach(needed, complete);
-              if (recalled && recalled.turns.length > 0)
+              if (recalled && recalled.turns.length > 0) {
                 remember(this.#recalled, request.runId, recalled);
+                remember(
+                  this.#said,
+                  request.runId,
+                  request.queryText === undefined
+                    ? { payloadRef: request.queryRef }
+                    : { text: request.queryText },
+                );
+              }
               return recalled;
             },
           }
@@ -53,6 +75,7 @@ export class ProductionRecallCitations {
 
   finalAnswer(runId: string, text: string): string {
     const { answer, cited } = splitRecallCitations(text);
+    if (this.#recalled.has(runId)) remember(this.#replies, runId, answer);
     if (cited.length > 0) remember(this.#cited, runId, cited);
     else this.#cited.delete(runId);
     return answer;
@@ -82,8 +105,21 @@ export class ProductionRecallCitations {
     const cited = this.#cited.get(request.runId) ?? [];
     this.#recalled.delete(request.runId);
     this.#cited.delete(request.runId);
+    const said = this.#said.get(request.runId);
+    const reply = this.#replies.get(request.runId);
+    this.#said.delete(request.runId);
+    this.#replies.delete(request.runId);
     if (!recalled) return;
     const used = citedRecalledTurns(recalled.turns, cited);
+    if (said && reply)
+      this.#answered?.({
+        runId: request.runId,
+        said,
+        reply,
+        passages: recalled.turns.flatMap((turn) =>
+          turn.text ? [{ text: turn.text, cited: used.includes(turn) }] : [],
+        ),
+      });
     if (used.length === 0) return;
     await this.#record({
       ownerId: request.ownerId,

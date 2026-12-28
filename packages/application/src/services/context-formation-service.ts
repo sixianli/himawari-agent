@@ -163,6 +163,7 @@ export interface ContextRecalledConversationTurn {
   readonly day: string;
   readonly startedAt: string;
   readonly preview: string;
+  readonly text?: string;
   readonly files?: readonly import("./attachment-tags.js").ShownMessageFile[];
 }
 
