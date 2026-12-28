@@ -9,7 +9,7 @@ public enum MacDestination: Hashable, Sendable {
     case chat
     case her(HerSection)
 
-    static let sidebarSections: [HerSection] = [.approvals, .memory, .timers, .personalization, .notifications, .passwords, .noMoreAsking]
+    static let sidebarSections: [HerSection] = [.approvals, .memory, .timers, .doneActions, .personalization, .notifications, .passwords, .noMoreAsking]
 }
 
 @MainActor
@@ -95,10 +95,6 @@ public final class MacMainModel {
         selection = .her(.personalization)
     }
 
-    func openDoneActions() {
-        selection = .her(.doneActions)
-    }
-
     func openSkill(_ name: String) {
         forgetsOpenedPage()
         openedSkill = name
@@ -131,7 +127,7 @@ public final class MacMainModel {
         passkeys = app.passkeyCeremony.map { PasskeyStore(api: app.api, ceremony: $0) }
         workspaceOrigin = origin
         await workspace.load()
-        if let selection, selection != .her(.doneActions), !destinations.contains(selection) { self.selection = .chat }
+        if let selection, !destinations.contains(selection) { self.selection = .chat }
     }
 }
 #endif
