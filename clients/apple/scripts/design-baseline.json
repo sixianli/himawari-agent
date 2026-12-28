@@ -1,17 +1,5 @@
 [
   {
-    "file": "Sources/HimawariChat/ChatTranscript.swift",
-    "code": "compared-on-main-only",
-    "count": 1,
-    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
-  },
-  {
-    "file": "Sources/HimawariChat/ChatView.swift",
-    "code": "compared-on-main-only",
-    "count": 1,
-    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
-  },
-  {
     "file": "Sources/HimawariChat/FilePreviewCard.swift",
     "code": "system-secondary-text",
     "count": 1,
@@ -244,12 +232,6 @@
     "code": "drill-in-button",
     "count": 1,
     "why": "“删除记录”打开的是删除确认流程（弹层），不是下一页"
-  },
-  {
-    "file": "Sources/HimawariManage/Memory/RuleDetailPage.swift",
-    "code": "drill-in-button",
-    "count": 1,
-    "why": "在记忆页自己的跳转里（navigationDestination(item:)），外层导航路径只收 HerPage.Page，要和记忆页一起改；行上已有箭头"
   },
   {
     "file": "Sources/HimawariManage/MemoryBatchPage.swift",

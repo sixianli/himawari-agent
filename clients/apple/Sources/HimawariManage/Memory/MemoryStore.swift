@@ -12,7 +12,6 @@ public final class MemoryStore {
 
     public private(set) var phase: Phase = .loading
     public private(set) var overview: MemoryOverview?
-    public private(set) var rules: [RuleSummary] = []
     public private(set) var allowances: [OwnerAllowance] = []
     public private(set) var allowanceDays: Int?
 
@@ -26,10 +25,9 @@ public final class MemoryStore {
     public func load() async {
         do {
             async let overviewRead = gateway.snapshot(.v2, "memory.overview.read", as: MemoryOverview.self)
-            async let rulesRead = gateway.snapshot(.v2, "memory.rules.read", as: RuleBook.self)
+            async let allowancesRead = gateway.snapshot(.v2, "memory.rules.read", as: AllowanceBook.self)
             overview = try await overviewRead
-            let book = try await rulesRead
-            rules = book.rules
+            let book = try await allowancesRead
             allowances = book.allowances ?? []
             allowanceDays = book.allowanceDays
             phase = .loaded
@@ -54,17 +52,8 @@ public final class MemoryStore {
         overview?.memories.first { $0.memoryId == id && $0.status == "active" }
     }
 
-    public func rule(_ id: String?) -> RuleSummary? {
-        guard let id else { return nil }
-        return rules.first { $0.ruleId == id }
-    }
-
-    public func groups(categoryLabel: (String) -> String, rulesShownElsewhere: Set<String> = []) -> [MemoryGroup] {
-        MemoryOrganizer.groups(
-            overview?.memories ?? [],
-            rules: rules.filter { !rulesShownElsewhere.contains($0.ruleId) },
-            categoryLabel: categoryLabel
-        )
+    public func groups(categoryLabel: (String) -> String) -> [MemoryGroup] {
+        MemoryOrganizer.groups(overview?.memories ?? [], categoryLabel: categoryLabel)
     }
 
     public func provenance(_ item: MemoryItem) -> MemoryProvenance {
@@ -173,16 +162,6 @@ public final class MemoryStore {
                 "contentRef": nil,
                 "historyId": nil,
             ],
-            options: ManageCommandOptions(confirmReason: reason)
-        )
-        await load()
-    }
-
-    public func respond(_ rule: RuleSummary, action: String, reason: String) async throws {
-        _ = try await gateway.command(
-            .v2,
-            "memory.rule.respond",
-            payload: ["target": .string(rule.ruleId), "action": .string(action)],
             options: ManageCommandOptions(confirmReason: reason)
         )
         await load()

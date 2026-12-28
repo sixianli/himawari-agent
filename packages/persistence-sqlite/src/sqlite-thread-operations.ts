@@ -32,6 +32,7 @@ import type {
   ThreadDetailSnapshotQuery,
   ThreadGatewayEventRecord,
   ThreadListQuery,
+  ThreadMessageSpansQuery,
   ThreadMutationReceipt,
   ThreadRepositoryPort,
   ThreadRunAnswersQuery,
@@ -185,6 +186,8 @@ const THREAD_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId, revi
   pin_order AS pinOrder, answer_locale AS answerLocale,
   message_watermark AS messageWatermark, archived_at AS archivedAt, origin,
   created_at AS createdAt, updated_at AS updatedAt FROM threads`;
+
+const MAXIMUM_MESSAGE_SPANS = 500;
 
 const MESSAGE_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId,
   thread_id AS threadId, turn_id AS turnId, run_id AS runId, sequence, role,
@@ -365,6 +368,8 @@ export class SqliteThreadOperations {
           input.limit,
         );
       }
+      case "thread.listMessageSpans":
+        return this.listMessageSpans((payload as { query: ThreadMessageSpansQuery }).query);
       case "thread.readLatestRuntimeHistory": {
         const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
         return this.readIdleHead(input.ownerId, input.agentId, input.threadId);
@@ -2427,9 +2432,7 @@ export class SqliteThreadOperations {
     if (!Number.isSafeInteger(afterSequence) || afterSequence < 0) {
       this.fail("PORT_INVALID_OPERATION", "Thread message cursor is invalid");
     }
-    const thread = this.read(ownerId, agentId, threadId);
-    if (!thread || ["trashed", "deletion_pending", "deleted_verified"].includes(thread.status))
-      return [];
+    if (!this.hasReadableMessages(ownerId, agentId, threadId)) return [];
     return (
       this.database
         .prepare(
@@ -2440,6 +2443,39 @@ export class SqliteThreadOperations {
         )
         .all(ownerId, agentId, threadId, afterSequence, limit) as MessageRow[]
     ).map((row) => this.messageFromRow(row));
+  }
+
+  private listMessageSpans(
+    query: ThreadMessageSpansQuery,
+  ): readonly (readonly ProductThreadMessage[])[] {
+    if (!Array.isArray(query.spans) || query.spans.length > MAXIMUM_MESSAGE_SPANS)
+      this.fail("PORT_INVALID_OPERATION", "Thread message spans are invalid");
+    const readable = new Map<ThreadId, boolean>();
+    const statement = this.database.prepare(
+      `${MESSAGE_SELECT} WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
+        AND sequence > ? AND message_status = 'committed' AND internal = 0
+        ORDER BY sequence LIMIT ?`,
+    );
+    return query.spans.map(({ threadId, afterSequence, limit }) => {
+      this.assertLimit(limit);
+      if (!Number.isSafeInteger(afterSequence) || afterSequence < 0)
+        this.fail("PORT_INVALID_OPERATION", "Thread message cursor is invalid");
+      const open =
+        readable.get(threadId) ?? this.hasReadableMessages(query.ownerId, query.agentId, threadId);
+      readable.set(threadId, open);
+      if (!open) return [];
+      return (
+        statement.all(query.ownerId, query.agentId, threadId, afterSequence, limit) as MessageRow[]
+      ).map((row) => this.messageFromRow(row));
+    });
+  }
+
+  private hasReadableMessages(ownerId: OwnerId, agentId: AgentId, threadId: ThreadId): boolean {
+    const thread = this.read(ownerId, agentId, threadId);
+    return (
+      thread !== undefined &&
+      !["trashed", "deletion_pending", "deleted_verified"].includes(thread.status)
+    );
   }
 
   private readRunExecutionSource(input: {

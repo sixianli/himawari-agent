@@ -7,6 +7,7 @@ import {
   highestClassification,
   isModelVisible,
   type PayloadRef,
+  type ThreadMessageSpansQuery,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import type {
@@ -27,6 +28,10 @@ const MAXIMUM_EMBEDDED_CHARACTERS = 2000;
 const RRF_K = 60;
 const STORE_SEARCH_LIMIT = 500;
 const NEIGHBOUR_MESSAGES = 50;
+const TURNS_PER_READ = 16;
+const SPANS_PER_READ = 200;
+const TEXTS_PER_READ = 200;
+const MESSAGES_PER_TURN = 1000;
 
 export interface ConversationLine {
   readonly messageId: string;
@@ -54,12 +59,12 @@ export interface ConversationWindow {
 
 export interface ConversationTurnServiceOptions {
   readonly store: ConversationTurnStorePort;
-  readonly threads: Pick<ThreadRepositoryPort, "listMessages" | "read">;
-  readonly readText: (input: {
+  readonly threads: Pick<ThreadRepositoryPort, "listMessages" | "listMessageSpans" | "read">;
+  readonly readTexts: (input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
-    readonly ref: PayloadRef;
-  }) => Promise<string | undefined>;
+    readonly refs: readonly PayloadRef[];
+  }) => Promise<readonly PromiseSettledResult<string | undefined>[]>;
   readonly embedder?: Embedder | null;
   readonly embeddableClassifications: readonly RecordedClassification[];
   readonly minimumSimilarity: number;
@@ -76,6 +81,11 @@ export type EmbedWithin = <T>(
 ) => Promise<T>;
 
 const direct: EmbedWithin = (_dataClassification, operation) => operation();
+
+interface Scope {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+}
 
 interface Turn {
   readonly messages: ProductThreadMessage[];
@@ -147,37 +157,42 @@ export class ConversationTurnService {
     this.#options = options;
   }
 
-  async #line(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    message: ProductThreadMessage,
-    strict = false,
-  ): Promise<ConversationLine | undefined> {
-    if (message.role === "system" || message.status !== "committed") return undefined;
-    if (!isModelVisible(message.dataClassification)) return undefined;
-    const reading = this.#options.readText({ ownerId, agentId, ref: message.contentRef });
-    const text = await (strict ? reading : reading.catch(() => undefined));
-    if (!text?.trim()) return undefined;
-    return Object.freeze({
-      messageId: message.id,
-      sequence: message.sequence,
-      role: message.role,
-      committedAt: message.committedAt,
-      dataClassification: message.dataClassification as DataClassification,
-      text: text.trim(),
-    });
-  }
-
   async #lines(
     ownerId: OwnerId,
     agentId: AgentId,
     messages: readonly ProductThreadMessage[],
     strict = false,
   ): Promise<ConversationLine[]> {
+    const wanted = messages.filter(
+      (message) =>
+        message.role !== "system" &&
+        message.status === "committed" &&
+        isModelVisible(message.dataClassification),
+    );
     const lines: ConversationLine[] = [];
-    for (const message of messages) {
-      const line = await this.#line(ownerId, agentId, message, strict);
-      if (line) lines.push(line);
+    for (let start = 0; start < wanted.length; start += TEXTS_PER_READ) {
+      const page = wanted.slice(start, start + TEXTS_PER_READ);
+      const texts = await this.#options.readTexts({
+        ownerId,
+        agentId,
+        refs: page.map(({ contentRef }) => contentRef),
+      });
+      page.forEach((message, index) => {
+        const read = texts[index];
+        if (strict && read?.status === "rejected") throw read.reason;
+        const text = read?.status === "fulfilled" ? read.value?.trim() : undefined;
+        if (!text || message.role === "system") return;
+        lines.push(
+          Object.freeze({
+            messageId: message.id,
+            sequence: message.sequence,
+            role: message.role,
+            committedAt: message.committedAt,
+            dataClassification: message.dataClassification as DataClassification,
+            text,
+          }),
+        );
+      });
     }
     return lines;
   }
@@ -368,7 +383,7 @@ export class ConversationTurnService {
       turn.agentId,
       turn.threadId,
       turn.firstSequence - 1,
-      Math.min(1000, turn.lastSequence - turn.firstSequence + 1),
+      Math.min(MESSAGES_PER_TURN, turn.lastSequence - turn.firstSequence + 1),
     );
     return this.#lines(
       turn.ownerId,
@@ -422,14 +437,18 @@ export class ConversationTurnService {
         current.score += 1 / (RRF_K + rank + 1);
         fused.set(turn.id, current);
       });
-    const hits: ConversationTurnHit[] = [];
-    for (const { turn, score } of [...fused.values()]
+    const ranked = [...fused.values()]
       .sort((left, right) => right.score - left.score || left.turn.id.localeCompare(right.turn.id))
-      .slice(0, input.limit)) {
-      const lines = await this.turnLines(turn);
-      if (lines.length > 0) hits.push(Object.freeze({ turn, lines: Object.freeze(lines), score }));
-    }
-    return hits;
+      .slice(0, input.limit);
+    const owned = await this.#ownLines(
+      input,
+      ranked.map(({ turn }) => turn),
+      new Map(),
+    );
+    return ranked.flatMap(({ turn, score }, index) => {
+      const lines = owned[index] ?? [];
+      return lines.length > 0 ? [Object.freeze({ turn, lines: Object.freeze(lines), score })] : [];
+    });
   }
 
   async recall(input: {
@@ -493,24 +512,44 @@ export class ConversationTurnService {
         if (!held || byRelevance(found, held) < 0) best.set(found.turn.id, found);
       }
     }
-    const matched: { turn: ConversationTurn; own: ConversationLine[]; score: number }[] = [];
+    const known = new Map<string, ConversationLine | null>();
+    const matched: { turn: ConversationTurn; own: readonly ConversationLine[]; score: number }[] =
+      [];
+    const ranked = [...best.values()].sort(byRelevance);
     let used = 0;
-    for (const { turn, score } of [...best.values()].sort(byRelevance)) {
-      if (used >= input.maximumCharacters) break;
-      const own = await this.turnLines(turn);
-      if (own.length === 0) continue;
-      matched.push({ turn, own, score });
-      used += lineCharacters(own);
+    for (
+      let start = 0;
+      start < ranked.length && used < input.maximumCharacters;
+      start += TURNS_PER_READ
+    ) {
+      const page = ranked.slice(start, start + TURNS_PER_READ);
+      const owned = await this.#ownLines(
+        input,
+        page.map(({ turn }) => turn),
+        known,
+      );
+      for (const [index, { turn, score }] of page.entries()) {
+        if (used >= input.maximumCharacters) break;
+        const own = owned[index] ?? [];
+        if (own.length === 0) continue;
+        matched.push({ turn, own, score });
+        used += lineCharacters(own);
+      }
     }
+    const neighbours = await this.#neighbours(
+      input,
+      matched.map(({ turn }) => turn),
+      known,
+    );
     const allowed = new Set(input.allowedClassifications.filter(isModelVisible));
     const hits: ConversationTurnHit[] = [];
-    for (const { turn, own, score } of matched) {
+    for (const [index, { turn, own, score }] of matched.entries()) {
       const around = (line: ConversationLine) =>
         allowed.has(line.dataClassification) &&
         (excludeWholeThread ||
           turn.threadId !== input.excludeThreadId ||
           Date.parse(line.committedAt) < keptSince);
-      const [before, after] = await this.#neighbours(turn);
+      const { before, after } = neighbours[index] ?? { before: [], after: [] };
       hits.push(
         Object.freeze({
           turn,
@@ -524,35 +563,97 @@ export class ConversationTurnService {
     return hits;
   }
 
-  async #neighbours(
-    turn: ConversationTurn,
-  ): Promise<readonly [readonly ConversationLine[], readonly ConversationLine[]]> {
-    const from = Math.max(0, turn.firstSequence - 1 - NEIGHBOUR_MESSAGES);
-    const earlier =
-      turn.firstSequence <= 1
-        ? []
-        : (
-            await this.#options.threads.listMessages(
-              turn.ownerId,
-              turn.agentId,
-              turn.threadId,
-              from,
-              turn.firstSequence - 1 - from,
-            )
-          ).filter((message) => message.sequence < turn.firstSequence);
-    const start = earlier.findLastIndex((message) => message.role === "owner");
-    const later = await this.#options.threads.listMessages(
-      turn.ownerId,
-      turn.agentId,
-      turn.threadId,
-      turn.lastSequence,
-      NEIGHBOUR_MESSAGES,
+  async #ownLines(
+    scope: Scope,
+    turns: readonly ConversationTurn[],
+    known: Map<string, ConversationLine | null>,
+  ): Promise<readonly (readonly ConversationLine[])[]> {
+    const spans = await this.#spans(
+      scope,
+      turns.map((turn) => ({
+        threadId: turn.threadId,
+        afterSequence: turn.firstSequence - 1,
+        limit: Math.min(MESSAGES_PER_TURN, turn.lastSequence - turn.firstSequence + 1),
+      })),
     );
-    const next = later[0]?.role === "owner" ? (groupTurns(later)[0]?.messages ?? []) : [];
-    return [
-      await this.#lines(turn.ownerId, turn.agentId, earlier.slice(Math.max(0, start))),
-      await this.#lines(turn.ownerId, turn.agentId, next),
-    ];
+    return this.#linesOfGroups(
+      scope,
+      turns.map((turn, index) =>
+        (spans[index] ?? []).filter((message) => message.sequence <= turn.lastSequence),
+      ),
+      known,
+    );
+  }
+
+  async #neighbours(
+    scope: Scope,
+    turns: readonly ConversationTurn[],
+    known: Map<string, ConversationLine | null>,
+  ): Promise<
+    readonly {
+      readonly before: readonly ConversationLine[];
+      readonly after: readonly ConversationLine[];
+    }[]
+  > {
+    const spans = await this.#spans(
+      scope,
+      turns.flatMap(({ threadId, firstSequence, lastSequence }) => {
+        const from = Math.max(0, firstSequence - 1 - NEIGHBOUR_MESSAGES);
+        return [
+          { threadId, afterSequence: from, limit: Math.max(1, firstSequence - 1 - from) },
+          { threadId, afterSequence: lastSequence, limit: NEIGHBOUR_MESSAGES },
+        ];
+      }),
+    );
+    const groups = turns.flatMap((turn, index) => {
+      const earlier = (spans[index * 2] ?? []).filter(
+        (message) => message.sequence < turn.firstSequence,
+      );
+      const start = earlier.findLastIndex((message) => message.role === "owner");
+      const later = spans[index * 2 + 1] ?? [];
+      return [
+        earlier.slice(Math.max(0, start)),
+        later[0]?.role === "owner" ? (groupTurns(later)[0]?.messages ?? []) : [],
+      ];
+    });
+    const lines = await this.#linesOfGroups(scope, groups, known);
+    return turns.map((_turn, index) => ({
+      before: lines[index * 2] ?? [],
+      after: lines[index * 2 + 1] ?? [],
+    }));
+  }
+
+  async #spans(
+    { ownerId, agentId }: Scope,
+    spans: ThreadMessageSpansQuery["spans"],
+  ): Promise<readonly (readonly ProductThreadMessage[])[]> {
+    const found: (readonly ProductThreadMessage[])[] = [];
+    for (let start = 0; start < spans.length; start += SPANS_PER_READ)
+      found.push(
+        ...(await this.#options.threads.listMessageSpans({
+          ownerId,
+          agentId,
+          spans: spans.slice(start, start + SPANS_PER_READ),
+        })),
+      );
+    return found;
+  }
+
+  async #linesOfGroups(
+    { ownerId, agentId }: Scope,
+    groups: readonly (readonly ProductThreadMessage[])[],
+    known: Map<string, ConversationLine | null>,
+  ): Promise<readonly (readonly ConversationLine[])[]> {
+    const unread = new Map(
+      groups
+        .flat()
+        .filter(({ id }) => !known.has(id))
+        .map((message) => [message.id, message]),
+    );
+    for (const id of unread.keys()) known.set(id, null);
+    for (const line of await this.#lines(ownerId, agentId, [...unread.values()]))
+      known.set(line.messageId, line);
+    return groups.map((messages) => messages.flatMap(({ id }) => known.get(id) ?? []));
   }
 
   async window(input: {
@@ -587,9 +688,7 @@ export class ConversationTurnService {
     const taken: ConversationLine[] = [];
     let used = 0;
     let stoppedAt: number | null = null;
-    for (const message of ordered) {
-      const line = await this.#line(input.ownerId, input.agentId, message);
-      if (!line) continue;
+    for (const line of await this.#lines(input.ownerId, input.agentId, ordered)) {
       if (taken.length > 0 && used + line.text.length > input.maximumCharacters) {
         stoppedAt = line.sequence;
         break;
