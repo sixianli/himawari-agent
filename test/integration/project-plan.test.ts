@@ -119,6 +119,62 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     expect((await board()).status).toBe("done");
   });
 
+  it("总验条数多就分给几个同时试同一版，凑齐一起报一次；验过一件以后，从上限里留出总验的钱，只有总验能用", async () => {
+    makes();
+    const numbers = (from: number) => Array.from({ length: 7 }, (_, index) => from + index);
+    await bench.manage({
+      ...START,
+      done_when: [...numbers(1), ...numbers(8)].map((number) => `第 ${number} 样能用`),
+      lines: [alsoDo("前半", { covers: numbers(1) }), alsoDo("后半", { covers: numbers(8) })],
+    });
+    await autoMerge();
+    const kept = async () =>
+      Number(
+        ((await board()).order as { kept_for_final_check_dollars?: string })
+          .kept_for_final_check_dollars ?? 0,
+      );
+    expect(await kept()).toBe(0);
+    await bench.until(() => work.merged().length === 2);
+    await bench.until(async () => (await board()).lines.every(({ status }) => status === "done"));
+    expect(await kept()).toBeGreaterThan(0);
+    const room = async (threadId: string) => (await bench.budgetOf(threadId))?.capMicros;
+    const [maker] = bench.query<{ id: string }>(
+      "SELECT thread_id AS id FROM project_lines WHERE checks_thread_id IS NULL",
+    );
+    const before = bench.checks.length;
+    bench.check = checker({
+      look: "ls 前半.txt 后半.txt",
+      judge: (_look, requirement) =>
+        requirement === "第 14 样能用"
+          ? { outcome: "unmet", reason: "点了没反应" }
+          : { outcome: "met", reason: "真的试过" },
+    });
+    await bench.until(async () =>
+      as({ action: "final_check" }).then(
+        () => true,
+        () => false,
+      ),
+    );
+    await bench.until(async () => (await board()).final_check?.state === "not_passed");
+    const finals = bench.query<{ id: string; version: string; needed: number }>(
+      `SELECT line.thread_id AS id, final.version AS version,
+         (SELECT count(*) FROM acceptance_requirements WHERE check_id = final.id) AS needed
+       FROM acceptance_checks final JOIN project_lines line ON final.id = 'acceptance:' || line.thread_id
+       WHERE final.subject_id = line.project_id`,
+    );
+    expect(finals.map(({ needed }) => needed)).toEqual([7, 7]);
+    expect(new Set(finals.map(({ version }) => version)).size).toBe(1);
+    expect(bench.checks.length).toBeGreaterThan(before);
+    expect((await board()).final_check?.lacking).toMatchObject([{ requirement: "第 14 样能用" }]);
+    await bench.until(async () =>
+      (await bench.coordinatorMessages()).includes("最后总验还差 1 条"),
+    );
+    expect((await bench.coordinatorMessages()).split("最后总验还差").length).toBe(2);
+    expect(await room(finals[0]?.id as string)).toBeGreaterThan(
+      (await room(maker?.id as string)) as number,
+    );
+  });
+
   it("反向：清单没人做、互相等成一圈、会改到同一处没定先后、同一条已经有人在做，都不开工，说清是哪几件", async () => {
     makes(() => true);
     const refused = (lines: object[], code: string, told: string[]) =>

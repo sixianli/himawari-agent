@@ -1161,6 +1161,7 @@ export class SqliteDurableAdapters {
       keepWords: (input) => this.context.write("project.keepWords", input),
       drop: (input) => this.context.write("project.drop", input),
       listDrops: (input) => this.context.read("project.listDrops", input),
+      keepForFinal: (input) => this.context.write("project.keepForFinal", input),
       addLetter: (input) => this.context.write("project.addLetter", input),
       settleLetter: (input) => this.context.write("project.settleLetter", input),
       listLetters: (input) => this.context.read("project.listLetters", input),

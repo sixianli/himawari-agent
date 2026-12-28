@@ -95,6 +95,13 @@ export interface ProjectLetterRecord {
 }
 
 export interface ProjectStorePort {
+  keepForFinal(
+    input: OwnerRuleScope & {
+      readonly projectId: string;
+      readonly requirements: number;
+      readonly now: string;
+    },
+  ): Promise<number>;
   addLetter(
     input: OwnerRuleScope & {
       readonly id: string;

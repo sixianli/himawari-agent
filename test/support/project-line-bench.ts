@@ -10,6 +10,7 @@ import {
   type GovernedApprovalRequest,
   type HostDirectoryGrant,
   type OutboundContentCheckRequest,
+  type ProjectStorePort,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   type ThreadArtifact,
@@ -194,6 +195,7 @@ export interface ProjectLineBench {
   artifacts(): Promise<readonly ThreadArtifact[]>;
   handedBack(runIds: readonly string[]): Promise<readonly string[]>;
   acceptance(): ProductionAcceptance;
+  budgetOf(threadId: string): ReturnType<ProjectStorePort["readBudget"]>;
   talkToMain(said?: string): Promise<string>;
   inMain(
     said: string,
@@ -866,6 +868,8 @@ export async function projectLineBench(
         }),
       }),
       acceptance,
+      budgetOf: (threadId: string) =>
+        repository.projects().readBudget({ ...scope, threadId } as never),
       stop: async (kind: "handover" | "plain") => {
         await loop.stop();
         runs.dispatcher.stopAccepting();
@@ -1151,6 +1155,7 @@ export async function projectLineBench(
         ({ toRunId, artifact }) => `${toRunId} ${artifact.path}`,
       ),
     acceptance: () => live.acceptance,
+    budgetOf: (threadId) => live.budgetOf(threadId),
     ask: async (type, payload, ownerId = scope.ownerId) =>
       gatewayV2MessageSchema.parse(
         await live.gateway.request(

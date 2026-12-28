@@ -101,6 +101,8 @@ export class SqliteProjectOperations {
         return this.drop(payload as Input<"drop">);
       case "project.listDrops":
         return this.listDrops(payload as Input<"listDrops">);
+      case "project.keepForFinal":
+        return this.keepForFinal(payload as Input<"keepForFinal">);
       case "project.addLetter":
         return this.addLetter(payload as Input<"addLetter">);
       case "project.settleLetter":
@@ -376,6 +378,61 @@ export class SqliteProjectOperations {
       )
       .pluck()
       .all(input) as string[];
+  }
+
+  private keepForFinal(input: Input<"keepForFinal">): number {
+    if (
+      !Number.isSafeInteger(input.requirements) ||
+      input.requirements < 0 ||
+      !validTime(input.now)
+    )
+      this.fail("PORT_INVALID_OPERATION", "Project reserve is invalid");
+    const perRequirement = this.database
+      .prepare(
+        `WITH checked AS (
+           SELECT line.project_id AS project_id, check_.id AS id, line.thread_id AS thread_id,
+             (SELECT count(*) FROM acceptance_requirements needed
+              WHERE needed.check_id = check_.id) AS requirements
+           FROM project_lines line
+           JOIN acceptance_checks check_ ON check_.id = 'acceptance:' || line.thread_id
+             AND check_.status = 'finished'
+           WHERE line.owner_id = @ownerId AND line.agent_id = @agentId
+         ), costs AS (
+           SELECT checked.project_id AS project_id, checked.requirements AS requirements,
+             (SELECT coalesce(sum(account.spent_cost_micros), 0) FROM model_budget_accounts account
+              JOIN runs run ON run.owner_id = account.owner_id AND run.agent_id = account.agent_id
+                AND run.id = account.run_id
+              WHERE run.thread_id = checked.thread_id AND account.parent_kind = 'run') AS micros
+           FROM checked
+         )
+         SELECT coalesce(
+           (SELECT CAST(sum(micros) AS REAL) / nullif(sum(requirements), 0) FROM costs
+            WHERE project_id = @projectId),
+           (SELECT CAST(sum(micros) AS REAL) / nullif(sum(requirements), 0) FROM costs),
+           0)`,
+      )
+      .pluck()
+      .get(input) as number;
+    const budget = this.database
+      .prepare(
+        `SELECT budget_micros FROM project_orders WHERE project_id = ? ORDER BY number DESC LIMIT 1`,
+      )
+      .pluck()
+      .get(input.projectId) as number | undefined;
+    const kept = Math.min(
+      Math.ceil(perRequirement * input.requirements),
+      Math.floor((budget ?? 0) / 2),
+    );
+    this.database
+      .prepare(
+        `INSERT INTO project_final_reserves (project_id, kept_micros, updated_at)
+         SELECT id, @kept, @now FROM projects
+         WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
+         ON CONFLICT (project_id) DO UPDATE SET
+           kept_micros = excluded.kept_micros, updated_at = excluded.updated_at`,
+      )
+      .run({ ...input, kept });
+    return kept;
   }
 
   private addLetter(input: Input<"addLetter">): void {
@@ -817,7 +874,15 @@ export class SqliteProjectOperations {
     const row = this.database
       .prepare(
         `SELECT line.project_id AS projectId,
-           placed.spent_before_micros + placed.budget_micros AS capMicros
+           placed.spent_before_micros + placed.budget_micros - CASE
+             WHEN EXISTS (
+               SELECT 1 FROM acceptance_checks final
+               WHERE final.id = 'acceptance:' || line.thread_id
+                 AND final.subject_id = line.project_id
+             ) THEN 0
+             ELSE coalesce((SELECT kept_micros FROM project_final_reserves kept
+                            WHERE kept.project_id = line.project_id), 0)
+           END AS capMicros
          FROM project_lines line JOIN project_orders placed ON placed.project_id = line.project_id
          WHERE line.owner_id = @ownerId AND line.agent_id = @agentId AND line.thread_id = @threadId
          ORDER BY placed.number DESC LIMIT 1`,

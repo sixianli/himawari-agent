@@ -168,6 +168,7 @@ export const PROJECT_ACTIONS = [
   "say",
 ] as const;
 type ProjectAction = (typeof PROJECT_ACTIONS)[number];
+const CHANGES_THE_RESERVE: ReadonlySet<ProjectAction> = new Set(["plan", "add", "drop", "budget"]);
 
 const NAME_LIMIT = 60;
 const TITLE_LIMIT = 20;
@@ -186,6 +187,8 @@ const CHECKS_LOOKED_AT = 20;
 const CHECK_TITLE = "逐条验收";
 const LETTER_ID = 12;
 const LETTERS_SHOWN = 10;
+const FINAL_CHECK_SHARE = 12;
+const FINAL_CHECKS_LOOKED_AT = 20;
 const FINAL_CHECK_TITLE = "最后总验";
 const FIXES_BEFORE_STOP = 2;
 const REPAIR_TITLE = "修好主分支";
@@ -715,11 +718,23 @@ export class ProductionProjectWork implements ProjectRunEndings {
     await hooks.authorize();
     const project = await this.#projectById(conversation.coordinates);
     await this.#talk.hearOwnThread(project, invocation.runId);
+    const result = await this.#coordinate(invocation, project, conversation.threadId, action, args);
+    if (CHANGES_THE_RESERVE.has(action)) await this.#keepForFinal(project.id);
+    return result;
+  }
+
+  async #coordinate(
+    invocation: RuntimeToolInvocation,
+    project: ProjectRecord,
+    coordinator: string,
+    action: ProjectAction,
+    args: Readonly<Record<string, unknown>>,
+  ): Promise<ProjectToolResult> {
     switch (action) {
       case "plan":
-        return this.#plan(invocation, project, conversation.threadId, args);
+        return this.#plan(invocation, project, coordinator, args);
       case "add":
-        return this.#add(invocation, project, conversation.threadId, args);
+        return this.#add(invocation, project, coordinator, args);
       case "drop":
         return this.#drop(project, args);
       case "note":
@@ -727,7 +742,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       case "forget":
         return this.#forget(project, args);
       case "final_check":
-        return this.#finalCheck(invocation, project, conversation.threadId);
+        return this.#finalCheck(invocation, project, coordinator);
       case "merge":
         return this.#mergeAsked(project, args);
       case "auto_merge":
@@ -737,7 +752,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       case "stop":
         return this.#stopLines(project, args);
       case "restore":
-        return this.#restore(invocation, project, conversation.threadId, args);
+        return this.#restore(invocation, project, coordinator, args);
       case "budget":
         return this.#budget(invocation, project, args);
       case "view":
@@ -1025,17 +1040,54 @@ export class ProductionProjectWork implements ProjectRunEndings {
     );
     const since = project.order && (await this.#orderOf(project)).since;
     const needed = makers.length > 1 && since !== undefined;
-    const [latest] = await acceptance.list({ kind: "project_line", id: project.id }, 1);
+    const checks = await acceptance.list(
+      { kind: "project_line", id: project.id },
+      FINAL_CHECKS_LOOKED_AT,
+    );
+    const [latest] = checks;
     const changedAt = ((await github?.pulls(project.id)) ?? [])
       .map(({ merge }) => merge?.mergedAt ?? "")
       .concat(since ?? "")
       .sort()
       .at(-1) as string;
-    const checker = latest?.check.id.slice(projectCheckId("").length);
-    const running =
-      latest?.check.status === "open" && (await desk.line(checker as string))?.status === "open";
-    const passed = latest?.check.passed === true && latest.check.startedAt > changedAt;
-    return { needed, latest, running, passed };
+    const afterIt = ({ check }: AcceptanceOutcomes) => check.startedAt > changedAt;
+    const fresh = latest !== undefined && afterIt(latest);
+    const together = checks.filter(
+      (one) => one.check.version === latest?.check.version && afterIt(one) === fresh,
+    );
+    const open = await Promise.all(
+      together
+        .filter(({ check }) => check.status === "open")
+        .map(({ check }) => desk.line(check.id.slice(projectCheckId("").length))),
+    );
+    const running = open.some((line) => line?.status === "open");
+    const items = (needed ? await this.#wholeList(project) : []).map(
+      (requirement, index): AcceptanceOutcomeItem => {
+        const found = together
+          .flatMap((one) => one.items)
+          .find((item) => item.requirement.id === requirement.id);
+        return {
+          number: index + 1,
+          requirement,
+          outcome: found?.outcome ?? null,
+          reason: found?.reason ?? null,
+        };
+      },
+    );
+    const passed = fresh && !running && items.every(({ outcome }) => outcome === "met");
+    return { needed, latest, running, passed, items };
+  }
+
+  async #keepForFinal(projectId: string): Promise<void> {
+    const project = await this.#projectById(projectId);
+    if (!project.order) return;
+    const { needed, items } = await this.#finalState(project);
+    await this.#options.store.keepForFinal({
+      ...this.#scope,
+      projectId,
+      requirements: needed ? items.length : 0,
+      now: this.#options.clock.now(),
+    });
   }
 
   async summaries(): Promise<readonly ProjectSummary[]> {
@@ -2205,51 +2257,65 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if (!needed || passed) return { value: { needed: false, passed: !needed || passed } };
     if (running) throw new ProjectToolError("BUSY");
     const home = await github?.home(project.id);
-    const merged = ((await github?.pulls(project.id)) ?? [])
-      .filter(({ merge }) => merge?.mergedAt)
+    const pulls = ((await github?.pulls(project.id)) ?? []).filter(({ merge }) => merge?.mergedAt);
+    const merged = pulls
       .sort((one, other) =>
         String(one.merge?.mergedAt).localeCompare(String(other.merge?.mergedAt)),
       )
       .at(-1);
-    const host = this.#makers(project).find(({ threadId }) => threadId === merged?.threadId);
-    if (!home || !host || !merged?.merge)
+    const made = new Set(pulls.map(({ threadId }) => threadId));
+    const hosts = this.#makers(project).filter(({ threadId }) => made.has(threadId));
+    if (!home || hosts.length === 0 || !merged?.merge)
       throw new ProjectToolError("NOT_DONE", undefined, [NOT_IN_MAIN]);
-    const commit = await repository.main(host, home.defaultBranch);
     const { goal } = await this.#orderOf(project);
     const requirements = await this.#wholeList(project);
-    const openKey = digest([invocation.runId, invocation.toolCallId, "final-check"]);
-    const threadId = subthreadIdOf(openKey);
-    await acceptance.begin({
-      id: projectCheckId(threadId),
-      subject: { kind: "project_line", id: project.id },
-      version: commit,
-      makerRunId: merged.merge.runId,
-      requirements,
-    });
-    await desk.open({
-      openKey,
-      parentThreadId: coordinator,
-      layers: LINE_LAYERS,
-      matter: project.name,
-      title: FINAL_CHECK_TITLE,
-      text: acceptanceBrief({
-        goal: [goal, PROJECT_CHECK_LATER_WINS.text].join("\n"),
-        requirements,
-        made: [{ title: "代码", text: renderPrompt(PROJECT_CHECK_MADE, { changes: "" }) }],
-      }),
-      runId: invocation.runId,
-      toolCallId: invocation.toolCallId,
-      budgetMicros: this.#capOf(project),
-      register: (opened) =>
-        store.openLine({
-          ...this.#scope,
-          threadId: opened,
-          projectId: project.id,
-          requirementsRef: null,
-          checksThreadId: host.threadId,
-          now: clock.now(),
+    const shares = Math.min(hosts.length, Math.ceil(requirements.length / FINAL_CHECK_SHARE));
+    const each = Math.ceil(requirements.length / shares);
+    const commits = [];
+    for (const host of hosts.slice(0, shares))
+      commits.push(await repository.main(host, home.defaultBranch));
+    const [commit] = commits as [string];
+    const keys = commits.map((_commit, index) =>
+      digest([invocation.runId, invocation.toolCallId, "final-check", index]),
+    );
+    const alongside = keys.map((key) => projectCheckId(subthreadIdOf(key)));
+    for (const [index, openKey] of keys.entries()) {
+      const host = hosts[index] as ProjectLineRecord;
+      const share = requirements.slice(index * each, (index + 1) * each);
+      const threadId = subthreadIdOf(openKey);
+      await acceptance.begin({
+        id: projectCheckId(threadId),
+        subject: { kind: "project_line", id: project.id },
+        version: commit,
+        makerRunId: merged.merge.runId,
+        requirements: share,
+        alongside,
+      });
+      await desk.open({
+        openKey,
+        parentThreadId: coordinator,
+        layers: LINE_LAYERS,
+        matter: project.name,
+        title: FINAL_CHECK_TITLE,
+        text: acceptanceBrief({
+          goal: [goal, PROJECT_CHECK_LATER_WINS.text].join("\n"),
+          requirements: share,
+          made: [{ title: "代码", text: renderPrompt(PROJECT_CHECK_MADE, { changes: "" }) }],
         }),
-    });
+        runId: invocation.runId,
+        toolCallId: invocation.toolCallId,
+        budgetMicros: this.#capOf(project),
+        register: (opened) =>
+          store.openLine({
+            ...this.#scope,
+            threadId: opened,
+            projectId: project.id,
+            requirementsRef: null,
+            checksThreadId: host.threadId,
+            now: clock.now(),
+          }),
+      });
+    }
     return { value: { started: true, checks: requirements.length } };
   }
 
@@ -2261,19 +2327,19 @@ export class ProductionProjectWork implements ProjectRunEndings {
     why: string,
   ): Promise<void> {
     const { acceptance, desk, repository } = this.#options;
-    const { check: ended, items: all } = await acceptance.finish(
-      projectCheckId(check.threadId),
-      version,
-    );
+    const { items: own } = await acceptance.finish(projectCheckId(check.threadId), version);
+    const { items: all, passed, running } = await this.#finalState(await this.#projectOf(line));
     const items = all.map(itemLine).join("\n");
     const lacking = all.filter(({ outcome }) => outcome !== "met").length;
     const told = () => {
-      if (version === null) return renderPrompt(PROJECT_RESULT_FINAL_NOT_CHECKED, { why });
-      return ended.passed
+      if (all.every(({ outcome }) => outcome === null || outcome === "unchecked"))
+        return renderPrompt(PROJECT_RESULT_FINAL_NOT_CHECKED, { why });
+      return passed
         ? renderPrompt(PROJECT_RESULT_FINAL_PASSED, { items })
         : renderPrompt(PROJECT_RESULT_FINAL_FAILED, { count: String(lacking), items });
     };
-    await desk.handBack(check.threadId, runId, told());
+    if (running) await desk.settle(check.threadId, runId, own.map(itemLine).join("\n"));
+    else await desk.handBack(check.threadId, runId, told());
     await repository.clearCheck(line, projectCheckPlace(check.threadId));
   }
 
@@ -2602,7 +2668,11 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const pieces = await this.#pieces(project);
     const dropped = await this.#drops(project);
     const notes = await this.#notes(project);
-    const { needed, latest: final, passed } = await this.#finalState(project);
+    const { needed, latest: final, passed, running, items } = await this.#finalState(project);
+    const maker = this.#makers(project)[0];
+    const room =
+      maker && (await this.#options.store.readBudget({ ...this.#scope, threadId: maker.threadId }));
+    const kept = room ? this.#capOf(project) - room.capMicros : 0;
     const titleOf = (threadId: string) =>
       pieces.find((piece) => piece.threadId === threadId)?.title ?? threadId;
     const letters = await this.#letters.shown(project.id, titleOf, LETTERS_SHOWN);
@@ -2620,6 +2690,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
                 dropped.includes(id) ? [] : [`${index + 1}. ${text}`],
               ),
               budget_dollars: dollars(order.budgetMicros),
+              ...(kept > 0 ? { kept_for_final_check_dollars: dollars(kept) } : {}),
               spent_dollars: dollars(project.spentMicros - order.spentBeforeMicros),
               agreed_at: order.agreedAt,
             },
@@ -2647,9 +2718,9 @@ export class ProductionProjectWork implements ProjectRunEndings {
       ...(needed && final
         ? {
             final_check: {
-              state: final.check.status === "open" ? "checking" : passed ? "passed" : "not_passed",
+              state: running ? "checking" : passed ? "passed" : "not_passed",
               commit: final.check.version?.slice(0, COMMIT_SHOWN),
-              lacking: final.items
+              lacking: items
                 .filter(({ outcome }) => outcome !== "met")
                 .map(({ requirement, reason }) => ({ requirement: requirement.text, reason })),
             },
@@ -2747,7 +2818,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if (run.status === "completed")
       return line.checksThreadId === null
         ? this.#made(line, run.runId, await said(run.runId))
-        : this.#checked(line, run.runId, said);
+        : this.#checked(line, run.runId, said).then(() => this.#keepForFinal(line.projectId));
     if (await this.#options.desk.overBudget(run.threadId)) return;
     if (line.checksThreadId === null) return this.#makerStopped(line, run);
     if (run.failuresInARow < FAILURES_BEFORE_STUCK)

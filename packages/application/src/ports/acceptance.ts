@@ -71,6 +71,7 @@ export interface AcceptanceStorePort {
       readonly makerRunId: string;
       readonly requirementsRef: string;
       readonly requirementIds: readonly string[];
+      readonly alongside?: readonly string[];
       readonly now: string;
     },
   ): Promise<AcceptanceCheckRecord>;
