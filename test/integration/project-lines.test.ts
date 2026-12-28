@@ -311,6 +311,54 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     expect(heard(taken.at(-1) as AskedModel)).toContain("HALF-DONE-MARK");
   });
 
+  it("[ADR-0414-D10] 剩下的模型额度只够用户聊天：停下告诉用户一次几点恢复，到点自己接着做，不算断过", async () => {
+    bench.answer = (asked) => {
+      if (heard(asked).includes("上一次中途断了")) return { text: "网页做好了" };
+      bench.quotas = [
+        {
+          provider: "opencode-go",
+          windows: [
+            { name: "5 hours", remaining: 5, resetsAt: new Date(Date.now() + 5_000).toISOString() },
+          ],
+        },
+      ];
+      return { run: "git status" };
+    };
+    const line = await bench.open({});
+    await bench.until(async () => (await bench.mainMessages()).includes("到时候我自己接着做"));
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["failed"]);
+    expect(await bench.asCoordinator("记账网页", { action: "view" })).toMatchObject({
+      order: { waits_for_model_until: expect.any(String) },
+    });
+    await returned(line);
+    expect(bench.asked).toHaveLength(2);
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["failed", "completed"]);
+    expect((await bench.mainMessages()).split("到时候我自己接着做")).toHaveLength(2);
+    expect(
+      ((await bench.asCoordinator("记账网页", { action: "view" })) as { order: object }).order,
+    ).not.toHaveProperty("waits_for_model_until");
+  });
+
+  it("[ADR-0414-D10] 模型那边不让用：隔 15 分钟再试，试多少次都不算卡住，也不反复告诉用户", async () => {
+    bench.answer = () => ({ status: 402 });
+    const line = await bench.open({});
+    for (const tries of [1, 2, 3, 4]) {
+      await bench.until(
+        () =>
+          bench.runs(line).length === tries &&
+          bench.runs(line).every(({ status }) => status === "failed"),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(bench.runs(line)).toHaveLength(tries);
+      bench.query(
+        "UPDATE model_invocation_rejections SET rejected_at = '2026-01-01T00:00:00.000Z' RETURNING 1",
+      );
+      bench.wake();
+    }
+    expect((await bench.mainMessages()).split("我隔一会儿试一次")).toHaveLength(2);
+    expect(await bench.coordinatorMessages()).not.toContain("连着断了");
+  }, 180_000);
+
   it("模型那边只报平安、一个字不答：到时限就断开重问，同一次里接着做完，不用等人叫停", async () => {
     await bench.close();
     bench = await projectLineBench({ modelSilentMs: 1_000 });

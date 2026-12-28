@@ -22,6 +22,8 @@ export interface EndedProjectRun {
   readonly runId: string;
   readonly status: "completed" | "failed" | "cancelled";
   readonly failuresInARow: number;
+  readonly brokeInARow: readonly string[];
+  readonly modelRefusedAt: string | null;
 }
 
 export interface LeftOnlineComputer {

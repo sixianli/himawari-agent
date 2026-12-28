@@ -177,6 +177,7 @@ const PASS_ON_RETRY_MS = 100;
 const TIMER_MISFIRE_GRACE_MS = 400 * 86_400_000;
 const TIMER_MIN_MINUTES = 5;
 const TIMER_MAX_MINUTES = 525_600;
+const LOOK_AGAIN_WITHIN_MS = 24 * 60 * 60_000;
 const TIMER_DUE_BATCH = 50;
 const TIMER_LIST_LIMIT = 200;
 const TIMER_CREATORS: readonly SubthreadTimerCreator[] = ["owner", "agreed"];
@@ -813,6 +814,7 @@ export interface ProjectDesk {
   setBudget(threadId: string, budgetMicros: number): Promise<void>;
   remainingMicros(threadId: string): Promise<number>;
   overBudget(threadId: string): Promise<boolean>;
+  lookAgainAt(at: string): void;
   continueAfterFailure(threadId: string, runId: string, text: string): Promise<void>;
   stuck(threadId: string, runId: string, text: string): Promise<void>;
   settle(threadId: string, runId: string, text: string): Promise<void>;
@@ -1505,6 +1507,13 @@ export class ProductionSubthreads {
         return line ? this.#remaining(line) : 0;
       },
       overBudget: (threadId) => this.overBudget(threadId),
+      lookAgainAt: (at) => {
+        const waitMs = Date.parse(at) - Date.parse(this.#options.clock.now());
+        setTimeout(
+          () => this.projectRunEnded(),
+          Math.min(LOOK_AGAIN_WITHIN_MS, Math.max(0, waitMs)),
+        ).unref();
+      },
       continueAfterFailure: (threadId, runId, text) => this.#continueProject(threadId, runId, text),
       stuck: (threadId, runId, text) => this.#projectStuck(threadId, runId, text),
       settle: (threadId, runId, text) => this.#settleProject(threadId, runId, text),

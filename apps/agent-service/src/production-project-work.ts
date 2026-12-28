@@ -188,6 +188,8 @@ const REPOSITORY_LIMIT = 140;
 const TEXT_LIMIT = Number.POSITIVE_INFINITY;
 const MICROS = 1_000_000;
 const LINE_LAYERS = COORDINATOR_LAYERS;
+const ASK_MODEL_AGAIN_MS = 15 * 60_000;
+const NEW_WAIT_MS = 60 * 60_000;
 const FAILURES_BEFORE_STUCK = 3;
 const STUCK_BEFORE_ASKING = 3;
 const SESSION_ID = 12;
@@ -314,6 +316,13 @@ export interface ProjectOrder {
   readonly stages?: readonly ProjectStage[];
   readonly revisions?: readonly ProjectRevision[];
   readonly held?: readonly string[];
+  readonly waits?: ModelWaits;
+}
+
+interface ModelWaits {
+  readonly runs: readonly string[];
+  readonly until: string;
+  readonly told: boolean;
 }
 
 interface ProjectStage {
@@ -477,6 +486,7 @@ export interface ProductionProjectWorkOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
+  readonly modelBackAt?: () => Promise<string | null>;
   readonly onFailure?: (code: string, error: unknown) => void;
 }
 
@@ -1425,6 +1435,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       kind: "project",
     }))
       try {
+        if (await this.#waitsForModel(run)) continue;
         await this.#ended(run, answer);
         await this.#options.store.markReported({
           ...this.#scope,
@@ -1452,6 +1463,54 @@ export class ProductionProjectWork implements ProjectRunEndings {
         failures.push(error);
       }
     if (failures.length > 0) throw failures[0];
+  }
+
+  async #waitsForModel(run: EndedProjectRun): Promise<boolean> {
+    const { store, desk, modelBackAt, clock } = this.#options;
+    if (run.status === "cancelled") return false;
+    const line = await store.readLine({ ...this.#scope, threadId: run.threadId });
+    if (!line || (await desk.line(run.threadId))?.status !== "open") return false;
+    const project = await this.#projectOf(line);
+    if (!project.order) return false;
+    const { waits } = await this.#orderOf(project);
+    if (run.status === "completed") {
+      if (waits?.told)
+        await this.#rewriteOrder(project, [run.runId, "model-back"], (order) => ({
+          ...order,
+          ...(order.waits ? { waits: { ...order.waits, told: false } } : {}),
+        }));
+      return false;
+    }
+    if (await desk.overBudget(run.threadId)) return false;
+    const known = (await modelBackAt?.()) ?? null;
+    const again =
+      run.modelRefusedAt === null
+        ? null
+        : new Date(Date.parse(run.modelRefusedAt) + ASK_MODEL_AGAIN_MS).toISOString();
+    const until = known ?? again;
+    if (until === null || until <= clock.now()) return false;
+    const news =
+      !waits?.told || (known !== null && Date.parse(known) - Date.parse(waits.until) > NEW_WAIT_MS);
+    if (!news && waits.until === until && waits.runs.includes(run.runId)) return true;
+    if (news)
+      await this.#talk.speak(
+        project,
+        { runId: run.runId as RuntimeToolInvocation["runId"], toolCallId: "waits-for-model" },
+        "waiting",
+        known === null
+          ? `模型那边现在不让用，「${project.name}」先停在这儿。我隔一会儿试一次，能用了就自己接着做，不用你管。`
+          : `模型额度不多了，剩下的留给你聊天，「${project.name}」先停在这儿。${desk.localTime(known).slice(5, 16)} 恢复，到时候我自己接着做，不用你管。`,
+      );
+    await this.#rewriteOrder(project, [run.runId, until, "waits-for-model"], (order) => ({
+      ...order,
+      waits: {
+        runs: [...new Set([...(order.waits?.runs ?? []), run.runId])],
+        until,
+        told: true,
+      },
+    }));
+    desk.lookAgainAt(until);
+    return true;
   }
 
   async #news(
@@ -2995,6 +3054,9 @@ export class ProductionProjectWork implements ProjectRunEndings {
                   }
                 : {}),
               budget_dollars: dollars(order.budgetMicros),
+              ...(content.waits?.told && content.waits.until > this.#options.clock.now()
+                ? { waits_for_model_until: this.#options.desk.localTime(content.waits.until) }
+                : {}),
               ...(kept > 0 ? { kept_for_final_check_dollars: dollars(kept) } : {}),
               spent_dollars: dollars(project.spentMicros - order.spentBeforeMicros),
               agreed_at: order.agreedAt,
@@ -3125,8 +3187,12 @@ export class ProductionProjectWork implements ProjectRunEndings {
         ? this.#made(line, run.runId, await said(run.runId))
         : this.#checked(line, run.runId, said).then(() => this.#keepForFinal(line.projectId));
     if (await this.#options.desk.overBudget(run.threadId)) return;
-    if (line.checksThreadId === null) return this.#makerStopped(line, run);
-    if (run.failuresInARow < FAILURES_BEFORE_STUCK)
+    const project = await this.#projectOf(line);
+    const waited = project.order ? ((await this.#orderOf(project)).waits?.runs ?? []) : [];
+    const broke = run.brokeInARow.filter((runId) => !waited.includes(runId));
+    if (broke.includes(run.runId) && line.checksThreadId === null)
+      return this.#makerStopped(line, run, broke.length);
+    if (!broke.includes(run.runId) || broke.length < FAILURES_BEFORE_STUCK)
       return this.#options.desk.continueAfterFailure(
         run.threadId,
         run.runId,
@@ -3137,7 +3203,8 @@ export class ProductionProjectWork implements ProjectRunEndings {
 
   async #makerStopped(
     line: ProjectLineRecord,
-    { failuresInARow, runId, threadId }: EndedProjectRun,
+    { runId, threadId }: EndedProjectRun,
+    failuresInARow: number,
   ): Promise<void> {
     const { desk, store } = this.#options;
     const turn = failuresInARow % FAILURES_BEFORE_STUCK;

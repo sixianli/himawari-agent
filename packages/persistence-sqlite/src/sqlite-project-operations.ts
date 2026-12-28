@@ -950,10 +950,29 @@ export class SqliteProjectOperations {
       )
       .all(input.kind, input.ownerId, input.agentId, ENDED_RUNS_LIMIT) as Omit<
       EndedProjectRun,
-      "failuresInARow"
+      "failuresInARow" | "brokeInARow" | "modelRefusedAt"
     >[];
     const failures = this.database.prepare(
-      `SELECT COUNT(*) AS count FROM runs failed
+      `SELECT failed.id AS runId, (
+         SELECT rejection.rejected_at FROM model_invocation_identities called
+         JOIN model_invocation_rejections rejection
+           ON rejection.owner_id = called.owner_id AND rejection.agent_id = called.agent_id
+             AND rejection.invocation_id = called.invocation_id
+         LEFT JOIN model_unavailability unavailable
+           ON unavailable.owner_id = called.owner_id AND unavailable.agent_id = called.agent_id
+             AND unavailable.model_ref = called.model_ref
+             AND unavailable.http_status = rejection.http_status
+         WHERE called.owner_id = failed.owner_id AND called.agent_id = failed.agent_id
+           AND called.run_id = failed.id
+           AND (rejection.http_status IN (402, 429) OR unavailable.reason = 'quota_exceeded')
+           AND NOT EXISTS (
+             SELECT 1 FROM model_invocation_identities later
+             WHERE later.owner_id = called.owner_id AND later.agent_id = called.agent_id
+               AND later.run_id = called.run_id AND later.settled_at > called.settled_at
+           )
+         ORDER BY rejection.rejected_at DESC LIMIT 1
+       ) AS modelRefusedAt
+       FROM runs failed
        WHERE failed.owner_id = ? AND failed.agent_id = ? AND failed.thread_id = ?
          AND failed.status = 'failed'
          AND NOT EXISTS (
@@ -964,10 +983,18 @@ export class SqliteProjectOperations {
          )`,
     );
     return lines.map((line) => {
-      const { count } = failures.get(input.ownerId, input.agentId, line.threadId) as {
-        count: number;
-      };
-      return Object.freeze({ ...line, failuresInARow: count });
+      const failed = failures.all(input.ownerId, input.agentId, line.threadId) as {
+        runId: string;
+        modelRefusedAt: string | null;
+      }[];
+      return Object.freeze({
+        ...line,
+        failuresInARow: failed.length,
+        brokeInARow: failed.flatMap(({ runId, modelRefusedAt }) =>
+          modelRefusedAt === null ? [runId] : [],
+        ),
+        modelRefusedAt: failed.find(({ runId }) => runId === line.runId)?.modelRefusedAt ?? null,
+      });
     });
   }
 

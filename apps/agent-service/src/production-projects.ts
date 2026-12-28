@@ -77,6 +77,7 @@ export interface ProductionProjectsOptions {
     readonly letter: ProjectLetter;
   }) => Promise<void>;
   readonly remainingMicros: (threadId: string) => Promise<number>;
+  readonly modelBackAt?: () => Promise<string | null>;
   readonly online?: Pick<ProductionOnlineWork, "enter" | "prepare" | "collect">;
   readonly usage?: {
     readonly store: Pick<ModelUsageStorePort, "record">;
@@ -547,6 +548,13 @@ export class ProductionProjects {
         httpStatus: 402,
         code: "PROJECT_BUDGET_REACHED",
         message: "这件活花到上限了，已经停下等用户决定",
+      };
+    if ((await this.#options.modelBackAt?.()) != null)
+      return {
+        allowed: false,
+        httpStatus: 402,
+        code: "PROJECT_WAITS_FOR_MODEL",
+        message: "剩下的模型额度要留给用户聊天，这件活先停下，恢复了自动接着做",
       };
     const gate = await admission({
       ownerId: request.ownerId,

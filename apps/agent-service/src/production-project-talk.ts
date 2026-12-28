@@ -35,7 +35,7 @@ export const PROJECT_ANSWER_FAILED = "刚才那句没处理成，再说一遍就
 
 export type ProjectSpeech = "ask" | "usable" | "done" | "stopped";
 export const PROJECT_SPEECHES: readonly ProjectSpeech[] = ["ask", "usable", "done", "stopped"];
-const RINGS: ReadonlySet<ProjectSpeech> = new Set(["ask", "done", "stopped"]);
+const RINGS: ReadonlySet<ProjectSpeech | "waiting"> = new Set(["ask", "done", "stopped"]);
 
 const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 32);
@@ -174,8 +174,8 @@ export class ProjectTalk {
 
   async speak(
     project: ProjectRecord,
-    invocation: RuntimeToolInvocation,
-    speech: ProjectSpeech,
+    invocation: Pick<RuntimeToolInvocation, "runId" | "toolCallId">,
+    speech: ProjectSpeech | "waiting",
     text: string,
   ): Promise<void> {
     const main = await this.#options.desk.mainThread();

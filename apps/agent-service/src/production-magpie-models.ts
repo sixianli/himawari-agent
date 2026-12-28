@@ -180,6 +180,37 @@ export function priceTiers(
   );
 }
 
+const magpieModelOf = (configuration: ProductConfiguration) => {
+  const primary = configuration.modelDescriptors.find(
+    (descriptor): descriptor is ConfiguredCompletionsGenerationModelDescriptor =>
+      descriptor.role === "primary" && descriptor.api === "openai-completions",
+  );
+  return primary?.provider === "magpie" && primary.baseUrl !== undefined
+    ? { primary, baseUrl: primary.baseUrl }
+    : undefined;
+};
+
+export async function readMagpieQuotas(
+  configuration: ProductConfiguration,
+  options: Pick<MagpieModelDiscoveryOptions, "resolveSecret" | "fetch" | "timeoutMs">,
+): Promise<unknown> {
+  const found = magpieModelOf(configuration);
+  const secret =
+    found && resolveConfiguredSecretRequirement(configuration, found.primary.secretRef);
+  if (!found || !secret) return undefined;
+  const key = (await options.resolveSecret(secret.secretRef, secret.secretVersion)).trim();
+  const response = await (options.fetch ?? fetch)(
+    new URL("/v1/magpie/quotas?kept=1", found.baseUrl).href,
+    {
+      headers: { authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      redirect: "error",
+    },
+  );
+  if (!response.ok) throw new Error(`MAGPIE_QUOTAS_HTTP_${response.status}`);
+  return response.json();
+}
+
 export async function expandConfigurationWithMagpieModels(
   configuration: ProductConfiguration,
   options: MagpieModelDiscoveryOptions,
@@ -193,11 +224,9 @@ export async function expandConfigurationWithMagpieModels(
     listed: false,
     rediscover,
   };
-  const primary = configuration.modelDescriptors.find(
-    (descriptor): descriptor is ConfiguredCompletionsGenerationModelDescriptor =>
-      descriptor.role === "primary" && descriptor.api === "openai-completions",
-  );
-  if (!primary || primary.provider !== "magpie" || primary.baseUrl === undefined) return unchanged;
+  const found = magpieModelOf(configuration);
+  if (!found) return unchanged;
+  const { primary, baseUrl } = found;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   let entries: readonly MagpieModelEntry[];
   try {
@@ -213,10 +242,11 @@ export async function expandConfigurationWithMagpieModels(
       (async () => {
         const key = (await options.resolveSecret(secret.secretRef, secret.secretVersion)).trim();
         if (key === "") throw new Error("MAGPIE_MODEL_LIST_EMPTY_KEY");
-        const response = await (options.fetch ?? fetch)(
-          `${primary.baseUrl?.replace(/\/$/u, "")}/models`,
-          { headers: { authorization: `Bearer ${key}` }, signal: deadline, redirect: "error" },
-        );
+        const response = await (options.fetch ?? fetch)(`${baseUrl.replace(/\/$/u, "")}/models`, {
+          headers: { authorization: `Bearer ${key}` },
+          signal: deadline,
+          redirect: "error",
+        });
         if (!response.ok) throw new Error(`MAGPIE_MODEL_LIST_HTTP_${response.status}`);
         const parsed = parseMagpieModelList(await response.json());
         if (parsed.length === 0) throw new Error("MAGPIE_MODEL_LIST_EMPTY");
