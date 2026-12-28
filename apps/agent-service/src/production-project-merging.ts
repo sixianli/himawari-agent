@@ -71,6 +71,7 @@ export interface ProjectMergingOptions {
     look: PullLook,
     merge: ProjectMergeRecord,
   ) => Promise<void>;
+  readonly merged: (line: ProjectLineRecord) => Promise<void>;
   readonly reopen: (line: ProjectLineRecord) => Promise<void>;
   readonly requirementsOf: (
     line: ProjectLineRecord,
@@ -403,7 +404,7 @@ export class ProjectMerging {
     look: PullLook,
     merge: ProjectMergeRecord,
   ): Promise<void> {
-    const { github, desk, keepVersion, mergedHere, now, onFailure, readText, saveVersion } =
+    const { github, desk, keepVersion, merged, mergedHere, now, onFailure, readText, saveVersion } =
       this.#options;
     const asAccepted = look.record.headCommit === (merge.updatedCommit ?? merge.acceptedCommit);
     const version = asAccepted ? await saveVersion(line, merge) : null;
@@ -426,6 +427,7 @@ export class ProjectMerging {
       mergedAt: now(),
     });
     await github.save(look, { waitingRunId: null });
+    await merged(line);
     await github.heard(home.repository);
   }
 }

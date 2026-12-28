@@ -661,6 +661,7 @@ export async function projectLineBench(
       online: onlineWork,
       acceptance,
       onReportRefused: (threadId, code) => failures.push({ threadId, code }),
+      onLetter: (input) => work.letter(input),
       store: repository.projects(),
       computers,
       models,

@@ -29,11 +29,11 @@ export interface ProjectPiModel {
 export interface ProjectPiCheck {
   readonly name: string;
   readonly commit: string;
-  readonly extension: string;
 }
 
 export interface ProjectPiSettings {
   readonly check?: ProjectPiCheck;
+  readonly extension: string;
   readonly model: ProjectPiModel;
   readonly thinkingLevel: string;
   readonly instructions: string;
@@ -114,7 +114,8 @@ case "$command" in
     if [ "$place" = "${WORK_PLACE}" ]; then
       agent="$HOME/.pi/agent"
       folder="$HOME/work"
-      set -- --approve
+      printf '%s' "$extension" > "$state/letters.js"
+      set -- --approve --extension "$state/letters.js"
     else
       agent="$state/agent"
       folder="$HOME/check/$place"
@@ -241,7 +242,7 @@ export class ProjectPi implements RemotePi {
       instructions,
       browser(check ? "direct" : "codemode"),
       check?.commit ?? "",
-      check?.extension ?? "",
+      this.#settings.extension,
     ];
     const version = createHash("sha256")
       .update(JSON.stringify([configured, ...opened]))

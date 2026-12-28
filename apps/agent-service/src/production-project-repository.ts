@@ -7,6 +7,7 @@ import {
 import { parsePatch } from "diff";
 import { type FileDiffHunk, pairedHunks } from "./file-diff.js";
 import { projectPiControl } from "./production-project-pi.js";
+import { samePlace } from "./production-project-plan.js";
 
 export interface ProjectRepositoryOptions {
   readonly ownerId: string;
@@ -138,6 +139,15 @@ case "$command" in
     git -C "$work" fetch -q --force origin "refs/tags/$1:refs/tags/$1"
     git -C "$work" tag -f "$1-from" "$1^1" > /dev/null
     ;;
+  contracts)
+    branch="$1"; shift
+    git -C "$work" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch"
+    base="$(git -C "$work" merge-base HEAD "refs/remotes/origin/$branch")"
+    printf "touched "
+    git -C "$work" --literal-pathspecs diff --name-only -z "$base" HEAD -- "$@" | part
+    printf "renewed "
+    git -C "$work" --literal-pathspecs diff --name-only -z "$base" "refs/remotes/origin/$branch" -- "$@" | part
+    ;;
   main)
     git -C "$work" fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1"
     git -C "$work" rev-parse "refs/remotes/origin/$1"
@@ -264,6 +274,20 @@ export class ProjectRepository {
 
   async takeMerged(line: Line, number: number): Promise<void> {
     await this.#git(line, "merged", versionTag(number));
+  }
+
+  async contracts(
+    line: Line,
+    branch: string,
+    paths: readonly string[],
+  ): Promise<{ readonly touched: readonly string[]; readonly renewed: readonly string[] }> {
+    const told = await this.#git(line, "contracts", branch, ...paths);
+    const changed = (which: "touched" | "renewed") => {
+      const listing = new RegExp(`^${which} (.*)$`, "mu").exec(told)?.[1] ?? "";
+      const files = Buffer.from(listing, "base64").toString("utf8").split("\0").filter(Boolean);
+      return paths.filter((path) => files.some((file) => samePlace(path, file) !== undefined));
+    };
+    return { touched: changed("touched"), renewed: changed("renewed") };
   }
 
   main(line: Line, branch: string): Promise<string> {

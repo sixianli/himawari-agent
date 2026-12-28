@@ -20,6 +20,8 @@ import {
   ONLINE_PI_INSTRUCTIONS,
   PROJECT_CHECK_INSTRUCTIONS,
   PROJECT_PI_INSTRUCTIONS,
+  PROJECT_TELL_DESCRIPTION,
+  PROJECT_TELL_SENT,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import {
@@ -52,6 +54,12 @@ import {
   type ReportedEvidence,
 } from "./project-acceptance-extension.js";
 
+import {
+  PROJECT_LETTER_TOOL,
+  type ProjectLetter,
+  projectLetterExtension,
+} from "./project-letter-extension.js";
+
 export interface ProductionProjectsOptions {
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
@@ -61,6 +69,12 @@ export interface ProductionProjectsOptions {
   readonly egress: ModelEgress;
   readonly acceptance: Pick<ProductionAcceptance, "addRun" | "report">;
   readonly onReportRefused?: (threadId: string, code: string) => void;
+  readonly onLetter: (input: {
+    readonly threadId: string;
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly letter: ProjectLetter;
+  }) => Promise<void>;
   readonly remainingMicros: (threadId: string) => Promise<number>;
   readonly online?: Pick<ProductionOnlineWork, "enter" | "prepare" | "collect">;
   readonly usage?: {
@@ -160,6 +174,12 @@ export const REPORT_WORDING = {
   unknownRequirement: ACCEPTANCE_REPORT_UNKNOWN_REQUIREMENT.text,
   recorded: renderPrompt(ACCEPTANCE_REPORT_RECORDED, { requirement: "{requirement}" }),
 };
+
+const NO_TOOLS = "export default () => {};";
+const LETTERS = projectLetterExtension({
+  description: PROJECT_TELL_DESCRIPTION.text,
+  sent: PROJECT_TELL_SENT.text,
+});
 
 const EVIDENCE_KINDS: Readonly<Record<string, AcceptanceEvidence["kind"]>> = {
   bash: "command_output",
@@ -276,7 +296,8 @@ export class ProductionProjects {
       },
       computerLine(request.ownerId, line),
       {
-        ...(check ? { check } : {}),
+        ...(check ? { check: check.at } : {}),
+        extension: check?.extension ?? (line.kind === "online" ? NO_TOOLS : LETTERS),
         model: projectPiModel(binding),
         thinkingLevel: request.thinkingLevel ?? leastThinkingLevel(binding.model),
         instructions: `${instructionsOf(line)}\n\n${EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE}`,
@@ -310,9 +331,17 @@ export class ProductionProjects {
   }
 
   async toolResult(request: RuntimeRequest, result: RemotePiToolResult): Promise<void> {
-    if (result.toolName !== ACCEPTANCE_REPORT_TOOL || result.isError) return;
+    if (result.isError) return;
     const line = await this.lineOf(request.threadId);
-    if (!line || line.checksThreadId === null) return;
+    if (!line) return;
+    if (result.toolName === PROJECT_LETTER_TOOL && line.checksThreadId === null)
+      return this.#options.onLetter({
+        threadId: line.threadId,
+        runId: request.runId,
+        toolCallId: result.toolCallId,
+        letter: (result.result as { readonly details: ProjectLetter }).details,
+      });
+    if (result.toolName !== ACCEPTANCE_REPORT_TOOL || line.checksThreadId === null) return;
     const report = (result.result as { readonly details: AcceptanceReport }).details;
     const answer = await this.#options.acceptance.report({
       id: projectCheckId(line.threadId),
@@ -397,7 +426,10 @@ export class ProductionProjects {
     return online;
   }
 
-  async #checkOf(line: ProjectLineRecord, request: RuntimeRequest): Promise<ProjectPiCheck> {
+  async #checkOf(
+    line: ProjectLineRecord,
+    request: RuntimeRequest,
+  ): Promise<{ readonly at: ProjectPiCheck; readonly extension: string }> {
     const { acceptance } = this.#options;
     const id = projectCheckId(line.threadId);
     const added = await acceptance.addRun(id, request.runId);
@@ -405,8 +437,7 @@ export class ProductionProjects {
     const { version, requirementIds } = added.check;
     if (version === null) throw new Error("ACCEPTANCE_VERSION_MISSING");
     return {
-      name: projectCheckPlace(line.threadId),
-      commit: version,
+      at: { name: projectCheckPlace(line.threadId), commit: version },
       extension: projectAcceptanceExtension({
         requirements: requirementIds.length,
         wording: REPORT_WORDING,

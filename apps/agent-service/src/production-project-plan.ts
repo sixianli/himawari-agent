@@ -4,6 +4,7 @@ export interface PlannedPiece {
   readonly waitsFor: readonly string[];
   readonly covers: readonly string[];
   readonly touches: readonly string[];
+  readonly keeps: readonly string[];
 }
 
 export function piecesInACircle(pieces: readonly PlannedPiece[]): readonly string[] {
@@ -31,7 +32,7 @@ function ordered(pieces: readonly PlannedPiece[], from: PlannedPiece, to: Planne
 
 const place = (path: string) => path.replace(/^[./]+/u, "").replace(/[/*]+$/u, "");
 
-function samePlace(one: string, other: string): string | undefined {
+export function samePlace(one: string, other: string): string | undefined {
   const [short, long] = [place(one), place(other)].sort((a, b) => a.length - b.length) as [
     string,
     string,
@@ -53,6 +54,22 @@ export function overlappingPieces(
       return shared.length === 0
         ? []
         : [`${other.title}、${piece.title}：${[...new Set(shared)].join("、")}`];
+    }),
+  );
+}
+
+export function keptTwice(
+  underway: readonly PlannedPiece[],
+  fresh: readonly PlannedPiece[],
+): readonly string[] {
+  const all = [...underway, ...fresh];
+  return fresh.flatMap((piece, index) =>
+    [...underway, ...fresh.slice(0, index)].flatMap((other) => {
+      if (ordered(all, piece, other) || ordered(all, other, piece)) return [];
+      const both = piece.keeps.filter((path) =>
+        other.keeps.some((theirs) => place(theirs) === place(path)),
+      );
+      return both.length === 0 ? [] : [`${other.title}、${piece.title}：${both.join("、")}`];
     }),
   );
 }

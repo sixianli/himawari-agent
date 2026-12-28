@@ -819,6 +819,7 @@ export interface ProjectDesk {
   stuck(threadId: string, runId: string, failures: number, tool: string): Promise<void>;
   settle(threadId: string, runId: string, text: string): Promise<void>;
   handBack(threadId: string, runId: string, text: string): Promise<void>;
+  raise(threadId: string, text: string, key: unknown): Promise<void>;
   stop(threadId: string): Promise<void>;
 }
 
@@ -1511,6 +1512,7 @@ export class ProductionSubthreads {
         this.#projectStuck(threadId, runId, failures, tool),
       settle: (threadId, runId, text) => this.#settleProject(threadId, runId, text),
       handBack: (threadId, runId, text) => this.#handBack(threadId, runId, text),
+      raise: (threadId, text, key) => this.#raise(threadId, text, key),
       stop: async (threadId) => {
         await this.stopTree(threadId);
       },
@@ -1578,6 +1580,19 @@ export class ProductionSubthreads {
       now: this.#options.clock.now(),
     });
     await this.drainNotices();
+  }
+
+  async #raise(threadId: string, text: string, key: unknown): Promise<void> {
+    const line = await this.open(threadId);
+    if (!line) return;
+    await this.#submit({
+      kind: SUBTHREAD_EVENT_KIND,
+      sourceRef: `letter:${threadId}:${digest(key)}`,
+      text: this.#event(line, "message", text),
+      threadId: await this.#upward(line),
+      subthreadId: threadId,
+      externalContent: true,
+    });
   }
 
   async #handBack(threadId: string, runId: string, text: string): Promise<void> {

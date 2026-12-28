@@ -79,6 +79,34 @@ PR（⟦url⟧）上这几项检查一步都没有跑，GitHub 没给它们分�
 ⟦items⟧
 这不是代码的错：不要为它改代码，不要反复重推，不要改成要花钱的机器。照仓库的工作流文件，把同样的检查在这台电脑上逐项跑一遍；没过的照样修，改完推上去。全过以后重新交回，写明跑了哪几条命令、结果是什么；有哪一项在这台电脑上跑不了的，写明是哪一项、为什么。
 
+== projects.contract.keeps ==
+用途：这件归它管共用约定时，开工说明里加的一段
+位置：last-user-message　输出：free-text
+运行时填入：contracts（下面用 ⟦名字⟧ 标出）
+----
+【共用的约定归你管】⟦contracts⟧。几件都照这几份文件做，只有你能改。写清楚字段、接口、格式和例子，让没看过你代码的也照得着；先把它写好再写别的。
+
+== projects.contract.not-yours ==
+用途：这件改了不归它管的共用约定，打回去时说的话
+位置：last-user-message　输出：free-text
+运行时填入：contracts（下面用 ⟦名字⟧ 标出）
+----
+你改了共用的约定：⟦contracts⟧。别的件也照着它做，不能由你改。把这几份文件恢复成主分支上的样子，照原来的约定做完再交回；非改不可的，在交回里写明哪里不对、想改成什么。
+
+== projects.contract.renewed ==
+用途：共用约定在主分支上有了新版，告诉照着它做的件
+位置：last-user-message　输出：free-text
+运行时填入：contracts（下面用 ⟦名字⟧ 标出）
+----
+你照着做的约定在主分支上有了新的一版：⟦contracts⟧。先把最新的主分支合进你的分支，读新的这几份文件，对不上的地方照新的改，再接着做；没照新的来，交回时会被退回。
+
+== projects.contract.uses ==
+用途：这件要照着共用约定做时，开工说明里加的一段
+位置：last-user-message　输出：free-text
+运行时填入：contracts（下面用 ⟦名字⟧ 标出）
+----
+【照着做的共用约定】⟦contracts⟧。动手前先读主分支上最新的这几份文件。你不能改它们；觉得不对、不够用，当场用 project_tell 告诉统筹哪里不对、想改成什么，由它定。
+
 == projects.coordinator.board ==
 用途：每次叫醒统筹时附在最后面的项目最新记录
 位置：last-user-message　输出：free-text
@@ -143,6 +171,14 @@ PR（⟦url⟧）上这几项检查一步都没有跑，GitHub 没给它们分�
 
 可以读代码、装依赖、跑命令、跑测试；不提交、不推送、不开 PR，查的时候改过的地方不用留。最后把查到的写成一段话交回：结论是什么，凭哪个文件、哪条命令的输出看出来的，还有什么没查清。后面做的人只看得到你写的这段话。
 
+== projects.neighbours ==
+用途：开工说明里的一段：同一个项目里和这一件有关、能直接说话的几件
+位置：last-user-message　输出：free-text
+运行时填入：lines（下面用 ⟦名字⟧ 标出）
+----
+【和你有关的几件】有别的代理在做，要问一句、告诉它变化时用 project_tell：
+⟦lines⟧
+
 == projects.no-commits ==
 用途：项目线交回时当前文件夹里还没有任何 git 提交，程序叫它先提交
 位置：last-user-message　输出：free-text
@@ -175,6 +211,12 @@ PR（⟦url⟧）上这几项检查一步都没有跑，GitHub 没给它们分�
 位置：last-user-message　输出：free-text
 ----
 GitHub 上的检查等了 6 个小时还没有跑完。
+
+== projects.not-checked.contracts ==
+用途：改了不归自己管的共用约定、或者没照新的约定来，提醒过还是这样时写给统筹的原因
+位置：last-user-message　输出：free-text
+----
+共用的约定没照着来：它改了不归它管的约定，或者没有并上约定的新版
 
 == projects.not-checked.no-pull ==
 用途：没有验收成的原因：提醒过还是没有推上去开 PR
@@ -558,14 +600,14 @@ idea 只有 start 能填：项目是你自己想到、用户这一轮没有交�
 用途：project_manage 被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，problems 里每一条的 field 是哪一栏、problem 是哪里不对：missing 是没填，not_for_this_action 是这个 action 用不到、要去掉，not_allowed_value 是写的内容不合要求，used_twice 是和另一件重名；照着一次全部改好再调用；NOT_HERE 是这个工具在这里不能用；UNKNOWN_PROJECT 是没有这个名字的项目，先用 view 看有哪些；NOTHING_SAID 是用户这一轮没有新的话可以带；UNKNOWN_VERSION 是没有这一版；NOT_STARTED 是这个项目还没有定过计划，先用 plan；BUSY 是它正在做，等它交回或先停下；OVER_BUDGET 是花到上限了，用 budget 加；BUDGET_TOO_LOW 是新的上限不比已经花的多；NEEDS_OWNER_WORDS 是这件事要用户本人同意，而 said 里的话没有、对不上，或者是在问他以前说的：先用 say 的 ask 把这件事问清楚，他答了再把他那句原话写进 said；NOT_DONE 是还不能说做完了，lines 里写了差什么；NOT_COVERED 是总清单里 lines 写的这几条没有一件去做，补上做它们的件；WAITS_IN_A_CIRCLE 是 lines 里这几件互相等着，谁也开不了工；ALREADY_DOING 是总清单同一条已经有件在做，lines 里写了是哪两件：接着原来那件说的用 change 告诉它，真的要两件就在 despite 写为什么；OVERLAPS 是两件会改到同一处，lines 里写了哪两件、哪一处：用 after 定下谁先谁后，或者在 despite 写清为什么同时做也不会撞；WAITED_ON 是还有件等着它，lines 里是哪几件，用 add 的 instead_of 换掉它，或先把等它的去掉；UNKNOWN_LINE 是没有这一件事、WHICH_LINE 是同时有几件事没写清是哪件，照 lines 里的 title 写 line 再调用；NEEDS_GITHUB 是这个项目没放在 GitHub，不能同时做几件事，用 change；NOT_ACCEPTED 是还没验收过、没有在等合并，或者已经合好、不能再去掉和换掉，用 view 看它到哪了；UNCOMMITTED 是那台电脑里有还没提交的改动，先用 change 叫它提交；REPOSITORY_CHOSEN 是这个项目的代码已经定了放哪，不能换，去掉 repository 再调用；REPOSITORY_NAME_TAKEN 是用户的 GitHub 里已经有这个名字的仓库，换一个新名字，或者他要改的就是那个仓库时写全“用户名/仓库名”；REPOSITORY_NOT_ALLOWED 是还没有让 Himawari 碰这个仓库，把 open 里的链接发给用户，请他在那一页勾上这个仓库，勾好再调用；GITHUB_NOT_CONNECTED 是还没有接好 GitHub，repository 写 none 可以先在本地做；GITHUB_UNAVAILABLE 是 GitHub 暂时连不上，过一会儿再试；其他的是那台电脑暂时用不了，过一会儿再试。
+这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，problems 里每一条的 field 是哪一栏、problem 是哪里不对：missing 是没填，not_for_this_action 是这个 action 用不到、要去掉，not_allowed_value 是写的内容不合要求，used_twice 是和另一件重名；照着一次全部改好再调用；NOT_HERE 是这个工具在这里不能用；UNKNOWN_PROJECT 是没有这个名字的项目，先用 view 看有哪些；NOTHING_SAID 是用户这一轮没有新的话可以带；UNKNOWN_VERSION 是没有这一版；NOT_STARTED 是这个项目还没有定过计划，先用 plan；BUSY 是它正在做，等它交回或先停下；OVER_BUDGET 是花到上限了，用 budget 加；BUDGET_TOO_LOW 是新的上限不比已经花的多；NEEDS_OWNER_WORDS 是这件事要用户本人同意，而 said 里的话没有、对不上，或者是在问他以前说的：先用 say 的 ask 把这件事问清楚，他答了再把他那句原话写进 said；NOT_DONE 是还不能说做完了，lines 里写了差什么；NOT_COVERED 是总清单里 lines 写的这几条没有一件去做，补上做它们的件；WAITS_IN_A_CIRCLE 是 lines 里这几件互相等着，谁也开不了工；ALREADY_DOING 是总清单同一条已经有件在做，lines 里写了是哪两件：接着原来那件说的用 change 告诉它，真的要两件就在 despite 写为什么；OVERLAPS 是两件会改到同一处，lines 里写了哪两件、哪一处：用 after 定下谁先谁后，或者在 despite 写清为什么同时做也不会撞；KEPT_TWICE 是同一份约定写了两件来管，lines 里是哪两件，只留一件的 keeps，另一件写进 uses；WAITED_ON 是还有件等着它，lines 里是哪几件，用 add 的 instead_of 换掉它，或先把等它的去掉；UNKNOWN_LINE 是没有这一件事、WHICH_LINE 是同时有几件事没写清是哪件，照 lines 里的 title 写 line 再调用；NEEDS_GITHUB 是这个项目没放在 GitHub，不能同时做几件事，用 change；NOT_ACCEPTED 是还没验收过、没有在等合并，或者已经合好、不能再去掉和换掉，用 view 看它到哪了；UNCOMMITTED 是那台电脑里有还没提交的改动，先用 change 叫它提交；REPOSITORY_CHOSEN 是这个项目的代码已经定了放哪，不能换，去掉 repository 再调用；REPOSITORY_NAME_TAKEN 是用户的 GitHub 里已经有这个名字的仓库，换一个新名字，或者他要改的就是那个仓库时写全“用户名/仓库名”；REPOSITORY_NOT_ALLOWED 是还没有让 Himawari 碰这个仓库，把 open 里的链接发给用户，请他在那一页勾上这个仓库，勾好再调用；GITHUB_NOT_CONNECTED 是还没有接好 GitHub，repository 写 none 可以先在本地做；GITHUB_UNAVAILABLE 是 GitHub 暂时连不上，过一会儿再试；其他的是那台电脑暂时用不了，过一会儿再试。
 
 == tools.run-project ==
 用途：统筹用的 project_manage 工具描述：定计划、派活、改、停、合并、花费、看记录和代码、对用户说话
 位置：tools　输出：free-text
 ----
 管这个项目。action 选一个：
-plan：定下要做成什么并马上开工；已经做过的项目要换一份新目标、新清单也用它。title 是这次的短名字，20 字以内，写用户看得懂的结果；goal 写要做成什么；background 写为什么、给谁用；done_when 写怎样算做完，每条一句话，写用户打开就能看到或试出来的结果，也要写到容易出错的情况，不写“代码整洁”这类看不出来的；avoid 写不要做什么；repository 写代码放哪：默认写一个新仓库的短名字（英文、数字、连字符），会在用户的 GitHub 里新建一个私有仓库；用户说了要改他已有的仓库，写“用户名/仓库名”；用户说不放 GitHub 才写 none，选定以后不能换；budget 一般不填，用户说过这个项目花多少才填。要拆成几件的写 lines，done_when 就是整个项目的总清单，每件写：title；text 写做什么；done_when 写这件自己怎样算做完；covers 写它做的是总清单第几条（从 1 数），总清单每条至少有一件去做；after 写要等哪几件的 title，等的都合好了程序自动开工；touches 写会改到哪些文件夹或文件，两件会改到同一处的要用 after 定先后；read_only 写 true 是只查不改的一件，不填 done_when、covers 和 touches，它查到的会附给等它的件。不拆就不写 lines。用户的原话由程序附给做的那件，你写的是你的理解，不用抄。
+plan：定下要做成什么并马上开工；已经做过的项目要换一份新目标、新清单也用它。title 是这次的短名字，20 字以内，写用户看得懂的结果；goal 写要做成什么；background 写为什么、给谁用；done_when 写怎样算做完，每条一句话，写用户打开就能看到或试出来的结果，也要写到容易出错的情况，不写“代码整洁”这类看不出来的；avoid 写不要做什么；repository 写代码放哪：默认写一个新仓库的短名字（英文、数字、连字符），会在用户的 GitHub 里新建一个私有仓库；用户说了要改他已有的仓库，写“用户名/仓库名”；用户说不放 GitHub 才写 none，选定以后不能换；budget 一般不填，用户说过这个项目花多少才填。要拆成几件的写 lines，done_when 就是整个项目的总清单，每件写：title；text 写做什么；done_when 写这件自己怎样算做完；covers 写它做的是总清单第几条（从 1 数），总清单每条至少有一件去做；after 写要等哪几件的 title，等的都合好了程序自动开工；touches 写会改到哪些文件夹或文件，两件会改到同一处的要用 after 定先后；几件都要照着的数据格式、接口存成仓库里的文件，keeps 写这件管哪几份（只有它能改），uses 写这件照着哪几份做；约定一改，程序会通知照着它做的件，没并上新版的不收；read_only 写 true 是只查不改的一件，不填 done_when、covers、touches、keeps 和 uses，它查到的会附给等它的件。不拆就不写 lines。用户的原话由程序附给做的那件，你写的是你的理解，不用抄。
 add：再派几件，写在 lines 里，和 plan 的一样；covers 按记录里总清单的号写，总清单里没有的新要求不写 covers，它的 done_when 会加进总清单。一件太大要拆小、还没开始的要改写、做不下去要换个做法从头做，用 instead_of 写原来那件的 title，它停下，等它的改成等新的这几件。程序说重了或会撞，而你确定要这样，在 despite 写为什么。
 drop：去掉一件还没合的，line 写它的 title；总清单里用户不要了的，covers 写是第几条。会让总清单少掉东西的，said 要写用户说不要了的那句原话。
 note：记下一条整个项目都要照着的（定过的事、踩过的坑），写进 text，以后每件开工都会看到；手上正在做的件和它有关，tell 写那几件的 title。

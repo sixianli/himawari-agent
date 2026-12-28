@@ -4381,6 +4381,7 @@ export async function startTenantRuntime(
               store: activeRepository.projects(),
               computers: projectParts.computers,
               acceptance: projectParts.acceptance,
+              onLetter: async (input) => projectWork?.letter(input),
               onReportRefused: (threadId, code) =>
                 writeServiceDiagnostic(errorOutput, {
                   component: "agent-service",

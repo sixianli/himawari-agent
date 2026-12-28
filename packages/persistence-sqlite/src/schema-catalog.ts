@@ -1112,6 +1112,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its project",
   ),
   entry(
+    "project_letters",
+    "ProjectStorePort",
+    "one row per message between two lines of a project, or from a line to the project's coordinator: who sent it, who it went to, the message it answers, a reference to its encrypted text, when it was sent and when it needed no further answer",
+    "metadata_only",
+    "cascade with its project",
+  ),
+  entry(
     "project_limits",
     "ProjectStorePort",
     "one row per Owner and Agent: how much any one project may spend without asking, empty while the Owner has been asked and has not said",

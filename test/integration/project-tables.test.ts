@@ -37,6 +37,7 @@ it("[ADR-0366] 每一张项目和验收的表都登记了归谁管、怎么加�
       "acceptance_runs",
       "project_coordinators",
       "project_drops",
+      "project_letters",
       "project_limits",
       "project_lines",
       "project_merges",

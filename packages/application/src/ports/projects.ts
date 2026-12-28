@@ -84,7 +84,34 @@ export interface ProjectNoteRecord {
   readonly notedAt: string;
 }
 
+export interface ProjectLetterRecord {
+  readonly id: string;
+  readonly fromThreadId: string;
+  readonly toThreadId: string | null;
+  readonly answersId: string | null;
+  readonly contentRef: string;
+  readonly sentAt: string;
+  readonly settledAt: string | null;
+}
+
 export interface ProjectStorePort {
+  addLetter(
+    input: OwnerRuleScope & {
+      readonly id: string;
+      readonly projectId: string;
+      readonly fromThreadId: string;
+      readonly toThreadId: string | null;
+      readonly answersId: string | null;
+      readonly contentRef: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  settleLetter(
+    input: OwnerRuleScope & { readonly id: string; readonly now: string },
+  ): Promise<void>;
+  listLetters(
+    input: OwnerRuleScope & { readonly projectId: string },
+  ): Promise<readonly ProjectLetterRecord[]>;
   drop(
     input: OwnerRuleScope & {
       readonly projectId: string;

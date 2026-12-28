@@ -2,6 +2,7 @@ import type {
   EndedProjectRun,
   HeardProjectWordsRecord,
   LeftOnlineComputer,
+  ProjectLetterRecord,
   ProjectLimitRecord,
   ProjectLineRecord,
   ProjectNoteRecord,
@@ -100,6 +101,12 @@ export class SqliteProjectOperations {
         return this.drop(payload as Input<"drop">);
       case "project.listDrops":
         return this.listDrops(payload as Input<"listDrops">);
+      case "project.addLetter":
+        return this.addLetter(payload as Input<"addLetter">);
+      case "project.settleLetter":
+        return this.settleLetter(payload as Input<"settleLetter">);
+      case "project.listLetters":
+        return this.listLetters(payload as Input<"listLetters">);
       case "project.addNote":
         return this.addNote(payload as Input<"addNote">);
       case "project.removeNote":
@@ -369,6 +376,53 @@ export class SqliteProjectOperations {
       )
       .pluck()
       .all(input) as string[];
+  }
+
+  private addLetter(input: Input<"addLetter">): void {
+    if (
+      !text(input.id, 128) ||
+      !text(input.fromThreadId, 256) ||
+      !text(input.contentRef, 256) ||
+      !validTime(input.now)
+    )
+      this.fail("PORT_INVALID_OPERATION", "Project letter is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO project_letters
+           (id, project_id, from_thread_id, to_thread_id, answers_id, content_ref, sent_at)
+         SELECT @id, id, @fromThreadId, @toThreadId, @answersId, @contentRef, @now FROM projects
+         WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
+         ON CONFLICT (id) DO NOTHING`,
+      )
+      .run(input);
+  }
+
+  private settleLetter(input: Input<"settleLetter">): void {
+    if (!validTime(input.now)) this.fail("PORT_INVALID_OPERATION", "Project letter is invalid");
+    this.database
+      .prepare(
+        `UPDATE project_letters SET settled_at = @now
+         WHERE id = @id AND settled_at IS NULL AND project_id IN (
+           SELECT id FROM projects WHERE owner_id = @ownerId AND agent_id = @agentId
+         )`,
+      )
+      .run(input);
+  }
+
+  private listLetters(input: Input<"listLetters">): readonly ProjectLetterRecord[] {
+    return this.database
+      .prepare(
+        `SELECT letter.id, letter.from_thread_id AS fromThreadId,
+                letter.to_thread_id AS toThreadId, letter.answers_id AS answersId,
+                letter.content_ref AS contentRef, letter.sent_at AS sentAt,
+                letter.settled_at AS settledAt
+         FROM project_letters letter JOIN projects project ON project.id = letter.project_id
+         WHERE letter.project_id = @projectId AND project.owner_id = @ownerId
+           AND project.agent_id = @agentId
+         ORDER BY letter.sent_at, letter.rowid`,
+      )
+      .all(input) as ProjectLetterRecord[];
   }
 
   private addNote(input: Input<"addNote">): void {

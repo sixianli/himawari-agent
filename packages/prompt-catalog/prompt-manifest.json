@@ -1789,6 +1789,26 @@
     "changedIn": "ADR 0366",
     "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
   },
+  "projects.contract.keeps": {
+    "sha256": "9bd6888bd51bc212d14af204d82b62779e9a693614363a77b941f92f837723fa",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：几件共用的约定存成仓库里的文件，只有一件能改，别的照着做，改了由程序通知"
+  },
+  "projects.contract.not-yours": {
+    "sha256": "f14035eb372b0a95e040dd4a6a21b15e9c4c50f08e98feb98354a6f8c90e29c1",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：几件共用的约定存成仓库里的文件，只有一件能改，别的照着做，改了由程序通知"
+  },
+  "projects.contract.renewed": {
+    "sha256": "0cc915c2ea05a8b2e15db9a7eb182711b82956d175c5c7167ea0083acfba24bd",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：几件共用的约定存成仓库里的文件，只有一件能改，别的照着做，改了由程序通知"
+  },
+  "projects.contract.uses": {
+    "sha256": "3060f26b641e4dd6ab99ba2889f1fd919b5d4c3a6452abae70b32bb5d8f2072b",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：几件共用的约定存成仓库里的文件，只有一件能改，别的照着做，改了由程序通知"
+  },
   "projects.coordinator.board": {
     "sha256": "f4e96c1e85418ab03fa85faa2b38f4b38454433bafffa64c4b45a27076cd13f5",
     "changedIn": "ADR 0414",
@@ -1810,9 +1830,9 @@
     "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
   },
   "projects.coordinator.identity": {
-    "sha256": "c8d39ee8b3b88cb3f011bf3ed676e4ceaa419a8093590832d314dacb20ddffb2",
+    "sha256": "de7db388551d496382902698565099420cae813422511ef6d1db03d205a62e93",
     "changedIn": "ADR 0414",
-    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
+    "reason": "统筹第 3 步：几件共用的约定存成仓库里的文件，只有一件能改，别的照着做，改了由程序通知"
   },
   "projects.coordinator.repository": {
     "sha256": "6e8a7024198cdd77a305d1eb5e21613055e764621b0416e2201c60005246ca08",
@@ -1839,6 +1859,36 @@
     "changedIn": "ADR 0366",
     "reason": "第 6、7 步：接 GitHub、几条线同时做、排队合并"
   },
+  "projects.letter": {
+    "sha256": "572c986586dbb1e49d377f092ae69d77ac7afc42632052b48554fb37e15eb029",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+  },
+  "projects.letter.answer": {
+    "sha256": "24cfa94913fde6d5ce16f7bc1764553b83c096681b5a7b076cb2bd16b145c860",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+  },
+  "projects.letter.not-related": {
+    "sha256": "2885b637cc5ff348bcabcc414b9378f5350ed8bf0728df8081a4ffb064443d45",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+  },
+  "projects.letter.not-waited": {
+    "sha256": "82d5491124d47c42b4b8821d73eeecceb1ec5e786f6ea66fa70bfa81afe08348",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+  },
+  "projects.letter.to-coordinator": {
+    "sha256": "c86f6b400abee8e4d2828307b1d4c53a24c9d3dab9dc0c1cc37033abd944c8a8",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+  },
+  "projects.letters.unanswered": {
+    "sha256": "a3616997cf6319aeed86ae912d27e69879f768e196e3a7807159a7fb4c2c6d27",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+  },
   "projects.line": {
     "sha256": "b8c39024a6d1efc8db3aff5dfc9c1d181b9d9296fcb27e987b3f3995e9b62536",
     "changedIn": "ADR 0366",
@@ -1853,6 +1903,11 @@
     "sha256": "18d91f5f7038ac87502fbcb4039c6dd3614bf4f4da1605c79c60ac01bf5fae51",
     "changedIn": "ADR 0414",
     "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
+  },
+  "projects.neighbours": {
+    "sha256": "0cbeacfdbaddd13f019177229f42c5c181d809f84013b993e67a584ea93f2e10",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
   },
   "projects.no-commits": {
     "sha256": "634821f4d0d27597a83527d32572e64dac5bea1b2ad2903b2c5a420bb687fff5",
@@ -1878,6 +1933,11 @@
     "sha256": "1f7359840bc5ed8260935c25e07639aee6a365d083c241dbe1f4a02ce014aeb6",
     "changedIn": "ADR 0366",
     "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.not-checked.contracts": {
+    "sha256": "514e6e34987e15d52f7cd9d7fd673e6f7f7cc330084279d418ff8ac0dffa2a32",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：几件共用的约定存成仓库里的文件，只有一件能改，别的照着做，改了由程序通知"
   },
   "projects.not-checked.no-pull": {
     "sha256": "cb69283aba8b055941f645d7172766579cf5e3811507d02d16f405c211c6ed8a",
@@ -3654,6 +3714,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.project-tell": {
+    "sha256": "baf4ebf0ed7d48dc6533ef1b6f1f1b79a631df4c2bdcc149478c138af330769f",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+  },
   "tools.recall": {
     "sha256": "9f2acdd46908a6fed450a84cf7451076bf4b59787486a7823e94bc989e52c192",
     "changedIn": "提示词改版 PR②",
@@ -4054,10 +4119,15 @@
     "changedIn": "ADR 0402",
     "reason": "参数不对时告诉模型哪几项要怎么写"
   },
-  "tools.result.project.rejected": {
-    "sha256": "bfcfcc4c207d03408e7dc9bfefcc4d6750a683e7d5fc73344c37ef2166d8753d",
+  "tools.result.project-tell.sent": {
+    "sha256": "49cd137226a4c4c84ef616ac2c26fc85cf87c6a9da1993400aa9318cd3ca21ce",
     "changedIn": "ADR 0414",
-    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
+    "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+  },
+  "tools.result.project.rejected": {
+    "sha256": "63fe06717108e5b33e2f85114f9b28d19c2a176f53aee870fac0d8197fec8700",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：几件共用的约定存成仓库里的文件，只有一件能改，别的照着做，改了由程序通知"
   },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
@@ -4165,9 +4235,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.run-project": {
-    "sha256": "9ac59390a368e315c4a6544ff2c8d262b6f8117024a7d4efe3eb5c9d91c0fe20",
+    "sha256": "e32c7be5338c18133b592c047f0510bd659466ff8f93cf2ad07cf13ab0967e0d",
     "changedIn": "ADR 0414",
-    "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
+    "reason": "统筹第 3 步：几件共用的约定存成仓库里的文件，只有一件能改，别的照着做，改了由程序通知"
   },
   "tools.schedule-task": {
     "sha256": "a9d6e1dd4e605583f21fafb8943ee50f93e74f08e7c71db0bc3e7a41af8f65e0",

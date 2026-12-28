@@ -57,6 +57,7 @@ const REAL_KEY = `real-${Math.random().toString(36).slice(2)}${Math.random().toS
 const MODEL = "test-model";
 const ANSWER = "PROJECT-LINE-ANSWER";
 const PI_SETTINGS: ProjectPiSettings = {
+  extension: "export default () => {};",
   model: {
     id: MODEL,
     api: "openai-completions",
@@ -501,8 +502,8 @@ projectDescribe("项目电脑（真实 Docker）", () => {
         check: {
           name: "check-0123456789ab",
           commit: prepared.stdout.trim(),
-          extension: projectAcceptanceExtension({ requirements: 1, wording: REPORT_WORDING }),
         },
+        extension: projectAcceptanceExtension({ requirements: 1, wording: REPORT_WORDING }),
       }),
       "CHECK[https://example.com/]",
       {
