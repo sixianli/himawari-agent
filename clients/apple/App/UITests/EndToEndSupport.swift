@@ -373,6 +373,15 @@ extension XCUIApplication {
         buttons["chat.send"].firstMatch
     }
 
+    func openAllTasks() {
+        let door = buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(door.waitForExistence(timeout: 10), "the chat has no tasks button")
+        door.tap()
+        let all = collectionViews.buttons[AppStrings.text("tasks.title")].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 10), "the tasks page has no row for every task")
+        all.tap()
+    }
+
     var himawariPageList: XCUIElement {
         collectionViews.containing(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))).firstMatch
     }

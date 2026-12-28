@@ -2,6 +2,7 @@ import Foundation
 
 public struct HerOpening: Equatable, Sendable {
     public enum Target: Equatable, Sendable {
+        case tasks
         case approvals(approvalId: String?)
         case devices(highlighted: String?)
         case memoryBatch([String])
@@ -19,8 +20,16 @@ public struct HerOpening: Equatable, Sendable {
         self.target = target
     }
 
+    var root: HerPage.Root {
+        switch target {
+        case .tasks, .approvals, .doneActions: .tasks
+        case .devices, .memoryBatch, .dataExport, .models, .skill, .project: .himawari
+        }
+    }
+
     var pages: [HerPage.Page] {
         switch target {
+        case .tasks: []
         case .approvals: [.approvals]
         case .devices: [.devices]
         case .memoryBatch: [.memory]

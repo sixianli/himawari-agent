@@ -93,9 +93,11 @@ enum M {
     }
     static var settingsTitle: String { text("设置", ja: "設定", en: "Settings") }
     static var safetyAndPrivacyTitle: String { text("安全和隐私", ja: "安全とプライバシー", en: "Safety and Privacy") }
-    static func tasksRunning(_ count: Int) -> String {
-        text("正在做 \(count) 件", ja: "\(count) 件を実行中", en: count == 1 ? "Doing 1 thing" : "Doing \(count) things")
-    }
+    static var allTasksTitle: String { text("全部任务", ja: "すべてのタスク", en: "All Tasks") }
+    static var allTimersTitle: String { text("全部定时提醒", ja: "すべてのリマインダー", en: "All Reminders") }
+    static var comingUp: String { text("接下来", ja: "このあと", en: "Coming Up") }
+    static var nothingNow: String { text("现在没有事", ja: "いまは何もありません", en: "Nothing right now") }
+    static var doneActionsNote: String { text("改过、发过、删过什么，能撤的在这里撤", ja: "変更・送信・削除したこと。取り消せるものはここで", en: "What was changed, sent or deleted. Undo what can be undone here") }
     static var personalizationTitle: String { text("个性化", ja: "パーソナライズ", en: "Personalization") }
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
@@ -255,6 +257,7 @@ enum M {
         case "memory-dream": text("整理记忆", ja: "記憶の整理", en: "Tidying memories")
         case "memory-cascade": text("改相关的记忆", ja: "関連する記憶の更新", en: "Updating related memories")
         case "acceptance": text("验收", ja: "仕上がりの確認", en: "Checking finished work")
+        case "step-results": text("写每一步的结果", ja: "手順ごとの結果を書く", en: "Writing what each step found")
         case "research": text("分头查资料", ja: "手分けした調べもの", en: "Researching in parallel")
         default: nil
         }

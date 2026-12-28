@@ -8,8 +8,16 @@ const repositoryRoot = path.resolve(appleRoot, "../..");
 export const TABLE_PATH = "clients/apple/information-architecture.json";
 export const ENTRY_PATH = "clients/apple/Sources/HimawariManage/HerEntry.swift";
 export const PAGE_PATH = "clients/apple/Sources/HimawariManage/HerPage.swift";
+export const TASKS_PAGE_PATH = "clients/apple/Sources/HimawariManage/HerTasksPage.swift";
 const OWN_SOURCES = [/github\.com\/sixianli\//iu, /himawari/iu, /localhost/iu, /127\.0\.0\.1/u];
-const ALLOWED_LINKS = ["NavigationLink(value: Page.approvals)", "NavigationLink(value: page)"];
+const ALLOWED_LINKS = ["NavigationLink(value: page)"];
+const ALLOWED_TASKS_LINKS = [
+  "NavigationLink(value: HerPage.Page.approvals)",
+  "NavigationLink(value: HerPage.Page.timer(timer.timerId)",
+  "NavigationLink(value: HerPage.Page.timers)",
+  "NavigationLink(value: HerPage.Page.tasks)",
+  "NavigationLink(value: HerPage.Page.doneActions)",
+];
 
 function enumBody(source, name) {
   const start = source.search(new RegExp(`enum\\s+${name}\\s*:[^{]*\\{`, "u"));
@@ -42,19 +50,69 @@ export function entriesInCode(source) {
   const entries = plainCases(entryBody);
   const groupSwitch = entryBody.match(/var\s+group\s*:\s*HerEntryGroup\s*\{([\s\S]*?)\n\s{4}\}/u);
   const groupOf = new Map();
+  const groupedTwice = [];
   if (groupSwitch) {
     for (const match of groupSwitch[1].matchAll(/case +([.\w ,]+): *\.(\w+)/gu)) {
-      for (const name of match[1].split(","))
-        groupOf.set(name.trim().replace(/^\./u, ""), match[2]);
+      for (const name of match[1].split(",")) {
+        const entry = name.trim().replace(/^\./u, "");
+        if (groupOf.has(entry)) groupedTwice.push(entry);
+        groupOf.set(entry, match[2]);
+      }
     }
   }
-  return { groups, entries, groupOf };
+  const pages = [
+    ...groupBody.matchAll(/static let (\w+)\s*:\s*\[HerEntryGroup\]\s*=\s*\[([^\]]*)\]/gu),
+  ].map((match) => ({
+    page: match[1],
+    groups: [...match[2].matchAll(/\.(\w+)/gu)].map((group) => group[1]),
+  }));
+  return { groups, entries, groupOf, groupedTwice, pages };
 }
 
-export function handWrittenRows(pageSource) {
+export function handWrittenRows(pageSource, allowed = ALLOWED_LINKS) {
   return [...pageSource.matchAll(/NavigationLink\s*\([^)]*\)/gu)]
     .map((match) => match[0].replace(/\s+/gu, " "))
-    .filter((link) => !ALLOWED_LINKS.includes(link));
+    .filter((link) => !allowed.includes(link));
+}
+
+function twice(ids) {
+  return [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
+}
+
+function checkQuestions({ table, code }) {
+  const errors = [];
+  const questions = new Set((table.questions ?? []).map((question) => question.id));
+  const groups = new Map((table.groups ?? []).map((group) => [group.id, group]));
+  for (const question of table.questions ?? []) {
+    if (!question.text?.trim()) errors.push(`IA_QUESTION_WITHOUT_TEXT ${question.id}`);
+  }
+  for (const group of table.groups ?? []) {
+    if (!questions.has(group.question))
+      errors.push(
+        `IA_GROUP_QUESTION_MISSING ${group.id}: name the one question it answers (${[...questions].join(", ")})`,
+      );
+  }
+  for (const entry of table.entries ?? []) {
+    const group = groups.get(entry.group);
+    if (!questions.has(entry.question))
+      errors.push(
+        `IA_ENTRY_QUESTION_MISSING ${entry.id}: name the question the owner has when looking for it (${[...questions].join(", ")})`,
+      );
+    else if (group && questions.has(group.question) && group.question !== entry.question)
+      errors.push(
+        `IA_QUESTION_MISMATCH ${entry.id}: it answers ${entry.question}, but ${entry.group} answers ${group.question}; put it with the entries that answer the same question (ADR 0419)`,
+      );
+  }
+  const entryIds = (table.entries ?? []).map((entry) => entry.id);
+  for (const id of new Set([...twice(entryIds), ...code.groupedTwice]))
+    errors.push(`IA_ENTRY_TWICE ${id}: one entry belongs to one group`);
+  const placed = code.pages.flatMap((page) => page.groups);
+  for (const group of twice(placed)) errors.push(`IA_GROUP_TWICE ${group}: it is on two pages`);
+  for (const group of code.groups) {
+    if (!placed.includes(group))
+      errors.push(`IA_GROUP_ON_NO_PAGE ${group}: put it in one of the page lists in ${ENTRY_PATH}`);
+  }
+  return errors;
 }
 
 function externalSource(url) {
@@ -65,9 +123,9 @@ function externalSource(url) {
   );
 }
 
-export function checkTable({ table, code, pageSource }) {
+export function checkTable({ table, code, pageSource, tasksPageSource = "" }) {
   if (code.error) return [code.error];
-  const errors = [];
+  const errors = checkQuestions({ table, code });
   const goals = new Set((table.goals ?? []).map((goal) => goal.id));
   const tableGroups = new Map((table.groups ?? []).map((group) => [group.id, group]));
   const tableEntries = new Map((table.entries ?? []).map((entry) => [entry.id, entry]));
@@ -119,6 +177,11 @@ export function checkTable({ table, code, pageSource }) {
   for (const link of handWrittenRows(pageSource)) {
     errors.push(`IA_HAND_WRITTEN_ROW ${PAGE_PATH}: ${link}; Himawari page rows come from HerEntry`);
   }
+  for (const link of handWrittenRows(tasksPageSource, ALLOWED_TASKS_LINKS)) {
+    errors.push(
+      `IA_HAND_WRITTEN_ROW ${TASKS_PAGE_PATH}: ${link}; tasks page rows come from HerEntry`,
+    );
+  }
   return errors;
 }
 
@@ -131,6 +194,7 @@ export function checkRepository() {
     table: JSON.parse(read(TABLE_PATH)),
     code: entriesInCode(read(ENTRY_PATH)),
     pageSource: read(PAGE_PATH).split(/\n\s*private func destination/u)[0],
+    tasksPageSource: read(TASKS_PAGE_PATH),
   });
 }
 

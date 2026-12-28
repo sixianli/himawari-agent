@@ -196,7 +196,7 @@ export function shownToolActivity(
       text: input,
       appTitles: appTitlesOf(toolName, value, titles),
     }),
-    activity: said.text ?? step?.text ?? toolName,
+    activity: said.text ?? step?.text ?? "",
     activityIcon: said.icon,
     motion: step?.motion ?? "",
   };

@@ -12,7 +12,7 @@ final class SettingsPagesTests: XCTestCase {
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page has no list")
         Thread.sleep(forTimeInterval: 1)
-        try DemoApp.openEveryRow(in: page, of: app, named: "the Himawari page", atLeast: 8)
+        try DemoApp.openEveryRow(in: page, of: app, named: "the Himawari page", atLeast: 5)
     }
 
     func testTheHimawariPageShowsItsEntriesAndNoOldOnes() throws {
@@ -20,16 +20,13 @@ final class SettingsPagesTests: XCTestCase {
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page has no list")
         let bottom = app.windows.firstMatch.frame.maxY
-        for title in ["等你同意", "记忆", "照片和文件", "任务", "做过的事", "定时提醒", "设置", "开发者"] {
+        for title in ["记忆", "技能", "照片和文件", "Himawari 的邮箱", "设置"] {
             let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 5), "\(title) is missing from the Himawari page")
             XCTAssertTrue(row.isHittable && row.frame.maxY <= bottom, "\(title) cannot be seen without scrolling the Himawari page: \(row.frame), the screen ends at \(bottom)")
         }
         XCTAssertTrue(app.descendants(matching: .any)["her.portrait.working"].firstMatch.exists, "the Himawari page does not start with Himawari at work")
-        XCTAssertEqual(page.buttons.matching(identifier: "her.latestFile").count, 3, "the three latest files are not on the Himawari page")
-        let tasks = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "任务")).firstMatch
-        XCTAssertTrue(tasks.label.contains("正在做 1 件"), "the tasks row does not say one round is running: \(tasks.label)")
-        for gone in ["个性化", "通知", "语音", "数据和应用", "不用再问", "你的数据", "设备", "关于", "评测", "隐私", "同意过的事", "保险箱", "文件", "后台办事"] {
+        for gone in ["等你同意", "任务", "全部任务", "做过的事", "定时提醒", "开发者", "个性化", "通知", "语音", "数据和应用", "不用再问", "你的数据", "设备", "关于", "评测", "隐私", "同意过的事", "保险箱", "文件", "后台办事"] {
             XCTAssertFalse(page.buttons[gone].exists, "\(gone) is still on the Himawari page")
             XCTAssertFalse(page.staticTexts[gone].exists, "\(gone) is still on the Himawari page")
         }
@@ -39,8 +36,6 @@ final class SettingsPagesTests: XCTestCase {
         let quietPage = quiet.collectionViews.firstMatch
         XCTAssertTrue(quietPage.waitForExistence(timeout: 10), "the Himawari page has no list")
         XCTAssertTrue(quiet.descendants(matching: .any)["her.portrait.idle"].firstMatch.waitForExistence(timeout: 5), "Himawari does not rest when nothing is running")
-        XCTAssertFalse(quietPage.buttons.matching(NSPredicate(format: "label CONTAINS %@", "正在做")).firstMatch.exists, "a row says something is running while nothing is")
-        XCTAssertFalse(quietPage.buttons["her.latestFile"].exists, "a conversation without files shows file previews")
     }
 
     func testTheSettingsPageHoldsTheRarelyChangedEntries() throws {
@@ -48,17 +43,18 @@ final class SettingsPagesTests: XCTestCase {
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the settings page has no list")
         XCTAssertTrue(page.staticTexts["安全和隐私"].firstMatch.waitForExistence(timeout: 5), "the settings page has no safety and privacy heading")
-        for title in ["个性化", "通知", "语音", "数据和应用", "不用再问", "你的数据", "设备", "关于"] {
+        for title in ["个性化", "通知", "语音", "数据和应用", "不用再问", "你的数据", "设备", "关于", "开发者"] {
             XCTAssertTrue(DemoApp.scrollUntilOnScreen(page.buttons[title].firstMatch, in: app), "\(title) is missing from the settings page")
         }
-        for elsewhere in ["记忆", "照片和文件", "任务", "定时提醒", "开发者"] {
+        XCTAssertGreaterThan(page.buttons["开发者"].firstMatch.frame.minY, page.buttons["关于"].firstMatch.frame.minY, "the developer entry is not the last row of settings")
+        for elsewhere in ["记忆", "照片和文件", "全部任务", "定时提醒", "全部定时提醒"] {
             XCTAssertFalse(page.buttons[elsewhere].exists, "\(elsewhere) belongs to the Himawari page, not to settings")
         }
     }
 
     func testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom() throws {
         let pages: [(scene: String, name: String, atLeast: Int)] = [
-            ("next-3-her-settings", "Settings", 8),
+            ("next-3-her-settings", "Settings", 9),
             ("next-3-her-personalization", "Personalization", 4),
             ("next-3-her-data", "Data and Apps", 7),
             ("next-3-her-your-data", "Your Data", 2),
@@ -1449,9 +1445,9 @@ final class SettingsPagesTests: XCTestCase {
     }
 
     func testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus() {
-        let app = DemoApp.launch("next-3-her")
+        let app = DemoApp.launch("next-3-her-settings")
         let page = app.collectionViews.firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page has no list")
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the settings page has no list")
         let entry = page.buttons["开发者"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "an operator instance shows no developer entry")
         entry.tap()
@@ -1504,6 +1500,7 @@ final class SettingsPagesTests: XCTestCase {
         ownerPage.buttons["设置"].firstMatch.tap()
         let about = owner.buttons["关于"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(about, in: owner), "the about entry is missing")
+        XCTAssertFalse(owner.buttons["开发者"].exists, "an instance without the developer operation shows the developer entry in settings")
         about.tap()
         XCTAssertTrue(owner.staticTexts["服务"].firstMatch.waitForExistence(timeout: 10), "the about page has no one-line service status")
         XCTAssertFalse(owner.buttons["服务器状态"].exists, "the about page still links to the full server status")

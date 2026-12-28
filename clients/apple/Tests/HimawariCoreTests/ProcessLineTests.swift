@@ -144,9 +144,10 @@ import Testing
         #expect(steps.first?.phase == .completed)
     }
 
-    @Test func withoutASentenceTheStepNameIsShown() {
+    @Test func withoutASentenceTheToolNameIsNotPassedOffAsWhatTheStepDid() {
         let steps = ProcessStep.all(in: [record(1, "a", .started, at: 0, activity: "  ")])
-        #expect(steps.first?.title == "tool_a")
+        #expect(steps.first?.title == "")
+        #expect(steps.first?.tool == "tool_a")
     }
 
     @Test func executionPageDecodesServerRecords() async throws {

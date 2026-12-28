@@ -214,6 +214,7 @@ enum DemoScene: String, CaseIterable {
     case stepJSON = "next-8-step-json"
     case stepWords = "next-8-step-words"
     case stepFailed = "next-8-step-failed"
+    case stepResults = "next-8-step-results"
     case onlineRound = "online-computer-round"
     case onlineComputer = "online-computer"
     case onlineBlocked = "online-computer-blocked"
@@ -316,6 +317,7 @@ enum DemoScene: String, CaseIterable {
     case wordsSeparate = "next-24-words-separate"
     case wordsHeld = "next-24-words-held"
     case wordsJustDone = "next-24-words-just-done"
+    case tasksQuiet = "next-25-tasks-quiet"
     case handoverTyping = "19-senses-6-share-sheet"
     case handoverTooMany = "19-senses-6b-share-too-many"
     case handoverQueued = "19-senses-6c-share-queued"
@@ -513,6 +515,8 @@ struct DemoSceneView: View {
             DemoWordsChat(.held)
         case .wordsJustDone:
             DemoWordsChat(.justDone)
+        case .tasksQuiet:
+            DemoTasksPage(state: DemoChatFixtures.backgroundWork(empty: true), quiet: true)
         case .chatHandOverLive:
             DemoHandOverChat()
         case .chatHandOverStepMoves:
@@ -568,13 +572,13 @@ struct DemoSceneView: View {
         case .chatEmptyFlower:
             chat(DemoChatFixtures.empty())
         case .backgroundEntry:
-            chat(DemoChatFixtures.backgroundWork())
+            DemoJobsChat(DemoChatFixtures.backgroundWork(), actions: .demo())
         case .backgroundNone:
-            chat(DemoChatFixtures.backgroundWork(empty: true))
+            DemoJobsChat(DemoChatFixtures.backgroundWork(empty: true), actions: .demo(empty: true))
         case .backgroundSheet:
-            DemoBackgroundSheet(state: DemoChatFixtures.backgroundWork())
+            DemoTasksPage(state: DemoChatFixtures.backgroundWork())
         case .backgroundOwn:
-            DemoBackgroundSheet(state: DemoChatFixtures.ownBackgroundWork())
+            DemoTasksPage(state: DemoChatFixtures.ownBackgroundWork())
         case .backgroundOwnQuiet:
             NavigationStack {
                 SubthreadPage(store: .demo(DemoChatFixtures.ownBackgroundWork()), subthreadId: DemoChatFixtures.backgroundOwnQuietId)
@@ -605,6 +609,8 @@ struct DemoSceneView: View {
             DemoStepPage(.words)
         case .stepFailed:
             DemoStepPage(.failed)
+        case .stepResults:
+            DemoStepResults()
         case .chatJSON:
             chat(DemoChatFixtures.json())
         case .onlineFileCard:
@@ -940,22 +946,43 @@ struct DemoOnlineConsentChat: View {
     }
 }
 
+private struct DemoApprovalCards: ViewModifier {
+    let actions: DeviceActionsModel
+
+    func body(content: Content) -> some View {
+        content.environment(\.chatApprovalCard, { [actions] runId, openList, _ in
+            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+        })
+    }
+}
+
 struct DemoJobsChat: View {
     @State private var store: ChatStore
     @State private var actions: DeviceActionsModel
+    @State private var sheet: HerSheet?
 
     init(_ scene: DemoChatFixtures.Jobs) {
-        _store = State(initialValue: .demo(DemoChatFixtures.jobs(scene)))
-        _actions = State(initialValue: .demoOpensSite(runId: DemoChatFixtures.sitesRunId, waiting: scene == .waiting || scene == .several))
+        self.init(DemoChatFixtures.jobs(scene), actions: .demoOpensSite(runId: DemoChatFixtures.sitesRunId, waiting: scene == .waiting || scene == .several))
+    }
+
+    init(_ state: DemoChatState, actions: DeviceActionsModel) {
+        let store = ChatStore.demo(state)
+        store.demoNow = DemoChatFixtures.now
+        _store = State(initialValue: store)
+        _actions = State(initialValue: actions)
     }
 
     var body: some View {
-        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
-            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
-                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
-            })
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId, openHerPage: { sheet = HerSheet(opening: nil) }, openTasks: { sheet = HerSheet(opening: HerOpening(.tasks)) })
+            .environment(\.chatAwaitingOwner, actions.waitingCount)
+            .modifier(DemoApprovalCards(actions: actions))
             .environment(\.chatApprovalRuns, waiting)
             .environment(\.chatStopRun, { [store] _, run in store.demoStop(run.runId) })
+            .sheet(item: $sheet) { asked in
+                ManageDemoView(opening: asked.opening, work: .inChat(store, threadId: DemoChatFixtures.osakaThreadId) { sheet = nil }, actions: actions) { sheet = nil }
+                    .modifier(DemoApprovalCards(actions: actions))
+                    .environment(\.chatStopRun, { [store] _, run in store.demoStop(run.runId) })
+            }
             .environment(\.chatTryAgain, { [store] _, runId in await store.demoTryAgain(runId) })
     }
 
@@ -1223,17 +1250,22 @@ struct ListenDemoScene: View {
     }
 }
 
-private struct DemoBackgroundSheet: View {
+private struct DemoTasksPage: View {
+    let quiet: Bool
     @State private var store: ChatStore
+    @State private var actions: DeviceActionsModel
 
-    init(state: DemoChatState) {
-        _store = State(initialValue: ChatStore.demo(state))
+    init(state: DemoChatState, quiet: Bool = false) {
+        self.quiet = quiet
+        let store = ChatStore.demo(state)
+        store.demoNow = DemoChatFixtures.now
+        _store = State(initialValue: store)
+        _actions = State(initialValue: .demo(empty: quiet))
     }
 
     var body: some View {
-        let store = store
-        BackgroundWorkSheet(store: store, threadId: "thread-main", now: { DemoChatFixtures.now }) {}
-            .environment(\.chatStopBackground, { threadId, matter in
+        ManageDemoView(opening: HerOpening(.tasks), work: .inChat(store, threadId: DemoChatFixtures.osakaThreadId) {}, actions: actions, quiet: quiet)
+            .environment(\.chatStopBackground, { [store] threadId, matter in
                 store.demoStopBackground(threadId, matter: matter)
             })
     }

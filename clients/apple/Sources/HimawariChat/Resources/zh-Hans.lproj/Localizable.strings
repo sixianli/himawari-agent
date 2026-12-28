@@ -121,6 +121,7 @@
 "background.waiting.all" = "· 共 %d 件在办";
 "background.stopJob" = "停掉这件";
 "background.allDone" = "都办完了";
+"background.underWay" = "正在做";
 "background.doneToday" = "今天做完的";
 "background.jump.hint" = "回到你当时那句话";
 "background.ownIdea" = "Himawari 自己在办的事";
@@ -173,7 +174,9 @@
 "chat.attachment.counter" = "%d / %d";
 "chat.file.tile.unreadable" = "读不到";
 "chat.file.tile.paused" = "等联网";
-"tasks.title" = "任务";
+"tasks.title" = "全部任务";
+"tasks.door" = "任务";
+"tasks.door.waiting" = "任务，%d 件等你同意";
 "tasks.empty" = "还没有交代过事";
 "tasks.round.asked" = "你说的";
 "tasks.round.steps" = "每一步";
@@ -194,7 +197,17 @@
 "tasks.step.failed" = "这一步没做成";
 "tasks.step.running" = "还在做";
 "tasks.step.done" = "做完了";
-"tasks.step.took" = "用时 %@";
+"tasks.round.tally" = "%@ · 共 %d 步";
+"tasks.round.tallyFailed" = "%@ · 共 %d 步，%d 步没做成";
+"tasks.step.notDone" = "没做成";
+"tasks.step.failedBecause" = "没做成：%@";
+"tasks.step.stopped" = "停了";
+"tasks.step.result" = "结果";
+"tasks.step.why" = "为什么没做成";
+"tasks.step.record" = "原始记录";
+"tasks.step.tool" = "用的工具";
+"tasks.step.unnamed" = "做了一步";
+"tasks.step.unnamedUnderWay" = "在做一步";
 "chat.memory.cascade.changed" = "顺带改了 %d 条记忆";
 "chat.memory.cascade.unsure" = "%d 条可能要改";
 "chat.memory.cascade.unsureOnly" = "有 %d 条记忆可能要改";
