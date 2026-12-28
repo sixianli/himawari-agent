@@ -11,6 +11,7 @@ import {
   type VoicePhoneFrame,
 } from "@himawari-agent/gateway-contracts";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
+import { dropWhenSilent } from "./socket-heartbeat.js";
 import type { VoiceFrontLines } from "./voice-front-lines.js";
 
 export const DEVICE_VOICE_CALL_PATH =
@@ -61,25 +62,8 @@ function hangUp(socket: WebSocket, code: number): void {
   socket.once("close", () => clearTimeout(timer));
 }
 
-function dropWhenSilent(socket: WebSocket): void {
-  let answered = true;
-  socket.on("pong", () => {
-    answered = true;
-  });
-  const timer = setInterval(() => {
-    if (!answered) {
-      socket.terminate();
-      return;
-    }
-    answered = false;
-    socket.ping();
-  }, PING_MS);
-  socket.on("close", () => clearInterval(timer));
-  socket.on("error", () => socket.terminate());
-}
-
 function joinPhone(socket: WebSocket, line: DeviceVoiceCallLine): void {
-  dropWhenSilent(socket);
+  dropWhenSilent(socket, PING_MS);
   const open = () => socket.readyState === socket.OPEN;
   socket.on("message", (data, binary) => {
     if (binary) {
@@ -149,7 +133,7 @@ export function deviceVoiceCallUpgrades(
       const line = options.fronts.claim(request.headers.authorization);
       if (!line) return false;
       fronts.handleUpgrade(request, socket, head, (connection) => {
-        dropWhenSilent(connection);
+        dropWhenSilent(connection, PING_MS);
         connection.on("message", (data, binary) =>
           line.received(binary ? bytes(data) : data.toString()),
         );
