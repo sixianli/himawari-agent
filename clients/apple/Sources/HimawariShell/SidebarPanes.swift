@@ -11,6 +11,7 @@ public struct MainChatPane: View {
     private let doors: MainChatDoors
     @State private var lookup: MainThreadLookup
     @State private var lookupAttempt = 0
+    @State private var browserSignIn: PendingApproval?
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
@@ -24,14 +25,14 @@ public struct MainChatPane: View {
     ) {
         self.model = model
         self.chat = chat
-        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, doneActions: openDoneActions, project: nil)
+        doors = MainChatDoors(herPage: nil, tasks: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, doneActions: openDoneActions, project: nil)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
     public var body: some View {
         Group {
             if let mainThreadId = lookup.threadId {
-                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors)
+                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, browserSignIn: $browserSignIn)
             } else {
                 MainThreadConnecting()
             }

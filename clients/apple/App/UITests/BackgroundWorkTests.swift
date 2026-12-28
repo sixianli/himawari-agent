@@ -19,10 +19,11 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(pill.label.contains(SourceText.zh(module, "background.waiting").replacingOccurrences(of: "%d", with: "1")), "the capsule does not say one job waits for the owner: \(pill.label)")
         XCTAssertTrue(pill.label.contains(SourceText.zh(module, "background.waiting.all").replacingOccurrences(of: "%d", with: "2")), "the capsule does not say how many jobs are going: \(pill.label)")
         pill.tap()
-        let title = app.navigationBars[SourceText.zh(module, "background.title")]
-        XCTAssertTrue(title.waitForExistence(timeout: 5), "tapping the capsule did not open background work")
-        app.buttons["关闭"].firstMatch.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close background work")
+        let title = app.navigationBars[SourceText.zh(module, "tasks.door")]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "tapping the capsule did not open the tasks page")
+        XCTAssertTrue(app.staticTexts[SourceText.zh(module, "background.underWay")].firstMatch.exists, "the tasks page does not say what is under way")
+        app.navigationBars.buttons["完成"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close the tasks page")
         XCTAssertTrue(pill.isHittable, "the capsule is gone after closing background work")
     }
 
@@ -119,7 +120,8 @@ final class BackgroundWorkTests: XCTestCase {
         let app = DemoApp.launch("next-8-background-own")
         let outcome = app.descendants(matching: .any)["subthread.outcome"].firstMatch
         let quiet = row("看停电通知影响什么", in: app)
-        XCTAssertTrue(quiet.waitForExistence(timeout: 10), "the quiet work is not listed")
+        XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10), "the tasks page has no list")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(quiet, in: app), "the quiet work is not listed")
         quiet.tap()
         XCTAssertTrue(outcome.waitForExistence(timeout: 5), "the page does not say the owner was not told")
         attachScreenshot("background-own-quiet-page", app: app)

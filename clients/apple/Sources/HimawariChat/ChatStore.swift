@@ -61,6 +61,7 @@ public final class ChatStore {
     private(set) var startedAgain: [String: Date] = [:]
     public var failedWithdraw = false
     public private(set) var revealRequest: MessageReveal?
+    private(set) var askedBrowser: BrowserLiveOpening?
     public private(set) var pendingReveal: MessageReveal?
 
     @ObservationIgnored private let api: DeviceAPI
@@ -80,6 +81,7 @@ public final class ChatStore {
     #if DEBUG
     @ObservationIgnored public var demoSend: (@MainActor (String) async -> Void)?
     @ObservationIgnored public var demoBrowserLive: BrowserLiveConnect?
+    @ObservationIgnored public var demoNow: Date?
     #endif
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var retryFailures = 0
@@ -308,6 +310,14 @@ public final class ChatStore {
         let request = MessageReveal(threadId: threadId, messageId: messageId, nonce: (revealRequest?.nonce ?? 0) + 1)
         revealRequest = request
         pendingReveal = request
+    }
+
+    public func showBrowser(_ opening: BrowserLiveOpening) {
+        askedBrowser = opening
+    }
+
+    func browserShown() {
+        askedBrowser = nil
     }
 
     public func revealShown(_ request: MessageReveal) {
@@ -544,6 +554,15 @@ public final class ChatStore {
             throw error
         }
         await load(threadId)
+    }
+
+    public var finishedToday: [BackgroundWork.Matter] {
+        #if DEBUG
+        let now = demoNow ?? serverNow
+        #else
+        let now = serverNow
+        #endif
+        return backgroundWork?.finishedToday(now: now, calendar: .current) ?? []
     }
 
     func placeWords(_ messageId: String, changing jobRunId: String?, in threadId: String, by place: PlaceWords) async throws {

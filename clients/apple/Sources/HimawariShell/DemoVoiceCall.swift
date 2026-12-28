@@ -40,7 +40,7 @@ struct DemoVoiceChat: View {
             .environment(\.chatCall, call)
             .environment(\.chatAttachLimits, .demo)
             .environment(\.chatStopRun, { _, _ in })
-            .environment(\.chatOwnerAwaited, moment == .asking)
+            .environment(\.chatAwaitingOwner, moment == .asking ? 1 : 0)
             .environment(\.chatApprovalCard, approvalCard)
             .environment(\.chatApprovalRuns, moment == .asking ? Set(actions.pending.map(\.intent.runId)) : [])
             .environment(\.heldFileStore, files)
