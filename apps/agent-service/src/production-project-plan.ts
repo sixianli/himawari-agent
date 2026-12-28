@@ -30,6 +30,22 @@ function ordered(pieces: readonly PlannedPiece[], from: PlannedPiece, to: Planne
   return false;
 }
 
+export function touchedBy<Piece extends PlannedPiece>(
+  pieces: readonly Piece[],
+  requirementId: string,
+): readonly { readonly piece: Piece; readonly waits: boolean }[] {
+  const found = new Map(
+    pieces
+      .filter(({ covers }) => covers.includes(requirementId))
+      .map((piece) => [piece.threadId, { piece, waits: false }]),
+  );
+  for (const { piece } of found.values())
+    for (const other of pieces)
+      if (other.waitsFor.includes(piece.threadId) && !found.has(other.threadId))
+        found.set(other.threadId, { piece: other, waits: true });
+  return [...found.values()];
+}
+
 const place = (path: string) => path.replace(/^[./]+/u, "").replace(/[/*]+$/u, "");
 
 export function samePlace(one: string, other: string): string | undefined {

@@ -941,6 +941,37 @@ export const PROJECT_RESULT_FINAL_PASSED = templatePrompt({
   ],
 });
 
+export const PROJECT_RESULT_STAGE_PASSED = templatePrompt({
+  id: "projects.result.stage-passed",
+  purpose: "分段做的项目做完一段，从头试过全过，叫统筹告诉用户能打开了，并排下一段",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("“"),
+    slot("stage"),
+    text("”这一段做完了，是在主分支最新一版上从头试的，到这一段为止全过了：\n"),
+    slot("items"),
+    text("\n用 say 的 usable 告诉用户现在能打开用什么，不等他点头，接着做下一段“"),
+    slot("next"),
+    text("”。照现在的代码和已经学到的，把它排细，用 add 派下去。它要做到总清单的这几条：\n"),
+    slot("requirements"),
+  ],
+});
+
+export const PROJECT_REQUIREMENTS_REVISED = templatePrompt({
+  id: "projects.requirements-revised",
+  purpose: "派去补做改过的要求时，说明原来和现在各是什么，哪些旧测试跟着改",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("【用户改过的要求】\n"),
+    slot("revised"),
+    text("\n照现在的做。专门测原来那条的自动测试跟着改，别的测试不许动。"),
+  ],
+});
+
 export const PROJECT_RESULT_FINAL_FAILED = templatePrompt({
   id: "projects.result.final-failed",
   purpose: "最后总验没全过，把差的几条交回统筹去派人修",

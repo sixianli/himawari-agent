@@ -7,6 +7,7 @@ import type {
   PayloadProtectorPort,
   PayloadStorePort,
   ProjectLineRecord,
+  ProjectOrderRecord,
   ProjectPullRecord,
   ProjectRecord,
   ProjectStorePort,
@@ -70,6 +71,7 @@ import {
   PROJECT_REQUIREMENT_HONEST_CHECKS,
   PROJECT_REQUIREMENT_PUBLISHES_NOTHING,
   PROJECT_REQUIREMENT_RESTORED,
+  PROJECT_REQUIREMENTS_REVISED,
   PROJECT_RESTORE_JOB,
   PROJECT_RESULT_ACCEPTED,
   PROJECT_RESULT_CHECKS_STUCK,
@@ -81,6 +83,7 @@ import {
   PROJECT_RESULT_NOT_CHECKED,
   PROJECT_RESULT_PULL,
   PROJECT_RESULT_PULL_ACCEPTED,
+  PROJECT_RESULT_STAGE_PASSED,
   PROJECT_RESULT_UNFINISHED,
   renderPrompt,
   TOOL_MANAGE_PROJECT,
@@ -124,6 +127,7 @@ import {
   overlappingPieces,
   type PlannedPiece,
   piecesInACircle,
+  touchedBy,
 } from "./production-project-plan.js";
 import { type ProjectRepository, versionTag } from "./production-project-repository.js";
 import {
@@ -154,6 +158,7 @@ export const PROJECT_ACTIONS = [
   "plan",
   "add",
   "drop",
+  "revise",
   "note",
   "forget",
   "change",
@@ -168,7 +173,13 @@ export const PROJECT_ACTIONS = [
   "say",
 ] as const;
 type ProjectAction = (typeof PROJECT_ACTIONS)[number];
-const CHANGES_THE_RESERVE: ReadonlySet<ProjectAction> = new Set(["plan", "add", "drop", "budget"]);
+const CHANGES_THE_RESERVE: ReadonlySet<ProjectAction> = new Set([
+  "plan",
+  "add",
+  "drop",
+  "revise",
+  "budget",
+]);
 
 const NAME_LIMIT = 60;
 const TITLE_LIMIT = 20;
@@ -205,6 +216,9 @@ const opened = (name: string) => `“${name}”开始了，先做什么马上告
 const passedOn = (name: string) => `带给“${name}”了。`;
 const NOTHING_BEFORE: ReadyToStart = { before: undefined, findings: [] };
 const NOT_IN_MAIN = "还没合进主分支，或者主分支的检查还没过";
+const NOBODY_ON_IT = "还没有件去做";
+const REVISED_SINCE = "要求改过，还没照新的验过";
+const stagesToGo = (titles: readonly string[]) => `还有这几段没做完：${titles.join("、")}`;
 const NO_FINAL_CHECK = "几件都合好了，但还没有对着最新一版把全部清单再验一遍";
 
 const mentions = (text: string, micros: number) =>
@@ -296,6 +310,19 @@ export interface ProjectOrder {
   readonly avoid: string;
   readonly requirements: readonly AcceptanceRequirement[];
   readonly since?: string;
+  readonly stages?: readonly ProjectStage[];
+  readonly revisions?: readonly ProjectRevision[];
+}
+
+interface ProjectStage {
+  readonly title: string;
+  readonly covers: readonly string[];
+  readonly passed?: string;
+}
+
+interface ProjectRevision {
+  readonly from: AcceptanceRequirement;
+  readonly to: string;
 }
 
 interface ProjectJob {
@@ -531,6 +558,16 @@ export function coordinatorToolDescriptor(): RuntimeToolDescriptor {
         additionalProperties: false,
       },
     },
+    stages: {
+      type: "array",
+      minItems: 2,
+      items: {
+        type: "object",
+        properties: { title: field(TITLE_LIMIT), covers: NUMBERS },
+        required: ["title", "covers"],
+        additionalProperties: false,
+      },
+    },
     covers: NUMBERS,
     instead_of: field(REPOSITORY_LIMIT),
     despite: field(SAID_LIMIT),
@@ -553,10 +590,11 @@ export const MAIN_PROJECT_FIELDS: Readonly<Record<MainProjectAction, ActionField
 export const PROJECT_FIELDS: Readonly<Record<ProjectAction, ActionFields>> = {
   plan: {
     required: ["title", "goal", "background", "done_when", "avoid"],
-    optional: ["budget", "repository", "lines", "said"],
+    optional: ["budget", "repository", "stages", "lines", "said"],
   },
   add: { required: ["lines"], optional: ["instead_of", "despite"] },
   drop: { required: [], optional: ["line", "covers", "said"] },
+  revise: { required: ["covers", "text", "said"], optional: [] },
   note: { required: ["text"], optional: ["tell"] },
   forget: { required: ["note"], optional: [] },
   change: { required: ["text"], optional: ["line", "title", "done_when"] },
@@ -585,6 +623,14 @@ const together = (
 
 const numbered = (requirements: readonly AcceptanceRequirement[]) =>
   requirements.map(({ text }, index) => `${index + 1}. ${text}`).join("\n");
+
+const laterOn = ({ stages = [] }: Pick<ProjectOrder, "stages">): ReadonlySet<string> => {
+  const now = stages.findIndex(({ passed }) => passed === undefined);
+  return new Set(now < 0 ? [] : stages.slice(now + 1).flatMap(({ covers }) => covers));
+};
+
+const asRevised = (ids: readonly string[], revisions: readonly ProjectRevision[]) =>
+  ids.map((id) => revisions.reduce((now, { from, to }) => (from.id === now ? to : now), id));
 
 const HONEST_CHECKS: AcceptanceRequirement = {
   id: "r:honest-checks",
@@ -635,6 +681,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
   readonly #merging: ProjectMerging | undefined;
   readonly #talk: ProjectTalk;
   readonly #letters: ProjectLetters;
+  #rewriting: Promise<unknown> = Promise.resolve();
 
   constructor(options: ProductionProjectWorkOptions) {
     this.#options = options;
@@ -737,6 +784,8 @@ export class ProductionProjectWork implements ProjectRunEndings {
         return this.#add(invocation, project, coordinator, args);
       case "drop":
         return this.#drop(project, args);
+      case "revise":
+        return this.#revise(invocation, project, args);
       case "note":
         return this.#note(invocation, project, args);
       case "forget":
@@ -1023,14 +1072,42 @@ export class ProductionProjectWork implements ProjectRunEndings {
             pulls.filter((pull) => pull.threadId === threadId).at(-1)?.merge?.mainCheckedAt == null,
         )
       : [];
-    return unmerged.map(({ title }) => `${title}：${NOT_IN_MAIN}`);
+    if (unmerged.length > 0) return unmerged.map(({ title }) => `${title}：${NOT_IN_MAIN}`);
+    return this.#nobodyOnIt(project);
+  }
+
+  async #nobodyOnIt(project: ProjectRecord): Promise<readonly string[]> {
+    if (!project.order) return [];
+    const order = await this.#orderOf(project);
+    const later = laterOn(order);
+    const dropped = await this.#drops(project);
+    const wanted = order.requirements.filter(({ id }) => !later.has(id) && !dropped.includes(id));
+    const pieces = await this.#pieces(project);
+    const covered = new Set(pieces.flatMap(({ covers }) => covers));
+    const left = wanted.filter(({ id }) => !covered.has(id));
+    const whole = pieces.find(({ job }) => job === undefined)?.line;
+    if (!whole || order.stages) return left.map(({ text }) => `${text}：${NOBODY_ON_IT}`);
+    const revised = new Set((order.revisions ?? []).map(({ to }) => to));
+    const [latest] = await this.#checksOf(whole, 1);
+    const met = new Set(
+      (latest?.items ?? [])
+        .filter(({ outcome }) => outcome === "met")
+        .map(({ requirement }) => requirement.id),
+    );
+    return left
+      .filter(({ id }) => revised.has(id) && !met.has(id))
+      .map(({ text }) => `${text}：${REVISED_SINCE}`);
   }
 
   async #lackingAtLast(project: ProjectRecord): Promise<readonly string[]> {
     const lacking = await this.#lacking(project);
     if (lacking.length > 0) return lacking;
     const { needed, passed } = await this.#finalState(project);
-    return needed && !passed ? [NO_FINAL_CHECK] : [];
+    if (needed && !passed) {
+      const ahead = (await this.#orderOf(project)).stages?.filter((stage) => !stage.passed) ?? [];
+      return [ahead.length > 0 ? stagesToGo(ahead.map(({ title }) => title)) : NO_FINAL_CHECK];
+    }
+    return [];
   }
 
   async #finalState(project: ProjectRecord) {
@@ -1038,8 +1115,9 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const makers = (await this.#pieces(project)).filter(
       ({ job, line }) => job?.readOnly !== true && line?.repairsMain !== true,
     );
-    const since = project.order && (await this.#orderOf(project)).since;
-    const needed = makers.length > 1 && since !== undefined;
+    const order = project.order && (await this.#orderOf(project));
+    const since = order?.since;
+    const needed = (makers.length > 1 || order?.stages !== undefined) && since !== undefined;
     const checks = await acceptance.list(
       { kind: "project_line", id: project.id },
       FINAL_CHECKS_LOOKED_AT,
@@ -1061,31 +1139,35 @@ export class ProductionProjectWork implements ProjectRunEndings {
         .map(({ check }) => desk.line(check.id.slice(projectCheckId("").length))),
     );
     const running = open.some((line) => line?.status === "open");
-    const items = (needed ? await this.#wholeList(project) : []).map(
-      (requirement, index): AcceptanceOutcomeItem => {
-        const found = together
-          .flatMap((one) => one.items)
-          .find((item) => item.requirement.id === requirement.id);
-        return {
-          number: index + 1,
-          requirement,
-          outcome: found?.outcome ?? null,
-          reason: found?.reason ?? null,
-        };
-      },
-    );
+    const later = laterOn(order ?? { stages: [] });
+    const wanted = needed
+      ? (await this.#wholeList(project)).filter(({ id }) => !later.has(id))
+      : [];
+    const items = wanted.map((requirement, index): AcceptanceOutcomeItem => {
+      const found = together
+        .flatMap((one) => one.items)
+        .find((item) => item.requirement.id === requirement.id);
+      return {
+        number: index + 1,
+        requirement,
+        outcome: found?.outcome ?? null,
+        reason: found?.reason ?? null,
+      };
+    });
     const passed = fresh && !running && items.every(({ outcome }) => outcome === "met");
-    return { needed, latest, running, passed, items };
+    const stageOver =
+      !running && !passed && order?.stages?.some((stage) => stage.passed === latest?.check.version);
+    return { needed, latest: stageOver ? undefined : latest, running, passed, items };
   }
 
   async #keepForFinal(projectId: string): Promise<void> {
     const project = await this.#projectById(projectId);
     if (!project.order) return;
-    const { needed, items } = await this.#finalState(project);
+    const { needed } = await this.#finalState(project);
     await this.#options.store.keepForFinal({
       ...this.#scope,
       projectId,
-      requirements: needed ? items.length : 0,
+      requirements: needed ? (await this.#wholeList(project)).length : 0,
       now: this.#options.clock.now(),
     });
   }
@@ -1510,10 +1592,11 @@ export class ProductionProjectWork implements ProjectRunEndings {
       goal: textArgument(args["goal"], TEXT_LIMIT),
       background: textArgument(args["background"], TEXT_LIMIT),
       avoid: textArgument(args["avoid"], TEXT_LIMIT),
-      requirements: requirementsArgument(args["done_when"]),
+      ...this.#requirementsInStages(args),
       since: this.#options.clock.now(),
     };
     const lines = this.#linesAsked(args["lines"], order.requirements);
+    if (order.stages && lines.length === 0) throw wrongArgument("lines", "missing");
     const free = await this.#freeBudgetMicros();
     const budgetMicros = budgetArgument(args["budget"]) ?? free;
     if (budgetMicros > free)
@@ -1525,8 +1608,9 @@ export class ProductionProjectWork implements ProjectRunEndings {
       });
     const choice = await this.#placeFor(coordinated, args["repository"], args["said"]);
     if (lines.length > 0 && choice?.kind === "none") throw new ProjectToolError("NEEDS_GITHUB");
+    const later = laterOn(order);
     const uncovered = order.requirements.filter(
-      ({ id }) => !lines.some(({ covers }) => covers?.includes(id)),
+      ({ id }) => !later.has(id) && !lines.some(({ covers }) => covers?.includes(id)),
     );
     if (lines.length > 0 && uncovered.length > 0)
       throw new ProjectToolError(
@@ -1636,6 +1720,27 @@ export class ProductionProjectWork implements ProjectRunEndings {
         budget_dollars: dollars(budgetMicros),
       },
     };
+  }
+
+  #requirementsInStages(
+    args: Readonly<Record<string, unknown>>,
+  ): Pick<ProjectOrder, "requirements" | "stages"> {
+    const requirements = requirementsArgument(args["done_when"]);
+    if (args["stages"] === undefined) return { requirements };
+    const stages = (args["stages"] as readonly Readonly<Record<string, unknown>>[]).map(
+      (stage): ProjectStage => ({
+        title: this.#title(stage["title"]),
+        covers: this.#numbered(
+          (stage["covers"] ?? []) as readonly unknown[],
+          requirements,
+          "stages.covers",
+        ),
+      }),
+    );
+    const placed = stages.flatMap(({ covers }) => covers);
+    if (new Set(placed).size < placed.length) throw wrongArgument("stages.covers", "used_twice");
+    if (placed.length < requirements.length) throw wrongArgument("stages.covers", "missing");
+    return { requirements, stages };
   }
 
   #linesAsked(
@@ -1865,6 +1970,10 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const words = repairsMain ? undefined : await this.#talk.column(project);
     if (!parent) throw new Error("PROJECT_LINE_MISSING");
     const note = before?.state === "open" ? await github?.note(before) : undefined;
+    const rewritten = (order.revisions ?? []).flatMap(({ from, to }) => {
+      const now = order.requirements.find(({ id }) => id === to);
+      return now && job.covers?.includes(to) ? [`- 原来：${from.text}\n  现在：${now.text}`] : [];
+    });
     const text = [
       ...(words === undefined ? [] : [words]),
       job.readOnly
@@ -1882,6 +1991,9 @@ export class ProductionProjectWork implements ProjectRunEndings {
           }),
       ...(repairsMain ? [] : await this.#noted(project)),
       ...(repairsMain ? [] : await this.#neighbours(project, plan, threadId, before, siblings)),
+      ...(rewritten.length === 0
+        ? []
+        : [renderPrompt(PROJECT_REQUIREMENTS_REVISED, { revised: rewritten.join("\n") })]),
       ...((job.keeps ?? []).length === 0
         ? []
         : [renderPrompt(PROJECT_CONTRACT_KEEPS, { contracts: (job.keeps ?? []).join("、") })]),
@@ -2253,7 +2365,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const { acceptance, desk, github, repository, store, clock } = this.#options;
     const lacking = await this.#lacking(project);
     if (lacking.length > 0) throw new ProjectToolError("NOT_DONE", undefined, lacking);
-    const { needed, passed, running } = await this.#finalState(project);
+    const { needed, passed, running, items } = await this.#finalState(project);
     if (!needed || passed) return { value: { needed: false, passed: !needed || passed } };
     if (running) throw new ProjectToolError("BUSY");
     const home = await github?.home(project.id);
@@ -2268,7 +2380,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if (!home || hosts.length === 0 || !merged?.merge)
       throw new ProjectToolError("NOT_DONE", undefined, [NOT_IN_MAIN]);
     const { goal } = await this.#orderOf(project);
-    const requirements = await this.#wholeList(project);
+    const requirements = items.map(({ requirement }) => requirement);
     const shares = Math.min(hosts.length, Math.ceil(requirements.length / FINAL_CHECK_SHARE));
     const each = Math.ceil(requirements.length / shares);
     const commits = [];
@@ -2319,6 +2431,113 @@ export class ProductionProjectWork implements ProjectRunEndings {
     return { value: { started: true, checks: requirements.length } };
   }
 
+  async #stagePassed(project: ProjectRecord, version: string) {
+    const { stages = [] } = await this.#orderOf(project);
+    const now = stages.findIndex(({ passed }) => passed === undefined);
+    if (now < 0) return undefined;
+    const { requirements } = await this.#rewriteOrder(
+      project,
+      [project.id, version, now],
+      (order) => ({
+        ...order,
+        ...(order.stages
+          ? {
+              stages: order.stages.map((stage, index) =>
+                index === now ? { ...stage, passed: version } : stage,
+              ),
+            }
+          : {}),
+      }),
+    );
+    const next = stages[now + 1];
+    return next
+      ? {
+          stage: (stages[now] as ProjectStage).title,
+          next: next.title,
+          requirements: requirements
+            .flatMap(({ id, text }, index) =>
+              next.covers.includes(id) ? [`${index + 1}. ${text}`] : [],
+            )
+            .join("\n"),
+        }
+      : undefined;
+  }
+
+  #rewriteOrder(
+    project: ProjectRecord,
+    key: unknown,
+    change: (order: ProjectOrder) => ProjectOrder,
+  ): Promise<ProjectOrder> {
+    const rewritten = this.#rewriting.then(async () => {
+      const latest = await this.#projectById(project.id);
+      const order = change(await this.#orderOf(latest));
+      const { budgetMicros, agreedAt } = latest.order as ProjectOrderRecord;
+      const orderKey = digest([key, "order"]);
+      const contentRef = `project-order:${orderKey}`;
+      await this.#put(contentRef, order);
+      await this.#options.store.placeOrder({
+        ...this.#scope,
+        projectId: latest.id,
+        projectName: latest.name,
+        orderKey,
+        contentRef,
+        budgetMicros,
+        raisesBudgetOnly: true,
+        now: agreedAt,
+      });
+      return order;
+    });
+    this.#rewriting = rewritten.catch(() => undefined);
+    return rewritten;
+  }
+
+  async #revise(
+    invocation: RuntimeToolInvocation,
+    project: ProjectRecord,
+    args: Readonly<Record<string, unknown>>,
+  ): Promise<ProjectToolResult> {
+    const { requirements } = await this.#orderOf(project);
+    const numbers = args["covers"] as readonly unknown[];
+    const [from] = this.#numbered(numbers, requirements, "covers");
+    const [to] = requirementsArgument([args["text"]]);
+    const old = requirements.find(({ id }) => id === from);
+    if (numbers.length !== 1 || !old || !to || requirements.some(({ id }) => id === to.id))
+      throw wrongArgument(numbers.length === 1 ? "text" : "covers", "not_allowed_value");
+    if ((await this.#drops(project)).includes(old.id))
+      throw wrongArgument("covers", "not_allowed_value");
+    await this.#agreed(project, { said: args["said"], after: "" });
+    const pieces = await this.#pieces(project);
+    await this.#rewriteOrder(project, [invocation.runId, invocation.toolCallId], (order) => ({
+      ...order,
+      requirements: order.requirements.map((one) => (one.id === old.id ? to : one)),
+      revisions: [
+        ...(order.revisions ?? []).filter((one) => one.from.id !== to.id),
+        { from: old, to: to.id },
+      ],
+      ...(order.stages
+        ? {
+            stages: order.stages.map((stage) => ({
+              ...stage,
+              covers: stage.covers.map((id) => (id === old.id ? to.id : id)),
+            })),
+          }
+        : {}),
+    }));
+    return {
+      value: {
+        revised: true,
+        project: project.name,
+        before: old.text,
+        now: to.text,
+        touches: touchedBy(pieces, old.id).map(({ piece, waits }) => ({
+          line: piece.title,
+          state: piece.over ? "merged" : piece.plannedId === undefined ? "working" : "not_started",
+          ...(waits ? { only_waits_for_it: true } : {}),
+        })),
+      },
+    };
+  }
+
   async #finalChecked(
     check: ProjectLineRecord,
     line: ProjectLineRecord,
@@ -2328,12 +2547,21 @@ export class ProductionProjectWork implements ProjectRunEndings {
   ): Promise<void> {
     const { acceptance, desk, repository } = this.#options;
     const { items: own } = await acceptance.finish(projectCheckId(check.threadId), version);
-    const { items: all, passed, running } = await this.#finalState(await this.#projectOf(line));
+    const project = await this.#projectOf(line);
+    const { items: all, passed, running } = await this.#finalState(project);
+    const over = passed && version !== null ? await this.#stagePassed(project, version) : undefined;
     const items = all.map(itemLine).join("\n");
     const lacking = all.filter(({ outcome }) => outcome !== "met").length;
     const told = () => {
       if (all.every(({ outcome }) => outcome === null || outcome === "unchecked"))
         return renderPrompt(PROJECT_RESULT_FINAL_NOT_CHECKED, { why });
+      if (over)
+        return renderPrompt(PROJECT_RESULT_STAGE_PASSED, {
+          stage: over.stage,
+          items,
+          next: over.next,
+          requirements: over.requirements,
+        });
       return passed
         ? renderPrompt(PROJECT_RESULT_FINAL_PASSED, { items })
         : renderPrompt(PROJECT_RESULT_FINAL_FAILED, { count: String(lacking), items });
@@ -2689,6 +2917,22 @@ export class ProductionProjectWork implements ProjectRunEndings {
               done_when: content.requirements.flatMap(({ id, text }, index) =>
                 dropped.includes(id) ? [] : [`${index + 1}. ${text}`],
               ),
+              ...(content.stages
+                ? {
+                    stages: content.stages.map(({ title, covers, passed }, index, all) => ({
+                      stage: title,
+                      covers: content.requirements.flatMap(({ id }, at) =>
+                        covers.includes(id) ? [at + 1] : [],
+                      ),
+                      state:
+                        passed !== undefined
+                          ? "passed"
+                          : all.slice(0, index).every((before) => before.passed !== undefined)
+                            ? "now"
+                            : "later",
+                    })),
+                  }
+                : {}),
               budget_dollars: dollars(order.budgetMicros),
               ...(kept > 0 ? { kept_for_final_check_dollars: dollars(kept) } : {}),
               spent_dollars: dollars(project.spentMicros - order.spentBeforeMicros),
@@ -3355,16 +3599,19 @@ export class ProductionProjectWork implements ProjectRunEndings {
   async #pieces(project: ProjectRecord): Promise<readonly ProjectPiece[]> {
     const { desk, github } = this.#options;
     const pulls = (await github?.pulls(project.id)) ?? [];
+    const revisions = project.order ? ((await this.#orderOf(project)).revisions ?? []) : [];
     const made = await Promise.all(
       (await this.#live(project)).map(async (line): Promise<ProjectPiece> => {
         const { added, job, title } = await this.#round(line);
         const open = (await desk.line(line.threadId))?.status === "open";
         const pull = pulls.filter(({ threadId }) => threadId === line.threadId).at(-1);
+        const over = !open && (job?.readOnly === true || pull?.state === "merged");
+        const covers = job?.covers ?? [];
         return {
           title,
           threadId: line.threadId,
           waitsFor: line.afterThreadId === null ? [] : [line.afterThreadId],
-          covers: job?.covers ?? [],
+          covers: over ? covers : asRevised(covers, revisions),
           touches: job?.touches ?? [],
           keeps: job?.keeps ?? [],
           plannedId: undefined,
@@ -3372,7 +3619,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
           job,
           added: added ?? [],
           since: line.createdAt,
-          over: !open && (job?.readOnly === true || pull?.state === "merged"),
+          over,
         };
       }),
     );
@@ -3381,7 +3628,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
         title: plan.title,
         threadId: subthreadIdOf(id),
         waitsFor: afterThreadIds,
-        covers: plan.covers ?? [],
+        covers: asRevised(plan.covers ?? [], revisions),
         touches: plan.touches ?? [],
         keeps: plan.keeps ?? [],
         plannedId: id,

@@ -201,6 +201,103 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     );
   });
 
+  it("分段做：只排眼前这一段，这一段从头试过了才排下一段；中间改一条，程序算出动到哪几件，合好的要补做，照新的验过才算做完", async () => {
+    makes();
+    const staged = {
+      ...START,
+      done_when: ["能记一笔", "能看每月合计", "能导出"],
+      stages: [
+        { title: "先能记账", covers: [1] },
+        { title: "能看能导出", covers: [2, 3] },
+      ],
+    };
+    const first = alsoDo("记一笔", { covers: [1] });
+    await expect(bench.manage(staged)).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    await expect(
+      bench.manage({
+        ...staged,
+        stages: [staged.stages[0], { title: "能看", covers: [2] }],
+        lines: [first],
+      }),
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    await expect(
+      bench.manage({ ...staged, lines: [alsoDo("合计", { covers: [2] })] }),
+    ).rejects.toMatchObject({ code: "NOT_COVERED", lines: ["能记一笔"] });
+    await bench.manage({ ...staged, lines: [first] });
+    await autoMerge();
+    const stages = async () =>
+      ((await board()).order as unknown as { stages: { state: string }[] }).stages.map(
+        ({ state }) => state,
+      );
+    expect(await stages()).toEqual(["now", "later"]);
+    const settled = async (count: number) => {
+      await bench.until(() => work.merged().length === count);
+      await bench.until(async () => (await board()).lines.every(({ status }) => status === "done"));
+    };
+    await bench.until(() => work.merged().length === 1);
+    const seen: string[] = [];
+    bench.check = checker({
+      look: "ls",
+      judge: (_look, requirement) => {
+        seen.push(requirement);
+        return { outcome: "met", reason: "真的试过" };
+      },
+    });
+    const finalCheck = () =>
+      bench.until(async () =>
+        as({ action: "final_check" }).then(
+          () => true,
+          () => false,
+        ),
+      );
+    await finalCheck();
+    await bench.until(async () =>
+      (await bench.coordinatorMessages()).includes("“先能记账”这一段做完了"),
+    );
+    expect(seen).toEqual(["能记一笔"]);
+    expect(await bench.coordinatorMessages()).toContain("2. 能看每月合计\n3. 能导出");
+    expect(await stages()).toEqual(["passed", "now"]);
+    expect(await board()).toMatchObject({ status: "working" });
+    expect((await board()).final_check).toBeUndefined();
+    const done = { action: "say", kind: "done", text: "都做完了" };
+    await expect(as(done)).rejects.toMatchObject({
+      code: "NOT_DONE",
+      lines: ["能看每月合计：还没有件去做", "能导出：还没有件去做"],
+    });
+    const change = { action: "revise", covers: [1], text: "能记一笔，还能写备注" };
+    await expect(as({ ...change, said: "加个备注吧" })).rejects.toMatchObject({
+      code: "NEEDS_OWNER_WORDS",
+    });
+    await as({ action: "add", lines: [alsoDo("合计", { covers: [2, 3] })] });
+    await settled(2);
+    const revised = await bench.manage({
+      ...change,
+      project: PROJECT,
+      said: "记一笔的时候要能写备注",
+    });
+    expect(revised).toMatchObject({
+      before: "能记一笔",
+      now: "能记一笔，还能写备注",
+      touches: [{ line: "记一笔", state: "merged" }],
+    });
+    expect((await board()).order.done_when[0]).toBe("1. 能记一笔，还能写备注");
+    await bench.until(async () =>
+      as({ action: "final_check" }).then(
+        () => false,
+        ({ code, lines }) =>
+          code === "NOT_DONE" && lines.join() === "能记一笔，还能写备注：还没有件去做",
+      ),
+    );
+    await as({ action: "add", lines: [alsoDo("备注", { covers: [1] })] });
+    await settled(3);
+    expect(heard(asking("把“备注”加上")[0] as AskedModel)).toContain("现在：能记一笔，还能写备注");
+    await finalCheck();
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("最后总验全过了"));
+    expect(new Set(seen)).toContain("能记一笔，还能写备注");
+    expect(await stages()).toEqual(["passed", "passed"]);
+    await as(done);
+  });
+
   it("太大的就地拆小，等它的改成等这几件；反向：拆丢了清单不行，用户没说不要的去不掉，说了才少一条", async () => {
     makes(() => true);
     await bench.manage({

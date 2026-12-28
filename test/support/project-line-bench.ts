@@ -975,7 +975,9 @@ export async function projectLineBench(
         ...(rest["repository"] === undefined ? [] : [`代码放 ${rest["repository"]}`]),
         ...(rest["budget"] === undefined ? [] : [`最多花 ${rest["budget"]} 美元`]),
       ].join("，");
-    const says = ["start", "merge", "auto_merge", "budget", "drop"].includes(action as string);
+    const says = ["start", "merge", "auto_merge", "budget", "drop", "revise"].includes(
+      action as string,
+    );
     if (says || coordinatorOf(project) === undefined)
       await inMain(agreeing, { action: action === "start" ? "start" : "tell", project });
     return asCoordinator(project, {
