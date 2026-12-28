@@ -14,13 +14,10 @@ public struct MemoryRootView: View {
         case memory(String)
         case edit(String)
         case batch([String])
-        case rule(String)
     }
 
     @State private var store: MemoryStore
     @State private var selected: MemoryItem?
-    @State private var selectedRule: RuleSummary?
-    @State private var ruleMemory: MemoryItem?
     @State private var editing: MemoryItem?
     @State private var actionFailed = false
     @State private var trashOpen = false
@@ -31,28 +28,11 @@ public struct MemoryRootView: View {
     @State private var openingDone = false
     @State private var query = ""
     @State private var search = SearchState.idle
-    private let talk: (String) -> Void
     private let opening: Opening?
-    private let rulesShownElsewhere: Set<String>
 
-    public init(api: DeviceAPI, confirmKey: DeviceKeySigner, talk: @escaping (String) -> Void) {
-        let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
-        _store = State(initialValue: MemoryStore(gateway: gateway))
-        self.talk = talk
-        opening = nil
-        rulesShownElsewhere = []
-    }
-
-    init(
-        store: MemoryStore,
-        opening: Opening? = nil,
-        rulesShownElsewhere: Set<String> = [],
-        talk: @escaping (String) -> Void = { _ in }
-    ) {
+    init(store: MemoryStore, opening: Opening? = nil) {
         _store = State(initialValue: store)
         self.opening = opening
-        self.rulesShownElsewhere = rulesShownElsewhere
-        self.talk = talk
     }
 
     public var body: some View {
@@ -77,20 +57,6 @@ public struct MemoryRootView: View {
         .navigationDestination(item: $selected) { item in
             MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { selected = nil }
         }
-        .navigationDestination(item: $selectedRule) { rule in
-            RuleDetailPage(
-                rule: rule,
-                respond: { action in respond(rule, action) },
-                talk: {
-                    selectedRule = nil
-                    talk(M.ruleDraft(rule.summary))
-                },
-                openMemory: { id in ruleMemory = store.memory(id) }
-            )
-            .navigationDestination(item: $ruleMemory) { item in
-                MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { ruleMemory = nil }
-            }
-        }
         .navigationDestination(item: $editing) { item in
             MemoryEditPage(item: item, store: store) { text in await save(item, text) }
         }
@@ -112,13 +78,6 @@ public struct MemoryRootView: View {
         }
     }
 
-    private func respond(_ rule: RuleSummary, _ action: String) {
-        Task {
-            let reason = action == "undo" ? M.confirmUndoRule : M.confirmReconfirmRule
-            if await perform({ try await store.respond(rule, action: action, reason: reason) }) { selectedRule = nil }
-        }
-    }
-
     static func trimmed(_ query: String) -> String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -134,7 +93,7 @@ public struct MemoryRootView: View {
         do {
             let hits = try await store.search(text)
             guard !Task.isCancelled else { return }
-            search = .found(hits.filter { !$0.isRule })
+            search = .found(hits)
         } catch {
             guard !Task.isCancelled else { return }
             search = .failed
@@ -147,7 +106,6 @@ public struct MemoryRootView: View {
         case .memory(let id): selected = memories.first { $0.memoryId == id }
         case .edit(let id): editing = memories.first { $0.memoryId == id }
         case .batch(let ids): openBatch = ids
-        case .rule(let id): selectedRule = store.rule(id)
         case nil: break
         }
     }
@@ -177,7 +135,7 @@ public struct MemoryRootView: View {
         case .failed:
             EmptyStateView(Text(M.loadFailed)).fillsPage()
         case .loaded:
-            RememberedList(store: store, rulesShownElsewhere: rulesShownElsewhere, openRule: { selectedRule = $0 }) { selected = $0 }
+            RememberedList(store: store) { selected = $0 }
             Section {
                 if let overview = store.overview {
                     ServerSwitch(isOn: !overview.capturePaused, change: setRemembering) {
@@ -249,44 +207,21 @@ struct MemorySearchList: View {
 
 struct RememberedList: View {
     let store: MemoryStore
-    let rulesShownElsewhere: Set<String>
-    let openRule: (RuleSummary) -> Void
     let open: (MemoryItem) -> Void
 
     var body: some View {
-        let groups = store.groups(categoryLabel: M.category, rulesShownElsewhere: rulesShownElsewhere)
+        let groups = store.groups(categoryLabel: M.category)
         if groups.isEmpty {
             EmptyStateView(Text(M.nothingRemembered)).fillsPage()
         }
         ForEach(groups) { group in
             Section {
-                ForEach(group.items) { entry in
-                    MemoryRow(text: text(entry), detail: detail(entry)) { show(entry) }
+                ForEach(group.items) { item in
+                    MemoryRow(text: item.text, detail: detail(store.provenance(item))) { open(item) }
                 }
             } header: {
                 Text(group.label).foregroundStyle(Color.hmMuted)
             }
-        }
-    }
-
-    private func show(_ entry: MemoryEntry) {
-        switch entry {
-        case .memory(let item): open(item)
-        case .rule(let rule): openRule(rule)
-        }
-    }
-
-    private func text(_ entry: MemoryEntry) -> String {
-        switch entry {
-        case .memory(let item): item.text
-        case .rule(let rule): rule.summary
-        }
-    }
-
-    private func detail(_ entry: MemoryEntry) -> String {
-        switch entry {
-        case .memory(let item): detail(store.provenance(item))
-        case .rule(let rule): M.ruleState(rule)
         }
     }
 

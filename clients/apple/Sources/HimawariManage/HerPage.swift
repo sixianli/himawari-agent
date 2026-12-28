@@ -529,12 +529,7 @@ public struct HerPage: View {
         case .yourData:
             YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
         case .memory:
-            MemoryRootView(
-                store: memory,
-                opening: opening?.memoryOpening,
-                rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
-                talk: talk
-            )
+            MemoryRootView(store: memory, opening: opening?.memoryOpening)
         case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork, .skillImport, .skillImportSkill, .skillImportFile, .skillPackage:
             SkillPages(store: skills, page: page, talk: talk, open: { path.append($0) }) { path.leave(page) }
         case .notifications:
