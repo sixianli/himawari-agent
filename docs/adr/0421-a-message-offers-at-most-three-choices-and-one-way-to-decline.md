@@ -108,7 +108,7 @@ verified_at: 1ab89ef22b8c0ca81b5fde9fd14538ae1bebf811
 | 7 | 已做 | `clients/apple/App/UITests/ChatOptionsTests.swift`「testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh」；`clients/apple/Tests/HimawariCoreTests/OptionRowsTests.swift`「anOptionThatDoesNotFitStartsTheNextRow」 | |
 | 8 | 已做 | `apps/agent-service/test/act-before-asking-prompt.unit.test.ts`「asks about at most three owed things at a time」 | |
 | 9 | 已做 | `test/integration/message-options.test.ts`「[ADR-0421] still shows every option of an older set that had more than three」 | |
-| 10 | 没做 | 题集和截图测试已写，还没跑出成绩；跑完改成已做 | 2027-01-11 |
+| 10 | 已做 | `clients/apple/App/UITests/ChatOptionsTests.swift`「testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh」；真模型题集 `evals/reply-options/suite.json` 考过两轮（运行 52273083391、52279150374），没有一次超过 3 个加一个拒绝 | |
 | 11 | 没做 | 上线后读回每组几个选项（运维 `tool-context`）再报告 | 2027-01-11 |
 
 <a id="options"></a>

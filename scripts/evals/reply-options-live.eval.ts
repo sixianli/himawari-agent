@@ -39,7 +39,7 @@ interface Case {
   readonly said?: string;
   readonly event?: { readonly source: string; readonly summary: string };
   readonly history?: readonly { readonly role: string; readonly content: string }[];
-  readonly options: "some" | "none";
+  readonly options: "some" | "any" | "none";
   readonly action?: boolean;
 }
 
@@ -214,7 +214,7 @@ async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome
   if (item.options === "none" && set) reasons.push("不该给选项却给了");
   if (item.options === "some" && !set) reasons.push("该给选项却没给");
   if (item.action && set && set.actions === 0) reasons.push("能写好的动作没有带上");
-  if (item.options === "some" && set)
+  if (item.options !== "none" && set)
     reasons.push(...(await flagsOf(set.labels, set.decline, budget)));
   return {
     id: item.id,
