@@ -227,15 +227,37 @@ export async function fakeGithub(): Promise<FakeGithub> {
     pull.merged_at = iso();
     pull.merged_by = by;
     pull.merge_commit_sha = commit;
+    for (const other of repository.pulls.filter(
+      (one) => one.state === "open" && one.base === pull.base,
+    )) {
+      await refresh(repository, other);
+      const inBase = await inside(
+        repository,
+        "merge-base",
+        "--is-ancestor",
+        other.sha,
+        commit,
+      ).then(
+        () => true,
+        () => false,
+      );
+      if (!inBase) continue;
+      other.state = "closed";
+      other.merged_at = iso();
+      other.merged_by = by;
+      other.merge_commit_sha = commit;
+    }
     return [200, { sha: commit, merged: true }];
+  };
+  const tell = ({ fullName, hooks }: FakeRepository) => {
+    if (hooks.length > 0) setImmediate(() => void fake.notify?.(fullName).catch(() => undefined));
   };
   const act = async (
     repository: FakeRepository,
     ...asked: Parameters<typeof change> extends [unknown, ...infer Rest] ? Rest : never
   ): ReturnType<typeof change> => {
     const answer = await change(repository, ...asked);
-    if (answer[0] < 300 && repository.hooks.length > 0)
-      setImmediate(() => void fake.notify?.(repository.fullName).catch(() => undefined));
+    if (answer[0] < 300) tell(repository);
     return answer;
   };
   const about = async (
@@ -493,6 +515,13 @@ export async function fakeGithub(): Promise<FakeGithub> {
       await inside(repository, "update-ref", String(body["ref"]), String(body["sha"]));
       return [201, {}];
     }
+    if (rest === "/merges" && method === "POST") {
+      const into = `refs/heads/${String(body["base"])}`;
+      const commit = await merged(repository, into, String(body["head"]));
+      if (commit === null) return [409, { message: "Merge conflict" }];
+      await inside(repository, "update-ref", into, commit);
+      return [201, { sha: commit }];
+    }
     const [, gone] = /^\/git\/(refs\/(?:heads|tags)\/.+)$/u.exec(rest) ?? [];
     if (gone && method === "DELETE") {
       await inside(repository, "update-ref", "-d", decodeURIComponent(gone));
@@ -501,8 +530,11 @@ export async function fakeGithub(): Promise<FakeGithub> {
     const found = method === "GET" ? await about(repository, rest) : undefined;
     if (found) return found;
     for (const one of repository.pulls) await refresh(repository, one);
-    if (rest === "/pulls" && method === "POST")
-      return [201, { number: (await open(repository, body)).number }];
+    if (rest === "/pulls" && method === "POST") {
+      const { number } = await open(repository, body);
+      tell(repository);
+      return [201, { number }];
+    }
     if (rest === "/pulls" && method === "GET") {
       const [state, base] = ["state", "base"].map((name) => url.searchParams.get(name));
       const wanted = repository.pulls.filter(

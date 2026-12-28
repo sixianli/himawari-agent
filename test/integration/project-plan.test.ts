@@ -421,4 +421,57 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     await bench.until(() => work.told("上有检查没过").length > 0);
     expect(work.merged()).toHaveLength(1);
   });
+
+  it("等着合的有三件以上，叠在一起只测一次、一起合；反向：叠着红了就拆开找，弄红的那件打回去修，别的照样合", async () => {
+    const together = () =>
+      (github.repository(REPOSITORY)?.pulls ?? []).filter(({ head }) =>
+        head.startsWith("himawari-together-"),
+      );
+    const names = ["one", "two", "three", "four"];
+    makes();
+    await bench.manage({
+      ...START,
+      done_when: names.map((name) => `${name}能用`),
+      lines: names.map((name, index) => alsoDo(name, { covers: [index + 1] })),
+    });
+    await bench.until(
+      () => work.pulls().filter(({ merge }) => merge === "asked").length === names.length,
+    );
+    const pulls = [...(github.repository(REPOSITORY)?.pulls ?? [])];
+    const [first, last] = [pulls[0], pulls.at(-1)];
+    let held = true;
+    github.checks = async (commit) => {
+      if (held && commit === first?.sha) return [{ name: "test", status: "in_progress" }];
+      const files = await github.files(REPOSITORY, commit);
+      const clash = [first, last].every((pull) => files.includes(`${pull?.title}.txt`));
+      return [
+        { name: "test", conclusion: clash && !files.includes("fix.txt") ? "failure" : "success" },
+      ];
+    };
+    const plain = bench.answer;
+    bench.answer = (asked, count) =>
+      !ranTool(asked) && heard(asked).includes("上有检查没过")
+        ? {
+            run: `git fetch -q origin && git reset -q --hard origin/${work.branchOf(asked)} && echo 1 > fix.txt && ${work.push(asked)}`,
+          }
+        : plain(asked, count);
+    await autoMerge();
+    for (const { line } of work.pulls())
+      await bench.manage({ action: "merge", project: PROJECT, line });
+    await bench.until(
+      () =>
+        bench.query("SELECT 1 FROM project_pulls WHERE checks = 'passed'").length ===
+        names.length - 1,
+    );
+    held = false;
+    await bench.hear(REPOSITORY);
+    await bench.until(() => work.merged().length === names.length);
+    expect(together().map(({ merged_at }) => merged_at !== null)).toEqual([false, true]);
+    expect(together().every(({ state }) => state === "closed")).toBe(true);
+    expect(await github.git(REPOSITORY, "for-each-ref", "refs/heads/himawari-together-*")).toBe("");
+    expect(await github.files(REPOSITORY, "refs/heads/main")).toEqual(
+      expect.arrayContaining([...names.map((name) => `${name}.txt`), "fix.txt"]),
+    );
+    expect(work.told("上有检查没过")).toHaveLength(1);
+  });
 });

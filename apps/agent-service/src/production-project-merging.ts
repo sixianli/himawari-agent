@@ -39,6 +39,7 @@ export const BOTH_SIDES: AcceptanceRequirement = {
 
 const COMMITS_TOLD = 20;
 const CONFLICT_TIMES = 2;
+const TOGETHER_FROM = 3;
 export const CHECKS_END_WITHIN_MS = 6 * 60 * 60_000;
 
 export const pullCheckLine = ({ name, url, why }: PullCheck) =>
@@ -91,9 +92,9 @@ export interface ProjectMergingOptions {
   readonly onFailure?: (code: string, error: unknown) => void;
 }
 
-const queued = (
-  pull: ProjectPullRecord,
-): pull is ProjectPullRecord & { merge: ProjectMergeRecord } =>
+type QueuedPull = ProjectPullRecord & { readonly merge: ProjectMergeRecord };
+
+const queued = (pull: ProjectPullRecord): pull is QueuedPull =>
   pull.state === "open" && pull.merge?.state === "queued";
 
 export class ProjectMerging {
@@ -281,7 +282,9 @@ export class ProjectMerging {
       return true;
     }
     if (look.record.checks === "failed") return false;
-    if (await this.#itsTurn(home, line)) await this.#merge(home, line, look, merge);
+    const [first, ...others] = await this.#waiting(home, line.projectId);
+    if (first?.threadId === line.threadId)
+      await this.#merge(home, line, look, merge, [{ ...look.record, merge }, ...others]);
     else await github.save(look, { waitingRunId: null });
     return true;
   }
@@ -337,9 +340,8 @@ export class ProjectMerging {
     return true;
   }
 
-  async #itsTurn(home: ProjectRepositoryRecord, line: ProjectLineRecord): Promise<boolean> {
+  async #waiting(home: ProjectRepositoryRecord, projectId: string): Promise<readonly QueuedPull[]> {
     const { desk, github, lines } = this.#options;
-    const { projectId, threadId } = line;
     const [pulls, all] = [await github.pulls(projectId), await lines(projectId)];
     const lineOf = (pull: ProjectPullRecord) => all.find((one) => one.threadId === pull.threadId);
     const broken = await this.#repairMain(projectId, await github.mainChecks(home));
@@ -348,11 +350,10 @@ export class ProjectMerging {
     const waiting = [];
     for (const pull of pulls.filter(queued))
       if ((await desk.line(pull.threadId))?.status !== "stopped") waiting.push(pull);
-    const [first] = waiting
+    return waiting
       .filter((pull) => !broken || lineOf(pull)?.repairsMain === true)
       .filter((pull) => !waitsForAnother(lineOf(pull)?.afterThreadId))
       .sort((one, other) => one.merge.acceptedAt.localeCompare(other.merge.acceptedAt));
-    return first?.threadId === threadId;
   }
 
   async #merge(
@@ -360,6 +361,7 @@ export class ProjectMerging {
     line: ProjectLineRecord,
     look: PullLook,
     merge: ProjectMergeRecord,
+    waiting: readonly QueuedPull[],
   ): Promise<void> {
     const { github, goOn } = this.#options;
     const { checks, headCommit, number } = look.record;
@@ -371,8 +373,21 @@ export class ProjectMerging {
         "update-by-hand",
       ]);
     let attempt: PullMergeAttempt;
+    if (await github.contained(home, headCommit)) return github.save(look, { waitingRunId: null });
     if (await github.hasMergeQueue(home)) attempt = await github.enqueue(home, look);
     else {
+      const ready = waiting.filter(
+        ({ checks, headCommit, merge }) =>
+          checks === "passed" && headCommit === (merge.updatedCommit ?? merge.acceptedCommit),
+      );
+      if (ready.length >= TOGETHER_FROM && ready[0] === waiting[0]) {
+        const together = await github.mergeTogether(home, ready);
+        if (together !== "separately") {
+          await github.save(look, { waitingRunId: null });
+          if (together === "merged") await github.heard(home.repository);
+          return;
+        }
+      }
       const checked = checks === "passed" || headCommit === merge.acceptedCommit;
       if (await github.behind(home, headCommit)) {
         if (checks !== "passed" || !(await github.bringUpToDate(home, number, headCommit)))

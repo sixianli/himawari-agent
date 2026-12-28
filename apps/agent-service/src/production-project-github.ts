@@ -209,6 +209,16 @@ export type RepositoryChoice =
   | { readonly kind: "new"; readonly name: string }
   | { readonly kind: "existing"; readonly repository: string; readonly defaultBranch: string };
 
+type PullTogether = Pick<ProjectPullRecord, "number" | "headCommit">;
+
+interface RunningTogether {
+  readonly members: readonly PullTogether[];
+  readonly branch: string;
+  readonly commit: string;
+  readonly number: number;
+  readonly since: string;
+}
+
 type RepositoryPlace = Pick<ProjectRepositoryRecord, "repository" | "defaultBranch">;
 
 export interface ProjectGithubOptions {
@@ -228,6 +238,12 @@ export interface ProjectGithubOptions {
   readonly onFailure?: (code: string, error: unknown) => void;
 }
 
+const TOGETHER_PREFIX = "himawari-together-";
+const TOGETHER_CHECKS_WITHIN_MS = 6 * 60 * 60_000;
+const togetherRef = (projectId: string, commit: string) =>
+  `project-together:${digest([projectId, commit], 32)}`;
+const notTogetherRef = (projectId: string, members: readonly PullTogether[]) =>
+  `project-not-together:${digest([projectId, members.map(({ number, headCommit }) => [number, headCommit])], 32)}`;
 const noCommitYet = ({ status }: GithubAnswer) => [404, 409, 422].includes(status);
 const brokenHere = ({ state, redBefore }: PullCheck) => state === "failed" && !redBefore;
 const redBeforeRef = (projectId: string) => `project-red-before:${digest(projectId, 32)}`;
@@ -744,6 +760,152 @@ export class ProjectGithub {
     return { kind: "refused", why: String(object(answer.body)["message"]) };
   }
 
+  async contained(home: ProjectRepositoryRecord, headCommit: string): Promise<boolean> {
+    const compared = object(
+      await this.#get(
+        home.repository,
+        `/repos/${home.repository}/compare/${encodeURIComponent(home.defaultBranch)}...${headCommit}?per_page=1`,
+      ),
+    );
+    return Number(compared["ahead_by"]) === 0;
+  }
+
+  async mergeTogether(
+    home: ProjectRepositoryRecord,
+    waiting: readonly PullTogether[],
+  ): Promise<"waiting" | "merged" | "separately"> {
+    const { projectId, repository } = home;
+    if (object(await this.#get(repository, `/repos/${repository}`))["allow_merge_commit"] === false)
+      return "separately";
+    for (const running of await this.#together(home)) {
+      const { members, branch, commit, number, since } = running;
+      const drop = () => this.#dropTogether(home, branch, number);
+      const same = members.every((member) =>
+        waiting.some((one) => one.number === member.number && one.headCommit === member.headCommit),
+      );
+      if (!same || (await this.behind(home, commit))) {
+        await drop();
+        continue;
+      }
+      const { checks } = await this.#checks(home, commit);
+      if (checks === "passed") {
+        const answer = await this.#write(repository, "PUT", `/pulls/${number}/merge`, {
+          sha: commit,
+          merge_method: "merge",
+        });
+        if (answer.status === 200) {
+          await this.#dropBranch(repository, branch);
+          return "merged";
+        }
+        if (answer.status === 409) return "waiting";
+      } else if (
+        (checks === "running" || checks === "none") &&
+        Date.parse(this.#options.clock.now()) - Date.parse(since) < TOGETHER_CHECKS_WITHIN_MS
+      )
+        return "waiting";
+      await this.#keep(notTogetherRef(projectId, members), checks);
+      await drop();
+    }
+    for (;;) {
+      const members = await this.#nextTogether(projectId, waiting);
+      if (members.length < 2) return "separately";
+      if (await this.#startTogether(home, members)) return "waiting";
+      await this.#keep(notTogetherRef(projectId, members), "conflict");
+    }
+  }
+
+  async #together(home: ProjectRepositoryRecord): Promise<readonly RunningTogether[]> {
+    const { projectId, repository } = home;
+    const open = list(
+      await this.#get(repository, `/repos/${repository}/pulls?state=open&per_page=${PAGE}`),
+    );
+    const found = await Promise.all(
+      open.map(async (pull) => {
+        const { ref, sha } = object(pull["head"]);
+        if (!String(ref).startsWith(TOGETHER_PREFIX)) return [];
+        const members = await this.#kept(togetherRef(projectId, String(sha)));
+        return members
+          ? [
+              {
+                members: members as readonly PullTogether[],
+                branch: String(ref),
+                commit: String(sha),
+                number: Number(pull["number"]),
+                since: time(pull["created_at"]),
+              },
+            ]
+          : [];
+      }),
+    );
+    return found.flat();
+  }
+
+  async #nextTogether(
+    projectId: string,
+    waiting: readonly PullTogether[],
+  ): Promise<readonly PullTogether[]> {
+    for (let size = 2; size <= waiting.length; size += 1)
+      if (await this.#kept(notTogetherRef(projectId, waiting.slice(0, size))))
+        return waiting.slice(0, Math.floor(size / 2));
+    return waiting;
+  }
+
+  async #startTogether(
+    home: ProjectRepositoryRecord,
+    members: readonly PullTogether[],
+  ): Promise<boolean> {
+    const { projectId, repository, defaultBranch } = home;
+    const { commit: main } = await this.#mainNow(home);
+    const branch = `${TOGETHER_PREFIX}${digest([projectId, main, members], 16)}`;
+    await this.#dropBranch(repository, branch);
+    await this.#must(repository, "POST", "/git/refs", { ref: `refs/heads/${branch}`, sha: main });
+    let commit = "";
+    for (const { number, headCommit } of members) {
+      const merged = await this.#write(repository, "POST", "/merges", {
+        base: branch,
+        head: headCommit,
+        commit_message: `Merge #${number}`,
+      });
+      if (merged.status !== 201) {
+        await this.#dropBranch(repository, branch);
+        if (merged.status === 409) return false;
+        throw new GithubAppError("GITHUB_REFUSED", merged.status);
+      }
+      commit = String(object(merged.body)["sha"]);
+    }
+    await this.#keep(togetherRef(projectId, commit), members);
+    const numbers = members.map(({ number }) => `#${number}`).join("、");
+    await this.#must(repository, "POST", "/pulls", {
+      title: `几件一起测：${numbers}`,
+      head: branch,
+      base: defaultBranch,
+      body: `把 ${numbers} 合在一起只测一次，过了一起合进 ${defaultBranch}；没过会自动拆开再测。`,
+    });
+    return true;
+  }
+
+  async #dropTogether(
+    { repository }: ProjectRepositoryRecord,
+    branch: string,
+    number: number,
+  ): Promise<void> {
+    await this.#must(repository, "PATCH", `/pulls/${number}`, { state: "closed" });
+    await this.#dropBranch(repository, branch);
+  }
+
+  async #dropBranch(repository: string, branch: string): Promise<void> {
+    await this.#write(
+      repository,
+      "DELETE",
+      `/git/refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`,
+    );
+  }
+
+  async #must(repository: string, method: string, path: string, body: object): Promise<void> {
+    const { status } = await this.#write(repository, method, path, body);
+    if (status >= 300) throw new GithubAppError("GITHUB_REFUSED", status);
+  }
+
   async tidy(
     { repository }: ProjectRepositoryRecord,
     look: PullLook,
@@ -754,11 +916,7 @@ export class ProjectGithub {
         ref: `refs/tags/himawari-${version}`,
         sha: look.mergedCommit,
       });
-    await this.#write(
-      repository,
-      "DELETE",
-      `/git/refs/heads/${look.branch.split("/").map(encodeURIComponent).join("/")}`,
-    );
+    await this.#dropBranch(repository, look.branch);
   }
 
   async setMerge(
