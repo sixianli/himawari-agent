@@ -121,6 +121,7 @@
 "background.waiting.all" = "· 全部で %d 件";
 "background.stopJob" = "これを止める";
 "background.allDone" = "すべて終わりました";
+"background.underWay" = "進行中";
 "background.doneToday" = "今日終わったこと";
 "background.jump.hint" = "頼んだときのメッセージに戻ります";
 "background.ownIdea" = "Himawari が進めていること";
@@ -173,7 +174,9 @@
 "chat.attachment.counter" = "%d / %d";
 "chat.file.tile.unreadable" = "読めません";
 "chat.file.tile.paused" = "接続待ち";
-"tasks.title" = "タスク";
+"tasks.title" = "すべてのタスク";
+"tasks.door" = "タスク";
+"tasks.door.waiting" = "タスク、%d 件が同意待ち";
 "tasks.empty" = "まだ何も頼んでいません";
 "tasks.round.asked" = "あなたの言葉";
 "tasks.round.steps" = "手順";

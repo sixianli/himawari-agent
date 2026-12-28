@@ -118,6 +118,7 @@ struct MainShell: View {
     @State private var herListenOpen = false
     @State private var herOpening: HerOpening?
     @State private var herVoiceprintOpen = false
+    @State private var browserSignIn: PendingApproval?
     #if os(iOS)
     @State private var dictation = ChatDictation()
     #endif
@@ -137,9 +138,9 @@ struct MainShell: View {
         Group {
             if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, dictation: dictation)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, browserSignIn: $browserSignIn, dictation: dictation)
                 #else
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, browserSignIn: $browserSignIn)
                 #endif
             } else {
                 MainThreadConnecting()
@@ -211,7 +212,11 @@ struct MainShell: View {
 
     private var doors: MainChatDoors {
         MainChatDoors(
-            herPage: { herOpen = true },
+            herPage: {
+                herOpening = nil
+                herOpen = true
+            },
+            tasks: { openHer(.tasks) },
             approvals: { openHer(.approvals(approvalId: nil)) },
             memoryBatch: { batchIds in openHer(.memoryBatch(batchIds)) },
             models: { openHer(.models) },
@@ -261,7 +266,7 @@ struct MainShell: View {
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
             opening: herOpening,
-            tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
+            work: (fixedThreadId ?? lookup.threadId).map { threadId in HerWork.inChat(chat, threadId: threadId) { herOpen = false } },
             projectLinks: (fixedThreadId ?? lookup.threadId).map { threadId in
                 ProjectLinks(
                     say: { words in
@@ -271,12 +276,9 @@ struct MainShell: View {
                     steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) }
                 )
             },
-            doing: HerNow(
-                mood: { [chat, lookup, actions, fixedThreadId] in
-                    chat.herPageMood(in: fixedThreadId ?? lookup.threadId, ownerAwaited: (actions?.waitingCount ?? 0) > 0)
-                },
-                runningRounds: { [chat, lookup, fixedThreadId] in chat.runningRounds(in: fixedThreadId ?? lookup.threadId) }
-            ),
+            doing: HerNow { [chat, lookup, actions, fixedThreadId] in
+                chat.herPageMood(in: fixedThreadId ?? lookup.threadId, ownerAwaited: (actions?.waitingCount ?? 0) > 0)
+            },
             messageOpener: { [chat] threadId, messageId in
                 guard chat.canReveal(messageId: messageId, in: threadId) else { return nil }
                 return { chat.reveal(messageId: messageId, in: threadId) }
@@ -285,6 +287,11 @@ struct MainShell: View {
         .environment(\.findsFileInChat) { [chat] file in
             guard let messageId = chat.messageId(showingFile: file.fileId, in: file.threadId) else { return nil }
             return { chat.reveal(messageId: messageId, in: file.threadId) }
+        }
+        .modifier(ActsOnWork(model: model, actions: actions, browserSignIn: $browserSignIn))
+        .environment(\.openBrowserLive) { [chat] opening in
+            herOpen = false
+            chat.showBrowser(opening)
         }
         .onDisappear {
             herOpening = nil
@@ -306,6 +313,7 @@ struct MainShell: View {
 
 struct MainChatDoors {
     let herPage: (() -> Void)?
+    let tasks: (() -> Void)?
     let approvals: () -> Void
     let memoryBatch: @MainActor ([String]) -> Void
     let models: @MainActor () -> Void
@@ -321,11 +329,11 @@ struct MainChat: View {
     let threadId: String
     let covered: Bool
     let doors: MainChatDoors
+    @Binding var browserSignIn: PendingApproval?
     #if os(iOS)
     let dictation: ChatDictation
     #endif
     @Environment(\.stillFrames) private var stillFrames
-    @State fileprivate var browserSignIn: PendingApproval?
     @State private var files: OwnerFilesStore?
     @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
@@ -333,7 +341,7 @@ struct MainChat: View {
     @State private var projects: ProjectsStore?
 
     var body: some View {
-        ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
+        ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openTasks: doors.tasks, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
             .task {
                 if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) }
                 if mailbox == nil { mailbox = MailboxStore(api: model.api, confirmKey: model.confirmKey) }
@@ -341,13 +349,11 @@ struct MainChat: View {
             }
             .task { if projects == nil { projects = ProjectsStore(api: model.api, confirmKey: model.confirmKey) } }
             .environment(\.stillFrames, covered || stillFrames)
-            .environment(\.chatStopRun, stopRun)
             .environment(\.chatTryAgain, tryAgain)
-            .environment(\.chatStopBackground, stopBackground)
             .environment(\.chatChooseOption, chooseOption)
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
-            .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
-            .environment(\.chatApprovalCard, approvalCard)
+            .environment(\.chatAwaitingOwner, actions?.waitingCount ?? 0)
+            .modifier(ActsOnWork(model: model, actions: actions, browserSignIn: $browserSignIn))
             .environment(\.chatProjectCard, projectCard)
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
@@ -377,16 +383,6 @@ struct MainChat: View {
         return { opening in await actions.handBack(opening) }
     }
 
-    private var approvalCard: (@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)? {
-        guard let actions else { return nil }
-        return { runId, openList, leavePage in
-            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in
-                leavePage()
-                browserSignIn = approval
-            })
-        }
-    }
-
     private var projectCard: (@MainActor (String) -> AnyView)? {
         guard let projects, let openProject = doors.project else { return nil }
         return { [chat] projectId in
@@ -402,19 +398,9 @@ struct MainChat: View {
         }
     }
 
-    private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
-        let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
-    }
-
     private var tryAgain: @Sendable (String, String) async throws -> Void {
         let retrier = ThreadRoundRetrier(api: model.api, confirmKey: model.confirmKey)
         return { threadId, runId in try await retrier.tryAgain(threadId: threadId, runId: runId) }
-    }
-
-    private var stopBackground: @MainActor @Sendable (String, String?) async throws -> Void {
-        let stopper = BackgroundWorkStopper(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, matter in try await stopper.stop(threadId: threadId, matter: matter) }
     }
 
     private var chooseOption: @MainActor @Sendable (String, ThreadMessage, MessageOptions.Item) async throws -> Void {

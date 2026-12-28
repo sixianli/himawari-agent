@@ -254,12 +254,7 @@ final class EndToEndTests: XCTestCase {
         let tool = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
         send(tool)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: tool) }, "no finished answer for \"\(tool)\"")
-        app.buttons[AppStrings.text("chat.herPage")].firstMatch.tap()
-        let list = app.himawariPageList
-        XCTAssertTrue(list.waitForExistence(timeout: 10), "the Himawari page has no list")
-        let tasks = list.buttons[AppStrings.text("tasks.title")].firstMatch
-        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the Himawari page has no tasks row")
-        tasks.tap()
+        app.openAllTasks()
         let round = { (words: String) in self.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
         let step = app.buttons.matching(identifier: "tasks.step").firstMatch
         let picture = app.buttons.matching(identifier: "tasks.step.picture").firstMatch
@@ -297,12 +292,7 @@ final class EndToEndTests: XCTestCase {
         let plain = "plain \(UUID().uuidString.prefix(6))"
         send(plain)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
-        app.buttons[AppStrings.text("chat.herPage")].firstMatch.tap()
-        let list = app.himawariPageList
-        XCTAssertTrue(list.waitForExistence(timeout: 10), "the Himawari page has no list")
-        let tasks = list.buttons[AppStrings.text("tasks.title")].firstMatch
-        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the Himawari page has no tasks row")
-        tasks.tap()
+        app.openAllTasks()
         let round = { (words: String) in self.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
         XCTAssertTrue(round(tool).waitForExistence(timeout: 10), "the tasks list has no row for \"\(tool)\"")
         XCTAssertTrue(round(plain).exists, "the tasks list has no row for \"\(plain)\"")
@@ -339,10 +329,7 @@ final class EndToEndTests: XCTestCase {
         let plain = "plain \(UUID().uuidString.prefix(6))"
         send(plain)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
-        app.buttons[AppStrings.text("chat.herPage")].firstMatch.tap()
-        let list = app.himawariPageList
-        XCTAssertTrue(list.waitForExistence(timeout: 10), "the Himawari page has no list")
-        list.buttons[AppStrings.text("tasks.title")].firstMatch.tap()
+        app.openAllTasks()
         let round = { (words: String) in self.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
         XCTAssertTrue(round(split).waitForExistence(timeout: 10), "the tasks list has no row for \"\(split)\"")
         let splitLabel = String(format: AppStrings.text("tasks.round.split"), 1)

@@ -1,8 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-implementation: not_started
+decision_status: accepted
+approved_version: "8aa1dafbf772"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrH6R1x86A2iGDbrn8tEhosB"
+approved_at: "2026-12-28T06:35:58Z"
+approved_choice: "同意，照原型做"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0385-the-himawari-page-shows-himawari-first-and-every-second-level-page-uses-one-skeleton.md, docs/adr/0395-each-job-stays-under-the-message-that-asked-for-it.md"
@@ -22,6 +26,7 @@ verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -101,6 +106,23 @@ verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 8. **Mac 不加这个按钮。** Mac 的侧栏一直在屏幕上，每样都是点一次就到（[ADR 0394](0394-the-mac-app-is-laid-out-for-a-mac-and-not-a-phone-page-in-a-window.md)）；侧栏里的先后按这里的三类排，“开发者”留在侧栏最后。
 9. **门槛。** `clients/apple/information-architecture.json` 的每一组登记它回答哪一个问题（现在有什么事、它是谁和收着什么、怎么设），每个入口登记它回答的问题；两边不一致，或者一个入口出现在两组，`npm run check:information-architecture` 就报错。用改之前的登记表做反例。界面测试量：从聊天到任务页一下，到定时提醒、全部任务、做过的事、记忆、文件都不超过两下；头像页在默认字号下不用滑就看全。
 10. **验收。** 附 GitHub Mac 模拟器的浅色、深色和最大字号截图。反向：没有等你同意的事时按钮没有红点；没有任何事时任务页没有空的分组；普通用户的设置里没有“开发者”。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」 |  |
+| 2 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber」；小条已经写了时不重复：`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」 |  |
+| 3 | 没做 | 五段和空的时候都做了（`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksPageListsMattersInTheOrderTheyHappen」，`clients/apple/Tests/HimawariCoreTests/TimersTests.swift`「comingUpIsTodayAndTomorrowOrTheNearestOneAfterThat」）。差“欠着的事”那一行，跟 [PR 1904](https://github.com/sixianli/himawari-agent/pull/1904) 一起合进来 | 2027-01-11 |
+| 4 | 没做 | 记忆、技能、照片和文件、项目、邮箱、设置都照这样排了（`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」）。差 Soul 那一行，在 [PR 1931](https://github.com/sixianli/himawari-agent/pull/1931) | 2027-01-11 |
+| 5 | 已做 | 不再出现「LatestFilesStrip」；不再出现「her.latestFile」 |  |
+| 6 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheSettingsPageHoldsTheRarelyChangedEntries」 |  |
+| 7 | 已做 | `npm run check:information-architecture`；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |
+| 8 | 没做 | 手机上的按钮不在 Mac 上出现，侧栏已按三类排，“开发者”在最后。差：Mac 点小条还是打开原来那一页，等 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901) 换成右边栏时删 | 2027-01-11 |
+| 9 | 已做 | `npm run check:information-architecture`；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |
+| 10 | 没做 | 反向的三条都有测试；差模拟器截图，合并前附在 [PR 1933](https://github.com/sixianli/himawari-agent/pull/1933) | 2027-01-11 |
 
 <a id="options"></a>
 

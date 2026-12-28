@@ -82,7 +82,7 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
         XCTAssertTrue(pill.label.contains(count("background.waiting", 1)) && pill.label.contains(count("background.waiting.all", 3)), "the strip miscounts: \(pill.label)")
         attachScreenshot("several jobs at once", app: app)
         pill.tap()
-        XCTAssertTrue(app.navigationBars[SourceText.zh(module, "background.title")].waitForExistence(timeout: 5), "tapping the strip opened nothing")
+        XCTAssertTrue(app.navigationBars[SourceText.zh(module, "tasks.door")].waitForExistence(timeout: 5), "tapping the strip opened nothing")
         attachScreenshot("every job on one page", app: app)
         let page = app.collectionViews.containing(.button, identifier: "background.job.title").firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 5), "the page lists no job")
@@ -93,10 +93,85 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
         let hotel = page.buttons.matching(identifier: "background.job.title").matching(NSPredicate(format: "label CONTAINS %@", "羽田附近")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(hotel, in: app), "stopping one job took another one away")
         hotel.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !app.navigationBars[SourceText.zh(self.module, "background.title")].exists }, "tapping a job's words did not go back to the chat")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !app.navigationBars[SourceText.zh(self.module, "tasks.door")].exists }, "tapping a job's words did not go back to the chat")
         let stoppedWords = SourceText.zh(module, "process.stoppedAt").components(separatedBy: "%@")[0]
         XCTAssertTrue(labelled(stoppedWords, in: app).waitForExistence(timeout: 5), "the stopped job does not say so under its question")
         attachScreenshot("back at the question after stopping a job", app: app)
+    }
+
+    func testTheTasksButtonOpensWhatIsUnderWayNextAndDone() {
+        let app = DemoApp.launch("next-23-jobs-several")
+        let button = app.buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "the chat has no tasks button")
+        XCTAssertTrue(button.frame.width >= 44 && button.frame.height >= 44, "the tasks button is smaller than a fingertip: \(button.frame)")
+        XCTAssertEqual(button.label, SourceText.zh(module, "tasks.door"), "the strip already says what waits, and the button says it again")
+        let puck = app.buttons[SourceText.zh(module, "chat.herPage")].firstMatch
+        XCTAssertFalse(button.frame.intersects(puck.frame), "the tasks button covers Himawari")
+        let title = app.navigationBars[SourceText.zh(module, "tasks.door")]
+        for (row, opened) in [("全部定时提醒", "定时提醒"), ("全部任务", "全部任务"), ("做过的事", "做过的事")] {
+            button.tap()
+            XCTAssertTrue(title.waitForExistence(timeout: 5), "one tap on the tasks button does not open the tasks page")
+            let entry = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "\(row) is not on the tasks page")
+            entry.tap()
+            XCTAssertTrue(app.navigationBars[opened].waitForExistence(timeout: 5), "two taps from the chat do not reach \(opened)")
+            XCTAssertTrue(DemoApp.tap(app.navigationBars.buttons.firstMatch, until: title), "\(opened) cannot go back to the tasks page")
+            app.navigationBars.buttons["完成"].firstMatch.tap()
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists && button.isHittable }, "the tasks page did not close")
+        }
+        for (row, opened) in [("记忆", "记忆"), ("照片和文件", "照片和文件")] {
+            puck.tap()
+            let entry = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout: 5), "\(row) is not on the Himawari page")
+            let done = app.navigationBars.buttons["完成"].firstMatch
+            entry.tap()
+            XCTAssertTrue(app.navigationBars[opened].waitForExistence(timeout: 5), "two taps from the chat do not reach \(opened)")
+            XCTAssertTrue(DemoApp.tap(app.navigationBars.buttons.firstMatch, until: done), "\(opened) cannot go back to the Himawari page")
+            done.tap()
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { button.isHittable }, "the Himawari page did not close")
+        }
+    }
+
+    func testTheTasksPageListsMattersInTheOrderTheyHappen() {
+        let app = DemoApp.launch("next-8-background-sheet")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the tasks page has no list")
+        XCTAssertTrue(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "等你同意")).firstMatch.waitForExistence(timeout: 5), "what waits for the owner is not on the tasks page")
+        attachScreenshot("the tasks page", app: app)
+        for heading in [SourceText.zh(module, "background.underWay"), "接下来", SourceText.zh(module, "background.doneToday")] {
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(page.staticTexts[heading].firstMatch, in: app), "\(heading) is missing or above what comes before it")
+        }
+        let past = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "做过的事")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(past, in: app), "what Himawari did is not at the end of the tasks page")
+        XCTAssertTrue(past.label.contains("能撤的在这里撤"), "the last row does not say what it holds: \(past.label)")
+        attachScreenshot("the end of the tasks page", app: app)
+    }
+
+    func testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber() {
+        let chat = DemoApp.launch("next-8-background-none")
+        let button = chat.buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "the chat has no tasks button")
+        XCTAssertEqual(button.label, SourceText.zh(module, "tasks.door"), "the button counts something although nothing waits")
+        attachScreenshot("nothing waits", app: chat)
+        chat.terminate()
+        let app = DemoApp.launch("next-25-tasks-quiet")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(app.staticTexts["现在没有事"].firstMatch.waitForExistence(timeout: 10), "the tasks page does not say there is nothing")
+        for absent in [SourceText.zh(module, "background.underWay"), "接下来", SourceText.zh(module, "background.doneToday")] {
+            XCTAssertFalse(page.staticTexts[absent].exists, "\(absent) is an empty group")
+        }
+        XCTAssertFalse(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "等你同意")).firstMatch.exists, "something waits for the owner although nothing does")
+        for row in ["全部定时提醒", "全部任务", "做过的事"] {
+            XCTAssertTrue(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch.exists, "\(row) cannot be reached when nothing is going on")
+        }
+        attachScreenshot("nothing on the tasks page", app: app)
+        app.terminate()
+        let busy = DemoApp.launch("next-2-main")
+        let counted = busy.buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(counted.waitForExistence(timeout: 10), "the chat has no tasks button")
+        let waiting = SourceText.zh(module, "tasks.door.waiting").components(separatedBy: "%d")
+        XCTAssertTrue(counted.label.hasPrefix(waiting[0]) && counted.label.hasSuffix(waiting[1]), "the button does not say how many wait: \(counted.label)")
+        attachScreenshot("the button counts what waits", app: busy)
     }
 
     private func assertBetweenTheQuestions(_ line: XCUIElement, in app: XCUIApplication) {

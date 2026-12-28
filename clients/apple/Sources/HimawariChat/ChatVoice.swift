@@ -31,7 +31,7 @@ extension EnvironmentValues {
     @Entry public var chatFileStatus: (@MainActor (_ ref: String) -> ChatFileStatus?)? = nil
     @Entry public var chatOpenSentFile: (@MainActor @Sendable (_ attachment: ShownAttachment) async throws -> URL)? = nil
     @Entry public var chatPreparingProblem: (@MainActor (_ messageId: String) -> String?)? = nil
-    @Entry public var chatOwnerAwaited = false
+    @Entry public var chatAwaitingOwner = 0
     @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void, _ leavePage: @escaping () -> Void) -> AnyView)? = nil
     @Entry public var chatProjectCard: (@MainActor (_ projectId: String) -> AnyView)? = nil
     @Entry public var chatApprovalRuns: Set<String> = []

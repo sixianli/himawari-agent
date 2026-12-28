@@ -11,6 +11,7 @@ import AppKit
 public struct ChatView: View {
     private let store: ChatStore
     private let openHerPage: (() -> Void)?
+    private let openTasks: (() -> Void)?
     private let openApprovals: (() -> Void)?
     private let threadId: String
     private let draft: ComposerDraft
@@ -32,7 +33,7 @@ public struct ChatView: View {
     @Environment(\.chatChooseOption) private var chooseOption
     @Environment(\.chatLaunchOption) private var launchOption
     @State private var shownWhy: ShownWhy?
-    @Environment(\.chatOwnerAwaited) private var ownerAwaited
+    @Environment(\.chatAwaitingOwner) private var awaitingOwner
     @Environment(\.chatApprovalCard) private var approvalCard
     @Environment(\.chatProjectCard) private var projectCard
     @Environment(\.chatApprovalRuns) private var approvalRuns
@@ -68,7 +69,9 @@ public struct ChatView: View {
     @State private var toastCount = 0
     @State private var toast: String?
     @State private var keeping: SecretToKeep?
+    #if os(macOS)
     @State private var backgroundOpen = false
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @State private var safari: SafariLink?
@@ -85,6 +88,7 @@ public struct ChatView: View {
         store: ChatStore,
         threadId: String,
         openHerPage: (() -> Void)? = nil,
+        openTasks: (() -> Void)? = nil,
         openApprovals: (() -> Void)? = nil,
         explainSpoken: ((ThreadMessage) -> AnyView)? = nil,
         fileChanges: ChatFileChanges? = nil
@@ -93,6 +97,7 @@ public struct ChatView: View {
         self.explainSpoken = explainSpoken
         self.fileChanges = fileChanges
         self.openHerPage = openHerPage
+        self.openTasks = openTasks
         self.openApprovals = openApprovals ?? openHerPage
         self.threadId = threadId
         draft = store.drafts.draft(in: threadId)
@@ -445,7 +450,7 @@ public struct ChatView: View {
 
     private var callStatus: VoiceStatus? {
         guard let call, inCall else { return nil }
-        return call.status(working: store.isAnswering(in: threadId), ownerAwaited: ownerAwaited)
+        return call.status(working: store.isAnswering(in: threadId), ownerAwaited: awaitingOwner > 0)
     }
 
     private var talking: ComposerTalk? {
@@ -495,7 +500,7 @@ public struct ChatView: View {
             offline: store.offlineShown,
             awaitingReply: store.awaitsReply(in: threadId),
             composing: inputFocused && draft.hasWords,
-            ownerAwaited: ownerAwaited
+            ownerAwaited: awaitingOwner > 0
         )
     }
 
@@ -509,6 +514,12 @@ public struct ChatView: View {
             inputFocused = false
             attachOpen = true
         }
+    }
+
+    private func showAskedBrowser() {
+        guard let asked = store.askedBrowser, asked.threadId == threadId else { return }
+        store.browserShown()
+        showLive(asked)
     }
 
     private var withLifecycle: some View {
@@ -527,6 +538,7 @@ public struct ChatView: View {
                 store.unwatch()
                 if dictating { finishDictation(thenType: false) } else { Task { await voice?.cancel() } }
             }
+            .onChange(of: store.askedBrowser, initial: true) { _, _ in showAskedBrowser() }
             .onChange(of: startsWithAttachments, initial: true) { _, chosen in
                 if draft.attachments.isEmpty, !chosen.isEmpty { draft.attachments = chosen }
             }
@@ -758,7 +770,7 @@ public struct ChatView: View {
                                 .transition(reduceMotion ? .identity : .opacity)
                         }
                         if let strip {
-                            BackgroundWorkCapsule(strip: strip, overBudget: store.backgroundWork?.overBudgetCount ?? 0) { backgroundOpen = true }
+                            BackgroundWorkCapsule(strip: strip, overBudget: store.backgroundWork?.overBudgetCount ?? 0, open: openOngoing)
                                 .transition(reduceMotion ? .identity : .opacity)
                         }
                     }
@@ -770,20 +782,38 @@ public struct ChatView: View {
         }
         .padding(.top, DesignTokens.Chat.puckTop)
         .frame(maxWidth: .infinity)
+        #if os(iOS)
+        .overlay(alignment: .topTrailing) {
+            if let openTasks {
+                TasksButton(waiting: waitingOnTheButton, open: openTasks)
+                    .padding(.top, TasksButton.top)
+                    .padding(.trailing, TasksButton.trailing)
+            }
+        }
+        #else
         .sheet(isPresented: $backgroundOpen) {
-            BackgroundWorkSheet(store: store, threadId: threadId, jump: { messageId in
-                backgroundOpen = false
-                jump(to: messageId)
-            }, openApprovals: {
+            BackgroundWorkSheet(store: store, threadId: threadId, openApprovals: {
                 backgroundOpen = false
                 openApprovals?()
             }) { backgroundOpen = false }
                 .roomOnMac()
-                .presentationDetents([.medium, .large])
-                .presentationCornerRadius(DesignTokens.Radius.sheetTop)
-                .presentationBackground(Color.hmBackground)
         }
+        #endif
     }
+
+    private var openOngoing: () -> Void {
+        #if os(iOS)
+        { openTasks?() }
+        #else
+        { backgroundOpen = true }
+        #endif
+    }
+
+    #if os(iOS)
+    private var waitingOnTheButton: Int {
+        if case .waiting = store.ongoing(in: threadId).strip { 0 } else { awaitingOwner }
+    }
+    #endif
 
     private var doors: TranscriptDoors {
         #if os(iOS)
