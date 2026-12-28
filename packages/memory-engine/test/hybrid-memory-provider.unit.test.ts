@@ -45,6 +45,7 @@ function memory(overrides: Partial<ProductMemoryRecord> = {}): ProductMemoryReco
       validTo: null,
       supersededBy: null,
       evidenceVerified: true,
+      origin: "owner",
     },
     ...overrides,
   };

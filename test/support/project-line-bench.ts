@@ -43,11 +43,7 @@ import {
 } from "@himawari-agent/platform-node";
 import type { ModelResponse, PiModelBinding } from "@himawari-agent/runtime-pi";
 import type { GithubAccess, ProjectLine } from "@himawari-agent/runtime-sandbox/computers";
-import {
-  createReferenceAdapterSet,
-  ScriptedWorkerRunPort,
-  testModelEgress,
-} from "@himawari-agent/testing";
+import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
@@ -669,7 +665,6 @@ export async function projectLineBench(
         state: repository,
         authority: () => lease,
         source: runSources,
-        installedCapabilities: { inspect: async () => undefined },
         registry: toolActions,
         clock,
         ids: { next: (kind: string) => `${kind}:${randomUUID()}` },
@@ -748,7 +743,6 @@ export async function projectLineBench(
             execute: async () => ({ content: [] }) as never,
             subscribeSteer: (runId, listener) => steering.subscribe(runId, listener),
           },
-      workers: new ScriptedWorkerRunPort(),
       policy: async (source) => ({
         modelRef: (await subthreads.isProjectLine(source.threadId ?? ""))
           ? PROJECT_MODEL
@@ -757,7 +751,6 @@ export async function projectLineBench(
         policyVersion: "project-lines-policy",
         policies: [],
         capabilities: [],
-        capabilityHandleRefs: [],
         memoryLimit: 5,
       }),
       clock,

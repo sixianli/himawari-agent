@@ -85,7 +85,7 @@
       ]
     },
     {
-      "feature": "和 Himawari 说话（ADR 0365）：声波圆钮、通话条、插话停在哪、办事和等同意、断线重连、额度用完、锁屏卡片",
+      "feature": "和 Himawari 说话（ADR 0365、0423）：声波圆钮、通话条、插话停在哪、办事和等同意、断线重连、额度用完、锁屏卡片",
       "scenes": [
         "voice-1-entry",
         "voice-2-connecting",
@@ -94,14 +94,16 @@
         "voice-5-asking",
         "voice-6-reconnecting",
         "voice-7-lock-screen",
-        "voice-8-used-up"
+        "voice-8-used-up",
+        "voice-9-phone-only"
       ],
-      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，先写正在接通再写在听，输入框换成通话条，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；接通中、等同意、重连各写各的，只有重连时顶上有连接提示；额度用完说一次，关掉后还能打字和听写；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里",
+      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，不写正在接通，直接写在听，下面一行先写更自然的声音在准备、换好了写一次已换成，一直没有显卡就写先用手机的声音，输入框换成通话条，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；接通中、等同意、重连各写各的，只有重连时顶上有连接提示；额度用完说一次，关掉后还能打字和听写；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里",
       "tests": [
         "HimawariUITests/VoiceCallTests/testTheWaveIsOnlyThereWhenTheServerOffersCallsAndSendTakesItsPlaceOnceSomethingIsWritten",
         "HimawariUITests/VoiceCallTests/testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat",
         "HimawariUITests/VoiceCallTests/testCuttingInShowsWhereTheAnswerStoppedAndAnUninterruptedChatDoesNot",
         "HimawariUITests/VoiceCallTests/testTheCallSaysItIsConnectingWaitingForAnOKOrTryingAgain",
+        "HimawariUITests/VoiceCallTests/testWithoutTheBetterVoiceTheCallGoesOnAndSaysWhichVoiceItUsesAndNeverSaysConnecting",
         "HimawariUITests/VoiceCallTests/testRunningOutOfVoiceTimeSaysSoOnceAndTypingStillWorks",
         "HimawariUITests/VoiceCallTests/testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt",
         "HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff"
@@ -386,12 +388,14 @@
       "feature": "消息里的选项：点选项、显示选了哪一个",
       "scenes": [
         "next-2-chat-options",
+        "next-23-chat-options-two-candidates",
         "next-2-chat-options-chosen",
         "next-2-chat-options-unreachable"
       ],
-      "checks": "点一个选项后整组选项收起，不弹任何提示；没发到服务器时选项回来、还能再点，并弹出“连不上 Himawari，连上后再点一次”；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）",
+      "checks": "点一个选项后整组选项收起，不弹任何提示；没发到服务器时选项回来、还能再点，并弹出“连不上 Himawari，连上后再点一次”；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）；几个选项横着排，放不下才换行，每个至少 44 点高，和回答结尾同一屏、互不遮挡，最大字号下也不出屏",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testPickingAnOptionFoldsAllTheOptionsAway",
+        "HimawariUITests/ChatOptionsTests/testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh",
         "HimawariUITests/ChatOptionsTests/testAPickThatCouldNotBeSentSaysWhyAndTheOptionsComeBack",
         "HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions"
       ]
@@ -790,6 +794,26 @@
         "HimawariUITests/SettingsPagesTests/testASkillCanBeNamedInTheChatAndTakenOutInTwoFormatsAndOneThatIsOffCannotBeNamed",
         "HimawariUITests/SettingsPagesTests/testDeletingASkillAsksFirstAndTakesItOffTheList",
         "HimawariUITests/ChatOptionsTests/testAReplyThatSavedASkillSaysWhichOneAndAnOrdinaryReplyDoesNot"
+      ]
+    },
+    {
+      "feature": "Soul：看全文、编辑、版本、换回旧版、它提议的一句，和聊天里改了以后的撤销",
+      "scenes": [
+        "next-26-her-soul",
+        "next-26-her-soul-too-long",
+        "next-26-her-soul-proposal",
+        "next-26-her-soul-versions",
+        "next-26-her-soul-version",
+        "next-26-chat-soul-changed",
+        "next-26-chat-soul-older"
+      ],
+      "checks": "Soul 页直接看到全文；没改动时“存”点不了，改了能存，存完多出一版；太长时写多了几个字、不能存；没有提议时不出现“它想改一句”，有提议时点开是同意卡，写全改前、改后和凭哪几句话；版本页写每一版怎么来的，在用的那版没有“换回这一版”，旧版点了换回，多出一版“换回第 1 版”；聊天里改了 Soul 的回答下面有“撤销”和“看 Soul”，撤销后说换回来了、按钮消失，已经不在用的那次改动没有“撤销”，普通回答什么都没有（别处同时改过的提示只有 Store 测试）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheSoulPageShowsItsWordsAndSavesAnEditAsANewVersion",
+        "HimawariUITests/SettingsPagesTests/testASoulThatIsTooLongSaysByHowMuchAndCannotBeSaved",
+        "HimawariUITests/SettingsPagesTests/testAnOlderSoulShowsItsWordsAndGoesBackAsANewVersion",
+        "HimawariUITests/SettingsPagesTests/testASuggestedChangeToTheSoulOpensTheCardWithItsReasons",
+        "HimawariUITests/ChatOptionsTests/testAReplyThatChangedTheSoulCanBeTakenBackAndAnOlderOneCannot"
       ]
     },
     {

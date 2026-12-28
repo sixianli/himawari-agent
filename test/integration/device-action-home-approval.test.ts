@@ -87,7 +87,6 @@ async function setup(h: Harness) {
     state: h.repository,
     authority: () => authorityLease as never,
     source: h.repository.runExecutionSource(ownerId, agentId),
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     clock: { now: () => h.clock.now() },
     ids: { next: (scope: string) => `${scope}:home:${++sequence}` },

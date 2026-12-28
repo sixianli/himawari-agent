@@ -6,13 +6,9 @@ import {
 } from "../src/services/action-policy-service.ts";
 
 const facts: CapabilityAuthorizationFacts = {
-  lifecycle: "active",
-  manifest: {
-    version: "1.0.0",
-    operations: ["web_search"],
-    health: { status: "healthy", checkedAt: null },
-    scopes: { dataClassifications: ["private"] },
-  },
+  version: "1.0.0",
+  operations: ["web_search"],
+  dataClassifications: ["private"],
 };
 
 function intent(dataClassification: GovernedActionIntent["dataClassification"]) {

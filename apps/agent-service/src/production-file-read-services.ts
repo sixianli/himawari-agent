@@ -2,7 +2,6 @@ import {
   ActionPolicyService,
   type AutomaticActionReviewPort,
   type CapabilityInvocationAuthority,
-  type CapabilityManifest,
   type ClockPort,
   type HostDirectoryGrant,
   hostDirectoryGrantStateKey,
@@ -63,7 +62,6 @@ export function createProductionFileReadServices(options: {
     | "runExecutionSource"
     | "runDispatch"
     | "authorizationStore"
-    | "capabilityStore"
     | "threadArtifacts"
     | "actionLedger"
   >;
@@ -90,19 +88,10 @@ export function createProductionFileReadServices(options: {
       ? { maximumCharacters: configuration.runPolicy.approvalBodyPreviewCharacters }
       : {}),
   });
-  const capabilities = repository.capabilityStore(configuration.ownerId, configuration.agentId);
   const policy = new ActionPolicyService({
     store: repository.authorizationStore(),
     capabilities: {
-      inspect: async (ref) => {
-        const configured = configuredRouteCapabilityFacts(configuration.runPolicy, ref);
-        if (configured) return configured;
-        const record = await capabilities.get(ref);
-        const manifest = record?.declaration as CapabilityManifest | undefined;
-        return record && manifest?.manifestVersion === "capability.v2"
-          ? { lifecycle: record.lifecycle, manifest }
-          : undefined;
-      },
+      inspect: async (ref) => configuredRouteCapabilityFacts(configuration.runPolicy, ref),
     },
     policy: { version: "file-read.v1", rules: [] },
     clock,

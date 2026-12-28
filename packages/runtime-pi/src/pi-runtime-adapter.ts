@@ -93,6 +93,7 @@ import {
   RESULTS_NOT_TOLD,
   RunAccount,
   saidInMessage,
+  splitSoul,
   storedClassification,
   TOOL_USAGE_WINDOW_DAYS,
   toolResultOutcome,
@@ -208,6 +209,7 @@ import {
   type ProviderResponse,
   servedModelFromHeaders,
 } from "./provider-response-observation.js";
+import { quotedToolResults } from "./quoted-tool-results.js";
 import { fitRebuiltHistory } from "./rebuilt-history.js";
 import { observeRequestShape } from "./request-shape-observation.js";
 import {
@@ -216,6 +218,7 @@ import {
   splitRuntimeEnvironment,
 } from "./runtime-environment-block.js";
 import { skillChangesToAttach } from "./skill-changes.js";
+import { soulToAttach } from "./soul-changes.js";
 import {
   carriesToolActivity,
   processIconsSection,
@@ -350,10 +353,7 @@ export interface AuthorizedPiResources {
 }
 
 export interface PiRuntimeResourcePort {
-  resolveAuthorized(
-    runId: RuntimeRequest["runId"],
-    capabilityHandleRefs: readonly string[],
-  ): Promise<AuthorizedPiResources>;
+  resolveAuthorized(runId: RuntimeRequest["runId"]): Promise<AuthorizedPiResources>;
 }
 
 export interface PiModelFallback {
@@ -385,10 +385,6 @@ export interface PiAgentRuntimeAdapterDependencies {
   readonly toolRefusalLimits?: PiToolRefusalLimits;
   readonly projection: RuntimeProjectionPort;
   readonly promptBundles?: RuntimePromptBundlePort;
-  readonly onHandleTools?: (
-    request: RuntimeRequest,
-    observation: { readonly generation: number | null; readonly handleTools: number },
-  ) => void;
   readonly continuations?: RuntimeContinuationPort;
   readonly tools: RuntimeToolPort;
   readonly models: PiModelBindingPort;
@@ -1107,13 +1103,6 @@ function providerTool(
   };
 }
 
-function isHandleTool(descriptor: RuntimeToolDescriptor): boolean {
-  return (
-    descriptor.capabilityHandleRef !== null ||
-    ("handleBound" in descriptor && descriptor.handleBound === true)
-  );
-}
-
 function productSystemPrompt(
   systemInstruction: string,
   tools: readonly PiToolDefinitionText[],
@@ -1129,8 +1118,9 @@ function productSystemPrompt(
       ),
     ),
   ];
+  const { rest, soul } = splitSoul(systemInstruction);
   return [
-    systemInstruction,
+    rest,
     CHAT_TURN_MATERIAL_RULES.text,
     ...(snippets.length > 0 ? [[CHAT_TOOL_SNIPPETS_HEADER.text, ...snippets].join("\n")] : []),
     ...(guidelines.length > 0
@@ -1150,6 +1140,7 @@ function productSystemPrompt(
         ]
       : []),
     ...processIconsSection(tools),
+    ...(soul === undefined ? [] : [soul]),
   ].join("\n\n");
 }
 
@@ -1198,6 +1189,11 @@ function turnPrompt(
     frozen: systemPrompt,
     messages: projection.nativeHistory?.messages ?? [],
   });
+  const soul = soulToAttach({
+    current: projection.systemInstruction,
+    frozen: systemPrompt,
+    messages: projection.nativeHistory?.messages ?? [],
+  });
   const reminder =
     projection.prompt.from !== "outside" && systemPrompt.includes(CHAT_SPEAK_BEFORE_TOOLS)
       ? speakFirstReminder(projection.nativeHistory?.messages ?? [])
@@ -1209,6 +1205,7 @@ function turnPrompt(
     ...(snapshot ? [sentMaterial(snapshot, timeZone)] : []),
     ...material,
     ...(skills === undefined ? [] : [skills]),
+    ...(soul === undefined ? [] : [soul]),
     ...(changes ? [sentMaterial(changes, timeZone)] : []),
     ...(environment ? [environment] : []),
     ...(reminder === undefined ? [] : [reminder]),
@@ -2404,11 +2401,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const [binding, resolved, authorized, resources] = await Promise.all([
         this.#dependencies.models.resolve(startOn?.modelRef ?? chosenModelRef),
         this.#dependencies.projection.resolveProjection(request),
-        this.#dependencies.tools.listAuthorized(request.runId, request.capabilityHandleRefs),
-        this.#dependencies.resources?.resolveAuthorized(
-          request.runId,
-          request.capabilityHandleRefs,
-        ) ?? Promise.resolve(EMPTY_RESOURCES),
+        this.#dependencies.tools.listAuthorized(request.runId),
+        this.#dependencies.resources?.resolveAuthorized(request.runId) ??
+          Promise.resolve(EMPTY_RESOURCES),
       ]);
       request =
         startOn === undefined
@@ -2453,14 +2448,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       }
       this.#assertModelVisible(projection.contentClassification ?? request.dataClassification);
       const timeZone = this.#dependencies.timeZone.current();
-      const authorizedFrozen = authorized.filter((descriptor) => !isHandleTool(descriptor));
-      const authorizedDefinitions = authorizedFrozen.map((descriptor) =>
-        this.toolDefinition(descriptor),
-      );
+      const authorizedDefinitions = authorized.map((descriptor) => this.toolDefinition(descriptor));
       const residentNames = await this.#residentToolNames(
         request,
         binding.model,
-        authorizedFrozen,
+        authorized,
         authorizedDefinitions,
       );
       const residentDefinitions = authorizedDefinitions.filter(({ name }) =>
@@ -2469,7 +2461,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const bundle = await this.#dependencies.promptBundles?.resolve({
         request,
         identity: {
-          toolNames: authorizedFrozen.map(({ name }) => name),
+          toolNames: authorized.map(({ name }) => name),
           modelRef: request.modelRef,
           thinkingLevel: request.thinkingLevel ?? "off",
           answerLocale: projection.answerLocaleRef ?? null,
@@ -2504,40 +2496,29 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         bundle && request.continuationRef !== undefined
           ? withRetiredTools(offered, bundle.tools)
           : offered;
-      const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
-      const handleDescriptors = descriptors.filter(isHandleTool);
-      const frozenDefinitions = frozenDescriptors.map((descriptor) =>
-        this.toolDefinition(descriptor),
-      );
-      const handleToolsCarryActivity =
-        !bundle ||
-        (JSON.parse(bundle.tools) as { readonly parameters: unknown }[]).some(({ parameters }) =>
-          carriesToolActivity(parameters),
-        );
-      const runToolDefinition = (descriptor: RuntimeToolDescriptor) =>
-        this.toolDefinition(descriptor, handleToolsCarryActivity || !isHandleTool(descriptor));
+      const frozenDefinitions = descriptors.map((descriptor) => this.toolDefinition(descriptor));
       const systemPrompt =
         bundle?.systemPrompt ??
-        productSystemPrompt(projection.systemInstruction, descriptors.map(runToolDefinition));
+        productSystemPrompt(projection.systemInstruction, frozenDefinitions);
       const turn = turnPrompt(projection, this.#dependencies.timeZone, systemPrompt);
       const head = frozenHead(
         systemPrompt,
         bundle
           ? (JSON.parse(bundle.tools) as Tool[]).map(providerTool)
-          : frozenDescriptors.map((descriptor) => providerTool(runToolDefinition(descriptor))),
+          : frozenDefinitions.map(providerTool),
       );
       const headNames = new Set((head.toolsAdded ?? []).map(({ name }) => name));
       const deferredNames = new Set(
-        frozenDescriptors.map(({ name }) => name).filter((name) => !headNames.has(name)),
+        descriptors.map(({ name }) => name).filter((name) => !headNames.has(name)),
       );
       const purposes = new Map(
         frozenDefinitions.map((definition) => [definition.name, toolPurpose(definition)]),
       );
-      const deferredTools = frozenDescriptors
+      const deferredTools = frozenDefinitions
         .filter(({ name }) => deferredNames.has(name))
-        .map((descriptor) => ({
-          name: descriptor.name,
-          weight: approximateTokens(JSON.stringify(providerTool(runToolDefinition(descriptor)))),
+        .map((definition) => ({
+          name: definition.name,
+          weight: approximateTokens(JSON.stringify(providerTool(definition))),
         }));
       const toolLoadingOf = (
         messages: readonly { readonly role: string }[],
@@ -2557,11 +2538,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         deferredNames.has(name) && !offeredNames.has(name);
       const persistedHistory = (messages: AgentSession["messages"]) =>
         withoutRequestHead(messages, head);
-      if (handleDescriptors.length > 0)
-        this.#dependencies.onHandleTools?.(request, {
-          generation: bundle?.generation ?? null,
-          handleTools: handleDescriptors.length,
-        });
       const identityOf = (
         offeredTools: { readonly descriptors?: typeof descriptors },
         model: Partial<ModelDescriptor> | undefined = binding.descriptor,
@@ -2711,7 +2687,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       }
       const activityTools = new Set(
         descriptors
-          .filter((descriptor) => carriesToolActivity(runToolDefinition(descriptor).parameters))
+          .filter((descriptor) => carriesToolActivity(this.toolDefinition(descriptor).parameters))
           .map(({ name }) => name),
       );
       const clearingTrigger = toolResultClearingTriggerTokens(binding.model.contextWindow);
@@ -3361,7 +3337,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         noTools: "all",
         tools: descriptors.map(({ name }) => name),
         customTools: descriptors.map((descriptor) =>
-          this.createTool(request, descriptor, runToolDefinition(descriptor), {
+          this.createTool(request, descriptor, this.toolDefinition(descriptor), {
             resultCapTokens,
             deferred: deferredNames.has(descriptor.name),
             ...(showsWebPages(descriptor) ? { webTools } : {}),
@@ -3464,7 +3440,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             .getBranch()
             .flatMap((entry) => (entry.type === "message" ? [entry.message] : [])),
         ),
-        ...handleDescriptors.map(({ name }) => name),
       ]);
       offeredNames = activeNames;
       if (descriptors.some(({ name }) => !activeNames.has(name)))
@@ -3839,9 +3814,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     }
   }
 
-  private toolDefinition(descriptor: RuntimeToolDescriptor, activity = true): PiToolDefinitionText {
-    const withActivity = <Parameters>(parameters: Parameters): Parameters =>
-      activity ? withToolActivityParameters(parameters) : parameters;
+  private toolDefinition(descriptor: RuntimeToolDescriptor): PiToolDefinitionText {
     const unavailable = async (): Promise<never> => {
       throw new Error("PI_AGENT_SERVICE_FILE_IO_FORBIDDEN");
     };
@@ -3870,7 +3843,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         name: builtin.name,
         label: builtin.label,
         description: text.description,
-        parameters: withActivity(text.parameters),
+        parameters: withToolActivityParameters(text.parameters),
         ...(builtin.promptSnippet === undefined ? {} : { promptSnippet: builtin.promptSnippet }),
         ...(text.promptGuidelines === undefined
           ? {}
@@ -3924,7 +3897,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         name: TOOL_RESULT_RECALL_TOOL_NAME,
         label: TOOL_RESULT_RECALL_TOOL_NAME,
         description: TOOL_RESULT_RECALL.text,
-        parameters: withActivity({
+        parameters: withToolActivityParameters({
           type: "object",
           properties: {
             toolCallId: { type: "string", minLength: 1, maxLength: 256 },
@@ -3941,7 +3914,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       ...("promptGuidelines" in descriptor && descriptor.promptGuidelines
         ? { promptGuidelines: [...descriptor.promptGuidelines] }
         : {}),
-      parameters: withActivity(descriptor.parameters as ToolDefinition["parameters"]),
+      parameters: withToolActivityParameters(descriptor.parameters as ToolDefinition["parameters"]),
     };
   }
 
@@ -4069,7 +4042,15 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           isError: completed.isError,
         };
       const messages = this.#activeSessions.get(request.runId)?.messages ?? [];
+      const quotedFrom =
+        "quoteArgument" in descriptor && descriptor.quoteArgument !== undefined
+          ? quotedToolResults(
+              messages,
+              (parameters as Record<string, unknown>)[descriptor.quoteArgument],
+            )
+          : [];
       let invocation: RuntimeToolInvocation = {
+        ...(quotedFrom.length > 0 ? { quotedFrom } : {}),
         toolBatchRef: toolBatchRef(messages, toolCallId),
         runId: request.runId,
         context: {

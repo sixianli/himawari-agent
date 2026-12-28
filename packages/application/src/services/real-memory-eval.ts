@@ -5,6 +5,7 @@ import {
   proportion,
   summarizeDecisions,
 } from "@himawari-agent/calibration";
+import { isReferenceOrigin } from "@himawari-agent/gateway-contracts";
 import {
   REAL_EVAL_ANSWER,
   REAL_EVAL_JUDGE,
@@ -32,7 +33,7 @@ export function eligibleForQuestions(
   asOf: string,
 ): RealEvalRetireReason | null {
   if (record.status !== "active") return "memory_inactive";
-  if (record.attributes?.tentative === true) return "memory_tentative";
+  if (isReferenceOrigin(record.attributes?.origin ?? "unchecked")) return "memory_tentative";
   if (record.attributes?.supersededBy) return "memory_superseded";
   const validTo = record.attributes?.validTo ?? null;
   if (validTo !== null && Date.parse(validTo) <= Date.parse(asOf)) return "memory_expired";

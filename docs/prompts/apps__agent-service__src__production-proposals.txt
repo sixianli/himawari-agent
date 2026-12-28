@@ -29,10 +29,10 @@
 用户点了选项“⟦label⟧”，还没有定论。
 
 == proposals.board.state.dismissed ==
-用途：提案记录：主人点了“不用了”
+用途：提案记录：主人点了拒绝的那个按钮
 位置：last-user-message　输出：free-text
 ----
-用户点了“不用了”，算拒绝。
+用户点了拒绝的按钮，算拒绝。
 
 == proposals.board.state.rejected ==
 用途：提案记录：她根据主人的文字回应记下的拒绝，附她当时写的说明

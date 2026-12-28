@@ -554,9 +554,9 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
       },
     });
     let told = "";
-    bench.check = (...asked) => {
-      told += heard(asked[0]);
-      return judge(...asked);
+    bench.check = (asked) => {
+      told += heard(asked);
+      return judge(asked);
     };
     await as(live);
     await bench.until(async () =>

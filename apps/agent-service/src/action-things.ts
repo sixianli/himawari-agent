@@ -6,6 +6,7 @@ import { MAIL_SEND_CAPABILITY_REF } from "./production-mail-send.js";
 import type { MemoryWriteAction } from "./production-memory-write.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
@@ -26,6 +27,7 @@ import {
   SETTINGS_UNDO_CAPABILITY_REF,
 } from "./production-settings-tools.js";
 import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
+import { SOUL_UPDATE_CAPABILITY_REF } from "./production-soul-writer.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 import { PROJECT_MERGE_CAPABILITY_REF } from "./project-merge-entry.js";
 
@@ -69,6 +71,10 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
     MEMORY_FORGET_CAPABILITY_REF,
     { zh: "作废的记忆", en: "Forgotten memory", ja: "無効にした記憶" },
   ],
+  [
+    MEMORY_IMPORT_CAPABILITY_REF,
+    { zh: "从文件存下的记忆", en: "Memories from a file", ja: "ファイルから保存した記憶" },
+  ],
   [REMINDER_SET_CAPABILITY_REF, { zh: "提醒", en: "Reminder", ja: "リマインダー" }],
   [
     REMINDER_CANCEL_CAPABILITY_REF,
@@ -106,6 +112,7 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
   [MAIL_SEND_CAPABILITY_REF, { zh: "发出的邮件", en: "Sent email", ja: "送信したメール" }],
   [PHONE_CALL_PLACE_CAPABILITY_REF, { zh: "打的电话", en: "Phone call", ja: "かけた電話" }],
   [BROWSER_CAPABILITY_REF, { zh: "网页操作", en: "Web action", ja: "Web 操作" }],
+  [SOUL_UPDATE_CAPABILITY_REF, { zh: "Soul", en: "Soul", ja: "Soul" }],
   [SKILL_WRITE_CAPABILITY_REF, { zh: "技能", en: "Skill", ja: "スキル" }],
   [FILE_CHANGE_CAPABILITY_REF, { zh: "文件", en: "File", ja: "ファイル" }],
   [PROJECT_MERGE_CAPABILITY_REF, { zh: "合进去的改动", en: "Merged change", ja: "取り込んだ変更" }],
@@ -118,6 +125,7 @@ export const ACTION_REMOVES_THING: ReadonlySet<string> = new Set([
 ]);
 
 const FACT = {
+  stored: { zh: "存下", en: "Saved", ja: "保存" },
   remindAt: { zh: "提醒时间", en: "Reminds you", ja: "通知日時" },
   dueAt: { zh: "事情时间", en: "Happens", ja: "予定日時" },
   repeat: { zh: "重复", en: "Repeats", ja: "繰り返し" },
@@ -131,6 +139,7 @@ const FACT = {
   after: { zh: "改成", en: "Now", ja: "変更後" },
   usedWhen: { zh: "什么时候用", en: "Used for", ja: "使う場面" },
   version: { zh: "版本", en: "Version", ja: "バージョン" },
+  removed: { zh: "删掉了", en: "Removed", ja: "削除しました" },
   bundled: { zh: "自带的那份", en: "The built-in one", ja: "標準のもの" },
   state: { zh: "状态", en: "Status", ja: "状態" },
   switchedOff: { zh: "已停用", en: "Turned off", ja: "オフ" },
@@ -148,6 +157,12 @@ const FACT = {
   progress: { zh: "做到哪了", en: "Got as far as", ja: "進み具合" },
   why: { zh: "为什么", en: "Why", ja: "理由" },
 } as const satisfies Record<string, Wording>;
+
+const versionWords = (version: number): Wording => ({
+  zh: `第 ${version} 版`,
+  en: String(version),
+  ja: `第 ${version} 版`,
+});
 
 const OWED_STATUS: Readonly<Record<OwedStatus, Wording>> = {
   owed: { zh: "欠着", en: "Still owed", ja: "まだできていません" },
@@ -218,6 +233,11 @@ export function actionThingReaders(options: {
       number: number | undefined,
     ): Promise<{ readonly text: string; readonly before: string | null } | undefined>;
   };
+  readonly memoryImports?: {
+    describeBatch(
+      batchId: string,
+    ): Promise<{ readonly fileName: string; readonly itemCount: number } | undefined>;
+  };
   readonly reminders?: {
     describeAction(reminderId: string): Promise<
       | {
@@ -277,6 +297,17 @@ export function actionThingReaders(options: {
       | undefined
     >;
   };
+  readonly soul?: {
+    describeAction(output: unknown): Promise<
+      | {
+          readonly version: number;
+          readonly before: string | null;
+          readonly after: string | null;
+          readonly live: boolean;
+        }
+      | undefined
+    >;
+  };
   readonly settings?: {
     describeRecorded(input: { readonly runId: string; readonly toolCallId: string }): Promise<
       | {
@@ -302,7 +333,7 @@ export function actionThingReaders(options: {
   };
 }): ReadonlyMap<string, ActionThingReader> {
   const readers = new Map<string, ActionThingReader>();
-  const { memory, reminders, tasks, settings, skills, owed } = options;
+  const { memory, memoryImports, reminders, tasks, settings, skills, soul, owed } = options;
   if (memory) {
     const remembered =
       (action: MemoryWriteAction): ActionThingReader =>
@@ -324,6 +355,27 @@ export function actionThingReaders(options: {
     readers.set(MEMORY_UPDATE_CAPABILITY_REF, remembered("update"));
     readers.set(MEMORY_FORGET_CAPABILITY_REF, remembered("forget"));
   }
+  if (memoryImports)
+    readers.set(MEMORY_IMPORT_CAPABILITY_REF, async (_entry, output) => {
+      const batchId = field(await output(), "batch");
+      if (typeof batchId !== "string") return undefined;
+      const found = await memoryImports.describeBatch(batchId);
+      if (!found) return undefined;
+      const count = String(found.itemCount);
+      return {
+        text: same(found.fileName),
+        before: null,
+        facts: [
+          {
+            label: FACT.stored,
+            value: { zh: `${count} 条`, en: `${count} memories`, ja: `${count} 件` },
+            at: null,
+          },
+        ],
+        live: null,
+        open: null,
+      };
+    });
   if (reminders) {
     const reminder: ActionThingReader = async (_entry, output) => {
       const reminderId = field(await output(), "reminderId");
@@ -456,6 +508,19 @@ export function actionThingReaders(options: {
     readers.set(SETTINGS_CHANGE_CAPABILITY_REF, setting);
     readers.set(SETTINGS_UNDO_CAPABILITY_REF, setting);
   }
+  if (soul)
+    readers.set(SOUL_UPDATE_CAPABILITY_REF, async (_entry, output) => {
+      const found = await soul.describeAction(await output());
+      if (!found) return undefined;
+      const { version, before, after, live } = found;
+      return {
+        text: after === null ? FACT.removed : same(after),
+        before: before === null ? null : same(before),
+        facts: [{ label: FACT.version, value: versionWords(version), at: null }],
+        live,
+        open: null,
+      };
+    });
   if (skills)
     readers.set(SKILL_WRITE_CAPABILITY_REF, async (_entry, output) => {
       const found = await skills.describeAction(await output());
@@ -468,10 +533,7 @@ export function actionThingReaders(options: {
           { label: FACT.usedWhen, value: same(found.description), at: null },
           {
             label: FACT.version,
-            value:
-              version === null
-                ? FACT.bundled
-                : { zh: `第 ${version} 版`, en: String(version), ja: `第 ${version} 版` },
+            value: version === null ? FACT.bundled : versionWords(version),
             at: null,
           },
           ...(found.enabled ? [] : [{ label: FACT.state, value: FACT.switchedOff, at: null }]),

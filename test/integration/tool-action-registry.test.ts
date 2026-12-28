@@ -180,7 +180,6 @@ async function setup(
       state: options.ownerScopeState ? options.ownerScopeState(repository) : repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source,
-      installedCapabilities: { inspect: async () => undefined },
       registry,
       ledger: repository.actionLedger(),
       clock,
@@ -551,7 +550,6 @@ it("[ADR-0257] refuses a built-in tool whose capability is missing from the buil
       state: resource.repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source: resource.repository.runExecutionSource(OWNER_ID, AGENT_ID),
-      installedCapabilities: { inspect: async () => undefined },
       registry: new ToolActionRegistry(
         PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool !== "reminder_create"),
       ),
@@ -2570,6 +2568,7 @@ it("[ADR-0322] the list cannot be deleted or rewritten, only moved forward", asy
 it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row claiming one without a handler stops the service from starting", () => {
   const handlers = actionUndoHandlers({
     memory: {} as never,
+    memoryImports: {} as never,
     reminders: {} as never,
     tasks: { conditions: {} } as never,
     devices: {} as never,
@@ -2577,6 +2576,7 @@ it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row
     files: {} as never,
     owed: {} as never,
     skills: {} as never,
+    soul: {} as never,
   });
   expect(new Set(handlers.keys())).toEqual(ONE_TAP_UNDO_CAPABILITY_REFS);
   const oneTap = productionToolActionRegistry().rows.filter(({ undo }) => undo === "program");

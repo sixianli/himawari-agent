@@ -276,7 +276,6 @@ beforeEach(() => {
       retryableJobOccurrenceIds: [],
       expiredWorkLeaseOccurrenceIds: [],
       blockedOccurrenceIds: [],
-      pendingDeliveryRequestIds: [],
     })),
   };
   for (const key of [
@@ -806,8 +805,10 @@ function web() {
     "productMemoryState",
     "memoryBook",
     "ownerSkills",
+    "soul",
     "skillTrials",
     "acceptance",
+    "unitOfWork",
     "memoryReminders",
     "ownerRules",
     "memoryReviews",

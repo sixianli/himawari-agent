@@ -1,0 +1,27 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "回答下面的选项：最多 3 个加一个拒绝，意思不重叠；开放问题和道谢不给",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program-and-model",
+  "questions": [
+    {
+      "file": "test/fixtures/reply-options-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "scripts/evals/reply-options-live.eval.ts",
+    "apps/agent-service/src/production-message-options.ts"
+  ],
+  "prompts": ["tools.offer-options", "tools.result.offer-options.rejected"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/reply-options-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.3
+  },
+  "judges": ["scripts/evals/reply-options-live.eval.ts"]
+}

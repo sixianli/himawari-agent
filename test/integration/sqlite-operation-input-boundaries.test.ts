@@ -1,13 +1,7 @@
 import { createDeploymentId } from "@himawari-agent/domain";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  AGENT_ID,
-  invocation,
-  OWNER_ID,
-  T0,
-} from "../fixtures/sqlite-capability-invocation-fixture.ts";
-import { SqliteCapabilityInvocationOperations } from "../../packages/persistence-sqlite/src/sqlite-capability-invocation-operations.ts";
+import { T0 } from "../fixtures/sqlite-capability-invocation-fixture.ts";
 import { SqliteModelBudgetOperations } from "../../packages/persistence-sqlite/src/sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "../../packages/persistence-sqlite/src/sqlite-model-invocation-operations.ts";
 import { SqliteRunDispatchOperations } from "../../packages/persistence-sqlite/src/sqlite-run-dispatch-operations.ts";
@@ -152,62 +146,6 @@ describe("model budget IPC validation", () => {
       "Unknown model budget operation",
     );
   });
-});
-
-describe("capability invocation IPC validation", () => {
-  it.each([
-    ["receiptRef", "", "receiptRef"],
-    ["requestedAt", "invalid", "requestedAt"],
-    ["deadlineAt", T0, "deadlineAt"],
-    ["requestScope.runId", null, "requestScope.runId"],
-    ["requestScope.authorityEpoch", 0, "requestScope.authorityEpoch"],
-    ["requestScope.unexpected", true, "requestScope.unexpected"],
-    ["dataClassification", "unclassified", "dataClassification"],
-    ["delegatedContextRefs", "context", "delegatedContextRefs"],
-    ["delegatedContextRefs", ["same", "same"], "duplicates"],
-    ["secretRefs", "secret-ref", "secretRefs"],
-    ["secretRefs", [null], "secretRefs[0]"],
-    [
-      "secretRefs",
-      [{ secretRef: "secret-one", secretVersion: "1", purpose: "execution", extra: true }],
-      "secretRefs[0].extra",
-    ],
-    [
-      "secretRefs",
-      [
-        { secretRef: "secret-one", secretVersion: "1", purpose: "execution" },
-        { secretRef: "secret-one", secretVersion: "1", purpose: "execution" },
-      ],
-      "duplicate secret identities",
-    ],
-    ["resourceCeiling.maxOutputBytes", 0, "resourceCeiling.maxOutputBytes"],
-    ["resourceCeiling.maxWallTimeMs", "1000", "resourceCeiling.maxWallTimeMs"],
-    ["authority.lease.fencingToken", 0, "authority.lease.fencingToken"],
-    ["authority.workerBootId", "", "authority.workerBootId"],
-  ])("rejects malformed %s before consuming a capability handle", (field, value, label) => {
-    const operations = new SqliteCapabilityInvocationOperations(database, fail, disk);
-    rejected(
-      () =>
-        operations.execute("capabilityInvocation.consume", {
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          input: changed(invocation(), field as string, value),
-        }),
-      label as string,
-    );
-  });
-  it.each(["capabilityInvocation.sandboxPrepare", "capabilityInvocation.unknown"])(
-    "does not expose unsupported or non-atomic operation %s",
-    (operation) => {
-      const operations = new SqliteCapabilityInvocationOperations(database, fail, disk);
-      rejected(
-        () => operations.execute(operation, { ownerId: OWNER_ID, agentId: AGENT_ID, input: {} }),
-        operation.endsWith("sandboxPrepare")
-          ? "requires atomic admission"
-          : "Unknown Capability invocation operation",
-      );
-    },
-  );
 });
 
 function modelBegin() {

@@ -43,10 +43,21 @@ public struct VoiceKept: Sendable, Equatable {
     }
 }
 
+public enum VoiceInUse: Sendable, Equatable {
+    case phone(why: VoiceMissing?)
+    case machine
+}
+
+public enum VoiceMissing: String, Sendable, Equatable {
+    case credit
+    case unreachable
+    case failed
+}
+
 public enum VoiceCallNews: Sendable, Equatable {
-    case state(live: Bool)
+    case state(live: Bool, voice: VoiceInUse = .machine)
     case settle(throughMs: Int)
-    case speaking(reply: Int, readsMessageId: String?)
+    case speaking(reply: Int, readsMessageId: String?, byPhone: Bool = false)
     case saying(reply: Int, text: String)
     case stop(reply: Int)
     case said(reply: Int)
@@ -61,11 +72,13 @@ public enum VoiceCallNews: Sendable, Equatable {
         let throughMs = (object["throughMs"] as? NSNumber).map { Int($0.doubleValue.rounded()) }
         switch type {
         case "state":
-            return (object["state"] as? String).map { .state(live: $0 == "live") }
+            let why = (object["why"] as? String).map { VoiceMissing(rawValue: $0) ?? .failed }
+            let voice: VoiceInUse = object["voice"] as? String == "phone" ? .phone(why: why) : .machine
+            return (object["state"] as? String).map { .state(live: $0 == "live", voice: voice) }
         case "settle":
             return throughMs.map(VoiceCallNews.settle)
         case "speaking":
-            return reply.map { .speaking(reply: $0, readsMessageId: object["readsMessageId"] as? String) }
+            return reply.map { .speaking(reply: $0, readsMessageId: object["readsMessageId"] as? String, byPhone: object["voice"] as? String == "phone") }
         case "saying":
             guard let reply, let text = object["text"] as? String else { return nil }
             return .saying(reply: reply, text: text)
@@ -95,6 +108,7 @@ public enum VoiceCallFrame: Sendable, Equatable {
     case heard(VoiceHeard)
     case settled(throughMs: Int)
     case stopped(reply: Int, playedMs: Int)
+    case played(reply: Int, playedMs: Int)
     case end
 
     public static let heardLetters = 4000
@@ -111,6 +125,8 @@ public enum VoiceCallFrame: Sendable, Equatable {
             object = ["type": "settled", "through": throughMs]
         case let .stopped(reply, playedMs):
             object = ["type": "stopped", "reply": reply, "playedMs": max(0, playedMs)]
+        case let .played(reply, playedMs):
+            object = ["type": "played", "reply": reply, "playedMs": max(0, playedMs)]
         case .end:
             object = ["type": "end"]
         }
@@ -206,7 +222,7 @@ extension DeviceAPI {
         let request = try await http.signedRequest(DeviceRequest(
             method: "GET",
             path: "threads/\(threadId)/voice",
-            query: [URLQueryItem(name: "call", value: callId)]
+            query: [URLQueryItem(name: "call", value: callId), URLQueryItem(name: "voice", value: "phone")]
         ))
         return WebSocketVoiceCallChannel(request: request)
     }

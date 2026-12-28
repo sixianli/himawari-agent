@@ -290,7 +290,9 @@ export function redactForEgress(
   input: string,
   options: EgressRedactionOptions = {},
 ): EgressRedaction {
-  const trusted = (options.trusted ?? []).filter(longEnoughToTrust);
+  const trusted = (options.trusted ?? []).filter(
+    (value) => value.length <= input.length && longEnoughToTrust(value),
+  );
   if (trusted.length === 0) return redactUntrusted(input, options);
   const known = [...(options.known?.keys() ?? [])];
   const filler = TRUSTED_FILLERS.find(

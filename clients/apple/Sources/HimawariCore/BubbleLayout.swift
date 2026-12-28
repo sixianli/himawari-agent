@@ -87,9 +87,12 @@ public enum BubbleLayout {
     static func separators(_ entries: [BubbleEntry], calendar: Calendar) -> [Date?] {
         var times: [Date?] = Array(repeating: nil, count: entries.count)
         var previousAt: Date?
+        var day: DateInterval?
         for (index, entry) in entries.enumerated() {
             guard entry.speaker != nil, let at = entry.at else { continue }
-            let startsSection = previousAt.map { at.timeIntervalSince($0) >= timeGap || !calendar.isDate(at, inSameDayAs: $0) } ?? true
+            let sameDay = day.map { at >= $0.start && at < $0.end } ?? false
+            let startsSection = previousAt.map { at.timeIntervalSince($0) >= timeGap || !sameDay } ?? true
+            if !sameDay { day = calendar.dateInterval(of: .day, for: at) }
             if startsSection { times[index] = at }
             previousAt = at
         }

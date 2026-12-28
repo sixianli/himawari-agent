@@ -46,6 +46,7 @@ import {
 } from "@himawari-agent/application";
 import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import {
+  renderPrompt,
   STEP_STOPPED_FOR_OWNER,
   TOOL_RESULT_APP_ACTION_FAILED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
@@ -56,7 +57,17 @@ import {
   TOOL_RESULT_MAIL_SEND_REJECTED,
   TOOL_RESULT_MEMORY_OPEN_INPUT_INVALID,
   TOOL_RESULT_MEMORY_OPEN_UNAVAILABLE,
+  TOOL_RESULT_MEMORY_WRITE_FILE_DAILY_LIMIT,
+  TOOL_RESULT_MEMORY_WRITE_FILE_MISSING,
+  TOOL_RESULT_MEMORY_WRITE_FILE_NOT_ASKED,
+  TOOL_RESULT_MEMORY_WRITE_FILE_NOT_CHECKED,
+  TOOL_RESULT_MEMORY_WRITE_FILE_SPLIT_FAILED,
+  TOOL_RESULT_MEMORY_WRITE_FILE_UNFINISHED,
+  TOOL_RESULT_MEMORY_WRITE_FILE_UNREADABLE,
+  TOOL_RESULT_MEMORY_WRITE_MEANING,
+  TOOL_RESULT_MEMORY_WRITE_NOT_CHECKED,
   TOOL_RESULT_MEMORY_WRITE_PAUSED,
+  TOOL_RESULT_MEMORY_WRITE_QUOTE_MISSING,
   TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
@@ -80,6 +91,7 @@ import {
   TOOL_RESULT_SETTINGS_REJECTED,
   TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_SKILL_WRITE_INVALID,
+  TOOL_RESULT_SOUL_INVALID,
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
   TOOL_RESULT_TRIAL_TOOL_FAILED,
@@ -90,9 +102,11 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { takeActionReason, withActionReason } from "./action-reason.js";
 import {
+  BROWSER_EXTERNAL_ORIGIN,
   type ContextExternalContent,
   ExternalContentMarkNotWrittenError,
   originsOf,
+  PERCEPTION_EXTERNAL_ORIGIN,
   RECALLED_EXTERNAL_CONVERSATION_ORIGIN,
   RECALLED_EXTERNAL_RECORD_ORIGIN,
 } from "./context-external-content.js";
@@ -173,7 +187,9 @@ import {
 } from "./production-memory-open.js";
 import { memoryRecallDescriptor, type ProductionMemoryRecall } from "./production-memory-recall.js";
 import {
+  MemoryFileUnfinishedError,
   MemoryWriteError,
+  type MemoryWriteErrorCode,
   type MemoryWriteLimits,
   memoryWriteToolDescriptors,
   type ProductionMemoryWriteTools,
@@ -253,6 +269,16 @@ import {
   skillToolDescriptors,
 } from "./production-skills.js";
 import {
+  type ProductionSoulProposals,
+  SOUL_PROPOSE_CAPABILITY_REF,
+  soulProposeDescriptor,
+} from "./production-soul-proposals.js";
+import {
+  type ProductionSoulWriter,
+  SoulToolError,
+  soulUpdateDescriptor,
+} from "./production-soul-writer.js";
+import {
   childSubthreadDescriptors,
   mainSubthreadDescriptors,
   type ProductionSubthreads,
@@ -329,11 +355,46 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-vault": { prefix: "vault", reasonCode: "VAULT_OWNER_SCOPE" },
   "himawari-skill": { prefix: "skill", reasonCode: "SKILL_READ" },
   "himawari-trial": { prefix: "trial", reasonCode: "TRIAL_OWNER_SCOPE" },
+  "owner-soul": { prefix: "soul", reasonCode: "SOUL_OWNER_SCOPE" },
   "owner-skill": { prefix: "skill-write", reasonCode: "SKILL_WRITE_OWNER_SCOPE" },
   "conversation-context": { prefix: "context-recall", reasonCode: "CONTEXT_RECALL_RUNTIME" },
 });
-const PERCEPTION_EXTERNAL_ORIGIN = "perception_read";
-const BROWSER_EXTERNAL_ORIGIN = "browser_page";
+const MEMORY_WRITE_NOTES: Readonly<Partial<Record<MemoryWriteErrorCode, string>>> = {
+  MEMORY_WRITE_UNAVAILABLE: TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE.text,
+  MEMORY_WRITE_PAUSED: TOOL_RESULT_MEMORY_WRITE_PAUSED.text,
+  MEMORY_WRITE_QUOTE_NOT_FOUND: TOOL_RESULT_MEMORY_WRITE_QUOTE_MISSING.text,
+  MEMORY_WRITE_MEANING_NOT_CONFIRMED: TOOL_RESULT_MEMORY_WRITE_MEANING.text,
+  MEMORY_WRITE_MEANING_UNANSWERED: TOOL_RESULT_MEMORY_WRITE_NOT_CHECKED.text,
+  MEMORY_WRITE_FILE_NOT_ASKED: TOOL_RESULT_MEMORY_WRITE_FILE_NOT_ASKED.text,
+  MEMORY_WRITE_FILE_CHECK_UNANSWERED: TOOL_RESULT_MEMORY_WRITE_FILE_NOT_CHECKED.text,
+  MEMORY_WRITE_FILE_NOT_FOUND: TOOL_RESULT_MEMORY_WRITE_FILE_MISSING.text,
+  MEMORY_WRITE_FILE_UNREADABLE: TOOL_RESULT_MEMORY_WRITE_FILE_UNREADABLE.text,
+  MEMORY_WRITE_RULE_NOT_CONFIRMED: TOOL_RESULT_RULE_ASK_OWNER.text,
+  MEMORY_WRITE_RULE_CHECK_UNANSWERED: TOOL_RESULT_RULE_ASK_OWNER.text,
+  MEMORY_WRITE_RULE_QUOTE_NOT_WHOLE: TOOL_RESULT_RULE_QUOTE_WHOLE.text,
+  MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS: TOOL_RESULT_RULE_QUOTE_WHOLE.text,
+};
+const MEMORY_FILE_PROGRESS_NOTES = {
+  MEMORY_WRITE_FILE_UNFINISHED: TOOL_RESULT_MEMORY_WRITE_FILE_UNFINISHED,
+  MEMORY_WRITE_FILE_DAILY_LIMIT: TOOL_RESULT_MEMORY_WRITE_FILE_DAILY_LIMIT,
+  MEMORY_WRITE_FILE_SPLIT_FAILED: TOOL_RESULT_MEMORY_WRITE_FILE_SPLIT_FAILED,
+} as const;
+
+function memoryWriteFailure(error: unknown): { readonly errorCode: string; readonly note: string } {
+  if (error instanceof MemoryFileUnfinishedError)
+    return {
+      errorCode: error.code,
+      note: renderPrompt(MEMORY_FILE_PROGRESS_NOTES[error.code], {
+        parts: String(error.parts),
+        partsRead: String(error.partsRead),
+      }),
+    };
+  const errorCode = error instanceof MemoryWriteError ? error.code : "MEMORY_WRITE_UNAVAILABLE";
+  return {
+    errorCode,
+    note: MEMORY_WRITE_NOTES[errorCode] ?? TOOL_RESULT_MEMORY_WRITE_REJECTED.text,
+  };
+}
 interface LedgerOutcome {
   readonly state: ActionLedgerSettledState;
   readonly errorCode: string | null;
@@ -795,6 +856,10 @@ export interface ProductionRuntimeToolsOptions {
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
   readonly skillWriter?: Pick<ProductionSkillWriter, "run">;
+  readonly soul?: {
+    readonly writer: Pick<ProductionSoulWriter, "run">;
+    readonly proposals: Pick<ProductionSoulProposals, "run">;
+  };
   readonly trials?: Pick<ProductionTrials, "of" | "recordAction">;
   readonly trialTools?: {
     descriptors(runId: string): Promise<readonly RuntimeToolDescriptor[]>;
@@ -1061,6 +1126,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.owed && kind === "main") descriptors.push(...owedToolDescriptors());
     if (this.#options.recovery && kind === "main") descriptors.push(...toolRecoveryDescriptors());
     if (this.#options.skillWriter && kind !== "subthread") descriptors.push(skillWriteDescriptor());
+    if (this.#options.soul && kind !== "subthread") descriptors.push(soulUpdateDescriptor());
+    if (this.#options.soul && kind === "main") descriptors.push(soulProposeDescriptor());
     if (this.#options.subthreads && kind === "subthread") {
       descriptors.push(...subthreadSideDescriptors());
       if (conversation && (await this.#options.subthreads.canOpenSubthreads(conversation.threadId)))
@@ -1270,6 +1337,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         );
     if (row.targetType === "owner-settings" && this.#options.settings)
       return (invocation, _gate, gateFor) => this.#settings(invocation, row, gateFor);
+    if (row.targetType === "owner-soul" && this.#options.soul)
+      return (invocation, gate) => this.#soul(invocation, gate);
     if (row.targetType === "owner-skill" && this.#options.skillWriter)
       return (invocation, gate, gateFor) =>
         this.#skillWrite(invocation, gate, gateFor?.(skillTrialRow(row)));
@@ -1728,6 +1797,31 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           : { errorCode: "SKILL_WRITE_FAILED", note: TOOL_RESULT_SKILL_WRITE_INVALID.text },
     );
   }
+  async #soul(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const soul = this.#options.soul;
+    const proposing = invocation.capabilityRef === SOUL_PROPOSE_CAPABILITY_REF;
+    return this.#ownerScoped(
+      invocation,
+      "soul",
+      proposing ? undefined : gate,
+      soul
+        ? async (call) => ({
+            value: proposing
+              ? await soul.proposals.run(call)
+              : await soul.writer.run(call, {
+                  external: ((await this.#provenance(call)).externalOrigins?.length ?? 0) > 0,
+                }),
+          })
+        : undefined,
+      (error) =>
+        error instanceof SoulToolError
+          ? { errorCode: error.code, note: error.note }
+          : { errorCode: "SOUL_FAILED", note: TOOL_RESULT_SOUL_INVALID.text },
+    );
+  }
   async #vault(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1851,25 +1945,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             value: await memoryWrite.tools.run(call, await this.#provenance(call)),
           })
         : undefined,
-      (error) => {
-        const errorCode =
-          error instanceof MemoryWriteError ? error.code : "MEMORY_WRITE_UNAVAILABLE";
-        return {
-          errorCode,
-          note:
-            errorCode === "MEMORY_WRITE_UNAVAILABLE"
-              ? TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE.text
-              : errorCode === "MEMORY_WRITE_PAUSED"
-                ? TOOL_RESULT_MEMORY_WRITE_PAUSED.text
-                : errorCode === "MEMORY_WRITE_RULE_NOT_CONFIRMED" ||
-                    errorCode === "MEMORY_WRITE_RULE_CHECK_UNANSWERED"
-                  ? TOOL_RESULT_RULE_ASK_OWNER.text
-                  : errorCode === "MEMORY_WRITE_RULE_QUOTE_NOT_WHOLE" ||
-                      errorCode === "MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS"
-                    ? TOOL_RESULT_RULE_QUOTE_WHOLE.text
-                    : TOOL_RESULT_MEMORY_WRITE_REJECTED.text,
-        };
-      },
+      memoryWriteFailure,
     );
   }
   async #tellOwner(
@@ -2209,6 +2285,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "settings"
       | "skill"
       | "skill-write"
+      | "soul"
       | "trial",
     gate: OwnerScopeGate,
     run:
@@ -2264,6 +2341,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "settings"
       | "skill"
       | "skill-write"
+      | "soul"
       | "trial",
     gate: OwnerScopeGate,
     run: (call: RuntimeToolInvocation) => Promise<{

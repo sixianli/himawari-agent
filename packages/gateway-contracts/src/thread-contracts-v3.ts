@@ -475,7 +475,8 @@ export const MESSAGE_FILES_PER_MESSAGE = 20;
 export const messageMemoryNoticeV3Schema = object({
   batchId: machineString,
   batchIds: array(machineString),
-  kind: enumeration(["dream", "cascade"]),
+  kind: enumeration(["dream", "cascade", "import"]),
+  stored: integer(0),
   changed: integer(0),
   trashed: integer(0),
   unsure: integer(0),
@@ -506,6 +507,14 @@ export const messageSkillNoticeV3Schema = object({
 });
 export type MessageSkillNoticeV3 = InferSchema<typeof messageSkillNoticeV3Schema>;
 
+const soulLine = codePointString(100_000, { allowLineBreaks: true });
+export const messageSoulNoticeV3Schema = object({
+  version: integer(1),
+  current: booleanValue,
+  changes: array(object({ before: nullable(soulLine), after: nullable(soulLine) })),
+});
+export type MessageSoulNoticeV3 = InferSchema<typeof messageSoulNoticeV3Schema>;
+
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
   sequence: integer(1),
@@ -525,6 +534,7 @@ export const threadMessageSummaryV3Schema = object({
   letters: array(messageLetterV3Schema),
   projects: array(machineString),
   skillNotices: array(messageSkillNoticeV3Schema),
+  soulNotices: array(messageSoulNoticeV3Schema),
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
 });
@@ -753,7 +763,6 @@ export const threadExecutionChangedSchema = object({
     runId: machineString,
     runRevision: integer(1),
     traceSequence: integer(0),
-    resourceRevision: nullable(machineString),
     observedAt: timestamp,
   }),
 });

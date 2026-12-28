@@ -221,10 +221,10 @@ describe("[ADR-0286] the memory list is sent once per conversation and later tur
   });
 
   it("follows a change in the category whose name has brackets of its own", () => {
-    const tentative = "待确认（用户还没确认过）";
+    const reference = "资料（不是用户说的，用到时说出处）";
     const history = [
       sentTurn(sentSnapshot(SNAPSHOT_A)),
-      sentTurn(sentChanges(`- 新增（${tentative}）60（暂定）3月搬家`)),
+      sentTurn(sentChanges(`- 新增（${reference}）60（暂定）3月搬家`)),
     ];
     const current = list(
       "身份",
@@ -232,7 +232,7 @@ describe("[ADR-0286] the memory list is sent once per conversation and later tur
       "12主人住在东京",
       "偏好",
       "37喝咖啡不加糖",
-      tentative,
+      reference,
       "60（暂定）3月搬家",
     );
     expect(splitMemorySnapshot(projection([snapshot(current)], history)).changes).toBeUndefined();
