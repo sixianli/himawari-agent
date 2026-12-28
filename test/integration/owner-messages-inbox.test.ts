@@ -38,6 +38,7 @@ import {
   CHAT_OWNER_SPOKEN_TURN,
   CHAT_ROUND_TRIED_AGAIN,
   CHAT_TASK_BOUNDARY,
+  OWNER_WORDS_ON_THEIR_OWN,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -53,6 +54,7 @@ import { ProductionRoundRetry } from "../../apps/agent-service/src/production-ro
 import { ProductionSaidWhileWorking } from "../../apps/agent-service/src/production-said-while-working.ts";
 import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.ts";
 import { ProductionVoiceThread } from "../../apps/agent-service/src/production-voice-thread.ts";
+import { ProductionWordsPlacement } from "../../apps/agent-service/src/production-words-placement.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -1348,6 +1350,134 @@ describe("the owner's messages go through the inbox", () => {
       f.clock.advance(60_000);
       await job.hears();
       expect(f.late).toHaveLength(1);
+    });
+
+    const placing = (f: Fixture) => {
+      const stopped: string[] = [];
+      const placement = new ProductionWordsPlacement({
+        ownerId,
+        agentId,
+        threads: f.threads,
+        commands: f.commands,
+        steering: f.steering,
+        cancelRun: async ({ runId }) => {
+          stopped.push(runId);
+          f.exec("UPDATE runs SET status = 'cancelled' WHERE id = ?", runId);
+        },
+        modelSelection: async () => null,
+        wakeRuns: () => undefined,
+        clock: f.clock,
+      });
+      const place = (messageId: string, jobRunId: RunId | null) =>
+        placement.place({
+          threadId: f.threadId,
+          messageId: messageId as never,
+          jobRunId,
+          sessionId: createSessionId("session-placing"),
+          resultRef: "result-owner-inbox" as never,
+        });
+      const again = () =>
+        f.query("SELECT run_id FROM run_retries") as unknown as { run_id: RunId }[];
+      return { place, stopped, again };
+    };
+
+    it("the owner says it was not about the job: the job is told to undo it, and it is answered on its own", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const later = await f.send("later", "明天东京几度？");
+      await f.deliver();
+      await job.hears();
+      const { place, again } = placing(f);
+      expect(await place(later.message.id, null)).toEqual({ changed: true });
+      expect(job.notes.at(-1)).toMatchObject({ cutsIn: true });
+      expect(job.notes.at(-1)?.modelContent).toContain("不是冲着你手上这件事说的");
+      expect(job.notes.at(-1)?.modelContent).toContain("明天东京几度？");
+      expect(
+        await f.threads.readFoldedOwnerMessages({ ownerId, agentId, runId: job.runId }),
+      ).toEqual([]);
+      const [own] = again();
+      expect(await f.claimable()).toEqual([own?.run_id]);
+      const { text } = await f.inputFor(own?.run_id as RunId);
+      expect(text).toContain("明天东京几度？");
+      expect(text).toContain(OWNER_WORDS_ON_THEIR_OWN.text);
+      expect(await f.receipt(own?.run_id)).toMatchObject({ meant: "something_else" });
+      expect(await place(later.message.id, null)).toEqual({ changed: false });
+      expect(again()).toHaveLength(1);
+      job.stop();
+      expect((await f.steering.carriedNotes(job.runId)).map(({ ref }) => ref)).toEqual([
+        job.notes.at(-1)?.ref,
+      ]);
+    });
+
+    it("the owner says it was about the job after all: its own answer stops and the job hears it once", async () => {
+      const f = await fixture({ meansJob: () => sure("separate") });
+      const job = await working(f);
+      const later = await f.send("later", "粉色好看");
+      await f.deliver();
+      const own = later.message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", own);
+      const { place, stopped, again } = placing(f);
+      expect(await place(later.message.id, job.runId)).toEqual({ changed: true });
+      expect(stopped).toEqual([own]);
+      expect(job.notes).toHaveLength(1);
+      expect(job.notes[0]?.modelContent).toContain("粉色好看");
+      expect(again()).toEqual([]);
+      f.steering.heard(job.runId, [job.notes[0]?.ref ?? ""], f.clock.now());
+      await settled();
+      expect(await f.receipt(own)).toMatchObject({
+        meant: "this_job",
+        jobRunId: job.runId,
+        heardAt: f.clock.now(),
+      });
+      expect(await place(later.message.id, job.runId)).toEqual({ changed: false });
+    });
+
+    it("moves it from one job to another, and on to one that is already done as a new round on what it made", async () => {
+      const f = await fixture({ meansJob: ({ jobs }) => sure(jobs[0]?.id ?? "") });
+      const game = await working(f);
+      await f.threads.setRunAside({
+        ownerId,
+        agentId,
+        runId: game.runId,
+        reason: "owner_message",
+        now: f.clock.now(),
+      });
+      const mail = await working(f, "mail", "给房东写一封信");
+      const later = await f.send("later", "语气再客气一点");
+      await f.deliver();
+      const { place, again } = placing(f);
+      await place(later.message.id, mail.runId);
+      expect(game.notes.at(-1)?.modelContent).toContain("不是冲着你手上这件事说的");
+      expect(mail.notes.at(-1)?.modelContent).toContain("语气再客气一点");
+      f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", game.runId);
+      await place(later.message.id, game.runId);
+      expect(mail.notes.at(-1)?.modelContent).toContain("不是冲着你手上这件事说的");
+      const [own] = again();
+      const { text } = await f.inputFor(own?.run_id as RunId);
+      expect(text).toContain("语气再客气一点");
+      expect(text).toContain("做一个戳泡泡的小游戏");
+      expect(text).toContain("在它做好的成品上照这句改");
+      f.steering.heard(own?.run_id as string, [], f.clock.now());
+      await settled();
+      expect(await f.receipt(own?.run_id)).toMatchObject({
+        meant: "job_done",
+        jobRunId: game.runId,
+        heardAt: f.clock.now(),
+      });
+    });
+
+    it("REVERSE: words that were never said near a job, or a job that does not exist, cannot be moved", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const { place } = placing(f);
+      await expect(place(job.messageId, null)).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
+      await expect(place(job.messageId, "run-nowhere" as RunId)).rejects.toMatchObject({
+        code: "PORT_NOT_FOUND",
+      });
+      await expect(place("message-nowhere", job.runId)).rejects.toMatchObject({
+        code: "PORT_NOT_FOUND",
+      });
+      expect(job.notes).toEqual([]);
     });
 
     it("words already in the job's prompt after a restart count as heard with its first request", async () => {

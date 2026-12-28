@@ -1,19 +1,33 @@
 import type {
+  CarriedOwnerWord,
   DecideOwnerWordsInput,
   MarkOwnerWordsInput,
+  MoveOwnerWordsInput,
   OwnerWordsReceipt,
   OwnerWordsReceiptFacts,
   UnheardOwnerWords,
 } from "@himawari-agent/application";
 import type { AgentId, MessageId, OwnerId, RunId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import { spokenThrough } from "./sqlite-message-voice.ts";
 
 interface Scope {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
 }
 
-const SAID_IN_SQL = `(SELECT said.run_id FROM thread_messages said WHERE said.id = receipt.message_id)`;
+const ANSWERED_IN_SQL = `(
+  SELECT said.run_id FROM thread_messages said WHERE said.id = receipt.message_id
+  UNION SELECT again.run_id FROM run_retries again WHERE again.message_id = receipt.message_id
+)`;
+
+export const ASKED_OF_JOB_SQL = `(
+  SELECT asked.content_ref FROM thread_messages asked WHERE asked.id = COALESCE(
+    (SELECT tried.message_id FROM run_retries tried WHERE tried.run_id = again.about_run_id),
+    (SELECT job_trigger.source_id FROM runs about JOIN triggers job_trigger
+      ON job_trigger.id = about.trigger_id WHERE about.id = again.about_run_id)
+  )
+)`;
 
 const JOB_MESSAGE_SQL = `COALESCE(
   (SELECT again.message_id FROM run_retries again WHERE again.run_id = job.id),
@@ -28,8 +42,11 @@ function tellRoundsTheyWereIn(
     .prepare(
       `UPDATE runs SET revision = revision + 1, updated_at = @now
       WHERE owner_id = @ownerId AND agent_id = @agentId AND status = 'completed'
-        AND id IN (SELECT run_id FROM thread_messages
-          WHERE id IN (SELECT value FROM json_each(@messageIds)))`,
+        AND id IN (
+          SELECT run_id FROM thread_messages WHERE id IN (SELECT value FROM json_each(@messageIds))
+          UNION SELECT run_id FROM run_retries
+            WHERE message_id IN (SELECT value FROM json_each(@messageIds))
+        )`,
     )
     .run({ ownerId, agentId, now, messageIds: JSON.stringify(messageIds) });
 }
@@ -53,6 +70,59 @@ export function decideOwnerWords(database: Database.Database, input: DecideOwner
     .run({ ownerId, agentId, messageId, jobRunId, meant, saidAt, now });
   if (changes > 0)
     tellRoundsTheyWereIn(database, { ownerId, agentId, messageIds: [messageId], now });
+}
+
+export function moveOwnerWords(
+  database: Database.Database,
+  input: MoveOwnerWordsInput,
+): { readonly takenFrom: RunId | null } {
+  const { ownerId, agentId, messageId } = input;
+  const removedFrom = ["run_message_folds", "run_carried_words"].flatMap(
+    (table) =>
+      database
+        .prepare(
+          `DELETE FROM ${table} WHERE message_id = ? AND owner_id = ? AND agent_id = ?
+          RETURNING run_id`,
+        )
+        .pluck()
+        .all(messageId, ownerId, agentId) as RunId[],
+  );
+  decideOwnerWords(database, input);
+  const takenFrom = removedFrom.find((runId) => runId !== input.jobRunId) ?? null;
+  const stillThere = input.meant === "something_else" ? removedFrom[0] : undefined;
+  const from = takenFrom ?? stillThere ?? null;
+  if (from !== null)
+    database
+      .prepare("UPDATE owner_word_receipts SET taken_from_run_id = ? WHERE message_id = ?")
+      .run(from, messageId);
+  return Object.freeze({ takenFrom: from });
+}
+
+export function readTakenBackOwnerWords(
+  database: Database.Database,
+  input: Scope & { readonly runId: RunId },
+): readonly CarriedOwnerWord[] {
+  const rows = database
+    .prepare(
+      `SELECT said.run_id AS runId, said.id AS messageId, 0 AS position,
+        said.thread_id AS threadId, said.content_ref AS contentRef,
+        said.classification AS dataClassification, t.source_proof_ref AS sourceProofRef
+      FROM owner_word_receipts receipt JOIN thread_messages said ON said.id = receipt.message_id
+      LEFT JOIN triggers t ON t.source_id = said.id AND t.source_type = 'user_message'
+        AND t.owner_id = said.owner_id AND t.agent_id = said.agent_id
+      WHERE receipt.taken_from_run_id = @runId AND receipt.owner_id = @ownerId
+        AND receipt.agent_id = @agentId
+        AND NOT (receipt.meant = 'this_job' AND receipt.job_run_id = @runId)
+      ORDER BY receipt.decided_at, said.sequence`,
+    )
+    .all(input) as (Omit<CarriedOwnerWord, "viaPhoneVoice" | "viaTalk" | "chatApp"> & {
+    readonly sourceProofRef: string | null;
+  })[];
+  return Object.freeze(
+    rows.map(({ sourceProofRef, ...word }) =>
+      Object.freeze({ ...word, ...spokenThrough(sourceProofRef) }),
+    ),
+  );
 }
 
 export function markOwnerWords(
@@ -95,7 +165,7 @@ export function unheardOwnerWords(
         WHERE receipt.owner_id = @ownerId AND receipt.agent_id = @agentId
           AND receipt.heard_at IS NULL
           AND ((receipt.meant = 'this_job' AND receipt.job_run_id = @runId)
-            OR (receipt.meant = 'job_done' AND ${SAID_IN_SQL} = @runId))
+            OR (receipt.meant = 'job_done' AND @runId IN ${ANSWERED_IN_SQL}))
         ORDER BY receipt.decided_at, receipt.message_id`,
       )
       .all(input) as UnheardOwnerWords[],

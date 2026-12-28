@@ -131,6 +131,8 @@ export function recentSteps(
   return [...taken, (now.activity === "answering" ? JOB_STEP_ANSWERING : JOB_STEP_THINKING).text];
 }
 
+const CHANGES_A_JOB: ReadonlySet<string | undefined> = new Set(["this_job", "job_done"]);
+
 type RoundRun = Pick<ThreadRunSummaryRecord, "status" | "background">;
 
 function lineKind({ status, background }: RoundRun, facts: RoundFacts): Line["kind"] {
@@ -138,7 +140,7 @@ function lineKind({ status, background }: RoundRun, facts: RoundFacts): Line["ki
     case "completed":
       return "done";
     case "cancelled":
-      return "stopped";
+      return CHANGES_A_JOB.has(facts.receipt?.meant) ? "done" : "stopped";
     case "failed":
     case "reconciling_external_result":
       return "failed";

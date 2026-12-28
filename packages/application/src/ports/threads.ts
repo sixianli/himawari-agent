@@ -162,6 +162,21 @@ export interface MarkOwnerWordsInput {
   readonly now: string;
 }
 
+export interface MoveOwnerWordsInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly messageId: MessageId;
+  readonly jobRunId: RunId;
+  readonly meant: Exclude<OwnerWordsMeant, "not_sure">;
+  readonly saidAt: string;
+  readonly now: string;
+}
+
+export interface OwnerWordsMoved {
+  readonly to: "own" | "job_done";
+  readonly aboutRunId: RunId;
+}
+
 export type UnheardOwnerWords = Pick<OwnerWordsReceipt, "messageId" | "jobRunId" | "meant">;
 
 export interface FoldedOwnerMessage {
@@ -234,6 +249,7 @@ export interface AdmitOwnerMessageInput {
   readonly inboxEntryId?: string;
   readonly call?: CallSpeechRef;
   readonly retryOf?: RunId;
+  readonly moved?: OwnerWordsMoved;
 }
 
 export interface CommitAssistantMessageInput {
@@ -576,6 +592,12 @@ export interface ThreadRepositoryPort {
   markOwnerWords(
     input: MarkOwnerWordsInput & { readonly as: "held" | "heard" },
   ): Promise<readonly OwnerWordsReceipt[]>;
+  moveOwnerWords(input: MoveOwnerWordsInput): Promise<{ readonly takenFrom: RunId | null }>;
+  readTakenBackOwnerWords(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): Promise<readonly CarriedOwnerWord[]>;
   unheardOwnerWords(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -608,6 +630,7 @@ export interface ThreadRepositoryPort {
     readonly agentId: AgentId;
     readonly threadId: ThreadId;
     readonly runId: RunId;
+    readonly moved?: true;
   }): Promise<RetryableQuestion | undefined>;
   commitAssistantMessage(input: CommitAssistantMessageInput): Promise<{
     thread: ProductThread;

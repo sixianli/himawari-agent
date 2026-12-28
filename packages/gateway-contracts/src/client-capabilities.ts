@@ -274,6 +274,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   tighten("thread-v3", "thread.run.cancel"),
   tighten("thread-v3", "thread.background.stop"),
   routine("thread-v3", "thread.run.retry"),
+  routine("thread-v3", "thread.words.place"),
   notOnPhone("thread-v3", "thread.message.commit_assistant", "command", INTERNAL_ONLY),
   routine("thread-v3", "thread.rename"),
   routine("thread-v3", "thread.pin"),

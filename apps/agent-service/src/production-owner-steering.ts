@@ -21,6 +21,7 @@ import {
 import {
   OWNER_WORDS_CUT_IN,
   OWNER_WORDS_PASSED_ON,
+  OWNER_WORDS_TAKEN_BACK,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 
@@ -43,7 +44,10 @@ export interface ProductionOwnerSteeringOptions {
 }
 
 export interface OwnerWordsHearing {
-  readonly receipts: Pick<ThreadRepositoryPort, "markOwnerWords" | "unheardOwnerWords">;
+  readonly receipts: Pick<
+    ThreadRepositoryPort,
+    "markOwnerWords" | "unheardOwnerWords" | "readTakenBackOwnerWords"
+  >;
   readonly withinMs: number;
   readonly now: () => string;
   readonly onLate: (late: { readonly runId: string; readonly waitedMs: number }) => void;
@@ -169,9 +173,37 @@ export class ProductionOwnerSteering {
   }
 
   async carriedNotes(runId: string): Promise<readonly RuntimeSteerNote[]> {
-    const { ownerId, agentId, readCarried } = this.#options;
-    const words = (await readCarried?.({ ownerId, agentId, runId: runId as Scope["runId"] })) ?? [];
-    return Promise.all(words.map((word) => this.#carriedNote(runId, word)));
+    const { ownerId, agentId, readCarried, hearing } = this.#options;
+    const scope = { ownerId, agentId, runId: runId as Scope["runId"] };
+    const [words, takenBack] = await Promise.all([
+      readCarried?.(scope) ?? [],
+      hearing?.receipts.readTakenBackOwnerWords(scope) ?? [],
+    ]);
+    return Promise.all([
+      ...words.map((word) => this.#carriedNote(runId, word)),
+      ...takenBack.map((word) => this.#takenBackNote(runId, word)),
+    ]);
+  }
+
+  async takeBack(runId: string, messageId: string): Promise<void> {
+    const { ownerId, agentId, hearing } = this.#options;
+    if (!hearing || !this.listening(runId)) return;
+    const word = (
+      await hearing.receipts.readTakenBackOwnerWords({
+        ownerId,
+        agentId,
+        runId: runId as Scope["runId"],
+      })
+    ).find((taken) => taken.messageId === messageId);
+    if (word) this.steer(runId, { ...(await this.#takenBackNote(runId, word)), cutsIn: true });
+  }
+
+  async #takenBackNote(runId: string, word: CarriedOwnerWord): Promise<RuntimeSteerNote> {
+    const note = await this.#note({ threadId: word.threadId, runId, folded: [word] });
+    return {
+      ref: `owner-words-taken-back:${runId}:${word.messageId}`,
+      modelContent: renderPrompt(OWNER_WORDS_TAKEN_BACK, { words: note?.modelContent ?? "" }),
+    };
   }
 
   heard(runId: string, refs: readonly string[], at: string): void {

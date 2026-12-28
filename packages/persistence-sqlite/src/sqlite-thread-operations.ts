@@ -14,6 +14,7 @@ import type {
   KeepCallLinesInput,
   MakeWayInput,
   MakeWayResult,
+  MoveOwnerWordsInput,
   PayloadRef,
   PostAgentMessageInput,
   ProductContextRunState,
@@ -85,7 +86,14 @@ import {
   setRunsWaitingForOwnerAside,
 } from "./sqlite-run-set-aside.ts";
 import { noteRunInTheWay, readRoundFacts } from "./sqlite-run-start.ts";
-import { decideOwnerWords, markOwnerWords, unheardOwnerWords } from "./sqlite-word-receipts.ts";
+import {
+  ASKED_OF_JOB_SQL,
+  decideOwnerWords,
+  markOwnerWords,
+  moveOwnerWords,
+  readTakenBackOwnerWords,
+  unheardOwnerWords,
+} from "./sqlite-word-receipts.ts";
 
 interface ThreadRow {
   readonly id: string;
@@ -326,7 +334,24 @@ export class SqliteThreadOperations {
       case "thread.readRetryableQuestion":
         return retryableQuestion(
           this.database,
-          payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId; runId: RunId },
+          payload as {
+            ownerId: OwnerId;
+            agentId: AgentId;
+            threadId: ThreadId;
+            runId: RunId;
+            moved?: true;
+          },
+        );
+      case "thread.moveOwnerWords":
+        return this.database
+          .transaction(() =>
+            moveOwnerWords(this.database, (payload as { input: MoveOwnerWordsInput }).input),
+          )
+          .immediate();
+      case "thread.readTakenBackOwnerWords":
+        return readTakenBackOwnerWords(
+          this.database,
+          (payload as { input: { ownerId: OwnerId; agentId: AgentId; runId: RunId } }).input,
         );
       case "thread.unfoldOwnerRun":
         return this.unfoldOwnerRun(
@@ -2513,7 +2538,8 @@ export class SqliteThreadOperations {
         t.source_type AS sourceType, t.source_id AS sourceId, t.payload_ref AS payloadRef,
         p.classification AS dataClassification, t.occurred_at AS occurredAt, r.model_selection_json AS modelSelectionJson,
         t.source_proof_ref AS sourceProofRef,
-        again.retry_of_run_id AS retryOf, again.message_id AS retriedMessageId
+        again.retry_of_run_id AS retryOf, again.message_id AS retriedMessageId,
+        again.moved_to AS movedTo, ${ASKED_OF_JOB_SQL} AS movedAskedRef
       FROM runs r
       LEFT JOIN run_retries again ON again.run_id = r.id
       JOIN triggers t ON t.id = r.trigger_id AND t.owner_id = r.owner_id
@@ -2543,15 +2569,31 @@ export class SqliteThreadOperations {
           sourceProofRef: string;
           retryOf: RunId | null;
           retriedMessageId: MessageId | null;
+          movedTo: "own" | "job_done" | null;
+          movedAskedRef: PayloadRef | null;
         })
       | undefined;
     if (!row) return undefined;
-    const { modelSelectionJson, sourceProofRef, retryOf, retriedMessageId, ...source } = row;
+    const {
+      modelSelectionJson,
+      sourceProofRef,
+      retryOf,
+      retriedMessageId,
+      movedTo,
+      movedAskedRef,
+      ...source
+    } = row;
     return {
       ...source,
       ...spokenThrough(sourceProofRef),
       ...(retryOf && retriedMessageId
-        ? { retryOf: { runId: retryOf, messageId: retriedMessageId } }
+        ? {
+            retryOf: {
+              runId: retryOf,
+              messageId: retriedMessageId,
+              ...(movedTo ? { moved: { to: movedTo, askedRef: movedAskedRef } } : {}),
+            },
+          }
         : {}),
       ...(modelSelectionJson ? { modelSelection: JSON.parse(modelSelectionJson) } : {}),
     };

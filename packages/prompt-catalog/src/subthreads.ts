@@ -110,6 +110,42 @@ export const OWNER_WORDS_CUT_IN = templatePrompt({
   segments: [text(`你还在做手上这件事，用户又说了下面这些。${CHANGE_AS_SAID}\n\n`), slot("words")],
 });
 
+export const OWNER_WORDS_TAKEN_BACK = templatePrompt({
+  id: "chat.turn.owner-words-taken-back",
+  purpose: "用户改了回执：有一句不是冲着这件事说的，当作没听过（ADR 0418 决定 6）",
+  usedBy: ["apps/agent-service/src/production-owner-steering.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text(
+      "用户刚说明，下面这句不是冲着你手上这件事说的，另有人在答，你不用答。没照它改过就接着做；照它改过的地方，改回原来的要求，用一句话告诉用户改回了什么。\n\n",
+    ),
+    slot("words"),
+  ],
+});
+
+export const OWNER_WORDS_MOVED_HERE = templatePrompt({
+  id: "chat.turn.owner-words-moved-here",
+  purpose: "用户改了回执：这句是冲着一件已经做完的事说的，在成品上照新话改（ADR 0418 决定 6）",
+  usedBy: ["packages/application/src/services/run-execution-input-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户说明了：上面这句是冲着已经做完的一件事说的。那件的要求是：\n"),
+    slot("asked"),
+    text(`\n在它做好的成品上照这句改，不从头重做。${CHANGE_AS_SAID}`),
+  ],
+});
+
+export const OWNER_WORDS_ON_THEIR_OWN = fixedPrompt({
+  id: "chat.turn.owner-words-on-their-own",
+  purpose: "用户改了回执：这句是另一件事，单独答（ADR 0418 决定 6）",
+  usedBy: ["packages/application/src/services/run-execution-input-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户说明了：上面这句是单独的一件事，和之前在做的那件无关。单独答它，不去改那件。",
+});
+
 export const OWNER_WORDS_PASSED_ON = templatePrompt({
   id: "chat.turn.owner-words-passed-on",
   purpose: "后台那件事收到的一条：用户后来在主对话里说的、和这件事有关的原话",

@@ -639,10 +639,25 @@
     "changedIn": "ADR 0418",
     "reason": "你的话当场插进正在做的活：带着草稿接着做，动手前先说改什么、留什么，后说的算"
   },
+  "chat.turn.owner-words-moved-here": {
+    "sha256": "a1dcf08908ccd9407d7ea2ec46909ff1e909280af19644a814d863accc338b1a",
+    "changedIn": "ADR 0418",
+    "reason": "你在回执里改成“其实是改这件”、而那件已经做完时，在成品上照这句改"
+  },
+  "chat.turn.owner-words-on-their-own": {
+    "sha256": "1be4b4eeebadbe54c7f87c9c812b3124efa4dee0a9e8c79e782121bc9afda586",
+    "changedIn": "ADR 0418",
+    "reason": "你在回执里改成“单独答”以后，新的一轮只答这句，不去改那件活"
+  },
   "chat.turn.owner-words-passed-on": {
     "sha256": "9a12419fa2a40a76758051a8a09b765cd373b72d6a8813f2dec326c162593022",
     "changedIn": "ADR 0418",
     "reason": "新的一轮把你的话带给旧活时，也要先说改什么、留什么，后说的算，撤不回的明说"
+  },
+  "chat.turn.owner-words-taken-back": {
+    "sha256": "2d059f995e373e3fc786c51dc925795239c80298559a9ce990cacba572260972",
+    "changedIn": "ADR 0418",
+    "reason": "你在回执里改成“不是改这件”以后，告诉那件活把照这句改过的地方改回去"
   },
   "chat.turn.runtime-environment-changes-marker": {
     "sha256": "633e250bcb3e549ac67de4424588f6e1a98bd0d449ba360728ecb3cd44723f4c",
