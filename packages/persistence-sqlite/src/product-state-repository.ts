@@ -65,6 +65,7 @@ import type {
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
+  PayloadBatchPort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
@@ -608,6 +609,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   payloadStore(ownerId: OwnerId, agentId: AgentId): PayloadStorePort {
     return this.durable.payloadStore(ownerId, agentId);
+  }
+
+  payloadBatch(ownerId: OwnerId, agentId: AgentId): PayloadBatchPort {
+    return this.durable.payloadBatch(ownerId, agentId);
   }
 
   runPayloadArtifactPort(

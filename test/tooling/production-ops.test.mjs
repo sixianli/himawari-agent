@@ -23,6 +23,10 @@ import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import {
+  PI_CONTAINER_RUNNER_INPUT_VARIABLE,
+  piContainerRunnerInputSchema,
+} from "../../packages/execution-contracts/src/pi-container-runner-v1.ts";
 import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
 import {
   execRequest,
@@ -1976,6 +1980,7 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     mkdirSync(symbols);
     writeFileSync(path.join(symbols, `${uuid}.json.gz`), symbolTable(uuid));
     const ago = (days) => new Date(Date.now() - days * 86400 * 1000).toISOString();
+    const offlineAt = ago(0.1);
     const frame = (binaryName, binaryUUID, offset, subFrames = []) => ({
       binaryName,
       binaryUUID,
@@ -2012,6 +2017,8 @@ const [file, reports, scrolls] = [process.argv[1], JSON.parse(process.argv[2]), 
 const db = new DatabaseSync(file);
 db.exec("CREATE TABLE app_reports (owner_id TEXT, entry_id TEXT, kind TEXT, occurred_at TEXT, duration_ms INTEGER, platform TEXT, app_build TEXT, call_stack TEXT)");
 db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_start TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
+db.exec("CREATE TABLE paired_devices (id TEXT, kind TEXT)");
+db.exec("INSERT INTO paired_devices VALUES ('dev_phone', 'iphone')");
 for (const row of reports) db.prepare("INSERT INTO app_reports VALUES ('owner:a', 'dinner', ?, ?, ?, 'ios', ?, ?)").run(...row);
 for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, ?, 'ios', ?)").run(row[0], ...row);
 db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat:late:older-rows-80', ?, ?, 100, 83, 830, 'ios', '510')").run(scrolls[0][0], scrolls[0][0]);
@@ -2021,7 +2028,9 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
           ["hang", ago(3), 600, "510", null],
           ["hang", ago(2), 2400, "510", stack],
           ["launch_to_usable", ago(1), 900, "511", null],
-          ["server_unreachable", ago(0), 38000, "511", null],
+          ["server_unreachable", offlineAt, 38000, "511", null],
+          ["crash", ago(0.3), null, "511", stack],
+          ["crash", ago(0.2), null, "511", stack],
           ["crash", ago(40), null, "400", stack],
         ]),
         JSON.stringify([
@@ -2034,11 +2043,31 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
       { encoding: "utf8" },
     );
     expect(seeded.stderr).toBe("");
+    const journal = path.join(directory, "reconnects");
+    const reconnect = (deviceId, at) =>
+      JSON.stringify({
+        timestamp: at,
+        event: "device.stream_opened",
+        deviceId,
+        path: "events",
+        lastDrop: "closed",
+        lastConnected: 12,
+        lastError: -1001,
+        offline: 38,
+        attempts: 2,
+      });
+    const backAt = new Date(Date.parse(offlineAt) + 38900).toISOString();
+    writeFileSync(
+      journal,
+      `#!/bin/bash\ncat <<'LINES'\nnot json "event":"device.stream_opened" "lastDrop"\n${reconnect("dev_phone", backAt)}\n${reconnect("dev_gone", backAt)}\nLINES\n`,
+    );
+    chmodSync(journal, 0o755);
     const { child } = run("developer-numbers", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_DATABASE: database,
       HIMAWARI_OPS_DEPLOY_BASE: path.join(directory, "deploy"),
       HIMAWARI_OPS_APP_SYMBOLS: symbols,
+      HIMAWARI_OPS_JOURNALCTL: journal,
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toMatch(
@@ -2048,7 +2077,13 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
       /OPS_APP_REPORTS \{"platform":"ios","build":"511","kind":"launch_to_usable","n":1,"p50_ms":900,/u,
     );
     expect(child.stdout).toMatch(
-      /OPS_APP_OFFLINE \{"at":"[^"]+","platform":"ios","build":"511","ms":38000\}/u,
+      /OPS_APP_OFFLINE \{"at":"[^"]+","platform":"ios","build":"511","ms":38000,"after_crash_s":\d+,"back":\{"path":"events","drop":"closed","connected_s":12,"error":-1001,"offline_s":38,"attempts":2\}\}/u,
+    );
+    expect(child.stdout).toContain(
+      'OPS_APP_RECONNECTS {"ios|closed|-|-1001":1,"unknown|closed|-|-1001":1}',
+    );
+    expect(child.stdout).toMatch(
+      /OPS_APP_CRASHES \{"platform":"ios","build":"511","n":2,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\],"at":\["[^"]+","[^"]+"\]\}/u,
     );
     expect(child.stdout).toMatch(
       /OPS_APP_SCROLL \{"platform":"ios","build":"510","source":"app","screen":"chat","n":2,"scroll_ms":10000,"hitch_ms":130,"ratio_p50":25,"ratio_max":25,/u,
@@ -2100,7 +2135,7 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
     expect(child.stdout).toMatch(
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );
-    expect(child.stdout).toContain("OPS_APP_HEALTH reports=4 scrolls=3 symbol_tables=1/2");
+    expect(child.stdout).toContain("OPS_APP_HEALTH reports=6 scrolls=3 symbol_tables=1/2");
     expect(child.stdout).not.toContain('"build":"400"');
     for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
   });
@@ -4782,6 +4817,48 @@ else if (!held[verb]) process.exit(1);
         ["ops-probe-a", "node", release],
       ]);
       expect(child.stdout).toMatch(/OPS_PROBE_RUNNER_MS runner_missing/);
+    } finally {
+      server.close();
+    }
+  }, 30000);
+
+  it("times the tool runner with an input the runner accepts and says so when the runner fails", async () => {
+    const directory = temporary();
+    const { socketPath, seen, server } = await fakeComputers(directory);
+    const modules = path.join(directory, "node_modules");
+    const programs = path.join(modules, "@himawari-agent/agent-service/dist/capability-programs");
+    const calls = path.join(directory, "calls.jsonl");
+    mkdirSync(programs, { recursive: true });
+    writeFileSync(
+      path.join(programs, "container-pi-main.js"),
+      `const input = process.env.${PI_CONTAINER_RUNNER_INPUT_VARIABLE} ?? null;
+require("node:fs").appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ extra: process.argv.slice(2), input }) + "\\n");
+process.exitCode = input === "{}" ? 1 : 0;
+`,
+    );
+    const bin = path.join(directory, "docker");
+    writeFileSync(bin, `#!/bin/bash\n[[ "$1 $2" == "ps --all" ]] && echo "${directory}"\nexit 0\n`);
+    chmodSync(bin, 0o755);
+    try {
+      await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+        HIMAWARI_OPS_DOCKER: bin,
+      });
+      const [timed] = seen.filter((call) => call.runtime);
+      const code = timed.argv[2]
+        .replaceAll("/opt/himawari/node_modules", modules)
+        .replace('mkdirSync("/home/himawari/workspace"', `mkdirSync("${directory}/workspace"`);
+      const printed = spawnSync(process.execPath, ["-e", code], { encoding: "utf8" });
+      expect(printed.stderr).toBe("");
+      const received = readFileSync(calls, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(received).toHaveLength(6);
+      expect(received.every((call) => call.extra.length === 0)).toBe(true);
+      for (const call of received.slice(0, 2))
+        expect(piContainerRunnerInputSchema.parse(JSON.parse(call.input)).tool).toBe("ls");
+      expect(printed.stdout).toMatch(/runner_ls=\d+ runner_ls=\d+ runner_imports=\d+_exit_1 /);
     } finally {
       server.close();
     }

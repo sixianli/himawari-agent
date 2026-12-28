@@ -119,6 +119,20 @@ class ExpectTest(unittest.TestCase):
                     pem = (seed / config['stateRoot'].lstrip('/') / 'secrets' / (reference['ref'] + '.' + reference['version'])).read_text()
                     self.assertTrue(pem.startswith('-----BEGIN PRIVATE KEY-----'))
 
+    def test_the_seed_leaves_out_the_fields_earlier_deploys_already_removed_from_production(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stale = json.loads(TEMPLATE.read_text())
+            stale['runPolicy']['ownerIntentCheck'] = {'enabled': True}
+            template = root / 'template.json'
+            template.write_text(json.dumps(stale))
+            seed = root / 'seed'
+            made = subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(INSTANCE), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True, text=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertNotIn('ownerIntentCheck', config['runPolicy'])
+            self.assertEqual(config['runPolicy']['coding']['hostId'], stale['runPolicy']['coding']['hostId'])
+            self.assertIn('REHEARSAL_SEED_RETIRED runPolicy.ownerIntentCheck\n', made.stdout)
+
     def test_the_seed_passes_an_earlier_packet_only_the_targets_it_knew(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

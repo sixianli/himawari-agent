@@ -99,6 +99,7 @@ export class Picture {
   #quietUntil = Number.NEGATIVE_INFINITY;
   #timer = null;
   #stopped = false;
+  #scrolled = 0;
 
   constructor(cdp, { size, shape, flight, document, offer, sharp, finger }) {
     this.#cdp = cdp;
@@ -136,6 +137,10 @@ export class Picture {
     this.#unsure = true;
     this.#sharpened = false;
     if (!this.#sharpening) this.#sharpenSoon();
+  }
+
+  get scrolled() {
+    return this.#scrolled;
   }
 
   touched() {
@@ -184,6 +189,7 @@ export class Picture {
 
   #take({ data, metadata, sessionId }) {
     if (this.#stopped) return;
+    this.#scrolled = metadata.scrollOffsetY;
     const last = this.#last;
     const document = this.#document();
     const now = performance.now();

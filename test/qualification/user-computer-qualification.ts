@@ -1149,6 +1149,23 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     expect(text(shell)).toContain("向日葵 sunflower\n200");
   }, 300_000);
 
+  it("命令里用 pkill 按名字关掉自己开的程序，后面的步骤照常做完；连跑它的程序也一起关掉时，当场说中途被结束，不说不知道", async () => {
+    const cleaned = await call(grantA, "bash", {
+      command: [
+        "python3 -m http.server 8932 --bind 127.0.0.1 > /dev/null 2>&1 &",
+        "for round in $(seq 30); do curl -s -m 2 --noproxy '*' -o /dev/null http://localhost:8932/ && break; sleep 0.2; done",
+        'echo "running=$(pgrep -fc "http.server 8932")"',
+        'pkill -f "http.server 8932"',
+        "sleep 1",
+        'echo "left=$(pgrep -fc "http.server 8932")"',
+      ].join("\n"),
+    });
+    expect(cleaned.isError, cleaned.modelContent).toBe(false);
+    expect(text(cleaned)).toContain("running=1\nleft=0");
+    const everything = await call(grantA, "bash", { command: "pkill -f container-pi-main" });
+    expect(everything).toMatchObject({ isError: true, errorCode: "PI_RUNNER_ENDED" });
+  }, 300_000);
+
   it("[I-COMPUTER-HOME] 用户叫停时，正在电脑里跑的 bash 命令跟着停，不留在后面继续写文件", async () => {
     const stop = new AbortController();
     const running = tools.execute({

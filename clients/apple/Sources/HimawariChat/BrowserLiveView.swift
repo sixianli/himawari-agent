@@ -80,8 +80,8 @@ struct BrowserLiveView: View {
         }
         switch model.phase {
         case .ended: return BrowserLiveStatus(state: L.text("browser.live.title"))
-        case .connecting where model.frame == nil: return BrowserLiveStatus(state: L.text("browser.live.connecting"))
-        case .connecting, .live: break
+        case .connecting: return BrowserLiveStatus(state: L.text("browser.live.connecting"))
+        case .live: break
         }
         return BrowserLiveStatus(sight: model.sight?.phase, words: words, driving: model.mode == .takeover, standing: standing, host: model.host)
     }

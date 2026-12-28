@@ -3345,9 +3345,9 @@
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "tools.online-computer": {
-    "sha256": "d20946f72c6a30de7b07cc689a325c100c9a3de20c83924d9dddf226cc0bd927",
-    "changedIn": "ADR 0376",
-    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+    "sha256": "cc62fdf0188ad495f1075557295c11a3ae50aeeffc185ebfe8d71a0a1ee42188",
+    "changedIn": "I-261228-47ok",
+    "reason": "写明 start 时哪七栏每次都要填；原来只逐栏讲意思，模型以为 background、avoid、matter 可以不填，被退回好几次（I-261228-47ok）"
   },
   "tools.open-nested-subthread": {
     "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",
@@ -3810,9 +3810,9 @@
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
   "tools.result.online-computer.rejected": {
-    "sha256": "845945b4220a7a0930dd6826c56a64c9edc0d82225a6a1795a392b5812fe20fc",
-    "changedIn": "ADR 0376",
-    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+    "sha256": "5935a8f68acc6b55ff60f253c9f9a52aa8b0ad4f2ccedb434006883c72be32eb",
+    "changedIn": "I-261228-47ok",
+    "reason": "INPUT_INVALID 时 problems 会写明是哪一栏、哪里不对；原来只说“参数不对”，模型猜不出漏了哪栏，连试十次都没开成（I-261228-47ok）"
   },
   "tools.result.owed.not-offered": {
     "sha256": "80516919f8b3628dd598127d6b8fd8a03e9a4402d0d46085975104c681c9d08c",
@@ -3875,9 +3875,9 @@
     "reason": "参数不对时告诉模型哪几项要怎么写"
   },
   "tools.result.project.rejected": {
-    "sha256": "f6ba47f04cf49c349ecb5adaa7e53ac4282e5dc09e4556e74fe0ade5176e5a87",
-    "changedIn": "ADR 0366",
-    "reason": "几件事同时做、解冲突、排队合并的说明"
+    "sha256": "f30a9ca426636c05e4218d3a67a9d27c502f70ce30d89126686254b8aceaf4b3",
+    "changedIn": "I-261228-47ok",
+    "reason": "INPUT_INVALID 时 problems 会写明是哪一栏、哪里不对；原来只说“参数不对”，模型猜不出漏了哪栏，连试十次都没开成（I-261228-47ok）"
   },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
@@ -3995,9 +3995,9 @@
     "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
   "tools.settings-change": {
-    "sha256": "4e6273af6e03ed92ceae2b5917323d36e3b318512a393e0fe1477e767e892aaa",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "d4fdb89d3a768546a9d92de7b8776f37a55859b44033ad5ff2bc3938f2fa216e",
+    "changedIn": "ADR 0374",
+    "reason": "每件事要不要先问用户已能在对话里改（ADR 0370），两条设置工具的说明写清它在这里改、一类事要改全、改不成不用问的照实说"
   },
   "tools.settings-change.setting": {
     "sha256": "5ad09f15439c55f0ff59232303108b85c6ec4b3cfe8272731904e388fa65535d",
@@ -4010,9 +4010,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.settings-list": {
-    "sha256": "58b52bb240beb3f289438837a6da1079665b9b508339d3716397c23c1cf82c91",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "a086032ea1e8eecf9f2b34e62f7e2b50864af56007b66fb45798306a567caf49",
+    "changedIn": "ADR 0374",
+    "reason": "每件事要不要先问用户已能在对话里改（ADR 0370），两条设置工具的说明写清它在这里改、一类事要改全、改不成不用问的照实说"
   },
   "tools.settings-list.setting": {
     "sha256": "ee53b1fd152e43198ea888873e157cfaf4019f7cc9e3931284964a46f3cee288",

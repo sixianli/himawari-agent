@@ -19,6 +19,7 @@ import { OWNER_TELL_CAPABILITY_REF } from "../src/production-context-recall.js";
 import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import { MemoryOpenInputError } from "../src/production-memory-open.js";
 import { MemoryWriteError } from "../src/production-memory-write.js";
+import { PROJECT_CAPABILITY_REF, ProjectToolError } from "../src/production-project-work.js";
 import { ReminderInputError } from "../src/production-reminder-writer.js";
 import {
   ProductionRuntimeTools,
@@ -541,6 +542,35 @@ it("[ADR-0374] tells the model to ask on the spot when a standing request is not
     expect(note).toContain("quote 要抄用户最近消息里完整的一句");
   }
   expect(await refusal("MEMORY_WRITE_RUN_LIMIT")).not.toContain("规矩还没有动");
+});
+
+it("[I-261228-47ok] tells the model which lines a project has and which link to open when it turns a call away", async () => {
+  const f = fixture();
+  const turnedAway = async (error: Error) => {
+    const tools = new ProductionRuntimeTools({
+      ...f.options,
+      projects: {
+        run: async () => {
+          throw error;
+        },
+      } as unknown as NonNullable<ProductionRuntimeToolsOptions["projects"]>,
+    });
+    await tools.listAuthorized(invocation.runId);
+    const result = await tools.execute({
+      ...invocation,
+      toolCallId: `p-${error.message}`,
+      capabilityHandleRef: null,
+      capabilityRef: PROJECT_CAPABILITY_REF,
+      arguments: { action: "drop", project: "p", line: "x" },
+    });
+    return JSON.parse(result.modelContent);
+  };
+  expect(await turnedAway(new ProjectToolError("UNKNOWN_LINE", undefined, ["退出"]))).toMatchObject(
+    { error: "UNKNOWN_LINE", lines: ["退出"] },
+  );
+  expect(
+    await turnedAway(new ProjectToolError("REPOSITORY_NOT_ALLOWED", "https://example.com/pick")),
+  ).toMatchObject({ error: "REPOSITORY_NOT_ALLOWED", open: "https://example.com/pick" });
 });
 
 it("[iOS-5] offers the two perception tools last, marks outside content on read and sends only non-read device actions through the owner-scope exit", async () => {

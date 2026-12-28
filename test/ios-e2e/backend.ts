@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
-import { connect, createServer as createTcpServer, type Server, type Socket } from "node:net";
+import { connect, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect } from "node:tls";
@@ -77,6 +77,7 @@ import {
   replaceWaitingCard,
   type WaitingCardScope,
 } from "../../apps/agent-service/src/production-waiting-cards.ts";
+import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import {
   agentId,
   authority,
@@ -304,18 +305,6 @@ async function certificates(root: string) {
     key: await readFile(key),
     cert: await readFile(cert),
   };
-}
-
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createTcpServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolve(port));
-    });
-  });
 }
 
 interface FauxStreams {
@@ -1155,9 +1144,9 @@ export async function startE2eBackend(
   logging = options.log ?? false;
   const root = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-"));
   const tls = await certificates(root);
-  const frontPort = await freePort();
-  const appPort = await freePort();
-  const controlPort = await freePort();
+  const frontPort = await ownPort();
+  const appPort = await ownPort();
+  const controlPort = await ownPort();
   const origin = `https://localhost:${frontPort}`;
   const clock = new LiveClock();
   const live = new ExecutionLiveFeed();
