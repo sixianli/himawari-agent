@@ -10,13 +10,15 @@ const FRAME = "main-frame";
 
 function pageHeardOn(channel) {
   const page = new EventEmitter();
-  page.context = () => ({ newCDPSession: async () => channel });
+  page.context = () => ({ newCDPSession: async () => ({ ...channel, on: () => undefined }) });
+  page.heard = channel;
   page.url = () => "about:blank";
   return page;
 }
 
 function newChannel() {
   const channel = new EventEmitter();
+  channel.detach = async () => undefined;
   channel.send = async (method) =>
     method === "Page.getFrameTree"
       ? { frameTree: { frame: { id: FRAME, loaderId: "before", url: "about:blank" } } }
@@ -26,6 +28,7 @@ function newChannel() {
 
 const newSight = (page) =>
   new Sight({
+    eventsOf: ({ heard }) => heard,
     currentPage: () => page,
     driver: () => "himawari",
     shape: () => "phone",
@@ -113,6 +116,7 @@ describe("[I-261224-h294] a page that gives way to another one so fast that noth
     const shown = [];
     const showKept = () => shown.push(...kept.splice(0));
     const sight = new Sight({
+      eventsOf: ({ heard }) => heard,
       currentPage: () => page,
       driver: () => "owner",
       shape: () => "desk",
@@ -153,6 +157,7 @@ describe("[I-261224-1qh9] a last picture of the page before that comes after the
     const channel = newChannel();
     const page = pageHeardOn(channel);
     const sight = new Sight({
+      eventsOf: ({ heard }) => heard,
       currentPage: () => page,
       driver: () => "himawari",
       shape: () => "phone",
@@ -191,5 +196,16 @@ describe("[I-261224-1qh9] a last picture of the page before that comes after the
     expect(sight.drew({ drawnAt: loadedAt + 20, asked: true, answeredAt })).toBe(true);
     expect(sight.drew({ drawnAt: loadedAt + 43, asked: false })).toBe(false);
     expect(sight.drew({ drawnAt: answeredAt + 1, asked: false })).toBe(true);
+  });
+});
+
+describe("[ADR-0415] whether the page is waiting for the owner", () => {
+  it("says so from the moment the owner is asked until the question is over", () => {
+    const sight = newSight(pageHeardOn(newChannel()));
+    expect(sight.asking).toBe(false);
+    sight.askOwner(true);
+    expect(sight.asking).toBe(true);
+    sight.askOwner(false);
+    expect(sight.asking).toBe(false);
   });
 });

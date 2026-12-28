@@ -365,9 +365,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "4dfbc5d08cfc5e87f61ec3702099131ea511891a553222d3c584665dddb4dcac",
-    "changedIn": "ADR 0369、0377、0390、0397、0400、0410",
-    "reason": "七处改动合在一起：小事不再每件开子线程，按每件活的大小判断；前后相连的长活不管多久都自己做到底；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果；做事一节末尾加四句：走不通先换路，几种办法里有不用用户动手的就先做，交之前自己打开看过、跑过，小事拿不准选最合理的做完再说选了什么；做一样东西时第一次回复只说一句、建好文件夹，内容之后再想"
+    "sha256": "dabb38515bb4713a5467faec079f89b2916d6eb7167466e8b1bac2d0fd750702",
+    "changedIn": "ADR 0369、0377、0390、0397、0400、0410，事故 I-261228-i0t0",
+    "reason": "八处改动合在一起：小事不再每件开子线程，按每件活的大小判断；前后相连的长活不管多久都自己做到底；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果；做事一节末尾加四句：走不通先换路，几种办法里有不用用户动手的就先做，交之前自己打开看过、跑过，小事拿不准选最合理的做完再说选了什么；做一样东西时第一次回复只说一句、建好文件夹，内容之后再想；说原因要重现过或有出处，自测要在真的程序里跑，不拿自己写的替身算数"
   },
   "chat.named-skill.attached": {
     "sha256": "eaa4353c4cd463bd8025ee5bfaf413b03bd1e297870c5c01d2f01a56355b5edb",
@@ -3345,9 +3345,9 @@
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "tools.online-computer": {
-    "sha256": "d20946f72c6a30de7b07cc689a325c100c9a3de20c83924d9dddf226cc0bd927",
-    "changedIn": "ADR 0376",
-    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+    "sha256": "cc62fdf0188ad495f1075557295c11a3ae50aeeffc185ebfe8d71a0a1ee42188",
+    "changedIn": "I-261228-47ok",
+    "reason": "写明 start 时哪七栏每次都要填；原来只逐栏讲意思，模型以为 background、avoid、matter 可以不填，被退回好几次（I-261228-47ok）"
   },
   "tools.open-nested-subthread": {
     "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",
@@ -3810,9 +3810,9 @@
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
   "tools.result.online-computer.rejected": {
-    "sha256": "845945b4220a7a0930dd6826c56a64c9edc0d82225a6a1795a392b5812fe20fc",
-    "changedIn": "ADR 0376",
-    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+    "sha256": "5935a8f68acc6b55ff60f253c9f9a52aa8b0ad4f2ccedb434006883c72be32eb",
+    "changedIn": "I-261228-47ok",
+    "reason": "INPUT_INVALID 时 problems 会写明是哪一栏、哪里不对；原来只说“参数不对”，模型猜不出漏了哪栏，连试十次都没开成（I-261228-47ok）"
   },
   "tools.result.owed.not-offered": {
     "sha256": "80516919f8b3628dd598127d6b8fd8a03e9a4402d0d46085975104c681c9d08c",
@@ -3875,9 +3875,9 @@
     "reason": "参数不对时告诉模型哪几项要怎么写"
   },
   "tools.result.project.rejected": {
-    "sha256": "f6ba47f04cf49c349ecb5adaa7e53ac4282e5dc09e4556e74fe0ade5176e5a87",
-    "changedIn": "ADR 0366",
-    "reason": "几件事同时做、解冲突、排队合并的说明"
+    "sha256": "f30a9ca426636c05e4218d3a67a9d27c502f70ce30d89126686254b8aceaf4b3",
+    "changedIn": "I-261228-47ok",
+    "reason": "INPUT_INVALID 时 problems 会写明是哪一栏、哪里不对；原来只说“参数不对”，模型猜不出漏了哪栏，连试十次都没开成（I-261228-47ok）"
   },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",

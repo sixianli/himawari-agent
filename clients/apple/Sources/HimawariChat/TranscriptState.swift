@@ -14,6 +14,8 @@ final class TranscriptState {
     var bottomInset: CGFloat = 0
     var pillsHeight: CGFloat = DesignTokens.Avatar.backgroundPillHeight
     var farFromLatest = false
+    var nearLatest = true
+    var puckMood = AvatarMood.idle
     var pictureOpen = false
     var closedBrowsers: Set<String> = []
     var openedOnPhone: [String: URL] = [:]
@@ -26,6 +28,8 @@ final class TranscriptState {
     private(set) var jump: TranscriptJump?
     private(set) var latestJumps = 0
     @ObservationIgnored private(set) var latestCollapses = false
+
+    var puckGrown: Bool { nearLatest && puckMood.isBusy }
 
     func fit(_ size: CGSize) {
         if size.width != width {

@@ -36,6 +36,13 @@ extension AvatarMood {
     }
 
     var passes: Bool { self == .finished || self == .failed || self == .stopped }
+
+    var isBusy: Bool {
+        switch self {
+        case .preparing, .thinking, .working, .answering, .waiting, .finished, .failed, .stopped: true
+        case .idle, .listening, .offline: false
+        }
+    }
 }
 
 extension ChatStore {
@@ -63,11 +70,14 @@ struct ChatPuck: View {
     static let passedFor: Duration = .seconds(4)
     static let failedFor: Duration = .seconds(6)
 
+    let state: TranscriptState
     let mood: AvatarMood
     let step: AvatarStep
     let open: (() -> Void)?
     @State private var passing: AvatarMood?
-    @PuckSide private var side: CGFloat
+    @PuckSide private var grown: CGFloat
+    @PuckSide(DesignTokens.Chat.puckRestSize, upTo: DesignTokens.Chat.puckRestLargestSize) private var resting: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -85,6 +95,9 @@ struct ChatPuck: View {
             }
         }
         .accessibilityIdentifier("chat.avatar.\(doing)")
+        .background { CircleHalo(inner: side / 2, outer: side / 2 + DesignTokens.Chat.edgeHaloRing) }
+        .animation(.puck(reduceMotion: reduceMotion), value: state.puckGrown)
+        .onChange(of: shown, initial: true) { _, now in state.puckMood = now }
         .onChange(of: mood) { _, next in
             passing = next.passes ? next : nil
         }
@@ -103,8 +116,30 @@ struct ChatPuck: View {
         shown == .working ? "\(shown.rawValue).\(step.name)" : shown.rawValue
     }
 
+    private var side: CGFloat { state.puckGrown ? grown : resting }
+
     private var disc: some View {
-        GlassAvatar(side: side, mood: shown, step: step)
+        GlassAvatar(side: grown, mood: shown, step: step)
+            .scaleEffect(side / grown)
+            .frame(width: side, height: side)
+    }
+}
+
+extension Animation {
+    static func puck(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .smooth(duration: Double(DesignTokens.Chat.puckGrowSeconds))
+    }
+}
+
+struct ComposerFade: View {
+    let covered: CGFloat
+
+    var body: some View {
+        let height = covered + DesignTokens.Chat.inputFadeRise
+        EdgeFade(.bottom, height: height, solid: 1 - DesignTokens.Chat.edgeSoft / height)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

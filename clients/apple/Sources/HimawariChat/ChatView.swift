@@ -17,7 +17,7 @@ public struct ChatView: View {
     private let draft: ComposerDraft
     @State private var transcriptState = TranscriptState()
     @FocusState private var inputFocused: Bool
-    @PuckSide private var puckSide: CGFloat
+    @PuckSide(DesignTokens.Chat.puckRestSize, upTo: DesignTokens.Chat.puckRestLargestSize) private var puckSide: CGFloat
     @Environment(\.chatVoice) private var voice
     @Environment(\.chatCall) private var call
     @Environment(\.chatStartsDictating) private var startsDictating
@@ -273,6 +273,10 @@ public struct ChatView: View {
             headerFade
             #endif
             livePage
+            if showsBottomBar {
+                ComposerFade(covered: bottomCovered)
+                    .ignoresSafeArea(.container, edges: .bottom)
+            }
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
             #if DEBUG
@@ -309,24 +313,26 @@ public struct ChatView: View {
     #endif
 
     private var showsBrowser: Bool { live != nil || phone != nil }
+    private var showsBottomBar: Bool { live?.typing != true && phone == nil }
 
     private var chrome: some View {
         VStack(spacing: 0) {
             if !showsBrowser { header }
             Spacer(minLength: 0)
-            if !showsBrowser { JumpToLatestSpot(state: transcriptState, edge: Self.edge) }
+            if !showsBrowser { JumpToLatestSpot(state: transcriptState) }
             if let toast {
                 ChatToast(text: toast)
                     .padding(.bottom, DesignTokens.Chat.copiedToastLift)
                     .transition(reduceMotion ? .identity : .opacity)
             }
-            if live?.typing != true, phone == nil { bottomBar }
+            if showsBottomBar { bottomBar }
         }
     }
 
     #if os(macOS)
     private static let edge = DesignTokens.Size.composerInsetX
-    private static let composerRoom: CGFloat = 110
+    private static let composerRoom = DesignTokens.Size.composerHeight + DesignTokens.Size.composerBottom + DesignTokens.Chat.inputTranscriptGap
+    private var bottomCovered: CGFloat { bottomBarHeight }
 
     private var bottomBar: some View {
         VStack(spacing: 0) {
@@ -346,7 +352,6 @@ public struct ChatView: View {
                 .chatTextSetting()
                 .padding(.horizontal, Self.edge)
                 .padding(.bottom, DesignTokens.Size.composerBottom)
-                .background(alignment: .bottom) { EdgeFade(.bottom, height: DesignTokens.Size.fadeComposer, solid: 0.4).ignoresSafeArea() }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomBarHeight = $0 }
     }
@@ -356,6 +361,8 @@ public struct ChatView: View {
     private var composerBottom: CGFloat {
         keyboardUp ? DesignTokens.Chat.inputKeyboardGap : DesignTokens.Chat.inputBottom
     }
+
+    private var bottomCovered: CGFloat { composerHeight + composerBottom }
 
     private var bottomBar: some View {
         VStack(spacing: 0) {
@@ -368,11 +375,7 @@ public struct ChatView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         .padding(.bottom, composerBottom)
-        .background(alignment: .bottom) {
-            EdgeFade(.bottom, height: DesignTokens.Size.minTapTarget + composerBottom + DesignTokens.Chat.inputFadeRise, solid: 0.4)
-                .ignoresSafeArea()
-        }
-        .onChange(of: composerHeight + composerBottom, initial: true) { _, taken in
+        .onChange(of: bottomCovered, initial: true) { _, taken in
             transcriptState.bottomInset = taken + DesignTokens.Chat.inputTranscriptGap
             bottomBarHeight = taken
         }
@@ -760,8 +763,7 @@ public struct ChatView: View {
     private var header: some View {
         ZStack(alignment: .top) {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                ChatPuck(mood: avatarMood, step: avatarStep, open: openHerPage)
-                    .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
+                ChatPuck(state: transcriptState, mood: avatarMood, step: avatarStep, open: openHerPage)
                 let strip = store.ongoing(in: threadId).strip
                 if reconnecting || strip != nil {
                     VStack(spacing: DesignTokens.Chat.puckBannerGap) {
@@ -1506,7 +1508,7 @@ extension OwnerBubble {
             }
             if !shown.isEmpty {
                 if lifted {
-                    Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
+                    ChatWords(shown, DesignTokens.TypeScale.bubble)
                 } else {
                     ownerText(shown)
                 }
@@ -1522,11 +1524,10 @@ extension OwnerBubble {
         if selecting {
             SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner, font: chatFont, textSize: dynamicTypeSize), end: endSelect)
         } else {
-            Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
+            ChatWords(shown, DesignTokens.TypeScale.bubble)
         }
         #else
-        Text(shown)
-            .chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
+        ChatWords(shown, DesignTokens.TypeScale.bubble)
             .textSelection(.enabled)
         #endif
     }

@@ -1,11 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { oneColour } from "../../scripts/operations/browser-walk/picture.mjs";
 import { LiveBrowser, WATCH } from "../fixtures/live-browser.ts";
 
 const PHONE = { width: 402, height: 720, scale: 3, mobile: true };
 const SIZE = { ...WATCH, maxWidth: 1206, maxHeight: 2160, quality: 70 };
 const BUSY_MS = 5_000;
-const FOLLOWS_WITHIN_MS = 1_500;
 const CALL_MS = 60_000;
 
 const page = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>busy</title>
@@ -21,6 +20,38 @@ if (location.host.startsWith("midway")) addEventListener("scroll", work, { once:
 else fetch("/go").then(work);
 </script></body></html>`;
 
+const LAST_MOVE = 30;
+const slider = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>slider</title>
+<style>body{margin:0}#knob{position:absolute;top:300px;left:0;width:80px;height:80px;background:#06f}</style></head>
+<body><div id="knob"></div><script>
+const knob = document.getElementById("knob");
+let moves = 0;
+knob.addEventListener("touchmove", (event) => {
+  event.preventDefault();
+  const until = Date.now() + (moves === 0 ? 800 : 60);
+  while (Date.now() < until);
+  moves += 1;
+  const x = Math.round(event.touches[0].clientX);
+  knob.style.left = x + "px";
+  fetch("/at?x=" + x + "&moves=" + moves);
+}, { passive: false });
+</script></body></html>`;
+
+const FRAMES = 12;
+const growing = `<!doctype html><title>growing</title><button>add</button><script>
+document.querySelector("button").onclick = () => {
+  for (let frame = 0; frame < ${FRAMES}; frame += 1) document.body.append(document.createElement("iframe"));
+};
+</script>`;
+
+class TellingBrowser extends LiveBrowser {
+  override environment(proxyPassword?: string) {
+    return { ...super.environment(proxyPassword), DEBUG: "pw:protocol" };
+  }
+}
+
+const pageOf: Record<string, string> = { slider, growing };
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself", () => {
@@ -29,19 +60,26 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
   let doneAt = 0;
   let doneSaid: () => void = () => undefined;
   let done = Promise.resolve();
+  let places: { x: number; moves: number }[] = [];
 
   beforeAll(
     () =>
       browser.start((request, response) => {
-        const { pathname } = new URL(request.url ?? "/", "http://page.invalid");
+        const { pathname, searchParams } = new URL(request.url ?? "/", "http://page.invalid");
         if (pathname === "/go") letGo = () => response.end("go");
         else if (pathname === "/done") {
           doneAt = Date.now();
           doneSaid();
           response.end("ok");
+        } else if (pathname === "/at") {
+          places.push({
+            x: Number(searchParams.get("x")),
+            moves: Number(searchParams.get("moves")),
+          });
+          response.end("ok");
         } else {
           response.writeHead(200, { "content-type": "text/html" });
-          response.end(page);
+          response.end(pageOf[request.headers.host?.split(".")[0] ?? ""] ?? page);
         }
       }),
     CALL_MS,
@@ -76,11 +114,11 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     live.send({ type: "press", phase: "up", x: 0.5, y: to });
   }
 
-  async function pictureAfter(live: Live, startedAt: number, plain: boolean) {
+  async function pictureAfter(live: Live, plain: boolean) {
     for (;;) {
       const { data = "" } = await live.next(({ type }) => type === "frame");
       live.send({ type: "ack" });
-      if (oneColour(data) === plain) return Date.now() - startedAt;
+      if (oneColour(data) === plain) return;
     }
   }
 
@@ -90,12 +128,10 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     "scrolls with the finger, swipe after swipe, before the page has a moment for it",
     async () => {
       const live = await takeOverBusyPage("swipes");
-      let startedAt = Date.now();
       await swipe(live, 0.95, 0.05);
-      expect(await pictureAfter(live, startedAt, true)).toBeLessThan(FOLLOWS_WITHIN_MS);
-      startedAt = Date.now();
+      await pictureAfter(live, true);
       await swipe(live, 0.05, 0.95);
-      expect(await pictureAfter(live, startedAt, false)).toBeLessThan(FOLLOWS_WITHIN_MS);
+      await pictureAfter(live, false);
       expect(doneAt).toBe(0);
       await done;
       await live.close();
@@ -107,9 +143,8 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     "keeps up with a finger that is already moving when the page turns busy under it",
     async () => {
       const live = await takeOverBusyPage("midway");
-      const startedAt = Date.now();
       await swipe(live, 0.95, 0.05, 40);
-      expect(await pictureAfter(live, startedAt, true)).toBeLessThan(FOLLOWS_WITHIN_MS);
+      await pictureAfter(live, true);
       expect(doneAt).toBe(0);
       await done;
       await live.close();
@@ -124,9 +159,8 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
       live.send({ type: "press", phase: "down", x: 0.5, y: 0.5 });
       live.send({ type: "press", phase: "up", x: 0.5, y: 0.5 });
       await pause(200);
-      const startedAt = Date.now();
       await swipe(live, 0.95, 0.05);
-      expect(await pictureAfter(live, startedAt, true)).toBeLessThan(FOLLOWS_WITHIN_MS);
+      await pictureAfter(live, true);
       expect(doneAt).toBe(0);
       await done;
       await pause(300);
@@ -134,6 +168,49 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
       const read = await readPage();
       expect(read).toContain("pay");
       expect(read).not.toContain("clicked");
+    },
+    CALL_MS,
+  );
+
+  async function dragSlider(name: string) {
+    places = [];
+    const live = await takeOverBusyPage(name);
+    const at = (move: number) => 0.1 + move * 0.02;
+    live.send({ type: "press", phase: "down", x: at(0), y: 0.47 });
+    for (let move = 1; move <= LAST_MOVE; move += 1) {
+      await pause(30);
+      live.send({ type: "press", phase: "move", x: at(move), y: 0.47 });
+    }
+    await expect.poll(() => places.at(-1)?.x, { timeout: 30_000 }).toBe(281);
+    const told = places.length;
+    live.send({ type: "press", phase: "up", x: at(LAST_MOVE), y: 0.47 });
+    await live.close();
+    return told;
+  }
+
+  it(
+    "keeps a slider under the finger on a page that is slower than the finger, by skipping places the finger has left",
+    async () => expect(await dragSlider("slider")).toBeLessThan(LAST_MOVE / 2),
+    CALL_MS,
+  );
+
+  it(
+    "asks Chromium to tell of each new frame only once, because telling copies the names of all the page's running scripts",
+    async () => {
+      const telling = new TellingBrowser();
+      await telling.start((_request, response) => response.end(growing));
+      onTestFinished(() => telling.stop());
+      const opened = await telling.act({ action: "open", url: "http://growing.example/" });
+      const live = telling.watch();
+      await live.next((message) => message.type === "ready");
+      const add = /\[(e\d+) button "add"\]/u.exec(String(opened["text"]))?.[1];
+      await telling.act({ action: "click", ref: add });
+      const told = async () =>
+        (await telling.log()).split('"method":"Page.frameAttached"').length - 1;
+      await expect.poll(told, { timeout: 30_000 }).toBeGreaterThanOrEqual(FRAMES);
+      await telling.act({ action: "read" });
+      await live.close();
+      expect(await told()).toBe(FRAMES);
     },
     CALL_MS,
   );

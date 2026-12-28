@@ -35,6 +35,36 @@ export function speedLimits(file, text) {
   return file.startsWith(REAL_MACHINE) ? [...text.matchAll(FAST_ENOUGH)].length : 0;
 }
 
+const DECLARED = /\bfunction (\w+)\(|\bconst (\w+) = (?:async )?\([^)]*\)[^=\n]*=>/g;
+const READS_THE_CLOCK = new RegExp(CLOCK);
+
+function helpersWithAClock(text) {
+  return [...text.matchAll(DECLARED)]
+    .filter((declared) => {
+      const start = text.slice(declared.index).search(declared[1] ? /\{\n/ : /=>/);
+      const from = declared.index + start + (declared[1] ? 0 : 2);
+      const body = text.slice(from).match(/^\s*/)[0].length + from;
+      return start >= 0 && READS_THE_CLOCK.test(loopBody(text, body));
+    })
+    .map((declared) => declared[1] ?? declared[2]);
+}
+
+function measuredByAHelper(text) {
+  return helpersWithAClock(text).reduce(
+    (total, name) =>
+      total +
+      [
+        ...text.matchAll(
+          new RegExp(
+            String.raw`expect(?:\.soft)?\(\s*(?:await\s+)?${name}\([^;]*?\)\s*\)\s*${AT_MOST}`,
+            "g",
+          ),
+        ),
+      ].length,
+    0,
+  );
+}
+
 export function clockLimits(text) {
   const names = new Set([...text.matchAll(MEASURED_BEFORE)].map((match) => match[1]));
   const named = [...names].reduce(
@@ -47,7 +77,7 @@ export function clockLimits(text) {
       ].length,
     0,
   );
-  return [...text.matchAll(MEASURED_IN_PLACE)].length + named;
+  return [...text.matchAll(MEASURED_IN_PLACE)].length + named + measuredByAHelper(text);
 }
 
 const SWIFT_TESTS = "clients/apple/Tests/";
