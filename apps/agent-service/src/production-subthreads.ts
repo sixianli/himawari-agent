@@ -690,6 +690,7 @@ export interface ProductionSubthreadsOptions {
   readonly account?: (runId: string) => Promise<Pick<RunAccount, "said">>;
   readonly ownerWords?: {
     passOn(runId: string, words: readonly CarriedOwnerWord[]): Promise<boolean>;
+    meantFor?(runId: string, words: readonly CarriedOwnerWord[]): Promise<void>;
     wakeRuns(): void;
   };
   readonly commands: Pick<ThreadCommandService, "create">;
@@ -2262,6 +2263,7 @@ export class ProductionSubthreads {
         now,
       });
       if (carried.state !== "carried") throw new SubthreadToolError(NOT_PASSED_ON[carried.state]);
+      await words.meantFor?.(job, carried.words);
       if (carried.waitingForOwner) {
         const withdrawn = withdraw ? await this.#withdrawApprovals(new Map([[job, job]]), now) : 0;
         if (withdrawn > 0) words.wakeRuns();

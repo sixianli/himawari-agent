@@ -548,6 +548,16 @@ public final class ChatStore {
         await load(threadId)
     }
 
+    func placeWords(_ messageId: String, changing jobRunId: String?, in threadId: String, by place: PlaceWords) async throws {
+        do {
+            try await place(threadId, messageId, jobRunId)
+        } catch {
+            await load(threadId)
+            throw error
+        }
+        await load(threadId)
+    }
+
     public func ongoing(in threadId: String) -> OngoingWork {
         OngoingWork(work: backgroundWork, chat: details[threadId]?.runs ?? [], threadId: threadId, latestQuestion: transcriptIndex(in: threadId).latestQuestion)
     }

@@ -563,3 +563,16 @@ it("[I-112] finds a type written only for iPhone but used where the Mac app comp
     caught(`#if os(macOS)\n${style}\n#endif`, "Tests/HimawariCoreTests/MacTests.swift", use),
   ).toEqual([]);
 });
+
+it("[I-112] finds a colour of ours, hung on the Apple type, that nobody declares", () => {
+  const caught = (used) =>
+    found({
+      "Sources/HimawariDesign/Palette.swift":
+        "extension Color {\n    static var hmMuted: Color { .gray }\n}\nextension View {\n    func hmType() -> some View { self }\n}",
+      "Sources/HimawariChat/Receipt.swift": `struct ReceiptLine {\n    var body: some View { ${used} }\n}`,
+    });
+  expect(caught("words.foregroundStyle(joined ? Color.hmSuccess : Color.hmMuted)")).toEqual([
+    "member Sources/HimawariChat/Receipt.swift:2 Color.hmSuccess",
+  ]);
+  expect(caught("words.hmType().foregroundStyle(Color.hmMuted)")).toEqual([]);
+});

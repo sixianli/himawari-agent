@@ -37,7 +37,11 @@ import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import { toolResultOutcome } from "../ports/run-observations.js";
 import { TOOL_DISPLAY_IMAGE_MEDIA_TYPES } from "../ports/run-payload-artifacts.js";
 import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-journal.js";
-import type { ThreadRepositoryPort, ThreadRunSummaryRecord } from "../ports/threads.js";
+import type {
+  RoundFactsQuery,
+  ThreadRepositoryPort,
+  ThreadRunSummaryRecord,
+} from "../ports/threads.js";
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { classificationRank, isModelVisible, sameClassification } from "./model-visibility.js";
@@ -46,7 +50,7 @@ import {
   splitRecallCitations,
   withoutPendingRecallCitation,
 } from "./recall-citations.js";
-import { roundNeedsRecords, roundProgress } from "./round-progress.js";
+import { recentSteps, roundNeedsRecords, roundProgress } from "./round-progress.js";
 import {
   isOwnerTellCall,
   OWNER_TELL_TOOL_NAME,
@@ -982,6 +986,22 @@ export class ThreadExecutionProjection {
         );
     }
     return found;
+  }
+
+  async recentSteps(input: {
+    readonly ownerId: RoundFactsQuery["ownerId"];
+    readonly agentId: RoundFactsQuery["agentId"];
+    readonly threadId: string;
+    readonly answerLocale: string;
+    readonly run: RoundRun;
+  }): Promise<readonly string[]> {
+    const { ownerId, agentId, answerLocale, run } = input;
+    const [facts] = await this.dependencies.threads.readRoundFacts({
+      ownerId,
+      agentId,
+      runIds: [run.runId],
+    });
+    return facts ? recentSteps(facts, await this.latestRecords(input, run), answerLocale) : [];
   }
 
   private async latestRecords(

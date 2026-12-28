@@ -474,6 +474,41 @@
     "changedIn": "ADR 0164",
     "reason": "第二步 PR-A：工作目录、沙箱命令清单、文档技能目录、联网搜索开关、搜索和抓取服务商名、抓取上限从系统提示和工具定义挪到最后一条消息的运行环境说明；系统提示只留不随这些值变化的规则，并写明运行环境说明的约束力和发送时机"
   },
+  "chat.said-while-working.draft": {
+    "sha256": "b4caebc6350e9796639c557a9c7aaabbdc01e13ffb815738b09641312d348a4b",
+    "changedIn": "ADR 0418",
+    "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
+  },
+  "chat.said-while-working.draft-answer": {
+    "sha256": "ce7ffcaf7b8623ac505a51aa4c4f69c3fa560ee39833faa4ce551e6568fe9ff7",
+    "changedIn": "ADR 0418",
+    "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
+  },
+  "chat.said-while-working.draft-call": {
+    "sha256": "b3b5f704ac13de3db1836e7524b880255df3a680e795ee145e0e910c4c8c389c",
+    "changedIn": "ADR 0418",
+    "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
+  },
+  "chat.said-while-working.draft-thought": {
+    "sha256": "ae454dfdf14be1a99b3851f0cd6dded7e4a9b8789b4474b1bc2bcaaa4c032a0a",
+    "changedIn": "ADR 0418",
+    "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
+  },
+  "chat.said-while-working.question": {
+    "sha256": "2504137bae2395901f77d4ef1c1fdfd67b8e3941e4f398b1d7267fa12d2a894c",
+    "changedIn": "ADR 0418",
+    "reason": "你在它干活时又说一句，先认出是不是在改手上哪一件，是就当场停下来听；分不清时选不打断的那一项"
+  },
+  "chat.said-while-working.step-answering": {
+    "sha256": "dde84ae68d85d719d12b4fc07fccf4e706b1e2d2189759302b65eea2fab5ac5c",
+    "changedIn": "ADR 0418",
+    "reason": "判断你这句是不是在改手上的活时，告诉判断模型那件活正在写回答"
+  },
+  "chat.said-while-working.step-thinking": {
+    "sha256": "0738eeb8848fb90b8136ce6b0d132ff22d9db4bb868b69b6ff9a07e2126eb11f",
+    "changedIn": "ADR 0418",
+    "reason": "判断你这句是不是在改手上的活时，告诉判断模型那件活正在想"
+  },
   "chat.system.turn-material-rules": {
     "sha256": "86aec8d1e5a900e9bfc87bbe38be41f32c01dcfbe1505274565c8796651110b4",
     "changedIn": "ADR 0361",
@@ -594,10 +629,30 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "chat.turn.owner-words-cut-in": {
+    "sha256": "fc8ba924e2f1c5c7cbecb39b57a06ff1579fe2babd7c20aa6601b80f74ab6416",
+    "changedIn": "ADR 0418",
+    "reason": "你的话当场插进正在做的活：带着草稿接着做，动手前先说改什么、留什么，后说的算"
+  },
+  "chat.turn.owner-words-moved-here": {
+    "sha256": "a1dcf08908ccd9407d7ea2ec46909ff1e909280af19644a814d863accc338b1a",
+    "changedIn": "ADR 0418",
+    "reason": "你在回执里改成“其实是改这件”、而那件已经做完时，在成品上照这句改"
+  },
+  "chat.turn.owner-words-on-their-own": {
+    "sha256": "1be4b4eeebadbe54c7f87c9c812b3124efa4dee0a9e8c79e782121bc9afda586",
+    "changedIn": "ADR 0418",
+    "reason": "你在回执里改成“单独答”以后，新的一轮只答这句，不去改那件活"
+  },
   "chat.turn.owner-words-passed-on": {
-    "sha256": "3b156b35112a1b03301f2e65fd76f68bacdae6dbca512962965849f16e9ea70c",
-    "changedIn": "ADR 0395",
-    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
+    "sha256": "9a12419fa2a40a76758051a8a09b765cd373b72d6a8813f2dec326c162593022",
+    "changedIn": "ADR 0418",
+    "reason": "新的一轮把你的话带给旧活时，也要先说改什么、留什么，后说的算，撤不回的明说"
+  },
+  "chat.turn.owner-words-taken-back": {
+    "sha256": "2d059f995e373e3fc786c51dc925795239c80298559a9ce990cacba572260972",
+    "changedIn": "ADR 0418",
+    "reason": "你在回执里改成“不是改这件”以后，告诉那件活把照这句改过的地方改回去"
   },
   "chat.turn.runtime-environment-changes-marker": {
     "sha256": "633e250bcb3e549ac67de4424588f6e1a98bd0d449ba360728ecb3cd44723f4c",
@@ -2454,6 +2509,11 @@
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
+  "tool-result.background-handoff.for-owner": {
+    "sha256": "13e46da9dc28b3f9db799eeeaf6dccfd108284d642abcdf70d9709707715824f",
+    "changedIn": "ADR 0418",
+    "reason": "你说话时正在跑的电脑命令转到旁边接着跑，让模型先听你的话"
+  },
   "tool-result.background-handoff.guidance": {
     "sha256": "11c08c90b09e0c14b11401552008c55c8fec17c1d7e9698e8b3fa828513d6eca",
     "changedIn": "提示词改版 PR②",
@@ -2933,6 +2993,11 @@
     "sha256": "0272005acdcedfc8985988f4ff278b52cfcac177d01d40fed6dbf0204d8f9cc3",
     "changedIn": "ADR 0368",
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tool-result.stopped-for-owner": {
+    "sha256": "f318ef892f20820e6b67028cb46a8b2389c33214c9338098fe2e1ea4919a6ee0",
+    "changedIn": "ADR 0418",
+    "reason": "你说话时正在查资料的那一步停掉，让模型先听你的话，还需要再查"
   },
   "tool-result.vault-unavailable": {
     "sha256": "5fc20f1a5797f0bd9a4f0257ccda97c771d34b599a24ec9769cb39c4a3d148f1",

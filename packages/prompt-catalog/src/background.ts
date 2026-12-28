@@ -161,6 +161,25 @@ export const TOOL_RESULT_BACKGROUND_RUNNING = fixedPrompt({
   text: "命令还在运行。输出要等命令结束后才能读取；结束时系统会自动把结果发给你。",
 });
 
+export const BACKGROUND_HANDOFF_FOR_OWNER = fixedPrompt({
+  id: "tool-result.background-handoff.for-owner",
+  purpose: "用户在命令运行时又说了话，命令转到后台接着跑，好让模型马上读那句话（ADR 0418 决定 3）",
+  usedBy: ["apps/agent-service/src/production-background-commands.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "用户又说了话，命令先转入后台继续运行，没有被停止。读完用户的话，再决定它的结果留用还是停掉它。",
+});
+
+export const STEP_STOPPED_FOR_OWNER = fixedPrompt({
+  id: "tool-result.stopped-for-owner",
+  purpose:
+    "用户在搜索、读网页这类只读步骤进行时又说了话，这一步停掉让模型马上读（ADR 0418 决定 3）",
+  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "用户又说了话，这一步先停掉了，没有拿到结果。读完用户的话，还需要就再做一次。",
+});
+
 export const BACKGROUND_HANDOFF_STARTED = templatePrompt({
   id: "tool-result.background-handoff.started",
   purpose: "命令转入后台时告诉模型等了多久",

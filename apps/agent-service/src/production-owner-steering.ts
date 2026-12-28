@@ -18,12 +18,18 @@ import {
   readQuotableMessage,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import { OWNER_WORDS_PASSED_ON, renderPrompt } from "@himawari-agent/prompt-catalog";
+import {
+  OWNER_WORDS_CUT_IN,
+  OWNER_WORDS_PASSED_ON,
+  OWNER_WORDS_TAKEN_BACK,
+  renderPrompt,
+} from "@himawari-agent/prompt-catalog";
 
 type FoldedOwnerMessage = Awaited<
   ReturnType<ThreadRepositoryPort["readFoldedOwnerMessages"]>
 >[number];
 type Scope = Parameters<ThreadRepositoryPort["readFoldedOwnerMessages"]>[0];
+type MessageId = FoldedOwnerMessage["messageId"];
 type ThreadId = Parameters<ThreadRepositoryPort["readCommittedMessagesByIds"]>[0]["threadId"];
 
 export interface ProductionOwnerSteeringOptions {
@@ -33,7 +39,19 @@ export interface ProductionOwnerSteeringOptions {
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
   readonly readCarried?: ThreadRepositoryPort["readCarriedOwnerWords"];
+  readonly hearing?: OwnerWordsHearing;
   readonly skills: NamedSkillPort;
+}
+
+export interface OwnerWordsHearing {
+  readonly receipts: Pick<
+    ThreadRepositoryPort,
+    "markOwnerWords" | "unheardOwnerWords" | "readTakenBackOwnerWords"
+  >;
+  readonly withinMs: number;
+  readonly now: () => string;
+  readonly onLate: (late: { readonly runId: string; readonly waitedMs: number }) => void;
+  readonly onFailure: (error: unknown) => void;
 }
 
 export type FollowUpState = "waiting" | "taking" | "taken" | "refused" | "gone";
@@ -47,6 +65,7 @@ interface OwnerFollowUp {
   readonly threadId: ThreadId;
   readonly runId: string;
   readonly folded: readonly FoldedOwnerMessage[];
+  readonly cutsIn?: boolean;
 }
 
 interface Offered {
@@ -65,6 +84,7 @@ export class ProductionOwnerSteering {
   readonly #options: ProductionOwnerSteeringOptions;
   readonly #followers = new Map<string, Follower>();
   readonly #listeners = new Map<string, (note: RuntimeSteerNote) => boolean>();
+  readonly #saying = new Map<string, Map<string, readonly MessageId[]>>();
 
   constructor(options: ProductionOwnerSteeringOptions) {
     this.#options = options;
@@ -73,7 +93,9 @@ export class ProductionOwnerSteering {
   subscribe(runId: string, listener: (note: RuntimeSteerNote) => boolean): () => void {
     this.#listeners.set(runId, listener);
     return () => {
-      if (this.#listeners.get(runId) === listener) this.#listeners.delete(runId);
+      if (this.#listeners.get(runId) !== listener) return;
+      this.#listeners.delete(runId);
+      this.#saying.delete(runId);
     };
   }
 
@@ -151,9 +173,93 @@ export class ProductionOwnerSteering {
   }
 
   async carriedNotes(runId: string): Promise<readonly RuntimeSteerNote[]> {
-    const { ownerId, agentId, readCarried } = this.#options;
-    const words = (await readCarried?.({ ownerId, agentId, runId: runId as Scope["runId"] })) ?? [];
-    return Promise.all(words.map((word) => this.#carriedNote(runId, word)));
+    const { ownerId, agentId, readCarried, hearing } = this.#options;
+    const scope = { ownerId, agentId, runId: runId as Scope["runId"] };
+    const [words, takenBack] = await Promise.all([
+      readCarried?.(scope) ?? [],
+      hearing?.receipts.readTakenBackOwnerWords(scope) ?? [],
+    ]);
+    return Promise.all([
+      ...words.map((word) => this.#carriedNote(runId, word)),
+      ...takenBack.map((word) => this.#takenBackNote(runId, word)),
+    ]);
+  }
+
+  async takeBack(runId: string, messageId: string): Promise<void> {
+    const { ownerId, agentId, hearing } = this.#options;
+    if (!hearing || !this.listening(runId)) return;
+    const word = (
+      await hearing.receipts.readTakenBackOwnerWords({
+        ownerId,
+        agentId,
+        runId: runId as Scope["runId"],
+      })
+    ).find((taken) => taken.messageId === messageId);
+    if (word) this.steer(runId, { ...(await this.#takenBackNote(runId, word)), cutsIn: true });
+  }
+
+  async #takenBackNote(runId: string, word: CarriedOwnerWord): Promise<RuntimeSteerNote> {
+    const note = await this.#note({ threadId: word.threadId, runId, folded: [word] });
+    return {
+      ref: `owner-words-taken-back:${runId}:${word.messageId}`,
+      modelContent: renderPrompt(OWNER_WORDS_TAKEN_BACK, { words: note?.modelContent ?? "" }),
+    };
+  }
+
+  heard(runId: string, refs: readonly string[], at: string): void {
+    void this.#markHeard(runId, refs, at).catch((error: unknown) =>
+      this.#options.hearing?.onFailure(error),
+    );
+  }
+
+  held(runId: string, ref: string): void {
+    const { ownerId, agentId, hearing } = this.#options;
+    const messageIds = this.#saying.get(runId)?.get(ref) ?? [];
+    if (!hearing || messageIds.length === 0) return;
+    void hearing.receipts
+      .markOwnerWords({ ownerId, agentId, messageIds, now: hearing.now(), as: "held" })
+      .catch((error: unknown) => hearing.onFailure(error));
+  }
+
+  async #markHeard(runId: string, refs: readonly string[], at: string): Promise<void> {
+    const { ownerId, agentId, hearing } = this.#options;
+    if (!hearing) return;
+    const saying = this.#saying.get(runId) ?? new Map<string, readonly MessageId[]>();
+    const said = refs.flatMap((ref) => saying.get(ref) ?? []);
+    for (const ref of refs) saying.delete(ref);
+    const notYet = new Set([...saying.values()].flat());
+    const inThePrompt =
+      refs.length > 0
+        ? []
+        : (
+            await hearing.receipts.unheardOwnerWords({
+              ownerId,
+              agentId,
+              runId: runId as Scope["runId"],
+            })
+          )
+            .map(({ messageId }) => messageId)
+            .filter((messageId) => !notYet.has(messageId));
+    const messageIds = [...said, ...inThePrompt];
+    if (messageIds.length === 0) return;
+    const marked = await hearing.receipts.markOwnerWords({
+      ownerId,
+      agentId,
+      messageIds,
+      now: at,
+      as: "heard",
+    });
+    for (const { meant, saidAt, heldAt } of marked) {
+      const waitedMs = Date.parse(at) - Date.parse(saidAt);
+      if (meant === "this_job" && heldAt === null && waitedMs > hearing.withinMs)
+        hearing.onLate({ runId, waitedMs });
+    }
+  }
+
+  #saySoon(runId: string, ref: string, messageIds: readonly MessageId[]): void {
+    const saying = this.#saying.get(runId) ?? new Map<string, readonly MessageId[]>();
+    saying.set(ref, messageIds);
+    this.#saying.set(runId, saying);
   }
 
   async passOn(runId: string, words: readonly CarriedOwnerWord[]): Promise<boolean> {
@@ -164,18 +270,32 @@ export class ProductionOwnerSteering {
 
   async #carriedNote(runId: string, word: CarriedOwnerWord): Promise<RuntimeSteerNote> {
     const note = await this.#note({ threadId: word.threadId, runId, folded: [word] });
+    const ref = `owner-words-passed-on:${runId}:${word.messageId}`;
+    this.#saySoon(runId, ref, [word.messageId]);
     return {
       ...note,
-      ref: `owner-words-passed-on:${runId}:${word.messageId}`,
+      ref,
       modelContent: renderPrompt(OWNER_WORDS_PASSED_ON, { words: note?.modelContent ?? "" }),
+      ...(this.#options.hearing ? { cutsIn: true as const } : {}),
     };
   }
 
   async deliver(input: OwnerFollowUp): Promise<boolean> {
     const listener = this.#listeners.get(input.runId);
     if (!listener) return false;
-    const note = await this.#note(input);
-    return note !== undefined && this.#listeners.get(input.runId) === listener && listener(note);
+    const plain = await this.#note(input);
+    if (plain === undefined || this.#listeners.get(input.runId) !== listener) return false;
+    if (!input.cutsIn) return listener(plain);
+    this.#saySoon(
+      input.runId,
+      plain.ref,
+      input.folded.map(({ messageId }) => messageId),
+    );
+    return listener({
+      ...plain,
+      modelContent: renderPrompt(OWNER_WORDS_CUT_IN, { words: plain.modelContent }),
+      cutsIn: true,
+    });
   }
 
   async #note({ threadId, runId, folded }: OwnerFollowUp): Promise<RuntimeSteerNote | undefined> {

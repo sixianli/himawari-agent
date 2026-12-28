@@ -40,10 +40,11 @@ interface Asked {
 let home = "";
 let model: Server;
 let asked: Asked[] = [];
+let hungUp = 0;
 let answer: (
   request: Asked,
   asks: number,
-) => { text: string } | { run: string } | { refused: number };
+) => { text: string } | { slowly: string } | { run: string } | { refused: number };
 
 function reply(response: ServerResponse, body: ReturnType<typeof answer>, asks: number): void {
   const chunk = (delta: object, finish: string | null) =>
@@ -54,6 +55,20 @@ function reply(response: ServerResponse, body: ReturnType<typeof answer>, asks: 
     return;
   }
   response.writeHead(200, { "content-type": "text/event-stream" });
+  if ("slowly" in body) {
+    const words = [...body.slowly];
+    const next = setInterval(() => {
+      if (response.closed || words.length === 0) clearInterval(next);
+      if (response.closed) hungUp += 1;
+      else if (words.length > 0)
+        response.write(chunk({ role: "assistant", content: words.shift() }, null));
+      else {
+        response.write(chunk({}, "stop"));
+        response.end("data: [DONE]\n\n");
+      }
+    }, 100);
+    return;
+  }
   if ("text" in body) {
     response.write(chunk({ role: "assistant", content: body.text.slice(0, 2) }, null));
     response.write(chunk({ content: body.text.slice(2) }, null));
@@ -97,6 +112,7 @@ beforeEach(async () => {
   home = await mkdtemp(path.join(tmpdir(), "project-pi-"));
   await prepareLocalComputer(home);
   asked = [];
+  hungUp = 0;
   model = createServer((incoming, response) => {
     let text = "";
     incoming.on("data", (data) => {
@@ -163,6 +179,63 @@ describe("遥控项目电脑里的官方 Pi（真的 Pi 程序）", { timeout: 6
     expect(events.filter(({ type }) => type === "runtime.completed")).toHaveLength(1);
     expect(events.at(-1)).toMatchObject({ output: { contentRef: "answer:改成蓝色了" } });
     expect(say("还有")).toBe(false);
+  });
+
+  it("[ADR-0418] [I-261228-tr1q] 写到一半说要改：当场停下，带着写了的接着做，只收尾一次，读到才记", async () => {
+    const { runtime, say, heard, held, shown } = bench("写一首长诗");
+    const poem = "春眠不觉晓处处闻啼鸟夜来风雨声花落知多少".repeat(10);
+    answer = (body) =>
+      JSON.stringify(body.messages).includes("改成蓝色") ? { text: "换好了" } : { slowly: poem };
+    const speaking = setInterval(() => {
+      if ((shown.at(-1)?.length ?? 0) < 5) return;
+      clearInterval(speaking);
+      say("改成蓝色", true);
+      say("还要大一点", true);
+    }, 20);
+    const events = await collectRun(runtime, runtimeRequest("run-1"));
+    expect(hungUp).toBe(1);
+    expect(asked).toHaveLength(2);
+    const told = JSON.stringify(asked.at(-1)?.messages);
+    expect(told).toContain("春眠不觉晓");
+    expect(told.split("改成蓝色")).toHaveLength(2);
+    expect(told.split("还要大一点")).toHaveLength(2);
+    expect(heard[0]).toEqual([]);
+    expect(heard.slice(1).flat()).toEqual(["note-0", "note-1"]);
+    expect(held).toEqual([]);
+    expect(events.filter(({ type }) => type === "runtime.completed")).toHaveLength(1);
+    expect(events.at(-1)?.type).toBe("runtime.completed");
+    expect(JSON.stringify(events.at(-1))).toMatch(/answer:春眠.*换好了/u);
+  });
+
+  it("[ADR-0418] 正在跑命令时说要改：不掐断命令，写明在等它，做完马上读到", async () => {
+    const { runtime, say, heard, held } = bench("慢慢做");
+    answer = (body) =>
+      lastUser(body)?.includes("改成蓝色")
+        ? { text: "改成蓝色了" }
+        : { run: "sleep 1; echo done > made.txt" };
+    await collectRun(runtime, runtimeRequest("run-1"), (event) => {
+      if (event.type === "runtime.tool_intent") say("改成蓝色", true);
+    });
+    expect(await exists("work/made.txt")).toBe(true);
+    expect(held).toEqual(["note-0"]);
+    expect(heard).toEqual([[], ["note-0"]]);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("[ADR-0418] 换版本前后带过来的话只送一次", async () => {
+    const carried = [{ ref: "carried", modelContent: "改成蓝色" }];
+    answer = (body) => (toolRan(body) ? { text: "做好了" } : { run: "sleep 2" });
+    const first = remotePiBench(remote(), "慢慢做", { carried });
+    const before = await collectRun(first.runtime, runtimeRequest("run-1"), (event) => {
+      if (event.type === "runtime.tool_intent") first.runtime.pauseForHandover();
+    });
+    const paused = before.at(-1);
+    if (paused?.type !== "runtime.handover_paused") throw new Error("NOT_PAUSED");
+    const next = remotePiBench(remote(), "慢慢做", { carried });
+    const after = await collectRun(next.runtime, runtimeRequest("run-1", paused.continuationRef));
+    expect(after.at(-1)?.type).toBe("runtime.completed");
+    expect(JSON.stringify(asked.at(-1)?.messages).split("改成蓝色")).toHaveLength(2);
+    expect(new Set([...first.heard, ...next.heard].flat())).toEqual(new Set(["carried"]));
   });
 
   it("叫停：正在跑的命令停下，后面不再有任何动作", async () => {

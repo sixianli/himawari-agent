@@ -127,19 +127,19 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 一个按钮、断网能看的包、聊天、文件、做过的事、记忆和规则都做了：`test/integration/data-pack.test.ts`「[P1-6] 聊天、文件、做过的事、记忆和规则都在一个包里，记忆那份还能导回来」；`test/tooling/data-pack-reader-page.test.mjs`「每一类都看得到，长聊天分段显示，照片和文件点得开」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testExportingPacksEverythingThenOffersToSaveItOrDeleteItFromTheServer」。差：包里还没有技能，技能已在 main 上，由导出和删除的线程补 | 2027-01-05 |
+| 1 | 没做 | 一个按钮、断网能看的包、聊天、文件、做过的事、记忆和规则都做了：`test/integration/data-pack.test.ts`「[P1-6] 聊天、文件、做过的事、记忆和规则都在一个包里，记忆那份还能导回来」；`test/tooling/data-pack-reader-page.test.mjs`「每一类都看得到，长聊天分段显示，照片和文件点得开」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testExportingPacksEverythingThenOffersToSaveItOrDeleteItFromTheServer」。差：包里还没有技能，随 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782) 补。Andy 2026-12-28 说删聊天先不做，等他说要做再接着合 | 2027-01-31 |
 | 2 | 已做 | `test/integration/data-pack.test.ts`「[P1-6] 假密码放在聊天、文本文件、文档和做过的事里，整个包里一处都搜不到，也写明了换过哪些」；`apps/agent-service/test/data-pack-files.unit.test.ts`「没有密钥的文字原样放，有密钥的换成占位符，读不出文字的说读不出」 | |
 | 3 | 已做 | `test/integration/data-export-jobs.test.ts`「[iOS] 服务重启：没打完的包接着用同一个编号重新打，打好的包还能下载，到点照样删」；`clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testAnInterruptedDownloadContinuesFromWhereItStopped」；`test/integration/push-channels.test.ts`「tells the iPhone when the data export is ready or failed, even while Himawari is on screen, and tapping opens the export page」；`clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testExportStartsWithFaceIdFollowsThePackingAndSavesTheCheckedFileInParts」 | |
-| 4 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
-| 5 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
-| 6 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
-| 7 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
-| 8 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
-| 9 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
-| 10 | 没做 | 备份最多留 30 天和从旧备份恢复时照名单再删，排在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782) 后面，还没有 PR。删现有旧备份之前先给 Andy 看清单 | 2027-01-05 |
-| 11 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
-| 12 | 没做 | 删账号是最后一步，还没有 PR | 2027-01-05 |
-| 13 | 没做 | 删账号是最后一步，还没有 PR | 2027-01-05 |
+| 4 | 没做 | 写在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)，没进 main。Andy 2026-12-28 说删聊天先不做，等他说要做再接着合 | 2027-01-31 |
+| 5 | 没做 | 写在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)，没进 main。Andy 2026-12-28 说删聊天先不做，等他说要做再接着合 | 2027-01-31 |
+| 6 | 没做 | 写在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)，没进 main。Andy 2026-12-28 说删聊天先不做，等他说要做再接着合 | 2027-01-31 |
+| 7 | 没做 | 写在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)，没进 main。Andy 2026-12-28 说删聊天先不做，等他说要做再接着合 | 2027-01-31 |
+| 8 | 没做 | 写在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)，没进 main。Andy 2026-12-28 说删聊天先不做，等他说要做再接着合 | 2027-01-31 |
+| 9 | 没做 | 写在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)，没进 main。Andy 2026-12-28 说删聊天先不做，等他说要做再接着合 | 2027-01-31 |
+| 10 | 没做 | 备份最多留 30 天和从旧备份恢复时照名单再删，排在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782) 后面。Andy 2026-12-28 说删聊天先不做，等他说要做再接着合。删现有旧备份之前先给 Andy 看清单 | 2027-01-31 |
+| 11 | 没做 | 写在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)，没进 main。Andy 2026-12-28 说删聊天先不做，等他说要做再接着合 | 2027-01-31 |
+| 12 | 没做 | 删账号是最后一步，排在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782) 后面，还没有 PR。Andy 2026-12-28 说删聊天先不做，等他说要做再接着合 | 2027-01-31 |
+| 13 | 没做 | 删账号是最后一步，排在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782) 后面，还没有 PR。Andy 2026-12-28 说删聊天先不做，等他说要做再接着合 | 2027-01-31 |
 
 <a id="limits"></a>
 

@@ -39,6 +39,7 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.option.choose",
   "thread.background.stop",
   "thread.run.retry",
+  "thread.words.place",
   "thread.deletion_impact",
   "thread.events",
   "thread.execution_events",
@@ -115,6 +116,7 @@ const threadCommandTypeSchema = enumeration([
   "thread.option.choose",
   "thread.background.stop",
   "thread.run.retry",
+  "thread.words.place",
 ]);
 const runStatusSchema = enumeration([
   "accepted",
@@ -229,6 +231,16 @@ const retryThreadRunSchema = object({
   payload: object({
     threadId: machineString,
     runId: machineString,
+    resultRef: machineString,
+  }),
+});
+
+export const placeThreadWordsSchema = object({
+  ...commandEnvelope("thread.words.place"),
+  payload: object({
+    threadId: machineString,
+    messageId: machineString,
+    jobRunId: nullable(machineString),
     resultRef: machineString,
   }),
 });
@@ -566,6 +578,13 @@ const roundLineSchema: Schema<RoundLine> = {
   },
 };
 
+const ownerWordsReceiptSchema = object({
+  kind: enumeration(["sending", "waiting_for_step", "joined", "job_done", "separate"]),
+  jobRunId: machineString,
+  jobMessageId: nullable(machineString),
+  heardAt: nullable(timestamp),
+});
+
 export const threadRoundProgressSchema = object({
   messageId: nullable(machineString),
   forMessageId: nullable(machineString),
@@ -574,6 +593,7 @@ export const threadRoundProgressSchema = object({
   waitedForRunId: nullable(machineString),
   inBackground: booleanValue,
   line: roundLineSchema,
+  receipt: nullable(ownerWordsReceiptSchema),
 });
 export type ThreadRoundProgress = InferSchema<typeof threadRoundProgressSchema>;
 
@@ -1144,6 +1164,7 @@ const schemasByType = {
   "thread.option.choose": chooseThreadOptionV3CommandSchema,
   "thread.background.stop": stopBackgroundWorkV3CommandSchema,
   "thread.run.retry": retryThreadRunSchema,
+  "thread.words.place": placeThreadWordsSchema,
   "thread.deletion_impact": threadDeletionImpactV3QuerySchema,
   "thread.events": threadEventsV3SubscriptionSchema,
   "thread.execution_events": threadExecutionEventsSubscriptionSchema,

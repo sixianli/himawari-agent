@@ -31,6 +31,23 @@ import Testing
         #expect(placed["q3"]?.gapAbove == .newSpeaker)
     }
 
+    @Test("ADR 0418") func aReceiptBringsItsOwnRoomSoNothingAroundItAddsMore() {
+        let placed = BubbleLayout.place([
+            message("q1", .owner, minute: 0),
+            .receipt(id: "receipt:q1"),
+            .step(id: "s1"),
+            message("q2", .owner, minute: 1),
+            .receipt(id: "receipt:q2"),
+            message("a2", .her, minute: 2),
+            message("q3", .owner, minute: 40),
+        ])
+        #expect(placed["receipt:q1"]?.gapAbove == BubbleGap.none)
+        #expect(placed["s1"]?.gapAbove == BubbleGap.none)
+        #expect(placed["q2"]?.gapAbove == .newSpeaker)
+        #expect(placed["a2"]?.gapAbove == BubbleGap.none)
+        #expect(placed["q3"]?.gapAbove == .newSpeaker)
+    }
+
     @Test func aTimeLineGoesRightAboveAMessageSentFifteenMinutesOrMoreLaterAndNotAboveTheProgressBeforeIt() {
         let placed = BubbleLayout.place([
             message("q1", .owner, minute: 0),

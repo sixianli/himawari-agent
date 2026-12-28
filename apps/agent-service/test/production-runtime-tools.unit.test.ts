@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { RuntimeBackgroundCommandNotice } from "@himawari-agent/application";
+import type { RuntimeBackgroundCommandNotice, RuntimeSteerNote } from "@himawari-agent/application";
 import {
   fixedTimeZone,
   type PayloadRef,
@@ -8,7 +8,7 @@ import {
   ToolActionRegistry,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
+import { OWNER_TELL_FIRST, STEP_STOPPED_FOR_OWNER } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProductionComputerToolInput,
@@ -954,6 +954,108 @@ it("[ADR-0369] 换了进程以后，按存下的编号接回还在电脑里跑�
   expect(notices[0]?.modelContent).toContain("Tests 42 passed");
   expect(attached).toEqual([invocation.toolCallId]);
   expect(after.backgroundTaskRefs(invocation.runId)).toEqual([]);
+});
+
+describe("[ADR-0418] the step in hand when the owner speaks", () => {
+  type HostRun = (input: ProductionComputerToolInput) => Promise<ProductionComputerToolResult>;
+  const forever: HostRun = () => new Promise(() => undefined);
+  const words = { ref: "words", modelContent: "换成蓝色", cutsIn: true } as RuntimeSteerNote;
+
+  const working = async (tool: "read" | "bash" | "write", run: HostRun) => {
+    const execute = vi.fn(run);
+    const base = hostOptions(fixture(), execute);
+    const grant = { ...hostGrant, operations: ["read", "create", "update"] as const };
+    const held = vi.fn();
+    let say: ((note: RuntimeSteerNote) => boolean) | undefined;
+    const tools = new ProductionRuntimeTools({
+      ...base,
+      coding: { ...base.coding, enabledTools: ["read", "bash", "write"] as const },
+      backgroundCommands: { waitMs: 60_000, maximumMs: 1_800_000 },
+      assertAuthority: async () => undefined,
+      steering: {
+        follow: () => ({}) as never,
+        subscribe: (_runId, listener) => {
+          say = listener;
+          return () => undefined;
+        },
+        held,
+      },
+      fileRead: {
+        ...base.fileRead,
+        binding: async () => ({ ...(await base.fileRead.binding()), grant }),
+        directoryGrant: async () => ({ revision: 1, grant }),
+        authorize: async () => ({
+          decision: "ALLOW" as const,
+          basis: { type: "grant" as const, ref: "grant:test" },
+          executionScope: {
+            capabilityRef: "coding",
+            operations: [tool],
+            exactResourceRef: null,
+            resourcePrefixes: [],
+            maxDataClassification: "private" as const,
+            sideEffects: ["none" as const],
+            maxCostMicrosPerUse: 0,
+            maxFrequency: { count: 1, intervalMs: null },
+          },
+        }),
+      },
+    });
+    tools.subscribeSteer(invocation.runId, () => true);
+    await tools.listAuthorized(invocation.runId);
+    const step = tools.execute({
+      ...hostCodingCall(),
+      capabilityRef: `coding.${tool}`,
+      arguments: {
+        read: { path: "notes.txt" },
+        bash: { command: "npm test" },
+        write: { path: "notes.txt", content: "x" },
+      }[tool],
+    });
+    await vi.waitFor(() => expect(execute).toHaveBeenCalled());
+    return { step, held, execute, say: (note: RuntimeSteerNote) => say?.(note) };
+  };
+
+  it("stops a step that only looks something up, and tells the model why", async () => {
+    const f = await working("read", forever);
+    expect(f.say(words)).toBe(true);
+    expect(await f.step).toMatchObject({
+      outcome: "succeeded",
+      modelContent: STEP_STOPPED_FOR_OWNER.text,
+    });
+    expect(f.execute.mock.calls[0]?.[0].signal?.aborted).toBe(true);
+    expect(f.held).not.toHaveBeenCalled();
+  });
+
+  it("sends a command on in the background without stopping it", async () => {
+    const f = await working("bash", forever);
+    f.say(words);
+    expect((await f.step).modelContent).toContain("background-command:");
+    expect(f.execute.mock.calls[0]?.[0].signal?.aborted ?? false).toBe(false);
+    expect(f.held).not.toHaveBeenCalled();
+  });
+
+  it("REVERSE: a step that changes something is finished first, and the words are marked as waiting for it", async () => {
+    let finish: (value: ProductionComputerToolResult) => void = () => undefined;
+    const f = await working(
+      "write",
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    f.say(words);
+    expect(f.held).toHaveBeenCalledWith(invocation.runId, "words");
+    expect(await Promise.race([f.step, Promise.resolve("still going")])).toBe("still going");
+    finish({ modelContent: "written", isError: false, errorCode: null });
+    expect((await f.step).modelContent).toContain("written");
+  });
+
+  it("REVERSE: a note that does not cut in leaves the step alone", async () => {
+    const f = await working("read", forever);
+    f.say({ ref: "aside", modelContent: "x" } as RuntimeSteerNote);
+    expect(await Promise.race([f.step, Promise.resolve("still going")])).toBe("still going");
+    expect(f.held).not.toHaveBeenCalled();
+  });
 });
 
 const OWNER_SCOPE_ALLOW = {

@@ -6,7 +6,7 @@ approved_version: "4bc9331bb797"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr7Y2T1E9g8N3HxVUnN2Da15"
 approved_at: "2026-12-23T08:13:51Z"
 approved_choice: "同意，考完再换"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -142,18 +142,18 @@ flowchart TD
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
-| 2 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
-| 3 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
-| 4 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
-| 5 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
-| 6 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
-| 7 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
-| 8 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
-| 9 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
-| 10 | 没做 | 模型运行库升好了，关不掉思考的模型用最低一档也做了（`packages/runtime-pi/test/picture-glance.compat.test.ts`「[ADR-0396] gives an eye that cannot stop thinking its least effort, and room to think before the answer」；`apps/agent-service/test/production-projects-thinking.unit.test.ts`「starts a project at the lowest level the model has when nobody chose one」）。差：逐条换想多深并在生产网关上量缓存；12 道难题等 Claude 额度恢复后和考试一起进 | 2027-01-06 |
-| 11 | 没做 | 等第 10 条做完、Claude 额度恢复后考，上限 25 美元，用下一个账单周期送的额度 | 2027-01-06 |
-| 12 | 没做 | 等第 10 条做完、Claude 额度恢复后考，上限 25 美元，用下一个账单周期送的额度 | 2027-01-06 |
+| 1 | 没做 | 主对话、回顾、整理旧对话现在都用同一个模型（[PR 1815](https://github.com/sixianli/himawari-agent/pull/1815)）；差：没有测试把“接着历史做的活”逐个盯住。Andy 2026-12-28 说按活选模型先不做，等他说要做再接着合 | 2027-01-31 |
+| 2 | 没做 | 挑法已在 main（[PR 1815](https://github.com/sixianli/himawari-agent/pull/1815)），没考过的活用主对话的模型，所以眼下没有一种活真的换了模型；差：考过再换。Andy 2026-12-28 说按活选模型先不做，等他说要做再接着合 | 2027-01-31 |
+| 3 | 已做 | `apps/agent-service/test/production-model-composition.unit.test.ts`「[ADR-0396-D3] runs “自动” on the examined model, REVERSE never touches a model the owner chose, and keeps the effort the owner set」 | |
+| 4 | 已做 | `apps/agent-service/test/production-cache-keepalive.unit.test.ts`「[ADR-0396-D4] says the history is cached while a turn runs or the last request is still kept, and not after」；`apps/agent-service/test/production-cache-keepalive.unit.test.ts`「[ADR-0396-D4] when the automatic model changes after compacting, the old model's cache is not paid for again」 | |
+| 5 | 没做 | “难的那句”认得准（[运行 51711921709](https://github.com/sixianli/himawari-agent/actions/runs/51711921709)：简单误判 0/180，难的认出 111/111），写在 [PR 1842](https://github.com/sixianli/himawari-agent/pull/1842)（草稿）；差：12 道难题证明多想一档真的做得更好。Andy 2026-12-28 说按活选模型先不做，等他说要做再接着合 | 2027-01-31 |
+| 6 | 没做 | 每种活要什么已登记，没考过的用主对话的模型（[PR 1815](https://github.com/sixianli/himawari-agent/pull/1815)）；差：真考过一次才走得到这条路，现在一种活都没有成绩。Andy 2026-12-28 说按活选模型先不做，等他说要做再接着合 | 2027-01-31 |
+| 7 | 没做 | 挑模型时照成绩退回主对话的模型已写（[PR 1815](https://github.com/sixianli/himawari-agent/pull/1815)）；差：真考过一次才走得到这条路，现在一种活都没有成绩。Andy 2026-12-28 说按活选模型先不做，等他说要做再接着合 | 2027-01-31 |
+| 8 | 没做 | 每天看目录、列出能考的新款已写（[PR 1815](https://github.com/sixianli/himawari-agent/pull/1815)）；差：真考过一次才走得到这条路，现在一种活都没有成绩。Andy 2026-12-28 说按活选模型先不做，等他说要做再接着合 | 2027-01-31 |
+| 9 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testAutomaticNamesTheModelInUseAndOnlyExaminedJobsShowAScore」；`test/integration/device-chat-models.test.ts`「写出“自动”现在真正用的是谁，考过的活带成绩，没考过的不带成绩和模型名」 | |
+| 10 | 没做 | 模型运行库升好了，关不掉思考的模型用最低一档也做了（`packages/runtime-pi/test/picture-glance.compat.test.ts`「[ADR-0396] gives an eye that cannot stop thinking its least effort, and room to think before the answer」；`apps/agent-service/test/production-projects-thinking.unit.test.ts`「starts a project at the lowest level the model has when nobody chose one」）。差：逐条换想多深在 [PR 1842](https://github.com/sixianli/himawari-agent/pull/1842)（草稿）；12 道难题写好了没放进来。Andy 2026-12-28 说按活选模型先不做，等他说要做再接着合 | 2027-01-31 |
+| 11 | 没做 | 没考：Claude 送的额度 2026-12-24 用完，考前要先算清剩下的够不够生产用。Andy 2026-12-28 说按活选模型先不做，等他说要做再接着合 | 2027-01-31 |
+| 12 | 没做 | 没考：Claude 送的额度 2026-12-24 用完，考前要先算清剩下的够不够生产用。Andy 2026-12-28 说按活选模型先不做，等他说要做再接着合 | 2027-01-31 |
 
 <a id="acceptance"></a>
 
