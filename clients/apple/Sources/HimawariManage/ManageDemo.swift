@@ -188,7 +188,7 @@ public struct ManageDemoView: View {
         let close: () -> Void
     }
 
-    public init(_ screen: ManageDemoScreen, senses: HerSenses? = nil) {
+    public init(_ screen: ManageDemoScreen, senses: HerSenses?) {
         self.screen = screen
         self.senses = senses
         opening = nil
@@ -196,7 +196,7 @@ public struct ManageDemoView: View {
     }
 
     init(_ screen: ManageDemoScreen, doing: HerNow) {
-        self.init(screen)
+        self.init(screen, senses: nil)
         self.doing = doing
     }
 
@@ -249,7 +249,7 @@ public struct ManageDemoView: View {
         case .herAgentMemories:
             her([.dataAndApps, .agent(WaitingDemo.agentId), .agentMemories(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
         case .herCalendar, .herCalendarIntro:
-            her([.dataAndApps, .sense(.calendar)], actions: .demo(calendarAllowed: true), senses: senses)
+            her([.dataAndApps, .sense(.calendar)], actions: .demo(calendarAllowed: true))
                 .task { await senses?.refresh() }
         case .herReminders:
             her([.dataAndApps, .permission("reminders")])
@@ -376,7 +376,7 @@ public struct ManageDemoView: View {
         case .herImportPreview:
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
-            her([.developer, .serverStatus])
+            her([.developer, .serverStatus], tidyUps: true)
         case .herServerStatusModelDown:
             her([.developer, .serverStatus], modelDown: true)
         case .herServerStatusMemoryStopped:
@@ -546,11 +546,11 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), senses: HerSenses? = nil, opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), close: @escaping () -> Void = {}) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, tidyUps: Bool = false, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), close: @escaping () -> Void = {}) -> some View {
         KeptDemoActions(actions) { kept in
             HerPage(
                 settings: ManageDemo.settingsStore(),
-                memory: ManageDemo.memoryStore(allowances: allowances),
+                memory: ManageDemo.memoryStore(allowances: allowances, batches: tidyUps),
                 soul: SoulStore(shelf: soul),
                 skills: SkillsStore(shelf: skills),
                 quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),

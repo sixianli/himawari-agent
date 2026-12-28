@@ -475,6 +475,7 @@ enum M {
         return text("\(days) 天后自动删掉。", ja: "\(days)日後に自動で消えます。", en: "Deleted for good after \(days) days.")
     }
     static var recentTidyUps: String { text("最近的整理", ja: "最近の整理", en: "Recent tidy-ups") }
+    static var noTidyUps: String { text("最近没有整理过", ja: "最近の整理はありません", en: "No recent tidy-ups") }
     static func batchRow(_ batch: MemoryChangeBatch) -> String {
         let day = Timestamp.parse(batch.finishedAt).map(pairedDay) ?? ""
         switch batch.kind {

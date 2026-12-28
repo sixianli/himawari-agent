@@ -763,7 +763,12 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(own.waitForExistence(timeout: 10), "the owner's skill is not listed with when it is used")
         let off = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "已停用"))
         XCTAssertEqual(off.count, 1, "only the skill that is off should say so")
-        XCTAssertTrue(app.buttons["和 Himawari 说一个"].exists, "the page has no way to add a skill")
+        let add = app.buttons["添加技能"].firstMatch
+        XCTAssertTrue(add.exists, "the page has no way to add a skill")
+        let tell = app.buttons["和 Himawari 说一个"].firstMatch
+        XCTAssertTrue(DemoApp.tap(add, until: tell), "the add button does not offer telling Himawari a skill")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        XCTAssertTrue(tell.waitForNonExistence(timeout: 5), "tapping elsewhere does not close the add menu")
         own.tap()
         XCTAssertTrue(app.staticTexts["日期要用收据上的，不是今天"].waitForExistence(timeout: 5), "the skill does not show the words it was learned from")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "4 次")).firstMatch.exists, "the skill does not say how often it was read")
@@ -1224,8 +1229,8 @@ final class SettingsPagesTests: XCTestCase {
     func testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone() {
         let app = DemoApp.launch("next-13-memory-tidy-ups")
         let tidyUps = app.buttons["最近的整理"].firstMatch
-        XCTAssertTrue(tidyUps.waitForExistence(timeout: 10), "the memory page has no recent tidy-ups row")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tidyUps, in: app), "could not scroll to the recent tidy-ups row")
+        XCTAssertTrue(app.navigationBars["记忆"].waitForExistence(timeout: 10), "the memory page did not show")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tidyUps, in: app), "the memory page has no recent tidy-ups row")
         tidyUps.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "顺带改了 2 条")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the cascade batch is not listed")
@@ -1614,7 +1619,10 @@ final class SettingsPagesTests: XCTestCase {
         let tidyUps = app.buttons["memory-background-tidy-ups"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(tidyUps, in: app), "the upkeep page has no way to the tidy-ups")
         tidyUps.tap()
-        XCTAssertTrue(app.switches["记住新的事"].firstMatch.waitForExistence(timeout: 10), "the tidy-ups link does not open the memory page")
+        XCTAssertTrue(app.navigationBars["最近的整理"].waitForExistence(timeout: 10), "the tidy-ups link does not open the recent tidy-ups")
+        let batch = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "顺带改了 2 条")).firstMatch
+        XCTAssertTrue(batch.waitForExistence(timeout: 5), "the recent tidy-ups do not list the batch")
+        XCTAssertTrue(DemoApp.tap(batch, until: app.staticTexts["拿不准，没动"].firstMatch), "a tidy-up does not open its batch")
         app.terminate()
 
         let stopped = DemoApp.launch("next-17-her-server-status-memory-stopped")
@@ -1635,6 +1643,9 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(backlog.staticTexts["有积压，正在做"].firstMatch.waitForExistence(timeout: 10), "a backlog being worked on is not said so")
         XCTAssertTrue(line(backlog, "3 条").exists, "the backlog does not count the waiting linked changes")
         XCTAssertFalse(backlog.staticTexts["等着重试"].exists, "a backlog with no failures lists retries")
+        let none = backlog.buttons["memory-background-tidy-ups"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(none, in: backlog), "the backlog page has no way to the tidy-ups")
+        XCTAssertTrue(DemoApp.tap(none, until: backlog.staticTexts["最近没有整理过"].firstMatch), "without any tidy-up the page does not say so")
     }
 
     func testTheMemoryPageListsEachSkippedMessageAsAWayBackAndSaysSoWhenNoneWasSkipped() {

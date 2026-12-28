@@ -22,8 +22,6 @@ public struct MemoryRootView: View {
     @State private var actionFailed = false
     @State private var trashOpen = false
     @State private var tidyUpsOpen = false
-    @State private var tidiedBatch: [String]?
-    @State private var tidiedMemory: MemoryItem?
     @State private var openBatch: [String]?
     @State private var openingDone = false
     @State private var query = ""
@@ -65,13 +63,7 @@ public struct MemoryRootView: View {
             MemoryTrashPage(store: store) { trashOpen = false }
         }
         .navigationDestination(isPresented: $tidyUpsOpen) {
-            MemoryTidyUpsPage(batches: store.recentBatches, rechecks: store.recentRechecks) { tidiedBatch = [$0] }
-                .navigationDestination(item: $tidiedBatch) { batchIds in
-                    MemoryBatchDestination(store: store, batchIds: batchIds, openMemory: { tidiedMemory = store.memory($0) }) { tidiedBatch = nil }
-                        .navigationDestination(item: $tidiedMemory) { item in
-                            MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { tidiedMemory = nil }
-                        }
-                }
+            MemoryTidyUpsPage(store: store)
         }
         .navigationDestination(item: $openBatch) { batchIds in
             MemoryBatchDestination(store: store, batchIds: batchIds, openMemory: openMemory) { openBatch = nil }
@@ -183,17 +175,37 @@ struct MemoryTidyUpsPage: View {
         let finishedAt: String
     }
 
-    let batches: [MemoryChangeBatch]
-    let rechecks: [MemorySourceRecheck]
-    let open: (String) -> Void
+    let store: MemoryStore
+    @State private var openBatch: [String]?
+    @State private var openMemory: MemoryItem?
 
     var body: some View {
         GroupedPage(M.recentTidyUps) {
-            Section {
-                ForEach(Self.rows(batches: batches, rechecks: rechecks)) { row in
-                    MemoryRow(text: row.text) { open(row.id) }
+            switch store.phase {
+            case .loading:
+                LoadingState().fillsPage()
+            case .failed:
+                EmptyStateView(Text(M.loadFailed)).fillsPage()
+            case .loaded:
+                let rows = Self.rows(batches: store.recentBatches, rechecks: store.recentRechecks)
+                if rows.isEmpty {
+                    EmptyStateView(Text(M.noTidyUps)).fillsPage()
+                } else {
+                    Section {
+                        ForEach(rows) { row in
+                            MemoryRow(text: row.text) { openBatch = [row.id] }
+                        }
+                    }
                 }
             }
+        }
+        .refreshable { await store.load() }
+        .task { await store.load() }
+        .navigationDestination(item: $openBatch) { batchIds in
+            MemoryBatchDestination(store: store, batchIds: batchIds, openMemory: { openMemory = store.memory($0) }) { openBatch = nil }
+                .navigationDestination(item: $openMemory) { item in
+                    MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { openMemory = nil }
+                }
         }
     }
 

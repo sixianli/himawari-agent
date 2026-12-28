@@ -110,7 +110,7 @@ struct MemoryBackgroundPage: View {
         }
         Section {
             ForEach(report.lastDay, id: \.title) { ServerStatusLineRow(line: $0) }
-            NavigationLink(value: HerPage.Page.memory) {
+            NavigationLink(value: HerPage.Page.memoryTidyUps) {
                 Text(M.memoryOpenTidyUps).foregroundStyle(Color.hmText)
             }
             .accessibilityIdentifier("memory-background-tidy-ups")
