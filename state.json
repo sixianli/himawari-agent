@@ -1797,7 +1797,8 @@
     "52333686132",
     "52324771009",
     "52337200722",
-    "52345366452"
+    "52345366452",
+    "52345370436"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2248,8 +2249,8 @@
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testANewQuestionThatHasToWaitSaysItIsInLineAndNotThatItIsPreparing",
           "ui:HimawariUITests/SettingsPagesTests/testAFailedExportSaysWhyAndCanStartAgain"
         ],
-        "state": "running",
-        "run": "52345370436",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
