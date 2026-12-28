@@ -122,7 +122,7 @@ verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 | 7 | 已做 | `npm run check:information-architecture`；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |
 | 8 | 没做 | 手机上的按钮不在 Mac 上出现，侧栏已按三类排，“开发者”在最后。差：Mac 点小条还是打开原来那一页，等 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901) 换成右边栏时删 | 2027-01-11 |
 | 9 | 已做 | `npm run check:information-architecture`；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |
-| 10 | 没做 | 反向的三条都有测试；差模拟器截图，合并前附在 [PR 1933](https://github.com/sixianli/himawari-agent/pull/1933) | 2027-01-11 |
+| 10 | 已做 | 反向：`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus」；浅色、深色和最大字号截图在 [PR 1933](https://github.com/sixianli/himawari-agent/pull/1933) |  |
 
 <a id="options"></a>
 
