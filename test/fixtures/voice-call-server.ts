@@ -28,6 +28,8 @@ import { type RecordedVoiceCall, RecordedVoiceFrontHost } from "./recorded-voice
 
 export const VOICE_CREDIT_MICROS = 30_000_000;
 const WAIT_MS = 12_000;
+const MIC_STEP_MS = 80;
+const MIC_BYTES_PER_MS = 32;
 const closers: (() => Promise<void>)[] = [];
 
 export async function closeVoiceCallServers(): Promise<void> {
@@ -35,8 +37,12 @@ export async function closeVoiceCallServers(): Promise<void> {
   await removeDeviceHarnessDirectories();
 }
 
-export function until<T>(what: string, read: () => T | undefined | null | false): Promise<T> {
-  const deadline = Date.now() + WAIT_MS;
+export function until<T>(
+  what: string,
+  read: () => T | undefined | null | false,
+  waitMs = WAIT_MS,
+): Promise<T> {
+  const deadline = Date.now() + waitMs;
   return new Promise((resolve, reject) => {
     const look = () => {
       const found = read();
@@ -79,10 +85,13 @@ export async function voiceCallServer(
     readonly frontWaitSeconds?: number;
     readonly port?: number;
     readonly missesRunNews?: boolean;
+    readonly modal?: { readonly publicOrigin: string; readonly credential: string };
   } = {},
 ) {
   let port = options.port ?? 0;
-  const origin = options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example";
+  const origin =
+    options.modal?.publicOrigin ??
+    (options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example");
   const address = () => `ws://127.0.0.1:${port}`;
   const judge = await voiceTurnJudge(options.handOver ?? (() => true));
   const host = new RecordedVoiceFrontHost({
@@ -121,7 +130,7 @@ export async function voiceCallServer(
           },
         } as unknown as ProductConfiguration,
         judge: judge.judge,
-        resolveSecret: async (ref) => `${ref}-key`,
+        resolveSecret: async (ref) => options.modal?.credential ?? `${ref}-key`,
         store: parts.repository.voiceCalls(),
         threads: parts.repository.threadRepository(),
         commands: parts.commands,
@@ -137,7 +146,7 @@ export async function voiceCallServer(
         },
         stillAllowed: parts.stillAllowed,
         onFailure: (stage, _callId, error) => failures.push(`${stage}: ${String(error)}`),
-        host,
+        ...(options.modal ? {} : { host }),
       });
       closeCalls = async () => {
         await voice?.calls.close();
@@ -264,19 +273,30 @@ async function dial(
     hears: <Type extends VoicePhoneMessage["type"]>(
       type: Type,
       matches: (message: Extract<VoicePhoneMessage, { type: Type }>) => boolean = () => true,
+      waitMs?: number,
     ) =>
-      until(type, () =>
-        told.find(
-          (message): message is Extract<VoicePhoneMessage, { type: Type }> =>
-            message.type === type && matches(message as Extract<VoicePhoneMessage, { type: Type }>),
-        ),
+      until(
+        type,
+        () =>
+          told.find(
+            (message): message is Extract<VoicePhoneMessage, { type: Type }> =>
+              message.type === type &&
+              matches(message as Extract<VoicePhoneMessage, { type: Type }>),
+          ),
+        waitMs,
       ),
-    talkLike: (call: RecordedVoiceCall) => {
+    talkLike: (call: Pick<RecordedVoiceCall, "said">, voice: Buffer = Buffer.alloc(0)) => {
       const startedAt = Date.now();
+      let sent = 0;
       const mic = setInterval(() => {
-        if (socket.readyState === socket.OPEN) socket.send(Buffer.alloc(80 * 32, 0));
-        else clearInterval(mic);
-      }, 80);
+        if (socket.readyState !== socket.OPEN) return clearInterval(mic);
+        while (sent < Date.now() - startedAt) {
+          const frame = Buffer.alloc(MIC_STEP_MS * MIC_BYTES_PER_MS);
+          voice.subarray(sent * MIC_BYTES_PER_MS).copy(frame);
+          socket.send(frame);
+          sent += MIC_STEP_MS;
+        }
+      }, MIC_STEP_MS);
       tell({ type: "mic", at: 0 });
       socket.on("message", (data, binary) => {
         if (binary) return;
