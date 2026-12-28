@@ -23,6 +23,10 @@ import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import {
+  PI_CONTAINER_RUNNER_INPUT_VARIABLE,
+  piContainerRunnerInputSchema,
+} from "../../packages/execution-contracts/src/pi-container-runner-v1.ts";
 import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
 import {
   execRequest,
@@ -4782,6 +4786,48 @@ else if (!held[verb]) process.exit(1);
         ["ops-probe-a", "node", release],
       ]);
       expect(child.stdout).toMatch(/OPS_PROBE_RUNNER_MS runner_missing/);
+    } finally {
+      server.close();
+    }
+  }, 30000);
+
+  it("times the tool runner with an input the runner accepts and says so when the runner fails", async () => {
+    const directory = temporary();
+    const { socketPath, seen, server } = await fakeComputers(directory);
+    const modules = path.join(directory, "node_modules");
+    const programs = path.join(modules, "@himawari-agent/agent-service/dist/capability-programs");
+    const calls = path.join(directory, "calls.jsonl");
+    mkdirSync(programs, { recursive: true });
+    writeFileSync(
+      path.join(programs, "container-pi-main.js"),
+      `const input = process.env.${PI_CONTAINER_RUNNER_INPUT_VARIABLE} ?? null;
+require("node:fs").appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ extra: process.argv.slice(2), input }) + "\\n");
+process.exitCode = input === "{}" ? 1 : 0;
+`,
+    );
+    const bin = path.join(directory, "docker");
+    writeFileSync(bin, `#!/bin/bash\n[[ "$1 $2" == "ps --all" ]] && echo "${directory}"\nexit 0\n`);
+    chmodSync(bin, 0o755);
+    try {
+      await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+        HIMAWARI_OPS_DOCKER: bin,
+      });
+      const [timed] = seen.filter((call) => call.runtime);
+      const code = timed.argv[2]
+        .replaceAll("/opt/himawari/node_modules", modules)
+        .replace('mkdirSync("/home/himawari/workspace"', `mkdirSync("${directory}/workspace"`);
+      const printed = spawnSync(process.execPath, ["-e", code], { encoding: "utf8" });
+      expect(printed.stderr).toBe("");
+      const received = readFileSync(calls, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(received).toHaveLength(6);
+      expect(received.every((call) => call.extra.length === 0)).toBe(true);
+      for (const call of received.slice(0, 2))
+        expect(piContainerRunnerInputSchema.parse(JSON.parse(call.input)).tool).toBe("ls");
+      expect(printed.stdout).toMatch(/runner_ls=\d+ runner_ls=\d+ runner_imports=\d+_exit_1 /);
     } finally {
       server.close();
     }
