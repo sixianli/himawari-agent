@@ -6,12 +6,12 @@ approved_version: "9d41fb9c5d96"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrP5iqDk8LitaZ54SAgiP6Fk"
 approved_at: "2026-12-28T07:24:27Z"
 approved_choice: "同意，照原型改"
-implementation: not_started
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0385-the-himawari-page-shows-himawari-first-and-every-second-level-page-uses-one-skeleton.md"
 date: "2026-12-28"
-covers: "clients/apple/Sources/HimawariChat/StepPage.swift, clients/apple/Sources/HimawariChat/TasksView.swift, packages/application/src/services/thread-execution-projection.ts"
+covers: "clients/apple/Sources/HimawariChat/StepPage.swift, clients/apple/Sources/HimawariChat/TasksView.swift, packages/application/src/services/thread-execution-projection.ts, apps/agent-service/src/production-step-results.ts"
 verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 ---
 
@@ -66,13 +66,13 @@ verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
-| 2 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
-| 3 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
-| 4 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
-| 5 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
-| 6 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
-| 7 | 没做 | 在 [PR 1930](https://github.com/sixianli/himawari-agent/pull/1930) 里编码 | 2027-01-11 |
+| 1 | 已做 | `clients/apple/App/UITests/BackgroundWorkTests.swift`「testARoundSaysWhatEachStepDidAndHowItEndedWithoutOpeningAnyOfThem」；`clients/apple/Tests/HimawariChatTests/StepResultReadingTests.swift`「theHeadingOfARoundSaysHowManyStepsDidNotWork」 |  |
+| 2 | 已做 | `clients/apple/App/UITests/BackgroundWorkTests.swift`「testAStepShowsItsResultAndKeepsEverythingElseInTheFullRecord」 |  |
+| 3 | 已做 | `clients/apple/App/UITests/BackgroundWorkTests.swift`「testAStepShowsItsResultAndKeepsEverythingElseInTheFullRecord」；`test/integration/step-results.test.ts`「names a step nobody described and never sends the tool's name to the page as its title」 |  |
+| 4 | 已做 | `apps/agent-service/test/step-results-model-call.unit.test.ts`「is accounted under its own slot for each batch, and under another when asked again」；真模型考卷 `scripts/evals/step-results-live.eval.ts` |  |
+| 5 | 已做 | `test/integration/step-results.test.ts`「writes nothing until a page asks, then writes every finished step of the round once and keeps it」；`clients/apple/Tests/HimawariChatTests/StepResultReadingTests.swift`「whatWasWrittenBeforeIsShownAndOnlyTheMissingStepsAreWritten」 |  |
+| 6 | 已做 | `test/integration/step-results.test.ts`「drops a sentence whose number is not in the record or that names the tool, and tries again next time」；`clients/apple/Tests/HimawariChatTests/StepResultReadingTests.swift`「aStepWithoutAResultSaysOnlyWhetherItWasDoneAndNeverNamesTheTool」 |  |
+| 7 | 已做 | 入口由 `npm run check:information-architecture` 拦；子任务页和一轮的页面用同一个 `StepTreeRowLink`（`clients/apple/Sources/HimawariChat/BackgroundWorkView.swift`）；开发者页没有改动 |  |
 
 <a id="options"></a>
 
