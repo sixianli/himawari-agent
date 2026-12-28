@@ -6,6 +6,7 @@ import SwiftUI
 
 public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case memory = "05-memory"
+    case memoryWithoutRules = "05-memory-without-rules"
     case memoryDetail = "06-memory-detail"
     case memoryEdit = "18-memory-more-1-edit"
     case deviceAbilities = "19-settings-more-1-abilities"
@@ -189,6 +190,8 @@ public struct ManageDemoView: View {
         switch screen {
         case .memory:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore()) }
+        case .memoryWithoutRules:
+            NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: 5))) }
         case .memoryDetail:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .memory("m8")) }
         case .memoryEdit:

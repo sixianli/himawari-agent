@@ -401,6 +401,7 @@
       "feature": "记忆：列表、详情、编辑、历史版本、回收站",
       "scenes": [
         "05-memory",
+        "05-memory-without-rules",
         "06-memory-detail",
         "18-memory-more-1-edit",
         "next-4-memory-versions",
