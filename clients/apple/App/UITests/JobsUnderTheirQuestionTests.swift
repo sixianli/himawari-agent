@@ -111,7 +111,7 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
         for (row, opened) in [("全部定时提醒", "定时提醒"), ("全部任务", "全部任务"), ("做过的事", "做过的事")] {
             button.tap()
             XCTAssertTrue(title.waitForExistence(timeout: 5), "one tap on the tasks button does not open the tasks page")
-            let entry = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+            let entry = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
             XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "\(row) is not on the tasks page")
             entry.tap()
             XCTAssertTrue(app.navigationBars[opened].waitForExistence(timeout: 5), "two taps from the chat do not reach \(opened)")
@@ -121,7 +121,7 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
         }
         for (row, opened) in [("记忆", "记忆"), ("照片和文件", "照片和文件")] {
             puck.tap()
-            let entry = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+            let entry = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
             XCTAssertTrue(entry.waitForExistence(timeout: 5), "\(row) is not on the Himawari page")
             let done = app.navigationBars.buttons["完成"].firstMatch
             entry.tap()
