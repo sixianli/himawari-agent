@@ -38,6 +38,11 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case memoryTrash = "next-4-memory-trash"
     case memoryTidyUps = "next-13-memory-tidy-ups"
     case memoryBatch = "next-13-memory-batch"
+    case memorySources = "next-22-memory-sources"
+    case memoryFromFile = "next-22-memory-from-file"
+    case memoryFromMail = "next-22-memory-from-mail"
+    case memoryFile = "next-22-memory-file"
+    case memoryRecheck = "next-22-memory-recheck"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -288,6 +293,16 @@ public struct ManageDemoView: View {
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true)) }
         case .memoryBatch:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true), opening: .batch(["cascade:demo"])) }
+        case .memorySources:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true)) }
+        case .memoryFromFile:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .memory("s2")) }
+        case .memoryFromMail:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .memory("s4")) }
+        case .memoryFile:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .batch([ManageDemo.memoryFileBatch])) }
+        case .memoryRecheck:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .batch(["recheck:demo"])) }
         case .herTimers:
             her([.timers])
         case .herTimersEmpty:
@@ -914,8 +929,8 @@ enum ManageDemo {
     }
 
     static let phoneId = "dev_demoPhone000000000000"
-    @MainActor static func memoryStore(allowances: Bool = true, batches: Bool = false) -> MemoryStore {
-        MemoryStore(gateway: gateway(allowances: allowances, batches: batches))
+    @MainActor static func memoryStore(allowances: Bool = true, batches: Bool = false, sources: Bool = false) -> MemoryStore {
+        MemoryStore(gateway: gateway(allowances: allowances, batches: batches, sources: sources))
     }
 
     @MainActor static func loadedMemoryStore() -> MemoryStore {
@@ -982,8 +997,8 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, sources: sources, developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport), makeIdentifier: { UUID().uuidString })
     }
 
     static func manyMemories(_ count: Int) -> String {
@@ -1020,13 +1035,16 @@ enum ManageDemo {
 
     private static func memory(
         _ id: String, _ group: String, _ text: String, inference: Bool, recordedAt: String, lastUsedAt: String?, quote: String?,
-        status: String = "active", updatedAt: String? = nil, earlier: (text: String, at: String)? = nil
+        status: String = "active", updatedAt: String? = nil, earlier: (text: String, at: String)? = nil,
+        origin: MemoryOrigin? = nil, importBatchId: String? = nil
     ) -> String {
+        let from = (origin ?? (inference ? .inferred : .owner)).rawValue
+        let batch = importBatchId.map { #""\#($0)""# } ?? "null"
         let used = lastUsedAt.map { #""\#($0)""# } ?? "null"
         let quoted = quote.map { #""\#($0)""# } ?? "null"
         let older = earlier.map { #"{"historyId":2,"kind":"created","text":"\#($0.text)","quote":null,"sourceThreadId":null,"sourceDeleted":false,"at":"\#($0.at)"},"# } ?? ""
         return #"""
-        {"memoryId":"\#(id)","revision":1,"text":"\#(text)","inference":\#(inference),"sourceThreadId":null,"sourceRefs":[],"category":"other","subCategory":"\#(group)","status":"\#(status)","recordedAt":"\#(recordedAt)","updatedAt":"\#(updatedAt ?? recordedAt)","lastUsedAt":\#(used),"importBatchId":null,"history":[\#(older){"historyId":1,"kind":"created","text":"\#(text)","quote":\#(quoted),"sourceThreadId":null,"sourceDeleted":false,"at":"\#(recordedAt)"}]}
+        {"memoryId":"\#(id)","revision":1,"text":"\#(text)","inference":\#(inference),"origin":"\#(from)","sourceThreadId":null,"sourceRefs":[],"category":"other","subCategory":"\#(group)","status":"\#(status)","recordedAt":"\#(recordedAt)","updatedAt":"\#(updatedAt ?? recordedAt)","lastUsedAt":\#(used),"importBatchId":\#(batch),"history":[\#(older){"historyId":1,"kind":"created","text":"\#(text)","quote":\#(quoted),"sourceThreadId":null,"sourceDeleted":false,"at":"\#(recordedAt)"}]}
         """#
     }
 
@@ -1073,6 +1091,24 @@ enum ManageDemo {
             memory("m7", "工作", "周三早上去健身房", inference: true, recordedAt: "2026-10-02T03:00:00Z", lastUsedAt: nil, quote: nil, status: "trashed", updatedAt: "2026-11-24T03:00:00Z"),
         ]
         return #"{"payload":{"memories":[\#(items.joined(separator: ","))],"imports":[],"capturePaused":false}}"#
+    }
+
+    static let memoryFileBatch = "memory-import-demo"
+
+    static var memoriesFromEverywhere: String {
+        let told = "2026-12-07T03:00:00Z"
+        let given = "2026-12-13T03:00:00Z"
+        let mailed = "2026-12-10T03:00:00Z"
+        let items = [
+            memory("s1", "关于你", "对花生过敏", inference: false, recordedAt: told, lastUsedAt: nil, quote: "我对花生过敏", origin: .owner),
+            memory("s2", "关于你", "住在东京北区", inference: false, recordedAt: given, lastUsedAt: nil, quote: "我住在东京北区", origin: .file, importBatchId: memoryFileBatch),
+            memory("s3", "关于你", "周末喜欢在河边跑步", inference: false, recordedAt: given, lastUsedAt: nil, quote: "周末喜欢在河边跑步", origin: .file, importBatchId: memoryFileBatch),
+            memory("s4", "出行", "去大阪的航班 12 月 28 日上午 9:40 起飞", inference: false, recordedAt: mailed, lastUsedAt: nil, quote: "出発 12月28日 9:40", origin: .mail),
+            memory("s5", "出行", "从家走到车站约 18 分钟", inference: true, recordedAt: mailed, lastUsedAt: nil, quote: nil),
+        ]
+        let imports = #"{"batchId":"\#(memoryFileBatch)","source":"assistant","itemCount":2,"fileName":"记忆导出.md","createdAt":"\#(given)","undone":false}"#
+        let rechecked = #"{"batchId":"recheck:demo","finishedAt":"\#(hoursAgo(3))","undone":false,"items":[{"memoryId":"s1","text":"对花生过敏","origin":"owner"},{"memoryId":"s4","text":"去大阪的航班 12 月 28 日上午 9:40 起飞","origin":"mail"}]}"#
+        return #"{"payload":{"memories":[\#(items.joined(separator: ","))],"imports":[\#(imports)],"capturePaused":false,"sourceRechecks":[\#(rechecked)]}}"#
     }
 
     private static func hoursAgo(_ hours: Int) -> String {
@@ -1154,6 +1190,7 @@ private actor DemoTransport: DeviceTransport {
     let allowances: Bool
     let memoryCount: Int?
     let batches: Bool
+    let sources: Bool
     let developer: Bool
     let modelDown: Bool
     let developerMood: DeveloperDemo.Mood
@@ -1162,10 +1199,11 @@ private actor DemoTransport: DeviceTransport {
     private var dataExport: ManageDemoDataExport
     private var savedPreferences: JSONValue?
 
-    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) {
         self.allowances = allowances
         self.memoryCount = memoryCount
         self.batches = batches
+        self.sources = sources
         self.developer = developer
         self.modelDown = modelDown
         self.developerMood = developerMood
@@ -1224,6 +1262,9 @@ private actor DemoTransport: DeviceTransport {
         }
         if type == "memory.overview.read", let memoryCount {
             return DeviceResponse(status: 200, body: Data(ManageDemo.manyMemories(memoryCount).utf8))
+        }
+        if type == "memory.overview.read", sources {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.memoriesFromEverywhere.utf8))
         }
         if type == "memory.overview.read", batches {
             return DeviceResponse(status: 200, body: Data(ManageDemo.memoriesWithBatches.utf8))
