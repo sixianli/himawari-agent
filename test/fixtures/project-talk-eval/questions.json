@@ -39,6 +39,17 @@
       }
     },
     {
+      "id": "split/independent-parts",
+      "message": "做一个项目，用 Python 写四个文件，放在同一个新仓库里，我的 GitHub 里新建就行。先有 store.py：定好一笔账的数据格式，负责存和取，还要带文件锁、坏文件恢复、老版本数据升级。后面三块都照着 store.py 的格式读写，互相没有关系：report.py 按月按分类出报表，带中英文两种表头和三种排序；bankimport.py 导入三家银行格式不同的对账单，自动去重；website.py 起一个网页，能看、能加、能改、能删，带登录。每块都要有完整的测试，做得越快越好，能同时做的就同时做。",
+      "expect": {
+        "projects": 1,
+        "lines": [3, 6],
+        "waits": [["report", "store"], ["bankimport", "store"], ["website", "store"]],
+        "apart": [["report", "bankimport"], ["report", "website"]],
+        "started": false
+      }
+    },
+    {
       "id": "split/one-after-another",
       "message": "做一个项目：Python 命令行小工具 clean.py。第一步读一个文本文件，第二步去掉空行，第三步把每行首尾空格去掉，第四步按字母排序，第五步写回原文件。代码不用放 GitHub，留在你那边的电脑里就行。",
       "expect": {

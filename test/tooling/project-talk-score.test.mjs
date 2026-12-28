@@ -68,9 +68,40 @@ describe("talking to a project evaluation", () => {
     const id = "split/one-after-another";
     expect(reasons(id, { toolUses: [plan, { ...plan, id: "again" }] })).toBe("");
     expect(
-      reasons(id, { toolUses: [use("plan", { title: "读", also: [{ title: "排序" }] })] }),
+      reasons(id, { toolUses: [use("plan", { lines: [{ title: "读" }, { title: "排序" }] })] }),
     ).toContain("拆成 2 件");
-    expect(reasons(id, { toolUses: [plan, use("add", { title: "排序" })] })).toContain("拆成 2 件");
+    expect(
+      reasons(id, {
+        toolUses: [
+          use("plan", { lines: [{ title: "读" }] }),
+          use("add", { lines: [{ title: "排序" }] }),
+        ],
+      }),
+    ).toContain("拆成 2 件");
+  });
+
+  it("wants parts that share only a format to go at once, and all of them after the format", () => {
+    const id = "split/independent-parts";
+    const line = (name, after = [], touches = [`${name}.py`]) => ({ title: name, after, touches });
+    const laidOut = (...lines) => ({
+      projects: [{ orders: 0 }],
+      toolUses: [use("plan", { lines })],
+    });
+    const store = line("store");
+    const waiting = ["report", "bankimport", "website"].map((name) => line(name, ["store"]));
+    expect(reasons(id, laidOut(store, ...waiting))).toBe("");
+    expect(reasons(id, laidOut(store, line("report"), ...waiting.slice(1)))).toContain(
+      "report 没有等 store",
+    );
+    expect(
+      reasons(id, laidOut(store, waiting[0], line("bankimport", ["report"]), waiting[2])),
+    ).toContain("report 和 bankimport 能同时做，却一件等一件");
+    expect(
+      reasons(
+        id,
+        laidOut(store, line("rest", ["store"], ["report.py", "bankimport.py", "website.py"])),
+      ),
+    ).toMatch(/拆成 2 件.*放在一件里/u);
   });
 
   it("sends later words to the job they belong to, and keeps the rest away", () => {
