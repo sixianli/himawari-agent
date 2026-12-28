@@ -576,3 +576,48 @@ it("[I-112] finds a colour of ours, hung on the Apple type, that nobody declares
   ]);
   expect(caught("words.hmType().foregroundStyle(Color.hmMuted)")).toEqual([]);
 });
+
+it("[I-112] finds the 2026-12-28 example page that a release build could not compile", () => {
+  const demo = `#if DEBUG
+public struct DemoChatState {}
+public enum DemoChatFixtures { static let now = 1 }
+extension ChatStore {
+    static func demo(_ state: DemoChatState) -> ChatStore { ChatStore() }
+    func pretend() {}
+}
+#endif`;
+  const page = `public struct DemoStepResults: View {
+    private static func store() -> ChatStore {
+        let at = DemoChatFixtures.now
+        return ChatStore.demo(DemoChatState())
+    }
+}`;
+  const caught = (file, used) =>
+    found({
+      "Sources/HimawariChat/ChatStore.swift":
+        "public final class ChatStore {\n    static let shared = ChatStore()\n}",
+      "Sources/HimawariChat/DemoChat.swift": demo,
+      [file]: used,
+    });
+  const steps = "Sources/HimawariChat/DemoSteps.swift";
+  expect(caught(steps, page).sort()).toEqual([
+    `debug_only ${steps}:3 DemoChatFixtures`,
+    `debug_only ${steps}:4 ChatStore.demo`,
+    `debug_only ${steps}:4 DemoChatState`,
+  ]);
+  expect(caught(steps, `#if DEBUG\n${page}\n#endif`)).toEqual([]);
+  expect(caught(steps, "func shared() -> ChatStore { ChatStore.shared }")).toEqual([]);
+  expect(caught("Tests/HimawariChatTests/StepTests.swift", page)).toEqual([]);
+  expect(caught("App/UITests/StepTests.swift", page)).toEqual([]);
+});
+
+it("[I-112] keeps apart an example's nested type and the Apple type of the same name", () => {
+  expect(
+    found({
+      "Sources/HimawariMacUI/Demo.swift":
+        "#if DEBUG\nstruct Demo {\n    enum Scene { case one }\n}\n#endif",
+      "Sources/HimawariMacUI/Main.swift":
+        "struct Main {\n    var body: some Scene { WindowGroup {} }\n}",
+    }),
+  ).toEqual([]);
+});

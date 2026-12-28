@@ -769,6 +769,7 @@ case "$*" in
     echo '{"timestamp":"2026-12-10T09:27:03.100Z","component":"agent-service","event":"model.stream_failed","runId":"run:inbox:abc","code":"PI_MODEL_RATE_LIMITED","message":"owner asked about secret dinner"}'
     echo '{"timestamp":"2026-12-10T09:27:03.200Z","component":"agent-service","event":"model.request_rejected","runId":"run:inbox:abc","status":429,"host":"127.0.0.1:3425"}'
     echo '{"timestamp":"2026-12-10T09:27:04.000Z","component":"agent-service","event":"run.timing","runId":"run:inbox:abc","terminalStatus":"failed","diagnosticCode":"PI_MODEL_ERROR","db.queue.n":3}'
+    echo '{"timestamp":"2026-12-10T09:27:05.000Z","component":"agent-service","event":"judgment.unanswered","kind":"recallPick","code":"JUDGMENT_TIMED_OUT"}'
     echo '{"timestamp":"2026-12-10T09:28:00.000Z","component":"agent-service","event":"sqlite.checkpoint","busy":0}'
     ;;
 esac
@@ -809,7 +810,10 @@ esac
     expect(child.stdout).toContain(
       "OPS_TIMELINE_WINDOW_GATEWAY at=2026/12/10 09:27:03 part=gateway status=429",
     );
-    expect(child.stdout).toContain("OPS_TIMELINE_WINDOW_FAILURE_LINES service=3 side=2");
+    expect(child.stdout).toContain(
+      '"event":"judgment.unanswered" "kind":"recallPick" "code":"JUDGMENT_TIMED_OUT"',
+    );
+    expect(child.stdout).toContain("OPS_TIMELINE_WINDOW_FAILURE_LINES service=4 side=2");
     expect(child.stdout).not.toContain("secret dinner");
     expect(child.stdout).not.toContain("sqlite.checkpoint");
     expect(child.stdout).not.toContain("OPS_SEALED");
