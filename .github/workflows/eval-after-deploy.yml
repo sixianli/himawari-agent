@@ -129,6 +129,7 @@ jobs:
           EVAL_JUDGE_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           EVAL_JUDGE_MODEL_COST: '{"input":0.021,"output":0,"cacheRead":0.021,"cacheWrite":0.021}'
           EVAL_JUDGMENT: '{"timeoutMs":20000}'
+          RETAKE: "off"
           TAKEN_RECALL_PICK: ${{ steps.recall-pick.outputs.cache-hit }}
           TAKEN_MEMORY_USE: ${{ steps.memory-use.outputs.cache-hit }}
         run: |
@@ -141,6 +142,10 @@ jobs:
             if [ "$taken" = true ]; then
               node scripts/evals/eval.mjs --suite "$suite" --carry --record-to "$ROUNDS"
               echo "${suite}：没有相关改动，沿用这周的成绩" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if [ "$RETAKE" != on ]; then
+              echo "${suite}：该重考了，但自动重考先停着（考试和生产共用套餐额度，事故 I-261229-2yxe）" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
             before="$(wc -l < "$ROUNDS")"

@@ -66,7 +66,8 @@ describe("上线后评测工作流 [I-261209-09wb]", () => {
     for (const step of after) expect(step.if).toContain("steps.capable.outputs.ready == 'true'");
   });
 
-  const examsWhen = (taken) => {
+  const examsStep = steps.find((step) => step.id === "exams");
+  const examsWhen = (taken, retake = "on") => {
     const checkout = mkdtempSync(path.join(tmpdir(), "exams-after-deploy-"));
     directories.push(checkout);
     mkdirSync(path.join(checkout, "scripts/evals"), { recursive: true });
@@ -82,28 +83,38 @@ process.exit(carried ? 0 : 1);
     const rounds = path.join(checkout, "rounds.jsonl");
     const output = path.join(checkout, "output");
     for (const file of [rounds, output]) writeFileSync(file, "");
-    const child = spawnSync(
-      "bash",
-      ["-e", "-o", "pipefail", "-c", steps.find((step) => step.id === "exams").run],
-      {
-        cwd: checkout,
-        encoding: "utf8",
-        env: {
-          PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`,
-          GITHUB_OUTPUT: output,
-          GITHUB_STEP_SUMMARY: path.join(checkout, "summary"),
-          ROUNDS: rounds,
-          TAKEN_RECALL_PICK: taken["recall-pick"],
-          TAKEN_MEMORY_USE: taken["memory-use"],
-        },
+    const child = spawnSync("bash", ["-e", "-o", "pipefail", "-c", examsStep.run], {
+      cwd: checkout,
+      encoding: "utf8",
+      env: {
+        PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: path.join(checkout, "summary"),
+        ROUNDS: rounds,
+        RETAKE: retake,
+        TAKEN_RECALL_PICK: taken["recall-pick"],
+        TAKEN_MEMORY_USE: taken["memory-use"],
       },
-    );
+    });
     expect(child.status, child.stderr).toBe(0);
     return {
-      rounds: readFileSync(rounds, "utf8").trim().split("\n").map(JSON.parse),
+      rounds: readFileSync(rounds, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse),
       output: readFileSync(output, "utf8"),
+      summary: readFileSync(path.join(checkout, "summary"), "utf8"),
     };
   };
+
+  it("[I-261229-2yxe] 自动重考停着：依据变了也不问模型、不记成考过，只写明该重考；没变的照样记一笔沿用", () => {
+    expect(examsStep.env.RETAKE).toBe("off");
+    const { rounds, output, summary } = examsWhen(
+      { "recall-pick": "", "memory-use": "true" },
+      examsStep.env.RETAKE,
+    );
+    expect(rounds).toMatchObject([{ suite: "memory-use", carried: true }]);
+    expect(rounds).toHaveLength(1);
+    expect(output).toBe("");
+    expect(summary).toContain("recall-pick：该重考了");
+  });
 
   it("[ADR-0412-D6] 依据的东西没变、这周考过，就只记一笔沿用；变了才重考，没过线也送成绩并记下考过", () => {
     const { rounds, output } = examsWhen({ "recall-pick": "true", "memory-use": "" });

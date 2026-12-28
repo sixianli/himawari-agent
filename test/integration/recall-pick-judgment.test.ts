@@ -1,5 +1,4 @@
 import { RecallPickJudgment, type RecallPickTurn } from "@himawari-agent/application";
-import { EGRESS_PLACEHOLDER_LEGEND } from "@himawari-agent/application/runtime-port";
 import { RECALL_PICK_QUESTION } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -64,8 +63,8 @@ describe("[ADR-0412-D2] which old talk the reply needs", () => {
     expect([...picked.turns]).toEqual(["turn-knee"]);
     expect(picked.complete).toBe(true);
     expect(service.asked).toHaveLength(1);
+    expect(service.asked[0]?.system).toContain(RECALL_PICK_QUESTION.text);
     expect(service.asked[0]?.data).toEqual({
-      rule: `${RECALL_PICK_QUESTION.text}\n\n${EGRESS_PLACEHOLDER_LEGEND}`,
       said: "那周末去哪爬山",
       before: [{ 用户说: "最近天气真好" }, { Himawari说: "周末适合出门走走。" }],
       items: [
@@ -101,22 +100,6 @@ describe("[ADR-0412-D2] which old talk the reply needs", () => {
     expect(service.asked).toHaveLength(1);
   });
 
-  it("[I-261229-z7fb] tells the rule once for the whole request, never again for each of a hundred conversations", async () => {
-    service = await startJudgmentService({ kinds: ["recallPick"], answer: choosing(() => false) });
-    await new RecallPickJudgment(service.judge).pick({
-      said: "周末去哪爬山",
-      before: [],
-      memories: [],
-      turns: Array.from({ length: 100 }, (_, index) => turn(`turn-${index}`, `第${index}段`, "答")),
-    });
-    const questions = service.asked.flatMap((asked) => Object.values(asked.questions));
-    expect(questions).toHaveLength(100);
-    for (const told of [RECALL_PICK_QUESTION.text, EGRESS_PLACEHOLDER_LEGEND]) {
-      for (const { data } of service.asked) expect(data["rule"]).toContain(told);
-      for (const instructions of questions) expect(instructions).not.toContain(told);
-    }
-  });
-
   it("asks about a hundred long old conversations in parts that each fit one judgment", async () => {
     service = await startJudgmentService({
       kinds: ["recallPick"],
@@ -136,9 +119,7 @@ describe("[ADR-0412-D2] which old talk the reply needs", () => {
     expect(service.asked.length).toBeGreaterThan(1);
     expect(service.asked.flatMap(itemsOf)).toHaveLength(100);
     for (const { data } of service.asked)
-      expect(
-        Buffer.byteLength(JSON.stringify({ ...data, rule: undefined }), "utf8"),
-      ).toBeLessThanOrEqual(32_768);
+      expect(Buffer.byteLength(JSON.stringify(data), "utf8")).toBeLessThanOrEqual(32_768);
   });
 });
 

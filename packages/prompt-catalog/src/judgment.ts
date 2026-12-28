@@ -28,17 +28,6 @@ export const RECALL_USE_QUESTION = fixedPrompt({
   ].join("\n"),
 });
 
-export const RECALL_PICK_EACH = fixedPrompt({
-  id: "judgment.recall-pick-each",
-  purpose:
-    "挑旧对话和记忆时，每一条单独是一道题；规则只在资料的 rule 里带一遍，这里只说照它答，免得同一段规则重复几十遍拖慢往返",
-  usedBy: ["packages/application/src/services/recall-pick-judgment.ts"],
-  layer: "background",
-  output: "structured-choice",
-  parser: "parseJudgment",
-  text: "照 rule 里写的规则判断 items 里的一条，该选 needed 还是 not_needed。",
-});
-
 export const RECALL_PICK_QUESTION = fixedPrompt({
   id: "judgment.recall-pick",
   purpose:

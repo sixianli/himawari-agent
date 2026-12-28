@@ -923,13 +923,13 @@ const base = primary.baseUrl.replace(/\/$/u, "");
 const TOGETHER = 5;
 const PASSAGES = 20;
 const wordy = (seed, characters) => Array.from({ length: Math.ceil(characters / 12) }, (_, at) => `第${seed}段第${at}句说了一件事。`).join("").slice(0, characters);
-const rule = wordy(0, 1_100);
+const instructions = wordy(0, 900);
 const bodyOf = (round, group) => {
   const ids = Array.from({ length: PASSAGES }, (_, at) => `t${group * PASSAGES + at}`);
   return JSON.stringify({
     model: recallPick.modelRef.replace(/^magpie:/u, ""),
-    state: { rule, said: `第${round}次问：周末去哪玩？`, before: [], items: ids.map((id, at) => ({ id, date: "2026-12-01", lines: [{ from: wordy(at, 80) }, { from: wordy(at + round, 400) }] })) },
-    questions: Object.fromEntries(ids.map((id) => [id, { type: "choice", instructions: `照规则判断 ${id} 这一条用不用得上。`, criteria: { yes: "", no: "" } }])),
+    state: { said: `第${round}次问：周末去哪玩？`, before: [], items: ids.map((id, at) => ({ id, date: "2026-12-01", lines: [{ from: wordy(at, 80) }, { from: wordy(at + round, 400) }] })) },
+    questions: Object.fromEntries(ids.map((id) => [id, { type: "choice", instructions: `${instructions}${id}`, criteria: { yes: "", no: "" } }])),
   });
 };
 for (const [round, restMs] of [0, 0, 0, Number(idleMs)].entries()) {

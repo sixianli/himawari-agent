@@ -55,7 +55,6 @@ export interface JudgmentQuestion<Choice extends string = string> extends Judgme
 
 export interface JudgmentOfEach<Choice extends string = string> extends JudgmentQuestion<Choice> {
   readonly ids: readonly string[];
-  readonly rule?: string;
 }
 
 export type JudgmentChoices = Readonly<Record<string, string>>;

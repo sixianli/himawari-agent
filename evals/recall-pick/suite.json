@@ -41,7 +41,7 @@
     "packages/runtime-pi/src/pi-judge.ts",
     "packages/application/src/services/judgment-answer.ts"
   ],
-  "prompts": ["judgment.recall-pick", "judgment.recall-pick-each"],
+  "prompts": ["judgment.recall-pick"],
   "production": ["judgments.recallPick"],
   "weekly": false,
   "run": {
