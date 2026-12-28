@@ -26,6 +26,15 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      - name: 对照实验
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          say -v '?' | grep -i zh || true
+          say -v Tingting -o "$RUNNER_TEMP/said.aiff" "明天早上八点半叫我起床，然后帮我查一下大阪的天气"
+          swiftc -swift-version 6 -parse-as-library -package-name himawari -O \
+            clients/apple/Sources/HimawariListenEngine/SpeechPipeline.swift \
+            scripts/voice-front/phone/DictationProbe.swift -o "$RUNNER_TEMP/dictation-probe"
+          "$RUNNER_TEMP/dictation-probe" "$RUNNER_TEMP/said.aiff"
       - name: 只跑通话听写的测试
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: swift test --package-path clients/apple --filter VoiceCallTranscriptTests 2>&1 | grep -vE '^\[[0-9]+/' | tail -80
