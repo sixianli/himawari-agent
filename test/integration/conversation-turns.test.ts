@@ -1115,6 +1115,53 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     return { resource, ask, slots, failures };
   }
 
+  it("[I-261222-tysi] hands back a batch of stored texts in the order asked, and nothing for one that is missing, deleted or someone else's", async () => {
+    const resource = await fixture();
+    try {
+      const payloads = resource.repository.payloadStore(OWNER_ID, AGENT_ID);
+      const batch = resource.repository.payloadBatch(OWNER_ID, AGENT_ID);
+      const protector = new DeterministicPayloadProtector();
+      for (const ref of ["batch-a", "batch-b", "batch-c"])
+        await payloads.put(
+          await protector.protect({
+            ownerId: OWNER_ID,
+            agentId: AGENT_ID,
+            ref,
+            contentType: "text/plain",
+            dataClassification: "private",
+            plaintext: new TextEncoder().encode(`原话 ${ref}`),
+            createdAt: "2026-11-24T00:00:00.000Z",
+          }),
+        );
+      await payloads.delete("batch-b");
+      const refs = ["batch-c", "batch-missing", "batch-b", "batch-a", "batch-c"];
+      const found = await batch.getMany(refs);
+      expect(found.map((payload) => payload?.ref)).toEqual([
+        "batch-c",
+        undefined,
+        undefined,
+        "batch-a",
+        "batch-c",
+      ]);
+      expect(found[3]).toEqual(await payloads.get("batch-a"));
+      const [first] = found;
+      if (!first) throw new Error("Expected the stored text");
+      expect(new TextDecoder().decode(await protector.unprotect({ payload: first }))).toBe(
+        "原话 batch-c",
+      );
+      const stranger = resource.repository.payloadBatch(
+        createOwnerId("owner-conversation-turns-stranger"),
+        AGENT_ID,
+      );
+      expect(await stranger.getMany(["batch-a"])).toEqual([undefined]);
+      await expect(
+        batch.getMany(Array.from({ length: 1001 }, () => "batch-a")),
+      ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
   it("[I-261222-tysi] reads forty old turns in a handful of trips instead of one trip per message", async () => {
     const resource = await fixture();
     try {
