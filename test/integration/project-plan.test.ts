@@ -474,4 +474,105 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     );
     expect(work.told("上有检查没过")).toHaveLength(1);
   });
+
+  it("地基后面有三件以上，先放一件走到合并，再放其余的；反向：只有两件的一起开工", async () => {
+    makes(() => true);
+    const after = ["地基"];
+    const waits = async () =>
+      Object.fromEntries((await board()).lines.map((line) => [line.line, line.after?.toSorted()]));
+    await bench.manage({
+      ...START,
+      lines: [
+        alsoDo("地基", { covers: [1] }),
+        alsoDo("合计", { covers: [2], after }),
+        alsoDo("首页", { after }),
+        alsoDo("设置", { after }),
+      ],
+    });
+    expect(await waits()).toMatchObject({
+      合计: ["地基"],
+      首页: ["合计", "地基"],
+      设置: ["合计", "地基"],
+    });
+    await bench.manage({
+      ...START,
+      project: "小的",
+      lines: [
+        alsoDo("地基", { covers: [1] }),
+        alsoDo("合计", { covers: [2], after }),
+        alsoDo("首页", { after }),
+      ],
+    });
+    const small = (await bench.asCoordinator("小的", { action: "view" })) as Awaited<
+      ReturnType<typeof board>
+    >;
+    expect(small.lines.slice(1).map((line) => line.after)).toEqual([after, after]);
+  });
+
+  it("要发布的，总验过了还要在真的网址上照总清单再试；反向：没试过、没过、总验以前就想试，都不放行", async () => {
+    makes();
+    const done = { action: "say", kind: "done", text: "记账网页做完了" };
+    const url = "https://ledger.example/";
+    const live = { action: "final_check", url };
+    await bench.manage({
+      ...START,
+      publish: true,
+      lines: [alsoDo("地基", { covers: [1] }), alsoDo("合计", { covers: [2] })],
+    });
+    await autoMerge();
+    await bench.until(() => work.merged().length === 2);
+    await expect(
+      bench.until(async () => {
+        await as({ ...live, url: "http://ledger.example/" });
+        return true;
+      }),
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    await bench.until(async () => (await board()).lines.every(({ status }) => status === "done"));
+    await expect(as(live)).rejects.toMatchObject({ code: "NOT_DONE" });
+    await bench.until(async () =>
+      as({ action: "final_check" }).then(
+        () => true,
+        () => false,
+      ),
+    );
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("最后总验全过了"));
+    await expect(as(done)).rejects.toMatchObject({
+      code: "NOT_DONE",
+      lines: ["要发布的，还没有在真的网址上照总清单再试一遍"],
+    });
+    const seen: string[] = [];
+    let open = false;
+    const judge = checker({
+      look: "true",
+      judge: (_look, requirement) => {
+        seen.push(requirement);
+        return open || requirement !== "能记一笔"
+          ? { outcome: "met", reason: "真的试过" }
+          : { outcome: "unmet", reason: "网址上还是旧的一版" };
+      },
+    });
+    let told = "";
+    bench.check = (...asked) => {
+      told += heard(asked[0]);
+      return judge(...asked);
+    };
+    await as(live);
+    await bench.until(async () =>
+      (await bench.coordinatorMessages()).includes("在真的网址上还差 1 条"),
+    );
+    expect(told).toContain(`已经发布在 ${url}`);
+    expect([...new Set(seen)].toSorted()).toEqual(["能看每月合计", "能记一笔"].toSorted());
+    expect((await board()) as object).toMatchObject({
+      status: "unfinished",
+      live_check: { url, state: "not_passed" },
+    });
+    await expect(as(done)).rejects.toMatchObject({ code: "NOT_DONE" });
+    open = true;
+    await as(live);
+    await bench.until(async () =>
+      (await bench.coordinatorMessages()).includes("在真的网址上照总清单从头试了一遍"),
+    );
+    await as(done);
+    expect((await board()).status).toBe("done");
+  });
 });

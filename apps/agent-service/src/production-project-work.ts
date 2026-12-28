@@ -24,6 +24,7 @@ import {
   PROJECT_CHANGE_BRIEF,
   PROJECT_CHECK_CHANGED_FILES,
   PROJECT_CHECK_LATER_WINS,
+  PROJECT_CHECK_LIVE,
   PROJECT_CHECK_MADE,
   PROJECT_CHECK_MADE_PULL,
   PROJECT_CHECK_MADE_SINCE,
@@ -81,6 +82,8 @@ import {
   PROJECT_RESULT_FINAL_FAILED,
   PROJECT_RESULT_FINAL_NOT_CHECKED,
   PROJECT_RESULT_FINAL_PASSED,
+  PROJECT_RESULT_LIVE_FAILED,
+  PROJECT_RESULT_LIVE_PASSED,
   PROJECT_RESULT_MAIN_STUCK,
   PROJECT_RESULT_NOT_CHECKED,
   PROJECT_RESULT_PULL,
@@ -126,6 +129,7 @@ import {
 import {
   alreadyCovered,
   keptTwice,
+  oneWalksFirst,
   overlappingPieces,
   type PlannedPiece,
   piecesInACircle,
@@ -225,6 +229,8 @@ const NOT_IN_MAIN = "还没合进主分支，或者主分支的检查还没过";
 const NOBODY_ON_IT = "还没有件去做";
 const REVISED_SINCE = "要求改过，还没照新的验过";
 const stagesToGo = (titles: readonly string[]) => `还有这几段没做完：${titles.join("、")}`;
+const NOT_TRIED_LIVE = "要发布的，还没有在真的网址上照总清单再试一遍";
+const liveSubject = (projectId: string) => `${projectId}:live`;
 const NO_FINAL_CHECK = "几件都合好了，但还没有对着最新一版把全部清单再验一遍";
 
 const mentions = (text: string, micros: number) =>
@@ -321,6 +327,28 @@ export interface ProjectOrder {
   readonly revisions?: readonly ProjectRevision[];
   readonly held?: readonly string[];
   readonly waits?: ModelWaits;
+  readonly live?: LiveSite;
+}
+
+interface WholeCheck {
+  readonly needed: boolean;
+  readonly latest: AcceptanceOutcomes | undefined;
+  readonly running: boolean;
+  readonly passed: boolean;
+  readonly items: readonly AcceptanceOutcomeItem[];
+}
+
+const checkShown = ({ latest, running, passed, items }: WholeCheck) => ({
+  state: running ? "checking" : passed ? "passed" : "not_passed",
+  commit: latest?.check.version?.slice(0, COMMIT_SHOWN),
+  lacking: items
+    .filter(({ outcome }) => outcome !== "met")
+    .map(({ requirement, reason }) => ({ requirement: requirement.text, reason })),
+});
+
+interface LiveSite {
+  readonly url: string | null;
+  readonly since: string;
 }
 
 interface ModelWaits {
@@ -593,6 +621,8 @@ export function coordinatorToolDescriptor(): RuntimeToolDescriptor {
     path: field(PATH_LIMIT),
     kind: { type: "string", enum: [...PROJECT_SPEECHES] },
     said: field(SAID_LIMIT),
+    publish: { type: "boolean" },
+    url: field(PATH_LIMIT),
   });
 }
 
@@ -606,7 +636,7 @@ export const MAIN_PROJECT_FIELDS: Readonly<Record<MainProjectAction, ActionField
 export const PROJECT_FIELDS: Readonly<Record<ProjectAction, ActionFields>> = {
   plan: {
     required: ["title", "goal", "background", "done_when", "avoid"],
-    optional: ["budget", "repository", "stages", "lines", "said"],
+    optional: ["budget", "repository", "stages", "lines", "said", "publish"],
   },
   add: { required: ["lines"], optional: ["instead_of", "despite"] },
   drop: { required: [], optional: ["line", "covers", "said"] },
@@ -619,12 +649,20 @@ export const PROJECT_FIELDS: Readonly<Record<ProjectAction, ActionFields>> = {
   merge: { required: ["said"], optional: ["line"] },
   auto_merge: { required: ["on"], optional: ["said"] },
   restore: { required: ["version"], optional: [] },
-  final_check: { required: [], optional: [] },
+  final_check: { required: [], optional: ["url"] },
   budget: { required: ["budget"], optional: ["every_project", "said"] },
   view: { required: [], optional: [] },
   code: { required: [], optional: ["line", "path"] },
   say: { required: ["kind", "text"], optional: ["budget", "every_project", "repository"] },
 };
+
+function siteArgument(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const site = textArgument(value, PATH_LIMIT);
+  if (!URL.canParse(site) || new URL(site).protocol !== "https:")
+    throw wrongArgument("url", "not_allowed_value");
+  return new URL(site).href;
+}
 
 function requirementsArgument(value: unknown): readonly AcceptanceRequirement[] {
   if (!Array.isArray(value) || value.length === 0) throw wrongArgument("done_when", "missing");
@@ -808,7 +846,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       case "forget":
         return this.#forget(project, args);
       case "final_check":
-        return this.#finalCheck(invocation, project, coordinator);
+        return this.#finalCheck(invocation, project, coordinator, siteArgument(args["url"]));
       case "merge":
         return this.#mergeAsked(project, args);
       case "auto_merge":
@@ -1180,25 +1218,28 @@ export class ProductionProjectWork implements ProjectRunEndings {
       const ahead = (await this.#orderOf(project)).stages?.filter((stage) => !stage.passed) ?? [];
       return [ahead.length > 0 ? stagesToGo(ahead.map(({ title }) => title)) : NO_FINAL_CHECK];
     }
-    return [];
+    const live = await this.#finalState(project, true);
+    return live.needed && !live.passed ? [NOT_TRIED_LIVE] : [];
   }
 
-  async #finalState(project: ProjectRecord) {
+  async #finalState(project: ProjectRecord, live = false): Promise<WholeCheck> {
     const { acceptance, desk, github } = this.#options;
     const makers = (await this.#pieces(project)).filter(
       ({ job, line }) => job?.readOnly !== true && line?.repairsMain !== true,
     );
     const order = project.order && (await this.#orderOf(project));
     const since = order?.since;
-    const needed = (makers.length > 1 || order?.stages !== undefined) && since !== undefined;
+    const needed = live
+      ? order?.live !== undefined
+      : (makers.length > 1 || order?.stages !== undefined) && since !== undefined;
     const checks = await acceptance.list(
-      { kind: "project_line", id: project.id },
+      { kind: "project_line", id: live ? liveSubject(project.id) : project.id },
       FINAL_CHECKS_LOOKED_AT,
     );
     const [latest] = checks;
     const changedAt = ((await github?.pulls(project.id)) ?? [])
       .map(({ merge }) => merge?.mergedAt ?? "")
-      .concat(since ?? "")
+      .concat(since ?? "", (live && order?.live?.since) || "")
       .sort()
       .at(-1) as string;
     const afterIt = ({ check }: AcceptanceOutcomes) => check.startedAt > changedAt;
@@ -1229,7 +1270,10 @@ export class ProductionProjectWork implements ProjectRunEndings {
     });
     const passed = fresh && !running && items.every(({ outcome }) => outcome === "met");
     const stageOver =
-      !running && !passed && order?.stages?.some((stage) => stage.passed === latest?.check.version);
+      !live &&
+      !running &&
+      !passed &&
+      order?.stages?.some((stage) => stage.passed === latest?.check.version);
     return { needed, latest: stageOver ? undefined : latest, running, passed, items };
   }
 
@@ -1334,7 +1378,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const view = await this.#options.acceptance.read(checkId);
     if (
       view?.check.subject.kind !== "project_line" ||
-      (view.check.subject.id !== projectId &&
+      (![projectId, liveSubject(projectId)].includes(view.check.subject.id) &&
         !record?.lines.some(({ threadId }) => threadId === view.check.subject.id))
     )
       return undefined;
@@ -1363,10 +1407,13 @@ export class ProductionProjectWork implements ProjectRunEndings {
   ): Promise<ProjectState> {
     const state = mostUrgent(lines);
     if (state !== "done") return state;
-    const { needed, latest, running, passed } = await this.#finalState(project);
-    if (!needed || passed) return state;
-    if (running) return "checking";
-    return latest?.check.status === "finished" ? "unfinished" : "working";
+    for (const live of [false, true]) {
+      const { needed, latest, running, passed } = await this.#finalState(project, live);
+      if (!needed || passed) continue;
+      if (running) return "checking";
+      return latest?.check.status === "finished" ? "unfinished" : "working";
+    }
+    return state;
   }
 
   async #lineSummaries(project: ProjectRecord): Promise<readonly ProjectLineSummary[]> {
@@ -1718,6 +1765,9 @@ export class ProductionProjectWork implements ProjectRunEndings {
       avoid: textArgument(args["avoid"], TEXT_LIMIT),
       ...this.#requirementsInStages(args),
       since: this.#options.clock.now(),
+      ...(args["publish"] === true
+        ? { live: { url: null, since: this.#options.clock.now() } }
+        : {}),
     };
     const lines = this.#linesAsked(args["lines"], order.requirements);
     if (order.stages && lines.length === 0) throw wrongArgument("lines", "missing");
@@ -1941,7 +1991,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       if (threads.has(title)) throw wrongArgument("lines.title", "used_twice");
       threads.set(title, threadId);
     }
-    const laidOut = named.map(({ after, key, threadId, ...job }, index) => ({
+    const laid = named.map(({ after, key, threadId, ...job }, index) => ({
       threadId,
       plan: {
         ...job,
@@ -1956,7 +2006,13 @@ export class ProductionProjectWork implements ProjectRunEndings {
           throw new ProjectToolError("UNKNOWN_LINE", undefined, [...threads.keys()]);
         return waited;
       }),
+      readOnly: job.readOnly === true,
     }));
+    const walked = before.some(
+      ({ over, job, threadId }) =>
+        over && !job?.readOnly && !laid.some(({ waitsFor }) => waitsFor.includes(threadId)),
+    );
+    const laidOut = walked ? laid : oneWalksFirst(laid);
     const pieces = laidOut.map(
       ({ threadId, plan, waitsFor }): PlannedPiece => ({
         title: plan.title,
@@ -2511,11 +2567,17 @@ export class ProductionProjectWork implements ProjectRunEndings {
     invocation: RuntimeToolInvocation,
     project: ProjectRecord,
     coordinator: string,
+    site: string | undefined,
   ): Promise<ProjectToolResult> {
     const { acceptance, desk, github, repository, store, clock } = this.#options;
     const lacking = await this.#lacking(project);
     if (lacking.length > 0) throw new ProjectToolError("NOT_DONE", undefined, lacking);
-    const { needed, passed, running, items } = await this.#finalState(project);
+    const whole = await this.#finalState(project);
+    if (whole.running) throw new ProjectToolError("BUSY");
+    if (site !== undefined && whole.needed && !whole.passed)
+      throw new ProjectToolError("NOT_DONE", undefined, [NO_FINAL_CHECK]);
+    const { needed, passed, running, items } =
+      site === undefined ? whole : await this.#finalState(await this.#liveAt(project, site), true);
     if (!needed || passed) return { value: { needed: false, passed: !needed || passed } };
     if (running) throw new ProjectToolError("BUSY");
     const home = await github?.home(project.id);
@@ -2547,7 +2609,10 @@ export class ProductionProjectWork implements ProjectRunEndings {
       const threadId = subthreadIdOf(openKey);
       await acceptance.begin({
         id: projectCheckId(threadId),
-        subject: { kind: "project_line", id: project.id },
+        subject: {
+          kind: "project_line",
+          id: site === undefined ? project.id : liveSubject(project.id),
+        },
         version: commit,
         makerRunId: merged.merge.runId,
         requirements: share,
@@ -2562,7 +2627,11 @@ export class ProductionProjectWork implements ProjectRunEndings {
         text: acceptanceBrief({
           goal: [goal, PROJECT_CHECK_LATER_WINS.text].join("\n"),
           requirements: share,
-          made: [{ title: "代码", text: renderPrompt(PROJECT_CHECK_MADE, { changes: "" }) }],
+          made: [
+            site === undefined
+              ? { title: "代码", text: renderPrompt(PROJECT_CHECK_MADE, { changes: "" }) }
+              : { title: "网址", text: renderPrompt(PROJECT_CHECK_LIVE, { url: site }) },
+          ],
         }),
         runId: invocation.runId,
         toolCallId: invocation.toolCallId,
@@ -2579,6 +2648,16 @@ export class ProductionProjectWork implements ProjectRunEndings {
       });
     }
     return { value: { started: true, checks: requirements.length } };
+  }
+
+  async #liveAt(project: ProjectRecord, url: string): Promise<ProjectRecord> {
+    if ((await this.#orderOf(project)).live?.url === url) return project;
+    const since = this.#options.clock.now();
+    await this.#rewriteOrder(project, [project.id, url, since, "live"], (order) => ({
+      ...order,
+      live: { url, since },
+    }));
+    return this.#projectById(project.id);
   }
 
   async #stagePassed(project: ProjectRecord, version: string) {
@@ -2696,10 +2775,15 @@ export class ProductionProjectWork implements ProjectRunEndings {
     why: string,
   ): Promise<void> {
     const { acceptance, desk, repository } = this.#options;
-    const { items: own } = await acceptance.finish(projectCheckId(check.threadId), version);
+    const { check: done, items: own } = await acceptance.finish(
+      projectCheckId(check.threadId),
+      version,
+    );
     const project = await this.#projectOf(line);
-    const { items: all, passed, running } = await this.#finalState(project);
-    const over = passed && version !== null ? await this.#stagePassed(project, version) : undefined;
+    const live = done.subject.id === liveSubject(project.id);
+    const { items: all, passed, running } = await this.#finalState(project, live);
+    const over =
+      passed && !live && version !== null ? await this.#stagePassed(project, version) : undefined;
     const items = all.map(itemLine).join("\n");
     const lacking = all.filter(({ outcome }) => outcome !== "met").length;
     const told = () => {
@@ -2712,6 +2796,10 @@ export class ProductionProjectWork implements ProjectRunEndings {
           next: over.next,
           requirements: over.requirements,
         });
+      if (live)
+        return passed
+          ? renderPrompt(PROJECT_RESULT_LIVE_PASSED, { items })
+          : renderPrompt(PROJECT_RESULT_LIVE_FAILED, { count: String(lacking), items });
       return passed
         ? renderPrompt(PROJECT_RESULT_FINAL_PASSED, { items })
         : renderPrompt(PROJECT_RESULT_FINAL_FAILED, { count: String(lacking), items });
@@ -3051,7 +3139,8 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const pieces = await this.#pieces(project);
     const dropped = await this.#drops(project);
     const notes = await this.#notes(project);
-    const { needed, latest: final, passed, running, items } = await this.#finalState(project);
+    const whole = await this.#finalState(project);
+    const live = await this.#finalState(project, true);
     const maker = this.#makers(project)[0];
     const room =
       maker && (await this.#options.store.readBudget({ ...this.#scope, threadId: maker.threadId }));
@@ -3117,14 +3206,12 @@ export class ProductionProjectWork implements ProjectRunEndings {
         : {}),
       ...(notes.length > 0 ? { notes } : {}),
       ...(letters.length > 0 ? { letters } : {}),
-      ...(needed && final
+      ...(whole.needed && whole.latest ? { final_check: checkShown(whole) } : {}),
+      ...(live.needed
         ? {
-            final_check: {
-              state: running ? "checking" : passed ? "passed" : "not_passed",
-              commit: final.check.version?.slice(0, COMMIT_SHOWN),
-              lacking: items
-                .filter(({ outcome }) => outcome !== "met")
-                .map(({ requirement, reason }) => ({ requirement: requirement.text, reason })),
+            live_check: {
+              url: content?.live?.url ?? null,
+              ...(live.latest ? checkShown(live) : { state: "not_tried" }),
             },
           }
         : {}),
@@ -3442,7 +3529,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
         reminders: check.reminders + 1,
       });
     }
-    if (open.check.subject.id === line.projectId)
+    if ([line.projectId, liveSubject(line.projectId)].includes(open.check.subject.id))
       return this.#finalChecked(
         check,
         line,
@@ -3601,7 +3688,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const { acceptance, desk, repository } = this.#options;
     const line = await this.#checkedLine(check);
     const open = await acceptance.outcomes(projectCheckId(check.threadId));
-    if (open?.check.subject.id === line.projectId)
+    if (open && [line.projectId, liveSubject(line.projectId)].includes(open.check.subject.id))
       return this.#finalChecked(check, line, runId, null, why);
     const { check: ended } = await acceptance.finish(projectCheckId(check.threadId), null);
     await desk.handBack(

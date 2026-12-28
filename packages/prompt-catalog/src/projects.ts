@@ -216,6 +216,21 @@ export const PROJECT_CHECK_MADE = templatePrompt({
   ],
 });
 
+export const PROJECT_CHECK_LIVE = templatePrompt({
+  id: "projects.check.live",
+  purpose: "发布以后再验一遍时，告诉验收的人只从真的网址上试",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("已经发布在 "),
+    slot("url"),
+    text(
+      "。只从这个网址上试，像用户一样打开它、点它；不要在这台电脑上把程序跑起来代替，也不要只看代码。当前文件夹里的代码只用来看懂它该怎样。网址打不开、还是旧的一版，都算没过，写明看到了什么。",
+    ),
+  ],
+});
+
 export const PROJECT_CHECK_MADE_SINCE = templatePrompt({
   id: "projects.check.made-since",
   purpose: "已经有上一版时，告诉验收的人用哪条命令看这次改了哪些",
@@ -950,7 +965,39 @@ export const PROJECT_RESULT_FINAL_PASSED = templatePrompt({
   segments: [
     text("最后总验全过了，是在主分支最新一版上照总清单从头试的：\n"),
     slot("items"),
-    text("\n可以用 say 的 done 告诉用户做完了。这以后又合了新的，要再总验一次。"),
+    text(
+      "\n用户要发布的，这时发布出去，再用 final_check 写上 url 在真的网址上试一遍；不发布的，可以用 say 的 done 告诉用户做完了。这以后又合了新的，要再总验一次。",
+    ),
+  ],
+});
+
+export const PROJECT_RESULT_LIVE_PASSED = templatePrompt({
+  id: "projects.result.live-passed",
+  purpose: "发布以后在真网址上照总清单试过，全过，交回统筹",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("发布以后在真的网址上照总清单从头试了一遍，全过了：\n"),
+    slot("items"),
+    text("\n可以用 say 的 done 告诉用户做完了，写上网址。"),
+  ],
+});
+
+export const PROJECT_RESULT_LIVE_FAILED = templatePrompt({
+  id: "projects.result.live-failed",
+  purpose: "发布以后在真网址上没全过，把差的几条交回统筹",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("在真的网址上还差 "),
+    slot("count"),
+    text(" 条：\n"),
+    slot("items"),
+    text(
+      "\n还不能说做完了。先分清是没发布上去、少了设置，还是代码不对，派下去修好、发布，再用 final_check 写上 url 试一遍。",
+    ),
   ],
 });
 

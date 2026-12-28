@@ -18,6 +18,32 @@ export function piecesInACircle(pieces: readonly PlannedPiece[]): readonly strin
   }
 }
 
+export function oneWalksFirst<
+  Piece extends Pick<PlannedPiece, "threadId" | "waitsFor"> & { readonly readOnly: boolean },
+>(pieces: readonly Piece[]): readonly Piece[] {
+  const [first, ...others] = pieces.filter(
+    (piece, _index, all) =>
+      !piece.readOnly &&
+      piece.waitsFor.length > 0 &&
+      all.filter((other) => !other.readOnly && sameWaits(piece, other)).length > 2,
+  );
+  if (!first) return pieces;
+  const behind = new Set(
+    others.filter((piece) => sameWaits(piece, first)).map(({ threadId }) => threadId),
+  );
+  return pieces.map((piece) =>
+    behind.has(piece.threadId)
+      ? { ...piece, waitsFor: [...piece.waitsFor, first.threadId] }
+      : piece,
+  );
+}
+
+type Waits = Pick<PlannedPiece, "waitsFor">;
+
+const sameWaits = (one: Waits, other: Waits) =>
+  one.waitsFor.length === other.waitsFor.length &&
+  one.waitsFor.every((threadId) => other.waitsFor.includes(threadId));
+
 function ordered(pieces: readonly PlannedPiece[], from: PlannedPiece, to: PlannedPiece): boolean {
   const seen = new Set<string>();
   const next = [...from.waitsFor];
