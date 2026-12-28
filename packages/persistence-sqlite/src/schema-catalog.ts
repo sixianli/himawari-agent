@@ -2092,20 +2092,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion; never changed on its own",
   ),
   entry(
-    "service_heartbeats",
-    "none",
-    "no longer written since the observation period was removed; earlier rows stay until Andy approves dropping the table: first and last time the service was seen in an hour and the service version",
-    "metadata_only",
-    "cascade with Owner or Agent deletion",
-  ),
-  entry(
-    "observation_events",
-    "none",
-    "no longer written since the observation period was removed; earlier rows stay until Andy approves dropping the table: switches and source changes that explained the daily check; counts and codes only, no text",
-    "metadata_only",
-    "kept for the life of the Agent; removed only with Owner or Agent deletion",
-  ),
-  entry(
     "source_insights",
     "ProactiveStorePort",
     "one row per source thread with a result; a new reply updates the same row; push_class holds due:<sender domain> of a pushed reminder in plain text",

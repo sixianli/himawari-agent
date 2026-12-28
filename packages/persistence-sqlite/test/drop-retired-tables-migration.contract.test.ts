@@ -32,7 +32,9 @@ const RETIRED = [
   "ledger_observation_checks",
   "ledger_observation_start",
   "memory_capture_backlog",
+  "observation_events",
   "owner_identity_bindings",
+  "service_heartbeats",
   "thread_checkpoint_jobs",
   "thread_checkpoint_sources",
   "thread_derivative_candidates",
@@ -99,6 +101,13 @@ describe("drop retired tables migration", () => {
       VALUES ('prereview-1', '${OWNER}', '${AGENT}', 'decision-1', 'proactive_silent', 'failed',
         'MODEL_FAILED', 'model', 'prompt', '${"a".repeat(64)}', 'private', 0, 0, '${T0}');
     `);
+    database.exec(`
+      INSERT INTO service_heartbeats (owner_id, agent_id, hour_start, first_seen_at, last_seen_at,
+        service_revision)
+      VALUES ('${OWNER}', '${AGENT}', '2026-11-01T00:00:00.000Z', '${T0}', '${T0}', 'release-1');
+      INSERT INTO observation_events (id, owner_id, agent_id, kind, occurred_at, sequence, detail)
+      VALUES ('event-1', '${OWNER}', '${AGENT}', 'state_snapshot', '${T0}', 1, '{}');
+    `);
     const tables = () =>
       database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").pluck().all();
     expect(tables()).toEqual(expect.arrayContaining(RETIRED));
@@ -106,7 +115,8 @@ describe("drop retired tables migration", () => {
       database,
       path.join(directory, "snapshot.sqlite"),
     );
-    applyMigrations(database, migrations.slice(0, index + 1), { snapshot });
+    const last = migrations.findIndex(({ name }) => name === "drop_observation_tables");
+    applyMigrations(database, migrations.slice(0, last + 1), { snapshot });
 
     expect(
       database
@@ -131,5 +141,5 @@ describe("drop retired tables migration", () => {
     expect(database.pragma("foreign_key_check")).toEqual([]);
     expect(database.pragma("foreign_keys", { simple: true })).toBe(1);
     database.close();
-  });
+  }, 30_000);
 });

@@ -902,9 +902,6 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     await h.command("proactive.pause", {});
     const paused = await h.overview();
     expect(paused.enabled).toBe(false);
-    const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
-    expect(database.prepare("SELECT count(*) FROM observation_events").pluck().get()).toBe(0);
-    database.close();
     await h.command("proactive.settings.set", { enabled: true });
     expect((await h.overview()).enabled).toBe(true);
 
