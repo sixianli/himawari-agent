@@ -7,6 +7,7 @@ import {
   type GovernedApprovalRequest,
   type SubmissionCard,
 } from "@himawari-agent/application";
+import { approvalOutlivesRun } from "@himawari-agent/application/action-intent-snapshot";
 import { APPROVAL_CARD_TEXT_MAX_CHARACTERS } from "@himawari-agent/gateway-contracts";
 import {
   BROWSER_HAND_OVER_CLEARED_EVENT,
@@ -15,7 +16,9 @@ import {
   BROWSER_HANDED_BACK_EVENT,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
+import type { ProductionBrowserTools } from "./production-browser-tools.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
+import { macAwayOf } from "./production-mac-chrome-cards.js";
 
 export const BROWSER_HAND_OVER_EVENT_KIND = "browser_hand_over";
 
@@ -32,6 +35,7 @@ export interface LeftHandOver {
 export interface LeftHandOvers {
   read(approvalId: string): Promise<LeftHandOver | undefined>;
   waiting(threadId: string): Promise<readonly LeftHandOver[]>;
+  waitingForMac(threadId: string): Promise<readonly string[]>;
 }
 
 type Locale = "zh-CN" | "en" | "ja";
@@ -138,7 +142,12 @@ function leftBy(approval: ApprovalRequest | undefined): LeftHandOver | undefined
 }
 
 export function handedOverThreads(pending: readonly ApprovalRequest[]): ReadonlySet<string> {
-  return new Set(pending.flatMap((approval) => leftBy(approval)?.threadId ?? []));
+  return new Set(
+    (pending as readonly GovernedApprovalRequest[]).flatMap(
+      ({ status, display, intentSnapshot }) =>
+        status === "pending" && approvalOutlivesRun(display) ? intentSnapshot.threadId : [],
+    ),
+  );
 }
 
 export function leftHandOvers(options: {
@@ -147,19 +156,43 @@ export function leftHandOvers(options: {
   readonly store: Pick<AuthorizationStorePort, "getApproval" | "listApprovals">;
 }): LeftHandOvers {
   const { store } = options;
+  const pending = () =>
+    store.listApprovals(options.ownerId as OwnerId, options.agentId as AgentId, {
+      status: "pending",
+    });
   return {
     read: async (approvalId) => leftBy(await store.getApproval(approvalId)),
+    waitingForMac: async (threadId) =>
+      (await pending()).flatMap((approval) =>
+        (approval as GovernedApprovalRequest).intentSnapshot.threadId === threadId
+          ? (macAwayOf(approval)?.site ?? [])
+          : [],
+      ),
     waiting: async (threadId) =>
-      [
-        ...(await store.listApprovals(options.ownerId as OwnerId, options.agentId as AgentId, {
-          status: "pending",
-        })),
-      ]
+      [...(await pending())]
         .sort((left, right) => right.requestedAt.localeCompare(left.requestedAt, "en"))
         .flatMap((approval) => {
           const left = leftBy(approval);
           return left?.threadId === threadId ? [left] : [];
         }),
+  };
+}
+
+export function handedBackTo(
+  store: Pick<AuthorizationStorePort, "getApproval">,
+  browser: Pick<ProductionBrowserTools, "handedBack">,
+): (runId: string, approvalId: string) => Promise<void> {
+  return async (runId, approvalId) => {
+    const approval = await store.getApproval(approvalId);
+    const handOver = approval && handOverOf(approval);
+    if (!handOver) return;
+    const { threadId, runId: leftBy } = (approval as GovernedApprovalRequest).intentSnapshot;
+    await browser.handedBack(runId, {
+      threadId,
+      runId: leftBy,
+      url: handOver.url,
+      own: handOver.own === true,
+    });
   };
 }
 
@@ -214,7 +247,6 @@ export class ProductionBrowserHandOvers {
         {
           reason: display?.bodyPreview ?? "",
           leftAt: requestedAt,
-          browser: handOver.browser,
           url: handOver.url,
         },
       ),

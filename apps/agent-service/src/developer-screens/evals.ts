@@ -6,7 +6,7 @@ import {
   type EvalQuestionKind,
   type EvalRound,
 } from "./eval-rounds.js";
-import { DAY_MS, row, stamp } from "./format.js";
+import { row, stamp } from "./format.js";
 import { type Finding, section, verdict } from "./say.js";
 
 const MAIN_SUITE = "memory-retrieval";
@@ -248,14 +248,13 @@ function scoreChart(standing: SuiteStanding): DeveloperBlock[] {
   const first = rounds[0];
   const last = rounds.at(-1);
   if (rounds.length < 2 || !first || !last) return [];
-  const pad = DAY_MS / 24;
   return [
     {
       kind: "timeline",
       title: "每次上线后自动考一次",
       header: `${rounds.length} 次`,
-      from: Date.parse(first.recordedAt) - pad,
-      to: Date.parse(last.recordedAt) + pad,
+      from: Date.parse(first.recordedAt),
+      to: Date.parse(last.recordedAt),
       points: rounds.map((round) => ({ t: Date.parse(round.recordedAt), v: rightCount(round) })),
       dots: true,
       minimum: Math.min(Math.floor(total / 2), ...rounds.map(rightCount)),

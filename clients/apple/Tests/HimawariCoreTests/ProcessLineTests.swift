@@ -60,12 +60,12 @@ import Testing
     }
 
     private func browsing(_ activity: String, tool: String = ProcessStep.browserToolName) -> ExecutionRecord {
-        ExecutionRecord(id: "b", sequence: 2, itemId: "b", kind: .tool, phase: .started, name: tool, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: activity, input: #"{"browser":"public"}"#)
+        ExecutionRecord(id: "b", sequence: 2, itemId: "b", kind: .tool, phase: .started, name: tool, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: activity, input: #"{"action":"read"}"#)
     }
 
-    private func owned(_ phase: ExecutionPhase, place: BrowserPlace?, profile: String = "owner") -> ProcessStep? {
+    private func owned(_ phase: ExecutionPhase, place: BrowserPlace?) -> ProcessStep? {
         let records = [
-            ExecutionRecord(id: "o", sequence: 2, itemId: "o", kind: .tool, phase: phase, name: ProcessStep.browserToolName, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: "登上账号", input: #"{"browser":"\#(profile)","show":true}"#),
+            ExecutionRecord(id: "o", sequence: 2, itemId: "o", kind: .tool, phase: phase, name: ProcessStep.browserToolName, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: "登上账号", input: #"{"action":"open","show":true}"#),
             ExecutionRecord(id: "t", sequence: 2, itemId: "o", kind: .status, phase: .updated, name: BrowserPlace.titleRecordName, text: "在你 Mac 上打开 a.jp", occurredAt: Date(timeIntervalSince1970: 1_800_000_002)),
         ] + [place].compactMap { $0 }.map {
             ExecutionRecord(id: "p", sequence: 3, itemId: "o", kind: .status, phase: .updated, name: $0.recordName, occurredAt: Date(timeIntervalSince1970: 1_800_000_003))
@@ -80,12 +80,11 @@ import Testing
         #expect(owned(.completed, place: .ownerMac)?.hasPageOnHimawarisComputer == false)
     }
 
-    @Test func aStepAsTheOwnerShowsItsPageOnlyOnceItsComputerIsKnown() {
+    @Test func aStepShowsItsPageOnlyOnceItsComputerIsKnown() {
         #expect(owned(.started, place: nil)?.hasPageOnHimawarisComputer == false)
         #expect(owned(.started, place: .ownComputer)?.hasPageOnHimawarisComputer == true)
         #expect(owned(.started, place: .ownComputer)?.isOnOwnerMac == false)
         #expect(owned(.completed, place: nil)?.hasPageOnHimawarisComputer == true)
-        #expect(owned(.started, place: nil, profile: "public")?.hasPageOnHimawarisComputer == true)
     }
 
     @Test func iconsOutsideTheTableOrOutcomeIconsFallBackToAPlainDotNeverAPuzzle() {

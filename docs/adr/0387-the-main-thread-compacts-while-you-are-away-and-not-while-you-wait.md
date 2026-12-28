@@ -17,6 +17,8 @@ verified_at: "c5c54404e69aa355b974b18df5ffae7e81add1a3"
 
 # ADR 0387：你不在的时候整理旧对话，你等回答的时候不整理
 
+**[ADR 0410](0410-say-first-and-never-stop-to-compact.md)（Andy 2026-12-25 同意）改了决定 1、2 的一处：** 一直在聊、没歇下来时，主对话到中途线的八成就在后台写摘要，你开口也不停，在两轮之间换上；到了中途线不再停下来压缩，只有下一次请求真的装不进模型窗口才当场压缩。歇 54 分钟就整理、两条线怎么算，都不变；子线程照旧到中途线压缩。
+
 <a id="contents"></a>
 
 ## 阅读导航
@@ -26,6 +28,7 @@ verified_at: "c5c54404e69aa355b974b18df5ffae7e81add1a3"
 - [前提](#premises)
 - [生产上的事实](#facts)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [几种做法比一比](#options)
 - [上线顺序和验收](#delivery-order)
 - [后果](#consequences)
@@ -140,6 +143,19 @@ Claude App 付费版在接近上限时总结较早的消息，完整记录仍留
 5. **运行环境说明按小节附。** 每个【小节】各自和这一代最近附上的那份比，只附变了的小节；小节没了就附一句“没有了”。系统提示里的说明同步写明“每个小节以最近附上的为准”。压缩后的第一轮整份附一次。
 6. **上线后读回，不达标就退。** 看连续 3 天：你等着的那些轮里压缩次数、压缩后读到缓存的比例、第一个字的中位时间、摘要里漏掉的你的原话。第一个字的中位比上线前慢 0.5 秒以上，就把中途的线降回 20 万再看；漏掉你的要求，按事故处理。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/production-cache-keepalive.unit.test.ts`「compacts instead of the first warm-up, saves the shorter history and keeps that one warm」；`apps/agent-service/test/production-cache-keepalive.unit.test.ts`「compacts after 54 quiet minutes, saves the shorter history and pays for nothing else」；`apps/agent-service/test/production-cache-keepalive.unit.test.ts`「gives up the moment a new turn starts and leaves the history as it was」；`packages/runtime-pi/test/cache-keepalive.compat.test.ts`「compacts for a model that never says how long it keeps its cache」；`test/integration/sqlite-context-snapshot.test.ts`「[ADR-0387-D1] a history shortened after its run finished is what the next run reads, also after a restart」 | |
+| 2 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[COMPACT-4] caps the compaction trigger at 300K for a large window and leaves a small window on Pi's default」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-1] [ADR-0339-D4] at the compaction line replaces the oldest results with a placeholder down to the clearing line, and only appends afterwards」；`packages/runtime-pi/test/tool-result-clearing.unit.test.ts`「[ADR-0387-D2] treats a cache whose lifetime the model never states as gone after an hour, not before」 | |
+| 3 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-9] REVERSE: a search result that crosses the compaction line reaches the model before anything clears it」 | |
+| 4 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-10] REVERSE: a tool result cut to its cap does not trigger a summary by its full length」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-11] REVERSE: after a summary, the sizes kept messages recorded before it neither clear their results nor move the point the conversation is kept since」 | |
+| 5 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0387] a change in one section of the runtime environment does not send the rest again」；`packages/runtime-pi/test/runtime-environment-block.unit.test.ts`「[ADR-0387] after the whole note, only the sections that changed are sent」 | |
+| 6 | 没做 | 决定 1 到 5 都已上线：写明保留时间的 2026-12-23 06:40 JST 上线，正在连看 3 天；没写明保留时间的（例如 DeepSeek）12-25 随 [PR 1836](https://github.com/sixianli/himawari-agent/pull/1836) 进 main，上线后再看 3 天。差：把读到的数写回这份文档，不达标就退 | 2026-12-28 |
+
 <a id="options"></a>
 
 ## 几种做法比一比
@@ -159,7 +175,7 @@ Claude App 付费版在接近上限时总结较早的消息，完整记录仍留
 - **线高了，隔一小时丢缓存更贵**，这点说对了：没有续缓存时，抬到 50 万每天多花约 2.9 美元。续缓存上线后 15 万到 50 万差不到 0.4 美元，所以钱不再决定线的高低，你等不等、答得好不好才是。
 - **第一个字**：实测 5 万～10 万且命中的 14 轮中位 1.4 秒，10 万～15 万命中的 41 轮中位 3.0 秒。混着不同日子，不能证明是大小造成的；15 万以上几乎没有样本。所以不选每次都带二十多万的做法，并把它写进决定 6 的退回条件。
 - **只留最近几轮原文、更早的用摘要加按需找回**：现在压缩后就是这个样子（摘要、最近约 2 万的原文、能搜能打开以前的对话）。如果改成每轮都往前丢一轮，请求开头每轮都变，固定部分以后每轮重算，粗估每天 4～5 美元，而且摘要要不停重写，更容易漏。不选。
-- **在聊天中途提前写好摘要备用**（Claude Code 也有）：重放里中途一次都没压缩，先不做；读回里中途压缩超过一次再加。
+- **在聊天中途提前写好摘要备用**（Claude Code 也有）：重放里中途一次都没压缩，先不做；读回里中途压缩超过一次再加。12-25 已定要做，见 ADR 0410 决定 3。
 
 **回执没写明保留时间的模型，歇多久整理：**
 
@@ -184,17 +200,6 @@ Claude App 付费版在接近上限时总结较早的消息，完整记录仍留
 5. 决定 1、2 里“回执没写明保留时间”的部分：先写会失败的测试再改。正向：DeepSeek 那种回执，歇 54 分钟且超过歇时线，后台压缩一次，之后不续缓存；隔 1 小时以上再来，超过清理线就清旧工具结果。反向：没到歇时线不压缩；第 53 分钟来了消息就重新计时；整理途中来消息照常回答，历史一字不变；Claude 那种回执的行为不变。上线后读回 3 天，看 DeepSeek 上歇时整理几次、你等着时压缩几次。
 
 编码时查清的一件：7 次压缩里有 3 次，压缩后的下一轮又只读到固定的 4.4 万缓存。根因是存盘的摘要读回来变成一条普通用户消息，清理旧工具结果时认不出它，又清了一遍刚发过的内容（事故 I-261222-cso8，已修）。
-
-### 实现对照
-
-| 决定 | 在哪里 | 状态 |
-| --- | --- | --- |
-| 1 歇下来时整理 | `packages/runtime-pi/src/idle-compaction.ts`、`apps/agent-service/src/production-cache-keepalive.ts` | 写明保留时间的模型已上线；没写明的代码已写，待上线读回：`apps/agent-service/test/production-cache-keepalive.unit.test.ts`「compacts after 54 quiet minutes, saves the shorter history and pays for nothing else」、`packages/runtime-pi/test/cache-keepalive.compat.test.ts`「compacts for a model that never says how long it keeps its cache」 |
-| 2 两条线按窗口算 | `packages/runtime-pi/src/compaction-prefix.ts` | 两条线已上线；没写明保留时间的隔 1 小时后清旧工具结果，代码已写，待上线读回：`packages/runtime-pi/test/tool-result-clearing.unit.test.ts`「[ADR-0387-D2] treats a cache whose lifetime the model never states as gone after an hour, not before」 |
-| 3 没读过的结果不清 | `packages/runtime-pi/src/tool-result-clearing.ts` | 代码已写（事故 I-261222-gcnr） |
-| 4 按实际收到的大小判断 | `packages/runtime-pi/src/pi-runtime-adapter.ts` | 代码已写（事故 I-261222-lid5） |
-| 5 环境说明按小节附 | `packages/runtime-pi/src/runtime-environment-block.ts` | 代码已写 |
-| 6 上线后读回 | 运维 `run-timeline`、`developer-numbers`，日志事件 `compaction.idle` | 没开始，上线后连看 3 天 |
 
 <a id="consequences"></a>
 

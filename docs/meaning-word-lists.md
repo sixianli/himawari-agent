@@ -3,7 +3,7 @@ status: active
 supersedes: ""
 superseded_by: ""
 date: "2026-11-13"
-covers: "apps/agent-service/src/production-owner-rules.ts, packages/application/src/services/thread-prompt-bundle-service.ts, packages/memory-engine/src/segmentation.ts, packages/runtime-pi/src/provider-refusal.ts, packages/sensitive-capture/src/external.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/secret-labels.ts, packages/sensitive-capture/src/secret-like.ts, scripts/check-meaning-word-lists.mjs, packages/application/src/services/phone-call-run.ts"
+covers: "packages/application/src/services/thread-prompt-bundle-service.ts, packages/memory-engine/src/segmentation.ts, packages/runtime-pi/src/provider-refusal.ts, packages/sensitive-capture/src/external.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/mail-codes.ts, packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/secret-labels.ts, packages/sensitive-capture/src/secret-like.ts, scripts/check-meaning-word-lists.mjs, packages/application/src/services/phone-call-run.ts"
 verified_at: "f01a76013ecd1f8c89cf8177430f9cb928701b40"
 ---
 
@@ -45,6 +45,7 @@ Andy 在 2026-11-12 定的原则（[ADR 0249](adr/0249-the-model-judges-meaning-
 | `packages/sensitive-capture/src/redaction.ts` | `EGRESS_PLACEHOLDER_PATTERN` | 格式解析 | 同上 | |
 | `packages/sensitive-capture/src/redaction.ts` | `LOCATED_PLACEHOLDER` | 格式解析 | 同上 | |
 | `packages/sensitive-capture/src/secret-labels.ts` | `VERIFICATION_CODE_KEYWORD` | 安全底线 | 发给模型之前遮盖验证码；必须每次得出同样字节（.claude/rules/prompt-prefix.md 第 11 条） | |
+| `packages/sensitive-capture/src/mail-codes.ts` | `CODE_WORD` | 安全底线 | 寄到网站专用地址的信，发给模型之前遮盖注册用的验证码（ADR 0382 决定 11）；比上一行多认带字母的码，只会多遮 | |
 | `packages/sensitive-capture/src/redaction.ts` | `JP_MY_NUMBER_KEYWORD` | 安全底线 | 同上，日本个人番号 | |
 | `packages/memory-engine/src/segmentation.ts` | `STOPWORDS` | 检索分词 | 检索分词时丢掉“的、了、什么”，只影响召回，和向量检索并用 | |
 | `packages/application/src/services/thread-prompt-bundle-service.ts` | `SCHEMA_TEXT_KEYWORDS` | 格式解析 | JSON Schema 的关键字，不是自然语言 | |

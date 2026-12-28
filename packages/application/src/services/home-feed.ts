@@ -101,7 +101,7 @@ export interface HomeSourceResult {
 }
 
 export interface HomeSource {
-  readonly name: Exclude<HomeSourceName, "upcoming">;
+  readonly name: Exclude<HomeSourceName, "upcoming" | "waiting">;
   readonly awaitsOwner: boolean;
   read(input: HomeSourceInput): Promise<HomeSourceResult>;
 }
@@ -123,6 +123,7 @@ export interface HomeFeedServiceOptions {
     readonly until: string;
     readonly limit: number;
   }) => Promise<{ readonly items: readonly HomeUpcoming[]; readonly incomplete: boolean }>;
+  readonly waitingCount: () => Promise<number>;
   readonly settings: HomeFeedConfiguration;
   readonly clock: { now(): string };
   readonly digest: (text: string) => string;
@@ -188,12 +189,11 @@ export class HomeFeedService {
     this.#options = options;
   }
 
-  async #collect(input: HomeSourceInput, awaitingOnly: boolean) {
+  async #collect(input: HomeSourceInput) {
     const candidates: HomeCandidate[] = [];
     const incomplete: HomeSourceName[] = [];
     let unread = 0;
     for (const source of this.#options.sources) {
-      if (awaitingOnly && !source.awaitsOwner) continue;
       try {
         const result = await source.read(input);
         for (const item of result.items)
@@ -218,20 +218,10 @@ export class HomeFeedService {
     };
   }
 
-  async awaitingCount(): Promise<number | undefined> {
-    const now = this.#options.clock.now();
-    const { candidates, incomplete, unread } = await this.#collect(this.#input(now, "en"), true);
-    if (incomplete.length > 0) return undefined;
-    return new Set(candidates.map(({ key }) => key)).size + unread;
-  }
-
   async read(input: { readonly locale: HomeLocale }): Promise<HomeFeed> {
     const { settings } = this.#options;
     const now = this.#options.clock.now();
-    const { candidates, incomplete, unread } = await this.#collect(
-      this.#input(now, input.locale),
-      false,
-    );
+    const { candidates, incomplete, unread } = await this.#collect(this.#input(now, input.locale));
     const ordered = orderHomeItems(
       [
         ...candidates.filter(({ awaitsOwner }) => awaitsOwner),
@@ -260,7 +250,11 @@ export class HomeFeedService {
         incomplete.push("upcoming");
         this.#options.onSourceFailure("upcoming", error);
       }
-    const awaitingCount = awaiting.length + unread;
+    const awaitingCount = await this.#options.waitingCount().catch((error: unknown) => {
+      if (!incomplete.includes("waiting")) incomplete.push("waiting");
+      this.#options.onSourceFailure("waiting", error);
+      return awaiting.length + unread;
+    });
     const awaitingTruncated = unread > 0 || awaiting.length > settings.awaitingLimit;
     return {
       items,

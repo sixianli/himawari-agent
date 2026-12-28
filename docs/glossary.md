@@ -60,6 +60,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | 27 | `收件箱` `Inbox` `受信箱` | `想一想收件箱` `想一想入口` `Think inbox` | 所有新发生的事（主人的消息、邮件、提醒、对话之间的消息）先写进的那一张表，由一个工人按对话分批交给 Himawari 处理；数据库表名是 `inbox_events` | 全部 |
 | 28 | `欠着的事` `Still owed to you` `まだできていないこと` | | 你要过、Himawari 当时差一样本事（一个工具、一项技能、一个接上的应用或一台设备）才没办成的事。有了那样本事，Himawari 回来问你一次还要不要；数据库表名是 `owed_things` | 全部 |
 | 29 | `聊天软件` `Chat Apps` `チャットアプリ` | | 能一对一找 Himawari 的别家聊天软件，现在只有 LINE。在“数据和应用”里连上；在那边说的话进主对话，回答发回那边，要点头的只在 App 里点（[ADR 0388](adr/0388-ask-himawari-one-to-one-from-wechat-and-line.md)）。库里的表叫 `chat_app_connections`、`chat_app_messages`、`chat_app_turns`、`chat_app_deliveries` | 全部 |
+| 30 | `在等工具恢复的事` `Waiting for a tool` `ツールの復旧待ち` | | 你要的事卡在一个一时坏掉的工具上、又没有别的路。程序隔一阵替它把失败的那一步再试一次，好了就带着你的原话回主对话接着办，过了没用的时间就不再试（[ADR 0400](adr/0400-a-job-is-over-only-when-something-real-shows-how-it-ended.md)）。和“欠着的事”的分别：那边是还没有这样本事，这边是本事有、一时用不了；数据库表名是 `tool_recovery_waits` | 全部 |
 
 [↑ 回到阅读导航](#contents)
 

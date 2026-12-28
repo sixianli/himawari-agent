@@ -15,7 +15,7 @@ struct TimersPage: View {
                         row(timer)
                     }
                 } header: {
-                    TimersNote(text: M.timerKind(group.kind))
+                    Text(M.timerStage(group.stage)).foregroundStyle(Color.hmMuted)
                 }
             }
         }
@@ -27,7 +27,7 @@ struct TimersPage: View {
                 if let timer = cancelling { change(timer, .cancel) }
             }
         } message: {
-            Text(M.timerCancelWarning)
+            Text(cancelling?.kind == .condition ? M.conditionCancelWarning : M.timerCancelWarning)
         }
         .alert(M.timerChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
     }
@@ -37,7 +37,7 @@ struct TimersPage: View {
         if store.timers.isEmpty {
             switch store.phase {
             case .loading:
-                EmptyView()
+                LoadingState()
             case .failed, .unsupported:
                 LoadFailedState(title: M.timersLoadFailed) { await store.load() }
             case .loaded:
@@ -52,11 +52,10 @@ struct TimersPage: View {
         NavigationLink(value: HerPage.Page.timer(timer.timerId)) {
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
                 Text(timer.name)
-                    .hmType(SL.rowValue)
                     .foregroundStyle(Color.hmText)
                     .lineLimit(Self.titleLines)
                 Text(TimerText.line(timer, now: now()))
-                    .hmType(DesignTokens.TypeScale.caption)
+                    .font(.subheadline)
                     .foregroundStyle(Color.hmMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -88,37 +87,14 @@ struct TimersPage: View {
     }
 }
 
-struct TimersNote: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(Color.hmMuted)
-            .fixedSize(horizontal: false, vertical: true)
-            .textCase(nil)
-    }
-}
-
 enum TimerText {
     static func when(_ date: Date, now: Date) -> String { M.dayAndTime(date, now: now) }
 
     static func line(_ timer: OwnerTimer, now: Date) -> String {
-        if timer.kind == .condition {
-            var parts = [M.conditionCheck(timer.checkEveryMinutes), M.timerBy(timer.createdBy)]
-            if timer.runCount > 0 { parts.append(M.conditionMet(timer.runCount)) }
-            return parts.joined(separator: " · ")
-        }
-        var parts: [String] = []
-        if timer.status == .paused {
-            parts.append(M.timerPaused)
-        } else if let next = timer.nextAt {
-            parts.append(when(next, now: now))
-        }
-        if timer.kind == .recurring { parts.append(timer.schedule) }
-        parts.append(M.timerBy(timer.createdBy))
-        if timer.runCount > 0 { parts.append(M.timerRan(timer.runCount, timer.spentMicros)) }
-        return parts.joined(separator: " · ")
+        if timer.kind == .condition { return M.conditionCheck(timer.checkEveryMinutes) }
+        let next = timer.status == .paused ? nil : timer.nextAt.map { when($0, now: now) }
+        let repeats = timer.kind == .recurring || next == nil ? timer.schedule : nil
+        return [next, repeats].compactMap { $0 }.joined(separator: " · ")
     }
 
     static func checkDetail(_ timer: OwnerTimer, now: Date) -> String {

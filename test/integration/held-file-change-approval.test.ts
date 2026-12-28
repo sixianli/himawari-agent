@@ -320,6 +320,7 @@ async function setup(outsideEvent: boolean) {
       contentSearch: { payloads: () => repository.payloadStore(OWNER_ID, AGENT_ID), protector },
       configuration: scope,
       store: artifacts,
+      labels: repository.fileLabels(),
       threadTitle: async () => null,
       clock: { now: () => at },
     });

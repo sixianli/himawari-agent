@@ -87,6 +87,25 @@ describe("测试不许断言某一步在几秒内做完", () => {
     ).toEqual([]);
   });
 
+  it("[I-261222-fy6b] 传给产品代码的极短等待也拦：PR 1564 只给道别留 0.2 秒，Mac 忙时单条测试跑了 2.8 秒，计时先到", () => {
+    const file = "clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift";
+    const red =
+      "    init(_ plan: [Result<Bool, Error>] = [], patience: VoiceCallPatience = VoiceCallPatience(longestPauseSeconds: 0.01, goodbyeSeconds: 0.2)) {";
+    expect(run({ [file]: red })).toEqual([`TEST_CLOCK_LIMIT ${file} allowed=0 found=1`]);
+    expect(
+      run({ [file]: "    let quick = LocationPatience(limit: .milliseconds(150))" }),
+    ).toHaveLength(1);
+    expect(
+      run({
+        [file]: [
+          "    let longerThanTheTest = LocationPatience(limit: .seconds(3600))",
+          "        let rig = Rig(pause: { _ in for await _ in goodbye {} })",
+          "        let line = VoiceCallLine(patience: VoiceCallPatience(giveUpSeconds: 120))",
+        ].join("\n"),
+      }),
+    ).toEqual([]);
+  });
+
   it("名单里的旧写法只许减少", () => {
     expect(run({ [PAGE]: RED_IN_THE_MERGE_QUEUE }, { [PAGE]: 1 })).toEqual([]);
     expect(run({ [PAGE]: "" }, { [PAGE]: 1 })).toEqual([
@@ -101,6 +120,16 @@ describe("测试不许断言某一步在几秒内做完", () => {
           "expect(Date.now() - started).toBeGreaterThan(500);\nexpect(rows.length).toBeLessThan(10);",
         "test/fixtures/browser-tool-harness.ts": RED_IN_THE_MERGE_QUEUE,
       }),
+    ).toEqual([]);
+  });
+
+  it("[I-261226-bo93] 拿定时器自己的时长当下限的也拦：500 不大于 500，把 1873 踢出队列", () => {
+    const file = "apps/execution-worker/test/service-main.unit.test.ts";
+    const red =
+      "    expect(outcome).toBe(1);\n    expect(Date.now() - started).toBeGreaterThan(TIMING.waitMs * 5);";
+    expect(run({ [file]: red })).toEqual([`TEST_EXACT_WAIT ${file}:2`]);
+    expect(
+      run({ [file]: "    expect(Date.now() - started).toBeGreaterThan(700);\n    done(TIMING);" }),
     ).toEqual([]);
   });
 

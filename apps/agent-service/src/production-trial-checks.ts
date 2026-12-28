@@ -1,5 +1,6 @@
 import type {
   AcceptanceOutcome,
+  AcceptanceSubject,
   OwnerRuleScope,
   PayloadProtectorPort,
   PayloadStorePort,
@@ -61,11 +62,12 @@ export class TrialCheckError extends Error {
 
 export interface StartTrialCheckInput {
   readonly made: string;
+  readonly subjectKind: AcceptanceSubject["kind"];
   readonly title: string;
   readonly goal: string;
   readonly requirements: readonly AcceptanceRequirement[];
   readonly budgetMicros: number;
-  readonly hiddenSkill: string;
+  readonly hiddenSkill?: string;
 }
 
 export interface TrialCheckResult {
@@ -165,7 +167,7 @@ export class ProductionTrialChecks {
     if (!made?.settledAt || makerRunId === undefined) throw new Error("TRIAL_CHECK_NOTHING_MADE");
     await acceptance.begin({
       id: checkIdOf(input.made),
-      subject: { kind: "skill_trial", id: input.made },
+      subject: { kind: input.subjectKind, id: input.made },
       version: null,
       makerRunId,
       requirements: input.requirements,
@@ -184,7 +186,9 @@ export class ProductionTrialChecks {
       },
       budgetMicros: input.budgetMicros,
       files: await this.#files(made),
-      skill: { name: input.hiddenSkill, files: null },
+      ...(input.hiddenSkill === undefined
+        ? {}
+        : { skill: { name: input.hiddenSkill, files: null } }),
     });
   }
 

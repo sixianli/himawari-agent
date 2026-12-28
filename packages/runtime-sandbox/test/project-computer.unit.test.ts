@@ -6,7 +6,6 @@ import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
 import { openEgressAuthority } from "../src/user-computer/egress-authority.ts";
-import { EgressTrafficLog } from "../src/user-computer/egress-traffic.ts";
 import {
   computerKey,
   computerOwnerKey,
@@ -24,6 +23,7 @@ import {
 import { projectSubnets } from "../src/user-computer/project-network.ts";
 import { projectRelay } from "../src/user-computer/project-relay.ts";
 import { openReviewedEgress } from "../src/user-computer/reviewed-egress.ts";
+import { trafficLogClosedAfterTest } from "./traffic-log.ts";
 
 const MIB = 1024 * 1024;
 const LINE = { ownerId: "owner-1", project: "shop", line: "one" };
@@ -52,6 +52,7 @@ function computerConfig(stateDirectory: string, projects: unknown) {
     admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 100, pollMs: 50 },
     idle: {
       stopAfterMs: 900_000,
+      browserStopAfterMs: 259_200_000,
       checkIntervalMs: 60_000,
       staleAfterMs: 2_592_000_000,
       draftAbandonAfterMs: 86_400_000,
@@ -244,7 +245,10 @@ describe("模型请求从出口转给 Himawari", () => {
       authority,
       allows: () => false,
       review: async () => ({ action: "deny", reason: "NOT_JUDGED" }),
-      traffic: await EgressTrafficLog.open(path.join(await directory(), "traffic.jsonl")),
+      traffic: await trafficLogClosedAfterTest(
+        path.join(await directory(), "traffic.jsonl"),
+        cleanups,
+      ),
       relay: projectRelay({
         line: LINE,
         socketPath,

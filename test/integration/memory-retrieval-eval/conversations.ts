@@ -112,7 +112,7 @@ export async function evaluateConversationRecall(
     const service = new ConversationTurnService({
       store: repository.conversationTurns(),
       threads: repository.threadRepository(),
-      readText: async ({ ref }) => texts.get(ref),
+      readTexts: ({ refs }) => Promise.allSettled(refs.map(async (ref) => texts.get(ref))),
       embedder,
       embeddableClassifications: ["public", "private"],
       minimumSimilarity: profile.chatMinimumSimilarity,

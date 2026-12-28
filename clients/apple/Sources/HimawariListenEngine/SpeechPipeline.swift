@@ -36,7 +36,7 @@ package final class SpeechPipeline: @unchecked Sendable {
     private var converter: AVAudioConverter?
     private var resultsTask: Task<Void, Never>?
 
-    package static func make(preferred locale: Locale, sensitivity: SpeechDetector.SensitivityLevel, engine: SpeechEngine = .transcriber, farField: Bool = false) async throws -> SpeechPipeline {
+    package static func make(preferred locale: Locale, sensitivity: SpeechDetector.SensitivityLevel, engine: SpeechEngine = .transcriber, farField: Bool = false, keepsEverySound: Bool = false) async throws -> SpeechPipeline {
         let detector = SpeechDetector(detectionOptions: SpeechDetector.DetectionOptions(sensitivityLevel: sensitivity), reportResults: false)
         let supported: Locale
         let module: any SpeechModule
@@ -80,16 +80,16 @@ package final class SpeechPipeline: @unchecked Sendable {
             try await request.downloadAndInstall()
         }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules) else { throw SpeechPipelineError.noAudioFormat }
-        return SpeechPipeline(locale: supported, engine: engine, drain: drain, analyzer: SpeechAnalyzer(modules: modules), format: format)
+        return SpeechPipeline(locale: supported, engine: engine, drain: drain, analyzer: SpeechAnalyzer(modules: modules), format: format, keepsEverySound: keepsEverySound)
     }
 
-    private init(locale: Locale, engine: SpeechEngine, drain: @escaping @Sendable (@escaping PieceHandler) async throws -> Void, analyzer: SpeechAnalyzer, format: AVAudioFormat) {
+    private init(locale: Locale, engine: SpeechEngine, drain: @escaping @Sendable (@escaping PieceHandler) async throws -> Void, analyzer: SpeechAnalyzer, format: AVAudioFormat, keepsEverySound: Bool) {
         self.locale = locale
         self.engine = engine
         self.drain = drain
         self.analyzer = analyzer
         self.format = format
-        (inputs, inputBuilder) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(128))
+        (inputs, inputBuilder) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: keepsEverySound ? .unbounded : .bufferingNewest(128))
     }
 
     static func piece(text: AttributedString, isFinal: Bool, range: CMTimeRange) -> TranscriptPiece {
@@ -121,6 +121,10 @@ package final class SpeechPipeline: @unchecked Sendable {
     package func feed(_ buffer: AVAudioPCMBuffer) {
         guard let converted = convert(buffer) else { return }
         inputBuilder.yield(AnalyzerInput(buffer: converted))
+    }
+
+    package func finalize(through seconds: TimeInterval) async {
+        try? await analyzer.finalize(through: CMTime(seconds: seconds, preferredTimescale: CMTimeScale(format.sampleRate)))
     }
 
     package func finish() async {

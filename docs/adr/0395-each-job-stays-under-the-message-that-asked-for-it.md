@@ -154,20 +154,31 @@ flowchart LR
 
 ## 实现对照
 
-四步的代码都写完了；在生产上读回、在 iPhone 上照下面的表验收完，开头的 `implementation` 才改成做完。
+四步的代码都写完并上线了；决定 6 剩下的一处做完、[验收表](#delivery-order)每行都过，开头的 `implementation` 才改成做完。
 
-| 决定 | 状态 | 证明 |
+2026-12-25 从生产读回两次“旧任务在做时又问一句”（运维工具 run-timeline 的 GitHub 运行 51715094783、51781959195）：
+
+| 看什么 | 11:28 JST | 17:00 JST |
 | --- | --- | --- |
-| 1 | 已做 | `test/integration/round-progress.test.ts`；`test/integration/subthreads.test.ts`「ties every subthread, and the round that reports back, to the message that asked for it」 |
-| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`（随机 300 种先后）；`clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift` 的 `theServersSixLinesReadBackAndOnlyWorkingCarriesAStartTime` |
-| 3 | 已做 | `test/integration/round-progress.test.ts`「says it is doing a failed step again, and REVERSE: not when the next step is a different one」 |
-| 4 | 已做。回答已经说完、只在整理较早的对话时来了新的一句，就放弃这次整理，先把回答存好再答新的一句 | `test/integration/side-by-side-rounds.test.ts`（随机 200 种先后）；`test/integration/owner-messages-inbox.test.ts`；`packages/runtime-pi/test/prompt-prefix.compat.test.ts` |
-| 5 | 已做 | `test/integration/subthreads.test.ts`「passes the owner's own words to the job in the background, now and again after a restart, once each」；工具是 `background_job_tell` |
-| 6 | 已做 | 文件由 I-261223-xkg9 的线程做：`test/qualification/draft-saves-qualification.ts`；网页由共用浏览器的线程做，每件事一个标签页 |
-| 7 | 已做 | `test/integration/side-by-side-rounds.test.ts`；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift` 的 `anAnswerToAnEarlierQuestionQuotesItAndTheAnswerRightBelowItsQuestionDoesNot` |
-| 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift` |
-| 9 | 已做 | `test/integration/round-progress.test.ts`「tries a failed round again under the same words, adds no message, and puts one round in its place」 |
-| 10 | 已做 | `scripts/operations/prep-time-gate.mjs`；`apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0395] shows the wait for an earlier job on its own line, names that job, and counts only what follows as preparing」。你发的话按 8 秒查；邮件这类后台来的事按 68 秒查，因为决定 4 让它们等满 1 分钟才让 |
+| 新问题等旧任务 | 3.1 秒 | 3.1 秒 |
+| 收到到第一次问模型 | 5.0 秒 | 4.6 秒 |
+| 收到到第一个字 | 10.6 秒 | 10.5 秒 |
+| 旧任务 | 没被打断，后来因为 [I-261225-xsod](../incidents/I-261225-xsod.md) 失败 | 自己做完，结果回到对话里 |
+
+从 11:28 到 17:18 JST，其余各轮等别的活都不到 0.4 秒。验收表第一行“8 秒内开始回答”还没过：等旧任务的 3 秒是决定 4 定的；开始以后，准备约 1.5 到 2 秒，等模型开始回约 3.5 秒，再到写出第一个字约 2 到 2.5 秒，这几段不等旧任务的轮也要花。怎么更早开口由 [ADR 0410](0410-say-first-and-never-stop-to-compact.md) 做。
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/round-progress.test.ts`「[I-261223-ow8q] in the real order of 2026-12-23 keeps the old job's step off the new question and starts each clock at the round's own start」；`test/integration/subthreads.test.ts`「[ADR-0395] ties every subthread, and the round that reports back, to the message that asked for it」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「theOldJobsStepStaysUnderItsOwnWordsWhenANewQuestionIsAsked」 | |
+| 2 | 已做 | `packages/gateway-contracts/test/thread-contracts-v3.contract.test.ts`「[ADR-0395] knows six kinds of round lines, and only a working one carries a clock」；`clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift`「theServersSixLinesReadBackAndOnlyWorkingCarriesAStartTime」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「[I-261223-ow8q] in any order, a line only ever follows its own question or that question's own words」 | |
+| 3 | 已做 | `test/integration/round-progress.test.ts`「does not count the wait for a yes as time spent on the step」；`test/integration/round-progress.test.ts`「says it is doing a failed step again, and REVERSE: not when the next step is a different one」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「onlyARoundThatJustGotDoneCountsAsFinishedWithTheWholeTimeTheOwnerWaited」 | |
+| 4 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[I-261223-ow8q] in the real order of 2026-12-23, starts the next question at once after the old job got its yes」；`test/integration/owner-messages-inbox.test.ts`「joins the same round when the step ends within 3 seconds」；`test/integration/owner-messages-inbox.test.ts`「goes ahead on its own after 3 seconds, and the old job never sees it」；`test/integration/owner-messages-inbox.test.ts`「waits past 3 seconds while the old round writes its answer, then joins it」；`test/integration/inbox-main-thread.test.ts`「says a due reminder within 3 seconds while the job is %s, and leaves the job alone」；`test/integration/inbox-main-thread.test.ts`「holds a mail back for a whole minute before it goes ahead of the job」；`test/integration/inbox-main-thread.test.ts`「[I-261225-aehm] moves an outside event's run to the background when the owner speaks, and it goes on from where it was」；`test/integration/side-by-side-rounds.test.ts`「in random orders, only ever adds to the end of the conversation, tells every result once and never leaves the newest question waiting (group %i)」；`apps/agent-service/test/production-run-dispatcher-concurrency.unit.test.ts`「[ADR-0395] starts the owner's question at once while other work fills every slot」 | |
+| 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0395] lists the rounds of the main conversation that went to the background, and only while they are still open」；`test/integration/subthreads.test.ts`「[ADR-0395] passes the owner's own words to the job in the background, now and again after a restart, once each」；`test/integration/subthreads.test.ts`「REVERSE: [ADR-0395] passes nothing on to a job that ended, that never moved to the background, that does not exist, or from a round the owner said nothing in」 | |
+| 6 | 没做 | 改同一个文件不互相盖掉（`packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「[I-261223-xkg9] 两轮同时改同一个文件，没存上就绝不当成存上了」、`test/integration/file-change-note.test.ts`「[I-261223-xkg9] 轮结束时最后的改动没存上：补一条系统消息写明哪些文件；反向：都存上了、或只是工作目录外的，就不补」）、不登录的浏览器各用各的标签页（`test/integration/browser-two-jobs.test.ts`「gives the later job its own tab, so the earlier one still clicks its own page」）都做了。差：留登录的浏览器只有一页，后一件会换掉前一件的网页，前一件被告知后重开；各开标签页随 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md) 第 3 步合成一个浏览器时做 | 2027-01-06 |
+| 7 | 已做 | `test/integration/side-by-side-rounds.test.ts`「in random orders, only ever adds to the end of the conversation, tells every result once and never leaves the newest question waiting (group %i)」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「anAnswerToAnEarlierQuestionQuotesItAndTheAnswerRightBelowItsQuestionDoesNot」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「aResultThatComesBackLateQuotesTheOldQuestionAndTheOldPlacePointsToIt」 | |
+| 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`「anOlderJobStillGoingShowsHowManyAreBehindTheNewQuestion」；`clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`「onlyTheQuestionBeingAnsweredShowsNoStrip」；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheStripOpensEveryJobAndStoppingOneLeavesTheOthersGoing」 | |
+| 9 | 已做 | `test/integration/round-progress.test.ts`「[ADR-0395] tries a failed round again under the same words, adds no message, and puts one round in its place」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「tryingAgainShowsAtOnceInTheSamePlaceEvenWithLaterQuestionsAndComesBackIfItCouldNotStart」 | |
+| 10 | 已做 | `test/integration/round-progress.test.ts`「writes down which round a queued one waits for, only while it has not started」；`apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0395] shows the wait for an earlier job on its own line, names that job, and counts only what follows as preparing」；`test/tooling/prep-time-gate.test.mjs`「[I-261223-ow8q] 12-23 那样因为旧任务等了 222.8 秒的一轮，一轮就红，说清哪一轮、在等谁、等了多久」 | |
 
 <a id="side-by-side"></a>
 
@@ -261,6 +272,6 @@ flowchart LR
 
 - 两件事可能同时答，最下面会先后出现两条回答；晚到的那条带引用，看得出在答哪句。
 - 两轮同时做时，新的一轮只看得到旧那件让路之前的过程和之后的结果，看不到中间每一步；要细节时用现有的查看工具取。
-- [ADR 0285 的规格](../execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md#steps)里你的话怎么进正在答的那一轮，编码时一起改。
+- [ADR 0285 的规格](https://github.com/sixianli/himawari-agent/blob/b6fa2255f19243ffdc9ba2c762a9131756a57654/docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md#steps)里你的话怎么进正在答的那一轮，编码时一起改。
 
 [↑ 回到阅读导航](#contents)

@@ -6,7 +6,7 @@ approved_version: "9bb2c413ad4c"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr5hNdUSFyu99pEc1gfQs1eC"
 approved_at: "2026-12-22T03:31:05Z"
 approved_choice: "同意，按谁说的算"
-implementation: in_progress
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0286-the-main-model-reads-and-writes-memory-itself.md, docs/adr/0318-memory-corrections-cascade-and-memory-import.md"
@@ -26,6 +26,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -95,6 +96,21 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 6. **App 写真实来源。** 记忆页和详情写“你说的”“你给的文件”“来自邮件”“来自网页”“推断的”，和 Himawari 看到的是同一个字段。写“你说的”就一定核对过原话。文件来的能点进去看这一批、整批撤回。
 7. **现有的待确认，上线时按新规则重新核对一次。** 找得到你原话的算数；来自你那份文件的写成“你给的文件”，算数；其余写明真实来源。不删任何一条，整批能撤回。
 8. **先后。** 等 ADR 0374 的代码合并后开工；第 4 条要等 [ADR 0332](0332-attached-files-go-whole-into-your-computer-and-himawari-reads-them-on-demand.md)（文件完整进电脑）做完，其余不等。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
+| 2 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
+| 3 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
+| 4 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
+| 5 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
+| 6 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
+| 7 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
+| 8 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
 
 <a id="options"></a>
 

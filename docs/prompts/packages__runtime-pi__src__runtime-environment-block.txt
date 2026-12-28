@@ -38,3 +38,9 @@
 位置：last-user-message　输出：free-text
 ----
 [Himawari 技能清单的变化：由本系统生成，和系统提示里的技能清单不一样的地方以最近附上的这份为准]
+
+== chat.turn.speak-first-reminder-marker ==
+用途：“先说一句再动手”那条提醒前面的标记，和本轮资料分开（ADR 0410 决定 1）
+位置：last-user-message　输出：free-text
+----
+[Himawari 提醒：由本系统生成，约束本轮的回复]

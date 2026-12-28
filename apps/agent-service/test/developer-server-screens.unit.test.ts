@@ -96,7 +96,7 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
   for (const [id, source, state, at] of [
     ["kept", "self_proposed", "better", "2026-12-14T00:10:00.000Z"],
     ["dropped", "owner_asked", "not_better", "2026-12-14T01:10:00.000Z"],
-    ["halted", "owner_asked", "stopped", "2026-12-14T02:10:00.000Z"],
+    ["halted", "imported", "stopped", "2026-12-14T02:10:00.000Z"],
   ] as const)
     database
       .prepare(

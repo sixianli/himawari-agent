@@ -175,14 +175,13 @@ describe("[P4-8] model pre-rating in the running service", () => {
     ) =>
       new ProductionProactive({
         scope,
+        quietPeriods: async () => [],
         configuration: {
           modelRef: MODEL_REF,
           gmail: { clientId: "client-1", clientSecretRef: "google-oauth" },
           intervalMs: 900_000,
           perCheckMs: 180_000,
           dailyCostMicros: 1_000_000,
-          ruleReplayDays: 30,
-          ruleReplayMailsPerOutcome: 300,
           reviewBudgetSeconds: 600,
           reviewSecondsPerItem: 5,
           reviewSilentSharePermille: 500,

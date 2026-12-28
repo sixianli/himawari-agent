@@ -5,46 +5,39 @@ import SwiftUI
 struct OnlineComputerRecord: View {
     let store: ChatStore
     let subthread: BackgroundWork.Subthread
-    @State private var unreadable = false
+    let unreadable: Bool
+    let load: @MainActor @Sendable () async -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundPageGap) {
-            group("online.sent", sent)
-            if let computer {
-                if let traffic = computer.traffic {
-                    group("online.sites", sites(traffic, only: computer.onlyTheseSites))
-                    group("online.blocked", traffic.blocked.enumerated().map { blocked($0.offset, $0.element) })
-                    if traffic.more { note("online.more") }
-                } else {
-                    note("online.sites.unreadable")
-                }
-                group("online.back", back(computer))
-                if computer.putAway { note("online.putAway") }
-            } else if unreadable {
-                BackgroundSection(title: nil) {
-                    VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
-                        Text(L.text("online.unreadable"))
-                            .hmType(DesignTokens.TypeScale.body)
-                            .foregroundStyle(Color.hmMuted)
-                        Button(L.text("tasks.round.retry")) {
-                            Task { await load() }
-                        }
-                    }
-                    .padding(.vertical, DesignTokens.Chat.backgroundStepPaddingY)
-                }
-                .accessibilityIdentifier("online.unreadable")
+        group("online.sent", sent)
+        if let computer {
+            if let traffic = computer.traffic {
+                group("online.sites", sites(traffic, only: computer.onlyTheseSites))
+                group("online.blocked", traffic.blocked.enumerated().map { blocked($0.offset, $0.element) })
+                if traffic.more { note("online.more") }
             } else {
+                note("online.sites.unreadable")
+            }
+            group("online.back", back(computer))
+            if computer.putAway { note("online.putAway") }
+        } else if unreadable {
+            Section {
+                Text(L.text("online.unreadable"))
+                    .foregroundStyle(Color.hmMuted)
+                    .accessibilityIdentifier("online.unreadable")
+                Button(L.text("tasks.round.retry")) {
+                    Task { await load() }
+                }
+            }
+        } else {
+            Section {
                 ProgressView()
+                    .frame(maxWidth: .infinity)
             }
         }
-        .task(id: subthread.updatedAt) { await load() }
     }
 
     private var computer: OnlineComputer? { store.onlineComputers[subthread.subthreadId] }
-
-    private func load() async {
-        unreadable = !(await store.loadOnlineComputer(subthread.subthreadId))
-    }
 
     private var sent: [OnlineRow] {
         let words = subthread.exchangesInOrder
@@ -101,22 +94,20 @@ struct OnlineComputerRecord: View {
     @ViewBuilder
     private func group(_ title: String, _ rows: [OnlineRow]) -> some View {
         if !rows.isEmpty {
-            BackgroundSection(title: L.text(title)) {
-                ForEach(rows) { row in
-                    row
-                    if row.id != rows.last?.id { RowSeparator() }
-                }
+            Section {
+                ForEach(rows) { $0 }
+            } header: {
+                Text(L.text(title)).foregroundStyle(Color.hmMuted)
             }
-            .accessibilityIdentifier(title)
         }
     }
 
     private func note(_ key: String) -> some View {
-        Text(L.text(key))
-            .hmType(DesignTokens.TypeScale.caption)
-            .foregroundStyle(Color.hmMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier(key)
+        Section {
+            Text(L.text(key))
+                .foregroundStyle(Color.hmMuted)
+                .accessibilityIdentifier(key)
+        }
     }
 }
 
@@ -133,20 +124,17 @@ struct OnlineRow: View, Identifiable {
                 .foregroundStyle(Color.hmText)
             VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
                 Text(title)
-                    .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmText)
                 if folds {
-                    FoldedText(text: detail, lines: Int(DesignTokens.Chat.stepFieldLines))
+                    FoldedText(detail, lines: Int(DesignTokens.Chat.stepFieldLines))
                 } else {
                     Text(detail)
-                        .hmType(DesignTokens.TypeScale.caption)
+                        .font(.footnote)
                         .foregroundStyle(Color.hmMuted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, DesignTokens.Chat.backgroundStepPaddingY)
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
         .accessibilityElement(children: folds ? .contain : .combine)
     }
 }

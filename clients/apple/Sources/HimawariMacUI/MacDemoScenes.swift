@@ -10,6 +10,7 @@ import SwiftUI
 enum MacDemoScene: String, CaseIterable {
     case inputBar = "mac-1-input-bar"
     case inputBarAnswer = "mac-1b-input-bar-answer"
+    case inputBarSecret = "mac-1c-input-bar-password"
     case dropFile = "mac-2-drop-file"
     case checklist = "mac-3-checklist"
     case checklistOpen = "mac-3b-checklist-one-by-one"
@@ -22,13 +23,14 @@ enum MacDemoScene: String, CaseIterable {
     case pairing = "mac-7-pairing"
     case chatApproval = "mac-8-chat-approval"
     case chatNothingToApprove = "mac-8b-chat-nothing-to-approve"
+    case chatTable = "mac-8d-chat-table"
     case chatApprovalBehind = "mac-8c-chat-approval-behind-another-window"
 
     var inFront: Bool { self != .chatApprovalBehind }
 
     var settles: TimeInterval {
         switch self {
-        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind: 3
+        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind, .chatTable: 3
         default: 0.4
         }
     }
@@ -114,8 +116,8 @@ enum MacDemo {
             .frame(width: DesignTokens.Mac.windowMinWidth + DesignTokens.Mac.sidebarWidth, height: DesignTokens.Mac.windowMinHeight)
     }
 
-    private static func chatWindow(waiting: Bool) -> AnyView {
-        let main = try? signedInMac(chat: .demo(DemoChatFixtures.opensSite(waiting: waiting))) { _, _ in
+    private static func chatWindow(waiting: Bool, chat: DemoChatState? = nil) -> AnyView {
+        let main = try? signedInMac(chat: .demo(chat ?? DemoChatFixtures.opensSite(waiting: waiting))) { _, _ in
             .demoOpensSite(runId: DemoChatFixtures.opensSiteRunId, waiting: waiting)
         }
         return main.map { AnyView(mainWindow($0)) } ?? AnyView(EmptyView())
@@ -148,6 +150,11 @@ enum MacDemo {
                 input.preview(threadId: "demo", answer: answerSentence)
             }
             return AnyView(InputBarView(model: input, shortcutLabel: menu.activeShortcutLabel, submit: {}))
+        case .inputBarSecret:
+            input.begin(with: ContextSnapshot(), seesFrontmost: true)
+            input.draft = "星の映画館的密码是Blue7River，看看有没有新券"
+            input.send()
+            return AnyView(InputBarView(model: input, shortcutLabel: nil, submit: {}).environment(\.chatKeepsSecret, { _, _, _ in AnyView(EmptyView()) }))
         case .dropFile:
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("报价单 11 月.xlsx")
             try? Data([0x50, 0x4b, 0x03, 0x04]).write(to: file)
@@ -163,6 +170,8 @@ enum MacDemo {
             return AnyView(MacSignInWindow(model: app))
         case .chatApproval, .chatNothingToApprove, .chatApprovalBehind:
             return chatWindow(waiting: scene != .chatNothingToApprove)
+        case .chatTable:
+            return chatWindow(waiting: false, chat: DemoChatFixtures.phraseTable())
         }
     }
 

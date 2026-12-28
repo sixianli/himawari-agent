@@ -31,6 +31,22 @@ export function compactedRuns(context: ScreenContext): ReadonlySet<string> {
   );
 }
 
+export function compactedBeforeSpeaking(context: ScreenContext): ReadonlySet<string> {
+  const spokeAt = new Map(
+    runsIn(context).map((run) => [run.id, run.firstTextAt ? Date.parse(run.firstTextAt) : null]),
+  );
+  return new Set(
+    context.facts.calls
+      .filter((call) => {
+        const spoke = spokeAt.get(call.runId) ?? null;
+        return (
+          call.purpose === "compaction" && spoke !== null && Date.parse(call.occurredAt) <= spoke
+        );
+      })
+      .map((call) => call.runId),
+  );
+}
+
 export type SlowPart = "tool" | "compacted" | "model";
 
 export const SLOW_PARTS: readonly { readonly key: SlowPart; readonly title: string }[] = [
@@ -118,7 +134,7 @@ export function speedScreen(context: ScreenContext): DeveloperBlock[] {
   const slow = timed
     .filter(({ run }) => isSlow(context, run))
     .sort((left, right) => right.ms - left.ms);
-  const compacted = compactedRuns(context);
+  const compacted = compactedBeforeSpeaking(context);
   const parts = SLOW_PARTS.map((part) => ({
     ...part,
     count: slow.filter(({ run }) => slowPart(run, compacted) === part.key).length,

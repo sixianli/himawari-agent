@@ -12,6 +12,7 @@ amends: "docs/adr/0304-data-and-chat-export.md"
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-data-export.ts, packages/persistence-sqlite/src/data-export/**, packages/persistence-sqlite/src/sqlite-governed-deletion.ts, packages/persistence-sqlite/src/sqlite-thread-operations.ts, clients/apple/Sources/HimawariManage/Transfer/**, clients/apple/Sources/HimawariManage/HerHubPages.swift, clients/apple/Sources/HimawariChat/MessageActions.swift, scripts/operations/backup/pins.json"
 verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
+implementation: in_progress
 ---
 
 # ADR 0375：点一下全部带走；删掉的聊天翻不出来；账号也能删
@@ -25,6 +26,7 @@ verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
 - [前提](#premises)
 - [入口放哪、为什么](#architecture)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [删不掉的](#limits)
 - [放弃的做法](#options)
 - [上线顺序和验收](#delivery-order)
@@ -118,6 +120,26 @@ flowchart LR
 
 12. **一页说清，刷脸就办。** 页面写会删什么、什么时候删完，上面放一个“先导出一份”。刷脸后所有设备退出，提醒、感知、后台任务、应用连接全停。不用打字确认，因为 7 天内登录就能恢复。
 13. **7 天后全部清空。** 断开并撤销连着的应用，删掉数据库、文件、它的电脑、加密钥匙和全部备份。服务器回到刚装好、等人设置的样子。用过的手机下次打开 App 时清掉本机缓存和密码钥匙，并告诉你“已经删完”。中途哪步没成就接着重试，不报成功。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 一个按钮、断网能看的包、聊天、文件、做过的事、记忆和规则都做了：`test/integration/data-pack.test.ts`「[P1-6] 聊天、文件、做过的事、记忆和规则都在一个包里，记忆那份还能导回来」；`test/tooling/data-pack-reader-page.test.mjs`「每一类都看得到，长聊天分段显示，照片和文件点得开」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testExportingPacksEverythingThenOffersToSaveItOrDeleteItFromTheServer」。差：包里还没有技能，技能已在 main 上，由导出和删除的线程补 | 2027-01-05 |
+| 2 | 已做 | `test/integration/data-pack.test.ts`「[P1-6] 假密码放在聊天、文本文件、文档和做过的事里，整个包里一处都搜不到，也写明了换过哪些」；`apps/agent-service/test/data-pack-files.unit.test.ts`「没有密钥的文字原样放，有密钥的换成占位符，读不出文字的说读不出」 | |
+| 3 | 已做 | `test/integration/data-export-jobs.test.ts`「[iOS] 服务重启：没打完的包接着用同一个编号重新打，打好的包还能下载，到点照样删」；`clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testAnInterruptedDownloadContinuesFromWhereItStopped」；`test/integration/push-channels.test.ts`「tells the iPhone when the data export is ready or failed, even while Himawari is on screen, and tapping opens the export page」；`clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testExportStartsWithFaceIdFollowsThePackingAndSavesTheCheckedFileInParts」 | |
+| 4 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
+| 5 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
+| 6 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
+| 7 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
+| 8 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
+| 9 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
+| 10 | 没做 | 备份最多留 30 天和从旧备份恢复时照名单再删，排在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782) 后面，还没有 PR。删现有旧备份之前先给 Andy 看清单 | 2027-01-05 |
+| 11 | 没做 | main 上还没有，在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782)（草稿） | 2027-01-05 |
+| 12 | 没做 | 删账号是最后一步，还没有 PR | 2027-01-05 |
+| 13 | 没做 | 删账号是最后一步，还没有 PR | 2027-01-05 |
 
 <a id="limits"></a>
 

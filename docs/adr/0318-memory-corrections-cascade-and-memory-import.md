@@ -18,6 +18,7 @@ verified_at: "5aeedf0d60be2af5ee74305b06342d53f5cb3ffa"
 - [背景](#context)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [业界怎么做](#industry)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -49,6 +50,20 @@ PRD v0.3 把“级联修改”列为长期记忆里 Andy 最看重的一项：�
 5. **只在连带改了别的记忆时，对话里说一句（Andy 2026-12-03 同意）。** 普通存一条照旧不说；动了主人没直接提到的记忆或规则时，回答下面多一条短消息，列出这一批改了哪几条、哪几条拿不准，带“撤回”。这是 ADR 0286 第 5 条“存记忆不打扰主人”的唯一例外。记忆页另有一区按批列出最近的连带改动。
 6. **一键撤回整批。** 撤回把这一批改过的记忆和规则恢复到改之前的版本（用现有的“恢复到任一版”和历史记录），不撤回主人自己那句改动；之后又被改过的条目跳过并说明。
 7. **别家 AI 的记忆一次导入。** 照 Claude 的做法：给主人一段提示词，他贴进 ChatGPT 或 Claude，把得到的文字贴回来；现有文件导入保留。模型拆成一句一条并判类别；密码、密钥用现有识别代码拒存；重复的跳过；和已有记忆冲突的不覆盖，走第二档。整次导入在一个数据库事务里，失败什么都不留；成功就是一批，能整批撤回。不加预览确认页。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/memory-write-tools.test.ts`「an inferred memory records what it was worked out from, and changing that fact finds it」；`test/integration/memory-derivations.test.ts`「refuses a basis that makes a cycle, names itself, is empty, is missing, or belongs to someone else」 | |
+| 2 | 已做 | `packages/persistence-sqlite/test/memory-derivations-migration.contract.test.ts`「turns the basis of old inferred changes into arrows and ignores other changes」；`test/integration/memory-derivations.test.ts`「follows the arrows down in upstream-first order and up again, and ignores unrelated memories」；`test/integration/memory-derivations.test.ts`「a new revision replaces the old arrows, and the replaced arrows no longer count」 | |
+| 3 | 已做 | `test/integration/memory-cascade.test.ts`「rewrites what was derived along the derivation edges, asks about related memories, and leaves the rest」；`test/integration/memory-cascade.test.ts`「marks what was derived from a forgotten memory as possibly stale instead of rewriting it」；`test/integration/memory-cascade.test.ts`「[I-261214-dt9k] follows every cascade still pending after the turn that asked for it has ended, each charged to its own claimed batch」 | |
+| 4 | 已做 | 由 [ADR 0374](0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md) 删掉一句话立的规则后没有对象：不再出现「RuleReviewService」；规矩记忆不被级联改写：`test/integration/memory-cascade.test.ts`「waits while memory is paused, and leaves memories filed as rules out of the cascade」 | |
+| 5 | 已做 | `test/integration/memory-cascade.test.ts`「[I-261216-5cu7] shows the cascade as one line under the reply of the run that made it, lists it on the memory page with the change that started it, and hides both once the batch is undone」；`clients/apple/Tests/HimawariChatTests/MemoryNoticeTests.swift`「aReplyWithoutMemoryChangesShowsNoLine」；`clients/apple/Tests/HimawariManageTests/MemoryChangeBatchTests.swift`「testRecentTidyUpsListBatchesNotUndoneNewestFirst」 | |
+| 6 | 已做 | `test/integration/memory-cascade.test.ts`「undoes the whole cascade batch, and the undo does not start another cascade」；`clients/apple/Tests/HimawariManageTests/MemoryChangeBatchTests.swift`「testUndoingABatchSendsItsIdAndReportsWhatChangedLater」 | |
+| 7 | 已做 | `test/integration/memory-cascade.test.ts`「[ADR-0318-import] imports what another AI remembered as one batch: passwords never reach a model, repeats and known facts are skipped, and a memory it may contradict is flagged, not overwritten」；`test/integration/memory-cascade.test.ts`「[ADR-0318-import] leaves nothing behind when a part of the paste could not be read, and makes no batch when nothing in it is new」；`clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testPastedAnswerIsImportedInOneCommandWithoutAPreview」 | |
 
 <a id="industry"></a>
 

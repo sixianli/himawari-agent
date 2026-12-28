@@ -141,6 +141,8 @@ export function validateQualityWorkflow(policy, source, toolchain) {
       },
       defaults: { run: { shell: "bash" } },
       env: {
+        GIT_HTTP_LOW_SPEED_LIMIT: 102400,
+        GIT_HTTP_LOW_SPEED_TIME: 60,
         CI_BASE: githubExpression(
           "github.event_name == 'schedule' && github.sha || inputs.base_sha",
         ),

@@ -6,13 +6,13 @@ approved_version: "a23b5c76cccb"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr2AuNJkjEu6iRJhEdJ9R1Ly"
 approved_at: "2026-12-16T02:55:42Z"
 approved_choice: "同意(版本 a23b5c76cccb)"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md"
 date: "2026-12-16"
 covers: "clients/apple/Sources/HimawariChat/TasksView.swift, clients/apple/Sources/HimawariChat/BackgroundWorkView.swift, clients/apple/Sources/HimawariChat/ChatStore.swift, apps/agent-service/src/production-subthreads.ts, packages/persistence-sqlite/src/sqlite-subthread-operations.ts, packages/gateway-contracts/src/thread-contracts-v3.ts"
 verified_at: "eafc381b766d03b794af2c44c1871a17099d589e"
+implementation: in_progress
 ---
 
 # ADR 0337：一轮任务的页面列出这件事做过的全部过程，子任务的每一步都能点开
@@ -24,6 +24,7 @@ verified_at: "eafc381b766d03b794af2c44c1871a17099d589e"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -62,6 +63,19 @@ verified_at: "eafc381b766d03b794af2c44c1871a17099d589e"
 4. **任务列表标出分了几个子任务。** 一轮开过子任务的，在时间后面写“分了 N 个子任务”，N 从服务器现读；没开过的不写。
 5. **读不到就照实说。** 子任务读失败时，在原位置写“暂时读不到这一轮的子任务”和“重试”，不再当成没有。
 6. **任务列表的标题由模型总结。** 主对话每一轮你发出消息后，服务器复用上面那条新对话标题的路（同一个提示词、同一个解析、同一个后台预算账户、同样失败时退回原话开头），给这一轮单独生成一个 24 字以内的标题，存进新表（一轮一行，记运行编号和标题），和这一轮的消息一起发给 App。任务列表每行显示这个标题；标题还没生成好时先显示原话开头。点进去，“你说的”仍然是完整原话。已有的各轮上线后补生成一次。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0337] lists every main conversation run of one round: the owner's run, the run that took a subthread's result, and the subthread that run opened」 | |
+| 2 | 已做 | `clients/apple/App/UITests/EndToEndTests.swift`「testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage」；`clients/apple/Tests/HimawariCoreTests/BackgroundWorkTests.swift`「placesEachSubthreadUnderTheStepThatOpenedItAndNothingElse」；`packages/gateway-contracts/test/process-step.contract.test.ts`「gives subtasks their own icon and never the puzzle or a bare dot」 | |
+| 3 | 已做 | `clients/apple/App/UITests/EndToEndTests.swift`「testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage」；`clients/apple/App/UITests/BackgroundWorkTests.swift`「testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom」 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/BackgroundWorkTests.swift`「readsRoundTitlesAndSubthreadCounts」；`test/integration/subthreads.test.ts`「[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads」 | |
+| 5 | 没做 | 代码已做：读不到子任务时照实说、能重试（`clients/apple/Sources/HimawariChat/ChatStore.swift` 的 `loadTaskTree`）。差：证明它的测试已写好，但苹果测试要占一台 Mac，随下一个改 App 的 PR 一起放进来 | 2027-01-05 |
+| 6 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads」；`test/integration/subthreads.test.ts`「[ADR-0337] REVERSE: a failed model call leaves every round untitled for the next try, an unusable answer falls back to the opening words, and a round started by a subthread's result gets no title」 | |
 
 <a id="delivery-order"></a>
 

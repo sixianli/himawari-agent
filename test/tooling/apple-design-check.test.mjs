@@ -17,11 +17,14 @@ import {
   findEndlessPictures,
   findFontViolations,
   findForgetfulSwitches,
+  findMainOnlyComparisons,
   findMainThreadReads,
   findPageSkeletonViolations,
   findPasteboardWrites,
   findPronounViolations,
+  findReturningScrollers,
   findSilentCopies,
+  findSqueezedButtons,
   findSqueezedTiles,
   findStructureViolations,
   findSwallowedFailures,
@@ -29,6 +32,7 @@ import {
   findUncappedLoops,
   findViolations,
   findWebViolations,
+  findWokenStills,
   findWordlessFailures,
   TEXT_CONTRAST,
 } from "../../clients/apple/scripts/check-design.mjs";
@@ -121,10 +125,12 @@ it("rejects the system secondary text colours, which nearly fail contrast on the
     "Text(detail).font(.subheadline).foregroundStyle(.secondary)",
     "label.foregroundColor(.tertiary)",
     ".foregroundStyle(.quaternary)",
+    "LabeledContent(M.skillReads, value: M.skillReads(detail.reads, last: detail.lastReadAt, now: now()))",
   ]) {
     expect(findViolations(line, "X.swift").map((v) => v.code)).toContain("system-secondary-text");
   }
   expect(findViolations("Text(detail).foregroundStyle(Color.hmMuted)", "X.swift")).toEqual([]);
+  expect(findViolations("LabeledContent(M.lastUsed) {", "X.swift")).toEqual([]);
   expect(findViolations(".foregroundStyle(.secondaryAccent)", "X.swift")).toEqual([]);
 });
 
@@ -1005,6 +1011,29 @@ it("catches a picture decoded from base64 on the main thread", () => {
   ]);
 });
 
+it("catches an answer of the server decoded on the main thread", () => {
+  const file = "Sources/HimawariManage/Memory/MemoryStore.swift";
+  const shipped = `    public func load() async {
+        do {
+            async let overviewData = gateway.read(.v2, "memory.overview.read")
+            let decoder = JSONDecoder()
+            overview = try decoder.decode(Snapshot<MemoryOverview>.self, from: try await overviewData).payload
+            timers = try TimersSnapshot.decode(try await gateway.read(.v2, "timers.read"))
+        }
+    }`;
+  expect(findMainThreadReads(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["main-thread-read", 5],
+    ["main-thread-read", 6],
+  ]);
+  const fixed = `    public func load() async {
+        do {
+            overview = try await gateway.snapshot(.v2, "memory.overview.read", as: MemoryOverview.self)
+            timers = try await gateway.read(.v2, "timers.read", decode: TimersSnapshot.decode)
+        }
+    }`;
+  expect(findMainThreadReads(fixed, file)).toEqual([]);
+});
+
 it("catches a failed option that only vibrates", () => {
   const file = "Sources/HimawariChat/MessageOptionsView.swift";
   const shipped = `            do {
@@ -1038,6 +1067,75 @@ it("catches chat pictures that stay in memory for as long as the app runs", () =
     public internal(set) var texts: [String: String] = [:]
     let images: [String: Data]`;
   expect(findEndlessPictures(fixed, file)).toEqual([]);
+});
+
+it("catches a hidden scroller that a mouse brings back next to lazy rows", () => {
+  const file = "Sources/HimawariChat/ChatTranscript.swift";
+  const shipped = `        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)
+        ScrollView(.vertical, showsIndicators: false) { other }`;
+  expect(findReturningScrollers(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["scroller-comes-back", 4],
+    ["scroller-comes-back", 5],
+  ]);
+  expect(
+    findReturningScrollers(
+      shipped.replace("(.hidden)", "(.never)").split("\n").slice(0, 4).join("\n"),
+      file,
+    ),
+  ).toEqual([]);
+  const fixedRows = `        ScrollView {
+            VStack(spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)`;
+  expect(findReturningScrollers(fixedRows, file)).toEqual([]);
+});
+
+it("catches two wide buttons that share one row at every text size", () => {
+  const file = "Sources/HimawariManage/Waiting/WaitingCards.swift";
+  const shipped = `            HStack(spacing: 8) {
+                Button(decline.label, action: decline.action)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+                Button(confirm.label, action: confirm.action)
+                    .prominentButton()
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-buttons", 1],
+  ]);
+  const wideWords = `        HStack(spacing: 10) {
+            Button(action: close) {
+                Text(L.text("browser.phone.noNeed"))
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton(.secondary)
+            Button { openOnPhone(address) } label: {
+                Text(OwnDevice.text("browser.phone.open"))
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton()
+        }`;
+  expect(findSqueezedButtons(wideWords, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-buttons", 1],
+  ]);
+  const paired = `            ButtonPair {
+                Button(confirm.label, action: confirm.action).prominentButton()
+            } other: {
+                Button(decline.label, action: decline.action).buttonStyle(.glass)
+            }`;
+  expect(findSqueezedButtons(paired, file)).toEqual([]);
+  expect(findSqueezedButtons(shipped.replace("HStack(spacing: 8)", "VStack"), file)).toEqual([]);
+  const oneWide = `            HStack(spacing: 8) {
+                Image(systemName: "bell")
+                Button("好") {}
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(oneWide, file)).toEqual([]);
 });
 
 it("catches a notice that the second tap puts away at once", () => {
@@ -1087,6 +1185,31 @@ it("catches a looping animation that asks for every frame the screen can draw", 
             withAnimation(step.animation) { stage = step.stage }
             case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)`;
   expect(findUncappedLoops(fixed, file)).toEqual([]);
+});
+
+it("catches a view that can only be compared on the main thread, so the page over the chat was rebuilt in some launches", () => {
+  const file = "Sources/HimawariShell/StableContent.swift";
+  const shipped = `struct StableContent<Key: Equatable, Content: View>: View, @MainActor Equatable {
+    let key: Key
+    static func == (lhs: StableContent, rhs: StableContent) -> Bool { lhs.key == rhs.key }`;
+  expect(findMainOnlyComparisons(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["compared-on-main-only", 1],
+  ]);
+  const fixed = `struct StableContent<Key: Equatable & Sendable, Content: View>: View, Equatable {
+    nonisolated let key: Key
+    nonisolated static func == (lhs: StableContent, rhs: StableContent) -> Bool { lhs.key == rhs.key }`;
+  expect(findMainOnlyComparisons(fixed, file)).toEqual([]);
+});
+
+it("catches a page that sets still things moving again, so its screenshot never settled", () => {
+  const file = "Sources/HimawariShell/RootView.swift";
+  const shipped = "            .environment(\\.stillFrames, covered)";
+  expect(findWokenStills(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["wakes-stills", 1],
+  ]);
+  for (const kept of ["covered || stillFrames", "environment.stillFrames"])
+    expect(findWokenStills(`            .environment(\\.stillFrames, ${kept})`, file)).toEqual([]);
+  expect(findWokenStills(shipped, "Sources/HimawariShell/DemoScenes.swift")).toEqual([]);
 });
 
 it("catches a switch that jumps back until the server answers", () => {

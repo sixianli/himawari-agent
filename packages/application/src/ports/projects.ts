@@ -125,6 +125,16 @@ export interface ProjectStorePort {
       readonly now: string;
     },
   ): Promise<ProjectVersionRecord>;
+  rememberRun(
+    input: OwnerRuleScope & {
+      readonly projectId: string;
+      readonly runId: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  projectsOfRuns(
+    input: OwnerRuleScope & { readonly runIds: readonly string[] },
+  ): Promise<readonly { readonly runId: string; readonly projectId: string }[]>;
   listEndedRuns(
     input: OwnerRuleScope & { readonly kind: ProjectKind },
   ): Promise<readonly EndedProjectRun[]>;

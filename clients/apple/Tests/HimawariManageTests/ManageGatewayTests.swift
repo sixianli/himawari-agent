@@ -187,34 +187,21 @@ final class ManageGatewayTests: XCTestCase {
         }
     }
 
-    func testRejectingExternalMemoriesSkipsFaceIDButKeepingOrEditingOneAsksForIt() async throws {
-        let reject: JSONValue = ["proposalId": "a", "decision": "reject", "editedText": nil]
+    func testDecliningAnAgentsBatchSkipsFaceIDButSavingAnyOfItAsksForIt() async throws {
+        func batch(_ keep: Bool, except: [JSONValue] = []) -> JSONValue {
+            ["connectionId": "conn-a", "through": 9, "total": 3, "keep": .bool(keep), "except": .array(except)]
+        }
         let off = transport()
         _ = try await gateway(off).command(
-            .v2, "memory.external.respond", payload: ["items": [reject, reject]],
-            options: ManageCommandOptions(confirmReason: "拒绝")
+            .v2, "memory.external.respond", payload: batch(false), options: ManageCommandOptions(confirmReason: "不要")
         )
         let offCalls = await off.calls
         XCTAssertEqual(offCalls.map(\.path), [ManageGateway.gatewayPath])
 
-        let keep: JSONValue = ["proposalId": "b", "decision": "keep", "editedText": nil]
-        let edited: JSONValue = ["proposalId": "c", "decision": "reject", "editedText": "改过"]
-        let missing: JSONValue = ["proposalId": "d", "decision": "reject"]
-        let extra: JSONValue = ["proposalId": "e", "decision": "reject", "editedText": nil, "note": "x"]
-        let payloads: [JSONValue] = [
-            ["items": [reject, keep]],
-            ["items": [edited]],
-            ["items": [missing]],
-            ["items": [extra]],
-            ["items": []],
-            ["items": reject],
-            ["items": [reject], "extra": true],
-            [:],
-        ]
-        for payload in payloads {
+        for payload in [batch(true), batch(true, except: ["a", "b"]), ["keep": false], [:]] as [JSONValue] {
             let asked = transport()
             _ = try await gateway(asked).command(
-                .v2, "memory.external.respond", payload: payload, options: ManageCommandOptions(confirmReason: "留下")
+                .v2, "memory.external.respond", payload: payload, options: ManageCommandOptions(confirmReason: "存下")
             )
             let askedCalls = await asked.calls
             XCTAssertEqual(askedCalls.map(\.path), [ManageGateway.challengePath, ManageGateway.gatewayPath], "\(payload)")

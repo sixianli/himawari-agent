@@ -16,6 +16,7 @@ import {
   ContractValidationError,
   chatSettingsCatalog,
   chatSettingTier,
+  DEVICE_ABILITY_CHOICES,
   findChatSetting,
   gatewayV2PayloadSchema,
 } from "@himawari-agent/gateway-contracts";
@@ -116,12 +117,27 @@ export function settingsToolDescriptors(): readonly RuntimeToolDescriptor[] {
   ];
 }
 
+export interface AbilityChange {
+  readonly name: ChatSettingName;
+  readonly before: ChatSettingName;
+  readonly after: ChatSettingName;
+}
+
+const ABILITY_CHOICE_NAMES: Readonly<
+  Record<(typeof DEVICE_ABILITY_CHOICES)[number], ChatSettingName>
+> = Object.freeze({
+  do: { zh: "直接做", en: "Do it", ja: "そのまま実行する" },
+  ask: { zh: "先问我", en: "Ask me first", ja: "先に確認する" },
+  never: { zh: "不许", en: "Never", ja: "許可しない" },
+});
+
 export interface SettingsChangeRecord {
   readonly changeId: string;
   readonly setting: string;
   readonly values: Readonly<Record<string, unknown>>;
   readonly before: Readonly<Record<string, unknown>>;
   readonly undoable: boolean;
+  readonly ability?: AbilityChange;
 }
 
 export interface SettingsChangeRecords {
@@ -135,6 +151,7 @@ export interface SettingsAccess {
   readonly undoTier: ChatSettingTier | null;
   readonly payload: Readonly<Record<string, unknown>>;
   readonly before: Readonly<Record<string, unknown>>;
+  readonly ability: AbilityChange | undefined;
 }
 
 export interface SettingsHooks {
@@ -147,6 +164,43 @@ export interface SettingsHooks {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+const ABILITY_SETTING = "device.ability.set";
+
+function assertChoiceOffered(
+  before: Readonly<Record<string, unknown>>,
+  payload: Readonly<Record<string, unknown>>,
+): void {
+  const { choices } = before;
+  if (Array.isArray(choices) && !choices.includes(payload["choice"]))
+    throw rejected(`choices: ${choices.join(", ")}`);
+}
+
+function abilityChoiceName(value: unknown): ChatSettingName | undefined {
+  const choice = DEVICE_ABILITY_CHOICES.find((known) => known === value);
+  return choice && ABILITY_CHOICE_NAMES[choice];
+}
+
+function abilityChange(
+  setting: ChatSetting,
+  before: Readonly<Record<string, unknown>>,
+  payload: Readonly<Record<string, unknown>>,
+): AbilityChange | undefined {
+  if (setting.row.type !== ABILITY_SETTING) return undefined;
+  const { title, deviceName } = before;
+  const from = abilityChoiceName(before["choice"]);
+  const to = abilityChoiceName(payload["choice"]);
+  if (!isRecord(title) || !from || !to) return undefined;
+  return {
+    name: {
+      zh: `${title["zh-CN"]}（${deviceName}）`,
+      en: `${title["en"]} (${deviceName})`,
+      ja: `${title["ja"]}（${deviceName}）`,
+    },
+    before: from,
+    after: to,
+  };
 }
 
 function canonical(value: unknown): unknown {
@@ -318,14 +372,17 @@ export class ProductionSettingsTools {
     const sessionId = await this.#session(hooks);
     const before = focused(await this.#read(sessionId, setting), values);
     const payload = this.#payload(setting, values, before);
+    if (type === ABILITY_SETTING) assertChoiceOffered(before, payload);
     const tier = chatSettingTier(setting, payload);
     const undoTier = tier === 4 ? null : this.#reverseTier(setting, values, before);
+    const ability = abilityChange(setting, before, payload);
     const { recentlyAuthenticated } = await hooks.authorize({
       setting,
       tier,
       undoTier,
       payload,
       before,
+      ability,
     });
     const changeId = `setting-change:${shortDigest([call.runId, call.toolCallId])}`;
     try {
@@ -354,6 +411,7 @@ export class ProductionSettingsTools {
         values: { ...values },
         before: picked(before, changed),
         undoable,
+        ...(ability ? { ability } : {}),
       });
     return {
       note: confirmed ? TOOL_RESULT_SETTINGS_CHANGED.text : TOOL_RESULT_SETTINGS_NOT_CONFIRMED.text,
@@ -388,6 +446,7 @@ export class ProductionSettingsTools {
         readonly name: ChatSettingName;
         readonly values: Readonly<Record<string, unknown>>;
         readonly before: Readonly<Record<string, unknown>>;
+        readonly ability: AbilityChange | undefined;
       }
     | undefined
   > {
@@ -396,7 +455,12 @@ export class ProductionSettingsTools {
     );
     const setting = record ? findChatSetting(record.setting) : undefined;
     return record && setting
-      ? { name: setting.row.name, values: record.values, before: record.before }
+      ? {
+          name: setting.row.name,
+          values: record.values,
+          before: record.before,
+          ability: record.ability,
+        }
       : undefined;
   }
 
@@ -509,6 +573,9 @@ export function scopedSettingsChangeRecords(options: {
         values: value["values"],
         before: value["before"],
         undoable: value["undoable"],
+        ...(isRecord(value["ability"])
+          ? { ability: value["ability"] as unknown as AbilityChange }
+          : {}),
       };
     },
     write: async (record) => {

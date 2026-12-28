@@ -117,17 +117,20 @@ public final class AppReporter {
     private let makeIdentifier: () -> String
     private var pending: [AppReportEntry]
     private var scrolls: [AppScrollEntry]
+    private var onScreen: Bool
+    private var offlineNotice = false
     private var offlineSince: Date?
     private var flushing: Task<Void, Never>?
 
-    public convenience init(api: DeviceAPI, confirmKey: DeviceKeySigner, store: LocalStore) {
+    public convenience init(api: DeviceAPI, confirmKey: DeviceKeySigner, store: LocalStore, onScreen: Bool) {
         self.init(
             gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey)),
             store: store,
             device: .current,
             now: { Date() },
             uptime: { ProcessInfo.processInfo.systemUptime },
-            makeIdentifier: { UUID().uuidString.lowercased() }
+            makeIdentifier: { UUID().uuidString.lowercased() },
+            onScreen: onScreen
         )
     }
 
@@ -137,7 +140,8 @@ public final class AppReporter {
         device: AppReportDevice,
         now: @escaping () -> Date,
         uptime: @escaping () -> TimeInterval,
-        makeIdentifier: @escaping () -> String
+        makeIdentifier: @escaping () -> String,
+        onScreen: Bool = true
     ) {
         self.gateway = gateway
         self.store = store
@@ -145,6 +149,7 @@ public final class AppReporter {
         self.now = now
         self.uptime = uptime
         self.makeIdentifier = makeIdentifier
+        self.onScreen = onScreen
         pending = store.read(Self.storeName).flatMap { try? Self.decoder.decode([AppReportEntry].self, from: $0) } ?? []
         scrolls = store.read(Self.scrollStoreName).flatMap { try? Self.decoder.decode([AppScrollEntry].self, from: $0) } ?? []
     }
@@ -176,7 +181,8 @@ public final class AppReporter {
     }
 
     public func connectionChanged(online: Bool, offlineShown: Bool) {
-        if offlineShown, !online, offlineSince == nil { offlineSince = now() }
+        offlineNotice = offlineShown && !online
+        startOffline()
         guard online else { return }
         endOffline()
         if let started = AppLaunchClock.take() {
@@ -187,7 +193,12 @@ public final class AppReporter {
 
     public func movedToBackground() {
         AppLaunchClock.abandon()
-        endOffline()
+        screenChanged(onScreen: false)
+    }
+
+    public func screenChanged(onScreen: Bool) {
+        self.onScreen = onScreen
+        if onScreen { startOffline() } else { endOffline() }
     }
 
     public func diagnosed(_ findings: [AppDiagnosticFinding]) {
@@ -295,6 +306,11 @@ public final class AppReporter {
                 ])
             }),
         ])
+    }
+
+    private func startOffline() {
+        guard onScreen, offlineNotice, offlineSince == nil else { return }
+        offlineSince = now()
     }
 
     private func endOffline() {

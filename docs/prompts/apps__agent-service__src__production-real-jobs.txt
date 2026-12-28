@@ -1,0 +1,37 @@
+调用点：apps/agent-service/src/production-real-jobs.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== real-jobs.avoid ==
+用途：从头再办一遍的真事“不要做什么”一格
+位置：last-user-message　输出：free-text
+----
+没查到的不要编。
+
+== real-jobs.background ==
+用途：从头再办一遍的真事“为什么、背景”一格：清单没写之前在聊什么时用这句
+位置：last-user-message　输出：free-text
+----
+用户在主对话里直接说的，没有别的背景。
+
+== real-jobs.deliver ==
+用途：从头再办一遍的真事“交回什么”一格
+位置：last-user-message　输出：free-text
+----
+要回给用户的那段话；做出了文件，写明在哪。
+
+== real-jobs.done-when ==
+用途：从头再办一遍的真事“怎样算做完”一格：不把验的那几条告诉做的人
+位置：last-user-message　输出：free-text
+----
+用户那句话要的都有了。
+
+== real-jobs.goal ==
+用途：验一件从头再办的真事时“要什么”一格：用户的原话、之前在聊什么，和试跑里本来就该停在哪一步
+位置：last-user-message　输出：free-text
+运行时填入：said、background、stopAt（下面用 ⟦名字⟧ 标出）
+----
+用户的原话：⟦said⟧
+
+说这句话之前：⟦background⟧
+
+这一遍不真的提交，做到这里就该停：⟦stopAt⟧。停在这一步算做到了，不要因为没有真的提交记成没过。

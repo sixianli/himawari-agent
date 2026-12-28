@@ -124,6 +124,10 @@ export interface PayloadStorePort {
   delete(ref: PayloadRef): Promise<boolean>;
 }
 
+export interface PayloadBatchPort {
+  getMany(refs: readonly PayloadRef[]): Promise<readonly (PayloadRecord | undefined)[]>;
+}
+
 export interface AuditRecord {
   readonly id: string;
   readonly ownerId: OwnerId;

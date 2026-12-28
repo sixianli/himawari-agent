@@ -26,7 +26,6 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { INBOX_EVENT_MESSAGE_PREFIX } from "./context-external-content.js";
 import { putPayloadOnce } from "./payload-once.js";
-import { quotesWholeClauses } from "./production-owner-rules.js";
 import {
   type ProductionSkillBook,
   type SkillContent,
@@ -36,6 +35,7 @@ import {
   type SkillState,
 } from "./production-skill-book.js";
 import type { ProductionSkillTrials } from "./production-skill-trials.js";
+import { quotesWholeClauses } from "./quoted-clauses.js";
 import { SKILL_FILE } from "./skill-catalog.js";
 import {
   checkSkillPackage,
@@ -104,6 +104,21 @@ const NOTES = {
   SKILL_MISSING: TOOL_RESULT_SKILL_WRITE_MISSING,
   SKILL_CHANGED: TOOL_RESULT_SKILL_WRITE_CHANGED,
 } satisfies Record<string, Pick<PromptEntry, "id"> & { readonly text: string }>;
+
+export function messageText(contentType: string, text: string): string | undefined {
+  if (contentType === "text/plain") return text;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (typeof parsed === "string") return parsed;
+    const inner =
+      parsed && typeof parsed === "object"
+        ? (parsed as Record<string, unknown>)["text"]
+        : undefined;
+    return typeof inner === "string" ? inner : undefined;
+  } catch {
+    return text;
+  }
+}
 
 export class SkillWriteError extends Error {
   readonly code: keyof typeof NOTES;
@@ -637,18 +652,7 @@ export class ProductionSkillWriter {
     const text = new TextDecoder("utf-8", { fatal: false }).decode(
       await this.#options.protector.unprotect({ ...this.#options.book.scope, payload }),
     );
-    if (payload.contentType === "text/plain") return text;
-    try {
-      const parsed = JSON.parse(text) as unknown;
-      if (typeof parsed === "string") return parsed;
-      const inner =
-        parsed && typeof parsed === "object"
-          ? (parsed as Record<string, unknown>)["text"]
-          : undefined;
-      return typeof inner === "string" ? inner : undefined;
-    } catch {
-      return text;
-    }
+    return messageText(payload.contentType, text);
   }
 
   async describeAction(output: unknown): Promise<SkillActionDescription | undefined> {

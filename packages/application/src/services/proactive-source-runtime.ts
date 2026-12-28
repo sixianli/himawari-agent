@@ -14,8 +14,7 @@ import {
   type ProactiveSourceSettings,
 } from "../ports/proactive-sources.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
-import { ruleBookFor } from "../rules/rule-book.js";
-import { quietEnd, quietHitRefs, startOfZonedDay } from "./proactive-rules.js";
+import { startOfZonedDay } from "./proactive-rules.js";
 
 export type ProactiveSourceLimitKind = "per_check" | "per_day";
 
@@ -203,10 +202,7 @@ export async function recordProactiveProgramEntry(
       return { kind: "not_recorded", reason: "daily_limit" };
     }
   }
-  const wanted = entry.deliverAt !== null && entry.deliverAt > now ? entry.deliverAt : now;
-  const rules = ruleBookFor(settings);
-  const quiet = quietEnd(wanted, rules, settings.quietHours, options.timeZone.current());
-  const readyAt = quiet ?? wanted;
+  const readyAt = entry.deliverAt !== null && entry.deliverAt > now ? entry.deliverAt : now;
   const pending = readyAt > now ? await store.pendingPush({ ...scope, readyAt }) : undefined;
   const push = { id: pending?.id ?? ids.next("proactive-push"), readyAt };
   const contentRef = await seal.seal({
@@ -239,7 +235,7 @@ export async function recordProactiveProgramEntry(
       pushed: 1,
     }),
     verdict: readyAt > now ? "deferred" : "pushed",
-    reasonCode: quiet ? "QUIET_HOURS" : readyAt > now ? "DELIVER_AT" : "PROGRAM_ENTRY",
+    reasonCode: readyAt > now ? "DELIVER_AT" : "PROGRAM_ENTRY",
     pushSourceKey: `proactive:${push.id}`,
     costMicros: 0,
     durationMs: 0,
@@ -251,7 +247,7 @@ export async function recordProactiveProgramEntry(
       ...scope,
       decision,
       inputs: {
-        ruleIds: quiet ? [...quietHitRefs(wanted, rules, options.timeZone.current())].sort() : [],
+        ruleIds: [],
         sourceIds: [entry.entryId],
         floorHits: {},
         ruleHits: {},
