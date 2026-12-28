@@ -53,6 +53,8 @@ public final class ChatStore {
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
+    var stepResults: [String: [String: StepResult]] = [:]
+    var writingSteps: [String: Set<String>] = [:]
     public internal(set) var taskTrees: [String: TaskTree] = [:]
     public internal(set) var onlineComputers: [String: OnlineComputer] = [:]
     public internal(set) var roundSummaries: [String: RoundSummary] = [:]
@@ -61,9 +63,10 @@ public final class ChatStore {
     private(set) var startedAgain: [String: Date] = [:]
     public var failedWithdraw = false
     public private(set) var revealRequest: MessageReveal?
+    private(set) var askedBrowser: BrowserLiveOpening?
     public private(set) var pendingReveal: MessageReveal?
 
-    @ObservationIgnored private let api: DeviceAPI
+    @ObservationIgnored let api: DeviceAPI
     @ObservationIgnored private var stepImages = ImageMemory()
     @ObservationIgnored private var indexes: [String: TranscriptIndex] = [:]
     @ObservationIgnored private(set) var readings = RunReadings()
@@ -80,6 +83,7 @@ public final class ChatStore {
     #if DEBUG
     @ObservationIgnored public var demoSend: (@MainActor (String) async -> Void)?
     @ObservationIgnored public var demoBrowserLive: BrowserLiveConnect?
+    @ObservationIgnored public var demoNow: Date?
     #endif
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var retryFailures = 0
@@ -94,7 +98,7 @@ public final class ChatStore {
     @ObservationIgnored private var listLoads = ReloadGate<Bool>()
     @ObservationIgnored private let heartbeatSeconds: @Sendable () -> TimeInterval
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
-    @ObservationIgnored private let answerLocale: AnswerLocale
+    @ObservationIgnored let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
     @ObservationIgnored var attachmentImages = ImageMemory()
     @ObservationIgnored private var preparingWork: [String: PreparedSend] = [:]
@@ -260,6 +264,7 @@ public final class ChatStore {
 
     private func restartConnections() {
         notice?.retrying()
+        api.http.leaveConnections(of: api.http.connectionRound)
         events.restartConnection()
         watched?.stream.restartConnection()
     }
@@ -299,10 +304,22 @@ public final class ChatStore {
         message(messageId, in: threadId) != nil
     }
 
+    public func messageId(showingFile fileId: String, in threadId: String) -> String? {
+        messages(in: threadId).last { $0.files.contains { $0.fileId == fileId } }?.messageId
+    }
+
     public func reveal(messageId: String, in threadId: String) {
         let request = MessageReveal(threadId: threadId, messageId: messageId, nonce: (revealRequest?.nonce ?? 0) + 1)
         revealRequest = request
         pendingReveal = request
+    }
+
+    public func showBrowser(_ opening: BrowserLiveOpening) {
+        askedBrowser = opening
+    }
+
+    func browserShown() {
+        askedBrowser = nil
     }
 
     public func revealShown(_ request: MessageReveal) {
@@ -365,18 +382,8 @@ public final class ChatStore {
 
     public var serverNow: Date { api.http.correctedNow }
 
-    public struct BrowserUse: Equatable, Sendable {
-        public let runId: String
-        public let browser: BrowserProfile
-    }
-
-    public func latestBrowserUse(in threadId: String) -> BrowserUse? {
-        for run in details[threadId]?.runs.reversed() ?? [] {
-            if let browser = ProcessStep.inBrowser(executions[run.runId] ?? []).last?.browser {
-                return BrowserUse(runId: run.runId, browser: browser)
-            }
-        }
-        return nil
+    public func latestBrowserRun(in threadId: String) -> String? {
+        details[threadId]?.runs.last { !ProcessStep.inBrowser(executions[$0.runId] ?? []).isEmpty }?.runId
     }
 
     public func pageToShow(in threadId: String, since: Date) -> ProcessStep? {
@@ -551,6 +558,25 @@ public final class ChatStore {
         await load(threadId)
     }
 
+    public var finishedToday: [BackgroundWork.Matter] {
+        #if DEBUG
+        let now = demoNow ?? serverNow
+        #else
+        let now = serverNow
+        #endif
+        return backgroundWork?.finishedToday(now: now, calendar: .current) ?? []
+    }
+
+    func placeWords(_ messageId: String, changing jobRunId: String?, in threadId: String, by place: PlaceWords) async throws {
+        do {
+            try await place(threadId, messageId, jobRunId)
+        } catch {
+            await load(threadId)
+            throw error
+        }
+        await load(threadId)
+    }
+
     public func ongoing(in threadId: String) -> OngoingWork {
         OngoingWork(work: backgroundWork, chat: details[threadId]?.runs ?? [], threadId: threadId, latestQuestion: transcriptIndex(in: threadId).latestQuestion)
     }
@@ -578,8 +604,10 @@ public final class ChatStore {
         newestRun(in: threadId)?.progress?.line
     }
 
-    func newestTool(in threadId: String) -> String? {
-        newestRun(in: threadId).flatMap { steps(ofRun: $0.runId).last?.tool }
+    func newestMotion(in threadId: String) -> String? {
+        guard let run = newestRun(in: threadId) else { return nil }
+        let steps = steps(ofRun: run.runId)
+        return (steps.last(where: \.isUnderWay) ?? steps.last)?.motion
     }
 
     func steps(ofRun runId: String) -> [ProcessStep] {
@@ -1123,6 +1151,11 @@ public final class ChatStore {
             onDeviceActions()
         case let .actionsHeld(threadId):
             await refreshHeld(threadId)
+        case let .noticesChanged(threadId):
+            Task { [weak self] in
+                guard let self, details[threadId] != nil else { return }
+                await reload(threadId)
+            }
         case .disconnected:
             connection = .connecting
         case let .thread(threadEvent):

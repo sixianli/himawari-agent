@@ -7,5 +7,6 @@ struct ListenActivityBundle: WidgetBundle {
     var body: some Widget {
         ListenActivityWidget()
         BackgroundWorkActivityWidget()
+        VoiceCallActivityWidget()
     }
 }

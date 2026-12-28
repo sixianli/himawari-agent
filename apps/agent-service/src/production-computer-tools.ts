@@ -10,6 +10,7 @@ import {
   type ProductConfiguration,
 } from "@himawari-agent/application";
 import {
+  PI_CONTAINER_RUNNER_INPUT_VARIABLE,
   PI_CONTAINER_RUNNER_PATH,
   piContainerRunnerInputSchema,
 } from "@himawari-agent/execution-contracts";
@@ -37,6 +38,7 @@ import type { ComputerCommands } from "./computer-commands.js";
 import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-computer.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
 import {
+  COMPUTER_CHECK_SCRIPTS_SCRIPT,
   COMPUTER_PLACE_SKILL_SCRIPT,
   COMPUTER_SKILLS_DIRECTORY,
 } from "./production-computer-skill-script.js";
@@ -126,6 +128,11 @@ export interface ProductionComputerPlaceSkillInput {
   readonly deadlineAt: string;
 }
 
+export interface ProductionScriptProblem {
+  readonly path: string;
+  readonly problem: string;
+}
+
 export interface ProductionComputerTools {
   execute(input: ProductionComputerToolInput): Promise<ProductionComputerToolResult>;
   attach?(input: ProductionComputerAttachInput): Promise<ProductionComputerToolResult | undefined>;
@@ -137,6 +144,9 @@ export interface ProductionComputerTools {
     readonly paths: readonly string[];
     readonly deadlineAt: string;
   }): Promise<void>;
+  checkScripts?(
+    input: Pick<ProductionComputerPlaceSkillInput, "ownerId" | "files" | "deadlineAt">,
+  ): Promise<readonly ProductionScriptProblem[]>;
   computerPath?(hostPath: string): string | null;
   commands?(input: {
     readonly ownerId: string;
@@ -208,12 +218,16 @@ export interface ProductionComputerFiles {
   readChange(
     input: ProductionDraftPath & { readonly maxBytes: number },
   ): Promise<Uint8Array | null>;
-  reader(
-    ownerId: string,
-    deadlineAt: string,
-    draft?: string,
-  ): Pick<HostReadOnlyPort, "readFile" | "inspectEntry">;
+  reader(ownerId: string, deadlineAt: string, draft?: string): ProductionComputerFileReader;
   writer(ownerId: string, deadlineAt: string): ProductionComputerFileWriter;
+}
+
+export interface ProductionComputerFileReader {
+  readFile(input: {
+    readonly relativePath: string;
+    readonly maximumBytes: number;
+  }): Promise<Uint8Array>;
+  inspectEntry: HostReadOnlyPort["inspectEntry"];
 }
 
 export interface ProductionComputerFileWriter {
@@ -321,6 +335,8 @@ const NOTHING_SETTLED: ProductionDraftSettled = Object.freeze({
 
 const ownDraft: ProductionDraftOf = async (runId) => runId;
 
+const SIGNALLED_EXIT_CODE = 128;
+
 function computerToolResult(executed: UserComputerExecResult): ProductionComputerToolResult {
   const output = new TextDecoder().decode(executed.stdout);
   if (executed.truncated)
@@ -335,6 +351,13 @@ function computerToolResult(executed: UserComputerExecResult): ProductionCompute
   } catch {
     parsed = null;
   }
+  if (!parsed && executed.exitCode > SIGNALLED_EXIT_CODE)
+    return {
+      modelContent:
+        "跑这一步的程序中途被结束了，没有留下结果：PI_RUNNER_ENDED。常见原因是命令里的 pkill 或 kill 把它自己也关掉了。前面的步骤可能已经生效，先看清现状，再决定要不要重做。",
+      isError: true,
+      errorCode: "PI_RUNNER_ENDED",
+    };
   if (!parsed || typeof parsed.isError !== "boolean")
     return {
       modelContent: "工具在你的电脑里没有返回结果：PI_RUNNER_EXECUTION_FAILED",
@@ -560,6 +583,19 @@ export function computerRuntimePath(runtimeRoot: string, hostPath: string): stri
   return path.posix.join(COMPUTER_RUNTIME, ...relative.split(path.sep));
 }
 
+const SCRIPT_CHECK_OUTPUT_BYTES = 256 * 1024;
+
+function skillFilesInput(files: ProductionComputerPlaceSkillInput["files"]): Uint8Array {
+  return new TextEncoder().encode(
+    JSON.stringify({
+      files: files.map((file) => ({
+        path: file.path,
+        base64: Buffer.from(file.bytes).toString("base64"),
+      })),
+    }),
+  );
+}
+
 export function createProductionComputerTools(options: {
   readonly computers: UserComputers &
     UserComputerWorkspaces &
@@ -699,14 +735,7 @@ export function createProductionComputerTools(options: {
         ownerId: input.ownerId,
         draft: await draftOf(input.runId),
         argv: ["python3", "-I", "-c", COMPUTER_PLACE_SKILL_SCRIPT, target],
-        stdin: new TextEncoder().encode(
-          JSON.stringify({
-            files: input.files.map((file) => ({
-              path: file.path,
-              base64: Buffer.from(file.bytes).toString("base64"),
-            })),
-          }),
-        ),
+        stdin: skillFilesInput(input.files),
         cwd: COMPUTER_WORKSPACE,
         allowedDomains: [],
         deadlineAt: input.deadlineAt,
@@ -715,6 +744,19 @@ export function createProductionComputerTools(options: {
       });
       if (placed.exitCode !== 0) throw placeFailure(placed.stderr);
       return target;
+    },
+    async checkScripts(input) {
+      const checked = await options.computers.exec({
+        ownerId: input.ownerId,
+        argv: ["python3", "-I", "-c", COMPUTER_CHECK_SCRIPTS_SCRIPT],
+        stdin: skillFilesInput(input.files),
+        cwd: "/tmp",
+        allowedDomains: [],
+        deadlineAt: input.deadlineAt,
+        maxOutputBytes: SCRIPT_CHECK_OUTPUT_BYTES,
+      });
+      if (checked.exitCode !== 0 || checked.truncated) throw placeFailure(checked.stderr);
+      return JSON.parse(new TextDecoder().decode(checked.stdout)) as ProductionScriptProblem[];
     },
     async execute(input) {
       try {
@@ -751,9 +793,8 @@ export function createProductionComputerTools(options: {
             alias,
             COMPUTER_WORKSPACE,
             PI_CONTAINER_RUNNER_PATH,
-            JSON.stringify(runnerInput),
           ]
-        : ["node", PI_CONTAINER_RUNNER_PATH, JSON.stringify(runnerInput)];
+        : ["node", PI_CONTAINER_RUNNER_PATH];
       try {
         const executed = await options.computers.exec({
           ownerId: input.ownerId,
@@ -761,6 +802,7 @@ export function createProductionComputerTools(options: {
           ...(input.tool === "bash" ? { keep: input.toolCallId } : {}),
           ...(input.heard?.length ? { draftHeard: input.heard } : {}),
           argv,
+          env: { [PI_CONTAINER_RUNNER_INPUT_VARIABLE]: JSON.stringify(runnerInput) },
           cwd: COMPUTER_WORKSPACE,
           allowedDomains: [],
           deadlineAt: input.deadlineAt,

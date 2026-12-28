@@ -6,6 +6,9 @@ import HimawariHealth
 
 public enum SenseOperation {
     public static let deleteRecords = "perception.records.delete"
+    public static let readPlaces = "perception.places.read"
+    public static let readPlaceDays = "perception.place_days.read"
+    public static let namePlace = "perception.place.name"
 }
 
 @MainActor
@@ -23,6 +26,10 @@ public protocol SensesService: AnyObject {
     func status() async throws -> PerceptionStatusSnapshot
     func day(_ item: SenseItem) async throws -> PerceptionDaySnapshot
     func health() async throws -> HealthOverviewSnapshot
+    func places(day: String?) async throws -> DayPlacesSnapshot
+    func placeDays(before: String?) async throws -> PlaceDaysSnapshot
+    func namePlace(_ recordIds: [String], name: String?) async throws
+    func look(at spot: PlaceSpot) async -> PlaceOnMap?
     func readHealth(skipping skipped: Int, count: Int) async throws -> HealthPhoneReading
     func shareHealth(_ reading: HealthPhoneReading) async
     func switchOffHealth() async
@@ -50,6 +57,13 @@ public struct HealthPhoneReading: Sendable, Equatable {
         self.days = days
         self.hasEarlier = hasEarlier
     }
+
+    static let recentDayCount = 7
+
+    public var recentDays: [HealthDay] { days.dropFirst().prefix(Self.recentDayCount).filter { !$0.entries.isEmpty } }
+    public var olderDays: [HealthDay] { days.dropFirst(1 + Self.recentDayCount).filter { !$0.entries.isEmpty } }
+    public var hasOlderDays: Bool { hasEarlier || !olderDays.isEmpty }
+    public var hasEarlierDays: Bool { hasOlderDays || !recentDays.isEmpty }
 }
 
 public enum HealthPhoneProblem: Error, Equatable {
@@ -59,6 +73,10 @@ public enum HealthPhoneProblem: Error, Equatable {
 
 public extension SensesService {
     func retryWaiting() async {}
+    func places(day: String?) async throws -> DayPlacesSnapshot { throw SensesGatewayError.notInstalled }
+    func placeDays(before: String?) async throws -> PlaceDaysSnapshot { throw SensesGatewayError.notInstalled }
+    func namePlace(_ recordIds: [String], name: String?) async throws { throw SensesGatewayError.notInstalled }
+    func look(at spot: PlaceSpot) async -> PlaceOnMap? { nil }
 }
 
 @MainActor
@@ -156,6 +174,22 @@ public final class LiveSensesService: SensesService {
 
     public func health() async throws -> HealthOverviewSnapshot {
         try await gateway.health()
+    }
+
+    public func places(day: String?) async throws -> DayPlacesSnapshot {
+        try await gateway.places(day: day)
+    }
+
+    public func placeDays(before: String?) async throws -> PlaceDaysSnapshot {
+        try await gateway.placeDays(before: before)
+    }
+
+    public func namePlace(_ recordIds: [String], name: String?) async throws {
+        try await gateway.namePlace(recordIds, name: name)
+    }
+
+    public func look(at spot: PlaceSpot) async -> PlaceOnMap? {
+        await PlaceOnMap.look(at: spot)
     }
 
     public func readHealth(skipping skipped: Int, count: Int) async throws -> HealthPhoneReading {

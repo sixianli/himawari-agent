@@ -349,8 +349,10 @@ function generatedInvocationId(runId: string, logicalSlot: string, sequence: num
   return `model-invocation:${runId}:${sha256(logicalSlot).slice(0, 32)}:${sequence}`;
 }
 
+export const MODEL_INVOCATION_OPERATION_PREFIX = "model-invocation:";
+
 function budgetOperationKey(invocationId: string): string {
-  return `model-invocation:${invocationId}`;
+  return `${MODEL_INVOCATION_OPERATION_PREFIX}${invocationId}`;
 }
 
 function rowPricing(row: IdentityRow): ModelInvocationPricing {

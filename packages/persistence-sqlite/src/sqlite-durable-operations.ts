@@ -2,9 +2,7 @@ import { createHash } from "node:crypto";
 import type {
   ApprovalChangeMarker,
   ApprovalRequest,
-  AttentionDecisionCommit,
-  AttentionDecisionCommitResult,
-  AttentionPolicyState,
+  ApprovedOnCreation,
   AuditRecord,
   AuthorityFence,
   AutomaticReviewFinish,
@@ -15,9 +13,6 @@ import type {
   BackgroundOccurrenceClaim,
   BackgroundOccurrenceSettlement,
   ConsumeGrantInput,
-  DeliveryClaim,
-  DeliveryRequest,
-  DeliverySettlement,
   GovernanceMutationReceipt,
   GovernedApprovalRequest,
   GovernedGrantRecord,
@@ -40,8 +35,10 @@ import type {
 } from "@himawari-agent/application";
 import {
   approvalMatchesIntent,
+  approvalOutlivesRun,
   isApprovalResolutionReplay,
 } from "@himawari-agent/application/action-intent-snapshot";
+import { DEVICE_ABILITY_KEY_PREFIX } from "@himawari-agent/application/device-actions";
 import type {
   AgentId,
   BackgroundJobState,
@@ -84,6 +81,7 @@ import { SqliteDecisionLedgerOperations } from "./sqlite-decision-ledger-operati
 import { SqliteDeveloperMetricsOperations } from "./sqlite-developer-metrics-operations.ts";
 import { SqliteDeviceActionOperations } from "./sqlite-device-action-operations.ts";
 import { SqliteExternalMemoryProposalOperations } from "./sqlite-external-memory-proposal-operations.ts";
+import { SqliteFileLabelOperations } from "./sqlite-file-label-operations.ts";
 import { SqliteInboxOperations } from "./sqlite-inbox-operations.ts";
 import { SqliteLegacyRunStorageOperations } from "./sqlite-legacy-run-storage-operations.ts";
 import { SqliteMailAllowanceOperations } from "./sqlite-mail-allowance-operations.ts";
@@ -93,7 +91,6 @@ import { SqliteMcpMemorySyncOperations } from "./sqlite-mcp-memory-sync-operatio
 import { SqliteMcpOAuthOperations } from "./sqlite-mcp-oauth-operations.ts";
 import { SqliteMemoryBasisOperations } from "./sqlite-memory-basis-operations.ts";
 import { SqliteMemoryBookOperations } from "./sqlite-memory-book-operations.ts";
-import { SqliteMemoryCaptureBacklogOperations } from "./sqlite-memory-capture-backlog-operations.ts";
 import { SqliteMemoryChangeBatchOperations } from "./sqlite-memory-change-batch-operations.ts";
 import { SqliteMemoryCheckupOperations } from "./sqlite-memory-checkup-operations.ts";
 import { SqliteMemoryOperations, type SqliteVectorEngine } from "./sqlite-memory-operations.ts";
@@ -105,8 +102,8 @@ import { SqliteModelJobEventOperations } from "./sqlite-model-job-event-operatio
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
-import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
 import { SqliteOwedOperations } from "./sqlite-owed-operations.ts";
+import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
 import { SqliteOwnerSkillOperations } from "./sqlite-owner-skill-operations.ts";
@@ -122,7 +119,6 @@ import {
 import { SqliteProjectGithubOperations } from "./sqlite-project-github-operations.ts";
 import { SqliteProjectOperations } from "./sqlite-project-operations.ts";
 import { SqliteRealEvalOperations } from "./sqlite-real-eval-operations.ts";
-import { SqliteReviewPrereviewOperations } from "./sqlite-review-prereview-operations.ts";
 import { SqliteRunCheckpointOperations } from "./sqlite-run-checkpoint-operations.ts";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
 import { SqliteRunLifecycleOperations } from "./sqlite-run-lifecycle-operations.ts";
@@ -130,12 +126,16 @@ import { SqliteRunLogRetentionOperations } from "./sqlite-run-log-retention-oper
 import { SqliteRunObservationOperations } from "./sqlite-run-observation-operations.ts";
 import { SqliteRunPayloadArtifactOperations } from "./sqlite-run-payload-artifact-operations.ts";
 import { SqliteSensitiveInterceptionOperations } from "./sqlite-sensitive-interception-operations.ts";
+import { SqliteSkillTrialOperations } from "./sqlite-skill-trial-operations.ts";
+import { SqliteStepResultOperations } from "./sqlite-step-result-operations.ts";
 import { SqliteSubthreadOperations } from "./sqlite-subthread-operations.ts";
 import { SqliteThreadArtifactOperations } from "./sqlite-thread-artifact-operations.ts";
 import { SqliteThreadOperations } from "./sqlite-thread-operations.ts";
 import { SqliteThreadPromptBundleOperations } from "./sqlite-thread-prompt-bundle-operations.ts";
+import { SqliteToolRecoveryOperations } from "./sqlite-tool-recovery-operations.ts";
 import { SqliteTrialOperations } from "./sqlite-trial-operations.ts";
 import { SqliteVaultOperations } from "./sqlite-vault-operations.ts";
+import { SqliteVoiceCallOperations } from "./sqlite-voice-call-operations.ts";
 import { SqliteWebPushOperations } from "./sqlite-web-push-operations.ts";
 
 export type SqliteApplicationFailure = (
@@ -155,8 +155,6 @@ export interface SqliteStartupRecovery {
   readonly recoveredExpiredClaimIds: readonly string[];
   readonly unfinishedRunKeys: readonly string[];
   readonly pendingApprovalRequestIds: readonly string[];
-  readonly recoveredDeliveryRequestIds: readonly string[];
-  readonly pendingDeliveryRequestIds: readonly string[];
   readonly pendingDeletionIds: readonly string[];
   readonly retryableJobOccurrenceIds: readonly string[];
   readonly expiredWorkLeaseOccurrenceIds: readonly string[];
@@ -357,6 +355,48 @@ function traceRecordExtras({
   return JSON.stringify(extras);
 }
 
+const MAXIMUM_PAYLOADS_PER_READ = 1000;
+
+interface PayloadRow {
+  readonly ref: string;
+  readonly dataClassification: PayloadRecord["dataClassification"];
+  readonly contentType: string | null;
+  readonly storageKind: "sqlite_blob" | "ciphertext_file";
+  readonly ciphertext: Uint8Array | null;
+  readonly ciphertextPath: string | null;
+  readonly encryptionAlgorithm: string | null;
+  readonly keyRef: string | null;
+  readonly encryptionMetadataJson: string | null;
+  readonly contentDigest: string;
+  readonly createdAt: string;
+}
+
+function payloadFromRow(row: PayloadRow): PayloadRecord {
+  const encryption = row.encryptionMetadataJson
+    ? (JSON.parse(row.encryptionMetadataJson) as PayloadRecord["encryption"])
+    : {
+        algorithm: row.encryptionAlgorithm ?? "unknown",
+        keyRef: row.keyRef ?? "unknown",
+      };
+  return {
+    ref: row.ref,
+    dataClassification: row.dataClassification,
+    contentType: row.contentType ?? "application/octet-stream",
+    ciphertext: row.ciphertext ? new Uint8Array(row.ciphertext) : new Uint8Array(),
+    encryption,
+    storage:
+      row.storageKind === "ciphertext_file" && row.ciphertextPath
+        ? {
+            kind: "ciphertext_file",
+            relativePath: row.ciphertextPath,
+            ciphertextDigest: encryption.ciphertextDigest ?? "unknown",
+          }
+        : { kind: "inline" },
+    contentDigest: row.contentDigest,
+    createdAt: row.createdAt,
+  };
+}
+
 export class SqliteDurableOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -373,16 +413,16 @@ export class SqliteDurableOperations {
   private readonly phoneCalls: SqlitePhoneCallOperations;
   private readonly mailAllowance: SqliteMailAllowanceOperations;
   private readonly owed: SqliteOwedOperations;
+  private readonly toolRecovery: SqliteToolRecoveryOperations;
   private readonly projects: SqliteProjectOperations;
   private readonly projectGithub: SqliteProjectGithubOperations;
+  private readonly skillTrials: SqliteSkillTrialOperations;
   private readonly subthreads: SqliteSubthreadOperations;
   private readonly acceptance: SqliteAcceptanceOperations;
   private readonly trials: SqliteTrialOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
-  private readonly memoryCaptureBacklog: SqliteMemoryCaptureBacklogOperations;
   private readonly memoryCheckup: SqliteMemoryCheckupOperations;
   private readonly memoryChangeBatch: SqliteMemoryChangeBatchOperations;
-  private readonly reviewPrereview: SqliteReviewPrereviewOperations;
   private readonly externalMemoryProposals: SqliteExternalMemoryProposalOperations;
   private readonly mcpConnections: SqliteMcpConnectionOperations;
   private readonly mcpOAuth: SqliteMcpOAuthOperations;
@@ -401,6 +441,7 @@ export class SqliteDurableOperations {
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
   private readonly cacheKeepalive: SqliteCacheKeepaliveOperations;
+  private readonly voiceCalls: SqliteVoiceCallOperations;
   private readonly modelUsage: SqliteModelUsageOperations;
   private readonly runObservations: SqliteRunObservationOperations;
   private readonly modelRequestTexts: SqliteModelRequestTextOperations;
@@ -413,6 +454,8 @@ export class SqliteDurableOperations {
   private readonly applePush: SqliteApplePushOperations;
   private readonly perception: SqlitePerceptionOperations;
   private readonly threadArtifacts: SqliteThreadArtifactOperations;
+  private readonly fileLabels: SqliteFileLabelOperations;
+  private readonly stepResults: SqliteStepResultOperations;
   private readonly threadPromptBundles: SqliteThreadPromptBundleOperations;
   private readonly sensitiveInterceptions: SqliteSensitiveInterceptionOperations;
   private readonly memoryBook: SqliteMemoryBookOperations;
@@ -480,6 +523,7 @@ export class SqliteDurableOperations {
     this.inbox = new SqliteInboxOperations(database, fail, assertDiskHeadroom);
     this.ownerSkills = new SqliteOwnerSkillOperations(database, fail, assertDiskHeadroom);
     this.trials = new SqliteTrialOperations(database, fail, assertDiskHeadroom);
+    this.skillTrials = new SqliteSkillTrialOperations(database, fail, assertDiskHeadroom);
     this.mainThreadReviews = new SqliteMainThreadReviewOperations(
       database,
       fail,
@@ -489,16 +533,12 @@ export class SqliteDurableOperations {
     this.phoneCalls = new SqlitePhoneCallOperations(database, fail, assertDiskHeadroom);
     this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
     this.owed = new SqliteOwedOperations(database, fail, assertDiskHeadroom);
+    this.toolRecovery = new SqliteToolRecoveryOperations(database, fail, assertDiskHeadroom);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
     this.projectGithub = new SqliteProjectGithubOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
     this.acceptance = new SqliteAcceptanceOperations(database, fail, assertDiskHeadroom);
     this.correctionReview = new SqliteCorrectionReviewOperations(
-      database,
-      fail,
-      assertDiskHeadroom,
-    );
-    this.memoryCaptureBacklog = new SqliteMemoryCaptureBacklogOperations(
       database,
       fail,
       assertDiskHeadroom,
@@ -509,7 +549,6 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
-    this.reviewPrereview = new SqliteReviewPrereviewOperations(database, fail, assertDiskHeadroom);
     this.externalMemoryProposals = new SqliteExternalMemoryProposalOperations(
       database,
       fail,
@@ -549,6 +588,7 @@ export class SqliteDurableOperations {
     this.modelRouteAlerts = new SqliteModelRouteAlertOperations(database, fail, assertDiskHeadroom);
     this.ownerTimeZones = new SqliteOwnerTimeZoneOperations(database, fail, assertDiskHeadroom);
     this.cacheKeepalive = new SqliteCacheKeepaliveOperations(database, fail, assertDiskHeadroom);
+    this.voiceCalls = new SqliteVoiceCallOperations(database, fail, assertDiskHeadroom);
     this.modelUsage = new SqliteModelUsageOperations(database, fail, assertDiskHeadroom);
     this.runObservations = new SqliteRunObservationOperations(database, fail, assertDiskHeadroom);
     this.modelRequestTexts = new SqliteModelRequestTextOperations(
@@ -569,6 +609,8 @@ export class SqliteDurableOperations {
     this.applePush = new SqliteApplePushOperations(database, fail, assertDiskHeadroom);
     this.perception = new SqlitePerceptionOperations(database, fail, assertDiskHeadroom);
     this.threadArtifacts = new SqliteThreadArtifactOperations(database, fail, assertDiskHeadroom);
+    this.fileLabels = new SqliteFileLabelOperations(database, fail, assertDiskHeadroom);
+    this.stepResults = new SqliteStepResultOperations(database, fail, assertDiskHeadroom);
     this.threadPromptBundles = new SqliteThreadPromptBundleOperations(
       database,
       fail,
@@ -714,14 +756,10 @@ export class SqliteDurableOperations {
     if (operation.startsWith("memoryBasis.")) return this.memoryBasis.execute(operation, payload);
     if (operation.startsWith("memoryReminder."))
       return this.memoryReminders.execute(operation, payload);
-    if (operation.startsWith("memoryCaptureBacklog."))
-      return this.memoryCaptureBacklog.execute(operation, payload);
     if (operation.startsWith("memoryCheckup."))
       return this.memoryCheckup.execute(operation, payload);
     if (operation.startsWith("memoryChangeBatch."))
       return this.memoryChangeBatch.execute(operation, payload);
-    if (operation.startsWith("reviewPrereview."))
-      return this.reviewPrereview.execute(operation, payload);
     if (operation.startsWith("externalMemoryProposal."))
       return this.externalMemoryProposals.execute(operation, payload);
     if (operation.startsWith("mcpConnection."))
@@ -747,15 +785,17 @@ export class SqliteDurableOperations {
     if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
     if (operation.startsWith("phoneCalls.")) return this.phoneCalls.execute(operation, payload);
     if (operation.startsWith("trial.")) return this.trials.execute(operation, payload);
+    if (operation.startsWith("skillTrial.")) return this.skillTrials.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("owed.")) return this.owed.execute(operation, payload);
+    if (operation.startsWith("toolRecovery.")) return this.toolRecovery.execute(operation, payload);
     if (operation.startsWith("acceptance.")) return this.acceptance.execute(operation, payload);
     if (operation.startsWith("projectGithub."))
       return this.projectGithub.execute(operation, payload);
     if (operation.startsWith("project.")) return this.projects.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
-    if (operation.startsWith("ruleReview.") || operation.startsWith("memoryReview."))
+    if (operation.startsWith("memoryReview."))
       return this.correctionReview.execute(operation, payload);
     if (operation.startsWith("decisionLedger."))
       return this.decisionLedger.execute(operation, payload);
@@ -771,6 +811,7 @@ export class SqliteDurableOperations {
       return this.ownerTimeZones.execute(operation, payload);
     if (operation.startsWith("cacheKeepalive."))
       return this.cacheKeepalive.execute(operation, payload);
+    if (operation.startsWith("voiceCalls.")) return this.voiceCalls.execute(operation, payload);
     if (operation.startsWith("modelUsage.")) return this.modelUsage.execute(operation, payload);
     if (operation.startsWith("runObservations."))
       return this.runObservations.execute(operation, payload);
@@ -788,6 +829,8 @@ export class SqliteDurableOperations {
     if (operation.startsWith("deviceActions."))
       return this.deviceActions.execute(operation, payload);
     if (operation.startsWith("perception.")) return this.perception.execute(operation, payload);
+    if (operation.startsWith("fileLabel.")) return this.fileLabels.execute(operation, payload);
+    if (operation.startsWith("stepResult.")) return this.stepResults.execute(operation, payload);
     if (operation.startsWith("threadArtifact."))
       return this.threadArtifacts.execute(operation, payload);
     if (operation.startsWith("threadPromptBundle."))
@@ -859,6 +902,10 @@ export class SqliteDurableOperations {
         );
       case "payload.get":
         return this.getPayload(payload as { ownerId: string; agentId: string; ref: string });
+      case "payload.getMany":
+        return this.getPayloads(
+          payload as { ownerId: string; agentId: string; refs: readonly string[] },
+        );
       case "payload.delete":
         return this.deletePayload(payload as { ownerId: string; agentId: string; ref: string });
       case "audit.append":
@@ -878,7 +925,9 @@ export class SqliteDurableOperations {
         this.assertDiskHeadroom();
         return this.automaticReviews.finish((payload as { input: AutomaticReviewFinish }).input);
       case "authorization.createApproval":
-        return this.createApproval((payload as { request: ApprovalRequest }).request);
+        return this.createOwnApproval(
+          payload as { request: ApprovalRequest; approvedWith?: ApprovedOnCreation },
+        );
       case "authorization.findApprovalByIntent":
         return this.findApprovalByIntent((payload as { intentId: string }).intentId);
       case "authorization.getApproval":
@@ -967,18 +1016,6 @@ export class SqliteDurableOperations {
         return this.listRecoverableOccurrences(
           payload as { ownerId: string; agentId: string; now: string; limit: number },
         );
-      case "attention.readPolicy":
-        return this.readAttentionPolicy(payload as { ownerId: string; agentId: string });
-      case "attention.commitDecision":
-        return this.commitAttentionDecision((payload as { input: AttentionDecisionCommit }).input);
-      case "attention.readDelivery":
-        return this.readDelivery((payload as { requestId: string }).requestId);
-      case "attention.claimDelivery":
-        return this.claimDelivery(
-          payload as { requestId: string; clientId: string; claimedAt: string },
-        );
-      case "attention.settleDelivery":
-        return this.settleDelivery((payload as { input: DeliverySettlement }).input);
       case "deletion.create":
         return this.createDeletion((payload as { record: SessionDeletionRecord }).record);
       case "deletion.get":
@@ -1142,27 +1179,6 @@ export class SqliteDurableOperations {
           WHERE publication_state = 'claimed' AND claim_expires_at <= ?`,
       )
       .run(now);
-    const recoveredDeliveries = this.database
-      .prepare("SELECT id FROM inbox_deliveries WHERE status = 'delivering' ORDER BY id")
-      .all() as Array<{ readonly id: string }>;
-    for (const { id } of recoveredDeliveries) {
-      const current = this.readDelivery(id);
-      if (!current) continue;
-      const recovered: DeliveryRequest = {
-        ...current,
-        revision: current.revision + 1,
-        status: "pending",
-        assignedClientId: null,
-        lastErrorCode: "PROCESS_RESTARTED",
-        updatedAt: now,
-      };
-      this.database
-        .prepare(
-          `UPDATE inbox_deliveries SET revision = ?, status = 'pending', updated_at = ?,
-              record_json = ? WHERE id = ?`,
-        )
-        .run(recovered.revision, now, JSON.stringify(recovered), id);
-    }
     return {
       pendingEventIds: this.idList(
         "SELECT id FROM reliable_events WHERE published_at IS NULL ORDER BY occurred_at, id",
@@ -1171,10 +1187,6 @@ export class SqliteDurableOperations {
       unfinishedRunKeys: this.unfinishedRunKeys(),
       pendingApprovalRequestIds: this.idList(
         "SELECT id FROM approval_requests WHERE status = 'pending' ORDER BY requested_at, id",
-      ),
-      recoveredDeliveryRequestIds: recoveredDeliveries.map(({ id }) => id),
-      pendingDeliveryRequestIds: this.idList(
-        "SELECT id FROM inbox_deliveries WHERE status = 'pending' ORDER BY created_at, id",
       ),
       pendingDeletionIds: this.idList(
         "SELECT id FROM deletion_tombstones WHERE status IN ('pending', 'incomplete') ORDER BY requested_at, id",
@@ -1304,10 +1316,6 @@ export class SqliteDurableOperations {
       unfinishedRunKeys: this.unfinishedRunKeys(),
       pendingApprovalRequestIds: this.idList(
         "SELECT id FROM approval_requests WHERE status = 'pending' ORDER BY requested_at, id",
-      ),
-      recoveredDeliveryRequestIds: [],
-      pendingDeliveryRequestIds: this.idList(
-        "SELECT id FROM inbox_deliveries WHERE status = 'pending' ORDER BY created_at, id",
       ),
       pendingDeletionIds: this.idList(
         "SELECT id FROM deletion_tombstones WHERE status IN ('pending', 'incomplete') ORDER BY requested_at, id",
@@ -1816,54 +1824,28 @@ export class SqliteDurableOperations {
     agentId: string;
     ref: string;
   }): PayloadRecord | undefined {
-    const row = this.database
-      .prepare(
-        `SELECT ref, classification AS dataClassification, content_type AS contentType,
+    return this.getPayloads({ ...input, refs: [input.ref] })[0];
+  }
+
+  private getPayloads(input: {
+    ownerId: string;
+    agentId: string;
+    refs: readonly string[];
+  }): readonly (PayloadRecord | undefined)[] {
+    if (!Array.isArray(input.refs) || input.refs.length > MAXIMUM_PAYLOADS_PER_READ)
+      this.fail("PORT_INVALID_OPERATION", "Payload selection is invalid");
+    const statement = this.database.prepare(
+      `SELECT ref, classification AS dataClassification, content_type AS contentType,
           storage_kind AS storageKind, ciphertext, ciphertext_path AS ciphertextPath,
           encryption_algorithm AS encryptionAlgorithm, key_ref AS keyRef,
           encryption_metadata_json AS encryptionMetadataJson,
           content_digest AS contentDigest, created_at AS createdAt
         FROM payloads WHERE ref = ? AND owner_id = ? AND agent_id = ? AND lifecycle_state = 'active'`,
-      )
-      .get(input.ref, input.ownerId, input.agentId) as
-      | {
-          readonly ref: string;
-          readonly dataClassification: PayloadRecord["dataClassification"];
-          readonly contentType: string | null;
-          readonly storageKind: "sqlite_blob" | "ciphertext_file";
-          readonly ciphertext: Uint8Array | null;
-          readonly ciphertextPath: string | null;
-          readonly encryptionAlgorithm: string | null;
-          readonly keyRef: string | null;
-          readonly encryptionMetadataJson: string | null;
-          readonly contentDigest: string;
-          readonly createdAt: string;
-        }
-      | undefined;
-    if (!row) return undefined;
-    const encryption = row.encryptionMetadataJson
-      ? (JSON.parse(row.encryptionMetadataJson) as PayloadRecord["encryption"])
-      : {
-          algorithm: row.encryptionAlgorithm ?? "unknown",
-          keyRef: row.keyRef ?? "unknown",
-        };
-    return {
-      ref: row.ref,
-      dataClassification: row.dataClassification,
-      contentType: row.contentType ?? "application/octet-stream",
-      ciphertext: row.ciphertext ? new Uint8Array(row.ciphertext) : new Uint8Array(),
-      encryption,
-      storage:
-        row.storageKind === "ciphertext_file" && row.ciphertextPath
-          ? {
-              kind: "ciphertext_file",
-              relativePath: row.ciphertextPath,
-              ciphertextDigest: encryption.ciphertextDigest ?? "unknown",
-            }
-          : { kind: "inline" },
-      contentDigest: row.contentDigest,
-      createdAt: row.createdAt,
-    };
+    );
+    return input.refs.map((ref) => {
+      const row = statement.get(ref, input.ownerId, input.agentId) as PayloadRow | undefined;
+      return row && payloadFromRow(row);
+    });
   }
 
   private deletePayload(input: { ownerId: string; agentId: string; ref: string }): boolean {
@@ -1939,6 +1921,33 @@ export class SqliteDurableOperations {
         .prepare("SELECT record_json AS recordJson FROM approval_requests WHERE id = ?")
         .get(id) as JsonRow | undefined,
     );
+  }
+
+  private createOwnApproval(input: {
+    readonly request: ApprovalRequest;
+    readonly approvedWith?: ApprovedOnCreation;
+  }): ApprovalRequest {
+    const { request, approvedWith } = input;
+    if (!approvedWith) {
+      if (request.policyAuthorization)
+        this.fail("PORT_INVALID_OPERATION", "A policy approval never waits for the Owner");
+      return this.createApproval(request);
+    }
+    return this.database
+      .transaction(() => {
+        const created = this.createApproval(request);
+        if (created.id !== request.id) return created;
+        return this.resolveApproval({
+          approvalRequestId: request.id,
+          expectedRevision: request.revision,
+          semanticSnapshotHash: request.semanticSnapshotHash,
+          resolution: "approved",
+          decidedAt: approvedWith.decidedAt,
+          grant: approvedWith.grant,
+          recentAuthenticationRef: null,
+        });
+      })
+      .immediate();
   }
 
   private createApproval(request: ApprovalRequest): ApprovalRequest {
@@ -2080,7 +2089,7 @@ export class SqliteDurableOperations {
         const { display, intentSnapshot } = current as GovernedApprovalRequest;
         if (
           !run ||
-          (!display?.handOver &&
+          (!approvalOutlivesRun(display) &&
             terminalRunStatuses(intentSnapshot.capabilityRef ?? "").includes(run.status))
         )
           this.fail(
@@ -2114,6 +2123,7 @@ export class SqliteDurableOperations {
         ...(input.recentAuthenticationRef !== undefined
           ? { recentAuthenticationRef: input.recentAuthenticationRef }
           : {}),
+        ...(input.ownerOpens ? { ownerOpens: input.ownerOpens } : {}),
       };
       if (input.grant) this.insertGrant(input.grant);
       this.database
@@ -2146,6 +2156,21 @@ export class SqliteDurableOperations {
   private assertApprovalPolicyCurrent(approval: ApprovalRequest): void {
     if (!approval.policyAuthorization) return;
     const source = approval.policyAuthorization;
+    if (source.key.startsWith(DEVICE_ABILITY_KEY_PREFIX)) {
+      const chosen = this.database
+        .prepare(
+          `SELECT revision, choice FROM device_ability_choices
+            WHERE device_id || ':' || action = ? AND owner_id = ? AND agent_id = ?`,
+        )
+        .get(
+          source.key.slice(DEVICE_ABILITY_KEY_PREFIX.length),
+          approval.ownerId,
+          approval.agentId,
+        ) as { revision: number; choice: string } | undefined;
+      if (chosen?.revision !== source.revision || chosen.choice !== "do")
+        this.fail("PORT_NOT_AUTHORITATIVE", "Owner policy revoked or changed");
+      return;
+    }
     const row = this.database
       .prepare(
         "SELECT revision, value_json AS valueJson FROM product_state_records WHERE key = ? AND owner_id = ? AND agent_id = ?",
@@ -3308,195 +3333,6 @@ export class SqliteDurableOperations {
           input.limit,
         ) as BackgroundOccurrenceRow[]
     ).map((row) => this.occurrenceFromRow(row));
-  }
-
-  private readAttentionPolicy(input: { ownerId: string; agentId: string }): AttentionPolicyState {
-    const revision = this.database
-      .prepare("SELECT revision FROM attention_policy_states WHERE owner_id = ? AND agent_id = ?")
-      .pluck()
-      .get(input.ownerId, input.agentId) as number | undefined;
-    const decisions = parseRecords<AttentionPolicyState["decisions"][number]>(
-      this.database
-        .prepare(
-          `SELECT record_json AS recordJson FROM attention_decisions
-          WHERE owner_id = ? AND agent_id = ? ORDER BY decided_at, id`,
-        )
-        .all(input.ownerId, input.agentId) as JsonRow[],
-    );
-    return { revision: revision ?? 0, decisions };
-  }
-
-  private commitAttentionDecision(input: AttentionDecisionCommit): AttentionDecisionCommitResult {
-    this.assertDiskHeadroom();
-    this.assertRunScope(input.record.runId, input.ownerId, input.agentId);
-    if (input.delivery) {
-      this.assertPayloadScope(input.delivery.resultRef, input.ownerId, input.agentId);
-    }
-    const transaction = this.database.transaction(() => {
-      const current = this.readAttentionPolicy(input);
-      if (current.revision !== input.expectedRevision) {
-        this.fail("PORT_CONFLICT", "Attention policy state revision conflict");
-      }
-      if (
-        input.record.ownerId !== input.ownerId ||
-        input.record.agentId !== input.agentId ||
-        current.decisions.some(({ candidateId }) => candidateId === input.record.candidateId)
-      ) {
-        this.fail("PORT_CONFLICT", `Attention decision ${input.record.candidateId} conflicts`);
-      }
-      const deliveryMatches =
-        input.record.decision.level === "SILENT"
-          ? input.record.deliveryRequestId === null && input.delivery === null
-          : input.delivery !== null &&
-            input.record.deliveryRequestId === input.delivery.id &&
-            input.record.candidateId === input.delivery.candidateId &&
-            input.record.ownerId === input.delivery.ownerId &&
-            input.record.agentId === input.delivery.agentId &&
-            input.record.runId === input.delivery.runId &&
-            input.record.decision.level === input.delivery.level &&
-            input.delivery.status === "pending" &&
-            input.delivery.assignedClientId === null &&
-            input.delivery.attempts === 0;
-      if (!deliveryMatches) {
-        this.fail("PORT_INVALID_OPERATION", "Attention decision does not match its delivery");
-      }
-      const nextRevision = current.revision + 1;
-      this.database
-        .prepare(
-          `INSERT INTO attention_policy_states (owner_id, agent_id, revision, updated_at)
-          VALUES (?, ?, ?, ?) ON CONFLICT(owner_id, agent_id) DO UPDATE SET
-            revision = excluded.revision, updated_at = excluded.updated_at`,
-        )
-        .run(input.ownerId, input.agentId, nextRevision, input.record.decidedAt);
-      this.database
-        .prepare(
-          `INSERT INTO attention_decisions (
-            id, owner_id, agent_id, run_id, level, reason_code, decided_at, record_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          input.record.candidateId,
-          input.record.ownerId,
-          input.record.agentId,
-          input.record.runId,
-          input.record.decision.level,
-          input.record.decision.reasonCode,
-          input.record.decidedAt,
-          JSON.stringify(input.record),
-        );
-      const delivery: DeliveryRequest | null = input.delivery
-        ? { ...input.delivery, revision: 1 }
-        : null;
-      if (delivery) {
-        this.database
-          .prepare(
-            `INSERT INTO inbox_deliveries (
-              id, owner_id, agent_id, run_id, revision, result_ref, status,
-              created_at, updated_at, record_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            delivery.id,
-            delivery.ownerId,
-            delivery.agentId,
-            delivery.runId,
-            delivery.revision,
-            delivery.resultRef,
-            delivery.status,
-            delivery.createdAt,
-            delivery.updatedAt,
-            JSON.stringify(delivery),
-          );
-      }
-      return {
-        state: {
-          revision: nextRevision,
-          decisions: [...current.decisions, input.record],
-        },
-        record: input.record,
-        delivery,
-      };
-    });
-    return transaction.immediate();
-  }
-
-  private readDelivery(requestId: string): DeliveryRequest | undefined {
-    return parseRecord<DeliveryRequest>(
-      this.database
-        .prepare("SELECT record_json AS recordJson FROM inbox_deliveries WHERE id = ?")
-        .get(requestId) as JsonRow | undefined,
-    );
-  }
-
-  private claimDelivery(input: {
-    requestId: string;
-    clientId: string;
-    claimedAt: string;
-  }): DeliveryClaim {
-    this.assertDiskHeadroom();
-    const transaction = this.database.transaction(() => {
-      const current = this.readDelivery(input.requestId);
-      if (!current) this.fail("PORT_NOT_FOUND", `Delivery request ${input.requestId} not found`);
-      if (current.status === "delivered") {
-        return {
-          claimed: false,
-          request: current,
-          reasonCode: "ALREADY_DELIVERED" as const,
-        };
-      }
-      if (current.status === "delivering") {
-        return { claimed: false, request: current, reasonCode: "ALREADY_CLAIMED" as const };
-      }
-      const claimed: DeliveryRequest = {
-        ...current,
-        revision: current.revision + 1,
-        status: "delivering",
-        assignedClientId: input.clientId,
-        attempts: current.attempts + 1,
-        updatedAt: input.claimedAt,
-      };
-      this.updateDelivery(claimed);
-      return { claimed: true, request: claimed, reasonCode: "CLAIMED" as const };
-    });
-    return transaction.immediate();
-  }
-
-  private settleDelivery(input: DeliverySettlement): DeliveryRequest {
-    this.assertDiskHeadroom();
-    const current = this.readDelivery(input.requestId);
-    if (!current) this.fail("PORT_NOT_FOUND", `Delivery request ${input.requestId} not found`);
-    const validAcknowledgement =
-      input.outcome === "delivered"
-        ? input.acknowledgementRef !== null && input.errorCode === null
-        : input.acknowledgementRef === null;
-    if (
-      current.status !== "delivering" ||
-      current.revision !== input.expectedRevision ||
-      current.assignedClientId !== input.clientId ||
-      !validAcknowledgement
-    ) {
-      this.fail("PORT_CONFLICT", `Delivery request ${input.requestId} cannot settle`);
-    }
-    const delivered = input.outcome === "delivered";
-    const settled: DeliveryRequest = {
-      ...current,
-      revision: current.revision + 1,
-      status: delivered ? "delivered" : "pending",
-      assignedClientId: delivered ? current.assignedClientId : null,
-      acknowledgementRef: delivered ? input.acknowledgementRef : null,
-      lastErrorCode: delivered ? null : (input.errorCode ?? "DELIVERY_UNAVAILABLE"),
-      updatedAt: input.settledAt,
-    };
-    this.updateDelivery(settled);
-    return settled;
-  }
-
-  private updateDelivery(record: DeliveryRequest): void {
-    this.database
-      .prepare(
-        "UPDATE inbox_deliveries SET revision = ?, status = ?, updated_at = ?, record_json = ? WHERE id = ?",
-      )
-      .run(record.revision, record.status, record.updatedAt, JSON.stringify(record), record.id);
   }
 
   private deletionRow(deletionId: string): SessionDeletionRecord | undefined {

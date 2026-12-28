@@ -131,6 +131,7 @@ async function host() {
     admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 1000, pollMs: 100 },
     idle: {
       stopAfterMs: 1,
+      browserStopAfterMs: 259_200_000,
       checkIntervalMs: 60_000,
       staleAfterMs: 2_592_000_000,
       draftAbandonAfterMs: 86_400_000,
@@ -523,6 +524,20 @@ describe("接不回来时如实说", () => {
     await expect(client.attach(again())).rejects.toMatchObject({
       code: "COMPUTER_COMMAND_UNKNOWN",
     });
+  }, 30_000);
+
+  it("命令把跑它的程序也一起杀掉时，当场交回“中途被结束”，不说不知道有没有做完", async () => {
+    const { directory, start, client } = await host();
+    await start();
+    const steps = path.join(directory, "steps");
+    const result = await client.exec(
+      command(
+        `echo begin >>${steps}; pkill -KILL -f "^(sh|timeout) .*${steps}"; echo end >>${steps}`,
+      ),
+    );
+    expect(result).toMatchObject({ exitCode: 137, truncated: false });
+    expect(text(result.stdout)).toBe("");
+    expect(await lines(steps)).toEqual(["begin"]);
   }, 30_000);
 
   it("电脑服务退回到不会接命令的旧版本时，也报不知道，不把命令再发一遍", async () => {

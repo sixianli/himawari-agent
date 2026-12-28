@@ -18,6 +18,7 @@ verified_at: "4bc26b1e0bac4517f0431b88394ceaeee1dd5044"
 - [背景](#context)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [业界怎么做](#industry)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -52,6 +53,19 @@ Andy 想审查、修改和管理 Himawari 的系统提示词（发给模型、�
 4. **题集按提示词编号声明自己盯哪几条（Andy 2026-12-03 同意）。**`suite.json` 加可选字段 `prompts`，写它依赖的提示词编号，以点结尾的按前缀算（例如 `chat.`），其余整串相等；写了编号而目录包里没有任何一条对得上，`check:eval-suites` 报 `EVAL_SUITE_PROMPTS`。`npm run eval -- --changed` 从哈希清单的差异里算出改了哪几条，只拉起相关题集；原先写整个目录包的三套（记忆时效、主人意图、主人规则）改成具体编号；现有的原 Jarvis 题库暂认领 `chat.` 和 `tools.`，评测体系线程拆题时把 `chat.` 带到“对话和子线程”题集。没有任何题集认领的编号，在评测输出里印 `EVAL_PROMPT_UNCLAIMED`，只提醒不拦。
 5. **生产配置里的那段系统指令搬进目录包（Andy 2026-12-03 同意）。**`systemInstruction` 的内容变成目录包里一条有编号的提示词，配置里删掉这个字段，配置校验见到它就拒绝。从此系统提示只有一个来源。落地时有两点和上面不同：一是目录里的新条目（当时叫 `chat.file-safety`，[ADR 0326](0326-tools-are-named-object-then-action-and-the-main-prompt-is-rewritten.md#decision) 第 4 条把它并进了 `chat.identity` 的“做事和批准”一节）取的是 2026-11-09 读过的生产值（[agent-rulebook-inventory](../agent-rulebook-inventory.md) 记着那一行原文；目录里按词汇规则把“用户”写成“主人”，其余一字不改），云端线程没有生产机的登录钥匙，没能再读一次当前值，上线后若发现生产配置里现在写的和它不同，补进目录（2026-12-06 用加密的 diagnose 读出删字段前最后一份上线副本里的值，对照结果是同一句话，只差“用户”写成“主人”和行首的列表短横，目录不用改）；二是配置解析先接受并忽略过 `systemInstruction` 一段时间，因为当时上线包还不改生产机上的配置文件，直接拒绝会让服务起不来。后来上线包在切换时从生产配置里删掉这个字段（PR 990），2026-12-06 用 deploy-host 读回，确认生产配置里已经没有它；配置解析已改成见到就拒绝（PR 993，`CONFIGURATION_UNKNOWN_FIELD`）。
 6. **每次运行记下用的是哪一版。**每轮运行第一次取冻结记录时写一条追踪事件 `prompt.bundle.used`，内容是冻结代数和目录包版本；换新时的 `prompt.bundle.invalidated` 事件带上新旧两个目录包版本。开发者后台“每一轮拆开看”据此显示这一轮用的是哪一版提示词。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/prompt-docs.unit.test.ts`「matches what the catalog and the run policy render now」；`apps/agent-service/test/prompt-docs.unit.test.ts`「REVERSE: reports a changed, a missing and a stray file」；`npm run check:prompt-catalog` | |
+| 2 | 已做 | `test/integration/thread-prompt-bundles.test.ts`「[ADR-0321] keeps the frozen text across a catalog change and swaps it in at the first Run after a compaction」；`test/integration/thread-prompt-bundles.test.ts`「[ADR-0321] REVERSE: a compaction with the same text writes a checkpoint without a trace, and a later text change waits for the next compaction」 | |
+| 3 | 已做 | `test/tooling/eval-suites.test.mjs`「accepts question sources, judges and gates that point at real things」；`npm run check:eval-suites` | |
+| 4 | 已做 | `test/tooling/eval-suites.test.mjs`「--changed picks suites by the prompts whose digest changed since the base」；`test/tooling/eval-suites.test.mjs`「REVERSE: rejects a claim that matches no prompt and an empty claim list」 | |
+| 5 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「refuses the removed run policy keys as unknown fields」 | |
+| 6 | 已做 | `test/integration/thread-prompt-bundles.test.ts`「[ADR-0321] records the generation and catalog version once per Run, and not again when the Run resolves its bundle a second time」 | |
 
 <a id="industry"></a>
 

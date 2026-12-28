@@ -37,6 +37,8 @@ export interface MemorySearchRequest {
   readonly queryText?: string;
   readonly queryTerms: readonly string[];
   readonly limit: number;
+  readonly among?: readonly string[];
+  readonly anySimilarity?: boolean;
 }
 
 export interface MemoryWriteProposal {
@@ -532,9 +534,17 @@ export interface RuntimeCustomToolDescriptor {
   readonly contextRetention?: "keep";
   readonly showsWebPages?: true;
   readonly usedEveryRun?: true;
+  readonly quoteArgument?: string;
+}
+
+export interface RuntimeQuotedToolResult {
+  readonly toolName: string;
+  readonly toolCallId: string;
+  readonly arguments: JsonObject;
 }
 
 export interface RuntimeToolInvocation {
+  readonly quotedFrom?: readonly RuntimeQuotedToolResult[];
   readonly toolBatchRef?: string;
   readonly context?: Pick<
     RuntimeRequest,
@@ -601,6 +611,7 @@ export interface RuntimeSteerNote {
   readonly ref: string;
   readonly modelContent: string;
   readonly images?: readonly RuntimeProjectionImage[];
+  readonly cutsIn?: true;
 }
 
 export interface RuntimeStepEnd {
@@ -619,6 +630,8 @@ export interface RuntimeToolPort {
   followStepEnds?(runId: RunId): RuntimeStepEnd;
   carriedNotes?(runId: RunId): Promise<readonly RuntimeSteerNote[]>;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
+  wordsHeard?(runId: RunId, refs: readonly string[], at: string): void;
+  wordsHeld?(runId: RunId, ref: string): void;
   subscribeBackground?(
     runId: RunId,
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,

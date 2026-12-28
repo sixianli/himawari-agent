@@ -6,7 +6,6 @@ import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
-  AttentionStatePort,
   AuditLedgerPort,
   AuthorityFence,
   AuthorityLeasePort,
@@ -26,6 +25,7 @@ import type {
   DeploymentAuthorityStatePort,
   DeviceActionStorePort,
   ExternalMemoryProposalStorePort,
+  FileLabelStorePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
@@ -36,7 +36,6 @@ import type {
   McpOAuthStorePort,
   MemoryBasisStorePort,
   MemoryBookStorePort,
-  MemoryCaptureBacklogPort,
   MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
   MemoryEpisodeStorePort,
@@ -59,6 +58,7 @@ import type {
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
+  PayloadBatchPort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
@@ -71,9 +71,6 @@ import type {
   RealEvalStorePort,
   ReliableEventPort,
   ReliableEventRecord,
-  ReviewPrereviewStorePort,
-  RuleReviewOwnerStorePort,
-  RuleReviewStorePort,
   RunCheckpointStore,
   RunDispatchPort,
   RunExecutionSourcePort,
@@ -86,15 +83,18 @@ import type {
   SensitiveInterceptionStorePort,
   SessionDeletionStatePort,
   SessionDeviceStatePort,
+  SkillTrialStorePort,
   StateRecord,
   SubthreadStorePort,
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
+  ToolRecoveryStorePort,
   TraceStorePort,
   TrialStorePort,
   VaultStorePort,
+  VoiceCallStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
 import {
@@ -104,6 +104,7 @@ import {
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
+import type { StepResultStorePort } from "@himawari-agent/application/step-results";
 import type {
   AgentAuthorityLease,
   AgentId,
@@ -600,6 +601,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.payloadStore(ownerId, agentId);
   }
 
+  payloadBatch(ownerId: OwnerId, agentId: AgentId): PayloadBatchPort {
+    return this.durable.payloadBatch(ownerId, agentId);
+  }
+
   runPayloadArtifactPort(
     ownerId: OwnerId,
     agentId: AgentId,
@@ -630,10 +635,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   backgroundWorkState(): BackgroundWorkStatePort {
     return this.durable.backgroundWorkState();
-  }
-
-  attentionState(): AttentionStatePort {
-    return this.durable.attentionState();
   }
 
   sessionDeletionState(): SessionDeletionStatePort {
@@ -672,6 +673,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mainThreadReviews();
   }
 
+  skillTrials(): SkillTrialStorePort {
+    return this.durable.skillTrials();
+  }
+
   ownerSkills(): OwnerSkillStorePort {
     return this.durable.ownerSkills();
   }
@@ -694,6 +699,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
+  }
+
+  toolRecovery(): ToolRecoveryStorePort {
+    return this.durable.toolRecovery();
   }
 
   owed(): OwedStorePort {
@@ -728,10 +737,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.memoryCheckup();
   }
 
-  reviewPrereview(): ReviewPrereviewStorePort {
-    return this.durable.reviewPrereview();
-  }
-
   externalMemoryProposals(): ExternalMemoryProposalStorePort {
     return this.durable.externalMemoryProposals();
   }
@@ -750,14 +755,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   mcpMemorySync(): McpMemorySyncStorePort {
     return this.durable.mcpMemorySync();
-  }
-
-  memoryCaptureBacklog(): MemoryCaptureBacklogPort {
-    return this.durable.memoryCaptureBacklog();
-  }
-
-  ruleReviews(): RuleReviewStorePort & RuleReviewOwnerStorePort {
-    return this.durable.ruleReviews();
   }
 
   memoryReviews(): MemoryReviewStorePort {
@@ -856,12 +853,24 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.cacheKeepalive();
   }
 
+  voiceCalls(): VoiceCallStorePort {
+    return this.durable.voiceCalls();
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return this.durable.modelRouteAlerts();
   }
 
   ownerPreferences(): OwnerPreferencesStorePort {
     return this.durable.ownerPreferences();
+  }
+
+  stepResults(): StepResultStorePort {
+    return this.durable.stepResults();
+  }
+
+  fileLabels(): FileLabelStorePort {
+    return this.durable.fileLabels();
   }
 
   threadArtifacts(): ThreadArtifactStorePort {

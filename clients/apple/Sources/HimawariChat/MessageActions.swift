@@ -56,22 +56,20 @@ struct JumpToLatestButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Icon(.chevronDown, size: DesignTokens.IconSize.listRow)
+        GlassCircleButton(Text(L.text("chat.jumpLatest")), size: DesignTokens.Chat.edgeJump, action: action) {
+            Icon(.chevronDown, size: DesignTokens.IconSize.glassButton)
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .accessibilityLabel(Text(L.text("chat.jumpLatest")))
         .accessibilityIdentifier("chat.jumpLatest")
+        .background { CircleHalo(inner: DesignTokens.Chat.edgeJump / 2, outer: DesignTokens.Chat.edgeJump / 2 + DesignTokens.Chat.edgeHaloRing) }
     }
 }
 
-struct CopiedToast: View {
+struct ChatToast: View {
+    let text: String
     static let seconds = max(Double(DesignTokens.Chat.copiedToastSeconds), UserDefaults.standard.double(forKey: "himawari.chat.copiedSeconds"))
 
     var body: some View {
-        Text(L.text("chat.copied"))
+        Text(text)
             .hmType(DesignTokens.TypeScale.caption)
             .foregroundStyle(Color.hmText)
             .padding(.horizontal, DesignTokens.Chat.copiedToastPaddingHorizontal)
@@ -319,13 +317,14 @@ struct AnswerSelectionView: UIViewRepresentable {
 enum SelectableText {
     @MainActor
     static func owner(_ raw: String, color: Color, font choice: ChatFontChoice, textSize: DynamicTypeSize) -> NSAttributedString {
-        let size = DesignTokens.TypeScale.bubble.size
+        let token = DesignTokens.TypeScale.bubble
+        let size = token.size
         let script = ChatScript.of(raw)
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
-        let metrics = UIFontMetrics(forTextStyle: .body)
+        let metrics = UIFontMetrics(forTextStyle: TextScale.uiStyle(token.textStyle ?? .body))
         let body = metrics.scaledFont(for: ChatFont.uiFont(size: size, semibold: false, choice: choice, script: script), compatibleWith: traits)
         let bold = metrics.scaledFont(for: ChatFont.uiFont(size: size, semibold: true, choice: choice, script: script), compatibleWith: traits)
-        let mono = metrics.scaledFont(for: UIFont.monospacedSystemFont(ofSize: DesignTokens.TypeScale.secondary.size, weight: .regular), compatibleWith: traits)
+        let mono = metrics.scaledFont(for: UIFont.monospacedSystemFont(ofSize: size * DesignTokens.Chat.answerCodeShare, weight: .regular), compatibleWith: traits)
         let text = UIColor(color)
         let parsed = AnswerText.inline(MessageCopy.text(raw, fromAgent: false))
         let result = NSMutableAttributedString()

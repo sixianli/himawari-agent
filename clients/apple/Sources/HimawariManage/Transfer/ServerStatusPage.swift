@@ -49,7 +49,7 @@ struct ServerStatusReport: Equatable {
     static let memoryBackground = "memory-background"
 
     static let serviceOrder = [
-        "model-provider", "worker", "memory-embedding", "memory-persistence", "memory-background", "sqlite",
+        "model-provider", "judgment", "worker", "memory-embedding", "memory-persistence", "memory-background", "sqlite",
         "schema", "payload-keyring", "identity-trust", "recovery", "authority",
     ]
 
@@ -181,7 +181,7 @@ struct ServerStatusPage: View {
         SettingsPage(title: M.serverStatusTitle) {
             switch store.phase {
             case .loading:
-                ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+                LoadingState().fillsPage()
             case .failed(let failure):
                 ContentUnavailableView {
                     Label(M.statusFailureTitle(failure), systemImage: Self.failureSymbol(failure))
@@ -192,7 +192,7 @@ struct ServerStatusPage: View {
                     Button(M.tryAgain) { Task { await store.load() } }
                         .buttonStyle(.bordered)
                 }
-                .frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                .fillsPage()
                 lastHealthy
             case .loaded(let status):
                 loaded(status, report: ServerStatusReport(status))

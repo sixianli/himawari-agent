@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  COMPUTER_CHECK_SCRIPTS_SCRIPT,
   COMPUTER_PLACE_SKILL_SCRIPT,
   COMPUTER_SKILLS_DIRECTORY,
 } from "../src/production-computer-skill-script.js";
@@ -99,5 +100,52 @@ describe("[ADR-0368] a skill's scripts are put into the owner's computer read-on
       ["exec", "run-1", target],
     ]);
     await expect(tools.placeSkill?.(input)).rejects.toThrow("SKILL_PATH_INVALID");
+  });
+});
+
+describe("[ADR-0368] a skill whose script cannot even be read is sent back before it is tried", () => {
+  function check(files: Readonly<Record<string, string>>) {
+    return JSON.parse(
+      execFileSync("python3", ["-I", "-c", COMPUTER_CHECK_SCRIPTS_SCRIPT], {
+        input: JSON.stringify({
+          files: Object.entries(files).map(([name, text]) => ({
+            path: name,
+            base64: Buffer.from(text).toString("base64"),
+          })),
+        }),
+        encoding: "utf8",
+      }),
+    ) as { path: string; problem: string }[];
+  }
+
+  it("names the file and says where it breaks, for Python, shell and Node, also without a suffix", () => {
+    const found = check({
+      "total.py": "import sys\nprint(sum(\n",
+      "run.sh": "if true; then\necho 1\n",
+      "sort.mjs": "export const x = ;\n",
+      count: "#!/usr/bin/env python3\ndef broken(:\n",
+    });
+    expect(found.map(({ path: file }) => file)).toEqual([
+      "total.py",
+      "run.sh",
+      "sort.mjs",
+      "count",
+    ]);
+    expect(found[0]?.problem).toMatch(/^2: /u);
+    expect(found[1]?.problem).toContain("run.sh");
+  });
+
+  it("REVERSE: good scripts and files that are not scripts pass, and nothing is run", () => {
+    const touched = path.join(newTarget(), "..", "touched");
+    expect(
+      check({
+        "total.py": `open(${JSON.stringify(touched)}, "w").write("x")\n`,
+        "run.sh": `#!/bin/bash\ntouch ${touched}\n`,
+        "sort.mjs": "import { a } from 'nowhere';\nexport const x = a;\n",
+        "template.md": "if ( { [",
+        "data.csv": "a,b\n",
+      }),
+    ).toEqual([]);
+    expect(() => statSync(touched)).toThrow();
   });
 });

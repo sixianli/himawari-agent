@@ -133,17 +133,21 @@ function judgeOn(baseUrl: string, options: { readonly judgments?: JudgmentsConfi
   });
   closing.push(() => models.close());
   const outcomes: { kind: JudgmentKind; failure: string | null }[] = [];
+  const sentAfter: (number | null)[] = [];
   const usages: JudgmentUsage[] = [];
   const responses: ModelResponse[] = [];
   const judge = new PiJudge({
     models,
     egress: testModelEgress(),
     judgments: options.judgments ?? { ownerIntent: SETTINGS, importDuplicate: SETTINGS },
-    onOutcome: (kind, failure) => outcomes.push({ kind, failure: failure?.message ?? null }),
+    onOutcome: (kind, failure, askedAt, sentAt) => {
+      outcomes.push({ kind, failure: failure?.message ?? null });
+      sentAfter.push(sentAt === null ? null : sentAt - askedAt);
+    },
     onResponse: (response) => responses.push(response),
     onUsage: (usage) => usages.push(usage),
   });
-  return { judge, outcomes, responses, usages };
+  return { judge, outcomes, responses, sentAfter, usages };
 }
 
 const QUESTION: JudgmentQuestion<"explicit" | "not_explicit"> = {
@@ -242,6 +246,50 @@ describe("PiJudge", () => {
       expect(instructions).toContain(SEVERAL.instructions);
       expect(instructions).toContain(`id 是 ${id} 的那一条`);
     }
+  });
+
+  const TOGETHER = {
+    kind: "importDuplicate",
+    asks: {
+      total: { instructions: "总价对不对", choices: ["final", "not_final"] },
+      goods: { instructions: "是不是买东西", choices: ["buys", "moves_money"] },
+    },
+    data: { page: "合计 ¥3,480" },
+  } as const;
+
+  it("asks different questions about the same thing in one call, each with its own choices", async () => {
+    const service = await modelService(
+      decides({ total: { final: 0.97, not_final: 0.03 }, goods: { buys: 0.2, moves_money: 0.8 } }),
+    );
+    const { judge } = judgeOn(service.baseUrl);
+
+    expect(await judge.judgeTogether(TOGETHER)).toEqual({
+      total: { choice: "final", confidence: 970 },
+      goods: { choice: "moves_money", confidence: 800 },
+    });
+    expect(service.seen).toHaveLength(1);
+    expect(service.seen[0]?.body).toMatchObject({
+      state: { page: "合计 ¥3,480" },
+      questions: {
+        total: {
+          instructions: expect.stringMatching(/^总价对不对/u),
+          criteria: { final: "", not_final: "" },
+        },
+        goods: {
+          instructions: expect.stringMatching(/^是不是买东西/u),
+          criteria: { buys: "", moves_money: "" },
+        },
+      },
+    });
+  });
+
+  it("REVERSE: refuses the whole call when one question is answered with another's choice", async () => {
+    const service = await modelService(
+      decides({ total: { final: 0.97, not_final: 0.03 }, goods: { final: 0.97, not_final: 0.03 } }),
+    );
+    const { judge } = judgeOn(service.baseUrl);
+
+    expect(await failureOf(judge.judgeTogether(TOGETHER))).toBe("JUDGMENT_ANSWER_INVALID");
   });
 
   it.each([
@@ -363,6 +411,22 @@ describe("PiJudge", () => {
 
     expect(await failureOf(judge.judge(QUESTION))).toBe("JUDGMENT_TIMED_OUT");
     expect(outcomes).toEqual([{ kind: "ownerIntent", failure: "JUDGMENT_TIMED_OUT" }]);
+  });
+
+  it("[I-261229-z7fb] says how long a question waited before it left us, and that one never sent did not leave", async () => {
+    const service = await modelService(() => undefined);
+    const timeoutMs = 200;
+    const waiting = judgeOn(service.baseUrl, {
+      judgments: { ownerIntent: { ...SETTINGS, timeoutMs } },
+    });
+    expect(await failureOf(waiting.judge.judge(QUESTION))).toBe("JUDGMENT_TIMED_OUT");
+    expect(waiting.sentAfter).toEqual([expect.any(Number)]);
+
+    const nowhere = judgeOn(service.baseUrl, {
+      judgments: { ownerIntent: { ...SETTINGS, modelRef: "nowhere:jev" } },
+    });
+    await failureOf(nowhere.judge.judge(QUESTION));
+    expect(nowhere.sentAfter).toEqual([null]);
   });
 
   it("does not count a question its caller gave up on as a failure", async () => {

@@ -18,6 +18,7 @@ verified_at: "83ed6acf0034135ee8120adaf62f5397455be2b0"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -54,6 +55,20 @@ verified_at: "83ed6acf0034135ee8120adaf62f5397455be2b0"
 5. **完成的一步直接推给手机。** 手机打开一段对话时连上的进度通道（`execution-stream`），不再只发“有变化”让手机整段重读对话、再从头翻这一轮的记录，而是发 `thread.execution_records`：这一轮从上次推到的编号（`afterSequence`）往后新存下的每一步、内存里的写文件进度，以及这一轮的状态和版本号。`product-thread-gateway-adapter.ts` 的 `watchExecution` 只对进行中的轮次读过程记录；打开对话时已经结束的轮次只看它的资源（例如还没收回的电脑），不再把整条过程记录从头扫一遍。资源有变化时才仍发 `thread.execution_changed`。
 6. **手机按编号追加。** 手机收到推来的步骤，编号接得上就直接追加（同一条只留一份，写文件进度只留最新一份）；接不上（中间断过线）才从自己已有的最后一条往后补读一次。轮次状态直接改在手边的对话上，只有这一轮结束时才重读一次对话，拿最终回答。这一轮结束前读到的步骤不算完整：结束后再打开步骤页或那一行时补读一次，只有结束之后读到的才不再重读，免得断线错过推送时半截步骤一直留着（事故 I-261209-q8w4）。
 7. **那一行说现在在做什么。** 对话里进行中那一行按最新的记录显示：模型还没开始想时写“在准备”，真在想（记到思考开始、还没结束）时才写“在想”，开始写回答时写“在写回答”（回答文字已经在气泡里出现时这一行收起），在做某一步时写 Himawari 给这一步写的那句话。一步做完、模型又开始下一次调用时，这一行跟着换成模型此刻在做的事。步骤页（长按“查看步骤”和“任务”里的每一轮）读同一份记录，推来一步就多一行。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「retains thinking-stream boundaries while coalescing deltas」；`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「records the same steps for a streamed reply of %i pieces, however long the reply grows」 | |
+| 2 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「reports a streamed file write as its path, the model's words and icon, the bytes and the text written so far, without storing each moment of it」；`packages/application/test/execution-live-feed.unit.test.ts`「keeps only the latest writing progress of a run and tells watchers it moved」；`packages/application/test/execution-live-feed.unit.test.ts`「pushes only the new text of a file being written, keeps the latest for late watchers, and never stores it as progress」 | |
+| 3 | 已做 | `packages/application/test/execution-live-feed.unit.test.ts`「pushes only the new text of a file being written, keeps the latest for late watchers, and never stores it as progress」 | |
+| 4 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「records the same steps for a streamed reply of %i pieces, however long the reply grows」 | |
+| 5 | 已做 | `packages/application/test/thread-execution-watch.unit.test.ts`「pushes the new steps of a Run in progress and never scans the Trace of a finished one」；`packages/application/test/thread-execution-watch.unit.test.ts`「does not ask the phone to reread the conversation while a Run only adds steps」 | |
+| 6 | 已做 | `clients/apple/Tests/HimawariCoreTests/ExecutionMergeTests.swift`「appendsPushedStepsAfterTheOnesAlreadyShown」；`clients/apple/Tests/HimawariCoreTests/ExecutionMergeTests.swift`「aGapAsksToCatchUpInsteadOfGuessing」；`clients/apple/Tests/HimawariChatTests/RoundStepsRefreshTests.swift`「aRoundWhoseStepsWereReadMidwayShowsItsToolOnceItHasEndedEvenWithoutAnyLiveUpdate」 | |
+| 7 | 已做 | `packages/gateway-contracts/test/thread-contracts-v3.contract.test.ts`「[ADR-0395] knows six kinds of round lines, and only a working one carries a clock」；`clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift`「theServersSixLinesReadBackAndOnlyWorkingCarriesAStartTime」；`clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift`「aRunKeepsTheNewerOfTwoStepsAtTheSameRevisionAndTheHigherRevisionAlwaysWins」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「theLineGivesWayToTheAnswerBeingWrittenAndComesBackWhenItStops」 | |
 
 <a id="options"></a>
 

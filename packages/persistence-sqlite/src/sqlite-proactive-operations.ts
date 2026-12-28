@@ -6,7 +6,6 @@ import type {
   ProactiveModelPayload,
   ProactiveProcessedMessage,
   ProactivePush,
-  ProactiveQuietPeriod,
   ProactiveRecordResult,
   ProactiveScope,
   ProactiveSettings,
@@ -43,7 +42,6 @@ export function registeredSqliteProactiveSources(): readonly SqliteProactiveSour
 const MAX_CHANGE_ID_LENGTH = 100;
 const RESULTS = ["act", "know", "check", "ignore"] as const;
 const INSIGHT_STATUSES = ["open", "replied", "done", "muted"] as const;
-const RATINGS = ["useful", "unneeded", "missed"] as const;
 const VERDICTS = [
   "pushed",
   "silent",
@@ -68,25 +66,6 @@ const COUNT_KEYS: readonly (keyof ProactiveCounts)[] = [
   "floorRaised",
   "pushed",
 ];
-const QUIET_HOURS_RULE_ID = "quiet_hours";
-const IMPORTANT_SENDER_RULE_ID = "floor_important_sender";
-const DEFAULT_QUIET_HOURS: readonly ProactiveQuietPeriod[] = Object.freeze([
-  Object.freeze({
-    days: Object.freeze([0, 1, 2, 3, 4, 5, 6]),
-    start: "23:00",
-    end: "07:00",
-  }),
-]);
-export function defaultRuleParameters(
-  ruleId: string,
-): Readonly<Record<string, unknown>> | undefined {
-  if (ruleId === QUIET_HOURS_RULE_ID) return Object.freeze({ periods: DEFAULT_QUIET_HOURS });
-  if (ruleId === IMPORTANT_SENDER_RULE_ID) return Object.freeze({ senders: Object.freeze([]) });
-  return undefined;
-}
-
-const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/u;
-
 const decisionColumns = `id, scenario, checked_at AS checkedAt, counts, verdict,
   reason_code AS reasonCode, push_source_key AS pushSourceKey, cost_micros AS costMicros,
   duration_ms AS durationMs, owner_rating AS ownerRating, rated_at AS ratedAt`;
@@ -155,8 +134,6 @@ export class SqliteProactiveOperations {
     switch (operation) {
       case "proactive.readSettings":
         return this.readSettings(payload as ProactiveScope);
-      case "proactive.writeSettings":
-        return this.writeSettings(payload as Input<"writeSettings">);
       case "proactive.setEnabled":
         return this.setEnabled(payload as Input<"setEnabled">);
       case "proactive.readConnection":
@@ -189,16 +166,8 @@ export class SqliteProactiveOperations {
         return this.listDecisions(payload as Input<"listDecisions">);
       case "proactive.listProcessed":
         return this.listProcessed(payload as Input<"listProcessed">);
-      case "proactive.reviewedCount":
-        return this.reviewedCount(payload as ProactiveScope);
       case "proactive.updateInsight":
         return this.updateInsight(payload as Input<"updateInsight">);
-      case "proactive.rateDecision":
-        return this.rateDecision(payload as Input<"rateDecision">);
-      case "proactive.rateProcessed":
-        return this.rateProcessed(payload as Input<"rateProcessed">);
-      case "proactive.markReviewed":
-        return this.markReviewed(payload as Input<"markReviewed">);
       case "proactive.pendingPush":
         return this.pendingPush(payload as Input<"pendingPush">);
       case "proactive.listReadyPushes":
@@ -346,99 +315,16 @@ export class SqliteProactiveOperations {
     return row.total;
   }
 
-  private rating(value: unknown) {
-    if (value !== null && !includes(RATINGS, value)) this.invalid("Proactive rating is invalid");
-  }
-
   private readSettings(scope: ProactiveScope): ProactiveSettings {
     const row = this.database
       .prepare(
         "SELECT enabled, updated_at AS updatedAt FROM proactive_settings WHERE owner_id = ? AND agent_id = ?",
       )
       .get(scope.ownerId, scope.agentId) as { enabled: number; updatedAt: string } | undefined;
-    const rules = this.database
-      .prepare(
-        `SELECT rule_id AS ruleId, revision, parameters FROM rule_book_rules
-         WHERE owner_id = ? AND agent_id = ? AND status IN ('active', 'needs_review')`,
-      )
-      .all(scope.ownerId, scope.agentId) as {
-      ruleId: string;
-      revision: number;
-      parameters: string;
-    }[];
-    const quiet = rules.find(({ ruleId }) => ruleId === QUIET_HOURS_RULE_ID);
-    const senders = rules.find(({ ruleId }) => ruleId === IMPORTANT_SENDER_RULE_ID);
     return Object.freeze({
       enabled: row?.enabled === 1,
-      quietHours: Object.freeze(
-        quiet
-          ? (JSON.parse(quiet.parameters) as { periods: ProactiveQuietPeriod[] }).periods
-          : DEFAULT_QUIET_HOURS,
-      ),
-      quietHoursRevision: quiet?.revision ?? 0,
-      importantSenders: Object.freeze(
-        senders
-          ? (JSON.parse(senders.parameters) as { senders: string[] }).senders.filter(
-              (sender) => !/\p{Surrogate}/u.test(sender),
-            )
-          : [],
-      ),
-      importantSendersRevision: senders?.revision ?? 0,
       updatedAt: row?.updatedAt ?? null,
     });
-  }
-
-  private writeSettings(input: Input<"writeSettings">): void {
-    this.assertDiskHeadroom();
-    this.time(input.now);
-    if (
-      typeof input.enabled !== "boolean" ||
-      input.quietHours.length > 8 ||
-      input.quietHours.some(
-        (period) =>
-          !CLOCK.test(period.start) ||
-          !CLOCK.test(period.end) ||
-          period.start === period.end ||
-          period.days.length < 1 ||
-          period.days.length > 7 ||
-          new Set(period.days).size !== period.days.length ||
-          period.days.some((day) => !Number.isInteger(day) || day < 0 || day > 6),
-      ) ||
-      input.importantSenders.length > 200 ||
-      input.importantSenders.some(
-        (sender) =>
-          typeof sender !== "string" ||
-          sender.length < 1 ||
-          sender.length > 254 ||
-          /\p{Surrogate}/u.test(sender) ||
-          [...sender].some((character) => {
-            const code = character.charCodeAt(0);
-            return code < 0x20 || code === 0x7f;
-          }),
-      )
-    )
-      this.invalid("Proactive settings are invalid");
-    this.database.transaction(() => {
-      this.writeEnabled(input);
-      this.writeRule(
-        input,
-        QUIET_HOURS_RULE_ID,
-        JSON.stringify({
-          periods: input.quietHours.map(({ days, start, end }) => ({
-            days: [...days].sort((left, right) => left - right),
-            start,
-            end,
-          })),
-        }),
-        "owner setting: quiet hours",
-      );
-      this.writeRule(
-        input,
-        IMPORTANT_SENDER_RULE_ID,
-        JSON.stringify({ senders: input.importantSenders }),
-        "owner setting: important senders",
-      );
-    })();
   }
 
   private setEnabled(input: Input<"setEnabled">): void {
@@ -457,44 +343,6 @@ export class SqliteProactiveOperations {
           updated_at = excluded.updated_at`,
       )
       .run(input.ownerId, input.agentId, input.enabled ? 1 : 0, input.now);
-  }
-
-  private writeRule(
-    input: Input<"writeSettings">,
-    ruleId: string,
-    parameters: string,
-    source: string,
-  ): void {
-    const current = this.database
-      .prepare(
-        "SELECT revision, parameters FROM rule_book_rules WHERE owner_id = ? AND agent_id = ? AND rule_id = ?",
-      )
-      .get(input.ownerId, input.agentId, ruleId) as
-      | { revision: number; parameters: string }
-      | undefined;
-    if (current && current.parameters === parameters) return;
-    const revision = (current?.revision ?? 0) + 1;
-    this.database
-      .prepare(
-        `INSERT INTO rule_book_rules (
-          owner_id, agent_id, rule_id, revision, parameters, status, source, updated_at
-        ) VALUES (?, ?, ?, ?, ?, 'active', ?, ?)
-        ON CONFLICT (owner_id, agent_id, rule_id) DO UPDATE SET revision = excluded.revision,
-          parameters = excluded.parameters, status = 'active', source = excluded.source,
-          updated_at = excluded.updated_at, review_after = NULL, review_attempts = 0,
-          review_failure = NULL, suspend_reason = NULL, suggestion = NULL`,
-      )
-      .run(input.ownerId, input.agentId, ruleId, revision, parameters, source, input.now);
-    this.database
-      .prepare(
-        `INSERT INTO rule_book_history (
-          owner_id, agent_id, rule_id, revision, parameters, status, source, source_memory_id,
-          changed_at
-        ) SELECT owner_id, agent_id, rule_id, revision, parameters, status, source,
-          source_memory_id, updated_at
-        FROM rule_book_rules WHERE owner_id = ? AND agent_id = ? AND rule_id = ?`,
-      )
-      .run(input.ownerId, input.agentId, ruleId);
   }
 
   private connectionRows(
@@ -1254,96 +1102,19 @@ export class SqliteProactiveOperations {
       .map((row) => Object.freeze({ ...(row as ProactiveProcessedMessage) }));
   }
 
-  private reviewedCount(scope: ProactiveScope): number {
-    const reviewed = this.database
-      .prepare(
-        `SELECT COUNT(*) AS total FROM proactive_processed_messages
-         WHERE owner_id = ? AND agent_id = ? AND reviewed_at IS NOT NULL`,
-      )
-      .get(scope.ownerId, scope.agentId) as { total: number };
-    const rated = this.database
-      .prepare(
-        `SELECT COUNT(*) AS total FROM decision_ledger
-         WHERE owner_id = ? AND agent_id = ? AND kind = 'proactive' AND owner_rating IS NOT NULL`,
-      )
-      .get(scope.ownerId, scope.agentId) as { total: number };
-    return reviewed.total + rated.total;
-  }
-
   private updateInsight(input: Input<"updateInsight">): boolean {
     this.time(input.now);
     if (input.status !== undefined && !includes(INSIGHT_STATUSES, input.status))
       this.invalid("Proactive insight status is invalid");
-    if (input.rating !== undefined) this.rating(input.rating);
     return (
       this.database
         .prepare(
-          `UPDATE source_insights SET status = COALESCE(?, status),
-            owner_rating = CASE WHEN ? THEN ? ELSE owner_rating END, updated_at = ?
+          `UPDATE source_insights SET status = COALESCE(?, status), updated_at = ?
            WHERE owner_id = ? AND agent_id = ? AND id = ?`,
         )
-        .run(
-          input.status ?? null,
-          input.rating === undefined ? 0 : 1,
-          input.rating ?? null,
-          input.now,
-          input.ownerId,
-          input.agentId,
-          input.insightId,
-        ).changes > 0
+        .run(input.status ?? null, input.now, input.ownerId, input.agentId, input.insightId)
+        .changes > 0
     );
-  }
-
-  private rateDecision(input: Input<"rateDecision">): boolean {
-    this.time(input.now);
-    this.rating(input.rating);
-    return (
-      this.database
-        .prepare(
-          `UPDATE decision_ledger SET owner_rating = ?, rated_at = ?
-           WHERE owner_id = ? AND agent_id = ? AND id = ?`,
-        )
-        .run(
-          input.rating,
-          input.rating === null ? null : input.now,
-          input.ownerId,
-          input.agentId,
-          input.decisionId,
-        ).changes > 0
-    );
-  }
-
-  private rateProcessed(input: Input<"rateProcessed">): boolean {
-    this.source(input.source);
-    this.time(input.now);
-    this.rating(input.rating);
-    return (
-      this.database
-        .prepare(
-          `UPDATE proactive_processed_messages SET owner_rating = ?
-           WHERE owner_id = ? AND agent_id = ? AND source = ? AND message_id = ?`,
-        )
-        .run(input.rating, input.ownerId, input.agentId, input.source, input.messageId).changes > 0
-    );
-  }
-
-  private markReviewed(input: Input<"markReviewed">): number {
-    this.source(input.source);
-    this.time(input.now);
-    if (input.messageIds.length > 500) this.invalid("Proactive message list is too long");
-    const mark = this.database.prepare(
-      `UPDATE proactive_processed_messages SET reviewed_at = ?
-       WHERE owner_id = ? AND agent_id = ? AND source = ? AND message_id = ?
-         AND reviewed_at IS NULL`,
-    );
-    return this.database.transaction(() =>
-      input.messageIds.reduce(
-        (total, messageId) =>
-          total +
-          mark.run(input.now, input.ownerId, input.agentId, input.source, messageId).changes,
-        0,
-      ),
-    )();
   }
 
   private pendingPush(input: Input<"pendingPush">): ProactivePush | undefined {

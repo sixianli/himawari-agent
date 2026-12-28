@@ -17,6 +17,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - [背景](#context)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [逐项删除的理由](#deletions)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -43,14 +44,25 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## 决定
 
-1. **提醒补真取消**：迁移 0085 把 `memory_reminders.status` 的约束改成 `scheduled`、`dismissed`、`cancelled`，只有 `scheduled` 的行没有关闭时间（原来是只有 `dismissed` 的行有）。`memory.reminder.respond` 的 `cancel` 和模型工具 `reminder_cancel` 都写 `cancelled`：不再出现在到期和即将到来列表，年度提醒也不顺延，记忆本身保留（界面文案本来就这样写）。`dismiss` 仍然是“这一次先不管”，年度提醒顺延到下一年。关闭时间沿用 `dismissed_at` 这个列名，含义是“这条提醒被关闭的时间”，不改名以免多一次改表。老数据里已有的 `dismissed` 行不回填：Andy 的规则是不为旧数据做兼容，旧行无法区分当时点的是取消还是忽略。
+1. **提醒补真取消**：迁移 0085 把 `memory_reminders.status` 的约束改成 `scheduled`、`dismissed`、`cancelled`，只有 `scheduled` 的行没有关闭时间。`memory.reminder.respond` 的 `cancel` 和模型工具 `reminder_cancel` 都写 `cancelled`：不再出现在到期和即将到来列表，年度提醒也不顺延，记忆本身保留。`dismiss` 仍然是“这一次先不管”，年度提醒顺延到下一年。已取消的提醒只接受再次取消和恢复（`restore`：改回已排期、时间不变），忽略和稍后提醒会被拒绝（`MEMORY_REMINDER_CANCELLED`）。
 2. **删除 `rebuildSearch`**：端口方法、SQLite 实现、适配器和唯一的集成测试调用。线程搜索投影按需写入，没有任何生产、脚本或模型工具需要重建它。
-3. **从约定里删除 18 个操作和 8 个只服务它们的回执**（见下节）。界面清单里因此没有任何操作的页面（任务、收件箱与摘要、追踪、设置）改成“约定缺失、集成被阻止”，[`isSurfaceInstalled`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 对没有任何操作的页面返回“未安装”，不再因为空列表而判成已安装。
-4. **新增检查 `npm run check:operations`**（`scripts/check-operations.mjs`，属于 `npm run check`）：对约定里每个查询和命令，要求同时有后端实现（`apps/*/src`、`packages/*/src` 里有它的字面量，生产安装名单本身不算）、调用方（苹果客户端 `clients/apple/Sources`、`scripts`、`apps/admin-cli/src` 里有人发送它，界面文案 id 不算；网页删除后只剩网页调用过的操作记在 `ci/operations-pending.json`，等决定接进 App 还是删掉）、测试（真正的测试文件里引用它，夹具不算）。缺一项就报红并写明缺哪项。生产安装名单（`PRODUCTION_*_OPERATIONS`）里出现约定里没有的名字也报红。
-5. **待接入名单 `ci/operations-pending.json`**：缺项但暂时保留的操作逐项登记，理由必须写明缺什么、为什么留着。名单里的操作一旦补齐，检查要求移出；名单外新增的缺项直接报红；名单里写了约定里没有的操作、或没写理由，都报红。名单里的条目和理由以 `ci/operations-pending.json` 为准，这里不抄数目。主机文件和工作区这一组（含 `workspace.copy.*`）只有已删的网页用过，Andy 2026-12-10 定整组删除，实现和约定已一起删掉；其余组是否删除，由 Andy 以后单独决定。
-6. **已删除名单 `ci/operations-removed.json`**：记下这次删出约定的 26 个名字。检查要求它们不得回到约定里，也不得在后端、前端、脚本和测试里再以带引号的字面量出现（界面文案 id 的 `message("名字")` 和计时标签 `measure(…, "名字")` 除外）；删掉这份名单文件本身也会报红，防止留下指向已删操作的残余引用（第 1 轮复核就发现过一处测试仍在用 `session.revoke`）。
-7. **页面状态**：任务、收件箱摘要、追踪、设置四个页面现在没有可用的约定，在清单里标为 `contractStatus: "missing"`、`integrationPolicy: "blocked"`；任务页面仍然保留 `github.monitor.set_state` 在待接入名单里。会话与设备页面靠原生设备入口显示，不受已安装名单限制。[`isSurfaceInstalled`](https://github.com/sixianli/himawari-agent/tree/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34) 对线程页直接返回真，对健康与部署页只看依赖是否可用，其余页面要求至少有一个操作且全部已安装。
-8. **提醒的“取消”**：迁移 0085 给 `memory_reminders.status` 加入 `cancelled`；已取消的提醒只接受再次取消和恢复（`restore`，PR 625 加入：改回已排期、时间不变，提醒页“最近取消”和取消后的“撤销”都发它），忽略和稍后提醒会被拒绝（`MEMORY_REMINDER_CANCELLED`）。模型工具 `reminder_cancel` 和网关的取消一样，也能把已忽略的提醒改成已取消。
+3. **从约定里删除 18 个操作和 8 个只服务它们的回执**（见下节）。
+4. **新增检查 `npm run check:operations`**（`scripts/check-operations.mjs`，属于 `npm run check`）：对约定里每个查询和命令，要求同时有后端实现（`apps/*/src`、`packages/*/src` 里有它的字面量，生产安装名单本身不算）、调用方（苹果客户端 `clients/apple/Sources`、`scripts`、`apps/admin-cli/src` 里有人发送它，界面文案 id 不算）、测试（真正的测试文件里引用它，夹具不算）。缺一项就报红并写明缺哪项。生产安装名单（`PRODUCTION_*_OPERATIONS`）里出现约定里没有的名字也报红。
+5. **待接入名单 `ci/operations-pending.json`**：缺项但暂时保留的操作逐项登记，理由必须写明缺什么、为什么留着。名单里的操作一旦补齐，检查要求移出；名单外新增的缺项直接报红；名单里写了约定里没有的操作、或没写理由，都报红。名单里的条目和理由以 `ci/operations-pending.json` 为准，这里不抄数目。
+6. **已删除名单 `ci/operations-removed.json`**：记下删出约定的名字。检查要求它们不得回到约定里，也不得在后端、前端、脚本和测试里再以带引号的字面量出现（界面文案 id 的 `message("名字")` 和计时标签 `measure(…, "名字")` 除外）；删掉这份名单文件本身也会报红。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/persistence-sqlite/test/memory-reminder-cancelled-migration.contract.test.ts`「[P1-4] keeps old reminders and lets a reminder be cancelled」；`test/integration/memory-page-and-rules.test.ts`「[MP-1] rolls a yearly reminder forward when it is dismissed and stops it when cancelled」；`test/integration/action-undo.test.ts`「[ADR-0322] undoing a reminder takes it off, and undoing a cancelled reminder puts it back on the same time」 | |
+| 2 | 已做 | 不再出现「rebuildSearch」 | |
+| 3 | 已做 | `test/tooling/operations-check.test.mjs`「[P1-4] rejects a deleted operation or snapshot that returns to the contract」；`npm run check:operations` | |
+| 4 | 已做 | `test/tooling/operations-check.test.mjs`「[P1-4] reports an operation with no backend implementation」；`test/tooling/operations-check.test.mjs`「passes on the real repository」；`npm run check:operations` | |
+| 5 | 已做 | `test/tooling/operations-check.test.mjs`「[P1-4] accepts a pending operation with a reason and rejects one that has become complete」；`test/tooling/operations-check.test.mjs`「[P1-4] rejects a pending entry without a reason or for an unknown operation」 | |
+| 6 | 已做 | `test/tooling/operations-check.test.mjs`「[P1-4] rejects a deleted operation that code or tests still use」 | |
 
 <a id="deletions"></a>
 

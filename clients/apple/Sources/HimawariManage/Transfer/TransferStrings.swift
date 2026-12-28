@@ -70,6 +70,7 @@ extension M {
     static var exportUnreachable: String { text("读不到导出的情况", ja: "エクスポートの状況を読み込めません", en: "Can't load your export") }
 
     static var importGroup: String { text("导入记忆", ja: "記憶をインポート", en: "Import memories") }
+    static var importFrom: String { text("从哪来", ja: "どこから", en: "From") }
     static func importSource(_ source: MemoryImportSource) -> String {
         switch source {
         case .codex: text("Codex 的记忆文件", ja: "Codex の記憶ファイル", en: "Codex memory files")
@@ -172,6 +173,7 @@ extension M {
         switch name {
         case "service": text("主程序", ja: "メインプログラム", en: "Main program")
         case "model-provider": text("模型连接", ja: "モデルへの接続", en: "Model connection")
+        case "judgment": text("自动判断", ja: "自動判断", en: "Automatic checks")
         case "worker": text("后台执行程序", ja: "バックグラウンド実行プログラム", en: "Background runner")
         case "memory-embedding": text("记忆检索", ja: "記憶の検索", en: "Memory search")
         case "memory-persistence": text("记忆存储", ja: "記憶の保存", en: "Memory storage")
@@ -199,6 +201,10 @@ extension M {
         case "MODEL_ROUTE_TIMEOUT": return text("模型路由 3 秒内没回应", ja: "モデルのルーターが 3 秒以内に応答しません", en: "The model router didn't answer within 3 seconds")
         case "MODEL_ROUTE_KEY_NOT_CONFIGURED", "MODEL_ROUTE_KEY_EMPTY": return text("没配模型路由的密钥", ja: "モデルのルーターの鍵が設定されていません", en: "No key set for the model router")
         case "MODEL_ROUTE_NOT_CONFIGURED": return text("没配模型路由", ja: "モデルのルーターが設定されていません", en: "No model router set up")
+        case "JUDGMENT_TIMED_OUT": return text("连着三次没按时答完", ja: "3 回続けて時間内に答えが返りませんでした", en: "No answer in time, three times in a row")
+        case "JUDGMENT_MODEL_MISSING": return text("模型列表里找不到用来判断的模型", ja: "判断に使うモデルがモデル一覧にありません", en: "The model used for these checks isn't in the model list")
+        case "JUDGMENT_NOT_SENT": return text("内容含密钥，没有发出去", ja: "内容に鍵が含まれるため送信しませんでした", en: "Not sent because the content contains a key")
+        case "JUDGMENT_ANSWER_INVALID": return text("连着三次没给出能用的答案", ja: "3 回続けて使える答えが返りませんでした", en: "No usable answer, three times in a row")
         case "MODEL_SERVICE_QUOTA_EXCEEDED": return text("模型供应商说额度用完了，要去它那里充值或调高花费上限", ja: "モデルの提供元が枠を使い切ったと言っています。チャージするか利用上限を上げてください", en: "The model provider says the quota is used up. Add credit or raise the spend limit there")
         case "MODEL_SERVICE_REFUSED": return text("模型服务拒绝了请求", ja: "モデルサービスがリクエストを拒否しました", en: "The model service refused the request")
         default:

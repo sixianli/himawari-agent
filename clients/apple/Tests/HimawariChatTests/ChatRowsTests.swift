@@ -234,15 +234,52 @@ struct ChatRowsTests {
         #expect(jobs.map(\.line) == [working, .queued])
     }
 
-    private func browsing(_ runId: String) -> ExecutionRecord {
-        ExecutionRecord(id: "\(runId)-page", sequence: 1, itemId: "\(runId)-page", kind: .tool, phase: .started, name: ProcessStep.browserToolName, occurredAt: start, activity: "看车次", input: #"{"browser":"public"}"#)
+    private func said(_ kind: RoundProgress.Receipt.Kind, run runId: String = "r2", status: String, line: ProcessLine) -> ThreadRunSummary {
+        ThreadRunSummary(runId: runId, revision: 2, status: status, progress: RoundProgress(messageId: "pink", forMessageId: "pink", receivedAt: start, line: line, receipt: .init(kind: kind, jobRunId: "r1", jobMessageId: "game", heardAt: kind == .joined ? start : nil)))
     }
+
+    @Test("ADR 0418") func theReceiptSitsRightUnderTheWordsItIsForAndNowhereElse() throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("pink", 2, .owner, run: "r2")]
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working), said(.joined, status: "cancelled", line: .done)])
+        #expect(ids(store) == ["message:game", "message:pink", "receipt:pink", "job:game"])
+        for kind in [RoundProgress.Receipt.Kind.sending, .waitingForStep] {
+            try fill(store, messages: talk, runs: [round("r1", of: "game", working), said(kind, status: "accepted", line: .queued)])
+            #expect(ids(store) == ["message:game", "job:game", "message:pink", "receipt:pink"], "words on their way also say they are in line")
+        }
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working, inBackground: true), said(.separate, status: "running", line: working)])
+        #expect(ids(store) == ["message:game", "job:game", "message:pink", "receipt:pink", "job:pink"])
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working), round("r2", of: "pink", working)])
+        #expect(!ids(store).contains { $0.hasPrefix("receipt:") }, "words nobody judged carry a receipt")
+    }
+
+    @Test("ADR 0418") func correctingAReceiptOffersEveryJobGoingOnAndTellsTheServerWhichOne() async throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("letter", 2, .owner, run: "r3"), message("pink", 3, .owner, run: "r2")]
+        let own = said(.separate, status: "running", line: working)
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working, inBackground: true), round("r3", of: "letter", working, inBackground: true), own])
+        let receipt = try #require(store.receipts(in: threadId)["pink"])
+        #expect(store.jobsTheseWordsMayChange("pink", receipt: receipt, in: threadId) == [ReceiptJob(id: "r1", name: "说的话 game"), ReceiptJob(id: "r3", name: "说的话 letter")])
+        try fill(store, messages: talk, runs: [round("r1", of: "game", .done), round("r3", of: "letter", .done), own])
+        #expect(store.jobsTheseWordsMayChange("pink", receipt: receipt, in: threadId).map(\.id) == ["r1"], "a job that is over cannot be named any more")
+        actor Asked { var words: [String?] = []; func add(_ word: String?) { words.append(word) } }
+        let asked = Asked()
+        try await store.placeWords("pink", changing: "r1", in: threadId) { threadId, messageId, job in
+            for word in [threadId, messageId, job] { await asked.add(word) }
+        }
+        #expect(await asked.words == [threadId, "pink", "r1"])
+        await #expect(throws: CancellationError.self) {
+            try await store.placeWords("pink", changing: nil, in: threadId) { _, _, _ in throw CancellationError() }
+        }
+    }
+
+    private func browsing(_ runId: String) -> [ExecutionRecord] { page(runId, on: .ownComputer) }
 
     @Test func theSmallPictureSitsUnderTheQuestionOfTheJobThatUsesTheBrowserNotUnderTheNewestOne() throws {
         let store = try store()
         let asked = [message("old", 1, .owner, run: "r1"), message("new", 2, .owner, run: "r2")]
         try fill(store, messages: asked, runs: [round("r1", of: "old", working, inBackground: true), round("r2", of: "new", working)])
-        store.executions["r1"] = [browsing("r1")]
+        store.executions["r1"] = browsing("r1")
         #expect(ids(store) == ["message:old", "job:old", "browser:r1", "message:new", "job:new"])
         try fill(store, messages: asked, runs: [round("r1", of: "old", .waiting, inBackground: true), round("r2", of: "new", working)])
         #expect(ids(store) == ["message:old", "job:old", "browser:r1", "approvals:r1", "message:new", "job:new"])
@@ -253,23 +290,23 @@ struct ChatRowsTests {
     @Test func onceTheJobIsDoneThePictureSitsAboveItsAnswerWhereverTheAnswerCameBack() throws {
         let store = try store()
         try fill(store, messages: [message("old", 1, .owner, run: "r1"), message("new", 2, .owner, run: "r2"), message("a2", 3, .agent, run: "r2"), message("a1", 4, .agent, run: "r1")], runs: [round("r1", of: "old", .done), round("r2", of: "new", .done)])
-        store.executions["r1"] = [browsing("r1")]
+        store.executions["r1"] = browsing("r1")
         #expect(ids(store) == ["message:old", "job:old", "message:new", "message:a2", "browser:r1", "message:a1"])
     }
 
     @Test func onlyTheLatestPageIsInTheChatAndAClosedOneIsGone() throws {
         let store = try store()
         try talk(store, rounds: 2)
-        store.executions["r0"] = [browsing("r0")]
+        store.executions["r0"] = browsing("r0")
         #expect(ids(store).filter { $0.hasPrefix("browser:") } == ["browser:r0"])
-        store.executions["r1"] = [browsing("r1")]
+        store.executions["r1"] = browsing("r1")
         #expect(ids(store).filter { $0.hasPrefix("browser:") } == ["browser:r1"])
         let rows = store.rowPage(in: threadId, approvals: ApprovalCards(), closedBrowsers: ["r1"], limit: screenful).rows
         #expect(rows.map(\.id).filter { $0.hasPrefix("browser:") }.isEmpty)
     }
 
-    private func ownersPage(_ runId: String, on place: BrowserPlace?) -> [ExecutionRecord] {
-        let step = ExecutionRecord(id: "\(runId)-1", sequence: 1, itemId: "\(runId)-page", kind: .tool, phase: .started, name: ProcessStep.browserToolName, occurredAt: start, activity: "登上账号", input: #"{"action":"open","browser":"owner","show":true}"#)
+    private func page(_ runId: String, on place: BrowserPlace?) -> [ExecutionRecord] {
+        let step = ExecutionRecord(id: "\(runId)-1", sequence: 1, itemId: "\(runId)-page", kind: .tool, phase: .started, name: ProcessStep.browserToolName, occurredAt: start, activity: "登上账号", input: #"{"action":"open","show":true}"#)
         return [step] + [place].compactMap { $0 }.map {
             ExecutionRecord(id: "\(runId)-2", sequence: 2, itemId: step.itemId, kind: .status, phase: .updated, name: $0.recordName, occurredAt: start)
         }
@@ -279,9 +316,9 @@ struct ChatRowsTests {
         let store = try store()
         try fill(store, messages: [message("q", 1, .owner, run: "r")], runs: [round("r", of: "q", working)])
         for (place, shown) in [(nil, false), (BrowserPlace.ownerMac, false), (BrowserPlace.ownComputer, true)] {
-            store.executions["r"] = ownersPage("r", on: place)
+            store.executions["r"] = page("r", on: place)
             #expect(ids(store) == ["message:q", "job:q"] + (shown ? ["browser:r"] : []))
-            #expect((store.latestBrowserUse(in: threadId) != nil) == shown)
+            #expect((store.latestBrowserRun(in: threadId) != nil) == shown)
             #expect((store.pageToShow(in: threadId, since: .distantPast) != nil) == shown)
         }
     }
@@ -403,5 +440,34 @@ struct ChatRowsTests {
         #expect(store.isEmptyChat(threadId))
         store.queued = [OutboxItem(message: outgoing("m-1"), state: .waiting, attempts: 0, lastErrorCode: nil)]
         #expect(!store.isEmptyChat(threadId))
+    }
+
+    private func spot(_ id: String, _ role: MessageRole, becomes: String? = nil) -> VoiceCaptions.Spot {
+        VoiceCaptions.Spot(id: id, role: role, becomes: becomes, cut: false)
+    }
+
+    private func ids(_ store: ChatStore, captions: [VoiceCaptions.Spot]) -> [String] {
+        store.rowPage(in: threadId, approvals: ApprovalCards(pending: []), captions: captions, limit: 60).rows.map(\.id)
+    }
+
+    @Test func whatIsBeingSaidSitsBelowTheChatUntilItsMessageCanBeRead() throws {
+        let store = try store()
+        let kept = [message("q", 1, .owner), message("a", 2, .agent)]
+        try fill(store, messages: kept, runs: [])
+        let said = [spot("o1", .owner, becomes: "m3"), spot("r1", .agent)]
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "caption:o1", "caption:r1"])
+
+        try fill(store, messages: kept + [message("m3", 3, .owner)], runs: [])
+        store.texts["ref-m3"] = nil
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "caption:o1", "caption:r1"])
+
+        store.texts["ref-m3"] = "明天提醒我"
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "message:m3", "caption:r1"])
+        #expect(ids(store, captions: []) == ["message:q", "message:a", "message:m3"])
+    }
+
+    @Test func aCaptionTurningIntoItsMessageDoesNotRiseAgain() {
+        #expect(TranscriptArrivals.atTheEnd(from: ["message:a", "caption:o1"], to: ["message:a", "message:m3"]) == nil)
+        #expect(TranscriptArrivals.atTheEnd(from: ["message:a", "caption:o1"], to: ["message:a", "caption:o1", "caption:r1"]) == [2])
     }
 }

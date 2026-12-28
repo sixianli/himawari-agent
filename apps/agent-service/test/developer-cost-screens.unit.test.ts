@@ -271,6 +271,7 @@ async function developer(steps: readonly Text[] = []) {
       payloads,
       protector,
     }),
+    models: [],
     contextLimits: contextLimitsOf([
       { provider: "opencode", model: "deepseek", contextWindow: 131_072 },
     ]),

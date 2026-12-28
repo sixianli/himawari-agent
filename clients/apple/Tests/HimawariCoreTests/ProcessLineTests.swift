@@ -20,6 +20,22 @@ import Testing
         #expect(throws: (any Error).self) { try line(#"{"kind":"dancing"}"#) }
     }
 
+    @Test("ADR 0418") func aRoundReadsTheReceiptOfItsWordsAndAnOlderServerWithoutOneStillReads() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom(DeviceAPI.timestamp)
+        func run(_ receipt: String) throws -> ThreadRunSummary {
+            try decoder.decode(ThreadRunSummary.self, from: Data(#"{"runId":"r2","revision":2,"status":"cancelled","progress":{"messageId":"m2","forMessageId":"m2","receivedAt":"2026-12-23T06:58:00.000Z","startedAt":null,"waitedForRunId":null,"inBackground":false,"line":{"kind":"done"}\#(receipt)}}"#.utf8))
+        }
+        #expect(try run("").progress?.line == .done)
+        #expect(try run("").progress?.receipt == nil)
+        #expect(try run(#","receipt":null"#).progress?.receipt == nil)
+        let heard = Date(timeIntervalSince1970: 1_798_009_080)
+        for (kind, read) in [("sending", RoundProgress.Receipt.Kind.sending), ("waiting_for_step", .waitingForStep), ("joined", .joined), ("job_done", .jobDone), ("separate", .separate)] {
+            let receipt = try run(#","receipt":{"kind":"\#(kind)","jobRunId":"r1","jobMessageId":"m1","heardAt":"2026-12-23T06:58:00.000Z"}"#).progress?.receipt
+            #expect(receipt == RoundProgress.Receipt(kind: read, jobRunId: "r1", jobMessageId: "m1", heardAt: heard))
+        }
+    }
+
     @Test func aLineSurvivesBeingKeptOnThePhone() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let lines: [ProcessLine] = [.queued, .working(.init(activity: .thinking, startedAt: now)), .waiting, .failed(RunFailure(reasonCode: "X", triedAgain: false)), .stopped, .done]
@@ -60,12 +76,12 @@ import Testing
     }
 
     private func browsing(_ activity: String, tool: String = ProcessStep.browserToolName) -> ExecutionRecord {
-        ExecutionRecord(id: "b", sequence: 2, itemId: "b", kind: .tool, phase: .started, name: tool, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: activity, input: #"{"browser":"public"}"#)
+        ExecutionRecord(id: "b", sequence: 2, itemId: "b", kind: .tool, phase: .started, name: tool, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: activity, input: #"{"action":"read"}"#)
     }
 
-    private func owned(_ phase: ExecutionPhase, place: BrowserPlace?, profile: String = "owner") -> ProcessStep? {
+    private func owned(_ phase: ExecutionPhase, place: BrowserPlace?) -> ProcessStep? {
         let records = [
-            ExecutionRecord(id: "o", sequence: 2, itemId: "o", kind: .tool, phase: phase, name: ProcessStep.browserToolName, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: "登上账号", input: #"{"browser":"\#(profile)","show":true}"#),
+            ExecutionRecord(id: "o", sequence: 2, itemId: "o", kind: .tool, phase: phase, name: ProcessStep.browserToolName, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: "登上账号", input: #"{"action":"open","show":true}"#),
             ExecutionRecord(id: "t", sequence: 2, itemId: "o", kind: .status, phase: .updated, name: BrowserPlace.titleRecordName, text: "在你 Mac 上打开 a.jp", occurredAt: Date(timeIntervalSince1970: 1_800_000_002)),
         ] + [place].compactMap { $0 }.map {
             ExecutionRecord(id: "p", sequence: 3, itemId: "o", kind: .status, phase: .updated, name: $0.recordName, occurredAt: Date(timeIntervalSince1970: 1_800_000_003))
@@ -80,12 +96,11 @@ import Testing
         #expect(owned(.completed, place: .ownerMac)?.hasPageOnHimawarisComputer == false)
     }
 
-    @Test func aStepAsTheOwnerShowsItsPageOnlyOnceItsComputerIsKnown() {
+    @Test func aStepShowsItsPageOnlyOnceItsComputerIsKnown() {
         #expect(owned(.started, place: nil)?.hasPageOnHimawarisComputer == false)
         #expect(owned(.started, place: .ownComputer)?.hasPageOnHimawarisComputer == true)
         #expect(owned(.started, place: .ownComputer)?.isOnOwnerMac == false)
         #expect(owned(.completed, place: nil)?.hasPageOnHimawarisComputer == true)
-        #expect(owned(.started, place: nil, profile: "public")?.hasPageOnHimawarisComputer == true)
     }
 
     @Test func iconsOutsideTheTableOrOutcomeIconsFallBackToAPlainDotNeverAPuzzle() {
@@ -129,9 +144,10 @@ import Testing
         #expect(steps.first?.phase == .completed)
     }
 
-    @Test func withoutASentenceTheStepNameIsShown() {
+    @Test func withoutASentenceTheToolNameIsNotPassedOffAsWhatTheStepDid() {
         let steps = ProcessStep.all(in: [record(1, "a", .started, at: 0, activity: "  ")])
-        #expect(steps.first?.title == "tool_a")
+        #expect(steps.first?.title == "")
+        #expect(steps.first?.tool == "tool_a")
     }
 
     @Test func executionPageDecodesServerRecords() async throws {

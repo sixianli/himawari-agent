@@ -113,20 +113,35 @@ export type DeviceActionReportResult =
   | { readonly kind: "not_delivered"; readonly record: DeviceActionRecord }
   | { readonly kind: "verify_only"; readonly record: DeviceActionRecord };
 
-export interface DevicePolicy extends PairedDeviceScope {
+export const DEVICE_ABILITY_CHOICES = Object.freeze(["do", "ask", "never"] as const);
+export const DEVICE_ABILITY_KEY_PREFIX = "device-ability:";
+export type DeviceAbilityChoice = (typeof DEVICE_ABILITY_CHOICES)[number];
+
+export interface DeviceAbilityRef {
   readonly deviceId: string;
-  readonly revision: number;
-  readonly blockedActions: readonly string[];
-  readonly updatedAt: string | null;
+  readonly action: string;
 }
 
-export type DevicePolicyWriteResult =
-  | {
-      readonly kind: "written";
-      readonly policy: DevicePolicy;
-      readonly rejected: readonly DeviceActionRecord[];
-    }
-  | { readonly kind: "revision_conflict"; readonly policy: DevicePolicy };
+export interface DeviceAbilityChoiceRecord extends DeviceAbilityRef {
+  readonly choice: DeviceAbilityChoice;
+  readonly revision: number;
+  readonly updatedAt: string;
+}
+
+export interface DeviceAbilityChoiceWrite {
+  readonly record: DeviceAbilityChoiceRecord;
+  readonly changed: boolean;
+  readonly rejected: readonly DeviceActionRecord[];
+}
+
+export interface DeviceAbilityStanding {
+  readonly until: string | null;
+}
+
+export interface DeviceAbilityStandingPort {
+  active(ability: DeviceAbilityRef): Promise<DeviceAbilityStanding | null>;
+  withdraw(ability: DeviceAbilityRef): Promise<void>;
+}
 
 export interface DeviceActionStorePort {
   insert(input: DeviceActionInsert): Promise<DeviceActionInsertResult>;
@@ -183,15 +198,19 @@ export interface DeviceActionStorePort {
       readonly actions: readonly string[];
     },
   ): Promise<void>;
-  readPolicy(input: PairedDeviceScope & { readonly deviceId: string }): Promise<DevicePolicy>;
-  writePolicy(
-    input: PairedDeviceScope & {
-      readonly deviceId: string;
-      readonly expectedRevision: number;
-      readonly blockedActions: readonly string[];
-      readonly now: string;
-    },
-  ): Promise<DevicePolicyWriteResult>;
+  listAbilityChoices(
+    input: PairedDeviceScope & { readonly deviceId: string },
+  ): Promise<readonly DeviceAbilityChoiceRecord[]>;
+  writeAbilityChoice(
+    input: PairedDeviceScope &
+      DeviceAbilityRef & { readonly choice: DeviceAbilityChoice; readonly now: string },
+  ): Promise<DeviceAbilityChoiceWrite>;
+}
+
+export interface DeviceActionOwnerChoice {
+  readonly choice: Exclude<DeviceAbilityChoice, "never">;
+  readonly key: string;
+  readonly revision: number;
 }
 
 export interface DeviceActionIntent extends PairedDeviceScope {
@@ -210,6 +229,7 @@ export interface DeviceActionIntent extends PairedDeviceScope {
   readonly reversible: boolean;
   readonly undoable: boolean;
   readonly ownerPresence: boolean;
+  readonly ownerChoice: DeviceActionOwnerChoice | null;
   readonly title: Readonly<Record<string, string>>;
   readonly detail: Readonly<Record<string, string>>;
   readonly dataClassification: DataClassification;

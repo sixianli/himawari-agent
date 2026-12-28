@@ -289,6 +289,7 @@ async function developer(
       payloads,
       protector,
     }),
+    models: [],
     contextLimits: contextLimitsOf([
       { provider: "opencode", model: "deepseek", contextWindow: 131_072 },
     ]),
@@ -329,6 +330,26 @@ function block<K extends DeveloperBlock["kind"]>(
 }
 
 describe("[ADR-0327] developer run, step and text screens", () => {
+  it("[ADR-0410-D3] says a subthread is still summarized at its own line", async () => {
+    const { read, close } = await developer((database) => {
+      database
+        .prepare(
+          `INSERT INTO subthreads (thread_id, owner_id, agent_id, parent_thread_id, matter, open_key,
+             opened_by_run_id, brief_ref, classification, status, title, created_at, updated_at)
+           VALUES ('th', 'o', 'a', 'main', 'weather', 'open', 'run:parent', 'brief', 'private',
+             'open', '查天气', ?, ?)`,
+        )
+        .run(at(0), at(0));
+    });
+    try {
+      const context = block(await read("run", `${RUN}|sent|5`), "context");
+      expect(context.total).toContain("/ 11.5 万");
+      expect(context.lines[1]).toEqual({ key: "到这个数，自动压缩成摘要", value: "11.5 万" });
+    } finally {
+      await close();
+    }
+  });
+
   it("opens a run from the list and shows its question, answer, time split, waterfall, money and context", async () => {
     const { read, close } = await developer();
     try {
@@ -405,39 +426,46 @@ describe("[ADR-0327] developer run, step and text screens", () => {
           open: { screen: "step", target: `${RUN}|1` },
         },
         {
-          name: "挑记忆、拼上下文",
+          name: "判断哪些用得上",
           sub: null,
           depth: 1,
-          label: "300 毫秒",
+          label: "100 毫秒",
           open: { screen: "step", target: `${RUN}|2` },
+        },
+        {
+          name: "拼上下文",
+          sub: null,
+          depth: 1,
+          label: "200 毫秒",
+          open: { screen: "step", target: `${RUN}|3` },
         },
         {
           name: "模型 第 1 次",
           sub: "调用 web_search",
           depth: 0,
           label: "2.0 秒 · 1 万 token · 命中 90%",
-          open: { screen: "step", target: `${RUN}|3` },
+          open: { screen: "step", target: `${RUN}|4` },
         },
         {
           name: "web_search",
           sub: null,
           depth: 0,
           label: "1.5 秒 · 等你 1.0 秒",
-          open: { screen: "step", target: `${RUN}|4` },
+          open: { screen: "step", target: `${RUN}|5` },
         },
         {
           name: "模型 第 2 次",
           sub: "写回答",
           depth: 0,
           label: "3.0 秒 · 1 万 token · 命中 99%",
-          open: { screen: "step", target: `${RUN}|5` },
+          open: { screen: "step", target: `${RUN}|6` },
         },
       ]);
-      expect(waterfall.rows[4]?.bars.map((bar) => [bar.swatch, bar.hatched])).toEqual([
+      expect(waterfall.rows[5]?.bars.map((bar) => [bar.swatch, bar.hatched])).toEqual([
         ["tool", false],
         ["wait", true],
       ]);
-      expect(waterfall.rows[3]?.marks).toHaveLength(1);
+      expect(waterfall.rows[4]?.marks).toHaveLength(1);
       expect(block(run, "pairs", 1).pairs.map((pair) => pair.value)).toEqual([
         "20,000 token",
         "95%",
@@ -452,8 +480,8 @@ describe("[ADR-0327] developer run, step and text screens", () => {
           open?.target,
         ]),
       ).toEqual([
-        ["模型 第 1 次", "ink", "1 万", `${RUN}|sent|3`],
-        ["模型 第 2 次", "sub", "1 万", `${RUN}|sent|5`],
+        ["模型 第 1 次", "ink", "1 万", `${RUN}|sent|4`],
+        ["模型 第 2 次", "sub", "1 万", `${RUN}|sent|6`],
       ]);
       expect(block(sent, "context").parts.map((part) => [part.name, part.mark])).toEqual([
         ["工具定义", "hit"],
@@ -462,7 +490,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         ["这一轮附上的资料", "full"],
         ["这一轮说的话", "full"],
       ]);
-      const context = block(await read("run", `${RUN}|sent|5`), "context");
+      const context = block(await read("run", `${RUN}|sent|6`), "context");
       expect(context.parts.map((part) => [part.name, part.mark])).toEqual([
         ["工具定义", "hit"],
         ["系统提示", "hit"],
@@ -473,7 +501,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       ]);
       expect(context.lines).toEqual([
         { key: "超过这个数，先清掉较早的工具结果", value: "3.8 万" },
-        { key: "到这个数，自动压缩成摘要", value: "11.5 万" },
+        { key: "答完时到了这个数，在后台写摘要", value: "9.2 万" },
         { key: "这个对话上次压缩", value: "还没压缩过" },
       ]);
     } finally {
@@ -484,7 +512,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
   it("shows a tool step's input and output, a model step's reply and an item's original text", async () => {
     const { read, close } = await developer();
     try {
-      const tool = await read("step", `${RUN}|4`);
+      const tool = await read("step", `${RUN}|5`);
       expect(tool.title).toBe("联网搜索");
       expect(block(tool, "pairs").pairs).toEqual([
         { key: "类型", value: "工具调用", valueTone: "ink" },
@@ -499,7 +527,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         { kind: "section", title: "输出" },
         { kind: "text", label: null, body: TOOL_RESULT, style: "mono", mark: null },
       ]);
-      const model = await read("step", `${RUN}|3`);
+      const model = await read("step", `${RUN}|4`);
       expect(block(model, "pairs").pairs.map((pair) => `${pair.key}=${pair.value}`)).toEqual([
         "类型=模型调用",
         "开始于=第 1.0 秒",
@@ -518,7 +546,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         style: "mono",
         mark: null,
       });
-      const answer = await read("step", `${RUN}|5`);
+      const answer = await read("step", `${RUN}|6`);
       expect(answer.blocks.at(-1)).toEqual({
         kind: "text",
         label: null,
@@ -529,7 +557,8 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       const prep = await read("step", `${RUN}|0`);
       expect(block(prep, "card").rows.map((entry) => [entry.title, entry.value])).toEqual([
         ["找记忆和以前的对话", "400 毫秒"],
-        ["挑记忆、拼上下文", "300 毫秒"],
+        ["判断哪些用得上", "100 毫秒"],
+        ["拼上下文", "200 毫秒"],
       ]);
       const item = block(model, "context").parts[4]?.items[0];
       expect(item?.name).toBe("你这一轮说的话");
@@ -547,7 +576,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
   it("splits the material earlier turns carried by kind, largest first, and opens each kind's text", async () => {
     const { read, close } = await developer();
     try {
-      const model = await read("step", `${RUN}|3`);
+      const model = await read("step", `${RUN}|4`);
       const history = block(model, "context").parts.find((part) => part.name === "以前的对话");
       expect(history?.items.map((item) => item.name)).toEqual([
         "以前各轮附的资料",
@@ -583,7 +612,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
     { name: "calendar_read", weight: 300 },
     { name: "browser_open", weight: 900 },
   ];
-  const LAST_CALL = `${RUN}|sent|5`;
+  const LAST_CALL = `${RUN}|sent|6`;
   const definitionsRow = (screen: DeveloperScreen) => {
     const row = block(screen, "context").parts.find((part) => part.name === "工具定义");
     if (!row) throw new Error("no tool definitions row");

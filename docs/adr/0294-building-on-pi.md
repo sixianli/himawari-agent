@@ -25,6 +25,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
   - [服务方认证（D4）](#auth)
   - [缓存预热（D7）](#warming)
   - [压缩摘要请求沿用原对话开头](#compaction)
+- [实现对照](#implementation-map)
 - [第 2 步实施记录](#step-2-record)
 - [第 3 步实施记录](#step-3-record)
 - [比较过的方案](#options)
@@ -47,6 +48,16 @@ Pi（Himawari 用来跑 Agent 循环的开源库，`@earendil-works/pi-*` 包）
 <a id="decision"></a>
 
 ## 决定
+
+七条决定的编号和要点如下，细节在下面对应的小节（括号里的 D 编号是偏离表里的旧编号）：
+
+1. **照官方写法。** 官方没有能满足需求的写法时才自己设计，先出方案、Andy 同意、另开 ADR，并加一条 Pi 行为变化时会失败的测试。
+2. **固定 Pi 1.5.0，只有 `packages/runtime-pi` 导入 Pi。** 审批挂起时的检查点只记位置。
+3. **请求开头由钩子生成，每次运行的模型代理核对后才发**（D1、D6）。
+4. **审批续跑和插消息保留三处偏离**（D2、D3、D5）。
+5. **服务方认证用官方注册接口，密钥只从凭据取**（D4）。
+6. **Pi 自己的缓存预热固定不开**（D7），两轮之间的续期由 [ADR 0339](0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md) 定。
+7. **压缩摘要请求沿用原对话开头，压缩期间不许执行工具。**
 
 <a id="rule"></a>
 
@@ -103,6 +114,20 @@ Pi（Himawari 用来跑 Agent 循环的开源库，`@earendil-works/pi-*` 包）
 - 只观察的 `session_before_compact` 钩子（内联扩展 `himawari-compaction-prefix`）算出切点之前的消息，不替换 Pi 的压缩流程。只处理 threshold 或 manual 且不是拆分轮的压缩；溢出和拆分轮走 Pi 默认请求。
 - 代理发现压缩期间的摘要请求时，若上一次普通请求的前几条历史和钩子算出的范围逐条相同，就把摘要请求换成：上一次普通请求的系统提示、完整工具定义、这几条历史，末尾追加一条指令（`packages/prompt-catalog` 的 `runtime.compaction.summary-instruction`），这样吃得到缓存。对不上、窗口放不下、没有上一次普通请求时，一律走 Pi 默认请求。会话编号和缓存设置沿用上一次普通请求，用量记为 `other`。
 - 压缩期间（`compaction_start` 到 `compaction_end`）产品侧一律拒绝执行工具（`RUNTIME_TOOL_EXECUTION_STOPPED`），不依赖 Pi 的摘要路径恰好不执行工具。每次摘要请求写服务日志 `compaction.summary_request`，带 `sharedHead`。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「fails clearly when Pi emits an unknown upstream event」；`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「[D4] configured provider request bytes」；`npm run check:prompt-catalog` | |
+| 2 | 已做 | `npm run check:boundaries`；`packages/runtime-pi/test/tool-batch-state.unit.test.ts`「keeps only a position in the conversation record, and restores messages steered in and context blocks from it」；`packages/runtime-pi/test/tool-batch-state.unit.test.ts`「refuses to save a checkpoint while the conversation record lags behind the session」 | |
+| 3 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[D1] sends the frozen tool declarations through Pi's request hook, not the live ones」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[D1] sends nothing when Pi never runs the request-head hook」 | |
+| 4 | 已做 | `packages/runtime-pi/test/pi-tool-batch-continuation.compat.test.ts`「restores a multi-tool batch in a new session without another first model request」；`packages/runtime-pi/test/tool-batch-state.unit.test.ts`「restores an independent copy of the batch and replays the assistant once」；`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「[D5-NOTICE] delivers a background result that arrives as the last answer ends」 | |
+| 5 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「[R2-L5] runs configured model sessions without storing credentials in the shared Pi runtime」；`apps/agent-service/test/production-magpie-models.unit.test.ts`「[ADR-0339-D1] sends a model Magpie lists with the Messages endpoint on Pi's Anthropic API, and the rest on Chat Completions」 | |
+| 6 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「[D7] pins Pi cache warming to streaming so a Pi upgrade cannot turn on idle warming」 | |
+| 7 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[COMPACT-3] never runs a tool when the shared summary request comes back as a tool call, and reports the failed compaction」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[I-66] [COMPACT-2] [ADR-0339-D5] the summary request repeats the whole last request」；`packages/runtime-pi/test/runtime-event-contract.unit.test.ts`「[COMPACT-3] refuses a tool execution between compaction_start and compaction_end, and allows it again afterwards」 | |
 
 <a id="step-2-record"></a>
 

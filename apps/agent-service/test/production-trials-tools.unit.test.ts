@@ -8,6 +8,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it, vi } from "vitest";
 import { ONLINE_CAPABILITY_REF, type OnlineWorkHooks } from "../src/production-online-work.js";
+import { ProductionPerceptionTools } from "../src/production-perception-tools.js";
 import {
   ProductionRuntimeTools,
   type ProductionRuntimeToolsOptions,
@@ -53,6 +54,10 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     expect(outcomes.get("没人管") ?? []).toEqual([]);
     expect(outcomes.get("草稿")).toEqual(["write", "edit", "bash"]);
     expect(outcomes.get("自己这个对话")).toEqual([
+      "acceptance_report",
+      "skill_choice",
+      "skill_trial_plan",
+      "skill_description",
       "subthread_return",
       "result_board_post",
       "plan_item_create",
@@ -69,7 +74,6 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
         "settings_change",
         "user_notify",
         "reminder_create",
-        "rule_create",
         "subthread_open",
         "background_task_start",
       ]),
@@ -103,28 +107,23 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     arguments: args as RuntimeToolInvocation["arguments"],
   });
 
-  it("定提醒、立规则：记下打算做什么，不问授权出口，也不去做；只读的照常真做", async () => {
+  it("定提醒：记下打算做什么，不问授权出口，也不去做；只读的照常真做", async () => {
     const run = vi.fn(async () => ({ done: true }));
     const trial = trials();
     const { tools, authorize } = await offered({
       trials: trial,
       reminders: { run },
-      ownerRules: { run },
     });
     const reminder = call("reminder.set", { text: "交周报", due: "2026-11-06T15:00" });
     expect(await tools.execute(reminder)).toMatchObject(RECORDED);
-    expect(await tools.execute(call("rule.set", { text: "账单都提醒我" }))).toMatchObject(RECORDED);
     expect(run).not.toHaveBeenCalled();
     expect(authorize).not.toHaveBeenCalled();
     expect(
       trial.recordAction.mock.calls.map(([run, made, row]) => [run, made.capabilityRef, row?.tool]),
-    ).toEqual([
-      [TRIAL, "reminder.set", "reminder_create"],
-      [TRIAL, "rule.set", "rule_create"],
-    ]);
-    expect(await tools.execute(call("rule.list", {}))).toMatchObject({ outcome: "succeeded" });
+    ).toEqual([[TRIAL, "reminder.set", "reminder_create"]]);
+    expect(await tools.execute(call("reminder.list", {}))).toMatchObject({ outcome: "succeeded" });
     expect(run).toHaveBeenCalledTimes(1);
-    expect(trial.recordAction).toHaveBeenCalledTimes(2);
+    expect(trial.recordAction).toHaveBeenCalledTimes(1);
   });
 
   it("反向：不是试跑的运行照样走授权出口，一条都不记成试跑动作", async () => {
@@ -171,6 +170,64 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     const shown = await trial.recordAction.mock.calls[0]?.[3]?.display?.();
     expect(shown?.displayTitle).toBe("发邮件给 a@example.com");
     expect(shown?.bodyPreview).toContain("这是周报");
+  });
+
+  function phone() {
+    const perform = vi.fn(async () => ({ state: "waiting_owner" as const }));
+    const actions = [
+      { name: "calendar.create", confirm: true, parameters: {} },
+      { name: "location.current", confirm: false, parameters: {} },
+    ];
+    const perception = new ProductionPerceptionTools({
+      devices: async () => [
+        {
+          id: "iphone",
+          name: "iPhone",
+          kind: "iphone",
+          status: "active",
+          supportedActions: actions.map(({ name }) => name),
+        },
+      ],
+      actions: () => actions,
+      perform,
+    } as unknown as ConstructorParameters<typeof ProductionPerceptionTools>[0]);
+    return { perform, perception };
+  }
+  const exam = {
+    action: "calendar.create",
+    arguments: { title: "考试", start: "2026-12-27T09:00", end: "2026-12-27T10:00" },
+  };
+
+  it("让手机建日程：只记下，手机没有收到，也没有给用户发确认卡", async () => {
+    const { perform, perception } = phone();
+    const trial = trials();
+    const { tools, authorize } = await offered({ trials: trial, perception });
+    expect(await tools.execute(call("device.action", exam))).toMatchObject({
+      outcome: "succeeded",
+      modelContent: RECORDED.modelContent,
+    });
+    expect(perform).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
+    expect(
+      trial.recordAction.mock.calls.map(([, made, row]) => [made.arguments, row?.tool]),
+    ).toEqual([[exam, "device_action"]]);
+  });
+
+  it("反向：试跑里只读手机的事照常真做；不是试跑时建日程照常发给手机，由手机上的确认卡来问", async () => {
+    const reading = phone();
+    const trial = trials();
+    const inTrial = await offered({ trials: trial, perception: reading.perception });
+    await inTrial.tools.execute(call("device.action", { action: "location.current" }));
+    expect(reading.perform).toHaveBeenCalledTimes(1);
+    expect(trial.recordAction).not.toHaveBeenCalled();
+
+    const real = phone();
+    const outside = trials(false);
+    const { tools, authorize } = await offered({ trials: outside, perception: real.perception });
+    await tools.execute(call("device.action", exam));
+    expect(real.perform).toHaveBeenCalledTimes(1);
+    expect(authorize).not.toHaveBeenCalled();
+    expect(outside.recordAction).not.toHaveBeenCalled();
   });
 
   it("开能上网的电脑：记下打算让它做什么，电脑没有开", async () => {

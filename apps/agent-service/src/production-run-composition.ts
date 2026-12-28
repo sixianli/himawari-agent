@@ -8,7 +8,6 @@ import {
   ContextProjectionService,
   type ExecutionLiveFeed,
   type IdGeneratorPort,
-  type IncrementalMemoryProductPort,
   isEarlierAuthority,
   latestRunStop,
   type MemoryPort,
@@ -22,6 +21,7 @@ import {
   type PayloadProtectorPort,
   type PayloadRef,
   type ProductConfiguration,
+  type RecallPickPort,
   RunAccountReader,
   RunCoordinator,
   type RunEndingReviewPort,
@@ -57,7 +57,13 @@ import {
 import {
   type ContextExternalContent,
   markRecalledExternalRecords,
+  OWNER_ATTACHMENT_ORIGIN,
 } from "./context-external-content.js";
+import {
+  type MemoryModelCall,
+  MemoryModelNotChargedError,
+  memoryModelErrorCode,
+} from "./memory-model-call.js";
 import type { MainModel } from "./main-model.js";
 import { watchModelCharge } from "./model-charge-watch.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
@@ -79,6 +85,7 @@ import {
 } from "./production-cache-keepalive.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import type { FailureSource } from "./production-failure-isolation.js";
+import { ProductionFileLabels } from "./production-file-labels.js";
 import {
   DEFAULT_MEMORY_BACKGROUND_SETTINGS,
   type MemoryBackgroundSettings,
@@ -97,11 +104,6 @@ import {
   memoryBatchAdmission,
 } from "./production-memory-batch-admission.js";
 import {
-  captureErrorCode,
-  type MemoryCaptureCall,
-  MemoryModelNotChargedError,
-} from "./production-memory-candidates.js";
-import {
   ProductionMemoryCascade,
   type ProductionMemoryCascadeOptions,
 } from "./production-memory-cascade.js";
@@ -113,9 +115,16 @@ import {
   ProductionMemoryEpisodes,
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
+import {
+  ProductionMemoryRecheck,
+  type ProductionMemoryRecheckOptions,
+} from "./production-memory-recheck.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
 import type { ProductionProjects } from "./production-projects.js";
-import { ProductionRecallCitations } from "./production-recall-citations.js";
+import {
+  type AnsweredWithRecall,
+  ProductionRecallCitations,
+} from "./production-recall-citations.js";
 import { ProductionRoundTitles } from "./production-round-titles.js";
 import {
   ProductionRunDispatchLoop,
@@ -130,8 +139,10 @@ import {
   ProductionRunTimings,
   type RunTimingDiagnostic,
 } from "./production-run-timing.js";
+import type { StepResultCall } from "./production-step-results.js";
 import { ProductionThreadTitles } from "./production-thread-titles.js";
 import { createProductionTitledRuntime } from "./production-titled-runtime.js";
+import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import { ProductionUploadedFiles } from "./production-uploaded-files.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
 
@@ -150,19 +161,30 @@ export interface ProductionRunCompositionOptions {
     prompt: string,
     admission: TrustedModelAdmissionGate,
   ) => Promise<string>;
+  readonly generateFileLabels?: (
+    request: MemoryWorkRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    files: number,
+  ) => Promise<string>;
+  readonly generateStepResults?: (
+    request: MemoryWorkRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    call: StepResultCall,
+  ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
   readonly mainModel?: Pick<MainModel, "consider" | "afterCompaction">;
   readonly onCacheKeepaliveFailure?: (error: unknown) => void;
   readonly onIdleCompaction?: (observation: IdleCompactionObservation) => void;
   readonly memoryCapture?: {
-    readonly product: IncrementalMemoryProductPort;
     readonly timeZone: OwnerTimeZoneReader;
     readonly generate: (
       request: MemoryWorkRequest,
       prompt: string,
       admission: TrustedModelAdmissionGate,
       purpose: string,
-      call: MemoryCaptureCall,
+      call: MemoryModelCall,
     ) => Promise<string>;
     readonly episodes?: Pick<
       ProductionMemoryEpisodesOptions,
@@ -170,11 +192,21 @@ export interface ProductionRunCompositionOptions {
     >;
     readonly dream?: Pick<
       ProductionMemoryDreamOptions,
-      "settings" | "contextWindow" | "writer" | "memory" | "search" | "onResult" | "onFailure"
+      | "settings"
+      | "contextWindow"
+      | "writer"
+      | "externalOrigins"
+      | "search"
+      | "onResult"
+      | "onFailure"
     >;
     readonly cascade?: Pick<
       ProductionMemoryCascadeOptions,
       "settings" | "writer" | "search" | "onResult" | "onFailure"
+    >;
+    readonly recheck?: Pick<
+      ProductionMemoryRecheckOptions,
+      "memory" | "writer" | "evidence" | "originOfMark" | "onResult"
     >;
     readonly background?: {
       readonly settings: () => MemoryBackgroundSettings;
@@ -204,6 +236,8 @@ export interface ProductionRunCompositionOptions {
   readonly protector: PayloadProtectorPort;
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversationRecall?: ContextConversationRecallPort;
+  readonly recallPick?: RecallPickPort;
+  readonly answeredWithRecall?: (answered: AnsweredWithRecall) => void;
   readonly namedSkills?: NamedSkillPort;
   readonly tools: RuntimeToolPort;
   readonly backgroundCommands?: ProductionBackgroundCommands;
@@ -226,6 +260,10 @@ export interface ProductionRunCompositionOptions {
     request: RuntimeRequest,
     summary: { readonly sharedHead: boolean },
   ) => void;
+  readonly onModelStreamResent?: (
+    request: RuntimeRequest,
+    failure: { readonly code: string; readonly message: string },
+  ) => void;
   readonly onModelStreamFailed?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -245,8 +283,15 @@ export interface ProductionRunCompositionOptions {
   readonly onProjectPiFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
   readonly projects?: Pick<
     ProductionProjects,
-    "remote" | "runtime" | "lineOf" | "lastModelResponse" | "toolResult" | "runEnded"
+    | "remote"
+    | "runtime"
+    | "lineOf"
+    | "lastModelResponse"
+    | "toolProgress"
+    | "toolResult"
+    | "runEnded"
   >;
+  readonly recovery?: Pick<ProductionToolRecovery, "runtime">;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onRunAbandoned?: (runId: string) => void;
   readonly onRunFailed?: (runId: RuntimeRequest["runId"]) => void;
@@ -325,28 +370,16 @@ export function createProductionRunComposition(options: ProductionRunComposition
     }),
     { record: "trace.record" },
   );
-  const recallCitations = new ProductionRecallCitations((input) => trace.record(input));
+  const recallCitations = new ProductionRecallCitations(
+    (input) => trace.record(input),
+    options.answeredWithRecall,
+  );
   const markToolPlace = toolPlaceRecorder({
     trace: repository.traceStore(),
     record: (input) => trace.record(input),
   });
-  const memory: Pick<MemoryPort, "search"> = {
-    search: async (request) => {
-      const found = await timings.measure(request.runId, "memory.search", () =>
-        options.memory.search(request),
-      );
-      if (options.externalContent && request.runId)
-        await markRecalledExternalRecords({
-          marker: options.externalContent,
-          state: repository.productMemoryState(),
-          runId: request.runId,
-          ownerId: request.ownerId,
-          agentId: request.agentId,
-          memoryIds: found.map(({ id }) => id),
-        });
-      return found;
-    },
-  };
+  const externalContent = options.externalContent;
+  const recallPick = options.recallPick;
   const profileText = new Map<string, string>();
   const preferences = repository.ownerPreferences();
   const profile = new OwnerProfileService({
@@ -398,10 +431,32 @@ export function createProductionRunComposition(options: ProductionRunComposition
     new ContextFormationService({
       history,
       profile,
-      memory,
+      memory: {
+        search: (request) =>
+          timings.measure(request.runId, "memory.search", () => options.memory.search(request)),
+      },
+      ...(recallPick
+        ? { pick: timings.methods(recallPick, { pick: "recall.pick" }, currentRunId) }
+        : {}),
+      ...(externalContent
+        ? {
+            memoriesShown: async (request, memoryIds) => {
+              await markRecalledExternalRecords({
+                marker: externalContent,
+                state: repository.productMemoryState(),
+                runId: request.runId,
+                ownerId: request.ownerId,
+                agentId: request.agentId,
+                memoryIds,
+              });
+            },
+          }
+        : {}),
       ...(options.conversationRecall
         ? {
-            conversations: recallCitations.conversations(options.conversationRecall),
+            conversations: recallCitations.conversations(
+              timings.methods(options.conversationRecall, { find: "recall.find" }),
+            ),
             runtimeHistoryKeptSince: historyKeptSince,
           }
         : {}),
@@ -438,7 +493,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       captureFinalAnswer: "pi.final_answer",
     },
   );
-  const externalContent = options.externalContent;
   const contentProjection: typeof resolvedProjection = Object.assign(
     Object.create(resolvedProjection) as typeof resolvedProjection,
     {
@@ -458,7 +512,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
               await externalContent.markRunSource(request.runId);
               const resolved = await resolvedProjection.resolveProjection(request);
               if (resolved.ownerAttachments)
-                await externalContent.mark(request.runId, "owner_attachment");
+                await externalContent.mark(request.runId, OWNER_ATTACHMENT_ORIGIN);
               return resolved;
             },
           }
@@ -678,6 +732,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     logicalSlot: (_request, ordinal) => `agent-stream:${ordinal}`,
     ...liveProgress,
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
+    ...(options.onModelStreamResent ? { onModelStreamResent: options.onModelStreamResent } : {}),
     cacheRetention: async (request: RuntimeRequest) =>
       request.threadId !== null &&
       (await repository.threadRepository().readMain(ownerId, agentId)) === request.threadId
@@ -707,7 +762,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.modelFallback ? { modelFallback: options.modelFallback } : {}),
     ...(options.modelUsage ? { usage: options.modelUsage } : {}),
   });
-  const runtime: AgentRuntimePort = options.projects
+  const workRuntime: AgentRuntimePort = options.projects
     ? options.projects.runtime(
         chatRuntime,
         new RemotePiRuntime({
@@ -715,6 +770,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...liveProgress,
           remote: (request) =>
             (options.projects as NonNullable<typeof options.projects>).remote(request),
+          onToolProgress: (request, progress) =>
+            (options.projects as NonNullable<typeof options.projects>).toolProgress(
+              request,
+              progress,
+            ),
           onToolResult: (request, result) =>
             (options.projects as NonNullable<typeof options.projects>).toolResult(request, result),
           projection,
@@ -723,6 +783,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...(options.tools.subscribeSteer
             ? { subscribeSteer: options.tools.subscribeSteer.bind(options.tools) }
             : {}),
+          carriedNotes: async (runId) => (await options.tools.carriedNotes?.(runId)) ?? [],
+          wordsHeard: (runId, refs, at) => options.tools.wordsHeard?.(runId, refs, at),
+          wordsHeld: (runId, ref) => options.tools.wordsHeld?.(runId, ref),
           ...(options.onProjectPiFailure ? { onFailure: options.onProjectPiFailure } : {}),
           now: () => clock.now(),
           stopGraceMs: PROJECT_PI_STOP_GRACE_MS,
@@ -730,6 +793,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }),
       )
     : chatRuntime;
+  const runtime = options.recovery?.runtime(workRuntime, options.tools, projection) ?? workRuntime;
   const titles = options.generateTitle
     ? new ProductionThreadTitles({
         threads: repository.threadRepository(),
@@ -820,7 +884,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...cascadeOptions,
           store: memoryBatchStore,
           state: repository.productMemoryState(),
-          rules: repository.ownerRules(),
           book: repository.memoryBook(),
           timeZone: memoryCaptureOptions.timeZone,
           payloads,
@@ -833,6 +896,21 @@ export function createProductionRunComposition(options: ProductionRunComposition
             backgroundMemoryGeneration(request, prompt, "memory-consolidation", call),
         })
       : undefined;
+  const recheckOptions = memoryCaptureOptions?.recheck;
+  const memoryRecheck = recheckOptions
+    ? new ProductionMemoryRecheck({
+        ...recheckOptions,
+        configuration: options.configuration,
+        state: repository.productMemoryState(),
+        store: memoryBatchStore,
+        book: repository.memoryBook(),
+        payloads,
+        protector,
+        clock,
+        claimant,
+        assertActive: () => authority.assertActive(),
+      })
+    : undefined;
   const memoryPaused = () =>
     repository
       .memoryBook()
@@ -842,7 +920,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     request: MemoryWorkRequest,
     prompt: string,
     purpose: string,
-    call: MemoryCaptureCall,
+    call: MemoryModelCall,
   ): Promise<string> {
     if (!memoryCaptureOptions) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
     if (!call.batchId) throw new Error("MEMORY_BATCH_REQUIRED");
@@ -899,6 +977,16 @@ export function createProductionRunComposition(options: ProductionRunComposition
           } satisfies MemoryBackgroundWork,
         ]
       : []),
+    ...(memoryRecheck
+      ? [
+          {
+            name: "memory-recheck",
+            run: (request: MemoryWorkRequest) => memoryRecheck.runDue(request),
+            backlog: (scope: MemoryWorkScope) => memoryRecheck.backlog(scope),
+            stop: () => memoryRecheck.stop(),
+          } satisfies MemoryBackgroundWork,
+        ]
+      : []),
   ];
   const memoryBackground =
     memoryCaptureOptions && memoryWork.length > 0
@@ -912,7 +1000,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           onFailure: (name, error) => memoryCaptureOptions.onBackgroundFailure?.(name, error),
           ...(options.modelOutage ? { model: options.modelOutage } : {}),
           describeFailure: (error) => ({
-            code: captureErrorCode(error),
+            code: memoryModelErrorCode(error),
             charged: !(error instanceof MemoryModelNotChargedError),
           }),
         })
@@ -935,8 +1023,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
         })
       : undefined;
   const generateTitle = options.generateTitle;
+  const generateFileLabels = options.generateFileLabels;
   const roundTitleBackground = generateTitle
-    ? new ProductionMemoryBackground({
+    ? new ProductionMemoryBackground<"round-titles" | "file-labels">({
         work: [
           new ProductionRoundTitles({
             threads: repository.threadRepository(),
@@ -967,6 +1056,40 @@ export function createProductionRunComposition(options: ProductionRunComposition
                 ),
               ),
           }),
+          ...(generateFileLabels
+            ? [
+                new ProductionFileLabels({
+                  labels: repository.fileLabels(),
+                  payloads,
+                  protector,
+                  clock,
+                  assertActive: () => authority.assertActive(),
+                  externalTag: () => options.egress.externalTag(),
+                  generate: (request, prompt, call) =>
+                    generateFileLabels(
+                      {
+                        ...request,
+                        threadId: call.threadId as MemoryWorkRequest["threadId"],
+                        runId: `file-labels:${call.runId}` as MemoryWorkRequest["runId"],
+                      },
+                      prompt,
+                      backgroundModelAdmission(
+                        {
+                          ownerId,
+                          agentId,
+                          budget: memoryBudget,
+                          assertActive: () => authority.assertActive(),
+                          now: () => clock.now(),
+                        },
+                        { kind: "round-titles", threadId: call.threadId, claimedBy: claimant() },
+                        `round-titles:${call.threadId}`,
+                        "FILE_LABEL_MODEL_CALLS_EXHAUSTED",
+                      ),
+                      call.files,
+                    ),
+                }),
+              ]
+            : []),
         ],
         settings: () => DEFAULT_MEMORY_BACKGROUND_SETTINGS,
         clock,
@@ -974,8 +1097,36 @@ export function createProductionRunComposition(options: ProductionRunComposition
         context: (latest) => memoryBackgroundContext(latest),
         onFailure: (_name, error) => options.onTitleFailure?.(error),
         ...(options.modelOutage ? { model: options.modelOutage } : {}),
-        describeFailure: (error) => ({ code: captureErrorCode(error), charged: true }),
+        describeFailure: (error) => ({ code: memoryModelErrorCode(error), charged: true }),
       })
+    : undefined;
+  const { generateStepResults } = options;
+  const writeStepResults = generateStepResults
+    ? async (prompt: string, call: StepResultCall): Promise<string> => {
+        const context = await memoryBackgroundContext(undefined);
+        if (!context) throw new Error("STEP_RESULTS_MODEL_UNAVAILABLE");
+        return generateStepResults(
+          {
+            ...context,
+            threadId: call.threadId as MemoryWorkRequest["threadId"],
+            runId: `step-results:${call.runId}` as MemoryWorkRequest["runId"],
+          },
+          prompt,
+          backgroundModelAdmission(
+            {
+              ownerId,
+              agentId,
+              budget: memoryBudget,
+              assertActive: () => authority.assertActive(),
+              now: () => clock.now(),
+            },
+            { kind: "round-titles", threadId: call.threadId, claimedBy: claimant() },
+            `round-titles:${call.threadId}`,
+            "STEP_RESULT_MODEL_CALLS_EXHAUSTED",
+          ),
+          call,
+        );
+      }
     : undefined;
   async function memoryBackgroundContext(
     latest: MemoryWorkRequest | undefined,
@@ -1188,6 +1339,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     loop,
     titles,
     roundTitleBackground,
+    writeStepResults,
     memoryBackground,
     memoryBackgroundStatus,
     background,

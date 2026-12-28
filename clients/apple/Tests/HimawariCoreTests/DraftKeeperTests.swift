@@ -33,6 +33,19 @@ import Testing
         #expect(back.hasContent)
     }
 
+    @Test func aHeldPasswordIsNotKeptOnDiskAndTheWordsAroundItAre() async {
+        let keeper = DraftKeeper(store: store, files: nil)
+        let draft = keeper.draft(in: thread)
+        draft.text = "周五看电影，密码是Blue7River，先订"
+        await keeper.settled()
+        #expect(draft.holdBack(draft.text))
+        await keeper.settled()
+        let words = store.read(DraftDisk.wordsName).map { String(decoding: $0, as: UTF8.self) }
+        #expect(words?.contains("Blue7River") == false)
+        #expect(await relaunched().text == "周五看电影，密码是，先订")
+        #expect(draft.text == "周五看电影，密码是Blue7River，先订")
+    }
+
     @Test func aNamedSkillIsStillThereAfterTheAppWasKilledAndGoneOnceItWasSent() async {
         let skill = NamedSkill(name: "expense-report", title: "做报销表")
         let keeper = DraftKeeper(store: store, files: nil)

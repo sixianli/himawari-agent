@@ -23,11 +23,9 @@ import {
   approvalCommand,
   decodeHomeBinding,
   encodeHomeBinding,
-  externalCommand,
   type HomeCommand,
   insightCommand,
   reminderCommand,
-  ruleCommand,
 } from "./production-home-binding.js";
 import type { ProductionMemoryControl } from "./production-memory-control.js";
 import type { ProductionProactive } from "./production-proactive.js";
@@ -50,7 +48,6 @@ export const PRODUCTION_HOME_OPERATIONS = Object.freeze(["home.read"] as const);
 export const HOME_TEXT = {
   "zh-CN": {
     gmailReconnect: "Google 授权失效，Gmail 读不了；等你重新连接",
-    ruleReview: "有一条规则的来源记忆改过，等你重新确认",
     reviewFirst: "看内容再定",
     actions: {
       done: "完成",
@@ -60,16 +57,11 @@ export const HOME_TEXT = {
       cancel: "取消这个提醒",
       approved: "同意",
       denied: "不同意",
-      keep: "记下",
-      reject: "不记",
-      reconfirm: "仍然有效",
-      undo: "撤掉这条规则",
       reconnect: "重新连接",
     },
   },
   en: {
     gmailReconnect: "Google access expired, so Gmail can’t be read until you reconnect",
-    ruleReview: "The source memory of one rule changed; it is waiting for you to confirm it again",
     reviewFirst: "Review first",
     actions: {
       done: "Done",
@@ -79,16 +71,11 @@ export const HOME_TEXT = {
       cancel: "Cancel this reminder",
       approved: "Approve",
       denied: "Deny",
-      keep: "Remember",
-      reject: "Don’t remember",
-      reconfirm: "Still valid",
-      undo: "Remove this rule",
       reconnect: "Reconnect",
     },
   },
   ja: {
     gmailReconnect: "Google の許可が切れ、Gmail を読めません。再接続をお待ちしています",
-    ruleReview: "ルールの元の記憶が変わりました。再確認をお待ちしています",
     reviewFirst: "内容を見て決める",
     actions: {
       done: "完了",
@@ -98,10 +85,6 @@ export const HOME_TEXT = {
       cancel: "このリマインダーを取り消す",
       approved: "同意する",
       denied: "同意しない",
-      keep: "覚える",
-      reject: "覚えない",
-      reconfirm: "引き続き有効",
-      undo: "このルールを取り消す",
       reconnect: "再接続",
     },
   },
@@ -132,10 +115,7 @@ function action(
   };
 }
 
-type MemorySources = Pick<
-  ProductionMemoryControl,
-  "dueReminderViews" | "externalProposalViews" | "rulesNeedingReview" | "upcomingViews"
->;
+type MemorySources = Pick<ProductionMemoryControl, "dueReminderViews" | "upcomingViews">;
 
 export interface ProductionHomeOptions {
   readonly settings: HomeFeedConfiguration;
@@ -148,6 +128,7 @@ export interface ProductionHomeOptions {
     readonly title: string | null;
     readonly dataClassification?: DataClassification;
   } | null>;
+  readonly waitingCount: () => Promise<number>;
   readonly clock: ClockPort;
   readonly onSourceFailure: (source: HomeSourceName, error: unknown) => void;
 }
@@ -295,89 +276,6 @@ function memorySources(memory: MemorySources): HomeSource[] {
               ],
               ruleHit: false,
               dataClassification: reminder.dataClassification,
-            }),
-          ),
-        };
-      },
-    },
-    {
-      name: "external_proposals",
-      awaitsOwner: true,
-      async read({ limit, locale }) {
-        const { items, total } = await memory.externalProposalViews(limit);
-        return {
-          unread: Math.max(0, total - items.length),
-          items: items.map(
-            (proposal): HomeCandidate => ({
-              key: `external_proposal:${proposal.proposalId}`,
-              kind: "memory_confirm",
-              awaitsOwner: true,
-              ...recorded(line(proposal.text, 2000)),
-              target: {
-                type: "external_proposal",
-                id: proposal.proposalId,
-                threadId: null,
-                link: null,
-              },
-              source: {
-                type: "agent",
-                from: line(proposal.client, 320),
-                label: null,
-                threadId: null,
-                decisionId: null,
-                at: proposal.receivedAt,
-              },
-              deadline: null,
-              createdAt: proposal.receivedAt,
-              actions: [
-                action(locale, "keep", "positive", {
-                  command: externalCommand(proposal.proposalId, "keep"),
-                }),
-                action(locale, "reject", "negative", {
-                  command: externalCommand(proposal.proposalId, "reject"),
-                }),
-              ],
-              ruleHit: false,
-              dataClassification: proposal.dataClassification,
-            }),
-          ),
-        };
-      },
-    },
-    {
-      name: "rules",
-      awaitsOwner: true,
-      async read({ locale }) {
-        return {
-          unread: 0,
-          items: (await memory.rulesNeedingReview()).map(
-            (rule): HomeCandidate => ({
-              key: `rule:${rule.ruleId}`,
-              kind: "problem",
-              awaitsOwner: true,
-              sentence: HOME_TEXT[locale].ruleReview,
-              sentenceBasis: "catalog",
-              target: { type: "rule", id: rule.ruleId, threadId: null, link: null },
-              source: {
-                type: "rule",
-                from: null,
-                label: line(rule.summary, 500),
-                threadId: null,
-                decisionId: null,
-                at: rule.updatedAt,
-              },
-              deadline: null,
-              createdAt: rule.updatedAt,
-              actions: [
-                action(locale, "reconfirm", "positive", {
-                  command: ruleCommand(rule.ruleId, "reconfirm"),
-                }),
-                action(locale, "undo", "negative", {
-                  command: ruleCommand(rule.ruleId, "undo"),
-                }),
-              ],
-              ruleHit: false,
-              dataClassification: rule.dataClassification,
             }),
           ),
         };
@@ -552,15 +450,12 @@ export class ProductionHomeControl {
             },
           }
         : {}),
+      waitingCount: options.waitingCount,
       settings,
       clock: options.clock,
       digest: sha256,
       onSourceFailure: options.onSourceFailure,
     });
-  }
-
-  awaitingCount(): Promise<number | undefined> {
-    return this.#service.awaitingCount();
   }
 
   async resolveAction(input: {

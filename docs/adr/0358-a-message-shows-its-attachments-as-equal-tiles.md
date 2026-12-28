@@ -25,6 +25,7 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -71,6 +72,19 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 4. **长按。** 附件方块和文字共用这条消息的同一个长按菜单，菜单由长按菜单统一的那次改动提供，这里不另做一套。
 5. **门槛。** 加一条界面测试：用示例场景分别发 2、4、10 个附件（含一个位置、一个文件），断言每个方块的左右边都在屏幕内、整组宽度不超过气泡宽度、所有方块一样大；点第 2 个打开全屏，左滑到最后一个时标题变成“N / N”。用改动前的 `OwnerBubble` 跑这条测试必须失败（事故 [I-261218-b1gu](../incidents/I-261218-b1gu.md)）。
 6. **设计规范同步。** 编码 PR 里把 `docs/ui-ux-design-guide.md` 第 135、140 条关于你发的附件的写法，改成本决定的说法。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/App/UITests/ChatAttachmentsTests.swift`「testTenAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble」；`clients/apple/Tests/HimawariChatTests/SentAttachmentsTests.swift`「fourTilesAndThreeGapsFillExactlyTheBubbleWidth」；`clients/apple/Tests/HimawariChatTests/SentAttachmentsTests.swift`「tilesWrapFourToARowAndTheLastRowKeepsWhatIsLeft」 | |
+| 2 | 已做 | `clients/apple/App/UITests/ChatAttachmentsTests.swift`「testFourAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble」；`clients/apple/Tests/HimawariCoreTests/ChatAttachmentTests.swift`「theBubbleShownBeforeUploadingLaysOutLikeTheSentMessageWithTheLocalPhoto」 | |
+| 3 | 已做 | `clients/apple/App/UITests/ChatAttachmentsTests.swift`「testTappingTheSecondTileOpensEveryAttachmentFullScreenSwipingReachesTheLastAndTheFileOpens」 | |
+| 4 | 已做 | `clients/apple/App/UITests/ChatMessageMenuTests.swift`「testAShortAnswerYourOwnMessageAndACodeBlockAllLiftIntoTheSameLayerAndMenu」 | |
+| 5 | 已做 | `clients/apple/App/UITests/ChatAttachmentsTests.swift`「testTwoAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble」；`clients/apple/App/UITests/ChatAttachmentsTests.swift`「testTappingTheSecondTileOpensEveryAttachmentFullScreenSwipingReachesTheLastAndTheFileOpens」 | |
+| 6 | 已做 | 写在 `docs/ui-ux-design-guide.md` 的“你发的附件”一条；它说的样子由 `clients/apple/App/UITests/ChatAttachmentsTests.swift`「testFourAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble」 守着 | |
 
 <a id="options"></a>
 

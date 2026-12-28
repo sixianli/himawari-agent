@@ -29,6 +29,46 @@ import Testing
         #expect(model.healthOnPhone.reading?.readAt == Date(timeIntervalSince1970: 3))
     }
 
+    private func reading(days count: Int, empty: Set<Int> = [], hasEarlier: Bool = false) -> HealthPhoneReading {
+        let days = (0 ..< count).map { ago in
+            HealthDay(
+                day: PerceptionTime.shift(day: "2026-12-22", by: -ago) ?? "",
+                entries: empty.contains(ago) ? [] : [HealthEntry(kind: HealthCatalog.steps, amount: .number(1, unit: "count"))]
+            )
+        }
+        return HealthPhoneReading(readAt: Date(timeIntervalSince1970: 0), days: days, hasEarlier: hasEarlier)
+    }
+
+    @Test func thePageListsAtMostTheSevenDaysBeforeTodayAndLeavesTheRestToTheOlderPage() {
+        let month = reading(days: 30, empty: [3, 12])
+        #expect(month.recentDays.map(\.day) == ["2026-12-21", "2026-12-20", "2026-12-18", "2026-12-17", "2026-12-16", "2026-12-15"])
+        #expect(month.olderDays.first?.day == "2026-12-14")
+        #expect(month.olderDays.count == 21)
+        #expect(month.hasOlderDays)
+    }
+
+    @Test func theOlderRowIsThereOnlyWhenThereIsSomethingOlder() {
+        #expect(!reading(days: 8).hasOlderDays)
+        #expect(reading(days: 8).hasEarlierDays)
+        #expect(reading(days: 8, hasEarlier: true).hasOlderDays)
+        #expect(!reading(days: 1).hasEarlierDays)
+        #expect(!reading(days: 30, empty: Set(1 ..< 30)).hasEarlierDays)
+        #expect(reading(days: 30, empty: Set(1 ..< 30), hasEarlier: true).hasEarlierDays)
+    }
+
+    @Test func leavingTheOlderPageWhileItReadsIsNotAFailedRead() async throws {
+        let (model, service) = try model()
+        await model.readHealthOnPhone()
+        service.healthProblem = .unreadable
+        let left = Task { await model.readEarlierHealthOnPhone() }
+        left.cancel()
+        await left.value
+        #expect(model.healthOnPhone.problem == nil)
+        await model.readEarlierHealthOnPhone()
+        #expect(model.healthOnPhone.problem == .unreadable)
+        #expect(model.healthOnPhone.reading?.days.count == 30)
+    }
+
     @Test func aFailedReadKeepsTheEarlierNumbersWithTheirTimeAndSaysItFailed() async throws {
         let (model, service) = try model()
         await model.readHealthOnPhone()

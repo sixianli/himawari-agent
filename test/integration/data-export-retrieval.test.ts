@@ -179,14 +179,8 @@ describe("data export: retrieval evaluation is unchanged by export and import", 
       .run(source.ownerId, source.agentId, AT, AT);
     source.database
       .prepare(
-        `INSERT INTO thread_checkpoint_jobs (id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark, policy_version, status, attempt_count, requested_at)
-      VALUES ('cp-eval', 'gen-eval', ?, ?, 't-eval', 1, 1, 'p', 'completed', 1, ?)`,
-      )
-      .run(source.ownerId, source.agentId, AT);
-    source.database
-      .prepare(
-        `INSERT INTO memory_generations (id, checkpoint_job_id, owner_id, agent_id, thread_id, status, model_descriptor_ref, policy_version)
-      VALUES ('gen-eval', 'cp-eval', ?, ?, 't-eval', 'completed', 'm', 'p')`,
+        `INSERT INTO memory_generations (id, owner_id, agent_id, status, model_descriptor_ref, policy_version)
+      VALUES ('gen-eval', ?, ?, 'completed', 'm', 'p')`,
       )
       .run(source.ownerId, source.agentId);
     for (const memory of dataset.memories) {

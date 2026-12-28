@@ -420,6 +420,91 @@ describe("strict product configuration", () => {
     });
   });
 
+  describe("voice calls", () => {
+    const voiceCall = {
+      host: {
+        app: "himawari-voice-front",
+        classNames: ["VoiceFront", "VoiceFrontFar"],
+        preferFirstSeconds: 12,
+        startupSeconds: 1800,
+        method: "serve",
+        secretRef: "voice-front",
+      },
+      session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
+      monthlyCreditMicros: 30_000_000,
+      frontWaitSeconds: 180,
+      quietSeconds: 180,
+    };
+    const secrets = [
+      { ref: "voice-front", version: "v1", purpose: "voice-front-host", scope: "voice-front" },
+    ];
+    const voiceTurn = {
+      modelRef: "magpie:jev/jev-1.16",
+      minConfidence: 800,
+      timeoutMs: 5000,
+    };
+    const withVoiceCall = (change: Record<string, unknown>, references = secrets) => {
+      const input = config(path.join(tmpdir(), "himawari-voice-call"));
+      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: { voiceTurn } };
+      input["secretReferences"] = [...(input["secretReferences"] as unknown[]), ...references];
+      input["voiceCall"] = { ...voiceCall, ...change };
+      return input;
+    };
+    const parse = (input: Record<string, unknown>) =>
+      parseProductConfiguration(input, "2026-12-23T00:00:00.000Z").voiceCall;
+
+    it("[ADR-0365] reads the whole voice call setting, and leaves voice calls off without it", () => {
+      expect(parse(withVoiceCall({}))).toEqual(voiceCall);
+      expect(parse(config(path.join(tmpdir(), "himawari-no-voice-call")))).toBeUndefined();
+    });
+
+    it.each([
+      { name: "an unknown field", change: { price: 1 } },
+      {
+        name: "a host key written into the file",
+        change: { host: { ...voiceCall.host, token: "x" } },
+      },
+      {
+        name: "a language the voice cannot speak",
+        change: { session: { ...voiceCall.session, promptLanguage: "ja" } },
+      },
+      {
+        name: "a decoding value that is not a number",
+        change: { session: { ...voiceCall.session, decode: { force_yield_after: "0.8" } } },
+      },
+      {
+        name: "no graphics card to start",
+        change: { host: { ...voiceCall.host, classNames: [] } },
+      },
+      {
+        name: "the same graphics card twice",
+        change: { host: { ...voiceCall.host, classNames: ["VoiceFront", "VoiceFront"] } },
+      },
+      { name: "no monthly credit", change: { monthlyCreditMicros: 0 } },
+      { name: "a judge of its own", change: { judge: { timeoutMs: 5000 } } },
+    ])("refuses $name", ({ change }) => {
+      expect(() => parse(withVoiceCall(change))).toThrow();
+    });
+
+    it("refuses voice calls when nothing decides what a call hands over", () => {
+      const input = withVoiceCall({});
+      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: {} };
+      expect(() => parse(input)).toThrow();
+    });
+
+    it("refuses a voice host whose secret is missing or meant for something else", () => {
+      expect(() => parse(withVoiceCall({}, []))).toThrow();
+      expect(() =>
+        parse(
+          withVoiceCall(
+            {},
+            secrets.map((secret) => ({ ...secret, purpose: "model-auth" })),
+          ),
+        ),
+      ).toThrow();
+    });
+  });
+
   it("loads a versioned configuration without deriving paths from cwd", async () => {
     const stateRoot = path.join(tmpdir(), "himawari-explicit-state-root");
     const parsed = parseProductConfiguration(config(stateRoot), "2026-08-27T00:00:00.000Z");
@@ -1002,6 +1087,30 @@ it("[ADR-0327] reads the operator switch only as a boolean and leaves it off whe
   }
 });
 
+it("[ADR-0312] accepts a configured app without a client id, and refuses a client secret that has no client id", () => {
+  const raw = config("/tmp/himawari-app-connections-config");
+  const app = {
+    name: "linear",
+    title: "Linear",
+    serverUrl: "https://mcp.linear.app/mcp",
+    trustsReadOnlyLabels: true,
+  };
+  const withApps = (appConnections: readonly unknown[]) => {
+    raw["runPolicy"] = { version: "policy-v1", memoryLimit: 10, appConnections };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.appConnections;
+  };
+  expect(withApps([app])).toEqual([app]);
+  expect(withApps([{ ...app, clientId: "client-1" }])).toEqual([{ ...app, clientId: "client-1" }]);
+  expect(() => withApps([{ ...app, clientSecretRef: "linear-client" }])).toThrow(
+    expect.objectContaining({
+      details: {
+        field: "configuration.runPolicy.appConnections[0].clientSecretRef",
+        reason: "needs a clientId",
+      },
+    }),
+  );
+});
+
 it("[ADR-0382] reads the address of Himawari's own mailbox and refuses one that is not an address", () => {
   const raw = config("/tmp/himawari-mailbox-config");
   const policy = { version: "policy-v1", memoryLimit: 10 };
@@ -1089,7 +1198,27 @@ it("[ADR-0368] reads the skill limits from the run policy and rejects a partial 
   expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual(
     skills,
   );
+  const trials = { attemptMicros: 500_000, dailyMicros: 2_000_000, askForDays: 3 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, trials } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    trials,
+  });
+  const incoming = { maximumFiles: 20, maximumBytes: 65_536 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, import: incoming } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    import: incoming,
+  });
   for (const rejected of [
+    { ...skills, import: { maximumFiles: 20 } },
+    { ...skills, import: { ...incoming, maximumFiles: 0 } },
+    { ...skills, import: { ...incoming, maximumBytes: 1023 } },
+    { ...skills, import: { ...incoming, extra: 1 } },
+    { ...skills, trials: { ...trials, dailyMicros: 499_999 } },
+    { ...skills, trials: { attemptMicros: 1 } },
+    { ...skills, trials: { ...trials, askForDays: 0 } },
+    { ...skills, trials: { ...trials, extra: 1 } },
     { ...skills, indexWindowShare: 0 },
     { ...skills, indexWindowShare: 0.5 },
     { indexWindowShare: 0.01 },
@@ -1527,6 +1656,7 @@ describe("每人一台电脑的配置", () => {
       slowAfterMs: 8_000,
       reopenAfterMs: 20_000,
       giveUpAfterMs: 30_000,
+      refusalKeepHours: 6,
       handOver: { controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
@@ -1555,6 +1685,7 @@ describe("每人一台电脑的配置", () => {
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
@@ -1569,6 +1700,7 @@ describe("每人一台电脑的配置", () => {
         responseReserveMs: 0,
         stepImageQuality: 101,
         publicKeepDays: 30,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1585,6 +1717,7 @@ describe("每人一台电脑的配置", () => {
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1602,6 +1735,7 @@ describe("每人一台电脑的配置", () => {
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1617,6 +1751,7 @@ describe("每人一台电脑的配置", () => {
         responseReserveMs: 0,
         stepImageQuality: 50,
         publicKeepDays: 30,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 60, warnSeconds: 60 },
       },
     ],
@@ -1810,46 +1945,9 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     intervalMs: 900_000,
     perCheckMs: 180_000,
     dailyCostMicros: 1_000_000,
-    ruleReplayDays: 30,
-    ruleReplayMailsPerOutcome: 300,
     reviewBudgetSeconds: 120,
     reviewSecondsPerItem: 5,
-    reviewSilentSharePermille: 500,
-    reviewPrereview: {
-      enabled: true,
-      dailyLimit: 50,
-      dailyCostMicros: 100_000,
-      perRun: 10,
-      requestTimeoutMs: 30_000,
-      historyDays: 28,
-      historyMinimum: 20,
-      reduction: {
-        enabled: false,
-        hiddenAgreementPermille: 900,
-        confidencePermille: 800,
-        auditPermille: 200,
-        windowDays: 28,
-      },
-    },
     reviewMemoryUnusedDays: 90,
-  });
-  raw["runPolicy"] = {
-    ...policy,
-    proactive: {
-      ...proactive,
-      reviewPrereview: {
-        dailyLimit: 20,
-        reduction: { enabled: true, hiddenAgreementPermille: 950 },
-      },
-    },
-  };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.proactive
-      ?.reviewPrereview,
-  ).toMatchObject({
-    enabled: true,
-    dailyLimit: 20,
-    reduction: { enabled: true, hiddenAgreementPermille: 950, auditPermille: 200 },
   });
   raw["runPolicy"] = {
     ...policy,
@@ -1857,7 +1955,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
       ...proactive,
       reviewBudgetSeconds: 300,
       reviewSecondsPerItem: 10,
-      reviewSilentSharePermille: 200,
       reviewMemoryUnusedDays: 30,
     },
   };
@@ -1866,7 +1963,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
   ).toMatchObject({
     reviewBudgetSeconds: 300,
     reviewSecondsPerItem: 10,
-    reviewSilentSharePermille: 200,
     reviewMemoryUnusedDays: 30,
   });
   for (const invalid of [
@@ -1879,18 +1975,10 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     { ...proactive, memoryMinimumSimilarity: 0.45 },
     { ...proactive, reviewBudgetSeconds: 5 },
     { ...proactive, reviewSecondsPerItem: 0 },
-    { ...proactive, reviewSilentSharePermille: 1_001 },
-    { ...proactive, reviewSilentSharePermille: -1 },
-    { ...proactive, reviewPrereview: { dailyLimit: 0 } },
-    { ...proactive, reviewPrereview: { enabled: "yes" } },
-    { ...proactive, reviewPrereview: { unknown: 1 } },
-    { ...proactive, reviewPrereview: { reduction: { auditPermille: 0 } } },
-    { ...proactive, reviewPrereview: { reduction: { hiddenAgreementPermille: 1_000 } } },
-    { ...proactive, reviewPrereview: { reduction: { threshold: 900 } } },
+    { ...proactive, reviewSilentSharePermille: 500 },
+    { ...proactive, reviewPrereview: { enabled: true } },
     { ...proactive, reviewMemoryUnusedDays: 6 },
     { ...proactive, reviewMemoryUnusedDays: 3_651 },
-    { ...proactive, ruleReplayDays: 0 },
-    { ...proactive, ruleReplayMailsPerOutcome: 0 },
     { ...proactive, perCheckCostMicros: 100_000 },
     { ...proactive, bodyCharactersPerMail: 16_000 },
     { ...proactive, bodyCharactersPerBatch: 64_000 },

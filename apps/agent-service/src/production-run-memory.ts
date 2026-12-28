@@ -500,7 +500,8 @@ export function createProductionRunMemory(options: {
           PORT_ERROR_CODES.NOT_AUTHORITATIVE,
           "MEMORY_QUERY_CLASSIFICATION_MISMATCH",
         );
-      if (request.runId) automaticEmbeddingMs.delete(request.runId);
+      if (request.runId && request.anySimilarity !== true)
+        automaticEmbeddingMs.delete(request.runId);
       return scope.run(request, async () => {
         const found = await options.memory.search({
           ownerId: request.ownerId,
@@ -511,6 +512,8 @@ export function createProductionRunMemory(options: {
             limit: request.limit,
             allowedClassifications: modelVisibleClassifications(),
           },
+          ...(request.among ? { among: request.among } : {}),
+          ...(request.anySimilarity === true ? { anySimilarity: true, recordUse: false } : {}),
         });
         if (skippedSearches.has(request) && !embeddedSearches.has(request)) return [];
         return found.map(({ memory, score }) => ({

@@ -24,6 +24,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
   - [只传变了的东西](#transfer)
   - [失败时怎么办](#failure)
   - [清理上线留下的东西](#cleanup)
+- [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
 
@@ -38,6 +39,16 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 <a id="decision"></a>
 
 ## 决定
+
+七条决定的编号和要点如下，细节、起因和日期在下面对应的小节：
+
+1. **上线包由生成器按参数生成，全部检查在出包时跑。** 不从上一次复制，也不手改。
+2. **上线包按目标机器的架构生成，在目标机器的构建账号里构建。**
+3. **数据库升级先拿旧版本数据试一遍，历史表不许被悄悄改写。** 历史数据只在服务停着时比较。
+4. **能在停服之前查的都在停服之前查，停服后只留必要的几步。**
+5. **只传变了的东西。** 源码走增量包，大材料走按摘要的缓存。
+6. **失败时能退回，上一次没成功就刹住自动上线。**
+7. **上线留下的东西按机器当时的状态清理，宁可少删。**
 
 <a id="generate"></a>
 
@@ -110,6 +121,20 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 - `/tmp` 里的验收现场：上线前那次清理留 1 份，上线成功后留 0 份，失败后留 1 份。只删名字、类型、权限、属主都符合、且没有进程在用的目录；测试 `test_release_cleanup.py` 核对清理和验收用的是同一套名字规则。
 - 上次失败留在目标路径上的残留由清理自己处理：属于正在服务的版本、回退目标、被进程或数据库引用的、或是符号链接的，保留并报 `CLEANUP_TARGET_PATH_LEFT`，其余先把小文件复制到 `release-cleanup/failed-attempts/` 再删。失败现场最多留 2 份，总量超过 200 MB 时只留最新一份。清理后仍有路径被占用，`deploy.sh` 在预检前以 `target-paths-left` 停下。Andy 同意这作为长期规则，不再逐次授权。
 - 宁可少删也不误删：单元文件或 `/etc/himawari/` 提到的、任何进程在用的、数据库里出现的路径都保留；读不出正在服务的版本、发现上线步骤正在运行、服务不是 active 时什么都不删；同一时间只允许一次清理。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_a_missing_parameter_is_refused」；`scripts/delivery-mode/test_make_packet.py`「test_discovery_refuses_a_production_state_the_template_does_not_fit」；`scripts/delivery-mode/test_deploy.py`「test_refused_packet_touches_nothing_on_the_server」；`npm run check:delivery-packet` | |
+| 2 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_the_template_and_the_builder_scripts_carry_no_machine_values」；`scripts/delivery-mode/test_make_packet.py`「test_cleanup_removes_the_rebuildable_copies_and_keeps_logs_and_reports」 | |
+| 3 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_a_migration_that_rewrites_preserved_history_is_refused_before_any_build」；`scripts/delivery-mode/test_make_packet.py`「test_the_new_release_migrates_a_copy_and_the_running_one_opens_it_before_and_after」；`scripts/delivery-mode/test_make_packet.py`「test_a_migration_that_changes_what_was_there_stops_the_deploy」 | |
+| 4 | 已做 | `scripts/delivery-mode/test_deploy.py`「test_root_without_room_for_the_install_is_refused」；`scripts/delivery-mode/test_deploy.py`「test_restart_after_freeze_is_refused_before_anything_changes」；`scripts/delivery-mode/test_make_packet.py`「test_the_s6_step_is_the_computer_check_and_no_script_names_the_old_runtime_protection」；`npm run check:delivery-deploy` | |
+| 5 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_an_incremental_bundle_needs_only_its_base_and_is_smaller」；`scripts/delivery-mode/test_deploy.py`「test_an_incremental_bundle_whose_base_the_cache_lacks_is_refused_before_the_upload」；`scripts/delivery-mode/test_make_packet.py`「test_material_cache_settings_come_from_the_instance_file」 | |
+| 6 | 已做 | `scripts/delivery-mode/test_deploy.py`「test_failure_before_the_handover_does_not_roll_back」；`scripts/delivery-mode/test_deploy.py`「test_failure_during_the_handover_restores_the_old_release」；`npm run check:delivery-rollback`；`test/tooling/deploy-brake.test.mjs`「[I-120] 上一次上线失败时，自动上线不跑」；`test/tooling/deploy-brake.test.mjs`「[I-120] 被取消的上线也算没成功」 | |
+| 7 | 已做 | `scripts/delivery-mode/test_release_cleanup.py`「test_after_a_failed_attempt_only_the_serving_and_rollback_releases_and_the_rollback_packet_remain」；`scripts/delivery-mode/test_release_cleanup.py`「test_an_unknown_serving_release_deletes_nothing」；`scripts/delivery-mode/test_release_cleanup.py`「test_a_running_release_step_stops_the_cleanup_before_anything_is_deleted」；`npm run check:delivery-cleanup` | |
 
 <a id="rejected"></a>
 

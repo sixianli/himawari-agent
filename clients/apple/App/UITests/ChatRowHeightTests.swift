@@ -22,8 +22,8 @@ final class ChatRowHeightTests: XCTestCase {
         let list = app.collectionViews["chat.transcript"].firstMatch
         let probe = app.descendants(matching: .any)["chat.transcript.heights"].firstMatch
         XCTAssertTrue(probe.waitForExistence(timeout: 15), "the chat does not report its row heights")
-        for _ in 0..<14 { list.swipeDown(velocity: .fast) }
-        for _ in 0..<14 { list.swipeUp(velocity: .fast) }
+        for _ in 0..<18 { list.swipeDown(velocity: .fast) }
+        for _ in 0..<18 { list.swipeUp(velocity: .fast) }
         Thread.sleep(forTimeInterval: 1)
         let report = (probe.value as? String) ?? ""
         print("UI_ROW_MEASURES \(report.replacingOccurrences(of: "\n", with: " | "))")

@@ -1,0 +1,29 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "它在做事时你又说一句：认得出是在改手上哪一件，另一件事不打断手上的",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/said-while-working-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/said-while-working.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["chat.said-while-working.question"],
+  "judges": ["scripts/evals/said-while-working-live.eval.ts"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/said-while-working-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  }
+}

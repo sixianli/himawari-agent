@@ -6,6 +6,7 @@ export {
 } from "./cache-keepalive.js";
 export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
+  aheadCompactionTokens,
   approximateTokens,
   compactionTriggerTokens,
   idleCompactionTokens,
@@ -30,6 +31,7 @@ export {
 } from "./governed-coding-tools.js";
 export { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
 export { historyKeptSince } from "./history-kept-since.js";
+export { draftNote, type InterruptedDraft } from "./interrupted-draft.js";
 export { type LegacyPiRunHistory, qualifyLegacyPiHistory } from "./legacy-pi-history.js";
 export {
   fitPiResultOutput,
@@ -54,6 +56,7 @@ export {
   type CacheWarmOutcome,
   type IdleCompactionInput,
   type IdleCompactionOutcome,
+  type ModelFailureCode,
   type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
@@ -72,6 +75,7 @@ export {
   PiPictureGlance,
   type PiPictureGlanceOptions,
 } from "./picture-glance.js";
+export { refusedWithoutReason } from "./provider-refusal.js";
 export {
   answeredPricing,
   type ProviderResponse,
@@ -84,6 +88,7 @@ export {
   type RemotePiPrompt,
   RemotePiRuntime,
   type RemotePiRuntimeDependencies,
+  type RemotePiToolProgress,
   type RemotePiToolResult,
 } from "./remote-pi-runtime.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";

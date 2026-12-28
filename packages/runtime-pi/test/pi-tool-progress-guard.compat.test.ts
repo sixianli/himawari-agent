@@ -87,11 +87,11 @@ it("[ADR-0257] stops after the configured refusals in a row or in total, and kee
 
   const total = new PiToolProgressGuard(undefined, limits);
   for (let i = 0; i < 4; i++) {
-    total.observe("rule_create", { text: `r${i}` }, "refused", true, undefined, true);
+    total.observe("memory_create", { text: `r${i}` }, "refused", true, undefined, true);
     total.observe("read", { path: `file-${i}` }, `content ${i}`, false);
   }
   expect(total.blocked).toBe(false);
-  total.observe("rule_create", { text: "r4" }, "refused", true, undefined, true);
+  total.observe("memory_create", { text: "r4" }, "refused", true, undefined, true);
   expect(total.blocked).toBe(true);
 
   const untouched = new PiToolProgressGuard(undefined, limits);

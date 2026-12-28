@@ -54,7 +54,11 @@ describe("rule book migration", () => {
       database,
       path.join(directory, "snapshot.sqlite"),
     );
-    applyMigrations(database, migrations, { snapshot });
+    const removal = migrations.findIndex(
+      ({ name }) => name === "one_sentence_rules_become_memories",
+    );
+    expect(removal).toBeGreaterThan(sequence);
+    applyMigrations(database, migrations.slice(0, removal), { snapshot });
 
     const settings = database
       .prepare(
@@ -170,6 +174,80 @@ describe("rule book migration", () => {
         .pluck()
         .get(),
     ).toBe(2);
+    database.close();
+  }, 30_000);
+
+  it("[ADR-0374] deletes only the two unread settings rows and the quiet hours retired in November, with their history", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "himawari-rule-removal-migration-"));
+    directories.push(directory);
+    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    const migrations = await loadBundledMigrations();
+    const removal = migrations.findIndex(
+      ({ name }) => name === "one_sentence_rules_become_memories",
+    );
+    applyMigrations(database, migrations.slice(0, removal));
+    database.prepare("INSERT INTO owners (id, revision) VALUES ('owner-a', 0)").run();
+    database
+      .prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('agent-a', 'owner-a', 0)")
+      .run();
+    const quiet = JSON.stringify({
+      type: "push_quiet_hours",
+      summary: "夜里不推",
+      params: { periods: [{ days: [0], start: "23:00", end: "07:00" }] },
+    });
+    const mail = JSON.stringify({ type: "mail_must_notify", summary: "银行", params: {} });
+    const rules = [
+      ["quiet_hours", "{}", "active", T0, null],
+      ["floor_important_sender", "{}", "active", T0, null],
+      ["owner:november", quiet, "retired", "2026-11-29T16:33:00.000Z", "memory-old"],
+      ["owner:on", quiet, "active", "2026-11-29T16:33:00.000Z", "memory-on"],
+      ["owner:december", quiet, "retired", "2026-12-02T00:00:00.000Z", null],
+      ["owner:mail", mail, "retired", "2026-11-29T16:33:00.000Z", null],
+    ] as const;
+    for (const [ruleId, parameters, status, at, memoryId] of rules) {
+      database
+        .prepare(
+          `INSERT INTO rule_book_rules (owner_id, agent_id, rule_id, revision, parameters, status,
+            source, source_memory_id, updated_at)
+           VALUES ('owner-a', 'agent-a', ?, 1, ?, ?, 's', ?, ?)`,
+        )
+        .run(ruleId, parameters, status, memoryId, at);
+      database
+        .prepare(
+          `INSERT INTO rule_book_history (owner_id, agent_id, rule_id, revision, parameters, status,
+            source, changed_at) VALUES ('owner-a', 'agent-a', ?, 1, ?, ?, 's', ?)`,
+        )
+        .run(ruleId, parameters, status, at);
+    }
+    const snapshot = await createVerifiedMigrationSnapshot(
+      database,
+      path.join(directory, "snapshot.sqlite"),
+    );
+    applyMigrations(database, migrations, { snapshot });
+
+    const kept = ["owner:december", "owner:mail", "owner:on"];
+    const ids = (table: string) =>
+      database.prepare(`SELECT rule_id FROM ${table} ORDER BY rule_id`).pluck().all();
+    expect(ids("rule_book_rules")).toEqual(kept);
+    expect(ids("rule_book_history")).toEqual(kept);
+    expect(() => database.prepare("DELETE FROM rule_book_history").run()).toThrow(
+      /RULE_BOOK_HISTORY_IMMUTABLE/u,
+    );
+    expect(
+      database
+        .prepare("SELECT COUNT(*) FROM rule_book_rules WHERE source_memory_id IS NOT NULL")
+        .pluck()
+        .get(),
+    ).toBe(0);
+    expect(
+      database
+        .prepare(
+          `SELECT name FROM sqlite_schema
+           WHERE type = 'trigger' AND tbl_name = 'memory_records' AND sql LIKE '%rule_book%'`,
+        )
+        .all(),
+    ).toEqual([]);
+    expect(database.pragma("foreign_key_check")).toEqual([]);
     database.close();
   }, 30_000);
 });

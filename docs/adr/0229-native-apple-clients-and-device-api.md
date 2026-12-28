@@ -20,6 +20,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - [Andy 的原话](#owner-words)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [业界怎么做](#industry)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -78,7 +79,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 14. 苹果系统自带 HTTP/3，不通时自动退回。来源苹果技术说明 TN3102 原话：“you will see the protocol fall back to `h2` or `http1.1`”。
 15. 多通道比单条连接在后台有大传输时快。来源开源项目 Cindy（提交 `58169050`）docs/agent-net-plan.md 第 2.1 节的实测：空闲时两种方式延迟都是 44 毫秒；后台有大传输时单条连接形态涨到 246 毫秒，多通道 51 到 74 毫秒。这是它在一台 Mac 上的模拟链路，不是 Himawari 的实测。
 16. HTTP 请求签名有现成标准。来源 RFC 9421 <https://www.rfc-editor.org/rfc/rfc9421.html> 原话：“This document describes a mechanism for creating, encoding, and verifying digital signatures or message authentication codes over components of an HTTP message.”参数 `created`：“Creation time as a UNIX timestamp value of type Integer.”`nonce`：“A random unique value generated for this signature as a String value.”算法名 `ecdsa-p256-sha256`。
-17. 本 ADR 之前的规则不许在 MacBook 上做任何构建（这一句已按决定第 8 条随本 ADR 改写，下面引的是改写前的原话）。来源 `.agents/instructions/test-and-production-hosts.md` 第 8 行改写前的原话：“绝不在用户的 MacBook 上运行 Himawari 测试：不做构建，不跑 `npm run check`、`npm test`、任何 Vitest 项目或产品路径资格验证。”
+17. 本 ADR 之前的规则不许在 MacBook 上做任何构建（这一句已随本 ADR 改写，下面引的是改写前的原话）。来源 `.agents/instructions/test-and-production-hosts.md` 第 8 行改写前的原话：“绝不在用户的 MacBook 上运行 Himawari 测试：不做构建，不跑 `npm run check`、`npm test`、任何 Vitest 项目或产品路径资格验证。”
 18. 每个人一个只属于自己的 Himawari；一套程序、一个网址、每人一个数据库文件。来源 [ADR 0234](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0234-one-program-per-person-database-file.md) 决定第 2 条原话：“只跑一套程序，每人一个数据库文件。”第 5 条原话：“登录：一个网址、一个 Cloudflare Access 应用，名单里放所有受邀邮箱。”（它取代了 ADR 0083 的“每人一个独立实例”。）
 
 未核实、所以本 ADR 不依赖的：苹果安全芯片（Secure Enclave）里生成的密钥不能导出，这一点线程没读到原文；TestFlight 的人数和有效期、不公开上架、日本的第三方应用商店，线程读的是搜索结果摘录。它们列在详细设计的[还没核实的事](../execution/specs/2026-11-11-apple-device-body-design.md#unverified)里，动工前读原文。
@@ -89,46 +90,44 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## 决定
 
-本 ADR 取代 ADR 0089。ADR 0089 里仍然有效的内容原样保留，写在下面第 9 条；改动的是“不做原生 App”“只用网页推送”“只有浏览器能往服务器写”这三点。
+本 ADR 取代 ADR 0089，2026-12-22 按现状重写。当初写的 Apple Watch、随身麦克风配对、嵌网页、扫码配对、Cloudflare 邮箱验证码、在 Andy 的 Mac 上用 Xcode 测，已被 [ADR 0247](0247-apple-clients-are-fully-native-with-a-capability-table.md)、[ADR 0258](0258-each-apple-device-plays-to-its-strength.md) 和 [ADR 0309](0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md) 取代或停掉。原来第 5 条的 HTTP/3 多通道传输层没有做，也不再做：系统网络库自己会用 HTTP/3，另写一层没有收益。
 
 依据的原则：愿景原则 5（多感知是同一个 Agent 的感官）和原则 6（感知当下、把事办成）。它和原则 2（边界与可逆性）之间的取舍是：给服务器多开一个写入口，换来设备能力；用每台设备自己的密钥、逐台吊销、动作走现有审批来守住边界。
 
-1. **做原生客户端，一共四样设备。** iPhone、Apple Watch、Mac 各有原生 App，是三种要配对的设备；随身麦克风经蓝牙接到 iPhone 或 Mac，它没有自己的密钥，不单独配对，算那台设备上的一个采集来源。它们是正式客户端，不是实验。苹果开发者计划（99 美元/年，每年续）先不开：头几步用 Andy 自己的 Apple ID 免费装到他的手机上，做到苹果推送那一步、确认离不开它时再请 Andy 开（Andy 2026-11-11：“我们先做，等需要我开的时候，我再开”）。
-2. **设备是身体，大脑只在服务器。** 设备负责采集、显示和执行；记忆、规则、决策记录、调用大模型做判断，只在服务器。设备上可以有只读缓存（最近的对话、记忆页的副本），不放第二份可写的记忆。这样四样设备和网页上永远是同一个 Himawari。
-3. **聊天和语音用原生界面做，不常用的页面嵌网页。** 聊天主界面、输入框、语音对话用苹果原生界面。记忆页、规则、设置、用量明细嵌现有网页，保证和电脑上一致。嵌入的网页用设备凭据向服务器换一个短期的网页会话，不自己保管长期凭据。
-4. **设备走单独的一组接口 `/api/device/v1/`，不经过浏览器那套同源检查。**
-   - 每台设备配对时在自己的安全芯片里生成两把 P-256 密钥：设备密钥（平时签请求）和确认密钥（每次用都要面容或解锁，给高风险审批和换网页会话用）。服务器只存两把的公钥。配对由 Andy 在已登录的网页上发起（网页显示一个 10 分钟有效、只能用一次的配对码），设备扫码后，Andy 还要在网页上对着设备名点一次确认，设备才可用。（已由 [ADR 0309](0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md) 取代：App 用通行密钥直接登录、登录即登记设备，扫码配对和网页确认已删除。）
-   - 单次请求按 RFC 9421 用这把密钥签名，覆盖方法、主机名、路径、查询参数、正文摘要，带创建时间和一次性随机值，服务器拒绝过期和重复的签名。
-   - 交给苹果系统代传的文件可能拖几天才发出，不能用这种限时的签名；它们用另一种上传凭据：事先向服务器申请，绑定设备和文件摘要，只在上传路径上有效，只能用一次。
-   - 可以在网页上逐台吊销，立即生效：这台设备的连接最迟在下一次心跳时被掐断，设备上的本地缓存被清掉。
-   - Cloudflare 那一层给这组路径配服务令牌，和 Muse 推送入口同样的做法（前提 6）。服务令牌是几台设备共用的，只当进门的第一道门，不当设备身份。
-   - 设备能调用的命令是一张白名单（发消息、回答审批、提交感知记录、回报动作结果等），不是网页能做的全部。多人时，“设备编号对应哪个人”放在共用层的一张设备索引表里（只有编号、配对码的哈希和人，不含私人内容），做法和 ADR 0234 决定第 5 条把 Gmail 授权记录放共用层一样；名册的内容不变。App 里嵌的网页要另换一个短期网页会话，换的时候必须用确认密钥签（主人本人当场解锁）；所以只拿到设备密钥、主人不在场时，做不了改规则、删记忆、导出这些事。
-   - 不采纳“让 App 伪造浏览器请求头走现有接口”：那等于把同源检查变成客户端自称。
-5. **连接用 HTTP/3 多通道，传输层做成可以整个换掉。**
-   - 一条一直开着的连接：下行是现有事件流（前提 7）原样接上来，上行每条消息各走一条通道。回答的文字和审批走高优先级通道，照片、音频、屏幕走低优先级通道。
-   - 断线续传沿用事件编号；设备发的每条消息带唯一编号，服务器只认一次；心跳间隔由服务器下发；连接有最长寿命；编号太旧时整份重新取。
-   - 连接建立时验证一次设备签名，之后像现有事件流一样持续核对设备是否仍有效（前提 8）。
-   - 设备只收到和它有关的事件。
-   - 动工第一步在 Andy 的手机上实测三种方式：HTTP/3、单条 WebSocket（对照）、手机直连生产机的 QUIC；另外测一遍现有网页作基线。直连要在生产机开一个对外的 UDP 端口，属于改权限边界，只有实测明显更快时才拿数字来问 Andy。同一步测出生产机离日本一个来回多少毫秒。
-   - 连接不在时：感知记录攒成文件交给系统代传（前提 12）；服务器找设备走苹果推送。
-6. **提醒改走苹果推送。** 网页推送已随网页删掉（ADR 0309）。
-   - 三种推送类型：主人看得见的通知（优先级 10）、刷新小组件、刷新锁屏实时活动。有时效的事不依赖后台静默推送（前提 11）。
-   - 通知上带按钮：“有用 / 打扰”“同意 / 不用 / 稍后”。每个按钮带一个只有服务器能解开的一次性凭据，绑定审批编号、审批内容的版本、设备和有效期；过期、重复、内容变了都无效。“稍后”只收起通知，不改审批状态。
-   - 每个设备动作单独登记“要不要主人本人在场”。要的，审批必须在设备上用面容或解锁确认，由此产生近期身份验证的凭据（前提 10）；不靠风险档位来决定，因为现有审批只在最高一档才要求它。口头确认不能用于这类审批。
-   - 同一件事只推一次，沿用现有的来源键去重。小组件和实时活动的刷新不参与这个去重。
-7. **动手：模型那边只有一个固定存在的设备工具 `device_action`。** 用参数区分动作；没有可用设备时由执行端回答“没有可用设备”；设备支持哪些动作由工具的“describe”动作当场返回，不写进工具定义。这样配对、断开设备和以后加新动作，都不会让请求开头变化。
-   - 加这个工具（以及 ADR 0230 的 `perception_read`）的那次上线，每个老对话在它的下一轮会重建一次请求开头（前提 9），缓存失效一次。Andy 已同意。为了只发生一次，这两个工具和这套设计用到的全部新提示词文字在同一个版本里上线。
+1. **做原生客户端。** iPhone 和 Mac 各有原生 App，是正式客户端。每样设备做什么见 ADR 0258。
+2. **设备是身体，大脑只在服务器。** 设备负责采集、显示和执行；记忆、规则、决策记录、调用大模型做判断，只在服务器。设备上可以有只读缓存，不放第二份可写的记忆，所以每台设备上都是同一个 Himawari。
+3. **聊天、语音和其余页面都用原生界面做。** 怎样登记见 ADR 0247。
+4. **设备走单独的一组接口 `/api/device/v1/`。**
+   - 每台设备在自己的安全芯片里生成两把 P-256 密钥：设备密钥（平时签请求）和确认密钥（每次用都要面容或解锁，给高风险操作用）。服务器只存两把的公钥。登录和登记设备用通行密钥（ADR 0309）。
+   - 单次请求按 RFC 9421 用设备密钥签名，覆盖方法、主机名、路径、查询参数、正文摘要，带创建时间和一次性随机值；服务器拒绝过期和重复的签名，也拒绝白名单以外的路径。
+   - 交给苹果系统代传的文件可能拖几天才发出，用另一种上传凭据：事先向服务器申请，绑定设备和文件摘要，只在上传路径上有效，只能用一次。
+   - 可以在 App 里逐台移除，立即生效：这台设备的连接最迟在下一次心跳时被掐断，并收到清掉本地数据的通知。
+5. **一条一直开着的事件流往下推，消息往上各发各的请求。** 断线续传用事件编号，编号太旧时整份重新取；设备发的每条消息带唯一编号，服务器只认一次；连接期间持续核对设备是否仍有效；设备只收到和它有关的事件。
+6. **提醒走苹果推送。**
+   - 三种推送类型：主人看得见的通知、刷新小组件、刷新锁屏实时活动。
+   - 通知上的批准按钮各带一个只有服务器能认的一次性凭据，过期、重复、内容变了都无效。需要主人本人在场的动作，要在设备上用面容或解锁确认。
+   - 正在看 Himawari 时不推，同一件事只推一次，锁屏上不放私人内容。
+7. **动手：模型那边只有一个固定存在的设备工具 `device_action`。** 用参数区分动作；没有可用设备时由执行端回答；设备支持哪些动作由工具的“describe”动作当场返回，不写进工具定义，所以登录、移除设备和以后加新动作都不会让请求开头变化。
    - 每个动作带服务器生成的唯一编号，设备存下来去重；回报丢了记为“结果未知”，不自动重做，只读回核实；模型换个编号再调同样的动作也不重做。
-   - 每个动作绑定设备、动作类型、有效期；走现有权限和审批；Mac 上打开文件、操作别的 App 只在 Andy 设置过的目录、App 和网址名单内（名单存在服务器上，服务器和设备各判一次），并且要主人本人在场。
-8. **测试规则改写。** 改成：服务器端的构建、检查和测试照旧不在 MacBook 上跑；iPhone、手表、Mac 客户端的构建、单元测试和安装，在 Andy 的 Mac 上用 Xcode 做。这一条随本 ADR 一起改 `AGENTS.md`、`.agents/instructions/test-and-production-hosts.md` 和 `.agents/instructions/delivery-mode.md`。
-9. **从 ADR 0089 原样保留的。**
-   - 生产入口是 `himawari.siyi.win`，经 Cloudflare Tunnel；浏览器只用 Cloudflare 邮箱验证码这一道门（ADR 0089 第 3、4 条）。
-   - 不用 Bark，不用 Telegram 机器人（第 2 条的后半）。推送仍只走苹果；主人可以在微信、LINE 里一对一找它（[ADR 0388](0388-ask-himawari-one-to-one-from-wechat-and-line.md)）。
-   - 推送规则（第 5 条）对两条通道都适用：锁屏上显示多少内容、正在看 Himawari 时不推、同一件事不重复推、通知固定文字按设备语言。苹果推送的内容经苹果的服务器，所以锁屏规则里“敏感或受限的只显示一句提示”同样适用于它。
-   - 网页里“按住说话”保留；iPhone 快捷指令问 Himawari 的入口由原生 App 的 Siri 入口代替（第 6 条）。
-10. **给别人用：同一份代码，按发布渠道出不同的包。** Andy 自己用开发者账号直接装，带全部能力；家人朋友走 TestFlight；公开发布走 App Store 或只凭链接安装的不公开上架，只带审核通得过的那部分；Mac 端官网直接下载。哪个包带哪些感官由编译开关定。别人的包和 Andy 的一样在 App 里用通行密钥登录（[ADR 0309](0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)），所有人共用一个网址，服务器按设备找到是谁（前提 18）。
+   - 每个动作绑定设备、动作类型、有效期，走现有权限和审批。
+
+发布渠道、Mac 的更新方式和测试在哪里跑，见 ADR 0309 和[测试与生产主机](../../.agents/instructions/test-and-production-hosts.md)。不用 Bark，不用 Telegram 机器人；主人可以在微信、LINE 里一对一找它（[ADR 0388](0388-ask-himawari-one-to-one-from-wechat-and-line.md)）。
 
 [返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/Package.swift` 的平台是 iOS 26 和 macOS 26；`npm run check:apple-design` | |
+| 2 | 已做 | `test/integration/device-api.test.ts`「puts a device message into the existing conversation once, even when sent twice」；`test/integration/device-api.test.ts`「creates a conversation once per requestId and reads its messages and texts back」；`clients/apple/Tests/HimawariCoreTests/ListeningTests.swift`「sendsTheEvidenceButNeverAVerdict」 | |
+| 3 | 已做 | `test/tooling/client-parity.test.ts`「Swift 的消息清单和原生页清单由能力表生成，没有手改」；`npm run check:client-parity` | |
+| 4 | 已做 | `test/integration/device-api.test.ts`「rejects replay, changed body, changed query, other host, clock skew and paths outside the allow list」；`test/integration/device-request-signature.test.ts`「requires the confirmation key when asked and rejects a device-key-only request」；`test/integration/device-upload.test.ts`「accepts a file days after the grant was issued and processes a repeat only once」；`test/integration/device-api.test.ts`「removes the paired device when its signed-in browser entry is revoked」；`test/integration/push-channels.test.ts`「[IOS-4] tells a device to wipe its local data only after it is revoked, and a revoked device loses its tokens」 | |
+| 5 | 已做 | `test/integration/device-api.test.ts`「streams events after a cursor without loss or duplicates and asks for a full refetch when the cursor is unknown」；`test/integration/device-api.test.ts`「returns the first result when a message is resent with the same messageId and another revision」；`test/integration/device-api.test.ts`「sends only conversation events the device shows and still reports the cursor of skipped ones」 | |
+| 6 | 已做 | `test/integration/push-channels.test.ts`「[IOS-4] gives each approval button its own one-time token and marks the presence-required approve button」；`test/integration/push-channels.test.ts`「[IOS-4] refreshes widgets only when the home content changed and no more often than the configured interval」；`test/integration/push-channels.test.ts`「[IOS-4] starts a Live Activity only for a run that has gone on long enough, updates it on a phase change and ends it once」；`test/integration/push-channels.test.ts`「[IOS-4] retries after a server error and sends nothing while Himawari is on screen」；`test/integration/push-channels.test.ts`「[IOS-4] asks the owner to open the app for a waiting device action with generic text, and puts nothing private on the lock screen」 | |
+| 7 | 已做 | `test/integration/device-actions.test.ts`「a newly registered action runs end to end without any change to the pipeline, and the tool definitions keep their bytes」；`test/integration/device-actions.test.ts`「[reverse] asking again while the result is unknown adds no action and the device is only asked to read back」；`test/integration/device-actions.test.ts`「replaying the same tool call returns the original record even after its target left the mirror」；`test/integration/device-action-approval.test.ts`「[ADR-0257] asks the owner through the unified approval once outside content is in the run, and runs only after approval」 | |
 
 <a id="industry"></a>
 

@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { auditSceneNames, DEMO_SCENES } from "./apple-audit-scenes.mjs";
+import { auditSceneNames, DEMO_SCENES, scenesOverBaseline } from "./apple-audit-scenes.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -53,13 +53,23 @@ export function auditReport(log, planned) {
   };
 }
 
+export function auditResult(unit, log, { unfinished, tooSlow }) {
+  const scenes = scenesOverBaseline(log);
+  const clean = scenes.length + unfinished.length + tooSlow.length === 0;
+  return { unit, state: clean ? "passed" : "failed", scenes, unfinished };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   if (process.argv[2] === "--report") {
-    const [log, chunks] = process.argv.slice(3).map((file) => readFileSync(file, "utf8"));
-    const { unfinished, slowest, tooSlow } = auditReport(
+    const [logFile, chunksFile, unit, resultsFile] = process.argv.slice(3);
+    const log = readFileSync(logFile, "utf8");
+    const report = auditReport(
       log,
-      chunks.split(/[\n,]/u).filter(Boolean),
+      readFileSync(chunksFile, "utf8").split(/[\n,]/u).filter(Boolean),
     );
+    const { unfinished, slowest, tooSlow } = report;
+    if (resultsFile)
+      writeFileSync(resultsFile, `${JSON.stringify([auditResult(unit, log, report)])}\n`);
     console.log(
       `A11Y_AUDIT_SLOWEST ${slowest.map(([scene, total]) => `${scene}=${total}s`).join(" ")}`,
     );
@@ -75,8 +85,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   }
   let scenes;
   if (process.argv[2] === "--shard") {
+    const [shard, only = ""] = process.argv.slice(3);
     const all = auditSceneNames(readFileSync(path.join(repositoryRoot, DEMO_SCENES), "utf8"));
-    scenes = shardScenes(all, process.argv[3]);
+    scenes = shardScenes(
+      all.filter((scene) => scene.includes(only)),
+      shard,
+    );
   } else {
     scenes = (process.argv[2] ?? "").split(",").filter(Boolean);
   }

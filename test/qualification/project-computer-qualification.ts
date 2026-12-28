@@ -180,6 +180,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
       admission: { startBytes: 64 * MIB, reserveBytes: 0, waitMs: 1500, pollMs: 250 },
       idle: {
         stopAfterMs: 15 * 60 * 1000,
+        browserStopAfterMs: 259_200_000,
         checkIntervalMs: 60_000,
         staleAfterMs: 30 * 86_400_000,
         draftAbandonAfterMs: 86_400_000,
@@ -539,7 +540,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
       now: () => clock,
     });
     const authentication = { ownerId } as unknown as GatewayAuthenticationContext;
-    const at = (line: ProjectLine) => ({ authentication, threadId: line.line });
+    const at = (line: ProjectLine) => ({ authentication, threadId: line.line, version: null });
     await shell(
       first,
       `mkdir -p "$HOME/work/.claude" && cd "$HOME/work" && echo OPEN-ME > hello.txt && echo '${JSON.stringify(
@@ -580,9 +581,19 @@ projectDescribe("项目电脑（真实 Docker）", () => {
       });
     };
     expect(await visit()).toBe("OPEN-ME");
+    await shell(
+      first,
+      `cd "$HOME/work" && git init -q . && git add --all && git -c user.name=a -c user.email=a@localhost commit -q -m one && git tag himawari-1 && echo NEWER > hello.txt`,
+    );
+    expect(await program.open({ ...at(first), version: 1 })).toMatchObject({
+      programs: [{ state: "ready" }],
+    });
+    expect(await visit()).toBe("OPEN-ME");
+    expect(await program.open(at(first))).toMatchObject({ programs: [{ state: "ready" }] });
+    expect(await visit()).toBe("NEWER");
     await stopServing();
     await start();
-    expect(await visit()).toBe("OPEN-ME");
+    expect(await visit()).toBe("NEWER");
     await expect(program.connect({ ...at(first), port: 8232 })).rejects.toMatchObject({
       statusCode: 409,
     });

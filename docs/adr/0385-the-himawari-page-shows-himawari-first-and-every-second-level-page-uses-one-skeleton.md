@@ -25,6 +25,7 @@ verified_at: aa96d6e6
 - [前提](#premises)
 - [根因：上一轮为什么没解决](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [全部页面](#pages)
 - [新写的文字](#new-text)
 - [放弃的做法](#options)
@@ -102,6 +103,26 @@ ADR 0352 和 2026-12-18 的审查各改了几十处，都是一处一处的规�
 **门槛**
 
 13. `check-design.mjs` 加一条规则 `page-skeleton`：二级页文件里自己写列表样式、滚动容器、自画卡片或最小行高就报错，用改前的 `FilesPage` 和 `SenseDetailView` 做反例。工具输出改用单独的类型，直接当普通文字显示时编译不过。每页留一张截图测试，总页在默认字号下量“不用滑就看全”（只对甲）。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 | |
+| 2 | 已做 | 后来照 [ADR 0419](0419-tasks-get-their-own-door.md) 改：事放到任务页，头像页只留它是谁和收着什么，三个预览去掉。`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |
+| 3 | 已做 | 后来照 [ADR 0419](0419-tasks-get-their-own-door.md) 改：这几行都在任务页。`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksPageListsMattersInTheOrderTheyHappen」 |  |
+| 4 | 已做 | 后来照 [ADR 0419](0419-tasks-get-their-own-door.md) 改：“开发者”放设置最后一行。`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheSettingsPageHoldsTheRarelyChangedEntries」 |  |
+| 5 | 已做 | `test/tooling/apple-design-check.test.mjs`「rejects a page that brings its own list, scrolling container, card or row height」 | |
+| 6 | 已做 | 应用的标志从应用自己的登记信息读。`test/integration/app-connections-added.test.ts`「shows the app's own logo and whether it can change anything, read from the app itself, and forgets both with the app」 | |
+| 7 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage」 | |
+| 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/DayPlacesTests.swift`「aStayIsOnlyKnownWhenBothEndsWereRecorded」；`clients/apple/Tests/HimawariCoreTests/DayPlacesTests.swift`「aDayAcrossZonesIsSplitWhereTheClockChangesAndNamesEveryZone」 | |
+| 9 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithIt」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testConnectingAnAgentShowsTheAddressAndSaysWhenItWasCopied」 | |
+| 10 | 已做 | `test/integration/file-labels.test.ts`「[ADR-0385] puts every file in exactly one part and names it by its own title first」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testSearchingFilesLooksInEverySectionAndSaysHowManyWereFound」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testFileInfoHoldsTheFileNameTheVersionAndTheWayBackToTheConversation」 | |
+| 11 | 已做 | `clients/apple/Tests/HimawariCoreTests/JSONNodeTests.swift`「theReadableRowsUseTheGivenNamesInTheirOrderAndLeaveOutWhatOnlyTheModelNeeds」；`clients/apple/Tests/HimawariCoreTests/JSONNodeTests.swift`「jsonPackedInsideAStringOpensUp」；`apps/agent-service/test/process-step-coverage.unit.test.ts`「[ADR-0385] has a name for every field of every tool the main thread is offered」 | |
+| 12 | 没做 | 其余页面都换了骨架。差：ADR 0366 的 `ProjectChangesPage` 和 `ProjectOutputPage` 还自己写滚动，登记在 `clients/apple/scripts/design-baseline.json`，看内容的骨架 `ReadingPage` 已经在 main，换上就行；要占一台 Mac，随下一个改项目页的 PR 做 | 2027-01-31 |
+| 13 | 没做 | 规则 `page-skeleton` 在拦（`test/tooling/apple-design-check.test.mjs`「rejects a page that brings its own list, scrolling container, card or row height」），总页不用滑就看全也有测试（`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」）。差：工具输出单独的类型在代码里没找到，也没有检查保证每一页都有截图；要占一台 Mac，随下一个改二级页的 PR 做 | 2027-01-31 |
 
 <a id="pages"></a>
 

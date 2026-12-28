@@ -18,6 +18,7 @@ verified_at: "021afd1ee6ffbff5e8a5a9c98ec1cb3e0b495d13"
 
 - [背景](#context)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [比较过的方案](#options)
 - [后果](#consequences)
 - [关联文档](#references)
@@ -50,6 +51,21 @@ verified_at: "021afd1ee6ffbff5e8a5a9c98ec1cb3e0b495d13"
 8. **冷启动从开屏标志落到聊天顶部小圆。** 系统开屏页显示页面底色和一枚 160 点的毛玻璃小圆，里面是平面一色金的花；这张图由同一个生成脚本按设计 token 画出浅色和深色两版。App 启动后，同样位置、同样大小的标志立刻用 0.6 秒缩到聊天顶部小圆的位置和大小，再用 0.25 秒淡出，露出下面的 3D 形象；不停顿、不等加载。主对话是哪一个记在本机，所以上次的对话和落位动画同时出现。没登录、对话没准备好或者开了“减弱动态效果”时，只淡出，不移动。这一层不拦点击，也不让读屏读到。只在 iPhone 上做，Mac 没有开屏页。
 
 [↑ 返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/tooling/apple-app-icon.test.mjs`「[UI-2] draws the home-screen icon from 105 seeds in one gold, with a generator that does not depend on the web app」；`test/tooling/apple-app-icon.test.mjs`「[UI-2] paints the icon flat: solid #1e1d1d board and plain gold seeds, with no gradient, light line or shadow」 | |
+| 2 | 已做 | `test/tooling/apple-app-icon.test.mjs`「[UI-2] draws the home-screen icon from 105 seeds in one gold, with a generator that does not depend on the web app」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift`「testEverySeedButTheNewestIsOneGoldOnDarkAndOneAmberOnLight」；`clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift`「testTheNewestSeedsStandOutOnTheLightBackgroundAndStayPaleOnTheDarkOne」 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift`「testSmallMarksUseFewerSeedsAndLargeMarksUseMore」；`clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift`「testEveryTierDrawsExactlyItsSeedCountAtRest」 | |
+| 5 | 已做 | `test/tooling/apple-app-icon.test.mjs`「[UI-2] opens on the glass mark the chat puck lands from, sized from the design tokens, in light and dark」 | |
+| 6 | 已做 | `clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift`「testMoreSeedsAreSmallerSoTheDiscKeepsTheSameSize」；`clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift`「testAFullGrowthCycleTakesTheSameTimeAtEverySize」；`clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift`「testAnIdleMarkKeepsGrowingNewSeedsMoreSlowlyThanAnAnsweringOne」 | |
+| 7 | 已做 | `clients/apple/Tests/HimawariManageTests/SunflowerSeedsTests.swift`「testTheEmptyChatFlowerGrowsOnceAndStaysWhole」 | |
+| 8 | 已做 | `test/tooling/apple-app-icon.test.mjs`「[UI-2] opens on the glass mark the chat puck lands from, sized from the design tokens, in light and dark」；`clients/apple/Tests/HimawariManageTests/MainThreadLookupTests.swift`「theMainChatShowsAtOnceFromTheLastLaunchWhileTheServerIsDown」 | |
 
 <a id="options"></a>
 

@@ -7,7 +7,11 @@ import {
   type ProductMemoryRecord,
   parseRuleRef,
 } from "@himawari-agent/application";
-import type { GatewayV2Query, GatewayV2Snapshot } from "@himawari-agent/gateway-contracts";
+import type {
+  GatewayV2Query,
+  GatewayV2Snapshot,
+  MemoryOriginName,
+} from "@himawari-agent/gateway-contracts";
 
 type ChainSnapshot = Extract<GatewayV2Snapshot, { type: "decision.chain.snapshot" }>;
 type ChainPayload = ChainSnapshot["payload"];
@@ -27,6 +31,7 @@ export interface DecisionChainMemoryView {
     readonly status: "active" | "archived" | "trashed";
     readonly inference: boolean;
     readonly tentative: boolean;
+    readonly origin: MemoryOriginName;
     readonly supersededBy: string | null;
     readonly sourceThreadId: string | null;
     readonly sourceMessageId: string | null;
@@ -107,49 +112,31 @@ export async function readDecisionChain(
         describeRuleVersion(parseRuleRef(ref), found.ruleVersions?.[ref]),
       )
     : [];
-  const ruleMemoryIds = sortedUnique(
-    ruleViews.flatMap(({ sourceMemoryId }) => (sourceMemoryId ? [sourceMemoryId] : [])),
-  );
-  const ruleMemoryTexts =
-    ruleMemoryIds.length > 0 ? await dependencies.texts(ruleMemoryIds) : new Map();
   const rules: ChainPayload["rules"] = rulesRecorded
     ? {
         state: sectionState(fields, "ruleIds", inputs.ruleIds),
-        items: ruleViews.map((view) => {
-          const memoryText = view.sourceMemoryId
-            ? ruleMemoryTexts.get(view.sourceMemoryId)
-            : undefined;
-          return {
-            ruleId: displayRuleId(view.ruleId),
-            revision: view.revision,
-            current: view.current,
-            kind: view.kind,
-            origin: view.origin,
-            source: view.source,
-            status: view.status,
-            changedAt: view.changedAt,
-            memory: view.sourceMemoryId
-              ? {
-                  memoryId: view.sourceMemoryId,
-                  state: !memoryText ? "missing" : memoryText.hidden ? "hidden" : "visible",
-                  text: memoryText?.text?.slice(0, NODE_TEXT_LIMIT) ?? null,
-                }
-              : null,
-            wording: view.wording
-              ? {
-                  values: view.wording.values.map((value) => displayRuleId(value).slice(0, 256)),
-                  quietHours: view.wording.quietHours.map(({ days, start, end }) => ({
-                    days: [...days],
-                    start,
-                    end,
-                  })),
-                  amount: view.wording.amount,
-                }
-              : null,
-            tests: view.tests,
-            mailCount: ruleMailCounts.get(view.ruleId) ?? 0,
-          };
-        }),
+        items: ruleViews.map((view) => ({
+          ruleId: displayRuleId(view.ruleId),
+          revision: view.revision,
+          current: view.current,
+          kind: view.kind,
+          origin: view.origin,
+          source: view.source,
+          status: view.status,
+          changedAt: view.changedAt,
+          wording: view.wording
+            ? {
+                summary: view.wording.summary,
+                quietHours: view.wording.quietHours.map(({ days, start, end }) => ({
+                  days: [...days],
+                  start,
+                  end,
+                })),
+              }
+            : null,
+          tests: view.tests,
+          mailCount: ruleMailCounts.get(view.ruleId) ?? 0,
+        })),
       }
     : { state: "not_applicable", items: [] };
 
@@ -244,6 +231,7 @@ export async function readDecisionChain(
         status: null,
         inference: false,
         tentative: tentative.has(id),
+        origin: null,
         usedByModel: used.has(id),
         changedSinceDecision: false,
         supersededBy: null,
@@ -265,6 +253,7 @@ export async function readDecisionChain(
       status: item.status,
       inference: item.inference,
       tentative: item.tentative || tentative.has(id),
+      origin: item.origin,
       usedByModel: used.has(id),
       changedSinceDecision: record.updatedAt > entry.decidedAt,
       supersededBy: item.supersededBy

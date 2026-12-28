@@ -25,8 +25,10 @@ import {
   type GatewayV2Query,
   type GatewayV2Snapshot,
   type RetiredDeveloperScreenName,
+  type VoiceUsage,
 } from "@himawari-agent/gateway-contracts";
 import {
+  aheadCompactionTokens,
   compactionTriggerTokens,
   toolResultClearingTriggerTokens,
 } from "@himawari-agent/runtime-pi";
@@ -125,6 +127,7 @@ const SCREENS: Readonly<
       missCall?: boolean;
       toolErrors?: boolean;
       machine?: boolean;
+      voice?: boolean;
       release?: boolean;
       named?: (context: ScreenContext) => string | null;
     }
@@ -170,7 +173,7 @@ const SCREENS: Readonly<
     toolErrors: true,
     named: toolErrorTitle,
   },
-  money: { title: "花费", build: moneyScreen, compare: true, questions: true },
+  money: { title: "花费", build: moneyScreen, compare: true, questions: true, voice: true },
   unconfirmed: { title: "没确认花没花", build: unconfirmedScreen },
   run: { title: "这一轮", build: runScreen, run: true, named: runTitleOf },
   step: { title: "这一步", build: stepScreen, run: true, named: stepTitle },
@@ -225,7 +228,9 @@ export interface ProductionDeveloperControlOptions {
   readonly question?: (ref: string) => Promise<string | null>;
   readonly symbols?: (uuids: readonly string[]) => Promise<FrameResolver>;
   readonly requestText?: (digest: string) => Promise<string | null>;
+  readonly voiceUsage?: () => Promise<VoiceUsage>;
   readonly contextLimits: (provider: string, model: string) => ContextLimits;
+  readonly models: ScreenContext["models"];
 }
 
 export const BUILT_DEVELOPER_SCREENS: ReadonlySet<DeveloperScreenName> = new Set(
@@ -282,7 +287,7 @@ export class ProductionDeveloperControl {
           actionsSince: new Date(actionsFrom).toISOString(),
         };
     const scope = { ownerId: this.#options.ownerId, agentId: this.#options.agentId };
-    const [facts, earlier, history, evalRounds, machine] = await Promise.all([
+    const [facts, earlier, history, evalRounds, machine, voice] = await Promise.all([
       this.#options.metrics.readFacts({ ...scope, ...window }),
       earlierFrom === null
         ? null
@@ -296,6 +301,7 @@ export class ProductionDeveloperControl {
       this.#options.releaseHistory(),
       this.#options.evalRounds(),
       page.machine ? this.#machine(from, to) : null,
+      (page.voice && (await this.#options.voiceUsage?.())) || null,
     ]);
     const base: ScreenContext = {
       now,
@@ -321,6 +327,8 @@ export class ProductionDeveloperControl {
       toolErrors: new Map(),
       evalRounds,
       machine,
+      voice,
+      models: this.#options.models,
     };
     const [questions, briefs, resolveFrame, runInput, missCall, toolErrors] = await Promise.all([
       page.questions ? this.#questions(base) : base.questions,
@@ -570,6 +578,8 @@ export function contextLimitsOf(
       compactionTriggerTokens(window) ?? compactionTriggerTokens(Number.MAX_SAFE_INTEGER) ?? 0;
     return {
       compaction,
+      aheadCompaction:
+        aheadCompactionTokens(window) ?? aheadCompactionTokens(Number.MAX_SAFE_INTEGER) ?? 0,
       clearing:
         toolResultClearingTriggerTokens(window) ??
         toolResultClearingTriggerTokens(Number.MAX_SAFE_INTEGER) ??

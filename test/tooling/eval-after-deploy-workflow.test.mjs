@@ -42,14 +42,17 @@ describe("上线后评测工作流 [I-261209-09wb]", () => {
     expect(
       decide({
         "scripts/evals/round-transport.mjs": "",
-        "scripts/evals/eval.mjs": 'const VALUE_OPTIONS = new Set(["record-to"]);',
+        "scripts/evals/eval.mjs": readFileSync(
+          path.join(repository, "scripts/evals/eval.mjs"),
+          "utf8",
+        ),
       }).output,
     ).toBe("ready=true\n");
   });
 
   it("REVERSE: 上线的还是没有记成绩功能的旧版本，就跳过并写明原因，不算失败", () => {
     const decided = decide({
-      "scripts/evals/eval.mjs": 'const VALUE_OPTIONS = new Set(["suite", "base", "max-usd"]);',
+      "scripts/evals/eval.mjs": 'const VALUE_OPTIONS = new Set(["suite", "base", "record-to"]);',
     });
     expect(decided.output).toBe("ready=false\n");
     expect(decided.summary).toContain("还没有记成绩的功能");
@@ -61,5 +64,62 @@ describe("上线后评测工作流 [I-261209-09wb]", () => {
       .filter((step) => !step.if?.includes("always()"));
     expect(after.length).toBeGreaterThan(0);
     for (const step of after) expect(step.if).toContain("steps.capable.outputs.ready == 'true'");
+  });
+
+  const examsWhen = (taken) => {
+    const checkout = mkdtempSync(path.join(tmpdir(), "exams-after-deploy-"));
+    directories.push(checkout);
+    mkdirSync(path.join(checkout, "scripts/evals"), { recursive: true });
+    writeFileSync(
+      path.join(checkout, "scripts/evals/eval.mjs"),
+      `import { appendFileSync } from "node:fs";
+const [, suite, ...rest] = process.argv.slice(2);
+const carried = rest.includes("--carry");
+appendFileSync(rest.at(-1), JSON.stringify({ suite, carried, questions: carried ? undefined : [{}] }) + "\\n");
+process.exit(carried ? 0 : 1);
+`,
+    );
+    const rounds = path.join(checkout, "rounds.jsonl");
+    const output = path.join(checkout, "output");
+    for (const file of [rounds, output]) writeFileSync(file, "");
+    const child = spawnSync(
+      "bash",
+      ["-e", "-o", "pipefail", "-c", steps.find((step) => step.id === "exams").run],
+      {
+        cwd: checkout,
+        encoding: "utf8",
+        env: {
+          PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`,
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: path.join(checkout, "summary"),
+          ROUNDS: rounds,
+          TAKEN_RECALL_PICK: taken["recall-pick"],
+          TAKEN_MEMORY_USE: taken["memory-use"],
+        },
+      },
+    );
+    expect(child.status, child.stderr).toBe(0);
+    return {
+      rounds: readFileSync(rounds, "utf8").trim().split("\n").map(JSON.parse),
+      output: readFileSync(output, "utf8"),
+    };
+  };
+
+  it("[ADR-0412-D6] 依据的东西没变、这周考过，就只记一笔沿用；变了才重考，没过线也送成绩并记下考过", () => {
+    const { rounds, output } = examsWhen({ "recall-pick": "true", "memory-use": "" });
+    expect(rounds).toMatchObject([
+      { suite: "recall-pick", carried: true },
+      { suite: "memory-use", carried: false },
+    ]);
+    expect(output).toBe("memory-use=true\n");
+  });
+
+  it("[ADR-0412-D6] 每周定时跑一次；考过的记号带着指纹和第几周，换了哪个都重考", () => {
+    expect(workflow.on.schedule).toHaveLength(1);
+    expect(workflow.jobs.eval.if).toContain("github.event_name == 'schedule'");
+    expect(workflow.jobs.judges.if).not.toContain("schedule");
+    const { run } = steps.find((step) => step.id === "inputs");
+    expect(run).toContain("--inputs");
+    expect(run).toContain("%G-W%V");
   });
 });

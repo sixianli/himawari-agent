@@ -1,3 +1,4 @@
+import { isReferenceOrigin, type MemoryOriginName } from "@himawari-agent/gateway-contracts";
 import { type JsonValue, sha256Hex } from "./canonical.js";
 import { foldText } from "./markdown.js";
 import {
@@ -58,7 +59,7 @@ export interface ParsedMemory {
   readonly supersededBy: string | null;
   readonly useCount: number;
   readonly evidenceVerified: boolean;
-  readonly tentative: boolean;
+  readonly origin: MemoryOriginName;
   readonly stance: string | null;
   readonly importBatchId: string | null;
   readonly content: ParsedText;
@@ -66,6 +67,7 @@ export interface ParsedMemory {
     readonly kind: string;
     readonly content: ParsedText;
     readonly stance: string | null;
+    readonly origin: MemoryOriginName | null;
     readonly quote: ParsedText | null;
     readonly sourceDeleted: boolean;
     readonly occurredAt: string;
@@ -162,6 +164,7 @@ export interface ParsedPerson {
 export interface ParsedBatch {
   readonly id: string;
   readonly source: string;
+  readonly fileName: string | null;
   readonly itemCount: number;
   readonly createdAt: string;
   readonly undoneAt: string | null;
@@ -247,15 +250,6 @@ export interface ParsedDecision {
   readonly category: string | null;
   readonly confidencePermille: number | null;
   readonly inferred: boolean | null;
-  readonly signals: readonly {
-    readonly id: string;
-    readonly signal: string;
-    readonly occurredAt: string;
-    readonly delayMs: number;
-    readonly detail: JsonValue;
-    readonly sourceRef: string;
-    readonly recordedAt: string;
-  }[];
 }
 
 export interface ParsedPortable {
@@ -478,10 +472,6 @@ export function parsePortable(
       review.changes.map(({ memoryId }) => memoryId),
       `回看对话 ${review.id} 的改动`,
     );
-  unique(
-    decisions.flatMap(({ signals }) => signals.map(({ id }) => id)),
-    "决策信号",
-  );
   const broken = (detail: string): never => {
     throw new DataExportError(DATA_EXPORT_ERROR_CODES.REFERENCE_BROKEN, detail);
   };
@@ -581,7 +571,6 @@ export function parsePortable(
       0,
     ),
     decisions: decisions.length,
-    decisionSignals: decisions.reduce((total, { signals }) => total + signals.length, 0),
     markdownMemories: manifest.counts.markdownMemories,
     rules: rules.length,
     enforcedRules: enforcedRuleCount(rules),
@@ -637,7 +626,7 @@ export function checkMarkdownMapping(
   memories: readonly {
     readonly id: string;
     readonly status: string;
-    readonly tentative: boolean;
+    readonly origin: MemoryOriginName;
     readonly content: { readonly text: string };
   }[],
 ): string[] {
@@ -662,7 +651,7 @@ export function checkMarkdownMapping(
     }
   }
   for (const memory of memories)
-    if (memory.status === "active" && !memory.tentative && !seen.has(memory.id))
+    if (memory.status === "active" && !isReferenceOrigin(memory.origin) && !seen.has(memory.id))
       problems.push(`有效记忆 ${memory.id} 没有出现在任何 Markdown 文件里`);
   return problems;
 }

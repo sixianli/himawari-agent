@@ -27,18 +27,8 @@ export interface ProactiveScope {
   readonly agentId: AgentId;
 }
 
-export interface ProactiveQuietPeriod {
-  readonly days: readonly number[];
-  readonly start: string;
-  readonly end: string;
-}
-
 export interface ProactiveSettings {
   readonly enabled: boolean;
-  readonly quietHours: readonly ProactiveQuietPeriod[];
-  readonly quietHoursRevision: number;
-  readonly importantSenders: readonly string[];
-  readonly importantSendersRevision: number;
   readonly updatedAt: string | null;
 }
 
@@ -275,14 +265,6 @@ export interface ProactiveRecordResult {
 
 export interface ProactiveStorePort {
   readSettings(input: ProactiveScope): Promise<ProactiveSettings>;
-  writeSettings(
-    input: ProactiveScope & {
-      readonly enabled: boolean;
-      readonly quietHours: readonly ProactiveQuietPeriod[];
-      readonly importantSenders: readonly string[];
-      readonly now: string;
-    },
-  ): Promise<void>;
   setEnabled(
     input: ProactiveScope & { readonly enabled: boolean; readonly now: string },
   ): Promise<void>;
@@ -350,37 +332,13 @@ export interface ProactiveStorePort {
       readonly limit: number;
     },
   ): Promise<readonly ProactiveProcessedMessage[]>;
-  reviewedCount(input: ProactiveScope): Promise<number>;
   updateInsight(
     input: ProactiveScope & {
       readonly insightId: string;
       readonly status?: ProactiveInsightStatus;
-      readonly rating?: ProactiveRating | null;
       readonly now: string;
     },
   ): Promise<boolean>;
-  rateDecision(
-    input: ProactiveScope & {
-      readonly decisionId: string;
-      readonly rating: ProactiveRating | null;
-      readonly now: string;
-    },
-  ): Promise<boolean>;
-  rateProcessed(
-    input: ProactiveScope & {
-      readonly source: ProactiveSource;
-      readonly messageId: string;
-      readonly rating: ProactiveRating | null;
-      readonly now: string;
-    },
-  ): Promise<boolean>;
-  markReviewed(
-    input: ProactiveScope & {
-      readonly source: ProactiveSource;
-      readonly messageIds: readonly string[];
-      readonly now: string;
-    },
-  ): Promise<number>;
   pendingPush(
     input: ProactiveScope & { readonly readyAt: string },
   ): Promise<ProactivePush | undefined>;
@@ -484,6 +442,13 @@ export interface ProactiveMailReader extends ProactiveSourceReader<ProactiveMail
         readonly threadId: string;
         readonly signal: AbortSignal;
       }) => Promise<readonly ProactiveMailItem[] | undefined>)
+    | undefined;
+  message?:
+    | ((input: {
+        readonly token: string;
+        readonly messageId: string;
+        readonly signal: AbortSignal;
+      }) => Promise<ProactiveMailItem | undefined>)
     | undefined;
   search?:
     | ((input: {

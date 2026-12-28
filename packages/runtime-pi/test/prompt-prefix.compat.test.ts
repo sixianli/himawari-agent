@@ -29,12 +29,14 @@ import {
   CHAT_SKILL_CHANGES_NONE,
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
+  COMPACTION_SUMMARY_CLOSING,
+  COMPACTION_TEXT_SUMMARY_FOCUS,
   CONVERSATION_RECALL_TURN,
   RECALLED_LINES_ALREADY_ATTACHED,
   REVIEW_BOARD_HEADER,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   approximateTokens,
   COMPACTION_TRIGGER_CAP_TOKENS,
@@ -77,8 +79,9 @@ afterEach(async () => {
 });
 
 type Reply =
-  | { readonly text: string }
+  | { readonly text: string; readonly cut?: true }
   | {
+      readonly cut?: true;
       readonly tool: string;
       readonly input: string;
       readonly also?: readonly { readonly tool: string; readonly input: string }[];
@@ -199,9 +202,17 @@ async function loopback(reply: (index: number, body: string) => Reply) {
           ],
         }),
       );
+      if (answer.cut) {
+        response.end();
+        return;
+      }
       response.write(frame({}, "tool_calls"));
     } else {
       response.write(frame({ role: "assistant", content: answer.text }));
+      if (answer.cut) {
+        response.end();
+        return;
+      }
       response.write(frame({}, "stop"));
     }
     response.end("data: [DONE]\n\n");
@@ -541,36 +552,40 @@ async function conversation(
   };
 }
 
-const OVER_THE_LINE_SAVED: readonly unknown[] = [
-  ["第一问", "alpha bravo ", 20_000],
-  ["第二问", "charlie delta ", 90_000],
-].flatMap(([question, filler, input], index) => {
-  const at = Date.parse("2026-11-02T00:10:00.000Z") + index * 60_000;
-  return [
-    {
-      role: "user",
-      content: [{ type: "text", text: `${question}${String(filler).repeat(9_000)}` }],
-      timestamp: at,
-    },
-    {
-      role: "assistant",
-      api: "openai-completions",
-      provider: "magpie",
-      model: "group/main",
-      content: [{ type: "text", text: `旧回答${index}` }],
-      usage: {
-        input,
-        output: 1,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: Number(input) + 1,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+const overTheLineSaved = (repeats: number): readonly unknown[] =>
+  [
+    ["第一问", "alpha bravo ", 20_000],
+    ["第二问", "charlie delta ", 90_000],
+  ].flatMap(([question, filler, input], index) => {
+    const at = Date.parse("2026-11-02T00:10:00.000Z") + index * 60_000;
+    return [
+      {
+        role: "user",
+        content: [{ type: "text", text: `${question}${String(filler).repeat(repeats)}` }],
+        timestamp: at,
       },
-      stopReason: "stop",
-      timestamp: at + 1_000,
-    },
-  ];
-});
+      {
+        role: "assistant",
+        api: "openai-completions",
+        provider: "magpie",
+        model: "group/main",
+        content: [{ type: "text", text: `旧回答${index}` }],
+        usage: {
+          input,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: Number(input) + 1,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: at + 1_000,
+      },
+    ];
+  });
+
+const OVER_THE_LINE_SAVED = overTheLineSaved(9_000);
+const TOO_LONG_TO_REPEAT_SAVED = overTheLineSaved(14_000);
 
 const memoryBlock = (content: string, ref = "memory-1"): RuntimeProjectionContextBlock => ({
   authority: "non-authoritative",
@@ -1501,12 +1516,42 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     expect(bodies).toHaveLength(0);
     expect(turnEvents[0]?.filter((event) => event.type === "runtime.failed")).toEqual([
-      expect.objectContaining({ errorCode: "PI_MODEL_ERROR" }),
+      expect.objectContaining({ errorCode: "PI_REQUEST_HEAD_DIVERGED" }),
     ]);
     expect(JSON.stringify(projection.saved)).toContain("PI_REQUEST_HEAD_DIVERGED");
   });
 
-  it("[COMPACT-1] lets Pi's automatic summary request out under frozen tools and keeps the next turn going", async () => {
+  it("[COMPACT-6] [I-261224-vdw1] a summary written when a new message arrives repeats the conversation, asks in our own words, and the new message follows a note that it comes first", async () => {
+    const shared: boolean[] = [];
+    const { bodies, turnEvents } = await conversation(
+      [{ prompt: "第三问" }, { prompt: "第四问" }],
+      (index, body) => {
+        PROMPT_TOKENS = 30_000;
+        return { text: body.includes("不要接着对话") ? "摘要：已聊过。" : `回答${index}` };
+      },
+      (projection) => {
+        projection.saved = OVER_THE_LINE_SAVED;
+      },
+      {
+        promptBundles: new FrozenPromptBundles(),
+        onCompactionSummaryRequest: (_request, summary) => shared.push(summary.sharedHead),
+      },
+    );
+    expect(shared).toEqual([true]);
+    const [summary, answered, next] = bodies.map((body) => JSON.parse(body));
+    expect(JSON.stringify(summary)).not.toContain("context summarization assistant");
+    expect(summary.messages[0]).toEqual(answered.messages[0]);
+    expect(answered.tools).toEqual(expect.arrayContaining(summary.tools));
+    expect(JSON.stringify(summary.messages[1])).toContain("第一问alpha bravo");
+    expect(JSON.stringify(summary.messages.at(-1))).toMatch(/最后 \d+ 条消息会原样留在对话里/);
+    expect(JSON.stringify(summary.messages.at(-1))).toContain("第三问");
+    expect(JSON.stringify(answered.messages[1])).toContain(COMPACTION_SUMMARY_CLOSING.text);
+    expect(JSON.stringify(answered.messages.at(-1))).toContain("第三问");
+    expect(next.messages.slice(0, answered.messages.length)).toEqual(answered.messages);
+    expect(turnEvents[0]?.some(({ type }) => type === "runtime.compaction_proposed")).toBe(true);
+  });
+
+  it("[COMPACT-1] [I-261224-vdw1] falls back to Pi's text summary when the conversation cannot be repeated whole, asks it to keep unanswered words apart, and keeps the next turn going", async () => {
     const turns: Turn[] = [{ prompt: "第三问" }, { prompt: "第四问" }];
     const failures: { code: string; message: string }[] = [];
     const purposes: string[] = [];
@@ -1518,7 +1563,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         return { text: body.includes("<conversation>") ? "摘要：已聊过。" : `回答${index}` };
       },
       (projection) => {
-        projection.saved = OVER_THE_LINE_SAVED;
+        projection.saved = TOO_LONG_TO_REPEAT_SAVED;
       },
       {
         promptBundles: new FrozenPromptBundles(),
@@ -1544,7 +1589,11 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       expect(parsed.tools).toBeUndefined();
       expect(parsed.messages[0]).toMatchObject({ role: "system" });
       expect(parsed.messages[0].content).toContain("context summarization assistant");
+      expect(JSON.stringify(parsed.messages.at(-1))).toContain(COMPACTION_TEXT_SUMMARY_FOCUS.text);
+      expect(JSON.stringify(parsed.messages.at(-1))).toContain("第三问");
     }
+    const afterSummary = bodies.find((body) => body.includes("摘要：已聊过。"));
+    expect(afterSummary).toContain(COMPACTION_SUMMARY_CLOSING.text);
     expect(failures).toEqual([]);
     expect(turnEvents.flat().some((event) => event.type === "runtime.compaction_proposed")).toBe(
       true,
@@ -1558,7 +1607,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       turns,
       (index, body) => {
         PROMPT_TOKENS = 30_000;
-        if (body.includes("<conversation>")) return { status: 503 };
+        if (body.includes("不要接着对话")) return { status: 503 };
         return { text: `回答${index}` };
       },
       (projection) => {
@@ -1783,9 +1832,13 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     {
       recorded = [],
       calledSinceEarlierCompaction = [],
+      appendOutcomes = { kept: 0, lost: 0 },
+      months = 1,
     }: {
       readonly recorded?: ModelUsageObservation[];
       readonly calledSinceEarlierCompaction?: readonly string[];
+      readonly appendOutcomes?: { readonly kept: number; readonly lost: number };
+      readonly months?: number;
     } = {},
   ) => ({
     store: {
@@ -1793,13 +1846,14 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         recorded.push(observation);
       },
       toolsCalledSinceEarlierCompaction: async () => calledSinceEarlierCompaction,
+      toolAppendOutcomes: async () => appendOutcomes,
       toolUsageStats: async () => ({
-        runs: 100,
-        modelCalls: 220,
-        inputTokens: 220 * 100_000,
-        compactions: 4,
-        compactionInputTokens: 600_000,
-        compactionOutputTokens: 12_000,
+        runs: 100 * months,
+        modelCalls: 220 * months,
+        inputTokens: 220 * 100_000 * months,
+        compactions: 4 * months,
+        compactionInputTokens: 600_000 * months,
+        compactionOutputTokens: 12_000 * months,
         toolRuns,
       }),
     },
@@ -1810,6 +1864,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     toolRuns: Record<string, number>,
     nativeApi: "anthropic-messages" | null = "anthropic-messages",
     recorded: ModelUsageObservation[] = [],
+    learned: { appendOutcomes?: { kept: number; lost: number }; months?: number } = {},
   ) =>
     conversation(
       THREE_TURNS,
@@ -1823,7 +1878,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       {
         tools: new SearchableTools(),
         promptBundles: new FrozenPromptBundles(),
-        usage: usageStore(toolRuns, { recorded }),
+        usage: usageStore(toolRuns, { recorded, ...learned }),
       },
       true,
       nativeApi ?? undefined,
@@ -1903,6 +1958,26 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       where: "field:tools",
       request: bodies.length - 1,
     });
+  });
+
+  it("[ADR-0360] a model whose cache was lost each time a tool was appended keeps its used tools resident and gets later ones merged into its list", async () => {
+    const lost = { appendOutcomes: { kept: 1, lost: 4 }, months: 10 };
+    const used = await searchConversation({ calendar_read: 1 }, "anthropic-messages", [], lost);
+    for (const body of used.bodies) expect(requestTools(body)).toContain("calendar_read");
+    expect(used.bodies.flatMap(toolChanges)).toEqual([]);
+    const unused = await searchConversation({}, "anthropic-messages", [], lost);
+    expect(unused.bodies.flatMap(toolChanges)).toEqual([]);
+    expect(requestTools(unused.bodies[0] ?? "{}")).not.toContain("calendar_read");
+    expect(requestTools(unused.bodies[2] ?? "{}")).toContain("calendar_read");
+  });
+
+  it("[ADR-0360] REVERSE: a model whose cache survived the appended tools still gets them at the end", async () => {
+    const { bodies } = await searchConversation({ calendar_read: 1 }, "anthropic-messages", [], {
+      appendOutcomes: { kept: 4, lost: 1 },
+      months: 10,
+    });
+    expect(requestTools(bodies[0] ?? "{}")).not.toContain("calendar_read");
+    expect(bodies.at(-1)).toContain('"tool_addition"');
   });
 
   const calledBeforeLoading = (
@@ -2371,6 +2446,117 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(server.bodies[3]).toBe(server.bodies[1]);
     expect(server.bodies.join("\n")).not.toContain("context_edit");
     expect(findPrefixBreak(server.bodies[0] ?? "", server.bodies[4] ?? "")).toBeNull();
+  });
+
+  const lineCutConversation = async (reply: (index: number, body: string) => Reply) => {
+    const resent: { code: string; message: string }[] = [];
+    const said: { timestamp: unknown; text: string }[] = [];
+    const tools = new SearchTools();
+    const execute = vi.spyOn(tools, "execute");
+    const outcome = await conversation(
+      [{ prompt: "写个小游戏" }],
+      reply,
+      () => undefined,
+      {
+        tools,
+        onModelStreamResent: (_request, failure) => resent.push(failure),
+        onAssistantText: (_request, message) => said.push(message),
+      },
+      false,
+    );
+    return { ...outcome, resent, said, ran: execute.mock.calls.length };
+  };
+  const SEARCH = { tool: "web_search", input: JSON.stringify({ query: "打砖块" }) } as const;
+
+  it("[LINE-CUT] a line that drops while the model writes its next tool call is taken up again with the same bytes, and nothing runs twice", async () => {
+    const { bodies, turnEvents, resent, ran, projection } = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { ...SEARCH, input: '{"query":"写到一', cut: true }
+          : index === 2
+            ? SEARCH
+            : { text: "写好了" },
+    );
+    expect(turnEvents[0]?.at(-1)?.type).toBe("runtime.completed");
+    expect(bodies).toHaveLength(4);
+    expect(bodies[2]).toBe(bodies[1]);
+    expect(ran).toBe(2);
+    expect(resent).toEqual([
+      { code: "PI_MODEL_STREAM_CUT", message: "Stream ended without finish_reason" },
+    ]);
+    expect(JSON.stringify(projection.saved)).not.toContain("写到一");
+    expect(turnEvents[0]?.filter(({ type }) => type === "runtime.failed")).toEqual([]);
+  });
+
+  it("[LINE-CUT] words already shown are replaced in place, not said twice", async () => {
+    const { turnEvents, said, projection } = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { text: "我先把球", cut: true }
+          : { text: "写好了，可以玩了。" },
+    );
+    expect(turnEvents[0]?.at(-1)?.type).toBe("runtime.completed");
+    expect([...new Set(said.map(({ text }) => text))]).toEqual(["我先把球", "写好了，可以玩了。"]);
+    expect(said.at(-1)?.text).toBe("写好了，可以玩了。");
+    expect(new Set(said.map(({ timestamp }) => timestamp)).size).toBe(1);
+    expect(JSON.stringify(projection.saved)).not.toContain("我先把球");
+  });
+
+  it("REVERSE [LINE-CUT] a line that drops twice in a row fails, and says the line dropped", async () => {
+    const { bodies, turnEvents, resent } = await lineCutConversation((index) =>
+      index === 0 ? SEARCH : { text: "我先", cut: true },
+    );
+    expect(bodies).toHaveLength(3);
+    expect(resent).toHaveLength(1);
+    expect(turnEvents[0]).toContainEqual(
+      expect.objectContaining({ type: "runtime.failed", errorCode: "PI_MODEL_STREAM_CUT" }),
+    );
+  });
+
+  it("[LINE-CUT] the half already shown never shrinks while the same request is written again, also when that drops too", async () => {
+    const lengths = (said: readonly { text: string }[]) => said.map(({ text }) => text.length);
+    const failed = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { text: "我先把球和板子写好", cut: true }
+          : { text: "我先", cut: true },
+    );
+    expect(failed.turnEvents[0]?.some(({ type }) => type === "runtime.failed")).toBe(true);
+    expect(failed.said.at(-1)?.text).toBe("我先把球和板子写好");
+    expect(lengths(failed.said)).toEqual(lengths(failed.said).toSorted((a, b) => a - b));
+    const finished = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { text: "我先把球和板子写好", cut: true }
+          : { text: "写好了。" },
+    );
+    expect(finished.turnEvents[0]?.at(-1)?.type).toBe("runtime.completed");
+    expect(JSON.stringify(finished.projection.saved)).not.toContain("我先把球和板子");
+    expect(JSON.stringify(finished.projection.saved)).toContain("写好了。");
+  });
+
+  it("REVERSE [LINE-CUT] before any tool ran the whole turn is started over by the coordinator, so nothing is resent here", async () => {
+    const { bodies, turnEvents, resent } = await lineCutConversation(() => ({
+      text: "我先",
+      cut: true,
+    }));
+    expect(bodies).toHaveLength(1);
+    expect(resent).toEqual([]);
+    expect(turnEvents[0]).toContainEqual(
+      expect.objectContaining({ type: "runtime.failed", errorCode: "PI_MODEL_STREAM_CUT" }),
+    );
+  });
+
+  it("REVERSE [LINE-CUT] a request the provider turned down is not sent again", async () => {
+    const { bodies, resent } = await lineCutConversation((index) =>
+      index === 0 ? SEARCH : { status: 400 },
+    );
+    expect(bodies).toHaveLength(2);
+    expect(resent).toEqual([]);
   });
 
   it("[RETRY-429] a rate-limited request is resent once the provider allows it and the turn completes", async () => {

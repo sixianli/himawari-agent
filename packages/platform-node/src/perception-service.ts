@@ -7,6 +7,7 @@ import { createGunzip } from "node:zlib";
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
+  type DayPlace,
   DEVICE_MIRROR_EXTERNAL_ID_MAXIMUM,
   DEVICE_MIRROR_KIND_NAMES,
   DEVICE_MIRROR_KINDS,
@@ -30,6 +31,7 @@ import {
   LIMIT_CHANGE_REASON_CODE,
   ownerDayBounds,
   ownerLocalDay,
+  ownerLocalInstant,
   PERCEPTION_CAPTURE_SOURCES,
   PERCEPTION_CONFIDENCE_MAXIMUM,
   PERCEPTION_CONFIGURATION_RANGES,
@@ -56,6 +58,7 @@ import {
   type PerceptionDeletionTarget,
   type PerceptionIngestOutcome,
   type PerceptionMediaKind,
+  type PerceptionRecord,
   type PerceptionRecordInput,
   type PerceptionRecordType,
   type PerceptionRetentionKey,
@@ -67,7 +70,9 @@ import {
   PORT_ERROR_CODES,
   perceptionSearchEvidenceText,
   perceptionTypesOfSense,
+  placesDuring,
   resolvePerceptionOrigin,
+  routeThrough,
   type TrackPointInput,
   UPLOAD_BATCH_ID_PATTERN,
   UPLOAD_GRANT_PURPOSES,
@@ -80,7 +85,9 @@ import {
   usageLimitState,
   type VoiceGates,
   validatePerceptionFields,
+  visitsOf,
 } from "@himawari-agent/application";
+import type { Coordinate } from "@himawari-agent/domain";
 import { PAIRED_DEVICE_ERROR_CODES, PairedDeviceError } from "./paired-device-service.js";
 
 export type PerceptionOutcome = PerceptionIngestOutcome | "sense_off" | "paused";
@@ -156,6 +163,8 @@ export interface AuthorizedUpload {
 const DEVICE_TIME_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/u;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/u;
+const RECORD_PAGE = 500;
+const PLACE_NAME_MAXIMUM = 64;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
 const RECORD_KEYS = [
   "id",
@@ -339,6 +348,136 @@ export class PerceptionService {
         ),
       ),
     });
+  }
+
+  async #records(
+    scope: PerceptionScope,
+    type: PerceptionRecordType,
+    fromMs: number,
+    toMs: number,
+  ): Promise<readonly PerceptionRecord[]> {
+    const records: PerceptionRecord[] = [];
+    let after: { atMs: number; id: string } | null = null;
+    for (;;) {
+      const page = await this.#options.store.listRecordsBetween({
+        ...this.#scope(scope),
+        fromMs: Math.max(0, fromMs),
+        toMs,
+        types: [type],
+        after,
+        limit: RECORD_PAGE,
+      });
+      records.push(...page.records);
+      const last = page.records.at(-1);
+      if (!last || page.records.length < RECORD_PAGE) return records;
+      after = { atMs: last.occurredAtMs, id: last.id };
+    }
+  }
+
+  #dayBounds(day: string): { readonly startMs: number; readonly endMs: number } {
+    const timeZone = this.#options.timeZone.current();
+    const startMs = DAY_PATTERN.test(day) ? ownerLocalInstant(day, timeZone) : null;
+    if (startMs === null) return invalid("day");
+    return {
+      startMs,
+      endMs: Date.parse(ownerDayBounds(new Date(startMs).toISOString(), timeZone).end),
+    };
+  }
+
+  async #visits(scope: PerceptionScope, startMs: number, endMs: number) {
+    const before = await this.#options.store.latestRecordBefore({
+      ...this.#scope(scope),
+      beforeMs: startMs,
+      type: "location.visit",
+    });
+    return visitsOf(await this.#records(scope, "location.visit", before ?? startMs, endMs - 1));
+  }
+
+  async dayPlaces(
+    scope: PerceptionScope,
+    asked: string | null,
+  ): Promise<{
+    readonly day: string;
+    readonly places: readonly DayPlace[];
+    readonly route: readonly Coordinate[];
+  }> {
+    const status = await this.status(scope);
+    const day = asked ?? status.day;
+    const bounds = this.#dayBounds(day);
+    const [visits, track] = await Promise.all([
+      this.#visits(scope, bounds.startMs, bounds.endMs),
+      this.#options.store.listTrackPoints({
+        ...this.#scope(scope),
+        fromMs: bounds.startMs,
+        toMs: bounds.endMs,
+      }),
+    ]);
+    const places = placesDuring(visits, {
+      ...bounds,
+      ongoing: day === status.day && status.senses.includes("location"),
+    });
+    return Object.freeze({ day, places, route: routeThrough(places, track, bounds) });
+  }
+
+  async placeDays(
+    scope: PerceptionScope,
+    asked: string | null,
+  ): Promise<{
+    readonly days: readonly { readonly day: string; readonly places: number }[];
+    readonly nextBefore: string | null;
+  }> {
+    const timeZone = this.#options.timeZone.current();
+    const latestBefore = (beforeMs: number) =>
+      this.#options.store.latestRecordBefore({
+        ...this.#scope(scope),
+        beforeMs,
+        type: "location.visit",
+      });
+    const days: { day: string; places: number }[] = [];
+    let endMs = this.#dayBounds(asked ?? ownerLocalDay(this.#now().getTime(), timeZone)).startMs;
+    while (days.length === 0) {
+      let startMs = endMs;
+      const windows: { day: string; startMs: number; endMs: number }[] = [];
+      while (windows.length < this.#options.configuration().listPageRows) {
+        const day = ownerLocalDay(startMs - 1, timeZone);
+        const bounds = this.#dayBounds(day);
+        windows.push({ day, ...bounds });
+        startMs = bounds.startMs;
+      }
+      const visits = await this.#visits(scope, startMs, endMs);
+      for (const window of windows) {
+        const places = placesDuring(visits, { ...window, ongoing: false }).length;
+        if (places > 0) days.push({ day: window.day, places });
+      }
+      const earlier = await latestBefore(startMs);
+      if (earlier === null) return Object.freeze({ days, nextBefore: null });
+      endMs = days.length > 0 ? startMs : this.#dayBounds(ownerLocalDay(earlier, timeZone)).endMs;
+    }
+    return Object.freeze({ days, nextBefore: ownerLocalDay(endMs, timeZone) });
+  }
+
+  async namePlace(
+    scope: PerceptionScope,
+    recordIds: readonly string[],
+    name: string | null,
+  ): Promise<void> {
+    const wanted = name === null ? null : name.trim();
+    if (
+      recordIds.length === 0 ||
+      recordIds.length > this.#options.configuration().deletionMaxIds ||
+      new Set(recordIds).size !== recordIds.length ||
+      !recordIds.every((id) => PERCEPTION_RECORD_ID_PATTERN.test(id))
+    )
+      return invalid("records");
+    if (wanted !== null && (wanted === "" || wanted.length > PLACE_NAME_MAXIMUM))
+      return invalid("name");
+    await this.#options.store.namePlaces({
+      ...this.#scope(scope),
+      recordIds,
+      name: wanted,
+      now: this.#now().toISOString(),
+    });
+    await this.rebuildSearchIndex(scope);
   }
 
   #healthFigure(kind: string, raw: unknown): HealthFigure {

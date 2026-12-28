@@ -1,6 +1,7 @@
 import type { ToolUsageStats } from "@himawari-agent/application/runtime-port";
+import { TOOL_MANAGE_PROJECT } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
-import { residentToolNames } from "../src/tool-residency.js";
+import { residentToolNames, toolPurpose } from "../src/tool-residency.js";
 
 const SONNET = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 6 };
 const DEEPSEEK = { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0.15 };
@@ -105,5 +106,15 @@ describe("residentToolNames", () => {
       compactionTrigger: 150_000,
     });
     expect([...resident].sort()).toEqual(tools.map(({ name }) => name).sort());
+  });
+});
+
+describe("还没加载的工具，模型先看到的那一句", () => {
+  it("[ADR-0366] 写项目的工具在这一句里就说清能改用户 GitHub 上已有的仓库，不用他另外连接", () => {
+    const seen = toolPurpose({ description: TOOL_MANAGE_PROJECT.text });
+
+    expect(seen).toMatch(/GitHub 上已有的仓库/u);
+    expect(seen).toMatch(/不用他另外连接 GitHub/u);
+    expect(seen).not.toContain("action 选一个");
   });
 });

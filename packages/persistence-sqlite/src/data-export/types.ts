@@ -24,14 +24,13 @@ export interface PortableCounts {
   perceptionSettings: number;
   limitUsage: number;
   healthFallbackDays: number;
-  devicePolicies: number;
+  deviceAbilities: number;
   deviceActions: number;
   consolidations: number;
   consolidationChanges: number;
   conversationReviews: number;
   conversationReviewChanges: number;
   decisions: number;
-  decisionSignals: number;
   markdownMemories: number;
   rules: number;
   enforcedRules: number;

@@ -3,8 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  type ApprovalPurchase,
+  ApprovalService,
   type AuthorityFence,
   type GovernedActionIntent,
+  type GovernedApprovalRequest,
+  type GovernedGrantRecord,
   type HostDirectoryGrant,
   hostDirectoryGrantStateKey,
   type ProductConfiguration,
@@ -383,6 +387,60 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     await workspaceAuto.authorize(action);
     expect(await policyApprovals(store)).toHaveLength(1);
     expect(await store.listGrants(OWNER_ID, AGENT_ID)).toHaveLength(1);
+  });
+
+  it("[I-261226-6u5i] a step a policy lets through is never listed as a card waiting for the owner", async () => {
+    const { repository, workspaceAuto, store } = await fixture({});
+    await workspaceAuto.sync(AUTHORITY);
+    const waiting: string[] = [];
+    const watched = new Proxy({} as typeof store, {
+      get(_target, name) {
+        const value = Reflect.get(store, name) as unknown;
+        if (typeof value !== "function") return value;
+        return async (...args: unknown[]) => {
+          const result: unknown = await Reflect.apply(value, store, args);
+          const listed = await store.listApprovals(OWNER_ID, AGENT_ID, { status: "pending" });
+          waiting.push(...listed.map(({ id }) => id));
+          return result;
+        };
+      },
+    });
+    const acting = new WorkspaceAutoAuthorization({
+      configuration: configuration(),
+      repository: new Proxy(repository, {
+        get(target, name) {
+          if (name === "authorizationStore") return () => watched;
+          const value = Reflect.get(target, name) as unknown;
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+      clock: { now: () => NOW },
+      ids: { next: (scope: string) => `${scope}:watched` },
+      network: OFFLINE_NETWORK,
+    });
+    await acting.authorize(intent({ operation: "read" }));
+    expect((await policyApprovals(store)).map(({ status }) => status)).toEqual(["approved"]);
+    expect(waiting).toEqual([]);
+  });
+
+  it("[I-261226-6u5i] lets no policy answer for a payment or a step that needs the owner's face", async () => {
+    const { workspaceAuto, store } = await fixture({});
+    await workspaceAuto.sync(AUTHORITY);
+    await workspaceAuto.authorize(intent({ operation: "read" }));
+    const [request] = (await policyApprovals(store)) as GovernedApprovalRequest[];
+    const [grant] = (await store.listGrants(OWNER_ID, AGENT_ID)) as GovernedGrantRecord[];
+    if (!request || !grant) throw new Error("the policy let nothing through");
+    const approvals = new ApprovalService({
+      store,
+      clock: { now: () => NOW },
+    });
+    expect(approvals.approvedOnCreation(request, grant)).toEqual({ decidedAt: NOW, grant });
+    const purchase = { total: "¥3,480" } as ApprovalPurchase;
+    for (const ownersOwn of [
+      { ...request, recentAuthenticationRequired: true },
+      { ...request, display: { ...request.display, purchase } } as GovernedApprovalRequest,
+    ])
+      expect(() => approvals.approvedOnCreation(ownersOwn, grant)).toThrow("Only the Owner");
   });
 
   it("[R2-T2] never overrides a pending or denied human approval", async () => {

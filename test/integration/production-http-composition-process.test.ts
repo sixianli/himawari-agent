@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
+import { PI_CONTAINER_RUNNER_INPUT_VARIABLE } from "@himawari-agent/execution-contracts";
 import {
   type ClientGateway,
   findClientCapability,
@@ -1834,9 +1835,7 @@ it("[P5-3] serves the MCP entry only to an OAuth access token and points a bare 
     expect(served.status).toBe(200);
     expect(served.raw).toContain(String(new Date().getUTCFullYear()));
     const names = await installedMcpToolNames(service.running().address, token);
-    expect(names).toEqual(
-      expect.arrayContaining(["today_context", "propose_memory", "propose_rule"]),
-    );
+    expect(names).toEqual(expect.arrayContaining(["today_context", "propose_memory"]));
   } finally {
     await service.stop();
   }
@@ -2313,9 +2312,8 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
         .filter(([, at]) => at >= 0)
         .sort((a, b) => a[1] - b[1])
         .map(([text]) => text);
-    expect(order(lastCold).length).toBeGreaterThanOrEqual(2);
-    expect(order(lastCold)).not.toContain("主人的牙医是樱井医生");
-    expect(order(outsideSnapshot(lastMessage(warm.request)))).toEqual(order(lastCold));
+    expect(order(lastCold)).toEqual([]);
+    expect(order(outsideSnapshot(lastMessage(warm.request)))).toEqual([]);
     expect(lastCold).toContain(finalWords);
     const withoutRecall = (raw: string) => {
       const header = raw.indexOf(CONVERSATION_RECALL_HEADER.text);
@@ -2499,7 +2497,11 @@ async function settingsConversation(service: Awaited<ReturnType<typeof openInsta
       payload,
     });
   };
-  return { say, read, approve, command };
+  const support = async (actions: readonly string[]) => {
+    const answered = await device("actions/supported", { actions });
+    expect(answered.status, answered.raw).toBe(200);
+  };
+  return { say, read, approve, command, support };
 }
 
 function settingsApprovals() {
@@ -2517,6 +2519,8 @@ function settingsApprovals() {
     database.close();
   }
 }
+
+const nightly = [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }];
 
 it("[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回确认，设置页读到暂停；说“撤销”改回；“打开勿扰”直接打开", async () => {
   const service = await openInstalledMain();
@@ -2574,7 +2578,7 @@ it("[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回�
         tool: "settings_change",
         input: {
           setting: "quiet_hours.set",
-          values: { enabled: true, start: "23:00", end: "07:00" },
+          values: { enabled: true, periods: nightly },
         },
       },
       { text: "已打开勿扰。" },
@@ -2582,10 +2586,10 @@ it("[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回�
     expect(opened.results[0]).toMatchObject({
       tier: 1,
       confirmed: true,
-      after: { enabled: true, start: "23:00", end: "07:00" },
+      after: { enabled: true, periods: nightly },
     });
     const after = await chat.read("quiet_hours.read");
-    expect(after).toMatchObject({ enabled: true, start: "23:00", end: "07:00" });
+    expect(after).toMatchObject({ enabled: true, periods: nightly });
     expect(after["version"]).not.toBe(quiet["version"]);
     expect(settingsApprovals().filter((card) => card["status"] === "pending")).toEqual([]);
   } finally {
@@ -2723,6 +2727,81 @@ it("[ADR 0315][SET-2][reverse] 只问用法不改设置；改名先出同意卡�
   }
 }, 180_000);
 
+it("[ADR-0374][ADR 0370] 在聊天里说“以后动日历先问我”当场改严，不存成规矩；说“不用问了”先出一张写明哪件事的卡，点了才改松；删日程改不成直接做", async () => {
+  const service = await openInstalledMain();
+  try {
+    const chat = await settingsConversation(service);
+    await chat.support(["calendar.create", "calendar.delete"]);
+    type Ability = { abilityId: string; action: string; choice: string; deviceName: string };
+    const ability = async (action: string) => {
+      const listed = (await chat.read("device.abilities.read"))["abilities"] as Ability[];
+      const found = listed.find((item) => item.action === action);
+      if (!found) throw new Error(`ABILITY_MISSING ${action}`);
+      return found;
+    };
+    const create = await ability("calendar.create");
+    const change = (abilityId: string, choice: string) => ({
+      tool: "settings_change",
+      input: { setting: "device.ability.set", values: { abilityId, choice } },
+    });
+    const memories = (await chat.read("memory.overview.read"))["memories"];
+
+    const listed = await chat.say("以后动日历先问我", [
+      { tool: "settings_list", input: { setting: "device.ability.set" } },
+      change(create.abilityId, "ask"),
+      { text: "改好了，以后往日历里加东西前先问你。" },
+    ]);
+    expect(listed.status).toBe("completed");
+    expect(JSON.stringify(listed.results[0])).toContain(create.abilityId);
+    expect(listed.results[1]).toMatchObject({
+      tier: 1,
+      confirmed: true,
+      before: { choice: "do" },
+      after: { choice: "ask" },
+    });
+    expect((await ability("calendar.create")).choice).toBe("ask");
+    expect((await chat.read("memory.overview.read"))["memories"]).toEqual(memories);
+    expect(settingsApprovals().filter((card) => card["status"] === "pending")).toEqual([]);
+
+    const refused = await chat.say("删日程也不用问我", [
+      change((await ability("calendar.delete")).abilityId, "do"),
+      { text: "删日程改不成不用问，只能先问你或者不许。" },
+    ]);
+    expect(refused.status).toBe("completed");
+    expect(refused.results[0]).toMatchObject({ error: "SETTINGS_REJECTED" });
+    expect(settingsApprovals().filter((card) => card["status"] === "pending")).toEqual([]);
+    expect((await ability("calendar.delete")).choice).toBe("ask");
+
+    const loosened = await chat.say("加日程以后不用问我了", [
+      change(create.abilityId, "do"),
+      { text: "等你同意。" },
+    ]);
+    expect(loosened.status).not.toBe("completed");
+    expect((await ability("calendar.create")).choice).toBe("ask");
+    const card = settingsApprovals().at(-1);
+    expect(card).toMatchObject({
+      status: "pending",
+      display: {
+        displayTitle: `改设置 · 新建日程（${create.deviceName}）`,
+        bodyPreview: "现在是“先问我”，要改成“直接做”",
+      },
+    });
+    await chat.approve(await chat.read("approval.detail", { approvalRequestId: card?.["id"] }));
+    await expect
+      .poll(async () => (await ability("calendar.create")).choice, {
+        timeout: 30_000,
+        interval: 200,
+      })
+      .toBe("do");
+    const done = (await chat.read("actions.read", { threadId: null, before: null }))["entries"];
+    expect(JSON.stringify(done)).toContain(`新建日程（${create.deviceName}）`);
+    expect(JSON.stringify(done)).not.toContain(create.abilityId);
+  } finally {
+    chatReply = undefined;
+    await service.stop();
+  }
+}, 180_000);
+
 it("[FIRST-1] 全新安装、Himawari 还没记下任何事：第一句话就能设提醒、打开勿扰，记忆页能手动添加", async () => {
   const service = await openInstalledMain();
   try {
@@ -2746,7 +2825,7 @@ it("[FIRST-1] 全新安装、Himawari 还没记下任何事：第一句话就能
         tool: "settings_change",
         input: {
           setting: "quiet_hours.set",
-          values: { enabled: true, start: "23:00", end: "07:00" },
+          values: { enabled: true, periods: nightly },
         },
       },
       { text: "已打开勿扰。" },
@@ -3082,8 +3161,12 @@ async function openOwnerComputer() {
     [...commands].find(([, entry]) => entry.keep === keep);
   const server = await serveUserComputers(
     {
-      exec: async ({ argv, keep }: UserComputerExecInput) => {
-        const { parametersJson } = JSON.parse(argv.at(-1) ?? "{}") as { parametersJson: string };
+      exec: async ({ env, keep }: UserComputerExecInput) => {
+        const { parametersJson } = JSON.parse(
+          env?.[PI_CONTAINER_RUNNER_INPUT_VARIABLE] ?? "{}",
+        ) as {
+          parametersJson: string;
+        };
         const { command } = JSON.parse(parametersJson) as { command: string };
         if (keep === undefined) throw computerCommandUnknown();
         let settle: (result: UserComputerExecResult) => void = () => {};

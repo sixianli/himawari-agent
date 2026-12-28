@@ -219,9 +219,6 @@ async function fixture(
     async *subscribe() {},
   };
   const dependencyReads: GovernanceDependencyReadPort = {
-    async listTaskRefsByGrant() {
-      return ["task-grant-dependent"];
-    },
     async trueResultRefForApproval(approvalRequestId) {
       return `result:${approvalRequestId}`;
     },
@@ -388,6 +385,72 @@ describe("S4 Task 11 governance Control Center boundary", () => {
     expect(legacy).toMatchObject({ payload: { display: null } });
   });
 
+  it("[ADR-0398] pays only for the purchase shown: an answer without it, or naming another shop or amount, approves nothing", async () => {
+    const setup = await fixture();
+    const intent = {
+      ...setup.approval.intentSnapshot,
+      id: "intent-purchase",
+      idempotencyKey: createIdempotencyKey("intent-purchase"),
+    };
+    const purchase = {
+      site: "mame.example",
+      page: "https://mame.example/checkout",
+      shop: "豆の店",
+      items: [{ what: "中焙咖啡豆 200 g，2 包", quote: "中煎り 200g × 2" }],
+      total: "¥3,480",
+      paidWith: "Visa 末尾 4242",
+    };
+    const semanticSnapshotHash = actionIntentFingerprint(intent);
+    await setup.authorization.createApproval({
+      ...setup.approval,
+      id: "approval-purchase",
+      intentId: intent.id,
+      intentSnapshot: intent,
+      semanticSnapshotHash,
+      display: {
+        displayTitle: "付给 豆の店 ¥3,480？",
+        bodyPreview: null,
+        askedBecause: { kind: "no_rule_allows" },
+        origin: null,
+        purchase,
+      },
+    } as typeof setup.approval);
+    const shown = await setup.reads.query(
+      query("approval.detail", "purchase-detail", { approvalRequestId: "approval-purchase" }),
+    );
+    expect(shown).toMatchObject({ payload: { display: { purchase } } });
+    const answer = (name: string, signed: Record<string, unknown>) =>
+      setup.control.execute({
+        authentication: AUTHENTICATION,
+        command: command("approval.respond", `command-${name}`, `idem-${name}`, {
+          approvalRequestId: "approval-purchase",
+          expectedRevision: 1,
+          decision: "approved",
+          semanticSnapshotHash,
+          editedPayloadRef: null,
+          recentAuthenticationRef: AUTHENTICATION.authenticationRef,
+          ...signed,
+        }),
+      });
+    for (const [name, signed] of Object.entries({
+      unsaid: {},
+      nothing: { purchase: null },
+      amount: { purchase: { ...purchase, total: "¥3,481" } },
+      shop: { purchase: { ...purchase, site: "evil.example" } },
+    }))
+      await expect(answer(name, signed)).rejects.toMatchObject({
+        code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+      });
+    expect(await setup.authorization.getApproval("approval-purchase")).toMatchObject({
+      status: "pending",
+      grantId: null,
+    });
+    await answer("same", { purchase });
+    expect(await setup.authorization.getApproval("approval-purchase")).toMatchObject({
+      status: "approved",
+    });
+  });
+
   it("[ADR-0285] shows an approval asked from a subthread as coming from the main conversation with its task and subthread named, and leaves other threads as frozen", async () => {
     const setup = await fixture({
       approvalOrigin: async (threadId) =>
@@ -441,31 +504,72 @@ describe("S4 Task 11 governance Control Center boundary", () => {
     });
   });
 
-  it("labels a Grant with the body preview frozen on its source approval, capped at 301 characters", async () => {
-    const setup = await fixture({ bodyPreview: "x".repeat(400) });
-    await setup.control.execute({
-      authentication: AUTHENTICATION,
-      command: command("approval.respond", "command-approve-label", "idem-approve-label", {
-        approvalRequestId: setup.approval.id,
-        expectedRevision: 1,
-        decision: "approved",
-        semanticSnapshotHash: setup.approval.semanticSnapshotHash,
-        editedPayloadRef: null,
-        recentAuthenticationRef: AUTHENTICATION.authenticationRef,
-      }),
+  it("[ADR-0381] records that the owner opens the site themselves as a no, only on a card waiting for the Mac", async () => {
+    const setup = await fixture();
+    const intent = {
+      ...setup.approval.intentSnapshot,
+      id: "intent-mac-away",
+      idempotencyKey: createIdempotencyKey("intent-mac-away"),
+    };
+    const semanticSnapshotHash = actionIntentFingerprint(intent);
+    await setup.authorization.createApproval({
+      ...setup.approval,
+      id: "approval-mac-away",
+      intentId: intent.id,
+      intentSnapshot: intent,
+      semanticSnapshotHash,
+      display: {
+        displayTitle: "这个网站要用你的 Mac，但它现在没连着",
+        bodyPreview: null,
+        askedBecause: { kind: "no_rule_allows" },
+        origin: null,
+        macChrome: {
+          state: "away",
+          site: "sora-air.example",
+          url: "https://sora-air.example/",
+          task: "查票",
+          standingTitle: "用你 Mac 的 Chrome 打开 sora-air.example",
+        },
+      },
+    } as typeof setup.approval);
+    expect(
+      await setup.reads.query(
+        query("approval.detail", "mac-away-detail", { approvalRequestId: "approval-mac-away" }),
+      ),
+    ).toMatchObject({
+      payload: {
+        display: {
+          macChrome: { state: "away", site: "sora-air.example", url: "https://sora-air.example/" },
+        },
+      },
     });
-    const resolved = await setup.authorization.getApproval(setup.approval.id);
-    if (!resolved?.grantId) throw new Error("expected Grant");
-    const grantSnapshot = await setup.reads.query(
-      query("grant.detail", "query-grant-label", { grantId: resolved.grantId }),
-    );
-    expect(grantSnapshot).toMatchObject({
-      type: "grant.snapshot",
-      payload: { label: `${"x".repeat(300)}…` },
+    const opens = (id: string, approvalRequestId: string, hash: string) =>
+      setup.control.execute({
+        authentication: AUTHENTICATION,
+        command: command("approval.respond", id, id, {
+          approvalRequestId,
+          expectedRevision: 1,
+          decision: "owner_opens",
+          semanticSnapshotHash: hash,
+          editedPayloadRef: null,
+          recentAuthenticationRef: null,
+        }),
+      });
+    await opens("open-myself", "approval-mac-away", semanticSnapshotHash);
+    expect(await setup.authorization.getApproval("approval-mac-away")).toMatchObject({
+      status: "denied",
+      grantId: null,
+      ownerOpens: true,
+    });
+    await expect(
+      opens("open-other", setup.approval.id, setup.approval.semanticSnapshotHash),
+    ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
+    expect(await setup.authorization.getApproval(setup.approval.id)).toMatchObject({
+      status: "pending",
     });
   });
 
-  it("projects frozen Approval and Grant truth, then resolves and revokes with revision and idempotency", async () => {
+  it("projects frozen Approval truth, then resolves it with revision and idempotency", async () => {
     const setup = await fixture();
     const approvalBefore = await setup.reads.query(
       query("approval.detail", "query-approval-before", {
@@ -514,48 +618,6 @@ describe("S4 Task 11 governance Control Center boundary", () => {
       recentAuthenticationRef: AUTHENTICATION.authenticationRef,
     });
     if (!resolved?.grantId) throw new Error("expected Grant");
-    const grantSnapshot = await setup.reads.query(
-      query("grant.detail", "query-grant", { grantId: resolved.grantId }),
-    );
-    expect(grantSnapshot).toMatchObject({
-      type: "grant.snapshot",
-      payload: {
-        status: "active",
-        capabilityRef: "governed-ui-tool",
-        capabilityVersion: "1.0.0",
-        affectedTaskRefs: ["task-grant-dependent"],
-        label: null,
-        detail: {
-          "zh-CN": expect.arrayContaining(["会影响 1 个任务"]),
-          en: expect.arrayContaining(["Affects 1 task"]),
-        },
-      },
-    });
-
-    const revoke = command("grant.revoke", "command-revoke", "idem-revoke", {
-      grantId: resolved.grantId,
-      expectedRevision: 1,
-      reasonCode: "owner_revoked",
-    });
-    await expect(
-      setup.control.execute({ authentication: AUTHENTICATION, command: revoke }),
-    ).resolves.toEqual({ resultRef: `grant:${resolved.grantId}:revision-2`, replayed: false });
-    const revoked = await setup.reads.query(
-      query("grant.detail", "query-grant-revoked", { grantId: resolved.grantId }),
-    );
-    expect(revoked).toMatchObject({
-      payload: { revision: 2, status: "revoked", revocationReasonCode: "owner_revoked" },
-    });
-    await expect(
-      setup.control.execute({
-        authentication: AUTHENTICATION,
-        command: command("grant.revoke", "command-revoke-stale", "idem-revoke-stale", {
-          grantId: resolved.grantId,
-          expectedRevision: 1,
-          reasonCode: "different_reason",
-        }),
-      }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
   });
 
   it("rejects changed idempotency semantics and mismatched recent authentication", async () => {
@@ -685,36 +747,6 @@ describe("governance recovery and read boundaries", () => {
         revision: 2,
         status: decision,
       });
-      if (decision === "approved") {
-        const grant = grants[0];
-        if (!grant) throw new Error("Expected approved grant");
-        await interruptAfterMutation(
-          setup,
-          command("grant.revoke", "grant-recover", "grant-recover", {
-            grantId: grant.id,
-            expectedRevision: 1,
-            reasonCode: "owner_revoked",
-          }),
-        );
-        expect(
-          await setup.reads.query(
-            query("grant.list", "grants-current", {
-              includeRevoked: false,
-              afterCursor: null,
-              limit: 10,
-            }),
-          ),
-        ).toMatchObject({ payload: { itemRefs: [] } });
-        expect(
-          await setup.reads.query(
-            query("grant.list", "grants-all", {
-              includeRevoked: true,
-              afterCursor: null,
-              limit: 10,
-            }),
-          ),
-        ).toMatchObject({ payload: { itemRefs: [grant.id] } });
-      }
     },
   );
   it("paginates a stable approval list and rejects an unknown cursor", async () => {
@@ -751,17 +783,12 @@ describe("governance recovery and read boundaries", () => {
       ),
     ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_FOUND });
   });
-  it.each(["approval.detail", "grant.detail"] as const)(
-    "reports missing %s without fabricating a snapshot",
-    async (type) => {
-      const setup = await fixture();
-      const payload =
-        type === "approval.detail" ? { approvalRequestId: "missing" } : { grantId: "missing" };
-      await expect(setup.reads.query(query(type, "missing", payload))).rejects.toMatchObject({
-        code: PORT_ERROR_CODES.NOT_FOUND,
-      });
-    },
-  );
+  it("reports a missing approval without fabricating a snapshot", async () => {
+    const setup = await fixture();
+    await expect(
+      setup.reads.query(query("approval.detail", "missing", { approvalRequestId: "missing" })),
+    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_FOUND });
+  });
   it("rejects edited approval content instead of approving an unfrozen intent", async () => {
     const setup = await fixture();
     await expect(

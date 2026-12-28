@@ -14,6 +14,63 @@ public enum AgentStatus: String, Codable, Sendable {
     case revoked
 }
 
+public enum AgentProjectApproval: String, Decodable, Sendable {
+    case pending
+    case approved
+    case declined
+}
+
+public struct AgentProject: Decodable, Sendable, Hashable, Identifiable {
+    public let projectId: String
+    public let name: String?
+    public let approval: AgentProjectApproval
+    public let notes: Int
+
+    public var id: String { projectId }
+}
+
+public struct AgentMemory: Decodable, Sendable, Hashable, Identifiable {
+    public let memoryId: String
+    public let text: String
+    public let batchId: String
+    public let batchSize: Int
+    public let savedAt: String
+
+    public var id: String { memoryId }
+}
+
+public struct AgentMemoryCursor: Decodable, Sendable, Hashable {
+    public let decidedAt: String
+    public let batchId: String
+    public let position: Int
+}
+
+public struct AgentMemoryPage: Decodable, Sendable, Equatable {
+    public let items: [AgentMemory]
+    public let next: AgentMemoryCursor?
+}
+
+public struct AgentMemoryBatch: Sendable, Equatable, Identifiable {
+    public let batchId: String
+    public let size: Int
+    public let savedAt: String
+    public var memories: [AgentMemory]
+
+    public var id: String { batchId }
+
+    static func grouped(_ memories: [AgentMemory]) -> [AgentMemoryBatch] {
+        var batches: [AgentMemoryBatch] = []
+        for memory in memories {
+            if let index = batches.firstIndex(where: { $0.batchId == memory.batchId }) {
+                batches[index].memories.append(memory)
+            } else {
+                batches.append(AgentMemoryBatch(batchId: memory.batchId, size: memory.batchSize, savedAt: memory.savedAt, memories: [memory]))
+            }
+        }
+        return batches
+    }
+}
+
 public struct ConnectedAgent: Decodable, Sendable, Equatable, Identifiable {
     public struct Usage: Decodable, Sendable, Equatable {
         public let reads: Int
@@ -29,6 +86,10 @@ public struct ConnectedAgent: Decodable, Sendable, Equatable, Identifiable {
     public let lastSeenAt: String?
     public let createdAt: String
     public let usage: Usage
+    public let savedMemories: Int
+    public let projects: [AgentProject]
+
+    var decidedProjects: [AgentProject] { projects.filter { $0.approval != .pending } }
 }
 
 public struct AgentGrant: Decodable, Sendable, Equatable, Identifiable {
@@ -67,18 +128,22 @@ public final class AgentsStore {
 
     public private(set) var phase: Phase = .loading
     public private(set) var agents: [ConnectedAgent] = []
+    public private(set) var address: String?
     public private(set) var grants: [AgentGrant] = []
     public private(set) var defaults = AgentGrantDefaults(pushPolicy: .ask)
     public private(set) var working = false
 
     @ObservationIgnored private let gateway: ManageGateway?
+    @ObservationIgnored private var sampleMemories: [String: AgentMemoryPage] = [:]
 
     public init(gateway: ManageGateway) {
         self.gateway = gateway
     }
 
-    init(agents: [ConnectedAgent]?, grants: [AgentGrant] = []) {
+    init(agents: [ConnectedAgent]?, grants: [AgentGrant] = [], address: String? = nil, memories: [String: AgentMemoryPage] = [:]) {
         gateway = nil
+        self.address = address
+        sampleMemories = memories
         self.agents = agents ?? []
         self.grants = grants
         phase = agents == nil ? .unavailable : .loaded
@@ -94,31 +159,66 @@ public final class AgentsStore {
 
     public func load() async {
         guard let gateway else { return }
-        struct Snapshot: Decodable {
-            struct Payload: Decodable { let connections: [ConnectedAgent] }
-            let payload: Payload
+        struct Listed: Decodable {
+            let connections: [ConnectedAgent]
+            let address: String?
         }
         do {
-            agents = try JSONDecoder().decode(Snapshot.self, from: try await gateway.read(.v2, "mcp.connections.read")).payload.connections
+            let payload = try await gateway.snapshot(.v2, "mcp.connections.read", as: Listed.self)
+            agents = payload.connections
+            address = payload.address
             phase = .loaded
         } catch {
             if phase != .loaded { phase = .unavailable }
         }
     }
 
+    func memories(savedBy agentId: String, after: AgentMemoryCursor?) async throws -> AgentMemoryPage {
+        guard let gateway else { return sampleMemories[agentId] ?? AgentMemoryPage(items: [], next: nil) }
+        let cursor: JSONValue = after.map {
+            ["decidedAt": .string($0.decidedAt), "batchId": .string($0.batchId), "position": .number(Double($0.position))]
+        } ?? .null
+        return try await gateway.snapshot(.v2, "mcp.connection.memories.read", payload: ["connectionId": .string(agentId), "after": cursor], as: AgentMemoryPage.self)
+    }
+
+    func undo(_ batch: AgentMemoryBatch, savedBy agent: ConnectedAgent) async throws {
+        try await run(
+            "memory.external.undo",
+            ["batchId": .string(batch.batchId), "askAgain": .bool(false)],
+            reason: M.confirmUndoSavedBatch(agent.name)
+        )
+    }
+
+    func setProject(_ project: AgentProject, of agent: ConnectedAgent, approved: Bool) async throws {
+        try await run(
+            "memory.mcpSync.projectDecide",
+            [
+                "connectionId": .string(agent.id),
+                "projectId": .string(project.projectId),
+                "approve": .bool(approved),
+            ],
+            reason: M.confirmProjectNotes(project.name, approve: approved)
+        )
+    }
+
+    private func run(_ type: String, _ payload: JSONValue, reason: String) async throws {
+        guard let gateway else { return }
+        working = true
+        defer { working = false }
+        _ = try await gateway.command(.v2, type, payload: payload, options: ManageCommandOptions(confirmReason: reason))
+        await load()
+    }
+
     public func loadGrants() async {
         guard let gateway else { return }
-        struct Snapshot: Decodable {
-            struct Payload: Decodable {
-                let grants: [AgentGrant]
-                let defaults: AgentGrantDefaults
-            }
-            let payload: Payload
+        struct Asked: Decodable {
+            let grants: [AgentGrant]
+            let defaults: AgentGrantDefaults
         }
         do {
-            let snapshot = try JSONDecoder().decode(Snapshot.self, from: try await gateway.read(.v2, "mcp.grants.read"))
-            grants = snapshot.payload.grants
-            defaults = snapshot.payload.defaults
+            let asked = try await gateway.snapshot(.v2, "mcp.grants.read", as: Asked.self)
+            grants = asked.grants
+            defaults = asked.defaults
         } catch {
             return
         }

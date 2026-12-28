@@ -229,3 +229,52 @@ it.concurrent.for([
   expect(report.outcomes).toHaveLength(runs * only.split(",").length);
   expect(code === 0).toBe(passed);
 });
+
+it(
+  "判断模型没答上来时，成绩里写下对方回的状态码和原话，REVERSE 都答上时是空的",
+  { timeout: 60_000 },
+  async () => {
+    let refuse = false;
+    const server = createServer(async (request, response) => {
+      const body = await text(request);
+      if (refuse) {
+        response.writeHead(429, { "content-type": "application/json" });
+        response.end('{"error":"usage limit reached"}');
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(answering(body, first));
+    });
+    server.listen(0, AWAY_FROM_THE_GATEWAY);
+    await once(server, "listening");
+    const { port } = server.address() as AddressInfo;
+    vi.resetModules();
+    vi.stubEnv("EVAL_JUDGE_BASE_URL", `http://${AWAY_FROM_THE_GATEWAY}:${port}/v1`);
+    vi.stubEnv("EVAL_JUDGE_API_KEY", "eval-key");
+    vi.stubEnv("EVAL_JUDGE_MODEL_COST", JUDGE_COST);
+    try {
+      const { judgeUnderTest } = await import("../../scripts/evals/judge-under-test.ts");
+      const tested = judgeUnderTest(["importDuplicate"], (price) =>
+        createEvalBudget({ capUsd: 1, price }),
+      );
+      const ask = () =>
+        tested.judge.judge({
+          kind: "importDuplicate",
+          instructions: "两条说的是不是同一件事？",
+          choices: ["same", "different"],
+          data: { left: "住在东京", right: "家在东京" },
+        });
+      await ask();
+      expect(tested.described()["unanswered"]).toEqual([]);
+      refuse = true;
+      await expect(ask()).rejects.toMatchObject({ code: "REFUSED", httpStatus: 429 });
+      const unanswered = tested.described()["unanswered"] as readonly string[];
+      expect(unanswered[0]).toBe('429 {"error":"usage limit reached"}');
+      expect(unanswered.at(-1)).toBe("JUDGMENT_REFUSED_429");
+    } finally {
+      vi.unstubAllEnvs();
+      server.closeAllConnections();
+      server.close();
+    }
+  },
+);

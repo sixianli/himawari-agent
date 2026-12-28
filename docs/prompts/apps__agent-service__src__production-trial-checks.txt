@@ -1,0 +1,44 @@
+调用点：apps/agent-service/src/production-trial-checks.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tool-results.acceptance-invalid ==
+用途：验收结果的参数不对时返回给模型的说明
+位置：tool-result　输出：free-text
+----
+这条没有记下：requirement 要是清单里的序号，reason 不能空，met 和 unmet 至少附一段 evidence。改好再记。
+
+== tool-results.acceptance-quote ==
+用途：验收证据在这次的工具结果里找不到时返回给模型的说明
+位置：tool-result　输出：free-text
+----
+这条没有记下：evidence 里有一段在你这次的工具结果里找不到。先用工具看到它，再从结果里原样摘一段；看不到就记 unchecked。
+
+== tool-results.acceptance-reported ==
+用途：验收结果记下以后还有几条没记时返回给模型的说明
+位置：tool-result　输出：free-text
+----
+记下了。left 是还没记的那几条的序号。
+
+== tool-results.trial-work-gone ==
+用途：要验的东西已经没有了时返回给模型的说明
+位置：tool-result　输出：free-text
+----
+要验的东西已经没有了，每条都记 unchecked，写明原因。
+
+== tools.acceptance_report ==
+用途：工具 acceptance_report 的说明：逐条记验收结果，证据要是自己试出来的原文
+位置：tools　输出：free-text
+----
+记一条验收结果。requirement 是“怎样算做完”里的第几条；outcome 是 met（过了）、unmet（没过）或 unchecked（没验到）；reason 写一两句为什么。evidence 从你这次用别的工具得到的结果里原样摘几段，能让人看出这一条过没过；程序会到你的工具结果里逐字找，找不到就不收。met 和 unmet 至少要一段；没条件试的记 unchecked，写清缺什么。同一条再记一次，以后一次为准。
+
+== tools.trial_work ==
+用途：工具 trial_work 的说明：验试跑结果时打开做出来的东西
+位置：tools　输出：free-text
+----
+看要你验的东西：交回的话、打算做但没有真做的动作、动过的文件（路径从工作区算起，用读文件的工具或命令打开）。
+
+== trial-checks.work ==
+用途：验试跑结果的人收到的说明里“做出来的东西”一格：用哪个工具打开，结果记到哪里
+位置：last-user-message　输出：free-text
+----
+先用 trial_work 看交回的话、打算做但没有真做的动作和做出来的文件。你的工作区就是做的人做完时的样子，文件在原来的位置，照用户会用的办法打开看。每条的结果用 acceptance_report 记，全部记完再用 subthread_return 交回一句总的结论。

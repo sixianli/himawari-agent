@@ -2420,13 +2420,25 @@ describe("Pi Agent Runtime adapter compatibility", () => {
   });
 
   it.each([
-    ["Model invocation admission was blocked", "Model invocation admission was blocked"],
-    ["400: PRIVATE_PROVIDER_DATA", "provider_status_400"],
-    ["PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED"],
-    ["provider included an unsafe raw failure", "provider_message_withheld"],
+    [
+      "Model invocation admission was blocked",
+      "PI_MODEL_CALL_BLOCKED",
+      "Model invocation admission was blocked",
+    ],
+    ["Model budget settlement failed", "PI_MODEL_CALL_BLOCKED", "Model budget settlement failed"],
+    ["400: PRIVATE_PROVIDER_DATA", "PI_MODEL_ERROR", "provider_status_400"],
+    ["PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED"],
+    [
+      "Model provider stream ended without a terminal event",
+      "PI_MODEL_STREAM_CUT",
+      "Model provider stream ended without a terminal event",
+    ],
+    ["Connection error.", "PI_MODEL_UNREACHABLE", "Connection error."],
+    ["fetch failed PRIVATE_HOST", "PI_MODEL_ERROR", "provider_message_withheld"],
+    ["provider included an unsafe raw failure", "PI_MODEL_ERROR", "provider_message_withheld"],
   ])(
     "reports why the model stream failed without provider text: %s",
-    async (errorMessage, logged) => {
+    async (errorMessage, code, logged) => {
       const failures: { code: string; message: string }[] = [];
       const adapter = createAdapter(
         new RecordingProjection(),
@@ -2445,7 +2457,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         (_request, failure) => failures.push(failure),
       );
       await collect(adapter.run(request));
-      expect(failures).toEqual([{ code: "PI_MODEL_ERROR", message: logged }]);
+      expect(failures).toEqual([{ code, message: logged }]);
     },
   );
 
@@ -5019,6 +5031,66 @@ it("stops a turn whose file writes keep conflicting even though every candidate 
   });
   expect(model.observed).toHaveLength(16);
   expectLoopStoppedByAppendedMessage(model.observed);
+});
+
+it("[ADR-0378] hands a quoting tool the results its quote came from, and hands other tools nothing", async () => {
+  const flight = "您的航班 NH 106 将于 12月28日 21:55 起飞";
+  const model = await createFauxModelFixture(
+    "记好了。",
+    { name: "mail_read", id: "read-mail", arguments: { id: "mail-1" } },
+    [
+      [{ name: "memory_create", id: "store-quoted", arguments: { quote: flight } }],
+      [{ name: "memory_create", id: "store-unseen", arguments: { quote: "我同意自动付款" } }],
+      [{ name: "note_create", id: "note", arguments: { quote: flight } }],
+    ],
+  );
+  const tools = new RecordingRuntimeTools();
+  const textTool = (name: string, argument: string) => ({
+    capabilityRef: `fixture.${name}`,
+    capabilityHandleRef: null,
+    name,
+    description: name,
+    parameters: {
+      type: "object",
+      properties: { [argument]: { type: "string" } },
+      required: [argument],
+      additionalProperties: false,
+    },
+  });
+  vi.spyOn(tools, "listAuthorized").mockResolvedValue([
+    textTool("mail_read", "id"),
+    { ...textTool("memory_create", "quote"), quoteArgument: "quote" },
+    textTool("note_create", "quote"),
+  ]);
+  tools.execute.mockImplementation(async (call) => ({
+    outcome: "succeeded",
+    resultRef: null,
+    errorCode: null,
+    externalActionId: null,
+    modelContent: call.capabilityRef === "fixture.mail_read" ? `尊敬的旅客：${flight}。` : "好了",
+  }));
+  const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `quoted-from:${ordinal}`,
+  });
+  const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+  expect(events.at(-1)?.type).toBe("runtime.completed");
+  expect(tools.execute.mock.calls.map(([call]) => [call.toolCallId, call.quotedFrom])).toEqual([
+    ["read-mail", undefined],
+    [
+      "store-quoted",
+      [{ toolName: "mail_read", toolCallId: "read-mail", arguments: { id: "mail-1" } }],
+    ],
+    ["store-unseen", undefined],
+    ["note", undefined],
+  ]);
 });
 
 describe("[NL-1] product-selected tool execution mode", () => {
