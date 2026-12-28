@@ -1,5 +1,9 @@
 import { rm } from "node:fs/promises";
-import { buildPortableExport, parsePortable } from "@himawari-agent/persistence-sqlite";
+import {
+  buildPortableExport,
+  importPortableExport,
+  parsePortable,
+} from "@himawari-agent/persistence-sqlite";
 import { createDataExportTextPolicy } from "@himawari-agent/platform-node";
 import { afterEach, expect, it } from "vitest";
 import { openSide, putPayload, type Side } from "./data-export-fixture.ts";
@@ -10,6 +14,7 @@ const VERSIONS = [
   { source: "chat", text: "说话\n只说结论。", restoredFrom: null },
   { source: "restored", text: "说话\n先给结论。", restoredFrom: 1 },
 ];
+type Version = (typeof VERSIONS)[number];
 const sides: Side[] = [];
 
 afterEach(async () => {
@@ -19,10 +24,15 @@ afterEach(async () => {
   }
 });
 
-it("[ADR-0417] takes every version of the Soul along in the export, word for word and in order", async () => {
-  const side = await openSide("soul");
-  sides.push(side);
-  for (const [index, { source, text, restoredFrom }] of VERSIONS.entries()) {
+async function open(suffix: string): Promise<Side> {
+  const opened = await openSide(suffix);
+  sides.push(opened);
+  return opened;
+}
+
+async function exported(suffix: string, versions: readonly Version[]) {
+  const side = await open(suffix);
+  for (const [index, { source, text, restoredFrom }] of versions.entries()) {
     const ref = await putPayload(side, `soul-content-${index + 1}`, text);
     side.database
       .prepare(
@@ -50,6 +60,11 @@ it("[ADR-0417] takes every version of the Soul along in the export, word for wor
     policy: createDataExportTextPolicy(),
     now: () => NOW,
   });
+  return { side, files };
+}
+
+it("[ADR-0417] takes every version of the Soul along in the export, word for word and in order", async () => {
+  const { side, files } = await exported("soul", VERSIONS);
   const lines = new TextDecoder()
     .decode(files.get("data/soul.jsonl"))
     .trim()
@@ -66,4 +81,28 @@ it("[ADR-0417] takes every version of the Soul along in the export, word for wor
     VERSIONS.map(({ text }) => expect.stringContaining(JSON.stringify(text).slice(1, -1))),
   );
   expect(() => parsePortable(files, side.migrationSequence)).not.toThrow();
+});
+
+it("[ADR-0417] REVERSE: an export whose Soul goes back to a version that comes later is refused", async () => {
+  const [first, second] = VERSIONS as [Version, Version];
+  const { side, files } = await exported("soul-broken", [first, { ...second, restoredFrom: 5 }]);
+  expect(() => parsePortable(files, side.migrationSequence)).toThrow(
+    "Soul 第 2 版的次序或换回的版本",
+  );
+});
+
+it("[ADR-0417] an import keeps the Soul readable in the files and reports that none was brought back", async () => {
+  const { files } = await exported("soul-from", VERSIONS);
+  const target = await open("soul-into");
+  const { imported } = await importPortableExport(files, {
+    database: target.database,
+    scope: { ownerId: target.ownerId, agentId: target.agentId },
+    migrationSequence: target.migrationSequence,
+    protector: target.protector,
+    now: () => NOW,
+  });
+  expect(imported.soulVersions).toBe(0);
+  expect(target.database.prepare("SELECT count(*) AS n FROM soul_versions").get()).toEqual({
+    n: 0,
+  });
 });

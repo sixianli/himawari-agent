@@ -13,7 +13,7 @@ import {
 } from "@himawari-agent/application";
 import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
-import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { openQualifiedDatabase, schemaCatalog } from "@himawari-agent/persistence-sqlite";
 import { SOUL_FACTORY } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { actionThingReaders } from "../../apps/agent-service/src/action-things.ts";
@@ -21,6 +21,7 @@ import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { allowanceNotOffered } from "../../apps/agent-service/src/owner-allowances.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
+import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.js";
 import {
   InboxSourceRegistry,
   type ProductionInbox,
@@ -328,6 +329,20 @@ async function setup(answer: StandingRequestConfirmation = "confirmed") {
     if (!answered) throw new Error("answer expected");
     return answered;
   };
+  const gateway = createProductionApprovalGateway({
+    configuration: scope,
+    repository,
+    authority: () => SERVICE_AUTHORITY.product,
+    executionAuthority: () => SERVICE_AUTHORITY.lease,
+    clock,
+    access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
+    recentAuthentication: {
+      assertRecentAuthentication: async () => {
+        throw new Error("unused");
+      },
+    },
+    soulControl: soul.control,
+  });
   let requests = 0;
   const send = async (kind: "query" | "command", type: string, payload: unknown) => {
     requests += 1;
@@ -347,10 +362,20 @@ async function setup(answer: StandingRequestConfirmation = "confirmed") {
       ...(kind === "command" ? { idempotencyKey: `soul-key-${requests}` } : {}),
       payload,
     });
-    return message;
+    return gateway.request(
+      {
+        ownerId: OWNER_ID,
+        subjectId: OWNER_ID,
+        deviceId: "device-phone" as never,
+        authenticatedAt: T1,
+        authenticationRef: "session-phone",
+      },
+      message as never,
+    );
   };
   return {
     soul,
+    database: () => openQualifiedDatabase(databasePath),
     offered,
     questions,
     failures,
@@ -635,8 +660,7 @@ describe("[ADR-0417] Himawari has a Soul the owner can read, edit and roll back"
   it("lets the owner edit, see each version and go back word for word from the app", async () => {
     const s = await setup();
     const edited = `${SOUL_FACTORY.text}\n称呼我 Andy。`;
-    const change = async (payload: Record<string, unknown>) =>
-      s.soul.control.execute((await s.send("command", "soul.change", payload)) as never);
+    const change = (payload: Record<string, unknown>) => s.send("command", "soul.change", payload);
     await change({ action: "edit", expectedVersion: 1, text: edited, version: null });
     await expect(
       change({ action: "edit", expectedVersion: 1, text: "旧页面上的改动", version: null }),
@@ -651,7 +675,7 @@ describe("[ADR-0417] Himawari has a Soul the owner can read, edit and roll back"
     ).rejects.toThrow("SOUL_TOO_LONG");
     await change({ action: "restore", expectedVersion: 2, text: null, version: 1 });
 
-    const overview = await s.soul.control.query((await s.send("query", "soul.read", {})) as never);
+    const overview = await s.send("query", "soul.read", {});
     expect(gatewayV2MessageSchema.parse(overview).payload).toMatchObject({
       version: 3,
       text: SOUL_FACTORY.text,
@@ -663,12 +687,28 @@ describe("[ADR-0417] Himawari has a Soul the owner can read, edit and roll back"
         { version: 1, source: "factory", current: false },
       ],
     });
-    const second = await s.soul.control.query(
-      (await s.send("query", "soul.version.read", { version: 2 })) as never,
-    );
+    const second = await s.send("query", "soul.version.read", { version: 2 });
     expect(gatewayV2MessageSchema.parse(second).payload).toMatchObject({
       text: edited,
       changes: [{ before: null, after: "称呼我 Andy。" }],
     });
+  });
+
+  it("lists each of its tables in the table catalog, and says which ones hold protected words", async () => {
+    const s = await setup();
+    const database = s.database();
+    const created = database
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'soul%'")
+      .all() as { name: string }[];
+    database.close();
+    const cataloged = schemaCatalog.filter(({ productPort }) => productPort === "SoulStorePort");
+    expect(cataloged.map(({ table }) => table).sort()).toEqual(
+      created.map(({ name }) => name).sort(),
+    );
+    expect(
+      cataloged
+        .filter(({ encryption }) => encryption === "payload_reference")
+        .map(({ table }) => table),
+    ).toEqual(["soul_versions", "soul_proposals"]);
   });
 });
