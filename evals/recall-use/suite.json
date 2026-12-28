@@ -1,0 +1,31 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "附上的旧对话有没有在回答里用上，判得准不准",
+  "features": ["memory", "conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/recall-use-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "scripts/evals/recall-use-live.eval.ts",
+    "packages/application/src/services/recall-use-judgment.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["judgment.recall-use"],
+  "production": ["judgments.recallUse"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/recall-use-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  },
+  "judges": ["scripts/evals/recall-use-live.eval.ts"]
+}

@@ -506,6 +506,10 @@ export class UserComputerManager
     this.freeDiskBytes = options.freeDiskBytes ?? (() => hostFreeDiskBytes(config.stateDirectory));
   }
 
+  private get sharedMemoryBytes(): number {
+    return Math.floor(this.config.resources.memoryBytes / 2);
+  }
+
   get policyDigest(): string {
     return createHash("sha256")
       .update(
@@ -514,6 +518,7 @@ export class UserComputerManager
           runtime: this.config.runtime,
           resources: this.config.resources,
           cpuShares: CPU_SHARES_BELOW_SERVICES,
+          sharedMemoryBytes: this.sharedMemoryBytes,
           disk: this.config.disk.mode,
           home: COMPUTER_HOME,
         }),
@@ -1962,6 +1967,8 @@ export class UserComputerManager
         String(CPU_SHARES_BELOW_SERVICES),
         "--pids-limit",
         String(resources.maxProcesses),
+        "--shm-size",
+        String(this.sharedMemoryBytes),
         "--init",
       ],
       mounts: [],

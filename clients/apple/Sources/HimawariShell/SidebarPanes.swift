@@ -20,12 +20,11 @@ public struct MainChatPane: View {
         openApprovals: @escaping () -> Void,
         openMemoryBatch: @escaping @MainActor ([String]) -> Void,
         openModels: @escaping @MainActor () -> Void,
-        openSkill: @escaping @MainActor @Sendable (String) -> Void,
-        openDoneActions: @escaping @MainActor () -> Void
+        openSkill: @escaping @MainActor @Sendable (String) -> Void
     ) {
         self.model = model
         self.chat = chat
-        doors = MainChatDoors(herPage: nil, tasks: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, doneActions: openDoneActions, project: nil)
+        doors = MainChatDoors(herPage: nil, tasks: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, project: nil)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 

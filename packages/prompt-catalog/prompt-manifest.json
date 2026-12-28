@@ -1084,6 +1084,11 @@
     "changedIn": "ADR 0412",
     "reason": "新增：从以前的对话和清单没列出的记忆里逐条挑出回应时用得上的，取代相似度门槛；连同上一轮对话一起判断"
   },
+  "judgment.recall-use": {
+    "sha256": "9e3d9254407861fc0cca2468d789d862b08b2c9f02af548f6aede9f3d1f73a5f",
+    "changedIn": "ADR 0412",
+    "reason": "新增：回答写完后逐段判断附上的以前对话有没有在回答里用上，只记成绩，不影响回答；用“拿掉这一段还写不写得出来”来判"
+  },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
     "changedIn": "提示词改版 PR②",
@@ -3440,9 +3445,9 @@
     "reason": "收件人全是用户自己的邮箱时直接发，不出确认卡"
   },
   "tools.manage-project": {
-    "sha256": "c334177eabdba827406752d1d4710c813e4771e813b4ba5bc789f4df21ca88b1",
+    "sha256": "ded44e3874b045b186ae209892cbe278a43f09a1f8b9389b8a8a764507601acc",
     "changedIn": "ADR 0414",
-    "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
+    "reason": "每个项目一个统筹：主对话只带话；第一句写清能改用户 GitHub 上已有的仓库，模型没展开这个工具时只看得到第一句"
   },
   "tools.memory-forget": {
     "sha256": "e6f45dc671387b29b1249edea69f323ed195c1aee0ca85fb69b35a7fd73c5c82",

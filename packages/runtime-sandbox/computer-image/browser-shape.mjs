@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { within as answeredWithin } from "./browser-inbox.mjs";
 import { onceDrawnAgain } from "./browser-page-scripts.mjs";
 import { MOVING_SCALE, takePicture, takeWhatIsShown } from "./browser-picture.mjs";
 
@@ -223,14 +224,12 @@ export class Shapes {
 
   async #drawAnew(page, cdp) {
     const drawing = async () => {
-      await page
-        .mainFrame()
-        .evaluate(onceDrawnAgain, DRAWN_AGAIN_WITHIN_MS)
-        .catch(() => undefined);
+      const drawn = page.mainFrame().evaluate(onceDrawnAgain, DRAWN_AGAIN_WITHIN_MS);
+      const told = await answeredWithin(drawn, DRAWN_AGAIN_WITHIN_MS);
       await takeWhatIsShown(cdp, { format: "jpeg", quality: 1 });
+      return told;
     };
-    await answered(page, drawing(), SETTLED_WITHIN_MS);
-    this.#unsettled.delete(page);
+    if (await answered(page, drawing(), SETTLED_WITHIN_MS)) this.#unsettled.delete(page);
   }
 
   finger(page) {
