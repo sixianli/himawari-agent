@@ -101,10 +101,10 @@ flowchart LR
 | 1 | 已做 | `packages/application/test/voice-stand-in.unit.test.ts`「一接上就能说，不等显卡」；手机上：`clients/apple/Tests/HimawariCoreTests/VoiceConversationTests.swift`「testItIsListeningAsSoonAsTheMicrophoneIsOpenAndSaysWhichVoiceItUses」，反过来服务器没回应时「testAServerThatNeverAnswersIsSaidToBeOutOfReachInsteadOfListening」 |  |
 | 2 | 已做 | `test/integration/device-voice-stand-in.test.ts`「[ADR-0423] answers before any graphics card is up, hands the errand over once, then lets the graphics card take over with what was said」；App 的代码连真服务器代码：`test/integration/device-voice-call-swift-client.test.ts`「[ADR-0423] talks in the phone's own voice when no graphics card comes, and says so」 |  |
 | 3 | 已做 | `packages/application/test/voice-stand-in.unit.test.ts`「你一开口它就停，记到哪算哪，没说完的不当成说过」；手机上：`clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「cuttingInOnThePhonesVoiceStopsItAndNothingMoreOfThatReplyIsSaid」 |  |
-| 4 | 已做 | `packages/application/test/voice-stand-in.unit.test.ts`「显卡好了，趁你们都停下来才换，前面的话一起交过去」；通话条：`clients/apple/App/UITests/VoiceCallTests.swift`「testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat」 |  |
+| 4 | 已做 | `packages/application/test/voice-stand-in.unit.test.ts`「显卡好了，趁你们都停下来才换，前面的话一起交过去」和「换过来以后，你没开口它就不自己抢着说；念结果和接你的话照常」；真显卡打一通，14.3 秒时换过去，之后转交、念结果都对（运行 52315922700）；通话条：`clients/apple/App/UITests/VoiceCallTests.swift`「testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat」 |  |
 | 5 | 已做 | `test/integration/device-voice-stand-in.test.ts`「[ADR-0423] keeps talking through the phone when no graphics card comes, and says why」和「[ADR-0423] starts no graphics card once the credit is used up, and still talks」 |  |
 | 6 | 没做 | 上线后读 Modal 记账，自付要是 0 | 2027-01-11 |
-| 7 | 没做 | 快模型的考题 `evals/voice-stand-in/suite.json` 写好没考；真 iPhone 的两个时间没量 | 2027-01-11 |
+| 7 | 没做 | 考题 `evals/voice-stand-in/suite.json` 考过：47 句要办的事各考 3 遍，两场 282 次一次没漏（运行 52310620782、52311383286）；第一个字九成在 1.54 秒和 0.62 秒内，两场合起来 0.90 秒。真 iPhone 的两个时间没量 | 2027-01-11 |
 
 <a id="consequences"></a>
 
