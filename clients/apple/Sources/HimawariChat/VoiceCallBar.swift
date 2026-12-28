@@ -5,6 +5,7 @@ import SwiftUI
 extension VoiceStatus {
     var text: String {
         switch self {
+        case .opening: L.text("voice.status.opening")
         case .connecting: L.text("voice.status.connecting")
         case .listening: L.text("voice.status.listening")
         case .speaking: L.text("voice.status.speaking")
@@ -18,19 +19,30 @@ extension VoiceStatus {
     var hasSound: Bool {
         switch self {
         case .connecting, .listening, .speaking, .working, .askingOwner: true
-        case .muted, .reconnecting: false
+        case .opening, .muted, .reconnecting: false
         }
     }
 
     var mood: AvatarMood {
         switch self {
-        case .connecting: .preparing
+        case .opening, .connecting: .preparing
         case .listening: .listening
         case .speaking: .answering
         case .working: .working
         case .askingOwner: .waiting
         case .muted: .idle
         case .reconnecting: .offline
+        }
+    }
+}
+
+extension VoiceNote {
+    var text: String {
+        switch self {
+        case .betterComing: L.text("voice.note.betterComing")
+        case .better: L.text("voice.note.better")
+        case .phone: L.text("voice.note.phone")
+        case .phoneNoTime: L.text("voice.note.phoneNoTime")
         }
     }
 }
@@ -125,6 +137,8 @@ struct VoiceCallBar: View {
         }
     }
 
+    private var note: VoiceNote? { call.voiceNote }
+
     private var state: some View {
         VStack(spacing: DesignTokens.Chat.callWaveGap) {
             VoiceCallWave(call: call, moves: status.hasSound)
@@ -135,6 +149,15 @@ struct VoiceCallBar: View {
                 .lineLimit(stacked ? 3 : 1)
                 .minimumScaleFactor(stacked ? 1 : 0.8)
                 .contentTransition(.opacity)
+            if let note, status == .listening || status == .speaking || status == .working {
+                Text(note.text)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(stacked ? 3 : 1)
+                    .minimumScaleFactor(stacked ? 1 : 0.8)
+                    .contentTransition(.opacity)
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)

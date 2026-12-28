@@ -358,6 +358,11 @@
 "voice.mute" = "消音";
 "voice.unmute" = "消音を解除";
 "voice.end" = "終了";
+"voice.note.better" = "より自然な声に変わりました";
+"voice.note.betterComing" = "より自然な声を準備中";
+"voice.note.phone" = "iPhone の声で話しています";
+"voice.note.phoneNoTime" = "利用枠を使い切ったため iPhone の声です";
+"voice.status.opening" = "マイクを準備しています";
 "voice.status.connecting" = "接続中、先に話せます";
 "voice.status.listening" = "聞いています";
 "voice.status.speaking" = "話しています、割り込めます";

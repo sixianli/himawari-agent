@@ -1,3 +1,5 @@
+import type { VoiceBrainAnswer } from "../ports/voice-call.js";
+
 const SENTENCE_END = /[。！？!?\n]/u;
 
 export function plainSpokenText(text: string): string {
@@ -26,4 +28,17 @@ export function clipSpokenText(text: string, limit: number, rest: string): strin
     .slice(0, end > 0 ? end : room)
     .join("")
     .trim()}${rest}`;
+}
+
+export interface VoiceSpokenWords {
+  readonly restIsWritten: string;
+  readonly failed: string;
+}
+
+const SPOKEN_LETTERS = 600;
+
+export function spokenAnswer(answer: VoiceBrainAnswer, words: VoiceSpokenWords): string {
+  if (answer.outcome === "stopped") return "";
+  const plain = answer.outcome === "failed" ? words.failed : plainSpokenText(answer.text);
+  return clipSpokenText(plain, SPOKEN_LETTERS, words.restIsWritten);
 }

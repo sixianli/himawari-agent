@@ -411,6 +411,7 @@ export interface ProductionHttpCompositionOptions {
   readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
   readonly judge?: ProductionVoiceOptions["judge"];
+  readonly voiceTalk?: ProductionVoiceOptions["voiceTalk"];
   readonly onWordsNotJudged?: (error: unknown) => void;
   readonly voiceFrontHost?: ProductionVoiceOptions["host"];
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
@@ -1794,6 +1795,7 @@ export async function createProductionHttpComposition(
   const voice = createProductionVoice({
     configuration,
     judge: options.judge,
+    voiceTalk: options.voiceTalk,
     resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
     ...(options.soul ? { soul: async () => (await options.soul?.book.current())?.text } : {}),
     store: repository.voiceCalls(),

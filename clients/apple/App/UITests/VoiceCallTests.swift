@@ -33,9 +33,11 @@ final class VoiceCallTests: XCTestCase {
         let wave = app.buttons["voice.start"].firstMatch
         XCTAssertTrue(wave.waitForExistence(timeout: 10), "nothing offers to talk")
         wave.tap()
-        expect("voice.status.connecting", in: app)
-        XCTAssertFalse(element("chat.input", in: app).exists, "the text field stayed under the call")
         expect("voice.status.listening", in: app)
+        expect("voice.note.betterComing", in: app)
+        XCTAssertFalse(element("chat.input", in: app).exists, "the text field stayed under the call")
+        attachScreenshot("voice-phone-first", app: app)
+        expect("voice.note.better", in: app)
         checkTouchSizes(["voice.type", "voice.mute", "voice.end"], in: app)
         attachScreenshot("voice-listening", app: app)
 
@@ -77,6 +79,18 @@ final class VoiceCallTests: XCTestCase {
         expect("voice.status.working", in: calm)
         attachScreenshot("voice-working", app: calm)
         XCTAssertFalse(element("voice.cut", in: calm).exists, "an answer nobody cut says it stopped")
+    }
+
+    func testWithoutTheBetterVoiceTheCallGoesOnAndSaysWhichVoiceItUsesAndNeverSaysConnecting() {
+        let app = DemoApp.launch("voice-9-phone-only")
+        expect("voice.status.listening", in: app)
+        expect("voice.note.phone", in: app)
+        XCTAssertFalse(status(in: app).label.contains(SourceText.zh(module, "voice.status.connecting")), "a call without the better voice claims to be connecting")
+        attachScreenshot("voice-phone-only", app: app)
+
+        let better = DemoApp.launch("voice-4-working")
+        expect("voice.status.working", in: better)
+        XCTAssertFalse(status(in: better).label.contains(SourceText.zh(module, "voice.note.phone")), "the better voice is called the phone's voice")
     }
 
     func testTheCallSaysItIsConnectingWaitingForAnOKOrTryingAgain() {

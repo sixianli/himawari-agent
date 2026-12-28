@@ -10,6 +10,7 @@ import SwiftUI
 enum DemoVoiceMoment {
     case entry
     case connecting
+    case phoneOnly
     case cut
     case working
     case asking
@@ -29,7 +30,7 @@ struct DemoVoiceChat: View {
         let state = switch moment {
         case .working: DemoChatFixtures.writingFile()
         case .asking: DemoChatFixtures.heldFile()
-        case .entry, .connecting, .cut, .reconnecting, .usedUp: DemoChatFixtures.answered()
+        case .entry, .connecting, .phoneOnly, .cut, .reconnecting, .usedUp: DemoChatFixtures.answered()
         }
         _store = State(initialValue: .demo(state))
         _call = State(initialValue: DemoCallStage(moment: moment).conversation())
@@ -110,9 +111,12 @@ private final class DemoCallStage: Sendable {
             }
         case .entry:
             Task {
-                try? await Task.sleep(for: .seconds(2))
+                channel.say(.state(live: true, voice: .phone(why: nil)))
+                try? await Task.sleep(for: .seconds(4))
                 channel.say(.state(live: true))
             }
+        case .phoneOnly:
+            channel.say(.state(live: true, voice: .phone(why: .unreachable)))
         case .cut:
             channel.say(.state(live: true))
             Task { [self] in
@@ -145,7 +149,7 @@ private actor DemoDials {
     }
 }
 
-private final class DemoCallGear: VoiceCallGear, VoiceCallSpeaker, @unchecked Sendable {
+private final class DemoCallGear: VoiceCallGear, VoiceCallSpeaker, VoiceSpeech, @unchecked Sendable {
     let captured: AsyncStream<VoiceCaptured>
     let news: AsyncStream<VoiceGearNews>
     private let microphone: AsyncStream<VoiceCaptured>.Continuation
@@ -159,6 +163,7 @@ private final class DemoCallGear: VoiceCallGear, VoiceCallSpeaker, @unchecked Se
     }
 
     var speaker: VoiceCallSpeaker { self }
+    var speech: VoiceSpeech { self }
 
     func heard(_ words: String, lasting milliseconds: Int) {
         let from = lock.withLock {
@@ -177,6 +182,7 @@ private final class DemoCallGear: VoiceCallGear, VoiceCallSpeaker, @unchecked Se
     func close() async {}
     func finishWords() async {}
 
+    func sound(saying sentence: String) -> AsyncStream<Data> { AsyncStream { $0.finish() } }
     func begin(reply: Int) {}
     func play(_ sound: Data) {}
     func stop() -> Int { 0 }

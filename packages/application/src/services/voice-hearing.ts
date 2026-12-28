@@ -41,12 +41,14 @@ export class VoicePhoneHearing {
     return this.#settledThroughMs >= throughMs;
   }
 
-  waiting(): string {
+  waiting(afterMs = 0): string {
     const unsettled = this.#unsettled;
-    return joined([
-      ...this.#settled,
-      ...(unsettled && middle(unsettled) > this.#takenThroughMs ? [unsettled] : []),
-    ]);
+    return joined(
+      [
+        ...this.#settled,
+        ...(unsettled && middle(unsettled) > this.#takenThroughMs ? [unsettled] : []),
+      ].filter((piece) => middle(piece) > afterMs),
+    );
   }
 
   take(throughMs: number): string {
