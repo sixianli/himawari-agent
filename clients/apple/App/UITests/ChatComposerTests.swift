@@ -120,19 +120,27 @@ final class ChatComposerTests: XCTestCase {
     }
 
     func testNoWordsShowRightBesideHimawariOrTheJumpButtonAndHimawariIsSmallWhenIdle() {
-        let app = DemoApp.launch("next-22-chat-mixed-words", appearance: "light")
+        checkNothingReadsUnderWhatFloats(textSize: nil, restingWidth: 60, shots: "mixed-words")
+    }
+
+    func testNoWordsShowRightBesideHimawariOrTheJumpButtonAtTheLargestTextSize() {
+        checkNothingReadsUnderWhatFloats(textSize: DemoApp.largestText, restingWidth: 80, shots: "mixed-words-largest")
+    }
+
+    private func checkNothingReadsUnderWhatFloats(textSize: String?, restingWidth: CGFloat, shots: String) {
+        let app = DemoApp.launch("next-22-chat-mixed-words", appearance: "light", textSize: textSize)
         let puck = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
         let transcript = app.collectionViews["chat.transcript"]
         XCTAssertTrue(puck.waitForExistence(timeout: 10) && transcript.waitForExistence(timeout: 10), "the chat is not on screen")
-        XCTAssertLessThan(puck.frame.width, 60, "an idle Himawari takes \(puck.frame.width) points")
-        attachScreenshot("mixed-words-latest", app: app)
+        XCTAssertLessThan(puck.frame.width, restingWidth, "an idle Himawari takes \(puck.frame.width) points")
+        attachScreenshot("\(shots)-latest", app: app)
         let jump = app.buttons["chat.jumpLatest"].firstMatch
         let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
         var checkedJump = 0
         for (step, distance) in [260.0, 330, 310, 290, 170].enumerated() {
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)))
             Thread.sleep(forTimeInterval: 1.5)
-            attachScreenshot("mixed-words-back-\(step)", app: app)
+            attachScreenshot("\(shots)-back-\(step)", app: app)
             XCTAssertLessThan(inkTouching(puck.frame, in: app), 0.01, "words run up against Himawari after \(step + 1) drags")
             guard jump.isHittable else { continue }
             checkedJump += 1

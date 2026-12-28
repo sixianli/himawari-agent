@@ -99,6 +99,7 @@ struct ChatPuck: View {
             }
         }
         .accessibilityIdentifier("chat.avatar.\(doing)")
+        .background { CircleHalo(inner: side / 2, outer: side / 2 + DesignTokens.Chat.edgeHaloRing) }
         .animation(.puck(reduceMotion: reduceMotion), value: state.puckGrown)
         .onChange(of: shown, initial: true) { _, now in state.puckMood = now }
         .onChange(of: mood) { _, next in
@@ -119,12 +120,12 @@ struct ChatPuck: View {
         shown == .working ? "\(shown.rawValue).\(step.name)" : shown.rawValue
     }
 
+    private var side: CGFloat { state.puckGrown ? grown : resting }
+
     private var disc: some View {
-        let side = state.puckGrown ? grown : resting
-        return GlassAvatar(side: grown, mood: shown, step: step)
+        GlassAvatar(side: grown, mood: shown, step: step)
             .scaleEffect(side / grown)
             .frame(width: side, height: side)
-            .background { CircleHalo(inner: side / 2, outer: side / 2 + DesignTokens.Chat.edgeHaloRing) }
     }
 }
 

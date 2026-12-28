@@ -59,8 +59,8 @@ struct JumpToLatestButton: View {
         GlassCircleButton(Text(L.text("chat.jumpLatest")), size: DesignTokens.Chat.edgeJump, action: action) {
             Icon(.chevronDown, size: DesignTokens.IconSize.glassButton)
         }
-        .background { CircleHalo(inner: DesignTokens.Chat.edgeJump / 2, outer: DesignTokens.Chat.edgeJump / 2 + DesignTokens.Chat.edgeHaloRing) }
         .accessibilityIdentifier("chat.jumpLatest")
+        .background { CircleHalo(inner: DesignTokens.Chat.edgeJump / 2, outer: DesignTokens.Chat.edgeJump / 2 + DesignTokens.Chat.edgeHaloRing) }
     }
 }
 
