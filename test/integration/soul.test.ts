@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { actionThingReaders } from "../../apps/agent-service/src/action-things.ts";
 import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.js";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
+import { allowanceNotOffered } from "../../apps/agent-service/src/owner-allowances.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import {
   InboxSourceRegistry,
@@ -486,6 +487,9 @@ describe("[ADR-0417] Himawari has a Soul the owner can read, edit and roll back"
     expect(await s.pending()).toHaveLength(1);
 
     const approval = await s.respond("approved");
+    expect(allowanceNotOffered(approval.intentSnapshot as GovernedActionIntent)).toBe(
+      "ALLOWANCE_ACTION_ASKS_EVERY_TIME",
+    );
     expect(await s.soul.proposals.answered(approval)).toBe(true);
     expect(await s.soul.proposals.answered(approval)).toBe(false);
     const { version, text } = await s.soul.book.current();

@@ -210,7 +210,7 @@ function userMessage(item: Case): string {
                   ? REVIEW_FOCUS_WHOLE.text
                   : renderPrompt(REVIEW_FOCUS_ABOUT, { about: item.review.about }),
               owed: "",
-        rules: "",
+              rules: "",
             }),
           },
         ]
