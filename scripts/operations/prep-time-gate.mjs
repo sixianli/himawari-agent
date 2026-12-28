@@ -45,6 +45,33 @@ function waitedForAnother({ waited_for, waited_ms }) {
   return typeof waited_for === "string" && typeof waited_ms === "number";
 }
 
+function pickedRecall({ pick_ms }) {
+  return typeof pick_ms === "number";
+}
+
+export function judgeRecallPicks(phases, targets, now) {
+  const limits = targets.recallPick;
+  if (!Number.isFinite(limits?.medianMs) || !Number.isFinite(limits?.p90Ms))
+    throw new Error("RECALL_PICK_LIMIT_INVALID");
+  const from = countedFrom(targets, now);
+  const picks = phases
+    .filter((round) => Date.parse(round.created_at) >= from && pickedRecall(round))
+    .map(({ pick_ms }) => pick_ms);
+  if (picks.length < targets.minimumRounds)
+    return {
+      failed: false,
+      lines: [`RECALL_PICK_TOO_FEW 挑旧对话：只有 ${picks.length} 轮，这次不判`],
+    };
+  const [medianMs, p90Ms] = [percentile(picks, 0.5), percentile(picks, 0.9)];
+  const failed = medianMs > limits.medianMs || p90Ms > limits.p90Ms;
+  return {
+    failed,
+    lines: [
+      `${failed ? "RECALL_PICK_SLOW" : "RECALL_PICK_OK"} 挑旧对话：中位 ${medianMs} 毫秒（上限 ${limits.medianMs}），最慢一成 ${p90Ms} 毫秒起（上限 ${limits.p90Ms}），共 ${picks.length} 轮`,
+    ],
+  };
+}
+
 export function judgeWaits(phases, targets, now) {
   const from = countedFrom(targets, now);
   let waits = 0;
@@ -76,7 +103,12 @@ export function judge(phases, targets, now) {
   return targets.groups.map((group) => {
     const prep = roundsIn(phases, group, from)
       .filter(({ request_ms }) => typeof request_ms === "number")
-      .map((round) => round.request_ms - (waitedForAnother(round) ? round.waited_ms : 0));
+      .map(
+        (round) =>
+          round.request_ms -
+          (waitedForAnother(round) ? round.waited_ms : 0) -
+          (pickedRecall(round) ? round.pick_ms : 0),
+      );
     if (prep.length < targets.minimumRounds)
       return { name: group.name, rounds: prep.length, verdict: "too_few" };
     const medianMs = percentile(prep, 0.5);
@@ -169,7 +201,8 @@ function main(file, targetsFile) {
   const firstWords = judgeFirstWords(phases, targets, now);
   const conversations = judgeConversations(phases, targets, now);
   const waits = judgeWaits(phases, targets, now);
-  const windows = [firstWords, conversations, waits];
+  const picks = judgeRecallPicks(phases, targets, now);
+  const windows = [picks, firstWords, conversations, waits];
   for (const line of [...report(results), ...windows.flatMap(({ lines }) => lines)])
     console.log(line);
   if (windows.some(({ failed }) => failed) || results.some(({ verdict }) => verdict === "slow"))
