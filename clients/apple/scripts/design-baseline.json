@@ -1,17 +1,5 @@
 [
   {
-    "file": "Sources/HimawariChat/ChatTranscript.swift",
-    "code": "compared-on-main-only",
-    "count": 1,
-    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
-  },
-  {
-    "file": "Sources/HimawariChat/ChatView.swift",
-    "code": "compared-on-main-only",
-    "count": 1,
-    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
-  },
-  {
     "file": "Sources/HimawariChat/FilePreviewCard.swift",
     "code": "system-secondary-text",
     "count": 1,

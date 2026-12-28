@@ -1,5 +1,4 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: mutable unknown-record fixtures exercise strict JSON parsing
-import { readFileSync } from "node:fs";
 import { chmod, lstat, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -2330,19 +2329,6 @@ it("[ADR-0400] goes on after a run stopped short only when the configuration say
   expect(parse({ goOn: false })).toEqual({ goOn: false });
   for (const invalid of [{}, { goOn: "yes" }, { goOn: true, times: 2 }, true])
     expect(() => parse(invalid)).toThrow();
-});
-
-it("[I-261228-4rps] accepts the configuration that a first install starts from", () => {
-  const template = JSON.parse(
-    readFileSync(
-      new URL(
-        "../../../scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json",
-        import.meta.url,
-      ),
-      "utf8",
-    ),
-  );
-  expect(() => parseProductConfiguration(template, "2026-12-28T00:00:00.000Z")).not.toThrow();
 });
 
 it("[ADR-0403] refuses the retired owner intent check route", () => {

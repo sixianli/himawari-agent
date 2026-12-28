@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
+import { PI_CONTAINER_RUNNER_INPUT_VARIABLE } from "@himawari-agent/execution-contracts";
 import {
   type ClientGateway,
   findClientCapability,
@@ -3082,8 +3083,12 @@ async function openOwnerComputer() {
     [...commands].find(([, entry]) => entry.keep === keep);
   const server = await serveUserComputers(
     {
-      exec: async ({ argv, keep }: UserComputerExecInput) => {
-        const { parametersJson } = JSON.parse(argv.at(-1) ?? "{}") as { parametersJson: string };
+      exec: async ({ env, keep }: UserComputerExecInput) => {
+        const { parametersJson } = JSON.parse(
+          env?.[PI_CONTAINER_RUNNER_INPUT_VARIABLE] ?? "{}",
+        ) as {
+          parametersJson: string;
+        };
         const { command } = JSON.parse(parametersJson) as { command: string };
         if (keep === undefined) throw computerCommandUnknown();
         let settle: (result: UserComputerExecResult) => void = () => {};
