@@ -3405,9 +3405,9 @@
     "reason": "收件人全是用户自己的邮箱时直接发，不出确认卡"
   },
   "tools.manage-project": {
-    "sha256": "21cb12a80af133fb02f467242fce271b5115b9ea55aecd41eef51db29b5427ac",
+    "sha256": "65909b583b69b1b7ca2d9aff08cc2d38ef05c5abb3d18f91e8ed591e6704f16e",
     "changedIn": "ADR 0366",
-    "reason": "几件事同时做、解冲突、排队合并的说明"
+    "reason": "这个工具平常不在一开始给的那批里，模型先只看到第一句；第一句没写能改用户 GitHub 上已有的仓库，真 GitHub 考试（运行 52333178595）里模型就去开网页、说要用户先连 GitHub"
   },
   "tools.memory-forget": {
     "sha256": "e6f45dc671387b29b1249edea69f323ed195c1aee0ca85fb69b35a7fd73c5c82",
