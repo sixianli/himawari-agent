@@ -486,6 +486,16 @@ export interface CallTalkLine {
   readonly dataClassification: DataClassification;
 }
 
+export interface ThreadMessageSpansQuery {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly spans: readonly {
+    readonly threadId: ThreadId;
+    readonly afterSequence: number;
+    readonly limit: number;
+  }[];
+}
+
 export interface ThreadRepositoryPort {
   readDetailSnapshot(query: ThreadDetailSnapshotQuery): Promise<ThreadDetailSnapshot | undefined>;
   create(
@@ -561,6 +571,9 @@ export interface ThreadRepositoryPort {
     afterSequence: number,
     limit: number,
   ): Promise<readonly ProductThreadMessage[]>;
+  listMessageSpans(
+    query: ThreadMessageSpansQuery,
+  ): Promise<readonly (readonly ProductThreadMessage[])[]>;
   readContextSnapshot(
     query: ThreadContextSnapshotQuery,
   ): Promise<ThreadContextSnapshot | undefined>;

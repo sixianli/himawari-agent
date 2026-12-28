@@ -49,11 +49,11 @@ class Screen extends EventEmitter {
 
   async detach() {}
 
-  shows(data, times = 1) {
+  shows(data, times = 1, scrollOffsetY = 0) {
     this.emit("Page.screencastFrame", {
       data,
       sessionId: 1,
-      metadata: { deviceWidth: 402 * times, deviceHeight: 552 * times, scrollOffsetY: 0 },
+      metadata: { deviceWidth: 402 * times, deviceHeight: 552 * times, scrollOffsetY },
     });
   }
 }
@@ -90,6 +90,28 @@ describe("[ADR-0392] the phone changes how big it wants the picture", () => {
     screen.shows("second");
     await expect.poll(() => offered).toEqual(["first", "second", "sharp"]);
     picture.stop();
+  });
+});
+
+describe("[I-261228-mjnl] a finger asks the picture whether the page has moved", () => {
+  it("knows how far the page went without asking the page, even while no more pictures may leave", async () => {
+    const screen = new Screen();
+    const picture = new Picture(screen, {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
+      shape: () => PHONE,
+      flight: new Flight(),
+      document: () => "page",
+      offer: () => true,
+      sharp: async () => null,
+      finger: untouched,
+    });
+    onTestFinished(() => picture.stop());
+    await picture.start();
+    screen.shows("top");
+    expect(picture.scrolled).toBe(0);
+    screen.shows("lower", 1, 120);
+    screen.shows("lowest", 1, 480);
+    expect(picture.scrolled).toBe(480);
   });
 });
 

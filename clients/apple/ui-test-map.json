@@ -401,6 +401,7 @@
       "feature": "记忆：列表、详情、编辑、历史版本、回收站",
       "scenes": [
         "05-memory",
+        "05-memory-without-rules",
         "06-memory-detail",
         "18-memory-more-1-edit",
         "next-4-memory-versions",
@@ -410,14 +411,6 @@
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
         "HimawariUITests/SettingsPagesTests/testWhatYouTypedIntoAMemoryIsStillThereAfterGoingBackWithoutSaving"
-      ]
-    },
-    {
-      "feature": "记忆页的规矩一组和规则详情",
-      "scenes": ["18-memory-more-3-rule-detail"],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
-      "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
     {

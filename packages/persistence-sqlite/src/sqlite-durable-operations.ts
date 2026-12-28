@@ -386,6 +386,48 @@ function traceRecordExtras({
   return JSON.stringify(extras);
 }
 
+const MAXIMUM_PAYLOADS_PER_READ = 1000;
+
+interface PayloadRow {
+  readonly ref: string;
+  readonly dataClassification: PayloadRecord["dataClassification"];
+  readonly contentType: string | null;
+  readonly storageKind: "sqlite_blob" | "ciphertext_file";
+  readonly ciphertext: Uint8Array | null;
+  readonly ciphertextPath: string | null;
+  readonly encryptionAlgorithm: string | null;
+  readonly keyRef: string | null;
+  readonly encryptionMetadataJson: string | null;
+  readonly contentDigest: string;
+  readonly createdAt: string;
+}
+
+function payloadFromRow(row: PayloadRow): PayloadRecord {
+  const encryption = row.encryptionMetadataJson
+    ? (JSON.parse(row.encryptionMetadataJson) as PayloadRecord["encryption"])
+    : {
+        algorithm: row.encryptionAlgorithm ?? "unknown",
+        keyRef: row.keyRef ?? "unknown",
+      };
+  return {
+    ref: row.ref,
+    dataClassification: row.dataClassification,
+    contentType: row.contentType ?? "application/octet-stream",
+    ciphertext: row.ciphertext ? new Uint8Array(row.ciphertext) : new Uint8Array(),
+    encryption,
+    storage:
+      row.storageKind === "ciphertext_file" && row.ciphertextPath
+        ? {
+            kind: "ciphertext_file",
+            relativePath: row.ciphertextPath,
+            ciphertextDigest: encryption.ciphertextDigest ?? "unknown",
+          }
+        : { kind: "inline" },
+    contentDigest: row.contentDigest,
+    createdAt: row.createdAt,
+  };
+}
+
 export class SqliteDurableOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -808,7 +850,7 @@ export class SqliteDurableOperations {
       return this.projectGithub.execute(operation, payload);
     if (operation.startsWith("project.")) return this.projects.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
-    if (operation.startsWith("ruleReview.") || operation.startsWith("memoryReview."))
+    if (operation.startsWith("memoryReview."))
       return this.correctionReview.execute(operation, payload);
     if (operation.startsWith("decisionLedger."))
       return this.decisionLedger.execute(operation, payload);
@@ -914,6 +956,10 @@ export class SqliteDurableOperations {
         );
       case "payload.get":
         return this.getPayload(payload as { ownerId: string; agentId: string; ref: string });
+      case "payload.getMany":
+        return this.getPayloads(
+          payload as { ownerId: string; agentId: string; refs: readonly string[] },
+        );
       case "payload.delete":
         return this.deletePayload(payload as { ownerId: string; agentId: string; ref: string });
       case "audit.append":
@@ -1953,54 +1999,28 @@ export class SqliteDurableOperations {
     agentId: string;
     ref: string;
   }): PayloadRecord | undefined {
-    const row = this.database
-      .prepare(
-        `SELECT ref, classification AS dataClassification, content_type AS contentType,
+    return this.getPayloads({ ...input, refs: [input.ref] })[0];
+  }
+
+  private getPayloads(input: {
+    ownerId: string;
+    agentId: string;
+    refs: readonly string[];
+  }): readonly (PayloadRecord | undefined)[] {
+    if (!Array.isArray(input.refs) || input.refs.length > MAXIMUM_PAYLOADS_PER_READ)
+      this.fail("PORT_INVALID_OPERATION", "Payload selection is invalid");
+    const statement = this.database.prepare(
+      `SELECT ref, classification AS dataClassification, content_type AS contentType,
           storage_kind AS storageKind, ciphertext, ciphertext_path AS ciphertextPath,
           encryption_algorithm AS encryptionAlgorithm, key_ref AS keyRef,
           encryption_metadata_json AS encryptionMetadataJson,
           content_digest AS contentDigest, created_at AS createdAt
         FROM payloads WHERE ref = ? AND owner_id = ? AND agent_id = ? AND lifecycle_state = 'active'`,
-      )
-      .get(input.ref, input.ownerId, input.agentId) as
-      | {
-          readonly ref: string;
-          readonly dataClassification: PayloadRecord["dataClassification"];
-          readonly contentType: string | null;
-          readonly storageKind: "sqlite_blob" | "ciphertext_file";
-          readonly ciphertext: Uint8Array | null;
-          readonly ciphertextPath: string | null;
-          readonly encryptionAlgorithm: string | null;
-          readonly keyRef: string | null;
-          readonly encryptionMetadataJson: string | null;
-          readonly contentDigest: string;
-          readonly createdAt: string;
-        }
-      | undefined;
-    if (!row) return undefined;
-    const encryption = row.encryptionMetadataJson
-      ? (JSON.parse(row.encryptionMetadataJson) as PayloadRecord["encryption"])
-      : {
-          algorithm: row.encryptionAlgorithm ?? "unknown",
-          keyRef: row.keyRef ?? "unknown",
-        };
-    return {
-      ref: row.ref,
-      dataClassification: row.dataClassification,
-      contentType: row.contentType ?? "application/octet-stream",
-      ciphertext: row.ciphertext ? new Uint8Array(row.ciphertext) : new Uint8Array(),
-      encryption,
-      storage:
-        row.storageKind === "ciphertext_file" && row.ciphertextPath
-          ? {
-              kind: "ciphertext_file",
-              relativePath: row.ciphertextPath,
-              ciphertextDigest: encryption.ciphertextDigest ?? "unknown",
-            }
-          : { kind: "inline" },
-      contentDigest: row.contentDigest,
-      createdAt: row.createdAt,
-    };
+    );
+    return input.refs.map((ref) => {
+      const row = statement.get(ref, input.ownerId, input.agentId) as PayloadRow | undefined;
+      return row && payloadFromRow(row);
+    });
   }
 
   private deletePayload(input: { ownerId: string; agentId: string; ref: string }): boolean {

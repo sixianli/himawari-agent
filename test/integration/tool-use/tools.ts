@@ -299,7 +299,8 @@ export async function openToolUseWorld(input: {
   const turns = new ConversationTurnService({
     store: repository.conversationTurns(),
     threads: repository.threadRepository(),
-    readText: async ({ ref }) => (await readPayload(ref))?.text,
+    readTexts: ({ refs }) =>
+      Promise.allSettled(refs.map(async (ref) => (await readPayload(ref))?.text)),
     embedder,
     embeddableClassifications: ["public", "private"],
     minimumSimilarity: 0,

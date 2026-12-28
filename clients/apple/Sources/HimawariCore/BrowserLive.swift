@@ -234,6 +234,7 @@ public protocol BrowserLiveChannel: AnyObject, Sendable {
 
 public final class WebSocketBrowserLiveChannel: BrowserLiveChannel, @unchecked Sendable {
     private let task: URLSessionWebSocketTask
+    private let pulse: SocketPulse
 
     public init(request: URLRequest, session: URLSession = .shared) {
         var upgraded = request
@@ -244,6 +245,7 @@ public final class WebSocketBrowserLiveChannel: BrowserLiveChannel, @unchecked S
         task = session.webSocketTask(with: upgraded)
         task.maximumMessageSize = 16 * 1024 * 1024
         task.resume()
+        pulse = SocketPulse(task, countsBeforeHearing: false)
     }
 
     public func send(_ command: BrowserLiveCommand) async throws {
@@ -263,6 +265,7 @@ public final class WebSocketBrowserLiveChannel: BrowserLiveChannel, @unchecked S
                 }
                 throw error
             }
+            pulse.heard()
             switch message {
             case let .string(text):
                 if let event = BrowserLiveEvent.decode(Data(text.utf8)) { return event }
@@ -275,6 +278,7 @@ public final class WebSocketBrowserLiveChannel: BrowserLiveChannel, @unchecked S
     }
 
     public func close() {
+        pulse.stop()
         task.cancel(with: .normalClosure, reason: nil)
     }
 }

@@ -126,6 +126,18 @@ class Gates(unittest.TestCase):
         self.assertEqual(gates.score_reply(calls, LIMITS["reply"], 0.0)["state"], "过")
         self.assertEqual(gates.score_reply(calls, LIMITS["reply"], 0.1)["state"], "不过")
 
+    def test_reply_from_a_far_card_may_take_a_little_longer(self):
+        slower = [call([utterance(1.0, 3.0)], [(4.61, 6.0)])] * 30
+        too_slow = [call([utterance(1.0, 3.0)], [(4.75, 6.0)])] * 30
+        self.assertEqual(gates.score_reply(slower, LIMITS["reply"], 0.0)["state"], "不过")
+        self.assertEqual(gates.score_reply(slower, LIMITS["reply"], 0.0, far=True)["state"], "过")
+        self.assertEqual(gates.score_reply(too_slow, LIMITS["reply"], 0.0, far=True)["state"], "不过")
+
+    def test_only_a_card_known_to_be_outside_asia_counts_as_far(self):
+        for region, far in (("us-east", True), ("eu-west", True), ("ap-northeast-1", False), (None, False)):
+            self.assertEqual(gates.is_far({"place": {"MODAL_REGION": region}}, "ap"), far)
+        self.assertFalse(gates.is_far({}, "ap"))
+
     def test_reply_fails_on_a_single_cut_in(self):
         calm = call([utterance(1.0, 3.0)], [(4.0, 6.0)])
         rude = call([utterance(1.0, 3.0)], [(4.0, 6.0)], [{"t": 2.0, "type": "reply.started"}])

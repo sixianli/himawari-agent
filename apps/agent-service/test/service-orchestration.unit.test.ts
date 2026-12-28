@@ -802,6 +802,7 @@ function web() {
   const port = { get: vi.fn(), listRunExecutionHandles: vi.fn() };
   for (const key of [
     "payloadStore",
+    "payloadBatch",
     "productMemoryState",
     "memoryBook",
     "ownerSkills",
