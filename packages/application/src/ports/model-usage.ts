@@ -15,6 +15,7 @@ export const MODEL_USAGE_PURPOSES = [
   "rule-review",
   "cache-keepalive",
   "project",
+  "step-result",
   "other",
 ] as const;
 

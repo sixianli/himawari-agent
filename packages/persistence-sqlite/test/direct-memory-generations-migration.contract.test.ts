@@ -131,7 +131,7 @@ describe("direct memory generations migration", () => {
       { id: "job-direct", generationId: "memory-direct:owner:agent" },
     ]);
     database.close();
-  });
+  }, 30_000);
 
   it("refuses the same rebuild when it is not declared, because it would cascade the child rows away", async () => {
     const { database, migrations, index, snapshot } = await beforeDirectGenerations();

@@ -4,6 +4,27 @@ import Testing
 
 private struct Hung: Error {}
 
+private final class Happenings: @unchecked Sendable {
+    private let lock = NSLock()
+    private var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
+
+    func happened() {
+        for listener in lock.withLock({ Array(listeners.values) }) { listener.yield() }
+    }
+
+    func until(_ met: @Sendable () async -> Bool) async throws {
+        let id = UUID()
+        let (news, listener) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        lock.withLock { listeners[id] = listener }
+        defer { lock.withLock { listeners[id] = nil } }
+        listener.yield()
+        for await _ in news where await met() { return }
+        throw CancellationError()
+    }
+}
+
+private let happenings = Happenings()
+
 private final class TapeChannel: VoiceCallChannel, @unchecked Sendable {
     enum Sent: Equatable {
         case frame(VoiceCallFrame)
@@ -38,15 +59,17 @@ private final class TapeChannel: VoiceCallChannel, @unchecked Sendable {
     func send(_ frame: VoiceCallFrame) async throws {
         try await wait()
         lock.withLock { log.append(.frame(frame)) }
+        happenings.happened()
     }
 
     func send(sound: Data) async throws {
         try await wait()
         lock.withLock { log.append(.sound(sound.count)) }
+        happenings.happened()
     }
 
     private func wait() async throws {
-        while blocksSending, !closed { try await Task.sleep(for: .milliseconds(5)) }
+        if blocksSending { try await until { self.closed } }
         if closed { throw Hung() }
     }
 
@@ -58,6 +81,7 @@ private final class TapeChannel: VoiceCallChannel, @unchecked Sendable {
     func close() {
         lock.withLock { shut = true }
         arrive.finish()
+        happenings.happened()
     }
 }
 
@@ -67,7 +91,11 @@ private final class CountingSpeaker: VoiceCallSpeaker, @unchecked Sendable {
     private var stops = 0
 
     func begin(reply: Int) { lock.withLock { bytes = 0 } }
-    func play(_ sound: Data) { lock.withLock { bytes += sound.count } }
+    func play(_ sound: Data) {
+        lock.withLock { bytes += sound.count }
+        happenings.happened()
+    }
+
     func stop() -> Int { lock.withLock { stops += 1; return bytes / 96 } }
     func finishPlaying(reply: Int) async {}
     var playedMs: Int { lock.withLock { bytes / 96 } }
@@ -84,6 +112,7 @@ private actor Exchange {
         let next = plan.isEmpty ? .success(false) : plan.removeFirst()
         let channel = TapeChannel(callId: callId, blocksSending: try next.get())
         channels.append(channel)
+        happenings.happened()
         return channel
     }
 
@@ -93,17 +122,16 @@ private actor Exchange {
     }
 }
 
-private func until(_ what: @Sendable () async -> Bool) async throws {
-    let deadline = Date().addingTimeInterval(5)
-    while await !what() {
-        if Date() > deadline { throw Hung() }
-        try await Task.sleep(for: .milliseconds(5))
-    }
+private func until(_ met: @Sendable () async -> Bool) async throws {
+    try await happenings.until(met)
 }
 
 private actor Updates {
     private(set) var all: [VoiceCallUpdate] = []
-    func add(_ update: VoiceCallUpdate) { all.append(update) }
+    func add(_ update: VoiceCallUpdate) {
+        all.append(update)
+        happenings.happened()
+    }
 }
 
 private final class MinuteHand: @unchecked Sendable {
@@ -142,7 +170,7 @@ private struct Rig {
     }
 }
 
-@Suite struct VoiceCallLineTests {
+@Suite(.timeLimit(.minutes(5))) struct VoiceCallLineTests {
     private let second = Data(count: 32_000)
 
     @Test func soundAndWordsReachTheServerInTheOrderTheyWereCaptured() async throws {
@@ -193,7 +221,7 @@ private struct Rig {
         #expect(second.frames.first == .mic(atMs: 1000))
         #expect(second.frames.contains(.heard(sent)))
         #expect(!second.frames.contains(.heard(kept)))
-        #expect(await rig.updates.all.contains(.reconnecting))
+        try await until { await rig.updates.all.contains(.reconnecting) }
     }
 
     @Test func whenTheServerIsReplacedItDialsANewCallByItself() async throws {
@@ -221,6 +249,8 @@ private struct Rig {
         let rig = Rig([away, away])
         let channel = try await rig.exchange.channel(0)
         try await until { !channel.frames.isEmpty }
+        channel.tell(#"{"type":"state","state":"live"}"#)
+        try await until { await rig.updates.all.contains(.live) }
         #expect(await rig.updates.all.filter { $0 == .reconnecting }.count == 2)
     }
 

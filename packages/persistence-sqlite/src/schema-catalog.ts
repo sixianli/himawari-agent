@@ -1574,6 +1574,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner, Agent, the Run or the file version",
   ),
   entry(
+    "step_results",
+    "StepResultStorePort",
+    "one row per finished step whose page has been opened, per language: a pointer to the protected payload holding the one sentence that says how the step came out",
+    "payload_reference",
+    "cascade with Owner, Agent or Run deletion",
+  ),
+  entry(
     "thread_artifact_sources",
     "ThreadArtifactStorePort",
     "reference list of how a file version came about (a tool, an upload, or an undo); a new source is one inserted row",

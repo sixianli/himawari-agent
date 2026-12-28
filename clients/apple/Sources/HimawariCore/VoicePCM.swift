@@ -10,6 +10,11 @@ public enum VoicePCM {
         }
     }
 
+    public static func pieces(_ samples: [Float], rate: Double) -> [[Float]] {
+        let size = max(1, Int(rate / 50))
+        return stride(from: 0, to: samples.count, by: size).map { Array(samples[$0 ..< min($0 + size, samples.count)]) }
+    }
+
     public static func decibels(_ samples: [Float]) -> Double {
         guard !samples.isEmpty else { return -.infinity }
         let power = samples.reduce(into: Float(0)) { $0 += $1 * $1 } / Float(samples.count)

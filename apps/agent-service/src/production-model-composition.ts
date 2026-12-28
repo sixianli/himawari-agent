@@ -44,6 +44,10 @@ import {
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
 import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
+import {
+  STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+  type StepResultCall,
+} from "./production-step-results.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -128,6 +132,13 @@ export interface ProductionModelComposition {
     prompt: string,
     admission: TrustedModelAdmissionGate,
     files: number,
+  ): Promise<string>;
+  generateStepResults?(
+    request: AuxiliaryTextRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    call: Pick<StepResultCall, "runId" | "key" | "steps">,
+    again?: boolean,
   ): Promise<string>;
   generateText?(
     request: AuxiliaryTextRequest,
@@ -717,6 +728,22 @@ export function createProductionModelComposition(
         reasoningOutputTokens: 1024,
         requestTimeoutMs: 60000,
         errorPrefix: "FILE_LABELS",
+      }),
+    generateStepResults: (
+      request: AuxiliaryTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+      call: Pick<StepResultCall, "runId" | "key" | "steps">,
+      again = false,
+    ) =>
+      generateText(request, prompt, gate, {
+        purpose: "step-result",
+        invocationId: `step-results:${call.runId}:${call.key}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
+        maxOutputTokens: 128 + call.steps * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+        disableThinking: true,
+        reasoningOutputTokens: 1024 + call.steps * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+        requestTimeoutMs: 30000,
+        errorPrefix: "STEP_RESULTS",
       }),
     generateText,
     proactiveModel,

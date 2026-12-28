@@ -10,11 +10,13 @@ public protocol VoiceCallGear: AnyObject, Sendable {
     var captured: AsyncStream<VoiceCaptured> { get }
     var news: AsyncStream<VoiceGearNews> { get }
     var speaker: VoiceCallSpeaker { get }
+    func mayListen() async -> Bool
     func open() async throws
     func settle(throughMs: Int)
     func mute(_ muted: Bool)
     func levels() -> [Double]
     func close() async
+    func finishWords() async
 }
 
 public enum VoiceCallProblem: Error, Sendable, Equatable {
@@ -147,7 +149,13 @@ public final class VoiceConversation {
         )
         self.line = line
         let closing = closing
-        let opening = Task {
+        let opening = Task { [patience] in
+            guard await gear.mayListen() else { throw VoiceCallProblem.microphoneDenied }
+            let late = Task { [weak self] in
+                try await Task.sleep(for: .seconds(patience.microphoneSeconds))
+                self?.fail(VoiceCallProblem.microphoneFailed, call: started)
+            }
+            defer { late.cancel() }
             await closing?.value
             try await gear.open()
         }
@@ -232,9 +240,14 @@ public final class VoiceConversation {
         speakingReply = nil
         hearing = false
         hearingEnds?.cancel()
-        closing = Task { [opening, gear] in
+        let closing = Task { [opening, gear] in
             _ = try? await opening?.value
             await gear?.close()
+        }
+        self.closing = closing
+        Task { [gear] in
+            await closing.value
+            await gear?.finishWords()
         }
         line = nil
         gear = nil

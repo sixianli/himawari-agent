@@ -31,12 +31,14 @@ public struct VoiceCallPatience: Sendable, Equatable {
     public var longestPauseSeconds: TimeInterval
     public var backlogMs: Int
     public var goodbyeSeconds: TimeInterval
+    public var microphoneSeconds: TimeInterval
 
-    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 2_000, goodbyeSeconds: TimeInterval = 8) {
+    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 2_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10) {
         self.giveUpSeconds = giveUpSeconds
         self.longestPauseSeconds = longestPauseSeconds
         self.backlogMs = backlogMs
         self.goodbyeSeconds = goodbyeSeconds
+        self.microphoneSeconds = microphoneSeconds
     }
 }
 

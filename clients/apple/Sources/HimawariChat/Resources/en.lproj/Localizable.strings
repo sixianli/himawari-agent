@@ -121,6 +121,7 @@
 "background.waiting.all" = "· %d in all";
 "background.stopJob" = "Stop this";
 "background.allDone" = "All done";
+"background.underWay" = "In progress";
 "background.doneToday" = "Done today";
 "background.jump.hint" = "Goes back to what you asked";
 "background.ownIdea" = "Something Himawari is doing";
@@ -173,7 +174,9 @@
 "chat.attachment.counter" = "%d / %d";
 "chat.file.tile.unreadable" = "Can’t read";
 "chat.file.tile.paused" = "Waiting for network";
-"tasks.title" = "Tasks";
+"tasks.title" = "All Tasks";
+"tasks.door" = "Tasks";
+"tasks.door.waiting" = "Tasks, %d waiting for your OK";
 "tasks.empty" = "Nothing asked yet";
 "tasks.round.asked" = "You said";
 "tasks.round.steps" = "Steps";
@@ -194,7 +197,17 @@
 "tasks.step.failed" = "This step didn’t work";
 "tasks.step.running" = "Still working";
 "tasks.step.done" = "Done";
-"tasks.step.took" = "Took %@";
+"tasks.round.tally" = "%@ · %d in all";
+"tasks.round.tallyFailed" = "%@ · %d in all, %d didn’t work";
+"tasks.step.notDone" = "Didn’t work";
+"tasks.step.failedBecause" = "Didn’t work: %@";
+"tasks.step.stopped" = "Stopped";
+"tasks.step.result" = "Result";
+"tasks.step.why" = "Why it didn’t work";
+"tasks.step.record" = "Full Record";
+"tasks.step.tool" = "Tool used";
+"tasks.step.unnamed" = "Did one step";
+"tasks.step.unnamedUnderWay" = "Doing one step";
 "chat.memory.cascade.changed" = "Also updated %d memories";
 "chat.memory.cascade.unsure" = "unsure about %d";
 "chat.memory.cascade.unsureOnly" = "Unsure whether to change %d memories";

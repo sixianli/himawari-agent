@@ -115,6 +115,7 @@ import {
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
+import type { StepResultStorePort } from "@himawari-agent/application/step-results";
 import type {
   AgentAuthorityLease,
   AgentId,
@@ -925,6 +926,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerPreferences(): OwnerPreferencesStorePort {
     return this.durable.ownerPreferences();
+  }
+
+  stepResults(): StepResultStorePort {
+    return this.durable.stepResults();
   }
 
   fileLabels(): FileLabelStorePort {

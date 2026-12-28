@@ -167,12 +167,22 @@ public struct ManageDemoView: View {
     let screen: ManageDemoScreen
     let senses: HerSenses?
     let opening: SenseItem?
-    var doing = HerNow(mood: { .working }, runningRounds: { 1 })
+    private let opened: DemoOpened?
+    var doing = HerNow { .working }
+
+    private struct DemoOpened {
+        let opening: HerOpening?
+        let work: HerWork
+        let actions: DeviceActionsModel
+        let quiet: Bool
+        let close: () -> Void
+    }
 
     public init(_ screen: ManageDemoScreen, senses: HerSenses? = nil) {
         self.screen = screen
         self.senses = senses
         opening = nil
+        opened = nil
     }
 
     init(_ screen: ManageDemoScreen, doing: HerNow) {
@@ -184,6 +194,14 @@ public struct ManageDemoView: View {
         screen = .herDataAndApps
         self.senses = senses
         self.opening = opening
+        opened = nil
+    }
+
+    public init(opening: HerOpening?, work: HerWork, actions: DeviceActionsModel, quiet: Bool = false, close: @escaping () -> Void = {}) {
+        screen = .her
+        senses = nil
+        self.opening = nil
+        opened = DemoOpened(opening: opening, work: work, actions: actions, quiet: quiet, close: close)
     }
 
     public var body: some View {
@@ -199,7 +217,11 @@ public struct ManageDemoView: View {
         case .deviceAbilities:
             her([.devices, .device(ManageDemo.phoneId)])
         case .her:
-            her([], fileStore: ManageDemo.latestFileStore(), tasks: AnyView(GroupedPage(M.tasksTitle) {}), doing: doing)
+            if let opened {
+                her([], timers: opened.quiet ? .demo([]) : .demo(), fileStore: ManageDemo.latestFileStore(), work: opened.work, doing: doing, actions: opened.actions, opening: opened.opening, close: opened.close)
+            } else {
+                her([], fileStore: ManageDemo.latestFileStore(), doing: doing)
+            }
         case .herSettings:
             her([.settings])
         case .herApprovals:
@@ -494,7 +516,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, tasks: AnyView? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), senses: HerSenses? = nil, opening: HerOpening? = nil, skills: SkillShelf = .demo()) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), senses: HerSenses? = nil, opening: HerOpening? = nil, skills: SkillShelf = .demo(), close: @escaping () -> Void = {}) -> some View {
         KeptDemoActions(actions) { kept in
             HerPage(
                 settings: ManageDemo.settingsStore(),
@@ -516,11 +538,12 @@ public struct ManageDemoView: View {
                 listening: DemoListening(),
                 actions: kept,
                 senses: senses,
-                tasks: tasks,
+                work: work,
                 doing: doing,
                 messageOpener: { _, _ in {} },
                 path: path,
-                opening: opening
+                opening: opening,
+                close: close
             )
         }
     }
@@ -595,7 +618,7 @@ public enum ManageBench {
     }
 
     public static func herPage(busy: @escaping @MainActor @Sendable () -> Int) -> some View {
-        ManageDemoView(.her, doing: HerNow(mood: { busy().isMultiple(of: 2) ? .thinking : .working }, runningRounds: busy))
+        ManageDemoView(.her, doing: HerNow { busy().isMultiple(of: 2) ? .thinking : .working })
     }
 }
 
