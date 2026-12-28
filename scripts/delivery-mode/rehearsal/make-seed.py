@@ -91,6 +91,19 @@ def secrets_installed_before_this_deploy():
     return with_targets_it_knows(packet_maker(delivery / 'make-packet.py').secret_references_target, targets)
 
 
+def without_fields_it_retired(config, make_packet):
+    dropped = []
+    for path, names in getattr(packet_maker(make_packet), 'RETIRED_CONFIGURATION', {}).items():
+        section = config
+        for key in path.split('.'):
+            section = section.get(key) if isinstance(section, dict) else None
+        for name in names if isinstance(section, dict) else []:
+            if name in section:
+                del section[name]
+                dropped.append(path + '.' + name)
+    return sorted(dropped)
+
+
 def with_earlier_deploy_targets(config, targets, make_packet):
     module = packet_maker(make_packet)
     additions = with_targets_it_knows(module.run_policy_target, targets)
@@ -126,6 +139,7 @@ def main():
     if door:
         print('REHEARSAL_SEED_DOOR ' + door)
     if len(sys.argv) == 5:
+        print('REHEARSAL_SEED_RETIRED ' + ','.join(without_fields_it_retired(config, Path(sys.argv[4]))))
         print('REHEARSAL_SEED_RUN_POLICY ' + ','.join(with_earlier_deploy_targets(config, targets, Path(sys.argv[4]))))
     config_path = seed / 'etc/himawari/config.json'
     config_path.parent.mkdir(parents=True, exist_ok=True)

@@ -86,6 +86,21 @@ class SeedTest(unittest.TestCase):
             self.assertEqual(config['runtimeDirectory'], json.loads(TEMPLATE.read_text())['runtimeDirectory'])
 
 
+    def test_a_template_that_still_names_retired_fields_seeds_a_config_the_installed_release_accepts(self):
+        with tempfile.TemporaryDirectory() as work:
+            stale = json.loads(TEMPLATE.read_text())
+            stale['runPolicy']['ownerIntentCheck'] = {'enabled': True}
+            stale['memory']['adapter'] = 'old'
+            template = Path(work) / 'template.json'
+            template.write_text(json.dumps(stale))
+            seeds = [Path(work) / name for name in ('stale', 'clean')]
+            for source, seed in zip((template, TEMPLATE), seeds):
+                subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(source), str(INSTANCE), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            stale_seed, clean_seed = (json.loads((seed / 'etc/himawari/config.json').read_text()) for seed in seeds)
+            self.assertEqual(stale_seed, clean_seed)
+            self.assertNotIn('ownerIntentCheck', stale_seed['runPolicy'])
+
+
 class ExpectTest(unittest.TestCase):
     def test_the_seed_carries_the_public_fetch_route_every_deploy_packet_reads(self):
         with tempfile.TemporaryDirectory() as directory:
