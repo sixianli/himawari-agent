@@ -308,6 +308,21 @@
       ]
     },
     {
+      "feature": "你中途说的每句话下面有一行回执：插进了哪件、几点，停不下来的那一步，刚好做完，另一件事单独答；点开能看去了哪、能改（ADR 0418）",
+      "scenes": [
+        "next-24-words-joined",
+        "next-24-words-separate",
+        "next-24-words-held",
+        "next-24-words-just-done"
+      ],
+      "checks": "改要求那句下面写“已插进「哪件」· 几点”，点开写从哪一步起照做、之前做好的都留着；问天气那句不写已插进，写“另一件事，单独答”，手上那件照做；两边都能改判断，改完那行字跟着变；还没听到时只写停不下来，不写已插进；自己那句开头的问话下面没有回执",
+      "tests": [
+        "HimawariUITests/WordsReceiptTests/testAChangeSaidMidJobSaysWhichJobTookItAndFromWhichStep",
+        "HimawariUITests/WordsReceiptTests/testAnotherMatterIsNeverSaidToHaveJoinedTheJobAndCanBeMovedIntoIt",
+        "HimawariUITests/WordsReceiptTests/testWordsNotHeardYetSayWhyAndNeverSayTheyJoined"
+      ]
+    },
+    {
       "feature": "聊天里正在办事的一行：在你 Mac 上做时只留一句话",
       "scenes": ["next-22-chat-on-your-mac", "next-22-chat-ordinary-step"],
       "checks": "标准字号和最大字号都看：在你 Mac 上做的一步写“在做什么 · 在你 Mac 上 · 多久了”，没有画面卡片，画面不自己铺满；普通的一步不写 Mac；最大字号下写文件卡片的小字换行，不截断",

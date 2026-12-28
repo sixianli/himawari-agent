@@ -1581,6 +1581,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with either Run or the message",
   ),
   entry(
+    "owner_word_receipts",
+    "ThreadRepositoryPort",
+    "one row per Owner message said while a job was running: which job it was judged against, whether it was meant for it, and when it was said and heard; ids and times only",
+    "metadata_only",
+    "cascade with either Run or the message",
+  ),
+  entry(
     "run_background_holds",
     "RunLifecyclePort",
     "one row per bash command still running after its Run answered; released with an outcome when the command ends",

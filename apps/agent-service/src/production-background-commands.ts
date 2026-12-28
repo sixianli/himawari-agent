@@ -18,6 +18,7 @@ import {
   BACKGROUND_DONE_TITLE,
   BACKGROUND_FAILED,
   BACKGROUND_HANDOFF_DEADLINE,
+  BACKGROUND_HANDOFF_FOR_OWNER,
   BACKGROUND_HANDOFF_GUIDANCE,
   BACKGROUND_HANDOFF_STARTED,
   BACKGROUND_HANDOFF_TASK,
@@ -113,6 +114,26 @@ export interface ResumedBackgroundCommand {
 
 interface CommandAnswer {
   goesTo: "undecided" | "waiting_model" | "background";
+  readonly ownerSpoke: Promise<undefined>;
+  readonly makeWay: () => void;
+}
+
+function commandAnswer(
+  goesTo: CommandAnswer["goesTo"],
+  forOwner: () => void = () => undefined,
+): CommandAnswer {
+  let spoke: (value: undefined) => void = () => undefined;
+  const ownerSpoke = new Promise<undefined>((resolve) => {
+    spoke = resolve;
+  });
+  return {
+    goesTo,
+    ownerSpoke,
+    makeWay: () => {
+      forOwner();
+      spoke(undefined);
+    },
+  };
 }
 
 type Receipt<Value = unknown> = (value: Value) => Promise<{ readonly ref: string }>;
@@ -160,7 +181,10 @@ export class ProductionBackgroundCommands {
     else signal?.addEventListener("abort", forward, { once: true });
     const startedAt = Date.parse(this.#now());
     const taskRef = backgroundCommandRef(invocation.runId, invocation.toolCallId);
-    const answer: CommandAnswer = { goesTo: "undecided" };
+    let forOwner = false;
+    const answer = commandAnswer("undecided", () => {
+      forOwner = true;
+    });
     this.#answers.set(taskRef, answer);
     const result = execute(controller.signal).finally(() => this.#answers.delete(taskRef));
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -169,6 +193,7 @@ export class ProductionBackgroundCommands {
       new Promise<undefined>((resolve) => {
         timer = setTimeout(() => resolve(undefined), this.#limits.waitMs);
       }),
+      answer.ownerSpoke,
     ]).finally(() => clearTimeout(timer));
     if (early || signal?.aborted || answer.goesTo === "waiting_model") {
       signal?.removeEventListener("abort", forward);
@@ -206,9 +231,11 @@ export class ProductionBackgroundCommands {
       errorCode: null,
       externalActionId: null,
       modelContent: [
-        renderPrompt(BACKGROUND_HANDOFF_STARTED, {
-          seconds: String(Math.round(this.#limits.waitMs / 1000)),
-        }),
+        forOwner
+          ? BACKGROUND_HANDOFF_FOR_OWNER.text
+          : renderPrompt(BACKGROUND_HANDOFF_STARTED, {
+              seconds: String(Math.round(this.#limits.waitMs / 1000)),
+            }),
         renderPrompt(BACKGROUND_HANDOFF_TASK, { taskRef }),
         BACKGROUND_HANDOFF_GUIDANCE.text,
         renderPrompt(BACKGROUND_HANDOFF_DEADLINE, {
@@ -227,7 +254,7 @@ export class ProductionBackgroundCommands {
   ): void {
     if (this.#commands.has(command.taskRef)) return;
     const controller = new AbortController();
-    this.#answers.set(command.taskRef, { goesTo: "background" });
+    this.#answers.set(command.taskRef, commandAnswer("background"));
     const task = this.#track(
       command,
       controller,
@@ -280,6 +307,10 @@ export class ProductionBackgroundCommands {
 
   movedToBackground({ runId, toolCallId }: RuntimeToolInvocation): boolean {
     return this.#answers.get(backgroundCommandRef(runId, toolCallId))?.goesTo === "background";
+  }
+
+  makeWayForOwner({ runId, toolCallId }: RuntimeToolInvocation): void {
+    this.#answers.get(backgroundCommandRef(runId, toolCallId))?.makeWay();
   }
 
   answerNow({ runId, toolCallId }: RuntimeToolInvocation): boolean {

@@ -186,6 +186,7 @@ import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-
 import {
   inboxApprovalWaitMs,
   makeWayAfter,
+  ownerHeardWithinMs,
   productionInbox,
 } from "./production-inbox-composition.js";
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
@@ -271,6 +272,7 @@ import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import type { ProductionReviews } from "./production-reviews.js";
 import { ProductionRoundRetry } from "./production-round-retry.js";
 import { configuredWorkspaceGrant } from "./production-run-policy.js";
+import { ProductionSaidWhileWorking } from "./production-said-while-working.js";
 import {
   PRODUCTION_SEARCH_OPERATIONS,
   ProductionSearchControl,
@@ -328,6 +330,7 @@ import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   ProductionWebPushControl,
 } from "./production-web-push-control.js";
+import { ProductionWordsPlacement } from "./production-words-placement.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
@@ -401,6 +404,7 @@ export interface ProductionHttpCompositionOptions {
   readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
   readonly judge?: ProductionVoiceOptions["judge"];
+  readonly onWordsNotJudged?: (error: unknown) => void;
   readonly voiceFrontHost?: ProductionVoiceOptions["host"];
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
@@ -519,7 +523,7 @@ export interface ProductionHttpCompositionOptions {
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
         ProductionOwnerSteering,
-        "listening" | "deliver" | "steer" | "offer" | "finishingAnswer"
+        "listening" | "deliver" | "steer" | "offer" | "finishingAnswer" | "passOn" | "takeBack"
       >;
       readonly wakeRuns: () => void;
     };
@@ -1062,7 +1066,7 @@ export async function createProductionHttpComposition(
     authority: () => authorityForConfiguration(configuration, options.authority()),
     ...(options.inbox?.mainThread ? { ownerInbox: { queued: () => wakeInbox() } } : {}),
   });
-  const roundRetry = new ProductionRoundRetry({
+  const answeringAgain = {
     ownerId,
     agentId,
     threads,
@@ -1071,6 +1075,12 @@ export async function createProductionHttpComposition(
       ((await deviceModels?.ownerChoice({ ownerId, agentId })) as RunModelSelection | null) ?? null,
     wakeRuns: () => options.inbox?.mainThread?.wakeRuns(),
     clock: { now: clock },
+  };
+  const roundRetry = new ProductionRoundRetry(answeringAgain);
+  const wordsPlacement = new ProductionWordsPlacement({
+    ...answeringAgain,
+    ...(options.inbox?.mainThread?.steering ? { steering: options.inbox.mainThread.steering } : {}),
+    ...(cancelWithCards ? { cancelRun: cancelWithCards } : {}),
   });
   const threadDeletion = new ThreadDeletionCoordinationService({
     repository: threads,
@@ -1194,6 +1204,9 @@ export async function createProductionHttpComposition(
     },
     execution,
     retryRun: (input) => roundRetry.retry(input),
+    ...(ownerHeardWithinMs(configuration) === undefined
+      ? {}
+      : { placeWords: (input) => wordsPlacement.place(input) }),
     repository: threads,
     commands: threadCommands,
     queries: new ThreadQueryService(threads),
@@ -1327,6 +1340,31 @@ export async function createProductionHttpComposition(
           configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
         clock: { now: clock },
         waitMs: makeWayAfter(configuration).ownerWaitMs,
+        ...(ownerHeardWithinMs(configuration) === undefined
+          ? {}
+          : {
+              whileWorking: new ProductionSaidWhileWorking({
+                ownerId,
+                agentId,
+                threads,
+                payloads: memoryPayloads,
+                protector: payloadProtector,
+                judge: options.judge,
+                steps: async (threadId, run) => {
+                  const thread = await threads.read(ownerId, agentId, threadId);
+                  return thread
+                    ? execution.recentSteps({
+                        ownerId,
+                        agentId,
+                        threadId,
+                        answerLocale: thread.answerLocale,
+                        run,
+                      })
+                    : [];
+                },
+                onFailure: (error) => options.onWordsNotJudged?.(error),
+              }),
+            }),
         released: () => {
           ownerSpoke();
           mainThreadInbox.wakeRuns();
@@ -1356,8 +1394,14 @@ export async function createProductionHttpComposition(
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
         ...(mainThreadInbox.steering
           ? {
-              steerRun: (runId, ref, text) =>
-                mainThreadInbox.steering?.steer(runId, { ref, modelContent: text }) ?? false,
+              steerRun: (runId, ref, text, fromAbove) =>
+                mainThreadInbox.steering?.steer(runId, {
+                  ref,
+                  modelContent: text,
+                  ...(fromAbove && ownerHeardWithinMs(configuration) !== undefined
+                    ? { cutsIn: true as const }
+                    : {}),
+                }) ?? false,
             }
           : {}),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),

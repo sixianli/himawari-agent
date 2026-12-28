@@ -12,8 +12,16 @@ struct JobRow: Equatable {
     var resultId: String?
 }
 
+struct ReceiptRow: Equatable {
+    let messageId: String
+    let kind: RoundProgress.Receipt.Kind
+    let job: String
+    let heardAt: Date?
+}
+
 enum ChatRow: Identifiable, Equatable {
     case message(ThreadMessage)
+    case receipt(ReceiptRow)
     case job(JobRow)
     case streaming(runId: String)
     case queued(OutboxItem)
@@ -84,6 +92,7 @@ enum ChatRow: Identifiable, Equatable {
     var id: String {
         switch self {
         case let .message(message): Self.id(ofMessage: message.messageId)
+        case let .receipt(receipt): "receipt:\(receipt.messageId)"
         case let .job(job): Self.id(ofJob: job.messageId)
         case let .streaming(runId): Self.id(ofStreaming: runId)
         case let .queued(item): Self.id(ofMessage: item.message.listedId)
@@ -104,6 +113,8 @@ enum ChatRow: Identifiable, Equatable {
             case .system: .other
             }
             return BubbleEntry(id: id, speaker: speaker, at: BubbleDates.date(message.committedAt))
+        case .receipt:
+            return .receipt(id: id)
         case .job, .awaiting, .browser:
             return .step(id: id)
         case let .approvals(_, above):
@@ -212,6 +223,7 @@ extension ChatStore {
         let index = transcriptIndex(in: threadId)
         let cards = approvalPlaces(for: approvals, in: threadId, index: index)
         let browser = browserSpot(closed: closedBrowsers, in: threadId, index: index)
+        let receipts = receipts(in: threadId)
         var shown = Set<String>()
         let sent = acceptedMessages(in: threadId).filter { index.message($0.listedId) == nil && shown.insert($0.listedId).inserted }
         let queued = queuedMessages(in: threadId).filter { index.message($0.message.listedId) == nil && shown.insert($0.message.listedId).inserted }
@@ -227,11 +239,14 @@ extension ChatStore {
             if enough(rows) { break }
             let row: ChatRow? = switch index.entries[position] {
             case let .message(message): stoodInFor.contains(message.messageId) ? nil : .message(message)
-            case let .process(round): jobRow(round, in: threadId).map(ChatRow.job)
+            case let .process(round): receipts[round.messageId]?.isOnItsWay == true ? nil : jobRow(round, in: threadId).map(ChatRow.job)
             }
             guard let row else { continue }
             rows += (cards[position] ?? []).reversed().map { .approvals(runId: $0, under: row.id) }
             if let browser, browser.position == position, browser.underItsStep { rows.append(browser.row) }
+            if case let .message(message) = row, message.role == .owner, let receipt = receipts[message.messageId] {
+                rows.append(.receipt(receiptRow(receipt, of: message.messageId, in: threadId)))
+            }
             rows.append(row)
             if let browser, browser.position == position, !browser.underItsStep { rows.append(browser.row) }
         }
@@ -263,7 +278,7 @@ extension ChatStore {
                 quote = self.quote(inside: message.text, in: threadId)
             case let .streaming(runId):
                 quote = self.quote(ofAnswerBy: runId, in: threadId)
-            case .job, .awaiting, .approvals, .browser, .caption:
+            case .receipt, .job, .awaiting, .approvals, .browser, .caption:
                 break
             }
             let messageId = row.messageId
@@ -314,7 +329,8 @@ extension ChatStore {
         guard let question = run(runId, in: threadId)?.progress?.forMessageId else { return nil }
         let index = transcriptIndex(in: threadId)
         let newest = acceptedMessages(in: threadId).last { index.message($0.listedId) == nil }?.listedId ?? index.latestQuestion
-        return question == newest ? nil : quote(ofQuestion: question, in: threadId)
+        let joined = details[threadId]?.runs.contains { $0.handedToItsJob && $0.progress?.messageId == newest && $0.progress?.receipt?.jobMessageId == question } ?? false
+        return question == newest || joined ? nil : quote(ofQuestion: question, in: threadId)
     }
 
     private func jobRow(_ round: TranscriptLayout.Round, in threadId: String) -> JobRow? {

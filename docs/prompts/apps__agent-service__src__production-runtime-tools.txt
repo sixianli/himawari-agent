@@ -115,6 +115,12 @@
 ----
 没有这个技能。先用 skill 的 describe 看现在有哪些技能，再用准确的名字 read；没有合适的技能就按你自己的判断做。
 
+== tool-result.stopped-for-owner ==
+用途：用户在搜索、读网页这类只读步骤进行时又说了话，这一步停掉让模型马上读（ADR 0418 决定 3）
+位置：tool-result　输出：free-text
+----
+用户又说了话，这一步先停掉了，没有拿到结果。读完用户的话，还需要就再做一次。
+
 == tool-result.vault-unavailable ==
 用途：查保险箱失败：保险箱暂时不可用或参数不对
 位置：tool-result　输出：free-text

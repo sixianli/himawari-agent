@@ -204,7 +204,7 @@ import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
 } from "./production-http-composition.js";
-import { inboxRetrySettings } from "./production-inbox-composition.js";
+import { inboxRetrySettings, ownerHeardWithinMs } from "./production-inbox-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { ProductionInboxUnhandledBoard } from "./production-inbox-unhandled-board.js";
 import { ProjectLineFiles } from "./production-line-files.js";
@@ -2687,6 +2687,7 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      const heardWithinMs = ownerHeardWithinMs(configuration);
       const steering = new ProductionOwnerSteering({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2695,6 +2696,28 @@ export async function startTenantRuntime(
         protector,
         readCarried: (input) =>
           requireValue(repository).threadRepository().readCarriedOwnerWords(input),
+        ...(heardWithinMs === undefined
+          ? {}
+          : {
+              hearing: {
+                receipts: repository.threadRepository(),
+                withinMs: heardWithinMs,
+                now: () => clock.now(),
+                onLate: ({ runId, waitedMs }) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "owner_words.heard_late",
+                    runId,
+                    waitedMs,
+                  }),
+                onFailure: (error) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "owner_words.receipt_failed",
+                    code: stableErrorCode(error),
+                  }),
+              },
+            }),
         skills: skills.tools,
       });
       const subthreadCommands = new ThreadCommandService({
@@ -2721,6 +2744,25 @@ export async function startTenantRuntime(
         externalContent,
         ownerWords: {
           passOn: (runId, words) => steering.passOn(runId, words),
+          ...(heardWithinMs === undefined
+            ? {}
+            : {
+                meantFor: async (runId, words) => {
+                  const now = clock.now();
+                  for (const { messageId } of words)
+                    await requireValue(repository)
+                      .threadRepository()
+                      .decideOwnerWords({
+                        ownerId: configuration.ownerId,
+                        agentId: configuration.agentId,
+                        messageId,
+                        jobRunId: runId as never,
+                        meant: "this_job",
+                        saidAt: now,
+                        now,
+                      });
+                },
+              }),
           wakeRuns: () => runs?.loop.wakeup(),
         },
         threadOf: threadOfRun,
@@ -5125,6 +5167,12 @@ export async function startTenantRuntime(
               },
             }
           : {}),
+        onWordsNotJudged: (error: unknown) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "owner_words.not_judged",
+            code: stableErrorCode(error),
+          }),
         threadDeletionDiagnostic: (event: Record<string, string>) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
         messageOptions,

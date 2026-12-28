@@ -1969,6 +1969,12 @@ export class SqliteDurableAdapters {
       setRunAside: (input) => this.context.write("thread.setRunAside", { input }),
       listSetAside: (input) => this.context.read("thread.listSetAside", { input }),
       readRoundFacts: (query) => this.context.read("thread.readRoundFacts", { query }),
+      decideOwnerWords: (input) => this.context.write("thread.decideOwnerWords", { input }),
+      markOwnerWords: (input) => this.context.write("thread.markOwnerWords", { input }),
+      moveOwnerWords: (input) => this.context.write("thread.moveOwnerWords", { input }),
+      readTakenBackOwnerWords: (input) =>
+        this.context.read("thread.readTakenBackOwnerWords", { input }),
+      unheardOwnerWords: (input) => this.context.read("thread.unheardOwnerWords", { input }),
       makeWay: (input) => this.context.write("thread.makeWay", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),

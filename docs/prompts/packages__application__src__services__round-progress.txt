@@ -1,0 +1,14 @@
+调用点：packages/application/src/services/round-progress.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== chat.said-while-working.step-answering ==
+用途：告诉判断模型手上那件正在写回答（ADR 0418 决定 1）
+位置：background　输出：free-text
+----
+正在写给用户的回答
+
+== chat.said-while-working.step-thinking ==
+用途：告诉判断模型手上那件正在想（ADR 0418 决定 1）
+位置：background　输出：free-text
+----
+在想怎么做
