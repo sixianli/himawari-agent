@@ -737,7 +737,6 @@ function parseToolRoute(value: unknown, field: string): ToolRouteConfiguration {
   );
   return Object.freeze({
     hostId: safeReference(input["hostId"], `${field}.hostId`),
-    workerInstanceId: safeReference(input["workerInstanceId"], `${field}.workerInstanceId`),
     grantId: safeReference(input["grantId"], `${field}.grantId`),
     capabilityRef: safeReference(input["capabilityRef"], `${field}.capabilityRef`),
     capabilityVersion: safeReference(input["capabilityVersion"], `${field}.capabilityVersion`),
@@ -829,7 +828,6 @@ function parsePrivateTempWebRoute(
   return Object.freeze({
     scopeSource: "private_temp" as const,
     hostId: safeReference(input["hostId"], `${field}.hostId`),
-    workerInstanceId: safeReference(input["workerInstanceId"], `${field}.workerInstanceId`),
     capabilityRef: safeReference(input["capabilityRef"], `${field}.capabilityRef`),
     capabilityVersion: safeReference(input["capabilityVersion"], `${field}.capabilityVersion`),
     maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1, maximumBytes),

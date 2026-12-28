@@ -5,7 +5,6 @@ import {
   copyFile,
   mkdir,
   mkdtemp,
-  readdir,
   readFile,
   realpath,
   rm,
@@ -51,7 +50,6 @@ const defaultOwnerId = "owner-product-path";
 const agentId = "agent-product-path";
 const deploymentId = "deployment-product-path";
 const hostId = "product-path-host";
-const workerInstanceId = `execution-worker:${deploymentId}`;
 const grantId = "directory:product-path-workspace";
 const authority = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
 
@@ -264,60 +262,6 @@ export function productPathTemporaryPrefix(): string {
       );
   }
   return prefix;
-}
-
-const STARTUP_FAILURE_LOG_LIMIT = 5 * 1024 * 1024;
-
-async function readFileOrEmpty(file: string): Promise<Buffer> {
-  try {
-    return await readFile(file);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return Buffer.alloc(0);
-    throw error;
-  }
-}
-
-async function writeBoundedLog(destination: string, bytes: Buffer): Promise<void> {
-  if (bytes.byteLength > STARTUP_FAILURE_LOG_LIMIT) {
-    await writeFile(destination, bytes.subarray(bytes.byteLength - STARTUP_FAILURE_LOG_LIMIT));
-    await writeFile(
-      `${destination}.truncated.txt`,
-      `已截断：原文件 ${bytes.byteLength} 字节，只保留最后 ${STARTUP_FAILURE_LOG_LIMIT} 字节。\n`,
-    );
-    return;
-  }
-  await writeFile(destination, bytes);
-}
-
-async function saveStartupFailureLogs(input: {
-  readonly evidenceDirectory: string;
-  readonly logDirectory: string;
-  readonly label: string;
-}): Promise<void> {
-  await mkdir(input.evidenceDirectory, { recursive: true });
-  const names = await readdir(input.logDirectory);
-  const joinNumbered = async (prefix: string) => {
-    const selected = names
-      .filter((name) => name.startsWith(`${prefix}-`) && name.endsWith(".log"))
-      .sort((left, right) => {
-        const leftGeneration = Number(left.slice(prefix.length + 1, -".log".length));
-        const rightGeneration = Number(right.slice(prefix.length + 1, -".log".length));
-        return leftGeneration - rightGeneration;
-      });
-    const parts: Buffer[] = [];
-    for (const name of selected) {
-      const generation = name.slice(prefix.length + 1, -".log".length);
-      parts.push(Buffer.from(`--- generation ${generation} ---\n`));
-      const body = await readFileOrEmpty(path.join(input.logDirectory, name));
-      parts.push(body);
-      if (body.byteLength > 0 && body[body.byteLength - 1] !== 10) parts.push(Buffer.from("\n"));
-    }
-    return Buffer.concat(parts);
-  };
-  await writeBoundedLog(
-    path.join(input.evidenceDirectory, `${input.label}.worker-stderr.txt`),
-    await joinNumbered("worker-stderr"),
-  );
 }
 
 export function assertLoopbackMagpieUrl(value: string): void {
@@ -673,15 +617,6 @@ export async function installProductPath(options: {
     fencingToken: authority.fencingToken,
     transferId: null,
   });
-  const tokenPath = path.join(layout.runtime, "worker-token.json");
-  await writeFile(
-    tokenPath,
-    JSON.stringify({
-      tokenRef: "worker-process-token",
-      tokenValue: "0123456789abcdef0123456789abcdef",
-    }),
-    { mode: 0o600 },
-  );
   for (const [name, value] of [
     ["payload-kek.v1", "22".repeat(32)],
     ["identity-csrf.v1", "11".repeat(32)],
@@ -702,7 +637,6 @@ export async function installProductPath(options: {
     runtimeDirectory: layout.runtime,
     publicOrigin,
     hostId,
-    workerInstanceId,
     grantId,
     approval: options.approval,
     webSearch: options.webSearch,
@@ -762,17 +696,8 @@ export async function installProductPath(options: {
     HIMAWARI_TEST_EMBEDDING_URL: providerUrl,
     ...(options.projectsGithub ? { HIMAWARI_TEST_GITHUB_URL: options.projectsGithub.url } : {}),
   };
-  const serviceArgs = [
-    "--config",
-    configurationPath,
-    "--worker-token-file",
-    tokenPath,
-    "--profile",
-    "production",
-  ];
-  let processes:
-    | { main: ChildProcessWithoutNullStreams; worker: ChildProcessWithoutNullStreams }
-    | undefined;
+  const serviceArgs = ["--config", configurationPath, "--profile", "production"];
+  let running: ChildProcessWithoutNullStreams | undefined;
   let generation = 0;
   const { createWriteStream } = await import("node:fs");
   const streams: Array<ReturnType<typeof createWriteStream>> = [];
@@ -827,22 +752,11 @@ export async function installProductPath(options: {
     streams.push(stream);
     child.stdout.pipe(stream);
     child.stderr.pipe(stream);
-    if (name === "worker") {
-      const errStream = createWriteStream(
-        path.join(options.logDirectory, `worker-stderr-${generation}.log`),
-        { flags: "a" },
-      );
-      streams.push(errStream);
-      child.stderr.pipe(errStream);
-    }
   };
 
   const startServices = async () => {
-    if (processes) throw new Error("PRODUCT_PATH_ALREADY_RUNNING");
+    if (running) throw new Error("PRODUCT_PATH_ALREADY_RUNNING");
     generation += 1;
-    await writeFile(path.join(options.logDirectory, `worker-stderr-${generation}.log`), "", {
-      flag: "a",
-    });
     const main = spawn(
       process.execPath,
       [
@@ -852,22 +766,8 @@ export async function installProductPath(options: {
       ],
       { cwd: testRoot, stdio: ["pipe", "pipe", "pipe"], env: serviceEnv },
     );
-    const worker = spawn(
-      process.execPath,
-      [
-        "--no-global-search-paths",
-        path.join(runtimeRoot, "node_modules/@himawari-agent/execution-worker/dist/main.js"),
-        ...serviceArgs,
-      ],
-      {
-        cwd: testRoot,
-        stdio: ["pipe", "pipe", "pipe"],
-        env: serviceEnv,
-      },
-    );
-    processes = { main, worker };
+    running = main;
     logTo("agent", main);
-    logTo("worker", worker);
     await new Promise<void>((resolve, reject) => {
       let output = "";
       const timer = setTimeout(() => reject(new Error("PRODUCT_PATH_READY_TIMEOUT")), 60_000);
@@ -906,11 +806,9 @@ export async function installProductPath(options: {
     }
   };
   const stop = async () => {
-    const current = processes;
-    processes = undefined;
-    if (!current) return;
-    await terminate(current.main);
-    await terminate(current.worker);
+    const current = running;
+    running = undefined;
+    if (current) await terminate(current);
   };
 
   await recordHostIdentity("installation-after", 0);
@@ -937,13 +835,13 @@ export async function installProductPath(options: {
       return toolStreamStartedAt;
     },
     setRunDeadline: async (milliseconds) => {
-      if (processes || !Number.isSafeInteger(milliseconds) || milliseconds < 1000)
+      if (running || !Number.isSafeInteger(milliseconds) || milliseconds < 1000)
         throw new Error("PRODUCT_PATH_DEADLINE_CONFIGURATION_INVALID");
       configuration.deadlines.runMs = milliseconds;
       await writeFile(configurationPath, JSON.stringify(configuration), { mode: 0o600 });
     },
     setCodingApproval: async (approval) => {
-      if (processes || (approval !== "workspace_auto" && approval !== "ask"))
+      if (running || (approval !== "workspace_auto" && approval !== "ask"))
         throw new Error("PRODUCT_PATH_APPROVAL_CONFIGURATION_INVALID");
       configuration.runPolicy.coding.approval = approval;
       await writeFile(configurationPath, JSON.stringify(configuration), { mode: 0o600 });
@@ -968,9 +866,9 @@ export async function installProductPath(options: {
           testRoot,
         ),
       ),
-    running: () => (processes ? alive(processes.main) : false),
+    running: () => (running ? alive(running) : false),
     taskTreeSummary: async (runId) => {
-      if (processes) throw new Error("PRODUCT_PATH_SUMMARY_NEEDS_STOPPED_SERVICE");
+      if (running) throw new Error("PRODUCT_PATH_SUMMARY_NEEDS_STOPPED_SERVICE");
       const repository = await SqliteProductStateRepository.open({
         stateRoot,
         databasePath,
@@ -1006,17 +904,6 @@ export async function installProductPath(options: {
     close: async () => {
       await stop();
       await waitStreams();
-      const evidenceDirectory =
-        process.env["HIMAWARI_PRODUCT_PATH_EVIDENCE"] ?? options.logDirectory;
-      const logLabel = [
-        path.basename(path.dirname(options.logDirectory)),
-        path.basename(options.logDirectory),
-      ].join("-");
-      await saveStartupFailureLogs({
-        evidenceDirectory,
-        logDirectory: options.logDirectory,
-        label: logLabel,
-      });
       for (const suffix of ["", "-wal", "-shm"])
         await copyFile(
           `${databasePath}${suffix}`,

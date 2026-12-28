@@ -129,7 +129,6 @@ describe("server status", () => {
       "schema",
       "sqlite",
       "payload-keyring",
-      "worker",
       "memory-persistence",
       "recovery",
     ])

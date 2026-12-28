@@ -21,11 +21,9 @@ import {
   JsonFileConfigurationPort,
   parseProductConfiguration,
   RuntimeHealthModel,
-  readAgentServiceBootBinding,
   readAuthorityFile,
   readMigrationRehearsal,
   STATE_ROOT_ERROR_CODES,
-  writeAgentServiceBootBinding,
   writeAuthorityFile,
 } from "../src/index.js";
 
@@ -823,9 +821,6 @@ describe("state-root lifecycle", () => {
       releases.map((runtimeDirectory) => initializeStateRoot(stateRoot, runtimeDirectory)),
     );
     expect(old?.runtime).toBe(releases[0]);
-    expect(next?.agentServiceBootBindingFile).toBe(
-      path.join(releases[1] ?? "", "agent-service.boot.json"),
-    );
     expect(old?.authorityFile).toBe(next?.authorityFile);
     expect((await lstat(path.join(stateRoot, "runtime"))).mode & 0o077).toBe(0);
     for (const outside of [
@@ -864,43 +859,6 @@ describe("state-root lifecycle", () => {
     expect((await lstat(layout.authorityFile)).mode & 0o077).toBe(0);
     await expect(readAuthorityFile(layout)).resolves.toEqual(authority);
     expect(await readFile(layout.authorityFile, "utf8")).not.toContain(process.cwd());
-  });
-
-  it("atomically publishes and generation-checks the Agent Service boot binding", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "himawari-state-root-boot-"));
-    roots.push(root);
-    const layout = await initializeStateRoot(path.join(root, "state"));
-    const authority = Object.freeze({
-      id: createDeploymentId("deployment-boot-binding"),
-      ownerId: createOwnerId("owner-boot-binding"),
-      agentId: createAgentId("agent-boot-binding"),
-      revision: 1,
-      status: "active" as const,
-      authorityEpoch: 2,
-      fencingToken: 3,
-      transferId: null,
-    });
-    const first = await writeAgentServiceBootBinding(layout, {
-      workerInstanceId: "worker:fixture",
-      workerBootId: "worker-boot:old",
-      agentServiceInstanceId: "agent-service:deployment-boot-binding",
-      agentServiceBootId: "agent-service-boot:first",
-      authorityLeaseId: "authority:agent-boot-binding:first",
-      authority,
-    });
-    expect((await lstat(layout.agentServiceBootBindingFile)).mode & 0o077).toBe(0);
-    await expect(readAgentServiceBootBinding(layout)).resolves.toEqual(first);
-
-    const second = await writeAgentServiceBootBinding(layout, {
-      workerInstanceId: "worker:fixture",
-      workerBootId: "worker-boot:old",
-      agentServiceInstanceId: first.agentServiceInstanceId,
-      agentServiceBootId: "agent-service-boot:second",
-      authorityLeaseId: "authority:agent-boot-binding:second",
-      authority,
-    });
-    await expect(readAgentServiceBootBinding(layout)).resolves.toEqual(second);
-    expect((await lstat(layout.agentServiceBootBindingFile)).isFile()).toBe(true);
   });
 
   it("refuses an existing broadly accessible root and an unknown authority field", async () => {
@@ -951,7 +909,6 @@ function healthyRequired(model: RuntimeHealthModel): void {
     "schema",
     "sqlite",
     "payload-keyring",
-    "worker",
     "memory-persistence",
     "recovery",
   ]) {
@@ -1293,7 +1250,6 @@ it("parses private search without allowing a mixed directory grant", () => {
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "search",
     capabilityVersion: "1",
     maximumBytes: 4096,
@@ -1316,12 +1272,45 @@ it("parses private search without allowing a mixed directory grant", () => {
   }
 });
 
+it("[ADR 0411] reads tool routes with or without the retired worker id and never hands it on", () => {
+  const raw = config("/tmp/config-fixture");
+  const search = {
+    scopeSource: "private_temp",
+    hostId: "host",
+    capabilityRef: "search",
+    capabilityVersion: "1",
+    maximumBytes: 4096,
+  };
+  const coding = {
+    hostId: "host",
+    grantId: "directory",
+    capabilityRef: "coding",
+    capabilityVersion: "1",
+    maximumBytes: 4096,
+    enabledTools: ["read"],
+    approval: "workspace_auto",
+  };
+  const parsed = (extra: object) => {
+    raw["runPolicy"] = {
+      version: "1",
+      memoryLimit: 10,
+      publicSearch: { ...search, ...extra },
+      coding: { ...coding, ...extra },
+    };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy;
+  };
+  const current = parsed({});
+  expect(current?.publicSearch).toEqual(search);
+  expect(current?.coding).toMatchObject({ hostId: "host", grantId: "directory" });
+  expect(parsed({ workerInstanceId: "worker" })).toEqual(current);
+  expect(() => parsed({ workerInstance: "worker" })).toThrow();
+});
+
 it("parses ordered web providers and a fetch route without accepting unregistered or secret-only providers", () => {
   const raw = config("/tmp/config-fixture");
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 32768,
@@ -1355,7 +1344,6 @@ it("[NL-11] lets a page fetch return up to 100 KiB while search keeps its own li
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 100 * 1024,
@@ -1379,7 +1367,6 @@ it("requires a configured web-provider secret for each provider that needs one",
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 32768,
@@ -1488,7 +1475,6 @@ describe("[R2-T2] coding route approval mode", () => {
       memoryLimit: 10,
       coding: {
         hostId: "host",
-        workerInstanceId: "worker",
         grantId: "directory:grant",
         capabilityRef: "himawari.pi-coding",
         capabilityVersion: "1.0.0",
@@ -1533,7 +1519,6 @@ describe("每人一台电脑的配置", () => {
       userComputers,
       coding: {
         hostId: "host",
-        workerInstanceId: "worker",
         grantId: "directory:grant",
         capabilityRef: "himawari.pi-coding",
         capabilityVersion: "1.0.0",
