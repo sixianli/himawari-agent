@@ -42,6 +42,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case compass
     case cloud
     case code
+    case cornerDownRight = "corner-down-right"
     case creditCard = "credit-card"
     case currentLocation = "current-location"
     case deviceLaptop = "device-laptop"
@@ -183,6 +184,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .compass: "location.north.line"
         case .cloud: "cloud"
         case .code: "chevron.left.forwardslash.chevron.right"
+        case .cornerDownRight: "arrow.turn.down.right"
         case .creditCard: "creditcard"
         case .currentLocation: "location"
         case .deviceLaptop: "laptopcomputer"

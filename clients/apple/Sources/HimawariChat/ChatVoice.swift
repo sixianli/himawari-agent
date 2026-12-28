@@ -38,6 +38,7 @@ extension EnvironmentValues {
     @Entry public var chatBrowserHandBack: BrowserHandBack? = nil
     @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String, _ run: ThreadRunSummary) async throws -> Void)? = nil
     @Entry public var chatTryAgain: (@Sendable (_ threadId: String, _ runId: String) async throws -> Void)? = nil
+    @Entry public var chatPlaceWords: PlaceWords? = nil
     @Entry public var chatStopBackground: (@MainActor @Sendable (_ threadId: String, _ matter: String?) async throws -> Void)? = nil
     @Entry public var chatOpensMemoryBatch: (@MainActor (_ batchIds: [String]) -> Void)? = nil
     @Entry public var chatOpensLetters: (@MainActor (_ letters: [MessageLetter]) -> Void)? = nil

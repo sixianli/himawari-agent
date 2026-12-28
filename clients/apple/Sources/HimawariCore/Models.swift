@@ -620,6 +620,8 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
 
     public var isUnderWay: Bool { progress?.line.isUnderWay ?? false }
 
+    public var handedToItsJob: Bool { progress?.receipt?.kind == .joined && status == "cancelled" }
+
     public func following(_ held: ThreadRunSummary?) -> ThreadRunSummary {
         guard let held, held.runId == runId else { return self }
         if held.revision > revision { return held }
@@ -634,6 +636,7 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
         case let (mine?, theirs?):
             return mine.messageId == theirs.messageId && mine.forMessageId == theirs.forMessageId
                 && mine.inBackground == theirs.inBackground && mine.line.looksLike(theirs.line)
+                && handedToItsJob == other.handedToItsJob && mine.receipt?.jobMessageId == theirs.receipt?.jobMessageId
         default: return false
         }
     }

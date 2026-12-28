@@ -53,7 +53,8 @@ async function seeded() {
       .run(id, sequence + 1, AT);
   database.exec(`
     INSERT INTO run_starts VALUES ('question', 'o', 'a', 'old-job', '${AT}');
-    INSERT INTO run_retries VALUES ('again', 'o', 'a', 'failed', 'asked');
+    INSERT INTO run_retries (run_id, owner_id, agent_id, retry_of_run_id, message_id)
+      VALUES ('again', 'o', 'a', 'failed', 'asked');
     INSERT INTO run_carried_words VALUES ('old-job', 'changed', 'o', 'a', 'question', 1, '${AT}');
   `);
   const left = () =>

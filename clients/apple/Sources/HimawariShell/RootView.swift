@@ -345,6 +345,7 @@ struct MainChat: View {
             .task { if projects == nil { projects = ProjectsStore(api: model.api, confirmKey: model.confirmKey) } }
             .environment(\.stillFrames, covered || stillFrames)
             .environment(\.chatTryAgain, tryAgain)
+            .environment(\.chatPlaceWords, placeWords)
             .environment(\.chatChooseOption, chooseOption)
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatAwaitingOwner, actions?.waitingCount ?? 0)
@@ -396,6 +397,11 @@ struct MainChat: View {
     private var tryAgain: @Sendable (String, String) async throws -> Void {
         let retrier = ThreadRoundRetrier(api: model.api, confirmKey: model.confirmKey)
         return { threadId, runId in try await retrier.tryAgain(threadId: threadId, runId: runId) }
+    }
+
+    private var placeWords: PlaceWords {
+        let placer = ThreadWordsPlacer(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, messageId, jobRunId in try await placer.place(threadId: threadId, messageId: messageId, jobRunId: jobRunId) }
     }
 
     private var chooseOption: @MainActor @Sendable (String, ThreadMessage, MessageOptions.Item) async throws -> Void {

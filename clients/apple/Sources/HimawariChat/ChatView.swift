@@ -30,6 +30,7 @@ public struct ChatView: View {
     @Environment(\.chatAttachLimits) private var attachLimits
     @Environment(\.chatStopRun) private var stopRun
     @Environment(\.chatTryAgain) private var startAgain
+    @Environment(\.chatPlaceWords) private var placeWords
     @Environment(\.chatChooseOption) private var chooseOption
     @Environment(\.chatLaunchOption) private var launchOption
     @State private var shownWhy: ShownWhy?
@@ -66,6 +67,7 @@ public struct ChatView: View {
     @State private var typingInCall = false
     @State private var voiceUsedUp: VoiceUsedUp?
     @State private var shownSteps: ShownSteps?
+    @State private var shownReceipt: ShownReceipt?
     @State private var toastCount = 0
     @State private var toast: String?
     @State private var keeping: SecretToKeep?
@@ -658,6 +660,13 @@ public struct ChatView: View {
                     .presentationBackground(Color.hmBackground)
                 }
             }
+            .sheet(item: $shownReceipt) { shown in
+                ReceiptSheet(store: store, threadId: threadId, messageId: shown.id, place: placeWords) { shownReceipt = nil }
+                    .roomOnMac()
+                    .presentationDetents([.medium, .large])
+                    .presentationCornerRadius(DesignTokens.Radius.sheetTop)
+                    .presentationBackground(Color.hmBackground)
+            }
             .sheet(item: $shownSteps) { shown in
                 RoundSheet(store: store, threadId: threadId, runId: shown.runId) { shownSteps = nil }
                     .roomOnMac()
@@ -887,6 +896,7 @@ public struct ChatView: View {
                 ))
             },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
+            openReceipt: { shownReceipt = ShownReceipt(id: $0) },
             streamingBubble: { [store, threadId] runId, quote, width in
                 AnyView(StreamingBubble(store: store, threadId: threadId, runId: runId, quote: quote, jump: { jump(to: $0) }, maxWidth: width))
             },
@@ -1172,6 +1182,7 @@ struct ChatRowActions {
     let projectCard: (@MainActor (String) -> AnyView)?
     let browserPreview: ((String) -> AnyView)?
     let openSteps: (String) -> Void
+    let openReceipt: (String) -> Void
     let streamingBubble: (_ runId: String, _ quote: BubbleQuote?, _ width: CGFloat) -> AnyView
     let captionBubble: ((_ spot: VoiceCaptions.Spot, _ herWidth: CGFloat, _ ownerWidth: CGFloat) -> AnyView)?
     let endSelect: () -> Void
@@ -1237,6 +1248,8 @@ struct ChatRowView: View, Equatable {
                 .task(id: message.messageId) {
                     if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
                 }
+        case let .receipt(receipt):
+            ReceiptLine(receipt: receipt, maxWidth: model.ownerWidth) { actions.openReceipt(receipt.messageId) }
         case let .job(job):
             if job.line.isFailed, let tryAgain = actions.tryAgain {
                 VStack(alignment: .leading, spacing: DesignTokens.ProcessRow.gap) {

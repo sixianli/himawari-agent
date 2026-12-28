@@ -203,6 +203,13 @@ export interface ProductThreadGatewayAdapterDependencies {
     readonly sessionId: ReturnType<typeof createSessionId>;
     readonly resultRef: ThreadMutationReceipt["resultRef"];
   }) => ReturnType<ThreadCommandService["admitOwnerMessage"]>;
+  readonly placeWords?: (input: {
+    readonly threadId: ReturnType<typeof createThreadId>;
+    readonly messageId: ReturnType<typeof createMessageId>;
+    readonly jobRunId: ProductThreadRunId | null;
+    readonly sessionId: ReturnType<typeof createSessionId>;
+    readonly resultRef: ThreadMutationReceipt["resultRef"];
+  }) => Promise<{ readonly changed: boolean }>;
   readonly validateModelSelection?: (
     selection: { modelRef: string; thinkingLevel: string | null },
     classification: string,
@@ -406,6 +413,41 @@ export class ProductThreadGatewayAdapter
             threadRevision: thread.revision,
             resultRef: command.payload.resultRef,
             replayed: stopped.length === 0,
+            committedAt: this.#dependencies.clock.now(),
+          },
+        });
+      }
+      if (command.type === "thread.words.place") {
+        if (!this.#dependencies.placeWords)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_WORDS_PLACE_NOT_INSTALLED",
+          );
+        const { threadId, messageId, jobRunId, resultRef } = command.payload;
+        const { changed } = await this.#dependencies.placeWords({
+          threadId: createThreadId(threadId),
+          messageId: createMessageId(messageId),
+          jobRunId: jobRunId === null ? null : createRunId(jobRunId),
+          sessionId: createSessionId(
+            authentication.sessionId ?? `session:words:${authentication.deviceId}`,
+          ),
+          resultRef,
+        });
+        const thread = await this.#dependencies.repository.read(
+          ownerId,
+          agentId,
+          createThreadId(threadId),
+        );
+        if (!thread) throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_NOT_FOUND");
+        return parseResult({
+          ...responseEnvelope(command, "result", "thread.command_result"),
+          payload: {
+            commandType: command.type,
+            commandId: command.messageId,
+            threadId: thread.id,
+            threadRevision: thread.revision,
+            resultRef,
+            replayed: !changed,
             committedAt: this.#dependencies.clock.now(),
           },
         });
@@ -1249,6 +1291,8 @@ export class ProductThreadGatewayAdapter
         throw new Error("RUN_CANCEL_DISPATCH_INVALID");
       case "thread.background.stop":
         throw new Error("BACKGROUND_STOP_DISPATCH_INVALID");
+      case "thread.words.place":
+        throw new Error("WORDS_PLACE_DISPATCH_INVALID");
       case "thread.run.retry":
         if (!this.#dependencies.retryRun)
           throw new ApplicationPortError(

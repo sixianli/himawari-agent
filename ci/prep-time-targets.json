@@ -4,6 +4,7 @@
   "windowHours": 72,
   "minimumRounds": 15,
   "conversationWindowHours": 30,
+  "wordsHeardMs": 5000,
   "groups": [
     {
       "name": "用户发的消息",

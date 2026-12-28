@@ -12,8 +12,10 @@ import {
 
 export interface RemotePiBench {
   readonly runtime: RemotePiRuntime;
-  readonly say: (text: string) => boolean;
+  readonly say: (text: string, cutsIn?: true) => boolean;
   readonly shown: string[];
+  readonly heard: (readonly string[])[];
+  readonly held: string[];
 }
 
 const saved = new Map<string, unknown>();
@@ -23,8 +25,10 @@ export function remotePiBench(
   prompt: string,
   {
     historyRecovery,
+    carried = [],
     ...limits
   }: {
+    readonly carried?: readonly RuntimeSteerNote[];
     readonly historyRecovery?: RuntimeHistoryRecovery;
     readonly stopGraceMs?: number;
     readonly quietMs?: number;
@@ -34,6 +38,8 @@ export function remotePiBench(
   let listener: ((note: RuntimeSteerNote) => boolean) | undefined;
   let notes = 0;
   const shown: string[] = [];
+  const heard: (readonly string[])[] = [];
+  const held: string[] = [];
   const runtime = new RemotePiRuntime({
     remote: async () => remote,
     projection: {
@@ -61,6 +67,9 @@ export function remotePiBench(
         listener = undefined;
       };
     },
+    carriedNotes: async () => carried,
+    wordsHeard: (_run, refs) => heard.push(refs),
+    wordsHeld: (_run, ref) => held.push(ref),
     onAssistantText: (_request, { text }) => shown.push(text),
     now: () => new Date().toISOString(),
     stopGraceMs: 5000,
@@ -69,7 +78,14 @@ export function remotePiBench(
   return {
     runtime,
     shown,
-    say: (text) => listener?.({ ref: `note-${notes++}`, modelContent: text }) ?? false,
+    heard,
+    held,
+    say: (text, cutsIn) =>
+      listener?.({
+        ref: `note-${notes++}`,
+        modelContent: text,
+        ...(cutsIn ? { cutsIn } : {}),
+      }) ?? false,
   };
 }
 

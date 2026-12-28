@@ -302,6 +302,7 @@ enum M {
     static var aboutLicenses: String { text("开源许可", ja: "オープンソースライセンス", en: "Open source licenses") }
     static var aboutNotConnected: String { text("没有连着", ja: "未接続", en: "Not connected") }
     static var tryAgain: String { text("再试一次", ja: "もう一度", en: "Try again") }
+    static var placeWords: String { text("改这句话的去处", ja: "この言葉の扱いを変える", en: "Change where these words go") }
     static var allowancesTitle: String { text("不用再问", ja: "もう聞かないこと", en: "Don't Ask Again") }
     static var allowancesLoadFailed: String { text("读不到不用再问的事", ja: "読み込めません", en: "Couldn't Load This List") }
     static var allowancesEmptyTitle: String { text("还没有不用再问的事", ja: "まだありません", en: "Nothing Yet") }

@@ -351,6 +351,7 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
       startedAt: atSecond(61),
       waitedForRunId: null,
       inBackground: false,
+      receipt: null,
       line: {
         kind: "working",
         doing: {

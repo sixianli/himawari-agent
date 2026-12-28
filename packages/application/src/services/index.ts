@@ -90,6 +90,7 @@ export * from "./run-log-retention-service.js";
 export * from "./runtime-continuation-service.js";
 export * from "./runtime-history-service.js";
 export * from "./runtime-tool-authorization.js";
+export * from "./said-while-working.js";
 export * from "./same-source-dedupe.js";
 export * from "./sandbox-action-grant.js";
 export {
