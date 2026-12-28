@@ -1959,7 +1959,8 @@
     "52337200722",
     "52345366452",
     "52345370436",
-    "52348752451"
+    "52348752451",
+    "52349542422"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2412,10 +2413,176 @@
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testANewQuestionThatHasToWaitSaysItIsInLineAndNotThatItIsPreparing",
           "ui:HimawariUITests/SettingsPagesTests/testAFailedExportSaysWhyAndCanStartAgain"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52349542422",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
+            "state": "passed",
+            "seconds": 211.491
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain",
+            "state": "passed",
+            "seconds": 66.655
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testAPlaceIsRenamedAndDeletedFromItsOwnPage",
+            "state": "failed",
+            "seconds": 16.06
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeThePlaceAndTheFileInTheInputBarAreWideEnoughToRead",
+            "state": "passed",
+            "seconds": 24.822
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testAnAnswerThatWasSentClosesThePageAndTakesTheCardAway",
+            "state": "passed",
+            "seconds": 19.734
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheCachePageSplitsMissedMoneyByCauseAndLeadsToEachMiss",
+            "state": "passed",
+            "seconds": 32.428
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testTheInputGrowsWithItsLinesAndStopsAtSix",
+            "state": "passed",
+            "seconds": 23.319
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheFailedPageTellsFailedCallsFromBlockedOnesAndAReasonListsEachCall",
+            "state": "passed",
+            "seconds": 27.428
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testDictationCanBeDiscardedOrStoppedToEdit",
+            "state": "passed",
+            "seconds": 20.211
+          },
+          {
+            "unit": "ui:HimawariUITests/SignInTests/testAWrongOrExpiredCodeSaysSoAndTypingAgainClearsTheMessage",
+            "state": "passed",
+            "seconds": 22.31
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testOneTapOnAModelPutsItToUseAndTheStrengthFollowsWhatThatModelHas",
+            "state": "passed",
+            "seconds": 24.074
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testDeletingASkillAsksFirstAndTakesItOffTheList",
+            "state": "passed",
+            "seconds": 18.011
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAPluginCanBeTurnedOffAsAWhole",
+            "state": "passed",
+            "seconds": 17.905
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsWhatWentInWhereItWentAndWhatCameBack",
+            "state": "failed",
+            "seconds": 10.391
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheSkillsPageListsYoursAndBuiltInAndABuiltInOneCannotBeDeleted",
+            "state": "failed",
+            "seconds": 20.375
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testTheQuoteAndTheAttachmentsSitInsideTheInputBar",
+            "state": "passed",
+            "seconds": 16.009
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testWritingSwapsTheMicrophoneForSendAndDeletingSwapsItBack",
+            "state": "passed",
+            "seconds": 17.287
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testReceivedMailSaysWhoEachIsFromAndOnlyTheOwnersIsCalledTheirs",
+            "state": "passed",
+            "seconds": 22.949
+          },
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testTheSegmentsSwitchBetweenEpisodesAndDays",
+            "state": "passed",
+            "seconds": 12.016
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysTheMailboxIsOffAndHidesItWhereThereIsNone",
+            "state": "passed",
+            "seconds": 24.45
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testOpeningARequestShowsWhyHimawariIsAsking",
+            "state": "passed",
+            "seconds": 14.175
+          },
+          {
+            "unit": "ui:HimawariUITests/AttachSheetTests/testWhatIsChosenIsCountedOnTheAddButtonAndWaitsAboveTheInputBar",
+            "state": "passed",
+            "seconds": 18.445
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn",
+            "state": "passed",
+            "seconds": 21.886
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testJSONInAnAnswerIsLaidOutAndOpensInTheSameTwoLooks",
+            "state": "passed",
+            "seconds": 8.779
+          },
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testTappingADayAsksBeforeDeletingItAndCancelKeepsIt",
+            "state": "passed",
+            "seconds": 12.182
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testTheWordsOnAPlaceTileSitWhereTheyAreDrawnNotOverItsWholeMap",
+            "state": "passed",
+            "seconds": 11.232
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testDeletingCalendarEventsCanNeverBeDoneWithoutAsking",
+            "state": "passed",
+            "seconds": 11.015
+          },
+          {
+            "unit": "ui:HimawariUITests/ShareToHimawariTests/testTheShareSwitchTurnsOffAndBackOn",
+            "state": "passed",
+            "seconds": 10.985
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected",
+            "state": "passed",
+            "seconds": 11.037
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testAFingerThatMovesAwayLetsTheMessageGoWhileItIsStillDown",
+            "state": "passed",
+            "seconds": 11.111
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking",
+            "state": "passed",
+            "seconds": 8.354
+          },
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testANewQuestionThatHasToWaitSaysItIsInLineAndNotThatItIsPreparing",
+            "state": "passed",
+            "seconds": 7.947
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAFailedExportSaysWhyAndCanStartAgain",
+            "state": "passed",
+            "seconds": 7.98
+          }
+        ]
       },
       {
         "id": "part-4",
