@@ -28,6 +28,7 @@ export default defineConfig({
       "scripts/evals/long-job-live.eval.ts",
       "scripts/evals/background-prompts-live.eval.ts",
       "scripts/evals/compaction-summary-live.eval.ts",
+      "scripts/evals/after-compaction-live.eval.ts",
       "scripts/evals/voice-hearing-live.eval.ts",
       "scripts/evals/voice-turn-live.eval.ts",
       "scripts/evals/live-view-live.eval.ts",
