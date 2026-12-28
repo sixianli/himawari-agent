@@ -86,8 +86,14 @@ const SWIFT_AT_MOST =
 const SWIFT_SHORT_PATIENCE =
   /\b\w*Patience\([^()]*?(?:Seconds: 0?\.\d|\.milliseconds\(|\.seconds\(0?\.\d)/gu;
 
+const SWIFT_CLOCK = String.raw`(?:\bDate\(\)|\b\w*[cC]lock\.now\b)`;
+const SWIFT_WAIT_WITH_A_DEADLINE = new RegExp(
+  String.raw`^[^\n#]*(?:${SWIFT_CLOCK} [<>]=? |[<>]=? ${SWIFT_CLOCK}|\bfor _ in 0 ?\.\.[.<] ?[\d_]+ where !)`,
+  "gmu",
+);
+
 export function swiftClockLimits(text) {
-  return [SWIFT_AT_MOST, SWIFT_SHORT_PATIENCE].reduce(
+  return [SWIFT_AT_MOST, SWIFT_SHORT_PATIENCE, SWIFT_WAIT_WITH_A_DEADLINE].reduce(
     (total, shape) => total + [...text.matchAll(shape)].length,
     0,
   );
@@ -171,7 +177,7 @@ function main() {
       );
     if (problems.some((problem) => problem.startsWith("TEST_CLOCK_LIMIT")))
       process.stderr.write(
-        `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”或“每秒至少几次”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败（Swift 写 @Test(.timeLimit(.minutes(1)))，照 LocationReadingTests.swift）；Swift 测试传给产品代码的耐心（…Patience）也不许短于一秒：机器一忙它先到，结果就变了，改成由测试控制那次等待，照 VoiceCallLineTests.swift 的 endingTellsTheServerAndWaitsForItsGoodbye；或者核对只有没干等才会出现的结果；要证明“够快”，用假的时钟单独测。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
+        `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”或“每秒至少几次”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败（Swift 写 @Test(.timeLimit(.minutes(1)))，照 LocationReadingTests.swift）；Swift 测试传给产品代码的耐心（…Patience）也不许短于一秒：机器一忙它先到，结果就变了，改成由测试控制那次等待，照 VoiceCallLineTests.swift 的 endingTellsTheServerAndWaitsForItsGoodbye；或者核对只有没干等才会出现的结果；Swift 测试等一件事发生，也不许自己限几秒或转多少圈（Date() > deadline、for _ in 0 ..< 400 where !met()），改成那件事一发生就叫醒测试，照 VoiceCallLineTests.swift 的 Happenings；要证明“够快”，用假的时钟单独测。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
       );
     process.exit(1);
   }

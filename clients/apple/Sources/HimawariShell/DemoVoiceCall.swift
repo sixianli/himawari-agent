@@ -169,11 +169,13 @@ private final class DemoCallGear: VoiceCallGear, VoiceCallSpeaker, @unchecked Se
         microphone.yield(.heard(VoiceHeard(fromMs: from, toMs: from + milliseconds, text: words, isFinal: true)))
     }
 
+    func mayListen() async -> Bool { true }
     func open() async throws {}
     func settle(throughMs: Int) {}
     func mute(_ muted: Bool) {}
     func levels() -> [Double] { [0.3, 0.55, 0.8, 0.45, 1] }
     func close() async {}
+    func finishWords() async {}
 
     func begin(reply: Int) {}
     func play(_ sound: Data) {}
