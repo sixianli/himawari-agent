@@ -17,7 +17,7 @@ import {
   UserComputerError,
   UserComputerManager,
 } from "@himawari-agent/runtime-sandbox";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   BROWSER_CAPABILITY_REF,
   BrowserToolError,
@@ -1457,6 +1457,12 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
   const asked: string[] = [];
   const browserHome = () =>
     computerDiskPaths(path.join(root, "state"), computerKey(owner, "browser")).home;
+
+  afterEach(async ({ task }) => {
+    if (task.result?.state !== "fail") return;
+    const log = path.join(browserHome(), ".himawari/browser/daemon.log");
+    console.log(`BROWSER_LOG\n${(await readFile(log, "utf8")).split("\n").slice(-60).join("\n")}`);
+  });
 
   const use = (toolCallId: string, args: Record<string, unknown>, modelRef = "text-only") =>
     browser.run(

@@ -42,6 +42,7 @@
     "packages/application/src/services/judgment-answer.ts"
   ],
   "prompts": ["judgment.recall-pick"],
+  "production": ["judgments.recallPick"],
   "weekly": false,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/recall-pick-live.eval.ts",
