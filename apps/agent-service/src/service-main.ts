@@ -1916,6 +1916,7 @@ export async function startTenantRuntime(
           command: input.command,
           reasonCode: "OWNER_REQUESTED_STOP",
         });
+        browser?.approvalOver(input.runId);
       };
       const payloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const artifacts = repository.runPayloadArtifactPort(

@@ -10,6 +10,12 @@ export function lettingTouchesPass(source) {
   return parts.join(LETS_TOUCHES_PASS);
 }
 
+export function ownSessionOf(page) {
+  const session = page._connection?.toImpl?.(page)?.delegate?._mainFrameSession?._client;
+  if (typeof session?.on !== "function") throw new Error("BROWSER_PLAYWRIGHT_SESSION_MOVED");
+  return session;
+}
+
 const hooks = registerHooks({
   load(url, context, next) {
     const loaded = next(url, context);

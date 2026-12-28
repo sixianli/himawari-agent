@@ -1618,6 +1618,7 @@ it("[I-261220-qou7] hands the run's stop signal to the browser tool, so stopping
   const tools = new ProductionRuntimeTools({
     ...f.options,
     browser: {
+      awaitsApproval: async () => undefined,
       run: async (_call, hooks) => {
         seen.push(hooks.signal);
         return { value: { page: { url: "https://example.com/", title: "Example" } } };
@@ -1641,12 +1642,66 @@ it("[I-261220-qou7] hands the run's stop signal to the browser tool, so stopping
   expect(seen).toEqual([stopping.signal]);
 });
 
+it.each([
+  [
+    "awaiting_approval",
+    {
+      decision: "ASK",
+      approvalRequest: { id: "approval:1", semanticSnapshotHash: "hash", expiresAt: now },
+    },
+    ["call:step"],
+  ],
+  [
+    "failed",
+    { decision: "DENY", reasonCode: "external_content_background", alternativesAllowed: false },
+    [],
+  ],
+])(
+  "[ADR-0415] a browser step that ends as %s keeps its page only for a waiting card, and ends the same when the browser cannot be told",
+  async (outcome, verdict, kept) => {
+    const f = fixture();
+    const told: string[] = [];
+    const tools = new ProductionRuntimeTools({
+      ...f.options,
+      browser: {
+        awaitsApproval: async ({ toolCallId }) => {
+          told.push(toolCallId);
+          throw new Error("BROWSER_GONE");
+        },
+        run: async (_call, hooks) => {
+          await hooks.authorizeSites(
+            ["shop.example.com"],
+            async () => ({ displayTitle: "提交", bodyPreview: "提交", origin: null }),
+            { signedIn: false, givesFile: false, parameters: {} },
+          );
+          return { value: { done: true } };
+        },
+      },
+      ownerScope: { authorize: async () => verdict } as unknown as NonNullable<
+        ProductionRuntimeToolsOptions["ownerScope"]
+      >,
+    });
+    await tools.listAuthorized(invocation.runId);
+    const result = await tools.execute({
+      ...invocation,
+      toolCallId: "call:step",
+      capabilityRef: "browser.use",
+      capabilityHandleRef: null,
+      arguments: { action: "read" },
+      executionDeadlineAt: "2026-09-06T00:30:00.000Z",
+    });
+    expect(result.outcome).toBe(outcome);
+    expect(told).toEqual(kept);
+  },
+);
+
 it("[I-261223-74o2] refuses to wait for Face ID while there are untold results, even though the site itself is already allowed", async () => {
   const f = fixture();
   const waited: string[] = [];
   const tools = new ProductionRuntimeTools({
     ...f.options,
     browser: {
+      awaitsApproval: async () => undefined,
       run: async (call, hooks) => {
         await hooks.authorizeSites(
           ["shop.example.com"],
