@@ -3445,9 +3445,9 @@
     "reason": "收件人全是用户自己的邮箱时直接发，不出确认卡"
   },
   "tools.manage-project": {
-    "sha256": "ded44e3874b045b186ae209892cbe278a43f09a1f8b9389b8a8a764507601acc",
+    "sha256": "d7e9988a8ad7665fd4116af9bd7b2d7cb562859a0e989c53ac54350180124c08",
     "changedIn": "ADR 0414",
-    "reason": "每个项目一个统筹：主对话只带话；第一句写清能改用户 GitHub 上已有的仓库，模型没展开这个工具时只看得到第一句"
+    "reason": "考试里用户说了做成项目，模型看活小就自己写了：第一句写明说了做项目就用这个工具，再小也用"
   },
   "tools.memory-forget": {
     "sha256": "e6f45dc671387b29b1249edea69f323ed195c1aee0ca85fb69b35a7fd73c5c82",
