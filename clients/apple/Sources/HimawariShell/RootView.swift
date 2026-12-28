@@ -365,6 +365,9 @@ struct MainChat: View {
             .environment(\.chatVoice, dictation)
             .environment(\.chatCall, model.voiceCall)
             .modifier(E2EShareSheet())
+            #if DEBUG
+            .modifier(E2EPhotoSaves(model: model))
+            #endif
             #endif
             .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))
     }

@@ -1141,6 +1141,27 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("main chat after cancelling a share", app: app)
     }
 
+    func testTenPicturesLandingInThePhotoLibraryWhileThePhotosSenseIsOnNeverCloseTheApp() async throws {
+        let pictures = 10
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_PHOTO_SAVES"] = String(pictures)
+        app.launch()
+        let probe = app.descendants(matching: .any)["e2e.photo-saves"].firstMatch
+        var progress = "nothing yet"
+        let recorded = app.waitFor(120) {
+            guard app.state == .runningForeground else { return true }
+            guard probe.exists else { return false }
+            progress = probe.value as? String ?? ""
+            return progress == "saved \(pictures) recorded \(pictures)" || progress.hasPrefix("not ")
+        }
+        XCTAssertEqual(app.state, .runningForeground, "the App closed by itself after a new picture: \(progress)")
+        XCTAssertTrue(recorded, "the photos sense did not hear about every new picture: \(progress)")
+        XCTAssertEqual(progress, "saved \(pictures) recorded \(pictures)")
+        let text = "after pictures \(UUID().uuidString.prefix(6))"
+        send(text)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the chat does not answer after the pictures")
+    }
+
     private func relaunch(sharing name: String) -> XCUIElement {
         app.terminate()
         app.launchEnvironment["HIMAWARI_E2E_SHARE_NAME"] = name
