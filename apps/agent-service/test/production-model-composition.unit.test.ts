@@ -850,7 +850,9 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
   expect(instruction).not.toContain("后台在办");
   expect(instruction).toContain("什么事该主动、什么事该克制，照 Soul");
   expect(instruction).toContain("“不该做”记录");
-  expect(instruction).toMatch(/\n# Soul 第 3 版\n[^#]+\n说话\n只说结论。$/u);
+  expect(instruction).toMatch(
+    /\n# Soul 第 3 版\n[^#]+\n说话\n只说结论。\n\n（Soul 到这里结束）[^\n]+$/u,
+  );
   expect(environment).toContain("联网搜索：本轮没有。");
   expect(
     environment?.endsWith(

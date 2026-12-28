@@ -475,9 +475,9 @@
     "reason": "第二步 PR-A：工作目录、沙箱命令清单、文档技能目录、联网搜索开关、搜索和抓取服务商名、抓取上限从系统提示和工具定义挪到最后一条消息的运行环境说明；系统提示只留不随这些值变化的规则，并写明运行环境说明的约束力和发送时机"
   },
   "chat.soul": {
-    "sha256": "66bdd953f91eca95f00463535b21eb081665e27e540b0bfbe87f1c0fc71f5f9a",
+    "sha256": "c2bb23c18a75c0869f85ae135ec4d64893ebeac73cc1c80b0dd32e9474f6806e",
     "changedIn": "ADR 0417",
-    "reason": "给 Himawari 一页能看、能改、能换回的 Soul；写明长短、口气、格式都照它"
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul；长短照 Soul 写的来"
   },
   "chat.system.turn-material-rules": {
     "sha256": "86aec8d1e5a900e9bfc87bbe38be41f32c01dcfbe1505274565c8796651110b4",
