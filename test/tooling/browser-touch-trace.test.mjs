@@ -58,6 +58,49 @@ describe("[I-261218-m2at] the browser's own log tells whether the owner's finger
   });
 });
 
+describe("[I-261228-mjnl] a phone that asks for another picture size", () => {
+  it("is not kept from handing the browser back while Chromium holds the first picture back", async () => {
+    let casts = 0;
+    const cdp = Object.assign(new EventEmitter(), {
+      send: (method) => {
+        if (method === "Page.startScreencast") casts += 1;
+        return casts > 1 ? new Promise(() => undefined) : Promise.resolve({});
+      },
+      detach: quick,
+    });
+    const page = Object.assign(new EventEmitter(), {
+      url: () => "http://shop.invalid/",
+      mainFrame: () => null,
+      context: () => ({ newCDPSession: async () => cdp }),
+    });
+    const said = [];
+    const phone = Object.assign(new EventEmitter(), {
+      destroyed: false,
+      write: (line) => said.push(JSON.parse(line)),
+      end: () => undefined,
+    });
+    const size = { maxWidth: 1206, maxHeight: 2160, quality: 70 };
+    const live = new LiveView(
+      {
+        watch: () => page,
+        unwatch: () => undefined,
+        giveBack: () => undefined,
+        popUp: null,
+        shapeOf: () => ({ width: 402, height: 720, scale: 3, mobile: true }),
+        sight: { report: () => ({}), address: null, picture: false, document: null },
+      },
+      phone,
+      size,
+    );
+    onTestFinished(() => live.end("closed"));
+    await live.start();
+    live.feed(`${JSON.stringify({ type: "frame", ...size, maxHeight: 1500 })}\n`);
+    live.feed(`${JSON.stringify({ type: "control", mode: "view" })}\n`);
+    await expect.poll(() => said.at(-1)).toEqual({ type: "control", mode: "view" });
+    expect(casts).toBe(2);
+  });
+});
+
 describe("[I-261228-mjnl] how good the line to the phone was", () => {
   it("is noted once, when the owner stops watching", () => {
     const lines = [];
