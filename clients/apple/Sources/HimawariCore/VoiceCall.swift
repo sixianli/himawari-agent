@@ -131,12 +131,8 @@ public protocol VoiceCallChannel: AnyObject, Sendable {
 }
 
 public final class WebSocketVoiceCallChannel: VoiceCallChannel, @unchecked Sendable {
-    public static let pingEvery: TimeInterval = 4
-    public static let silentTooLong: TimeInterval = 9
-
     private let task: URLSessionWebSocketTask
-    private let liveness = LivenessDeadline { WebSocketVoiceCallChannel.silentTooLong }
-    private var watching: Task<Void, Never>?
+    private let pulse: SocketPulse
 
     public init(request: URLRequest, session: URLSession = .shared) {
         var upgraded = request
@@ -146,23 +142,7 @@ public final class WebSocketVoiceCallChannel: VoiceCallChannel, @unchecked Senda
         }
         task = session.webSocketTask(with: upgraded)
         task.resume()
-        watching = Task { [task, liveness] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Self.pingEvery))
-                guard !Task.isCancelled else { return }
-                if liveness.expired() {
-                    task.cancel(with: .goingAway, reason: nil)
-                    return
-                }
-                task.sendPing { error in
-                    if error == nil { liveness.touch() }
-                }
-            }
-        }
-    }
-
-    deinit {
-        watching?.cancel()
+        pulse = SocketPulse(task)
     }
 
     public func send(_ frame: VoiceCallFrame) async throws {
@@ -185,7 +165,7 @@ public final class WebSocketVoiceCallChannel: VoiceCallChannel, @unchecked Senda
                 if task.closeCode != .invalid { return nil }
                 throw error
             }
-            liveness.touch()
+            pulse.heard()
             switch message {
             case let .string(text):
                 if let news = VoiceCallNews.decode(Data(text.utf8)) { return .news(news) }
@@ -198,7 +178,7 @@ public final class WebSocketVoiceCallChannel: VoiceCallChannel, @unchecked Senda
     }
 
     public func close() {
-        watching?.cancel()
+        pulse.stop()
         task.cancel(with: .normalClosure, reason: nil)
     }
 }

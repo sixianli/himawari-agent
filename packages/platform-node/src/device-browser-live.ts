@@ -27,6 +27,7 @@ import {
 } from "./device-voice-call.js";
 import type { PairedDeviceService } from "./paired-device-service.js";
 import { socketsOfService } from "./service-closing-sockets.js";
+import { dropWhenSilent } from "./socket-heartbeat.js";
 
 export const DEVICE_BROWSER_LIVE_PATH =
   /^\/api\/device\/v1\/threads\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/browser\/live$/u;
@@ -35,6 +36,7 @@ const LIVE_QUERY_KEYS = ["maxHeight", "maxWidth", "quality"] as const;
 const LIVE_CARD_KEY = "card";
 const LIVE_IGNORED_KEY = "browser";
 const LIVE_CARD = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u;
+const LIVE_PING_MS = 5_000;
 const LIVE_SIZE = { minimum: 64, maximum: 4096 } as const;
 
 export type DeviceBrowserLiveMessage = Readonly<Record<string, unknown>>;
@@ -58,6 +60,7 @@ export interface DeviceBrowserLiveRequest {
 export interface DeviceBrowserLiveOptions {
   readonly publicOrigin: URL;
   readonly closing: AbortSignal;
+  readonly heartbeatMs?: number;
   readonly devices: Pick<PairedDeviceService, "authenticate">;
   readonly open?: (request: DeviceBrowserLiveRequest) => Promise<DeviceBrowserLive>;
   readonly chrome?: DeviceBrowserChromeOptions;
@@ -259,7 +262,10 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
           live.close();
           throw new LiveRefused(503);
         }
-        upgrade(request, socket, head, (connection) => bridge(connection, live));
+        upgrade(request, socket, head, (connection) => {
+          bridge(connection, live);
+          dropWhenSilent(connection, options.heartbeatMs ?? LIVE_PING_MS);
+        });
       } catch (error) {
         refuse(socket, statusOf(error));
       }
