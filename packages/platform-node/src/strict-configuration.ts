@@ -1473,6 +1473,17 @@ function parsePerception(value: unknown): PerceptionConfiguration {
   return Object.freeze(parsed);
 }
 
+function parseProjectPace(value: unknown): NonNullable<RunPolicyConfiguration["projectPace"]> {
+  const field = "configuration.runPolicy.projectPace";
+  const input = record(value, field);
+  rejectUnknown(input, ["quietMinutes", "commandMinutes"], field);
+  const quietMinutes = integer(input["quietMinutes"], `${field}.quietMinutes`, 1, 1440);
+  return Object.freeze({
+    quietMinutes,
+    commandMinutes: integer(input["commandMinutes"], `${field}.commandMinutes`, quietMinutes, 1440),
+  });
+}
+
 function parseRunEndings(value: unknown): NonNullable<RunPolicyConfiguration["runEndings"]> {
   const field = "configuration.runPolicy.runEndings";
   const input = record(value, field);
@@ -1673,6 +1684,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "automaticReview",
       "applePush",
       "projectsGithub",
+      "projectPace",
       "device",
       "homeFeed",
       "searchAsk",
@@ -1721,6 +1733,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["projectsGithub"] === undefined
       ? {}
       : { projectsGithub: parseProjectsGithub(input["projectsGithub"]) }),
+    ...(input["projectPace"] === undefined
+      ? {}
+      : { projectPace: parseProjectPace(input["projectPace"]) }),
     ...(input["device"] === undefined ? {} : { device: parseDevice(input["device"]) }),
     ...(input["homeFeed"] === undefined ? {} : { homeFeed: parseHomeFeed(input["homeFeed"]) }),
     ...(input["searchAsk"] === undefined ? {} : { searchAsk: parseSearchAsk(input["searchAsk"]) }),

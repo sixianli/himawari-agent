@@ -71,6 +71,7 @@ TARGETS_BY_PARAMETER = {
     'operator': 'operator',
     'projects_github': 'projectsGithub',
     'voice_call': 'voiceCall',
+    'project_pace': 'projectPace',
 }
 
 

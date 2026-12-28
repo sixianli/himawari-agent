@@ -268,7 +268,7 @@ export function checker(input: {
 export async function projectLineBench(
   options: {
     readonly price?: number;
-    readonly quietMs?: number;
+    readonly pace?: { readonly quietMinutes: number; readonly commandMinutes: number };
     readonly modelSilentMs?: number;
     readonly github?: GithubApp;
     readonly chat?: readonly ScriptedReply[];
@@ -662,6 +662,7 @@ export async function projectLineBench(
       acceptance,
       onReportRefused: (threadId, code) => failures.push({ threadId, code }),
       onLetter: (input) => work.letter(input),
+      sessionOf: (line) => work.sessionOf(line),
       store: repository.projects(),
       computers,
       models,
@@ -681,6 +682,7 @@ export async function projectLineBench(
     });
     const runs = createProductionRunComposition({
       projects: lines,
+      ...(options.pace ? { projectPace: options.pace } : {}),
       runObservations: {
         store: repository.runObservations(),
         onFailure: (error) => failures.push({ observation: String(error) }),

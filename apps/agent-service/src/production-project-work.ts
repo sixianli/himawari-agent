@@ -38,6 +38,12 @@ import {
   PROJECT_GITHUB_BRIEF,
   PROJECT_LINE_AFTER,
   PROJECT_LINE_BRIEF,
+  PROJECT_LINE_CALLED,
+  PROJECT_LINE_CONTINUE,
+  PROJECT_LINE_LATER_WORDS,
+  PROJECT_LINE_STUCK,
+  PROJECT_LINE_STUCK_AGAIN,
+  PROJECT_LINE_TAKEN_OVER,
   PROJECT_LOOK_BRIEF,
   PROJECT_NEIGHBOURS,
   PROJECT_NO_COMMITS,
@@ -170,6 +176,8 @@ const TEXT_LIMIT = Number.POSITIVE_INFINITY;
 const MICROS = 1_000_000;
 const LINE_LAYERS = COORDINATOR_LAYERS;
 const FAILURES_BEFORE_STUCK = 3;
+const STUCK_BEFORE_ASKING = 3;
+const SESSION_ID = 12;
 const REMINDERS = 2;
 const CHECK_REMINDERS = 1;
 const FAILED_CHECKS_BEFORE_STOP = 3;
@@ -346,6 +354,8 @@ interface ProjectRound {
   readonly findings?: string;
   readonly since: string;
   readonly job?: ProjectJob;
+  readonly brief?: string;
+  readonly session?: string;
 }
 
 export type ProjectState =
@@ -1521,11 +1531,14 @@ export class ProductionProjectWork implements ProjectRunEndings {
       ...(await this.#noted(project)),
       ...(await this.#githubWords(project.id, line?.threadId ?? subthreadIdOf(openKey))),
     ].join("\n\n");
+    const session = line && (await this.#round(line)).session;
     const round: ProjectRound = {
       title: order.title,
       changes: [],
       requirements: [],
       since: this.#options.clock.now(),
+      brief: text,
+      ...(session === undefined ? {} : { session }),
     };
     const roundRef = await this.#putRound(key, round);
     const cap = this.#capOf(project);
@@ -1792,13 +1805,6 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const { key, runId, toolCallId, repairsMain, ...job } = plan;
     const openKey = digest(key);
     const threadId = subthreadIdOf(openKey);
-    const roundRef = await this.#putRound(key, {
-      title: job.title,
-      changes: [],
-      requirements: [],
-      since: clock.now(),
-      job,
-    });
     const first = this.#lineOf(project);
     const parent =
       parentThreadId ??
@@ -1807,41 +1813,50 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const words = repairsMain ? undefined : await this.#talk.column(project);
     if (!parent) throw new Error("PROJECT_LINE_MISSING");
     const note = before?.state === "open" ? await github?.note(before) : undefined;
+    const text = [
+      ...(words === undefined ? [] : [words]),
+      job.readOnly
+        ? renderPrompt(PROJECT_LOOK_BRIEF, {
+            project: project.name,
+            goal: order.goal,
+            text: job.text,
+          })
+        : renderPrompt(PROJECT_LINE_BRIEF, {
+            project: project.name,
+            goal: order.goal,
+            text: job.text,
+            requirements: numbered(job.requirements),
+            avoid: order.avoid,
+          }),
+      ...(repairsMain ? [] : await this.#noted(project)),
+      ...(repairsMain ? [] : await this.#neighbours(project, plan, threadId, before, siblings)),
+      ...((job.keeps ?? []).length === 0
+        ? []
+        : [renderPrompt(PROJECT_CONTRACT_KEEPS, { contracts: (job.keeps ?? []).join("、") })]),
+      ...((job.uses ?? []).length === 0
+        ? []
+        : [renderPrompt(PROJECT_CONTRACT_USES, { contracts: (job.uses ?? []).join("、") })]),
+      ...(findings.length === 0
+        ? []
+        : [renderPrompt(PROJECT_FINDINGS, { findings: findings.join("\n\n") })]),
+      ...(note ? [renderPrompt(PROJECT_LINE_AFTER, { url: note.url, branch: note.branch })] : []),
+      ...(await this.#githubWords(project.id, threadId)),
+    ].join("\n\n");
+    const roundRef = await this.#putRound(key, {
+      title: job.title,
+      changes: [],
+      requirements: [],
+      since: clock.now(),
+      job,
+      brief: text,
+    });
     await desk.open({
       openKey,
       parentThreadId: parent,
       layers: LINE_LAYERS,
       matter: project.name,
       title: job.title,
-      text: [
-        ...(words === undefined ? [] : [words]),
-        job.readOnly
-          ? renderPrompt(PROJECT_LOOK_BRIEF, {
-              project: project.name,
-              goal: order.goal,
-              text: job.text,
-            })
-          : renderPrompt(PROJECT_LINE_BRIEF, {
-              project: project.name,
-              goal: order.goal,
-              text: job.text,
-              requirements: numbered(job.requirements),
-              avoid: order.avoid,
-            }),
-        ...(repairsMain ? [] : await this.#noted(project)),
-        ...(repairsMain ? [] : await this.#neighbours(project, plan, threadId, before, siblings)),
-        ...((job.keeps ?? []).length === 0
-          ? []
-          : [renderPrompt(PROJECT_CONTRACT_KEEPS, { contracts: (job.keeps ?? []).join("、") })]),
-        ...((job.uses ?? []).length === 0
-          ? []
-          : [renderPrompt(PROJECT_CONTRACT_USES, { contracts: (job.uses ?? []).join("、") })]),
-        ...(findings.length === 0
-          ? []
-          : [renderPrompt(PROJECT_FINDINGS, { findings: findings.join("\n\n") })]),
-        ...(note ? [renderPrompt(PROJECT_LINE_AFTER, { url: note.url, branch: note.branch })] : []),
-        ...(await this.#githubWords(project.id, threadId)),
-      ].join("\n\n"),
+      text,
       runId,
       ...(toolCallId === undefined ? {} : { toolCallId }),
       budgetMicros: this.#capOf(project),
@@ -2734,11 +2749,59 @@ export class ProductionProjectWork implements ProjectRunEndings {
         ? this.#made(line, run.runId, await said(run.runId))
         : this.#checked(line, run.runId, said);
     if (await this.#options.desk.overBudget(run.threadId)) return;
+    if (line.checksThreadId === null) return this.#makerStopped(line, run);
     if (run.failuresInARow < FAILURES_BEFORE_STUCK)
-      return this.#options.desk.continueAfterFailure(run.threadId, run.runId);
-    if (line.checksThreadId === null)
-      return this.#options.desk.stuck(run.threadId, run.runId, run.failuresInARow, PROJECT_TOOL);
+      return this.#options.desk.continueAfterFailure(
+        run.threadId,
+        run.runId,
+        PROJECT_LINE_CONTINUE.text,
+      );
     await this.#checkBroke(line, run.runId, said, PROJECT_NOT_CHECKED_BROKE_OFF.text);
+  }
+
+  async #makerStopped(
+    line: ProjectLineRecord,
+    { failuresInARow, runId, threadId }: EndedProjectRun,
+  ): Promise<void> {
+    const { desk, store } = this.#options;
+    const turn = failuresInARow % FAILURES_BEFORE_STUCK;
+    const round = await this.#round(line);
+    if (turn === 1 || (turn > 1 && round.brief === undefined))
+      return desk.continueAfterFailure(threadId, runId, PROJECT_LINE_CALLED.text);
+    if (turn === 0) {
+      const times = failuresInARow / FAILURES_BEFORE_STUCK;
+      const words = times < STUCK_BEFORE_ASKING ? PROJECT_LINE_STUCK : PROJECT_LINE_STUCK_AGAIN;
+      return desk.stuck(
+        threadId,
+        runId,
+        renderPrompt(words, { title: round.title, times: String(failuresInARow) }),
+      );
+    }
+    const session = `himawari-${digest(runId, SESSION_ID)}`;
+    const requirementsRef = await this.#putRound([threadId, runId, "taken-over"], {
+      ...round,
+      session,
+    });
+    await store.setRequirements({ ...this.#scope, threadId, requirementsRef });
+    const later = [
+      ...round.changes,
+      ...(round.added ?? []).map(({ text }) => `怎样算做完多了一条：${text}`),
+    ];
+    return desk.continueAfterFailure(
+      threadId,
+      runId,
+      [
+        PROJECT_LINE_TAKEN_OVER.text,
+        round.brief as string,
+        ...(later.length === 0
+          ? []
+          : [renderPrompt(PROJECT_LINE_LATER_WORDS, { words: later.join("\n") })]),
+      ].join("\n\n"),
+    );
+  }
+
+  async sessionOf(line: ProjectLineRecord): Promise<string | undefined> {
+    return line.kind === "project" ? (await this.#round(line)).session : undefined;
   }
 
   async #made(

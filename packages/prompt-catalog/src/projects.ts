@@ -322,10 +322,74 @@ export const ACCEPTANCE_REPORT_RECORDED = templatePrompt({
   segments: [text("第 "), slot("requirement"), text(" 条记下了。")],
 });
 
+export const PROJECT_LINE_CALLED = fixedPrompt({
+  id: "projects.called",
+  purpose: "做的那件断了或者没动静，程序先叫它一次，问缺什么",
+  usedBy: ["apps/agent-service/src/production-project-work.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "上一次中途断了，或者太久没有动静，被程序叫停了，最后一步可能没做完。先看 git 状态和文件现状，再从没做完的地方接着做，已经做完的不要重做。缺权限、缺网址、缺钥匙、环境装不上，就当场用 project_tell 告诉统筹缺什么，不要干等。一直不出声的命令写上时限，或者放到后台跑、把输出写进文件再看。做完照任务说明交回结果。",
+});
+
+export const PROJECT_LINE_TAKEN_OVER = fixedPrompt({
+  id: "projects.taken-over",
+  purpose: "叫过一次还是断了，换一个从头开始的代理，从存好的进度接着做；后面跟着原来的开工说明",
+  usedBy: ["apps/agent-service/src/production-project-work.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "【你来接着做】这件原来有别的代理在做，两次都断了，现在换你。你看不到它说过的话，进度都在当前文件夹、分支和 PR 里：先看 git 状态、最近的提交和改到一半的文件，弄清做到哪了，再从没做完的地方接着做，做完的不要重做。它卡住的那一步，换个办法。下面是原来的任务：",
+});
+
+export const PROJECT_LINE_LATER_WORDS = templatePrompt({
+  id: "projects.later-words",
+  purpose: "换人接着做时，附上开工以后又改过的要求",
+  usedBy: ["apps/agent-service/src/production-project-work.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("【开工以后又说过的，和上面不一样的照这里】\n"), slot("words")],
+});
+
+export const PROJECT_LINE_STUCK = templatePrompt({
+  id: "projects.stuck",
+  purpose: "叫过、换过代理还是断了，交给统筹查原因、清掉挡路的",
+  usedBy: ["apps/agent-service/src/production-project-work.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("“"),
+    slot("title"),
+    text("”连着断了 "),
+    slot("times"),
+    text(
+      " 次：程序叫过它，也换过一个代理接着做，还是不行，已经停下，没有做完。电脑里的文件还在。你来查原因，先不找用户：用 code 看它做到哪、试过什么，再选一样：要求没写清就写清；太大就拆小；缺权限、网址、环境的，先把缺的补上，几件缺同一样只补一次，拿一件试通再放其余的；做法走不通就换个做法从头做。选好用 change 告诉它，它就接着做。不许把怎样算做完改松。只有你补不了的，才问用户。",
+    ),
+  ],
+});
+
+export const PROJECT_LINE_STUCK_AGAIN = templatePrompt({
+  id: "projects.stuck-again",
+  purpose: "统筹改过两次还是断，不再重试，告诉用户",
+  usedBy: ["apps/agent-service/src/production-project-work.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("“"),
+    slot("title"),
+    text("”又停下了，前后连着断了 "),
+    slot("times"),
+    text(
+      " 次。你改过两次办法，还是没有往前走。不要再重试，现在用 say（kind 写 stopped）告诉用户：卡在哪、试过什么、可以怎么选，等他说。",
+    ),
+  ],
+});
+
 export const PROJECT_LINE_CONTINUE = fixedPrompt({
   id: "projects.continue",
   purpose: "项目线上一次中途断了，程序叫电脑里的编程代理接着做的那条消息",
-  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  usedBy: [
+    "apps/agent-service/src/production-project-work.ts",
+    "apps/agent-service/src/production-online-work.ts",
+  ],
   layer: "last-user-message",
   output: "free-text",
   text: "上一次中途断了，最后一步可能没做完。先看 git 状态和文件现状，再从没做完的地方接着做，已经做完的不要重做；做完照任务说明交回结果。",
@@ -334,7 +398,7 @@ export const PROJECT_LINE_CONTINUE = fixedPrompt({
 export const PROJECT_LINE_FAILED = templatePrompt({
   id: "projects.failed",
   purpose: "项目线连着几次都断了，程序告诉主对话它停在哪、原因代码是什么",
-  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  usedBy: ["apps/agent-service/src/production-online-work.ts"],
   layer: "last-user-message",
   output: "free-text",
   segments: [

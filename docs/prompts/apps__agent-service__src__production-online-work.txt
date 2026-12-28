@@ -114,6 +114,19 @@
 
 ⟦brief⟧
 
+== projects.continue ==
+用途：项目线上一次中途断了，程序叫电脑里的编程代理接着做的那条消息
+位置：last-user-message　输出：free-text
+----
+上一次中途断了，最后一步可能没做完。先看 git 状态和文件现状，再从没做完的地方接着做，已经做完的不要重做；做完照任务说明交回结果。
+
+== projects.failed ==
+用途：项目线连着几次都断了，程序告诉主对话它停在哪、原因代码是什么
+位置：last-user-message　输出：free-text
+运行时填入：times、tool（下面用 ⟦名字⟧ 标出）
+----
+它的编程代理连着断了 ⟦times⟧ 次，已经停下，没有做完。电脑里的文件还在。先告诉用户没做完；要再试一次就用 ⟦tool⟧ 的 change 叫它接着做。
+
 == tools.online-computer ==
 用途：online_computer 工具的描述：什么时候开一台能上网的电脑、说明怎么写才不夹带用户的事、文件和软件怎么放进去
 位置：tools　输出：free-text

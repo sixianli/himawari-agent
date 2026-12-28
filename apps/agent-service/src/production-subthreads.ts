@@ -67,8 +67,6 @@ import {
   CHAT_ROUND_FINISHED,
   CHAT_ROUND_SPEND_LIMIT,
   CHAT_ROUND_TOOL_REFUSED,
-  PROJECT_LINE_CONTINUE,
-  PROJECT_LINE_FAILED,
   RESULT_BOARD_CHANGED,
   RESULT_BOARD_GONE,
   RESULT_BOARD_GONE_RETURNED,
@@ -815,8 +813,8 @@ export interface ProjectDesk {
   setBudget(threadId: string, budgetMicros: number): Promise<void>;
   remainingMicros(threadId: string): Promise<number>;
   overBudget(threadId: string): Promise<boolean>;
-  continueAfterFailure(threadId: string, runId: string): Promise<void>;
-  stuck(threadId: string, runId: string, failures: number, tool: string): Promise<void>;
+  continueAfterFailure(threadId: string, runId: string, text: string): Promise<void>;
+  stuck(threadId: string, runId: string, text: string): Promise<void>;
   settle(threadId: string, runId: string, text: string): Promise<void>;
   handBack(threadId: string, runId: string, text: string): Promise<void>;
   raise(threadId: string, text: string, key: unknown): Promise<void>;
@@ -1507,9 +1505,8 @@ export class ProductionSubthreads {
         return line ? this.#remaining(line) : 0;
       },
       overBudget: (threadId) => this.overBudget(threadId),
-      continueAfterFailure: (threadId, runId) => this.#continueProject(threadId, runId),
-      stuck: (threadId, runId, failures, tool) =>
-        this.#projectStuck(threadId, runId, failures, tool),
+      continueAfterFailure: (threadId, runId, text) => this.#continueProject(threadId, runId, text),
+      stuck: (threadId, runId, text) => this.#projectStuck(threadId, runId, text),
       settle: (threadId, runId, text) => this.#settleProject(threadId, runId, text),
       handBack: (threadId, runId, text) => this.#handBack(threadId, runId, text),
       raise: (threadId, text, key) => this.#raise(threadId, text, key),
@@ -1519,26 +1516,20 @@ export class ProductionSubthreads {
     };
   }
 
-  async #continueProject(threadId: string, runId: string): Promise<void> {
+  async #continueProject(threadId: string, runId: string, text: string): Promise<void> {
     await this.#submit({
       kind: SUBTHREAD_CONTINUE_EVENT_KIND,
       sourceRef: `continue:${threadId}`,
       version: runId,
-      text: PROJECT_LINE_CONTINUE.text,
+      text,
       threadId,
       externalContent: false,
     });
   }
 
-  async #projectStuck(
-    threadId: string,
-    runId: string,
-    failures: number,
-    tool: string,
-  ): Promise<void> {
+  async #projectStuck(threadId: string, runId: string, text: string): Promise<void> {
     const line = await this.open(threadId);
     if (!line) return;
-    const text = renderPrompt(PROJECT_LINE_FAILED, { times: String(failures), tool });
     await this.#exchange({
       threadId,
       direction: "to_main",

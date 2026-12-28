@@ -1734,6 +1734,11 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "projects.called": {
+    "sha256": "2fe6acd381d2f7263d5419e4d2c071747e05d4f8acee9cd72b213f55460850d8",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：一件停了先叫一次，再换一个代理从存好的进度接着做，还不行交统筹查原因，改两次没进展才找用户"
+  },
   "projects.change": {
     "sha256": "76c88f3ff6625b2cd531e0f140d00752a4457e5adde50b6007fcb4736f8930b4",
     "changedIn": "ADR 0366",
@@ -1858,6 +1863,11 @@
     "sha256": "c208d0d9eb753ea1c1a79ec9d5cbe242457191e10b52ea879b1d81e5ff39ca7a",
     "changedIn": "ADR 0366",
     "reason": "第 6、7 步：接 GitHub、几条线同时做、排队合并"
+  },
+  "projects.later-words": {
+    "sha256": "c7b32bf6a1b6b3700a112a51a73d7b6b263a3476302189f602ab4b83e5bd90f5",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：一件停了先叫一次，再换一个代理从存好的进度接着做，还不行交统筹查原因，改两次没进展才找用户"
   },
   "projects.letter": {
     "sha256": "572c986586dbb1e49d377f092ae69d77ac7afc42632052b48554fb37e15eb029",
@@ -2168,6 +2178,21 @@
     "sha256": "a3821471d6de7e1d2302c6a7872bfd244b9bb667d9ad2855c5486665ca21e62e",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.stuck": {
+    "sha256": "1cf1cc09811612a6b327b89bb6edb54c6b3f6c387aa6efb297682803fcde8362",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：一件停了先叫一次，再换一个代理从存好的进度接着做，还不行交统筹查原因，改两次没进展才找用户"
+  },
+  "projects.stuck-again": {
+    "sha256": "c528599916bc8f7e9dca68f0724c16b86ad64224775644ca52d8a6ef28ba66bf",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：一件停了先叫一次，再换一个代理从存好的进度接着做，还不行交统筹查原因，改两次没进展才找用户"
+  },
+  "projects.taken-over": {
+    "sha256": "52ee58157132d38bb254c0c468cac2075f4264bc317d039cae1beaedf513d20c",
+    "changedIn": "ADR 0414",
+    "reason": "统筹第 3 步：一件停了先叫一次，再换一个代理从存好的进度接着做，还不行交统筹查原因，改两次没进展才找用户"
   },
   "projects.words-column": {
     "sha256": "6cab9452d411f1bc93368865661cce2c930df273eac99fc202dd856d04dd97d0",

@@ -1432,6 +1432,14 @@ class DerivedExpectationsTest(RenderedPacket):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_RUN_ENDINGS_TARGET_INVALID'):
                 packet_maker.run_policy_target(None, run_endings=candidate)
 
+    def test_a_project_pace_target_adds_only_the_two_waits(self):
+        pace = {'quietMinutes': 15, 'commandMinutes': 60}
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, project_pace=pace)), {'projectPace': pace})
+        self.assertNotIn('projectPace', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        for candidate in ({}, 15, {'quietMinutes': 15}, {**pace, 'quietMinutes': 0}, {**pace, 'commandMinutes': 10}, {**pace, 'quietMinutes': True}, {**pace, 'times': 2}):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PROJECT_PACE_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, project_pace=candidate)
+
     def test_a_speech_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.speech_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.speech_target(self.SPEECH_TARGET)), self.SPEECH_TARGET)
@@ -2561,7 +2569,7 @@ class MaintenanceProductionTargetsTest(RenderedPacket):
         targets = INSTANCE['configTargets']
         self.assertTrue(targets.get('speech') and targets.get('computers') and targets.get('appConnections') and targets.get('applePush'))
         packet = self.render(TARGET_SPEECH_JSON=packet_maker.speech_target(targets.get('speech')),
-                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), mailbox=targets.get('mailbox'), judgments=targets.get('judgments'), projects_github=targets.get('projectsGithub'), run_endings=targets.get('runEndings')),
+                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), mailbox=targets.get('mailbox'), judgments=targets.get('judgments'), projects_github=targets.get('projectsGithub'), run_endings=targets.get('runEndings'), project_pace=targets.get('projectPace')),
                              TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub')))
         self.assertEqual({secret['purpose'] for secret in json.loads(packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub')))}, {'app-connection-client', 'apple-push', 'projects-github'})
         self.assert_maintenance_fixtures_pass(packet)

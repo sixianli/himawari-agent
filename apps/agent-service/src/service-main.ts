@@ -4382,6 +4382,7 @@ export async function startTenantRuntime(
               computers: projectParts.computers,
               acceptance: projectParts.acceptance,
               onLetter: async (input) => projectWork?.letter(input),
+              sessionOf: async (line) => projectWork?.sessionOf(line),
               onReportRefused: (threadId, code) =>
                 writeServiceDiagnostic(errorOutput, {
                   component: "agent-service",
@@ -4469,6 +4470,9 @@ export async function startTenantRuntime(
         ...(projects
           ? {
               projects,
+              ...(configuration.runPolicy?.projectPace
+                ? { projectPace: configuration.runPolicy.projectPace }
+                : {}),
               onProjectPiFailure: (request, code) =>
                 writeServiceDiagnostic(errorOutput, {
                   component: "agent-service",

@@ -69,6 +69,7 @@ export interface ProductionProjectsOptions {
   readonly egress: ModelEgress;
   readonly acceptance: Pick<ProductionAcceptance, "addRun" | "report">;
   readonly onReportRefused?: (threadId: string, code: string) => void;
+  readonly sessionOf: (line: ProjectLineRecord) => Promise<string | undefined>;
   readonly onLetter: (input: {
     readonly threadId: string;
     readonly runId: string;
@@ -269,6 +270,7 @@ export class ProductionProjects {
     if (!line) throw new Error("PROJECT_LINE_MISSING");
     const binding = await this.#options.models.resolve(request.modelRef);
     const check = line.checksThreadId === null ? undefined : await this.#checkOf(line, request);
+    const session = check ? undefined : await this.#options.sessionOf(line);
     const { onWaiting } = this.#options;
     let waitingFor: string | undefined;
     await this.#computerFree(computerOf(line), request);
@@ -297,6 +299,7 @@ export class ProductionProjects {
       computerLine(request.ownerId, line),
       {
         ...(check ? { check: check.at } : {}),
+        ...(session === undefined ? {} : { session }),
         extension: check?.extension ?? (line.kind === "online" ? NO_TOOLS : LETTERS),
         model: projectPiModel(binding),
         thinkingLevel: request.thinkingLevel ?? leastThinkingLevel(binding.model),
