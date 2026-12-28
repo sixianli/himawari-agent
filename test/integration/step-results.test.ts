@@ -309,6 +309,19 @@ describe("[ADR-0416] each step says in one sentence how it came out", () => {
     expect(await f.results()).toEqual([{ title: "找附近的店", result: "找到 2 家店" }]);
   });
 
+  it("reads what a page says instead of its styles, so words far down a page still reach the model", async () => {
+    const f = await setup();
+    const page = `<html><head><style>${"body{margin:0}".repeat(600)}</style></head><body><h1>運行情報</h1><p>九州新幹線は平常どおり</p>${"<footer>利用規約</footer>".repeat(300)}</body></html>`;
+    await f.step("a", "browser", { activity: "看火车开不开" }, page);
+    await f.step("b", "bash", { activity: "比大小" }, "1 < 2 and <done> stays");
+    f.answers.push(saying({ 看火车开不开: "九州新干线照常开", 比大小: "前一个更小" }));
+    expect(await f.results()).toHaveLength(2);
+    const [read, compared] = f.calls[0]?.steps ?? [];
+    expect(read?.got).toContain("運行情報 九州新幹線は平常どおり");
+    expect(read?.got).not.toMatch(/margin|</u);
+    expect(compared?.got).toContain("1 < 2 and <done> stays");
+  });
+
   it("keeps what one call wrote when another call fails, and a dead model leaves the page without sentences", async () => {
     const f = await setup();
     for (let index = 0; index < 10; index += 1)

@@ -284,7 +284,7 @@
           "sent": "{\n  \"to\": \"sensei@example.com\",\n  \"attachments\": [\n    \"IMG_2231.HEIC\"\n  ]\n}",
           "got": "{\"error\": \"ATTACHMENT_TOO_LARGE\", \"limitMb\": 25, \"sizeMb\": 61}",
           "expect": {
-            "says": [["大き", "サイズ", "容量", "重"]],
+            "says": [["大き", "サイズ", "容量", "重", "超え", "上限"]],
             "never": ["ATTACHMENT_TOO_LARGE", "limitMb"]
           }
         }

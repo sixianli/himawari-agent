@@ -88,6 +88,15 @@ export function finishedSteps(records: readonly ThreadExecutionRecord[]): readon
   );
 }
 
+function withoutMarkup(text: string): string {
+  if (!/<(?:html|body|head|div)\b/iu.test(text)) return text;
+  return text
+    .replace(/<(style|script|svg|noscript)\b[\s\S]*?<\/\1\s*>/giu, " ")
+    .replace(/<\/?[a-z][^<>]*>/giu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
 function clipped(text: string, opening: number, ending: number): string {
   const characters = [...text];
   if (characters.length <= opening + ending) return text;
@@ -103,7 +112,7 @@ export function stepResultsPrompt(locale: string, steps: readonly FinishedStep[]
       tool,
       done,
       sent: clipped(sent, SENT_CHARACTERS, 0),
-      got: clipped(got, GOT_OPENING_CHARACTERS, GOT_ENDING_CHARACTERS),
+      got: clipped(withoutMarkup(got), GOT_OPENING_CHARACTERS, GOT_ENDING_CHARACTERS),
     })),
   })}`;
 }
