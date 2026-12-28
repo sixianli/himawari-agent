@@ -283,6 +283,9 @@ export function actionThingReaders(options: {
           readonly name: Wording;
           readonly values: Readonly<Record<string, unknown>>;
           readonly before: Readonly<Record<string, unknown>>;
+          readonly ability:
+            | { readonly name: Wording; readonly before: Wording; readonly after: Wording }
+            | undefined;
         }
       | undefined
     >;
@@ -436,13 +439,16 @@ export function actionThingReaders(options: {
         toolCallId: entry.toolCallId,
       });
       if (!found) return undefined;
+      const { ability } = found;
       return {
-        text: found.name,
+        text: ability?.name ?? found.name,
         before: null,
-        facts: [
-          ...settingFacts(found.before, FACT.before),
-          ...settingFacts(found.values, FACT.after),
-        ],
+        facts: ability
+          ? [
+              { label: FACT.before, value: ability.before, at: null },
+              { label: FACT.after, value: ability.after, at: null },
+            ]
+          : [...settingFacts(found.before, FACT.before), ...settingFacts(found.values, FACT.after)],
         live: null,
         open: null,
       };
