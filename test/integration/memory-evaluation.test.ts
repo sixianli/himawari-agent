@@ -376,6 +376,7 @@ describe("memory retrieval evaluation", () => {
               validTo: memory.validTo,
               supersededBy: null,
               evidenceVerified: true,
+              origin: "owner",
             },
           },
           ...(options.supersession && memory.supersedes

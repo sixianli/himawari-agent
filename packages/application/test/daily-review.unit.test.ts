@@ -857,7 +857,7 @@ describe("[P4-6] memory checkup in the daily review", () => {
     reason: "unused",
     action: handledAt === null ? null : "confirm",
     keptMemoryId: null,
-    before: handledAt === null ? null : { tentative: false },
+    before: handledAt === null ? null : { origin: null },
     handledAt,
     undoneAt: null,
     createdAt: "2026-11-02T00:00:00.000Z",

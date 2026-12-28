@@ -27,7 +27,7 @@ const batchColumns = `id, owner_id AS ownerId, agent_id AS agentId, kind, status
 
 const itemColumns = `batch_id AS batchId, ordinal, memory_id AS memoryId, action,
   before_revision AS beforeRevision, before_content_ref AS beforeContentRef,
-  before_stance AS beforeStance, after_revision AS afterRevision,
+  before_stance AS beforeStance, before_origin AS beforeOrigin, after_revision AS afterRevision,
   undone_revision AS undoneRevision`;
 
 type BatchRow = Omit<MemoryChangeBatch, "sourceThrough"> & {
@@ -361,8 +361,8 @@ export class SqliteMemoryChangeBatchOperations {
       .prepare(
         `INSERT INTO memory_change_batch_items (
           batch_id, ordinal, memory_id, action, before_revision, before_content_ref,
-          before_stance, after_revision
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          before_stance, before_origin, after_revision
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (batch_id, ordinal) DO NOTHING`,
       )
       .run(
@@ -373,6 +373,7 @@ export class SqliteMemoryChangeBatchOperations {
         item.beforeRevision,
         item.beforeContentRef,
         item.beforeStance,
+        item.beforeOrigin,
         item.afterRevision,
       );
   }

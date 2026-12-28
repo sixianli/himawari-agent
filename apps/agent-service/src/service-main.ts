@@ -11,7 +11,6 @@ import type {
 } from "@himawari-agent/application";
 import {
   APPROVAL_WAIT_DEFAULT_MS,
-  autoCommitThreshold,
   type ClockPort,
   claimFromRunExecutionLease,
   classificationRank,
@@ -28,6 +27,7 @@ import {
   MailAllowance,
   MemoryCheckupService,
   MODEL_REQUEST_TEXT_RETENTION_DAYS,
+  memoryEvidenceConfirmer,
   modelUsagePurpose,
   modelVisibleClassifications,
   OwnerProfileService,
@@ -52,6 +52,7 @@ import {
 } from "@himawari-agent/application";
 import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/developer-metrics";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
+import { MEMORY_AUTO_COMMIT_GATE, thresholdFor } from "@himawari-agent/calibration";
 import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import { chatSettingsCatalog } from "@himawari-agent/gateway-contracts";
 import {
@@ -135,7 +136,7 @@ import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { BrowserWarmth } from "./browser-warmth.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
-import { ContextExternalContent } from "./context-external-content.js";
+import { ContextExternalContent, originsOf } from "./context-external-content.js";
 import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { examCandidates, writeExamCandidates } from "./exam-candidates.js";
@@ -144,6 +145,7 @@ import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
 import { MainModel } from "./main-model.js";
+import { outsideOriginOfMark, outsideOriginReader } from "./memory-outside-origins.js";
 import { ModelAvailability } from "./model-availability.js";
 import { ModelJobLog } from "./model-job-log.js";
 import { ModelJobs } from "./model-jobs.js";
@@ -249,6 +251,7 @@ import {
 } from "./production-memory-composition.js";
 import { findSourceMessageIds } from "./production-memory-control.js";
 import { DEFAULT_DREAM_SETTINGS } from "./production-memory-dream.js";
+import { ProductionMemoryFileImport } from "./production-memory-file-import.js";
 import {
   importDuplicateFailureCode,
   productionImportDuplicateChecker,
@@ -2116,6 +2119,7 @@ export async function startTenantRuntime(
           memoryWriteSettings?.maximumWritesPerRun ?? DEFAULT_MEMORY_WRITES_PER_RUN,
       };
       const standingRequest = standingRequestConfirmer(judge);
+      const memoryEvidence = memoryEvidenceConfirmer(judge);
       const memoryWriter = new ProductionMemoryWriter({
         configuration,
         memory: durableMemory,
@@ -2125,15 +2129,38 @@ export async function startTenantRuntime(
         payloads,
         protector: recallProtector,
         clock: { now: () => clock.now() },
+        timeZone: ownerTimeZone,
         limits: memoryWriteLimits,
         ledger: repository.decisionLedger(),
         ...(standingRequest ? { standingRequest } : {}),
+        ...(memoryEvidence ? { evidence: memoryEvidence } : {}),
+      });
+      const memoryFileImport = new ProductionMemoryFileImport({
+        configuration,
+        writer: memoryWriter,
+        classifier: () => memoryClassifier,
+        comparer: () => memoryImportDuplicates,
+        state: repository.productMemoryState(),
+        book: repository.memoryBook(),
+        memory: durableMemory,
+        unitOfWork: repository.unitOfWork(),
+        payloads,
+        protector: recallProtector,
+        clock: { now: () => clock.now() },
+        ...(computer?.files
+          ? {
+              computerFiles: (deadlineAt: string) =>
+                requireValue(computer.files).reader(configuration.ownerId, deadlineAt),
+            }
+          : {}),
       });
       const memoryWrite = {
         limits: memoryWriteLimits,
         tools: new ProductionMemoryWriteTools({
           writer: memoryWriter,
+          files: memoryFileImport,
           ownerChose: (invocation, tool) => messageOptions.ownerChose(invocation, tool),
+          outsideOrigin: outsideOriginReader(productionToolActionRegistry()),
           onAudit: (record) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -3596,7 +3623,7 @@ export async function startTenantRuntime(
                   ([memoryId, relatedMemoryId]) => ({ memoryId, relatedMemoryId }),
                 ),
               unusedDays: proactiveConfiguration.reviewMemoryUnusedDays,
-              lowConfidenceThreshold: (category) => autoCommitThreshold(category),
+              lowConfidenceThreshold: (category) => thresholdFor(MEMORY_AUTO_COMMIT_GATE, category),
               capacity: () =>
                 reviewCapacity(
                   proactiveConfiguration.reviewBudgetSeconds,
@@ -4723,7 +4750,6 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateText
           ? {
               memoryCapture: {
-                product: durableMemory,
                 timeZone: ownerTimeZone,
                 ...(memoryEpisodes
                   ? {
@@ -4757,7 +4783,8 @@ export async function startTenantRuntime(
                             ? primaryModel.contextWindow
                             : undefined,
                         writer: memoryWriter,
-                        memory: durableMemory,
+                        externalOrigins: async (threadId) =>
+                          originsOf(await externalContent.readThread(threadId)),
                         search: (request, query, limit) =>
                           requireValue(memoryBackgroundEmbed)(request.dataClassification, () =>
                             memoryProjection.search({
@@ -4766,7 +4793,7 @@ export async function startTenantRuntime(
                               query,
                               limit,
                               relevanceCutoff: true,
-                              includeTentative: true,
+                              includeReference: true,
                             }),
                           ),
                         onResult: (result) =>
@@ -4777,8 +4804,6 @@ export async function startTenantRuntime(
                             created: result.written.created,
                             updated: result.written.updated,
                             trashed: result.written.trashed,
-                            confirmed: result.checked.confirmed,
-                            doubted: result.checked.doubted,
                             ...Object.fromEntries(
                               Object.entries(result.skipped).map(([code, count]) => [
                                 `skipped_${code}`,
@@ -4792,6 +4817,28 @@ export async function startTenantRuntime(
                             event: "memory-dream.failed",
                             code: stableErrorCode(error),
                             ...siteField(error),
+                          }),
+                      },
+                    }
+                  : {}),
+                ...(memoryEvidence
+                  ? {
+                      recheck: {
+                        memory: durableMemory,
+                        writer: memoryWriter,
+                        evidence: memoryEvidence,
+                        originOfMark: outsideOriginOfMark(productionToolActionRegistry()),
+                        onResult: ({ batchId, origins }) =>
+                          writeServiceDiagnostic(errorOutput, {
+                            component: "agent-service",
+                            event: "memory-recheck.completed",
+                            batchId,
+                            ...Object.fromEntries(
+                              Object.entries(origins).map(([origin, count]) => [
+                                `origin_${origin}`,
+                                count,
+                              ]),
+                            ),
                           }),
                       },
                     }
@@ -4812,7 +4859,7 @@ export async function startTenantRuntime(
                               query,
                               limit,
                               relevanceCutoff: true,
-                              includeTentative: true,
+                              includeReference: true,
                             }),
                           ),
                         onResult: (result) =>
@@ -5043,6 +5090,7 @@ export async function startTenantRuntime(
       );
       const actionThings = actionThingReaders({
         memory: memoryWriter,
+        memoryImports: memoryFileImport,
         reminders: reminderWriter,
         tasks: subthreads,
         settings: settingsTools,
@@ -5058,6 +5106,7 @@ export async function startTenantRuntime(
           ledger: actionLedger,
           handlers: actionUndoHandlers({
             memory: memoryWriter,
+            memoryImports: memoryFileImport,
             reminders: reminderWriter,
             tasks: subthreads,
             owed,
@@ -5318,15 +5367,6 @@ export async function startTenantRuntime(
           }),
           ...(memoryClassifier ? { classifier: memoryClassifier } : {}),
           ...(memoryImportDuplicates ? { importDuplicates: memoryImportDuplicates } : {}),
-          onAudit: (record) => {
-            writeServiceDiagnostic(errorOutput, {
-              component: "agent-service",
-              event: "memory-capture.audit",
-              outcome: record.outcome,
-              candidateOrdinal: record.candidateOrdinal ?? -1,
-              classification: record.classification,
-            });
-          },
         },
         modelAvailability: availability,
         modelJobs: {

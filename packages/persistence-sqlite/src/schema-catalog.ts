@@ -776,6 +776,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its change or its Memory record",
   ),
   entry(
+    "memory_origins",
+    "ProductMemoryStatePort",
+    "one row per place a Memory can come from, such as the owner's own words or a mail, and whether it only counts as reference material",
+    "none",
+    "never deleted; reference rows",
+  ),
+  entry(
     "memory_change_batch_kinds",
     "MemoryChangeBatchStorePort",
     "one row per kind of batch that changes many Memories at once, such as a nightly dream",

@@ -8,6 +8,13 @@ export const ATTACHMENT_TAG =
 const IMAGE_DATA_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/;
 const IMAGE_KIND = / kind="image"/;
 
+export interface AttachmentTag {
+  readonly name: string;
+  readonly ref: string;
+  readonly original: string | null;
+  readonly kind: string | null;
+}
+
 export interface AttachmentImage {
   readonly mimeType: string;
   readonly data: string;
@@ -65,6 +72,22 @@ function tagAttributes(source: string): ReadonlyMap<string, string> {
   return new Map(
     [...source.matchAll(TAG_ATTRIBUTE)].map(([, key, value]) => [key ?? "", value ?? ""]),
   );
+}
+
+export function attachmentTags(text: string): readonly AttachmentTag[] {
+  return [...text.matchAll(ATTACHMENT_TAG)].map(([tag, name, ref]) => {
+    const attributes = tagAttributes(tag);
+    return {
+      name: name ?? "",
+      ref: ref ?? "",
+      original: attributes.get("original") ?? null,
+      kind: attributes.get("kind") ?? null,
+    };
+  });
+}
+
+export function namedAttachments(text: string): string {
+  return text.replace(ATTACHMENT_TAG, (_tag, name: string) => `[附件：${name}]`);
 }
 
 export function shownMessageText(raw: string): ShownMessageText {

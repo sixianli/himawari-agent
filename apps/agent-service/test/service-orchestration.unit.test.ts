@@ -809,6 +809,7 @@ function web() {
     "soul",
     "skillTrials",
     "acceptance",
+    "unitOfWork",
     "memoryReminders",
     "ownerRules",
     "memoryReviews",

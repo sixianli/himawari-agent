@@ -18,6 +18,7 @@ import { actionThingReaders } from "../../apps/agent-service/src/action-things.j
 import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.js";
 import { undoEntryId } from "../../apps/agent-service/src/action-undo-id.js";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
+import { outsideOriginReader } from "../../apps/agent-service/src/memory-outside-origins.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import {
   ownerActionHold,
@@ -125,6 +126,7 @@ async function setup() {
   });
   const limits = { maximumCharacters: 300, maximumWritesPerRun: 20 };
   const memoryWriter = new ProductionMemoryWriter({
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     configuration: scope,
     memory,
     state: repository.productMemoryState(),
@@ -182,7 +184,18 @@ async function setup() {
       timeZone: fixedTimeZone("Asia/Tokyo"),
       runSources: repository.runExecutionSource(OWNER_ID, AGENT_ID),
     }),
-    memoryWrite: { tools: new ProductionMemoryWriteTools({ writer: memoryWriter }), limits },
+    memoryWrite: {
+      tools: new ProductionMemoryWriteTools({
+        writer: memoryWriter,
+        files: {
+          import: async () => {
+            throw new Error("no file is imported here");
+          },
+        },
+        outsideOrigin: outsideOriginReader(registry),
+      }),
+      limits,
+    },
     ownerScope,
     ledger: repository.actionLedger(),
     externalContent,

@@ -4,6 +4,7 @@ import type {
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { fixedTimeZone } from "@himawari-agent/application";
+import type { MemoryOriginName } from "@himawari-agent/gateway-contracts";
 import { expect, it, vi } from "vitest";
 import { ProductionMemoryRecall } from "../src/production-memory-recall.js";
 
@@ -35,7 +36,7 @@ function record(
     contentRef: `text-${id}`,
     sourceRefs: [`message-${id}`],
     providerRecordId: `provider-${id}`,
-    attributes,
+    attributes: { origin: "owner", ...attributes },
     updatedAt: "2026-10-01T00:00:00.000Z",
     recordedAt: "2026-09-01T00:00:00.000Z",
   } as unknown as ProductMemoryRecord;
@@ -113,7 +114,7 @@ it("[RULE-memory-visible] marks corrected memories as history, shows sensitive m
   expect(f.episodes).toHaveBeenCalledWith(
     expect.objectContaining({ allowedClassifications: ["public", "private", "sensitive"] }),
   );
-  expect(f.slots).toEqual(["memory-recall", "memory-recall-tentative", "memory-recall-episodes"]);
+  expect(f.slots).toEqual(["memory-recall", "memory-recall-reference", "memory-recall-episodes"]);
 });
 
 it("turns explicit dates into the owner's local day bounds", async () => {
@@ -141,30 +142,33 @@ function recallWith(
     id: string;
     text: string;
     score: number;
-    tentative?: boolean;
+    reference?: boolean;
+    origin?: MemoryOriginName;
     classification?: ProductMemoryRecord["dataClassification"];
     sourceRefs?: readonly string[];
   }[],
   dedupeSameSource?: boolean,
 ) {
-  const records = entries.map(({ id, tentative, classification, sourceRefs }) => ({
-    ...record(id, classification ?? "private", tentative ? { tentative: true } : {}),
+  const records = entries.map(({ id, reference, origin, classification, sourceRefs }) => ({
+    ...record(id, classification ?? "private", {
+      origin: origin ?? (reference ? "mail" : "owner"),
+    }),
     sourceRefs: sourceRefs ?? [`message-${id}`],
   }));
-  const search = vi.fn(async (request: { includeTentative?: boolean; tentativeOnly?: boolean }) =>
+  const search = vi.fn(async (request: { includeReference?: boolean; referenceOnly?: boolean }) =>
     entries
-      .map(({ id, score, tentative }) => ({
+      .map(({ id, score, reference }) => ({
         productMemoryId: id,
         providerRecordId: `provider-${id}`,
         score,
-        tentative: tentative === true,
+        reference: reference === true,
       }))
-      .filter(({ tentative }) =>
-        request.tentativeOnly === true
-          ? tentative
-          : request.includeTentative === true || !tentative,
+      .filter(({ reference }) =>
+        request.referenceOnly === true
+          ? reference
+          : request.includeReference === true || !reference,
       )
-      .map(({ tentative: _tentative, ...hit }) => hit),
+      .map(({ reference: _reference, ...hit }) => hit),
   );
   const service = new ProductionMemoryRecall({
     ownerId,
@@ -181,29 +185,29 @@ function recallWith(
 }
 
 type RecallResult = {
-  memories: { text: string; tentative?: boolean }[];
-  tentativeNote?: string;
+  memories: { text: string; reference?: boolean }[];
+  referenceNote?: string;
 };
 
-it("[PA-2] chat recall returns tentative memories marked as tentative, after confirmed ones", async () => {
+it("[PA-2] chat recall returns what came from outside marked as reference material with its source, after the facts", async () => {
   const f = recallWith([
-    { id: "guess", text: "主人偏好明治乳制品", score: 2, tentative: true },
+    { id: "guess", text: "主人偏好明治乳制品", score: 2, reference: true },
     { id: "fact", text: "主人住在杭州", score: 1 },
   ]);
   const result = (await f.service.recall(call({ query: "牛奶", limit: 4 }))) as RecallResult;
   expect(f.search).toHaveBeenCalledTimes(2);
-  expect(f.search.mock.calls[0]?.[0]).not.toHaveProperty("includeTentative");
+  expect(f.search.mock.calls[0]?.[0]).not.toHaveProperty("includeReference");
   expect(f.search.mock.calls[1]?.[0]).toMatchObject({
-    includeTentative: true,
-    tentativeOnly: true,
+    includeReference: true,
+    referenceOnly: true,
   });
   expect(result.memories.map(({ text }) => text)).toEqual(["主人住在杭州", "主人偏好明治乳制品"]);
-  expect(result.memories[1]).toMatchObject({ tentative: true });
-  expect(result.memories[0]).not.toHaveProperty("tentative");
-  expect(result.tentativeNote).toContain("tentative");
+  expect(result.memories[1]).toMatchObject({ reference: true, source: "来自邮件" });
+  expect(result.memories[0]).not.toHaveProperty("reference");
+  expect(result.referenceNote).toContain("reference");
 });
 
-it("[PA-2] REVERSE: with no tentative memory the result is exactly what it was before", async () => {
+it("[PA-2] REVERSE: with no reference memory the result is exactly what it was before", async () => {
   const f = recallWith([
     { id: "a", text: "主人住在杭州", score: 3 },
     { id: "b", text: "主人用 Pixel 9", score: 2 },
@@ -216,6 +220,7 @@ it("[PA-2] REVERSE: with no tentative memory the result is exactly what it was b
       {
         number: numberOf("a"),
         text: "主人住在杭州",
+        source: "用户说的",
         current: true,
         recordedAt: "2026-09-01T00:00:00.000Z",
         validFrom: null,
@@ -224,6 +229,7 @@ it("[PA-2] REVERSE: with no tentative memory the result is exactly what it was b
       {
         number: numberOf("b"),
         text: "主人用 Pixel 9",
+        source: "用户说的",
         current: true,
         recordedAt: "2026-09-01T00:00:00.000Z",
         validFrom: null,
@@ -238,11 +244,11 @@ it("[PA-2] REVERSE: with no tentative memory the result is exactly what it was b
   );
 });
 
-it("[PA-2] REVERSE: tentative memories take at most half of the requested slots and never push out confirmed hits", async () => {
+it("[PA-2] REVERSE: reference memories take at most half of the requested slots and never push out confirmed hits", async () => {
   const f = recallWith([
-    { id: "g1", text: "猜测一", score: 9, tentative: true },
-    { id: "g2", text: "猜测二", score: 8, tentative: true },
-    { id: "g3", text: "猜测三", score: 7, tentative: true },
+    { id: "g1", text: "猜测一", score: 9, reference: true },
+    { id: "g2", text: "猜测二", score: 8, reference: true },
+    { id: "g3", text: "猜测三", score: 7, reference: true },
     { id: "f1", text: "事实一", score: 3 },
     { id: "f2", text: "事实二", score: 2 },
     { id: "f3", text: "事实三", score: 1 },
@@ -251,22 +257,22 @@ it("[PA-2] REVERSE: tentative memories take at most half of the requested slots 
   expect(result.memories.map(({ text }) => text)).toEqual(["事实一", "事实二", "猜测一", "猜测二"]);
   const single = (await f.service.recall(call({ query: "x", limit: 1 }))) as RecallResult;
   expect(single.memories.map(({ text }) => text)).toEqual(["事实一"]);
-  expect(single).not.toHaveProperty("tentativeNote");
+  expect(single).not.toHaveProperty("referenceNote");
   const searchCallsBefore = f.search.mock.calls.length;
   await f.service.recall(call({ query: "x", limit: 1 }));
   expect(f.search.mock.calls.length - searchCallsBefore).toBe(1);
 });
 
-it("[PA-2][RULE-memory-visible] REVERSE: a restricted tentative memory is never returned, a sensitive one is", async () => {
+it("[PA-2][RULE-memory-visible] REVERSE: a restricted reference memory is never returned, a sensitive one is", async () => {
   const sealed = recallWith([
-    { id: "secret", text: "受限猜测", score: 9, tentative: true, classification: "restricted" },
+    { id: "secret", text: "受限猜测", score: 9, reference: true, classification: "restricted" },
     { id: "fact", text: "事实", score: 1 },
   ]);
   const result = (await sealed.service.recall(call({ query: "x", limit: 4 }))) as RecallResult;
   expect(result.memories.map(({ text }) => text)).toEqual(["事实"]);
-  expect(result).not.toHaveProperty("tentativeNote");
+  expect(result).not.toHaveProperty("referenceNote");
   const sensitive = recallWith([
-    { id: "secret", text: "敏感猜测", score: 9, tentative: true, classification: "private" },
+    { id: "secret", text: "敏感猜测", score: 9, reference: true, classification: "private" },
     { id: "fact", text: "事实", score: 1 },
   ]);
   const shown = await sensitive.service.recallWithClassification(call({ query: "x", limit: 4 }));
@@ -285,15 +291,15 @@ it("[RULE-memory-visible] reports the run's own classification when only private
   ).toBe("private");
 });
 
-it("[PA-2] REVERSE: a failing tentative search never takes the confirmed results down with it", async () => {
+it("[PA-2] REVERSE: a failing reference search never takes the confirmed results down with it", async () => {
   const f = recallWith([{ id: "fact", text: "主人住在杭州", score: 1 }]);
-  f.search.mockImplementation(async (request: { tentativeOnly?: boolean }) => {
-    if (request.tentativeOnly === true) throw new Error("INDEX_FAILED");
+  f.search.mockImplementation(async (request: { referenceOnly?: boolean }) => {
+    if (request.referenceOnly === true) throw new Error("INDEX_FAILED");
     return [{ productMemoryId: "fact", providerRecordId: "provider-fact", score: 1 }];
   });
   const result = (await f.service.recall(call({ query: "x", limit: 4 }))) as RecallResult;
   expect(result.memories.map(({ text }) => text)).toEqual(["主人住在杭州"]);
-  expect(result).not.toHaveProperty("tentativeNote");
+  expect(result).not.toHaveProperty("referenceNote");
 });
 
 it("asks both recall searches for the relevance cutoff", async () => {
@@ -301,13 +307,13 @@ it("asks both recall searches for the relevance cutoff", async () => {
   await f.service.recall(call({ query: "我住在哪", limit: 4 }));
   expect(f.search.mock.calls.map(([request]) => request)).toEqual([
     expect.objectContaining({ relevanceCutoff: true }),
-    expect.objectContaining({ relevanceCutoff: true, tentativeOnly: true }),
+    expect.objectContaining({ relevanceCutoff: true, referenceOnly: true }),
   ]);
 });
 
-it("drops a same-source near duplicate, refills the slot and lets a confirmed memory replace its tentative twin", async () => {
+it("drops a same-source near duplicate, refills the slot and lets a confirmed memory replace its reference twin", async () => {
   const entries = [
-    { id: "guess", text: "主人的妻子叫苏晴", score: 5, tentative: true, sourceRefs: ["m1"] },
+    { id: "guess", text: "主人的妻子叫苏晴", score: 5, reference: true, sourceRefs: ["m1"] },
     { id: "wife", text: "主人的妻子叫苏晴。", score: 4, sourceRefs: ["m1"] },
     { id: "wife-again", text: "主人的妻子叫苏晴", score: 3, sourceRefs: ["m1"] },
     { id: "daughter", text: "主人的女儿叫小禾", score: 2, sourceRefs: ["m1"] },
@@ -321,7 +327,7 @@ it("drops a same-source near duplicate, refills the slot and lets a confirmed me
     "主人的女儿叫小禾",
     "主人住在杭州",
   ]);
-  expect(deduped.memories.some(({ tentative }) => tentative === true)).toBe(false);
+  expect(deduped.memories.some(({ reference }) => reference === true)).toBe(false);
   const byDefault = (await recallWith(entries).service.recall(
     call({ query: "我家里人", limit: 4 }),
   )) as RecallResult;
@@ -337,9 +343,9 @@ it("drops a same-source near duplicate, refills the slot and lets a confirmed me
   ]);
 });
 
-it("lets a confirmed memory replace its tentative twin even when every slot is taken, keeping the confirmed order", async () => {
+it("lets a confirmed memory replace its reference twin even when every slot is taken, keeping the confirmed order", async () => {
   const entries = [
-    { id: "guess", text: "主人的妻子叫苏晴", score: 5, tentative: true, sourceRefs: ["m1"] },
+    { id: "guess", text: "主人的妻子叫苏晴", score: 5, reference: true, sourceRefs: ["m1"] },
     { id: "home", text: "主人住在杭州", score: 4, sourceRefs: ["m2"] },
     { id: "wife", text: "主人的妻子叫苏晴。", score: 3, sourceRefs: ["m1"] },
   ];
@@ -347,27 +353,27 @@ it("lets a confirmed memory replace its tentative twin even when every slot is t
     call({ query: "我家里人", limit: 2 }),
   )) as RecallResult;
   expect(deduped.memories.map(({ text }) => text)).toEqual(["主人住在杭州", "主人的妻子叫苏晴。"]);
-  expect(deduped.memories.some(({ tentative }) => tentative === true)).toBe(false);
-  expect(deduped.tentativeNote).toBeUndefined();
+  expect(deduped.memories.some(({ reference }) => reference === true)).toBe(false);
+  expect(deduped.referenceNote).toBeUndefined();
   const plain = (await recallWith(entries, false).service.recall(
     call({ query: "我家里人", limit: 2 }),
   )) as RecallResult;
   expect(plain.memories).toEqual([
     expect.objectContaining({ text: "主人住在杭州" }),
-    expect.objectContaining({ text: "主人的妻子叫苏晴", tentative: true }),
+    expect.objectContaining({ text: "主人的妻子叫苏晴", reference: true }),
   ]);
-  expect(plain.tentativeNote).toBeDefined();
+  expect(plain.referenceNote).toBeDefined();
 });
 
-it("refills a tentative slot freed by a confirmed twin from the remaining tentative candidates", async () => {
+it("refills a reference slot freed by a confirmed twin from the remaining reference candidates", async () => {
   const entries = [
-    { id: "guess-wife", text: "主人的妻子叫苏晴", score: 6, tentative: true, sourceRefs: ["m1"] },
-    { id: "guess-job", text: "主人在杭州做设计师", score: 5, tentative: true, sourceRefs: ["m2"] },
+    { id: "guess-wife", text: "主人的妻子叫苏晴", score: 6, reference: true, sourceRefs: ["m1"] },
+    { id: "guess-job", text: "主人在杭州做设计师", score: 5, reference: true, sourceRefs: ["m2"] },
     {
       id: "guess-pet",
       text: "主人家里养了一只橘猫",
       score: 4,
-      tentative: true,
+      reference: true,
       sourceRefs: ["m3"],
     },
     { id: "wife", text: "主人的妻子叫苏晴。", score: 3, sourceRefs: ["m1"] },
@@ -382,16 +388,16 @@ it("refills a tentative slot freed by a confirmed twin from the remaining tentat
   ]);
 });
 
-it("[P5-1] reports a failed confirmed search only after the tentative search has finished", async () => {
+it("[P5-1] reports a failed confirmed search only after the reference search has finished", async () => {
   const finished: string[] = [];
   const service = new ProductionMemoryRecall({
     ownerId,
     agentId,
     provider: {
-      search: async (request: { tentativeOnly?: boolean }) => {
-        if (request.tentativeOnly !== true) throw new Error("VECTOR_INDEX_DOWN");
+      search: async (request: { referenceOnly?: boolean }) => {
+        if (request.referenceOnly !== true) throw new Error("VECTOR_INDEX_DOWN");
         await new Promise((resolve) => setTimeout(resolve, 20));
-        finished.push("tentative");
+        finished.push("reference");
         return [];
       },
     } as never,
@@ -404,7 +410,7 @@ it("[P5-1] reports a failed confirmed search only after the tentative search has
   await expect(
     service.recallOutsideRun({ query: "x", limit: 4 }, (_slot, op) => op(), "private"),
   ).rejects.toThrow("VECTOR_INDEX_DOWN");
-  expect(finished).toEqual(["tentative"]);
+  expect(finished).toEqual(["reference"]);
 });
 
 it("[ADR-0257] reports a shown memory that was written with external content in context, and only then", async () => {
@@ -413,6 +419,7 @@ it("[ADR-0257] reports a shown memory that was written with external content in 
       id: "a",
       text: "群里说下周改会议",
       score: 2,
+      origin: "inferred",
       sourceRefs: ["m1", "external-content:a|web_fetch"],
     },
     { id: "b", text: "主人住在杭州", score: 1 },
@@ -421,7 +428,14 @@ it("[ADR-0257] reports a shown memory that was written with external content in 
     (await marked.service.recallWithClassification(call({ query: "会议", limit: 4 })))
       .externalContent,
   ).toBe(true);
-  const plain = recallWith([{ id: "b", text: "主人住在杭州", score: 1 }]);
+  const plain = recallWith([
+    {
+      id: "b",
+      text: "主人住在杭州",
+      score: 1,
+      sourceRefs: ["m2", "external-content:a|web_fetch"],
+    },
+  ]);
   expect(
     (await plain.service.recallWithClassification(call({ query: "杭州", limit: 4 })))
       .externalContent,
