@@ -942,6 +942,22 @@ async function continuityFixture(rules: PermissionPolicy["rules"] = POLICY.rules
 }
 
 describe("authorization continuity", () => {
+  it.each(["findApprovalByIntent", "listGrants"] as const)(
+    "denies an otherwise allowed read when the authorization store fails in %s",
+    async (failing) => {
+      const f = await continuityFixture();
+      const options = { uiAvailable: true, approvalExpiresAt: T2 };
+      expect(await f.service().evaluate(intent({ id: "store-works" }), options)).toMatchObject({
+        decision: "ALLOW",
+      });
+      vi.spyOn(f.authorization, failing).mockRejectedValue(new Error("unavailable"));
+      expect(await f.service().evaluate(intent({ id: "store-down" }), options)).toMatchObject({
+        decision: "DENY",
+        reasonCode: "authorization_component_error",
+      });
+    },
+  );
+
   it("denies an expired action even when a current read rule would allow it", async () => {
     const f = await continuityFixture();
     f.clock.set(T2);
