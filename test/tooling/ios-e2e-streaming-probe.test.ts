@@ -63,8 +63,8 @@ describe("iPhone 端到端：流式显示和登录判断不靠慢查询的采样
   });
 
   it("判断已登录还是欢迎页，一次等待里同时看两种，不先用 8 秒等聊天框再掉进登录", () => {
-    const signIn = body(support, "func signInIfNeeded", "address.tap()");
+    const signIn = body(tests, "private func signInIfNeeded", "address.tap()");
     expect(signIn).not.toContain("waitForExistence(timeout: 8)");
-    expect(signIn).toContain("composer.exists || server.exists");
+    expect(signIn).toContain("app.composer.exists || server.exists");
   });
 });

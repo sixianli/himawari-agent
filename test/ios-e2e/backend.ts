@@ -16,7 +16,6 @@ import {
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
 } from "@himawari-agent/application";
-import { createThreadId } from "@himawari-agent/domain";
 import { threadGatewayMessageSchema } from "@himawari-agent/gateway-contracts";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { BrowserThreadFiles } from "@himawari-agent/platform-node";
@@ -196,7 +195,6 @@ import {
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
 import { OwnersMac } from "./owners-mac.ts";
-import { realModels } from "./real-models.ts";
 import { e2eTools, startE2eBrowser } from "./tools.ts";
 
 class LiveClock extends ManualClock {
@@ -312,15 +310,6 @@ async function certificates(root: string) {
 interface FauxStreams {
   stream(model: unknown, context: unknown, options?: unknown): unknown;
   streamSimple(model: unknown, context: unknown, options?: unknown): unknown;
-}
-
-const DAY_MS = 86_400_000;
-const REAL_SYSTEM_REF = "payload:ios-e2e-real-system";
-
-async function bodyText(request: AsyncIterable<Buffer>): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(chunk);
-  return Buffer.concat(chunks).toString("utf8");
 }
 
 const AT_ONCE = 0;
@@ -1015,7 +1004,7 @@ function seedText(index: number): string {
   return `${label} 好的`;
 }
 
-export async function seedMainThread(
+async function seedMainThread(
   h: Harness,
   stateRoot: string,
   count: number,
@@ -1041,50 +1030,6 @@ export async function seedMainThread(
   }
   const main = await threads.readMain(ownerId, agentId);
   if (!main) throw new Error("SEED_NO_MAIN_THREAD");
-  return seedThread(h, stateRoot, main, { count, textOf: seedText, answerClassification });
-}
-
-export async function seedEarlierConversation(
-  h: Harness,
-  stateRoot: string,
-  lines: readonly string[],
-  endedAt: Date,
-): Promise<number> {
-  const threadId = createThreadId(`thread-earlier-${randomUUID()}`);
-  await new ThreadCommandService({
-    repository: h.repository.threadRepository(),
-    clock: h.clock,
-    authority: () => authority,
-  }).create({
-    ownerId,
-    agentId,
-    threadId,
-    idempotencyKey: `seed:${threadId}`,
-    resultRef: await protectPayload(h, `seed-result:${threadId}`, "seeded"),
-  });
-  return seedThread(h, stateRoot, threadId, {
-    count: lines.length,
-    textOf: (sequence) => lines[sequence - 1] ?? "",
-    endedAt,
-  });
-}
-
-async function seedThread(
-  h: Harness,
-  stateRoot: string,
-  main: string,
-  {
-    count,
-    textOf,
-    answerClassification = "private",
-    endedAt = new Date(),
-  }: {
-    readonly count: number;
-    readonly textOf: (sequence: number) => string;
-    readonly answerClassification?: "private" | "sensitive";
-    readonly endedAt?: Date;
-  },
-): Promise<number> {
   const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
   try {
     const last = database
@@ -1130,7 +1075,7 @@ async function seedThread(
           sequence,
           role,
           classification,
-          ref: await protectPayload(h, key, textOf(sequence)),
+          ref: await protectPayload(h, key, seedText(sequence)),
         });
         continue;
       }
@@ -1140,7 +1085,7 @@ async function seedThread(
         ref: key,
         dataClassification: legacyClassification(classification),
         contentType: "text/plain",
-        plaintext: new TextEncoder().encode(textOf(sequence)),
+        plaintext: new TextEncoder().encode(seedText(sequence)),
         createdAt: h.clock.now(),
       });
       await payloads.put(payload);
@@ -1151,7 +1096,7 @@ async function seedThread(
       for (const { sequence, role, ref, classification } of rows) {
         const messageId = `seed-${main}-${sequence}`;
         const committedAt = new Date(
-          endedAt.getTime() - (last.last + count - sequence) * 1000,
+          Date.now() - (last.last + count - sequence) * 1000,
         ).toISOString();
         if (role === "owner" || !round) {
           round = messageId;
@@ -1194,7 +1139,7 @@ async function seedThread(
 }
 
 export async function startE2eBackend(
-  options: { log?: boolean; answerTokensPerSecond?: number; embeddingState?: string } = {},
+  options: { log?: boolean; answerTokensPerSecond?: number } = {},
 ): Promise<E2eBackend> {
   logging = options.log ?? false;
   const root = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-"));
@@ -1423,25 +1368,6 @@ export async function startE2eBackend(
       lastRequest = messages.map((message) => contentText(message.content));
     },
   );
-  const real = options.embeddingState
-    ? await realModels(h, {
-        embeddingState: options.embeddingState,
-        now: () => clock.now(),
-        note,
-      })
-    : undefined;
-  if (real)
-    await payloads.put(
-      await h.protector.protect({
-        ownerId,
-        agentId,
-        ref: REAL_SYSTEM_REF,
-        dataClassification: "private",
-        contentType: "text/plain",
-        plaintext: new TextEncoder().encode(real.instruction),
-        createdAt: clock.now(),
-      }),
-    );
   const adapters = createReferenceAdapterSet({ clock });
   const stateDirectory = path.join(root, "pi");
   await mkdir(stateDirectory, { recursive: true });
@@ -1481,17 +1407,16 @@ export async function startE2eBackend(
       assertActive: async () => undefined,
       isAccepting: () => true,
     },
-    models: real?.models ?? model.models,
-    modelRegistry: [real?.descriptor ?? model.descriptor],
-    ...(real ? { recallPick: real.recallPick, conversationRecall: real.conversationRecall } : {}),
+    models: model.models,
+    modelRegistry: [model.descriptor],
     protector: h.protector,
     memory: adapters.memory,
     tools: tools.port,
     workers: new ScriptedWorkerRunPort(),
     live,
     policy: async () => ({
-      modelRef: real?.descriptor.ref ?? E2E_MODEL_REF,
-      systemInstructionRef: real ? REAL_SYSTEM_REF : SYSTEM_REF,
+      modelRef: E2E_MODEL_REF,
+      systemInstructionRef: SYSTEM_REF,
       policyVersion: "ios-e2e-policy",
       policies: [],
       capabilities: [],
@@ -1675,20 +1600,6 @@ export async function startE2eBackend(
           messages: await seedMainThread(h, h.stateRoot, count, answers),
         });
       }
-      if (real && route === "POST /earlier") {
-        const { lines, daysAgo } = JSON.parse(await bodyText(request)) as {
-          lines: string[];
-          daysAgo: number;
-        };
-        await seedEarlierConversation(
-          h,
-          h.stateRoot,
-          lines,
-          new Date(Date.now() - daysAgo * DAY_MS),
-        );
-        return reply(200, { indexed: await real.index() });
-      }
-      if (real && route === "GET /attached") return reply(200, { texts: real.attached() });
       if (route === "GET /last-request") return reply(200, { texts: lastRequest });
       if (route === "GET /server") return reply(200, { origin });
       if (route === "GET /arrival") {
@@ -1761,7 +1672,6 @@ export async function startE2eBackend(
       await new Promise<void>((resolve) => control.close(() => resolve()));
       await h.app.close();
       await browser.close();
-      await real?.close();
     },
   };
 }
