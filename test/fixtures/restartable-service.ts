@@ -6,16 +6,21 @@ import {
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   GrantService,
+  type PayloadProtectorPort,
+  type PayloadStorePort,
   ThreadCommandService,
   type VaultStorePort,
 } from "@himawari-agent/application";
 import {
+  type AgentId,
   createAgentId,
   createAuthorityHolderId,
   createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createSessionId,
+  type OwnerId,
+  type ProductAuthorityFence,
   type RunId,
 } from "@himawari-agent/domain";
 import {
@@ -36,6 +41,10 @@ import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
 import {
+  type LeftHandOvers,
+  leftHandOvers,
+} from "../../apps/agent-service/src/production-browser-hand-overs.ts";
+import {
   type BrowserMemory,
   DurableBrowserMemory,
 } from "../../apps/agent-service/src/production-browser-memory.ts";
@@ -45,10 +54,13 @@ import {
   type ProductionRuntimeToolsOptions,
 } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
+import type { ProductionToolRecovery } from "../../apps/agent-service/src/production-tool-recovery.ts";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
 import {
   createFauxModelFixture,
+  createScriptedModelFixture,
   type FauxProviderFailure,
+  type ScriptedReply,
 } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { copyMigratedDatabase } from "./sqlite-migrated-template.ts";
 
@@ -69,12 +81,22 @@ export interface ServiceForTools {
   readonly now: () => string;
   readonly browserMemory: BrowserMemory;
   readonly vaultStore: VaultStorePort;
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly repository: SqliteProductStateRepository;
+  readonly payloads: PayloadStorePort;
+  readonly protector: PayloadProtectorPort;
+  readonly externalContent: ContextExternalContent;
+  readonly authority: () => ProductAuthorityFence;
+  readonly leftHandOvers: LeftHandOvers;
 }
 
 export interface RestartableServiceScript {
   readonly toolBatches: readonly (readonly ScriptedToolCall[] | FauxProviderFailure)[];
   readonly answers: readonly (string | FauxProviderFailure)[];
   readonly tools: (service: ServiceForTools) => RestartableServiceTools;
+  readonly replies?: readonly ScriptedReply[];
+  readonly recovery?: () => ProductionToolRecovery;
   readonly systemClock?: boolean;
   readonly totalRuns?: number;
 }
@@ -137,7 +159,9 @@ export async function openRestartableService(script: RestartableServiceScript) {
   const adapters = createReferenceAdapterSet({ clock });
   const [firstBatch, ...followingBatches] = script.toolBatches;
   const [answer = "", ...laterAnswers] = script.answers;
-  const model = await createFauxModelFixture(answer, firstBatch, followingBatches, laterAnswers);
+  const model = script.replies
+    ? await createScriptedModelFixture(script.replies)
+    : await createFauxModelFixture(answer, firstBatch, followingBatches, laterAnswers);
   const leases = repository.authorityLeasePort(clock);
   const store = repository.authorizationStore();
   const source = repository.runExecutionSource(ownerId, agentId);
@@ -176,7 +200,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
     });
     const tools = new ProductionRuntimeTools({
       ...runtimeToolFixture().options,
-      fileReadEnabled: false,
       ownerId,
       agentId,
       peer: () => peer,
@@ -219,6 +242,14 @@ export async function openRestartableService(script: RestartableServiceScript) {
             clock,
           }),
           vaultStore: repository.vault(),
+          ownerId,
+          agentId,
+          repository,
+          payloads,
+          protector,
+          externalContent,
+          authority: () => authority,
+          leftHandOvers: leftHandOvers({ ownerId, agentId, store }),
         })),
     });
     const composed = createProductionRunComposition({
@@ -248,6 +279,7 @@ export async function openRestartableService(script: RestartableServiceScript) {
       protector,
       memory: adapters.memory,
       tools,
+      ...(script.recovery ? { recovery: script.recovery() } : {}),
       workers: new ScriptedWorkerRunPort(),
       policy: async () => ({
         modelRef: model.descriptor.ref,

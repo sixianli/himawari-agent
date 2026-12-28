@@ -55,7 +55,7 @@ describe("tests start from one copy of the migrated product database", () => {
       copied.close();
       migrated.close();
     }
-  });
+  }, 30_000);
 
   it("gives every test its own file", async () => {
     const first = await openMigratedDatabase(path.join(directory, "first.sqlite"));

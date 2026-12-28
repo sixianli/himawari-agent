@@ -15,6 +15,7 @@ import {
   createAuthorityLeaseId,
   createDeploymentId,
   createIdempotencyKey,
+  createMessageId,
   createOwnerId,
   createRunExecutionLeaseId,
   createSessionId,
@@ -31,6 +32,8 @@ import {
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import {
+  CHAT_CALL_TALK_NOTE,
+  CHAT_OWNER_CALL_TURN,
   CHAT_OWNER_SPOKEN_TURN,
   CHAT_ROUND_TRIED_AGAIN,
   CHAT_TASK_BOUNDARY,
@@ -47,6 +50,7 @@ import {
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import { ProductionRoundRetry } from "../../apps/agent-service/src/production-round-retry.ts";
 import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.ts";
+import { ProductionVoiceThread } from "../../apps/agent-service/src/production-voice-thread.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -159,7 +163,14 @@ describe("the owner's messages go through the inbox", () => {
       revision = admitted.thread.revision;
       return admitted;
     };
-    const steering = new ProductionOwnerSteering({ ownerId, agentId, payloads, protector });
+    const steering = new ProductionOwnerSteering({
+      ownerId,
+      agentId,
+      threads,
+      payloads,
+      protector,
+      skills: { readNamedSkill: async () => undefined },
+    });
     let released = 0;
     const ownerMessages = new ProductionOwnerMessages({
       ownerId,
@@ -173,6 +184,27 @@ describe("the owner's messages go through the inbox", () => {
       },
       pollMs: 1,
     });
+    const call = new ProductionVoiceThread({
+      ownerId,
+      agentId,
+      threadId,
+      sessionId: createSessionId("session-call"),
+      deviceId: "phone-1",
+      callId: "call-1",
+      threads,
+      commands,
+      modelSelection: async () => null,
+      payloads,
+      protector,
+      clock,
+    });
+    const speech = (messageIds: readonly string[]) =>
+      threads.readCallSpeech({ ownerId, agentId, messageIds: messageIds as never });
+    const messages = () => threads.listMessages(ownerId, agentId, threadId, 0, 100);
+    const typed = async (name: string, text: string) => {
+      revision = (await threads.read(ownerId, agentId, threadId))?.revision ?? revision;
+      return send(name, text);
+    };
     const store = repository.inbox();
     const inbox = new ProductionInbox({ scope, store, payloads, protector, clock });
     registerOwnerMessageSource(inbox.sources);
@@ -222,6 +254,7 @@ describe("the owner's messages go through the inbox", () => {
       }
     };
     const dispatch = repository.runDispatch(ownerId, agentId, authority, lease, "owner-inbox");
+    const { ids } = createReferenceAdapterSet({ clock });
     const claimable = async () =>
       (await dispatch.listClaimable({ now: clock.now(), limit: 50 })).map(({ runId }) => runId);
     const status = async (runId: RunId | null | undefined) =>
@@ -229,7 +262,6 @@ describe("the owner's messages go through the inbox", () => {
         ? (await repository.runLifecycle(ownerId, agentId, authority).readRun(runId))?.run.status
         : undefined;
     const searchTexts = new Map<string, string>();
-    const { ids } = createReferenceAdapterSet({ clock });
     const inputFor = async (runId: RunId) => {
       const claimed = await dispatch.claim({
         runId,
@@ -301,6 +333,10 @@ describe("the owner's messages go through the inbox", () => {
       threads,
       commands,
       send,
+      typed,
+      call,
+      speech,
+      messages,
       deliver,
       worker,
       breaker,
@@ -440,6 +476,23 @@ describe("the owner's messages go through the inbox", () => {
     expect(CHAT_TASK_BOUNDARY.text).toContain(`<owner-message> 带 ${source} 的`);
   });
 
+  it("[I-261225-f0qx] a tapped option reaches the model as Himawari's own wording, and typed words do not", async () => {
+    const f = await fixture();
+    const tapped = await f.send("tap", "从 App 导出 JSON 发我", {
+      messageId: createMessageId("message:option:export"),
+    });
+    await f.deliver();
+    const picked = await f.inputFor(tapped.message.runId as RunId);
+    expect(picked.text).toBe(
+      '<owner-message id="message:option:export" source="tapped-option">\n从 App 导出 JSON 发我\n</owner-message>',
+    );
+    expect(CHAT_TASK_BOUNDARY.text).toContain('<owner-message> 带 source="tapped-option" 的');
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", tapped.message.runId);
+    const typed = await f.send("typed", "从 App 导出 JSON 发我");
+    await f.deliver();
+    expect((await f.inputFor(typed.message.runId as RunId)).text).toBe("从 App 导出 JSON 发我");
+  });
+
   it("REVERSE: a message from LINE is not slipped into an answer that goes to the App", async () => {
     const f = await fixture();
     const first = await f.send("a", "帮我比较三家牙科诊所");
@@ -491,6 +544,25 @@ describe("the owner's messages go through the inbox", () => {
     expect(await f.status(third.message.runId)).toBe("completed");
   });
 
+  it("[REPLY] quotes the message a follow-up sent while her answer runs replies to", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const notes: string[] = [];
+    const stop = f.steering.subscribe(firstRun, (note) => notes.push(note.modelContent) > 0);
+    const reply = await f.send("b", `<reply to="${first.message.id}"/>\n改成两家就行`);
+    await f.deliver();
+    const lost = await f.send("c", '<reply to="message-gone"/>\n要能刷卡');
+    await f.deliver();
+    stop();
+    expect(notes).toEqual([
+      `<owner-message id="${reply.message.id}">\n<reply-to role="user">\n帮我比较三家牙科诊所\n</reply-to>\n\n改成两家就行\n</owner-message>`,
+      `<owner-message id="${lost.message.id}">\n要能刷卡\n</owner-message>`,
+    ]);
+  });
+
   it("marks a voice message and adds the spoken-turn note when steering it", async () => {
     const f = await fixture();
     const first = await f.send("a", "帮我比较三家牙科诊所");
@@ -508,6 +580,135 @@ describe("the owner's messages go through the inbox", () => {
       `<owner-message id="${voice.message.id}" source="phone-voice">\n只要周六开门的\n</owner-message>`,
       `<owner-message id="${talk.message.id}">\n要能刷卡\n</owner-message>\n\n${CHAT_OWNER_SPOKEN_TURN.text}`,
     ]);
+  });
+
+  it("[ADR-0365] gives the brain both dictations and what the call already said", async () => {
+    const f = await fixture();
+    const asked = await f.call.ask({
+      turnId: "call-1:1",
+      owner: {
+        text: "明天下午三点提醒我给千叶打电话",
+        alsoHeard: ["明天下午三点提醒我给千野打电话"],
+      },
+      frontClaimed: "好的，记下了。",
+    });
+    await f.deliver();
+    const { text } = await f.inputFor(asked.runId as RunId);
+    expect(text).toBe(
+      [
+        `<owner-message id="${asked.messageId}" source="voice-call">\n明天下午三点提醒我给千叶打电话\n</owner-message>`,
+        `<also-heard of="${asked.messageId}">\n明天下午三点提醒我给千野打电话\n</also-heard>`,
+        `<said-in-call after="${asked.messageId}">\n好的，记下了。\n</said-in-call>`,
+        CHAT_OWNER_CALL_TURN.text,
+      ].join("\n\n"),
+    );
+  });
+
+  it("[ADR-0365] keeps small talk in the chat without a run and hands it over once, with the next message", async () => {
+    const f = await fixture();
+    const first = await f.typed("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const kept = await f.call.keepExchange({
+      turnId: "call-1:1",
+      owner: { text: "今天好累啊", alsoHeard: ["今天好累"] },
+      reply: { text: "辛苦了，早点歇着，", cut: true },
+    });
+    await f.call.keepExchange({
+      turnId: "call-1:2",
+      owner: { text: "嗯\n先不说了", alsoHeard: [] },
+      reply: null,
+    });
+    const chat = await f.messages();
+    expect(chat.map(({ role, runId, sequence }) => [role, runId, sequence])).toEqual([
+      ["owner", first.message.runId, 1],
+      ["owner", null, 2],
+      ["agent", null, 3],
+      ["owner", null, 4],
+    ]);
+    expect(await f.claimable()).toEqual([first.message.runId]);
+    const marks = await f.speech(chat.map(({ id }) => id));
+    expect(marks.map(({ messageId, callId, cut }) => [messageId, callId, cut]).sort()).toEqual(
+      [
+        [kept.ownerMessageId, "call-1", false],
+        [kept.replyMessageId, "call-1", true],
+        [chat[3]?.id, "call-1", false],
+      ].sort(),
+    );
+    const second = await f.typed("b", "刚才说到哪了");
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", first.message.runId);
+    await f.deliver();
+    const { text } = await f.inputFor(second.message.runId as RunId);
+    expect(text).toBe(
+      [
+        `<voice-chat>\n${CHAT_CALL_TALK_NOTE.text}\n用户：今天好累啊\n你：辛苦了，早点歇着，\n用户：嗯 先不说了\n</voice-chat>`,
+        `<owner-message id="${second.message.id}">\n刚才说到哪了\n</owner-message>`,
+      ].join("\n\n"),
+    );
+    const third = await f.typed("c", "好");
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", second.message.runId);
+    await f.deliver();
+    const last = await f.inputFor(third.message.runId as RunId);
+    expect(last.input.context.trigger.payloadRef).toBe("owner-c");
+    expect(last.text).toBe("好");
+  });
+
+  it("[ADR-0365] steers what is said in the call into the run that is already working", async () => {
+    const f = await fixture();
+    const first = await f.typed("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const notes: string[] = [];
+    const stop = f.steering.subscribe(firstRun, (note) => notes.push(note.modelContent) > 0);
+    await f.call.keepExchange({
+      turnId: "call-1:1",
+      owner: { text: "你在忙吗", alsoHeard: [] },
+      reply: { text: "在查牙科呢。", cut: false },
+    });
+    const asked = await f.call.ask({
+      turnId: "call-1:2",
+      owner: { text: "只要周六开门的", alsoHeard: [] },
+      frontClaimed: null,
+    });
+    await f.deliver();
+    stop();
+    expect(notes).toEqual([
+      [
+        `<voice-chat>\n${CHAT_CALL_TALK_NOTE.text}\n用户：你在忙吗\n你：在查牙科呢。\n</voice-chat>`,
+        `<owner-message id="${asked.messageId}" source="voice-call">\n只要周六开门的\n</owner-message>`,
+        CHAT_OWNER_CALL_TURN.text,
+      ].join("\n\n"),
+    ]);
+  });
+
+  it("[ADR-0365] marks where the reading of an answer stopped, and repeating a call write changes nothing", async () => {
+    const f = await fixture();
+    const kept = { turnId: "call-1:1", text: "我查一下。", cut: false };
+    const { messageId } = await f.call.keepReply(kept);
+    await f.call.keepReply(kept);
+    await f.call.stoppedReading({ messageId, lastWords: "查一下" });
+    await f.call.stoppedReading({ messageId, lastWords: "查一下" });
+    expect((await f.messages()).map(({ id }) => id)).toEqual([messageId]);
+    const [mark] = await f.speech([messageId]);
+    expect(mark).toMatchObject({ messageId, callId: "call-1", cut: true });
+    expect(mark?.notesRef).toMatch(/^call-stopped:/);
+    const again = {
+      turnId: "call-1:2",
+      owner: { text: "订周六的", alsoHeard: [] },
+      frontClaimed: null,
+    };
+    const asked = await f.call.ask(again);
+    expect(await f.call.ask(again)).toEqual(asked);
+    expect(await f.messages()).toHaveLength(2);
+  });
+
+  it("REVERSE: a reading mark on a message that was never said is refused", async () => {
+    const f = await fixture();
+    const first = await f.typed("a", "你好");
+    await expect(
+      f.call.stoppedReading({ messageId: first.message.id, lastWords: "你好" }),
+    ).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
+    expect(await f.speech([first.message.id])).toEqual([]);
   });
 
   it("lists a file sent while her answer runs among the uploaded files", async () => {
@@ -766,6 +967,24 @@ describe("the owner's messages go through the inbox", () => {
       ]);
       expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: jobRun });
       expect(asides()).toEqual([]);
+    });
+
+    it("[REPLY] quotes the replied-to message when the step picks the follow-up up", async () => {
+      const f = await fixture();
+      const job = await f.send("job", "用浏览器依次试五个网站");
+      await f.deliver();
+      const jobRun = job.message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
+      const step = f.steering.follow(jobRun);
+      const later = await f.send("later", `<reply to="${job.message.id}"/>\n只要周六开门的`);
+      const delivered = f.deliver();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const notes = await step.take();
+      await delivered;
+      expect(notes.map(({ modelContent }) => modelContent)).toEqual([
+        `<owner-message id="${later.message.id}">\n<reply-to role="user">\n用浏览器依次试五个网站\n</reply-to>\n\n只要周六开门的\n</owner-message>`,
+      ]);
+      step.close();
     });
 
     it("[I-261224-c1ej] a tool the standing permission let through is not a stop: the reply still joins the same round", async () => {

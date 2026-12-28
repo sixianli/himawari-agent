@@ -25,8 +25,10 @@ import {
   type GatewayV2Query,
   type GatewayV2Snapshot,
   type RetiredDeveloperScreenName,
+  type VoiceUsage,
 } from "@himawari-agent/gateway-contracts";
 import {
+  aheadCompactionTokens,
   compactionTriggerTokens,
   toolResultClearingTriggerTokens,
 } from "@himawari-agent/runtime-pi";
@@ -53,6 +55,7 @@ import {
   type ScreenContext,
   type ToolErrorText,
 } from "./developer-screens/context.js";
+import { endingsScreen, endingsTitle } from "./developer-screens/endings.js";
 import { errandScreen, errandsScreen } from "./developer-screens/errands.js";
 import { type EvalRound, readEvalRounds } from "./developer-screens/eval-rounds.js";
 import { recallScreen, suiteName, suiteScreen } from "./developer-screens/evals.js";
@@ -78,7 +81,7 @@ import {
   textTitle,
 } from "./developer-screens/run.js";
 import { runView } from "./developer-screens/run-spans.js";
-import { runQuestion, runTopic } from "./developer-screens/run-titles.js";
+import { inboxEventTitles, runQuestion, runTopic } from "./developer-screens/run-titles.js";
 import { runsScreen } from "./developer-screens/runs.js";
 import {
   machineBucketMinutes,
@@ -124,6 +127,7 @@ const SCREENS: Readonly<
       missCall?: boolean;
       toolErrors?: boolean;
       machine?: boolean;
+      voice?: boolean;
       release?: boolean;
       named?: (context: ScreenContext) => string | null;
     }
@@ -144,6 +148,12 @@ const SCREENS: Readonly<
   failed: { title: "出错", build: failedScreen, compare: true, questions: true },
   cause: { title: "失败原因", build: causeScreen, questions: true },
   runs: { title: "每一轮", build: runsScreen, questions: true },
+  endings: {
+    title: "有没有办到底",
+    build: endingsScreen,
+    questions: true,
+    named: endingsTitle,
+  },
   ttft: { title: "快不快", build: speedScreen, questions: true },
   app: { title: "App", build: appScreen },
   appbuild: { title: "这一版 App", build: appBuildScreen, stacks: true },
@@ -163,7 +173,7 @@ const SCREENS: Readonly<
     toolErrors: true,
     named: toolErrorTitle,
   },
-  money: { title: "花费", build: moneyScreen, compare: true, questions: true },
+  money: { title: "花费", build: moneyScreen, compare: true, questions: true, voice: true },
   unconfirmed: { title: "没确认花没花", build: unconfirmedScreen },
   run: { title: "这一轮", build: runScreen, run: true, named: runTitleOf },
   step: { title: "这一步", build: stepScreen, run: true, named: stepTitle },
@@ -213,11 +223,14 @@ export interface ProductionDeveloperControlOptions {
   readonly clock: ClockPort;
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly judgement?: DeveloperJudgementConfiguration;
+  readonly endingsGoOn?: boolean;
   readonly dailySpendBudgetMicros?: number;
   readonly question?: (ref: string) => Promise<string | null>;
   readonly symbols?: (uuids: readonly string[]) => Promise<FrameResolver>;
   readonly requestText?: (digest: string) => Promise<string | null>;
+  readonly voiceUsage?: () => Promise<VoiceUsage>;
   readonly contextLimits: (provider: string, model: string) => ContextLimits;
+  readonly models: ScreenContext["models"];
 }
 
 export const BUILT_DEVELOPER_SCREENS: ReadonlySet<DeveloperScreenName> = new Set(
@@ -274,7 +287,7 @@ export class ProductionDeveloperControl {
           actionsSince: new Date(actionsFrom).toISOString(),
         };
     const scope = { ownerId: this.#options.ownerId, agentId: this.#options.agentId };
-    const [facts, earlier, history, evalRounds, machine] = await Promise.all([
+    const [facts, earlier, history, evalRounds, machine, voice] = await Promise.all([
       this.#options.metrics.readFacts({ ...scope, ...window }),
       earlierFrom === null
         ? null
@@ -288,6 +301,7 @@ export class ProductionDeveloperControl {
       this.#options.releaseHistory(),
       this.#options.evalRounds(),
       page.machine ? this.#machine(from, to) : null,
+      (page.voice && (await this.#options.voiceUsage?.())) || null,
     ]);
     const base: ScreenContext = {
       now,
@@ -297,6 +311,7 @@ export class ProductionDeveloperControl {
       facts,
       earlier,
       judgement: this.#options.judgement ?? DEVELOPER_JUDGEMENT_DEFAULTS,
+      endingsGoOn: this.#options.endingsGoOn === true,
       actionsFrom,
       errandName: (ref) => errandName(this.#toolActions, ref),
       toolName: (tool) => this.#toolActions.forTool(tool)?.detail({}, "zh") ?? tool,
@@ -312,6 +327,8 @@ export class ProductionDeveloperControl {
       toolErrors: new Map(),
       evalRounds,
       machine,
+      voice,
+      models: this.#options.models,
     };
     const [questions, briefs, resolveFrame, runInput, missCall, toolErrors] = await Promise.all([
       page.questions ? this.#questions(base) : base.questions,
@@ -413,10 +430,16 @@ export class ProductionDeveloperControl {
     now: number,
   ): Promise<RunScreenInput> {
     const fact = facts.runs.find((run) => run.id === detail.id) ?? null;
-    const view = runView(detail, fact?.status ?? "completed", now);
     const read = this.#options.question;
     const textOf = async (ref: string | null | undefined) =>
       ref && read ? read(ref).catch(() => null) : null;
+    const ahead = await textOf(detail.waitedFor?.wordsRef);
+    const view = runView(
+      detail,
+      fact?.status ?? "completed",
+      now,
+      ahead === null ? null : (inboxEventTitles(ahead)[0] ?? firstLine(ahead)),
+    );
     const readText = this.#options.requestText;
     const digests = [...new Set(digestsFor(screen, target, view))];
     const [question, answer, texts] = await Promise.all([
@@ -513,7 +536,7 @@ export class ProductionDeveloperControl {
       facts.usage.jobs
         .filter((job) => job.title === null)
         .map((job) => ({
-          key: job.threadId,
+          key: job.briefRef,
           ref: job.briefRef,
           title: (text) => (text === null ? null : firstLine(text)),
         })),
@@ -555,6 +578,8 @@ export function contextLimitsOf(
       compactionTriggerTokens(window) ?? compactionTriggerTokens(Number.MAX_SAFE_INTEGER) ?? 0;
     return {
       compaction,
+      aheadCompaction:
+        aheadCompactionTokens(window) ?? aheadCompactionTokens(Number.MAX_SAFE_INTEGER) ?? 0,
       clearing:
         toolResultClearingTriggerTokens(window) ??
         toolResultClearingTriggerTokens(Number.MAX_SAFE_INTEGER) ??

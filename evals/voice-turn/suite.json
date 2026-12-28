@@ -1,0 +1,24 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "语音通话：前台没转交的话，该补交给主模型的一句都不漏",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/voice-turn-eval/dataset.json"],
+  "watch": [
+    "packages/application/src/services/voice-turn-answer.ts",
+    "scripts/evals/voice-turn-live.eval.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["voice.turn-question"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/voice-turn-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.15
+  },
+  "judges": ["scripts/evals/voice-turn-live.eval.ts"]
+}

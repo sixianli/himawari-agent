@@ -7,9 +7,12 @@ extension ChatInputBar {
 
     var macBody: some View {
         HStack(alignment: .bottom, spacing: DesignTokens.Size.composerGap) {
-            field
-                .padding(.horizontal, DesignTokens.Size.composerPadding)
-                .frame(minHeight: DesignTokens.Size.composerButton)
+            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Chat.listMarkerGap) {
+                skillTag
+                field
+            }
+            .padding(.horizontal, DesignTokens.Size.composerPadding)
+            .frame(minHeight: DesignTokens.Size.composerButton)
             if buttons.stopBeside {
                 Button { stop?() } label: {
                     Icon(.playerStop, size: DesignTokens.IconSize.glassButton)
@@ -51,8 +54,8 @@ extension ChatInputBar {
         .controlSize(.large)
         .tint(Color.hmText)
         .disabled(!primaryEnabled)
-        .accessibilityLabel(Text(L.text(primaryStops ? "chat.stop" : "chat.send")))
-        .accessibilityIdentifier(primaryStops ? "chat.stop" : "chat.send")
+        .accessibilityLabel(Text(L.text(primaryLabel)))
+        .accessibilityIdentifier(primaryId)
         if primaryEnabled {
             button.prominentButton(.bordered)
         } else {

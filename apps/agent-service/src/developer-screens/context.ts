@@ -1,5 +1,6 @@
 import type {
   CacheAlertConfiguration,
+  ConfiguredModelDescriptor,
   DeveloperJudgementConfiguration,
 } from "@himawari-agent/application";
 import type {
@@ -10,10 +11,11 @@ import type {
   DeveloperSpendFact,
 } from "@himawari-agent/application/developer-metrics";
 import { CACHE_KEEPALIVE_SPEND } from "@himawari-agent/application/developer-metrics";
+import type { VoiceUsage } from "@himawari-agent/gateway-contracts";
 import type { MissCallInput } from "./cache.js";
 import type { FrameResolver } from "./call-stack.js";
 import type { EvalRound } from "./eval-rounds.js";
-import { localParts } from "./format.js";
+import { DAY_MS, localParts } from "./format.js";
 import type { Tally } from "./judge.js";
 import { commitOfRelease, type ReleaseHistory } from "./release-history.js";
 import type { RunScreenInput } from "./run.js";
@@ -35,6 +37,7 @@ export interface ScreenContext {
   readonly facts: DeveloperFacts;
   readonly earlier: DeveloperFacts | null;
   readonly judgement: DeveloperJudgementConfiguration;
+  readonly endingsGoOn: boolean;
   readonly actionsFrom: number;
   readonly errandName: (capabilityRef: string) => string | null;
   readonly toolName: (tool: string) => string;
@@ -50,6 +53,8 @@ export interface ScreenContext {
   readonly toolErrors: ReadonlyMap<string, ToolErrorText>;
   readonly evalRounds: readonly EvalRound[];
   readonly machine: DeveloperMachine | null;
+  readonly voice: VoiceUsage | null;
+  readonly models: readonly Pick<ConfiguredModelDescriptor, "model" | "cost">[];
 }
 
 export interface LocalDay {
@@ -89,6 +94,19 @@ export function isChat(run: DeveloperRunFact): boolean {
 
 export function firstTextMs(run: DeveloperRunFact): number | null {
   return run.firstTextAt === null ? null : Date.parse(run.firstTextAt) - Date.parse(run.createdAt);
+}
+
+export function waitedForOthersMs(run: DeveloperRunFact): number {
+  return run.waitedForOthers && run.startedAt !== null
+    ? Date.parse(run.startedAt) - Date.parse(run.createdAt)
+    : 0;
+}
+
+export function heldUpRuns(context: ScreenContext): DeveloperRunFact[] {
+  const limit = context.judgement.waitedForOthersSeconds * 1000;
+  return runsIn(context)
+    .filter((run) => isChat(run) && waitedForOthersMs(run) > limit)
+    .sort((left, right) => waitedForOthersMs(right) - waitedForOthersMs(left));
 }
 
 export function isHalted(run: DeveloperRunFact): boolean {
@@ -207,7 +225,11 @@ export function keepaliveSpend(
   );
 }
 
-export function spendIn(context: ScreenContext, from: number, to: number): number {
+export interface SpendRecord {
+  readonly facts: Pick<ScreenContext["facts"], "spend">;
+}
+
+export function spendIn(context: SpendRecord, from: number, to: number): number {
   return context.facts.spend
     .filter((spend) => spend.confirmed && within(spend.at, from, to))
     .reduce((sum, spend) => sum + spend.costMicros, 0);
@@ -240,4 +262,13 @@ export function runVersion(context: ScreenContext, run: DeveloperRunFact): strin
 
 export function runDurationMs(run: DeveloperRunFact): number {
   return Date.parse(run.updatedAt) - Date.parse(run.createdAt);
+}
+
+export function repeatedWithin(context: ScreenContext, moments: readonly string[]): boolean {
+  const { repeatedFailures, repeatedFailureDays } = context.judgement;
+  const times = moments.map((at) => Date.parse(at)).sort((left, right) => left - right);
+  return times.some((at, index) => {
+    const nth = times[index + repeatedFailures - 1];
+    return nth !== undefined && nth - at <= repeatedFailureDays * DAY_MS;
+  });
 }

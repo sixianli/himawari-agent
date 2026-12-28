@@ -3,6 +3,7 @@ import type { CorrelationId, DataClassification, JsonObject, PayloadRef } from "
 import type { ProductContextBlockKind } from "./context-projection.js";
 import type { MemoryDates } from "./memory-dates.js";
 import type { ModelRefusalReason } from "./model-availability.js";
+import type { ModelInvocationPricing } from "./model-invocation.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 import type { ToolResultOutcome } from "./run-observations.js";
 
@@ -127,6 +128,7 @@ export type ModelInvocationEvent =
       readonly cacheReadTokens?: number;
       readonly cacheWriteTokens?: number;
       readonly cacheReported?: boolean;
+      readonly answeredPricing?: ModelInvocationPricing;
       readonly costMicros: number;
       readonly latencyMs: number;
       readonly providerObservation?: ModelProviderObservation;
@@ -147,16 +149,7 @@ export interface ModelPort {
   invoke(request: ModelInvocationRequest): AsyncIterable<ModelInvocationEvent>;
 }
 
-export interface RuntimeKnownToolResult {
-  readonly capabilityRef: string;
-  readonly jobId: string;
-  readonly invocationId: string;
-  readonly continuationRef: PayloadRef;
-  readonly toolCallId: string;
-}
-
 export interface RuntimeRequest {
-  readonly knownToolResult?: RuntimeKnownToolResult;
   readonly thinkingLevel?: import("./run-execution-source.js").RunThinkingLevel;
   readonly continuationRef?: PayloadRef;
   readonly executionDeadlineAt?: string;
@@ -262,6 +255,7 @@ export type RuntimeEvent =
       readonly servedModel?: string;
       readonly toolCallId?: string;
       readonly toolEndedAt?: string;
+      readonly unshown?: true;
       readonly occurredAt: string;
     }
   | {
@@ -543,13 +537,13 @@ export interface RuntimeCustomToolDescriptor {
   readonly parameters: JsonObject;
   readonly executionMode?: "parallel";
   readonly handleBound?: true;
+  readonly alwaysResident?: true;
   readonly contextRetention?: "keep";
   readonly showsWebPages?: true;
   readonly usedEveryRun?: true;
 }
 
 export interface RuntimeToolInvocation {
-  readonly fileConflictOf?: string;
   readonly toolBatchRef?: string;
   readonly context?: Pick<
     RuntimeRequest,
@@ -638,11 +632,8 @@ export interface RuntimeToolPort {
     runId: RunId,
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
   ): () => void;
-  interruptBackground?(runId: RunId): void;
-  recoverResult?(
-    invocation: RuntimeToolInvocation,
-    recovery: RuntimeKnownToolResult,
-  ): Promise<RuntimeToolSettledResult>;
+  backgroundTaskRefs?(runId: RunId): readonly string[];
+  resumeBackground?(runId: RunId, taskRefs: readonly string[]): Promise<void>;
   listAuthorized(
     runId: RunId,
     capabilityHandleRefs: readonly string[],

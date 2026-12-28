@@ -7,6 +7,7 @@ superseded_by: ""
 date: "2026-10-21"
 covers: "ci/coverage-policy.json, ci/policy.json, ci/test-hygiene-baseline.json, scripts/ci/check-policy.mjs, scripts/ci/run.mjs"
 verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
+implementation: in_progress
 ---
 
 # ADR 0063：新增测试先过价值门槛，测试有速度与隔离预算，测试卫生由门禁守住
@@ -17,6 +18,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 - [背景](#context)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [比较过的方案](#options)
 - [后果](#consequences)
 - [关联文档](#references)
@@ -33,16 +35,27 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 ## 决定
 
-1. **通用规则在 skill，本项目直接采用。** 测试价值六项问答、速度预算、隔离清单、平台差异、三态结果（未跑 / 失败 / 通过）、红绿记录、不改门禁基线放行自己、复核不信自述，全部按 `verification-discipline` skill 执行（本地副本在 `~/.claude/skills/verification-discipline/`，源码在公开仓库 agent-skills）。本项目不另抄一份。
-2. **三类改动必带的测试。** 改 SQLite 结构或迁移：必有从旧版数据升级后照常可用的测试，只测全新安装不算，干净地拒绝旧数据不算通过（[BL-20261021-003](../backlog/BL-20261021-003-sqlite-升-级-回-放-要-用-真.md)）。改 Gateway、Worker、控制中心之间的重试、超时、重连：必有多个控制端共用同一资源、一个故障、其余不受影响的测试（[BL-20261021-004](../backlog/BL-20261021-004-gateway-worker-重-连-与-恢-复-多.md)）。改提示词、工具定义、模型映射、用量计量：假模型只证明配置传对，真实效果用 `evals/` 下的题集对真实模型实测并写明指标。
-3. **测试卫生门禁，基线只降不升。** 门禁不另写脚本，而是扩展已有的 `scripts/ci/check-policy.mjs`（它已经用 TypeScript 语法树检查每个测试文件，`npm run check` 里的 `check:ci-policy` 每次提交前都跑）：在同一棵语法树上识别四类问题——逐用例模块重置（`vi.resetModules`，含命名空间导入和解构别名）、100ms 以上的真实等待（全局 `setTimeout`、`node:timers`、`node:timers/promises` 的延迟字面量）、固定端口（`listen` 的字面量端口）、普通单测（`*.unit.test.*`）用 `node:fs` 读 `src/` 下源码文本。存量记在 `ci/test-hygiene-baseline.json`（每个“文件×类别”一条计数），比较基准是基准提交里的那份基线（本地 `HEAD`，CI 里是目标分支），所以工作区手改基线无效：条目不能新增、计数不能调高、模式只能从 `report` 收紧到 `enforce`；现状少于基线也判失败并给出建议值，逼着顺手收紧。`report` 模式只把发现清单和偏差写到标准错误、退出 0；`enforce` 模式有偏差就失败，错误信息含文件、行号、类别和改法。先以 `report` 模式跑一轮核对误报，再把模式改成 `enforce`（[BL-20261021-001](../backlog/BL-20261021-001-测-试-卫-生-门-禁-拦-无.md)）。这是 [ADR 0060](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0060-hard-constraint-on-third-repeat.md) 所说的硬约束的一种。已知盲区：字符串里的命令、变量延迟、常量端口、`fs.promises` 以外的读法都不认。
-4. **测试文件不能悄悄不跑。** 这一条已由 `check-policy.mjs` 的 `planTestInventory` 实现，不新增代码；[BL-20261021-002](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/backlog/BL-20261021-002-测-试-运-行-脚-本-自-检.md) 据此关闭。测试分层仍按 `ci/policy.json` 现有的 6 个项目（`unit`、`contracts`、`integration`、`e2e`、`pi-compat`、`tooling`），不改名。
-5. **覆盖率门禁保留，但不为数字补测试。** `ci/coverage-policy.json` 的改动行覆盖阈值照旧；不得为了凑覆盖率新增说不出价值的测试，评审可以要求删除。
-6. **界面改动看截图、报未覆盖。** 控制中心改动要在浅色和深色两种主题下实际渲染并看截图；没被任何检查加载的改动文件写“未验证”；不能用自己生成的截图批准自己的视觉改动，视觉改动仍按 AGENTS.md 的设计基线由用户确认（[BL-20261021-006](https://github.com/sixianli/himawari-agent/blob/7c8521fe5f55e7dd57c5bd52badd16eef647502e/docs/backlog/BL-20261021-006-控-制-中-心-界-面-截-图.md)）。
-7. **速度预算在 CI 或测试主机上量。** 单测文件单独运行 5 秒内、超过 10 秒写原因，这个数不在 Mac 上测（Mac 不跑服务器测试）。
-8. **不采纳的部分。** Cindy 把守则用 @docs/ai/AI_TESTING_RULES.md 挂进 CLAUDE.md，本项目不这样做，因为用户要求系统级指令精简、不重复；Cindy 的 8 层按文件名后缀分层，本项目保留现有 6 个项目；Cindy 的“完整结果以 CI 为准”在本项目对应第 3 层加 GitHub 必过检查，不变。
+1. **测试卫生门禁，基线只降不升。** 门禁在 `scripts/ci/check-policy.mjs` 里（它用 TypeScript 语法树检查每个测试文件，`npm run check` 里的 `check:ci-policy` 每次提交前都跑），识别四类问题：逐用例模块重置（`vi.resetModules`）、100 毫秒以上的真实等待、固定端口、普通单测（`*.unit.test.*`）用 `node:fs` 读 `src/` 下源码文本。存量记在 `ci/test-hygiene-baseline.json`，每个“文件 × 类别”一条计数，和基准提交里的那份比：条目不能新增、计数不能调高、模式只能从 `report`（只打印）收紧到 `enforce`（有偏差就失败）；现状少于基线也判失败并给出建议值。先以 `report` 模式跑一轮核对误报，再把模式改成 `enforce`（[BL-20261021-001](../backlog/BL-20261021-001-测-试-卫-生-门-禁-拦-无.md)）。已知盲区：字符串里的命令、变量延迟、常量端口、`fs.promises` 以外的读法都不认。
+2. **测试文件不能悄悄不跑。** 由 `check-policy.mjs` 的 `planTestInventory` 检查每个测试文件都归到 `ci/policy.json` 的 6 个项目之一（`unit`、`contracts`、`integration`、`e2e`、`pi-compat`、`tooling`）。
+3. **覆盖率门禁保留，但不为数字补测试。** `ci/coverage-policy.json` 的改动行覆盖阈值照旧；不得为了凑覆盖率新增说不出价值的测试，评审可以要求删除。
+
+下面几条是写测试和评审时照着做的约定，程序不查：
+
+- 测试价值六项问答、速度预算（单测文件单独运行 5 秒内，超过 10 秒写原因）、隔离清单、三态结果、红绿记录、复核不信自述，按 `verification-discipline` 技能执行，本项目不另抄一份。
+- 改 SQLite 结构或迁移，必有从旧版数据升级后照常可用的测试（[BL-20261021-003](../backlog/BL-20261021-003-sqlite-升-级-回-放-要-用-真.md)）；改重试、超时、重连，必有多个使用方共用同一资源、一个故障、其余不受影响的测试（[BL-20261021-004](../backlog/BL-20261021-004-gateway-worker-重-连-与-恢-复-多.md)）；改提示词、工具定义、模型映射、用量计量，假模型只证明配置传对，真实效果用评测对真实模型实测并写明指标（题集在 `evals/`）。
+- 界面改动看截图；没被任何检查加载的改动文件写“未验证”；不能用自己生成的截图批准自己的视觉改动。
 
 [↑ 返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 检查和基线只降不升的规则已有：`test/tooling/policy.test.mjs`「[R2-H1] 工作区基线不得比基准提交多出条目」。差：模式还是 `report`，只打印不拦；2026-12-22 已有几十处不在基线里，要先清存量再改成 `enforce`。还没派线程，协调者排在后面 | 2027-01-05 |
+| 2 | 已做 | `npm run check:ci-policy` | |
+| 3 | 已做 | `test/tooling/coverage.test.mjs`「uses accepted workspace baselines and accepted stricter thresholds over proposed reductions」；`test/tooling/coverage.test.mjs`「applies incremental 80/70 even during initialization and reports exact inapplicable reasons」 | |
 
 <a id="options"></a>
 

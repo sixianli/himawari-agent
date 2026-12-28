@@ -5,6 +5,7 @@ import {
   DEVICE_LATE_READ_EVENT,
   INBOX_EVENT_ENTRY,
   MEMORY_SAVED_EVENT,
+  OWED_ABILITY_EVENT,
   PERCEPTION_EPISODE_EVENT,
   type PromptEntry,
   REMINDER_DUE_EVENT,
@@ -13,6 +14,7 @@ import {
   readPrompt,
   SUBTHREAD_EVENT,
   TIME_ZONE_CHANGED_EVENT,
+  TOOL_RECOVERED_EVENT,
 } from "@himawari-agent/prompt-catalog";
 import { isChat } from "./context.js";
 import { firstLine } from "./format.js";
@@ -46,6 +48,11 @@ const TITLES: readonly {
       return about ? `回顾：${about}` : "回顾：把整体情况过一遍";
     },
   },
+  {
+    entry: OWED_ABILITY_EVENT,
+    title: ({ abilities }) => `有了新本事：${abilities?.replace(/^- /u, "")}`,
+  },
+  { entry: TOOL_RECOVERED_EVENT, title: ({ tool, what }) => `${tool}好了，接着办：${what}` },
   { entry: MEMORY_SAVED_EVENT, title: ({ number }) => `新存下的记忆：第 ${number} 条` },
   { entry: PERCEPTION_EPISODE_EVENT, title: ({ from, to }) => `手机感知：${from} 到 ${to}` },
   { entry: TIME_ZONE_CHANGED_EVENT, title: ({ from, to }) => `时区变了：${from} 变成 ${to}` },

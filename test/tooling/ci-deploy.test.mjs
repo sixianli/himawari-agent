@@ -18,10 +18,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const source = path.resolve(import.meta.dirname, "../../scripts/delivery-mode");
 const backupSource = path.resolve(import.meta.dirname, "../../scripts/operations/backup");
-const computerImageSource = path.resolve(
-  import.meta.dirname,
-  "../../packages/runtime-sandbox/computer-image",
-);
 const directories = [];
 
 function git(repo, ...args) {
@@ -72,11 +68,6 @@ function workspace() {
   ).handoffProbe.appGraceSource;
   mkdirSync(path.dirname(path.join(repo, graceSource)), { recursive: true });
   cpSync(path.resolve(source, "../..", graceSource), path.join(repo, graceSource));
-  mkdirSync(path.join(repo, "packages/runtime-sandbox/computer-image"), { recursive: true });
-  cpSync(
-    path.join(computerImageSource, "document-python-requirements.txt"),
-    path.join(repo, "packages/runtime-sandbox/computer-image/document-python-requirements.txt"),
-  );
   mkdirSync(path.join(repo, "scripts/operations/backup"), { recursive: true });
   for (const file of ["himawari-backup.py", "install-backup.sh", "pins.json"])
     cpSync(path.join(backupSource, file), path.join(repo, "scripts/operations/backup", file));
@@ -578,7 +569,7 @@ describe("ci-deploy.sh", () => {
     expect(readFileSync(log, "utf8")).toContain('chown "$owner:$owner" "$config"');
   });
 
-  it("installs the document tools and pins the next boot before building the packet", () => {
+  it("pins the next boot before building the packet", () => {
     const { repo, fakeSsh } = workspace();
     const second = commitFile(repo, "src/app.ts", "changed");
     const child = run(repo, {
@@ -592,7 +583,7 @@ describe("ci-deploy.sh", () => {
     );
     const program = readFileSync(`${repo}-host-system.py`, "utf8");
     expect(program).toContain("HOST_SYSTEM_OK");
-    expect(program).toContain("weasyprint==70.0");
+    expect(program).toContain("ensure_boot_pinned()");
   });
 
   it("[I-120] clears what the last failed attempt left on the host before building the next packet", () => {

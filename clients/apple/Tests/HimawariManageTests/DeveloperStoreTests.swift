@@ -165,6 +165,15 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(DeveloperVerdict.self, from: Data(json.utf8)).judgement, .unsure)
     }
 
+    func testAChartTimeIsWrittenInThePhonesTimeZone() throws {
+        let exam: Int64 = 1_797_820_740_000
+        let shanghai = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let tokyo = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        XCTAssertEqual(DeveloperFormat.stamp(exam, in: shanghai), "12-21 10:39")
+        XCTAssertEqual(DeveloperFormat.stamp(exam, in: tokyo), "12-21 11:39")
+        XCTAssertEqual(DeveloperFormat.stamp(exam), DeveloperFormat.stamp(exam, in: .current))
+    }
+
     func testTheHomeScreenLeadsWithWhatNeedsALookAndFourTilesAndACalmOneListsNothing() async throws {
         let busy = try page("home")
         let groups = DeveloperGroup.list(busy.blocks)
@@ -312,6 +321,27 @@ final class DeveloperStoreTests: XCTestCase {
         let items = context.parts.flatMap(\.items)
         XCTAssertFalse(items.isEmpty)
         XCTAssertEqual(Set(items.compactMap(\.open).map(\.screen)), ["text"])
+    }
+
+    func testToolDefinitionsKeepHowTheyLoadAndWhichCanBeLoadedAndACallWithoutThatRecordClaimsNeither() throws {
+        let definitions = { (target: String?) throws -> DeveloperContextPart in
+            for block in try self.page("step", target: target).blocks {
+                if case .context(let context) = block, let part = context.parts.first(where: { $0.swatch == "tools" }) { return part }
+            }
+            throw DecodingError.valueNotFound(DeveloperContextPart.self, .init(codingPath: [], debugDescription: "no tool definitions"))
+        }
+        let appended = try definitions("run:tools-appended|5")
+        XCTAssertEqual(appended.count, "常驻 8 个")
+        XCTAssertEqual(appended.facts?.map(\.value), ["追加在末尾", "0 次"])
+        XCTAssertEqual(appended.items.last?.detail, "不占上下文")
+        XCTAssertEqual(appended.items.last?.items.count, 10)
+        let merged = try definitions("run:tools-merged|5")
+        XCTAssertEqual(merged.count, "常驻 13 个 + 这一代加载 1 个")
+        XCTAssertEqual(merged.facts?.map(\.value), ["并进列表", "1 次"])
+        let unrecorded = try definitions(nil)
+        XCTAssertEqual(unrecorded.facts, [])
+        XCTAssertNil(unrecorded.detail)
+        XCTAssertEqual(unrecorded.items.compactMap(\.detail), [])
     }
 
     func testAMissedCallKeepsBothVersionsOfTheChangedPartTogetherAndMarksTheChangedCharactersRed() throws {

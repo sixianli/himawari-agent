@@ -101,6 +101,7 @@ function modelUsage(
     outputTokens,
     cacheReadTokens,
     cacheWriteTokens,
+    answeredPricing: event.answeredPricing ?? null,
   });
 }
 

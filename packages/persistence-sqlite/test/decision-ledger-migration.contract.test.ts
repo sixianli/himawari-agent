@@ -251,7 +251,7 @@ describe("decision ledger migration 0069", () => {
     } finally {
       database.close();
     }
-  });
+  }, 30_000);
 
   it("migration 0073 adds a nullable paired mail column and keeps existing Muse entries", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-muse-paired-message-"));

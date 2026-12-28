@@ -7,22 +7,12 @@ struct MemoryNoticeLine: View {
     @Environment(\.chatOpensMemoryBatch) private var open
 
     var body: some View {
-        if let open {
-            Button { open(notice.batchIds) } label: {
-                Text(Self.summary(notice) + L.text("chat.memory.dot") + L.text("chat.memory.view"))
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(Self.summary(notice))
-            .accessibilityHint(L.text("chat.memory.view"))
-        } else {
-            Text(Self.summary(notice))
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        NoticeLine(text: Self.summary(notice), open: action)
+    }
+
+    private var action: (@MainActor () -> Void)? {
+        guard let open else { return nil }
+        return { open(notice.batchIds) }
     }
 
     static func summary(_ notice: MemoryNotice) -> String {

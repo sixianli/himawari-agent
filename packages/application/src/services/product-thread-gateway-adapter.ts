@@ -13,9 +13,12 @@ import {
   type ProductThreadMessage,
 } from "@himawari-agent/domain";
 import {
+  type MessageCallV3,
   type MessageFileV3,
+  type MessageLetterV3,
   type MessageMemoryNoticeV3,
   type MessageOptionsV3,
+  type MessageSkillNoticeV3,
   type ThreadBackgroundRounds,
   type ThreadExecutionEventsSubscription,
   type ThreadExecutionStreamEvent,
@@ -97,6 +100,28 @@ export interface ThreadMemoryNoticesPort {
   }): Promise<ReadonlyMap<string, readonly MessageMemoryNoticeV3[]>>;
 }
 
+export interface ThreadLettersPort {
+  letters(input: {
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageLetterV3[]>>;
+}
+
+export interface ThreadMessageProjectsPort {
+  projects(input: {
+    readonly ownerId: ReturnType<typeof createOwnerId>;
+    readonly agentId: ReturnType<typeof createAgentId>;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly string[]>>;
+}
+
+export interface ThreadSkillNoticesPort {
+  notices(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageSkillNoticeV3[]>>;
+}
+
 export interface ThreadMessageFilesPort {
   files(input: {
     readonly ownerId: ReturnType<typeof createOwnerId>;
@@ -111,6 +136,9 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly spokenMessages?: ThreadSpokenMessagesPort;
   readonly memoryNotices?: ThreadMemoryNoticesPort;
+  readonly letters?: ThreadLettersPort;
+  readonly messageProjects?: ThreadMessageProjectsPort;
+  readonly skillNotices?: ThreadSkillNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
   readonly execution?: {
     readState?(input: {
@@ -158,6 +186,9 @@ export interface ProductThreadGatewayAdapterDependencies {
       readonly work: import("@himawari-agent/gateway-contracts").ThreadBackgroundWork;
       readonly runs: import("@himawari-agent/gateway-contracts").ThreadTaskTreeRuns;
     }>;
+    onlineComputer?(
+      subthreadId: string,
+    ): Promise<import("@himawari-agent/gateway-contracts").ThreadOnlineComputer | undefined>;
     rounds?(
       runIds: readonly string[],
     ): Promise<import("@himawari-agent/gateway-contracts").ThreadRounds>;
@@ -166,14 +197,14 @@ export interface ProductThreadGatewayAdapterDependencies {
       readonly matter: string | null;
     }): Promise<readonly string[]>;
   };
-  readonly executionEnvironment?: {
-    read(input: {
-      ownerId: string;
-      agentId: string;
-    }): Promise<import("@himawari-agent/gateway-contracts").ThreadExecutionEnvironment>;
-  };
+  readonly retryRun?: (input: {
+    readonly threadId: ReturnType<typeof createThreadId>;
+    readonly runId: ReturnType<typeof createRunId>;
+    readonly sessionId: ReturnType<typeof createSessionId>;
+    readonly resultRef: ThreadMutationReceipt["resultRef"];
+  }) => ReturnType<ThreadCommandService["admitOwnerMessage"]>;
   readonly validateModelSelection?: (
-    selection: { modelRef: string; thinkingLevel: string },
+    selection: { modelRef: string; thinkingLevel: string | null },
     classification: string,
   ) => void;
   readonly cancelRun?: (
@@ -511,6 +542,17 @@ export class ProductThreadGatewayAdapter
           payload: { runId: query.payload.runId, work, runs, generatedAt },
         });
       }
+      case "thread.online_computer": {
+        const computer = await this.#dependencies.backgroundWork?.onlineComputer?.(
+          query.payload.subthreadId,
+        );
+        if (!computer)
+          throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_ONLINE_COMPUTER");
+        return parseResult({
+          ...responseEnvelope(query, "snapshot", "thread.online_computer_snapshot"),
+          payload: { subthreadId: query.payload.subthreadId, computer, generatedAt },
+        });
+      }
       case "thread.rounds": {
         const rounds = this.#dependencies.backgroundWork?.rounds;
         if (!rounds)
@@ -526,21 +568,6 @@ export class ProductThreadGatewayAdapter
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.rounds_snapshot"),
           payload: { rounds: await rounds(query.payload.runIds), generatedAt },
-        });
-      }
-      case "thread.execution_environment": {
-        if (!this.#dependencies.executionEnvironment)
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-            "THREAD_EXECUTION_ENVIRONMENT_NOT_INSTALLED",
-          );
-        const environment = await this.#dependencies.executionEnvironment.read({
-          ownerId,
-          agentId,
-        });
-        return parseResult({
-          ...responseEnvelope(query, "snapshot", "thread.execution_environment_snapshot"),
-          payload: { environment, generatedAt },
         });
       }
       case "thread.execution": {
@@ -602,6 +629,7 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Set<string>();
+        const calls = await this.#callMarks(ownerId, agentId, result.messages);
         const memoryNotices = this.#dependencies.memoryNotices
           ? await this.#dependencies.memoryNotices.notices({
               ownerId,
@@ -609,6 +637,21 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageMemoryNoticeV3[]>();
+        const letters = await this.#dependencies.letters?.letters({ messages: result.messages });
+        const projects = this.#dependencies.messageProjects
+          ? await this.#dependencies.messageProjects.projects({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly string[]>();
+        const skillNotices = this.#dependencies.skillNotices
+          ? await this.#dependencies.skillNotices.notices({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly MessageSkillNoticeV3[]>();
         const chatAppTitle = (app: string | undefined) =>
           app === undefined ? null : (this.#dependencies.chatAppTitle?.(app) ?? app);
         const rounds = await this.#progress(ownerId, agentId, result.thread, result.runs);
@@ -629,8 +672,12 @@ export class ProductThreadGatewayAdapter
               options: decorations.get(message.id)?.options ?? null,
               chosenFrom: decorations.get(message.id)?.chosenFrom ?? null,
               spoken: spoken.has(message.id),
+              call: calls.get(message.id) ?? null,
               files: files.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
+              letters: letters?.get(message.id) ?? [],
+              projects: projects.get(message.id) ?? [],
+              skillNotices: skillNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
             })),
@@ -1099,6 +1146,25 @@ export class ProductThreadGatewayAdapter
     }
   }
 
+  async #callMarks(
+    ownerId: ProductThreadMessage["ownerId"],
+    agentId: ProductThreadMessage["agentId"],
+    messages: readonly ProductThreadMessage[],
+  ): Promise<ReadonlyMap<string, MessageCallV3>> {
+    if (messages.length === 0) return new Map();
+    const said = await this.#dependencies.repository.readCallSpeech({
+      ownerId,
+      agentId,
+      messageIds: messages.map(({ id }) => id),
+    });
+    return new Map(
+      said.map(({ messageId, callId, cut, notesRef }) => [
+        messageId as string,
+        { callId, cut, lastWordsRef: cut ? notesRef : null },
+      ]),
+    );
+  }
+
   async #roundsInBackground(ownerId: OwnerId, agentId: AgentId): Promise<ThreadBackgroundRounds> {
     const found = await this.#dependencies.backgroundWork?.roundsInBackground();
     if (!found?.threadId || found.rounds.length === 0) return [];
@@ -1183,6 +1249,20 @@ export class ProductThreadGatewayAdapter
         throw new Error("RUN_CANCEL_DISPATCH_INVALID");
       case "thread.background.stop":
         throw new Error("BACKGROUND_STOP_DISPATCH_INVALID");
+      case "thread.run.retry":
+        if (!this.#dependencies.retryRun)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_RUN_RETRY_NOT_INSTALLED",
+          );
+        return this.#dependencies.retryRun({
+          threadId: createThreadId(command.payload.threadId),
+          runId: createRunId(command.payload.runId),
+          sessionId: createSessionId(
+            authentication.sessionId ?? `session:retry:${authentication.deviceId}`,
+          ),
+          resultRef: command.payload.resultRef,
+        });
       case "thread.message.submit_configured":
       case "thread.message.submit":
         return this.#dependencies.commands.admitOwnerMessage({

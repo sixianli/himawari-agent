@@ -82,7 +82,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 ## Procedure
 
-1. **改 App 用的放行路径**：只改 `scripts/delivery-mode/cloudflare-public-paths.json`，和接口代码放在同一个 PR 里，上线成功后由工作流同步；手动时运行工作流 “Cloudflare public paths” 的 `plan`，确认后再 `apply`。
+1. **改 App 用的放行路径**：只改 `scripts/delivery-mode/cloudflare-public-paths.json`，和接口代码放在同一个 PR 里，新版本开始服务后由上线工作流同步（后面的浏览器走查没过也照样同步）；手动时运行工作流 “Cloudflare public paths” 的 `plan`，确认后再 `apply`。
 2. **改域名整域的 TLS 或 HTTPS 设置（最低 TLS 版本、“始终用 HTTPS”）**：
    1. 用户在对话里同意，并建一把只含 `Zone → Zone Settings → Edit`、只限 `siyi.win`、次日过期的 API Token，用 `umask 077; cat > ~/.cloudflare-edit-token` 存在 Mac 上。不要借用别的任务留下的 Cloudflare 凭据。
    2. 改前从外网记一次握手基线，命令见[结果验证](#verification)最后一条。

@@ -68,7 +68,6 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
               argv: ["himawari-browser"],
               stdin: Buffer.from(
                 JSON.stringify({
-                  profile: "public",
                   session,
                   place: PHONE,
                   timeoutMs: stepMs,
@@ -151,7 +150,7 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
     });
     socket.once("connect", () =>
       socket.write(
-        `${JSON.stringify({ method: "live", params: { ownerId, profile: "public", session, ...ITS_PICTURE, quality: browser.stepImageQuality, controlLimitMs: 600_000, controlWarnMs: 60_000, maxFileBytes: 1 } })}\n`,
+        `${JSON.stringify({ method: "live", params: { ownerId, session, ...ITS_PICTURE, quality: browser.stepImageQuality, controlLimitMs: 600_000, controlWarnMs: 60_000, maxFileBytes: 1 } })}\n`,
       ),
     );
     return {

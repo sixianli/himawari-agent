@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as catalog from "@himawari-agent/prompt-catalog";
 import {
   PROMPT_DOCS_DIRECTORY,
   promptCatalogEntries,
@@ -60,6 +61,28 @@ describe("[PROMPT-DOCS] docs/prompts holds the finished text of every call site"
       write: process.env["PROMPT_DOCS_WRITE"] === "1",
     });
     expect(stale, promptDocsProblems(expected, actual).join("\n")).toEqual([]);
+  });
+
+  it.each([...SENT_BY_THE_INSTALLED_SERVICE])(
+    "holds the main thread's own rules word for word in %s",
+    (file) => {
+      const copy = readFileSync(path.join(directory, file), "utf8");
+      const missing = catalog.CHAT_IDENTITY.text.split("\n").filter((line) => !copy.includes(line));
+      expect(missing, `PROMPT_DOCS_STALE ${PROMPT_DOCS_DIRECTORY}/${file}`).toEqual([]);
+      expect(copy).toContain(catalog.CHAT_IDENTITY.text);
+    },
+  );
+
+  it("includes the entries of every catalog module, so a new module cannot be left out", () => {
+    const exported = new Set(
+      Object.values(catalog).flatMap((value: unknown) =>
+        typeof value === "object" && value !== null && "usedBy" in value && "id" in value
+          ? [String(value.id)]
+          : [],
+      ),
+    );
+    const listed = new Set(promptCatalogEntries().map((entry) => entry.id));
+    expect([...exported].filter((id) => !listed.has(id))).toEqual([]);
   });
 
   it("covers every call site named by a catalog entry", () => {

@@ -39,13 +39,13 @@ def sample(model, conditions, latent_mask, *, initial_noise, use_context_kv_cach
     return sound.to(model.dtype)
 
 
-def irodori(voice: str, threads: int, model: Path):
+def irodori(voice: str, threads: int, model: Path, device: str = "cpu"):
     torch.set_num_threads(threads)
     irodori_tts.checkpoint.TextToLatentRFDiT = FewStepModel
     irodori_tts.generation.sample_euler_rf_cfg = sample
     engine = InferenceRuntime.from_key(
         RuntimeKey(
-            checkpoint=str(model / "model.safetensors"), model_device="cpu", codec_device="cpu"
+            checkpoint=str(model / "model.safetensors"), model_device=device, codec_device=device
         )
     )
 

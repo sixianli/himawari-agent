@@ -6,7 +6,7 @@ approved_version: "cc1d430c241e"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrGXVEFvkGUpSF1EyvZmfdNB"
 approved_at: "2026-12-22T05:40:37Z"
 approved_choice: "甲，全部照这套做"
-implementation: in_progress
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -25,6 +25,7 @@ verified_at: aa96d6e6
 - [前提](#premises)
 - [根因：上一轮为什么没解决](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [全部页面](#pages)
 - [新写的文字](#new-text)
 - [放弃的做法](#options)
@@ -102,6 +103,26 @@ ADR 0352 和 2026-12-18 的审查各改了几十处，都是一处一处的规�
 **门槛**
 
 13. `check-design.mjs` 加一条规则 `page-skeleton`：二级页文件里自己写列表样式、滚动容器、自画卡片或最小行高就报错，用改前的 `FilesPage` 和 `SenseDetailView` 做反例。工具输出改用单独的类型，直接当普通文字显示时编译不过。每页留一张截图测试，总页在默认字号下量“不用滑就看全”（只对甲）。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637)（草稿） | 2027-01-05 |
+| 2 | 没做 | 在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637)（草稿） | 2027-01-05 |
+| 3 | 没做 | 在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637)（草稿） | 2027-01-05 |
+| 4 | 没做 | 在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637)（草稿） | 2027-01-05 |
+| 5 | 没做 | 骨架 `GroupedPage` 已经在用。差：还有 9 个页面文件没换（登记在 `clients/apple/scripts/design-baseline.json` 的 `page-skeleton`），在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637) | 2027-01-05 |
+| 6 | 没做 | 底色、行高已换成系统的。差：外面的应用用它自己的标志，在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637) | 2027-01-05 |
+| 7 | 没做 | 在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637)（草稿） | 2027-01-05 |
+| 8 | 没做 | 在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637)（草稿） | 2027-01-05 |
+| 9 | 没做 | 在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637)（草稿） | 2027-01-05 |
+| 10 | 没做 | 在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637)（草稿） | 2027-01-05 |
+| 11 | 没做 | 在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637)（草稿） | 2027-01-05 |
+| 12 | 没做 | 在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637)（草稿） | 2027-01-05 |
+| 13 | 没做 | 规则 `page-skeleton` 已经在拦（`test/tooling/apple-design-check.test.mjs`「rejects a page that brings its own list, scrolling container, card or row height」）。差：工具输出单独的类型、每页截图测试、总页一屏看全，在 [PR 1637](https://github.com/sixianli/himawari-agent/pull/1637) | 2027-01-05 |
 
 <a id="pages"></a>
 

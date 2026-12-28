@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fixedTimeZone } from "@himawari-agent/application";
+import { fixedTimeZone, type ModelCostDescriptor, VoiceCredit } from "@himawari-agent/application";
 import {
   type DeveloperBlock,
   type DeveloperRow,
@@ -19,7 +19,9 @@ import type { ReleaseHistory } from "../../src/developer-screens/release-history
 import {
   contextLimitsOf,
   ProductionDeveloperControl,
+  type ProductionDeveloperControlOptions,
 } from "../../src/production-developer-control.js";
+import { voiceUsageOf } from "../../src/production-voice-calls.js";
 
 const MINUTE = 60_000;
 const SECOND = 1_000;
@@ -31,9 +33,12 @@ export interface RunSeed {
   readonly text?: string;
   readonly firstTextAfterSeconds?: number;
   readonly lastsSeconds?: number;
+  readonly startedAfterSeconds?: number;
+  readonly waitedFor?: string;
   readonly failure?: string;
   readonly costMicros?: number;
   readonly unconfirmedMicros?: number;
+  readonly pricedAs?: { readonly model: string; readonly price: ModelCostDescriptor };
   readonly tools?: readonly {
     readonly tool: string;
     readonly outcome?: string;
@@ -42,7 +47,17 @@ export interface RunSeed {
   readonly input?: number;
   readonly cacheRead?: number;
   readonly compacted?: boolean;
+  readonly compactedAfterSeconds?: number;
   readonly thread?: string;
+  readonly ending?: {
+    readonly kind: string;
+    readonly succeeded?: number;
+    readonly failed?: number;
+    readonly waiting?: number;
+    readonly wentOn?: number;
+    readonly wouldGoOn?: boolean;
+    readonly firstGap?: string;
+  };
 }
 
 export async function developerWorld(now: string) {
@@ -61,7 +76,14 @@ export async function developerWorld(now: string) {
   };
   let scenes = 0;
 
-  const scene = () => {
+  const scene = (
+    settings: {
+      readonly endingsGoOn?: boolean;
+      readonly models?: ProductionDeveloperControlOptions["models"];
+      readonly voiceCreditMicros?: number;
+    } = {},
+  ) => {
+    const { voiceCreditMicros, ...options } = settings;
     scenes += 1;
     const owner = `o${scenes}`;
     const agent = `a${scenes}`;
@@ -81,14 +103,79 @@ export async function developerWorld(now: string) {
     };
     insert("owners", { id: owner, revision: 0 });
     insert("agents", { id: agent, owner_id: owner, revision: 0 });
+    insert("threads", {
+      ...scope,
+      id: main,
+      revision: 0,
+      status: "open",
+      created_at: "2026-10-01T00:00:00.000Z",
+      updated_at: "2026-10-01T00:00:00.000Z",
+    });
     insert("main_threads", { ...scope, thread_id: main, created_at: "2026-10-01T00:00:00.000Z" });
     const later = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 
-    const spend = (runId: string, at: string, actual: number | null, estimated: number) =>
+    const priced = (
+      runId: string,
+      at: string,
+      actual: number | null,
+      estimated: number,
+      { model, price }: NonNullable<RunSeed["pricedAs"]>,
+    ) => {
+      const invocation = next("priced");
+      insert("model_invocation_identities", {
+        ...scope,
+        run_id: runId,
+        logical_slot: invocation,
+        sequence: 1,
+        invocation_id: invocation,
+        model_ref: "m",
+        provider: "magpie",
+        model,
+        data_classification: "private",
+        source: "agent-stream",
+        ordinal: 1,
+        pricing_input: price.input,
+        pricing_output: price.output,
+        pricing_cache_read: price.cacheRead,
+        pricing_cache_write: price.cacheWrite,
+        pricing_fingerprint: "f",
+        estimated_cost_micros: estimated,
+        budget_account_id: `run:${runId}`,
+        budget_operation_key: `model-invocation:${invocation}`,
+        authority_lease_id: "lease",
+        authority_deployment_id: "deployment",
+        authority_epoch: 1,
+        authority_fencing_token: 1,
+        execution_lease_id: "exec",
+        execution_expected_lease_revision: 0,
+        execution_authority_lease_id: "lease",
+        execution_authority_fencing_token: 1,
+        execution_deployment_id: "deployment",
+        execution_authority_epoch: 1,
+        execution_fencing_token: 1,
+        execution_consumer_id: "consumer",
+        status: actual === null ? "unknown" : "settled",
+        reserved_at: at,
+        started_at: at,
+        settled_at: actual === null ? null : at,
+        observed_at: actual === null ? at : null,
+        reason_code: actual === null ? "provider_unresolved" : null,
+        actual_cost_micros: actual,
+      });
+      return `model-invocation:${invocation}`;
+    };
+
+    const spend = (
+      runId: string,
+      at: string,
+      actual: number | null,
+      estimated: number,
+      pricedAs: RunSeed["pricedAs"],
+    ) =>
       insert("model_budget_allocations", {
         ...scope,
         account_id: `run:${runId}`,
-        operation_key: next("spend"),
+        operation_key: pricedAs ? priced(runId, at, actual, estimated, pricedAs) : next("spend"),
         model_ref: "m",
         data_classification: "private",
         estimated_cost_micros: estimated,
@@ -149,6 +236,13 @@ export async function developerWorld(now: string) {
           run_id: id,
           first_text_at: later(seed.at, seed.firstTextAfterSeconds * SECOND),
         });
+      if (seed.startedAfterSeconds !== undefined)
+        insert("run_starts", {
+          ...scope,
+          run_id: id,
+          waited_for_run_id: seed.waitedFor ?? null,
+          started_at: later(seed.at, seed.startedAfterSeconds * SECOND),
+        });
       if (seed.failure)
         insert("run_coordination_checkpoints", {
           ...scope,
@@ -171,6 +265,21 @@ export async function developerWorld(now: string) {
           duration_ms: 1000,
           occurred_at: seed.at,
         });
+      if (seed.ending)
+        insert("run_ending_observations", {
+          ...scope,
+          run_id: id,
+          ending: seed.ending.kind,
+          confidence: seed.ending.kind === "unchecked" ? null : 900,
+          steps_succeeded: seed.ending.succeeded ?? 0,
+          steps_failed: seed.ending.failed ?? 0,
+          waiting: seed.ending.waiting ?? 0,
+          went_on: seed.ending.wentOn ?? 0,
+          would_go_on: seed.ending.wouldGoOn ? 1 : 0,
+          first_gap: seed.ending.firstGap ?? null,
+          unchecked_reason: seed.ending.kind === "unchecked" ? "UNAVAILABLE" : null,
+          recorded_at: seed.at,
+        });
       if (seed.costMicros !== undefined || seed.unconfirmedMicros !== undefined) {
         insert("model_budget_accounts", {
           ...scope,
@@ -183,14 +292,27 @@ export async function developerWorld(now: string) {
           status: "active",
           revision: 0,
         });
-        if (seed.costMicros !== undefined) spend(id, seed.at, seed.costMicros, seed.costMicros);
-        if (seed.unconfirmedMicros !== undefined) spend(id, seed.at, null, seed.unconfirmedMicros);
+        if (seed.costMicros !== undefined)
+          spend(id, seed.at, seed.costMicros, seed.costMicros, seed.pricedAs);
+        if (seed.unconfirmedMicros !== undefined)
+          spend(id, seed.at, null, seed.unconfirmedMicros, seed.pricedAs);
       }
       if (seed.input !== undefined)
         usage(id, later(seed.at, SECOND), "chat", seed.input, seed.cacheRead ?? 0);
-      if (seed.compacted) usage(id, later(seed.at, 2 * SECOND), "compaction", 10, 0);
+      if (seed.compacted)
+        usage(id, later(seed.at, (seed.compactedAfterSeconds ?? 2) * SECOND), "compaction", 10, 0);
       return id;
     };
+
+    const setAside = (runId: string) =>
+      insert("run_set_asides", {
+        ...scope,
+        run_id: runId,
+        thread_id: main,
+        set_aside_at: "2026-12-20T00:00:03.000Z",
+        reason: "owner_words",
+        after_sequence: 1,
+      });
 
     const price = (
       at: string,
@@ -357,6 +479,42 @@ export async function developerWorld(now: string) {
         : undefined;
     };
 
+    const trial = (seed: {
+      readonly at: string;
+      readonly name: string;
+      readonly source: "self_proposed" | "owner_asked" | "imported";
+      readonly state: "running" | "better" | "not_better";
+      readonly run: string;
+      readonly spentMicros?: number;
+    }) => {
+      const id = next("trial");
+      insert("skill_trials", {
+        ...scope,
+        id,
+        name: seed.name,
+        source: seed.source,
+        content_ref: "content",
+        digest: "0".repeat(64),
+        plan_ref: "plan",
+        evidence_ref: "evidence",
+        run_id: seed.run,
+        tool_call_id: id,
+        state: seed.state,
+        result_ref: seed.state === "running" ? null : "result",
+        created_at: seed.at,
+        settled_at: seed.state === "running" ? null : seed.at,
+      });
+      if (seed.spentMicros !== undefined)
+        insert("skill_trial_grades", {
+          trial_id: id,
+          task_id: "task",
+          arm: "candidate",
+          grade_ref: "grade",
+          spent_micros: seed.spentMicros,
+          graded_at: seed.at,
+        });
+    };
+
     const release = (at: string, name: string, title: string, pr: number) => {
       const sha = name.padEnd(40, "0");
       insert("service_release_starts", {
@@ -394,9 +552,46 @@ export async function developerWorld(now: string) {
           title: `题目 ${entry.id}`,
           reason: null,
           kind: entry.kind ?? null,
+          ms: null,
+          usd: null,
         })),
+        exam: null,
       });
     };
+
+    const voiceScope = { ownerId: owner as never, agentId: agent as never };
+    const voiceCalls = repository.voiceCalls();
+    const talk = async (seed: {
+      readonly at: string;
+      readonly seconds: number;
+      readonly hourlyMicros: number;
+    }) => {
+      const callId = `${owner}-call-${seed.at}`;
+      const call = { ...voiceScope, callId };
+      await voiceCalls.asked({ ...call, threadId: main as never, askedAt: seed.at });
+      await voiceCalls.ready({
+        ...call,
+        readyAt: seed.at,
+        hourlyMicros: seed.hourlyMicros,
+        idleSeconds: 0,
+      });
+      await voiceCalls.ended({
+        ...call,
+        endedAt: new Date(Date.parse(seed.at) + seed.seconds * SECOND).toISOString(),
+        reason: "owner",
+      });
+    };
+    const credit = new VoiceCredit({
+      scope: voiceScope,
+      store: voiceCalls,
+      host: { spending: async () => ({ meteredMicros: 0, billedMicros: 0 }) },
+      creditMicros: voiceCreditMicros ?? 1,
+      copies: 1,
+      clock: { now: () => now },
+      onMeterFailed: (error) => {
+        throw error;
+      },
+    });
 
     const control = new ProductionDeveloperControl({
       ownerId: owner,
@@ -408,6 +603,11 @@ export async function developerWorld(now: string) {
       clock: { now: () => now },
       question: async (ref) => texts.get(ref) ?? null,
       contextLimits: contextLimitsOf([]),
+      models: [],
+      ...options,
+      ...(voiceCreditMicros === undefined
+        ? {}
+        : { voiceUsage: async () => voiceUsageOf(await credit.state(await credit.spending())) }),
     });
 
     const read = async (
@@ -465,12 +665,15 @@ export async function developerWorld(now: string) {
 
     return {
       run,
+      setAside,
       price,
       keepWarm,
+      talk,
       wake,
       nextReview,
       action,
       job,
+      trial,
       release,
       evalRound,
       reconnect,
@@ -481,6 +684,7 @@ export async function developerWorld(now: string) {
 
   return {
     scene,
+    stateRoot,
     close: async () => {
       database.close();
       await repository.close();

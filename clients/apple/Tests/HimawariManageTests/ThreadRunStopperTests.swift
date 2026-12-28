@@ -37,4 +37,20 @@ final class ThreadRunStopperTests: XCTestCase {
             "resultRef": .string("ref-stop"),
         ]))
     }
+
+    func testTryingAgainNamesTheRoundThatWentWrongAndTwoTapsAskForTheSameThing() async throws {
+        let server = StopServer()
+        let retrier = ThreadRoundRetrier(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }))
+        try await retrier.tryAgain(threadId: "thread-1", runId: "run-1")
+        try await retrier.tryAgain(threadId: "thread-1", runId: "run-1")
+        let commands = await server.sent.filter { $0.path != ManageGateway.textPath }.map(\.body)
+        XCTAssertEqual(commands.map { $0["type"] }, [.string("thread.run.retry"), .string("thread.run.retry")])
+        XCTAssertEqual(commands.first?["payload"], .object([
+            "threadId": .string("thread-1"),
+            "runId": .string("run-1"),
+            "resultRef": .string("ref-stop"),
+        ]))
+        XCTAssertNotNil(commands.first?["idempotencyKey"])
+        XCTAssertEqual(commands.first?["idempotencyKey"], commands.last?["idempotencyKey"])
+    }
 }

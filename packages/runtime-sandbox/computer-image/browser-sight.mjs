@@ -2,7 +2,18 @@ const REFUSED_STATUSES = new Set([403, 429, 451]);
 const CHALLENGE_HEADER = "cf-mitigated";
 const BLANK_URL = "about:blank";
 const SAME_PAGE_MOVES = new Set(["sameDocument", "historySameDocument"]);
-const UNSEEN = { loader: null, url: BLANK_URL, painted: false, loaded: false };
+const NO_PICTURE = new Set(["idle", "opening", "unanswered", "failed"]);
+export const REFUSED_LATELY = "lately";
+const NOT_DRAWN = Number.POSITIVE_INFINITY;
+const HALF_A_FRAME_MS = 8;
+const UNSEEN = {
+  loader: null,
+  url: BLANK_URL,
+  painted: false,
+  loaded: false,
+  drawnAt: NOT_DRAWN,
+};
+const PAINTS = new Set(["firstPaint", "firstContentfulPaint"]);
 const FAILURES = [
   [/BROWSER_SITE_NOT_ALLOWED/, "not_allowed"],
   [/Timeout \d+ms exceeded/, "silent"],
@@ -32,6 +43,8 @@ function headerOf(headers, name) {
   return found ? headers[found] : undefined;
 }
 
+const clockTime = (seconds) => Date.now() + seconds * 1000 - Number(process.hrtime.bigint()) / 1e6;
+
 export class Sight {
   #pages = new Map();
   #answers = new Map();
@@ -41,7 +54,9 @@ export class Sight {
   #shape;
   #himawariWaits = false;
   #changed;
+  #drawable;
   #opening = null;
+  #asked = null;
   #over = null;
   #asking = false;
   #slowMs = null;
@@ -53,11 +68,12 @@ export class Sight {
   #timer = null;
   #waiting = new Set();
 
-  constructor({ currentPage, driver, shape, changed }) {
+  constructor({ currentPage, driver, shape, changed, drawable }) {
     this.#currentPage = currentPage;
     this.#driver = driver;
     this.#shape = shape;
     this.#changed = changed;
+    this.#drawable = drawable;
   }
 
   follow(page) {
@@ -82,7 +98,7 @@ export class Sight {
     const arrive = (loader) => {
       if (view.doc.loader === loader) return;
       const next = view.next?.loader === loader ? view.next : null;
-      view.doc = { ...UNSEEN, loader, url: next?.url ?? page.url() };
+      view.doc = { ...UNSEEN, loader, url: next?.url ?? page.url(), readyAt: Date.now() };
       view.since = next?.at ?? Date.now();
       if (next) view.next = null;
     };
@@ -105,11 +121,16 @@ export class Sight {
       view.doc.unreachable = Boolean(frame.unreachableUrl);
       this.look();
     });
-    channel.on("Page.lifecycleEvent", ({ frameId, loaderId, name }) => {
+    channel.on("Page.lifecycleEvent", ({ frameId, loaderId, name, timestamp }) => {
       if (!isMain(frameId)) return;
       arrive(loaderId);
-      if (name === "firstContentfulPaint") view.doc.painted = true;
-      if (name === "load") view.doc.loaded = true;
+      const { doc } = view;
+      if (PAINTS.has(name)) doc.drawnAt = Math.min(doc.drawnAt, clockTime(timestamp));
+      if (name === "firstContentfulPaint") doc.painted = true;
+      if (name === "load") {
+        doc.loaded = true;
+        doc.readyAt = Date.now();
+      }
       this.look();
     });
     channel.on("Network.responseReceived", ({ frameId, loaderId, type, response }) => {
@@ -136,7 +157,7 @@ export class Sight {
     this.#asking = false;
     this.#lastStatus = null;
     const doc = this.#view()?.doc ?? UNSEEN;
-    this.#opening = { site: siteName(url), at: Date.now(), attempt: 1, left: doc.loader };
+    this.#opening = { site: siteName(url), url, at: Date.now(), attempt: 1, left: doc.loader };
     this.look();
   }
 
@@ -146,17 +167,18 @@ export class Sight {
   }
 
   opened() {
+    if (this.#opening) this.#asked = { url: this.#opening.url, loader: this.document };
     this.#opening = null;
     this.look();
   }
 
   giveUp(phase, why) {
     if (!this.#opening) return;
-    const { site, at, attempt } = this.#opening;
-    const loader = this.#view()?.doc.loader ?? null;
+    const { site, url, at, attempt } = this.#opening;
+    const loader = this.document;
     this.#opening = null;
     const ended = phase === "failed" ? this.#notOpened(why) : { phase, ...(why ? { why } : {}) };
-    this.#over = { ...ended, site, attempt, ms: Date.now() - at, loader };
+    this.#over = { ...ended, site, url, attempt, ms: Date.now() - at, loader };
     this.look();
   }
 
@@ -183,11 +205,31 @@ export class Sight {
   }
 
   get picture() {
-    return !["idle", "opening", "unanswered", "failed"].includes(this.#facts().phase);
+    const { phase, why } = this.#facts();
+    return !NO_PICTURE.has(phase) && why !== REFUSED_LATELY;
+  }
+
+  get address() {
+    const { phase, url } = this.#facts();
+    if (url) return url;
+    const asked = this.#opening ?? (this.#asked?.loader === this.document ? this.#asked : null);
+    if (phase === "refused" && asked) return asked.url;
+    const at = this.#currentPage()?.url() ?? BLANK_URL;
+    return at === BLANK_URL ? null : at;
   }
 
   get document() {
     return this.#view()?.doc.loader ?? null;
+  }
+
+  drew({ drawnAt, asked, answeredAt }) {
+    const doc = this.#view()?.doc ?? UNSEEN;
+    if (doc === UNSEEN) return true;
+    if (asked && doc.drawnAt === NOT_DRAWN && drawnAt >= doc.readyAt) {
+      doc.drawnAt = answeredAt + HALF_A_FRAME_MS;
+      return true;
+    }
+    return drawnAt >= doc.drawnAt - HALF_A_FRAME_MS;
   }
 
   until(check, ms) {
@@ -207,7 +249,7 @@ export class Sight {
   }
 
   report() {
-    const { at, quiet: _quiet, loading, ...facts } = this.#facts();
+    const { at, quiet: _quiet, url: _url, loading, ...facts } = this.#facts();
     const now = Date.now();
     return {
       ...facts,
@@ -230,7 +272,10 @@ export class Sight {
       return;
     }
     const telling = JSON.stringify([facts, this.#hands()]);
-    if (telling === this.#told) return;
+    if (telling === this.#told) {
+      if (this.picture) this.#drawable();
+      return;
+    }
     this.#told = telling;
     const before = this.#last.phase;
     if (before === "opening" && facts.phase !== "opening")
@@ -273,15 +318,16 @@ export class Sight {
       return over;
     }
     if (this.#opening && !(visible && doc.loader !== this.#opening.left)) {
-      const { site, at, attempt } = this.#opening;
-      return { phase: "opening", site, at, attempt };
+      const { site, url, at, attempt } = this.#opening;
+      return { phase: "opening", site, url, at, attempt };
     }
     if (!view) return { phase: "idle" };
     const next = view.next ? { site: siteName(view.next.url), at: view.next.at } : null;
     if (!visible) {
       if (doc.url === BLANK_URL && !next) return { phase: "idle" };
-      const site = next?.site ?? siteName(doc.url);
-      return { phase: "opening", site, at: next?.at ?? view.since, attempt: 1, quiet: true };
+      const url = view.next?.url ?? doc.url;
+      const site = siteName(url);
+      return { phase: "opening", site, url, at: next?.at ?? view.since, attempt: 1, quiet: true };
     }
     const site = siteName(doc.url);
     if (doc.unreachable) return { ...this.#notOpened("other"), site };

@@ -21,6 +21,7 @@ import {
   report,
   seriesOf,
   settleWeek,
+  slowestJob,
   TARGETS_BRANCH,
   trimmed,
   UPLOAD_JOB,
@@ -234,9 +235,12 @@ describe("每天收数据", () => {
       api.asked.filter((what) => !what.startsWith("jobs")),
       "分支上试跑用的是全仓库共用的那份次数，只看最近 3 小时，不扫全部运行",
     ).toEqual(
-      ["apple.yml&event=pull_request", "deploy-production.yml", "testflight.yml"].map(
-        (source) => `${source}&created=>=2026-12-28T21:00:00Z`,
-      ),
+      [
+        "apple.yml&event=pull_request",
+        "ci.yml&event=workflow_dispatch",
+        "deploy-production.yml",
+        "testflight.yml",
+      ].map((source) => `${source}&created=>=2026-12-28T21:00:00Z`),
     );
   });
 
@@ -330,6 +334,21 @@ describe("每天收数据", () => {
     ]);
     expect(waits([mac(1, ago(100), ago(80), lost)])).toEqual([]);
     expect(waits([mac(1, ago(9), ago(9), { conclusion: "skipped", runner_id: 0 })])).toEqual([]);
+  });
+
+  it("[I-261225-ci0o] 每趟合并候选记最慢的那个作业：跑满时限被掐的算，跟着别人的红一起被取消的不算；不是候选的运行不看", () => {
+    const candidate = { head_branch: "mq/51621038662-1", conclusion: "failure" };
+    const jobs = [
+      job("tests / integration-1", "failure", ago(30), ago(16.4)),
+      job("tests / integration-2", "success", ago(30), ago(20)),
+      job("ci/static", "cancelled", ago(40), ago(5)),
+      job("ci/skipped", "skipped", ago(50), ago(1)),
+      job("ci/no-machine", "failure", ago(60), ago(1), { runner_id: 0 }),
+    ];
+    const named = (run) => slowestJob(run, jobs).map(({ name, minutes }) => [name, minutes]);
+    expect(named(candidate)).toEqual([["tests / integration-1", expect.closeTo(13.6)]]);
+    expect(named({ ...candidate, conclusion: "cancelled" })).toEqual([]);
+    expect(named({ ...candidate, head_branch: "claude/try-it" })).toEqual([]);
   });
 
   it("只数有作业在等 Mac 的那些分钟，其中普通作业多过上限的占多少", () => {
@@ -462,6 +481,7 @@ describe("每周重算", () => {
       "15 分钟以内，10 次成功 9 次以上",
       "20 次里最多 1 次",
       "中位 10 分钟以内，九成 35 分钟以内",
+      "九成在 10 分钟以内",
       `普通作业超过 ${weekly.ordinaryJobsAtMost} 台的时间`,
       "10% 以内",
     ])
@@ -476,6 +496,7 @@ describe("每周重算", () => {
       ["iphone-unrelated-red", 0.05],
       ["mac-wait-median", 10],
       ["mac-wait-p90", 35],
+      ["candidate-slowest-job-p90", 10],
       ["ordinary-jobs-crowd-macs", 0.1],
     ]);
   });
@@ -507,6 +528,17 @@ describe("每周重算", () => {
     const verdict = (unrelated) =>
       verdictOf(stateWith([pullTaking(10, 1, runs(unrelated))]), "iphone-unrelated-red").verdict;
     expect([verdict(1), verdict(2)]).toEqual(["met", "over"]);
+  });
+
+  it("[I-261225-ci0o] 候选里最慢的作业：十趟里九趟在 10 分钟内算达到；12-24 那样一直 11、12 分钟就超标", () => {
+    const candidates = (...minutes) => ({
+      ...emptyTargets(now),
+      slowestJobs: minutes.map((value, index) => ({ job: index, at: ago(60), minutes: value })),
+    });
+    const verdict = (...tenths) =>
+      verdictOf(candidates(...tenths, ...tenths), "candidate-slowest-job-p90").verdict;
+    expect(verdict(8, 8, 8, 9, 9, 9, 9, 9, 10, 13.6)).toBe("met");
+    expect(verdict(8.4, 9.4, 10.2, 10.7, 10.9, 11.2, 11.4, 12, 12.3, 13.6)).toBe("over");
   });
 
   it("普通作业占满的比例按分钟合起来算，不是每天的比例取平均", () => {
@@ -608,6 +640,8 @@ it("数据存在单独的分支上，旧的按天数清掉，坏的不当真", (
   expect(store.load().state).toEqual(kept);
   expect(git("ls-remote", "origin", `refs/heads/${TARGETS_BRANCH}`)).not.toBe("");
   expect(() => checkedTargets({ version: 1, pulls: {} })).toThrow("CI_TARGETS_STATE_INVALID");
+  const { slowestJobs: _slowestJobs, ...savedBeforeTheListExisted } = kept;
+  expect(checkedTargets(savedBeforeTheListExisted)).toEqual(kept);
 });
 
 it("读的作业名和步骤名就是工作流里写的那几个", () => {

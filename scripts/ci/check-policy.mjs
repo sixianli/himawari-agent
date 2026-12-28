@@ -23,7 +23,13 @@ import {
 import { inCoverageScope } from "./coverage-model.mjs";
 import { validateDraftRounds, validateReplacedRounds } from "./draft-rounds.mjs";
 import { PIECE_MINUTES } from "./iphone-suite.mjs";
-import { limitWaitMinutes, validateJobBudgets } from "./job-budgets.mjs";
+import {
+  isRetriedCheckout,
+  limitWaitMinutes,
+  validateCheckoutRetries,
+  validateCheckoutStalls,
+  validateJobBudgets,
+} from "./job-budgets.mjs";
 import { validateJobPackages } from "./job-packages.mjs";
 import { NIGHTLY_RUN_TITLE } from "./main-green.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
@@ -362,13 +368,15 @@ export function validateWorkflow(policy, source, toolchain) {
         `Single job platform differs: ${check.id}`,
       );
     assert(Array.isArray(job.steps) && job.steps.length > 0, `Empty job: ${check.id}`);
-    for (const step of job.steps) {
+    for (const [index, step] of job.steps.entries()) {
       assert(
         !/^actions\/(?:upload|download)-artifact@/u.test(step.uses ?? ""),
         `GitHub artifacts are not used; reports travel as job outputs and diagnostics go to the job summary: ${check.id}`,
       );
       assert(
-        step["continue-on-error"] === undefined || step["continue-on-error"] === false,
+        step["continue-on-error"] === undefined ||
+          step["continue-on-error"] === false ||
+          isRetriedCheckout(job.steps, index),
         `Step can hide failure: ${check.id}`,
       );
       if (step.run)
@@ -418,7 +426,12 @@ export function validateWorkflow(policy, source, toolchain) {
         "Required must first settle draft rounds without a red mark and fail cancelled runs, before installing anything",
       );
       assert(
-        job.steps.slice(1).every((step) => step.if === REQUIRED_UNLESS_DRAFT),
+        job.steps.every(
+          (step, index) =>
+            index === 0 ||
+            step.if === REQUIRED_UNLESS_DRAFT ||
+            isRetriedCheckout(job.steps, index - 1),
+        ),
         "Required runs nothing after a failed entry check, and nothing at all on a draft round",
       );
       assert(
@@ -525,8 +538,6 @@ const skipsPullRequests = (job) => String(job?.if).includes("github.event_name !
 const onlyForPullRequests = (job) =>
   String(job?.if).includes("github.event_name == 'pull_request' && ");
 
-const TWO_MACS_AT_NIGHT = githubExpression("inputs.nightly && 2 || 1");
-
 export function validateAppleMacSlots(text) {
   const jobs = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs ?? {};
   const everyMac = Object.entries(jobs).filter(([, job]) => job["runs-on"] === macRunnerLabel);
@@ -554,9 +565,8 @@ export function validateAppleMacSlots(text) {
       `APPLE_MAC_SLOTS ${id} starts ${followers.length} Mac jobs at once`,
     );
     assert(
-      job.strategy?.matrix === undefined ||
-        [1, TWO_MACS_AT_NIGHT].includes(job.strategy["max-parallel"]),
-      `APPLE_MAC_SLOTS ${id} runs its matrix in parallel in the daytime; set max-parallel: 1 or ${TWO_MACS_AT_NIGHT}`,
+      job.strategy?.matrix === undefined || job.strategy["max-parallel"] === 1,
+      `APPLE_MAC_SLOTS ${id} runs its matrix in parallel; set max-parallel: 1`,
     );
     assert(
       needs.length === 0 || String(job.if).includes("!cancelled()"),
@@ -665,9 +675,9 @@ export function validateManualMacRunsSupersede(workflows) {
   }
 }
 
-function validateStartsOnTime(workflow, accepted) {
+function validateStartsOnTime(workflow, accepted, name = "nightly") {
   assert(
-    (accepted ?? []).includes("nightly"),
+    (accepted ?? []).includes(name),
     "NIGHTLY_ON_TIME the production timer must be able to start this workflow at night: GitHub's cron runs 3 to 6 hours late and then holds a Mac all morning (I-261205-eiit)",
   );
   assert(
@@ -700,38 +710,53 @@ export function validateMacReleaseNightly(text) {
   );
 }
 
-export function validateAppleAuditSchedule(text) {
-  const workflow = parseDocument(text, { uniqueKeys: true }).toJS() ?? {};
+const auditWork = /audit-scenes\.sh|AccessibilityAuditTests/u;
+const everyLoad = /scroll-bench\.sh[\s\S]*--loads all/u;
+
+export function validateAppleAuditSchedule(suiteText, otherWorkflows) {
+  const workflow = parseDocument(suiteText, { uniqueKeys: true }).toJS() ?? {};
   const crons = (workflow.on?.schedule ?? []).map((entry) => entry.cron);
   assert(
     crons.includes("0 18 * * *"),
     'APPLE_AUDIT_SCHEDULE the accessibility audit runs nightly; GitHub\'s own cron "0 18 * * *" stays as the fallback',
   );
-  validateStartsOnTime(workflow, Object.keys(workflow.on?.workflow_dispatch?.inputs ?? {}));
-  for (const id of ["iphone-accessibility-build", "iphone-accessibility", "scroll"]) {
-    const condition = String(workflow.jobs?.[id]?.if);
+  validateStartsOnTime(
+    workflow,
+    Object.keys(workflow.on?.workflow_dispatch?.inputs ?? {}),
+    "audit",
+  );
+  const jobs = Object.values(workflow.jobs ?? {});
+  for (const [what, work] of [
+    ["accessibility audit", auditWork],
+    ["scroll test", everyLoad],
+  ])
     assert(
-      condition.includes("github.event_name != 'pull_request'"),
-      `APPLE_AUDIT_SCHEDULE ${id} must not run on pull_request`,
-    );
-  }
-  assert(
-    (workflow.jobs?.changes?.steps ?? []).some((step) =>
-      /^\s*schedule \| nightly\) node scripts\/ci\/apple-scope\.mjs --since-audit "\$GITHUB_SHA"/mu.test(
-        String(step.run),
+      jobs.some(
+        (job) =>
+          String(job.if).includes("needs.pick.outputs.kind == ") &&
+          (job.steps ?? []).some((step) => work.test(String(step.run))),
       ),
-    ),
-    "APPLE_AUDIT_SCHEDULE the nightly run must skip when nothing changed since the last audit (--since-audit)",
-  );
-  assert(
-    String(workflow.jobs?.claim?.if).includes(
-      "(github.event_name == 'schedule' || inputs.nightly)",
-    ),
-    "APPLE_AUDIT_SCHEDULE a failed nightly audit must be claimed",
-  );
+      `APPLE_AUDIT_SCHEDULE main-iphone.yml must run the nightly ${what} piece by piece, so a piece GitHub gives no Mac is put back and taken again (I-261209-l9v2)`,
+    );
+  for (const [file, text] of Object.entries(otherWorkflows)) {
+    const other = parseDocument(text, { uniqueKeys: true }).toJS() ?? {};
+    const audits = Object.entries(other.jobs ?? {}).filter(([, job]) =>
+      (job.steps ?? []).some((step) => auditWork.test(String(step.run))),
+    );
+    assert(
+      audits.length === 0 || other.on?.schedule === undefined,
+      `APPLE_AUDIT_SCHEDULE ${file} audits on a schedule in one run; pieces GitHub gives no Mac are never made up there (I-261209-l9v2), so the nightly audit belongs in main-iphone.yml`,
+    );
+    for (const [id, job] of audits)
+      assert(
+        skipsPullRequests(job),
+        `APPLE_AUDIT_SCHEDULE ${file} ${id} must not run on pull_request`,
+      );
+  }
 }
 
-const wholeSuiteWork = /AccessibilityAuditTests|scroll-bench\.sh|\be2e\.sh|-only-testing:/u;
+const wholeSuiteWork =
+  /AccessibilityAuditTests|audit-scenes\.sh|scroll-bench\.sh|\be2e\.sh|-only-testing:/u;
 
 export function validateApplePullRequestPath(appleText, mainSuiteText) {
   const apple = parseDocument(appleText, { uniqueKeys: true }).toJS() ?? {};
@@ -1054,13 +1079,10 @@ export function inspectTestSource(source, filename) {
         if (target && /(?:^|\/)src\/.*\.[cm]?[jt]sx?$/u.test(target))
           recordHygiene("production-source-read", node);
       }
-      const callback = node.arguments.at(-1);
-      if (
-        names.length &&
-        node.arguments.length >= 2 &&
-        callback &&
-        (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))
-      ) {
+      const callback = node.arguments.findLast(
+        (argument) => ts.isArrowFunction(argument) || ts.isFunctionExpression(argument),
+      );
+      if (names.length && node.arguments.length >= 2 && callback) {
         declarations += 1;
         if (
           ["describe", "suite"].some((name) => names.includes(name)) &&
@@ -1636,7 +1658,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
     mainSuiteWorkflow,
     readJson(path.join(root, "test/tooling/fixtures/apple-e2e-step-minutes.json")),
   );
-  validateAppleAuditSchedule(appleWorkflow);
+  validateAppleAuditSchedule(mainSuiteWorkflow, { "apple.yml": appleWorkflow });
   validateApplePullRequestPath(appleWorkflow, mainSuiteWorkflow);
   validateMacReleaseNightly(readFileSync(path.join(workflowDirectory, "mac-release.yml"), "utf8"));
   const workflows = Object.fromEntries(
@@ -1655,6 +1677,8 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   validateDraftRounds(workflows);
   validateReplacedRounds(workflows);
   validateJobBudgets(workflows, readJson(path.join(root, "ci/speed-budgets.json")).preMergeMinutes);
+  validateCheckoutStalls(workflows);
+  validateCheckoutRetries(workflows);
 }
 
 export async function validateTestsAgainstPolicy({ root, source, proposed }) {

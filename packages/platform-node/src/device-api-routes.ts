@@ -55,9 +55,9 @@ import {
   type ThreadGatewayEvent,
   type ThreadGatewaySubscription,
   threadGatewayMessageSchema,
+  type VoiceUsage,
 } from "@himawari-agent/gateway-contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { type ActionHoldHub, withActionHolds } from "./action-hold-hub.js";
 import { type DeviceActionHub, withDeviceActionSignals } from "./device-action-hub.js";
 import type { DeviceBrowserChromeTokens } from "./device-browser-chrome.js";
 import {
@@ -74,7 +74,7 @@ import {
   type DevicePresence,
   withDeviceNotifications,
 } from "./device-notification-hub.js";
-import type { DeviceProgramPort } from "./device-program.js";
+import { type DeviceProgramPort, readProgramVersion } from "./device-program.js";
 import { DEVICE_PUSH_ERROR_CODES, DevicePushError, type DevicePushPort } from "./device-push.js";
 import type { DeviceSignedRequest } from "./device-request-signature.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
@@ -97,6 +97,7 @@ import {
   parseTextAdmission,
   type TextAdmissionClassification,
 } from "./text-admission.js";
+import { type ThreadSignalHub, withThreadSignals } from "./thread-signal-hub.js";
 
 const ISO_MILLISECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 
@@ -123,6 +124,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "passkeys/finish", signed: true },
   { method: "GET", path: "config", signed: true },
   { method: "GET", path: "models", signed: true },
+  { method: "GET", path: "models/jobs", signed: true },
   { method: "POST", path: "models/recheck", signed: true },
   { method: "GET", path: "stream", signed: true },
   { method: "POST", path: "messages", signed: true },
@@ -146,6 +148,9 @@ export const DEVICE_API_ROUTES = Object.freeze([
     signed: true,
   },
   { method: "GET", path: "threads/{threadId}/browser/live", signed: true },
+  { method: "GET", path: "threads/{threadId}/voice", signed: true },
+  { method: "GET", path: "voice/front", signed: false },
+  { method: "GET", path: "voice/usage", signed: true },
   { method: "GET", path: "threads/{threadId}/program", signed: true },
   { method: "POST", path: "threads/{threadId}/program/open", signed: true },
   { method: "GET", path: "threads/{threadId}/program/connection", signed: true },
@@ -179,8 +184,6 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "notifications/settled", signed: true },
   { method: "POST", path: "actions/supported", signed: true },
   { method: "POST", path: "actions/undo", signed: true },
-  { method: "GET", path: "actions/policy", signed: true },
-  { method: "POST", path: "actions/policy", signed: true },
   { method: "GET", path: "vault", signed: true },
   { method: "GET", path: "vault/usage", signed: true },
   { method: "POST", path: "vault/change", signed: true },
@@ -191,6 +194,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "vault/codes/decline", signed: true },
   { method: "GET", path: "browser/sites", signed: true },
   { method: "POST", path: "browser/sites/sign-out", signed: true },
+  { method: "GET", path: "browser/kept-sites", signed: true },
+  { method: "POST", path: "browser/kept-sites/clear", signed: true },
   { method: "POST", path: "browser/sign-in", signed: true },
   { method: "GET", path: "browser/chrome", signed: true },
   { method: "POST", path: "browser/chrome/token", signed: true },
@@ -363,7 +368,11 @@ export interface DeviceConnection {
   readonly account: string | null;
   readonly connectedAt: string | null;
   readonly added: boolean;
+  readonly mark: { readonly light: string; readonly dark: string | null } | null;
+  readonly access: readonly DeviceConnectionAccess[] | null;
 }
+
+export type DeviceConnectionAccess = "read" | "change" | "send";
 
 export type DeviceConnectionAddOutcome =
   | { readonly outcome: "added"; readonly connection: DeviceConnection }
@@ -398,10 +407,18 @@ export interface DeviceBrowserChromeStatus {
   readonly connectedAt: string | null;
 }
 
+export interface DeviceBrowserKeptSite {
+  readonly host: string;
+  readonly usedAt: string;
+}
+
 export interface DeviceBrowserPort {
   chrome(): DeviceBrowserChromeStatus;
   sites(): Promise<readonly DeviceBrowserSite[]>;
   signOut(host: string): Promise<readonly DeviceBrowserSite[]>;
+  keptSites(): Promise<readonly DeviceBrowserKeptSite[]>;
+  clearKeptSite(host: string): Promise<readonly DeviceBrowserKeptSite[]>;
+  clearAllKeptSites(): Promise<readonly DeviceBrowserKeptSite[]>;
   signIn(input: {
     readonly threadId: string;
     readonly values: Readonly<Record<string, string>>;
@@ -521,7 +538,7 @@ export interface DeviceApiRouteOptions {
     readonly service: (scope: PairedDeviceScope) => DeviceActionService | undefined;
     readonly hub: DeviceActionHub;
   };
-  readonly holds?: ActionHoldHub;
+  readonly threadSignals?: ThreadSignalHub;
   readonly notifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -543,6 +560,7 @@ export interface DeviceApiRouteOptions {
   readonly voiceGates?: () => VoiceGates;
   readonly prefetch?: UtterancePrefetchPort;
   readonly speech?: SpeechSynthesisPort;
+  readonly voiceUsage?: (authentication: GatewayAuthenticationContext) => Promise<VoiceUsage>;
   readonly threadGateway: AgentThreadGatewayPort;
   readonly gateways: DeviceGateways;
   readonly audit: AuditLedgerPort;
@@ -648,6 +666,7 @@ function presentVaultSnapshot(snapshot: Awaited<ReturnType<VaultService["snapsho
       expiresAt: request.expiresAt,
       createdAt: request.createdAt,
       purpose: request.purpose,
+      newLogin: request.newLogin,
     })),
   };
 }
@@ -746,15 +765,42 @@ export interface DeviceChatModels {
   readonly options: readonly DeviceChatModel[];
 }
 
+export interface DeviceModelJobExam {
+  readonly questions: number;
+  readonly finishedAt: string;
+  readonly reason: string;
+  readonly standings: readonly {
+    readonly name: string;
+    readonly passed: number;
+    readonly medianMs: number;
+  }[];
+}
+
+export interface DeviceModelJobs {
+  readonly automatic: {
+    readonly name: string | null;
+    readonly thinkingLevel: string | null;
+    readonly hardMessagesThinkMore: boolean;
+    readonly since: string | null;
+    readonly examined: boolean;
+  };
+  readonly jobs: readonly {
+    readonly job: string;
+    readonly name: string | null;
+    readonly exam: DeviceModelJobExam | null;
+  }[];
+}
+
 export interface DeviceModelChoice {
   readonly modelRef: string;
-  readonly thinkingLevel: string;
+  readonly thinkingLevel: string | null;
 }
 
 export interface DeviceChatModelPort {
   readonly current: () => Promise<DeviceChatModels>;
   readonly refresh: () => Promise<DeviceChatModels>;
   readonly recheck: (modelRef: string) => Promise<DeviceChatModels>;
+  readonly jobs?: () => Promise<DeviceModelJobs>;
   readonly ownerChoice: (scope: PairedDeviceScope) => Promise<DeviceModelChoice | null>;
 }
 
@@ -1280,6 +1326,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
               }
             : {}),
           ...(options.chatModels ? { chatModels: await options.chatModels.current() } : {}),
+          ...(options.voiceUsage ? { voiceCalls: true } : {}),
           ...(options.perception
             ? {
                 perception: await presentDevicePerception(
@@ -1295,6 +1342,12 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         await authenticate(request);
         if (!options.chatModels) return options.rejectNotAllowed();
         return options.sendJson(reply, 200, await options.chatModels.refresh());
+      });
+
+      device.get("/models/jobs", async (request, reply) => {
+        await authenticate(request);
+        if (!options.chatModels?.jobs) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, await options.chatModels.jobs());
       });
 
       device.post("/models/recheck", async (request, reply) => {
@@ -1553,6 +1606,12 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           reply,
           await readSentFile({ authentication: authenticated.authentication, ref }),
         );
+      });
+
+      device.get("/voice/usage", async (request, reply) => {
+        const { authentication } = await authenticate(request);
+        if (!options.voiceUsage) return options.sendJson(reply, 503, { code: "VOICE_UNAVAILABLE" });
+        return options.sendJson(reply, 200, await options.voiceUsage(authentication));
       });
 
       device.post("/speech", async (request, reply) => {
@@ -1911,6 +1970,28 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         });
       });
 
+      device.get("/browser/kept-sites", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        if (rawQuery(request) !== "") options.rejectBody(400);
+        return options.sendJson(reply, 200, { sites: await browser(authenticated).keptSites() });
+      });
+
+      device.post("/browser/kept-sites/clear", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["host", "everything"]);
+        const { host, everything } = body;
+        if (everything === true && host === undefined)
+          return options.sendJson(reply, 200, {
+            sites: await browser(authenticated).clearAllKeptSites(),
+          });
+        if (everything !== undefined || typeof host !== "string" || !DEVICE_BROWSER_HOST.test(host))
+          options.rejectBody(400);
+        return options.sendJson(reply, 200, {
+          sites: await browser(authenticated).clearKeptSite(host as string),
+        });
+      });
+
       device.post("/browser/sign-in", async (request, reply) => {
         const authenticated = await authenticate(request);
         const body = json(request);
@@ -2106,37 +2187,6 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         return options.sendJson(reply, 200, { disconnected });
       });
 
-      device.get("/actions/policy", async (request, reply) => {
-        const authenticated = await authenticate(request);
-        return options.sendJson(
-          reply,
-          200,
-          await actions(authenticated).policy(authenticated.device),
-        );
-      });
-
-      device.post("/actions/policy", async (request, reply) => {
-        const authenticated = await authenticate(request);
-        const body = json(request);
-        only(body, ["expectedRevision", "blockedActions"]);
-        const service = actions(authenticated);
-        const outcome = await service.changePolicy({
-          device: authenticated.device,
-          ownerPresent: authenticated.confirmed,
-          expectedRevision: body["expectedRevision"],
-          blockedActions: body["blockedActions"],
-        });
-        if (outcome === "invalid") options.rejectBody(400);
-        if (outcome === "owner_presence_required")
-          return options.sendJson(reply, 403, { code: "DEVICE_OWNER_PRESENCE_REQUIRED" });
-        if (outcome === "revision_conflict")
-          return options.sendJson(reply, 409, {
-            code: "DEVICE_POLICY_REVISION_CONFLICT",
-            ...(await service.policy(authenticated.device)),
-          });
-        return options.sendJson(reply, 200, await service.policy(authenticated.device));
-      });
-
       const envelope = (
         authenticated: {
           readonly authentication: GatewayAuthenticationContext;
@@ -2236,7 +2286,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const { program } = options;
         if (!program) return options.rejectNotAllowed();
         if (Object.keys(json(request)).length > 0) options.rejectBody(400);
-        return options.sendJson(reply, 200, await program.open({ authentication, threadId }));
+        const version = readProgramVersion(rawQuery(request));
+        if (version === undefined) return options.rejectBody(400);
+        const view = await program.open({ authentication, threadId, version });
+        return options.sendJson(reply, 200, view);
       });
 
       device.get("/threads/*", async (request, reply) => {
@@ -2250,6 +2303,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           return options.sendJson(reply.header("upgrade", "websocket"), 426, {
             error: "DEVICE_BROWSER_LIVE_NEEDS_WEBSOCKET",
           });
+        if (segments.length === 2 && segments[1] === "voice")
+          return options.sendJson(reply.header("upgrade", "websocket"), 426, {
+            error: "DEVICE_VOICE_CALL_NEEDS_WEBSOCKET",
+          });
         if (segments.length === 3 && segments[1] === "program")
           return options.sendJson(reply.header("upgrade", "websocket"), 426, {
             error: "DEVICE_PROGRAM_NEEDS_WEBSOCKET",
@@ -2257,7 +2314,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         if (segments.length === 2 && segments[1] === "program") {
           const { program } = options;
           if (!program) return options.rejectNotAllowed();
-          return options.sendJson(reply, 200, await program.look({ authentication, threadId }));
+          const version = readProgramVersion(rawQuery(request));
+          if (version === undefined) return options.rejectBody(400);
+          const view = await program.look({ authentication, threadId, version });
+          return options.sendJson(reply, 200, view);
         }
         if (segments.length === 2 && segments[1] === "execution-stream") {
           if (!options.streamExecution) return options.rejectNotAllowed();
@@ -2947,10 +3007,12 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         }) as ThreadGatewaySubscription;
         const mac = authenticated.device.kind === "mac";
         const signalled = (source: AsyncGenerator<string>) => {
-          const withHolds = options.holds ? withActionHolds(source, options.holds) : source;
+          const withSignals = options.threadSignals
+            ? withThreadSignals(source, options.threadSignals)
+            : source;
           const withActions = options.actions
-            ? withDeviceActionSignals(withHolds, options.actions.hub, authenticated.device.id)
-            : withHolds;
+            ? withDeviceActionSignals(withSignals, options.actions.hub, authenticated.device.id)
+            : withSignals;
           return mac && options.notifications
             ? withDeviceNotifications(
                 withActions,

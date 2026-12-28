@@ -40,6 +40,7 @@ export const DEVELOPER_SCREENS = [
   "changes",
   "version",
   "runs",
+  "endings",
   "run",
   "step",
   "money",
@@ -312,9 +313,12 @@ const blockSchemas = {
         share: text,
         width: fraction,
         mark: nullable(enumeration(DEVELOPER_CONTEXT_MARKS)),
+        facts: limited(object({ key: text, value: text }), 4),
+        detail: optionalText,
         items: limited(
           object({
             name: text,
+            detail: optionalText,
             tokens: text,
             share: text,
             width: fraction,
@@ -323,13 +327,14 @@ const blockSchemas = {
             items: limited(
               object({
                 name: text,
+                detail: optionalText,
                 tokens: text,
                 share: text,
                 width: fraction,
                 mark: nullable(enumeration(DEVELOPER_CONTEXT_MARKS)),
                 open: nullable(developerScreenRouteSchema),
               }),
-              40,
+              200,
             ),
           }),
           600,

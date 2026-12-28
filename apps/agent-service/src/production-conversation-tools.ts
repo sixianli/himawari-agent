@@ -9,6 +9,7 @@ import {
 import {
   type ConversationLine,
   type ConversationTurnService,
+  conversationSpeaker,
   type EmbedWithin,
   localDay,
   requestedTimeScope,
@@ -126,6 +127,7 @@ function jsonLength(value: unknown): number {
 }
 
 interface ShownLine {
+  readonly message?: string;
   readonly sequence: number;
   readonly speaker: string;
   readonly time: string;
@@ -151,8 +153,9 @@ export class ProductionConversationTools {
   #line(line: ConversationLine, maximum: number): ShownLine {
     const shown = clipped(line.text, maximum);
     return {
+      ...(line.role === "owner" ? { message: line.messageId } : {}),
       sequence: line.sequence,
-      speaker: line.role === "owner" ? "用户" : "你",
+      speaker: conversationSpeaker(line),
       time: line.committedAt,
       text: shown.text,
       ...(shown.truncated ? { truncated: true } : {}),

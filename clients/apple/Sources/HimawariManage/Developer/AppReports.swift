@@ -117,17 +117,20 @@ public final class AppReporter {
     private let makeIdentifier: () -> String
     private var pending: [AppReportEntry]
     private var scrolls: [AppScrollEntry]
+    private var onScreen: Bool
+    private var offlineNotice = false
     private var offlineSince: Date?
     private var flushing: Task<Void, Never>?
 
-    public convenience init(api: DeviceAPI, confirmKey: DeviceKeySigner, store: LocalStore) {
+    public convenience init(api: DeviceAPI, confirmKey: DeviceKeySigner, store: LocalStore, onScreen: Bool) {
         self.init(
             gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey)),
             store: store,
             device: .current,
             now: { Date() },
             uptime: { ProcessInfo.processInfo.systemUptime },
-            makeIdentifier: { UUID().uuidString.lowercased() }
+            makeIdentifier: { UUID().uuidString.lowercased() },
+            onScreen: onScreen
         )
     }
 
@@ -137,7 +140,8 @@ public final class AppReporter {
         device: AppReportDevice,
         now: @escaping () -> Date,
         uptime: @escaping () -> TimeInterval,
-        makeIdentifier: @escaping () -> String
+        makeIdentifier: @escaping () -> String,
+        onScreen: Bool = true
     ) {
         self.gateway = gateway
         self.store = store
@@ -145,6 +149,7 @@ public final class AppReporter {
         self.now = now
         self.uptime = uptime
         self.makeIdentifier = makeIdentifier
+        self.onScreen = onScreen
         pending = store.read(Self.storeName).flatMap { try? Self.decoder.decode([AppReportEntry].self, from: $0) } ?? []
         scrolls = store.read(Self.scrollStoreName).flatMap { try? Self.decoder.decode([AppScrollEntry].self, from: $0) } ?? []
     }
@@ -176,7 +181,8 @@ public final class AppReporter {
     }
 
     public func connectionChanged(online: Bool, offlineShown: Bool) {
-        if offlineShown, !online, offlineSince == nil { offlineSince = now() }
+        offlineNotice = offlineShown && !online
+        startOffline()
         guard online else { return }
         endOffline()
         if let started = AppLaunchClock.take() {
@@ -187,7 +193,12 @@ public final class AppReporter {
 
     public func movedToBackground() {
         AppLaunchClock.abandon()
-        endOffline()
+        screenChanged(onScreen: false)
+    }
+
+    public func screenChanged(onScreen: Bool) {
+        self.onScreen = onScreen
+        if onScreen { startOffline() } else { endOffline() }
     }
 
     public func diagnosed(_ findings: [AppDiagnosticFinding]) {
@@ -297,6 +308,11 @@ public final class AppReporter {
         ])
     }
 
+    private func startOffline() {
+        guard onScreen, offlineNotice, offlineSince == nil else { return }
+        offlineSince = now()
+    }
+
     private func endOffline() {
         guard let since = offlineSince else { return }
         offlineSince = nil
@@ -384,6 +400,30 @@ public final class AppReporter {
         )
     }
 
+    nonisolated static func scrollEntry(
+        signpost: ScrollSignpost,
+        periodStart: Date,
+        periodEnd: Date,
+        hitchRatioMsPerS: Double,
+        durations: [ScrollDurationBucket]
+    ) -> AppScrollEntry? {
+        guard hitchRatioMsPerS.isFinite, hitchRatioMsPerS >= 0, periodEnd >= periodStart else { return nil }
+        let start = Int(periodStart.timeIntervalSince1970)
+        let end = Int(periodEnd.timeIntervalSince1970)
+        return AppScrollEntry(
+            entryId: "metrickit-\(start)-\(end)-\(signpost.appBuild)-\(signpost.screen)",
+            source: .metrickit,
+            screen: signpost.screen,
+            periodStart: periodStart,
+            periodEnd: periodEnd,
+            scrollMs: ScrollDurationBucket.totalMs(durations),
+            hitchMs: nil,
+            hitchRatioMsPerS: min(1000, (hitchRatioMsPerS * 10).rounded() / 10),
+            appVersion: String(signpost.appVersion.prefix(40)),
+            appBuild: String(signpost.appBuild.prefix(40))
+        )
+    }
+
     nonisolated static func milliseconds(_ seconds: TimeInterval) -> Int {
         max(0, Int((seconds * 1000).rounded()))
     }
@@ -445,20 +485,45 @@ public final class AppDiagnosticsSubscriber: NSObject, MXMetricManagerSubscriber
     }
 
     static func scrolling(in payloads: [MXMetricPayload]) -> [AppScrollEntry] {
-        payloads.compactMap { payload -> AppScrollEntry? in
-            guard !payload.includesMultipleApplicationVersions,
-                  let measured = payload.animationMetrics?.scrollHitchTimeRatio,
-                  let ratio = AppReporter.millisecondsPerSecond(measured.value, unit: measured.unit.symbol),
-                  let build = payload.metaData?.applicationBuildVersion
-            else { return nil }
-            return AppReporter.scrollEntry(
-                periodStart: payload.timeStampBegin,
-                periodEnd: payload.timeStampEnd,
-                hitchRatioMsPerS: ratio,
-                appVersion: payload.latestApplicationVersion,
-                appBuild: build
-            )
+        payloads.flatMap { payload in
+            [wholeApp(payload)].compactMap(\.self) + (payload.signpostMetrics ?? []).compactMap { page($0, in: payload) }
         }
+    }
+
+    private static func wholeApp(_ payload: MXMetricPayload) -> AppScrollEntry? {
+        guard let measured = payload.animationMetrics?.scrollHitchTimeRatio,
+              let ratio = AppReporter.millisecondsPerSecond(measured.value, unit: measured.unit.symbol),
+              let build = payload.metaData?.applicationBuildVersion
+        else { return nil }
+        return AppReporter.scrollEntry(
+            periodStart: payload.timeStampBegin,
+            periodEnd: payload.timeStampEnd,
+            hitchRatioMsPerS: ratio,
+            appVersion: payload.latestApplicationVersion,
+            appBuild: build
+        )
+    }
+
+    private static func page(_ metric: MXSignpostMetric, in payload: MXMetricPayload) -> AppScrollEntry? {
+        guard let signpost = ScrollSignpost(category: metric.signpostCategory),
+              let interval = metric.signpostIntervalData,
+              let measured = interval.cumulativeHitchTimeRatio,
+              let ratio = AppReporter.millisecondsPerSecond(measured.value, unit: measured.unit.symbol)
+        else { return nil }
+        let buckets = interval.histogrammedSignpostDuration.bucketEnumerator.allObjects.compactMap { $0 as? MXHistogramBucket<UnitDuration> }
+        return AppReporter.scrollEntry(
+            signpost: signpost,
+            periodStart: payload.timeStampBegin,
+            periodEnd: payload.timeStampEnd,
+            hitchRatioMsPerS: ratio,
+            durations: buckets.map { bucket in
+                ScrollDurationBucket(
+                    shortestMs: bucket.bucketStart.converted(to: .milliseconds).value,
+                    longestMs: bucket.bucketEnd.converted(to: .milliseconds).value,
+                    count: bucket.bucketCount
+                )
+            }
+        )
     }
 
     private func hand(_ findings: [AppDiagnosticFinding]) {

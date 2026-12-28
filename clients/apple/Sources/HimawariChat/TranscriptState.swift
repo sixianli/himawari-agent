@@ -16,6 +16,7 @@ final class TranscriptState {
     var farFromLatest = false
     var pictureOpen = false
     var closedBrowsers: Set<String> = []
+    var openedOnPhone: [String: URL] = [:]
     var flashing: String?
     var selecting: String?
     private(set) var width: CGFloat = 0

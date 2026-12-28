@@ -50,4 +50,22 @@ describe("项目电脑里的编程代理一直没动静", () => {
     expect(calls).toEqual([]);
     expect(events.at(-1)).toMatchObject({ errorCode: "PROJECT_PI_EXITED" });
   });
+
+  it("[ADR-0376] 叫停以后，等停止命令发完才算结束，免得电脑收掉了又被它叫起来", async () => {
+    const { remote, calls } = piThatSays(() => undefined);
+    const slow: RemotePi = {
+      ...remote,
+      stop: async () => {
+        await pause(200);
+        calls.push("stopped");
+      },
+    };
+    const { runtime } = remotePiBench(slow, "做", { stopGraceMs: 50 });
+    const run = collectRun(runtime, runtimeRequest("run-stopped"));
+    await pause(60);
+    const cancelled = runtime.cancel("run-stopped" as never, "run_cancelled");
+    await run;
+    expect(calls).toEqual(["kill", "stopped"]);
+    await cancelled;
+  });
 });

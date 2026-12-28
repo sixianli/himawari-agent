@@ -1,0 +1,226 @@
+import { randomUUID } from "node:crypto";
+import type {
+  AgentThreadGatewayPort,
+  AuthorizationStorePort,
+  ClockPort,
+  GovernedApprovalRequest,
+  JudgmentPort,
+  PayloadProtectorPort,
+  PayloadStorePort,
+  ProductConfiguration,
+  RunModelSelection,
+  ThreadCommandService,
+  ThreadRepositoryPort,
+  VoiceCallPace,
+  VoiceCallStorePort,
+  VoiceFrontHostPort,
+} from "@himawari-agent/application";
+import { VoiceTurnJudgment } from "@himawari-agent/application";
+import {
+  type ThreadExecutionEventsSubscription,
+  type ThreadGatewayCommand,
+  threadGatewayMessageSchema,
+} from "@himawari-agent/gateway-contracts";
+import {
+  type AmphionVoiceFrontPace,
+  type AmphionVoiceFrontWords,
+  DialedVoiceFronts,
+  ModalVoiceHost,
+  VOICE_FRONT_SOCKET_PATH,
+  VoiceFrontLines,
+} from "@himawari-agent/platform-node";
+import {
+  VOICE_FRONT_HANDS_OVER,
+  VOICE_FRONT_NAME,
+  VOICE_FRONT_NEVER_CLAIMS,
+} from "@himawari-agent/prompt-catalog";
+import { redactForExternalText, sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
+import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
+import { ProductionVoiceBrain } from "./production-voice-brain.js";
+import {
+  ProductionVoiceCalls,
+  type ProductionVoiceCallsOptions,
+} from "./production-voice-calls.js";
+import { ProductionVoiceThread } from "./production-voice-thread.js";
+
+const CALL_PACE: Omit<VoiceCallPace, "quietMs"> = {
+  beatMs: 80,
+  micSlackMs: 240,
+  settleMs: 1_500,
+  noReplyMs: 3_000,
+  pauseBeforeFrontMs: 1_500,
+  stopReportMs: 1_000,
+  phoneGoneMs: 30_000,
+  millisecondsPerLetter: 210,
+  paceLetters: 12,
+  lastWordsLetters: 4,
+  rememberedExchanges: 2,
+};
+const FRONT_PACE: AmphionVoiceFrontPace = {
+  progressGapMs: 15_000,
+  progressSettleMs: 2_000,
+  ownerPauseMs: 1_200,
+};
+const FRONT_WORDS: AmphionVoiceFrontWords = {
+  restIsWritten: "……剩下的写在聊天里了。",
+  failed: "这件事没办成，我把情况写在聊天里了。",
+  asksOwner: (title) => `在等用户同意：${title}。用户说同意，或者在手机上点同意都行。`,
+};
+const CREDIT_CHECK_MS = 60_000;
+
+export interface ProductionVoiceOptions {
+  readonly configuration: ProductConfiguration;
+  readonly judge?: JudgmentPort | undefined;
+  readonly resolveSecret: (secretRef: string, secretVersion: string) => Promise<string>;
+  readonly store: VoiceCallStorePort;
+  readonly threads: ThreadRepositoryPort;
+  readonly commands: ThreadCommandService;
+  readonly approvals: Pick<AuthorizationStorePort, "listApprovals">;
+  readonly gateway: Pick<AgentThreadGatewayPort, "watchExecution">;
+  readonly authority: () => ThreadGatewayCommand["authority"];
+  readonly modelSelection: () => Promise<RunModelSelection | null>;
+  readonly payloads: PayloadStorePort;
+  readonly protector: PayloadProtectorPort;
+  readonly clock: ClockPort;
+  readonly wake: () => void;
+  readonly stillAllowed: ProductionVoiceCallsOptions["stillAllowed"];
+  readonly onFailure: ProductionVoiceCallsOptions["onFailure"];
+  readonly host?: VoiceFrontHostPort;
+}
+
+export interface ProductionVoice {
+  readonly calls: ProductionVoiceCalls;
+  readonly fronts: VoiceFrontLines;
+}
+
+function approvalTitle(approval: GovernedApprovalRequest): string {
+  return approval.display?.displayTitle ?? approval.intentSnapshot.capabilityRef;
+}
+
+export function createProductionVoice(options: ProductionVoiceOptions): ProductionVoice | null {
+  const { configuration, threads, payloads, protector, clock, onFailure } = options;
+  const voice = configuration.voiceCall;
+  if (!voice) return null;
+  if (!options.judge) throw new Error("VOICE_CALL_JUDGE_REQUIRED");
+  const { ownerId, agentId } = configuration;
+  const secret = (secretRef: string) => {
+    const required = resolveConfiguredSecretRequirement(configuration, secretRef);
+    if (!required) throw new Error("VOICE_CALL_SECRET_REQUIRED");
+    return () => options.resolveSecret(required.secretRef, required.secretVersion);
+  };
+  const host =
+    options.host ??
+    new ModalVoiceHost({
+      app: voice.host.app,
+      method: voice.host.method,
+      credential: secret(voice.host.secretRef),
+    });
+  const judge = new VoiceTurnJudgment(options.judge);
+  const lines = new VoiceFrontLines();
+  const readText = async (contentRef: string) => {
+    const payload = await payloads.get(contentRef);
+    if (!payload) throw new Error("VOICE_CALL_ANSWER_MISSING");
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      await protector.unprotect({ ownerId, agentId, payload }),
+    );
+  };
+  const calls = new ProductionVoiceCalls({
+    scope: { ownerId, agentId },
+    store: options.store,
+    threads,
+    host,
+    creditMicros: voice.monthlyCreditMicros,
+    copies: voice.host.classNames.length,
+    creditCheckMs: CREDIT_CHECK_MS,
+    pace: { ...CALL_PACE, quietMs: voice.quietSeconds * 1000 },
+    clock,
+    judge,
+    stillAllowed: options.stillAllowed,
+    onFailure,
+    fronts: (onMachine) =>
+      new DialedVoiceFronts({
+        host,
+        lines,
+        url: `wss://${new URL(configuration.publicOrigin).host}${VOICE_FRONT_SOCKET_PATH}`,
+        waitMs: voice.frontWaitSeconds * 1000,
+        classNames: voice.host.classNames,
+        preferFirstMs: voice.host.preferFirstSeconds * 1000,
+        startupMs: voice.host.startupSeconds * 1000,
+        session: {
+          ...voice.session,
+          guidelines: [VOICE_FRONT_NAME, VOICE_FRONT_HANDS_OVER, VOICE_FRONT_NEVER_CLAIMS].map(
+            ({ text }) => text,
+          ),
+        },
+        words: FRONT_WORDS,
+        pace: FRONT_PACE,
+        redaction: () => {
+          const known = { known: new Map<string, string>(), tag: sequentialPlaceholderTag() };
+          return (text) => redactForExternalText(text, known).text;
+        },
+        onMachine,
+        onFailure: (callId, error) => onFailure("front", callId, error),
+      }),
+    conversation: ({ callId, threadId, sessionId, deviceId, authentication }) => {
+      const thread = new ProductionVoiceThread({
+        ownerId,
+        agentId,
+        threadId,
+        sessionId,
+        deviceId,
+        callId,
+        threads,
+        commands: options.commands,
+        modelSelection: options.modelSelection,
+        payloads,
+        protector,
+        clock,
+      });
+      const brain = new ProductionVoiceBrain({
+        ownerId,
+        agentId,
+        threadId,
+        thread,
+        threads,
+        wake: options.wake,
+        readText,
+        waitingApprovals: async () => {
+          const now = clock.now();
+          const pending = (await options.approvals.listApprovals(ownerId, agentId, {
+            status: "pending",
+          })) as readonly GovernedApprovalRequest[];
+          return pending
+            .filter(
+              (approval) =>
+                approval.expiresAt > now && approval.intentSnapshot?.threadId === threadId,
+            )
+            .map((approval) => ({ approvalId: approval.id, title: approvalTitle(approval) }));
+        },
+        watch: (signal) => {
+          const watch = options.gateway.watchExecution?.bind(options.gateway);
+          if (!watch) throw new Error("THREAD_EXECUTION_EVENTS_NOT_INSTALLED");
+          const id = `voice-call:${randomUUID()}`;
+          return watch(
+            authentication,
+            threadGatewayMessageSchema.parse({
+              schemaVersion: "gateway.thread.v3",
+              kind: "subscription",
+              type: "thread.execution_events",
+              messageId: id,
+              correlationId: id,
+              causationId: null,
+              scope: { ownerId, agentId },
+              authority: options.authority(),
+              actor: { actorType: "owner", actorId: ownerId },
+              payload: { threadId },
+            }) as ThreadExecutionEventsSubscription,
+            signal,
+          );
+        },
+        onFailure: (error) => onFailure("brain", callId, error),
+      });
+      return { brain, transcript: thread };
+    },
+  });
+  return { calls, fronts: lines };
+}

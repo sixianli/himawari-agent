@@ -941,6 +941,16 @@ export class SqliteGovernedDeletionAdapter {
         database.prepare("DELETE FROM memory_episodes WHERE thread_id = ?").run(objectId);
         this.#detachThreadTasks(database, objectId);
         payloadRefs.push(...this.#removeDeviceActions(database, runIds));
+        payloadRefs.push(...this.#removeOwedThings(database, objectId));
+        payloadRefs.push(
+          ...this.#values(
+            database,
+            `DELETE FROM tool_recovery_waits
+            WHERE message_id IN (SELECT id FROM thread_messages WHERE thread_id = ?)
+            RETURNING content_ref`,
+            [objectId],
+          ),
+        );
         database.prepare("DELETE FROM runs WHERE thread_id = ?").run(objectId);
         if (triggerIds.length > 0) {
           database
@@ -1134,6 +1144,11 @@ export class SqliteGovernedDeletionAdapter {
       ]),
       ...this.#values(
         database,
+        "SELECT notes_ref FROM thread_message_speech WHERE thread_id = ? AND notes_ref IS NOT NULL",
+        [threadId],
+      ),
+      ...this.#values(
+        database,
         "SELECT summary_ref FROM thread_checkpoint_jobs WHERE thread_id = ? AND summary_ref IS NOT NULL",
         [threadId],
       ),
@@ -1256,6 +1271,26 @@ export class SqliteGovernedDeletionAdapter {
     }
   }
 
+  #removeOwedThings(
+    database: InstanceType<typeof BetterSqlite3>,
+    threadId: string,
+  ): readonly string[] {
+    const ids = this.#values(
+      database,
+      `SELECT r.owed_id FROM owed_requests r JOIN thread_messages m ON m.id = r.message_id
+      GROUP BY r.owed_id HAVING SUM(m.thread_id <> ?) = 0`,
+      [threadId],
+    );
+    if (ids.length === 0) return [];
+    const refs = this.#values(
+      database,
+      `SELECT content_ref FROM owed_changes WHERE owed_id IN (${placeholders(ids)})`,
+      [...ids],
+    );
+    database.prepare(`DELETE FROM owed_things WHERE id IN (${placeholders(ids)})`).run(...ids);
+    return unique(refs);
+  }
+
   #removeDeviceActions(
     database: InstanceType<typeof BetterSqlite3>,
     runIds: readonly string[],
@@ -1304,6 +1339,7 @@ export class SqliteGovernedDeletionAdapter {
       ["attention_decisions", "decision_ref"],
       ["inbox_deliveries", "result_ref"],
       ["round_titles", "title_ref"],
+      ["file_labels", "title_ref"],
     ] as const;
     for (const [table, column] of bindings) {
       refs.push(

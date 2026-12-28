@@ -10,7 +10,9 @@ import {
 } from "@himawari-agent/application";
 import { chatFileName, renderChatFileCard } from "./production-chat-files.js";
 import {
+  type ComputerPlaceSource,
   computerWorkspaceTarget,
+  type ProductionComputerPlacedFile,
   type ProductionComputerTools,
 } from "./production-computer-tools.js";
 import type { FileChangeRecording, ProductionFileChanges } from "./production-file-changes.js";
@@ -18,6 +20,7 @@ import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.
 
 export const BROWSER_DOWNLOADS_DIRECTORY = "downloads";
 const RECORD_DEADLINE_MS = 60_000;
+const RECORDED_AS = "bash";
 
 export class BrowserFileError extends Error {
   readonly code: string;
@@ -31,6 +34,19 @@ export interface BrowserDownload {
   readonly invocation: RuntimeToolInvocation;
   readonly name: string;
   readonly bytes: Uint8Array;
+  readonly saveCopy: FileChangeRecording["saveCopy"];
+}
+
+export interface BroughtFile {
+  readonly runId: RuntimeToolInvocation["runId"];
+  readonly threadId: string;
+  readonly toolCallId: string;
+  readonly deadlineAt: string;
+  readonly dataClassification: RuntimeToolInvocation["dataClassification"];
+  readonly name: string;
+  readonly version: string;
+  readonly source: ComputerPlaceSource;
+  readonly inlineTokens: number;
   readonly saveCopy: FileChangeRecording["saveCopy"];
 }
 
@@ -56,17 +72,46 @@ export class ProductionBrowserFiles {
   }
 
   async save({ invocation, name, bytes, saveCopy }: BrowserDownload): Promise<string> {
-    const { ownerId, computer, fileChanges } = this.#options;
-    const { runId, toolCallId, executionDeadlineAt } = invocation;
-    const threadId = invocation.context?.threadId;
-    const files = computer.files;
-    if (!computer.placeFile || !files || !threadId || !executionDeadlineAt)
+    const { runId, toolCallId, executionDeadlineAt, dataClassification, context } = invocation;
+    if (!context?.threadId || !executionDeadlineAt)
       throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+    const { grant, placed } = await this.bring({
+      runId,
+      threadId: context.threadId,
+      toolCallId,
+      deadlineAt: executionDeadlineAt,
+      dataClassification,
+      name,
+      version: createHash("sha256").update(bytes).digest("hex"),
+      source: bytes,
+      inlineTokens: await this.#options.inlineTokens(context.modelRef ?? ""),
+      saveCopy,
+    });
+    return renderChatFileCard({ grant, bytes: bytes.byteLength, placed });
+  }
+
+  async bring({
+    runId,
+    threadId,
+    toolCallId,
+    deadlineAt,
+    dataClassification,
+    name,
+    version,
+    source,
+    inlineTokens,
+    saveCopy,
+  }: BroughtFile): Promise<{
+    readonly grant: HostDirectoryGrant;
+    readonly placed: ProductionComputerPlacedFile;
+  }> {
+    const { ownerId, computer, fileChanges } = this.#options;
+    const files = computer.files;
+    if (!computer.placeFile || !files) throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
     const grant = await this.#options.grant();
     if (!grant) throw new BrowserFileError("WORKSPACE_GRANT_UNAVAILABLE");
     const uploadId = createHash("sha256")
-      .update(JSON.stringify([runId, toolCallId, name]))
-      .update(bytes)
+      .update(JSON.stringify([runId, toolCallId, name, version]))
       .digest("hex")
       .slice(0, 32);
     const placed = await computer.placeFile({
@@ -76,9 +121,9 @@ export class ProductionBrowserFiles {
       uploadId,
       directory: BROWSER_DOWNLOADS_DIRECTORY,
       name: chatFileName(name),
-      source: bytes,
-      inlineTokens: await this.#options.inlineTokens(invocation.context?.modelRef ?? ""),
-      deadlineAt: executionDeadlineAt,
+      source,
+      inlineTokens,
+      deadlineAt,
     });
     const hold = await fileChanges.holdFor(runId);
     const settled = await files.settle({
@@ -89,19 +134,18 @@ export class ProductionBrowserFiles {
     });
     if (settled.changes.some((change) => change.conflict && change.path === placed.path))
       throw new BrowserFileError("FILE_CHANGED_BY_ANOTHER_TASK");
-    const source = "bash";
     fileChanges.remember(runId, {
       threadId,
       grant,
-      source,
+      source: RECORDED_AS,
       saveCopy,
-      dataClassification: invocation.dataClassification,
+      dataClassification,
     });
     await fileChanges.record({
       threadId,
       runId,
       toolCallId,
-      source,
+      source: RECORDED_AS,
       grant,
       settled,
       reader: files.reader(
@@ -111,7 +155,7 @@ export class ProductionBrowserFiles {
       saveCopy,
       files,
     });
-    return renderChatFileCard({ grant, bytes: bytes.byteLength, placed });
+    return { grant, placed };
   }
 
   async read(invocation: RuntimeToolInvocation, file: string): Promise<BrowserUpload> {

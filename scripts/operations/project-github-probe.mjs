@@ -3,9 +3,16 @@ import { readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
+import { walkProjectMerge } from "./project-merge-walk.mjs";
 
-const [configPath, secretsDirectory, socketPath, origin = "https://api.github.com"] =
-  process.argv.slice(2);
+const [
+  configPath,
+  secretsDirectory,
+  socketPath,
+  origin = "https://api.github.com",
+  releaseModules = "",
+] = process.argv.slice(2);
 const CALL_WITHIN_MS = 180_000;
 const ownerId = "ops-probe-project-github";
 const project = "ops-probe-github";
@@ -44,7 +51,22 @@ function installedApp() {
   const reference = config.secretReferences?.find(({ ref }) => ref === secretRef);
   if (!appId || !reference) throw new Error("PROJECTS_GITHUB_NOT_CONFIGURED");
   const file = path.join(secretsDirectory, `${reference.ref}.${reference.version}`);
-  return { appId, key: createPrivateKey(readFileSync(file)) };
+  return { appId, key: createPrivateKey(readFileSync(file)), publicOrigin: config.publicOrigin };
+}
+
+async function forgedNotice(publicOrigin) {
+  const response = await fetch(new URL("/api/github/events", publicOrigin), {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "content-type": "application/json",
+      "x-github-event": "pull_request",
+      "x-hub-signature-256": `sha256=${"0".repeat(64)}`,
+    },
+    body: JSON.stringify({ repository: { full_name: "octocat/Hello-World" } }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  return { exitCode: response.status, said: await response.text() };
 }
 
 async function onlyRepository(app) {
@@ -65,7 +87,13 @@ async function onlyRepository(app) {
     `/app/installations/${installations[0].id}/access_tokens`,
     {
       repositories: [name],
-      permissions: { contents: "write", pull_requests: "write", metadata: "read" },
+      permissions: {
+        actions: "read",
+        checks: "read",
+        contents: "write",
+        metadata: "read",
+        pull_requests: "write",
+      },
     },
   );
   return { repository, main, hidden, token };
@@ -115,11 +143,27 @@ async function onComputer(script) {
   };
 }
 
+async function rehearseMerge({ appId, key, publicOrigin }, about) {
+  const load = (file) => import(pathToFileURL(path.join(releaseModules, file)).href);
+  const { GithubApp } = await load("platform-node/dist/index.js");
+  const { ProjectGithub, lineBranchPrefix } = await load(
+    "agent-service/dist/production-project-github.js",
+  );
+  const app = new GithubApp({
+    appId,
+    privateKey: Buffer.from(key.export({ type: "pkcs8", format: "pem" })),
+    requestTimeoutMs: 30_000,
+    origin,
+  });
+  await walkProjectMerge({ app, ProjectGithub, lineBranchPrefix, publicOrigin, ...about });
+}
+
 let failed = 0;
 
 async function main() {
-  const { appId, key } = installedApp();
-  const app = appToken({ appId, key });
+  const installed = installedApp();
+  const { publicOrigin } = installed;
+  const app = appToken(installed);
   const { repository, main: defaultBranch, hidden, token } = await onlyRepository(app);
   const quiet = (text) =>
     text
@@ -128,7 +172,7 @@ async function main() {
       .replaceAll(new RegExp(repository.split("/")[0], "giu"), "OWNER");
   const verdict = (name, pass, { exitCode = null, said = "" } = {}) => {
     if (!pass) failed += 1;
-    const output = quiet(said).trim().replace(/\s+/gu, " ").slice(0, 300);
+    const output = quiet(said).trim().replace(/\s+/gu, " ").replaceAll("##[", "## [").slice(0, 300);
     console.log(
       `OPS_PROJECT_GITHUB ${name} ${pass ? "PASS" : "FAIL"} ${JSON.stringify({ exitCode, output })}`,
     );
@@ -136,6 +180,12 @@ async function main() {
   const headOf = async (name) =>
     (await github(token, "GET", `/repos/${repository}/git/ref/heads/${name}`)).object.sha;
   const before = await headOf(defaultBranch);
+  const forged = await forgedNotice(publicOrigin);
+  verdict(
+    "forged_notices_arrive_and_are_refused",
+    forged.exitCode === 401 && forged.said.includes("GITHUB_SIGNATURE_INVALID"),
+    forged,
+  );
   const reviewing = answerTheExit({ repository, branchPrefix, token });
   let number;
   try {
@@ -197,6 +247,14 @@ async function main() {
       exitCode: searched.exitCode,
     });
     console.log(`OPS_PROJECT_GITHUB_REPOSITORY private=${hidden}`);
+    if (releaseModules !== "")
+      await rehearseMerge(installed, {
+        repository,
+        defaultBranch,
+        verdict,
+        readFailedLog: (run) =>
+          onComputer(`gh run view ${Number(run)} --repo ${repository} --log-failed`),
+      });
   } finally {
     reviewing.destroy();
     await call("close-project", { ownerId, project }).catch(() => undefined);
@@ -220,7 +278,9 @@ async function main() {
 main()
   .catch((error) => {
     failed += 1;
-    const code = /^[A-Z][A-Z0-9_]*$/u.test(error?.message) ? error.message : "PROBE_BROKE";
+    const code = /^[A-Z][A-Z0-9_]*(?: HTTP \d{3})?$/u.test(error?.message)
+      ? error.message
+      : "PROBE_BROKE";
     console.log(`OPS_PROJECT_GITHUB_STOPPED ${code}`);
   })
   .finally(() => {

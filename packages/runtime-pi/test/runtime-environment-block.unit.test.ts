@@ -7,6 +7,7 @@ import {
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_RUNTIME_ENVIRONMENT_CHANGES_MARKER,
   CHAT_RUNTIME_ENVIRONMENT_MARKER,
+  OWED_BOARD_HEADER,
   REVIEW_BOARD_HEADER,
   REVIEW_BOARD_NONE,
 } from "@himawari-agent/prompt-catalog";
@@ -183,6 +184,8 @@ describe("runtime environment block is sent only when the model has not seen it"
       `\n${CHANGES}`,
       "\n[Himawari 记忆清单：由本系统从记忆库拼出，附上后一直有效；之后别处的改动见每轮的“记忆变化”]",
       "\n[记忆变化：记忆清单附上之后，别处改过下面这些记忆，以这里为准]",
+      "\n[Himawari 技能清单的变化：由本系统生成，和系统提示里的技能清单不一样的地方以最近附上的这份为准]",
+      "\n[Himawari 提醒：由本系统生成，约束本轮的回复]",
     ]);
     const history = [
       sentTurn([
@@ -312,6 +315,8 @@ describe("[ADR-0387] after the whole note, only the sections that changed are se
         "【排着的回顾】",
         "【还在等用户回答的同意卡片】",
         "【没处理成的事】",
+        "【欠着的事】",
+        "【在等工具恢复的事】",
       ].sort(),
     );
   });
@@ -338,6 +343,16 @@ describe("[ADR-0387] after the whole note, only the sections that changed are se
     const ended = [...shown, sentTurn([`${CHANGES}\n${gone}`])];
     expect(bySection(composed(SETTINGS, first), ended)).toBeUndefined();
     expect(bySection(composed(SETTINGS, first, approvals), ended)).toBe(sent);
+  });
+
+  it("[ADR-0377] sends the owed things once when they are noted, and says once that none is left", () => {
+    const owed = [OWED_BOARD_HEADER.text, "- 订周五的位子，差：打电话"].join("\n");
+    expect(bySection(composed(SETTINGS, first, owed), start)).toBe(`${CHANGES}\n${owed}`);
+    const noted = [...start, sentTurn([`${CHANGES}\n${owed}`])];
+    expect(bySection(composed(SETTINGS, first, owed), noted)).toBeUndefined();
+    expect(bySection(composed(SETTINGS, first), noted)).toBe(
+      `${CHANGES}\n【欠着的事】${CHAT_MATERIAL_NOW_EMPTY.text}`,
+    );
   });
 
   it("sends only the settings when only the settings changed, and all changed sections in one block", () => {

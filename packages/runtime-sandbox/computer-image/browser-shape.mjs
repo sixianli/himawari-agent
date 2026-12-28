@@ -1,11 +1,19 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { onceDrawnAgain } from "./browser-page-scripts.mjs";
 import { MOVING_SCALE, takePicture, takeWhatIsShown } from "./browser-picture.mjs";
 
 const run = promisify(execFile);
 const PHONE_SYSTEM = "Linux; Android 10; K";
 
 const TALLEST = 4096;
+
+const PICTURE_WITHIN_MS = 10_000;
+const PICTURE_AFTER_LEAVING_MS = 500;
+const DRAWN_AGAIN_WITHIN_MS = 300;
+const SET_RIGHT_WITHIN_MS = 2_000;
+const SETTLED_WITHIN_MS = 2_000;
+const PICTURE_LOST = "BROWSER_PICTURE_LOST";
 
 export const DESKTOP = { width: 1280, height: 720, scale: 1, mobile: false };
 
@@ -49,6 +57,28 @@ async function askVersion(executable) {
   return {
     phone: `Mozilla/5.0 (${PHONE_SYSTEM}) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/${major}.0.0.0 Mobile Safari/537.36`,
   };
+}
+
+async function answered(page, taking, withinMs = PICTURE_WITHIN_MS) {
+  let timer;
+  let left;
+  const lost = new Promise((_, reject) => {
+    const waitFor = (ms) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => reject(new Error(PICTURE_LOST)), ms);
+    };
+    left = (frame) => {
+      if (frame === page.mainFrame()) waitFor(PICTURE_AFTER_LEAVING_MS);
+    };
+    waitFor(withinMs);
+    page.on("framenavigated", left);
+  });
+  try {
+    return await Promise.race([taking, lost]);
+  } finally {
+    clearTimeout(timer);
+    page.off("framenavigated", left);
+  }
 }
 
 export class Turns {
@@ -95,6 +125,7 @@ export class Shapes {
   #worn = new WeakMap();
   #sessions = new WeakMap();
   #turns = new Turns();
+  #unsettled = new WeakSet();
 
   static options(shape, agents) {
     const { width, height, scale, mobile } = shape;
@@ -120,8 +151,12 @@ export class Shapes {
   async wear(page, shape) {
     if (sameShape(this.of(page), shape)) return false;
     this.#worn.set(page, shape);
+    await this.#dress(await this.#session(page), shape);
+    return true;
+  }
+
+  async #dress(own, shape) {
     const { mobile } = shape;
-    const own = await this.#session(page);
     const userAgent = mobile
       ? this.#agents.phone
       : (await own.send("Browser.getVersion")).userAgent;
@@ -137,14 +172,21 @@ export class Shapes {
         mobile,
       },
     });
-    return true;
   }
 
   #session(page) {
-    const session = this.#sessions.get(page) ?? this.#context.newCDPSession(page);
+    const session = this.#sessions.get(page) ?? this.#newSession(page);
     this.#sessions.set(page, session);
-    session.catch(() => this.#sessions.delete(page));
+    session.catch(() => {
+      if (this.#sessions.get(page) === session) this.#sessions.delete(page);
+    });
     return session;
+  }
+
+  async #newSession(page) {
+    const own = await this.#context.newCDPSession(page);
+    await this.#measure(own, this.of(page));
+    return own;
   }
 
   #measure(session, { width, height, scale, mobile }) {
@@ -159,22 +201,36 @@ export class Shapes {
   }
 
   sharp(page, cdp, wanted) {
-    return this.#alone(page, async (shape) => {
+    const taken = this.#alone(page, async (shape) => {
       const startedAt = performance.now();
-      const data = shape.mobile
-        ? await takeWhatIsShown(await this.#measured(page, shape), wanted)
-        : await takePicture(cdp, wanted);
+      if (shape.mobile) this.#unsettled.add(page);
+      const data = await takeWhatIsShown(shape.mobile ? await this.#session(page) : cdp, wanted);
       return { data, tookMs: performance.now() - startedAt };
     });
+    void this.#settle(page, cdp);
+    return taken;
   }
 
-  async #measured(page, shape) {
-    const own = await this.#session(page);
-    if (!this.#worn.has(page)) {
-      this.#worn.set(page, shape);
-      await this.#measure(own, shape);
-    }
-    return own;
+  redraw(page, cdp) {
+    return this.#turns.take(page, () => this.#drawAnew(page, cdp));
+  }
+
+  #settle(page, cdp) {
+    return this.#turns
+      .take(page, () => (this.#unsettled.has(page) ? this.#drawAnew(page, cdp) : undefined))
+      .catch(() => undefined);
+  }
+
+  async #drawAnew(page, cdp) {
+    const drawing = async () => {
+      await page
+        .mainFrame()
+        .evaluate(onceDrawnAgain, DRAWN_AGAIN_WITHIN_MS)
+        .catch(() => undefined);
+      await takeWhatIsShown(cdp, { format: "jpeg", quality: 1 });
+    };
+    await answered(page, drawing(), SETTLED_WITHIN_MS);
+    this.#unsettled.delete(page);
   }
 
   finger(page) {
@@ -185,12 +241,38 @@ export class Shapes {
     return this.#turns.take(page, async () => {
       const shape = this.of(page);
       try {
-        return await take(shape);
+        return await answered(page, take(shape));
+      } catch (error) {
+        if (error.message === PICTURE_LOST) await this.#setRight(page, () => this.#startOver(page));
+        throw error;
       } finally {
         if (!sameShape(this.of(page), shape))
-          await this.#measure(await this.#session(page), this.of(page)).catch(() => undefined);
+          await this.#setRight(page, async () =>
+            this.#measure(await this.#session(page), this.of(page)),
+          );
       }
     });
+  }
+
+  async #setRight(page, work) {
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        this.#sessions.delete(page);
+        resolve();
+      }, SET_RIGHT_WITHIN_MS);
+    });
+    await Promise.race([work().catch(() => undefined), late]);
+    clearTimeout(timer);
+  }
+
+  async #startOver(page) {
+    const stuck = this.#sessions.get(page);
+    this.#sessions.delete(page);
+    const fresh = await this.#session(page);
+    await this.#dress(fresh, this.of(page));
+    await (await stuck)?.detach().catch(() => undefined);
+    await this.#dress(fresh, this.of(page));
   }
 
   async followOpener(page) {
@@ -201,21 +283,36 @@ export class Shapes {
 
   async picture(page, { format, quality, timeout }) {
     const cdp = await this.#context.newCDPSession(page);
+    const leave = () => cdp.detach().catch(() => undefined);
+    const settling = [];
+    const take = () => {
+      const taken = this.#alone(page, ({ width, scale, mobile }) => {
+        if (mobile) return takeWhatIsShown(cdp, { format, quality });
+        this.#unsettled.add(page);
+        const wide = width * Math.min(scale, MOVING_SCALE);
+        return takePicture(cdp, { format, quality, width: wide });
+      });
+      settling.push(this.#settle(page, cdp));
+      return taken;
+    };
     let timer;
     try {
-      return await Promise.race([
-        this.#alone(page, ({ width, scale, mobile }) =>
-          mobile
-            ? takeWhatIsShown(cdp, { format, quality })
-            : takePicture(cdp, { format, quality, width: width * Math.min(scale, MOVING_SCALE) }),
-        ),
+      const data = await Promise.race([
+        take().catch((error) => {
+          if (error.message === PICTURE_LOST) return take();
+          throw error;
+        }),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(new Error("BROWSER_PICTURE_TIMEOUT")), timeout);
         }),
       ]);
+      void Promise.all(settling).then(leave);
+      return data;
+    } catch (error) {
+      void leave();
+      throw error;
     } finally {
       clearTimeout(timer);
-      cdp.detach().catch(() => undefined);
     }
   }
 }

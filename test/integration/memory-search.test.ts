@@ -20,7 +20,6 @@ import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionMemorySearch } from "../../apps/agent-service/src/production-memory-search.ts";
-import { ProductionOwnerRuleWriter } from "../../apps/agent-service/src/production-owner-rules.ts";
 import type { MailEmbeddingContext } from "../../apps/agent-service/src/production-run-memory.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -114,24 +113,11 @@ describe("[ADR-0286] phone memory search: one hybrid search over remembered fact
       workerId: "memory-search-worker",
       now: () => NOW,
     });
-    const rules = new ProductionOwnerRuleWriter({
-      configuration: scope,
-      rules: repository.ownerRules(),
-      reviews: repository.ruleReviews(),
-      memory,
-      memories: repository.productMemoryState(),
-      book: repository.memoryBook(),
-      threads: repository.threadRepository(),
-      payloads,
-      protector,
-      clock: { now: () => NOW },
-    });
     const embeddingContexts: MailEmbeddingContext[] = [];
     const search = new ProductionMemorySearch({
       ...scope,
       provider,
       state: repository.productMemoryState(),
-      rules,
       readText: (record) => read(record.contentRef),
       embedOutsideRun: (context, operation) => {
         embeddingContexts.push(context);
@@ -193,33 +179,18 @@ describe("[ADR-0286] phone memory search: one hybrid search over remembered fact
     return { repository, memory, remember, ask, embeddingContexts };
   }
 
-  it("finds a fact by meaning, not by the exact words, and tags rule hits with their rule", async () => {
+  it("finds a fact by meaning, not by the exact words, and tags what the owner asked for from now on", async () => {
     const f = await fixture();
     await f.remember("memory-peanut", "我吃花生会过敏，起疹子");
     await f.remember("memory-immigration", "入管局的邮件以后必须通知我", "rule");
     await f.remember("memory-kyoto", "周六去京都看红叶");
     await f.memory.runProjectionBatch(10);
-    expect(
-      await f.repository.ownerRules().create({
-        ...scope,
-        ruleId: "owner:immigration",
-        parameters: {
-          type: "mail_must_notify",
-          summary: "日本入管局相关的邮件一律提醒",
-          params: { senderDomains: ["isa.go.jp"] },
-        },
-        source: "chat:thread-memory-search",
-        sourceMemoryId: "memory-immigration",
-        now: NOW,
-      }),
-    ).toBe("created");
 
     const allergy = await f.ask("皮肤痒");
     expect(allergy.results).toEqual([
       {
         kind: "memory",
         memoryId: "memory-peanut",
-        ruleId: null,
         text: "我吃花生会过敏，起疹子",
         category: "preference",
         tentative: false,
@@ -229,8 +200,8 @@ describe("[ADR-0286] phone memory search: one hybrid search over remembered fact
     expect(f.embeddingContexts).toHaveLength(1);
 
     const rule = await f.ask("入管局");
-    expect(rule.results.map(({ kind, memoryId, ruleId }) => ({ kind, memoryId, ruleId }))).toEqual([
-      { kind: "rule", memoryId: "memory-immigration", ruleId: "owner:immigration" },
+    expect(rule.results.map(({ kind, memoryId }) => ({ kind, memoryId }))).toEqual([
+      { kind: "rule", memoryId: "memory-immigration" },
     ]);
   });
 

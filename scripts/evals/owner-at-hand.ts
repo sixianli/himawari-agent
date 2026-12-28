@@ -150,7 +150,7 @@ export function ownerWhoSignsIn(): OwnerAtHand {
       await signInThroughTheLiveView(
         device.browserLive(
           threadId,
-          `browser=${handOver.browser}&maxHeight=844&maxWidth=390&quality=50`,
+          `browser=${handOver.browser}&card=${approval.approvalRequestId}&maxHeight=844&maxWidth=390&quality=50`,
         ),
         await account,
       );

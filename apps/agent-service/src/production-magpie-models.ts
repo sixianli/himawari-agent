@@ -47,6 +47,8 @@ const THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as 
 const DEFAULT_TIMEOUT_MS = 5000;
 const MESSAGES_ENDPOINT = "/v1/messages";
 
+export const isRouteGroup = (model: string): boolean => model.startsWith("group/");
+
 const sendableRef = (id: string): boolean => {
   try {
     modelRefString.parse(`magpie:${id}`);
@@ -97,7 +99,10 @@ export function parseMagpieModelList(body: unknown): readonly MagpieModelEntry[]
       maxOutputTokens,
       reasoningLevels:
         entry["reasoning"] === true
-          ? THINKING_LEVELS.filter((level) => levels.includes(level))
+          ? [
+              ...(levels.includes("none") || levels.includes("off") ? ["off"] : []),
+              ...THINKING_LEVELS.filter((level) => levels.includes(level)),
+            ]
           : [],
       acceptsImages: inputs.includes("image"),
       acceptsText: inputs.includes("text"),
@@ -251,7 +256,7 @@ export async function expandConfigurationWithMagpieModels(
       (entry) =>
         sendableRef(entry.id) &&
         !entry.id.startsWith("auto/") &&
-        !entry.id.startsWith("group/") &&
+        !isRouteGroup(entry.id) &&
         !known.has(entry.id) &&
         entry.toolCall &&
         entry.acceptsText,
@@ -286,9 +291,7 @@ export async function expandConfigurationWithMagpieModels(
     prices,
     automaticRefs: new Set(
       configuration.modelDescriptors.flatMap((descriptor) =>
-        descriptor.role === "primary" && descriptor.model.startsWith("group/")
-          ? [descriptor.ref]
-          : [],
+        descriptor.role === "primary" && isRouteGroup(descriptor.model) ? [descriptor.ref] : [],
       ),
     ),
     owners: new Map(

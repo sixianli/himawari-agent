@@ -62,6 +62,7 @@ export interface PendingApproval {
   readonly display?: {
     readonly displayTitle: string | null;
     readonly bodyPreview: string | null;
+    readonly purchase?: Record<string, unknown> | null;
     readonly handOver: { readonly browser: string; readonly spot?: string | null } | null;
   } | null;
   readonly intent: {
@@ -291,6 +292,26 @@ export class ProductPathDevice {
     return response.json<T>();
   }
 
+  async chooseModel(modelRef: string, thinkingLevel: string | null): Promise<void> {
+    const current = await this.read<Record<string, unknown> & { revision: number }>(
+      "v2",
+      "owner.preferences.read",
+    );
+    await this.command(
+      "owner.preferences.set",
+      {
+        name: current["name"] ?? null,
+        locale: current["locale"] ?? null,
+        accent: current["accent"] ?? null,
+        theme: current["theme"] ?? null,
+        modelRef,
+        thinkingLevel,
+        expectedRevision: current.revision,
+      },
+      "medium",
+    );
+  }
+
   async mainThread(): Promise<ThreadDetail> {
     const main = await this.read<{ thread: { threadId: string } }>("thread-v3", "thread.main");
     return this.thread(main.thread.threadId);
@@ -404,6 +425,7 @@ export class ProductPathDevice {
         semanticSnapshotHash: approval.semanticSnapshotHash,
         editedPayloadRef: null,
         recentAuthenticationRef: "device",
+        ...(approval.display?.purchase ? { purchase: approval.display.purchase } : {}),
       },
       approval.finalRisk,
     );

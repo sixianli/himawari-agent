@@ -1,4 +1,5 @@
 import { DATA_CLASSIFICATIONS } from "./contracts.js";
+import { STEP_FIELD_ROLES } from "./step-fields.js";
 import {
   array,
   booleanValue,
@@ -36,6 +37,7 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.task.resolve",
   "thread.option.choose",
   "thread.background.stop",
+  "thread.run.retry",
   "thread.deletion_impact",
   "thread.events",
   "thread.execution_events",
@@ -46,12 +48,12 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.execution_snapshot",
   "thread.execution_state",
   "thread.execution_state_snapshot",
-  "thread.execution_environment",
-  "thread.execution_environment_snapshot",
   "thread.background_work",
   "thread.background_work_snapshot",
   "thread.task_tree",
   "thread.task_tree_snapshot",
+  "thread.online_computer",
+  "thread.online_computer_snapshot",
   "thread.rounds",
   "thread.rounds_snapshot",
   "thread.search",
@@ -109,6 +111,7 @@ const threadCommandTypeSchema = enumeration([
   "thread.task.resolve",
   "thread.option.choose",
   "thread.background.stop",
+  "thread.run.retry",
 ]);
 const runStatusSchema = enumeration([
   "accepted",
@@ -191,7 +194,9 @@ export const submitConfiguredThreadMessageSchema = object({
   ...commandEnvelope("thread.message.submit_configured"),
   payload: object({
     modelRef: modelRefString,
-    thinkingLevel: enumeration(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+    thinkingLevel: nullable(
+      enumeration(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+    ),
     threadId: machineString,
     expectedRevision: integer(1),
     messageId: machineString,
@@ -212,6 +217,15 @@ const cancelThreadRunSchema = object({
     threadId: machineString,
     runId: machineString,
     expectedRunRevision: integer(1),
+    resultRef: machineString,
+  }),
+});
+
+const retryThreadRunSchema = object({
+  ...commandEnvelope("thread.run.retry"),
+  payload: object({
+    threadId: machineString,
+    runId: machineString,
     resultRef: machineString,
   }),
 });
@@ -457,6 +471,26 @@ export const messageMemoryNoticeV3Schema = object({
 });
 export type MessageMemoryNoticeV3 = InferSchema<typeof messageMemoryNoticeV3Schema>;
 
+export const messageCallV3Schema = object({
+  callId: machineString,
+  cut: booleanValue,
+  lastWordsRef: nullable(machineString),
+});
+export type MessageCallV3 = InferSchema<typeof messageCallV3Schema>;
+
+export const messageLetterV3Schema = object({
+  mailId: machineString,
+  sender: enumeration(["owner", "site", "other", "delivery"]),
+});
+export type MessageLetterV3 = InferSchema<typeof messageLetterV3Schema>;
+
+export const messageSkillNoticeV3Schema = object({
+  name: machineString,
+  title: codePointString(200),
+  version: integer(1),
+});
+export type MessageSkillNoticeV3 = InferSchema<typeof messageSkillNoticeV3Schema>;
+
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
   sequence: integer(1),
@@ -470,8 +504,12 @@ export const threadMessageSummaryV3Schema = object({
   options: nullable(messageOptionsV3Schema),
   chosenFrom: nullable(chosenOptionV3Schema),
   spoken: booleanValue,
+  call: nullable(messageCallV3Schema),
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
+  letters: array(messageLetterV3Schema),
+  projects: array(machineString),
+  skillNotices: array(messageSkillNoticeV3Schema),
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
 });
@@ -742,6 +780,10 @@ export const threadExecutionRecordSchema = object({
   output: displayText,
   activity: displayText,
   activityIcon: displayText,
+  fields: array(
+    object({ key: displayText, label: displayText, role: enumeration(STEP_FIELD_ROLES) }),
+  ),
+  motion: displayText,
   occurredAt: timestamp,
 });
 export type ThreadExecutionRecord = InferSchema<typeof threadExecutionRecordSchema>;
@@ -839,33 +881,6 @@ const threadExecutionStateSnapshotSchema = object({
   }),
 });
 
-export const threadExecutionEnvironmentSchema = object({
-  mode: enumeration(["srt", "strict"]),
-  programs: array(
-    object({
-      threadId: nullable(machineString),
-      kind: enumeration(["background", "service"]),
-      toolName: machineString,
-      startedAt: timestamp,
-    }),
-  ),
-  unavailableTools: array(
-    object({
-      toolName: machineString,
-      reasonCode: enumeration(["SANDBOX_OPERATION_SRT_ONLY", "SANDBOX_BINDING_SRT_ONLY"]),
-    }),
-  ),
-});
-export type ThreadExecutionEnvironment = InferSchema<typeof threadExecutionEnvironmentSchema>;
-const threadExecutionEnvironmentQuerySchema = object({
-  ...envelope("query", "thread.execution_environment"),
-  payload: object({}),
-});
-const threadExecutionEnvironmentSnapshotSchema = object({
-  ...envelope("snapshot", "thread.execution_environment_snapshot"),
-  payload: object({ environment: threadExecutionEnvironmentSchema, generatedAt: timestamp }),
-});
-
 export const threadBackgroundWorkSchema = object({
   matters: array(
     object({
@@ -878,6 +893,7 @@ export const threadBackgroundWorkSchema = object({
           forMessageId: nullable(machineString),
           openedByStepId: nullable(machineString),
           layer: integer(2),
+          onlineComputer: booleanValue,
           waitingApproval: booleanValue,
           doing: nullable(object({ text: nullable(displayText), icon: displayText })),
           status: enumeration(["open", "returned", "stopped"]),
@@ -1002,6 +1018,53 @@ const threadTaskTreeSnapshotSchema = object({
   }),
 });
 
+const onlineSiteName = codePointString(300);
+export const threadOnlineComputerSchema = object({
+  putAway: booleanValue,
+  onlyTheseSites: array(onlineSiteName),
+  files: array(
+    object({
+      name: codePointString(1024),
+      sizeBytes: integer(0),
+      because: enumeration(["agreed", "attached", "from_online"]),
+    }),
+  ),
+  traffic: nullable(
+    object({
+      sites: array(object({ host: onlineSiteName, submitted: booleanValue, agreed: booleanValue })),
+      blocked: array(
+        object({
+          host: onlineSiteName,
+          method: nullable(codePointString(32)),
+          path: nullable(codePointString(300)),
+          reason: enumeration([
+            "LEAVES_SOMETHING_BEHIND",
+            "NOT_JUDGED",
+            "BODY_NOT_SHOWN",
+            "SITE_NOT_ALLOWED",
+          ]),
+        }),
+      ),
+      more: booleanValue,
+    }),
+  ),
+  back: array(object({ path: codePointString(4096), sizeBytes: integer(0) })),
+  left: array(object({ name: codePointString(1024), reason: codePointString(300) })),
+});
+export type ThreadOnlineComputer = InferSchema<typeof threadOnlineComputerSchema>;
+const threadOnlineComputerQuerySchema = object({
+  ...envelope("query", "thread.online_computer"),
+  payload: object({ subthreadId: machineString }),
+});
+const threadOnlineComputerSnapshotSchema = object({
+  ...envelope("snapshot", "thread.online_computer_snapshot"),
+  payload: object({
+    subthreadId: machineString,
+    computer: threadOnlineComputerSchema,
+    generatedAt: timestamp,
+  }),
+});
+
 const threadRoundsQuerySchema = object({
   ...envelope("query", "thread.rounds"),
   payload: object({ runIds: array(machineString) }),
@@ -1020,6 +1083,8 @@ const threadRoundsSnapshotSchema = object({
 });
 
 const schemasByType = {
+  "thread.online_computer": threadOnlineComputerQuerySchema,
+  "thread.online_computer_snapshot": threadOnlineComputerSnapshotSchema,
   "thread.rounds": threadRoundsQuerySchema,
   "thread.rounds_snapshot": threadRoundsSnapshotSchema,
   "thread.background_work": threadBackgroundWorkQuerySchema,
@@ -1031,8 +1096,6 @@ const schemasByType = {
   "thread.execution": threadExecutionQuerySchema,
   "thread.execution_state": threadExecutionStateQuerySchema,
   "thread.execution_state_snapshot": threadExecutionStateSnapshotSchema,
-  "thread.execution_environment": threadExecutionEnvironmentQuerySchema,
-  "thread.execution_environment_snapshot": threadExecutionEnvironmentSnapshotSchema,
   "thread.execution_snapshot": threadExecutionSnapshotSchema,
   "thread.create": createThreadV3CommandSchema,
   "thread.message.submit": submitThreadMessageV3CommandSchema,
@@ -1048,6 +1111,7 @@ const schemasByType = {
   "thread.task.resolve": resolveThreadTaskV3CommandSchema,
   "thread.option.choose": chooseThreadOptionV3CommandSchema,
   "thread.background.stop": stopBackgroundWorkV3CommandSchema,
+  "thread.run.retry": retryThreadRunSchema,
   "thread.deletion_impact": threadDeletionImpactV3QuerySchema,
   "thread.events": threadEventsV3SubscriptionSchema,
   "thread.execution_events": threadExecutionEventsSubscriptionSchema,

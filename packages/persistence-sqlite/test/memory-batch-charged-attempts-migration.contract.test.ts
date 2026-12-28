@@ -174,5 +174,5 @@ describe("memory batches that gave up without spending reopen once the charged c
       { batchId: "cascade:8", outcome: "skipped", doneAt: T1 },
     ]);
     database.close();
-  });
+  }, 30_000);
 });

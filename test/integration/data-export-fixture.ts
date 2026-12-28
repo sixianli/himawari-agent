@@ -486,61 +486,63 @@ export function writeRuleVersion(side: Side, seed: RuleVersionSeed): void {
   ).run(seed.reason ?? null, side.ownerId, side.agentId, seed.ruleId);
 }
 
-export function ownerRuleParameters(
-  type: "mail_must_notify" | "mail_read_whole_thread",
-  params: Record<string, readonly string[]>,
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+const PAGE_SOURCE = "ADR 0244；主人在通知页设的安静时段";
+
+export function quietRuleParameters(
   summary: string,
+  start = "23:00",
+  days: readonly number[] = EVERY_DAY,
 ): Record<string, unknown> {
-  return { type, params, summary };
+  return {
+    type: "push_quiet_hours",
+    params: { periods: [{ days, start, end: "07:00" }] },
+    summary,
+  };
 }
 
 export async function seedRules(side: Side): Promise<void> {
   writeRuleVersion(side, {
-    ruleId: "quiet_hours",
-    parameters: { periods: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }] },
-    source: "ADR 0106；主人的设置“静默时段”",
+    ruleId: "owner:every-night",
+    parameters: quietRuleParameters("每天夜里不推送"),
+    source: PAGE_SOURCE,
+    at: "2026-11-01T03:00:00.000Z",
+  });
+  const weekend = quietRuleParameters("周末夜里不推送", "22:30", [0, 6]);
+  writeRuleVersion(side, {
+    ruleId: "owner:weekend",
+    parameters: weekend,
+    status: "retired",
+    source: PAGE_SOURCE,
     at: "2026-11-01T03:00:00.000Z",
   });
   writeRuleVersion(side, {
-    ruleId: "floor_important_sender",
-    parameters: { senders: ["smbc.co.jp"] },
-    source: "ADR 0106 第 4 条；主人的设置“重要发件人”",
-    at: "2026-11-01T03:00:00.000Z",
-  });
-  writeRuleVersion(side, {
-    ruleId: "floor_important_sender",
-    parameters: { senders: ["boss@example.com", "smbc.co.jp"] },
-    source: "ADR 0106 第 4 条；主人的设置“重要发件人”",
+    ruleId: "owner:weekend",
+    parameters: weekend,
+    source: PAGE_SOURCE,
+    reason: "owner_confirmed",
     at: "2026-11-02T03:00:00.000Z",
   });
   writeRuleVersion(side, {
-    ruleId: "owner:refund-thread",
-    parameters: ownerRuleParameters(
-      "mail_read_whole_thread",
-      { phrases: ["退款"], words: ["refund"] },
-      "涉及退款的邮件先读完整个邮件串",
-    ),
+    ruleId: "owner:said-once",
+    parameters: quietRuleParameters("我睡觉的时候别推送", "00:30"),
     source: "ADR 0213；主人在对话里说的一句话",
     sourceMemoryId: "m-plain",
     reason: "owner_sentence",
     at: "2026-11-03T03:00:00.000Z",
   });
-  const subscription = ownerRuleParameters(
-    "mail_must_notify",
-    { phrases: ["续费"], excludePhrases: ["广告"] },
-    "订阅续费的邮件一定提醒",
-  );
+  const holiday = quietRuleParameters("放假那几天早点安静", "21:00");
   writeRuleVersion(side, {
-    ruleId: "owner:subscription",
-    parameters: subscription,
+    ruleId: "owner:holiday",
+    parameters: holiday,
     source: "ADR 0213；主人在对话里说的一句话",
     sourceMemoryId: "m-verified",
     reason: "owner_sentence",
     at: "2026-11-03T05:00:00.000Z",
   });
   writeRuleVersion(side, {
-    ruleId: "owner:subscription",
-    parameters: subscription,
+    ruleId: "owner:holiday",
+    parameters: holiday,
     status: "retired",
     source: "ADR 0213；主人在对话里说的一句话",
     sourceMemoryId: "m-verified",
@@ -549,11 +551,7 @@ export async function seedRules(side: Side): Promise<void> {
   });
   writeRuleVersion(side, {
     ruleId: "owner:build-key",
-    parameters: ownerRuleParameters(
-      "mail_must_notify",
-      { phrases: [RULE_SECRET_PHRASE] },
-      "提到构建密钥的邮件一定提醒",
-    ),
+    parameters: quietRuleParameters(`跑构建的时候别推送 ${RULE_SECRET_PHRASE}`, "01:00"),
     source: "ADR 0213；主人在对话里说的一句话",
     reason: "owner_sentence",
     at: "2026-11-03T06:00:00.000Z",

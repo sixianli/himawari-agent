@@ -75,9 +75,11 @@ async function github(answer) {
   const server = createServer((request, response) => {
     seen.push(new URL(request.url, "http://127.0.0.1"));
     const token = request.headers.authorization?.replace("Bearer ", "");
-    const { status = 200, runs = [], headers = {}, message } = answer(seen.length, token);
+    const id = /\/actions\/runs\/(\d+)$/u.exec(seen.at(-1).pathname)?.[1];
+    const { status = 200, runs = [], now, headers = {}, message } = answer(seen.length, token);
     response.writeHead(status, { "content-type": "application/json", ...headers });
-    response.end(JSON.stringify(message ? { message } : { workflow_runs: runs }));
+    const run = (now ?? runs).find((entry) => String(entry.id) === id);
+    response.end(JSON.stringify(message ? { message } : id ? run : { workflow_runs: runs }));
   });
   servers.push(server);
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -154,7 +156,22 @@ describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合
     expect(result.stdout).not.toContain("DEPLOY_BATCH_WAIT");
     expect(seen).toHaveLength(1);
     expect(seen[0].pathname).toBe("/repos/owner/name/actions/workflows/ci.yml/runs");
-    expect(seen[0].searchParams.get("status")).toBe("success");
+    expect(seen[0].searchParams.has("status")).toBe(false);
+  });
+
+  it("[I-261225-oh3a] 列表里的候选还没更新成通过时，直接读那一次运行，照样上线", async () => {
+    const repo = repository();
+    const tip = commit(repo, "tip");
+    published(repo);
+    const stale = candidate(repo, tip, { status: "in_progress", conclusion: null });
+    const { api, seen } = await github(() => ({ runs: [stale], now: [candidate(repo, tip)] }));
+    const result = await choose(repo, { EVENT_NAME: "push", GITHUB_API_URL: api });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.chosen).toEqual({ skip: "false", commit: tip });
+    expect(seen.map(({ pathname }) => pathname)).toEqual([
+      "/repos/owner/name/actions/workflows/ci.yml/runs",
+      "/repos/owner/name/actions/runs/7001",
+    ]);
   });
 
   it("一批合到一半时等一下再看，上线这一批的最后一个提交", async () => {
@@ -189,6 +206,10 @@ describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合
       (repo, _base, tip) => [candidate(repo, tip, { conclusion: "failure" })],
     ],
     [
+      "同样内容的候选还在跑",
+      (repo, _base, tip) => [candidate(repo, tip, { status: "in_progress", conclusion: null })],
+    ],
+    [
       "同样内容跑的是别的工作流",
       (repo, _base, tip) => [candidate(repo, tip, { path: ".github/workflows/quality.yml" })],
     ],
@@ -206,7 +227,7 @@ describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合
     expect(result.status).toBe(1);
     expect(result.chosen).toEqual({});
     expect(result.stdout).toContain(`::error title=DEPLOY_UNTESTED::main 最新提交 ${tip}`);
-    expect(seen).toHaveLength(2);
+    expect(seen.filter(({ pathname }) => pathname.endsWith("/ci.yml/runs"))).toHaveLength(2);
   });
 
   it("GitHub 接口一时出错会重试，一直读不到就失败，不当成测过", async () => {
@@ -395,5 +416,63 @@ describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合
     expect(result.status, result.stderr).toBe(0);
     expect(result.chosen).toEqual({ skip: "false", commit: tip });
     expect(result.stdout.match(/DEPLOY_FETCH_RETRY /gu)).toHaveLength(1);
+  });
+});
+
+describe("新版本已经在服务，就把它的路径从 Cloudflare 门禁放行（I-261224-728s）", () => {
+  const steps = workflow.jobs.deploy.steps;
+  const deploy = steps.find((step) => step.id === "deploy");
+  const release = steps.find((step) => step.run?.includes("sync-cloudflare-public-paths.mjs"));
+  const COMMIT = "a".repeat(40);
+
+  function deployed({ said, status }) {
+    const directory = mkdtempSync(path.join(os.tmpdir(), "deploy-serving-"));
+    directories.push(directory);
+    const bin = path.join(directory, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(directory, "said"), said);
+    writeFileSync(
+      path.join(bin, "ssh"),
+      `#!/bin/bash\ncat ${JSON.stringify(path.join(directory, "said"))}\nexit ${status}\n`,
+      { mode: 0o755 },
+    );
+    const output = path.join(directory, "output");
+    writeFileSync(output, "");
+    const child = spawnSync("bash", ["-e", "-o", "pipefail", "-c", deploy.run], {
+      cwd: directory,
+      encoding: "utf8",
+      env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_OUTPUT: output, PROD_HOST: "host", COMMIT },
+    });
+    return { status: child.status, serving: readFileSync(output, "utf8") === "serving=true\n" };
+  }
+
+  it("放行只看新版本有没有在服务，前面的步骤红了也照样放行", () => {
+    expect(steps.indexOf(release)).toBeGreaterThan(steps.indexOf(deploy));
+    expect(release.if.slice(4, -3)).toBe(
+      "!cancelled() && steps.brake.outputs.braked != 'true' && steps.deploy.outputs.serving == 'true'",
+    );
+  });
+
+  it("上线全过，或没有要上线的东西：放行", () => {
+    expect(deployed({ said: `CI_DEPLOY_READY ${COMMIT}\n`, status: 0 })).toEqual({
+      status: 0,
+      serving: true,
+    });
+    expect(deployed({ said: "", status: 0 })).toEqual({ status: 0, serving: true });
+  });
+
+  it("新版本在服务、只是浏览器走查没过：作业照样红，路径照样放行", () => {
+    const said = `CI_DEPLOY_READY ${COMMIT}\nCI_DEPLOY_REFUSED BROWSER_BROKEN: the release runs with the same browser as before\n`;
+    expect(deployed({ said, status: 10 })).toEqual({ status: 10, serving: true });
+  });
+
+  it("新版本没有在服务，或说的是别的提交：不放行", () => {
+    expect(deployed({ said: "CI_DEPLOY_REFUSED PREPARE_FAILED: x\n", status: 3 })).toEqual({
+      status: 3,
+      serving: false,
+    });
+    expect(
+      deployed({ said: `CI_DEPLOY_READY ${"b".repeat(40)}\nCI_DEPLOY_NOT_READY\n`, status: 5 }),
+    ).toEqual({ status: 5, serving: false });
   });
 });

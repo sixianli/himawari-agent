@@ -42,6 +42,7 @@ export interface ModelInvocationUsage {
   readonly cacheWriteTokens: number;
   readonly cacheWriteOneHourTokens?: number;
   readonly reportedCostMicros?: number;
+  readonly answeredPricing: ModelInvocationPricing | null;
 }
 
 export type ModelInvocationUnknownReason =
@@ -144,6 +145,7 @@ export interface ModelInvocationIdentityStartedInput
 export interface ModelInvocationIdentitySettlementInput
   extends ModelInvocationIdentityTransitionInput {
   readonly actualCostMicros: number;
+  readonly pricing: ModelInvocationPricing;
 }
 
 export interface ModelInvocationIdentityUnknownInput

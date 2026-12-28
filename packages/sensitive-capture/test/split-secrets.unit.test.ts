@@ -95,6 +95,7 @@ describe("a label in one field and its value in another", () => {
   it.each([
     ["two list items", ["密码：", PASSWORD]],
     ["a word without digits", ["密码：", "sunflower"]],
+    ["a word after a verb and a colon", ["密码是：", "sunflower"]],
     ["two messages", [{ text: "密码：" }, { text: PASSWORD }]],
     [
       "messages with ids between",
@@ -154,6 +155,11 @@ describe("a label and its value on separate lines", () => {
     const text = `用户：密码：\n你：好的，发我\n用户：${PASSWORD}\n你：记下了`;
     expect(redactForEgress(text).text).not.toContain(PASSWORD);
   });
+
+  it.each([1, 2, 3])("also covers conversations still on masking ruleset %i", (ruleset) => {
+    const text = `密码：\n${PASSWORD}`;
+    expect(redactForEgress(text, { ruleset }).text).not.toContain(PASSWORD);
+  });
 });
 
 describe("a password that was labelled once is known wherever it stands alone", () => {
@@ -208,6 +214,22 @@ describe("conversation", () => {
       "a word without digits",
       [
         ["owner", "password:"],
+        ["owner", "sunflower"],
+      ],
+      password("sunflower"),
+    ],
+    [
+      "a label that ends with both a verb and a colon",
+      [
+        ["owner", "保险箱密码是："],
+        ["owner", "sunflower"],
+      ],
+      password("sunflower"),
+    ],
+    [
+      "an English label that ends with both a verb and a colon",
+      [
+        ["owner", "The password is:"],
         ["owner", "sunflower"],
       ],
       password("sunflower"),

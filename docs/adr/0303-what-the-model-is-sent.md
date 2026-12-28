@@ -22,6 +22,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
   - [按对话冻结系统提示和工具](#freeze)
   - [提示词都在一个目录包里](#catalog)
   - [提示词只写真话](#truthful)
+- [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
 
@@ -37,12 +38,20 @@ KV 缓存指模型服务方对重复出现的请求开头做的缓存：开头�
 
 ## 决定
 
+每条的细节在下面各小节。
+
+1. **系统提示最前面是产品固定的身份说明。** 不用 Pi 默认的开头，不写主人的名字。
+2. **发给模型的内容只追加，会变的放最后。** 系统提示和工具定义里没有会变的值；有阻断检查，生产上命中率低时写日志。
+3. **每个对话冻结自己的系统提示和工具。** 只改文字的，老对话到下一次压缩之后才换；按需加载的工具由模型调出来时只在后面追加，不改冻结的开头（[ADR 0360](0360-the-main-thread-carries-only-the-tools-it-keeps-using-and-loads-the-rest-on-demand.md)）。
+4. **所有提示词放在一个目录包里，改文字必须同时改清单。**
+5. **提示词只写和代码对得上的话。** 产品拦下工具调用时，给模型一句看得懂的原因。
+
 <a id="identity"></a>
 
 ### 系统提示以 Himawari 的身份开头
 
 - 每轮系统提示最前面是产品代码固定的身份说明（`apps/agent-service/src/production-run-policy.ts`），之后是提示词目录包里的固定段（原来配置里的系统指令已按 [ADR 0321](0321-prompt-changes-reach-the-main-thread-and-get-evaluated.md) 第 5 条搬进目录包），不用 Pi 默认的“编程助手”开头。Pi 适配层用 `systemPromptOverride` 传入，自己带上工具简介和用法。
-- 身份说明里不写主人的名字，统一称“主人”；名字来自记忆。
+- 身份说明里不写主人的名字，对模型统一称“用户”（[ADR 0326](0326-tools-are-named-object-then-action-and-the-main-prompt-is-rewritten.md)）；名字来自记忆。
 
 <a id="append-only"></a>
 
@@ -76,6 +85,18 @@ KV 缓存指模型服务方对重复出现的请求开头做的缓存：开头�
 - 产品策略拦下工具调用时，模型看到一句看得懂的话：哪个能力不可用、不要重试、怎样告诉主人。
 
 [返回目录](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/prompt-rendering-golden.unit.test.ts`「keeps the conversation system prompt pieces」；`apps/agent-service/test/production-model-composition.unit.test.ts`「keeps only rules in the system prompt and moves every changing value to the runtime environment」 | |
+| 2 | 已做 | `npm run check:prompt-prefix`；`apps/agent-service/test/prompt-catalog.unit.test.ts`「allows only listed slots and no dates, times or hashes in system prompts and tool definitions」；`apps/agent-service/test/cache-hit-monitor.unit.test.ts`「[I-66] reports a follow-up turn request whose hit rate is below the floor, and still records it」 | |
+| 3 | 已做 | `test/integration/thread-prompt-bundles.test.ts`「[ADR-0321] keeps the frozen text across a catalog change and swaps it in at the first Run after a compaction」；`test/integration/thread-prompt-bundles.test.ts`「creates generation 1 for a new conversation and keeps its bytes when only the prompt text changes」 | |
+| 4 | 已做 | `npm run check:prompt-catalog`；`apps/agent-service/test/prompt-catalog.unit.test.ts`「finds no prompt-like literal outside the catalog」 | |
+| 5 | 已做 | `packages/runtime-pi/test/runtime-event-contract.unit.test.ts`「tells the model in plain words why %s blocked the call and not to retry」；`packages/runtime-pi/test/pi-builtin-tool-text.compat.test.ts`「C6 REVERSE: the Pi originals contradict Himawari and are reported」 | |
 
 <a id="rejected"></a>
 

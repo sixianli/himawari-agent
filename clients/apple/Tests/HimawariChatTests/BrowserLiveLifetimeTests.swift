@@ -52,8 +52,8 @@ struct BrowserLiveLifetimeTests {
     private func model(_ channels: [SlowToOpenChannel]) -> BrowserLiveModel {
         let left = Waiting(channels)
         return BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: "run", browser: .public, takeOver: true),
-            connect: { _, _, _ in try left.next() },
+            opening: BrowserLiveOpening(threadId: "thread", runId: "run", takeOver: true),
+            connect: { _, _ in try left.next() },
             handBack: nil,
             pause: { _ in }
         )

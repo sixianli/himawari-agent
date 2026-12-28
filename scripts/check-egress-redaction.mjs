@@ -73,6 +73,7 @@ export const SENSITIVE_RULE_SIGNATURES = Object.freeze([
 
 export const EGRESS_PATTERNS = Object.freeze([
   { name: "model stream call", pattern: /\bmodelRuntime\.stream\(/u },
+  { name: "classifier call", pattern: /pi-ai\/api\/(?:typesafe-system-one|openai-decisions)/u },
   { name: "embeddings request", pattern: /\/embeddings`|\/embeddings["']/u },
   { name: "chat completions request", pattern: /\/chat\/completions["'`]/u },
 ]);
@@ -81,7 +82,7 @@ export const ALLOWED_EGRESS_FILES = Object.freeze(
   new Map([
     ["packages/runtime-pi/src/pi-model-transport.ts", ["model stream call"]],
     ["packages/runtime-pi/src/picture-glance.ts", ["model stream call"]],
-    ["packages/runtime-pi/src/pi-judge.ts", ["model stream call"]],
+    ["packages/runtime-pi/src/pi-judge.ts", ["classifier call"]],
     ["packages/memory-engine/src/embedding.ts", ["embeddings request"]],
     ["apps/agent-service/src/production-project-model-relay.ts", ["chat completions request"]],
     ["packages/platform-node/src/local-onnx-embedding.ts", ["embeddings request"]],
@@ -98,6 +99,10 @@ export const EXTERNAL_EGRESS_PATTERNS = Object.freeze([
   { name: "DashScope speech request", pattern: /multimodal-generation\/generation/u },
   { name: "GitHub App request", pattern: /https:\/\/api\.github\.com/u },
 ]);
+
+export const SHARED_EXTERNAL_TRANSPORTS = Object.freeze(
+  new Map([["packages/platform-node/src/decision-gateway.ts", ["AI Gateway decision request"]]]),
+);
 
 export const ALLOWED_EXTERNAL_EGRESS_FILES = Object.freeze(
   new Map([
@@ -235,6 +240,7 @@ export function findEgressViolations(root = repositoryRoot) {
       }
       for (const { name, pattern } of EXTERNAL_EGRESS_PATTERNS) {
         if (!pattern.test(text)) continue;
+        if (SHARED_EXTERNAL_TRANSPORTS.get(relative)?.includes(name)) continue;
         if (ALLOWED_EXTERNAL_EGRESS_FILES.get(relative)?.includes(name)) {
           for (const required of REQUIRED_EXTERNAL_REDACTION_CALLS.get(relative) ?? [])
             if (!new RegExp(`\\b${required}\\(`, "u").test(text))

@@ -3,27 +3,22 @@ import Foundation
 import FoundationNetworking
 #endif
 
-public enum BrowserProfile: String, Codable, Sendable, Equatable {
-    case owner
-    case `public`
-}
-
 public struct BrowserLiveOpening: Identifiable, Equatable, Sendable {
     public let threadId: String
     public let runId: String?
-    public let browser: BrowserProfile
     public let takeOver: Bool
     public let spot: String?
+    public let card: String?
     public let waitsForBrowser: Bool
 
-    public var id: String { "\(threadId)#\(browser.rawValue)" }
+    public var id: String { threadId }
 
-    public init(threadId: String, runId: String?, browser: BrowserProfile, takeOver: Bool, spot: String? = nil, waitsForBrowser: Bool = false) {
+    public init(threadId: String, runId: String?, takeOver: Bool, spot: String? = nil, card: String? = nil, waitsForBrowser: Bool = false) {
         self.threadId = threadId
         self.runId = runId
-        self.browser = browser
         self.takeOver = takeOver
         self.spot = spot
+        self.card = card
         self.waitsForBrowser = waitsForBrowser
     }
 }
@@ -285,17 +280,17 @@ public final class WebSocketBrowserLiveChannel: BrowserLiveChannel, @unchecked S
 }
 
 extension DeviceAPI {
-    public func browserLive(threadId: String, browser: BrowserProfile, size: BrowserLiveSize) async throws -> BrowserLiveChannel {
-        let request = try await http.signedRequest(DeviceRequest(
-            method: "GET",
-            path: "threads/\(threadId)/browser/live",
-            query: [
-                URLQueryItem(name: "browser", value: browser.rawValue),
-                URLQueryItem(name: "maxHeight", value: String(size.maxHeight)),
-                URLQueryItem(name: "maxWidth", value: String(size.maxWidth)),
-                URLQueryItem(name: "quality", value: String(size.quality)),
-            ]
-        ))
-        return WebSocketBrowserLiveChannel(request: request)
+    public func browserLive(_ opening: BrowserLiveOpening, size: BrowserLiveSize) async throws -> BrowserLiveChannel {
+        WebSocketBrowserLiveChannel(request: try await http.signedRequest(Self.browserLiveRequest(opening, size: size)))
+    }
+
+    static func browserLiveRequest(_ opening: BrowserLiveOpening, size: BrowserLiveSize) -> DeviceRequest {
+        let query = [
+            opening.card.map { URLQueryItem(name: "card", value: $0) },
+            URLQueryItem(name: "maxHeight", value: String(size.maxHeight)),
+            URLQueryItem(name: "maxWidth", value: String(size.maxWidth)),
+            URLQueryItem(name: "quality", value: String(size.quality)),
+        ]
+        return DeviceRequest(method: "GET", path: "threads/\(opening.threadId)/browser/live", query: query.compactMap { $0 })
     }
 }

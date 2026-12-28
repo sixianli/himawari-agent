@@ -9,7 +9,7 @@ public enum MacDestination: Hashable, Sendable {
     case chat
     case her(HerSection)
 
-    static let sidebarSections: [HerSection] = [.approvals, .personalization, .notifications, .timers, .passwords, .noMoreAsking]
+    static let sidebarSections: [HerSection] = [.approvals, .memory, .timers, .personalization, .notifications, .passwords, .noMoreAsking]
 }
 
 @MainActor
@@ -17,13 +17,16 @@ public enum MacDestination: Hashable, Sendable {
 public final class MacMainModel {
     public var selection: MacDestination? = .chat {
         didSet {
-            guard selection != .her(.personalization) else { return }
-            openedMemoryBatch = nil
-            opensModels = false
+            if selection != .her(.memory) { openedMemoryBatch = nil }
+            if selection != .her(.personalization) {
+                opensModels = false
+                openedSkill = nil
+            }
         }
     }
     private(set) var openedMemoryBatch: [String]?
     private(set) var opensModels = false
+    private(set) var openedSkill: String?
     public private(set) var workspace: HerWorkspace?
     public private(set) var passkeys: PasskeyStore?
     @ObservationIgnored let app: AppModel
@@ -81,17 +84,31 @@ public final class MacMainModel {
     }
 
     func openMemoryBatch(_ batchIds: [String]) {
+        forgetsOpenedPage()
         openedMemoryBatch = batchIds
-        selection = .her(.personalization)
+        selection = .her(.memory)
     }
 
     func openModels() {
+        forgetsOpenedPage()
         opensModels = true
         selection = .her(.personalization)
     }
 
     func openDoneActions() {
         selection = .her(.doneActions)
+    }
+
+    func openSkill(_ name: String) {
+        forgetsOpenedPage()
+        openedSkill = name
+        selection = .her(.personalization)
+    }
+
+    private func forgetsOpenedPage() {
+        openedMemoryBatch = nil
+        opensModels = false
+        openedSkill = nil
     }
 
     func go(to destination: MacDestination) {

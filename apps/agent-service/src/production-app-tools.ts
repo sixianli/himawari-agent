@@ -147,6 +147,10 @@ interface Request {
   readonly code?: string;
 }
 
+export function appReportedError(value: unknown): boolean {
+  return (value as { readonly isError?: unknown } | null)?.isError === true;
+}
+
 function parse(input: JsonObject): Request {
   if (Object.keys(input).some((key) => !ARGUMENT_KEYS.has(key))) throw invalid();
   const { action, app, tool } = input;
@@ -223,6 +227,27 @@ export class ProductionAppTools {
     if (request.action === "describe") return this.#describe(request, hooks);
     if (request.action === "run") return this.#runCode(call, request.code ?? "", hooks);
     return this.#call(request as Request & { app: string; tool: string }, hooks);
+  }
+
+  async onlyReads(input: JsonObject): Promise<boolean> {
+    let request: Request;
+    try {
+      request = parse(input);
+    } catch {
+      return false;
+    }
+    if (request.action === "describe") return true;
+    if (request.action === "run") return false;
+    const definition = await this.#connections.definition(request.app as string);
+    if (!definition) return false;
+    let tools: readonly AppTool[] | undefined;
+    try {
+      tools = await this.#connections.tools(definition.name);
+    } catch {
+      return true;
+    }
+    const tool = tools?.find(({ name }) => name === request.tool);
+    return tool !== undefined && !this.#asksOwner(definition, tool);
   }
 
   #asksOwner(definition: { readonly trustsReadOnlyLabels: boolean }, tool: AppTool): boolean {

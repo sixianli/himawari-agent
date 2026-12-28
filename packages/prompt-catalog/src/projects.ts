@@ -340,9 +340,9 @@ export const PROJECT_LINE_FAILED = templatePrompt({
   segments: [
     text("它的编程代理连着断了 "),
     slot("times"),
-    text(
-      " 次，已经停下，没有做完。电脑里的文件还在。先告诉用户没做完；要再试一次就用 project_manage 的 change 叫它接着做。",
-    ),
+    text(" 次，已经停下，没有做完。电脑里的文件还在。先告诉用户没做完；要再试一次就用 "),
+    slot("tool"),
+    text(" 的 change 叫它接着做。"),
   ],
 });
 
@@ -806,7 +806,9 @@ export const PROJECT_PULL_ASK = templatePrompt({
   segments: [
     text("\n还没有合并，等用户定。"),
     slot("why"),
-    text("\n把合了会发生什么告诉用户；他明确说合并以后，才用 project_manage 的 merge。"),
+    text(
+      "\n把合了会发生什么告诉用户；他在项目页点“合并”，或者在聊天里明确说合并以后，才用 project_manage 的 merge。",
+    ),
   ],
 });
 

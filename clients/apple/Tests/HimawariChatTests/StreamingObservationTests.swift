@@ -25,11 +25,11 @@ struct StreamingObservationTests {
         let store = ChatStore.demo(DemoChatState())
         var reply = StreamingReply(runId: "r")
         try reply.apply(chunk(0, "ab"))
-        store.streaming["t"] = reply
+        store.streaming["t"] = [reply]
         let woke = Woke()
         withObservationTracking { readTranscriptState(store) } onChange: { woke.value = true }
         try reply.apply(chunk(2, "cd"))
-        store.streaming["t"] = reply
+        store.streaming["t"] = [reply]
         #expect(!woke.value)
         #expect(store.streamingText(in: "t") == nil)
     }
@@ -40,7 +40,7 @@ struct StreamingObservationTests {
         withObservationTracking { readTranscriptState(store) } onChange: { woke.value = true }
         var reply = StreamingReply(runId: "r")
         try reply.apply(chunk(0, "ab"))
-        store.streaming["t"] = reply
+        store.streaming["t"] = [reply]
         #expect(woke.value)
     }
 }

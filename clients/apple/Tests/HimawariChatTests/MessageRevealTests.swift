@@ -34,4 +34,14 @@ struct MessageRevealTests {
         #expect(store.pendingReveal == nil)
         #expect(store.revealRequest != nil)
     }
+
+    @Test func aFileLeadsBackToTheMessageThatShowsItAndNowhereWhenNoMessageDoes() throws {
+        let store = ChatStore.demo(DemoChatFixtures.changedFile())
+        let thread = DemoChatFixtures.osakaThreadId
+        let shown = try #require(store.messages(in: thread).first { !$0.files.isEmpty })
+        let file = try #require(shown.files.first)
+        #expect(store.messageId(showingFile: file.fileId, in: thread) == shown.messageId)
+        #expect(store.messageId(showingFile: "thread-artifact:gone", in: thread) == nil)
+        #expect(store.messageId(showingFile: file.fileId, in: "thread-other") == nil)
+    }
 }

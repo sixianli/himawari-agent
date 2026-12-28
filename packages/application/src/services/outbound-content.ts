@@ -1,5 +1,5 @@
 import { OUTBOUND_CONTENT_QUESTION } from "@himawari-agent/prompt-catalog";
-import { JudgmentFailure, type JudgmentPort } from "../ports/judgment.js";
+import type { JudgmentPort } from "../ports/judgment.js";
 import {
   OUTBOUND_CONTENT_VERDICTS,
   type OutboundContentAnswer,
@@ -12,8 +12,6 @@ import {
   judgmentDataBytes,
 } from "./judgment-data.js";
 
-const DECLINED_TO_READ = Object.freeze({ choice: "carries", confidence: 0 } as const);
-
 function latestThatFit(texts: readonly string[], maximumBytes: number): readonly string[] {
   const kept: string[] = [];
   let remaining = maximumBytes;
@@ -25,6 +23,28 @@ function latestThatFit(texts: readonly string[], maximumBytes: number): readonly
   return kept;
 }
 
+export async function judgeOutgoing(
+  judge: JudgmentPort,
+  question: { readonly kind: "outboundContent" | "taskBrief"; readonly instructions: string },
+  { ownerWords, task, outgoing, readings, earlier }: OutboundContentCheckRequest,
+  signal?: AbortSignal,
+): Promise<OutboundContentAnswer> {
+  const { kind, to, content } = outgoing;
+  const data = { ownerWords, task, outgoing: { kind, to, content }, readings };
+  const alone = { ...data, earlier: [] };
+  assertJudgmentDataFits(alone);
+  const room = JUDGMENT_DATA_MAXIMUM_BYTES - judgmentDataBytes(alone);
+  const { choice, confidence } = await judge.judge(
+    {
+      ...question,
+      choices: OUTBOUND_CONTENT_VERDICTS,
+      data: { ...data, earlier: latestThatFit(earlier, room) },
+    },
+    signal,
+  );
+  return Object.freeze({ verdict: choice, confidence });
+}
+
 export class OutboundContentJudgment implements OutboundContentCheckPort {
   readonly #judge: JudgmentPort;
 
@@ -32,30 +52,16 @@ export class OutboundContentJudgment implements OutboundContentCheckPort {
     this.#judge = judge;
   }
 
-  async check(
+  check(
     request: OutboundContentCheckRequest,
     signal?: AbortSignal,
   ): Promise<OutboundContentAnswer> {
-    const { ownerWords, task, outgoing, readings, earlier } = request;
-    const { kind, to, content } = outgoing;
-    const data = { ownerWords, task, outgoing: { kind, to, content }, readings };
-    const alone = { ...data, earlier: [] };
-    assertJudgmentDataFits(alone);
-    const room = JUDGMENT_DATA_MAXIMUM_BYTES - judgmentDataBytes(alone);
-    const answered = this.#judge.judge(
-      {
-        kind: "outboundContent",
-        instructions: OUTBOUND_CONTENT_QUESTION.text,
-        choices: OUTBOUND_CONTENT_VERDICTS,
-        data: { ...data, earlier: latestThatFit(earlier, room) },
-      },
+    return judgeOutgoing(
+      this.#judge,
+      { kind: "outboundContent", instructions: OUTBOUND_CONTENT_QUESTION.text },
+      request,
       signal,
     );
-    const { choice, confidence } = await answered.catch((error: unknown) => {
-      if (error instanceof JudgmentFailure && error.code === "DECLINED") return DECLINED_TO_READ;
-      throw error;
-    });
-    return Object.freeze({ verdict: choice, confidence });
   }
 }
 

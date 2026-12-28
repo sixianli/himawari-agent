@@ -1,0 +1,131 @@
+export interface VoiceFrontHandlers {
+  onReady(): void;
+  onSound(sound: Uint8Array): void;
+  onEvent(event: VoiceFrontEvent): void;
+  onGone(reason: VoiceFrontGoneReason): void;
+}
+
+export type VoiceFrontGoneReason = "credit" | "unreachable" | "failed";
+
+export type VoiceFrontEvent =
+  | { readonly type: "hearing" }
+  | { readonly type: "heard"; readonly text: string }
+  | { readonly type: "reply_started"; readonly reads: VoiceNote | null }
+  | { readonly type: "reply_text"; readonly text: string }
+  | { readonly type: "reply_stopped" }
+  | { readonly type: "reply_done"; readonly text: string; readonly cut: boolean }
+  | { readonly type: "handed_over"; readonly text: string };
+
+export type VoiceNote =
+  | { readonly kind: "answer"; readonly messageId: string | null }
+  | { readonly kind: "progress" };
+
+export type VoiceBrainAnswer = {
+  readonly outcome: "done" | "failed" | "stopped";
+  readonly text: string;
+};
+
+export interface VoiceFront {
+  hear(sound: Uint8Array): void;
+  alreadyAsked(text: string): void;
+  answer(answer: VoiceBrainAnswer, messageId: string | null): void;
+  progress(text: string): void;
+  asksOwner(title: string): void;
+  close(): void;
+}
+
+export interface VoiceFrontPort {
+  open(callId: string, handlers: VoiceFrontHandlers): VoiceFront;
+}
+
+export type VoiceCallEndReason =
+  | "owner"
+  | "quiet"
+  | "phone_gone"
+  | "elsewhere"
+  | "credit"
+  | "failed"
+  | "closing";
+
+export type VoiceCallState = "connecting" | "live";
+
+export type VoicePhoneMessage =
+  | { readonly type: "state"; readonly state: VoiceCallState }
+  | { readonly type: "settle"; readonly throughMs: number }
+  | {
+      readonly type: "speaking";
+      readonly reply: number;
+      readonly readsMessageId: string | null;
+    }
+  | { readonly type: "saying"; readonly reply: number; readonly text: string }
+  | { readonly type: "stop"; readonly reply: number }
+  | { readonly type: "said"; readonly reply: number }
+  | {
+      readonly type: "kept";
+      readonly throughMs: number;
+      readonly ownerMessageId: string | null;
+      readonly reply: number | null;
+      readonly replyMessageId: string | null;
+    }
+  | { readonly type: "ended"; readonly reason: VoiceCallEndReason };
+
+export interface VoicePhone {
+  send(message: VoicePhoneMessage): void;
+  play(sound: Uint8Array): void;
+  leave(): void;
+}
+
+export interface VoiceOwnerWords {
+  readonly text: string;
+  readonly alsoHeard: readonly string[];
+}
+
+export interface VoiceExchange {
+  readonly turnId: string;
+  readonly owner: VoiceOwnerWords;
+  readonly reply: { readonly text: string; readonly cut: boolean } | null;
+}
+
+export type VoiceBrainNews =
+  | {
+      readonly type: "answered";
+      readonly runId: string;
+      readonly messageId: string | null;
+      readonly answer: VoiceBrainAnswer;
+    }
+  | { readonly type: "doing"; readonly text: string }
+  | { readonly type: "asks"; readonly approvalId: string; readonly title: string };
+
+export interface VoiceBrainPort {
+  ask(input: {
+    readonly turnId: string;
+    readonly owner: VoiceOwnerWords;
+    readonly frontClaimed: string | null;
+  }): Promise<{ readonly messageId: string }>;
+  listen(listener: (news: VoiceBrainNews) => void): () => void;
+}
+
+export interface VoiceTurnJudgePort {
+  needsBrain(input: {
+    readonly owner: VoiceOwnerWords;
+    readonly reply: string | null;
+    readonly before: readonly { readonly owner: string; readonly reply: string | null }[];
+  }): Promise<boolean>;
+}
+
+export interface VoiceTranscriptPort {
+  keepExchange(
+    exchange: VoiceExchange,
+  ): Promise<{ readonly ownerMessageId: string; readonly replyMessageId: string | null }>;
+  keepReply(input: {
+    readonly turnId: string;
+    readonly text: string;
+    readonly cut: boolean;
+  }): Promise<{ readonly messageId: string }>;
+  stoppedReading(input: { readonly messageId: string; readonly lastWords: string }): Promise<void>;
+}
+
+export interface VoiceClock {
+  now(): number;
+  after(milliseconds: number, run: () => void): () => void;
+}

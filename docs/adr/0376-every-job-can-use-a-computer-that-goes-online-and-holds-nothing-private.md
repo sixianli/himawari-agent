@@ -26,6 +26,7 @@ verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 - [根因](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [每月成本](#cost)
 - [上线顺序和验收](#delivery-order)
 - [放弃的做法](#options)
@@ -112,6 +113,23 @@ flowchart LR
 8. **不写死数字和名单。** 不维护“可以上的网站”名单；同时能开几台按机器当时的内存算，开不下就排队；用哪个模型跟着你选的走；花费上限用现有任务的那一套，到上限停下问你。
 9. **你看得到。** 步骤页写明送进去了什么、连过哪些网站、拦下了什么、拿回来什么。
 10. **提示词改成实话。** 去掉“联网会失败，不用尝试”，换成两台电脑各能做什么。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/online-computer.test.ts`「没有主人的文件：不弹卡，只带任务说明；做出来的文件回到工作目录，挂在主对话那条回答下」；`apps/agent-service/test/production-model-composition.unit.test.ts`「[ADR-0376] says what each of the two computers can do when an online computer can be opened, instead of only that downloads fail」 | |
+| 2 | 已做 | `test/integration/online-computer.test.ts`「没有主人的文件：不弹卡，只带任务说明；做出来的文件回到工作目录，挂在主对话那条回答下」；`test/integration/online-computer.test.ts`「停下以后电脑收掉，放进去的文件副本一起删掉」；`test/integration/online-computer.test.ts`「做到一半服务重开：接着做完，只交回一次」 | |
+| 3 | 没做 | 退回改写、坚持才问你、你的文件先问、密钥一律不放都做了（`test/integration/online-computer.test.ts`「任务说明里夹带私事：不发、不弹卡，退回去改写；还坚持同一段才问主人」；`test/integration/online-computer.test.ts`「主人这次自己发来的文件不用再问；上一台能上网的电脑做出来的文件也不用问、不用限定网站」；`test/integration/online-computer.test.ts`「文件里有钥匙、放了文件却没说网站、网站写得太宽：都不开」）。差：看有没有夹带私事的判断模型在生产还没打开，打开前每次送出去都先问你；考过以后由「能上网的电脑」的编码线程打开 | 2027-01-05 |
+| 4 | 已做 | `test/integration/online-computer.test.ts`「放了主人的文件：先问一次，写清文件和网站；限定网站以后才放文件」；`test/integration/online-computer.test.ts`「要先装软件又要放文件：在没有文件的那台装好，挪到另一台再放文件，两台不会同时有网又有文件」；`packages/runtime-sandbox/test/project-computer.unit.test.ts`「限定以后记在这台电脑上，管理程序重开也还在；只能减少，不能加，也不能放开成全部」 | |
+| 5 | 已做 | `apps/agent-service/test/production-message-files.unit.test.ts`「[ADR-0376] 能上网的电脑做好的文件，挂在主对话告诉用户结果的那句话下面，不挂在别的轮次」；`test/integration/sqlite-thread-artifacts.test.ts`「[ADR-0376] finds what online computers made below the subthread that reported, once, and never a project's files」 | |
+| 6 | 已做 | `packages/runtime-sandbox/test/reviewed-egress.unit.test.ts`「查看和下载直接过，不去问；提交类的先问，问到的是解开后的网址和内容」；`packages/runtime-sandbox/test/reviewed-egress.unit.test.ts`「会留下东西的拦下，网站一个字也收不到，并告诉里面的程序交回主对话」；`test/integration/egress-review.test.ts`「lets nothing out when no judge is configured」；`test/integration/online-computer.test.ts`「会在别人网站留下东西的，出口拦下、网站收不到，交回时写清拦了什么；查资料的照样过」；`test/integration/online-computer.test.ts`「填了要发布到哪：每次都弹卡，写清发到哪、谁能看、内容；点了以后只放行这个网站，交回以后就不再放行」 | |
+| 7 | 已做 | `test/integration/outbound-content.test.ts`「opens an address the owner gave or a page showed without judging it, but not a longer one built from it」；`test/integration/outbound-content.test.ts`「hands an address carrying something private back to the model, sends nothing and leaves the owner alone」；`test/integration/outbound-content.test.ts`「asks the owner when the model says the same address is really needed, and sends it only after a yes」；`test/integration/outbound-content.test.ts`「treats a judge that does not answer as a reason not to send」；`test/integration/outbound-content.test.ts`「never sends a password or key, however often the model insists, and never asks the owner to allow it」；`test/integration/outbound-content.test.ts`「checks what is typed or pressed into a page, and one yes is enough for that step」 | |
+| 8 | 已做 | `packages/runtime-sandbox/test/project-computer.unit.test.ts`「算上已经开着的线以后还会用到的内存；反向：没有别的线就直接开」；`test/integration/project-lines.test.ts`「到上限：下一次问模型就被拦住，停下告诉主对话；加了钱接着做」 | |
+| 9 | 已做 | `clients/apple/App/UITests/BackgroundWorkTests.swift`「testTheOnlineComputerPageShowsWhatWentInWhereItWentAndWhatCameBack」；`clients/apple/App/UITests/BackgroundWorkTests.swift`「testTheOnlineComputerPageShowsTheOwnersFileAndWhatWasBlocked」；`packages/runtime-sandbox/test/reviewed-egress.unit.test.ts`「记下连过哪些网站、拦下了什么，同样的只记一次；网址里问号后面的不记，重开以后还在」 | |
+| 10 | 已做 | `apps/agent-service/test/production-model-composition.unit.test.ts`「[ADR-0376] says what each of the two computers can do when an online computer can be opened, instead of only that downloads fail」；`apps/agent-service/test/prompt-output-contracts.unit.test.ts`「tell the model to go back through the tool that opened the computer」 | |
 
 <a id="cost"></a>
 

@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
 import { schemaCatalog } from "../src/schema-catalog.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
 const CONVERSATION_TABLES = [
@@ -27,9 +27,8 @@ describe("conversation record migration", () => {
     }
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-conversation-migration-"));
     directories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
     try {
-      applyMigrations(database, await loadBundledMigrations());
       const created = new Set(
         database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").pluck().all(),
       );

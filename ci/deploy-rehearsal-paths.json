@@ -16,6 +16,7 @@
     "scripts/ci/local.mjs",
     "scripts/ci/source-inputs.mjs",
     "scripts/ci/verify-artifact.mjs",
+    "scripts/voice-front/front.json",
     "ci/toolchain-lock.json",
     "package.json",
     "package-lock.json",
@@ -26,7 +27,6 @@
     "packages/platform-node/src/**",
     "packages/persistence-sqlite/src/migration-engine.ts",
     "packages/runtime-sandbox/src/user-computer/**",
-    "packages/runtime-sandbox/scripts/**",
     ".github/workflows/deploy-production.yml"
   ],
   "replay": [

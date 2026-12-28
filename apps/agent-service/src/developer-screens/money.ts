@@ -1,5 +1,6 @@
 import type { DeveloperSpendFact } from "@himawari-agent/application/developer-metrics";
 import type { DeveloperBlock } from "@himawari-agent/gateway-contracts";
+import { isRouteGroup } from "../production-magpie-models.js";
 import {
   daysInMonth,
   keepaliveSpend,
@@ -7,10 +8,11 @@ import {
   monthStart,
   runsAcross,
   type ScreenContext,
+  type SpendRecord,
   spendIn,
   within,
 } from "./context.js";
-import { DAY_MS, dollars, localParts, percent, row, wholeDollars } from "./format.js";
+import { DAY_MS, dollars, localParts, percent, row, spokenTime, wholeDollars } from "./format.js";
 import { money, runRow } from "./runs.js";
 import {
   columns,
@@ -49,7 +51,9 @@ function paidBy(context: ScreenContext, from: number, to: number): Record<Payer,
   return totals;
 }
 
-interface Month {
+export interface MonthSoFar {
+  readonly recent: { readonly from: number; readonly to: number } | null;
+  readonly perDay: number;
   readonly length: number;
   readonly days: readonly { readonly key: string; readonly start: number; readonly end: number }[];
   readonly past: number;
@@ -59,7 +63,9 @@ interface Month {
   readonly cap: number;
 }
 
-function month(context: ScreenContext): Month {
+export function monthSoFar(
+  context: Pick<ScreenContext, "now" | "timeZone" | "dailyBudgetMicros"> & SpendRecord,
+): MonthSoFar {
   const start = monthStart(context.now, context.timeZone);
   const length = daysInMonth(context.now, context.timeZone);
   const days = localDays(start, start + length * DAY_MS, context.timeZone).slice(0, length);
@@ -76,6 +82,8 @@ function month(context: ScreenContext): Month {
   const known = context.facts.spend.some((spend) => Date.parse(spend.at) < from + DAY_MS);
   const perDay = spendIn(context, from, end) / FORECAST_DAYS;
   return {
+    recent: known ? { from, to: end } : null,
+    perDay,
     length,
     days,
     past: past.length,
@@ -87,7 +95,7 @@ function month(context: ScreenContext): Month {
 }
 
 export function moneyFinding(context: ScreenContext): Finding {
-  const { forecast, cap } = month(context);
+  const { forecast, cap } = monthSoFar(context);
   const paid = paidBy(context, context.from, context.to);
   const total = paid.mine + paid.own + paid.memory;
   const facts = [
@@ -124,7 +132,7 @@ export function moneyFinding(context: ScreenContext): Finding {
 }
 
 function monthBlock(context: ScreenContext): DeveloperBlock[] {
-  const { length, days, past, spent, actual, forecast, cap } = month(context);
+  const { length, days, past, spent, actual, forecast, cap } = monthSoFar(context);
   const label = (day: { key: string } | undefined) => (day ? day.key.slice(5) : "");
   const red = forecast !== null && forecast > cap;
   return [
@@ -170,6 +178,24 @@ function unconfirmed(context: ScreenContext): DeveloperSpendFact[] {
   );
 }
 
+function guessed(context: ScreenContext): DeveloperSpendFact[] {
+  const start = monthStart(context.now, context.timeZone);
+  const groups = context.models.filter(({ model }) => isRouteGroup(model));
+  return context.facts.spend.filter(
+    ({ at, confirmed, pricedAs }) =>
+      confirmed &&
+      within(at, start, context.now + 1) &&
+      groups.some(
+        ({ model, cost }) =>
+          pricedAs?.model === model &&
+          pricedAs.input === cost.input &&
+          pricedAs.output === cost.output &&
+          pricedAs.cacheRead === cost.cacheRead &&
+          pricedAs.cacheWrite === cost.cacheWrite,
+      ),
+  );
+}
+
 function total(spends: readonly DeveloperSpendFact[]): number {
   return spends.reduce((sum, spend) => sum + spend.costMicros, 0);
 }
@@ -195,6 +221,37 @@ function dailyBlock(
   });
 }
 
+function atLeast(seconds: number): string {
+  const step = seconds >= 2 * 3600 ? 3600 : seconds >= 600 ? 600 : 60;
+  const whole = spokenTime(Math.floor(seconds / step) * step);
+  return seconds < 60 ? whole : `约 ${whole}`;
+}
+
+function voiceRows({ voice, timeZone }: ScreenContext) {
+  if (!voice) return [];
+  const { spokenSeconds, leftSeconds, creditMicros, usedUp, resetsAt } = voice;
+  const { month, date } = localParts(Date.parse(resetsAt), timeZone);
+  const again = `${month} 月 ${date} 日重新算`;
+  const left = usedUp ? "用完了" : leftSeconds === null ? null : atLeast(leftSeconds);
+  return [
+    row({
+      title: "这个月说了",
+      value: spokenSeconds === 0 ? "还没说过" : spokenTime(spokenSeconds),
+    }),
+    ...(left === null
+      ? []
+      : [
+          row({
+            title: "还剩",
+            value: left,
+            detail: usedUp
+              ? `${again}，打字和听写照常`
+              : `只用送的 ${Math.round(creditMicros / 1e6)} 美元，${again}`,
+          }),
+        ]),
+  ];
+}
+
 export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
   const monthly = context.target === MONTH;
   const list = slots(context);
@@ -218,6 +275,7 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
     .sort((left, right) => right.micros - left.micros)
     .slice(0, TOP_RUNS);
   const unsure = total(unconfirmed(context));
+  const guesses = guessed(context);
   return [
     verdict(moneyFinding(context)),
     {
@@ -244,6 +302,7 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
         }),
       ),
     ),
+    ...section("语音通话", day ? [] : voiceRows(context)),
     ...section(
       day ? `${day.spoken}最贵的几轮` : "最贵的几轮",
       top.map(({ run, micros }) =>
@@ -264,6 +323,15 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
                 value: dollars(unsure),
                 detail: "本月没收到用量回执的，按上限记，没算进上面",
                 open: { screen: "unconfirmed", target: null },
+              }),
+            ]
+          : []),
+        ...(guesses.length > 0
+          ? [
+              row({
+                title: "按固定单价估的",
+                value: dollars(total(guesses)),
+                detail: `本月 ${guesses.length} 次选了路由组，没记下是哪个模型答的，实际可能多也可能少`,
               }),
             ]
           : []),

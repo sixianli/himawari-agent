@@ -1,0 +1,436 @@
+import {
+  fixedTimeZone,
+  type RunEndingCheckRequest,
+  type RunEndingChoice,
+  RunEndingJudgment,
+  type RunProofChoice,
+} from "@himawari-agent/application";
+import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
+import { productionRunEndings } from "../../apps/agent-service/src/production-run-ending.ts";
+import { startJudgmentService } from "../fixtures/judgment-service.ts";
+import { runProductionTurn } from "../fixtures/production-run-harness.ts";
+
+const cleanups: (() => Promise<void>)[] = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+type Verdict = RunEndingChoice | "unreachable";
+
+const asksForProof = (system: string) => system.includes("选 untested");
+
+async function judging(verdicts: readonly Verdict[], proofs: readonly RunProofChoice[] = []) {
+  let endings = 0;
+  let tried = 0;
+  const service = await startJudgmentService({
+    kinds: ["runEnding", "runProof"],
+    answer: ({ system }) => {
+      if (asksForProof(system)) {
+        tried += 1;
+        return { choice: proofs[tried - 1] ?? "fine", confidence: 95 };
+      }
+      const verdict = verdicts[endings];
+      endings += 1;
+      return verdict === undefined || verdict === "unreachable"
+        ? null
+        : { choice: verdict, confidence: 95 };
+    },
+  });
+  cleanups.push(service.close);
+  return {
+    judge: service.judge,
+    askedEndings: () =>
+      service.asked.filter(({ system }) => !asksForProof(system)).map(({ data }) => data),
+    askedProofs: () =>
+      service.asked.filter(({ system }) => asksForProof(system)).map(({ data }) => data),
+    askedWords: () => service.asked.map(({ system }) => system).sort(),
+  };
+}
+
+const look = (id: string, city: string) => ({
+  name: "weather",
+  id,
+  arguments: { city },
+});
+
+async function turn(
+  replies: NonNullable<Parameters<typeof runProductionTurn>[0]["replies"]>,
+  verdicts: readonly Verdict[],
+  proofs?: readonly RunProofChoice[],
+  goOn = true,
+) {
+  const { judge, askedEndings } = await judging(verdicts, proofs);
+  const failures: unknown[] = [];
+  const ran = await runProductionTurn(
+    {
+      prompt: "帮我查一下东京的天气。",
+      answer: "",
+      toolBatches: [],
+      replies,
+      execute: (invocation) =>
+        (invocation.arguments as { city?: string }).city === "Tokyo"
+          ? {
+              outcome: "failed" as const,
+              resultRef: null,
+              errorCode: "WEATHER_CITY_UNKNOWN",
+              externalActionId: null,
+              modelContent: "没查到",
+            }
+          : {
+              outcome: "succeeded" as const,
+              resultRef: null,
+              errorCode: null,
+              externalActionId: null,
+              modelContent: "晴",
+            },
+      observe: true,
+      endings: ({ ownerId, agentId, repository, protector, now }) =>
+        productionRunEndings({
+          configuration: { ownerId, agentId, runPolicy: { runEndings: { goOn } } } as never,
+          judge,
+          threads: repository.threadRepository(),
+          runs: repository.threadRepository(),
+          payloads: repository.payloadStore(ownerId, agentId),
+          protector,
+          source: repository.runExecutionSource(ownerId, agentId),
+          inboxRuns: { get: () => undefined },
+          subthreads: {
+            taskOf: async () => undefined,
+            tasksReportedIn: async () => [],
+            waitingFor: async () => [],
+          },
+          account: async () => ({ steps: [] }),
+          reminders: async () => [],
+          commands: () => [],
+          recoveries: async () => [],
+          store: repository.runObservations(),
+          now,
+          onFailure: (error) => failures.push(error),
+        }),
+    },
+    cleanups,
+  );
+  const { ownerId, agentId, threadId, repository, protector } = ran;
+  const messages = await repository
+    .threadRepository()
+    .listMessages(ownerId, agentId, threadId, 0, 20);
+  const answers: string[] = [];
+  for (const message of messages.filter(({ role }) => role === "agent")) {
+    const payload = await repository.payloadStore(ownerId, agentId).get(message.contentRef);
+    if (payload)
+      answers.push(
+        new TextDecoder().decode(await protector.unprotect({ ownerId, agentId, payload })),
+      );
+  }
+  const read = openQualifiedDatabase(ran.databasePath);
+  try {
+    return {
+      ...ran,
+      asked: askedEndings(),
+      failures,
+      answers,
+      endings: read
+        .prepare(
+          `SELECT ending, went_on AS wentOn, would_go_on AS wouldGoOn, first_gap AS firstGap, steps_succeeded AS succeeded,
+                  steps_failed AS failed, unchecked_reason AS reason
+           FROM run_ending_observations`,
+        )
+        .all(),
+    };
+  } finally {
+    read.close();
+  }
+}
+
+describe("[ADR-0400] a run does not stop while there is another way to try", () => {
+  it("tries another way in the same answer, and records that it stopped short first and then got it done", async () => {
+    const ran = await turn(
+      [
+        { tools: [look("call-tokyo", "Tokyo")] },
+        { text: "没查到，你自己去天气网站看看吧。" },
+        { text: "我换新宿的观测站查。", tools: [look("call-shinjuku", "Shinjuku")] },
+        { text: "东京今天晴。" },
+      ],
+      ["stopped_short", "delivered"],
+    );
+    expect(ran.failure).not.toHaveBeenCalled();
+    expect(ran.failures).toEqual([]);
+    expect(ran.status).toBe("completed");
+    expect(ran.answers).toEqual([
+      "没查到，你自己去天气网站看看吧。\n\n我换新宿的观测站查。\n\n东京今天晴。",
+    ]);
+    expect(ran.asked).toMatchObject([
+      {
+        ask: ["帮我查一下东京的天气。"],
+        reply: "没查到，你自己去天气网站看看吧。",
+        steps: [{ tool: "weather", outcome: "failed" }],
+      },
+      {
+        steps: [
+          { tool: "weather", outcome: "failed" },
+          { tool: "weather", outcome: "succeeded" },
+        ],
+      },
+    ]);
+    expect(ran.endings).toEqual([
+      {
+        ending: "done",
+        wentOn: 1,
+        wouldGoOn: 0,
+        firstGap: "untried",
+        succeeded: 1,
+        failed: 1,
+        reason: null,
+      },
+    ]);
+  });
+
+  it("REVERSE: a chat stops after one model request, with nothing added", async () => {
+    const ran = await turn([{ text: "不客气。" }], ["delivered"]);
+    expect(ran.answers).toEqual(["不客气。"]);
+    expect(ran.modelRequests).toHaveLength(1);
+    expect(ran.endings).toMatchObject([{ ending: "chat", wentOn: 0, firstGap: null }]);
+  });
+
+  it("REVERSE: when nothing new comes of it, the owner sees only the first answer", async () => {
+    const ran = await turn(
+      [{ tools: [look("call-tokyo", "Tokyo")] }, { text: "没查到。" }, { text: "没有要补的" }],
+      ["stopped_short"],
+    );
+    expect(ran.status).toBe("completed");
+    expect(ran.answers).toEqual(["没查到。"]);
+    expect(ran.endings).toMatchObject([{ ending: "untried", wentOn: 1 }]);
+  });
+
+  it("REVERSE: while it only watches, the run stops as before and the row says it would have gone on", async () => {
+    const ran = await turn([{ text: "没查到，你自己去看吧。" }], ["stopped_short"], [], false);
+    expect(ran.answers).toEqual(["没查到，你自己去看吧。"]);
+    expect(ran.modelRequests).toHaveLength(1);
+    expect(ran.endings).toMatchObject([
+      { ending: "untried", wouldGoOn: 1, wentOn: 0, firstGap: null },
+    ]);
+  });
+
+  it("REVERSE: when the judge cannot be reached the run stops as before and is not counted as done", async () => {
+    const ran = await turn([{ text: "没查到。" }], ["unreachable"]);
+    expect(ran.status).toBe("completed");
+    expect(ran.answers).toEqual(["没查到。"]);
+    expect(ran.endings).toMatchObject([
+      { ending: "unchecked", wentOn: 0, reason: "JUDGMENT_REFUSED_402" },
+    ]);
+  });
+
+  it("opens what it made in the same answer when it handed it over untested", async () => {
+    const ran = await turn(
+      [
+        { tools: [look("call-shinjuku", "Shinjuku")] },
+        { text: "写好了，你试试看。" },
+        { text: "我自己打开试一遍。", tools: [look("call-ueno", "Ueno")] },
+        { text: "试过了，能用。" },
+      ],
+      ["delivered", "delivered"],
+      ["untested", "fine"],
+    );
+    expect(ran.answers).toEqual(["写好了，你试试看。\n\n我自己打开试一遍。\n\n试过了，能用。"]);
+    expect(ran.endings).toMatchObject([{ wentOn: 1, firstGap: "unproven" }]);
+  });
+});
+
+describe("[I-261225-k1df] a look back over what was left owed is done only once it is handed in", () => {
+  async function lookBack(
+    replies: NonNullable<Parameters<typeof runProductionTurn>[0]["replies"]>,
+    sourceKind = "review",
+  ) {
+    let owed: ProductionOwed | undefined;
+    const settled: Promise<unknown>[] = [];
+    const ran = await runProductionTurn(
+      {
+        prompt: "你给自己定的回顾到了",
+        answer: "",
+        toolBatches: [],
+        replies,
+        execute: (invocation) => {
+          if (owed && (invocation.arguments as { city?: string }).city === "handed in")
+            settled.push(
+              owed.run({
+                ...invocation,
+                capabilityRef: "owner.owed.review-done",
+                arguments: { recorded: [], already: [], note: "用三种说法查过" },
+              }),
+            );
+          return {
+            outcome: "succeeded" as const,
+            resultRef: null,
+            errorCode: null,
+            externalActionId: null,
+            modelContent: "好了",
+          };
+        },
+        observe: true,
+        endings: ({ ownerId, agentId, repository, protector, now }) => {
+          owed = new ProductionOwed({
+            ownerId,
+            agentId,
+            store: repository.owed(),
+            abilities: { present: async () => [] },
+            payloads: repository.payloadStore(ownerId, agentId),
+            protector,
+            clock: { now },
+            timeZone: fixedTimeZone("Asia/Tokyo"),
+            mainThread: { read: async () => undefined },
+            runs: {
+              get: (runId) => ({
+                runId,
+                threadId: "thread:main",
+                events: [
+                  {
+                    entryId: "inbox:review",
+                    sourceKind,
+                    sourceRef: "review:first",
+                    sourceVersion: "1",
+                    createdAt: "2026-12-25T01:00:05.762Z",
+                  },
+                ],
+              }),
+            },
+          });
+          return owed.endings(undefined);
+        },
+      },
+      cleanups,
+    );
+    await Promise.all(settled);
+    return { ...ran, requests: ran.modelRequests.map((asked) => JSON.stringify(asked)) };
+  }
+
+  it("goes on in the same run when it only wrote that it had written things down, and tells it what really happened", async () => {
+    const ran = await lookBack([
+      { tools: [look("call-search", "past conversations")] },
+      { text: "我还补记了 5 条欠着的事，也已经提醒用户了。" },
+      { tools: [look("call-hand-in", "handed in")] },
+      { text: "刚才没有真的记，现在交代完了。" },
+    ]);
+    expect(ran.failure).not.toHaveBeenCalled();
+    expect(ran.status).toBe("completed");
+    expect(ran.requests).toHaveLength(4);
+    expect(ran.requests[1]).not.toContain("这一轮还不能结束");
+    expect(ran.requests[2]).toContain("这一轮真正做成的步骤只有：weather 1 次");
+  });
+
+  it("REVERSE: a review that was handed in ends as it did before", async () => {
+    const ran = await lookBack([
+      { tools: [look("call-hand-in", "handed in")] },
+      { text: "看过了，没有漏的。" },
+    ]);
+    expect(ran.status).toBe("completed");
+    expect(ran.requests).toHaveLength(2);
+  });
+
+  it("REVERSE: asks only once, and leaves runs that were not asked to look back alone", async () => {
+    const ignored = await lookBack([{ text: "补好了。" }, { text: "真的补好了。" }]);
+    expect(ignored.status).toBe("completed");
+    expect(ignored.requests).toHaveLength(2);
+    expect(ignored.requests[1]).toContain("这一轮真正做成的步骤只有：一步也没有");
+    const mail = await lookBack([{ text: "这封不要紧。" }], "mail");
+    expect(mail.requests).toHaveLength(1);
+  });
+});
+
+const request: RunEndingCheckRequest = {
+  before: [
+    { from: "user", text: "早" },
+    { from: "himawari", text: "早上好" },
+  ],
+  ask: ["今天有什么新闻"],
+  reply: "没查到。",
+  steps: [{ tool: "web_search", outcome: "failed" }],
+  tools: ["web_search", "browser_open"],
+  waiting: [{ kind: "reminder", title: "给房东回电话" }],
+};
+
+describe("[ADR-0400] asking how a run ended", () => {
+  it("asks where the job got to with everything, and whether it was tried with only the answer and the steps", async () => {
+    const { judge, askedEndings, askedProofs } = await judging(["stopped_short"]);
+    expect(await new RunEndingJudgment(judge).check(request)).toEqual({
+      ending: { choice: "stopped_short", confidence: 950 },
+      proof: { choice: "fine", confidence: 950 },
+    });
+    expect(askedEndings()).toEqual([request]);
+    expect(askedProofs()).toEqual([{ reply: request.reply, steps: request.steps }]);
+  });
+
+  it("leaves whether it was tried to one question only, so the two never split a hand-over", async () => {
+    const { judge, askedWords } = await judging(["delivered"]);
+    await new RunEndingJudgment(judge).check(request);
+    const [ending, proof] = askedWords().sort((left, right) =>
+      asksForProof(left) === asksForProof(right) ? 0 : asksForProof(left) ? 1 : -1,
+    );
+    expect(ending).toContain("东西已经做出来交给用户（做好以后有没有试过、核对过，由另一道题管");
+    expect(ending).not.toContain("自己去试");
+    expect(proof).toContain("让用户自己去试才知道对不对");
+  });
+
+  it("sends no raw secret from any of the words", async () => {
+    const { judge, askedEndings, askedProofs } = await judging(["delivered"]);
+    const secret = "我的银行卡密码是 Qz7mWx42Lp ，记一下";
+    await new RunEndingJudgment(judge).check({
+      ...request,
+      before: [{ from: "user", text: secret }],
+      ask: [secret],
+      reply: secret,
+      waiting: [{ kind: "reminder", title: secret }],
+    });
+    const sent = JSON.stringify([askedEndings(), askedProofs()]);
+    expect(sent).toContain("我的银行卡密码是");
+    expect(sent).not.toContain("Qz7mWx42Lp");
+  });
+
+  it("drops the oldest words and steps first when there is too much, and never the ask or the reply", async () => {
+    const { judge, askedEndings } = await judging(["delivered"]);
+    await new RunEndingJudgment(judge).check({
+      ...request,
+      before: [
+        { from: "user", text: "旧".repeat(9_000) },
+        { from: "himawari", text: "最近一句" },
+      ],
+      steps: Array.from({ length: 900 }, (_, index) => ({
+        tool: index === 899 ? "last_step" : "web_search",
+        outcome: "succeeded" as const,
+      })),
+    });
+    const [kept] = askedEndings() as unknown as RunEndingCheckRequest[];
+    expect(Buffer.byteLength(JSON.stringify(kept), "utf8")).toBeLessThanOrEqual(32_768);
+    expect(kept?.steps.at(-1)?.tool).toBe("last_step");
+    expect(kept?.before.map(({ text }) => text)).not.toContain("旧".repeat(9_000));
+    expect(kept).toMatchObject({ ask: request.ask, reply: request.reply });
+  });
+
+  it("asks nothing when the ask and the reply alone are too much", async () => {
+    const { judge, askedEndings, askedProofs } = await judging(["delivered"]);
+    await expect(
+      new RunEndingJudgment(judge).check({ ...request, reply: "字".repeat(12_000) }),
+    ).rejects.toThrow("JUDGMENT_DATA_TOO_LARGE");
+    expect([askedEndings(), askedProofs()]).toEqual([[], []]);
+  });
+});
+
+describe("[ADR-0400] turning the check on", () => {
+  it("REVERSE: does not check at all until both questions are configured", () => {
+    const options = { configuration: { ownerId: "owner", agentId: "agent" } } as never;
+    expect(productionRunEndings(options)).toBeUndefined();
+    const settings = {
+      modelRef: "magpie:jev/judge",
+      minConfidence: 800,
+      timeoutMs: 5_000,
+    };
+    const only = (kind: string) => ({
+      ...(options as object),
+      judge: { settings: (asked: string) => (asked === kind ? settings : undefined) },
+    });
+    expect(productionRunEndings(only("runEnding") as never)).toBeUndefined();
+    expect(productionRunEndings(only("runProof") as never)).toBeUndefined();
+  });
+});

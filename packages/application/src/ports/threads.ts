@@ -129,6 +129,7 @@ export interface FoldedOwnerMessage {
   readonly position: number;
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
+  readonly viaCall?: true;
   readonly chatApp?: string;
 }
 
@@ -140,12 +141,16 @@ export interface CarryOwnerWordsInput {
   readonly now: string;
 }
 
+export interface CarriedOwnerWord extends FoldedOwnerMessage {
+  readonly threadId: ThreadId;
+}
+
 export type CarriedOwnerWords =
   | { readonly state: "not_in_background" | "finished" | "nothing_said" }
   | {
       readonly state: "carried";
       readonly waitingForOwner: boolean;
-      readonly words: readonly FoldedOwnerMessage[];
+      readonly words: readonly CarriedOwnerWord[];
     };
 
 export interface RunOwnerMessage {
@@ -184,6 +189,7 @@ export interface AdmitOwnerMessageInput {
   readonly internal?: true;
   readonly visibleAnswer?: true;
   readonly inboxEntryId?: string;
+  readonly call?: CallSpeechRef;
   readonly retryOf?: RunId;
 }
 
@@ -431,6 +437,55 @@ export interface PostAgentMessageInput {
   readonly role?: "system";
 }
 
+export interface CallSpeechRef {
+  readonly callId: string;
+  readonly notesRef: PayloadRef | null;
+}
+
+export interface KeepCallLinesInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly threadId: ThreadId;
+  readonly callId: string;
+  readonly lines: readonly {
+    readonly messageId: MessageId;
+    readonly role: "owner" | "agent";
+    readonly contentRef: PayloadRef;
+    readonly notesRef: PayloadRef | null;
+    readonly cut: boolean;
+    readonly dataClassification: DataClassification;
+  }[];
+  readonly saidAt: string;
+  readonly idempotencyKey: IdempotencyKey;
+  readonly semanticFingerprint: string;
+  readonly authority: ProductAuthorityFence;
+}
+
+export interface StopCallReadingInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly threadId: ThreadId;
+  readonly callId: string;
+  readonly messageId: MessageId;
+  readonly lastWordsRef: PayloadRef;
+  readonly stoppedAt: string;
+  readonly idempotencyKey: IdempotencyKey;
+  readonly semanticFingerprint: string;
+  readonly authority: ProductAuthorityFence;
+}
+
+export interface CallSpeechRecord extends CallSpeechRef {
+  readonly messageId: MessageId;
+  readonly cut: boolean;
+}
+
+export interface CallTalkLine {
+  readonly messageId: MessageId;
+  readonly role: "owner" | "agent";
+  readonly contentRef: PayloadRef;
+  readonly dataClassification: DataClassification;
+}
+
 export interface ThreadRepositoryPort {
   readDetailSnapshot(query: ThreadDetailSnapshotQuery): Promise<ThreadDetailSnapshot | undefined>;
   create(
@@ -485,7 +540,7 @@ export interface ThreadRepositoryPort {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
     readonly runId: RunId;
-  }): Promise<readonly FoldedOwnerMessage[]>;
+  }): Promise<readonly CarriedOwnerWord[]>;
   readRetryableQuestion(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -567,6 +622,18 @@ export interface ThreadRepositoryPort {
     message: ProductThreadMessage;
     receipt: ThreadMutationReceipt;
   }>;
+  keepCallLines(input: KeepCallLinesInput): Promise<ThreadMutationReceipt>;
+  stopCallReading(input: StopCallReadingInput): Promise<ThreadMutationReceipt>;
+  readCallSpeech(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly messageIds: readonly MessageId[];
+  }): Promise<readonly CallSpeechRecord[]>;
+  readCallTalkBefore(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly messageId: MessageId;
+  }): Promise<readonly CallTalkLine[]>;
   requestDeletion(input: RequestThreadDeletionInput): Promise<{
     thread: ProductThread;
     impact: ThreadDeletionImpact;

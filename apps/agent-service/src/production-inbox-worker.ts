@@ -8,6 +8,7 @@ import {
   type StoredInboxEvent,
 } from "@himawari-agent/application";
 import {
+  clip,
   INBOX_MAX_ATTEMPTS,
   type InboxScope,
   type InboxSource,
@@ -68,7 +69,7 @@ export interface InboxDelivery {
 
 export interface InboxWorkerOptions {
   readonly scope: InboxScope;
-  readonly inbox: Pick<ProductionInbox, "maintain" | "sources">;
+  readonly inbox: Pick<ProductionInbox, "limits" | "maintain" | "sources">;
   readonly store: InboxStorePort;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
@@ -272,7 +273,19 @@ export class ProductionInboxWorker {
           await settle([entry.id], "failed", null, "source_unregistered", null);
           continue;
         }
-        const summary = source.contentInThread ? "" : await this.#summary(entry);
+        let summary = source.contentInThread ? "" : await this.#summary(entry);
+        if (summary === undefined && source.reread) {
+          const again = await source.reread(entry.sourceRef, signal);
+          if (again.kind === "gone") {
+            await settle([entry.id], "done", "silent", "source_gone", null);
+            continue;
+          }
+          if (again.kind === "unreadable") {
+            await putBack([entry], "source_unreadable", false);
+            continue;
+          }
+          summary = clip(again.summary, this.#options.inbox.limits.summaryCharacters);
+        }
         if (summary === undefined) {
           await settle([entry.id], "failed", null, "summary_missing", null);
           continue;
@@ -378,6 +391,8 @@ export class ProductionInboxWorker {
 type InboxLoopWorker = Pick<ProductionInboxWorker, "claim" | "handle"> &
   Partial<Pick<ProductionInboxWorker, "lookAgain" | "lookAgainInMs" | "finishSettling">>;
 
+const FIRST_LOOK_AFTER_FAILURE_MS = 1_000;
+
 export class InboxLoop {
   readonly #worker: InboxLoopWorker;
   readonly #intervalMs: number;
@@ -388,6 +403,7 @@ export class InboxLoop {
   #ticking: Promise<void> | undefined;
   #again = false;
   #dueAt = 0;
+  #failedLooks = 0;
 
   constructor(options: {
     readonly worker: InboxLoopWorker;
@@ -436,7 +452,9 @@ export class InboxLoop {
       let claim: InboxClaim | undefined;
       try {
         claim = await this.#worker.claim(started);
+        this.#failedLooks = 0;
       } catch (error) {
+        this.#failedLooks += 1;
         this.#fail(error);
         break;
       }
@@ -463,7 +481,16 @@ export class InboxLoop {
 
   #lookLater(signal: AbortSignal): void {
     if (signal.aborted) return;
-    const delayMs = Math.min(this.#intervalMs, this.#worker.lookAgainInMs ?? this.#intervalMs);
+    const delayMs = Math.min(
+      this.#intervalMs,
+      this.#worker.lookAgainInMs ?? this.#intervalMs,
+      this.#failedLooks === 0
+        ? this.#intervalMs
+        : retryDelayMs(this.#failedLooks, {
+            firstRetryMs: FIRST_LOOK_AFTER_FAILURE_MS,
+            longestRetryMs: this.#intervalMs,
+          }),
+    );
     const dueAt = Date.now() + delayMs;
     if (this.#timer) {
       if (this.#dueAt <= dueAt) return;

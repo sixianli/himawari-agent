@@ -6,7 +6,7 @@ supersedes: ""
 superseded_by: ""
 amends: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0018-sqlite-product-state-authority.md"
 date: "2026-11-14"
-covers: ".claude/rules/incident-gates.md, .claude/rules/owner-standing-rules.md, packages/persistence-sqlite/src/migration-engine.ts, packages/persistence-sqlite/src/migrations/0095_correction_propagation.sql, packages/persistence-sqlite/src/sqlite-decision-ledger-operations.ts, packages/persistence-sqlite/src/sqlite-recovery-point.ts, scripts/check-audit-schema-range.mjs, scripts/delivery-mode/make-packet.py, scripts/delivery-mode/packet-template/s0-db/read-s0-db.mjs, scripts/operations/workspace-lifecycle-audit.mjs, scripts/run-all-checks.mjs"
+covers: ".claude/rules/incident-gates.md, .claude/rules/owner-standing-rules.md, packages/persistence-sqlite/src/migration-engine.ts, packages/persistence-sqlite/src/migrations/0095_correction_propagation.sql, packages/persistence-sqlite/src/sqlite-decision-ledger-operations.ts, packages/persistence-sqlite/src/sqlite-recovery-point.ts, scripts/delivery-mode/make-packet.py, scripts/delivery-mode/packet-template/s0-db/read-s0-db.mjs, scripts/run-all-checks.mjs"
 verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 ---
 
@@ -21,6 +21,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 - [根因](#root-causes)
 - [业界怎么做](#industry)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [冲突怎样自动发现](#conflicts)
 - [过渡：0001–0095 和生产库](#transition)
 - [排队中的 PR 怎么迁过来](#queued-prs)
@@ -53,7 +54,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 7. 上线打包脚本按整数取目标版本并要求连续：`scripts/delivery-mode/make-packet.py:122` 原文 `if not numbers or numbers != list(range(1, len(numbers) + 1)):`；第 159 行用正则解析 `migration-engine.ts` 的数组；第 167 行检查每个待跑迁移有没有碰“受保护的表”。
 8. 生产机上的读库脚本要求记录是 1..N：`scripts/delivery-mode/packet-template/s0-db/read-s0-db.mjs:79` 原文 `assert(ledger.length === current && ledger.every((row, index) => row.sequence === index + 1), "__PKT_LABEL_UPPER___DB_LEDGER_INVALID");`。
 9. 备份恢复按整数比版本：`packages/persistence-sqlite/src/sqlite-recovery-point.ts:961` 原文 `if (manifest.schemaSequence !== expectedSchemaSequence) {`。
-10. 审计脚本写死支持的最高版本，并有检查要求它等于最新迁移号：`scripts/operations/workspace-lifecycle-audit.mjs:5` 原文 `export const SUPPORTED_SCHEMA_MAX = 95;`；`scripts/check-audit-schema-range.mjs` 不等就报 `AUDIT_SCHEMA_RANGE_STALE`（事故 I-46，`docs/incidents-and-gates.md:84`）。
+10. 审计脚本写死支持的最高版本，并有检查要求它等于最新迁移号：`scripts/operations/workspace-lifecycle-audit.mjs:5` 原文 `export const SUPPORTED_SCHEMA_MAX = 95;`；[scripts/check-audit-schema-range.mjs](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs) 不等就报 [AUDIT_SCHEMA_RANGE_STALE](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs)（事故 I-46，`docs/incidents-and-gates.md:84`）。
 11. 写死迁移号已经出过两次事故：I-46 和 I-61（`docs/incidents-and-gates.md:98`，“和 I-46 是同一类错误（写死迁移号范围）的另一处”）；`docs/lessons.md:667` 记了写死迁移编号的测试漏跑、main 上 16 个用例一直失败。
 12. 合并前本地基本检查必过：`.agents/instructions/delivery-mode.md:27` 原文“合并进 `main` 之前，PR 最新提交上的 `ci/required` 必须是成功……上面的本地基本检查照样必过”。
 13. `decision_ledger` 的 `kind` 列是写在 CHECK 里的枚举：`packages/persistence-sqlite/src/migrations/0095_correction_propagation.sql:23` 原文 `kind TEXT NOT NULL CHECK (`，下一行 `kind IN (`。
@@ -89,7 +90,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 
 | 做法 | 编号 | 记录哪些跑过 | 晚合的小号能不能跑 | 冲突怎么发现 | 来源 |
 |---|---|---|---|---|---|
-| Rails | 文件名前缀是 UTC 时间戳 `YYYYMMDDHHMMSS` | `schema_migrations` 表存跑过的版本集合 | 能：`db:migrate` “runs … all the migrations that have not yet been run” | `schema.rb` 合并冲突，“run bin/rails db:migrate to regenerate the schema file” | [Rails 指南](https://guides.rubyonrails.org/active_record_migrations.html) |
+| Rails | 文件名前缀是 UTC 时间戳 `YYYYMMDDHHMMSS` | schema_migrations 表存跑过的版本集合 | 能：`db:migrate` “runs … all the migrations that have not yet been run” | `schema.rb` 合并冲突，“run bin/rails db:migrate to regenerate the schema file” | [Rails 指南](https://guides.rubyonrails.org/active_record_migrations.html) |
 | GitLab | 同 Rails，14 位时间戳，“hand-typed versions often collide”所以用生成器 | 同 Rails；另外每个迁移在 `db/schema_migrations/` 下有一个单独文件，避免大家改同一个文件 | 能 | structure.sql 冲突 + CI 检查 | [GitLab 迁移规范](https://docs.gitlab.com/development/migration_style_guide/) |
 | Django | 名字唯一即可，“the numbers are just there for developers' reference” | 按名字 | 每个迁移写明依赖谁，形成依赖图 | 同一个应用出现两个末端就要求人线性化或生成合并迁移 | [Django 迁移](https://docs.djangoproject.com/en/5.2/topics/migrations/) |
 | Flyway | 版本号 | 历史表 | 默认不能；`outOfOrder=true` 时能 | 无自动语义检查 | [Flyway outOfOrder](https://documentation.red-gate.com/fd/out-of-order-224919730.html) |
@@ -109,6 +110,15 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 
 ## 决定
 
+六条决定的编号和要点如下，细节在下面对应的小节：
+
+1. **编号用 UTC 时间戳加名字，由 `npm run migration:new` 生成。**
+2. **每加一个迁移只新增文件，不改任何共用的行。**
+3. **库里按“跑过哪些”记，晚合的小号也能补跑。**
+4. **版本身份是“个数 + 集合 + 指纹”，回滚保护不变。**
+5. **上线打包时按集合算待跑清单，并在目标提交上再查一遍迁移冲突。**
+6. **`decision_ledger.kind` 用参照表，以后加一种决定只加几行 `INSERT`。**
+
 ### 一、编号：UTC 时间戳加名字，由脚本生成
 
 - 新迁移的文件名是 `<14 位 UTC 时间戳>_<名字>.sql`，例如 20261114013000_device_actions.sql。时间戳只负责“彼此不同”和大致先后，不代表“排第几”。
@@ -118,8 +128,8 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 ### 二、每加一个迁移只新增文件，不改任何共用的行（对应根因 3）
 
 - 引擎启动时扫描迁移目录，和冻结的旧清单合成一份清单，这是唯一的来源。0001 到冻结时 main 上最后一个四位号的数组原样冻结成“旧清单”，以后不再往里加；`LATEST_MIGRATION_SEQUENCE` 改成这份合成清单的个数（现在取数组最后一项，`migration-engine.ts:747`，冻结后就不会再变，必须改）。
-- 所有扫描迁移目录的脚本（`make-packet.py`、`check-audit-schema-range.mjs` 等）遇到既不是旧四位格式、也不是新时间戳格式的文件一律报错，不许静默跳过。现在它们只认四位号，新文件会被悄悄忽略，打包会以为没有新迁移。
-- 审计脚本 `workspace-lifecycle-audit.mjs` 不再按版本号判断：删掉 [SUPPORTED_SCHEMA_MAX](https://github.com/sixianli/himawari-agent/blob/4995b66c914aab45ffecc51fe8c9c7802139951e/scripts/delivery-mode/packet-template/acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs) 和 `version >= 33` 这类按号开关，改成数老清单（`LEGACY_MIGRATION_COUNT`，现在是 95）和检查它读的 16 张表（`AUDIT_READ_TABLES`）都在；版本不低于 95 时表缺了就拒绝，低于 95 的老库保留原来的按版本号读法，因为它们读的表本来就可能还没建。新迁移碰了这些表，`check-audit-schema-range.mjs` 要求在 `AUDIT_REVIEWED_MIGRATIONS` 里登记审计脚本已复核（I-46 要防的就是“新迁移改了审计读的表”）。代价：这道复核只在仓库检查里，生产机上直接跑审计脚本时，遇到带编号的新迁移不再像以前那样因“版本太高”而拒绝；这是有意的取舍，因为再写死一个上界就要每个迁移改一次共用的行，那正是要去掉的。
+- 所有扫描迁移目录的脚本（`make-packet.py`、[check-audit-schema-range.mjs](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs) 等）遇到既不是旧四位格式、也不是新时间戳格式的文件一律报错，不许静默跳过。现在它们只认四位号，新文件会被悄悄忽略，打包会以为没有新迁移。
+- 审计脚本 `workspace-lifecycle-audit.mjs` 不再按版本号判断：删掉 [SUPPORTED_SCHEMA_MAX](https://github.com/sixianli/himawari-agent/blob/4995b66c914aab45ffecc51fe8c9c7802139951e/scripts/delivery-mode/packet-template/acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs) 和 `version >= 33` 这类按号开关，改成数老清单（`LEGACY_MIGRATION_COUNT`，现在是 95）和检查它读的 16 张表（[AUDIT_READ_TABLES](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs)）都在；版本不低于 95 时表缺了就拒绝，低于 95 的老库保留原来的按版本号读法，因为它们读的表本来就可能还没建。新迁移碰了这些表，[check-audit-schema-range.mjs](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs) 要求在 [AUDIT_REVIEWED_MIGRATIONS](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs) 里登记审计脚本已复核（I-46 要防的就是“新迁移改了审计读的表”）。代价：这道复核只在仓库检查里，生产机上直接跑审计脚本时，遇到带编号的新迁移不再像以前那样因“版本太高”而拒绝；这是有意的取舍，因为再写死一个上界就要每个迁移改一次共用的行，那正是要去掉的。
 - 写死版本号的测试改成从清单推算（`docs/lessons.md:667` 已建议的方向）。
 
 ### 三、库里按“跑过哪些”记，晚合的也能补跑（对应根因 1、2）
@@ -154,6 +164,19 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 - 写进开发规则：会不断增加取值的字段不用 CHECK 枚举，用参照表；取值固定的小枚举（例如 `('useful', 'unneeded', 'missed')`）可以继续用 CHECK。
 
 [返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/persistence-sqlite/test/migration-ids.contract.test.ts`「rejects duplicate or out-of-order timestamped definitions」；`test/tooling/migration-conflicts.test.mjs`「rejects duplicate ids and ids already in the base」 | |
+| 2 | 已做 | `test/tooling/audit-schema-range.test.mjs`「fails when someone adds a new four-digit migration file」；`test/tooling/audit-schema-range.test.mjs`「fails when a new migration touches a table the audit reads and nobody reviewed it」 | |
+| 3 | 已做 | `packages/persistence-sqlite/test/migration-ids.contract.test.ts`「runs a migration that merges late with a smaller id and reaches the same set」；`test/tooling/migration-conflicts.test.mjs`「catches a late small migration that only deletes rows」；`packages/persistence-sqlite/test/migration-engine.contract.test.ts`「requires and verifies a same-host snapshot before upgrading an existing schema」 | |
+| 4 | 已做 | `packages/persistence-sqlite/test/migration-engine.contract.test.ts`「rejects corrupted ledger rows, unknown newer schema and an old writer」；`packages/persistence-sqlite/test/migration-ids.contract.test.ts`「computes the same fingerprint whatever order the rows were applied in」；`test/integration/sqlite-authority-transfer.test.ts`「rejects a package whose applied migrations are a different set of the same size」 | |
+| 5 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_a_late_merging_smaller_id_is_planned_after_the_ones_already_applied」；`scripts/delivery-mode/test_make_packet.py`「test_a_commit_whose_migrations_do_not_replay_is_refused」；`npm run check:migration-conflicts` | |
+| 6 | 已做 | `packages/persistence-sqlite/test/decision-ledger-reference-tables.contract.test.ts`「holds exactly the kinds and outcomes the code knows」；`packages/persistence-sqlite/test/device-actions-migration.contract.test.ts`「[iOS-9A] registers device_action and its outcomes in the decision ledger reference tables without touching other kinds」 | |
 
 <a id="conflicts"></a>
 

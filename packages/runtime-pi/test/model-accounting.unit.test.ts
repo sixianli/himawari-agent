@@ -250,6 +250,7 @@ describe("model stream admission and uncertain accounting", () => {
       outputTokens: 2,
       cacheReadTokens: 1,
       cacheWriteTokens: 0,
+      answeredPricing: null,
     });
     expect(f.permit.markStarted).toHaveBeenCalledOnce();
     expect(f.permit.releaseReserved).not.toHaveBeenCalled();
@@ -454,6 +455,7 @@ describe("a model call stopped mid-stream", () => {
       outputTokens: estimateMessageTokens(said),
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      answeredPricing: null,
     });
     expect(f.permit.markUnknown).not.toHaveBeenCalled();
   });

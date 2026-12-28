@@ -5,7 +5,6 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-11-27"
-implementation: in_progress
 covers: "packages/platform-node/src/app-connections.ts, packages/platform-node/src/device-api-routes.ts, packages/persistence-sqlite/src/sqlite-app-connection-operations.ts, apps/agent-service/src/production-http-composition.ts, clients/apple/Sources/HimawariManage/Connections"
 verified_at: "b05988a45"
 ---
@@ -22,6 +21,7 @@ verified_at: "b05988a45"
   - [添加](#add)
   - [客户端身份](#client)
   - [什么时候先问](#ask)
+- [实现对照](#implementation-map)
 - [和大厂不同的地方](#differences)
 - [后果](#consequences)
 
@@ -43,7 +43,7 @@ verified_at: "b05988a45"
 4. Claude 添加连接器时填名字和网址，“OAuth client”可选用 Claude 的公开身份、自动注册或自己的客户端编号和密钥；页面提示“Custom connectors allow connections to unverified services”（[Claude 文档：Remote MCP](https://claude.com/docs/connectors/custom/remote-mcp)）。
 5. ChatGPT：“ChatGPT prioritizes CIMD when it is available”，DCR “lets ChatGPT create and reuse a dedicated client_id”（[Apps SDK：Authentication](https://developers.openai.com/apps-sdk/build/auth)）；“We respect the `readOnlyHint` tool annotation… Tools without this hint are treated as write actions”（[ChatGPT 开发者模式](https://developers.openai.com/api/docs/guides/developer-mode)）。
 6. 官方 SDK `@modelcontextprotocol/client` 2.0.0 的 `auth()`：提供方的 `clientInformation()` 返回空时，对方声明支持 CIMD 且提供方给了 `clientMetadataUrl` 就用 CIMD，否则调用 `registerClient` 做动态注册，结果交给 `saveClientInformation` 保存；保存时带上登录服务器的 `issuer`，换了登录服务器会丢弃旧身份重新取（`node_modules/@modelcontextprotocol/client/dist/index.mjs` 第 698–731 行）。
-7. 设备接口里，用面容 ID 签名的请求带 `authenticated.confirmed`，放宽权限的操作（例如 `actions/policy`）没有它就回 403 `DEVICE_OWNER_PRESENCE_REQUIRED`（`packages/platform-node/src/device-api-routes.ts` 第 1443–1456 行）。
+7. 设备接口里，用面容 ID 签名的请求带 `authenticated.confirmed`，放宽权限的操作（例如 `connections/add`）没有它就回 403 `DEVICE_OWNER_PRESENCE_REQUIRED`（`packages/platform-node/src/device-api-routes.ts` 第 1443–1456 行）。
 8. ADR 0311 第 7 条（Andy 定）：没标信任的应用，也就是 Andy 自己填网址加的，所有工具一律先问，包括它自称只读的（`docs/adr/0311-connecting-apps-through-remote-mcp.md` 第 71 行）。
 
 <a id="decision"></a>
@@ -73,6 +73,22 @@ verified_at: "b05988a45"
 ### 什么时候先问
 
 9. 不改 ADR 0311 第 6、7 条：只有上线配置里标了信任的官方服务器上自称只读的工具直接用；用户自己加的应用，所有工具先问。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/Tests/HimawariManageTests/ConnectionsStoreTests.swift`「testAddingAnAppAsksForFaceIDSendsOnlyWhatWasTypedAndListsItAsAdded」；`test/integration/app-connections-added.test.ts`「uses the client ID the owner typed, and connects a server that needs no sign-in with its own name」 | |
+| 2 | 已做 | `test/integration/app-connections-added.test.ts`「[reverse] only public https names pass the production address rule」 | |
+| 3 | 已做 | `test/integration/app-connections-added.test.ts`「uses the client ID the owner typed, and connects a server that needs no sign-in with its own name」；`test/integration/app-connections-added.test.ts`「[reverse] a refused, unreachable or non-MCP address is never added, and configured apps cannot be removed」 | |
+| 4 | 已做 | `test/integration/app-connections-added.test.ts`「removing an added app deletes its tokens and its client identity」 | |
+| 5 | 已做 | `test/integration/app-connections-added.test.ts`「uses its client ID metadata document when the sign-in server accepts one, without registering」；`test/integration/app-connections-added.test.ts`「[reverse] a sign-in server with no way to give Himawari a client asks the owner for one and stores nothing」 | |
+| 6 | 已做 | `test/integration/app-connections-added.test.ts`「uses its client ID metadata document when the sign-in server accepts one, without registering」 | |
+| 7 | 已做 | `test/integration/app-connections-added.test.ts`「registers itself dynamically once, keeps the registration sealed and reuses it on the next sign-in」 | |
+| 8 | 已做 | `test/integration/app-connections-added.test.ts`「registers itself dynamically once, keeps the registration sealed and reuses it on the next sign-in」 | |
+| 9 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a call to an app that asks never goes out without a yes」 | |
 
 <a id="differences"></a>
 

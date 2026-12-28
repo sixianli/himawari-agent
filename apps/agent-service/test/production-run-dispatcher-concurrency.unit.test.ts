@@ -12,7 +12,9 @@ import {
 } from "@himawari-agent/application";
 import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
+import type { RunRoom } from "../src/production-background-room.js";
 import { ProductionRunDispatcher } from "../src/production-run-dispatcher.js";
+import { fixedRunRoom } from "./fixed-run-room.js";
 
 const FIXTURE = createBeefRestaurantFixture();
 const IDENTITY = createApplicationServiceIdentityFactory();
@@ -161,7 +163,7 @@ function gate() {
 function build(
   dispatch: QueueDispatch,
   execute: (input: ExecuteCoordinatedRunInput) => Promise<CoordinatedRunResult>,
-  concurrency: number,
+  room: number | RunRoom,
   onCapacityFreed?: () => void,
 ) {
   return new ProductionRunDispatcher({
@@ -190,7 +192,8 @@ function build(
     reconcile: async () => undefined,
     clock: { now: () => NOW },
     executionLeaseDurationMs: 60_000,
-    maximumRunsPerPump: concurrency,
+    room: typeof room === "number" ? fixedRunRoom(room) : room,
+    recoveryPageSize: 4,
     instanceId: "dispatch-concurrency-test",
     ...(onCapacityFreed ? { onCapacityFreed } : {}),
   });
@@ -256,8 +259,6 @@ describe("ProductionRunDispatcher concurrency", () => {
     await service.fill();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(started).toEqual(["run:a", "run:b"]);
-    expect(dispatch.waitingFor.size).toBe(0);
-    await service.fill();
     expect([...dispatch.waitingFor]).toEqual([["run:c", "run:a"]]);
 
     gates.get("run:b")?.open();
@@ -346,6 +347,69 @@ describe("ProductionRunDispatcher concurrency", () => {
     expect(started).toEqual(["run:old", "run:next"]);
 
     oldGate.open();
+    await service.drain(1000);
+  });
+
+  it("[ADR-0369] starts the owner's question before it works out how much room the rest has", async () => {
+    const dispatch = new QueueDispatch();
+    dispatch.waiting.push(candidateFor("job-1"), candidateFor("job-2"), candidateFor("question"));
+    dispatch.ownRoom.add("run:question");
+    const done = gate();
+    const events: string[] = [];
+    const service = build(
+      dispatch,
+      async (input) => {
+        await done.opened;
+        return completed(input.runId);
+      },
+      {
+        entered: ({ runId }) => events.push(`${runId} entered`),
+        left: ({ runId }) => events.push(`${runId} left`),
+        more: ({ background, waiting }) => {
+          events.push(`background ${background}, waiting ${waiting}`);
+          return 1;
+        },
+        shortage: () => null,
+      },
+    );
+
+    await expect(service.fill()).resolves.toMatchObject({ claimed: 2 });
+    expect(events).toEqual([
+      "run:question entered",
+      "background 0, waiting 2",
+      "run:job-1 entered",
+    ]);
+    done.open();
+    await service.drain(1000);
+    expect(events.slice(3).sort()).toEqual(["run:job-1 left", "run:question left"]);
+  });
+
+  it("[ADR-0369] REVERSE: says nothing is waited for until it knows there is no room", async () => {
+    const dispatch = new QueueDispatch();
+    dispatch.waiting.push(candidateFor("job-1"), candidateFor("job-2"));
+    const done = gate();
+    let short = false;
+    const service = build(
+      dispatch,
+      async (input) => {
+        await done.opened;
+        return completed(input.runId);
+      },
+      {
+        entered: () => undefined,
+        left: () => undefined,
+        more: ({ background }) => 1 - background,
+        shortage: () => (short ? "memory" : null),
+      },
+    );
+
+    await service.fill();
+    await service.fill();
+    expect(dispatch.waitingFor.size).toBe(0);
+    short = true;
+    await service.fill();
+    expect([...dispatch.waitingFor]).toEqual([["run:job-2", "run:job-1"]]);
+    done.open();
     await service.drain(1000);
   });
 

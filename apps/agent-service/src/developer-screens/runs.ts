@@ -4,6 +4,7 @@ import { causeOf } from "./causes.js";
 import {
   confirmedCosts,
   firstTextMs,
+  heldUpRuns,
   isChat,
   isHalted,
   runDurationMs,
@@ -13,7 +14,14 @@ import {
 } from "./context.js";
 import { dollars, row, seconds, stamp } from "./format.js";
 import { type Finding, thisRange, verdict } from "./say.js";
-import { compactedRuns, isSlow, SLOW_PARTS, type SlowPart, slowPart } from "./speed.js";
+import {
+  compactedBeforeSpeaking,
+  compactedRuns,
+  isSlow,
+  SLOW_PARTS,
+  type SlowPart,
+  slowPart,
+} from "./speed.js";
 import { mainWakes, SPOKEN, wakeName } from "./wakes.js";
 
 const PAGE = 60;
@@ -120,7 +128,7 @@ function picked(context: ScreenContext, target: string): Chosen | null {
     case "slow": {
       const part = SLOW_PARTS.find((entry) => entry.key === (key as SlowPart));
       if (!part) return null;
-      const compacted = compactedRuns(context);
+      const compacted = compactedBeforeSpeaking(context);
       return {
         title: part.title,
         runs: runsIn(context)
@@ -155,6 +163,7 @@ function picked(context: ScreenContext, target: string): Chosen | null {
           "它承认漏说的",
           new Set(context.facts.usage.missed.map((entry) => entry.runId)),
         );
+      if (key === "waited") return { title: "等别的活等太久的", runs: heldUpRuns(context) };
       return key === "cutoff"
         ? {
             title: "一步卡住被打断的",

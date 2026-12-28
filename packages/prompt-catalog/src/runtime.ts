@@ -32,6 +32,28 @@ export const CHAT_MATERIAL_NOW_EMPTY = fixedPrompt({
   text: "（这一项现在已经没有内容，之前附上的那份已作废）",
 });
 
+export const CHAT_SPEAK_FIRST_REMINDER_MARKER = fixedPrompt({
+  id: "chat.turn.speak-first-reminder-marker",
+  purpose: "“先说一句再动手”那条提醒前面的标记，和本轮资料分开（ADR 0410 决定 1）",
+  usedBy: [
+    "packages/runtime-pi/src/runtime-environment-block.ts",
+    "packages/runtime-pi/src/turn-material.ts",
+  ],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "[Himawari 提醒：由本系统生成，约束本轮的回复]",
+});
+
+export const CHAT_SPEAK_FIRST_REMINDER = fixedPrompt({
+  id: "chat.turn.speak-first-reminder",
+  purpose:
+    "这段对话里还留着没说话就先调工具的轮次时，提醒模型这次先说一句；那些轮次压缩掉以后不再附（ADR 0410 决定 1）",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "要先调工具才能答这条消息的话，先用一句短话说你去做什么，再调工具；以前有几轮没说，这次要说。",
+});
+
 export const CHAT_TURN_TIME = templatePrompt({
   id: "chat.turn.time",
   purpose:
@@ -305,6 +327,25 @@ export const CHAT_TOOL_LOOP_REJECTED = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：这一轮的工具调用因为反复调用没有进展已经停止。不要再调用工具，直接总结已经确认的结果。",
+});
+
+export const CHAT_TOOL_PATH_CLOSED = fixedPrompt({
+  id: "chat.tool-path-closed",
+  purpose:
+    "同一步反复没有新结果时，在工具结果后面追加的一条说明：只拦这一条路，要它换别的办法（ADR 0400 决定 5）",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "刚才反复做的那一步没有带来新结果，这条路先走到这里，同样的调用先不会再执行。换一条路接着办：换个工具，换个来源，或者换个问法。换过的办法有了新结果，或者你改了什么、这一步的结果会不一样了，可以再试一次。真的没有别的办法，就停下来，说清已经确认了什么、哪些没有办成。",
+});
+
+export const CHAT_TOOL_PATH_REJECTED = fixedPrompt({
+  id: "chat.tool-path-rejected",
+  purpose: "一条路已经先拦下、模型又发起同样的调用时返回的工具结果（ADR 0400 决定 5）",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "工具未执行：同样的调用已经反复做过，没有带来新结果。换个工具、换个来源或者换个问法；没有别的办法，就说清已经确认了什么、哪些没有办成。",
 });
 
 export const CHAT_ROUND_FINISHED = templatePrompt({

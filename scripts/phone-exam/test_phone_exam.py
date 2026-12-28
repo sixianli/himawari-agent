@@ -1,9 +1,11 @@
 import json
 import re
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
-from facts import compare
+from credit import most_it_can_cost, refusal
+from facts import compare, heard_clearly
 from readings import readable
 from sounds import misread
 
@@ -50,6 +52,17 @@ class Listening(unittest.TestCase):
             compare(["19時"], "20時ですね"), {"missing": ["19時"], "invented": ["20時"]}
         )
 
+    def test_two_ears_agree_when_the_numbers_do_whatever_the_words(self):
+        self.assertTrue(heard_clearly(2, "19時に2名様ですね", "十九時に二人ですね。"))
+        self.assertTrue(heard_clearly(2, "少々お待ちください", "少々お待ち下さい"))
+        self.assertFalse(heard_clearly(2, "7時でお取りします", "11時でお取りします"))
+        self.assertFalse(heard_clearly(2, "7時でお取りします", "お取りします"))
+
+    def test_a_voice_without_words_or_with_far_too_many_was_not_heard(self):
+        self.assertFalse(heard_clearly(3, "", "今日は"))
+        self.assertTrue(heard_clearly(0.3, "", ""))
+        self.assertFalse(heard_clearly(4, "ええ、" * 40, "今日は"))
+
 
 class Speaking(unittest.TestCase):
     def test_long_vowels_are_the_same_however_the_ear_writes_them(self):
@@ -57,6 +70,26 @@ class Speaking(unittest.TestCase):
 
     def test_a_wrong_reading_is_named(self):
         self.assertEqual(misread([["イチガツハツカ"]], "イチガツニジューニチ"), ["イチガツハツカ"])
+
+
+class Credit(unittest.TestCase):
+    def test_no_gpu_once_the_month_would_leave_the_free_credit(self):
+        cap = Decimal(26)
+        self.assertIsNone(refusal(Decimal(17), Decimal(1), Decimal(0), cap))
+        self.assertIn("会超过 26", refusal(Decimal("25.5"), Decimal(1), Decimal(0), cap))
+        self.assertIn("自付", refusal(Decimal(1), Decimal(1), Decimal("0.01"), cap))
+
+    def test_counts_the_whole_machine_for_the_longest_it_may_run(self):
+        rates = {
+            "gpu_hour_cost_l4": "0.80",
+            "gpu_hour_cost_a10g": "1.10",
+            "cpu_hour_cost": "0.05",
+            "mem_gib_hour_cost": "0.01",
+        }
+        prices = ["gpu_hour_cost_l4", "gpu_hour_cost_a10g"]
+        self.assertEqual(most_it_can_cost(rates, prices, 1800), Decimal("0.68"))
+        with self.assertRaisesRegex(SystemExit, "价目表里没有.*h100"):
+            most_it_can_cost(rates, ["gpu_hour_cost_h100"], 1800)
 
 
 if __name__ == "__main__":

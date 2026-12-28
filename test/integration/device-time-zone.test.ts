@@ -1,5 +1,9 @@
 import path from "node:path";
-import { DurableMemoryService } from "@himawari-agent/application";
+import {
+  DurableMemoryService,
+  OwnerTimeZoneBook,
+  type OwnerTimeZoneChange,
+} from "@himawari-agent/application";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -161,6 +165,37 @@ describe("[ADR 0335] the owner's time zone follows the device in their hand", ()
     expect(toLondon).toContain("+00:00");
     expect(toTokyo).toContain("从 Europe/London 变成 Asia/Tokyo（家里的 Mac，当地时间 ");
     expect(toTokyo).toContain("+09:00");
+  });
+
+  it("[I-261226-1m67][reverse] learning the zone for the first time is not a move, so Himawari is not woken up", async () => {
+    const h = await harness();
+    const changes: OwnerTimeZoneChange[] = [];
+    const book = await OwnerTimeZoneBook.open({
+      store: {
+        changes: async () => [],
+        report: async ({ timeZone, deviceId, usedAt }) => {
+          const previous = changes.at(-1) ?? null;
+          const change = { timeZone, deviceId, effectiveFrom: usedAt } as OwnerTimeZoneChange;
+          changes.push(change);
+          return { change, previous };
+        },
+      },
+      scope: { ownerId, agentId },
+    });
+    const told = tellMainConversation({ ...h, timeZone: book });
+    const reported = (timeZone: string) => {
+      h.clock.advance(60_000);
+      const at = h.clock.now();
+      return book.report({ deviceId: "first-phone", timeZone, usedAt: at, reportedAt: at });
+    };
+    await reported("Asia/Tokyo");
+    expect(book.current()).toBe("Asia/Tokyo");
+    await reported("Europe/London");
+    await expect.poll(() => told.summaries().then((all) => all.length)).toBeGreaterThan(0);
+    const summaries = await told.summaries();
+    expect(told.failures).toEqual([]);
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toContain("从 Asia/Tokyo 变成 Europe/London");
   });
 
   it("[ADR-0392] remembers the screen of the device used last, for the shape of the pages in the browser", async () => {

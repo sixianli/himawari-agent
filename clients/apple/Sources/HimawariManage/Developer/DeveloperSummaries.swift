@@ -4,6 +4,13 @@ import SwiftUI
 
 struct DeveloperVerdictView: View {
     let verdict: DeveloperVerdict
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var layout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SL.rowTextGap))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: SL.rowGap))
+    }
 
     private var icon: IconName {
         switch verdict.judgement {
@@ -22,7 +29,7 @@ struct DeveloperVerdictView: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: SL.rowGap) {
+        layout {
             RowIcon(icon, statusColor: tint)
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
                 Text(verdict.title).font(.headline).foregroundStyle(Color.hmText)
@@ -44,14 +51,15 @@ struct DeveloperTilesView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var rows: [[DeveloperTile]] {
-        let width = typeSize.isAccessibilitySize ? 1 : 2
-        return stride(from: 0, to: tiles.count, by: width).map { Array(tiles[$0..<min($0 + width, tiles.count)]) }
+        stride(from: 0, to: tiles.count, by: perRow).map { Array(tiles[$0..<min($0 + perRow, tiles.count)]) }
     }
 
+    private var perRow: Int { typeSize.isAccessibilitySize ? 1 : 2 }
+
     var body: some View {
-        Grid(horizontalSpacing: DeveloperLayout.tileGap, verticalSpacing: DeveloperLayout.tileGap) {
+        VStack(spacing: DeveloperLayout.tileGap) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                GridRow {
+                HStack(alignment: .top, spacing: DeveloperLayout.tileGap) {
                     ForEach(Array(row.enumerated()), id: \.offset) { _, tile in
                         Button { push(tile.open) } label: { DeveloperTileView(tile: tile) }
                             .buttonStyle(DeveloperTileStyle())
@@ -61,7 +69,11 @@ struct DeveloperTilesView: View {
                             .accessibilityAddTraits(.isButton)
                             .accessibilityIdentifier("developer.tile.\(tile.open.screen)")
                     }
+                    ForEach(row.count..<perRow, id: \.self) { _ in
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .outsideRowCard()
@@ -105,7 +117,10 @@ struct DeveloperTileView: View {
                 DeveloperTileChartView(chart: chart)
             }
             if let caption = tile.caption {
-                Text(caption).font(.footnote).foregroundStyle(Color.hmMuted)
+                Text(caption)
+                    .font(.footnote)
+                    .foregroundStyle(Color.hmMuted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .multilineTextAlignment(.leading)
@@ -221,6 +236,7 @@ struct DeveloperColumnsView: View {
     private func slotLabel(_ slot: String?) -> some View {
         if let index = slot.flatMap(Int.init), columns.columns.indices.contains(index), let label = columns.columns[index].label {
             Text(label)
+                .fixedSize()
                 .fontWeight(columns.columns[index].selected ? .semibold : .regular)
                 .foregroundStyle(columns.columns[index].selected ? Color.hmText : Color.hmMuted)
         }

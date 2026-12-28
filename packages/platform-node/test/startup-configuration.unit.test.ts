@@ -303,6 +303,22 @@ describe("strict product configuration", () => {
     }
   });
 
+  it("refuses the removed process sandbox configuration", () => {
+    const root = path.join(tmpdir(), "himawari-removed-process-sandbox");
+    const at = "2026-12-22T00:00:00.000Z";
+    const refuses = (input: Record<string, unknown>, field: string) =>
+      expect(() => parseProductConfiguration(input, at)).toThrow(
+        expect.objectContaining({ code: "CONFIGURATION_UNKNOWN_FIELD", details: { field } }),
+      );
+    expect(() => parseProductConfiguration(config(root), at)).not.toThrow();
+    for (const key of ["taskEnvironments", "capabilityDeployment"])
+      refuses({ ...config(root), [key]: {} }, `configuration.${key}`);
+    refuses(
+      { ...config(root), runPolicy: { version: "policy-removed", memoryLimit: 10, fileRead: {} } },
+      "configuration.runPolicy.fileRead",
+    );
+  });
+
   it("accepts a Magpie primary on a loopback address", () => {
     const input = config(path.join(tmpdir(), "himawari-magpie-primary"));
     const models = input["modelDescriptors"] as Record<string, unknown>[];
@@ -404,6 +420,91 @@ describe("strict product configuration", () => {
     });
   });
 
+  describe("voice calls", () => {
+    const voiceCall = {
+      host: {
+        app: "himawari-voice-front",
+        classNames: ["VoiceFront", "VoiceFrontFar"],
+        preferFirstSeconds: 12,
+        startupSeconds: 1800,
+        method: "serve",
+        secretRef: "voice-front",
+      },
+      session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
+      monthlyCreditMicros: 30_000_000,
+      frontWaitSeconds: 180,
+      quietSeconds: 180,
+    };
+    const secrets = [
+      { ref: "voice-front", version: "v1", purpose: "voice-front-host", scope: "voice-front" },
+    ];
+    const voiceTurn = {
+      modelRef: "magpie:jev/jev-1.16",
+      minConfidence: 800,
+      timeoutMs: 5000,
+    };
+    const withVoiceCall = (change: Record<string, unknown>, references = secrets) => {
+      const input = config(path.join(tmpdir(), "himawari-voice-call"));
+      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: { voiceTurn } };
+      input["secretReferences"] = [...(input["secretReferences"] as unknown[]), ...references];
+      input["voiceCall"] = { ...voiceCall, ...change };
+      return input;
+    };
+    const parse = (input: Record<string, unknown>) =>
+      parseProductConfiguration(input, "2026-12-23T00:00:00.000Z").voiceCall;
+
+    it("[ADR-0365] reads the whole voice call setting, and leaves voice calls off without it", () => {
+      expect(parse(withVoiceCall({}))).toEqual(voiceCall);
+      expect(parse(config(path.join(tmpdir(), "himawari-no-voice-call")))).toBeUndefined();
+    });
+
+    it.each([
+      { name: "an unknown field", change: { price: 1 } },
+      {
+        name: "a host key written into the file",
+        change: { host: { ...voiceCall.host, token: "x" } },
+      },
+      {
+        name: "a language the voice cannot speak",
+        change: { session: { ...voiceCall.session, promptLanguage: "ja" } },
+      },
+      {
+        name: "a decoding value that is not a number",
+        change: { session: { ...voiceCall.session, decode: { force_yield_after: "0.8" } } },
+      },
+      {
+        name: "no graphics card to start",
+        change: { host: { ...voiceCall.host, classNames: [] } },
+      },
+      {
+        name: "the same graphics card twice",
+        change: { host: { ...voiceCall.host, classNames: ["VoiceFront", "VoiceFront"] } },
+      },
+      { name: "no monthly credit", change: { monthlyCreditMicros: 0 } },
+      { name: "a judge of its own", change: { judge: { timeoutMs: 5000 } } },
+    ])("refuses $name", ({ change }) => {
+      expect(() => parse(withVoiceCall(change))).toThrow();
+    });
+
+    it("refuses voice calls when nothing decides what a call hands over", () => {
+      const input = withVoiceCall({});
+      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: {} };
+      expect(() => parse(input)).toThrow();
+    });
+
+    it("refuses a voice host whose secret is missing or meant for something else", () => {
+      expect(() => parse(withVoiceCall({}, []))).toThrow();
+      expect(() =>
+        parse(
+          withVoiceCall(
+            {},
+            secrets.map((secret) => ({ ...secret, purpose: "model-auth" })),
+          ),
+        ),
+      ).toThrow();
+    });
+  });
+
   it("loads a versioned configuration without deriving paths from cwd", async () => {
     const stateRoot = path.join(tmpdir(), "himawari-explicit-state-root");
     const parsed = parseProductConfiguration(config(stateRoot), "2026-08-27T00:00:00.000Z");
@@ -428,7 +529,6 @@ describe("strict product configuration", () => {
       dimensions: 1024,
     });
     expect(parsed.stateRoot).not.toBe(process.cwd());
-    expect(parsed.capabilityDeployment).toBeUndefined();
   });
 
   it("validates an endpoint requiring reasoning without accepting contradictory capabilities", () => {
@@ -446,99 +546,6 @@ describe("strict product configuration", () => {
     primary["reasoning"] = true;
     primary["reasoningRequired"] = "yes";
     expect(() => parseProductConfiguration(input, "2026-08-27T00:00:00.000Z")).toThrow();
-  });
-
-  it("accepts an optional capability deployment snapshot reference with strict fields", () => {
-    const stateRoot = path.join(tmpdir(), "himawari-capability-deployment-config");
-    const input = config(stateRoot);
-    input["capabilityDeployment"] = {
-      snapshotPath: path.join(stateRoot, "runtime", "capability-deployment.json"),
-      sha256: `sha256:${"a".repeat(64)}`,
-    };
-    expect(
-      parseProductConfiguration(input, "2026-08-27T00:00:00.000Z").capabilityDeployment,
-    ).toEqual(input["capabilityDeployment"]);
-
-    const unknown = config(stateRoot);
-    unknown["capabilityDeployment"] = {
-      snapshotPath: path.join(stateRoot, "runtime", "capability-deployment.json"),
-      sha256: `sha256:${"a".repeat(64)}`,
-      unexpected: true,
-    };
-    expect(() => parseProductConfiguration(unknown, "2026-08-27T00:00:00.000Z")).toThrowError(
-      expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.UNKNOWN_FIELD }),
-    );
-
-    const invalidDigest = config(stateRoot);
-    invalidDigest["capabilityDeployment"] = {
-      snapshotPath: path.join(stateRoot, "runtime", "capability-deployment.json"),
-      sha256: "not-a-digest",
-    };
-    expect(() => parseProductConfiguration(invalidDigest, "2026-08-27T00:00:00.000Z")).toThrowError(
-      expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-    );
-  });
-
-  it("accepts an optional task environment backend with pinned images and rejects unsafe shapes", () => {
-    const stateRoot = path.join(tmpdir(), "himawari-task-environment-config");
-    const taskEnvironments = () => ({
-      backendRef: "container-docker:local",
-      dockerExecutable: "/usr/local/bin/docker",
-      dockerHost: "unix:///var/run/docker.sock",
-      image: { reference: "himawari/runner", digest: "b".repeat(64), pin: "image-id" },
-      egressImage: {
-        reference: "docker.io/library/node",
-        digest: "c".repeat(64),
-        pin: "registry-digest",
-      },
-    });
-    const parse = (value: unknown) => {
-      const input = config(stateRoot);
-      input["taskEnvironments"] = value;
-      return parseProductConfiguration(input, "2026-08-27T00:00:00.000Z");
-    };
-    expect(
-      parseProductConfiguration(config(stateRoot), "2026-08-27T00:00:00.000Z"),
-    ).not.toHaveProperty("taskEnvironments");
-    expect(parse(taskEnvironments()).taskEnvironments).toEqual(taskEnvironments());
-    expect(
-      parse({ ...taskEnvironments(), dockerHost: null }).taskEnvironments?.dockerHost,
-    ).toBeNull();
-    const { dockerHost: _omitted, ...withoutDockerHost } = taskEnvironments();
-    expect(parse(withoutDockerHost).taskEnvironments).toEqual({
-      ...withoutDockerHost,
-      dockerHost: null,
-    });
-    for (const required of ["backendRef", "dockerExecutable", "image", "egressImage"]) {
-      const incomplete: Record<string, unknown> = taskEnvironments();
-      delete incomplete[required];
-      expect(() => parse(incomplete)).toThrowError(
-        expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-      );
-    }
-
-    for (const unknown of [
-      { ...taskEnvironments(), unexpected: true },
-      { ...taskEnvironments(), runnerDigest: "d".repeat(64) },
-      { ...taskEnvironments(), image: { ...taskEnvironments().image, unexpected: true } },
-    ])
-      expect(() => parse(unknown)).toThrowError(
-        expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.UNKNOWN_FIELD }),
-      );
-    for (const invalid of [
-      { ...taskEnvironments(), backendRef: "srt" },
-      { ...taskEnvironments(), dockerExecutable: "docker" },
-      { ...taskEnvironments(), dockerHost: "" },
-      { ...taskEnvironments(), image: { ...taskEnvironments().image, digest: "b".repeat(63) } },
-      { ...taskEnvironments(), image: { ...taskEnvironments().image, pin: "tag" } },
-      {
-        ...taskEnvironments(),
-        egressImage: { ...taskEnvironments().egressImage, digest: `sha256:${"c".repeat(64)}` },
-      },
-    ])
-      expect(() => parse(invalid)).toThrowError(
-        expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-      );
   });
 
   it("accepts no model cost budgets and rejects the removed budgets section", () => {
@@ -1080,6 +1087,30 @@ it("[ADR-0327] reads the operator switch only as a boolean and leaves it off whe
   }
 });
 
+it("[ADR-0312] accepts a configured app without a client id, and refuses a client secret that has no client id", () => {
+  const raw = config("/tmp/himawari-app-connections-config");
+  const app = {
+    name: "linear",
+    title: "Linear",
+    serverUrl: "https://mcp.linear.app/mcp",
+    trustsReadOnlyLabels: true,
+  };
+  const withApps = (appConnections: readonly unknown[]) => {
+    raw["runPolicy"] = { version: "policy-v1", memoryLimit: 10, appConnections };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.appConnections;
+  };
+  expect(withApps([app])).toEqual([app]);
+  expect(withApps([{ ...app, clientId: "client-1" }])).toEqual([{ ...app, clientId: "client-1" }]);
+  expect(() => withApps([{ ...app, clientSecretRef: "linear-client" }])).toThrow(
+    expect.objectContaining({
+      details: {
+        field: "configuration.runPolicy.appConnections[0].clientSecretRef",
+        reason: "needs a clientId",
+      },
+    }),
+  );
+});
+
 it("[ADR-0382] reads the address of Himawari's own mailbox and refuses one that is not an address", () => {
   const raw = config("/tmp/himawari-mailbox-config");
   const policy = { version: "policy-v1", memoryLimit: 10 };
@@ -1151,6 +1182,49 @@ it("[iOS] reads the file diff limits from the run policy and rejects a partial o
     { maximumBytes: 2048, timeoutMilliseconds: 500, extra: 1 },
   ]) {
     raw["runPolicy"] = { ...policy, fileDiff };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
+it("[ADR-0368] reads the skill limits from the run policy and rejects a partial or oversized one", () => {
+  const raw = config("/tmp/himawari-skills-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toBe(
+    undefined,
+  );
+  const skills = { indexWindowShare: 0.01, maximumFiles: 5, maximumBytes: 4096 };
+  raw["runPolicy"] = { ...policy, skills };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual(
+    skills,
+  );
+  const trials = { attemptMicros: 500_000, dailyMicros: 2_000_000, askForDays: 3 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, trials } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    trials,
+  });
+  const incoming = { maximumFiles: 20, maximumBytes: 65_536 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, import: incoming } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    import: incoming,
+  });
+  for (const rejected of [
+    { ...skills, import: { maximumFiles: 20 } },
+    { ...skills, import: { ...incoming, maximumFiles: 0 } },
+    { ...skills, import: { ...incoming, maximumBytes: 1023 } },
+    { ...skills, import: { ...incoming, extra: 1 } },
+    { ...skills, trials: { ...trials, dailyMicros: 499_999 } },
+    { ...skills, trials: { attemptMicros: 1 } },
+    { ...skills, trials: { ...trials, askForDays: 0 } },
+    { ...skills, trials: { ...trials, extra: 1 } },
+    { ...skills, indexWindowShare: 0 },
+    { ...skills, indexWindowShare: 0.5 },
+    { indexWindowShare: 0.01 },
+    { ...skills, extra: 1 },
+  ]) {
+    raw["runPolicy"] = { ...policy, skills: rejected };
     expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
   }
 });
@@ -1578,10 +1652,12 @@ describe("每人一台电脑的配置", () => {
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
       settleMs: 500,
+      publicKeepDays: 30,
       slowAfterMs: 8_000,
       reopenAfterMs: 20_000,
       giveUpAfterMs: 30_000,
-      handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+      refusalKeepHours: 6,
+      handOver: { controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
     (raw["runPolicy"] as Record<string, unknown>)["browser"] = browser;
@@ -1605,10 +1681,12 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
     ],
@@ -1621,7 +1699,9 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 101,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        publicKeepDays: 30,
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1633,10 +1713,12 @@ describe("每人一台电脑的配置", () => {
         stepImageQuality: 50,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1649,10 +1731,12 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 0,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1666,7 +1750,9 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 50,
-        handOver: { waitSeconds: 600, controlSeconds: 60, warnSeconds: 60 },
+        publicKeepDays: 30,
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 60, warnSeconds: 60 },
       },
     ],
     [
@@ -1859,8 +1945,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     intervalMs: 900_000,
     perCheckMs: 180_000,
     dailyCostMicros: 1_000_000,
-    ruleReplayDays: 30,
-    ruleReplayMailsPerOutcome: 300,
     reviewBudgetSeconds: 120,
     reviewSecondsPerItem: 5,
     reviewSilentSharePermille: 500,
@@ -1938,8 +2022,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     { ...proactive, reviewPrereview: { reduction: { threshold: 900 } } },
     { ...proactive, reviewMemoryUnusedDays: 6 },
     { ...proactive, reviewMemoryUnusedDays: 3_651 },
-    { ...proactive, ruleReplayDays: 0 },
-    { ...proactive, ruleReplayMailsPerOutcome: 0 },
     { ...proactive, perCheckCostMicros: 100_000 },
     { ...proactive, bodyCharactersPerMail: 16_000 },
     { ...proactive, bodyCharactersPerBatch: 64_000 },
@@ -2200,24 +2282,29 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.judgments;
   };
   const small = {
-    modelRef: "magpie:claude-2/claude-haiku-5-5",
-    reasonFirst: true,
+    modelRef: "magpie:jev/jev-1.16",
     minConfidence: 800,
     timeoutMs: 5000,
   };
-  const valid = { ownerIntent: small, outsideEffect: { ...small, reasonFirst: false } };
+  const valid = { ownerIntent: small, outsideEffect: { ...small, minConfidence: 900 } };
   expect(parse(undefined)).toBeUndefined();
   expect(parse({})).toEqual({});
   expect(parse(valid)).toEqual(valid);
   expect(parse({ importDuplicate: small })).toEqual({ importDuplicate: small });
+  expect(parse({ runEnding: small, runProof: small })).toEqual({
+    runEnding: small,
+    runProof: small,
+  });
   const { modelRef: _modelRef, ...withoutModel } = small;
   for (const invalid of [
     { ownerIntent: small },
     { outsideEffect: small },
+    { runEnding: small },
+    { runProof: small },
     { stranger: small },
     { importDuplicate: withoutModel },
     { importDuplicate: { ...small, modelRef: "bad ref" } },
-    { importDuplicate: { ...small, reasonFirst: "yes" } },
+    { importDuplicate: { ...small, reasonFirst: true } },
     { importDuplicate: { ...small, minConfidence: 1001 } },
     { importDuplicate: { ...small, timeoutMs: 100 } },
     { importDuplicate: { ...small, secretRef: "secret:any" } },
@@ -2229,6 +2316,19 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
         }),
       }),
     );
+});
+
+it("[ADR-0400] goes on after a run stopped short only when the configuration says so in full", () => {
+  const raw = config("/tmp/himawari-run-endings-config");
+  const parse = (runEndings: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, runEndings };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.runEndings;
+  };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({ goOn: true })).toEqual({ goOn: true });
+  expect(parse({ goOn: false })).toEqual({ goOn: false });
+  for (const invalid of [{}, { goOn: "yes" }, { goOn: true, times: 2 }, true])
+    expect(() => parse(invalid)).toThrow();
 });
 
 it("[ADR-0403] refuses the retired owner intent check route", () => {

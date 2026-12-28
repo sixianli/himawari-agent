@@ -1,86 +1,50 @@
-import { readdir, readFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import type { RuntimeToolDescriptor, RuntimeToolInvocation } from "@himawari-agent/application";
+import type {
+  NamedSkill,
+  NamedSkillPort,
+  RuntimeToolDescriptor,
+  RuntimeToolInvocation,
+} from "@himawari-agent/application";
 import {
-  CHAT_CAPABILITIES_SKILLS,
-  renderPrompt,
+  TOOL_RESULT_SKILL_DIGEST,
   TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_SKILL_NO_COMMANDS,
+  TOOL_RESULT_SKILL_NOT_PLACED,
   TOOL_RESULT_SKILL_UNKNOWN,
   TOOL_SKILL,
   TOOL_SKILL_ACTION,
   TOOL_SKILL_NAME,
 } from "@himawari-agent/prompt-catalog";
-import { loadPiSkillDirectory } from "@himawari-agent/runtime-pi";
+import {
+  type ProductionSkillBook,
+  type SkillContent,
+  SkillDigestError,
+  type SkillListing,
+} from "./production-skill-book.js";
+import type { ProductionTrials, TrialSkill } from "./production-trials.js";
+import { SKILL_FILE } from "./skill-catalog.js";
+import { type SkillFile, skillText } from "./skill-package.js";
 
 export const SKILL_CAPABILITY_REF = "skill.read";
 export const SKILL_ACTIONS = ["describe", "read"] as const;
-export const SKILLS_DIRECTORY = fileURLToPath(new URL("./skills/", import.meta.url));
 
-const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
-const SKILL_FILE = "SKILL.md";
 const NOT_FOR_THE_MODEL = new Set([SKILL_FILE, "selftest.sh"]);
 const FILE_LISTING_LIMIT = 50;
 
-export interface SkillCatalogEntry {
-  readonly name: string;
-  readonly description: string;
-  readonly directory: string;
-}
-
-export class SkillCatalogError extends Error {
-  readonly problems: readonly string[];
-  constructor(problems: readonly string[]) {
-    super(`SKILL_CATALOG_INVALID ${problems.join("; ")}`);
-    this.name = "SkillCatalogError";
-    this.problems = problems;
-  }
-}
+const NOTES = {
+  SKILL_UNKNOWN: TOOL_RESULT_SKILL_UNKNOWN,
+  SKILL_INPUT_INVALID: TOOL_RESULT_SKILL_INVALID,
+  SKILL_DIGEST_MISMATCH: TOOL_RESULT_SKILL_DIGEST,
+};
 
 export class SkillToolError extends Error {
-  readonly code: "SKILL_INPUT_INVALID" | "SKILL_UNKNOWN";
+  readonly code: keyof typeof NOTES;
   readonly note: string;
   constructor(code: SkillToolError["code"]) {
     super(code);
     this.name = "SkillToolError";
     this.code = code;
-    this.note =
-      code === "SKILL_UNKNOWN" ? TOOL_RESULT_SKILL_UNKNOWN.text : TOOL_RESULT_SKILL_INVALID.text;
+    this.note = NOTES[code].text;
   }
-}
-
-export function loadSkillCatalog(directory = SKILLS_DIRECTORY): readonly SkillCatalogEntry[] {
-  const loaded = loadPiSkillDirectory(directory);
-  const problems = [...loaded.problems];
-  const seen = new Set<string>();
-  for (const skill of loaded.skills) {
-    if (!SKILL_NAME.test(skill.name)) problems.push(`SKILL_NAME_INVALID ${skill.name}`);
-    if (path.basename(skill.directory) !== skill.name)
-      problems.push(`SKILL_NAME_NOT_DIRECTORY ${skill.name} ${skill.directory}`);
-    if (path.basename(skill.filePath) !== SKILL_FILE)
-      problems.push(`SKILL_FILE_NOT_SKILL_MD ${skill.filePath}`);
-    if (/[\r\n]/u.test(skill.description))
-      problems.push(`SKILL_DESCRIPTION_MULTILINE ${skill.name}`);
-    if (seen.has(skill.name)) problems.push(`SKILL_NAME_DUPLICATE ${skill.name}`);
-    seen.add(skill.name);
-  }
-  if (problems.length > 0) throw new SkillCatalogError(problems);
-  return Object.freeze(
-    loaded.skills.map((skill) =>
-      Object.freeze({
-        name: skill.name,
-        description: skill.description.trim(),
-        directory: skill.directory,
-      }),
-    ),
-  );
-}
-
-export function skillIndexText(catalog: readonly SkillCatalogEntry[]): string {
-  return renderPrompt(CHAT_CAPABILITIES_SKILLS, {
-    skills: catalog.map((skill) => `  - ${skill.name}：${skill.description}`).join("\n"),
-  });
 }
 
 export function skillToolDescriptors(): readonly RuntimeToolDescriptor[] {
@@ -89,6 +53,7 @@ export function skillToolDescriptors(): readonly RuntimeToolDescriptor[] {
       name: "skill",
       capabilityRef: SKILL_CAPABILITY_REF,
       capabilityHandleRef: null,
+      alwaysResident: true,
       description: TOOL_SKILL.text,
       parameters: {
         type: "object",
@@ -103,35 +68,82 @@ export function skillToolDescriptors(): readonly RuntimeToolDescriptor[] {
   ];
 }
 
+function listedFiles(files: readonly SkillFile[]): readonly string[] {
+  return files
+    .map((file) => file.path)
+    .filter((file) => !NOT_FOR_THE_MODEL.has(file))
+    .sort((left, right) => (left < right ? -1 : 1))
+    .slice(0, FILE_LISTING_LIMIT);
+}
+
+export interface SkillPlacement {
+  readonly runId: string;
+  readonly name: string;
+  readonly digest: string;
+  readonly files: readonly SkillFile[];
+  readonly deadlineAt: string | undefined;
+}
+
 export interface ProductionSkillToolsOptions {
-  readonly catalog: readonly SkillCatalogEntry[];
+  readonly book: ProductionSkillBook;
   readonly commandPath: (hostDirectory: string) => Promise<string | null>;
+  readonly place: (input: SkillPlacement) => Promise<string | null>;
+  readonly now: () => string;
+  readonly trials?: Pick<ProductionTrials, "skillIn" | "noteSkillRead">;
+  readonly onPlaceFailure?: (error: unknown) => void;
 }
 
-async function listFiles(directory: string): Promise<readonly string[]> {
-  const files: string[] = [];
-  const walk = async (current: string): Promise<void> => {
-    const entries = await readdir(current, { withFileTypes: true });
-    entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
-    for (const entry of entries) {
-      if (files.length >= FILE_LISTING_LIMIT) return;
-      const full = path.join(current, entry.name);
-      if (entry.isDirectory()) await walk(full);
-      else if (entry.isFile()) {
-        const relative = path.relative(directory, full).split(path.sep).join("/");
-        if (!NOT_FOR_THE_MODEL.has(relative)) files.push(relative);
-      }
-    }
-  };
-  await walk(directory);
-  return files;
+interface ReadableSkill {
+  readonly name: string;
+  readonly title: string;
+  readonly description: string;
+  readonly version: number | null;
+  readonly bundled: SkillListing["bundled"];
 }
 
-export class ProductionSkillTools {
+const readableTrial = ({ name, title, description }: TrialSkill): ReadableSkill => ({
+  name,
+  title,
+  description,
+  version: null,
+  bundled: null,
+});
+
+interface PlacedSkill {
+  readonly directory: string | null;
+  readonly note?: string;
+}
+
+export class ProductionSkillTools implements NamedSkillPort {
   readonly #options: ProductionSkillToolsOptions;
 
   constructor(options: ProductionSkillToolsOptions) {
     this.#options = options;
+  }
+
+  async #placed(
+    invocation: RuntimeToolInvocation,
+    skill: ReadableSkill,
+    content: { readonly files: readonly SkillFile[]; readonly digest: string },
+  ): Promise<PlacedSkill> {
+    if (skill.version === null && skill.bundled) {
+      const directory = await this.#options.commandPath(skill.bundled.directory);
+      return { directory, ...(directory ? {} : { note: TOOL_RESULT_SKILL_NO_COMMANDS.text }) };
+    }
+    if (!content.files.some((file) => file.path !== SKILL_FILE)) return { directory: null };
+    try {
+      const directory = await this.#options.place({
+        runId: invocation.runId,
+        name: skill.name,
+        digest: content.digest,
+        files: content.files,
+        deadlineAt: invocation.executionDeadlineAt,
+      });
+      return { directory, ...(directory ? {} : { note: TOOL_RESULT_SKILL_NO_COMMANDS.text }) };
+    } catch (error) {
+      this.#options.onPlaceFailure?.(error);
+      return { directory: null, note: TOOL_RESULT_SKILL_NOT_PLACED.text };
+    }
   }
 
   async run(invocation: RuntimeToolInvocation): Promise<unknown> {
@@ -140,10 +152,23 @@ export class ProductionSkillTools {
     const input = invocation.arguments;
     const keys = Object.keys(input);
     const action = input["action"];
+    const { book, trials } = this.#options;
+    const trial = await trials?.skillIn(invocation.runId);
+    const tried = trial?.skill ?? undefined;
     if (action === "describe") {
       if (keys.some((key) => key !== "action")) throw new SkillToolError("SKILL_INPUT_INVALID");
+      const usable: readonly ReadableSkill[] = await book.usable();
+      const listed = [
+        ...usable.filter((skill) => skill.name !== trial?.name),
+        ...(tried ? [readableTrial(tried)] : []),
+      ].sort((left, right) => (left.name < right.name ? -1 : 1));
       return {
-        skills: this.#options.catalog.map(({ name, description }) => ({ name, description })),
+        skills: listed.map(({ name, title, description, version }) => ({
+          name,
+          title,
+          description,
+          ...(version === null ? {} : { version }),
+        })),
       };
     }
     const name = input["name"];
@@ -153,19 +178,69 @@ export class ProductionSkillTools {
       keys.some((key) => key !== "action" && key !== "name")
     )
       throw new SkillToolError("SKILL_INPUT_INVALID");
-    const skill = this.#options.catalog.find((entry) => entry.name === name);
-    if (!skill) throw new SkillToolError("SKILL_UNKNOWN");
-    const [content, files, directory] = await Promise.all([
-      readFile(path.join(skill.directory, SKILL_FILE), "utf8"),
-      listFiles(skill.directory),
-      this.#options.commandPath(skill.directory),
-    ]);
+    const isTried = tried?.name === name;
+    const kept = trial?.name === name ? undefined : await book.find(name);
+    if (!isTried && !kept?.enabled) throw new SkillToolError("SKILL_UNKNOWN");
+    const skill: ReadableSkill = tried && isTried ? readableTrial(tried) : (kept as SkillListing);
+    const content = tried && isTried ? tried : await this.#content(kept as SkillListing);
+    const { directory, note } = await this.#placed(invocation, skill, content);
+    if (isTried) await trials?.noteSkillRead(invocation.runId);
+    if (!trial)
+      await book.recordRead({
+        name,
+        version: skill.version,
+        runId: invocation.runId,
+        toolCallId: invocation.toolCallId,
+        now: this.#options.now(),
+      });
     return {
       name: skill.name,
+      title: skill.title,
+      ...(skill.version === null ? {} : { version: skill.version }),
       directory,
-      files,
-      ...(directory === null ? { note: TOOL_RESULT_SKILL_NO_COMMANDS.text } : {}),
-      content,
+      files: listedFiles(content.files),
+      ...(note === undefined ? {} : { note }),
+      content: skillText(content.files),
     };
+  }
+
+  async readNamedSkill(input: {
+    readonly name: string;
+    readonly runId: string;
+  }): Promise<NamedSkill | undefined> {
+    const { book } = this.#options;
+    const skill = await book.find(input.name);
+    if (!skill?.enabled || skill.broken) return undefined;
+    let content: SkillContent;
+    try {
+      content = await this.#content(skill);
+    } catch (error) {
+      if (error instanceof SkillToolError) return undefined;
+      throw error;
+    }
+    await book.recordRead({
+      name: skill.name,
+      version: skill.version,
+      runId: input.runId,
+      toolCallId: `named:${skill.name}`,
+      now: this.#options.now(),
+    });
+    return { text: skillText(content.files), files: listedFiles(content.files) };
+  }
+
+  async #content(skill: SkillListing): Promise<SkillContent> {
+    const { book } = this.#options;
+    try {
+      if (skill.version === null && skill.bundled) return await book.bundledContent(skill.bundled);
+      const version =
+        skill.skill && skill.version !== null
+          ? await book.version(skill.skill.id, skill.version)
+          : undefined;
+      if (!version) throw new SkillDigestError();
+      return await book.content(version);
+    } catch (error) {
+      if (error instanceof SkillDigestError) throw new SkillToolError("SKILL_DIGEST_MISMATCH");
+      throw error;
+    }
   }
 }

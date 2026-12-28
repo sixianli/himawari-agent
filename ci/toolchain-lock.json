@@ -1588,17 +1588,6 @@
   },
   "nativeDependencies": [
     {
-      "path": "node_modules/@google/genai",
-      "name": "@google/genai",
-      "version": "2.21.0",
-      "scripts": {
-        "preinstall": "echo 'preinstall: no-op'"
-      },
-      "decision": "omit",
-      "reviewedFiles": {},
-      "reason": "preinstall 只输出 no-op；发布包已经包含运行产物，不执行该脚本。"
-    },
-    {
       "path": "node_modules/better-sqlite3",
       "name": "better-sqlite3",
       "version": "12.11.1",
@@ -1608,6 +1597,17 @@
       "decision": "build",
       "reviewedFiles": {},
       "reason": "复用 npm 固定发行物内的 node-gyp，在本平台从已锁定 npm 源码构建；Node headers 由本锁文件校验，禁止下载未校验 prebuild。"
+    },
+    {
+      "path": "node_modules/cbor-extract",
+      "name": "cbor-extract",
+      "version": "2.2.3",
+      "scripts": {
+        "install": "node-gyp-build-optional-packages"
+      },
+      "decision": "omit",
+      "reviewedFiles": {},
+      "reason": "modal 依赖的 cbor-x 用它加速解码；不装原生文件时 cbor-x 自动改用纯 JavaScript 实现，不执行安装脚本。"
     },
     {
       "path": "node_modules/fsevents",

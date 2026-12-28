@@ -72,11 +72,12 @@ extension MessageAttachments {
         guard body.isEmpty else { return shown.attachments.isEmpty ? shown.text : body }
         if let first = shown.attachments.first { return first.name }
         if let place = places(text).first { return place.address ?? "" }
+        if let skill = NamedSkill.inMessage(text) { return skill.title }
         return shown.text
     }
 
     public static func shown(_ text: String) -> (text: String, attachments: [ShownAttachment]) {
-        let text = MessageReply.split(text).text
+        let text = NamedSkill.words(text)
         var attachments: [ShownAttachment] = []
         var kept: [String] = []
         var removed = false
@@ -96,7 +97,7 @@ extension MessageAttachments {
     }
 
     public static func places(_ text: String) -> [SharedPlace] {
-        MessageReply.split(text).text
+        NamedSkill.words(text)
             .components(separatedBy: "\n\n")
             .compactMap { SharedPlace.parse($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }

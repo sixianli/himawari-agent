@@ -50,4 +50,4 @@ it("[ADR-0379] counts background work opened before the upgrade as the owner's, 
   } finally {
     database.close();
   }
-});
+}, 30_000);

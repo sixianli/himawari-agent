@@ -8,6 +8,7 @@ import type {
   MemorySearchRequest,
   ModelInvocationPermit,
   RunExecutionSource,
+  RunThinkingLevel,
 } from "@himawari-agent/application";
 import {
   ApplicationPortError,
@@ -35,6 +36,7 @@ import {
   testModelEgress,
 } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MainModelChoice } from "../src/main-model.js";
 import {
   createProductionLocalEmbeddingRuntime,
   createProductionMemoryCompositionFromConfiguration,
@@ -59,7 +61,7 @@ import {
   runCapabilityNotice,
   runtimeEnvironmentNotice,
 } from "../src/production-run-policy.js";
-import { loadSkillCatalog, SKILLS_DIRECTORY } from "../src/production-skills.js";
+import { loadSkillCatalog, SKILLS_DIRECTORY, skillIndexText } from "../src/skill-catalog.js";
 import {
   embeddingLoaderFor,
   installLocalEmbeddingModel,
@@ -696,6 +698,68 @@ it("keeps a conversation on the model the owner chose, and falls back to the def
   ).rejects.toThrow("RUN_POLICY_MODEL_DISCLOSURE_DENIED");
 });
 
+it("[ADR-0396-D3] runs “自动” on the examined model, REVERSE never touches a model the owner chose, and keeps the effort the owner set", async () => {
+  const adapters = createReferenceAdapterSet();
+  const base = selectedEmbeddingConfiguration(temporaryDirectory);
+  const primary = base.modelDescriptors.find(({ role }) => role === "primary");
+  if (!primary) throw new Error("PRIMARY_MISSING");
+  const configuration = {
+    ...base,
+    modelDescriptors: [
+      ...base.modelDescriptors,
+      { ...primary, ref: "model-chosen" },
+    ] as typeof base.modelDescriptors,
+    runPolicy: { version: "policy-v1", memoryLimit: 10 },
+  };
+  let automatic: MainModelChoice = { modelRef: "model-examined", thinkingLevel: "medium" };
+  const levels: Readonly<Record<string, readonly string[]>> = {
+    "model-primary": ["off", "low", "medium", "high"],
+    "model-examined": ["low", "medium", "high"],
+    "model-chosen": ["low", "high"],
+  };
+  const policy = createProductionRunPolicy({
+    configuration,
+    thinkingLevelsOf: (modelRef) => levels[modelRef] ?? [],
+    mainModel: { forRun: async () => automatic },
+    artifacts: adapters.runPayloadArtifacts,
+    protector: adapters.payloadProtector,
+    handles: { listRunExecutionHandles: async () => [] },
+    clock: adapters.clock,
+    ids: adapters.ids,
+  });
+  const run = (modelSelection?: RunExecutionSource["modelSelection"]) =>
+    policy({
+      ownerId: configuration.ownerId,
+      agentId: configuration.agentId,
+      runId: "automatic-run" as RunExecutionSource["runId"],
+      sessionId: "automatic-session" as RunExecutionSource["sessionId"],
+      threadId: null,
+      triggerId: "automatic-trigger" as RunExecutionSource["triggerId"],
+      sourceType: "user_message",
+      sourceId: "owner-message",
+      payloadRef: "owner-content",
+      dataClassification: "private",
+      occurredAt: "2026-09-10T23:04:00.000Z",
+      ...(modelSelection ? { modelSelection } : {}),
+    });
+  const examined = { modelRef: "model-examined", thinkingLevel: "medium" };
+  expect(await run()).toMatchObject(examined);
+  const ran = async (modelRef: string, thinkingLevel: RunThinkingLevel | null) => {
+    const policyFor = await run({ modelRef, thinkingLevel });
+    return [policyFor.modelRef, policyFor.thinkingLevel];
+  };
+  expect(await ran("model-primary", null)).toEqual(["model-examined", "medium"]);
+  expect(await ran("model-primary", "high")).toEqual(["model-examined", "high"]);
+  expect(await ran("model-primary", "off")).toEqual(["model-examined", "low"]);
+  expect(await ran("model-chosen", "high")).toEqual(["model-chosen", "high"]);
+  expect(await ran("model-chosen", "medium")).toEqual(["model-chosen", "low"]);
+  expect(await ran("model-chosen", null)).toEqual(["model-chosen", "low"]);
+  automatic = { modelRef: "model-primary" };
+  expect(await run()).toMatchObject({ modelRef: "model-primary", thinkingLevel: "medium" });
+  expect(await ran("model-primary", null)).toEqual(["model-primary", "medium"]);
+  expect(await ran("model-primary", "high")).toEqual(["model-primary", "high"]);
+});
+
 it("[S1] gives a subthread run its own system prompt, and REVERSE keeps the main conversation's for every other run", async () => {
   const adapters = createReferenceAdapterSet();
   const configuration = {
@@ -823,6 +887,15 @@ describe("Run capability notice", () => {
     expect(environment).toContain("抓取网页：本轮没有。");
   });
 
+  it("[ADR-0376] says what each of the two computers can do when an online computer can be opened, instead of only that downloads fail", () => {
+    const notice = runCapabilityNotice({ coding: true, online: true });
+    expect(notice).toContain("online_computer");
+    expect(notice).toContain("一直断着网");
+    expect(notice).not.toContain("不用尝试");
+    expect(runCapabilityNotice({ coding: true })).not.toContain("online_computer");
+    expect(runCapabilityNotice({ coding: false, online: true })).not.toContain("一直断着网");
+  });
+
   it("states in the runtime environment that the workspace is gone after the grant expires", () => {
     const environment = runtimeEnvironmentNotice({ coding: true, workspaceRoot: null });
     expect(environment).toContain("工作目录：本轮没有。");
@@ -844,16 +917,16 @@ describe("Run capability notice", () => {
   });
 
   it("lists every skill by name and one-line description, without any path, whether or not commands exist", () => {
-    const skills = loadSkillCatalog();
+    const skills = loadSkillCatalog().map((skill) => ({ ...skill, version: null }));
     for (const coding of [true, false]) {
-      const notice = runCapabilityNotice({ coding, skills });
+      const notice = runCapabilityNotice({ coding, skillIndex: skillIndexText(skills) });
       for (const skill of skills)
         expect(notice).toContain(`  - ${skill.name}：${skill.description}`);
       expect(notice).toContain("先用 skill 的 read 读那个技能的全文");
       expect(notice).not.toContain(SKILLS_DIRECTORY);
       expect(notice).not.toContain("SKILL.md");
     }
-    expect(runCapabilityNotice({ coding: true, skills: [] })).not.toContain("skill 的 read");
+    expect(runCapabilityNotice({ coding: true })).not.toContain("skill 的 read");
   });
 
   it("ships every file the document skill names next to it", async () => {
@@ -1774,6 +1847,113 @@ it("retries an auxiliary text call once when the model answers with a tool call 
     expect(begin).toHaveBeenLastCalledWith(
       expect.objectContaining({ logicalSlot: "thread-title:run:title-retry:retry" }),
     );
+    expect(
+      await composition.generateTitle?.(
+        request as never,
+        "Generate a short title",
+        gate as never,
+        true,
+      ),
+    ).toBe("日本今日头条");
+    expect(begin).toHaveBeenLastCalledWith(
+      expect.objectContaining({ logicalSlot: "thread-title:run:title-retry:main-model" }),
+    );
+  } finally {
+    await composition.close();
+  }
+});
+
+it("reports once a routed answer whose model has no listed price, and REVERSE stays silent for a listed one", async () => {
+  const unlisted = "opencode-go/not-in-the-list";
+  const answeredBy = [primaryModel.model, unlisted, unlisted];
+  class TitleRuntime extends RecordingRuntime {
+    override getModel(providerId: string, modelId: string): unknown {
+      const value = super.getModel(providerId, modelId);
+      return value ? { ...(value as Record<string, unknown>), provider: providerId } : undefined;
+    }
+    stream(_model: unknown, _context: unknown, options: Record<string, unknown>) {
+      return (async function* () {
+        await (options["fetch"] as typeof fetch)("http://127.0.0.1:3425/v1/chat/completions");
+        yield {
+          type: "done",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "日本今日头条" }],
+            api: "openai-completions",
+            provider: "magpie",
+            model: primaryModel.model,
+            stopReason: "stop",
+            timestamp: Date.now(),
+            usage: {
+              input: 30,
+              output: 10,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 40,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.000001 },
+            },
+          },
+        };
+      })();
+    }
+  }
+  const settle = vi.fn(async () => {});
+  const permit: ModelInvocationPermit = {
+    assertActive: vi.fn(async () => {}),
+    markStarted: vi.fn(async () => {}),
+    releaseReserved: vi.fn(async () => {}),
+    settle,
+    settleRejected: vi.fn(async () => {}),
+    markUnknown: vi.fn(async () => {}),
+  };
+  const reported: string[] = [];
+  const prepared = compositionOptions(createReferenceAdapterSet(), {
+    runtimeFactory: { create: async () => new TitleRuntime() as unknown as PiModelRuntime },
+    onUnpricedAnswer: (model) => reported.push(model),
+    fetch: vi.fn(
+      async () =>
+        new Response(
+          `data: ${JSON.stringify({ id: "generation:title", model: primaryModel.model, choices: [] })}\n\ndata: [DONE]\n\n`,
+          {
+            headers: {
+              "content-type": "text/event-stream",
+              "x-magpie-model": answeredBy.shift() ?? "",
+            },
+          },
+        ),
+    ),
+  });
+  const composition = createProductionModelComposition(prepared.options);
+  const title = async (runId: string) => {
+    const request = {
+      ownerId: prepared.options.ownerId,
+      agentId: prepared.options.agentId,
+      runId,
+      threadId: "thread:routed-title",
+      modelRef: primaryModel.ref,
+      dataClassification: "private",
+      systemInstructionRef: "disclosure:title",
+      correlationId: runId,
+    };
+    const gate = {
+      context: { ownerId: request.ownerId, agentId: request.agentId, runId },
+      begin: async () => ({ disposition: "fresh", permit }),
+    };
+    return composition.generateTitle?.(request as never, "Generate a short title", gate as never);
+  };
+  try {
+    expect(await title("run:listed")).toBe("日本今日头条");
+    expect(reported).toEqual([]);
+    expect(settle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        answeredPricing: { input: 0.3, output: 2.4, cacheRead: 0.3, cacheWrite: 0.3 },
+      }),
+    );
+
+    expect(await title("run:unlisted")).toBe("日本今日头条");
+    expect(await title("run:unlisted-again")).toBe("日本今日头条");
+    expect(reported).toEqual(["opencode-go/not-in-the-list"]);
+    expect(settle).toHaveBeenLastCalledWith(expect.objectContaining({ answeredPricing: null }));
   } finally {
     await composition.close();
   }
@@ -2013,6 +2193,7 @@ for (const mode of ["query", "projection"] as const) {
         cacheReadTokens: 0,
         cacheWriteTokens: 0,
         reportedCostMicros: 0,
+        answeredPricing: null,
       });
     } else {
       expect(fixture.budget.settle).toHaveBeenCalledWith(

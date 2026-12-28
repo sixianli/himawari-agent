@@ -14,6 +14,7 @@ import {
   type ActionLedgerStorePort,
   ActionPolicyService,
   APPROVAL_HAND_OVER_TARGET,
+  APPROVAL_HAND_OVER_UNTIL,
   type ApprovalAskedBecause,
   type ApprovalDisplayInput,
   type ApprovalHandOver,
@@ -30,6 +31,7 @@ import {
   type GovernedActionIntent,
   type IdempotentAgentCommand,
   type IdGeneratorPort,
+  mayActDirectly,
   type PermissionDecision,
   POLICY_FACT_CODES,
   type PolicyFactCode,
@@ -72,6 +74,14 @@ export interface OwnerScopeDecisionContext {
   readonly handOver?: boolean;
   readonly alwaysAsk?: boolean;
   readonly tellFirst?: () => boolean;
+  readonly ownerChoice?: OwnerScopeAbilityChoice;
+}
+
+export interface OwnerScopeAbilityChoice {
+  readonly choice: "do" | "ask";
+  readonly key: string;
+  readonly revision: number;
+  readonly title: string;
 }
 
 type IntentTarget = GovernedActionIntent["targets"][number];
@@ -90,33 +100,22 @@ export interface OwnerScopeIntentExtras {
   readonly step?: string;
   readonly covers?: readonly OwnerScopeCoveredStep[];
   readonly coveredBy?: string;
-  readonly handOver?: OwnerScopeHandOver;
+  readonly handOver?: ApprovalHandOver;
   readonly intentParameters?: Readonly<Record<string, unknown>>;
   readonly askUntil?: string;
+  readonly onceOnly?: boolean;
+  readonly ownerChoice?: OwnerScopeAbilityChoice;
   readonly tellFirst?: () => boolean;
   readonly alwaysAsk?: true;
 }
 
-export interface OwnerScopeHandOver {
-  readonly browser: ApprovalHandOver["browser"];
-  readonly spot?: string;
-  readonly waitMs: number;
-  readonly signIn?: ApprovalHandOver["signIn"];
-}
-
 function handOverDisplay(
   build: (() => Promise<ApprovalDisplayInput>) | undefined,
-  handOver: OwnerScopeHandOver,
+  handOver: ApprovalHandOver,
 ): () => Promise<ApprovalDisplayInput> {
   return async () => ({
     ...((await build?.()) ?? { displayTitle: null, bodyPreview: null, origin: null }),
-    handOver: {
-      browser: handOver.browser,
-      ...(handOver.spot ? { spot: handOver.spot } : {}),
-      ...(handOver.signIn
-        ? { signIn: { host: handOver.signIn.host, fields: [...handOver.signIn.fields] } }
-        : {}),
-    },
+    handOver,
   });
 }
 
@@ -270,6 +269,28 @@ function askedBecause(hit: RuleHit, externalSources: readonly string[]): Approva
   });
 }
 
+function askedByOwnerChoice(choice: OwnerScopeAbilityChoice): ApprovalAskedBecause {
+  return Object.freeze({
+    kind: "rule" as const,
+    ruleId: choice.key,
+    ruleText: `你把“${choice.title}”设成了先问我`,
+  });
+}
+
+function mayBeDirect(intent: GovernedActionIntent): boolean {
+  return (
+    mayActDirectly(intent.actionKind) &&
+    intent.disclosure === "none" &&
+    intent.recipients.length === 0 &&
+    intent.estimatedCostMicros === 0 &&
+    !intent.deterministicFacts.some(
+      ({ code }) =>
+        code === POLICY_FACT_CODES.contextExternalContent ||
+        code === POLICY_FACT_CODES.ownerPresenceRequired,
+    )
+  );
+}
+
 function denied(reasonCode: string): PermissionDecision {
   return Object.freeze({ decision: "DENY", reasonCode, alternativesAllowed: false });
 }
@@ -285,6 +306,7 @@ function deterministicFactCodes(
     ...(row.ownerPresenceRequired ? [POLICY_FACT_CODES.ownerPresenceRequired] : []),
     ...(row.standingRuleChange ? [POLICY_FACT_CODES.standingRuleChange] : []),
     ...(row.himawariSideOnly ? [POLICY_FACT_CODES.himawariSideOnly] : []),
+    ...(row.usesSignIn ? [POLICY_FACT_CODES.signedInSite] : []),
   ];
 }
 
@@ -333,9 +355,7 @@ export class OwnerScopeAuthorization {
     if (!source) return denied("run_source_unavailable");
     const now = clock.now();
     const handOver = extras.handOver;
-    if (handOver && (!Number.isSafeInteger(handOver.waitMs) || handOver.waitMs < 1))
-      return denied("hand_over_wait_invalid");
-    const askUntil = extras.askUntil;
+    const askUntil = handOver ? APPROVAL_HAND_OVER_UNTIL : extras.askUntil;
     if (
       askUntil !== undefined &&
       (Number.isNaN(Date.parse(askUntil)) || Date.parse(askUntil) <= Date.parse(now))
@@ -343,13 +363,13 @@ export class OwnerScopeAuthorization {
       return denied("ask_until_invalid");
     const expiresAt =
       askUntil === undefined
-        ? new Date(
-            Date.parse(now) + (handOver?.waitMs ?? this.#options.intentLifetimeMs),
-          ).toISOString()
+        ? new Date(Date.parse(now) + this.#options.intentLifetimeMs).toISOString()
         : new Date(Date.parse(askUntil)).toISOString();
     const idWith = (prefix: string) => intentIdFor(invocation, extras.step, prefix);
     const alwaysAsk = extras.alwaysAsk === true || askUntil !== undefined;
-    let id = idWith(alwaysAsk ? ALWAYS_ASK_INTENT_PREFIX : APPROVAL_ALLOWANCE_INTENT_PREFIX);
+    let id = idWith(
+      alwaysAsk || extras.onceOnly ? ALWAYS_ASK_INTENT_PREFIX : APPROVAL_ALLOWANCE_INTENT_PREFIX,
+    );
     const externalSources = await this.#externalSources(invocation, source);
     const factCodes = [...deterministicFactCodes(row, source, externalSources)];
     const build = (codes: readonly PolicyFactCode[]) =>
@@ -398,6 +418,7 @@ export class OwnerScopeAuthorization {
       ...(!handOver && extras.display ? { display: extras.display } : {}),
       ...(alwaysAsk ? { alwaysAsk } : {}),
       ...(extras.tellFirst ? { tellFirst: extras.tellFirst } : {}),
+      ...(extras.ownerChoice ? { ownerChoice: extras.ownerChoice } : {}),
     });
     if (extras.covers !== undefined) {
       if (permission.decision === "ALLOW")
@@ -794,8 +815,28 @@ export class OwnerScopeAuthorization {
         basis: null,
       };
     }
+    const { ownerChoice } = context ?? {};
+    const chosenDirect =
+      ownerChoice?.choice === "do" && rule.outcome !== "ask_owner" && mayBeDirect(intent)
+        ? ownerChoice
+        : undefined;
+    if (chosenDirect)
+      await applyOwnerPolicyAuthorization({
+        store: this.#options.store,
+        clock,
+        ids: this.#options.ids,
+        intent,
+        key: chosenDirect.key,
+        revision: chosenDirect.revision,
+        auditId: `owner-scope-ability:${digest([id, chosenDirect.key, chosenDirect.revision])}`,
+        auditAction: "authorization.owner_ability.used",
+        appendAudit: (record) => appendAuditRecord(this.#options.audit, record),
+      });
     const standing =
-      rule.outcome === "allow_preauthorized" && rule.hit
+      chosenDirect === undefined &&
+      ownerChoice?.choice !== "ask" &&
+      rule.outcome === "allow_preauthorized" &&
+      rule.hit
         ? await this.#standingAuthorization(rule.hit)
         : undefined;
     if (standing && rule.hit)
@@ -811,7 +852,9 @@ export class OwnerScopeAuthorization {
         appendAudit: (record) => appendAuditRecord(this.#options.audit, record),
       });
     const allowance =
-      standing === undefined ? await this.#options.allowances?.match(intent) : undefined;
+      standing === undefined && chosenDirect === undefined
+        ? await this.#options.allowances?.match(intent)
+        : undefined;
     if (allowance)
       await applyOwnerPolicyAuthorization({
         store: this.#options.store,
@@ -825,7 +868,7 @@ export class OwnerScopeAuthorization {
         appendAudit: (record) => appendAuditRecord(this.#options.audit, record),
       });
     const chosen =
-      standing === undefined && allowance === undefined && context
+      standing === undefined && chosenDirect === undefined && allowance === undefined && context
         ? await this.#options.optionGrants?.claimGrant({
             runId: intent.runId,
             tool: context.tool,
@@ -852,7 +895,9 @@ export class OwnerScopeAuthorization {
       ...(context?.display ? { display: context.display } : {}),
       ...(rule.outcome === "ask_owner" && rule.hit
         ? { askedBecause: askedBecause(rule.hit, context?.externalSources ?? []) }
-        : {}),
+        : ownerChoice?.choice === "ask"
+          ? { askedBecause: askedByOwnerChoice(ownerChoice) }
+          : {}),
       ...(context?.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });
@@ -861,8 +906,8 @@ export class OwnerScopeAuthorization {
     const basis: DecisionBasis =
       standing && rule.hit
         ? { basis: "rule", ref: rule.hit.id }
-        : allowance
-          ? { basis: "allowance", ref: allowance.key }
+        : (chosenDirect ?? allowance)
+          ? { basis: "allowance", ref: (chosenDirect ?? allowance)?.key ?? null }
           : chosen
             ? { basis: "option", ref: chosen.key }
             : permission.basis.type === "grant"
@@ -901,10 +946,9 @@ export class OwnerScopeAuthorization {
     const key = actionRuleAuthorizationKey(hit.id);
     const read = () => state.readScopedState(configuration.ownerId, configuration.agentId, key);
     let record = await read();
-    if (record && record.value["enabled"] !== true) return undefined;
-    if (!record || record.value["ruleRevision"] !== hit.revision) {
+    if (record?.value["enabled"] !== true || record.value["ruleRevision"] !== hit.revision) {
       const value = { enabled: true, ruleRevision: hit.revision, actorId: "default" };
-      const idempotencyKey = `${key}:rule-revision:${hit.revision}`;
+      const idempotencyKey = `${key}:rule-revision:${hit.revision}:${record?.revision ?? 0}`;
       await state.commitStateAndEvents({
         command: {
           ownerId: configuration.ownerId,

@@ -23,6 +23,7 @@ import {
   type ProductionRunInputFactory,
   ProductionRunUnknownResultError,
 } from "../src/production-run-dispatcher.js";
+import { fixedRunRoom } from "./fixed-run-room.js";
 
 const FIXTURE = createBeefRestaurantFixture();
 const IDENTITY = createApplicationServiceIdentityFactory();
@@ -288,7 +289,8 @@ function dispatcher(
     ...(options.executionLeaseRenewalIntervalMs === undefined
       ? {}
       : { executionLeaseRenewalIntervalMs: options.executionLeaseRenewalIntervalMs }),
-    maximumRunsPerPump: 4,
+    room: fixedRunRoom(4),
+    recoveryPageSize: 4,
     instanceId: "production-dispatch-test",
     nextExecutionLeaseId: () => EXECUTION_LEASE_ID,
     ...(options.prepareToolResultRecovery
@@ -671,28 +673,6 @@ describe("[R2-P2] per-record failure isolation", () => {
     );
     await expect(service.pump()).resolves.toMatchObject({ claimed: 1, unknown: 1 });
     expect(quarantined).toEqual(["RUN_EXECUTION_FAILED_WITHOUT_RESULT"]);
-  });
-
-  it("[R2-P2] records a tool-result recovery failure without surfacing it as a service failure", async () => {
-    const dispatch = new DispatchFixture([candidate("resume_tool_result")]);
-    const quarantined: string[] = [];
-    const service = dispatcher(
-      dispatch,
-      {
-        execute: async () => result("completed"),
-      },
-      async ({ reasonCode }) => {
-        quarantined.push(reasonCode);
-      },
-      {
-        isolation: isolation(),
-        prepareToolResultRecovery: async () => {
-          throw new Error("SANDBOX_CONTROL_BINDING_UNAVAILABLE");
-        },
-      },
-    );
-    await expect(service.pump()).resolves.toMatchObject({ claimed: 0 });
-    expect(quarantined).toEqual(["TOOL_RESULT_RECOVERY_FAILED"]);
   });
 
   it.each([

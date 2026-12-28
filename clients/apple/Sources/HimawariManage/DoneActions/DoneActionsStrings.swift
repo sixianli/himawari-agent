@@ -4,15 +4,24 @@ import HimawariCore
 extension M {
     static var doneActionsTitle: String { text("做过的事", ja: "やったこと", en: "What Himawari Did") }
 
-    static func doneActionsUndoable(_ count: Int) -> String {
-        text("\(count) 件可撤回", ja: "\(count) 件取り消せます", en: "\(count) can be undone")
+    static var paymentsGroup: String { text("付款", ja: "支払い", en: "Payments") }
+    static var paymentsTitle: String { text("付过的", ja: "支払ったもの", en: "Payments Made") }
+    static var paymentsFootnote: String {
+        text(
+            "用的是店里存着的卡，不用在这里加。Himawari 没有你的卡号。",
+            ja: "お店に登録済みのカードを使うので、ここで追加する必要はありません。Himawari はカード番号を持っていません。",
+            en: "Himawari uses the card saved at the shop, so there's nothing to add here. It never has your card number."
+        )
     }
-
+    static func paymentStatus(_ entry: DoneAction) -> String? {
+        entry.state == .unknown
+            ? text("可能付了，还没确认", ja: "支払い済みか未確認", en: "May have been paid, not confirmed yet")
+            : doneActionListStatus(entry)
+    }
     static var doneActionsLoadFailed: String { text("读不到做过的事", ja: "読み込めません", en: "Couldn't Load") }
     static var doneActionsEmpty: String { text("还没有做过的事", ja: "まだ記録はありません", en: "Nothing Yet") }
     static var doneActionsLoadMore: String { text("再往前看", ja: "さらに前を見る", en: "Show earlier") }
 
-    static var doneActionsHoldGroup: String { text("撤回", ja: "取り消し", en: "Undo") }
     static var doneActionsHoldLabel: String { text("发出前等几秒", ja: "送る前に待つ秒数", en: "Wait before sending") }
     static func doneActionsSeconds(_ seconds: Int) -> String { text("\(seconds) 秒", ja: "\(seconds) 秒", en: "\(seconds)s") }
 
@@ -60,7 +69,7 @@ extension M {
         case .failed:
             return text("撤回时出了错，原来的样子没动。可以过一会儿再试，或者在主对话里让 Himawari 处理。", ja: "取り消し中にエラーが起き、元の状態は変わっていません。少し待って再試行するか、メインの会話で Himawari に頼んでください。", en: "Something went wrong while undoing, and nothing was changed. Try again later, or ask Himawari in the main chat.")
         case .none where entry.state == .done:
-            return text("这件事做了就收不回来。下次想留反悔的时间，可以在“做过的事”最下面调长发出前等的秒数。", ja: "これは実行すると元に戻せません。考え直す時間がほしいときは、「やったこと」のいちばん下で送る前に待つ秒数を長くできます。", en: "Once done, this can't be taken back. To leave time to change your mind, raise the wait before sending at the bottom of this list.")
+            return text("这件事做了就收不回来。下次想留反悔的时间，可以在“设置”的“不用再问”里调长发出前等的秒数。", ja: "これは実行すると元に戻せません。考え直す時間がほしいときは、「設定」の「もう聞かないこと」で送る前に待つ秒数を長くできます。", en: "Once done, this can't be taken back. To leave time to change your mind, raise the wait before sending under Don't Ask Again in Settings.")
         default:
             return nil
         }
@@ -80,6 +89,7 @@ extension M {
     static var noteUndoModified: String { text("撤回会把文件恢复成这一轮之前的样子。", ja: "取り消すとファイルはこの回の前の状態に戻ります。", en: "Undoing puts the file back the way it was before this round.") }
     static var doneActionTry: String { text("试着撤回", ja: "取り消しを試す", en: "Try to undo") }
     static var doneActionChangeFailed: String { text("没撤成，再试一次", ja: "できませんでした。もう一度", en: "That didn't go through. Try again") }
+    static var doneActionContentLabel: String { text("内容", ja: "内容", en: "Content") }
 
     static func doneActionBatchTitle(_ batch: DoneActionBatch) -> String {
         let saved = batch.count(.saved), updated = batch.count(.updated), forgotten = batch.count(.forgotten)
@@ -154,7 +164,9 @@ extension M {
     }
 
     static func doneActionThingText(_ entry: DoneAction) -> String {
-        entry.thing.map { doneActionDetail($0.text) } ?? entry.title ?? doneActionDetail(entry.detail)
+        let named = entry.title ?? doneActionDetail(entry.detail)
+        if entry.structuredPreview != nil { return named }
+        return entry.thing.map { doneActionDetail($0.text) } ?? named
     }
 
     static func doneActionUndoLabel(_ entry: DoneAction) -> String {
@@ -165,8 +177,8 @@ extension M {
         entry.undoAction.map { doneActionDetail($0.done) } ?? doneActionState(entry)
     }
 
-    static func doneActionFactTime(_ date: Date) -> String {
-        date.formatted(.dateTime.month(.defaultDigits).day().weekday(.abbreviated).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+    static func doneActionFactTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String {
+        SystemDate.dayAndTime(date, now: now, calendar: calendar, locale: locale)
     }
 
     static func doneActionFactValue(_ fact: DoneAction.Fact) -> String {

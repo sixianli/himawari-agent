@@ -3,8 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  type ApprovalPurchase,
+  ApprovalService,
   type AuthorityFence,
   type GovernedActionIntent,
+  type GovernedApprovalRequest,
+  type GovernedGrantRecord,
   type HostDirectoryGrant,
   hostDirectoryGrantStateKey,
   type ProductConfiguration,
@@ -385,6 +389,60 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     expect(await store.listGrants(OWNER_ID, AGENT_ID)).toHaveLength(1);
   });
 
+  it("[I-261226-6u5i] a step a policy lets through is never listed as a card waiting for the owner", async () => {
+    const { repository, workspaceAuto, store } = await fixture({});
+    await workspaceAuto.sync(AUTHORITY);
+    const waiting: string[] = [];
+    const watched = new Proxy({} as typeof store, {
+      get(_target, name) {
+        const value = Reflect.get(store, name) as unknown;
+        if (typeof value !== "function") return value;
+        return async (...args: unknown[]) => {
+          const result: unknown = await Reflect.apply(value, store, args);
+          const listed = await store.listApprovals(OWNER_ID, AGENT_ID, { status: "pending" });
+          waiting.push(...listed.map(({ id }) => id));
+          return result;
+        };
+      },
+    });
+    const acting = new WorkspaceAutoAuthorization({
+      configuration: configuration(),
+      repository: new Proxy(repository, {
+        get(target, name) {
+          if (name === "authorizationStore") return () => watched;
+          const value = Reflect.get(target, name) as unknown;
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+      clock: { now: () => NOW },
+      ids: { next: (scope: string) => `${scope}:watched` },
+      network: OFFLINE_NETWORK,
+    });
+    await acting.authorize(intent({ operation: "read" }));
+    expect((await policyApprovals(store)).map(({ status }) => status)).toEqual(["approved"]);
+    expect(waiting).toEqual([]);
+  });
+
+  it("[I-261226-6u5i] lets no policy answer for a payment or a step that needs the owner's face", async () => {
+    const { workspaceAuto, store } = await fixture({});
+    await workspaceAuto.sync(AUTHORITY);
+    await workspaceAuto.authorize(intent({ operation: "read" }));
+    const [request] = (await policyApprovals(store)) as GovernedApprovalRequest[];
+    const [grant] = (await store.listGrants(OWNER_ID, AGENT_ID)) as GovernedGrantRecord[];
+    if (!request || !grant) throw new Error("the policy let nothing through");
+    const approvals = new ApprovalService({
+      store,
+      clock: { now: () => NOW },
+    });
+    expect(approvals.approvedOnCreation(request, grant)).toEqual({ decidedAt: NOW, grant });
+    const purchase = { total: "¥3,480" } as ApprovalPurchase;
+    for (const ownersOwn of [
+      { ...request, recentAuthenticationRequired: true },
+      { ...request, display: { ...request.display, purchase } } as GovernedApprovalRequest,
+    ])
+      expect(() => approvals.approvedOnCreation(ownersOwn, grant)).toThrow("Only the Owner");
+  });
+
   it("[R2-T2] never overrides a pending or denied human approval", async () => {
     for (const status of ["pending", "denied"] as const) {
       const { workspaceAuto, store } = await fixture({});
@@ -413,6 +471,43 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
       expect(existing?.policyAuthorization).toBeUndefined();
       expect(await store.listGrants(OWNER_ID, AGENT_ID)).toHaveLength(0);
     }
+  });
+
+  it("[ADR-0369] 试跑的草稿授权自己记一份状态：主人设成“先问”时它照样开着，也不会把真文件的自动放行打开", async () => {
+    const asking = await fixture({ approval: "ask" });
+    await asking.workspaceAuto.sync(AUTHORITY);
+    const drafts = new WorkspaceAutoAuthorization({
+      configuration: configuration("ask"),
+      repository: asking.repository,
+      clock: { now: () => NOW },
+      ids: { next: (scope: string) => `${scope}:trial` },
+      network: OFFLINE_NETWORK,
+      use: "trial_draft",
+    });
+    await drafts.sync(AUTHORITY);
+    expect((await readState(asking.repository))?.value["enabled"]).toBe(false);
+    await asking.workspaceAuto.authorize(intent({ operation: "write" }));
+    expect(await policyApprovals(asking.store)).toHaveLength(0);
+    await drafts.authorize(intent({ operation: "write" }));
+    const approvals = await policyApprovals(asking.store);
+    expect(approvals.map(({ status }) => status)).toEqual(["approved"]);
+    expect(approvals[0]?.policyAuthorization?.key).toMatch(/^trial-draft-authorization:/u);
+  });
+
+  it("[ADR-0369] REVERSE: 试跑的草稿授权不放行联网的命令和删除", async () => {
+    const { repository, store } = await fixture({});
+    const drafts = new WorkspaceAutoAuthorization({
+      configuration: configuration(),
+      repository,
+      clock: { now: () => NOW },
+      ids: { next: (scope: string) => `${scope}:trial` },
+      network: { allowedDomains: ["example.com:443"], operationNetwork: { bash: "grant_targets" } },
+      use: "trial_draft",
+    });
+    await drafts.sync(AUTHORITY);
+    await drafts.authorize(intent({ operation: "bash" }));
+    await drafts.authorize(intent({ operation: "write", actionKind: "DELETE" }));
+    expect(await policyApprovals(store)).toHaveLength(0);
   });
 
   it("[R2-T2] stays silent when the policy state is absent, disabled, or bound to other facts", async () => {

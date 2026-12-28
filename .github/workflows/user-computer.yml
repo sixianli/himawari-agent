@@ -12,11 +12,12 @@ on:
       - test/qualification/vitest.user-computer.config.ts
       - apps/agent-service/src/production-computer-tools.ts
       - apps/agent-service/src/production-computer-place-script.ts
+      - apps/agent-service/src/production-coding-workflow.ts
       - apps/agent-service/src/production-chat-files.ts
       - apps/agent-service/src/skills/**
       - scripts/operations/computers/install-computers.sh
       - apps/agent-service/src/production-browser-tools.ts
-      - apps/agent-service/src/capability-programs/container-pi-main.ts
+      - apps/agent-service/src/capability-programs/**
       - packages/platform-node/src/files/sandboxed-coding-operations.ts
       - packages/execution-contracts/src/pi-container-runner-v1.ts
       - scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs
@@ -34,11 +35,12 @@ on:
       - test/qualification/vitest.user-computer.config.ts
       - apps/agent-service/src/production-computer-tools.ts
       - apps/agent-service/src/production-computer-place-script.ts
+      - apps/agent-service/src/production-coding-workflow.ts
       - apps/agent-service/src/production-chat-files.ts
       - apps/agent-service/src/skills/**
       - scripts/operations/computers/install-computers.sh
       - apps/agent-service/src/production-browser-tools.ts
-      - apps/agent-service/src/capability-programs/container-pi-main.ts
+      - apps/agent-service/src/capability-programs/**
       - packages/platform-node/src/files/sandboxed-coding-operations.ts
       - packages/execution-contracts/src/pi-container-runner-v1.ts
       - scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs
@@ -52,6 +54,9 @@ concurrency:
 defaults:
   run:
     shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
   qualify:
     name: user-computer/qualify

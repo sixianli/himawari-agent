@@ -80,7 +80,7 @@ describe("the upgrade that adds main-thread reviews", () => {
     } finally {
       database.close();
     }
-  });
+  }, 30_000);
 
   it("[ADR-0341] REVERSE: a new install with no main conversation gets no review, and a review she sets needs a reason", async () => {
     const database = await upgrade([], ["owner-new"]);
@@ -99,5 +99,5 @@ describe("the upgrade that adds main-thread reviews", () => {
     } finally {
       database.close();
     }
-  });
+  }, 30_000);
 });

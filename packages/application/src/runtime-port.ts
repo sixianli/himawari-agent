@@ -76,6 +76,9 @@ export type {
 } from "./ports/intelligence.js";
 export {
   type JudgmentAnswer,
+  type JudgmentAnswers,
+  type JudgmentAsk,
+  type JudgmentChoices,
   JudgmentFailure,
   type JudgmentFailureCode,
   type JudgmentKind,
@@ -84,6 +87,7 @@ export {
   type JudgmentQuestion,
   type JudgmentSettings,
   type JudgmentsConfiguration,
+  type JudgmentTogether,
 } from "./ports/judgment.js";
 export type { MemoryDates } from "./ports/memory-dates.js";
 export { memoryDateNote } from "./ports/memory-dates.js";
@@ -118,8 +122,10 @@ export type {
   ModelRequestShape,
   ModelRequestText,
   ModelRequestTextKeeperPort,
+  ModelToolLoading,
   ModelUsageObservation,
   ModelUsageStorePort,
+  ToolAppendOutcomes,
   ToolUsageStats,
 } from "./ports/model-usage.js";
 export { cacheMiss, TOOL_USAGE_WINDOW_DAYS } from "./ports/model-usage.js";
@@ -137,6 +143,11 @@ export {
   type PictureGlancePort,
   type PictureGlanceRequest,
 } from "./ports/picture-glance.js";
+export type {
+  RunEndingReview,
+  RunEndingReviewPort,
+  RunEndingVerdict,
+} from "./ports/run-endings.js";
 export { toolResultOutcome } from "./ports/run-observations.js";
 export type { ConversationHead } from "./ports/run-payload-artifacts.js";
 export type {
@@ -158,12 +169,7 @@ export {
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
 } from "./services/egress-legend.js";
 export { failureCause } from "./services/failure-cause.js";
-export {
-  judgmentOfEachSchema,
-  judgmentSchema,
-  parseJudgment,
-  parseJudgmentOfEach,
-} from "./services/judgment-answer.js";
+export { parseJudgment } from "./services/judgment-answer.js";
 export {
   ModelEgress,
   type ModelEgressContext,
@@ -192,6 +198,8 @@ export {
   OWNER_TELL_TOOL_NAME,
   RESULTS_NOT_TOLD,
   RunAccount,
+  type RunStep,
   type SaidWords,
   saidInMessage,
 } from "./services/run-account.js";
+export { closestThinkingLevel } from "./services/thinking-levels.js";

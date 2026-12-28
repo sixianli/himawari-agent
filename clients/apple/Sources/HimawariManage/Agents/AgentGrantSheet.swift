@@ -44,6 +44,7 @@ struct AgentGrantSheet: View {
                         Picker(M.agentPushLabel, selection: $choice.pushPolicy) {
                             ForEach(AgentPushPolicy.allCases) { Text(M.agentPush($0)).tag($0) }
                         }
+                        .tint(Color.hmMuted)
                     }
                 }
                 Section {
