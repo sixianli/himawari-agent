@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
+import {
+  asksForMemory,
+  usedAsExpected,
+  useVerdict,
+} from "../../scripts/evals/memory-use-score.mjs";
 import { questionSha256, resultProblems } from "../../scripts/evals/suites.mjs";
-import { retrievalQuestions } from "../../scripts/memory-retrieval-eval/result.mjs";
+import {
+  questionsOverRuns,
+  retrievalQuestions,
+} from "../../scripts/memory-retrieval-eval/result.mjs";
 
 const dataset = {
   queries: [
@@ -77,5 +85,76 @@ describe("记忆检索题集交出的每题结果", () => {
       { file: "d.json", dataset },
     );
     expect(question.reason).toBe("该找回 colleague-lin，实际什么都没找回");
+  });
+});
+
+describe("[ADR-0412-D6] 一道题考几遍时怎么交成绩", () => {
+  const sources = { main: { file: "evals/memory-retrieval/dataset.json", dataset } };
+
+  it("每一遍都对才算对，写明考了几遍、对了几遍，没对的写那一遍挑了什么", () => {
+    const outcome = (run, id, ok, expected, picked) => ({
+      set: "main",
+      run,
+      id,
+      ok,
+      expected,
+      picked,
+    });
+    const questions = questionsOverRuns(
+      [
+        outcome(1, "r01", true, ["colleague-lin"], ["colleague-lin"]),
+        outcome(2, "r01", false, ["colleague-lin"], []),
+        outcome(1, "n01", true, [], []),
+        outcome(2, "n01", true, [], []),
+      ],
+      sources,
+    );
+    expect(resultProblems({ schema: "himawari-eval-result.v1", questions })).toEqual([]);
+    expect(questions).toMatchObject([
+      { ok: false, trials: 2, passes: 1, reason: "该找回 colleague-lin，实际什么都没找回" },
+      { ok: true, trials: 2, passes: 2 },
+    ]);
+  });
+
+  it("接着上一句问的题，标题带上上一句，单看也看得懂", () => {
+    const query = {
+      id: "f01",
+      text: "那阿周呢",
+      before: [{ from: "himawari", text: "他在忙福冈的事。" }],
+      expected: ["azhou"],
+      kind: "direct",
+    };
+    const [question] = questionsOverRuns(
+      [{ set: "f", run: 1, id: "f01", ok: true, expected: ["azhou"], picked: ["azhou"] }],
+      { f: { file: "evals/memory-retrieval/follow-ups.json", dataset: { queries: [query] } } },
+    );
+    expect(question.title).toBe("那阿周呢（接着：他在忙福冈的事。）");
+  });
+
+  it("只考该用上某条记忆的题；回答里用上了那条才算对，没答上来不算对", () => {
+    const answered = (expected, used, error = null) =>
+      usedAsExpected({ set: "main", run: 1, id: "x", expected, used, error }).ok;
+    expect(dataset.queries.filter(asksForMemory).map(({ id }) => id)).toEqual(["r01", "r02"]);
+    expect(answered(["wife"], { wife: 900, cat: -800 })).toBe(true);
+    expect(answered(["wife"], { wife: -900, cat: 800 })).toBe(false);
+    expect(answered(["wife"], {}, "EVAL_HTTP_500")).toBe(false);
+  });
+
+  it("用没用对记忆：80 道要对 60 道，最多 4 道没答上来", () => {
+    const outcomes = (right, errors) =>
+      Array.from({ length: 80 }, (_, index) => ({
+        set: "main",
+        run: 1,
+        id: String(index),
+        expected: ["wife"],
+        used: { wife: index < right ? 900 : -900 },
+        error: index >= 80 - errors ? "EVAL_HTTP_500" : null,
+      }));
+    expect(useVerdict(outcomes(69, 2))).toEqual({
+      right: 69,
+      needed: 60,
+      errors: 2,
+      errorsAllowed: 4,
+    });
   });
 });

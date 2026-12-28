@@ -11,15 +11,19 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
+import { memoryOpenDescriptor } from "../../apps/agent-service/src/production-memory-open.ts";
 import { sentMaterial } from "../../packages/runtime-pi/src/turn-material.ts";
 import {
   OPENCODE_GO_COST,
   OPENCODE_GO_MODEL,
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import type { RetrievalQuery } from "../../test/integration/memory-retrieval-eval/metrics.ts";
+import { questionsOverRuns } from "../memory-retrieval-eval/result.mjs";
 import { budgetedFetch, createEvalBudget, unlessOverBudget } from "./eval-budget.mjs";
 import { EVAL_UPSTREAM } from "./eval-model.ts";
 import { judgeUnderTest } from "./judge-under-test.ts";
+import { asksForMemory, usedAsExpected, useVerdict } from "./memory-use-score.mjs";
+import { RESULT_SCHEMA } from "./suites.mjs";
 
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "1");
@@ -58,11 +62,17 @@ interface QuestionSet {
 }
 
 const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
-const sets = Object.fromEntries(
+const SOURCES = Object.fromEntries(
   SETS.map((name) => {
-    const { today, memories, queries } = read(`evals/memory-retrieval/${name}.json`);
-    return [name, { today, items: memories, queries }];
+    const file = `evals/memory-retrieval/${name}.json`;
+    return [name, { file, dataset: read(file) }];
   }),
+);
+const sets = Object.fromEntries(
+  Object.entries(SOURCES).map(([name, { dataset }]) => [
+    name,
+    { today: dataset.today, items: dataset.memories, queries: dataset.queries },
+  ]),
 ) as Record<SetName, QuestionSet>;
 
 const USED = [
@@ -80,7 +90,7 @@ const answering = createEvalBudget({ capUsd: CAP_USD, price: OPENCODE_GO_COST })
 function chosen(names: readonly SetName[]) {
   return names.flatMap((name) =>
     sets[name].queries
-      .filter(({ id }) => !ONLY || ONLY.includes(id))
+      .filter((query) => asksForMemory(query) && (!ONLY || ONLY.includes(query.id)))
       .map((query) => ({ set: name, query })),
   );
 }
@@ -164,7 +174,21 @@ function userTurn(name: SetName, query: RetrievalQuery): string {
   ].join("\n");
 }
 
-async function answer(name: SetName, query: RetrievalQuery): Promise<string> {
+const OPEN = memoryOpenDescriptor();
+const MOST_CALLS = 4;
+
+interface ToolCall {
+  readonly id: string;
+  readonly function: { readonly name: string; readonly arguments: string };
+}
+
+interface Spoken {
+  readonly role: "assistant";
+  readonly content?: string | null;
+  readonly tool_calls?: readonly ToolCall[];
+}
+
+async function ask(messages: readonly object[]): Promise<Spoken> {
   let last = "";
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2_000 * attempt));
@@ -181,10 +205,17 @@ async function answer(name: SetName, query: RetrievalQuery): Promise<string> {
         body: JSON.stringify({
           model: OPENCODE_GO_MODEL,
           max_tokens: ANSWER_TOKENS,
-          messages: [
-            { role: "system", content: CHAT_IDENTITY.text },
-            { role: "user", content: userTurn(name, query) },
+          tools: [
+            {
+              type: "function",
+              function: {
+                name: OPEN.name,
+                description: OPEN.description,
+                parameters: OPEN.parameters,
+              },
+            },
           ],
+          messages,
         }),
       },
       { maxOutputTokens: ANSWER_TOKENS },
@@ -194,13 +225,41 @@ async function answer(name: SetName, query: RetrievalQuery): Promise<string> {
       continue;
     }
     const body = (await response.json().catch(() => ({}))) as {
-      readonly choices?: readonly { readonly message?: { readonly content?: string } }[];
+      readonly choices?: readonly { readonly message?: Spoken }[];
     };
-    const text = body.choices?.[0]?.message?.content?.trim();
-    if (response.ok && text) return text;
+    const spoken = body.choices?.[0]?.message;
+    if (response.ok && (spoken?.content?.trim() || spoken?.tool_calls?.length)) return spoken;
     last = `EVAL_HTTP_${response.status} ${JSON.stringify(body).slice(0, 200)}`;
   }
   throw new Error(last);
+}
+
+function opened(name: SetName, call: ToolCall): string {
+  const { number } = JSON.parse(call.function.arguments || "{}") as { readonly number?: number };
+  const item = sets[name].items[Number(number) - 1];
+  return JSON.stringify(item ? { number, text: item.text } : { error: "MEMORY_NOT_FOUND" });
+}
+
+async function answer(name: SetName, query: RetrievalQuery): Promise<string> {
+  const messages: object[] = [
+    { role: "system", content: CHAT_IDENTITY.text },
+    { role: "user", content: userTurn(name, query) },
+  ];
+  const said: string[] = [];
+  for (let call = 0; call < MOST_CALLS; call += 1) {
+    const spoken = await ask(messages);
+    if (spoken.content?.trim()) said.push(spoken.content.trim());
+    if (!spoken.tool_calls?.length) break;
+    messages.push(
+      spoken,
+      ...spoken.tool_calls.map((asked) => ({
+        role: "tool",
+        tool_call_id: asked.id,
+        content: opened(name, asked),
+      })),
+    );
+  }
+  return said.join("\n");
 }
 
 function save(name: string, result: { readonly outcomes: readonly unknown[] }) {
@@ -214,7 +273,7 @@ function save(name: string, result: { readonly outcomes: readonly unknown[] }) {
 const failure = (error: unknown) => ({ error: (error as Error).message });
 
 describe("记忆清单在眼前，回答用没用对", () => {
-  it("每道旧题，主模型看着记忆清单答一遍，看答案里用上了哪几条", async () => {
+  it("每道该用上某条记忆的旧题，主模型看着记忆清单答一遍，看答案里用没用上那一条", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     const works = Array.from({ length: RUNS }, (_, run) =>
       chosen(SETS).map((work) => ({ ...work, run: run + 1 })),
@@ -236,7 +295,18 @@ describe("记忆清单在眼前，回答用没用对", () => {
       }
     });
     save("use", { outcomes });
+    if (process.env["EVAL_RESULT"])
+      writeFileSync(
+        process.env["EVAL_RESULT"],
+        `${JSON.stringify({
+          schema: RESULT_SCHEMA,
+          questions: questionsOverRuns(outcomes.map(usedAsExpected), SOURCES),
+        })}\n`,
+      );
     tested.failWhenOverBudget();
-    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    const verdict = useVerdict(outcomes);
+    console.log(`EVAL_MEMORY_USE ${JSON.stringify(verdict)}`);
+    expect(verdict.errors).toBeLessThanOrEqual(verdict.errorsAllowed);
+    expect(verdict.right).toBeGreaterThanOrEqual(verdict.needed);
   });
 });

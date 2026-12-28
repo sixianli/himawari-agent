@@ -69,6 +69,21 @@ describe("评测成绩送到生产机", () => {
     expect(openPayload(decodePayload(encodePayload(payload)), null)).toEqual(original);
   });
 
+  it("[ADR-0412-D6] 没有相关改动时只送一行沿用；多带别的字段或指纹不对就拒收", () => {
+    const carried = {
+      schema: "himawari-eval-carried.v1",
+      suite: "recall-pick",
+      commit: "b".repeat(40),
+      recordedAt: "2026-12-26T06:00:00.000Z",
+      inputsSha256: HASH,
+    };
+    expect(openPayload(sealRound(carried, null), null)).toEqual(carried);
+    expect(() => openPayload({ round: { ...carried, passed: true } }, null)).toThrow("passed");
+    expect(() => openPayload({ round: { ...carried, inputsSha256: "x" } }, null)).toThrow(
+      "inputsSha256",
+    );
+  });
+
   it("REVERSE: 钥匙不对、密文挪到别的一轮、私有题带明文说明，都拒收且不说出说明", () => {
     const keys = pair();
     const sealed = sealRound(round({ private: true }), keys.publicKey);

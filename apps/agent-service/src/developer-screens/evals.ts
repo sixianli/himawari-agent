@@ -9,17 +9,16 @@ import {
 import { row, stamp } from "./format.js";
 import { type Finding, section, verdict } from "./say.js";
 
-const MAIN_SUITE = "memory-retrieval";
+const MAIN_SUITE = "recall-pick";
+const FORMER_SUITE = "memory-retrieval";
 const GRADER_SUITES: ReadonlySet<string> = new Set(["answer-graders"]);
 const KIND_JOINER = "|";
 const STRETCHES_SHOWN = 5;
 
-const QUESTION_KINDS: Readonly<
-  Record<EvalQuestionKind, { readonly title: string; readonly missed: string }>
-> = {
-  direct: { title: "直接问", missed: "直接问的" },
-  inferential: { title: "没直说，要自己联想", missed: "要联想的" },
-  unrelated: { title: "不相关，别翻出来", missed: "不相关却翻出来的" },
+const QUESTION_KINDS: Readonly<Record<EvalQuestionKind, string>> = {
+  direct: "直接问",
+  inferential: "没直说，要自己联想",
+  unrelated: "不相关，别翻出来",
 };
 
 const HISTORY_ROUNDS = 5;
@@ -66,9 +65,10 @@ function standingOf(suite: string, rounds: readonly EvalRound[]): SuiteStanding 
   const newlyWrong = (latest.questions ?? []).filter(
     (entry) => !entry.ok && before.get(entry.id) === true,
   );
-  const regressed =
-    previous !== null &&
-    (newlyWrong.length > 0 || (latest.questions === null && previous.passed && !latest.passed));
+  const regressed = latest.asksModel
+    ? !latest.passed
+    : previous !== null &&
+      (newlyWrong.length > 0 || (latest.questions === null && previous.passed && !latest.passed));
   return {
     suite,
     name,
@@ -131,6 +131,19 @@ function kindsOf(round: EvalRound) {
   }).filter((entry) => entry.own.length > 0);
 }
 
+function currentStandings(context: ScreenContext): SuiteStanding[] {
+  return standings(context).filter((standing) => standing.suite !== FORMER_SUITE);
+}
+
+function dayOf(context: ScreenContext, at: string): string {
+  return stamp(Date.parse(at), context.timeZone).split(" ")[0] ?? "";
+}
+
+export function examDay(context: ScreenContext, { recordedAt, stillStandsAt }: EvalRound): string {
+  const day = dayOf(context, recordedAt);
+  return stillStandsAt === null ? `${day} 考的` : `没有相关改动，沿用 ${day} 的成绩`;
+}
+
 export function recallScore(context: ScreenContext) {
   const standing = mainStanding(context);
   const rounds = standing?.comparable.filter((round) => round.questions !== null) ?? [];
@@ -140,16 +153,24 @@ export function recallScore(context: ScreenContext) {
         right: rightCount(latest),
         total: latest.questions?.length ?? 0,
         rounds: rounds.map(rightCount),
+        day: examDay(context, latest),
+        failed: standing?.regressed === true,
       }
     : null;
 }
 
+function failedOf({ name, latest, newlyWrong }: SuiteStanding): string {
+  if (latest.asksModel) return `${name}：没过线`;
+  return newlyWrong.length
+    ? `${name}：${newlyWrong.length} 道题新答错了`
+    : `${name}：上一版通过，这一版没通过`;
+}
+
 export function recallFinding(context: ScreenContext): Finding {
-  const all = standings(context);
-  const bad = all.filter((standing) => standing.regressed);
+  const bad = currentStandings(context).filter((standing) => standing.regressed);
   const issues = bad.map((standing) => ({
     level: "bad" as const,
-    title: `${standing.name}：有新答错的`,
+    title: failedOf(standing),
     value: standing.newlyWrong.length ? `${standing.newlyWrong.length} 题` : "没通过",
     detail: null,
     open: { screen: "suite", target: standing.suite } as const,
@@ -163,28 +184,17 @@ export function recallFinding(context: ScreenContext): Finding {
   if (worst)
     return {
       judgement: "bad",
-      title: worst.newlyWrong.length
-        ? `${worst.name}：${worst.newlyWrong.length} 道题新答错了`
-        : `${worst.name}：上一版通过，这一版没通过`,
+      title: failedOf(worst),
       detail: counts,
       issues,
     };
   if (!latest)
     return { judgement: "unsure", title: "还看不出来：还没有成绩", detail: null, issues };
+  const day = examDay(context, latest);
   const wrong = wrongQuestions(latest);
   if (!wrong.length)
-    return { judgement: "good", title: `${rightCount(latest)} 道题全答对`, detail: null, issues };
-  const missed = kindsOf(latest)
-    .filter((entry) => entry.right < entry.own.length)
-    .sort((left, right) => left.right / left.own.length - right.right / right.own.length)[0];
-  return {
-    judgement: "unsure",
-    title: missed
-      ? `错得最多的是${QUESTION_KINDS[missed.kind].missed}：${missed.own.length} 道错了 ${missed.own.length - missed.right} 道`
-      : `${latest.questions?.length ?? 0} 道题错了 ${wrong.length} 道`,
-    detail: `${missed ? `${counts}，` : ""}没有新答错的`,
-    issues,
-  };
+    return { judgement: "good", title: `${rightCount(latest)} 道题全答对`, detail: day, issues };
+  return { judgement: "good", title: `${counts}，过线`, detail: day, issues };
 }
 
 function kindRows(standing: SuiteStanding): DeveloperRow[] {
@@ -201,7 +211,7 @@ function kindRows(standing: SuiteStanding): DeveloperRow[] {
   return kinds.map(({ kind, own, right }) => {
     const example = own.find((entry) => !entry.ok) ?? own[0];
     return row({
-      title: QUESTION_KINDS[kind].title,
+      title: QUESTION_KINDS[kind],
       value: `${right} / ${own.length}`,
       detail: example?.title ? `例如“${example.title}”` : null,
       bar: { share: right / own.length, swatch: "first" },
@@ -224,8 +234,7 @@ function stretches(rounds: readonly EvalRound[]) {
 }
 
 function historyRows(context: ScreenContext, standing: SuiteStanding): DeveloperRow[] {
-  const day = (round: EvalRound | undefined) =>
-    round ? stamp(Date.parse(round.recordedAt), context.timeZone).split(" ")[0] : "";
+  const day = (round: EvalRound | undefined) => (round ? dayOf(context, round.recordedAt) : "");
   return stretches(standing.comparable)
     .slice(-STRETCHES_SHOWN)
     .reverse()
@@ -251,7 +260,7 @@ function scoreChart(standing: SuiteStanding): DeveloperBlock[] {
   return [
     {
       kind: "timeline",
-      title: "每次上线后自动考一次",
+      title: "每次考试答对几道",
       header: `${rounds.length} 次`,
       from: Date.parse(first.recordedAt),
       to: Date.parse(last.recordedAt),
@@ -270,7 +279,8 @@ function scoreChart(standing: SuiteStanding): DeveloperBlock[] {
 
 export function recallScreen(context: ScreenContext): DeveloperBlock[] {
   const main = mainStanding(context);
-  const others = standings(context).filter((standing) => standing.suite !== MAIN_SUITE);
+  const others = currentStandings(context).filter((standing) => standing.suite !== MAIN_SUITE);
+  const former = standings(context).filter((standing) => standing.suite === FORMER_SUITE);
   return [
     verdict(recallFinding(context)),
     ...(main?.latest.questions
@@ -284,13 +294,14 @@ export function recallScreen(context: ScreenContext): DeveloperBlock[] {
         ]
       : []),
     ...section("别的考试", others.map(suiteRow)),
+    ...section("以前只比字面像不像时的成绩，留作对照", former.map(suiteRow)),
   ];
 }
 
 export function suiteName(context: ScreenContext): string | null {
   const [suite, kind] = (context.target ?? "").split(KIND_JOINER);
   const known = EVAL_QUESTION_KINDS.find((entry) => entry === kind);
-  if (known) return QUESTION_KINDS[known].title;
+  if (known) return QUESTION_KINDS[known];
   return standings(context).find((standing) => standing.suite === suite)?.name ?? null;
 }
 

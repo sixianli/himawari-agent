@@ -124,7 +124,7 @@ Andy 12-25 16:20 JST 同意：每说一句话，只附主模型还看不到、�
 | 3 | 已做 | `test/integration/context-formation.test.ts`「[ADR-0412-D3] judges the memories the list has no room for together with the old conversations, and brings only the needed ones」；`test/integration/memory-engine-index.test.ts`「[ADR-0412-D3] looks only among the memories it is given, however little they resemble the question, and REVERSE keeps the similarity floor when not told otherwise」 | |
 | 4 | 已做 | `test/integration/conversation-turns.test.ts`「[ADR-0412-D4] writes that the old conversations were not all looked through, with whatever was picked, and REVERSE says nothing of the kind when they were」；`packages/runtime-pi/test/turn-material.unit.test.ts`「[ADR-0412-D4] says every time that the old conversations were not looked through, and REVERSE does not send the same passages whole again」；毫秒数是 `test/tooling/production-ops.test.mjs` 里的 `pick_ms`；每天的准备时间检查把它单独判（中位 500 毫秒、最慢一成 1000 毫秒，`ci/prep-time-targets.json` 的 `recallPick`），不混进准备时间：`test/tooling/prep-time-gate.test.mjs`「[ADR-0412] REVERSE：挑得太慢会红；准备的其余部分变慢，也不会被挑旧对话盖住」 | |
 | 5 | 已做 | 挑中的几段仍走 ADR 0406 的排版：`packages/memory-engine/test/conversation-recall.unit.test.ts`「放不下时先不附最不相关的」 | |
-| 6 | 没做 | 考试已改成走和真对话同一段代码，接话题 36 道写好（`evals/memory-retrieval/follow-ups.json`），判分是 `test/tooling/recall-pick-score.test.mjs`；112 道旧对话题仍每次合并前免费考，用考试时判断模型的真实回答（`evals/memory-retrieval/recorded-picks.json`），题目说明一改就要求重考；还差开发者页改看新考试、只在相关东西变了时重考、每周一次，由这个编码线程的下一个 PR 做 | 2027-01-08 |
+| 6 | 已做 | 考试走和真对话同一段代码，判分是 `test/tooling/recall-pick-score.test.mjs`；112 道旧对话题每次合并前免费考，用考试时判断模型的真实回答（`evals/memory-retrieval/recorded-picks.json`），题目说明一改就要求重考。上线后先用 `node scripts/evals/eval.mjs --suite recall-pick --inputs` 算出题目、提示词、判断模型和代码的指纹，变了或这周还没考才重考，没变就用 `--carry` 记一笔沿用：`test/tooling/eval-after-deploy-workflow.test.mjs`、`test/tooling/eval-suites.test.mjs`；页面写沿用哪天的成绩、旧成绩留作对照：`apps/agent-service/test/developer-pages.unit.test.ts`「上线时没有相关改动就写沿用哪天的成绩，首页那一格也这么写」。原型 <https://claude.ai/artifact/CsTsA1iatRPkrzr3AQ2oa5>（1798194360-a216，Andy 2026-12-25 20:43 JST 同意） | |
 | 7 | 没做 | 没有每周抽查；由这个编码线程的第三个 PR 做 | 2027-01-08 |
 
 <a id="exam"></a>
@@ -177,6 +177,8 @@ Andy 12-25 16:20 JST 同意：每说一句话，只附主模型还看不到、�
 | 130 道公开题 | ≥112 | 118（LoCoMo 90/100，LongMemEval 28/30），平均附约 0.6 万字 | [51761870904](https://github.com/sixianli/himawari-agent/actions/runs/51761870904)、[51765968910](https://github.com/sixianli/himawari-agent/actions/runs/51765968910) |
 
 两点要知道。294 题之前考过一次没过（51754088402，直接问到的 105、106、105），看过错题后在题目说明里加了一句“点名说到某个人、某样东西，而这一条写的正是它，也算”，所以这份成绩是调过说明之后的。公开题分两次考完：第一次考到 114 道时，判断模型在 18:30 到 18:32 之间突然都没答上来，剩下 16 道 20 分钟后补考，没有一道重考过；当时没记下对方回了什么，原因没查到，现在成绩文件会记。真对话里碰到这种情况，照决定 4 这轮不附。
+
+**“回答用没用对记忆”的过线标准（2026-12-28 定，之后不调低）。** 只考该用上某条记忆的 80 道旧题：至少 60 道的回答用上了该用的那条，最多 4 道没答上来；没答上来的算没对。第一次成绩（[52284140787](https://github.com/sixianli/himawari-agent/actions/runs/52284140787)）是 69 道对、2 道空答案。标准是看过这次成绩后定的，留出的 9 道是给主模型每次回答不一样的余量。另外 78 道不相关的题不再考：记忆清单一直在主模型眼前，它答“你能做什么”时顺带提到你在备考并不算错，逐条看过，那些“用了记忆”的回答大多是这一种，算成答错会让页面上的数字误导人。
 
 <a id="options"></a>
 

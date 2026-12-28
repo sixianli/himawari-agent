@@ -529,6 +529,9 @@ export async function developerWorld(now: string) {
     };
 
     const evalRound = (seed: {
+      readonly asksModel?: boolean;
+      readonly passed?: boolean;
+      readonly stillStandsAt?: string;
       readonly suite: string;
       readonly title: string | null;
       readonly at: string;
@@ -545,7 +548,10 @@ export async function developerWorld(now: string) {
         commit: String(rounds.length + 1).padStart(40, "0"),
         recordedAt: seed.at,
         questionsSha256: "same",
-        passed: seed.questions.every((entry) => entry.ok),
+        inputsSha256: null,
+        asksModel: seed.asksModel ?? false,
+        stillStandsAt: seed.stillStandsAt ?? null,
+        passed: seed.passed ?? seed.questions.every((entry) => entry.ok),
         questions: seed.questions.map((entry) => ({
           id: entry.id,
           ok: entry.ok,
