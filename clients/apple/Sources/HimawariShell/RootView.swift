@@ -218,7 +218,6 @@ struct MainShell: View {
             memoryBatch: { batchIds in openHer(.memoryBatch(batchIds)) },
             models: { openHer(.models) },
             skill: { name in openHer(.skill(name)) },
-            doneActions: { openHer(.doneActions) },
             project: { projectId in openHer(.project(projectId)) }
         )
     }
@@ -313,7 +312,6 @@ struct MainChatDoors {
     let memoryBatch: @MainActor ([String]) -> Void
     let models: @MainActor () -> Void
     let skill: @MainActor @Sendable (String) -> Void
-    let doneActions: @MainActor () -> Void
     let project: (@MainActor (String) -> Void)?
 }
 
@@ -359,7 +357,6 @@ struct MainChat: View {
             .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)
-            .environment(\.chatOpensDoneActions, doors.doneActions)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)
             .task { launchAttachments = await E2EAttachment.launched() }

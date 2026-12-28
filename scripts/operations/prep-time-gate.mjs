@@ -9,6 +9,7 @@ const PHASE = "OPS_TIMELINE_PHASE ";
 const WORDS = "OPS_TIMELINE_WORDS ";
 const HOUR_MS = 3_600_000;
 const FOR_A_JOB = new Set(["this_job", "job_done"]);
+const ROUNDS_TO_CALL_IT_BROKEN = 5;
 const JOB_GAVE_UP = new Set(["failed", "cancelled"]);
 
 export function phasesFrom(log) {
@@ -63,10 +64,18 @@ export function judgeRecallPicks(phases, targets, now) {
   const limits = targets.recallPick;
   if (!Number.isFinite(limits?.medianMs) || !Number.isFinite(limits?.p90Ms))
     throw new Error("RECALL_PICK_LIMIT_INVALID");
-  const from = countedFrom(targets, now);
+  const from = Math.max(countedFrom(targets, now), Date.parse(limits.countRoundsFrom));
+  if (!Number.isFinite(from)) throw new Error("RECALL_PICK_COUNT_ROUNDS_FROM_INVALID");
   const picks = phases
     .filter((round) => Date.parse(round.created_at) >= from && pickedRecall(round))
     .map(({ pick_ms }) => pick_ms);
+  if (picks.length >= ROUNDS_TO_CALL_IT_BROKEN && picks.every((ms) => ms >= limits.p90Ms))
+    return {
+      failed: true,
+      lines: [
+        `RECALL_PICK_NEVER_ANSWERS 挑旧对话：${picks.length} 轮每一轮都到了 ${limits.p90Ms} 毫秒上限，一段都没挑出来；查 I-261229-z7fb 为什么又出现`,
+      ],
+    };
   if (picks.length < targets.minimumRounds)
     return {
       failed: false,

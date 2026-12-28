@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { readdirSync, readlinkSync, statSync } from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { oneColour } from "../../scripts/operations/browser-walk/picture.mjs";
 import { CALL_MS } from "../fixtures/browser-tool-harness.ts";
@@ -688,6 +691,36 @@ describe("[ADR-0392] the page on the owner's screen", () => {
         () => expect(agents.get("/next")).toMatch(/X11; Linux.* HeadlessChrome\/\d+\S* Safari/u),
         10_000,
       );
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261228-mjnl] draws in memory and never in a file, because the production disk cannot keep up with a finger",
+    async () => {
+      await act({ action: "open", url: "http://ticking.invalid/ticking", place: placeOf(PHONE) });
+      const live = browser.watch(PHONE_WATCH);
+      await live.next((message) => message.type === "ready");
+      await framesFor(live, 500);
+      onTestFinished(() => live.close());
+      const drawnIn = execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" })
+        .split("\n")
+        .filter((line) => line.includes(`--user-data-dir=${browser.home}`))
+        .flatMap((line) => {
+          const files = `/proc/${line.trim().split(" ")[0]}/fd`;
+          return readdirSync(files).map((name) => {
+            try {
+              return statSync(`${files}/${name}`).size === 0
+                ? ""
+                : readlinkSync(`${files}/${name}`);
+            } catch {
+              return "";
+            }
+          });
+        })
+        .filter((file) => path.basename(file).startsWith(".org.chromium"))
+        .map((file) => path.dirname(file));
+      expect(new Set(drawnIn)).toEqual(new Set(["/dev/shm"]));
     },
     CALL_MS,
   );
