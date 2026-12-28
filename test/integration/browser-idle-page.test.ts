@@ -8,6 +8,7 @@ const MINUTE_MS = 60_000;
 const PAGE = "a".repeat(16);
 const SHOP = "http://shop.invalid";
 const CLOCK = path.resolve(import.meta.dirname, "../fixtures/later-clock.mjs");
+const MEMORY = path.resolve(import.meta.dirname, "../fixtures/low-memory.mjs");
 
 class LaterBrowser extends LiveBrowser {
   #laterMs = 0;
@@ -19,9 +20,18 @@ class LaterBrowser extends LiveBrowser {
   override environment() {
     return {
       ...super.environment(),
-      NODE_OPTIONS: `--import=${CLOCK}`,
+      NODE_OPTIONS: `--import=${CLOCK} --import=${MEMORY}`,
       HIMAWARI_TEST_LATER_FILE: this.#file,
+      HIMAWARI_TEST_LOW_MEMORY_FILE: this.#lowMemoryFile,
     };
+  }
+
+  get #lowMemoryFile() {
+    return path.join(this.home, "low-memory");
+  }
+
+  async runsLowOnMemory() {
+    await writeFile(this.#lowMemoryFile, "");
   }
 
   async minutesPass(minutes: number) {
@@ -131,6 +141,20 @@ describe("[ADR-0415] a page nobody uses is put away, and only the page", () => {
       expect(await Promise.all(kept.map(isOpen))).toEqual([true, true, true]);
       await browser.minutesPass(16);
       expect(await Promise.all(kept.map(isPutAway))).toEqual([true, true, true]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "[I-261229-fev8] gives up the page used longest ago when memory runs low, and keeps the one being worked on",
+    async () => {
+      const [older, working] = ["6".repeat(16), "7".repeat(16)];
+      await open(older, `${SHOP}/older`);
+      await open(working, `${SHOP}/working`);
+      await browser.runsLowOnMemory();
+      expect(await isPutAway(older)).toBe(true);
+      await tended();
+      expect(await isOpen(working)).toBe(true);
     },
     CASE_MS,
   );
