@@ -83,7 +83,167 @@
       "at": "2026-12-27T05:45:42.836Z"
     }
   ],
-  "audit": null,
+  "audit": {
+    "id": "52350602653",
+    "base": null,
+    "head": "3445dfe6898c07928c444b753d2f257478404125",
+    "units": [
+      "build",
+      "audit:0/10",
+      "audit:1/10",
+      "audit:2/10",
+      "audit:3/10",
+      "audit:4/10",
+      "audit:5/10",
+      "audit:6/10",
+      "audit:7/10",
+      "audit:8/10",
+      "audit:9/10",
+      "scroll"
+    ],
+    "known": [],
+    "nightly": true,
+    "onlyReports": true,
+    "at": "2026-12-28T17:46:51.322Z",
+    "macs": 2,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "audit-build",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "audit-1",
+        "kind": "audit",
+        "units": [
+          "audit:0/10"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "audit-2",
+        "kind": "audit",
+        "units": [
+          "audit:1/10"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "audit-3",
+        "kind": "audit",
+        "units": [
+          "audit:2/10"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "audit-4",
+        "kind": "audit",
+        "units": [
+          "audit:3/10"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "audit-5",
+        "kind": "audit",
+        "units": [
+          "audit:4/10"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "audit-6",
+        "kind": "audit",
+        "units": [
+          "audit:5/10"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "audit-7",
+        "kind": "audit",
+        "units": [
+          "audit:6/10"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "audit-8",
+        "kind": "audit",
+        "units": [
+          "audit:7/10"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "audit-9",
+        "kind": "audit",
+        "units": [
+          "audit:8/10"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "audit-10",
+        "kind": "audit",
+        "units": [
+          "audit:9/10"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "scroll",
+        "kind": "scroll",
+        "units": [
+          "scroll"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  },
   "version": 1,
   "rounds": [
     {
