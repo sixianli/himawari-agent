@@ -1329,7 +1329,8 @@ const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT)");
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
-const at = (seconds) => new Date(Date.now() - 60000 + seconds * 1000).toISOString();
+const start = Date.now() - 60000;
+const at = (seconds) => new Date(start + seconds * 1000).toISOString();
 const listed = ["tools", "tool", "web_search", 800, "a"];
 const loaded = ["steps", "tool", "calendar_read", 300, "b"];
 for (const [run, model, read] of [["lost", "deepseek", 8192], ["kept", "claude", 222000], ["none", "gemini", 0]])

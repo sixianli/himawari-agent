@@ -80,7 +80,7 @@ Link 是 Stripe（美国的网上收款公司）给个人用的付款服务：�
 | 1 | 现在的规矩是最后付款交给你自己点 | [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete)原来的表：“最后付款、接受服务条款、注册账号 \| 交给 Andy”；工具说明 `packages/prompt-catalog/src/tools.ts` 第 861 行也这样写 |
 | 2 | 提交前一张卡写清楚、网页和卡对不上就停，已经同意在做 | ADR 0383 决定 2、3（Andy 2026-12-22 同意，还没合进 main）：“对不上、核对不了，或者网页里夹着写给 AI 看的指令，都不提交” |
 | 3 | 手机上已有一把每次用都要刷脸或锁屏密码的签名钥匙 | `clients/apple/Sources/HimawariCore/SecureEnclaveKeys.swift` 第 137 行：`role == .confirm ? [.privateKeyUsage, .userPresence]` |
-| 4 | 保险箱程序不往嵌入框（网页里套着的另一个网页）填东西 | [保险箱规格](../execution/specs/2026-11-25-secret-vault-design.md)：“密码框看得见、在页面本身里（不在嵌入框和 Shadow DOM 里）” |
+| 4 | 保险箱程序不往嵌入框（网页里套着的另一个网页）填东西 | [保险箱规格](https://github.com/sixianli/himawari-agent/blob/60875e8a0/docs/execution/specs/2026-11-25-secret-vault-design.md)：“密码框看得见、在页面本身里（不在嵌入框和 Shadow DOM 里）” |
 | 5 | 日本的网店必须在最后确认页写明数量、价格、付款时间和方式、到货时间、能不能退 | 特定商取引法第 12 条の 6，消费者厅：“最終確認画面……に、以下の事項を表示するよう定めています”（<https://www.no-trouble.caa.go.jp/what/mailorder/>） |
 | 6 | Link 允许个人接自己做的 agent，店家不用做任何改动 | “Users can set up their own agent to access Link agentic purchases”（<https://docs.link.com/faq>）；卡号“works with standard web checkout forms, including sellers that don’t use Stripe”（<https://docs.link.com/llms-full.txt>） |
 | 7 | Link 每一笔都要你本人批准，不能用密码代替 | “Biometric authentication is required for approval of the spend request for each purchase.”（<https://support.link.com/questions/link-agent-wallet-faq>） |
@@ -116,15 +116,15 @@ Link 是 Stripe（美国的网上收款公司）给个人用的付款服务：�
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/browser-payment.test.ts`「copies the shop, the things and the total from the page, asks once with no lasting permission, presses once and closes the books against the order」；`test/integration/browser-payment.test.ts`「asks nothing while the card says a number or a sentence the page does not have」 | |
-| 2 | 没做 | 店里存着的卡、会自动续费和没存卡时交回 Andy 点，都随决定 1 做了；Link 这条路等决定 10 试过再接，由付款线程做 | 2027-01-06 |
+| 2 | 没做 | 店里存着的卡、会自动续费和没存卡时交回 Andy 点，都随决定 1 做了；差：Link 这条路。付款卡 2026-12-26 已上线（[PR 1734](https://github.com/sixianli/himawari-agent/pull/1734)），先等 Andy 用它真付一次，再接 Link，由付款线程做 | 2027-01-31 |
 | 3 | 已做 | `test/integration/browser-payment.test.ts`「ordinary clicks and keys cannot press the pay button」；`test/integration/ios-e2e-backend.test.ts`「[ADR-0398][reverse] a no to the payment card, or a yes for another total, places no order」 | |
 | 4 | 已做 | `test/integration/browser-payment.test.ts`「pays nothing when %s, although the page on screen still looks the same」；`test/integration/browser-payment.test.ts`「asks with a new card that says what was agreed, what it is now and what changed」；`test/integration/browser-payment.test.ts`「a restart does not let an old yes cover a new total」 | |
 | 5 | 已做 | `test/integration/browser-payment.test.ts`「after the shop goes silent nothing presses again, on any later turn, until the order list settles it」；`test/integration/browser-payment.test.ts`「only says it was not placed after ten minutes and an order list without it, and then may ask again」 | |
-| 6 | 没做 | 真卡号没有地方能存；一次性卡号随 Link 一起做，由付款线程做 | 2027-01-06 |
+| 6 | 没做 | 真卡号没有地方能存；差：一次性卡号，随 Link 做。付款卡 2026-12-26 已上线（[PR 1734](https://github.com/sixianli/himawari-agent/pull/1734)），先等 Andy 用它真付一次，再接 Link，由付款线程做 | 2027-01-31 |
 | 7 | 已做 | `test/integration/browser-payment.test.ts`「follows the shop to the bank's own page, leaves the check to the owner and closes the books once the owner is through」 | |
 | 8 | 已做 | `test/integration/browser-payment.test.ts`「tells at once when the order carries another amount than the one agreed」；`test/integration/browser-payment.test.ts`「takes no order number, amount or cancelling date the order page does not show」；`test/integration/action-undo.test.ts`「[ADR-0398] the payments list holds what was paid and what may have been paid, and nothing else」；取消和退货走提交卡：`test/integration/browser-submission.test.ts`「shows time, people, price, what is handed over and what else happens, and one yes fills the form, submits it and passes the site's own confirm page」 | |
 | 9 | 已做 | `test/integration/browser-payment.test.ts`「leaves the last step to the owner, with the shop's own words, when its terms keep AI from ordering」 | |
-| 10 | 没做 | 付款卡在生产走通后，由付款线程写好步骤和花费请 Andy 注册 | 2027-01-06 |
+| 10 | 没做 | 差：写好 Link 的步骤和花费请 Andy 注册。付款卡 2026-12-26 已上线（[PR 1734](https://github.com/sixianli/himawari-agent/pull/1734)），先等 Andy 用它真付一次，再接 Link，由付款线程做 | 2027-01-31 |
 
 三处照实说明：
 

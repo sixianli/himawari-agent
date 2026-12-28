@@ -75,12 +75,12 @@ verified_at: "05367fb19"
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 服务器和 iPhone 的界面都写好了；还差在 Mac 上跑过、和原型逐屏比，由语音线程做 | 2027-01-06 |
+| 1 | 没做 | 服务器和 iPhone 的界面都进了 main。2026-12-28 14:16 JST 已在生产打开。Andy 当天 18:18 JST 用真手机打不通（I-261228-nzdb），修复是 [PR 1939](https://github.com/sixianli/himawari-agent/pull/1939)；差：装上带修复的包，用真手机打通一次，由语音线程做 | 2027-01-12 |
 | 2 | 已做 | 五项都过了：远处显卡的接话线由 [ADR 0408](0408-voice-calls-may-answer-from-farther-away.md) 改成 1.7 秒，量到 1.61 秒；`scripts/voice-front/test_voice_front.py`「test_reply_from_a_far_card_may_take_a_little_longer」 |  |
 | 3 | 已做 | 不抢话的设置写在 `scripts/voice-front/front.json`，生产打开语音时用的就是它（`scripts/delivery-mode/make-packet.py` 从这个文件取值）；`scripts/delivery-mode/test_make_packet.py`「test_a_voice_call_target_adds_only_the_voice_section_and_its_host_key」 |  |
 | 4 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D6] uses what the front heard when the phone's transcript never arrives」；`test/integration/owner-messages-inbox.test.ts`「[ADR-0365] gives the brain both dictations and what the call already said」 |  |
 | 5 | 已做 | 两处提速：存快照前把不用的显存还回去（`scripts/voice-front/front_server.py`），每通电话同时开两台、先好的那台接、另一台马上关（`packages/platform-node/src/dialed-voice-front.ts`）；隔开量了 15 次，全在 20 秒内（[ADR 0404](0404-a-second-graphics-card-may-come-from-farther-away.md)）；真打一通 17.2 秒接通（[运行 52209866016](https://github.com/sixianli/himawari-agent/actions/runs/52209866016)）；`scripts/voice-front/test_voice_front.py`「test_connect_needs_nine_of_ten_within_the_limit」 |  |
-| 6 | 没做 | 超过送的额度就不开机已做；补量用了约 5.2 美元送的额度，自付 0（上限后来由 [ADR 0404](0404-a-second-graphics-card-may-come-from-farther-away.md) 改成 7 美元）；还差上线后用真通话核对一次，由语音线程做 | 2027-01-06 |
+| 6 | 没做 | 超过送的额度就不开机已做；补量用了约 5.2 美元送的额度，自付 0（上限后来由 [ADR 0404](0404-a-second-graphics-card-may-come-from-farther-away.md) 改成 7 美元）；差：用真通话核对一次。2026-12-28 14:16 JST 已在生产打开。Andy 当天 18:18 JST 用真手机打不通（I-261228-nzdb），修复是 [PR 1939](https://github.com/sixianli/himawari-agent/pull/1939)；差：装上带修复的包，用真手机打通一次，由语音线程做 | 2027-01-12 |
 
 <a id="options"></a>
 
