@@ -99,14 +99,14 @@ verified_at: 1ab89ef22b8c0ca81b5fde9fd14538ae1bebf811
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `apps/agent-service/test/act-before-asking-prompt.unit.test.ts`「asks one question per set and keeps explaining out of the options」 | |
+| 1 | 已做 | `apps/agent-service/test/message-options-prompt.unit.test.ts`「asks one question per set and keeps explaining out of the options」 | |
 | 2 | 已做 | `test/integration/message-options.test.ts`「[ADR-0421] takes at most three options and hands more back instead of dropping any」 | |
-| 3 | 已做 | `apps/agent-service/test/act-before-asking-prompt.unit.test.ts`「asks an open question in words instead of offering options」 | |
+| 3 | 已做 | `apps/agent-service/test/message-options-prompt.unit.test.ts`「asks an open question in words instead of offering options」 | |
 | 4 | 已做 | `test/integration/message-options.test.ts`「[ADR-0421] shows the model's own way to decline once, last, and still counts a tap on it as a rejection」 | |
 | 5 | 已做 | `test/integration/message-options.test.ts`「[ADR-0421] takes at most three options and hands more back instead of dropping any」 | |
 | 6 | 已做 | `test/integration/message-options.test.ts`「[OPTIONS-3] labels an action from its real arguments, runs it once for two taps, and lets exactly those arguments through」 | |
 | 7 | 已做 | `clients/apple/App/UITests/ChatOptionsTests.swift`「testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh」；`clients/apple/Tests/HimawariCoreTests/OptionRowsTests.swift`「anOptionThatDoesNotFitStartsTheNextRow」 | |
-| 8 | 已做 | `apps/agent-service/test/act-before-asking-prompt.unit.test.ts`「asks about at most three owed things at a time」 | |
+| 8 | 已做 | `apps/agent-service/test/message-options-prompt.unit.test.ts`「asks about at most three owed things at a time」 | |
 | 9 | 已做 | `test/integration/message-options.test.ts`「[ADR-0421] still shows every option of an older set that had more than three」 | |
 | 10 | 已做 | `clients/apple/App/UITests/ChatOptionsTests.swift`「testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh」；真模型题集 `evals/reply-options/suite.json` 考过两轮（运行 52273083391、52279150374），没有一次超过 3 个加一个拒绝 | |
 | 11 | 没做 | 上线后读回每组几个选项（运维 `tool-context`）再报告 | 2027-01-11 |
