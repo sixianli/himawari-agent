@@ -128,6 +128,7 @@ import type {
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
+import type { ProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
@@ -260,6 +261,14 @@ export async function harness(
     readonly speech?: NonNullable<
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
     >["speech"];
+    readonly voice?: (parts: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: EnvelopePayloadProtector;
+      readonly threadGateway: AgentThreadGatewayService;
+      readonly commands: ThreadCommandService;
+      readonly clock: ManualClock;
+      readonly stillAllowed: (deviceId: string) => Promise<boolean>;
+    }) => ProductionVoice | null;
     readonly chatAttachments?: { readonly images: boolean };
     readonly chatFiles?: (input: {
       readonly repository: SqliteProductStateRepository;
@@ -729,6 +738,14 @@ export async function harness(
       };
     },
   });
+  const voice = options.voice?.({
+    repository,
+    protector,
+    threadGateway,
+    commands,
+    clock,
+    stillAllowed: (deviceId) => pairedDevices.stillActive(deviceId),
+  });
   const app = buildHttpGatewayServer({
     publicOrigin,
     threadGateway,
@@ -785,6 +802,16 @@ export async function harness(
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
       },
       service: pairedDevices,
+      ...(voice
+        ? {
+            voice: {
+              open: (request) => voice.calls.open(request),
+              usage: (authentication) => voice.calls.usage(authentication),
+              fronts: voice.fronts,
+              close: () => voice.calls.close(),
+            },
+          }
+        : {}),
       configuration: () => configuration.current,
       audit: repository.auditLedger(),
       push: new DevicePushService({

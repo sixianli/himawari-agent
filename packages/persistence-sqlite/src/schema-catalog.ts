@@ -1021,6 +1021,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its review or its Memory record",
   ),
   entry(
+    "thread_message_speech",
+    "ThreadRepositoryPort",
+    "one row per message said aloud in a voice call: which call, whether it was cut off, and a reference to the encrypted note beside it (what the voice front heard, or the last words read out)",
+    "metadata_only",
+    "cascade with its message, its thread, Owner or Agent; the encrypted note is removed by governed Thread deletion",
+  ),
+  entry(
+    "voice_calls",
+    "VoiceCallStorePort",
+    "one row per time a graphics card was rented for a voice call: when it was asked for, ready and let go, why it ended, its hourly price and what the provider had metered this month when it started; no words",
+    "metadata_only",
+    "cascade with Owner or Agent; the thread reference is cleared when the thread is deleted so the month's spending stays counted",
+  ),
+  entry(
     "run_message_folds",
     "ThreadRepositoryPort",
     "one row per owner message that was folded into an earlier message's run because it was sent while that run was still waiting to start: the run that answers them all, the run the folded message first had, its message and its place in the batch; ids and positions only, the message text stays in the conversation",

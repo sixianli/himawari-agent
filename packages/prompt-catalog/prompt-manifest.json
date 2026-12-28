@@ -264,6 +264,11 @@
     "changedIn": "ADR 0395",
     "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
   },
+  "chat.call-talk-note": {
+    "sha256": "4c69bef4aef4266f4316810c42da5f5bece3bca1d6906b40405ef71bc47bddc5",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：告诉主模型两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改念出来，以及附上的闲聊只供理解背景"
+  },
   "chat.capabilities.header": {
     "sha256": "00eed134b80091d474a19a06b21aa258023925f3019a584a6bf52370e974e837",
     "changedIn": "提示词改版 PR②",
@@ -378,6 +383,11 @@
     "sha256": "1fc3cfeccc8c9893499a8b09ff0e6d66f1f5e730e656ddb6d8713047de013a74",
     "changedIn": "ADR 0368",
     "reason": "输入框点名技能：全文附在那条消息前面，带文件的说明怎么拿，用不了的如实说"
+  },
+  "chat.owner-call-turn": {
+    "sha256": "92751a1933b8be4afb68e22a7735be434508bfa7de1291a5115c602814db2a09",
+    "changedIn": "ADR 0393",
+    "reason": "名字要写进日程、消息、记录时照写，用不上时才写成对方"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -4214,9 +4224,29 @@
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
+  "voice.front-hands-over": {
+    "sha256": "037bba4cb867f87b7c945494df84a11d7fd6154efef84c1b7a227ec94456cdb1",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：要查、要办、要记的事都让语音前台转交，不自己答应或瞎编"
+  },
+  "voice.front-name": {
+    "sha256": "f1968a98fd04d0accfa3d7805dcaaaefba190a0701f20ba971a5137f146999c8",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：告诉语音前台它是谁、和谁说话"
+  },
+  "voice.front-never-claims": {
+    "sha256": "2d9bc9fdaddc4e84af5aab2df0167370b5d0e8e7a51545d10fc83b7a73b51246",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：结果回来之前，语音前台不许说已经办好、记下"
+  },
   "voice.sight-question": {
     "sha256": "63b975de31da843db873485a13b4a33f5b6c54f1f8619c4a1486d30775eb594a",
     "changedIn": "ADR 0401",
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
+  },
+  "voice.turn-question": {
+    "sha256": "c6f99060a85a8d85a7273e7645c1f430e47261277e3d395f2438ad8fe54d875f",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：前台没转交的话由判断模型看要不要补交给主模型，免得漏办事"
   }
 }

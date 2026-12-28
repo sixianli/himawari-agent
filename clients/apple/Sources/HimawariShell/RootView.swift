@@ -174,6 +174,9 @@ struct MainShell: View {
             if listening == nil, model.phase == .active {
                 listening = ListeningController(api: model.api, chat: chat)
             }
+            #if os(iOS)
+            model.voiceCalls?.listening = listening
+            #endif
         }
         #if os(iOS)
         .onAppear { NotificationRouter.shared.mainChatOnScreen = !herOpen }
@@ -360,6 +363,7 @@ struct MainChat: View {
             .task { launchAttachments = await E2EAttachment.launched() }
             #if os(iOS)
             .environment(\.chatVoice, dictation)
+            .environment(\.chatCall, model.voiceCall)
             .modifier(E2EShareSheet())
             #endif
             .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))

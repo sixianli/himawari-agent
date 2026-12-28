@@ -1,0 +1,178 @@
+import Foundation
+@testable import HimawariCore
+import XCTest
+
+private final class StagedSound: VoiceCallSpeaker, @unchecked Sendable {
+    let tail = AsyncStream<Int>.makeStream()
+    func begin(reply: Int) {}
+    func play(_ sound: Data) {}
+    func stop() -> Int { 0 }
+    func finishPlaying(reply: Int) async {
+        for await finished in tail.stream where finished == reply { return }
+    }
+}
+
+private final class StagedGear: VoiceCallGear, @unchecked Sendable {
+    let captured: AsyncStream<VoiceCaptured>
+    let news: AsyncStream<VoiceGearNews>
+    let sound = StagedSound()
+    let microphone: AsyncStream<VoiceCaptured>.Continuation
+    let tell: AsyncStream<VoiceGearNews>.Continuation
+
+    init() {
+        (captured, microphone) = AsyncStream.makeStream(of: VoiceCaptured.self)
+        (news, tell) = AsyncStream.makeStream(of: VoiceGearNews.self)
+    }
+
+    var speaker: VoiceCallSpeaker { sound }
+    func open() async throws {}
+    func settle(throughMs: Int) {}
+    func mute(_ muted: Bool) {}
+    func levels() -> [Double] { [] }
+    func close() async {}
+}
+
+private final class StagedChannel: VoiceCallChannel, @unchecked Sendable {
+    private let arrivals: AsyncStream<VoiceCallArrival>
+    let server: AsyncStream<VoiceCallArrival>.Continuation
+
+    init() { (arrivals, server) = AsyncStream.makeStream(of: VoiceCallArrival.self) }
+
+    func send(_ frame: VoiceCallFrame) async throws {}
+    func send(sound: Data) async throws {}
+    func receive() async throws -> VoiceCallArrival? {
+        for await arrival in arrivals { return arrival }
+        return nil
+    }
+    func close() { server.finish() }
+}
+
+@MainActor
+final class VoiceConversationTests: XCTestCase {
+    private let gear = StagedGear()
+    private let channel = StagedChannel()
+
+    private func call() async -> VoiceConversation {
+        let conversation = VoiceConversation(
+            connect: { [channel] _, _ in channel },
+            usage: { VoiceUsage(spokenSeconds: 0, leftSeconds: nil, usedMicros: 0, creditMicros: 0, usedUp: false, resetsAt: "") },
+            gear: { [gear] in gear }
+        )
+        conversation.start(in: "main")
+        channel.server.yield(.news(.state(live: true)))
+        await until { conversation.connection == .live }
+        return conversation
+    }
+
+    private func until(_ met: () -> Bool) async {
+        for _ in 0 ..< 400 where !met() { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(met())
+    }
+
+    func testItCountsAsSpeakingUntilTheLastSoundIsHeardNotWhenTheServerFinishesSending() async {
+        let conversation = await call()
+        channel.server.yield(.news(.speaking(reply: 1, readsMessageId: nil)))
+        await until { conversation.speaking }
+        channel.server.yield(.news(.said(reply: 1)))
+        try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(conversation.status(working: false, ownerAwaited: false), .speaking)
+        gear.sound.tail.continuation.yield(1)
+        await until { !conversation.speaking }
+    }
+
+    func testMutingFromTheHeadphonesOrAnIncomingCallShowsInTheCall() async {
+        let conversation = await call()
+        gear.tell.yield(.muted(true))
+        await until { conversation.status(working: false, ownerAwaited: false) == .muted }
+        gear.tell.yield(.muted(false))
+        await until { conversation.status(working: false, ownerAwaited: false) == .listening }
+    }
+
+    func testLosingTheMicrophoneForGoodEndsTheCallAndSaysWhy() async {
+        let conversation = await call()
+        gear.tell.yield(.lost)
+        await until { !conversation.active }
+        XCTAssertEqual(conversation.notice, .microphoneFailed)
+    }
+
+    func testGrowingWordsDoNotCountAsANewRow() async {
+        let conversation = await call()
+        channel.server.yield(.news(.speaking(reply: 1, readsMessageId: nil)))
+        channel.server.yield(.news(.saying(reply: 1, text: "会面")))
+        await until { conversation.captionSpots.count == 1 }
+        let spots = conversation.captionSpots
+        channel.server.yield(.news(.saying(reply: 1, text: "定在下午两点")))
+        await until { conversation.caption(spots[0].id) == "会面定在下午两点" }
+        XCTAssertEqual(conversation.captionSpots, spots)
+        channel.server.yield(.news(.stop(reply: 1)))
+        await until { conversation.captionSpots.first?.cut == true }
+    }
+
+    private final class LockScreen: VoiceCallLiveSurface {
+        var states: [VoiceCallLiveState] = []
+        var staleAt: [Date] = []
+        var ended = 0
+        func show(_ state: VoiceCallLiveState, staleAt: Date) async {
+            states.append(state)
+            self.staleAt.append(staleAt)
+        }
+        func end() async { ended += 1 }
+    }
+
+    private func card(of conversation: VoiceConversation, on lockScreen: LockScreen, refreshEvery: Duration = .seconds(60)) -> VoiceCallLiveCard {
+        VoiceCallLiveCard(call: conversation, status: { conversation.status(working: false, ownerAwaited: false) }, surface: lockScreen, refreshEvery: refreshEvery)
+    }
+
+    func testTheLockScreenFollowsTheCallWithoutAnyPageDrawingIt() async {
+        let conversation = await call()
+        let lockScreen = LockScreen()
+        let card = card(of: conversation, on: lockScreen)
+        await until { lockScreen.states.last?.status == .listening }
+        channel.server.yield(.news(.speaking(reply: 1, readsMessageId: nil)))
+        await until { lockScreen.states.last?.status == .speaking }
+        conversation.mute(true)
+        await until { lockScreen.states.last?.muted == true }
+        XCTAssertEqual(Set(lockScreen.states.map(\.startedAt)), [conversation.startedAt])
+        conversation.hangUp()
+        await until { lockScreen.ended == 1 }
+        withExtendedLifetime(card) {}
+    }
+
+    func testAQuietCallKeepsItsLockScreenCardFreshAndStopsOnceItEnds() async {
+        let conversation = await call()
+        let lockScreen = LockScreen()
+        let card = card(of: conversation, on: lockScreen, refreshEvery: .milliseconds(20))
+        await until { lockScreen.states.count >= 3 }
+        XCTAssertEqual(Set(lockScreen.states).count, 1)
+        XCTAssertEqual(lockScreen.staleAt, lockScreen.staleAt.sorted())
+        XCTAssertGreaterThan(lockScreen.staleAt[2], lockScreen.staleAt[0])
+        conversation.hangUp()
+        await until { lockScreen.ended == 1 }
+        let shown = lockScreen.states.count
+        try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(lockScreen.states.count, shown)
+        withExtendedLifetime(card) {}
+    }
+
+    func testACardLeftBehindByAnAppThatDiedIsTakenDownAtTheNextLaunch() async {
+        let conversation = VoiceConversation(
+            connect: { [channel] _, _ in channel },
+            usage: { VoiceUsage(spokenSeconds: 0, leftSeconds: nil, usedMicros: 0, creditMicros: 0, usedUp: false, resetsAt: "") },
+            gear: { [gear] in gear }
+        )
+        let lockScreen = LockScreen()
+        let card = card(of: conversation, on: lockScreen)
+        await until { lockScreen.ended == 1 }
+        XCTAssertTrue(lockScreen.states.isEmpty)
+        withExtendedLifetime(card) {}
+    }
+
+    func testMutingTwiceFromTheLockScreenStaysMuted() async {
+        let conversation = await call()
+        conversation.mute(true)
+        conversation.mute(true)
+        XCTAssertTrue(conversation.muted)
+        conversation.mute(false)
+        XCTAssertFalse(conversation.muted)
+    }
+}
