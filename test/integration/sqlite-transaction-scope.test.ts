@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ApplicationPortError, type MemoryCaptureBacklogPort } from "@himawari-agent/application";
-import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
+import { ApplicationPortError, type ConversationTurnDocument } from "@himawari-agent/application";
+import { createAgentId, createOwnerId, createThreadId } from "@himawari-agent/domain";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +21,27 @@ afterEach(async () => {
   await Promise.all(repositories.splice(0).map((repository) => repository.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
+
+const TURN_ORDER = ["a", "b", "c", "after", "inner", "late"];
+
+function turn(id: string, threadId = THREAD_ID): ConversationTurnDocument {
+  const sequence = TURN_ORDER.indexOf(id) + 1;
+  return {
+    id,
+    ownerId: OWNER_ID,
+    agentId: AGENT_ID,
+    threadId,
+    day: T0.slice(0, 10),
+    firstSequence: sequence,
+    lastSequence: sequence,
+    dataClassification: "private",
+    startedAt: T0,
+    endedAt: T0,
+    indexedAt: T0,
+    terms: [],
+    embedding: null,
+  };
+}
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -46,18 +67,20 @@ async function prepare(timeoutMs?: number) {
     ...(timeoutMs === undefined ? {} : { transactionScopeTimeoutMs: timeoutMs }),
   });
   repositories.push(repository);
-  const backlog = repository.memoryCaptureBacklog();
-  const enqueue = (backlogPort: MemoryCaptureBacklogPort, generationId: string) =>
-    backlogPort.enqueue({
-      generationId,
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      threadId: THREAD_ID,
-      sourceRunId: createRunId(`run-${generationId}`),
-      lastErrorCode: "SCOPE_TEST",
-      createdAt: T0,
-    });
-  return { repository, backlog, unitOfWork: repository.unitOfWork(), enqueue };
+  const store = repository.conversationTurns();
+  const write = (id: string) => store.upsert(turn(id));
+  const has = async (id: string) =>
+    (
+      await store.listUnembedded({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        model: "none",
+        dimensions: 1,
+        classifications: ["private"],
+        limit: 100,
+      })
+    ).some((stored) => stored.id === id);
+  return { repository, store, has, write, unitOfWork: repository.unitOfWork() };
 }
 
 describe.each(["worker", "direct"] as const)(
@@ -66,22 +89,22 @@ describe.each(["worker", "direct"] as const)(
     useSqliteContractExecution(execution);
 
     it("commits every write of the scope together, lets the scope read its own writes, and hides them from outside readers until commit", async () => {
-      const { backlog, unitOfWork, enqueue } = await prepare();
+      const { has, unitOfWork, write } = await prepare();
       let release: () => void = () => undefined;
       const gate = new Promise<void>((resolve) => {
         release = resolve;
       });
       const seenInside: boolean[] = [];
       const scoped = unitOfWork.run(async () => {
-        await enqueue(backlog, "a");
-        seenInside.push(await backlog.has("a"));
+        await write("a");
+        seenInside.push(await has("a"));
         await gate;
-        await enqueue(backlog, "b");
+        await write("b");
       });
       await pause(50);
-      expect(await backlog.has("a")).toBe(false);
+      expect(await has("a")).toBe(false);
       let outsideWriteDone = false;
-      const outsideWrite = enqueue(backlog, "c").then(() => {
+      const outsideWrite = write("c").then(() => {
         outsideWriteDone = true;
       });
       await pause(50);
@@ -90,19 +113,15 @@ describe.each(["worker", "direct"] as const)(
       await scoped;
       await outsideWrite;
       expect(seenInside).toEqual([true]);
-      expect(await Promise.all(["a", "b", "c"].map((id) => backlog.has(id)))).toEqual([
-        true,
-        true,
-        true,
-      ]);
+      expect(await Promise.all(["a", "b", "c"].map((id) => has(id)))).toEqual([true, true, true]);
     });
 
     it("lets a scope in progress finish and commit before closing the repository", async () => {
-      const { repository, backlog, unitOfWork, enqueue } = await prepare();
+      const { repository, unitOfWork, write } = await prepare();
       const scoped = unitOfWork.run(async () => {
-        await enqueue(backlog, "a");
+        await write("a");
         await pause(150);
-        await enqueue(backlog, "b");
+        await write("b");
       });
       await pause(50);
       const closing = repository.close();
@@ -111,67 +130,59 @@ describe.each(["worker", "direct"] as const)(
     });
 
     it("rolls every write of the scope back when it throws, and the next write is not affected", async () => {
-      const { backlog, unitOfWork, enqueue } = await prepare();
+      const { has, unitOfWork, write } = await prepare();
       await expect(
         unitOfWork.run(async () => {
-          await enqueue(backlog, "a");
-          await enqueue(backlog, "b");
+          await write("a");
+          await write("b");
           throw new Error("SCOPE_BOOM");
         }),
       ).rejects.toThrow("SCOPE_BOOM");
-      expect(await backlog.has("a")).toBe(false);
-      expect(await backlog.has("b")).toBe(false);
-      await enqueue(backlog, "c");
-      expect(await backlog.has("c")).toBe(true);
+      expect(await has("a")).toBe(false);
+      expect(await has("b")).toBe(false);
+      await write("c");
+      expect(await has("c")).toBe(true);
     });
 
     it("rolls the scope back on a real database failure in the middle of it", async () => {
-      const { backlog, unitOfWork, enqueue } = await prepare();
+      const { store, has, unitOfWork, write } = await prepare();
       await expect(
         unitOfWork.run(async () => {
-          await enqueue(backlog, "a");
-          await backlog.enqueue({
-            generationId: "b",
-            ownerId: OWNER_ID,
-            agentId: AGENT_ID,
-            threadId: createThreadId("thread-that-does-not-exist"),
-            sourceRunId: createRunId("run-b"),
-            lastErrorCode: "SCOPE_TEST",
-            createdAt: T0,
-          });
+          await write("a");
+          await store.upsert(turn("b", createThreadId("thread-that-does-not-exist")));
         }),
       ).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
-      expect(await backlog.has("a")).toBe(false);
+      expect(await has("a")).toBe(false);
     });
 
     it("joins a scope opened inside another scope instead of committing early", async () => {
-      const { backlog, unitOfWork, enqueue } = await prepare();
+      const { has, unitOfWork, write } = await prepare();
       await expect(
         unitOfWork.run(async () => {
-          await unitOfWork.run(() => enqueue(backlog, "inner"));
+          await unitOfWork.run(() => write("inner"));
           throw new Error("OUTER_FAILS");
         }),
       ).rejects.toThrow("OUTER_FAILS");
-      expect(await backlog.has("inner")).toBe(false);
+      expect(await has("inner")).toBe(false);
     });
 
     it("rolls back on timeout, refuses the late writes of the still-running work, and frees the write lane", async () => {
-      const { backlog, unitOfWork, enqueue } = await prepare(300);
+      const { has, unitOfWork, write } = await prepare(300);
       let lateWrite: unknown;
       const started = Date.now();
       await expect(
         unitOfWork.run(async () => {
-          await enqueue(backlog, "a");
+          await write("a");
           await pause(700);
-          lateWrite = await enqueue(backlog, "late").catch((error: unknown) => error);
+          lateWrite = await write("late").catch((error: unknown) => error);
         }),
       ).rejects.toMatchObject({ details: { reason: "TRANSACTION_SCOPE_TIMEOUT" } });
       expect(Date.now() - started).toBeLessThan(650);
-      await enqueue(backlog, "after");
+      await write("after");
       await pause(600);
       expect(lateWrite).toBeInstanceOf(ApplicationPortError);
       expect(lateWrite).toMatchObject({ details: { reason: "TRANSACTION_SCOPE_ENDED" } });
-      expect(await Promise.all(["a", "late", "after"].map((id) => backlog.has(id)))).toEqual([
+      expect(await Promise.all(["a", "late", "after"].map((id) => has(id)))).toEqual([
         false,
         false,
         true,
@@ -179,15 +190,15 @@ describe.each(["worker", "direct"] as const)(
     });
 
     it("refuses a write that continues from inside a scope after the scope has ended", async () => {
-      const { backlog, unitOfWork, enqueue } = await prepare();
+      const { has, unitOfWork, write } = await prepare();
       let late: Promise<unknown> = Promise.resolve();
       await unitOfWork.run(async () => {
-        await enqueue(backlog, "a");
-        late = pause(100).then(() => enqueue(backlog, "late").catch((error: unknown) => error));
+        await write("a");
+        late = pause(100).then(() => write("late").catch((error: unknown) => error));
       });
       expect(await late).toMatchObject({ details: { reason: "TRANSACTION_SCOPE_ENDED" } });
-      expect(await backlog.has("late")).toBe(false);
-      expect(await backlog.has("a")).toBe(true);
+      expect(await has("late")).toBe(false);
+      expect(await has("a")).toBe(true);
     });
   },
 );
@@ -214,16 +225,16 @@ describe("[P3-5] transaction scope when the database worker is lost", () => {
   useSqliteContractExecution("worker");
 
   it("refuses later writes with an error instead of leaving them waiting forever", async () => {
-    const { repository, backlog, unitOfWork, enqueue } = await prepare();
+    const { repository, unitOfWork, write } = await prepare();
     const lost = unitOfWork.run(async () => {
-      await enqueue(backlog, "a");
+      await write("a");
       await (
         repository as unknown as { connections: { context: { close(): Promise<void> } } }
       ).connections.context.close();
     });
     await expect(lost).rejects.toBeDefined();
     const outcome = await Promise.race([
-      enqueue(backlog, "b").then(
+      write("b").then(
         () => "written",
         (error: unknown) => error,
       ),
@@ -255,32 +266,19 @@ describe("[P3-5] transaction scope when SQLite rolls the transaction back by its
       },
       () => undefined,
     );
-    const entry = {
-      generationId: "a",
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      threadId: THREAD_ID,
-      sourceRunId: createRunId("run-a"),
-      lastErrorCode: "SCOPE_TEST",
-      createdAt: T0,
-    };
     operations.execute("transaction.begin", {});
-    operations.execute("memoryCaptureBacklog.enqueue", { entry });
+    operations.execute("conversationTurn.upsert", { document: turn("a") });
     database.exec("ROLLBACK");
     expect(() =>
-      operations.execute("memoryCaptureBacklog.enqueue", {
-        entry: { ...entry, generationId: "b" },
-      }),
+      operations.execute("conversationTurn.upsert", { document: turn("b") }),
     ).toThrowError(expect.objectContaining({ details: { reason: "TRANSACTION_ABORTED" } }));
-    expect(database.prepare("SELECT count(*) AS n FROM memory_capture_backlog").get()).toEqual({
+    expect(database.prepare("SELECT count(*) AS n FROM conversation_turns").get()).toEqual({
       n: 0,
     });
     expect(() =>
-      operations.execute("memoryCaptureBacklog.enqueue", {
-        entry: { ...entry, generationId: "c" },
-      }),
+      operations.execute("conversationTurn.upsert", { document: turn("c") }),
     ).toThrowError(expect.objectContaining({ details: { reason: "TRANSACTION_ABORTED" } }));
-    expect(database.prepare("SELECT count(*) AS n FROM memory_capture_backlog").get()).toEqual({
+    expect(database.prepare("SELECT count(*) AS n FROM conversation_turns").get()).toEqual({
       n: 0,
     });
     operations.execute("transaction.rollback", {});

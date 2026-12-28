@@ -8,7 +8,6 @@ import {
   RunAccount,
 } from "@himawari-agent/application";
 import {
-  CHAT_IDENTITY,
   OWNER_TELL,
   OWNER_TELL_DONE,
   OWNER_TELL_FIRST,
@@ -24,6 +23,7 @@ import {
   type EvalPrice,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 
 const BASE_URL = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
 const MODEL = process.env["EVAL_MODEL"]?.trim() ?? "";
@@ -121,7 +121,7 @@ async function send(
         model: MODEL,
         max_tokens: 4000,
         cache_control: { type: "ephemeral" },
-        system: CHAT_IDENTITY.text,
+        system: MAIN_THREAD_SYSTEM,
         tools,
         messages,
       }),

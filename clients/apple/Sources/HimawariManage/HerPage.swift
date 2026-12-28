@@ -40,6 +40,9 @@ public struct HerPage: View {
     }
 
     enum Page: Hashable {
+        case soul
+        case soulVersions
+        case soulVersion(Int)
         case memory
         case settings
         case skills
@@ -119,6 +122,9 @@ public struct HerPage: View {
 
         var screen: String {
             switch self {
+            case .soul: "soul"
+            case .soulVersions: "soul-versions"
+            case .soulVersion: "soul-version"
             case .memory: "memory"
             case .settings: "settings"
             case .skills: "skills"
@@ -201,6 +207,7 @@ public struct HerPage: View {
 
     @State private var settings: SettingsStore
     @State private var memory: MemoryStore
+    @State private var soul: SoulStore
     @State private var skills: SkillsStore
     @State private var quietHours: QuietHoursStore
     @State private var timers: TimersStore
@@ -269,6 +276,7 @@ public struct HerPage: View {
         server = api.http.currentCredentials?.origin.absoluteString
         _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
         _memory = State(initialValue: MemoryStore(gateway: gateway))
+        _soul = State(initialValue: SoulStore(gateway: gateway))
         _skills = State(initialValue: SkillsStore(gateway: gateway))
         _quietHours = State(initialValue: QuietHoursStore(gateway: gateway))
         _timers = State(initialValue: TimersStore(gateway: gateway))
@@ -327,9 +335,10 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
+    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
+        _soul = State(initialValue: soul ?? SoulStore(shelf: nil))
         _skills = State(initialValue: skills ?? SkillsStore(shelf: nil))
         _quietHours = State(initialValue: quietHours)
         _timers = State(initialValue: timers ?? TimersStore(timers: nil))
@@ -463,6 +472,7 @@ public struct HerPage: View {
 
     private func page(_ entry: HerEntry) -> Page {
         switch entry {
+        case .soul: .soul
         case .memory: .memory
         case .skills: .skills
         case .settings: .settings
@@ -488,6 +498,7 @@ public struct HerPage: View {
     private func isAvailable(_ entry: HerEntry) -> Bool {
         switch entry {
         case .files: files.available
+        case .soul: soul.phase != .unsupported
         case .skills: !skills.skills.isEmpty
         case .projects: !projects.projects.isEmpty
         case .tasks: work != nil
@@ -527,6 +538,8 @@ public struct HerPage: View {
             }
         case .yourData:
             YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
+        case .soul, .soulVersions, .soulVersion:
+            SoulPages(store: soul, page: page) { path.leave(page) }
         case .memory:
             MemoryRootView(store: memory, opening: opening?.memoryOpening)
         case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork, .skillImport, .skillImportSkill, .skillImportFile, .skillPackage:
@@ -709,6 +722,7 @@ public struct HerPage: View {
     private func loadHimawari() async {
         async let settingsLoaded: Void = read("settings") { await settings.load() }
         async let memoryLoaded: Void = read("memory") { await memory.load() }
+        async let soulLoaded: Void = read("soul") { await soul.load() }
         async let skillsLoaded: Void = read("skills") { await skills.load() }
         async let quietLoaded: Void = read("quiet-hours") { await quietHours.load() }
         async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
@@ -720,7 +734,7 @@ public struct HerPage: View {
         async let developerLoaded: Void = read("developer") { await developer.load() }
         await actions?.refresh()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, mailboxLoaded, personalLoaded, filesLoaded, projectsLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, soulLoaded, skillsLoaded, quietLoaded, mailboxLoaded, personalLoaded, filesLoaded, projectsLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 
     private func read(_ name: String, _ load: @MainActor () async -> Void) async {

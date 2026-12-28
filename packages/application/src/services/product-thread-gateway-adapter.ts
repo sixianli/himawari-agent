@@ -19,6 +19,7 @@ import {
   type MessageMemoryNoticeV3,
   type MessageOptionsV3,
   type MessageSkillNoticeV3,
+  type MessageSoulNoticeV3,
   type ThreadBackgroundRounds,
   type ThreadExecutionEventsSubscription,
   type ThreadExecutionStreamEvent,
@@ -123,6 +124,14 @@ export interface ThreadSkillNoticesPort {
   }): Promise<ReadonlyMap<string, readonly MessageSkillNoticeV3[]>>;
 }
 
+export interface ThreadSoulNoticesPort {
+  notices(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageSoulNoticeV3[]>>;
+}
+
 export interface ThreadMessageFilesPort {
   files(input: {
     readonly ownerId: ReturnType<typeof createOwnerId>;
@@ -140,6 +149,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly letters?: ThreadLettersPort;
   readonly messageProjects?: ThreadMessageProjectsPort;
   readonly skillNotices?: ThreadSkillNoticesPort;
+  readonly soulNotices?: ThreadSoulNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
   readonly execution?: {
     readState?(input: {
@@ -174,10 +184,6 @@ export interface ProductThreadGatewayAdapterDependencies {
       runId: string;
       afterSequence: number;
       readTrace?: boolean;
-      known: {
-        readonly resourceRevision: string | null;
-        readonly resourcesPending: boolean;
-      } | null;
     }): Promise<ThreadExecutionObservation>;
   };
   readonly stepResults?: {
@@ -264,7 +270,6 @@ export interface BackgroundRounds {
 interface WatchedExecutionRun {
   readonly runRevision: number;
   readonly steps: string;
-  readonly resources: string;
   readonly observation: ThreadExecutionObservation;
   readonly settled: boolean;
   readonly checkedAt: number;
@@ -724,6 +729,13 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageSkillNoticeV3[]>();
+        const soulNotices = this.#dependencies.soulNotices
+          ? await this.#dependencies.soulNotices.notices({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly MessageSoulNoticeV3[]>();
         const chatAppTitle = (app: string | undefined) =>
           app === undefined ? null : (this.#dependencies.chatAppTitle?.(app) ?? app);
         const rounds = await this.#progress(ownerId, agentId, result.thread, result.runs);
@@ -750,6 +762,7 @@ export class ProductThreadGatewayAdapter
               letters: letters?.get(message.id) ?? [],
               projects: projects.get(message.id) ?? [],
               skillNotices: skillNotices.get(message.id) ?? [],
+              soulNotices: soulNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
             })),
@@ -1094,11 +1107,7 @@ export class ProductThreadGatewayAdapter
             const prior = watched.get(run.runId);
             const revised = !prior || prior.runRevision !== run.revision;
             const now = Date.parse(this.#dependencies.clock.now());
-            const due =
-              prior?.observation.nextChangeAt !== null &&
-              prior?.observation.nextChangeAt !== undefined &&
-              Date.parse(prior.observation.nextChangeAt) <= now;
-            if (prior && !revised && !due) {
+            if (prior && !revised) {
               if (prior.settled) continue;
               if (TERMINAL_RUN_STATUSES.has(run.status) && now - prior.checkedAt < 5000) continue;
             }
@@ -1110,16 +1119,7 @@ export class ProductThreadGatewayAdapter
               runId: run.runId,
               afterSequence: prior?.observation.traceSequence ?? 0,
               readTrace: !terminal || (prior !== undefined && revised),
-              known:
-                prior && !due
-                  ? {
-                      resourceRevision: prior.observation.resourceRevision,
-                      resourcesPending: prior.observation.resourcesPending,
-                    }
-                  : null,
             });
-            const settled =
-              terminal && !observation.resourcesPending && observation.nextChangeAt === null;
             const waitsFor =
               run.status === "accepted"
                 ? ((await this.#progress(ownerId, agentId, thread, [run])).get(run.runId)
@@ -1134,13 +1134,10 @@ export class ProductThreadGatewayAdapter
               checkpointRevision: observation.checkpointRevision,
               liveRevision: observation.liveRevision,
             });
-            const resources = threadCommandFingerprint({
-              resourceRevision: observation.resourceRevision,
-            });
+            const settled = terminal && (prior === undefined || prior.steps === steps);
             watched.set(run.runId, {
               runRevision: run.revision,
               steps,
-              resources,
               observation,
               settled,
               checkedAt: now,
@@ -1192,14 +1189,13 @@ export class ProductThreadGatewayAdapter
                 "thread.execution_records",
               );
             }
-            if (prior ? prior.resources === resources && !due : !terminal || settled) continue;
+            if (!prior || !revised) continue;
             yield message(
               {
                 threadId,
                 runId: run.runId,
                 runRevision: run.revision,
                 traceSequence: observation.traceSequence,
-                resourceRevision: observation.resourceRevision,
                 observedAt: this.#dependencies.clock.now(),
               },
               "thread.execution_changed",

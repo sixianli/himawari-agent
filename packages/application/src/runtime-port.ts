@@ -1,14 +1,7 @@
 export { chatAppProof } from "@himawari-agent/domain";
 export {
-  firstProtectedDirectoryEntry,
   firstRejectedPathComponent,
-  isProtectedDirectoryEntry,
-  isProtectedDirectoryName,
   isRejectedPathComponent,
-  PROTECTED_DIRECTORY_NAMES,
-  PROTECTED_DIRECTORY_PATH,
-  PROTECTED_DIRECTORY_PREFIXES,
-  PROTECTED_DIRECTORY_SUFFIXES,
   REJECTED_PATH_COMPONENT_PREFIX,
 } from "@himawari-agent/execution-contracts";
 export type { DataClassification, PayloadRef } from "./ports/common.js";
@@ -30,7 +23,6 @@ export { TURN_SEARCH_RESULT_KINDS } from "./ports/context-projection.js";
 export type {
   GovernedCodingOperationsPort,
   HostDirectoryGrant,
-  HostReadOnlyDirectoryEntry,
   HostReadOnlyEntryKind,
   HostReadOnlyPort,
 } from "./ports/host-files.js";
@@ -61,6 +53,7 @@ export type {
   RuntimeProjectionMessage,
   RuntimeProjectionPort,
   RuntimeProjectionRequest,
+  RuntimeQuotedToolResult,
   RuntimeRequest,
   RuntimeRoundNote,
   RuntimeSteerNote,
@@ -72,7 +65,6 @@ export type {
   RuntimeToolPort,
   RuntimeToolPreflightDecision,
   RuntimeWebHistory,
-  RuntimeWorkerResultReference,
 } from "./ports/intelligence.js";
 export {
   type JudgmentAnswer,
@@ -136,6 +128,7 @@ export type {
   PayloadUnprotectionRequest,
 } from "./ports/observability.js";
 export type { OwnerTimeZoneReader } from "./ports/owner-time-zones.js";
+export type { PhoneTalkMessage, PhoneTalkModelPort } from "./ports/phone-call.js";
 export {
   type LivePicture,
   type PictureGlance,
@@ -192,6 +185,7 @@ export {
 } from "./services/model-visibility.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
+export { textHoldsQuote } from "./services/quoted-words.js";
 export {
   isOwnerTellCall,
   joinedWords,
@@ -202,4 +196,5 @@ export {
   type SaidWords,
   saidInMessage,
 } from "./services/run-account.js";
+export { soulVersionIn, splitSoul } from "./services/soul-section.js";
 export { closestThinkingLevel } from "./services/thinking-levels.js";

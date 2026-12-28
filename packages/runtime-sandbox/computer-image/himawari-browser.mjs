@@ -3819,6 +3819,11 @@ function takePage(held, run) {
   held.run = run;
 }
 
+export function whyPutAway({ unusedMs, awaitsOwner, usedLast, lowOnMemory }) {
+  if (unusedMs > IDLE_TAB_MS && !awaitsOwner) return "idle";
+  return lowOnMemory && !usedLast ? "memory" : null;
+}
+
 const lowOnMemory = () => freemem() / totalmem() < LOW_MEMORY_SHARE;
 
 class BrowserSessions {
@@ -4011,12 +4016,17 @@ class BrowserSessions {
         entry.usedAt = now;
         continue;
       }
-      const idle = now - entry.usedAt > IDLE_TAB_MS && !entry.session.awaitsOwner();
-      if (!(idle || lowOnMemory())) continue;
+      const why = whyPutAway({
+        unusedMs: now - entry.usedAt,
+        awaitsOwner: entry.session.awaitsOwner(),
+        usedLast: name === byUse.at(-1)[0],
+        lowOnMemory: lowOnMemory(),
+      });
+      if (!why) continue;
       await this.inTurn({ session: name }, async () => {
         if (entry.session.inUse() || this.#sessions.get(name) !== entry) return;
         this.#sessions.delete(name);
-        trace("tab.closed", { why: idle ? "idle" : "memory" });
+        trace("tab.closed", { why });
         await entry.session.close();
       });
     }

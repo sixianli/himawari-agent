@@ -2,6 +2,7 @@ import Foundation
 
 public enum VoicePCM {
     public static let microphoneRate = 16_000
+    public static let speakerRate = 48_000
 
     public static func samples(_ pcm16: Data) -> [Float] {
         let count = pcm16.count / MemoryLayout<Int16>.size

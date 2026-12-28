@@ -29,7 +29,6 @@ import {
   createReferenceAdapterSet,
   legacyClassification,
   ManualClock,
-  ScriptedWorkerRunPort,
   testModelEgress,
 } from "@himawari-agent/testing";
 import { ActionUndoService } from "../../apps/agent-service/src/action-undo.ts";
@@ -1412,7 +1411,6 @@ export async function startE2eBackend(
     protector: h.protector,
     memory: adapters.memory,
     tools: tools.port,
-    workers: new ScriptedWorkerRunPort(),
     live,
     policy: async () => ({
       modelRef: E2E_MODEL_REF,
@@ -1420,7 +1418,6 @@ export async function startE2eBackend(
       policyVersion: "ios-e2e-policy",
       policies: [],
       capabilities: [],
-      capabilityHandleRefs: ["ios-e2e-handle"],
       memoryLimit: 5,
     }),
     clock,

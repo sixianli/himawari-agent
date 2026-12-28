@@ -9,7 +9,6 @@ import {
 import type { RuntimeProjection } from "@himawari-agent/application/runtime-port";
 import { chatSettingsCatalog } from "@himawari-agent/gateway-contracts";
 import {
-  CHAT_IDENTITY,
   MEMORY_SNAPSHOT_HEADER,
   OWNER_RULE_LINE,
   OWNER_RULES_HEADER,
@@ -21,6 +20,8 @@ import { describe, expect, it } from "vitest";
 import { inboxEventsMessage } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { memoryWriteToolDescriptors } from "../../apps/agent-service/src/production-memory-write.ts";
 import { settingsToolDescriptors } from "../../apps/agent-service/src/production-settings-tools.ts";
+import { soulProposeDescriptor } from "../../apps/agent-service/src/production-soul-proposals.ts";
+import { soulUpdateDescriptor } from "../../apps/agent-service/src/production-soul-writer.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { contextBlockMarker } from "../../packages/runtime-pi/src/runtime-environment-block.ts";
 import {
@@ -30,6 +31,7 @@ import {
   chatToolClient,
 } from "./chat-tool-client.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
+import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 import {
   gradeStandingRequest,
   type StandingRequestCase,
@@ -161,10 +163,12 @@ describe("standing requests live eval", () => {
           model,
           budget,
           session: `himawari-owner-rule-eval-${model}`,
-          system: CHAT_IDENTITY.text,
+          system: MAIN_THREAD_SYSTEM,
           tools: [
             ...memoryWriteToolDescriptors({ maximumCharacters: 300, maximumWritesPerRun: 50 }),
             ...settingsToolDescriptors(),
+            soulUpdateDescriptor(),
+            soulProposeDescriptor(),
             tellOwnerDescriptor(),
           ],
         });

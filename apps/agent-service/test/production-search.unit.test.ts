@@ -30,6 +30,7 @@ function record(
       entities: [],
       validTo: null,
       supersededBy: null,
+      origin: "owner",
       ...attributes,
     },
     updatedAt: "2026-10-22T00:00:00.000Z",
@@ -56,7 +57,7 @@ function control(options: { episodes?: boolean } = {}) {
       { entities: ["青霉素"], category: "health" },
     ),
     record("expired", {}, { validTo: "2026-01-01T00:00:00.000Z" }),
-    record("guess", {}, { tentative: true }),
+    record("guess", {}, { origin: "web" }),
   ];
   const search = vi.fn(async (input: { query: string }) =>
     input.query.includes("手机") || input.query.includes("过敏") || input.query.includes("住")
@@ -160,7 +161,7 @@ it("writes the basis sentence on the server in the requested language", async ()
   expect(memory.basis[0]?.label).toBe("记忆 · 2025 年 11 月 4 日记下");
 });
 
-it("never answers from a hidden, expired or tentative memory", async () => {
+it("never answers from a hidden, expired or reference-only memory", async () => {
   const result = await payload(control(), "我对什么过敏");
   const shown = JSON.stringify(result);
   expect(shown).not.toContain("青霉素");

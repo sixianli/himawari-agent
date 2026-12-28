@@ -14,6 +14,19 @@ import Testing
         BubbleEntry(id: id, speaker: speaker, at: start.addingTimeInterval(minute * 60))
     }
 
+    @Test func aNewDayShowsItsTimeEvenWhenTheMessagesAreMinutesApart() throws {
+        let midnight = try #require(utc.date(from: DateComponents(year: 2026, month: 12, day: 28)))
+        func at(_ id: String, _ minutes: Double) -> BubbleEntry {
+            BubbleEntry(id: id, speaker: .owner, at: midnight.addingTimeInterval(minutes * 60))
+        }
+        let placed = BubbleLayout.place([at("q1", -10), at("q2", -1), at("q3", 0), at("q4", 5), at("q5", -2)], calendar: utc)
+        #expect(placed["q1"]?.timeAbove != nil)
+        #expect(placed["q2"]?.timeAbove == nil)
+        #expect(placed["q3"]?.timeAbove == midnight)
+        #expect(placed["q4"]?.timeAbove == nil)
+        #expect(placed["q5"]?.timeAbove != nil)
+    }
+
     @Test func bubblesInARunSitCloseAndANewSpeakerStartsFurtherDown() {
         let placed = BubbleLayout.place([
             message("q1", .owner, minute: 0),

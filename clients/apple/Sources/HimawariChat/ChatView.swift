@@ -107,7 +107,7 @@ public struct ChatView: View {
 
     public var body: some View {
         MainWork.shared.note("chat-view")
-        return withFeed
+        return MainWork.shared.measure("chat-body") { withFeed }
     }
 
     private var stage: some View {
@@ -1346,6 +1346,10 @@ struct ChatRowView: View, Equatable {
                 }
                 ForEach(message.skillNotices) { notice in
                     SkillNoticeLine(notice: notice)
+                }
+                ForEach(message.soulNotices) { notice in
+                    SoulNoticeCard(notice: notice)
+                        .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
                 if let options = message.options, !model.optionsAnswered {
                     MessageOptionsView(options: options, choose: actions.choose(message))

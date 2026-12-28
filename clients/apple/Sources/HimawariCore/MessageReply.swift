@@ -20,7 +20,13 @@ public enum MessageReply {
 
     static let quotedCharacters = 600
 
+    private static let quoted = TextMemo<String>(limit: 400)
+
     public static func quoteLine(_ raw: String) -> String {
+        quoted.value(for: raw, make: madeQuoteLine)
+    }
+
+    private static func madeQuoteLine(_ raw: String) -> String {
         let shown = MessageAttachments.shown(raw)
         let body = shown.text.isEmpty ? (shown.attachments.first?.name ?? NamedSkill.inMessage(raw)?.title ?? "") : String(shown.text.prefix(quotedCharacters))
         let linked = body.replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)

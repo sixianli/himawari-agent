@@ -92,6 +92,7 @@ function setup(judge: (owner: VoiceOwnerWords) => Promise<boolean> = async () =>
       open(_callId, handlers) {
         front = handlers;
         return {
+          begin: () => undefined,
           hear: (sound) => {
             heardByFront += sound.byteLength;
           },

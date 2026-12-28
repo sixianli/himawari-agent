@@ -48,6 +48,7 @@ export interface PiJudgeOptions {
     kind: JudgmentKind,
     failure: JudgmentFailure | null,
     askedAt: number,
+    sentAt: number | null,
   ) => void;
 }
 
@@ -111,6 +112,7 @@ export class PiJudge implements JudgmentPort {
     if (settings === undefined) throw new JudgmentFailure("NOT_CONFIGURED");
     const { onOutcome } = this.#options;
     const askedAt = performance.now();
+    let sentAt: number | null = null;
     try {
       const answers = await this.#ask(
         data,
@@ -126,15 +128,18 @@ export class PiJudge implements JudgmentPort {
         ),
         settings,
         signal,
+        () => {
+          sentAt ??= performance.now();
+        },
       );
       const read = Object.fromEntries(
         Object.entries(asks).map(([id, { choices }]) => [id, parseJudgment(answers[id], choices)]),
       );
-      onOutcome?.(kind, null, askedAt);
+      onOutcome?.(kind, null, askedAt, sentAt);
       return read;
     } catch (error) {
       const failure = error instanceof JudgmentFailure ? error : new JudgmentFailure("UNREACHABLE");
-      if (failure.code !== "CANCELLED") onOutcome?.(kind, failure, askedAt);
+      if (failure.code !== "CANCELLED") onOutcome?.(kind, failure, askedAt, sentAt);
       throw failure;
     }
   }
@@ -144,6 +149,7 @@ export class PiJudge implements JudgmentPort {
     questions: ClassifierContext["questions"],
     { modelRef, timeoutMs }: JudgmentSettings,
     signal: AbortSignal | undefined,
+    onSent: () => void,
   ): Promise<ClassifierAnswers> {
     const { models, egress, egressContext, onResponse, onUsage } = this.#options;
     const tooLate = AbortSignal.timeout(timeoutMs);
@@ -160,7 +166,10 @@ export class PiJudge implements JudgmentPort {
     };
     const exchange = egress.exchange(egressContext);
     const guarded = observeProviderResponses(
-      exchange.wrapFetch<FetchFunction>(this.#options.fetch ?? globalThis.fetch),
+      exchange.wrapFetch<FetchFunction>((input, init) => {
+        onSent();
+        return (this.#options.fetch ?? globalThis.fetch)(input, init);
+      }),
       onResponse && ((response) => onResponse({ ...response, modelRef })),
     );
     const { model, resolveSecret } = await models.resolveClassifier(modelRef).catch((): never => {

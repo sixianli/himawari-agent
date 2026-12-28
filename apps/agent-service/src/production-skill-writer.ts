@@ -24,7 +24,7 @@ import {
   TOOL_RESULT_SKILL_WRITE_TRYING,
   TOOL_SKILL_WRITE,
 } from "@himawari-agent/prompt-catalog";
-import { INBOX_EVENT_MESSAGE_PREFIX } from "./context-external-content.js";
+import { findOwnerQuotes, type OwnerQuote } from "./owner-quotes.js";
 import { putPayloadOnce } from "./payload-once.js";
 import {
   type ProductionSkillBook,
@@ -76,7 +76,6 @@ const DESCRIPTION_LIMIT = 1024;
 const REASON_LIMIT = 300;
 const QUOTE_LIMIT = 2000;
 const QUOTES_LIMIT = 20;
-const MESSAGES_PER_READ = 200;
 const CARD_CHARACTERS = 18_000;
 const UNTRIED_LIMIT = 300;
 const CONTENT_ARGUMENTS = [
@@ -104,21 +103,6 @@ const NOTES = {
   SKILL_MISSING: TOOL_RESULT_SKILL_WRITE_MISSING,
   SKILL_CHANGED: TOOL_RESULT_SKILL_WRITE_CHANGED,
 } satisfies Record<string, Pick<PromptEntry, "id"> & { readonly text: string }>;
-
-export function messageText(contentType: string, text: string): string | undefined {
-  if (contentType === "text/plain") return text;
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    if (typeof parsed === "string") return parsed;
-    const inner =
-      parsed && typeof parsed === "object"
-        ? (parsed as Record<string, unknown>)["text"]
-        : undefined;
-    return typeof inner === "string" ? inner : undefined;
-  } catch {
-    return text;
-  }
-}
 
 export class SkillWriteError extends Error {
   readonly code: keyof typeof NOTES;
@@ -599,60 +583,19 @@ export class ProductionSkillWriter {
   ): Promise<SkillEvidence["quotes"]> {
     if (wanted.length === 0) throw new SkillWriteError("SKILL_QUOTE_NOT_FOUND");
     const threadId = (await this.#mainThread()) ?? invocation.context?.threadId;
-    const found = new Map<string, SkillEvidence["quotes"][number]>();
-    if (threadId) await this.#search(threadId, wanted, found);
+    const found = threadId
+      ? await findOwnerQuotes({
+          ...this.#options,
+          scope: this.#options.book.scope,
+          threadId,
+          wanted,
+          matches: quotesWholeClauses,
+        })
+      : new Map<string, OwnerQuote>();
     const missing = wanted.find((quote) => !found.has(quote));
     if (missing !== undefined)
       throw new SkillWriteError("SKILL_QUOTE_NOT_FOUND", `找不到“${missing.slice(0, 80)}”`);
     return [...new Set(wanted)].flatMap((quote) => found.get(quote) ?? []);
-  }
-
-  async #search(
-    threadId: ThreadId,
-    wanted: readonly string[],
-    found: Map<string, SkillEvidence["quotes"][number]>,
-  ): Promise<void> {
-    const { ownerId, agentId } = this.#options.book.scope;
-    const thread = await this.#options.threads.read(ownerId, agentId, threadId);
-    let end = thread?.messageWatermark ?? 0;
-    while (end > 0 && wanted.some((quote) => !found.has(quote))) {
-      const start = Math.max(0, end - MESSAGES_PER_READ);
-      const messages = await this.#options.threads.listMessages(
-        ownerId,
-        agentId,
-        threadId,
-        start,
-        end - start,
-      );
-      for (const message of [...messages].reverse()) {
-        if (
-          message.role !== "owner" ||
-          message.status !== "committed" ||
-          message.internal ||
-          message.id.startsWith(INBOX_EVENT_MESSAGE_PREFIX)
-        )
-          continue;
-        const text = await this.#messageText(message.contentRef);
-        for (const quote of wanted)
-          if (text !== undefined && !found.has(quote) && quotesWholeClauses(text, quote))
-            found.set(quote, {
-              text: quote.trim(),
-              messageId: message.id,
-              runId: message.runId,
-              saidAt: message.committedAt,
-            });
-      }
-      end = start;
-    }
-  }
-
-  async #messageText(ref: string): Promise<string | undefined> {
-    const payload = await this.#options.payloads.get(ref as PayloadRef);
-    if (!payload) return undefined;
-    const text = new TextDecoder("utf-8", { fatal: false }).decode(
-      await this.#options.protector.unprotect({ ...this.#options.book.scope, payload }),
-    );
-    return messageText(payload.contentType, text);
   }
 
   async describeAction(output: unknown): Promise<SkillActionDescription | undefined> {

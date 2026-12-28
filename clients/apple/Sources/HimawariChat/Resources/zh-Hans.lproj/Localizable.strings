@@ -228,6 +228,12 @@
 "chat.model.reason.gone" = "模型已下架";
 "chat.skill.saved" = "存成了技能“%@”";
 "chat.skill.changed" = "改了技能“%@”，现在是第 %d 版";
+"chat.soul.before" = "改前";
+"chat.soul.after" = "改后";
+"chat.soul.undo" = "撤销";
+"chat.soul.undone" = "换回来了，和改之前一样";
+"chat.soul.failed" = "没换回来，再试一次";
+"chat.soul.open" = "看 Soul";
 "process.file.writing" = "正在写";
 "process.file.open" = "点开看已写的部分";
 "held.bar" = "%1$d 秒后发出 %2$d 件";
@@ -352,6 +358,11 @@
 "voice.mute" = "静音";
 "voice.unmute" = "取消静音";
 "voice.end" = "结束";
+"voice.note.better" = "已换成更自然的声音";
+"voice.note.betterComing" = "更自然的声音在准备";
+"voice.note.phone" = "先用手机的声音";
+"voice.note.phoneNoTime" = "额度用完，先用手机的声音";
+"voice.status.opening" = "正在打开麦克风";
 "voice.status.connecting" = "正在接通，可以先说";
 "voice.status.listening" = "在听";
 "voice.status.speaking" = "在说，可以插话";

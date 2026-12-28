@@ -28,23 +28,6 @@ export const sandboxExecutionSupportSchema: Schema<SandboxExecutionSupport> = {
     return parsed;
   },
 };
-export function assertSandboxExecutionSupport(
-  request: SandboxExecutionSupport[number],
-  participants: readonly (SandboxExecutionSupport | undefined)[],
-): void {
-  const target = entry.parse(request);
-  if (
-    participants.length === 0 ||
-    participants.some(
-      (declaration) =>
-        !declaration ||
-        !sandboxExecutionSupportSchema
-          .parse(declaration)
-          .some((item) => item.schemaVersion === target.schemaVersion && item.mode === target.mode),
-    )
-  )
-    throw new Error("SANDBOX_EXECUTION_VERSION_UNAVAILABLE");
-}
 
 export function withSandboxExecutionSupport<T extends object>(
   base: Schema<T>,

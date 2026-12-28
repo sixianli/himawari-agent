@@ -1,0 +1,33 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "这句话是谁说的：你说的、你给的文件里写的、你要求存的才算；网页写的、记歪的、只让看看的都不算",
+  "features": ["memory"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/memory-evidence-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/memory-evidence-judgment.ts",
+    "packages/application/src/services/judgment-answer.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "scripts/evals/judge-under-test.ts"
+  ],
+  "prompts": [
+    "authorization.memory-meaning-question",
+    "authorization.memory-store-file-question",
+    "authorization.memory-passage-question"
+  ],
+  "judges": ["scripts/evals/memory-evidence-live.eval.ts"],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-evidence-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.4
+  }
+}

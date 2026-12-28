@@ -1,3 +1,4 @@
+import { SOUL_FACTORY } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import { offerOptionsDescriptor } from "../src/production-message-options.js";
 import { HIMAWARI_IDENTITY } from "../src/production-run-policy.js";
@@ -20,11 +21,12 @@ describe("[I-261130-3mkp] the main thread does a first version before asking", (
 
 describe("[ADR-0372] what Himawari thinks of itself is half done before the user hears about it", () => {
   it("prepares first, stops at the last step that needs a nod, and stays quiet when it is not worth it", () => {
-    expect(HIMAWARI_IDENTITY).toContain("让用户知道这件事时已经办好一半，只差点一下头");
+    expect(SOUL_FACTORY.text).toContain("想到了先动手：查清、比好、写好草稿，办好一半再开口。");
     expect(HIMAWARI_IDENTITY).toContain(
       "花钱、发给别人或公开、删改用户已有的东西和外面的东西、替用户答应别人，准备到只差最后一步就停下",
     );
-    expect(HIMAWARI_IDENTITY).toContain("不值得用户操心的，自己处理完就不出声");
+    expect(SOUL_FACTORY.text).toContain("不值得操心的，自己处理完，不出声。");
+    expect(HIMAWARI_IDENTITY).toContain("什么事该主动、什么事该克制，照 Soul");
     expect(HIMAWARI_IDENTITY).not.toContain("主动是提醒和建议，不替用户做决定");
   });
 

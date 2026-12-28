@@ -2,11 +2,13 @@ import type {
   VoiceBrainNews,
   VoiceBrainPort,
   VoiceCallEndReason,
+  VoiceCallState,
   VoiceClock,
   VoiceFront,
   VoiceFrontEvent,
   VoiceFrontGoneReason,
   VoiceFrontPort,
+  VoiceInUse,
   VoiceNote,
   VoiceOwnerWords,
   VoicePhone,
@@ -80,6 +82,7 @@ interface Reply {
   readonly answersTurn: boolean;
   readonly played: Settled<number>;
   readonly finished: Settled<Said>;
+  readonly byPhone: boolean;
   text: string;
   soundMs: number;
   firstSoundAt: number | null;
@@ -88,6 +91,7 @@ interface Reply {
 interface Turn {
   readonly id: string;
   readonly decided: Settled<void>;
+  readonly answered: Settled<void>;
   frontText: string;
   handedOver: string | null;
   reply: Reply | null;
@@ -105,7 +109,7 @@ function ownerWords(phone: string, front: readonly (string | null)[]): VoiceOwne
 export class VoiceCall {
   readonly #options: VoiceCallOptions;
   readonly #hearing = new VoicePhoneHearing();
-  readonly #speaking: VoiceSpeakingPace;
+  readonly #speaking: Readonly<Record<VoiceInUse["voice"], VoiceSpeakingPace>>;
   readonly #silence: Uint8Array;
   readonly #timers = new Map<string, () => void>();
   readonly #settleWaits = new Set<() => void>();
@@ -116,6 +120,8 @@ export class VoiceCall {
   readonly #stopped = new Map<number, Reply>();
   readonly #finished = settled<VoiceCallEndReason>();
   #front: VoiceFront | null = null;
+  #inUse: VoiceInUse | null = null;
+  #closedThroughMs = 0;
   #frontReady = false;
   #frontListens = false;
   #phoneHere = true;
@@ -132,7 +138,11 @@ export class VoiceCall {
 
   constructor(options: VoiceCallOptions) {
     this.#options = options;
-    this.#speaking = new VoiceSpeakingPace(options.pace.millisecondsPerLetter);
+    const { millisecondsPerLetter } = options.pace;
+    this.#speaking = {
+      phone: new VoiceSpeakingPace(millisecondsPerLetter),
+      machine: new VoiceSpeakingPace(millisecondsPerLetter),
+    };
     this.#silence = new Uint8Array(options.pace.beatMs * MIC_BYTES_PER_MS);
   }
 
@@ -141,7 +151,7 @@ export class VoiceCall {
   }
 
   start(): void {
-    this.#options.phone.send({ type: "state", state: "connecting" });
+    this.#tellState("connecting");
     this.#stopBrain = this.#options.brain.listen((news) => this.#hearFromBrain(news));
     this.#someoneSpoke();
     this.#openFront();
@@ -151,7 +161,7 @@ export class VoiceCall {
     const { micSlackMs, pauseBeforeFrontMs } = this.#options.pace;
     const frontMissedSound = this.#frontListens && milliseconds - this.#micMs > micSlackMs;
     this.#micMs = milliseconds;
-    if (frontMissedSound)
+    if (frontMissedSound && !this.#phoneTalks())
       this.#after("missed", pauseBeforeFrontMs, () => {
         if (!this.#open) this.#handOverUnheard(milliseconds);
       });
@@ -170,6 +180,7 @@ export class VoiceCall {
     if (this.#ended) return;
     this.#hearing.hear(piece);
     this.#checkSettled();
+    this.#tellPhoneWords();
     if (piece.text.trim() === "") return;
     this.#someoneSpoke();
     if (!this.#frontListens) this.#waitForPause();
@@ -182,6 +193,13 @@ export class VoiceCall {
 
   phoneStopped(reply: number, playedMs: number): void {
     this.#stopped.get(reply)?.played.resolve(playedMs);
+  }
+
+  phonePlayed(reply: number, playedMs: number): void {
+    if (this.#ended || this.#reply?.number !== reply || !this.#reply.byPhone) return;
+    this.#reply.soundMs = playedMs;
+    this.#someoneSpoke();
+    this.#front?.phonePlayed?.();
   }
 
   phoneGone(): void {
@@ -199,7 +217,7 @@ export class VoiceCall {
     (this.#options as { phone: VoicePhone }).phone = phone;
     this.#phoneHere = true;
     this.#cancel("phone");
-    phone.send({ type: "state", state: this.#frontListens ? "live" : "connecting" });
+    this.#tellState(this.#frontListens ? "live" : "connecting");
     this.#tellHeldNews();
   }
 
@@ -214,6 +232,7 @@ export class VoiceCall {
     this.#front?.close();
     this.#front = null;
     this.#latest?.decided.resolve();
+    this.#latest?.answered.resolve();
     const unfinished = this.#open;
     this.#open = null;
     const throughMs = this.#micMs;
@@ -236,6 +255,7 @@ export class VoiceCall {
 
   #openFront(): void {
     this.#front = this.#options.front.open(this.#options.id, {
+      onConnected: () => this.#front?.begin([]),
       onReady: () => this.#frontIsReady(),
       onSound: (sound) => this.#play(sound),
       onEvent: (event) => this.#hearFromFront(event),
@@ -250,7 +270,7 @@ export class VoiceCall {
     this.#beat();
     for (const text of this.#askedBeforeFront.splice(0)) this.#front?.alreadyAsked(text);
     this.#tellHeldNews();
-    if (this.#hearing.waiting() === "") this.#letFrontListen();
+    if (this.#phoneTalks() || this.#hearing.waiting() === "") this.#letFrontListen();
   }
 
   #frontIsGone(reason: VoiceFrontGoneReason): void {
@@ -259,10 +279,29 @@ export class VoiceCall {
     this.end(reason === "credit" ? "credit" : "failed");
   }
 
+  #tellState(state: VoiceCallState): void {
+    this.#options.phone.send({ type: "state", state, ...this.#inUse });
+  }
+
+  #phoneTalks(): boolean {
+    return this.#inUse?.voice === "phone";
+  }
+
+  #tellPhoneWords(): void {
+    this.#front?.phoneWords?.(this.#hearing.waiting(this.#closedThroughMs));
+  }
+
+  #voiceChanged({ voice, why }: VoiceInUse): void {
+    if (this.#inUse && this.#inUse.voice !== voice) this.#endReply();
+    this.#inUse = { voice, why };
+    if (this.#frontListens) this.#tellState("live");
+    this.#tellPhoneWords();
+  }
+
   #letFrontListen(): void {
     if (this.#frontListens || this.#ended) return;
     this.#frontListens = true;
-    this.#options.phone.send({ type: "state", state: "live" });
+    this.#tellState("live");
   }
 
   #beat(): void {
@@ -320,6 +359,12 @@ export class VoiceCall {
       case "reply_text":
         this.#say(event.text);
         return;
+      case "reply_written":
+        if (this.#reply) this.#options.phone.send({ type: "said", reply: this.#reply.number });
+        return;
+      case "voice":
+        this.#voiceChanged(event);
+        return;
       case "reply_stopped":
         this.#stopReply();
         return;
@@ -345,12 +390,14 @@ export class VoiceCall {
     const turn: Turn = {
       id: this.#newTurnId(),
       decided: settled(),
+      answered: settled(),
       frontText: "",
       handedOver: null,
       reply: null,
       throughMs: null,
     };
     this.#latest?.decided.resolve();
+    this.#latest?.answered.resolve();
     this.#open = turn;
     this.#latest = turn;
     return turn;
@@ -361,8 +408,10 @@ export class VoiceCall {
     this.#open = null;
     turn.frontText = text;
     turn.throughMs = this.#micMs;
+    this.#closedThroughMs = this.#micMs;
     if (!turn.reply)
       this.#after(`turn:${turn.id}`, this.#options.pace.noReplyMs, () => {
+        turn.answered.resolve();
         if (!turn.reply) turn.decided.resolve();
       });
     this.#inOrder("keep", () => this.#keepTurn(turn, turn.throughMs ?? 0));
@@ -373,14 +422,16 @@ export class VoiceCall {
     this.#someoneSpoke();
     this.#replies += 1;
     const turn = reads === null && this.#latest?.reply === null ? this.#latest : null;
+    const byPhone = this.#phoneTalks();
     const reply: Reply = {
       number: this.#replies,
+      byPhone,
       reads,
       answersTurn: turn !== null,
       played: settled(),
       finished: settled(),
       text: "",
-      soundMs: 0,
+      soundMs: byPhone ? Number.POSITIVE_INFINITY : 0,
       firstSoundAt: null,
     };
     this.#reply = reply;
@@ -388,16 +439,25 @@ export class VoiceCall {
       type: "speaking",
       reply: reply.number,
       readsMessageId: reads?.kind === "answer" ? reads.messageId : null,
+      ...(this.#inUse ? { voice: this.#inUse.voice } : {}),
     });
-    if (turn) turn.reply = reply;
+    if (turn) {
+      turn.reply = reply;
+      turn.answered.resolve();
+    }
   }
 
   #say(text: string): void {
     const reply = this.#reply;
     if (!reply) return;
     reply.text += text;
-    if (reply.reads === null)
+    if (reply.byPhone) reply.firstSoundAt ??= this.#options.clock.now();
+    if (reply.reads === null || reply.byPhone)
       this.#options.phone.send({ type: "saying", reply: reply.number, text });
+  }
+
+  #paceOf(reply: Reply): VoiceSpeakingPace {
+    return this.#speaking[reply.byPhone ? "phone" : "machine"];
   }
 
   #heardMs(reply: Reply): number {
@@ -425,8 +485,9 @@ export class VoiceCall {
     if (cut) this.#keepHeardPart(reply, text);
     else {
       this.#stopped.delete(reply.number);
-      this.#speaking.finished(text, reply.soundMs, this.#options.pace.paceLetters);
-      this.#options.phone.send({ type: "said", reply: reply.number });
+      if (Number.isFinite(reply.soundMs))
+        this.#paceOf(reply).finished(text, reply.soundMs, this.#options.pace.paceLetters);
+      if (!reply.byPhone) this.#options.phone.send({ type: "said", reply: reply.number });
       reply.finished.resolve({ text, cut });
     }
     this.#keepUnasked(reply);
@@ -446,7 +507,7 @@ export class VoiceCall {
   #keepHeardPart(reply: Reply, text: string): void {
     void reply.played.promise.then((playedMs) => {
       this.#stopped.delete(reply.number);
-      const heard = this.#speaking.heardPart(text, playedMs);
+      const heard = this.#paceOf(reply).heardPart(text, playedMs);
       reply.finished.resolve({ text: heard, cut: true });
       if (heard !== "" && reply.reads?.kind === "answer" && reply.reads.messageId)
         this.#keepWhereItStopped(reply.reads.messageId, heard);
@@ -485,6 +546,7 @@ export class VoiceCall {
       return;
     }
     const messageId = await this.#ask(turn.id, words(), null, null);
+    await turn.answered.promise;
     const said = await this.#said(turn.reply);
     const replyMessageId = said
       ? (await this.#options.transcript.keepReply({ turnId: turn.id, ...said })).messageId
