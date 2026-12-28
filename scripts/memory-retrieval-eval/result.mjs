@@ -4,7 +4,8 @@ const SHOWN = 3;
 const TITLE_LIMIT = 120;
 
 function titleOf(query) {
-  const text = query.text.trim();
+  const last = query.before?.at(-1);
+  const text = last ? `${query.text.trim()}（接着：${last.text.trim()}）` : query.text.trim();
   if (!text.includes("\n") && [...text].length <= TITLE_LIMIT) return text;
   const target =
     query.expected.length === 0 ? "不该找回任何记忆" : `应找回 ${query.expected.join("、")}`;
@@ -37,5 +38,32 @@ export function retrievalQuestions(round, { file, dataset }) {
       kind: query.kind,
       ...(ok ? {} : { reason: reasonOf(query, question.returned) }),
     };
+  });
+}
+
+export function questionsOverRuns(outcomes, sources) {
+  const byQuestion = new Map();
+  for (const outcome of outcomes) {
+    const key = `${outcome.set}#${outcome.id}`;
+    byQuestion.set(key, [...(byQuestion.get(key) ?? []), outcome]);
+  }
+  return [...byQuestion.values()].flatMap((runs) => {
+    const { set, id, ok, expected, picked } = runs.find((run) => !run.ok) ?? runs[0];
+    return retrievalQuestions(
+      {
+        questions: [
+          {
+            id,
+            hit: expected.length === 0 ? null : ok,
+            returned: picked.map((one) => ({ id: one })),
+          },
+        ],
+      },
+      sources[set],
+    ).map((question) => ({
+      ...question,
+      trials: runs.length,
+      passes: runs.filter((run) => run.ok).length,
+    }));
   });
 }

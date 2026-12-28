@@ -1,11 +1,10 @@
-import {
-  ACTION_RULE_IDS,
-  type ActionLedgerEntry,
-  type PayloadProtectorPort,
-  type PayloadStorePort,
-  type RunExecutionSourcePort,
-  type ThreadArtifactScope,
-  type ThreadArtifactStorePort,
+import type {
+  ActionLedgerEntry,
+  PayloadProtectorPort,
+  PayloadStorePort,
+  RunExecutionSourcePort,
+  ThreadArtifactScope,
+  ThreadArtifactStorePort,
 } from "@himawari-agent/application";
 import {
   ACTION_REMOVES_THING,
@@ -62,7 +61,6 @@ export interface ActionEntryDetailsOptions {
   readonly ask: (runId: string) => Promise<string | null>;
   readonly source: (runId: string) => Promise<ActionRunSource | undefined>;
   readonly sourceLabel: (kind: string) => Wording | undefined;
-  readonly ruleSummary: (ruleId: string) => Promise<string | null>;
   readonly files?: {
     readonly scope: ThreadArtifactScope;
     readonly store: Pick<ThreadArtifactStorePort, "versions">;
@@ -96,20 +94,6 @@ const GRANTS: Readonly<Partial<Record<string, Wording>>> = {
     en: "Under a permission you gave in “Don't ask again”",
     ja: "「もう聞かない」で許可したとおり",
   },
-};
-
-const BUILT_IN_RULES: ReadonlySet<string> = new Set([
-  ACTION_RULE_IDS.preauthorizeOwnerData,
-  ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent,
-  ACTION_RULE_IDS.preauthorizeOwnerIntentConfirmed,
-  ACTION_RULE_IDS.preauthorizeMailToOwner,
-  ACTION_RULE_IDS.preauthorizeOwnTaskCancel,
-]);
-
-const OWNER_RULE_NOTE: Wording = {
-  zh: "照你立的规则：",
-  en: "By a rule you set: ",
-  ja: "あなたが決めたルールどおり：",
 };
 
 function clipLines(text: string, limit: number): string {
@@ -180,11 +164,10 @@ export class ActionEntryDescriber {
     entry: ActionLedgerEntry,
     state: { readonly undone: boolean },
   ): Promise<ActionEntryDetails> {
-    const [ask, read, source, grant, file] = await Promise.all([
+    const [ask, read, source, file] = await Promise.all([
       this.#ask(entry.runId),
       this.#thing(entry),
       this.#source(entry.runId),
-      this.#grant(entry),
       this.#file(entry),
     ]);
     const thing = read ?? fallbackThing(entry);
@@ -206,7 +189,7 @@ export class ActionEntryDescriber {
         : entry.reason
           ? { text: clip(entry.reason, ACTION_ASK_CHARACTERS), owner: false }
           : null,
-      grant,
+      grant: this.#grant(entry),
       undoAction:
         entry.undo === "assisted"
           ? ACTION_TRY_UNDO_WORDING
@@ -293,22 +276,10 @@ export class ActionEntryDescriber {
     };
   }
 
-  async #grant(entry: ActionLedgerEntry): Promise<Wording | null> {
+  #grant(entry: ActionLedgerEntry): Wording | null {
     const merged = projectMergeBasisNote(entry);
     if (merged) return merged;
-    if (entry.basis === null) return null;
-    const fixed = GRANTS[entry.basis];
-    if (fixed) return fixed;
-    if (entry.basis !== "rule" || entry.basisRef === null) return null;
-    if (BUILT_IN_RULES.has(entry.basisRef)) return null;
-    const summary = await this.#options.ruleSummary(entry.basisRef).catch(() => null);
-    if (summary === null || summary.trim().length === 0) return null;
-    const kept = clip(summary, ACTION_ASK_CHARACTERS);
-    return {
-      zh: `${OWNER_RULE_NOTE.zh}${kept}`,
-      en: `${OWNER_RULE_NOTE.en}${kept}`,
-      ja: `${OWNER_RULE_NOTE.ja}${kept}`,
-    };
+    return entry.basis === null ? null : (GRANTS[entry.basis] ?? null);
   }
 }
 

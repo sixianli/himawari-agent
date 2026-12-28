@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type {
@@ -16,6 +16,18 @@ const SHELL_WRITE_OPERATIONS: readonly HostDirectoryGrant["operations"][number][
   "create",
   "update",
 ];
+
+const COMMAND_VARIABLE = "HIMAWARI_SHELL_COMMAND";
+const RUN_COMMAND = `eval -- "unset ${COMMAND_VARIABLE}; $${COMMAND_VARIABLE}"`;
+
+function killWithItsProcesses(child: ChildProcess): void {
+  if (child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
 
 export async function createSandboxedCodingOperations(input: {
   readonly grant: HostDirectoryGrant;
@@ -136,7 +148,7 @@ export async function createSandboxedCodingOperations(input: {
         !SHELL_WRITE_OPERATIONS.every((operation) => grant.operations.includes(operation))
       )
         throw new Error("PI_SHELL_EFFECT_SCOPE_INCOMPLETE");
-      const child = spawn(input.shell, ["--noprofile", "--norc", "-c", command.command], {
+      const child = spawn(input.shell, ["--noprofile", "--norc", "-c", RUN_COMMAND], {
         cwd: grant.displayPath,
         env: {
           ...input.commandEnvironment,
@@ -144,15 +156,17 @@ export async function createSandboxedCodingOperations(input: {
           TMPDIR: input.privateDirectory,
           CLAUDE_CODE_TMPDIR: input.privateDirectory,
           PI_OFFLINE: "1",
+          [COMMAND_VARIABLE]: command.command,
         },
         stdio: ["ignore", "pipe", "pipe"],
+        detached: true,
       });
       let failure: Error | undefined;
       let count = 0;
       const interruption = new AbortController();
       const stop = (error: Error) => {
         failure ??= error;
-        child.kill("SIGKILL");
+        killWithItsProcesses(child);
         interruption.abort();
       };
       const abort = () => stop(new Error("PI_COMMAND_ABORTED"));

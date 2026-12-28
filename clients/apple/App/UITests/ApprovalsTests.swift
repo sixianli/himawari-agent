@@ -67,6 +67,7 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[SourceText.zh(module, "approval.unread")].firstMatch.waitForExistence(timeout: 10), "the page does not say that it could not be read")
         XCTAssertTrue(retry.exists, "there is no way to try again")
         XCTAssertFalse(app.staticTexts[SourceText.zh(module, "approval.empty")].exists, "a list that was not read is called empty")
+        XCTAssertFalse(waitingSegment(in: app).exists, "a list that was not read shows how many wait")
         handledSegment(in: app).tap()
         XCTAssertTrue(retry.waitForExistence(timeout: 5), "the handled list does not say that it could not be read")
         XCTAssertFalse(app.staticTexts[SourceText.zh(module, "approval.handled.empty")].exists, "a handled list that was not read is called empty")
@@ -140,15 +141,24 @@ final class ApprovalsTests: XCTestCase {
     func testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled() throws {
         let app = DemoApp.launch("next-15-her-waiting")
         let ask = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", projectAsk)).firstMatch
-        XCTAssertTrue(ask.waitForExistence(timeout: 10), "a new project's notes are not a card")
         let before = try waitingCount(in: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(ask, in: app), "a new project's notes are not a card")
         let approve = app.buttons["放进来"]
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(approve, in: app), "the project card has no button to let the notes in")
         approve.tap()
         XCTAssertTrue(ask.waitForNonExistence(timeout: 10), "the project card is still waiting after it was answered")
         XCTAssertEqual(try waitingCount(in: app), before - 1, "answering the project card did not lower the number by one")
         XCTAssertTrue(button(startingWith: agentCardTitle, in: app).exists, "answering the project card also took the memories card away")
-        handledSegment(in: app).tap()
+        let handled = handledSegment(in: app)
+        let bar = app.navigationBars.firstMatch
+        for _ in 0..<10 where !(handled.exists && handled.frame.minY >= bar.frame.maxY) {
+            DemoApp.drag(app, contentUp: false)
+        }
+        XCTAssertGreaterThanOrEqual(handled.frame.minY, bar.frame.maxY, "the handled segment stays under the title bar")
+        attachScreenshot("the list after answering the project card", app: app)
+        handled.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { handled.isSelected }, "tapping the handled segment did not switch to it: \(handled.frame) under \(bar.frame)")
+        attachScreenshot("the handled list after answering the project card", app: app)
         let answered = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "大阪行程", "放进来了")).firstMatch
         XCTAssertTrue(answered.waitForExistence(timeout: 5), "the answered project is not under handled")
     }

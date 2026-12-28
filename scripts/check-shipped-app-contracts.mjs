@@ -49,6 +49,8 @@ function unwrapped(schema) {
     : { schema: schema ?? {}, nullable: false };
 }
 
+const mustHave = (schema, name) => schema.required?.includes(name) ?? false;
+
 const kindOf = (schema) => ("const" in schema ? typeof schema.const : schema.type);
 
 function answerProblems(before, after, where, reads) {
@@ -64,8 +66,11 @@ function answerProblems(before, after, where, reads) {
   return Object.entries(old.schema.properties).flatMap(([name, schema]) => {
     if (!reads(name)) return [];
     const next = now.schema.properties?.[name];
-    if (next) return answerProblems(schema, next, `${where}.${name}`, reads);
-    return unwrapped(schema).nullable ? [] : [`${where}.${name} 没有了`];
+    const mayBeMissing = unwrapped(schema).nullable || !mustHave(old.schema, name);
+    if (!next) return mayBeMissing ? [] : [`${where}.${name} 没有了`];
+    if (!mayBeMissing && !mustHave(now.schema, name))
+      return [`${where}.${name} 以前一定有，现在可能不带`];
+    return answerProblems(schema, next, `${where}.${name}`, reads);
   });
 }
 
@@ -89,7 +94,9 @@ function requestProblems(before, after, where) {
   return [...names].flatMap((name) => {
     const [was, is] = [old.schema.properties[name], now.schema.properties[name]];
     if (!is) return [`${where}.${name} 不再收了`];
-    if (!was) return [`${where}.${name} 成了必填，旧包不会带`];
+    const insisted = mustHave(now.schema, name) && !mustHave(old.schema, name);
+    if (insisted) return [`${where}.${name} 成了必填，旧包不会带`];
+    if (!was) return [];
     return requestProblems(was, is, `${where}.${name}`);
   });
 }

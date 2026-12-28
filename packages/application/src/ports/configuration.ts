@@ -240,8 +240,6 @@ export interface ProactiveConfiguration {
   readonly intervalMs: number;
   readonly perCheckMs: number;
   readonly dailyCostMicros: number;
-  readonly ruleReplayDays: number;
-  readonly ruleReplayMailsPerOutcome: number;
   readonly reviewBudgetSeconds: number;
   readonly reviewSecondsPerItem: number;
   readonly reviewMemoryUnusedDays: number;
@@ -305,6 +303,7 @@ export interface InboxConfiguration {
   readonly ownerWaitSeconds?: number;
   readonly reminderWaitSeconds?: number;
   readonly eventWaitSeconds?: number;
+  readonly ownerHeardWithinSeconds?: number;
   readonly subthreadLayers?: number;
   readonly subthreadTreeBudgetDollars?: number;
 }
@@ -337,6 +336,7 @@ export const INBOX_SETTING_DEFINITIONS = Object.freeze([
   { key: "ownerWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
   { key: "reminderWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
   { key: "eventWaitSeconds", unit: "seconds", minimum: 1, maximum: 3600, defaultValue: 60 },
+  { key: "ownerHeardWithinSeconds", unit: "seconds", minimum: 0, maximum: 60, defaultValue: 5 },
   { key: "subthreadLayers", unit: "layers", minimum: 2, maximum: 10, defaultValue: 3 },
   {
     key: "subthreadTreeBudgetDollars",
@@ -370,6 +370,7 @@ export const INBOX_LOOP_DEFAULTS = Object.freeze({
   ownerWaitSeconds: inboxSettingDefinition("ownerWaitSeconds").defaultValue,
   reminderWaitSeconds: inboxSettingDefinition("reminderWaitSeconds").defaultValue,
   eventWaitSeconds: inboxSettingDefinition("eventWaitSeconds").defaultValue,
+  ownerHeardWithinSeconds: inboxSettingDefinition("ownerHeardWithinSeconds").defaultValue,
 });
 
 export interface ToolRefusalConfiguration {
@@ -399,6 +400,7 @@ export interface BrowserConfiguration {
   readonly slowAfterMs: number;
   readonly reopenAfterMs: number;
   readonly giveUpAfterMs: number;
+  readonly refusalKeepHours: number;
   readonly handOver: BrowserHandOverConfiguration;
 }
 
@@ -458,7 +460,18 @@ export interface SkillsConfiguration {
   readonly maximumFiles: number;
   readonly maximumBytes: number;
   readonly trials?: SkillTrialsConfiguration;
+  readonly import?: SkillImportConfiguration;
 }
+
+export interface SkillImportConfiguration {
+  readonly maximumFiles: number;
+  readonly maximumBytes: number;
+}
+
+export const SKILL_IMPORT_CONFIGURATION_DEFAULTS: SkillImportConfiguration = Object.freeze({
+  maximumFiles: 400,
+  maximumBytes: 8 * 1024 * 1024,
+});
 
 export interface SkillTrialsConfiguration {
   readonly attemptMicros: number;
@@ -544,6 +557,25 @@ export interface SpeechConfiguration {
   readonly maximumCharacters: number;
 }
 
+export interface VoiceCallConfiguration {
+  readonly host: {
+    readonly app: string;
+    readonly classNames: readonly string[];
+    readonly preferFirstSeconds: number;
+    readonly startupSeconds: number;
+    readonly method: string;
+    readonly secretRef: string;
+  };
+  readonly session: {
+    readonly voice: string;
+    readonly promptLanguage: "zh" | "en";
+    readonly decode: Readonly<Record<string, number>>;
+  };
+  readonly monthlyCreditMicros: number;
+  readonly frontWaitSeconds: number;
+  readonly quietSeconds: number;
+}
+
 export interface ProductConfiguration {
   readonly schemaVersion: string;
   readonly deploymentId: DeploymentId;
@@ -558,6 +590,7 @@ export interface ProductConfiguration {
   readonly http?: HttpConfiguration;
   readonly identity?: IdentityConfiguration;
   readonly speech?: SpeechConfiguration;
+  readonly voiceCall?: VoiceCallConfiguration;
   readonly modelDescriptors: readonly ConfiguredModelDescriptor[];
   readonly memory: ConfiguredMemoryDescriptor;
   readonly repositoryAllowlistRefs: readonly string[];

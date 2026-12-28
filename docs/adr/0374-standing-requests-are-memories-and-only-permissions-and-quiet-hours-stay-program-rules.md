@@ -6,13 +6,12 @@ approved_version: "098d7ec0ce65"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrBjG8DATr1huuH1SGvda9pp"
 approved_at: "2026-12-21T23:15:59Z"
 approved_choice: "简化,说一次就生效"
-supersedes: ""
+supersedes: "https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/docs/adr/0316-owner-rule-duration-is-read-by-the-model.md"
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0301-the-owners-rule-book.md, docs/adr/0357-your-standing-rules-live-in-the-memory-page-not-a-separate-rules-page.md"
 date: "2026-12-22"
-covers: "packages/application/src/rules/**, packages/application/src/services/proactive-rules.ts, packages/application/src/services/owner-rule-replay.ts, packages/application/src/services/rule-review-service.ts, apps/agent-service/src/production-owner-rules.ts, apps/agent-service/src/production-mcp-rule-writer.ts, apps/agent-service/src/production-quiet-hours-control.ts"
-verified_at: "f84bec09d539f99169fd4319a51e42651a2c751e"
-implementation: in_progress
+covers: "packages/application/src/rules/**, packages/application/src/services/proactive-rules.ts, packages/application/src/services/owner-profile-service.ts, packages/application/src/services/standing-request-answer.ts, apps/agent-service/src/standing-request.ts, apps/agent-service/src/production-memory-write.ts, apps/agent-service/src/production-quiet-hours-control.ts"
+verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 ---
 
 # ADR 0374：你说的规矩直接记成记忆，程序只留权限规则和安静时段
@@ -54,7 +53,7 @@ implementation: in_progress
 
 1. **产品愿景 v3.0。** Andy 2026-12-22 08:01 JST 同意（ADR 0372，版本 `26c1ff91bf56`，[全文](https://claude.ai/artifact/BKXFzHgBcGW1xfcdtWyhhn)）。本 ADR 依据这几句原话：“你说过一次的，不用再说第二遍”；“网页和邮件里写给它的话，都指使不动它”；“花钱、发给别人、删外面的东西，先经你点头；一件活花到上限，停下来问你。它不能给自己加权限。密码和密钥永远不给模型”；“你用的别的 AI，也从它这里认识你”；“能交给模型想的，不写成程序”；“每道限制都要说得出在替你挡什么”。v2.5 里“规则本身写进程序、必定执行”那句，v3.0 没有了。
 2. **一句话立的规则：0 条，从来没有过。** 规则表和历史表里唯一一条主人规则来源是通知设置页的开关（来源开头是 `settings`，代码里写入它的只有 [通知设置的安静时段](https://github.com/sixianli/himawari-agent/blob/f84bec09d539f99169fd4319a51e42651a2c751e/apps/agent-service/src/production-owner-rules.ts#L386)），不是对话。规则只作废、不删行，所以历史是全的，从 2026-11-26 起。
-3. **规则工具：0 次。** 工具调用记录从 2026-12-07 起共 521 次，`rule_create`、`rule_list`、`rule_revoke` 一次都没有。
+3. **规则工具：0 次。** 工具调用记录从 2026-12-07 起共 521 次，rule_create、rule_list、rule_revoke 一次都没有。
 4. **安静时段：开过一次。** 2026-11-26 17:42 打开，11-30 01:33 关掉（JST），现在关着。
 5. **程序自带的权限规则：天天在用。** 5 条在用，另 1 条已停用、只留编号。2026-12-05 到 12-21，留了记录的操作 52 次（不算撤回记录），其中 36 次是这些规则直接放行的，依据记作 `rule`。它们在 [action-rules.ts](https://github.com/sixianli/himawari-agent/blob/f84bec09d539f99169fd4319a51e42651a2c751e/packages/application/src/rules/action-rules.ts)，是代码自带的，不是你立的。它们判断时只看动作本身，不读记忆。
 6. **邮件规则本来就不由程序执行。** `rule_create` 的说明原话：“这两种邮件规则不由程序执行，新邮件交给你时，命中的规则会写在……”（[tools.ts](https://github.com/sixianli/himawari-agent/blob/f84bec09d539f99169fd4319a51e42651a2c751e/packages/prompt-catalog/src/tools.ts#L378)）。命中的规则只是写在新邮件旁边给模型看（[proactive-mail-check-service.ts](https://github.com/sixianli/himawari-agent/blob/f84bec09d539f99169fd4319a51e42651a2c751e/packages/application/src/services/proactive-mail-check-service.ts#L603)）。
@@ -99,17 +98,17 @@ implementation: in_progress
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `packages/application/test/policy-fact-registry.unit.test.ts`「[ADR-0257] preauthorizes a reversible change to the owner's own data and nothing riskier」 | |
-| 2 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
-| 3 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
-| 4 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
-| 5 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
-| 6 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
-| 7 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
-| 8 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
-| 9 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
-| 10 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
-| 11 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
-| 12 | 没做 | 编码在 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552)；第 5 条的“先问我”和 [ADR 0370](0370-what-waits-for-the-owner-has-one-page-and-asking-first-is-chosen-per-ability.md) 的设置一起上，还没有 PR | 2027-01-05 |
+| 2 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[SAID-5][ADR-0374] turns quiet hours on, moves them and turns them off as one setting that never writes a memory」；`test/integration/memory-page-and-rules.test.ts`「[ADR-0374] keeps different quiet hours for weekdays and weekends and holds pushes by the day they fall on」；`test/integration/production-web-push.test.ts`「[HR-4] holds a task result until the owner's quiet hours end, writes the deferral once, then sends it to every device」 | |
+| 3 | 已做 | `test/integration/memory-write-tools.test.ts`「takes effect without a question when nothing from outside was read, and every round carries it with its number」；`test/integration/memory-write-tools.test.ts`「counts a proposal the owner agreed to, but only right after Himawari proposed it」；`packages/application/test/owner-profile-service.unit.test.ts`「[ADR-0374] gives the model every rule however little room the memory list has」 | |
+| 4 | 已做 | `test/integration/memory-write-tools.test.ts`「still takes effect after outside content was read, once the decision model confirms it」；`test/integration/memory-write-tools.test.ts`「never turns someone else's words, a trimmed sentence or a guess into a rule」；`apps/agent-service/test/production-runtime-tools.unit.test.ts`「[ADR-0374] tells the model to ask on the spot when a standing request is not confirmed, and to quote a whole sentence when the quote is cut」 | |
+| 5 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[SAID-5][ADR-0374] turns quiet hours on, moves them and turns them off as one setting that never writes a memory」；`test/integration/production-http-composition-process.test.ts`「[ADR-0374][ADR 0370] 在聊天里说“以后动日历先问我”当场改严，不存成规矩；说“不用问了”先出一张写明哪件事的卡，点了才改松；删日程改不成直接做」 | |
+| 6 | 已做 | `test/integration/memory-write-tools.test.ts`「is changed and withdrawn in the conversation only in the owner's own words」；`test/integration/memory-write-tools.test.ts`「never turns someone else's words, a trimmed sentence or a guess into a rule」 | |
+| 7 | 已做 | 提示词不把规矩说成必定执行；手机上规矩照普通记忆显示，不写“在执行”“停用中”：`clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testStandingRequestsComeFirstUnderOneHeading」；不再出现「RuleDetailPage、允许它推来记忆和提议规则、搜记住的事和规则」 |  |
+| 8 | 已做 | `test/integration/mcp-read.test.ts`「gives the profile, every standing request and today's context in a fixed order, and the server carries instructions」；不再出现「propose_rule」 | |
+| 9 | 已做 | 不再出现「rule_create、rule_list、rule_revoke、propose_rule、RuleReviewService」 | |
+| 10 | 已做 | 不再出现「importantSenders」；`packages/persistence-sqlite/test/rule-book-migration.contract.test.ts`「[ADR-0374] deletes only the two unread settings rows and the quiet hours retired in November, with their history」 | |
+| 11 | 已做 | `packages/persistence-sqlite/test/rule-book-migration.contract.test.ts`「[ADR-0374] deletes only the two unread settings rows and the quiet hours retired in November, with their history」 | |
+| 12 | 已做 | 随 PR 1552、1915 和手机 PR 做完：`test/integration/production-http-composition-process.test.ts`「[ADR-0374][ADR 0370] 在聊天里说“以后动日历先问我”当场改严，不存成规矩；说“不用问了”先出一张写明哪件事的卡，点了才改松；删日程改不成直接做」；`clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testStandingRequestsComeFirstUnderOneHeading」 | |
 
 <a id="options"></a>
 

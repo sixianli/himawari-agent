@@ -62,6 +62,52 @@ describe("source-mode import check", () => {
     expect(checkSourceModeImports({ root, entries }).passed).toBe(true);
   });
 
+  it("follows imports of the repository's own packages through their exports, subpaths included", () => {
+    const root = fixture({
+      "packages/store/src/main.ts":
+        'import { KINDS, type Kind } from "@app/core";\nimport { SAFE } from "@app/core/safe";\nimport { x } from "@app/core/gone";\nimport type { T } from "@app/core/types-only";\n',
+      "packages/core/package.json":
+        '{"name":"@app/core","exports":{".":"./src/index.ts","./safe":"./src/safe.ts"}}',
+      "packages/core/src/index.ts": 'export * from "./kinds.js";\n',
+      "packages/core/src/kinds.ts": "export const KINDS = [];\n",
+      "packages/core/src/safe.ts": "export const SAFE = 1;\n",
+    });
+    const result = checkSourceModeImports({ root, entries: ["packages/store/src/main.ts"] });
+    expect(result.problems).toHaveLength(2);
+    expect(result.problems).toEqual(
+      expect.arrayContaining([
+        {
+          file: "packages/core/src/index.ts",
+          specifier: "./kinds.js",
+          reason: "not-found-in-source-mode",
+          through: "packages/store/src/main.ts",
+        },
+        {
+          file: "packages/store/src/main.ts",
+          specifier: "@app/core/gone",
+          reason: "not-exported",
+        },
+      ]),
+    );
+  });
+
+  it("still follows packages from the other entries when one entry is only checked for its own files", () => {
+    const root = fixture({
+      "src/built.ts": 'import { x } from "@app/core";\nimport { y } from "./own.js";\n',
+      "src/main.ts": 'import { x } from "@app/core";\n',
+      "packages/core/package.json": '{"name":"@app/core","exports":{".":"./src/index.ts"}}',
+      "packages/core/src/index.ts": 'export * from "./kinds.js";\n',
+    });
+    const specifiers = (entries) =>
+      checkSourceModeImports({
+        root,
+        entries,
+        packagesNotFollowedFrom: ["src/built.ts"],
+      }).problems.map((problem) => problem.specifier);
+    expect(specifiers(["src/built.ts"])).toEqual(["./own.js"]);
+    expect(specifiers(["src/main.ts", "src/built.ts"]).sort()).toEqual(["./kinds.js", "./own.js"]);
+  });
+
   it("ignores bare package specifiers and node builtins", () => {
     const root = fixture({
       "src/main.ts": 'import { x } from "@scope/pkg";\nimport fs from "node:fs";\n',

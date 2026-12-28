@@ -40,8 +40,16 @@ export interface RunExecutionSource {
   readonly occurredAt: string;
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
+  readonly viaCall?: true;
   readonly chatApp?: string;
-  readonly retryOf?: { readonly runId: RunId; readonly messageId: MessageId };
+  readonly retryOf?: {
+    readonly runId: RunId;
+    readonly messageId: MessageId;
+    readonly moved?: {
+      readonly to: "own" | "job_done";
+      readonly askedRef: PayloadRef | null;
+    };
+  };
 }
 
 export interface RunExecutionSourcePort {

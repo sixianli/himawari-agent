@@ -41,7 +41,6 @@ import {
   createProactivePushSource,
   PROACTIVE_GOOGLE_CALLBACK_PATH,
   ProductionProactive,
-  type ProductionProactiveOptions,
 } from "../../apps/agent-service/src/production-proactive.ts";
 import {
   ProductionWebPush,
@@ -50,6 +49,7 @@ import {
 import { startApnsCompanion } from "../fixtures/apns-companion.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
+const NIGHTS = { days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" };
 const OWNER_ID = createOwnerId("owner-proactive-production");
 const AGENT_ID = createAgentId("agent-proactive-production");
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
@@ -178,7 +178,6 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
   async function setup(
     options: {
       readonly registry?: ProactiveSourceRegistry<ProactiveSource>;
-      readonly ruleReview?: ProductionProactiveOptions["ruleReview"];
       readonly resume?: { readonly stateRoot: string; readonly clock: ManualClock };
     } = {},
   ) {
@@ -244,6 +243,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     const authorizationFailures: string[] = [];
     const proactive = new ProductionProactive({
       scope,
+      quietPeriods: async () => [NIGHTS],
       pending: repository.pendingAuthorizations(),
       configuration: {
         modelRef: MODEL_REF,
@@ -251,8 +251,6 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
         intervalMs: 900_000,
         perCheckMs: 180_000,
         dailyCostMicros: 1_000_000,
-        ruleReplayDays: 30,
-        ruleReplayMailsPerOutcome: 300,
         reviewBudgetSeconds: 120,
         reviewSecondsPerItem: 5,
         reviewMemoryUnusedDays: 90,
@@ -264,7 +262,6 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       ...(options.registry ? { registry: options.registry } : {}),
       reader: createGmailReader({ oauth, fetch: google.fetch }),
       readAccount: (accessToken) => readGmailAccount({ accessToken, fetch: google.fetch }),
-      ownerRules: repository.ownerRules(),
       model: {
         get model() {
           return scripted;
@@ -290,7 +287,6 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       estimateCostMicros: () => 1_000,
       clock,
       ids,
-      ...(options.ruleReview ? { ruleReview: options.ruleReview } : {}),
       onFailure: (error) => failures.push(error),
       onAuthorizationFailed: (reason) => authorizationFailures.push(reason),
     });
@@ -400,8 +396,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
         updatedAt: now,
       },
     });
-    const settings = await h.store.readSettings(scope);
-    await h.store.writeSettings({ ...scope, ...settings, enabled: true, now });
+    await h.store.setEnabled({ ...scope, enabled: true, now });
   }
 
   it("[ACCT-6] lists every connected mailbox, changes the default one on command and disconnects one mailbox without touching the other", async () => {
@@ -528,6 +523,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     });
     h.clock.advance(40 * 60_000);
     await h.proactive.tick();
+    expect((await h.overview()).quietHours).toEqual([NIGHTS]);
     expect((await h.overview()).decisions).toEqual([]);
     expect(h.prompts).toEqual([]);
     expect(await sources()).toMatchObject([
@@ -721,6 +717,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       account: null,
       connectedAt: null,
       added: false,
+      access: null,
     });
 
     expect(await h.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
@@ -730,6 +727,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       name: "gmail",
       status: "connected",
       account: "andy@example.com",
+      access: ["read"],
     });
     await h.proactive.stop();
     expect((await h.overview()).connection).toMatchObject({
@@ -880,48 +878,12 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     ).toEqual([]);
   });
 
-  const smbcRule = {
-    type: "mail_must_notify",
-    summary: "SMBC 的邮件一律提醒",
-    params: { senderDomains: ["smbc.co.jp"] },
-  };
-  const checkInbox = async (h: Awaited<ReturnType<typeof setup>>) => {
-    await connect(h);
-    await h.proactive.stop();
-  };
-
-  it("[P2-3] tells her which of the owner's mail rules a new mail matches, and leaves the decision to her", async () => {
-    const h = await setup();
-    await h.ownerRules.create({
-      ...scope,
-      ruleId: "owner:smbc",
-      parameters: smbcRule,
-      source: "chat:thread-1",
-      sourceMemoryId: "memory:rule:smbc",
-      now: h.clock.now(),
-    });
-    await checkInbox(h);
-    expect(h.submitted).toHaveLength(1);
-    expect(h.submitted[0]?.summary).toContain("主人立过的规则命中：SMBC 的邮件一律提醒");
-    expect((await h.overview()).insights).toEqual([]);
-    await h.push.tick();
-    expect(h.alerts()).toEqual([]);
-    expect(h.failures).toEqual([]);
-  });
-
   it("[I-261212-hijf] reads a mail whose stored words are gone from Gmail again, word for word as it arrived, and says so when Gmail no longer has it", async () => {
     const h = await setup();
-    await h.ownerRules.create({
-      ...scope,
-      ruleId: "owner:smbc",
-      parameters: smbcRule,
-      source: "chat:thread-1",
-      sourceMemoryId: "memory:rule:smbc",
-      now: h.clock.now(),
-    });
-    await checkInbox(h);
+    await connect(h);
+    await h.proactive.stop();
     const arrived = h.submitted[0];
-    expect(arrived?.summary).toContain("主人立过的规则命中：SMBC 的邮件一律提醒");
+    expect(h.submitted).toHaveLength(1);
     const signal = new AbortController().signal;
     expect(await h.proactive.rereadMailForInbox(arrived?.sourceRef ?? "", signal)).toEqual({
       kind: "found",
@@ -931,57 +893,20 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     expect(await h.proactive.rereadMailForInbox("sale", signal)).toEqual({ kind: "gone" });
   });
 
-  it("[P2-3][reverse] a mail no rule matches carries no rule line", async () => {
-    const h = await setup();
-    await h.ownerRules.create({
-      ...scope,
-      ruleId: "owner:elsewhere",
-      parameters: { ...smbcRule, params: { senderDomains: ["isa.go.jp"] } },
-      source: "chat:thread-1",
-      sourceMemoryId: "memory:rule:elsewhere",
-      now: h.clock.now(),
-    });
-    await checkInbox(h);
-    expect(h.submitted).toHaveLength(1);
-    expect(h.submitted[0]?.summary).not.toContain("主人立过的规则命中");
-  });
-
   it("[PG-12] lets the owner tune and disconnect, which revokes Google access and forgets the mail", async () => {
     const h = await setup();
     await connect(h);
     await h.proactive.stop();
 
-    await h.command("proactive.settings.set", {
-      enabled: true,
-      quietHours: [{ days: [6, 0], start: "22:00", end: "08:00" }],
-      importantSenders: ["Teacher@School.example", "@city.shinjuku.lg.jp"],
-    });
-    const tuned = await h.overview();
-    expect(tuned.quietHours).toEqual([{ days: [0, 6], start: "22:00", end: "08:00" }]);
-    expect(tuned.importantSenders).toEqual(["teacher@school.example", "@city.shinjuku.lg.jp"]);
-    expect(() =>
-      h.command("proactive.settings.set", {
-        enabled: true,
-        quietHours: [{ days: [6, 0], start: "22:00", end: "08:00" }],
-        importantSenders: ["\ud800@school.example"],
-      }),
-    ).toThrow("importantSenders");
-    expect((await h.overview()).importantSenders).toEqual(tuned.importantSenders);
-
     await h.command("proactive.pause", {});
     await h.command("proactive.pause", {});
     const paused = await h.overview();
     expect(paused.enabled).toBe(false);
-    expect(paused.quietHours).toEqual(tuned.quietHours);
-    expect(paused.importantSenders).toEqual(tuned.importantSenders);
     const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
     expect(database.prepare("SELECT count(*) FROM observation_events").pluck().get()).toBe(0);
     database.close();
-    await h.command("proactive.settings.set", {
-      enabled: true,
-      quietHours: tuned.quietHours,
-      importantSenders: tuned.importantSenders,
-    });
+    await h.command("proactive.settings.set", { enabled: true });
+    expect((await h.overview()).enabled).toBe(true);
 
     await h.push.tick();
     expect(h.alerts()).toEqual([]);
@@ -1017,28 +942,4 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     await connect(h);
     await h.proactive.stop();
   }
-
-  it("[P4-1] rechecks rules whose source memory changed before each mail check, and a failed recheck does not stop the check", async () => {
-    const seen: string[] = [];
-    let fail = false;
-    const h = await setup({
-      ruleReview: {
-        run: async () => {
-          seen.push(`review:${(await h.overview()).decisions.length}`);
-          if (fail) throw new Error("RULE_REVIEW_BROKEN");
-          return [];
-        },
-      },
-    });
-    await storeConnectedGmail(h);
-    await h.proactive.tick();
-    expect(seen).toEqual(["review:0"]);
-    expect((await h.overview()).decisions).toHaveLength(1);
-    fail = true;
-    h.clock.advance(40 * 60_000);
-    await h.proactive.tick();
-    expect(seen).toEqual(["review:0", "review:1"]);
-    expect((await h.overview()).decisions).toHaveLength(2);
-    expect(h.failures.map((error) => (error as Error).message)).toEqual(["RULE_REVIEW_BROKEN"]);
-  });
 });

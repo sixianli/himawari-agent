@@ -14,66 +14,38 @@ public struct MemoryRootView: View {
         case memory(String)
         case edit(String)
         case batch([String])
-        case rule(String)
     }
 
     @State private var store: MemoryStore
     @State private var selected: MemoryItem?
-    @State private var selectedRule: RuleSummary?
-    @State private var ruleMemory: MemoryItem?
     @State private var editing: MemoryItem?
     @State private var actionFailed = false
     @State private var trashOpen = false
+    @State private var tidyUpsOpen = false
+    @State private var tidiedBatch: [String]?
+    @State private var tidiedMemory: MemoryItem?
     @State private var openBatch: [String]?
     @State private var openingDone = false
     @State private var query = ""
     @State private var search = SearchState.idle
-    private let talk: (String) -> Void
     private let opening: Opening?
-    private let rulesShownElsewhere: Set<String>
 
-    public init(api: DeviceAPI, confirmKey: DeviceKeySigner, talk: @escaping (String) -> Void) {
-        let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
-        _store = State(initialValue: MemoryStore(gateway: gateway))
-        self.talk = talk
-        opening = nil
-        rulesShownElsewhere = []
-    }
-
-    init(
-        store: MemoryStore,
-        opening: Opening? = nil,
-        rulesShownElsewhere: Set<String> = [],
-        talk: @escaping (String) -> Void = { _ in }
-    ) {
+    init(store: MemoryStore, opening: Opening? = nil) {
         _store = State(initialValue: store)
         self.opening = opening
-        self.rulesShownElsewhere = rulesShownElsewhere
-        self.talk = talk
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if Self.trimmed(query).isEmpty {
-                    content
-                } else {
-                    MemorySearchList(store: store, query: Self.trimmed(query), state: search) { selected = $0 }
-                }
+        GroupedPage(M.memoryTitle) {
+            if Self.trimmed(query).isEmpty {
+                content
+            } else {
+                MemorySearchList(store: store, query: Self.trimmed(query), state: search) { selected = $0 }
             }
-            .padding(.horizontal, DesignTokens.Size.pagePaddingX)
-            .padding(.top, 8)
-            .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
         }
-        .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.load() }
-        .pageBackground()
-        .navigationTitle(M.memoryTitle)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
-        #endif
-        .searchable(text: $query, prompt: Text(M.searchPrompt))
+        .pageSearch(text: $query, prompt: M.searchPrompt)
         .task(id: Self.trimmed(query)) { await runSearch(Self.trimmed(query)) }
         .task {
             await store.load()
@@ -85,20 +57,6 @@ public struct MemoryRootView: View {
         .navigationDestination(item: $selected) { item in
             MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { selected = nil }
         }
-        .navigationDestination(item: $selectedRule) { rule in
-            RuleDetailPage(
-                rule: rule,
-                respond: { action in respond(rule, action) },
-                talk: {
-                    selectedRule = nil
-                    talk(M.ruleDraft(rule.summary))
-                },
-                openMemory: { id in ruleMemory = store.memory(id) }
-            )
-            .navigationDestination(item: $ruleMemory) { item in
-                MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { ruleMemory = nil }
-            }
-        }
         .navigationDestination(item: $editing) { item in
             MemoryEditPage(item: item, store: store) { text in await save(item, text) }
         }
@@ -106,15 +64,17 @@ public struct MemoryRootView: View {
         .navigationDestination(isPresented: $trashOpen) {
             MemoryTrashPage(store: store) { trashOpen = false }
         }
+        .navigationDestination(isPresented: $tidyUpsOpen) {
+            MemoryTidyUpsPage(batches: store.recentBatches) { tidiedBatch = [$0] }
+                .navigationDestination(item: $tidiedBatch) { batchIds in
+                    MemoryBatchPage(store: store, batchIds: batchIds, openMemory: { tidiedMemory = store.memory($0) }) { tidiedBatch = nil }
+                        .navigationDestination(item: $tidiedMemory) { item in
+                            MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { tidiedMemory = nil }
+                        }
+                }
+        }
         .navigationDestination(item: $openBatch) { batchIds in
             MemoryBatchPage(store: store, batchIds: batchIds, openMemory: openMemory) { openBatch = nil }
-        }
-    }
-
-    private func respond(_ rule: RuleSummary, _ action: String) {
-        Task {
-            let reason = action == "undo" ? M.confirmUndoRule : M.confirmReconfirmRule
-            if await perform({ try await store.respond(rule, action: action, reason: reason) }) { selectedRule = nil }
         }
     }
 
@@ -133,7 +93,7 @@ public struct MemoryRootView: View {
         do {
             let hits = try await store.search(text)
             guard !Task.isCancelled else { return }
-            search = .found(hits.filter { !$0.isRule })
+            search = .found(hits)
         } catch {
             guard !Task.isCancelled else { return }
             search = .failed
@@ -146,7 +106,6 @@ public struct MemoryRootView: View {
         case .memory(let id): selected = memories.first { $0.memoryId == id }
         case .edit(let id): editing = memories.first { $0.memoryId == id }
         case .batch(let ids): openBatch = ids
-        case .rule(let id): selectedRule = store.rule(id)
         case nil: break
         }
     }
@@ -172,23 +131,26 @@ public struct MemoryRootView: View {
     @ViewBuilder private var content: some View {
         switch store.phase {
         case .loading:
-            ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+            LoadingState().fillsPage()
         case .failed:
-            EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+            EmptyStateView(Text(M.loadFailed)).fillsPage()
         case .loaded:
-            if let overview = store.overview {
-                ServerSwitch(isOn: !overview.capturePaused, change: setRemembering) {
-                    Text(M.rememberNew).foregroundStyle(Color.hmText)
+            RememberedList(store: store) { selected = $0 }
+            Section {
+                if let overview = store.overview {
+                    ServerSwitch(isOn: !overview.capturePaused, change: setRemembering) {
+                        Text(M.rememberNew).foregroundStyle(Color.hmText)
+                    }
                 }
-                .himawariCard()
+                if !store.recentBatches.isEmpty {
+                    MemoryRow(text: M.recentTidyUps) { tidyUpsOpen = true }
+                }
+                if !store.trashed.isEmpty {
+                    Button { trashOpen = true } label: {
+                        SettingsRow(icon: nil, title: M.trashTitle, value: M.memoryCount(store.trashed.count), chevron: true)
+                    }
+                }
             }
-            RecentBatchesList(batches: store.recentBatches) { openBatch = [$0] }
-            RememberedList(
-                store: store,
-                rulesShownElsewhere: rulesShownElsewhere,
-                openTrash: { trashOpen = true },
-                openRule: { selectedRule = $0 }
-            ) { selected = $0 }
         }
     }
 
@@ -197,19 +159,15 @@ public struct MemoryRootView: View {
     }
 }
 
-struct RecentBatchesList: View {
+struct MemoryTidyUpsPage: View {
     let batches: [MemoryChangeBatch]
     let open: (String) -> Void
 
     var body: some View {
-        if !batches.isEmpty {
-            GroupedSection(Text(M.recentTidyUps)) {
-                ForEach(Array(batches.enumerated()), id: \.element.id) { index, batch in
-                    Button { open(batch.batchId) } label: {
-                        MemoryRow(text: M.batchRow(batch), detail: nil, opens: true)
-                    }
-                    .buttonStyle(.pressable)
-                    if index < batches.count - 1 { RowSeparator() }
+        GroupedPage(M.recentTidyUps) {
+            Section {
+                ForEach(batches) { batch in
+                    MemoryRow(text: M.batchRow(batch)) { open(batch.batchId) }
                 }
             }
         }
@@ -225,17 +183,14 @@ struct MemorySearchList: View {
     var body: some View {
         switch state {
         case .idle, .searching:
-            ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+            LoadingState().fillsPage()
         case .failed:
-            EmptyStateView(Text(M.searchFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+            EmptyStateView(Text(M.searchFailed)).fillsPage()
         case .found(let hits) where hits.isEmpty:
-            EmptyStateView(Text(M.noSearchResults(query))).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+            EmptyStateView(Text(M.noSearchResults(query))).fillsPage()
         case .found(let hits):
-            GroupedSection {
-                ForEach(Array(hits.enumerated()), id: \.element.id) { index, hit in
-                    row(hit)
-                    if index < hits.count - 1 { RowSeparator() }
-                }
+            Section {
+                ForEach(hits) { row($0) }
             }
         }
     }
@@ -243,55 +198,29 @@ struct MemorySearchList: View {
     @ViewBuilder private func row(_ hit: MemorySearchHit) -> some View {
         let detail = M.category(hit.category)
         if let item = store.memory(hit.memoryId) {
-            Button { openMemory(item) } label: { MemoryRow(text: hit.text, detail: detail, opens: true) }
-                .buttonStyle(.pressable)
+            MemoryRow(text: hit.text, detail: detail) { openMemory(item) }
         } else {
-            MemoryRow(text: hit.text, detail: detail)
+            MemoryRowLabel(text: hit.text, detail: detail)
         }
     }
 }
 
 struct RememberedList: View {
     let store: MemoryStore
-    let rulesShownElsewhere: Set<String>
-    let openTrash: () -> Void
-    let openRule: (RuleSummary) -> Void
     let open: (MemoryItem) -> Void
 
     var body: some View {
-        let groups = store.groups(categoryLabel: M.category, rulesShownElsewhere: rulesShownElsewhere)
-        let trashed = store.trashed.count
-        if groups.isEmpty && trashed == 0 {
-            EmptyStateView(Text(M.nothingRemembered)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
-        } else {
-            VStack(alignment: .leading, spacing: 24) {
-                ForEach(groups) { group in
-                    GroupedSection(Text(group.label)) {
-                        ForEach(Array(group.items.enumerated()), id: \.element.id) { index, entry in
-                            Button {
-                                switch entry {
-                                case .memory(let item): open(item)
-                                case .rule(let rule): openRule(rule)
-                                }
-                            } label: {
-                                switch entry {
-                                case .memory(let item): MemoryRow(text: item.text, detail: detail(store.provenance(item)), opens: true)
-                                case .rule(let rule): MemoryRow(text: rule.summary, detail: M.ruleState(rule), opens: true)
-                                }
-                            }
-                            .buttonStyle(.pressable)
-                            if index < group.items.count - 1 { RowSeparator() }
-                        }
-                    }
+        let groups = store.groups(categoryLabel: M.category)
+        if groups.isEmpty {
+            EmptyStateView(Text(M.nothingRemembered)).fillsPage()
+        }
+        ForEach(groups) { group in
+            Section {
+                ForEach(group.items) { item in
+                    MemoryRow(text: item.text, detail: detail(store.provenance(item))) { open(item) }
                 }
-                if trashed > 0 {
-                    GroupedSection {
-                        Button(action: openTrash) {
-                            MemoryRow(text: M.trashRow(trashed), detail: nil, opens: true)
-                        }
-                        .buttonStyle(.pressable)
-                    }
-                }
+            } header: {
+                Text(group.label).foregroundStyle(Color.hmMuted)
             }
         }
     }
@@ -308,30 +237,37 @@ struct RememberedList: View {
 
 struct MemoryRow: View {
     let text: String
-    let detail: String?
-    var opens = false
+    var detail: String? = nil
+    let action: () -> Void
 
     var body: some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
-            VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
-                Text(text)
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                if let detail {
-                    Text(detail)
-                        .hmType(DesignTokens.TypeScale.secondary)
-                        .foregroundStyle(Color.hmMuted)
-                }
+        Button(action: action) {
+            HStack(spacing: SL.rowGap) {
+                MemoryRowLabel(text: text, detail: detail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                RowChevron()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if opens {
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+            .contentShape(Rectangle())
+        }
+    }
+}
+
+struct MemoryRowLabel: View {
+    private static let shownLines = 3
+
+    let text: String
+    var detail: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            Text(text)
+                .foregroundStyle(Color.hmText)
+                .lineLimit(Self.shownLines)
+            if let detail {
+                Text(detail)
+                    .font(.subheadline)
                     .foregroundStyle(Color.hmMuted)
-                    .accessibilityHidden(true)
             }
         }
-        .padding(.vertical, DesignTokens.Size.rowGap)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
     }
 }

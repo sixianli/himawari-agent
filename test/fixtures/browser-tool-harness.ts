@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
@@ -34,6 +33,7 @@ import {
 import {
   BROWSER_CAPABILITY_REF,
   BROWSER_CARD_STEP,
+  BROWSER_PURCHASE_TARGET,
   BROWSER_SITE_TARGET,
   type BrowserComputer,
   type BrowserComputerExecInput,
@@ -43,9 +43,16 @@ import {
   ProductionBrowserTools,
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.js";
+import { purchaseRecords } from "../../apps/agent-service/src/production-purchases.js";
+import {
+  declinedByOwner,
+  macAwayAsk,
+} from "../../apps/agent-service/src/production-mac-chrome-cards.js";
 import {
   browserCardRow,
   browserHandOverRow,
+  browserPaymentRow,
+  browserMacAwayRow,
   browserSignInRow,
   browserStepRow,
   productionToolActionRegistry,
@@ -55,6 +62,7 @@ import {
   CallAllowlist,
   normalizeAllowedDomains,
 } from "../../packages/runtime-sandbox/src/user-computer/egress.ts";
+import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import { answerApproval } from "../support/answer-approval.ts";
 import { PREINSTALLED_CHROMIUM } from "./chromium-launch.ts";
 import { repositoryRoot } from "./product-path-harness.ts";
@@ -73,6 +81,7 @@ export const PROGRAM = path.join(
 export const CALL_MS = 90_000;
 const RESERVE_MS = 5_000;
 const PUBLIC_KEEP_MS = 30 * 86_400_000;
+const REFUSAL_KEEP_MS = 6 * 3_600_000;
 
 export const NO_CHROMIUM = "NO_CHROMIUM";
 
@@ -103,17 +112,7 @@ export function chromiumEnv(): Record<string, string> {
   };
 }
 
-export async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolve(port));
-    });
-  });
-}
+export const freePort = ownPort;
 
 export function liveOnThisMachine(
   environment: () => Record<string, string>,
@@ -326,6 +325,7 @@ export function installBrowserToolHarness(): void {
       clock,
       ids,
       intentLifetimeMs: 600_000,
+      ledger: ledger(),
     });
     home = await mkdtemp(path.join(testTemporaryRoot(), "browser-home-"));
     computer = new ComputerOnThisMachine(home, await freePort());
@@ -341,6 +341,16 @@ export function installBrowserToolHarness(): void {
     if (home) await rm(home, { recursive: true, force: true });
   }, CALL_MS);
 }
+
+export const ledger = () => resource.repository.actionLedger();
+
+export const storedPurchases = () =>
+  purchaseRecords({
+    configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
+    state: resource.repository,
+    authority: () => SERVICE_AUTHORITY.lease,
+    clock: { now: () => new Date().toISOString() },
+  });
 
 export function browserTools(
   overrides: Partial<ProductionBrowserToolsOptions> = {},
@@ -362,8 +372,11 @@ export function browserTools(
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 8 * 1024 * 1024,
     leftHandOvers: handOvers,
+    purchases: storedPurchases(),
+    macWaits: { again: async () => undefined },
     publicKeepMs: PUBLIC_KEEP_MS,
     runFinished: async () => false,
+    refusalKeepMs: REFUSAL_KEEP_MS,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
     now: () => Date.now(),
     readLocale: async () =>
@@ -424,6 +437,47 @@ export async function use(
       );
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
     },
+    approvePayment: async (purchase, step, display) => {
+      const decision = await ownerScope.authorize(
+        invocation,
+        browserPaymentRow(row),
+        freeze,
+        undefined,
+        {
+          alwaysAsk: true,
+          step,
+          targets: [{ type: BROWSER_PURCHASE_TARGET, ref: purchase.site }],
+          display,
+        },
+      );
+      if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
+    },
+    settlePayment: async (step, outcome) => {
+      const { runId, toolCallId } = invocation;
+      const at = new Date().toISOString();
+      await ledger().settle({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        runId,
+        toolCallId,
+        step,
+        at,
+        ...outcome,
+      });
+    },
+    confirmPayment: async ({ runId, toolCallId, step }, { state, display }) => {
+      await ledger().confirm({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        runId,
+        toolCallId,
+        step,
+        state,
+        title: display.displayTitle,
+        preview: display.bodyPreview,
+        at: new Date().toISOString(),
+      });
+    },
     authorizeSites: async (sites, display, step) => {
       const decision = await ownerScope.authorize(
         invocation,
@@ -453,7 +507,25 @@ export async function use(
           intentParameters: parameters,
         },
       );
+      if (signIn.onMac && declinedByOwner(decision)) return "declined";
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
+      return undefined;
+    },
+    standsOnMac: (site) =>
+      ownerScope.coveredByAllowance(
+        invocation,
+        browserSignInRow(row, true),
+        browserSignInAsk({ site, onMac: true }),
+      ),
+    waitForMac: async (site, display) => {
+      const decision = await ownerScope.authorize(
+        invocation,
+        browserMacAwayRow(row),
+        freeze,
+        undefined,
+        { ...macAwayAsk(site), display },
+      );
+      if (decision.decision === "DENY") throw new Stopped(JSON.stringify(decision).slice(0, 300));
     },
     leaveForOwner: async (handOver, display) => {
       const decision = await ownerScope.authorize(
@@ -485,8 +557,10 @@ export async function use(
 
 export async function ownerSignedInTo(...hosts: readonly string[]): Promise<void> {
   const at = new Date().toISOString();
+  const folder = path.join(home, ".himawari/browser");
+  await mkdir(folder, { recursive: true, mode: 0o700 });
   await writeFile(
-    path.join(home, ".himawari/browser/signed-in.json"),
+    path.join(folder, "signed-in.json"),
     JSON.stringify(Object.fromEntries(hosts.map((host) => [host, at]))),
   );
 }
@@ -517,12 +591,19 @@ export async function pendingCount(): Promise<number> {
   return (await pendingAll()).length;
 }
 
-export function respond(approval: GovernedApprovalRequest, decision: "approved" | "denied") {
+export function respond(
+  approval: GovernedApprovalRequest,
+  decision: "approved" | "denied",
+  recentAuthenticationRef: string | null = null,
+  purchase = approval.display?.purchase ?? null,
+) {
   return answerApproval(
     resource.repository.authorizationStore(),
     approval,
     decision,
     (scope) => `${scope}:respond:${++sequence}`,
+    recentAuthenticationRef,
+    purchase,
   );
 }
 

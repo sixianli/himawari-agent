@@ -30,6 +30,7 @@ import type {
   DeviceActionStorePort,
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
+  FileLabelStorePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
@@ -62,6 +63,7 @@ import type {
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
+  PayloadBatchPort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
@@ -74,8 +76,6 @@ import type {
   RealEvalStorePort,
   ReliableEventPort,
   ReliableEventRecord,
-  RuleReviewOwnerStorePort,
-  RuleReviewStorePort,
   RunCheckpointStore,
   RunDispatchPort,
   RunExecutionSourcePort,
@@ -98,9 +98,11 @@ import type {
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
+  ToolRecoveryStorePort,
   TraceStorePort,
   TrialStorePort,
   VaultStorePort,
+  VoiceCallStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
 import {
@@ -110,6 +112,7 @@ import {
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
+import type { StepResultStorePort } from "@himawari-agent/application/step-results";
 import type {
   AgentAuthorityLease,
   AgentId,
@@ -606,6 +609,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.payloadStore(ownerId, agentId);
   }
 
+  payloadBatch(ownerId: OwnerId, agentId: AgentId): PayloadBatchPort {
+    return this.durable.payloadBatch(ownerId, agentId);
+  }
+
   runPayloadArtifactPort(
     ownerId: OwnerId,
     agentId: AgentId,
@@ -742,6 +749,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.missedRecords();
   }
 
+  toolRecovery(): ToolRecoveryStorePort {
+    return this.durable.toolRecovery();
+  }
+
   owed(): OwedStorePort {
     return this.durable.owed();
   }
@@ -792,10 +803,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   mcpMemorySync(): McpMemorySyncStorePort {
     return this.durable.mcpMemorySync();
-  }
-
-  ruleReviews(): RuleReviewStorePort & RuleReviewOwnerStorePort {
-    return this.durable.ruleReviews();
   }
 
   memoryReviews(): MemoryReviewStorePort {
@@ -894,12 +901,24 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.cacheKeepalive();
   }
 
+  voiceCalls(): VoiceCallStorePort {
+    return this.durable.voiceCalls();
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return this.durable.modelRouteAlerts();
   }
 
   ownerPreferences(): OwnerPreferencesStorePort {
     return this.durable.ownerPreferences();
+  }
+
+  stepResults(): StepResultStorePort {
+    return this.durable.stepResults();
+  }
+
+  fileLabels(): FileLabelStorePort {
+    return this.durable.fileLabels();
   }
 
   threadArtifacts(): ThreadArtifactStorePort {

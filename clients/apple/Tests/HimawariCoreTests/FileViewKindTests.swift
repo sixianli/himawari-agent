@@ -11,7 +11,9 @@ import Testing
         ("logo.svg", "image/svg+xml", .html),
         ("data.csv", "text/csv", .csv),
         ("load.py", "text/x-python", .text),
-        ("config.json", "application/json", .text),
+        ("config.json", "application/json", .json),
+        ("config.json", "application/octet-stream", .json),
+        ("events.jsonl", "", .json),
         ("main.swift", "", .text),
         ("屋顶.jpg", "image/jpeg", .image),
         ("季度报告.pdf", "application/pdf", .pdf),
@@ -45,6 +47,11 @@ import Testing
     @Test func onlyMarkdownAndWebPagesOfferSource() {
         let toggling = FileViewKind.allCases.filter(\.hasSourceToggle)
         #expect(Set(toggling) == [.markdown, .html])
+    }
+
+    @Test func findingWordsInMarkdownAndJSONGoesThroughTheirSource() {
+        #expect(Set(FileViewKind.allCases.filter(\.findsInSource)) == [.markdown, .json])
+        #expect(FileViewKind.allCases.allSatisfy { !($0.findsInSource && $0.findsInPlace) })
     }
 
     @Test func onlyMarkdownAndWebPagesAskWhetherToShareAsPdf() {

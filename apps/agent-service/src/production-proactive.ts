@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type {
   OwnerTimeZoneReader,
   PendingAuthorizationStorePort,
+  QuietPeriod,
 } from "@himawari-agent/application";
 import {
   ApplicationPortError,
@@ -12,9 +13,6 @@ import {
   limitedSourceReader,
   type MailInboxPort,
   type MemoryCheckupService,
-  OwnerRuleReplay,
-  type OwnerRuleReplayResult,
-  type OwnerRuleStorePort,
   PORT_ERROR_CODES,
   PROACTIVE_SOURCE_LIMIT_ON_REACH,
   PROACTIVE_SOURCES,
@@ -38,9 +36,6 @@ import {
   type ProactiveSourceRunner,
   type ProactiveStorePort,
   proactiveSourceLimitsValid,
-  type RuleRecord,
-  type RuleReviewReport,
-  type RuleReviewService,
   readProactiveOverview,
   readProactiveSourceSettings,
   recordProactiveProgramEntry,
@@ -56,6 +51,7 @@ import {
   type DeviceConnectionOutcome,
   deviceCallbackSchemeOf,
   deviceCallbackState,
+  GMAIL_COMPOSE_SCOPE,
   type GoogleOAuth,
 } from "@himawari-agent/platform-node";
 import type { ProactivePushSource } from "./production-web-push.js";
@@ -77,7 +73,6 @@ export const PRODUCTION_PROACTIVE_OPERATIONS = Object.freeze([
 
 export const PROACTIVE_GOOGLE_CALLBACK_PATH = "/api/proactive/v1/google/callback";
 export const PROACTIVE_MAX_OUTPUT_TOKENS = 4096;
-export const RULE_REVIEW_MAX_OUTPUT_TOKENS = 2048;
 
 const STATE_TTL_MS = 10 * 60_000;
 const MAX_PENDING_STATES = 20;
@@ -110,10 +105,6 @@ function clean(text: string, limit: number): string {
     clipped += character;
   }
   return clipped;
-}
-
-function normalizeSender(sender: string): string {
-  return sender.trim().toLowerCase();
 }
 
 export function createProactivePushSource(options: {
@@ -166,7 +157,6 @@ export interface ProductionProactiveOptions {
   readonly configuration: ProactiveConfiguration;
   readonly timeZone: OwnerTimeZoneReader;
   readonly store: ProactiveStorePort;
-  readonly ownerRules?: Pick<OwnerRuleStorePort, "list">;
   readonly seal: ProactiveSealPort;
   readonly oauth: GoogleOAuth;
   readonly pending?: PendingAuthorizationStorePort;
@@ -176,9 +166,8 @@ export interface ProductionProactiveOptions {
   readonly runners?: readonly ProactiveSourceRunner[];
   readonly onLimit?: (hit: ProactiveSourceLimitHit) => void;
   readonly readAccount: (accessToken: string) => Promise<string>;
+  readonly quietPeriods: () => Promise<readonly QuietPeriod[]>;
   readonly model: ProactiveModelInvoker;
-  readonly ruleReview?: Pick<RuleReviewService, "run">;
-  readonly onRuleReview?: (reports: readonly RuleReviewReport[]) => void;
   readonly checkup?: Pick<MemoryCheckupService, "list" | "act" | "undo">;
   readonly estimateCostMicros: (prompt: string) => number;
   readonly clock: ClockPort;
@@ -197,6 +186,8 @@ export interface ProactiveAppAuthorizationStart {
 }
 
 export const PROACTIVE_APP_CALLBACK_HOST = "gmail-authorization";
+const MAIL_ACCESS_TIMEOUT_MS = 4_000;
+
 export const GMAIL_CONNECTION_TITLE = "Gmail";
 
 interface PendingAuthorization {
@@ -241,7 +232,6 @@ export class ProductionProactive {
       },
       perCheckMs: options.configuration.perCheckMs,
       timeZone: options.timeZone,
-      ...(options.ownerRules ? { ownerRuleStore: options.ownerRules } : {}),
       clock: options.clock,
       ids: options.ids,
       ...(options.onReadFailed ? { onReadFailed: options.onReadFailed } : {}),
@@ -315,17 +305,12 @@ export class ProductionProactive {
   }
 
   tick(): Promise<void> {
-    this.#running ??= this.#reviewRulesThenRunSources()
+    this.#running ??= this.#runSources()
       .catch(this.#options.onFailure)
       .finally(() => {
         this.#running = undefined;
       });
     return this.#running;
-  }
-
-  async #reviewRulesThenRunSources(): Promise<void> {
-    await this.reviewRules();
-    await this.#runSources();
   }
 
   async #runSources(): Promise<void> {
@@ -366,30 +351,6 @@ export class ProductionProactive {
       },
       entry,
     );
-  }
-
-  async reviewRules(): Promise<readonly RuleReviewReport[]> {
-    if (!this.#options.ruleReview) return [];
-    try {
-      const reports = await this.#options.ruleReview.run();
-      if (reports.length > 0) this.#options.onRuleReview?.(reports);
-      return reports;
-    } catch (error) {
-      this.#options.onFailure(error);
-      return [];
-    }
-  }
-
-  async replayRule(rule: RuleRecord): Promise<OwnerRuleReplayResult> {
-    return new OwnerRuleReplay({
-      scope: this.#options.scope,
-      store: this.#options.store,
-      seal: this.#options.seal,
-      readModelInput: (ref) => this.#options.model.readOutput(ref),
-      clock: this.#options.clock,
-      days: this.#options.configuration.ruleReplayDays,
-      mailsPerOutcome: this.#options.configuration.ruleReplayMailsPerOutcome,
-    }).replay(rule);
   }
 
   async readDecisionModelIo(
@@ -567,8 +528,7 @@ export class ProductionProactive {
       });
       if (released.length > 0) await seal.release({ ...scope, refs: released });
       if (connections.length === 0) {
-        const settings = await store.readSettings(scope);
-        await store.writeSettings({ ...scope, ...settings, enabled: true, now });
+        await store.setEnabled({ ...scope, enabled: true, now });
       }
       void this.tick();
       return "connected";
@@ -585,6 +545,7 @@ export class ProductionProactive {
     readonly account: string | null;
     readonly connectedAt: string | null;
     readonly added: false;
+    readonly access: readonly ("read" | "send")[] | null;
   }> {
     const { scope, store, seal } = this.#options;
     const connections = await store.listConnections({ ...scope, source: GMAIL_SOURCE.name });
@@ -600,7 +561,31 @@ export class ProductionProactive {
       account,
       connectedAt: connection?.connectedAt ?? null,
       added: false,
+      access: await this.#mailAccess(connections),
     };
+  }
+
+  async #mailAccess(
+    connections: readonly ProactiveConnection[],
+  ): Promise<readonly ("read" | "send")[] | null> {
+    const { scope, seal, oauth } = this.#options;
+    const connected = connections.filter(({ status }) => status === "connected");
+    if (connected.length === 0) return null;
+    try {
+      const signal = AbortSignal.timeout(MAIL_ACCESS_TIMEOUT_MS);
+      const granted = await Promise.all(
+        connected.map(async ({ tokenRef }) => {
+          const token = await seal.open({ ...scope, ref: tokenRef });
+          return token === undefined ? undefined : await oauth.grantedScopes(token, signal);
+        }),
+      );
+      if (granted.some((scopes) => !scopes?.length)) return null;
+      return granted.every((scopes) => scopes?.includes(GMAIL_COMPOSE_SCOPE))
+        ? ["read", "send"]
+        : ["read"];
+    } catch {
+      return null;
+    }
   }
 
   async overview(): Promise<ProactiveOverview> {
@@ -697,12 +682,11 @@ export class ProductionProactive {
           connectedAt: entry.connectedAt,
         })),
         enabled: overview.enabled,
-        quietHours: overview.quietHours.map((period) => ({
-          days: [...period.days],
-          start: period.start,
-          end: period.end,
+        quietHours: (await this.#options.quietPeriods()).map(({ days, start, end }) => ({
+          days: [...days],
+          start,
+          end,
         })),
-        importantSenders: [...overview.importantSenders],
         dailyLimitReached: overview.dailyLimitReached,
         insights: overview.insights.map((insight) => ({
           id: insight.id,
@@ -748,17 +732,7 @@ export class ProductionProactive {
       new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "PROACTIVE_RECORD_NOT_FOUND");
     switch (command.type) {
       case "proactive.settings.set": {
-        await store.writeSettings({
-          ...scope,
-          enabled: command.payload.enabled,
-          quietHours: command.payload.quietHours.map((period) => ({
-            days: [...new Set(period.days)].sort(),
-            start: period.start,
-            end: period.end,
-          })),
-          importantSenders: [...new Set(command.payload.importantSenders.map(normalizeSender))],
-          now,
-        });
+        await store.setEnabled({ ...scope, enabled: command.payload.enabled, now });
         return { resultRef: "proactive-settings", replayed: false };
       }
       case "proactive.pause": {

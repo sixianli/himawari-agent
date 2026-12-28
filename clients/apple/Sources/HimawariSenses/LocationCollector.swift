@@ -109,7 +109,8 @@ public final class LocationCollector: NSObject, AlwaysCollecting, @preconcurrenc
                 accuracyMeters: visit.horizontalAccuracy,
                 arrivedAt: arrived,
                 departedAt: departed,
-                placeName: name
+                placeName: name,
+                timeZone: placemark?.timeZone?.identifier
             )
             let key = ["visit", String(visit.coordinate.latitude), String(visit.coordinate.longitude), arrived.map { String($0.timeIntervalSince1970) } ?? "", departed.map { String($0.timeIntervalSince1970) } ?? ""]
             self.sink?.record(observation, id: SenseRecordBuilder.stableId(key), captureSource: SenseRecordBuilder.sensorSource)

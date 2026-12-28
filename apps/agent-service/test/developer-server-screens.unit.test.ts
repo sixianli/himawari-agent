@@ -96,7 +96,7 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
   for (const [id, source, state, at] of [
     ["kept", "self_proposed", "better", "2026-12-14T00:10:00.000Z"],
     ["dropped", "owner_asked", "not_better", "2026-12-14T01:10:00.000Z"],
-    ["halted", "owner_asked", "stopped", "2026-12-14T02:10:00.000Z"],
+    ["halted", "imported", "stopped", "2026-12-14T02:10:00.000Z"],
   ] as const)
     database
       .prepare(
@@ -218,12 +218,12 @@ async function developer() {
   await writeFile(
     path.join(stateRoot, "evals", "rounds.jsonl"),
     [
-      round("memory-retrieval", "记忆检索", ["memory"], OLD, "2026-12-13T01:00:00.000Z", [
+      round("recall-pick", "记忆检索", ["memory"], OLD, "2026-12-13T01:00:00.000Z", [
         ["q1", true],
         ["q2", true],
         ["q3", false],
       ]),
-      round("memory-retrieval", "记忆检索", ["memory"], LIVE, "2026-12-14T01:00:00.000Z", [
+      round("recall-pick", "记忆检索", ["memory"], LIVE, "2026-12-14T01:00:00.000Z", [
         ["q1", true],
         ["q2", false, "找回了别的店"],
         ["q3", false],
@@ -343,7 +343,7 @@ describe("I-261215-8jxi: server, model, recall and version pages show recorded f
         ["主人规则", null, "2 / 2", "ink"],
       ]);
 
-      const suite = await read("suite", "memory-retrieval");
+      const suite = await read("suite", "recall-pick");
       expect(suite.title).toBe("记忆检索");
       expect(blocks(suite, "headline")[0]?.items[0]).toMatchObject({
         value: "1 / 3",
@@ -392,7 +392,7 @@ describe("I-261215-8jxi: server, model, recall and version pages show recorded f
       ).toEqual([
         ["服务器：最近一次上线失败", null, "red", "server"],
         ["有轮次失败", "2 轮", "red", "failed"],
-        ["记忆检索：有新答错的", "1 题", "red", "suite"],
+        ["记忆检索：1 道题新答错了", "1 题", "red", "suite"],
         ["接应用办事：gmail 要重新授权", "断了", "red", "errands"],
         ["后台的活：停在半路", "1 件", "red", "jobs"],
       ]);

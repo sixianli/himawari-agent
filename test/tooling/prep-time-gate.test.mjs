@@ -37,7 +37,7 @@ const spoken = (
     answer_ms: answer,
   }));
 
-function gate(phases, judged = targets) {
+function gate(phases, judged = targets, words = []) {
   const directory = mkdtempSync(path.join(os.tmpdir(), "prep-time-gate-"));
   directories.push(directory);
   const log = path.join(directory, "ops.log");
@@ -46,6 +46,7 @@ function gate(phases, judged = targets) {
     [
       "OPS_FROM main",
       ...phases.map((phase) => `OPS_TIMELINE_PHASE ${JSON.stringify(phase)}`),
+      ...words.map((row) => `OPS_TIMELINE_WORDS ${JSON.stringify(row)}`),
       "OPS_DONE run-timeline",
     ].join("\n"),
   );
@@ -54,6 +55,63 @@ function gate(phases, judged = targets) {
   const child = spawnSync(process.execPath, [GATE, log, limits], { encoding: "utf8" });
   return { status: child.status, output: child.stdout + child.stderr };
 }
+
+describe("中途说的话几秒读到的生产门槛 [ADR-0418] [I-261228-tr1q]", () => {
+  const limit = targets.wordsHeardMs;
+  const said = (row = {}) => ({
+    message: "message:pink",
+    job: "run:game",
+    meant: "this_job",
+    said_at: new Date(Date.now() - HOUR_MS).toISOString(),
+    held: false,
+    heard_ms: 2100,
+    so_far_ms: HOUR_MS,
+    job_status: "completed",
+    ...row,
+  });
+  const judged = (...words) => gate(rounds("run:", owner.medianMs), targets, words);
+
+  it("上限和服务器自己用的秒数是同一个", () => {
+    const source = readFileSync(
+      path.join(ROOT, "packages/application/src/ports/configuration.ts"),
+      "utf8",
+    );
+    const seconds = Number(
+      /key: "ownerHeardWithinSeconds".*defaultValue: (\d+)/u.exec(source)?.[1],
+    );
+    expect(limit).toBe(seconds * 1000);
+  });
+
+  it("12 月 27 日那句 47 秒才读到会红，5 秒内读到就过", () => {
+    const late = judged(said({ heard_ms: 47_000 }));
+    expect(late.status).toBe(1);
+    expect(late.output).toContain("WORDS_HEARD_LATE message:pink");
+    expect(late.output).toContain("I-261228-tr1q");
+    const ok = judged(said(), said({ meant: "job_done", heard_ms: limit }));
+    expect(ok.output).toContain("WORDS_HEARD_OK 中途改活的 2 句");
+    expect(ok.status).toBe(0);
+  });
+
+  it("一直没读到也红；停不下来的那一步、另一件事、那件活自己停了都不算", () => {
+    expect(judged(said({ heard_ms: null, job_status: "running" })).status).toBe(1);
+    const excused = judged(
+      said({ held: true, heard_ms: 60_000 }),
+      said({ meant: "something_else", heard_ms: null }),
+      said({ meant: "not_sure", heard_ms: null }),
+      said({ heard_ms: null, job_status: "cancelled" }),
+      said({ heard_ms: null, so_far_ms: 1200, job_status: "running" }),
+    );
+    expect(excused.output).toContain("WORDS_HEARD_OK");
+    expect(excused.status).toBe(0);
+  });
+
+  it("表读不出来就红，生产上还没有这张表时只说还没上线", () => {
+    expect(judged("ERROR database is malformed").status).toBe(1);
+    const before = judged("ERROR no such table: owner_word_receipts");
+    expect(before.output).toContain("WORDS_HEARD_NOT_DEPLOYED");
+    expect(before.status).toBe(0);
+  });
+});
 
 describe("回答前准备时间的生产门槛", () => {
   it("两类轮次都在上限以内时通过", () => {
@@ -111,6 +169,32 @@ describe("回答前准备时间的生产门槛", () => {
       countRoundsFrom: undefined,
     });
     expect(result.output).toContain("PREP_TIME_COUNT_ROUNDS_FROM_INVALID");
+    expect(result.status).not.toBe(0);
+  });
+
+  const picked = (pick, prep = owner.medianMs) =>
+    rounds("run:", prep + pick).map((round) => ({ ...round, pick_ms: pick }));
+
+  it("[ADR-0412] 挑旧对话用的时间单独算：不超上限就不红，也不算进准备时间", () => {
+    const result = gate(picked(targets.recallPick.medianMs));
+    expect(result.output).toContain(`PREP_TIME_OK ${owner.name}：中位 ${owner.medianMs} 毫秒`);
+    expect(result.output).toContain("RECALL_PICK_OK");
+    expect(result.status).toBe(0);
+  });
+
+  it("[ADR-0412] REVERSE：挑得太慢会红；准备的其余部分变慢，也不会被挑旧对话盖住", () => {
+    const slowPick = gate(picked(targets.recallPick.medianMs + 1));
+    expect(slowPick.output).toContain("RECALL_PICK_SLOW");
+    expect(slowPick.status).toBe(1);
+    const slowRest = gate(picked(targets.recallPick.medianMs, owner.medianMs + 1));
+    expect(slowRest.output).toContain(`PREP_TIME_SLOW ${owner.name}`);
+    expect(slowRest.output).toContain("RECALL_PICK_OK");
+    expect(slowRest.status).toBe(1);
+  });
+
+  it("没写挑旧对话的上限时报错，不当成通过", () => {
+    const result = gate(rounds("run:", owner.medianMs), { ...targets, recallPick: undefined });
+    expect(result.output).toContain("RECALL_PICK_LIMIT_INVALID");
     expect(result.status).not.toBe(0);
   });
 

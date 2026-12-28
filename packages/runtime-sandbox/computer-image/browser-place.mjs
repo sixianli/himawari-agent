@@ -3,7 +3,7 @@ import path from "node:path";
 
 const WEB_PAGE = /^https?:/;
 const BROWSER_PROCESS = /^\d+$/;
-const EMPTY = { cookies: [], tabs: {}, sites: {} };
+const EMPTY = { cookies: [], tabs: {}, sites: {}, refusals: {} };
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -119,6 +119,7 @@ export class BrowserPlace {
   #pulse = null;
   #kept = null;
   #changing = Promise.resolve();
+  #letIn = new Map();
 
   constructor({ directory, file, launch }) {
     this.#directory = directory;
@@ -136,6 +137,10 @@ export class BrowserPlace {
 
   get shapes() {
     return this.#open?.shapes ?? null;
+  }
+
+  async renew(host) {
+    await this.#open?.renew(host);
   }
 
   enter(tabs, proxy, request, lost) {
@@ -206,6 +211,7 @@ export class BrowserPlace {
       cookies: Array.isArray(saved?.cookies) ? saved.cookies.filter(isRecord) : EMPTY.cookies,
       tabs: entries(saved?.tabs, (tab) => WEB_PAGE.test(tab?.url) && isTime(tab.at)),
       sites: entries(saved?.sites, isTime),
+      refusals: entries(saved?.refusals, isTime),
     };
     return this.#kept;
   }
@@ -221,16 +227,34 @@ export class BrowserPlace {
       .map(([name, { at }]) => ({ name, at }));
   }
 
-  async remember({ name, task }, page, now = Date.now()) {
+  async remember({ name, task, url }, page, now = Date.now()) {
     const host = webHost(page);
     if (host === null) return;
     const at = new Date(now).toISOString();
-    const tab = { url: page.url(), at, task };
+    const tab = { url: url ?? page.url(), at, task };
     await this.#change((kept) => ({
       ...kept,
       tabs: { ...kept.tabs, [name]: tab },
       sites: { ...kept.sites, [host]: at },
     }));
+  }
+
+  async refusedSince(site, since) {
+    return Date.parse((await this.kept()).refusals[site]) >= since;
+  }
+
+  async noteAnswer(site, refused, keepMs, now = Date.now()) {
+    const since = now - keepMs;
+    const { [site]: known, ...others } = (await this.kept()).refusals;
+    if (!refused) this.#letIn.set(site, now);
+    const counts = refused && !(this.#letIn.get(site) >= since);
+    if (!counts && known === undefined) return;
+    const fresh = Object.entries(others).filter(([, at]) => Date.parse(at) >= since);
+    const refusals = {
+      ...Object.fromEntries(fresh),
+      ...(counts ? { [site]: new Date(now).toISOString() } : {}),
+    };
+    await this.#change((kept) => ({ ...kept, refusals }));
   }
 
   async takeIn({ tabs, sites }) {
@@ -278,6 +302,7 @@ export class BrowserPlace {
         Object.entries(kept.tabs).filter(([, { url }]) => !gone(new URL(url).hostname)),
       ),
       sites: Object.fromEntries(Object.entries(kept.sites).filter(([host]) => !gone(host))),
+      refusals: Object.fromEntries(Object.entries(kept.refusals).filter(([host]) => !gone(host))),
     }));
   }
 

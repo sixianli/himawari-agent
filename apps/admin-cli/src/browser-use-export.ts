@@ -9,6 +9,7 @@ type Row = Record<string, unknown>;
 export const BROWSER_USE_FILE = "browser-use.json";
 const BROWSER_TOOL = "browser";
 const MAXIMUM_RUNS = 100;
+const MAXIMUM_MESSAGES = 500;
 
 export interface BrowserStep {
   readonly action: string;
@@ -20,7 +21,6 @@ export interface BrowserUse {
   readonly said: string;
   readonly steps: readonly BrowserStep[];
   readonly endedAt: string | null;
-  readonly answeredBy: string | null;
 }
 
 const LANDED_PAGE = /"page":\{"url":("(?:[^"\\]|\\.)*")/;
@@ -48,9 +48,7 @@ function word(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
-export function browserStepsOf(
-  messages: readonly unknown[],
-): Omit<BrowserUse, "at" | "said" | "answeredBy"> {
+export function browserStepsOf(messages: readonly unknown[]): Omit<BrowserUse, "at" | "said"> {
   const steps: BrowserStep[] = [];
   let endedAt: string | null = null;
   for (const message of messages.map(object)) {
@@ -128,24 +126,29 @@ export async function buildBrowserUseExport(options: {
       run["id"],
     ))
       history.push(parsed(await text(entry["payload_ref"])));
-    let answeredBy: string | null = null;
-    for (const event of all(
-      `SELECT payload_ref FROM trace_events WHERE owner_id = ? AND agent_id = ? AND run_id = ?
-        AND event_type = 'runtime.message' AND payload_ref IS NOT NULL ORDER BY sequence DESC`,
-      run["id"],
-    )) {
-      answeredBy = word(object(parsed(await text(event["payload_ref"])))["servedModel"]);
-      if (answeredBy !== null) break;
-    }
     uses.push({
       at: String(run["created_at"]),
       said,
       ...browserStepsOf(history),
-      answeredBy,
     });
   }
+  const counts = { uses: uses.length, withheld, unreadable };
+  let answeredBy: string | null = null;
+  for (const event of all(
+    `SELECT e.payload_ref FROM trace_events e WHERE e.owner_id = ? AND e.agent_id = ?
+      AND e.event_type = 'runtime.message' AND e.payload_ref IS NOT NULL AND EXISTS (
+        SELECT 1 FROM thread_messages m WHERE m.owner_id = e.owner_id AND m.agent_id = e.agent_id
+          AND m.run_id = e.run_id AND m.role = 'owner' AND m.internal = 0)
+    ORDER BY e.occurred_at DESC, e.sequence DESC LIMIT ?`,
+    MAXIMUM_MESSAGES,
+  )) {
+    answeredBy = word(object(parsed(await text(event["payload_ref"])))["servedModel"]);
+    if (answeredBy !== null) break;
+  }
   return {
-    file: new TextEncoder().encode(JSON.stringify({ since: since.toISOString(), uses })),
-    counts: { uses: uses.length, withheld, unreadable },
+    file: new TextEncoder().encode(
+      JSON.stringify({ since: since.toISOString(), answeredBy, uses }),
+    ),
+    counts,
   };
 }

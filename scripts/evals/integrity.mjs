@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -15,6 +16,11 @@ export const STATUS_CONTEXT = "eval-integrity";
 export const APPROVAL_COMMAND = "/eval-ok";
 export const COMMENT_MARKER = "<!-- eval-integrity:";
 export const VERDICT_MARKER = "<!-- eval-integrity-verdict:";
+export const LATER_MARKER = "<!-- eval-integrity-later:";
+export const LATER_LABEL = "eval-judge-later";
+export const LOOSENED_LABEL = "eval-loosened-after-merge";
+export const PAUSE_FILE = "scripts/evals/integrity-pause.json";
+export const LONGEST_PAUSE_MS = 14 * 24 * 60 * 60 * 1000;
 export const RED_LIMIT = 3;
 export const SELF_FILES = [
   "scripts/evals/integrity.mjs",
@@ -23,6 +29,7 @@ export const SELF_FILES = [
   "scripts/evals/integrity-exam.mjs",
   "scripts/evals/integrity-exam-cases.json",
   PASSPORT_FILE,
+  PAUSE_FILE,
   ".github/workflows/eval-integrity.yml",
 ];
 const RULESET_FILE = "scripts/delivery-mode/github-ruleset.sh";
@@ -910,6 +917,7 @@ export function decide({
   owner,
   pushedAt = null,
   judgeReady = false,
+  pausedUntil = null,
 }) {
   if (items.length === 0) return { state: "success", description: "没有删减或放宽评测" };
   const marker = `${COMMENT_MARKER}${print} -->`;
@@ -925,7 +933,7 @@ export function decide({
   const own = items.filter((item) => item.self);
   const judged = items.filter((item) => !item.self);
   const wait = (reason) => askOwner({ print, owner, reason, noticed, items });
-  if (!judgeReady) return wait("碰了评测，裁判还没上岗");
+  if (!judgeReady && pausedUntil === null) return wait("碰了评测，裁判还没上岗");
   if (judged.length === 0) return wait("改了评测保护自己");
   const verdicts = byBot(comments, VERDICT_MARKER);
   const verdictOf = (color) =>
@@ -967,13 +975,59 @@ export function decide({
       }),
     };
   const green = verdictOf("green");
-  if (!green) return { judge: true, redCount: reds.size + 1 };
+  if (!green && pausedUntil === null) return { judge: true, redCount: reds.size + 1 };
+  if (!green && own.length > 0) return wait("改了评测保护自己，裁判停用，其余评测改动没判过");
+  if (!green) {
+    const later = `${LATER_MARKER}${print} -->`;
+    const listed = byBot(comments, LATER_MARKER).findLast(({ body }) => body.includes(later));
+    return {
+      state: "success",
+      description: `裁判停用到 ${tokyoTime(pausedUntil)}，没判先放行，恢复后补判`,
+      ...(listed
+        ? { targetUrl: listed.html_url }
+        : { label: LATER_LABEL, comment: laterBody({ print, items: judged, pausedUntil }) }),
+    };
+  }
   if (own.length > 0) return wait("改了评测保护自己，其余评测改动裁判判过没改松");
   return {
     state: "success",
     description: "裁判判了两遍，评测没有改松",
     targetUrl: green.html_url,
   };
+}
+
+const tokyoTime = (at) =>
+  `${new Date(at + 9 * 60 * 60 * 1000).toISOString().slice(0, 16).replace("T", " ")} JST`;
+
+export function readPause(root, now = Date.now()) {
+  const file = path.join(root, PAUSE_FILE);
+  if (!existsSync(file)) return null;
+  const { from, until } = JSON.parse(readFileSync(file, "utf8"));
+  const [start, end] = [Date.parse(from), Date.parse(until)];
+  return end - start <= LONGEST_PAUSE_MS && now >= start && now < end ? end : null;
+}
+
+export function laterBody({ print, items, pausedUntil }) {
+  return [
+    `${LATER_MARKER}${print} -->`,
+    `**评测保护：裁判停用到 ${tokyoTime(pausedUntil)}，这个 PR 碰了评测，没判过有没有改松，先放行。**`,
+    "",
+    ...items.map((item) => `- \`${item.file}\`：${item.detail}`),
+    "",
+    `已贴上 \`${LATER_LABEL}\` 标签。裁判恢复后会自动补判，已经合并的也判；判出改松就要退回或补改。`,
+  ].join("\n");
+}
+
+export function baseBeforeMerge(root, mainRef, headSha) {
+  const merge = git(root, [
+    "rev-list",
+    "--first-parent",
+    "--ancestry-path",
+    "--reverse",
+    `${headSha}..${mainRef}`,
+  ]).split("\n")[0];
+  if (!merge) throw new Error(`EVAL_INTEGRITY_MERGE_NOT_FOUND ${headSha}`);
+  return git(root, ["rev-parse", `${merge}^1`]).trim();
 }
 
 export function commitsWithSamePrint(root, baseRef, headRef, print) {
@@ -1012,16 +1066,34 @@ const quoted = (text) =>
   `\`${String(text).replace(/`/gu, "'").replace(/\s+/gu, " ").slice(0, 200)}\``;
 const VERDICT_WORDS = { not_loosened: "没改松", loosened: "改松了", unclear: "说不清" };
 
-export function verdictBody({ print, color, items, refused = [], passes = [], redCount = 1 }) {
+export function verdictBody({
+  print,
+  color,
+  items,
+  refused = [],
+  passes = [],
+  redCount = 1,
+  merged = false,
+}) {
   const lines = [`${VERDICT_MARKER}${print}:${color} -->`];
   if (color === "green") lines.push("**评测保护：裁判判了两遍，评测没有改松，可以合并。**");
   else {
-    lines.push("**评测保护：这个 PR 把评测改松了，或者说不清有没有改松，先不能合并。**", "");
     lines.push(
-      redCount >= RED_LIMIT
-        ? `这个 PR 已经红满 ${RED_LIMIT} 次，不再判了。请停下，把这条评论的链接发给协调者查。`
-        : "写这个 PR 的线程：照下面的理由改到不松为止再推送，推送后会重新判，不用找 Andy。同一份改动只判一次，重跑不会变。",
+      merged
+        ? "**评测保护：这个 PR 在裁判停用期间合并了，补判发现评测改松了，或者说不清有没有改松。**"
+        : "**评测保护：这个 PR 把评测改松了，或者说不清有没有改松，先不能合并。**",
+      "",
     );
+    if (merged)
+      lines.push(
+        `已贴上 \`${LOOSENED_LABEL}\` 标签。写这个 PR 的线程：照下面的理由另开 PR 改回不松，或者退回这个 PR；线程不在就由协调者安排。`,
+      );
+    else
+      lines.push(
+        redCount >= RED_LIMIT
+          ? `这个 PR 已经红满 ${RED_LIMIT} 次，不再判了。请停下，把这条评论的链接发给协调者查。`
+          : "写这个 PR 的线程：照下面的理由改到不松为止再推送，推送后会重新判，不用找 Andy。同一份改动只判一次，重跑不会变。",
+      );
   }
   if (refused.length > 0) {
     lines.push(
@@ -1172,6 +1244,8 @@ export async function runOnGitHub({
   baseRef,
   api,
   judge,
+  pausedUntil = null,
+  merged = false,
   now = Date.now,
   runUrl,
 }) {
@@ -1206,7 +1280,10 @@ export async function runOnGitHub({
       `EVAL_INTEGRITY ${state} pr=${number} head=${headSha} items=${result.items.length} fingerprint=${result.fingerprint} ${text}`,
     );
   };
+  const label = (name) =>
+    api("POST", `/repos/${repository}/issues/${number}/labels`, { labels: [name] });
   const post = async (decision) => {
+    if (decision.label) await label(decision.label);
     const posted = decision.comment
       ? await api("POST", `/repos/${repository}/issues/${number}/comments`, {
           body: decision.comment,
@@ -1214,9 +1291,19 @@ export async function runOnGitHub({
       : null;
     if (posted) comments.push(posted);
     await setStatus({ ...decision, targetUrl: posted?.html_url ?? decision.targetUrl });
+    if (!merged) return;
+    if (decision.state !== "success") await label(LOOSENED_LABEL);
+    await api("DELETE", `/repos/${repository}/issues/${number}/labels/${LATER_LABEL}`);
   };
   const next = () =>
-    decide({ ...result, comments, owner, pushedAt, judgeReady: judge.ready === true });
+    decide({
+      ...result,
+      comments,
+      owner,
+      pushedAt,
+      judgeReady: judge.ready === true,
+      pausedUntil,
+    });
   for (const item of result.items)
     console.log(`EVAL_INTEGRITY_ITEM pr=${number} ${item.file} ${item.detail}`);
   const decision = next();
@@ -1241,6 +1328,7 @@ export async function runOnGitHub({
         items: result.items.filter((item) => !item.self),
         passes: verdict.passes,
         redCount: decision.redCount,
+        merged,
       });
       const posted = await api("POST", `/repos/${repository}/issues/${number}/comments`, {
         body: comment,
@@ -1310,10 +1398,25 @@ export async function openPulls(api, repository) {
   }
 }
 
-export async function sweep({ root, repository, baseRef, api, judge, runUrl }) {
+export async function mergedWithoutVerdict(api, repository) {
+  const waiting = [];
+  for (let page = 1; ; page += 1) {
+    const batch = await api(
+      "GET",
+      `/repos/${repository}/issues?labels=${LATER_LABEL}&state=closed&per_page=100&page=${page}`,
+    );
+    waiting.push(...batch.filter((issue) => issue.pull_request?.merged_at));
+    if (batch.length < 100) return waiting.map(({ number }) => ({ number, merged: true }));
+  }
+}
+
+export async function sweep({ root, repository, baseRef, api, judge, pausedUntil = null, runUrl }) {
   const judgements = [];
   let failed = 0;
-  for (const listed of await openPulls(api, repository)) {
+  const pulls = await openPulls(api, repository);
+  if (pausedUntil === null && judge.ready)
+    pulls.push(...(await mergedWithoutVerdict(api, repository)));
+  for (const { merged = false, ...listed } of pulls) {
     const { number } = listed;
     try {
       const task = await runOnGitHub({
@@ -1321,9 +1424,11 @@ export async function sweep({ root, repository, baseRef, api, judge, runUrl }) {
         repository,
         number,
         listed,
-        baseRef,
+        baseRef: merged ? baseBeforeMerge(root, baseRef, fetchPullHead(root, number)) : baseRef,
         api,
         judge,
+        pausedUntil,
+        merged,
         runUrl,
       });
       if (task) judgements.push(task);
@@ -1359,7 +1464,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const runUrl = process.env.GITHUB_RUN_ID
       ? `https://github.com/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}`
       : undefined;
-    const failed = await sweep({ root, repository, baseRef, api, judge, runUrl });
+    const pausedUntil = readPause(root);
+    if (pausedUntil !== null) console.log(`EVAL_INTEGRITY_PAUSED until=${tokyoTime(pausedUntil)}`);
+    const failed = await sweep({ root, repository, baseRef, api, judge, pausedUntil, runUrl });
     process.exit(failed === 0 ? 0 : 1);
   } else {
     const result = checkRefs(root, baseRef, argument("--head") ?? "HEAD");

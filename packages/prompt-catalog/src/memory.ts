@@ -101,22 +101,6 @@ export const MEMORY_CASCADE = fixedPrompt({
   ].join("\n"),
 });
 
-export const MEMORY_CASCADE_RULES = fixedPrompt({
-  id: "memory.cascade.rules",
-  purpose:
-    "级联修改时主人有长期规则才加的一段：规则的匹配条件写的正是被改掉的事实时给出改好的条件，拿不准的标出来",
-  usedBy: ["apps/agent-service/src/production-memory-cascade.ts"],
-  layer: "background",
-  output: "json",
-  parser: "parseCascade",
-  text: [
-    "JSON 里还有 rules：主人立下、由程序执行的长期规则（id 是规则编号，summary 是说明，type 是规则类型，params 是匹配条件）。规则是主人定的，事实变了不等于主人的意愿变了。",
-    "只有某条规则的匹配条件写的正是这次被改掉的那个事实（例如规则按主人旧公司的邮箱域名匹配，而主人换了公司），才给它一项 update：type 照抄原来的类型，params 按改后的事实改好匹配条件，其余条件原样保留，summary 用一句话说明改后的规则；写法见下面“立规则时的说明”，那段说明里关于 quote、inferred 和工具返回的话与这次无关。",
-    "觉得某条规则可能受这次改动影响、但拿不准该不该改或该改成什么，给它一项 unsure；不受影响的规则不输出。",
-    '规则的项和记忆的项放在同一个 changes 数组里，用 rule 代替 number：{"rule":"R1","action":"update","type":"...","params":{...},"summary":"..."} 或 {"rule":"R2","action":"unsure"}。',
-  ].join("\n"),
-});
-
 export const MEMORY_CASCADE_IMPORTED = fixedPrompt({
   id: "memory.cascade.imported",
   purpose:
@@ -250,6 +234,33 @@ export const OWNER_AGENDA_ENDING = templatePrompt({
   segments: [slot("day"), text("截止")],
 });
 
+export const OWNER_RULES_HEADER = fixedPrompt({
+  id: "memory.owner-rules.header",
+  purpose: "用户的规矩那一段的第一行：说明这些是用户的要求，每条后面的编号怎么用",
+  usedBy: ["packages/application/src/services/owner-profile-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户对 Himawari 的要求（用户亲口说过的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：",
+});
+
+export const OWNER_RULES_HEADER_WITH_NAME = fixedPrompt({
+  id: "memory.owner-rules.header-with-name",
+  purpose: "用户的规矩那一段的第一行，段里还有用户在设置里填的称呼时用",
+  usedBy: ["packages/application/src/services/owner-profile-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户对 Himawari 的要求（用户亲口说过或在设置里填写的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：",
+});
+
+export const OWNER_RULE_LINE = templatePrompt({
+  id: "memory.owner-rules.line",
+  purpose: "用户的一条规矩和它的记忆编号",
+  usedBy: ["packages/application/src/services/owner-profile-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [slot("text"), text("（编号 "), slot("number"), text("）")],
+});
+
 export const OWNER_AGENDA_UNREMINDED = templatePrompt({
   id: "memory.agenda.unreminded",
   purpose:
@@ -357,11 +368,21 @@ export const MEMORY_SNAPSHOT_OMITTED = templatePrompt({
 export const CONVERSATION_RECALL_HEADER = fixedPrompt({
   id: "memory.conversation-recall.header",
   purpose:
-    "每轮自动带上的旧对话原话的第一行：说明这是程序按相关度找出的原话和前后各一轮、日期怎么标、“你”是谁、原话里有就照原话答、用到了哪段就在回答最后一行写引用（界面只列这些）、要看更多前后文用哪个工具",
+    "每轮自动带上的旧对话原话的第一行：说明这是判断模型逐段挑过的原话和前后各一轮、日期怎么标、“你”是谁、原话里有就照原话答、用到了哪段就在回答最后一行写引用（界面只列这些）、长回答只给了开头时先打开再答、要看更多前后文用哪个工具",
   usedBy: ["packages/memory-engine/src/conversation-recall.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "以前对话里和用户这句话相关的原话（程序按相关度自动找出，篇幅够时每处连同前后各一轮，按时间先后排列；每段开头标日期，和开头不是同一天的话前面另标它自己的日期；“你”是 Himawari 自己当时说的话）。原话里写着的，就照原话回答；推算“上周”“昨天”这类说法时，以那句话自己的日期为准。这些原话只是按字面和意思相近找出来的，不一定和这次的事有关，用不上就不用管。回答里真的用到了某段原话里才有的内容，就在回答最后单独起一行，以“〔引用”开头、“〕”结尾，里面写那段开头标的对话编号和序号，中间用 # 连起来，例如开头标着“对话编号 abc 序号 5”的那段写成〔引用 abc#5〕；用到几段写几个、用逗号隔开；没用到就不写这一行。要看更多前后文，用 conversation_open 传下面的对话编号和序号：",
+  text: "以前对话里回应用户这句话可能用得上的原话（先找出相近的，再由判断模型逐段挑过，篇幅够时每处连同前后各一轮，按时间先后排列；每段开头标日期，和开头不是同一天的话前面另标它自己的日期；“你”是 Himawari 自己当时说的话）。原话里写着的，就照原话回答；推算“上周”“昨天”这类说法时，以那句话自己的日期为准。挑的时候只看了每段的开头，也会挑错，用不上就不用管。回答里真的用到了某段原话里才有的内容，就在回答最后单独起一行，以“〔引用”开头、“〕”结尾，里面写那段开头标的对话编号和序号，中间用 # 连起来，例如开头标着“对话编号 abc 序号 5”的那段写成〔引用 abc#5〕；用到几段写几个、用逗号隔开；没用到就不写这一行。用户的话都是全文；你以前的长回答多数只有开头，末尾标着“后面还有”。回答要用到那段后面的细节、清单或数字时，先用 conversation_open 传那段开头的对话编号和标着的序号，读了全文再答，不凭开头猜。要看更多前后文，也用 conversation_open 传下面的对话编号和序号：",
+});
+
+export const CONVERSATION_RECALL_UNFINISHED = fixedPrompt({
+  id: "memory.conversation-recall.unfinished",
+  purpose:
+    "这一轮没能在一秒内翻完以前的对话时写给主模型的一句：没看到不等于没说过，要用到时自己去查",
+  usedBy: ["packages/memory-engine/src/conversation-recall.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "这轮没来得及翻完以前的对话，下面没有的不等于没说过。回应用户这句话要用到以前说过的事时，用 conversation_search 查以前的对话、用 memory_search 查清单没列出的记忆，查过再答；用不到就不用查。",
 });
 
 export const CONVERSATION_RECALL_TURN = templatePrompt({
@@ -378,6 +399,23 @@ export const CONVERSATION_RECALL_TURN = templatePrompt({
     text(" 序号 "),
     slot("sequence"),
     text("]"),
+  ],
+});
+
+export const CONVERSATION_RECALL_MORE = templatePrompt({
+  id: "memory.conversation-recall.more",
+  purpose:
+    "自动带上的旧对话里，Himawari 自己的长回答只给了开头时接在末尾的标记：从第几条打开能看全文",
+  usedBy: [
+    "packages/memory-engine/src/recalled-lines.ts",
+    "packages/runtime-pi/src/turn-material.ts",
+  ],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("……（后面还有，用 conversation_open 从序号 "),
+    slot("sequence"),
+    text(" 看全文）"),
   ],
 });
 

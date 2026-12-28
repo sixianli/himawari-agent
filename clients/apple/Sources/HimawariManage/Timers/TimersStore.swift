@@ -22,7 +22,7 @@ public final class TimersStore {
 
     public init(gateway: ManageGateway) {
         read = {
-            try TimersSnapshot.decode(try await gateway.read(.v2, "timers.read"))
+            try await gateway.read(.v2, "timers.read", decode: TimersSnapshot.decode)
         }
         send = { timerId, action, reason in
             _ = try await gateway.command(
@@ -52,7 +52,6 @@ public final class TimersStore {
     }
 
     public var groups: [TimerGroup] { TimerList.groups(timers) }
-    public var counts: (active: Int, paused: Int) { TimerList.counts(timers) }
 
     public func timer(_ id: String) -> OwnerTimer? { timers.first { $0.timerId == id } }
 

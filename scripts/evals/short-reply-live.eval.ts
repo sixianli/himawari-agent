@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { fixedTimeZone } from "../../packages/application/src/services/owner-time-zone-book.ts";
 import { conversationRecallText } from "../../packages/memory-engine/src/conversation-recall.ts";
 import type { ConversationTurnHit } from "../../packages/memory-engine/src/conversation-turns.ts";
+import { conversationRecallTokens } from "../../packages/memory-engine/src/recalled-lines.ts";
 import { sentMaterial } from "../../packages/runtime-pi/src/turn-material.ts";
 import {
   OPENCODE_GO_COST,
@@ -43,7 +44,6 @@ const PRICE = process.env["EVAL_MODEL_COST"]?.trim()
   : OPENCODE_GO_COST;
 const MAX_TOKENS = 1_500;
 const TIME_ZONE = "Asia/Tokyo";
-const RECALL_CHARACTERS = 20_000;
 const REBUILT_ROUNDS = 350;
 const START = Date.parse("2026-12-10T01:00:00.000Z");
 const MINUTE = 60_000;
@@ -142,7 +142,7 @@ function recalled(question: ShortReplyQuestion): string {
     score: 1 / (index + 1),
   })) as unknown as ConversationTurnHit[];
   const text = conversationRecallText(hits, {
-    maximumCharacters: RECALL_CHARACTERS,
+    maximumTokens: conversationRecallTokens(model.contextWindow),
     timeZone: fixedTimeZone(TIME_ZONE),
   });
   if (!text) throw new Error("EVAL_RECALL_EMPTY");

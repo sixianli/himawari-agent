@@ -234,6 +234,45 @@ struct ChatRowsTests {
         #expect(jobs.map(\.line) == [working, .queued])
     }
 
+    private func said(_ kind: RoundProgress.Receipt.Kind, run runId: String = "r2", status: String, line: ProcessLine) -> ThreadRunSummary {
+        ThreadRunSummary(runId: runId, revision: 2, status: status, progress: RoundProgress(messageId: "pink", forMessageId: "pink", receivedAt: start, line: line, receipt: .init(kind: kind, jobRunId: "r1", jobMessageId: "game", heardAt: kind == .joined ? start : nil)))
+    }
+
+    @Test("ADR 0418") func theReceiptSitsRightUnderTheWordsItIsForAndNowhereElse() throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("pink", 2, .owner, run: "r2")]
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working), said(.joined, status: "cancelled", line: .done)])
+        #expect(ids(store) == ["message:game", "message:pink", "receipt:pink", "job:game"])
+        for kind in [RoundProgress.Receipt.Kind.sending, .waitingForStep] {
+            try fill(store, messages: talk, runs: [round("r1", of: "game", working), said(kind, status: "accepted", line: .queued)])
+            #expect(ids(store) == ["message:game", "job:game", "message:pink", "receipt:pink"], "words on their way also say they are in line")
+        }
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working, inBackground: true), said(.separate, status: "running", line: working)])
+        #expect(ids(store) == ["message:game", "job:game", "message:pink", "receipt:pink", "job:pink"])
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working), round("r2", of: "pink", working)])
+        #expect(!ids(store).contains { $0.hasPrefix("receipt:") }, "words nobody judged carry a receipt")
+    }
+
+    @Test("ADR 0418") func correctingAReceiptOffersEveryJobGoingOnAndTellsTheServerWhichOne() async throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("letter", 2, .owner, run: "r3"), message("pink", 3, .owner, run: "r2")]
+        let own = said(.separate, status: "running", line: working)
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working, inBackground: true), round("r3", of: "letter", working, inBackground: true), own])
+        let receipt = try #require(store.receipts(in: threadId)["pink"])
+        #expect(store.jobsTheseWordsMayChange("pink", receipt: receipt, in: threadId) == [ReceiptJob(id: "r1", name: "说的话 game"), ReceiptJob(id: "r3", name: "说的话 letter")])
+        try fill(store, messages: talk, runs: [round("r1", of: "game", .done), round("r3", of: "letter", .done), own])
+        #expect(store.jobsTheseWordsMayChange("pink", receipt: receipt, in: threadId).map(\.id) == ["r1"], "a job that is over cannot be named any more")
+        actor Asked { var words: [String?] = []; func add(_ word: String?) { words.append(word) } }
+        let asked = Asked()
+        try await store.placeWords("pink", changing: "r1", in: threadId) { threadId, messageId, job in
+            for word in [threadId, messageId, job] { await asked.add(word) }
+        }
+        #expect(await asked.words == [threadId, "pink", "r1"])
+        await #expect(throws: CancellationError.self) {
+            try await store.placeWords("pink", changing: nil, in: threadId) { _, _, _ in throw CancellationError() }
+        }
+    }
+
     private func browsing(_ runId: String) -> [ExecutionRecord] { page(runId, on: .ownComputer) }
 
     @Test func theSmallPictureSitsUnderTheQuestionOfTheJobThatUsesTheBrowserNotUnderTheNewestOne() throws {
@@ -401,5 +440,34 @@ struct ChatRowsTests {
         #expect(store.isEmptyChat(threadId))
         store.queued = [OutboxItem(message: outgoing("m-1"), state: .waiting, attempts: 0, lastErrorCode: nil)]
         #expect(!store.isEmptyChat(threadId))
+    }
+
+    private func spot(_ id: String, _ role: MessageRole, becomes: String? = nil) -> VoiceCaptions.Spot {
+        VoiceCaptions.Spot(id: id, role: role, becomes: becomes, cut: false)
+    }
+
+    private func ids(_ store: ChatStore, captions: [VoiceCaptions.Spot]) -> [String] {
+        store.rowPage(in: threadId, approvals: ApprovalCards(pending: []), captions: captions, limit: 60).rows.map(\.id)
+    }
+
+    @Test func whatIsBeingSaidSitsBelowTheChatUntilItsMessageCanBeRead() throws {
+        let store = try store()
+        let kept = [message("q", 1, .owner), message("a", 2, .agent)]
+        try fill(store, messages: kept, runs: [])
+        let said = [spot("o1", .owner, becomes: "m3"), spot("r1", .agent)]
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "caption:o1", "caption:r1"])
+
+        try fill(store, messages: kept + [message("m3", 3, .owner)], runs: [])
+        store.texts["ref-m3"] = nil
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "caption:o1", "caption:r1"])
+
+        store.texts["ref-m3"] = "明天提醒我"
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "message:m3", "caption:r1"])
+        #expect(ids(store, captions: []) == ["message:q", "message:a", "message:m3"])
+    }
+
+    @Test func aCaptionTurningIntoItsMessageDoesNotRiseAgain() {
+        #expect(TranscriptArrivals.atTheEnd(from: ["message:a", "caption:o1"], to: ["message:a", "message:m3"]) == nil)
+        #expect(TranscriptArrivals.atTheEnd(from: ["message:a", "caption:o1"], to: ["message:a", "caption:o1", "caption:r1"]) == [2])
     }
 }

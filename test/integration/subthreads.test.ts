@@ -333,6 +333,7 @@ describe("subthreads opened by the main conversation", () => {
       account: async (runId) => ({ steps: stepsTaken.get(runId) ?? [] }),
       reminders: async () => reminders,
       commands: () => [],
+      recoveries: async () => [],
     });
     const inboxStore = repository.inbox();
     const inbox = new ProductionInbox({

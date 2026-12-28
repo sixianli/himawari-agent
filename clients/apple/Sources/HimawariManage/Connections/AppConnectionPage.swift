@@ -14,38 +14,49 @@ struct AppConnectionPage: View {
     var body: some View {
         let connection = store.connection(named: name)
         let title = connection?.title ?? name
-        SettingsPage(title: title) {
+        GroupedPage(title) {
             switch connection?.status {
             case "connected":
-                SettingsGroup(label: nil) {
-                    SettingsRow(
-                        icon: nil,
-                        title: connection?.account ?? M.connectionConnected,
-                        detail: connection?.connectedAt.flatMap(Timestamp.parse).map(M.gmailConnectedOn))
+                Section {
+                    DetailFact(M.connectionState, connection?.access.flatMap(M.access) ?? M.connectionConnected)
+                    if let account = connection?.account {
+                        DetailFact(M.connectionAccount, account)
+                    }
+                    if let since = connection?.connectedAt.flatMap(Timestamp.parse) {
+                        DetailFact(M.connectionSince, M.pairedDay(since))
+                    }
+                } footer: {
+                    about(connection, title: title)
                 }
-                disconnectButton(title)
-                removeButton(connection, title: title)
+                disconnectSection(title)
+                removeSection(connection, title: title)
             case "needs_reconnect":
-                SettingsGroup(label: nil) {
-                    SettingsRow(icon: nil, title: M.connectionExpired)
+                Section {
+                    ConnectRow(title: M.gmailReconnect, connecting: store.connecting == name, action: connect)
+                        .disabled(store.connecting != nil)
+                } header: {
+                    Text(M.connectionExpired).foregroundStyle(Color.hmMuted)
                 }
-                connectButton(M.gmailReconnect, title: title)
-                disconnectButton(title)
-                removeButton(connection, title: title)
+                disconnectSection(title)
+                removeSection(connection, title: title)
             case .some:
-                SettingsGroup(label: nil) {
-                    SettingsRow(
-                        icon: nil,
-                        title: M.connectionConnect(title),
-                        detail: connection?.added == true ? M.connectionAddedAbout(title) : M.connectionAbout(title))
+                Section {
+                    ConnectRow(title: M.connectionConnect(title), connecting: store.connecting == name, action: connect)
+                        .disabled(store.connecting != nil)
+                } footer: {
+                    about(connection, title: title)
                 }
-                connectButton(M.connectionConnect(title), title: title)
-                removeButton(connection, title: title)
+                removeSection(connection, title: title)
             case nil:
+                EmptyView()
+            }
+        }
+        .overlay {
+            if connection == nil {
                 if store.phase == .loading {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+                    ProgressView()
                 } else {
-                    EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                    EmptyStateView(Text(M.loadFailed))
                 }
             }
         }
@@ -80,30 +91,32 @@ struct AppConnectionPage: View {
         }
     }
 
+    private func about(_ connection: AppConnection?, title: String) -> some View {
+        Text(connection?.added == true ? M.connectionAddedAbout(title) : M.connectionAbout(title))
+            .foregroundStyle(Color.hmMuted)
+    }
+
     @ViewBuilder
-    private func removeButton(_ connection: AppConnection?, title: String) -> some View {
+    private func removeSection(_ connection: AppConnection?, title: String) -> some View {
         if connection?.added == true {
-            DestructiveRow(title: M.connectionRemove(title)) { removing = true }
-                .disabled(store.connecting != nil)
-        }
-    }
-
-    private func connectButton(_ label: String, title: String) -> some View {
-        Button(action: connect) {
-            HStack(spacing: SL.rowGap) {
-                if store.connecting == name { ProgressView() }
-                Text(label)
+            Section {
+                Button(M.connectionRemove(title), role: .destructive) { removing = true }
+                    .foregroundStyle(Color.hmDanger)
+                    .disabled(store.connecting != nil)
+            } footer: {
+                Text(M.connectionRemoveDetail).foregroundStyle(Color.hmMuted)
             }
-            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.pill)
         }
-        .prominentButton(.bordered)
-        .disabled(store.connecting != nil)
-        .outsideRowCard()
     }
 
-    private func disconnectButton(_ title: String) -> some View {
-        DestructiveRow(title: M.connectionDisconnect(title)) { disconnecting = true }
-            .disabled(store.connecting != nil)
+    private func disconnectSection(_ title: String) -> some View {
+        Section {
+            Button(M.connectionDisconnect(title), role: .destructive) { disconnecting = true }
+                .foregroundStyle(Color.hmDanger)
+                .disabled(store.connecting != nil)
+        } footer: {
+            Text(M.connectionDisconnectDetail).foregroundStyle(Color.hmMuted)
+        }
     }
 
     private func connect() {

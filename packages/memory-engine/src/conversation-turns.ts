@@ -7,6 +7,7 @@ import {
   highestClassification,
   isModelVisible,
   type PayloadRef,
+  type ThreadMessageSpansQuery,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import type {
@@ -19,7 +20,6 @@ import type {
 import type { Embedder } from "./embedding.js";
 import { localDay } from "./episodes.js";
 import { queryParts } from "./query-chunks.js";
-import { DEFAULT_RELEVANCE_TUNING, type RelevanceTuning } from "./relevance.js";
 import { indexableTerms, queryTerms } from "./segmentation.js";
 
 const MESSAGES_PER_READ = 200;
@@ -27,6 +27,10 @@ const MAXIMUM_EMBEDDED_CHARACTERS = 2000;
 const RRF_K = 60;
 const STORE_SEARCH_LIMIT = 500;
 const NEIGHBOUR_MESSAGES = 50;
+export const RECALL_CANDIDATES = 100;
+const SPANS_PER_READ = 200;
+const TEXTS_PER_READ = 200;
+const MESSAGES_PER_TURN = 1000;
 
 export interface ConversationLine {
   readonly messageId: string;
@@ -45,6 +49,19 @@ export interface ConversationTurnHit {
   readonly after?: readonly ConversationLine[];
 }
 
+export interface ConversationTurnCandidates {
+  readonly hits: readonly ConversationTurnHit[];
+  readonly complete: boolean;
+}
+
+export interface ConversationsInReach {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly excludeThreadId: ThreadId | null;
+  readonly excludeEndedFrom?: string | null;
+  readonly allowedClassifications: readonly RecordedClassification[];
+}
+
 export interface ConversationWindow {
   readonly threadId: ThreadId;
   readonly lines: readonly ConversationLine[];
@@ -54,12 +71,12 @@ export interface ConversationWindow {
 
 export interface ConversationTurnServiceOptions {
   readonly store: ConversationTurnStorePort;
-  readonly threads: Pick<ThreadRepositoryPort, "listMessages" | "read">;
-  readonly readText: (input: {
+  readonly threads: Pick<ThreadRepositoryPort, "listMessages" | "listMessageSpans" | "read">;
+  readonly readTexts: (input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
-    readonly ref: PayloadRef;
-  }) => Promise<string | undefined>;
+    readonly refs: readonly PayloadRef[];
+  }) => Promise<readonly PromiseSettledResult<string | undefined>[]>;
   readonly embedder?: Embedder | null;
   readonly embeddableClassifications: readonly RecordedClassification[];
   readonly minimumSimilarity: number;
@@ -75,7 +92,25 @@ export type EmbedWithin = <T>(
   operation: () => Promise<T>,
 ) => Promise<T>;
 
+function reachOf({ excludeThreadId, excludeEndedFrom }: ConversationsInReach) {
+  const keptSince = excludeEndedFrom == null ? Number.NaN : Date.parse(excludeEndedFrom);
+  const wholeThreadExcluded = Number.isNaN(keptSince);
+  const outside = (threadId: ThreadId, at: string) =>
+    wholeThreadExcluded || threadId !== excludeThreadId || Date.parse(at) < keptSince;
+  return {
+    wholeThreadExcluded,
+    turn: ({ threadId, endedAt }: ConversationTurn) => outside(threadId, endedAt),
+    line: ({ threadId }: ConversationTurn, { committedAt }: ConversationLine) =>
+      outside(threadId, committedAt),
+  };
+}
+
 const direct: EmbedWithin = (_dataClassification, operation) => operation();
+
+interface Scope {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+}
 
 interface Turn {
   readonly messages: ProductThreadMessage[];
@@ -108,32 +143,17 @@ function byRelevance(left: RecalledTurn, right: RecalledTurn): number {
 function fuseTurns(
   vectorHits: readonly ConversationTurnCandidate[],
   lexicalHits: readonly ConversationTurnCandidate[],
-  floor: number,
-  keywordWeight: number,
 ): readonly RecalledTurn[] {
-  const strongestKeyword = Math.max(0, ...lexicalHits.map(({ signal }) => signal));
-  const keyword = new Map(
-    lexicalHits.map(({ turn, signal }) => [
-      turn.id,
-      strongestKeyword > 0 ? Math.max(0, signal) / strongestKeyword : 0,
-    ]),
+  const fused = new Map<string, RecalledTurn>(
+    vectorHits.map(({ turn, signal }) => [turn.id, { turn, similarity: signal, score: 0 }]),
   );
-  const fused = new Map<string, RecalledTurn>();
-  for (const { turn, signal } of vectorHits)
-    if (signal + keywordWeight * (keyword.get(turn.id) ?? 0) >= floor)
-      fused.set(turn.id, { turn, similarity: signal, score: 0 });
   for (const list of [vectorHits, lexicalHits])
-    list
-      .filter(({ turn }) => fused.has(turn.id))
-      .forEach(({ turn }, rank) => {
-        const current = fused.get(turn.id);
-        if (current) current.score += 1 / (RRF_K + rank + 1);
-      });
+    list.forEach(({ turn }, rank) => {
+      const current = fused.get(turn.id) ?? { turn, similarity: 0, score: 0 };
+      current.score += 1 / (RRF_K + rank + 1);
+      fused.set(turn.id, current);
+    });
   return [...fused.values()];
-}
-
-function lineCharacters(lines: readonly ConversationLine[]): number {
-  return lines.reduce((sum, line) => sum + [...line.text].length, 0);
 }
 
 function joined(lines: readonly ConversationLine[]): string {
@@ -147,37 +167,42 @@ export class ConversationTurnService {
     this.#options = options;
   }
 
-  async #line(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    message: ProductThreadMessage,
-    strict = false,
-  ): Promise<ConversationLine | undefined> {
-    if (message.role === "system" || message.status !== "committed") return undefined;
-    if (!isModelVisible(message.dataClassification)) return undefined;
-    const reading = this.#options.readText({ ownerId, agentId, ref: message.contentRef });
-    const text = await (strict ? reading : reading.catch(() => undefined));
-    if (!text?.trim()) return undefined;
-    return Object.freeze({
-      messageId: message.id,
-      sequence: message.sequence,
-      role: message.role,
-      committedAt: message.committedAt,
-      dataClassification: message.dataClassification as DataClassification,
-      text: text.trim(),
-    });
-  }
-
   async #lines(
     ownerId: OwnerId,
     agentId: AgentId,
     messages: readonly ProductThreadMessage[],
     strict = false,
   ): Promise<ConversationLine[]> {
+    const wanted = messages.filter(
+      (message) =>
+        message.role !== "system" &&
+        message.status === "committed" &&
+        isModelVisible(message.dataClassification),
+    );
     const lines: ConversationLine[] = [];
-    for (const message of messages) {
-      const line = await this.#line(ownerId, agentId, message, strict);
-      if (line) lines.push(line);
+    for (let start = 0; start < wanted.length; start += TEXTS_PER_READ) {
+      const page = wanted.slice(start, start + TEXTS_PER_READ);
+      const texts = await this.#options.readTexts({
+        ownerId,
+        agentId,
+        refs: page.map(({ contentRef }) => contentRef),
+      });
+      page.forEach((message, index) => {
+        const read = texts[index];
+        if (strict && read?.status === "rejected") throw read.reason;
+        const text = read?.status === "fulfilled" ? read.value?.trim() : undefined;
+        if (!text || message.role === "system") return;
+        lines.push(
+          Object.freeze({
+            messageId: message.id,
+            sequence: message.sequence,
+            role: message.role,
+            committedAt: message.committedAt,
+            dataClassification: message.dataClassification as DataClassification,
+            text,
+          }),
+        );
+      });
     }
     return lines;
   }
@@ -338,7 +363,7 @@ export class ConversationTurnService {
     let embedded = 0;
     for (const turn of turns) {
       try {
-        const lines = await this.#turnLines(turn, true);
+        const lines = await this.#turnLines(turn);
         const embedding = await this.#embed(
           joined(lines),
           turn.dataClassification,
@@ -358,23 +383,19 @@ export class ConversationTurnService {
     return embedded;
   }
 
-  turnLines(turn: ConversationTurn): Promise<ConversationLine[]> {
-    return this.#turnLines(turn, false);
-  }
-
-  async #turnLines(turn: ConversationTurn, strict: boolean): Promise<ConversationLine[]> {
+  async #turnLines(turn: ConversationTurn): Promise<ConversationLine[]> {
     const messages = await this.#options.threads.listMessages(
       turn.ownerId,
       turn.agentId,
       turn.threadId,
       turn.firstSequence - 1,
-      Math.min(1000, turn.lastSequence - turn.firstSequence + 1),
+      Math.min(MESSAGES_PER_TURN, turn.lastSequence - turn.firstSequence + 1),
     );
     return this.#lines(
       turn.ownerId,
       turn.agentId,
       messages.filter((message) => message.sequence <= turn.lastSequence),
-      strict,
+      true,
     );
   }
 
@@ -422,43 +443,36 @@ export class ConversationTurnService {
         current.score += 1 / (RRF_K + rank + 1);
         fused.set(turn.id, current);
       });
-    const hits: ConversationTurnHit[] = [];
-    for (const { turn, score } of [...fused.values()]
+    const ranked = [...fused.values()]
       .sort((left, right) => right.score - left.score || left.turn.id.localeCompare(right.turn.id))
-      .slice(0, input.limit)) {
-      const lines = await this.turnLines(turn);
-      if (lines.length > 0) hits.push(Object.freeze({ turn, lines: Object.freeze(lines), score }));
-    }
-    return hits;
+      .slice(0, input.limit);
+    const owned = await this.#ownLines(
+      input,
+      ranked.map(({ turn }) => turn),
+      new Map(),
+    );
+    return ranked.flatMap(({ turn, score }, index) => {
+      const lines = owned[index] ?? [];
+      return lines.length > 0 ? [Object.freeze({ turn, lines: Object.freeze(lines), score })] : [];
+    });
   }
 
-  async recall(input: {
-    readonly ownerId: OwnerId;
-    readonly agentId: AgentId;
-    readonly query: string;
-    readonly excludeThreadId: ThreadId | null;
-    readonly excludeEndedFrom?: string | null;
-    readonly allowedClassifications: readonly RecordedClassification[];
-    readonly maximumCharacters: number;
-    readonly relevance?: RelevanceTuning;
-    readonly within?: EmbedWithin;
-  }): Promise<readonly ConversationTurnHit[]> {
+  async candidates(
+    input: ConversationsInReach & {
+      readonly query: string;
+      readonly limit: number;
+      readonly within?: EmbedWithin;
+    },
+  ): Promise<ConversationTurnCandidates> {
     const embedder = this.#options.embedder;
     if (
       !embedder ||
-      input.maximumCharacters <= 0 ||
+      input.limit <= 0 ||
       input.query.trim().length === 0 ||
       !this.#options.embeddableClassifications.includes("private")
     )
-      return [];
-    const keptSince =
-      input.excludeEndedFrom == null ? Number.NaN : Date.parse(input.excludeEndedFrom);
-    const excludeWholeThread = Number.isNaN(keptSince);
-    const shown = ({ turn }: { readonly turn: ConversationTurn }) =>
-      excludeWholeThread ||
-      turn.threadId !== input.excludeThreadId ||
-      Date.parse(turn.endedAt) < keptSince;
-    const tuning = input.relevance ?? DEFAULT_RELEVANCE_TUNING;
+      return { hits: [], complete: true };
+    const reach = reachOf(input);
     const parts: { query: string; vector: Float32Array }[] = [];
     let failure: { readonly error: unknown } | undefined;
     for (const query of queryParts(input.query, this.#options.queryChunkChars))
@@ -479,80 +493,150 @@ export class ConversationTurnService {
         allowedClassifications: input.allowedClassifications.filter(isModelVisible),
         from: null,
         to: null,
-        excludeThreadId: excludeWholeThread ? input.excludeThreadId : null,
+        excludeThreadId: reach.wholeThreadExcluded ? input.excludeThreadId : null,
         limit: STORE_SEARCH_LIMIT,
       });
-      const fused = fuseTurns(
-        result.vector.filter(shown),
-        result.lexical.filter(shown),
-        this.#options.minimumSimilarity - tuning.cutoffMargin,
-        tuning.keywordWeight,
-      );
-      for (const found of fused) {
+      for (const found of fuseTurns(
+        result.vector.filter(({ turn }) => reach.turn(turn)),
+        result.lexical.filter(({ turn }) => reach.turn(turn)),
+      )) {
         const held = best.get(found.turn.id);
         if (!held || byRelevance(found, held) < 0) best.set(found.turn.id, found);
       }
     }
-    const matched: { turn: ConversationTurn; own: ConversationLine[]; score: number }[] = [];
-    let used = 0;
-    for (const { turn, score } of [...best.values()].sort(byRelevance)) {
-      if (used >= input.maximumCharacters) break;
-      const own = await this.turnLines(turn);
-      if (own.length === 0) continue;
-      matched.push({ turn, own, score });
-      used += lineCharacters(own);
-    }
-    const allowed = new Set(input.allowedClassifications.filter(isModelVisible));
-    const hits: ConversationTurnHit[] = [];
-    for (const { turn, own, score } of matched) {
-      const around = (line: ConversationLine) =>
-        allowed.has(line.dataClassification) &&
-        (excludeWholeThread ||
-          turn.threadId !== input.excludeThreadId ||
-          Date.parse(line.committedAt) < keptSince);
-      const [before, after] = await this.#neighbours(turn);
-      hits.push(
-        Object.freeze({
-          turn,
-          lines: Object.freeze(own),
-          score,
-          before: Object.freeze(before.filter(around)),
-          after: Object.freeze(after.filter(around)),
+    const ranked = [...best.values()].sort(byRelevance).slice(0, input.limit);
+    const owned = await this.#ownLines(
+      input,
+      ranked.map(({ turn }) => turn),
+      new Map(),
+    );
+    return Object.freeze({
+      hits: Object.freeze(
+        ranked.flatMap(({ turn, score }, index) => {
+          const lines = owned[index] ?? [];
+          return lines.length > 0
+            ? [Object.freeze({ turn, lines: Object.freeze(lines), score })]
+            : [];
         }),
-      );
-    }
-    return hits;
+      ),
+      complete: failure === undefined,
+    });
+  }
+
+  async withNeighbours(
+    hits: readonly ConversationTurnHit[],
+    reachable: ConversationsInReach,
+  ): Promise<readonly ConversationTurnHit[]> {
+    const allowed = new Set(reachable.allowedClassifications.filter(isModelVisible));
+    const reach = reachOf(reachable);
+    const neighbours = await this.#neighbours(
+      reachable,
+      hits.map(({ turn }) => turn),
+      new Map(hits.flatMap(({ lines }) => lines.map((line) => [line.messageId, line] as const))),
+    );
+    return hits.map((hit, index) => {
+      const around = (line: ConversationLine) =>
+        allowed.has(line.dataClassification) && reach.line(hit.turn, line);
+      const { before, after } = neighbours[index] ?? { before: [], after: [] };
+      return Object.freeze({
+        ...hit,
+        before: Object.freeze(before.filter(around)),
+        after: Object.freeze(after.filter(around)),
+      });
+    });
+  }
+
+  async #ownLines(
+    scope: Scope,
+    turns: readonly ConversationTurn[],
+    known: Map<string, ConversationLine | null>,
+  ): Promise<readonly (readonly ConversationLine[])[]> {
+    const spans = await this.#spans(
+      scope,
+      turns.map((turn) => ({
+        threadId: turn.threadId,
+        afterSequence: turn.firstSequence - 1,
+        limit: Math.min(MESSAGES_PER_TURN, turn.lastSequence - turn.firstSequence + 1),
+      })),
+    );
+    return this.#linesOfGroups(
+      scope,
+      turns.map((turn, index) =>
+        (spans[index] ?? []).filter((message) => message.sequence <= turn.lastSequence),
+      ),
+      known,
+    );
   }
 
   async #neighbours(
-    turn: ConversationTurn,
-  ): Promise<readonly [readonly ConversationLine[], readonly ConversationLine[]]> {
-    const from = Math.max(0, turn.firstSequence - 1 - NEIGHBOUR_MESSAGES);
-    const earlier =
-      turn.firstSequence <= 1
-        ? []
-        : (
-            await this.#options.threads.listMessages(
-              turn.ownerId,
-              turn.agentId,
-              turn.threadId,
-              from,
-              turn.firstSequence - 1 - from,
-            )
-          ).filter((message) => message.sequence < turn.firstSequence);
-    const start = earlier.findLastIndex((message) => message.role === "owner");
-    const later = await this.#options.threads.listMessages(
-      turn.ownerId,
-      turn.agentId,
-      turn.threadId,
-      turn.lastSequence,
-      NEIGHBOUR_MESSAGES,
+    scope: Scope,
+    turns: readonly ConversationTurn[],
+    known: Map<string, ConversationLine | null>,
+  ): Promise<
+    readonly {
+      readonly before: readonly ConversationLine[];
+      readonly after: readonly ConversationLine[];
+    }[]
+  > {
+    const spans = await this.#spans(
+      scope,
+      turns.flatMap(({ threadId, firstSequence, lastSequence }) => {
+        const from = Math.max(0, firstSequence - 1 - NEIGHBOUR_MESSAGES);
+        return [
+          { threadId, afterSequence: from, limit: Math.max(1, firstSequence - 1 - from) },
+          { threadId, afterSequence: lastSequence, limit: NEIGHBOUR_MESSAGES },
+        ];
+      }),
     );
-    const next = later[0]?.role === "owner" ? (groupTurns(later)[0]?.messages ?? []) : [];
-    return [
-      await this.#lines(turn.ownerId, turn.agentId, earlier.slice(Math.max(0, start))),
-      await this.#lines(turn.ownerId, turn.agentId, next),
-    ];
+    const groups = turns.flatMap((turn, index) => {
+      const earlier = (spans[index * 2] ?? []).filter(
+        (message) => message.sequence < turn.firstSequence,
+      );
+      const start = earlier.findLastIndex((message) => message.role === "owner");
+      const later = spans[index * 2 + 1] ?? [];
+      return [
+        earlier.slice(Math.max(0, start)),
+        later[0]?.role === "owner" ? (groupTurns(later)[0]?.messages ?? []) : [],
+      ];
+    });
+    const lines = await this.#linesOfGroups(scope, groups, known);
+    return turns.map((_turn, index) => ({
+      before: lines[index * 2] ?? [],
+      after: lines[index * 2 + 1] ?? [],
+    }));
+  }
+
+  async #spans(
+    { ownerId, agentId }: Scope,
+    spans: ThreadMessageSpansQuery["spans"],
+  ): Promise<readonly (readonly ProductThreadMessage[])[]> {
+    const found: (readonly ProductThreadMessage[])[] = [];
+    for (let start = 0; start < spans.length; start += SPANS_PER_READ)
+      found.push(
+        ...(await this.#options.threads.listMessageSpans({
+          ownerId,
+          agentId,
+          spans: spans.slice(start, start + SPANS_PER_READ),
+        })),
+      );
+    return found;
+  }
+
+  async #linesOfGroups(
+    { ownerId, agentId }: Scope,
+    groups: readonly (readonly ProductThreadMessage[])[],
+    known: Map<string, ConversationLine | null>,
+  ): Promise<readonly (readonly ConversationLine[])[]> {
+    const unread = new Map(
+      groups
+        .flat()
+        .filter(({ id }) => !known.has(id))
+        .map((message) => [message.id, message]),
+    );
+    for (const id of unread.keys()) known.set(id, null);
+    for (const line of await this.#lines(ownerId, agentId, [...unread.values()]))
+      known.set(line.messageId, line);
+    return groups.map((messages) => messages.flatMap(({ id }) => known.get(id) ?? []));
   }
 
   async window(input: {
@@ -587,9 +671,7 @@ export class ConversationTurnService {
     const taken: ConversationLine[] = [];
     let used = 0;
     let stoppedAt: number | null = null;
-    for (const message of ordered) {
-      const line = await this.#line(input.ownerId, input.agentId, message);
-      if (!line) continue;
+    for (const line of await this.#lines(input.ownerId, input.agentId, ordered)) {
       if (taken.length > 0 && used + line.text.length > input.maximumCharacters) {
         stoppedAt = line.sequence;
         break;

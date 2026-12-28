@@ -49,6 +49,35 @@ public actor ManageGateway {
         return try await send(path: Self.gatewayPath, body: .object(body), nonce: nil, confirm: nil)
     }
 
+    @concurrent
+    public nonisolated func read<Answer: Sendable>(
+        _ gateway: ClientGateway,
+        _ type: String,
+        payload: JSONValue = [:],
+        decode: @Sendable (Data) throws -> Answer
+    ) async throws -> Answer {
+        try decode(try await read(gateway, type, payload: payload))
+    }
+
+    @concurrent
+    nonisolated func snapshot<Payload: Decodable & Sendable>(
+        _ gateway: ClientGateway,
+        _ type: String,
+        payload: JSONValue = [:],
+        as _: Payload.Type
+    ) async throws -> Payload {
+        try JSONDecoder().decode(Snapshot<Payload>.self, from: try await read(gateway, type, payload: payload)).payload
+    }
+
+    @concurrent
+    nonisolated func answer<Answer: Decodable & Sendable>(
+        _ path: String,
+        body: JSONValue,
+        as _: Answer.Type
+    ) async throws -> Answer {
+        try JSONDecoder().decode(Answer.self, from: try await post(path, body: body))
+    }
+
     public func command(
         _ gateway: ClientGateway,
         _ type: String,

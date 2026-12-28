@@ -197,9 +197,22 @@ describe("[ADR 0315] 聊天里改设置的设置目录", () => {
     expect(memory && chatSettingTier(memory, { capturePaused: true })).toBe(1);
     expect(memory && chatSettingTier(memory, { capturePaused: false })).toBe(2);
     const quiet = findChatSetting("quiet_hours.set");
-    const hours = { expectedVersion: "v1", start: "23:00", end: "07:00" };
+    const hours = {
+      expectedVersion: "v1",
+      periods: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }],
+    };
     expect(quiet && chatSettingTier(quiet, { ...hours, enabled: true })).toBe(1);
     expect(quiet && chatSettingTier(quiet, { ...hours, enabled: false })).toBe(2);
+  });
+
+  it("[ADR 0370] 从聊天里把一样能力改成先问我、不许是第 1 档，改成直接做是第 3 档，要同意卡", () => {
+    const ability = findChatSetting("device.ability.set");
+    const abilityId = "dev_AAAAAAAAAAAAAAAAAAAAAA:calendar.create";
+    const tier = (choice: string) =>
+      ability && chatSettingTier(ability, { abilityId, choice } as never);
+    expect(tier("ask")).toBe(1);
+    expect(tier("never")).toBe(1);
+    expect(tier("do")).toBe(3);
   });
 
   it("手机上不要面容的“自己这边的改动”，从聊天里改仍按设置目录自己的档位，不降成第 1 档", () => {
@@ -217,8 +230,8 @@ describe("[ADR 0315] 聊天里改设置的设置目录", () => {
     const quiet = findChatSetting("quiet_hours.set");
     expect(quiet?.parameters).toMatchObject({
       type: "object",
-      required: ["expectedVersion", "enabled", "start", "end"],
-      properties: { enabled: { type: "boolean" } },
+      required: ["expectedVersion", "enabled", "periods"],
+      properties: { enabled: { type: "boolean" }, periods: { type: "array" } },
     });
     expect(gatewayV2PayloadSchema("no.such.type")).toBeUndefined();
     expect(chatSettingsCatalog().some((setting) => /vault/iu.test(setting.row.type))).toBe(false);

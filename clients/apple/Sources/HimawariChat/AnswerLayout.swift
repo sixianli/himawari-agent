@@ -62,6 +62,26 @@ final class AnswerLine: @unchecked Sendable {
     }
 }
 
+struct AnswerMark: Sendable {
+    let rect: CGRect
+    let starts: Bool
+    let ends: Bool
+
+    var path: CGPath {
+        let radius = min(DesignTokens.Chat.answerCodeRadius, rect.height / 2, rect.width / 2)
+        let left = starts ? radius : .zero
+        let right = ends ? radius : .zero
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: rect.minX + left, y: rect.minY))
+        path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.maxY), radius: right)
+        path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.maxY), tangent2End: CGPoint(x: rect.minX, y: rect.maxY), radius: right)
+        path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.maxY), tangent2End: CGPoint(x: rect.minX, y: rect.minY), radius: left)
+        path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: left)
+        path.closeSubpath()
+        return path
+    }
+}
+
 struct AnswerLink: Sendable {
     let url: URL
     let text: String
@@ -82,7 +102,7 @@ struct AnswerLink: Sendable {
 final class AnswerTextBox: @unchecked Sendable {
     let frame: CGRect
     let lines: [AnswerLine]
-    let marks: [CGRect]
+    let marks: [AnswerMark]
     let links: [AnswerLink]
     let dot: CGRect?
     let spoken: String
@@ -91,7 +111,7 @@ final class AnswerTextBox: @unchecked Sendable {
     let string: NSAttributedString
     let lineHeight: CGFloat
 
-    init(frame: CGRect, lines: [AnswerLine], marks: [CGRect], links: [AnswerLink], dot: CGRect?, spoken: String, header: Bool, widest: CGFloat, string: NSAttributedString, lineHeight: CGFloat) {
+    init(frame: CGRect, lines: [AnswerLine], marks: [AnswerMark], links: [AnswerLink], dot: CGRect?, spoken: String, header: Bool, widest: CGFloat, string: NSAttributedString, lineHeight: CGFloat) {
         self.frame = frame
         self.lines = lines
         self.marks = marks
@@ -116,27 +136,34 @@ final class AnswerCodeBox: @unchecked Sendable {
     let code: AnswerTextBox
     let contentWidth: CGFloat
     let source: String
+    let isJSON: Bool
 
-    init(frame: CGRect, header: CGFloat, language: AnswerTextBox?, code: AnswerTextBox, contentWidth: CGFloat, source: String) {
+    init(frame: CGRect, header: CGFloat, language: AnswerTextBox?, code: AnswerTextBox, contentWidth: CGFloat, source: String, isJSON: Bool) {
         self.frame = frame
         self.header = header
         self.language = language
         self.code = code
         self.contentWidth = contentWidth
         self.source = source
+        self.isJSON = isJSON
     }
+}
+
+struct AnswerTableRow: Sendable {
+    let spoken: String
+    let header: Bool
+    let top: CGFloat
+    let height: CGFloat
 }
 
 final class AnswerTableBox: @unchecked Sendable {
     let frame: CGRect
-    let contentSize: CGSize
     let cells: [AnswerTextBox]
     let separators: [CGFloat]
-    let rows: [String]
+    let rows: [AnswerTableRow]
 
-    init(frame: CGRect, contentSize: CGSize, cells: [AnswerTextBox], separators: [CGFloat], rows: [String]) {
+    init(frame: CGRect, cells: [AnswerTextBox], separators: [CGFloat], rows: [AnswerTableRow]) {
         self.frame = frame
-        self.contentSize = contentSize
         self.cells = cells
         self.separators = separators
         self.rows = rows
@@ -181,14 +208,12 @@ final class AnswerLayout: @unchecked Sendable {
 private struct AnswerFonts {
     let body: CTFont
     let bold: CTFont
-    let italic: CTFont
-    let boldItalic: CTFont
-    let inlineCode: CTFont
     let small: CTFont
     let smallBold: CTFont
     let code: CTFont
     let caption: CTFont
     let bodyLine: CGFloat
+    let codeLine: CGFloat
     let smallLine: CGFloat
     let captionLine: CGFloat
 
@@ -199,24 +224,14 @@ private struct AnswerFonts {
         let captionSize = type.caption.size * style.captionScale
         body = ChatFont.make(size: bodySize, semibold: false, choice: style.face, script: script)
         bold = ChatFont.make(size: bodySize, semibold: true, choice: style.face, script: script)
-        italic = CTFontCreateCopyWithSymbolicTraits(body, 0, nil, .traitItalic, .traitItalic) ?? body
-        boldItalic = CTFontCreateCopyWithSymbolicTraits(bold, 0, nil, .traitItalic, .traitItalic) ?? bold
-        inlineCode = Self.monospaced(bodySize)
         small = Self.system(smallSize, semibold: false)
         smallBold = Self.system(smallSize, semibold: true)
-        code = Self.monospaced(smallSize)
+        code = AnswerLayoutEngine.codeFont(beside: body)
         caption = Self.system(captionSize, semibold: false)
         bodyLine = (type.answer.lineHeight ?? bodySize * 1.45) * style.bodyScale
+        codeLine = CTFontGetSize(code) * DesignTokens.Chat.answerCodeLine
         smallLine = (type.secondary.lineHeight ?? smallSize * 1.45) * style.smallScale
         captionLine = (type.caption.lineHeight ?? captionSize * 1.4) * style.captionScale
-    }
-
-    private static func monospaced(_ size: CGFloat) -> CTFont {
-        #if canImport(UIKit)
-        UIFont.monospacedSystemFont(ofSize: size, weight: .regular) as CTFont
-        #else
-        NSFont.monospacedSystemFont(ofSize: size, weight: .regular) as CTFont
-        #endif
     }
 
     private static func system(_ size: CGFloat, semibold: Bool) -> CTFont {
@@ -231,12 +246,15 @@ private struct AnswerFonts {
 private struct Inline {
     let string: NSAttributedString
     let codes: [NSRange]
+    let boxes: [NSRange]
     let links: [(NSRange, URL)]
 }
 
 enum AnswerLayoutEngine {
     static let unbounded: CGFloat = 10_000_000
     static let thinSpace = "\u{2009}"
+    static let heldSpace = "\u{00A0}"
+    static let breakPoint = "\u{200B}"
 
     static func make(_ text: String, streaming: Bool, style: AnswerStyle) -> AnswerLayout {
         let palette = AnswerPalette(dark: style.dark)
@@ -251,29 +269,29 @@ enum AnswerLayoutEngine {
         var fills = false
 
         for (index, block) in blocks.enumerated() {
-            if index > 0 { y += chat.answerBlockGap }
+            if index > 0 { y += gap(after: blocks[index - 1], before: block) }
             let dot = streaming && index == blocks.count - 1
             switch block {
             case let .paragraph(source):
-                let box = textBox(source, at: CGPoint(x: 0, y: y), width: width, font: fonts.body, bold: fonts.bold, fonts: fonts, color: base, palette: palette, line: fonts.bodyLine, header: false, dot: dot, style: style)
+                let box = textBox(source, at: CGPoint(x: 0, y: y), width: width, font: fonts.body, bold: fonts.bold, color: base, palette: palette, line: fonts.bodyLine, header: false, dot: dot, style: style)
                 pieces.append(.text(box))
                 widest = max(widest, box.widest)
                 y = box.frame.maxY
-            case let .heading(_, source):
+            case let .heading(level, source):
                 fills = true
-                let box = textBox(source, at: CGPoint(x: 0, y: y), width: width, font: fonts.bold, bold: fonts.bold, fonts: fonts, color: base, palette: palette, line: fonts.bodyLine, header: true, dot: dot, style: style)
+                let type = TypeToken.chatHeading(level: level)
+                let font = ChatFont.make(size: type.size * style.bodyScale, semibold: true, choice: style.face, script: ChatScript.of(text))
+                let line = (type.lineHeight ?? type.size) * style.bodyScale
+                let box = textBox(source, at: CGPoint(x: 0, y: y), width: width, font: font, bold: font, color: base, palette: palette, line: line, header: true, dot: dot, style: style)
                 pieces.append(.text(box))
                 y = box.frame.maxY
-            case let .bullets(items):
+            case let .list(items):
                 fills = true
-                y = list(items.map { ("•", $0) }, at: y, width: width, fonts: fonts, color: base, palette: palette, style: style, into: &pieces)
-            case let .numbered(start, items):
-                fills = true
-                y = list(items.enumerated().map { ("\(start + $0.offset).", $0.element) }, at: y, width: width, fonts: fonts, color: base, palette: palette, style: style, into: &pieces)
+                y = list(items, at: y, width: width, fonts: fonts, color: base, palette: palette, style: style, into: &pieces)
             case let .quote(source):
                 fills = true
                 let inset = chat.quoteBar + chat.quoteGap
-                let box = textBox(source, at: CGPoint(x: inset, y: y), width: width - inset, font: fonts.body, bold: fonts.bold, fonts: fonts, color: palette.muted, palette: palette, line: fonts.bodyLine, header: false, dot: false, style: style)
+                let box = textBox(source, at: CGPoint(x: inset, y: y), width: width - inset, font: fonts.body, bold: fonts.bold, color: palette.muted, palette: palette, line: fonts.bodyLine, header: false, dot: false, style: style)
                 pieces.append(.bar(CGRect(x: 0, y: y, width: chat.quoteBar, height: box.frame.height)))
                 pieces.append(.text(box))
                 y = box.frame.maxY
@@ -319,31 +337,73 @@ enum AnswerLayoutEngine {
         return (value * scale).rounded(.up) / scale
     }
 
-    private static func list(_ items: [(String, String)], at top: CGFloat, width: CGFloat, fonts: AnswerFonts, color: CGColor, palette: AnswerPalette, style: AnswerStyle, into pieces: inout [AnswerPiece]) -> CGFloat {
+    static func codeFont(beside font: CTFont) -> CTFont {
+        let size = CTFontGetSize(font) * DesignTokens.Chat.answerCodeShare
+        #if canImport(UIKit)
+        return UIFont.monospacedSystemFont(ofSize: size, weight: .regular) as CTFont
+        #else
+        return NSFont.monospacedSystemFont(ofSize: size, weight: .regular) as CTFont
+        #endif
+    }
+
+    static func gap(after previous: AnswerBlock, before next: AnswerBlock) -> CGFloat {
+        if case .heading = next { return DesignTokens.Chat.answerHeadingTop }
+        if case .heading = previous { return DesignTokens.Chat.answerHeadingBottom }
+        return DesignTokens.Chat.answerBlockGap
+    }
+
+    static func columns(of items: [AnswerListItem], font: CTFont) -> [CGFloat] {
         let chat = DesignTokens.Chat.self
+        return (0...(items.map(\.depth).max() ?? 0)).map { depth in
+            items.filter { $0.depth == depth }.reduce(chat.answerItemColumn) { widest, item in
+                let sign = ChatSpacing.advance(of: item.sign, font: font)
+                return max(widest, item.isBullet ? sign + 2 * chat.answerBulletInset : sign + chat.answerNumberGap)
+            }
+        }
+    }
+
+    private static func list(_ items: [AnswerListItem], at top: CGFloat, width: CGFloat, fonts: AnswerFonts, color: CGColor, palette: AnswerPalette, style: AnswerStyle, into pieces: inout [AnswerPiece]) -> CGFloat {
+        let chat = DesignTokens.Chat.self
+        let columns = columns(of: items, font: fonts.body)
         var y = top
-        for (marker, source) in items {
-            let mark = textBox(marker, at: CGPoint(x: chat.listIndent, y: y), width: unbounded, font: fonts.body, bold: fonts.bold, fonts: fonts, color: color, palette: palette, line: fonts.bodyLine, header: false, dot: false, style: style, spoken: "")
-            let x = chat.listIndent + mark.widest + chat.listMarkerGap
-            let body = textBox(source, at: CGPoint(x: x, y: y), width: max(width - x, 1), font: fonts.body, bold: fonts.bold, fonts: fonts, color: color, palette: palette, line: fonts.bodyLine, header: false, dot: false, style: style, spokenPrefix: marker + " ")
-            pieces.append(.text(AnswerTextBox(frame: CGRect(x: mark.frame.minX, y: y, width: mark.widest, height: mark.frame.height), lines: mark.lines, marks: [], links: [], dot: nil, spoken: "", header: false, widest: mark.widest, string: mark.string, lineHeight: mark.lineHeight)))
+        for (index, item) in items.enumerated() {
+            if index > 0 { y += chat.answerItemGap }
+            let x = columns.prefix(item.depth + 1).reduce(0, +)
+            let sign = ChatSpacing.advance(of: item.sign, font: fonts.body)
+            let markX = item.isBullet ? x - columns[item.depth] + chat.answerBulletInset : x - chat.answerNumberGap - sign
+            let mark = textBox(item.sign, at: CGPoint(x: markX, y: y), width: unbounded, font: fonts.body, bold: fonts.bold, color: color, palette: palette, line: fonts.bodyLine, header: false, dot: false, style: style, spoken: "")
+            let spokenSign = item.isBullet ? "•" : item.sign
+            let body = textBox(item.text, at: CGPoint(x: x, y: y), width: max(width - x, 1), font: fonts.body, bold: fonts.bold, color: color, palette: palette, line: fonts.bodyLine, header: false, dot: false, style: style, spokenPrefix: spokenSign + " ")
+            pieces.append(.text(mark))
             pieces.append(.text(body))
             y += max(mark.frame.height, body.frame.height)
         }
         return y
     }
 
-    private static func textBox(_ source: String, at origin: CGPoint, width: CGFloat, font: CTFont, bold: CTFont, fonts: AnswerFonts, color: CGColor, palette: AnswerPalette, line: CGFloat, header: Bool, dot: Bool, style: AnswerStyle, spoken: String? = nil, spokenPrefix: String = "") -> AnswerTextBox {
-        let parts = inline(source, font: font, bold: bold, fonts: fonts, color: color, link: palette.link, tracking: DesignTokens.TypeScale.answer.tracking)
-        let set = typeset(parts.string, width: width, lineHeight: line, font: font)
-        let ascent = CTFontGetAscent(fonts.inlineCode)
-        let descent = CTFontGetDescent(fonts.inlineCode)
-        let pad = DesignTokens.Chat.inlineCodePadding
-        let marks = parts.codes.flatMap { rects(for: $0, in: set.lines, ascent: ascent, descent: descent) }.map { $0.insetBy(dx: -pad, dy: 0) }
+    private static func textBox(_ source: String, at origin: CGPoint, width: CGFloat, font: CTFont, bold: CTFont, color: CGColor, palette: AnswerPalette, line: CGFloat, header: Bool, dot: Bool, style: AnswerStyle, spoken: String? = nil, spokenPrefix: String = "") -> AnswerTextBox {
+        let chat = DesignTokens.Chat.self
+        let parts = inline(source, font: font, bold: bold, color: color, link: palette.link, tracking: DesignTokens.TypeScale.answer.tracking, spaced: true)
+        let flowed = AnswerFlow(parts.string, boxes: parts.boxes, font: font).lines(within: width, justified: !header, lastLineAtLeast: header ? chat.answerHeadingLastLine * CTFontGetSize(font) : 0)
+        let set = typeset(flowed.string, breaks: flowed.breaks, lineHeight: line, font: font)
+        let codeFont = codeFont(beside: font)
+        let markHeight = CTFontGetSize(font) * chat.answerCodeHeight
+        let codeMiddle = (CTFontGetAscent(codeFont) - CTFontGetDescent(codeFont)) / 2
+        let marks = parts.codes.flatMap { code in
+            spans(of: code, in: set.lines, string: flowed.string).map { span in
+                let starts = span.range.location == code.location
+                let ends = NSMaxRange(span.range) == NSMaxRange(code)
+                let from = span.from - (starts ? chat.answerCodePadding : 0)
+                let to = span.to + (ends ? chat.answerCodePadding : 0)
+                return AnswerMark(rect: CGRect(x: from, y: span.baseline - codeMiddle - markHeight / 2, width: to - from, height: markHeight), starts: starts, ends: ends)
+            }
+        }
         let underlineOffset = max(1, -CTFontGetUnderlinePosition(font))
         let thickness = max(1 / max(style.displayScale, 1), CTFontGetUnderlineThickness(font))
         let links = parts.links.map { range, url in
-            let boxes = rects(for: range, in: set.lines, ascent: CTFontGetAscent(font), descent: CTFontGetDescent(font))
+            let boxes = spans(of: range, in: set.lines, string: flowed.string).map { span in
+                CGRect(x: span.from, y: span.baseline - CTFontGetAscent(font), width: span.to - span.from, height: CTFontGetAscent(font) + CTFontGetDescent(font))
+            }
             let underlines = boxes.map { CGRect(x: $0.minX, y: $0.minY + CTFontGetAscent(font) + underlineOffset, width: $0.width, height: thickness) }
             return AnswerLink(url: url, text: (parts.string.string as NSString).substring(with: range), rects: boxes, underlines: underlines)
         }
@@ -362,37 +422,45 @@ enum AnswerLayoutEngine {
             }
             widest = max(widest, dotRect?.maxX ?? 0)
         }
-        return AnswerTextBox(frame: CGRect(x: origin.x, y: origin.y, width: min(width, max(widest, 0)), height: height), lines: set.lines, marks: marks, links: links, dot: dotRect, spoken: spoken ?? (spokenPrefix + parts.string.string.replacingOccurrences(of: thinSpace, with: "")), header: header, widest: widest, string: parts.string, lineHeight: set.lineHeight)
+        return AnswerTextBox(frame: CGRect(x: origin.x, y: origin.y, width: min(width, max(widest, 0)), height: height), lines: set.lines, marks: marks, links: links, dot: dotRect, spoken: spoken ?? (spokenPrefix + AnswerPad.removed(from: parts.string)), header: header, widest: widest, string: flowed.string, lineHeight: set.lineHeight)
     }
 
-    private static func inline(_ source: String, font: CTFont, bold: CTFont, fonts: AnswerFonts, color: CGColor, link: CGColor, tracking: CGFloat) -> Inline {
+    private static func inline(_ source: String, font: CTFont, bold: CTFont, color: CGColor, link: CGColor, tracking: CGFloat, spaced: Bool) -> Inline {
         let parsed = AnswerText.inline(source)
         let result = NSMutableAttributedString()
         var codes: [NSRange] = []
+        var boxes: [NSRange] = []
         var links: [(NSRange, URL)] = []
         for run in parsed.runs {
             let piece = String(parsed[run.range].characters)
             let intent = run.inlinePresentationIntent ?? []
-            let strong = intent.contains(.stronglyEmphasized)
-            let emphasized = intent.contains(.emphasized)
-            var runFont = strong ? bold : font
-            if emphasized { runFont = strong ? fonts.boldItalic : (font === bold ? fonts.boldItalic : fonts.italic) }
+            var runFont = intent.contains(.stronglyEmphasized) ? bold : font
+            if intent.contains(.emphasized) { runFont = CTFontCreateCopyWithSymbolicTraits(runFont, 0, nil, .traitItalic, .traitItalic) ?? runFont }
             let runColor = run.link == nil ? color : link
+            let start = result.length
             if intent.contains(.code) {
-                result.append(attributed(thinSpace, font: font, color: runColor, tracking: tracking))
-                let start = result.length
-                result.append(attributed(piece, font: fonts.inlineCode, color: runColor, tracking: 0))
-                codes.append(NSRange(location: start, length: result.length - start))
-                result.append(attributed(thinSpace, font: font, color: runColor, tracking: tracking))
-            } else {
-                let start = result.length
-                result.append(attributed(piece, font: runFont, color: runColor, tracking: tracking))
-                if let url = run.link {
-                    links.append((NSRange(location: start, length: result.length - start), url))
+                let width = spaced ? DesignTokens.Chat.answerCodeMargin + DesignTokens.Chat.answerCodePadding : nil
+                if spaced, let before = result.string.last, !TextSpacing.opens(before) {
+                    result.append(AnswerPad.make(breakPoint, width: nil, font: font, color: runColor))
                 }
+                result.append(AnswerPad.make(spaced ? heldSpace : thinSpace, width: width, font: font, color: runColor))
+                let code = NSRange(location: result.length, length: piece.utf16.count)
+                result.append(attributed(piece, font: codeFont(beside: font), color: runColor, tracking: 0))
+                result.append(AnswerPad.make(thinSpace, width: width, font: font, color: runColor))
+                codes.append(code)
+                boxes.append(NSRange(location: start, length: result.length - start))
+                if let url = run.link { links.append((code, url)) }
+            } else {
+                result.append(attributed(piece, font: runFont, color: runColor, tracking: tracking))
+                if let url = run.link { links.append((NSRange(location: start, length: result.length - start), url)) }
             }
         }
-        return Inline(string: result, codes: codes, links: links)
+        if spaced {
+            for spot in TextSpacing.spots(in: result.string, code: boxes) {
+                result.addKern(ChatSpacing.kern(for: spot.rule, font: font), at: spot.range)
+            }
+        }
+        return Inline(string: result, codes: codes, boxes: boxes, links: links)
     }
 
     static func attributed(_ text: String, font: CTFont, color: CGColor, tracking: CGFloat) -> NSAttributedString {
@@ -408,45 +476,61 @@ enum AnswerLayoutEngine {
     }
 
     static func typeset(_ string: NSAttributedString, width: CGFloat, lineHeight: CGFloat, font: CTFont) -> (lines: [AnswerLine], height: CGFloat, widest: CGFloat, lineHeight: CGFloat) {
-        guard string.length > 0 else { return ([], 0, 0, max(lineHeight, CTFontGetAscent(font) + CTFontGetDescent(font))) }
-        let ascent = CTFontGetAscent(font)
-        let descent = CTFontGetDescent(font)
+        typeset(string, breaks: lineBreaks(string, width: width), lineHeight: lineHeight, font: font)
+    }
+
+    private static func lineBreaks(_ string: NSAttributedString, width: CGFloat) -> [NSRange] {
+        guard string.length > 0 else { return [] }
         let typesetter = CTTypesetterCreateWithAttributedString(string)
-        var lines: [AnswerLine] = []
+        var ranges: [NSRange] = []
         var start = 0
-        var y: CGFloat = 0
-        var widest: CGFloat = 0
         while start < string.length {
             var count = CTTypesetterSuggestLineBreak(typesetter, start, Double(max(width, 1)))
             if count <= 0 { count = string.length - start }
-            let range = NSRange(location: start, length: count)
-            let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count))
-            let lineWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
-            let height = max(lineHeight, ascent + descent)
-            let baseline = y + (height - ascent - descent) / 2 + ascent
-            lines.append(AnswerLine(line: line, origin: CGPoint(x: 0, y: baseline), range: range, width: max(lineWidth, 0)))
-            widest = max(widest, lineWidth)
-            y += height
+            ranges.append(NSRange(location: start, length: count))
             start += count
         }
-        return (lines, y, widest, max(lineHeight, ascent + descent))
+        return ranges
     }
 
-    static func rects(for range: NSRange, in lines: [AnswerLine], ascent: CGFloat, descent: CGFloat) -> [CGRect] {
+    private static func typeset(_ string: NSAttributedString, breaks: [NSRange], lineHeight: CGFloat, font: CTFont) -> (lines: [AnswerLine], height: CGFloat, widest: CGFloat, lineHeight: CGFloat) {
+        let ascent = CTFontGetAscent(font)
+        let descent = CTFontGetDescent(font)
+        let height = max(lineHeight, ascent + descent)
+        guard string.length > 0 else { return ([], 0, 0, height) }
+        let typesetter = CTTypesetterCreateWithAttributedString(string)
+        var lines: [AnswerLine] = []
+        var y: CGFloat = 0
+        var widest: CGFloat = 0
+        for range in breaks {
+            let line = CTTypesetterCreateLine(typesetter, CFRange(location: range.location, length: range.length))
+            let lineWidth = AnswerFlow.width(of: line, range, in: string)
+            let baseline = y + (height - ascent - descent) / 2 + ascent
+            lines.append(AnswerLine(line: line, origin: CGPoint(x: 0, y: baseline), range: range, width: lineWidth))
+            widest = max(widest, lineWidth)
+            y += height
+        }
+        return (lines, y, widest, height)
+    }
+
+    private static func spans(of range: NSRange, in lines: [AnswerLine], string: NSAttributedString) -> [(range: NSRange, from: CGFloat, to: CGFloat, baseline: CGFloat)] {
         lines.compactMap { line in
             let shared = NSIntersectionRange(range, line.range)
             guard shared.length > 0 else { return nil }
             let start = CTLineGetOffsetForStringIndex(line.line, shared.location, nil)
-            let end = CTLineGetOffsetForStringIndex(line.line, shared.location + shared.length, nil)
+            let end = CTLineGetOffsetForStringIndex(line.line, NSMaxRange(shared), nil) - max(0, string.kern(at: NSMaxRange(shared) - 1))
             guard end > start else { return nil }
-            return CGRect(x: line.origin.x + start, y: line.origin.y - ascent, width: end - start, height: ascent + descent)
+            return (shared, line.origin.x + start, line.origin.x + end, line.origin.y)
         }
     }
 
-    private static func codeBox(language: String?, source: String, at top: CGFloat, width: CGFloat, fonts: AnswerFonts, palette: AnswerPalette, style: AnswerStyle) -> AnswerCodeBox {
+    private static func codeBox(language named: String?, source written: String, at top: CGFloat, width: CGFloat, fonts: AnswerFonts, palette: AnswerPalette, style: AnswerStyle) -> AnswerCodeBox {
         let chat = DesignTokens.Chat.self
         let pad = chat.codePadding
         let header = DesignTokens.Size.minTapTarget
+        let json = JSONCode.of(written)
+        let source = json?.text ?? written
+        let language = named ?? (json == nil ? nil : "json")
         let label = language.flatMap { name -> AnswerTextBox? in
             let string = attributed(name, font: fonts.caption, color: palette.muted, tracking: 0)
             let set = typeset(string, width: unbounded, lineHeight: fonts.captionLine, font: fonts.caption)
@@ -454,10 +538,10 @@ enum AnswerLayoutEngine {
         }
         let string = NSMutableAttributedString(attributedString: attributed(source, font: fonts.code, color: palette.text, tracking: 0))
         colorize(string, source: source, language: language, dark: style.dark)
-        let set = typeset(string, width: unbounded, lineHeight: fonts.smallLine, font: fonts.code)
+        let set = typeset(string, width: unbounded, lineHeight: fonts.codeLine, font: fonts.code)
         let code = AnswerTextBox(frame: CGRect(x: pad, y: header, width: set.widest, height: set.height), lines: set.lines, marks: [], links: [], dot: nil, spoken: source, header: false, widest: set.widest, string: string, lineHeight: set.lineHeight)
         let contentWidth = max(width, pixel(set.widest + pad * 2, style.displayScale))
-        return AnswerCodeBox(frame: CGRect(x: 0, y: top, width: width, height: header + set.height + pad), header: header, language: label, code: code, contentWidth: contentWidth, source: source)
+        return AnswerCodeBox(frame: CGRect(x: 0, y: top, width: width, height: header + set.height + pad), header: header, language: label, code: code, contentWidth: contentWidth, source: source, isJSON: json != nil)
     }
 
     private static func colorize(_ string: NSMutableAttributedString, source: String, language: String?, dark: Bool) {
@@ -474,47 +558,165 @@ enum AnswerLayoutEngine {
         }
     }
 
-    private static func tableBox(header: [String], rows: [[String]], at top: CGFloat, width: CGFloat, fonts: AnswerFonts, color: CGColor, palette: AnswerPalette, style: AnswerStyle) -> AnswerTableBox {
-        let chat = DesignTokens.Chat.self
-        let padX = chat.tableCellPaddingHorizontal
-        let padY = chat.tableCellPaddingVertical
-        let all = [header] + rows
-        let columns = all.map(\.count).max() ?? 0
-        let laid: [[AnswerTextBox]] = all.enumerated().map { index, row in
+    private struct TableCell {
+        let string: NSAttributedString
+        let ranges: [NSRange]
+        let words: [TableWord]
+        let font: CTFont
+
+        var spoken: String {
+            AnswerPad.removed(from: string)
+        }
+    }
+
+    private static func tableCell(_ source: String, font: CTFont, fonts: AnswerFonts, color: CGColor, palette: AnswerPalette) -> TableCell {
+        let string = inline(source, font: font, bold: fonts.smallBold, color: color, link: palette.link, tracking: 0, spaced: false).string
+        let line = CTLineCreateWithAttributedString(string)
+        var ranges: [NSRange] = []
+        var words: [TableWord] = []
+        var start = 0
+        for word in TableFit.unbroken(segments(of: string.string)) {
+            let range = NSRange(location: start, length: word.utf16.count)
+            let from = CTLineGetOffsetForStringIndex(line, range.location, nil)
+            let to = CTLineGetOffsetForStringIndex(line, NSMaxRange(range), nil)
+            ranges.append(range)
+            words.append(TableWord(width: abs(to - from), space: TableFit.isSpace(word)))
+            start = NSMaxRange(range)
+        }
+        return TableCell(string: string, ranges: ranges, words: words, font: font)
+    }
+
+    private static func segments(of text: String) -> [String] {
+        let whole = text as NSString
+        guard whole.length > 0,
+              let tokenizer = CFStringTokenizerCreate(kCFAllocatorDefault, text as CFString, CFRange(location: 0, length: whole.length), kCFStringTokenizerUnitWordBoundary, nil)
+        else { return [] }
+        var segments: [String] = []
+        var end = 0
+        func take(upTo next: Int) {
+            guard next > end else { return }
+            segments.append(whole.substring(with: NSRange(location: end, length: next - end)))
+            end = next
+        }
+        while !CFStringTokenizerAdvanceToNextToken(tokenizer).isEmpty {
+            let token = CFStringTokenizerGetCurrentTokenRange(tokenizer)
+            take(upTo: token.location)
+            take(upTo: token.location + token.length)
+        }
+        take(upTo: whole.length)
+        return segments
+    }
+
+    private static func cellBox(_ cell: TableCell, at origin: CGPoint, width: CGFloat, lineHeight: CGFloat, header: Bool) -> AnswerTextBox {
+        let splitsAWord = cell.words.contains { !$0.space && $0.width > width + 0.5 }
+        let breaks = splitsAWord ? lineBreaks(cell.string, width: width) : TableFit.lines(cell.words, within: width).map { cell.ranges[$0.lowerBound].union(cell.ranges[$0.upperBound - 1]) }
+        let set = typeset(cell.string, breaks: breaks, lineHeight: lineHeight, font: cell.font)
+        return AnswerTextBox(frame: CGRect(x: origin.x, y: origin.y, width: set.widest, height: max(set.height, lineHeight)), lines: set.lines, marks: [], links: [], dot: nil, spoken: cell.spoken, header: header, widest: set.widest, string: cell.string, lineHeight: set.lineHeight)
+    }
+
+    static func tableShape(header: [String], rows: [[String]], style: AnswerStyle) -> TableShape {
+        let fonts = AnswerFonts(style, script: ChatScript.of(header.joined()))
+        let palette = AnswerPalette(dark: style.dark)
+        let cells = tableCells(header: header, rows: rows, fonts: fonts, color: palette.text, palette: palette)
+        return tableShape(cells, width: style.width, fonts: fonts)
+    }
+
+    private static func tableCells(header: [String], rows: [[String]], fonts: AnswerFonts, color: CGColor, palette: AnswerPalette) -> [[TableCell]] {
+        let columns = max(header.count, rows.map(\.count).max() ?? 0)
+        return ([header] + rows).enumerated().map { index, row in
             (0..<columns).map { column in
-                let source = column < row.count ? row[column] : ""
-                let font = index == 0 ? fonts.smallBold : fonts.small
-                let parts = inline(source, font: font, bold: fonts.smallBold, fonts: fonts, color: color, link: palette.link, tracking: 0)
-                let set = typeset(parts.string, width: unbounded, lineHeight: fonts.smallLine, font: font)
-                return AnswerTextBox(frame: CGRect(x: 0, y: 0, width: set.widest, height: max(set.height, fonts.smallLine)), lines: set.lines, marks: [], links: [], dot: nil, spoken: parts.string.string.replacingOccurrences(of: thinSpace, with: ""), header: index == 0, widest: set.widest, string: parts.string, lineHeight: set.lineHeight)
+                tableCell(column < row.count ? row[column] : "", font: index == 0 ? fonts.smallBold : fonts.small, fonts: fonts, color: index == 0 ? palette.muted : color, palette: palette)
             }
         }
-        var columnWidths = (0..<columns).map { column in (laid.map { $0[column].widest }.max() ?? 0) + padX * 2 }
-        let natural = columnWidths.reduce(0, +)
-        if natural < width, columns > 0 {
-            let extra = (width - natural) / CGFloat(columns)
-            columnWidths = columnWidths.map { $0 + extra }
-        }
+    }
+
+    private static func tableShape(_ cells: [[TableCell]], width: CGFloat, fonts: AnswerFonts) -> TableShape {
+        TableFit.shape(cells: cells.map { $0.map(\.words) }, width: width, lineHeight: fonts.smallLine, gap: DesignTokens.Chat.tableColumnGap, labelGap: DesignTokens.Chat.tableLabelGap)
+    }
+
+    private static func tableBox(header: [String], rows: [[String]], at top: CGFloat, width: CGFloat, fonts: AnswerFonts, color: CGColor, palette: AnswerPalette, style: AnswerStyle) -> AnswerTableBox {
+        let cells = tableCells(header: header, rows: rows, fonts: fonts, color: color, palette: palette)
         let hairline = 1 / max(style.displayScale, 1)
-        var cells: [AnswerTextBox] = []
+        switch tableShape(cells, width: width, fonts: fonts) {
+        case let .columns(widths):
+            return columnsBox(cells, widths: widths, at: top, width: width, lineHeight: fonts.smallLine, hairline: hairline)
+        case let .records(labelWidth):
+            let titles = rows.map { tableCell($0.first ?? "", font: fonts.smallBold, fonts: fonts, color: color, palette: palette) }
+            let names = header.map { tableCell($0, font: fonts.small, fonts: fonts, color: palette.muted, palette: palette) }
+            return recordsBox(names: names, titles: titles, rows: Array(cells.dropFirst()), labelWidth: labelWidth, at: top, width: width, lineHeight: fonts.smallLine, hairline: hairline)
+        }
+    }
+
+    private static func columnsBox(_ cells: [[TableCell]], widths: [CGFloat], at top: CGFloat, width: CGFloat, lineHeight: CGFloat, hairline: CGFloat) -> AnswerTableBox {
+        let padding = DesignTokens.Chat.tableRowPadding
+        var boxes: [AnswerTextBox] = []
         var separators: [CGFloat] = []
+        var rows: [AnswerTableRow] = []
         var y: CGFloat = 0
-        for (index, row) in laid.enumerated() {
+        for (index, row) in cells.enumerated() {
             if index > 0 {
                 separators.append(y)
                 y += hairline
             }
-            let rowHeight = (row.map(\.frame.height).max() ?? fonts.smallLine) + padY * 2
             var x: CGFloat = 0
+            var height = lineHeight
             for (column, cell) in row.enumerated() {
-                cells.append(cell.moved(to: CGPoint(x: x + padX, y: y + padY)))
-                x += columnWidths[column]
+                let box = cellBox(cell, at: CGPoint(x: x, y: y + padding), width: widths[column], lineHeight: lineHeight, header: index == 0)
+                boxes.append(box)
+                height = max(height, box.frame.height)
+                x += widths[column] + DesignTokens.Chat.tableColumnGap
             }
-            y += rowHeight
+            rows.append(AnswerTableRow(spoken: row.map(\.spoken).joined(separator: ", "), header: index == 0, top: y, height: height + padding * 2))
+            y += height + padding * 2
         }
-        let contentWidth = pixel(max(columnWidths.reduce(0, +), width), style.displayScale)
-        let spokenRows = laid.map { $0.map(\.spoken).joined(separator: ", ") }
-        return AnswerTableBox(frame: CGRect(x: 0, y: top, width: width, height: y), contentSize: CGSize(width: contentWidth, height: y), cells: cells, separators: separators, rows: spokenRows)
+        return AnswerTableBox(frame: CGRect(x: 0, y: top, width: width, height: y), cells: boxes, separators: separators, rows: rows)
+    }
+
+    private static func recordsBox(names: [TableCell], titles: [TableCell], rows records: [[TableCell]], labelWidth: CGFloat?, at top: CGFloat, width: CGFloat, lineHeight: CGFloat, hairline: CGFloat) -> AnswerTableBox {
+        let padding = DesignTokens.Chat.tableRecordPadding
+        var boxes: [AnswerTextBox] = []
+        var separators: [CGFloat] = []
+        var rows: [AnswerTableRow] = []
+        var y: CGFloat = 0
+        func add(_ cell: TableCell, x: CGFloat, width: CGFloat) -> CGFloat {
+            let box = cellBox(cell, at: CGPoint(x: x, y: y), width: width, lineHeight: lineHeight, header: false)
+            boxes.append(box)
+            return box.frame.height
+        }
+        guard !records.isEmpty else {
+            for name in names where !name.words.isEmpty {
+                let height = add(name, x: 0, width: width)
+                rows.append(AnswerTableRow(spoken: name.spoken, header: true, top: y, height: height))
+                y += height
+            }
+            return AnswerTableBox(frame: CGRect(x: 0, y: top, width: width, height: y), cells: boxes, separators: [], rows: rows)
+        }
+        for (index, row) in records.enumerated() {
+            if index > 0 {
+                y += padding
+                separators.append(y)
+                y += hairline + padding
+            }
+            let start = y
+            var spoken: [String] = []
+            if !titles[index].words.isEmpty {
+                y += add(titles[index], x: 0, width: width)
+                spoken.append(titles[index].spoken)
+            }
+            for (name, value) in zip(names, row).dropFirst() where !value.words.isEmpty {
+                spoken.append(name.words.isEmpty ? value.spoken : "\(name.spoken) \(value.spoken)")
+                if let labelWidth {
+                    let x = labelWidth + DesignTokens.Chat.tableLabelGap
+                    let label = name.words.isEmpty ? 0 : add(name, x: 0, width: labelWidth)
+                    y += max(label, add(value, x: x, width: width - x))
+                } else {
+                    if !name.words.isEmpty { y += add(name, x: 0, width: width) }
+                    y += add(value, x: 0, width: width)
+                }
+            }
+            rows.append(AnswerTableRow(spoken: spoken.joined(separator: ", "), header: false, top: start, height: y - start))
+        }
+        return AnswerTableBox(frame: CGRect(x: 0, y: top, width: width, height: y), cells: boxes, separators: separators, rows: rows)
     }
 }
 

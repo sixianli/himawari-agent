@@ -37,6 +37,8 @@ const record = (
   output: "",
   activity: "",
   activityIcon: "",
+  fields: [],
+  motion: "",
   text: "",
   occurredAt: at(seconds),
 });
@@ -1005,7 +1007,12 @@ describe("streamed tool call progress", () => {
     const writing = records.find((record) => record.name === "runtime.tool_call.writing");
     expect(tool).toMatchObject({ name: "write", phase: "updated" });
     expect(JSON.parse(tool?.input ?? "{}")).toEqual({ path: "game.html" });
-    expect(tool).toMatchObject({ activity: "写 game.html", activityIcon: "file-pencil" });
+    expect(tool).toMatchObject({
+      activity: "写 game.html",
+      activityIcon: "file-pencil",
+      motion: "paper.make",
+    });
+    expect(writing?.motion).toBe("");
     expect(writing).toMatchObject({ itemId: tool?.itemId, kind: "status", text: "17400" });
     expect(tool?.sequence).toBe(writing?.sequence);
     const state = projectThreadExecutionState(run, records, true);

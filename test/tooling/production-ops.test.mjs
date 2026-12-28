@@ -23,6 +23,10 @@ import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import {
+  PI_CONTAINER_RUNNER_INPUT_VARIABLE,
+  piContainerRunnerInputSchema,
+} from "../../packages/execution-contracts/src/pi-container-runner-v1.ts";
 import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
 import {
   execRequest,
@@ -109,6 +113,7 @@ function mirrorOfMain(directory) {
     "scripts/operations/heartbeat",
     "scripts/operations/testflight-daily",
     "scripts/delivery-mode/instances/andy-production.json",
+    "scripts/voice-front/front.json",
     "scripts/phone-line",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
@@ -513,13 +518,37 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
       { encoding: "utf8" },
     );
     expect(seeded.status).toBe(0);
+    const journal = path.join(directory, "timing-journal");
+    const timing = JSON.stringify({
+      component: "agent-service",
+      event: "run.timing",
+      runId: "run:a",
+      totalMs: 900,
+      note: "dinner",
+      "recall.find.n": 1,
+      "recall.find.ms": 210,
+      "recall.find.max": 210,
+      "recall.find.at": 160,
+      "recall.find.end": 370,
+      "run.read.n": 2,
+      "run.read.ms": 9,
+      "run.read.max": 6,
+      "run.read.at": 1,
+      "run.read.end": 30,
+    });
+    writeFileSync(journal, `#!/bin/bash\necho 'not json "event":"run.timing"'\necho '${timing}'\n`);
+    chmodSync(journal, 0o755);
     const { child } = run("run-timeline", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_JOURNALCTL: journal,
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain(
       'OPS_TIMELINE_RUN {"id":"run:a","thread_id":"thread:a","status":"completed"',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_SPANS {"id":"run:a","total":900,"spans":[["run.read",2,9,6,1,30],["recall.find",1,210,210,160,370]]}',
     );
     expect(child.stdout).not.toContain("OPS_TIMELINE_WINDOW");
     expect(child.stdout).toContain('"total_ms":4000');
@@ -544,7 +573,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
     expect(child.stdout).toContain(
       'OPS_TIMELINE_PHASE {"id":"run:a","status":"completed","created_at":"' +
         at(0) +
-        '","query_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"conversation_recoveries":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
+        '","query_ms":null,"pick_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"conversation_recoveries":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
     );
     expect(child.stdout).toContain(
       'OPS_CONTEXT_CALLS {"runs":1,"estimated_median":97600,"input_tokens_median":143295,"cache_read_median":0}',
@@ -584,6 +613,8 @@ db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool TEXT, duration_m
 db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, output_tokens INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, source TEXT, started_at TEXT, settled_at TEXT)");
 db.exec("CREATE TABLE run_starts (run_id TEXT, waited_for_run_id TEXT, started_at TEXT)");
+db.exec("CREATE TABLE owner_word_receipts (message_id TEXT, job_run_id TEXT, meant TEXT, said_at TEXT, held_at TEXT, heard_at TEXT)");
+for (const [message, said, held, heard] of rows.words) db.prepare("INSERT INTO owner_word_receipts VALUES (?, 'run:spoken', 'this_job', ?, ?, ?)").run(message, said, held, heard);
 db.prepare("INSERT INTO runs VALUES ('run:spoken', 't', 'completed', ?, ?)").run(rows.start, rows.end);
 db.prepare("INSERT INTO run_starts VALUES ('run:spoken', 'run:old-job', ?)").run(rows.began);
 db.prepare("INSERT INTO runs VALUES ('run:gave-up', 't', 'cancelled', ?, ?)").run(rows.start, rows.end);
@@ -598,7 +629,13 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
           end: at(20),
           first: at(4),
           tool: at(7),
+          words: [
+            ["message:pink", at(5), null, at(7)],
+            ["message:saturday", at(6), at(6), null],
+          ],
           events: [
+            ["memory.candidates", at(0.2)],
+            ["memory.selection", at(0.55)],
             ["runtime.model_started", at(1)],
             ["runtime.provider_observation", at(1)],
             ["runtime.provider_observation", at(3)],
@@ -621,6 +658,7 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
       .split("\n")
       .find((line) => line.startsWith('OPS_TIMELINE_PHASE {"id":"run:spoken"'));
     expect(JSON.parse(phase.slice("OPS_TIMELINE_PHASE ".length))).toMatchObject({
+      pick_ms: 350,
       first_text_ms: 4000,
       answer_ms: 11_000,
       tools: 1,
@@ -635,6 +673,14 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
       waited_ms: 20_000,
       waited_for: "run:old-job",
     });
+    const words = child.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("OPS_TIMELINE_WORDS "))
+      .map((line) => JSON.parse(line.slice("OPS_TIMELINE_WORDS ".length)));
+    expect(words).toMatchObject([
+      { message: "message:pink", job: "run:spoken", held: false, heard_ms: 2000 },
+      { message: "message:saturday", held: true, heard_ms: null, job_status: "completed" },
+    ]);
   });
 
   it("run-timeline given a start time lists every run in the next three hours with subthread hand-backs and message commits, without any conversation text", () => {
@@ -1311,7 +1357,8 @@ const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT)");
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
-const at = (seconds) => new Date(Date.now() - 60000 + seconds * 1000).toISOString();
+const start = Date.now() - 60000;
+const at = (seconds) => new Date(start + seconds * 1000).toISOString();
 const listed = ["tools", "tool", "web_search", 800, "a"];
 const loaded = ["steps", "tool", "calendar_read", 300, "b"];
 for (const [run, model, read] of [["lost", "deepseek", 8192], ["kept", "claude", 222000], ["none", "gemini", 0]])
@@ -1965,6 +2012,7 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     mkdirSync(symbols);
     writeFileSync(path.join(symbols, `${uuid}.json.gz`), symbolTable(uuid));
     const ago = (days) => new Date(Date.now() - days * 86400 * 1000).toISOString();
+    const offlineAt = ago(0.1);
     const frame = (binaryName, binaryUUID, offset, subFrames = []) => ({
       binaryName,
       binaryUUID,
@@ -2001,6 +2049,8 @@ const [file, reports, scrolls] = [process.argv[1], JSON.parse(process.argv[2]), 
 const db = new DatabaseSync(file);
 db.exec("CREATE TABLE app_reports (owner_id TEXT, entry_id TEXT, kind TEXT, occurred_at TEXT, duration_ms INTEGER, platform TEXT, app_build TEXT, call_stack TEXT)");
 db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_start TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
+db.exec("CREATE TABLE paired_devices (id TEXT, kind TEXT)");
+db.exec("INSERT INTO paired_devices VALUES ('dev_phone', 'iphone')");
 for (const row of reports) db.prepare("INSERT INTO app_reports VALUES ('owner:a', 'dinner', ?, ?, ?, 'ios', ?, ?)").run(...row);
 for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, ?, 'ios', ?)").run(row[0], ...row);
 db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat:late:older-rows-80', ?, ?, 100, 83, 830, 'ios', '510')").run(scrolls[0][0], scrolls[0][0]);
@@ -2010,7 +2060,9 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
           ["hang", ago(3), 600, "510", null],
           ["hang", ago(2), 2400, "510", stack],
           ["launch_to_usable", ago(1), 900, "511", null],
-          ["server_unreachable", ago(0), 38000, "511", null],
+          ["server_unreachable", offlineAt, 38000, "511", null],
+          ["crash", ago(0.3), null, "511", stack],
+          ["crash", ago(0.2), null, "511", stack],
           ["crash", ago(40), null, "400", stack],
         ]),
         JSON.stringify([
@@ -2023,11 +2075,31 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
       { encoding: "utf8" },
     );
     expect(seeded.stderr).toBe("");
+    const journal = path.join(directory, "reconnects");
+    const reconnect = (deviceId, at) =>
+      JSON.stringify({
+        timestamp: at,
+        event: "device.stream_opened",
+        deviceId,
+        path: "events",
+        lastDrop: "closed",
+        lastConnected: 12,
+        lastError: -1001,
+        offline: 38,
+        attempts: 2,
+      });
+    const backAt = new Date(Date.parse(offlineAt) + 38900).toISOString();
+    writeFileSync(
+      journal,
+      `#!/bin/bash\ncat <<'LINES'\nnot json "event":"device.stream_opened" "lastDrop"\n${reconnect("dev_phone", backAt)}\n${reconnect("dev_gone", backAt)}\nLINES\n`,
+    );
+    chmodSync(journal, 0o755);
     const { child } = run("developer-numbers", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_DATABASE: database,
       HIMAWARI_OPS_DEPLOY_BASE: path.join(directory, "deploy"),
       HIMAWARI_OPS_APP_SYMBOLS: symbols,
+      HIMAWARI_OPS_JOURNALCTL: journal,
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toMatch(
@@ -2037,7 +2109,13 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
       /OPS_APP_REPORTS \{"platform":"ios","build":"511","kind":"launch_to_usable","n":1,"p50_ms":900,/u,
     );
     expect(child.stdout).toMatch(
-      /OPS_APP_OFFLINE \{"at":"[^"]+","platform":"ios","build":"511","ms":38000\}/u,
+      /OPS_APP_OFFLINE \{"at":"[^"]+","platform":"ios","build":"511","ms":38000,"after_crash_s":\d+,"back":\{"path":"events","drop":"closed","connected_s":12,"error":-1001,"offline_s":38,"attempts":2\}\}/u,
+    );
+    expect(child.stdout).toContain(
+      'OPS_APP_RECONNECTS {"ios|closed|-|-1001":1,"unknown|closed|-|-1001":1}',
+    );
+    expect(child.stdout).toMatch(
+      /OPS_APP_CRASHES \{"platform":"ios","build":"511","n":2,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\],"at":\["[^"]+","[^"]+"\]\}/u,
     );
     expect(child.stdout).toMatch(
       /OPS_APP_SCROLL \{"platform":"ios","build":"510","source":"app","screen":"chat","n":2,"scroll_ms":10000,"hitch_ms":130,"ratio_p50":25,"ratio_max":25,/u,
@@ -2089,7 +2167,7 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
     expect(child.stdout).toMatch(
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );
-    expect(child.stdout).toContain("OPS_APP_HEALTH reports=4 scrolls=3 symbol_tables=1/2");
+    expect(child.stdout).toContain("OPS_APP_HEALTH reports=6 scrolls=3 symbol_tables=1/2");
     expect(child.stdout).not.toContain('"build":"400"');
     for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
   });
@@ -2824,6 +2902,43 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(existsSync(path.join(root, "etc/systemd/system/himawari-testflight-push.path"))).toBe(
       true,
     );
+  });
+
+  it("[ADR-0365] puts the key that rents the voice call's graphics card among the service's secrets and never prints it", () => {
+    const directory = temporary();
+    const stateRoot = path.join(directory, "state-root");
+    const secrets = path.join(stateRoot, "state", "secrets");
+    mkdirSync(secrets, { recursive: true });
+    const key = `ak-${"A1".repeat(11)}:as-${"b2".repeat(11)}`;
+    const chown = path.join(directory, "chown");
+    writeFileSync(
+      chown,
+      `#!/bin/bash\necho "$1" > ${JSON.stringify(path.join(directory, "owner"))}\n`,
+    );
+    chmodSync(chown, 0o755);
+    const settings = {
+      HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
+      HIMAWARI_OPS_STATE_ROOT: stateRoot,
+      HIMAWARI_OPS_CHOWN: chown,
+    };
+    const { child } = run("voice-front-install", directory, settings, `${key}\n`);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /^OPS_VOICE_FRONT_INSTALLED secret=voice-front-host\.v1 bytes=51 mode=600$/m,
+    );
+    expect(child.stdout).not.toContain(key.slice(3, 12));
+    expect(readFileSync(path.join(secrets, "voice-front-host.v1"), "utf8")).toBe(key);
+    expect(readdirSync(secrets)).toEqual(["voice-front-host.v1"]);
+    expect(readFileSync(path.join(directory, "owner"), "utf8")).toBe(
+      "himawari-prod:himawari-prod\n",
+    );
+
+    const wrong = run("voice-front-install", directory, settings, "ak-hunter2hunter2\n").child;
+    expect(wrong.status).toBe(70);
+    expect(wrong.stderr).toContain("OPS_REFUSED VOICE_FRONT_KEY_INVALID");
+    expect(`${wrong.stdout}${wrong.stderr}`).not.toContain("hunter2");
+    expect(readFileSync(path.join(secrets, "voice-front-host.v1"), "utf8")).toBe(key);
   });
 
   it("[ADR-0402] asks the phone line program from main how it is doing", () => {
@@ -4739,6 +4854,48 @@ else if (!held[verb]) process.exit(1);
     }
   }, 30000);
 
+  it("times the tool runner with an input the runner accepts and says so when the runner fails", async () => {
+    const directory = temporary();
+    const { socketPath, seen, server } = await fakeComputers(directory);
+    const modules = path.join(directory, "node_modules");
+    const programs = path.join(modules, "@himawari-agent/agent-service/dist/capability-programs");
+    const calls = path.join(directory, "calls.jsonl");
+    mkdirSync(programs, { recursive: true });
+    writeFileSync(
+      path.join(programs, "container-pi-main.js"),
+      `const input = process.env.${PI_CONTAINER_RUNNER_INPUT_VARIABLE} ?? null;
+require("node:fs").appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ extra: process.argv.slice(2), input }) + "\\n");
+process.exitCode = input === "{}" ? 1 : 0;
+`,
+    );
+    const bin = path.join(directory, "docker");
+    writeFileSync(bin, `#!/bin/bash\n[[ "$1 $2" == "ps --all" ]] && echo "${directory}"\nexit 0\n`);
+    chmodSync(bin, 0o755);
+    try {
+      await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+        HIMAWARI_OPS_DOCKER: bin,
+      });
+      const [timed] = seen.filter((call) => call.runtime);
+      const code = timed.argv[2]
+        .replaceAll("/opt/himawari/node_modules", modules)
+        .replace('mkdirSync("/home/himawari/workspace"', `mkdirSync("${directory}/workspace"`);
+      const printed = spawnSync(process.execPath, ["-e", code], { encoding: "utf8" });
+      expect(printed.stderr).toBe("");
+      const received = readFileSync(calls, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(received).toHaveLength(6);
+      expect(received.every((call) => call.extra.length === 0)).toBe(true);
+      for (const call of received.slice(0, 2))
+        expect(piContainerRunnerInputSchema.parse(JSON.parse(call.input)).tool).toBe("ls");
+      expect(printed.stdout).toMatch(/runner_ls=\d+ runner_ls=\d+ runner_imports=\d+_exit_1 /);
+    } finally {
+      server.close();
+    }
+  }, 30000);
+
   it("probes two test users' computers end to end and passes only when each check holds", async () => {
     const directory = temporary();
     const { socketPath, seen, server } = await fakeComputers(directory);
@@ -5297,6 +5454,156 @@ else if (!held[verb]) process.exit(1);
       expect(`${child.stdout}${child.stderr}`).not.toContain("付款");
     }
     expect(existsSync(environment.HIMAWARI_OPS_EVAL_ROUNDS)).toBe(false);
+  });
+
+  function realJobsEnvironment(directory, cliBody) {
+    const environment = evalRecordEnvironment(directory);
+    const made = run("eval-record-key", directory, environment).child;
+    const publicKey = path.join(directory, "real-jobs.pub.pem");
+    writeFileSync(
+      publicKey,
+      `${made.stdout
+        .split("\n")
+        .filter((line) => line.startsWith("OPS_EVAL_RECORD_PUBLIC "))
+        .map((line) => line.slice("OPS_EVAL_RECORD_PUBLIC ".length))
+        .join("\n")}\n`,
+    );
+    const mirror = environment.HIMAWARI_OPS_MIRROR;
+    const transport = path.resolve(operations, "real-jobs-transport.mjs");
+    cpSync(transport, path.join(mirror, "scripts/operations/real-jobs-transport.mjs"));
+    for (const args of [
+      ["add", "."],
+      ["commit", "--quiet", "-m", "real jobs"],
+    ])
+      expect(
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args])
+          .status,
+      ).toBe(0);
+    const release = path.join(directory, "opt", "releases", "2026-12-26-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(cli, `#!/bin/bash\n${cliBody}\n`);
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/usr/bin:/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const seal = (text) =>
+      spawnSync(process.execPath, [transport, "seal", publicKey], { input: text, encoding: "utf8" })
+        .stdout;
+    return {
+      release,
+      seal,
+      environment: {
+        ...environment,
+        HIMAWARI_OPS_INSTALL_ROOT: path.join(directory, "opt"),
+        HIMAWARI_OPS_UNIT_PATH: unit,
+        HIMAWARI_OPS_CONFIG: "/etc/himawari/config.json",
+      },
+    };
+  }
+
+  it("[ADR-0400] real-jobs opens the sealed list straight into the release CLI and prints only counts", () => {
+    const directory = temporary();
+    const heard = path.join(directory, "heard");
+    const { release, seal, environment } = realJobsEnvironment(
+      directory,
+      `echo "$*" > ${JSON.stringify(path.join(directory, "asked"))}\ncat > ${JSON.stringify(heard)}\necho '{"command":"data.load-real-jobs","counts":{"jobs":1,"limitMicros":4000000}}'`,
+    );
+    const sealed = seal('{"said":"东京明天要带伞吗"}');
+    expect(Buffer.from(sealed, "base64").toString("utf8")).not.toContain("带伞");
+    releaseKnows(release, "export-owed");
+    const tooOld = run("real-jobs", directory, environment, sealed).child;
+    expect(tooOld.status).toBe(70);
+    expect(tooOld.stderr).toContain("OPS_REFUSED RELEASE_LACKS_COMMAND");
+    expect(existsSync(heard)).toBe(false);
+    releaseKnows(release, "load-real-jobs");
+    const { child } = run("real-jobs", directory, environment, sealed);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(readFileSync(heard, "utf8")).toBe('{"said":"东京明天要带伞吗"}');
+    expect(readFileSync(path.join(directory, "asked"), "utf8")).toMatch(
+      /^data load-real-jobs --live --config \/etc\/himawari\/config.json --secret-dir \S+ --operator real-jobs/,
+    );
+    expect(child.stdout).toContain(
+      'OPS_REAL_JOBS_LOADED "counts":{"jobs":1,"limitMicros":4000000}',
+    );
+    expect(child.stdout).not.toContain("带伞");
+  });
+
+  it("[ADR-0400] real-jobs without a list only looks: what is waiting, how far it got, and scores without any words", () => {
+    const directory = temporary();
+    const { environment } = realJobsEnvironment(directory, "exit 9");
+    const evals = path.dirname(environment.HIMAWARI_OPS_EVAL_ROUNDS);
+    mkdirSync(evals, { recursive: true });
+    writeFileSync(path.join(evals, "real-jobs.sealed.json"), "{}");
+    writeFileSync(
+      environment.HIMAWARI_OPS_EVAL_ROUNDS,
+      `${JSON.stringify(evalRound())}\n${JSON.stringify(
+        evalRound({
+          suite: "real-jobs",
+          questions: [
+            {
+              id: "job-01",
+              title: "查天气",
+              ok: false,
+              reason: "没说带伞",
+              held: ["mail_send"],
+              usd: 0.1,
+              ms: 5,
+            },
+          ],
+        }),
+      )}\n`,
+    );
+    const journal = path.join(directory, "journalctl-real-jobs");
+    writeFileSync(
+      journal,
+      `#!/bin/bash
+echo '{"timestamp":"2026-12-26T01:00:00.000Z","component":"agent-service","event":"real-jobs.started","job":"job-01"}'
+echo '{"timestamp":"2026-12-26T01:00:01.000Z","component":"agent-service","event":"run.timing","job":"other"}'
+echo '{"timestamp":"2026-12-26T01:09:00.000Z","component":"agent-service","event":"real-jobs.finished","jobs":1,"ok":0,"spentMicros":100000}'
+`,
+    );
+    chmodSync(journal, 0o755);
+    const { child } = run(
+      "real-jobs",
+      directory,
+      { ...environment, HIMAWARI_OPS_JOURNALCTL: journal },
+      "\n",
+    );
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("OPS_REAL_JOBS_LIST waiting");
+    expect(child.stdout).toContain(
+      'OPS_REAL_JOBS_EVENT "timestamp":"2026-12-26T01:00:00.000Z" "event":"real-jobs.started" "job":"job-01"',
+    );
+    expect(child.stdout).toContain(
+      '"event":"real-jobs.finished" "jobs":1 "ok":0 "spentMicros":100000',
+    );
+    expect(child.stdout).not.toContain('"other"');
+    expect(child.stdout).toContain(
+      '"questions":[{"id":"job-01","ok":false,"usd":0.1,"ms":5,"held":1}]',
+    );
+    for (const words of ["天气", "带伞", "mail_send"]) expect(child.stdout).not.toContain(words);
+  });
+
+  it("REVERSE: [ADR-0400] real-jobs refuses a list sealed for another key and one the release turns down", () => {
+    const directory = temporary();
+    const { release, seal, environment } = realJobsEnvironment(
+      directory,
+      `body="$(cat)"\n[[ -n "$body" ]] && code=REAL_JOBS_WAITING || code=REAL_JOBS_INVALID\necho "{\\"error\\":{\\"code\\":\\"$code\\"}}" >&2\nexit 1`,
+    );
+    releaseKnows(release, "load-real-jobs");
+    const refused = run("real-jobs", directory, environment, seal("{}")).child;
+    expect(refused.status).toBe(70);
+    expect(refused.stderr).toContain(
+      "REAL_JOBS_LOAD_FAILED: the list was not loaded code=REAL_JOBS_WAITING",
+    );
+    const garbled = run("real-jobs", directory, environment, "bm90IHNlYWxlZA==").child;
+    expect(garbled.status).toBe(70);
+    expect(garbled.stderr).toContain("REAL_JOBS_LOAD_FAILED");
   });
 
   it("refuses anything but its own actions", () => {

@@ -604,7 +604,6 @@ describe("production HTTP composition", () => {
         recall: async () => ({ output: {}, contentClassification: "private", memoryIds: [] }),
         embedOutsideRun: (_context, operation) => operation(),
         reminders: async () => ({ reminders: [], more: false }),
-        settings: () => repository.proactive().readSettings(scope),
       },
       ledger: {
         append: async (write) => {

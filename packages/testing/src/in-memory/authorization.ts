@@ -1,23 +1,24 @@
-import {
-  actionIntentFingerprint,
-  canonicalAuthorizationSnapshot,
-  governedGrantAuthorityCovers,
-  approvalMatchesIntent,
-  isApprovalResolutionReplay,
-} from "@himawari-agent/application/action-intent-snapshot";
 import type {
   ApprovalChangeMarker,
   ApprovalRequest,
+  ApprovedOnCreation,
   AuthorizationReservation,
-  ReserveAuthorizationInput,
-  GovernedGrantRecord,
-  GovernedCapabilityExecutionHandle,
   AuthorizationStorePort,
   ConsumeGrantInput,
+  GovernedCapabilityExecutionHandle,
+  GovernedGrantRecord,
   GrantRecord,
+  ReserveAuthorizationInput,
   ResolveApprovalInput,
 } from "@himawari-agent/application";
-import { PORT_ERROR_CODES, ApplicationPortError } from "@himawari-agent/application";
+import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
+import {
+  actionIntentFingerprint,
+  approvalMatchesIntent,
+  canonicalAuthorizationSnapshot,
+  governedGrantAuthorityCovers,
+  isApprovalResolutionReplay,
+} from "@himawari-agent/application/action-intent-snapshot";
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import { type FailureScheduler, NO_FAILURES } from "../deterministic.js";
 import { frozenCopy } from "./helpers.js";
@@ -265,8 +266,16 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
     );
   }
 
-  async createApproval(request: ApprovalRequest): Promise<ApprovalRequest> {
+  async createApproval(
+    request: ApprovalRequest,
+    approvedWith?: ApprovedOnCreation,
+  ): Promise<ApprovalRequest> {
     this.failures.checkpoint("authorization.createApproval");
+    if (request.policyAuthorization && !approvedWith)
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "A policy approval never waits for the Owner",
+      );
     const existing = [...this.approvals.values()].find(
       (record) => record.intentId === request.intentId,
     );
@@ -285,8 +294,29 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
         { approvalRequestId: request.id },
       );
     }
+    if (approvedWith) return this.settleApproval(request, approvedWith);
     this.approvals.set(request.id, frozenCopy(request));
     return frozenCopy(request);
+  }
+
+  private settleApproval(request: ApprovalRequest, approved: ApprovedOnCreation): ApprovalRequest {
+    if (this.grants.has(approved.grant.id))
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.DUPLICATE,
+        `Grant ${approved.grant.id} already exists`,
+        { grantId: approved.grant.id },
+      );
+    const settled = frozenCopy({
+      ...request,
+      revision: request.revision + 1,
+      status: "approved" as const,
+      decidedAt: approved.decidedAt,
+      grantId: approved.grant.id,
+      recentAuthenticationRef: null,
+    });
+    this.grants.set(approved.grant.id, frozenCopy(approved.grant));
+    this.approvals.set(request.id, settled);
+    return frozenCopy(settled);
   }
 
   async findApprovalByIntent(intentId: string): Promise<ApprovalRequest | undefined> {
@@ -392,6 +422,7 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
       ...(input.recentAuthenticationRef !== undefined
         ? { recentAuthenticationRef: input.recentAuthenticationRef }
         : {}),
+      ...(input.ownerOpens ? { ownerOpens: input.ownerOpens } : {}),
     });
     if (input.grant) this.grants.set(input.grant.id, frozenCopy(input.grant));
     this.approvals.set(current.id, resolved);

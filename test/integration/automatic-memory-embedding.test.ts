@@ -257,7 +257,7 @@ describe("embedding one automatic lookup through the real invocation records", (
     const turns = new ConversationTurnService({
       store: repository.conversationTurns(),
       threads: repository.threadRepository(),
-      readText: async ({ ref }) => texts.get(ref),
+      readTexts: async ({ refs }) => Promise.allSettled(refs.map(async (ref) => texts.get(ref))),
       embedder: shared.follower,
       embeddableClassifications: ["public", "private"],
       minimumSimilarity: PROFILE.chatMinimumSimilarity,
@@ -353,7 +353,7 @@ describe("embedding one automatic lookup through the real invocation records", (
       payloads,
       protector,
       embedWithin: (context, operation) => memory.embedWithin(context, operation),
-      maximumCharacters: 20_000,
+      maximumTokens: 9_000,
       providerRequestMs: 30_000,
       timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => NOW,
@@ -372,13 +372,20 @@ describe("embedding one automatic lookup through the real invocation records", (
       search: async () =>
         (await memory.search({ ...request, queryTerms: [], limit: 5 })).map(({ id }) => id).sort(),
       recall: async () => {
-        const found = await recall.recall({
+        const found = await recall.find({
           ...request,
           queryText: LONG_TEXT,
           threadId: null,
           threadInContextSince: null,
         });
-        return found?.turns.map(({ sequence }) => sequence) ?? [];
+        const recalled = await found?.attach(
+          new Set(found.turns.map(({ id }) => id)),
+          found.complete,
+        );
+        return {
+          sequences: recalled?.turns.map(({ sequence }) => sequence),
+          complete: found?.complete,
+        };
       },
     };
   }
@@ -393,7 +400,7 @@ describe("embedding one automatic lookup through the real invocation records", (
   it("[ADR-0389] embeds the same text once in a round, and finding past conversations uses those vectors", async () => {
     const f = await fixture(async () => {});
     await f.search();
-    expect(await f.recall()).toEqual([1]);
+    expect(await f.recall()).toEqual({ sequences: [1], complete: true });
     expect(PARTS.map((part) => f.asked.filter((input) => input.endsWith(part)).length)).toEqual([
       1, 1, 1,
     ]);
@@ -423,7 +430,7 @@ describe("embedding one automatic lookup through the real invocation records", (
     });
     stuck = true;
     expect(await f.search()).toEqual(["pottery"]);
-    expect(await f.recall()).toEqual([]);
+    expect(await f.recall()).toEqual({ sequences: [1], complete: false });
     expect([...new Set(allowances.map(({ ms }) => ms))]).toEqual([AUTOMATIC_LOOKUP_MS, 1_500]);
     expect(f.asked).toHaveLength(2);
   });

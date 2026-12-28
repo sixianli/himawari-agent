@@ -38,6 +38,7 @@ export {
   type HostReadOnlyToolName,
   type HostReadOnlyToolResult,
 } from "./host-read-only-executor.js";
+export { draftNote, type InterruptedDraft } from "./interrupted-draft.js";
 export { type LegacyPiRunHistory, qualifyLegacyPiHistory } from "./legacy-pi-history.js";
 export {
   fitPiResultOutput,
@@ -94,6 +95,7 @@ export {
   type RemotePiPrompt,
   RemotePiRuntime,
   type RemotePiRuntimeDependencies,
+  type RemotePiToolProgress,
   type RemotePiToolResult,
 } from "./remote-pi-runtime.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";

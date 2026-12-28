@@ -10,6 +10,7 @@ const WAITS = { slowAfterMs: 500, reopenAfterMs: REOPEN_MS, giveUpAfterMs: REOPE
 
 const browser = new LiveBrowser();
 const asked = new Map<string, number>();
+let finishLate: () => void = () => undefined;
 
 function html(response: ServerResponse, body: string, status = 200, headers = {}) {
   response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers });
@@ -27,6 +28,18 @@ const site: RequestListener = (request, response) => {
     response.write(`<!doctype html><title>white</title>${" ".repeat(4096)}`);
     return;
   }
+  if (pathname === "/late") {
+    response.writeHead(200, { "content-type": "text/html" });
+    response.write(`<!doctype html><title>late</title>${" ".repeat(4096)}`);
+    finishLate = () =>
+      response.end("<button onclick=\"this.textContent='hit'\">late page</button>");
+    return;
+  }
+  if (pathname === "/leads-on")
+    return html(
+      response,
+      `<title>leads on</title><style>*{margin:0}a{position:fixed;inset:0}</style><a href="/late">go on</a>`,
+    );
   if (pathname === "/hangs-up") return void request.socket.destroy();
   if (pathname === "/shut-without-a-word") return void response.writeHead(403).end();
   if (pathname === "/shut") return html(response, "<title>no</title>Access Denied", 403);
@@ -163,6 +176,42 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
         await new Promise((resolve) => setTimeout(resolve, REOPEN_MS * 2));
         expect(asked.get("/order")).toBe(1);
       });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "leaves the page the owner pressed on in view until the next one has something to show, and lets no press through meanwhile",
+    async () => {
+      await open("/leads-on");
+      await watching(async (live) => {
+        await live.next(inPhase("shown"));
+        await live.frame();
+        live.send({ type: "control", mode: "takeover" });
+        await live.next((message) => message.type === "control");
+        await live.picturesUntilStill(400);
+        live.messages.splice(0);
+        live.send({ type: "tap", x: 0.5, y: 0.5 });
+        await expect.poll(() => asked.get("/late")).toBe(1);
+        await new Promise((resolve) => setTimeout(resolve, REOPEN_MS));
+        live.send({ type: "tap", x: 0.05, y: 0.02 });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const said = live.messages.filter(({ type }) => type === "state");
+        expect(said.length).toBeGreaterThan(0);
+        expect(said.map(({ state }) => state)).toEqual(
+          said.map(() => expect.objectContaining({ phase: "shown", loading: expect.anything() })),
+        );
+        live.messages.splice(0);
+        finishLate();
+        const { state } = await live.next(
+          (message) => message.type === "state" && message.state?.loading === undefined,
+        );
+        expect(state).toMatchObject({ phase: "shown" });
+        await live.next(({ type, url }) => type === "frame" && url === `${SITE}/late`);
+      });
+      const read = JSON.stringify(await browser.act({ action: "read" }));
+      expect(read).toContain("late page");
+      expect(read).not.toContain("hit");
     },
     CALL_MS,
   );

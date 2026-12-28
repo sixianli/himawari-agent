@@ -9,6 +9,7 @@ import {
 import {
   processStep,
   processStepOnOwnerMac,
+  stepFields,
   type ThreadExecutionRecord,
   type ThreadRoundProgress,
 } from "@himawari-agent/gateway-contracts";
@@ -36,7 +37,11 @@ import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import { toolResultOutcome } from "../ports/run-observations.js";
 import { TOOL_DISPLAY_IMAGE_MEDIA_TYPES } from "../ports/run-payload-artifacts.js";
 import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-journal.js";
-import type { ThreadRepositoryPort, ThreadRunSummaryRecord } from "../ports/threads.js";
+import type {
+  RoundFactsQuery,
+  ThreadRepositoryPort,
+  ThreadRunSummaryRecord,
+} from "../ports/threads.js";
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { classificationRank, isModelVisible, sameClassification } from "./model-visibility.js";
@@ -45,7 +50,7 @@ import {
   splitRecallCitations,
   withoutPendingRecallCitation,
 } from "./recall-citations.js";
-import { roundNeedsRecords, roundProgress } from "./round-progress.js";
+import { recentSteps, roundNeedsRecords, roundProgress } from "./round-progress.js";
 import {
   isOwnerTellCall,
   OWNER_TELL_TOOL_NAME,
@@ -119,14 +124,54 @@ export function modelToolActivity(
   };
 }
 
+export const APP_ACTION_TOOL_NAME = "app_action";
+
+export type AppFieldTitles = (app: string, tool: string) => Readonly<Record<string, string>>;
+
+function appTitlesOf(
+  toolName: string,
+  value: unknown,
+  titles: AppFieldTitles | undefined,
+): Readonly<Record<string, string>> {
+  if (!titles || toolName !== APP_ACTION_TOOL_NAME) return {};
+  const { app, tool } = object(value);
+  return typeof app === "string" && typeof tool === "string" ? titles(app, tool) : {};
+}
+
+function toolOutput(
+  output: string,
+  toolName: string,
+  locale: string,
+  titles: AppFieldTitles | undefined,
+): Pick<ThreadExecutionRecord, "output" | "fields"> {
+  let value: unknown;
+  if (titles && toolName === APP_ACTION_TOOL_NAME)
+    try {
+      value = JSON.parse(output);
+    } catch {}
+  return {
+    output,
+    fields: stepFields({
+      toolName,
+      locale,
+      part: "output",
+      text: output,
+      appTitles: appTitlesOf(toolName, value, titles),
+    }),
+  };
+}
+
 export function shownToolActivity(
   value: unknown,
   toolName: string,
   locale: string,
+  titles?: AppFieldTitles,
 ): {
   readonly input: string;
+  readonly fields: ThreadExecutionRecord["fields"];
   readonly activity: string;
   readonly activityIcon: string;
+  readonly motion: string;
 } {
   const {
     [TOOL_ACTIVITY_PARAMETER_NAME]: _activity,
@@ -134,16 +179,26 @@ export function shownToolActivity(
     ...rest
   } = object(value);
   const said = modelToolActivity(value, toolName);
-  return {
-    input: text(
-      JSON.stringify(
-        value && typeof value === "object" && !Array.isArray(value) ? rest : (value ?? {}),
-        null,
-        2,
-      ),
+  const step = processStep(toolName, locale, object(value));
+  const input = text(
+    JSON.stringify(
+      value && typeof value === "object" && !Array.isArray(value) ? rest : (value ?? {}),
+      null,
+      2,
     ),
-    activity: said.text ?? processStep(toolName, locale, object(value))?.text ?? toolName,
+  );
+  return {
+    input,
+    fields: stepFields({
+      toolName,
+      locale,
+      part: "input",
+      text: input,
+      appTitles: appTitlesOf(toolName, value, titles),
+    }),
+    activity: said.text ?? step?.text ?? "",
     activityIcon: said.icon,
+    motion: step?.motion ?? "",
   };
 }
 
@@ -155,6 +210,7 @@ function toldFirstStep(toolName: string, locale: string) {
     name: toolName,
     activity: step?.text ?? "",
     activityIcon: step?.icon ?? "",
+    motion: step?.motion ?? "",
   };
 }
 
@@ -290,6 +346,7 @@ export class ThreadExecutionProjection {
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
     readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
+    readonly appFieldTitles?: AppFieldTitles;
   };
   constructor(dependencies: {
     readonly threads: ThreadRepositoryPort;
@@ -300,6 +357,7 @@ export class ThreadExecutionProjection {
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
     readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
+    readonly appFieldTitles?: AppFieldTitles;
   }) {
     this.dependencies = dependencies;
   }
@@ -344,6 +402,7 @@ export class ThreadExecutionProjection {
     const { runs, answerLocale } = input;
     const events = await this.dependencies.trace.readRun(runId, input.afterSequence, input.limit);
     const records: ThreadExecutionRecord[] = [];
+    const titles = this.dependencies.appFieldTitles;
     for (const event of events) {
       if (
         event.ownerId !== ownerId ||
@@ -379,6 +438,8 @@ export class ThreadExecutionProjection {
         output: "",
         activity: "",
         activityIcon: "",
+        fields: [],
+        motion: "",
         occurredAt: event.occurredAt,
       };
       if (
@@ -501,7 +562,12 @@ export class ThreadExecutionProjection {
             kind: "tool",
             phase: judged.outcome === "succeeded" ? "completed" : "failed",
             name: text(result["toolName"]),
-            output: text(visibleText(result["content"])),
+            ...toolOutput(
+              text(visibleText(result["content"])),
+              text(result["toolName"]),
+              answerLocale,
+              titles,
+            ),
             occurredAt: text(envelope["toolEndedAt"]) || base.occurredAt,
           });
         } else if (event.eventType === "runtime.message" && envelope["role"] === "assistant") {
@@ -552,7 +618,7 @@ export class ThreadExecutionProjection {
                 kind: "tool",
                 phase: "updated",
                 name: text(call["name"]),
-                ...shownToolActivity(call["arguments"], text(call["name"]), answerLocale),
+                ...shownToolActivity(call["arguments"], text(call["name"]), answerLocale, titles),
               });
             }
           } else {
@@ -577,7 +643,7 @@ export class ThreadExecutionProjection {
                 kind: "tool",
                 phase: "updated",
                 name: text(call["name"]),
-                ...shownToolActivity(call["arguments"], text(call["name"]), answerLocale),
+                ...shownToolActivity(call["arguments"], text(call["name"]), answerLocale, titles),
               });
               records.push({
                 ...base,
@@ -758,6 +824,7 @@ export class ThreadExecutionProjection {
                   tool.arguments,
                   tool.toolName || text(envelope["capabilityRef"]),
                   answerLocale,
+                  titles,
                 )),
           });
         } else if (event.eventType === "runtime.model_substituted") {
@@ -849,6 +916,8 @@ export class ThreadExecutionProjection {
           output: "",
           activity: "",
           activityIcon: "",
+          fields: [],
+          motion: "",
           occurredAt: progress.emittedAt,
         };
         records.push({
@@ -858,7 +927,7 @@ export class ThreadExecutionProjection {
           phase: "updated",
           name: call.name,
           text: "",
-          ...shownToolActivity(call.arguments, call.name, answerLocale),
+          ...shownToolActivity(call.arguments, call.name, answerLocale, titles),
         });
         records.push({
           ...live,
@@ -917,6 +986,22 @@ export class ThreadExecutionProjection {
         );
     }
     return found;
+  }
+
+  async recentSteps(input: {
+    readonly ownerId: RoundFactsQuery["ownerId"];
+    readonly agentId: RoundFactsQuery["agentId"];
+    readonly threadId: string;
+    readonly answerLocale: string;
+    readonly run: RoundRun;
+  }): Promise<readonly string[]> {
+    const { ownerId, agentId, answerLocale, run } = input;
+    const [facts] = await this.dependencies.threads.readRoundFacts({
+      ownerId,
+      agentId,
+      runIds: [run.runId],
+    });
+    return facts ? recentSteps(facts, await this.latestRecords(input, run), answerLocale) : [];
   }
 
   private async latestRecords(
@@ -1160,6 +1245,8 @@ export class ThreadExecutionProjection {
         output: "",
         activity: "",
         activityIcon: "",
+        fields: [],
+        motion: "",
       }));
     this.stateRecords.delete(key);
     const sequence = settled.at(-1)?.sequence;

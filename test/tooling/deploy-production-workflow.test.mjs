@@ -75,9 +75,11 @@ async function github(answer) {
   const server = createServer((request, response) => {
     seen.push(new URL(request.url, "http://127.0.0.1"));
     const token = request.headers.authorization?.replace("Bearer ", "");
-    const { status = 200, runs = [], headers = {}, message } = answer(seen.length, token);
+    const id = /\/actions\/runs\/(\d+)$/u.exec(seen.at(-1).pathname)?.[1];
+    const { status = 200, runs = [], now, headers = {}, message } = answer(seen.length, token);
     response.writeHead(status, { "content-type": "application/json", ...headers });
-    response.end(JSON.stringify(message ? { message } : { workflow_runs: runs }));
+    const run = (now ?? runs).find((entry) => String(entry.id) === id);
+    response.end(JSON.stringify(message ? { message } : id ? run : { workflow_runs: runs }));
   });
   servers.push(server);
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -154,7 +156,22 @@ describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合
     expect(result.stdout).not.toContain("DEPLOY_BATCH_WAIT");
     expect(seen).toHaveLength(1);
     expect(seen[0].pathname).toBe("/repos/owner/name/actions/workflows/ci.yml/runs");
-    expect(seen[0].searchParams.get("status")).toBe("success");
+    expect(seen[0].searchParams.has("status")).toBe(false);
+  });
+
+  it("[I-261225-oh3a] 列表里的候选还没更新成通过时，直接读那一次运行，照样上线", async () => {
+    const repo = repository();
+    const tip = commit(repo, "tip");
+    published(repo);
+    const stale = candidate(repo, tip, { status: "in_progress", conclusion: null });
+    const { api, seen } = await github(() => ({ runs: [stale], now: [candidate(repo, tip)] }));
+    const result = await choose(repo, { EVENT_NAME: "push", GITHUB_API_URL: api });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.chosen).toEqual({ skip: "false", commit: tip });
+    expect(seen.map(({ pathname }) => pathname)).toEqual([
+      "/repos/owner/name/actions/workflows/ci.yml/runs",
+      "/repos/owner/name/actions/runs/7001",
+    ]);
   });
 
   it("一批合到一半时等一下再看，上线这一批的最后一个提交", async () => {
@@ -189,6 +206,10 @@ describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合
       (repo, _base, tip) => [candidate(repo, tip, { conclusion: "failure" })],
     ],
     [
+      "同样内容的候选还在跑",
+      (repo, _base, tip) => [candidate(repo, tip, { status: "in_progress", conclusion: null })],
+    ],
+    [
       "同样内容跑的是别的工作流",
       (repo, _base, tip) => [candidate(repo, tip, { path: ".github/workflows/quality.yml" })],
     ],
@@ -206,7 +227,7 @@ describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合
     expect(result.status).toBe(1);
     expect(result.chosen).toEqual({});
     expect(result.stdout).toContain(`::error title=DEPLOY_UNTESTED::main 最新提交 ${tip}`);
-    expect(seen).toHaveLength(2);
+    expect(seen.filter(({ pathname }) => pathname.endsWith("/ci.yml/runs"))).toHaveLength(2);
   });
 
   it("GitHub 接口一时出错会重试，一直读不到就失败，不当成测过", async () => {

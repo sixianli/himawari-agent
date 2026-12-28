@@ -162,8 +162,6 @@ const proactiveConfiguration = (budgetSeconds: number): ProactiveConfiguration =
   reviewBudgetSeconds: budgetSeconds,
   reviewSecondsPerItem: 5,
   reviewMemoryUnusedDays: 90,
-  ruleReplayDays: 30,
-  ruleReplayMailsPerOutcome: 300,
 });
 
 function command(payload: unknown): GatewayV2Command {
@@ -379,6 +377,7 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
     const failures: unknown[] = [];
     const proactive = new ProductionProactive({
       scope,
+      quietPeriods: async () => [],
       configuration: proactiveConfiguration(options.budget ?? 120),
       timeZone: fixedTimeZone("Asia/Tokyo"),
       store: repository.proactive(),

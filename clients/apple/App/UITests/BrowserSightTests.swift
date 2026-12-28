@@ -40,6 +40,41 @@ final class BrowserSightTests: XCTestCase {
         XCTAssertFalse(refused.buttons["browser.live.giveBack"].exists, "没碰过网页，却写着它停手了")
     }
 
+    func testARefusedSiteOpensOnThePhoneItselfAndHimawariSeesItOnlyWhenAsked() {
+        let app = DemoApp.launch("next-21-browser-refused")
+        let open = app.buttons["browser.phone.open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "网站不让进，没有“用手机打开”")
+        XCTAssertTrue(app.buttons["不用了"].exists, "没有“不用了”")
+        open.tap()
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "点了用手机打开，没有网页")
+        XCTAssertTrue(page.staticTexts["https://fruit.example/order"].waitForExistence(timeout: 10), "手机打开的不是同一个网址")
+        XCTAssertTrue(app.descendants(matching: .any)["browser.phone.status"].firstMatch.label.contains("手机自己打开"), "没写是手机自己打开的")
+        XCTAssertFalse(app.descendants(matching: .any)["browser.live.page"].firstMatch.exists, "手机自己打开以后，云端画面还在")
+        let seen = app.staticTexts["browser.phone.seen"]
+        XCTAssertEqual(seen.label, "Himawari 看不见这一页，也不能操作。")
+        app.buttons["browser.phone.give"].tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { seen.label == "这一页的文字已经给它了。" }, "给它看了，没有说：\(seen.label)")
+        XCTAssertFalse(app.buttons["browser.phone.give"].exists, "已经给它了，按钮还在")
+        app.buttons["browser.live.more"].firstMatch.tap()
+        app.buttons["换回云端浏览器"].tap()
+        XCTAssertTrue(app.staticTexts["browser.sight.refused"].waitForExistence(timeout: 10), "换不回云端浏览器")
+    }
+
+    func testASiteThatNeverAnsweredCanBeOpenedOnThePhoneAndAnOrdinaryPageOffersItInTheMenu() {
+        let silent = DemoApp.launch("next-21-browser-unanswered")
+        let open = silent.buttons["browser.phone.open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "没回应的网站没有“用手机打开”")
+        open.tap()
+        XCTAssertTrue(silent.webViews.firstMatch.waitForExistence(timeout: 10), "点了用手机打开，没有网页")
+        silent.terminate()
+        let working = DemoApp.launch("next-22-browser-working")
+        XCTAssertTrue(working.descendants(matching: .any)["browser.live.page"].firstMatch.waitForExistence(timeout: 10), "没有网页画面")
+        XCTAssertFalse(working.buttons["browser.phone.open"].exists, "网页好好的，却劝人换手机打开")
+        working.buttons["browser.live.more"].firstMatch.tap()
+        XCTAssertTrue(working.buttons["用手机打开"].waitForExistence(timeout: 5), "菜单里没有“用手机打开”")
+    }
+
     func testTouchingThePageTakesItAndLettingHimawariGoOnGivesItBack() {
         let app = DemoApp.launch("next-22-browser-working")
         let page = app.descendants(matching: .any)["browser.live.page"].firstMatch
