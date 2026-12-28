@@ -107,7 +107,9 @@
     "at": "2026-12-28T17:46:51.322Z",
     "macs": 2,
     "claim": "",
-    "runs": [],
+    "runs": [
+      "52380325290"
+    ],
     "tasks": [
       {
         "id": "audit-build",
@@ -115,8 +117,8 @@
         "units": [
           "build"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52380325290",
         "failures": 0,
         "results": null
       },
