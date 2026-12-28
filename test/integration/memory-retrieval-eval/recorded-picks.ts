@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { RecallPickPort } from "@himawari-agent/application";
-import { RECALL_PICK_QUESTION } from "@himawari-agent/prompt-catalog";
+import { RECALL_PICK_EACH, RECALL_PICK_QUESTION } from "@himawari-agent/prompt-catalog";
 
 export const RECORDED_PICKS = "evals/memory-retrieval/recorded-picks.json";
 
@@ -19,7 +19,9 @@ interface AskedConversations {
 }
 
 const questionSha256 = () =>
-  createHash("sha256").update(RECALL_PICK_QUESTION.text, "utf8").digest("hex");
+  createHash("sha256")
+    .update(`${RECALL_PICK_QUESTION.text}\n\n${RECALL_PICK_EACH.text}`, "utf8")
+    .digest("hex");
 
 export function recordPicks(
   modelRef: string,
