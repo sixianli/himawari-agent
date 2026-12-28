@@ -140,7 +140,7 @@ jobs:
             esac
             if [ "$taken" = true ]; then
               node scripts/evals/eval.mjs --suite "$suite" --carry --record-to "$ROUNDS"
-              echo "$suite：没有相关改动，沿用这周的成绩" >> "$GITHUB_STEP_SUMMARY"
+              echo "${suite}：没有相关改动，沿用这周的成绩" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
             before="$(wc -l < "$ROUNDS")"
