@@ -589,6 +589,8 @@ db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool TEXT, duration_m
 db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, output_tokens INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, source TEXT, started_at TEXT, settled_at TEXT)");
 db.exec("CREATE TABLE run_starts (run_id TEXT, waited_for_run_id TEXT, started_at TEXT)");
+db.exec("CREATE TABLE owner_word_receipts (message_id TEXT, job_run_id TEXT, meant TEXT, said_at TEXT, held_at TEXT, heard_at TEXT)");
+for (const [message, said, held, heard] of rows.words) db.prepare("INSERT INTO owner_word_receipts VALUES (?, 'run:spoken', 'this_job', ?, ?, ?)").run(message, said, held, heard);
 db.prepare("INSERT INTO runs VALUES ('run:spoken', 't', 'completed', ?, ?)").run(rows.start, rows.end);
 db.prepare("INSERT INTO run_starts VALUES ('run:spoken', 'run:old-job', ?)").run(rows.began);
 db.prepare("INSERT INTO runs VALUES ('run:gave-up', 't', 'cancelled', ?, ?)").run(rows.start, rows.end);
@@ -603,6 +605,10 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
           end: at(20),
           first: at(4),
           tool: at(7),
+          words: [
+            ["message:pink", at(5), null, at(7)],
+            ["message:saturday", at(6), at(6), null],
+          ],
           events: [
             ["memory.candidates", at(0.2)],
             ["memory.selection", at(0.55)],
@@ -643,6 +649,14 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
       waited_ms: 20_000,
       waited_for: "run:old-job",
     });
+    const words = child.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("OPS_TIMELINE_WORDS "))
+      .map((line) => JSON.parse(line.slice("OPS_TIMELINE_WORDS ".length)));
+    expect(words).toMatchObject([
+      { message: "message:pink", job: "run:spoken", held: false, heard_ms: 2000 },
+      { message: "message:saturday", held: true, heard_ms: null, job_status: "completed" },
+    ]);
   });
 
   it("run-timeline given a start time lists every run in the next three hours with subthread hand-backs and message commits, without any conversation text", () => {

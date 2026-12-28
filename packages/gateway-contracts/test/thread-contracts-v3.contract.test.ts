@@ -43,6 +43,7 @@ const roundProgress = {
   waitedForRunId: null,
   inBackground: true,
   line: { kind: "done" },
+  receipt: null,
 };
 
 describe("Thread Gateway v3 contracts", () => {
@@ -105,6 +106,23 @@ describe("Thread Gateway v3 contracts", () => {
       null,
     ])
       expect(() => threadRoundProgressSchema.parse({ ...roundProgress, line })).toThrow();
+  });
+
+  it("[ADR-0418] knows five receipts for a sentence, each naming the job it was about", () => {
+    const receipt = {
+      kind: "joined",
+      jobRunId: "run-s1",
+      jobMessageId: "message-s1",
+      heardAt: "2026-08-28T00:00:33.000Z",
+    };
+    for (const kind of ["sending", "waiting_for_step", "joined", "job_done", "separate"])
+      expect(
+        threadRoundProgressSchema.parse({ ...roundProgress, receipt: { ...receipt, kind } }),
+      ).toMatchObject({ receipt: { kind } });
+    for (const patch of [{ kind: "ignored" }, { jobRunId: null }, { heardAt: "刚才" }])
+      expect(() =>
+        threadRoundProgressSchema.parse({ ...roundProgress, receipt: { ...receipt, ...patch } }),
+      ).toThrow();
   });
 
   it("[ADR-0285] describes background work by matter with each subthread's activity and visible to-dos", () => {
@@ -170,6 +188,7 @@ describe("Thread Gateway v3 contracts", () => {
         waitedForRunId: null,
         inBackground: true,
         line: { kind: "waiting" },
+        receipt: null,
       },
     };
     const snapshot = {
