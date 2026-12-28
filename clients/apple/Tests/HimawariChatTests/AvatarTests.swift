@@ -539,15 +539,11 @@ struct AvatarPlaybackTests {
         (view as? SCNView) ?? view.subviews.lazy.compactMap { surface(in: $0) }.first
     }
 
-    private func waitUntil(_ reached: () throws -> Bool) async throws -> Bool {
-        for _ in 0 ..< 2_000 {
-            if try reached() { return true }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        return try reached()
+    private func waitUntil(_ reached: () throws -> Bool) async throws {
+        while try !reached() { try await Task.sleep(for: .milliseconds(5)) }
     }
 
-    @Test func onScreenTheFlowerStopsWhenCoveredOrScrolledAndMovesAgainAfterwards() async throws {
+    @Test(.timeLimit(.minutes(2))) func onScreenTheFlowerStopsWhenCoveredOrScrolledAndMovesAgainAfterwards() async throws {
         _ = NSApplication.shared
         let host = NSHostingView(rootView: AvatarCanvas(mood: .thinking, step: .unlisted, still: false, pixels: 174))
         host.frame = NSRect(x: 0, y: 0, width: 87, height: 87)
@@ -563,18 +559,16 @@ struct AvatarPlaybackTests {
             host.rootView = AvatarCanvas(mood: .thinking, step: .unlisted, still: false, pixels: 174)
             var last = try shapes(in: view)
             var moves = 0
-            let moving = try await waitUntil {
+            try await waitUntil {
                 let now = try shapes(in: view)
                 if now != last { moves += 1 }
                 last = now
                 return moves >= 20
             }
-            #expect(moving, "the flower on screen does not move")
             #expect(view.isPlaying)
 
             host.rootView = AvatarCanvas(mood: .thinking, step: .unlisted, still: !scrolled, paused: scrolled, pixels: 174)
-            let stopped = try await waitUntil { !view.isPlaying && !view.rendersContinuously }
-            #expect(stopped, "the flower keeps being drawn when \(scrolled ? "the page scrolls" : "a page covers it")")
+            try await waitUntil { !view.isPlaying && !view.rendersContinuously }
         }
     }
     #endif

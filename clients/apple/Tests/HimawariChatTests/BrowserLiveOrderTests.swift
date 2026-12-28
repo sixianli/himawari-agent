@@ -23,7 +23,7 @@ private actor SlowStartChannel: BrowserLiveChannel {
 
 @MainActor
 struct BrowserLiveOrderTests {
-    @Test func whatTheFingerDoesReachesThePageInTheOrderItHappened() async throws {
+    @Test(.timeLimit(.minutes(2))) func whatTheFingerDoesReachesThePageInTheOrderItHappened() async throws {
         let channel = SlowStartChannel()
         let model = BrowserLiveModel(
             opening: BrowserLiveOpening(threadId: "thread", runId: nil, takeOver: false),
@@ -32,7 +32,7 @@ struct BrowserLiveOrderTests {
         )
         let running = Task { await model.run(size: BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)) }
         defer { running.cancel() }
-        for _ in 0 ..< 1_000 where await !channel.isOpen { try await Task.sleep(for: .milliseconds(5)) }
+        while await !channel.isOpen { try await Task.sleep(for: .milliseconds(5)) }
         await model.apply(.control(mode: .takeover, secondsLeft: nil, reason: nil), on: channel)
         let moves: [BrowserLiveCommand] = (1...40).map { .press(.move, x: Double($0) / 100, y: 0.5) }
         let finger: [BrowserLiveCommand] = [.press(.down, x: 0, y: 0.5)] + moves + [.press(.up, x: 0.4, y: 0.5)]

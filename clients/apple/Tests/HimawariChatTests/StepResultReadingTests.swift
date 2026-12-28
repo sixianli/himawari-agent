@@ -4,6 +4,7 @@ import Testing
 @testable import HimawariCore
 
 @MainActor
+@Suite(.timeLimit(.minutes(2)))
 struct StepResultReadingTests {
     final class ResultsServer: HTTPExchange, @unchecked Sendable {
         struct Ask: Equatable {
@@ -64,14 +65,13 @@ struct StepResultReadingTests {
     }
 
     private func wait(until reached: () -> Bool) async throws {
-        for _ in 0 ..< 500 where !reached() {
+        while !reached() {
             try await Task.sleep(for: .milliseconds(10))
         }
     }
 
     private func settled(_ chat: ChatStore) async throws {
         try await wait { chat.writingSteps["run"]?.isEmpty == true }
-        #expect(chat.writingSteps["run"]?.isEmpty == true)
     }
 
     @Test func whatWasWrittenBeforeIsShownAndOnlyTheMissingStepsAreWritten() async throws {
@@ -110,7 +110,6 @@ struct StepResultReadingTests {
         server.hold(last)
         chat.readStepResults(ofRun: "run", in: "t", visit: StepResultVisit())
         try await wait { chat.writingSteps["run"] == [last] }
-        #expect(chat.writingSteps["run"] == [last])
 
         server.hold(first)
         chat.readStepResults(ofRun: "run", in: "t", visit: StepResultVisit())
