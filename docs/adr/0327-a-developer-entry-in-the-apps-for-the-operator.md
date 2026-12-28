@@ -8,7 +8,6 @@ amends: "docs/adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md"
 date: "2026-12-07"
 covers: "apps/agent-service/src/production-server-status-control.ts, clients/apple/Sources/HimawariManage/HerPage.swift"
 verified_at: "7edaf386"
-implementation: in_progress
 ---
 
 # ADR 0327：App 里加一个只给运营者的“开发者”入口
@@ -61,7 +60,7 @@ implementation: in_progress
 
 ### 谁是运营者
 
-1. 运营者由每份实例的配置决定，不写死在代码里：配置多一项“这份实例的主人是运营者”，只在 Andy 那一份打开。打开时服务器才装上开发者用的读取和管控接口；没打开的实例里这些接口不存在，调用就报“没有这个操作”，不是“没权限”。
+1. 运营者由每份实例的配置决定，不写死在代码里：配置多一项“这份实例的主人是运营者”，只在 Andy 那一份打开。打开时服务器才装上开发者用的读取接口；没打开的实例里这些接口不存在，调用就报“没有这个操作”，不是“没权限”。
 2. App 打开 Himawari 页时读一次开发者总览：服务器答“没有这个操作”就不显示“开发者”入口，读到了才显示。普通用户看不到这个入口，App 里也不存运营者名单。
 
 <a id="others"></a>
@@ -88,7 +87,7 @@ implementation: in_progress
 ### 只读和管控的边界
 
 7. 评测管理和提示词管理两页只读：改题、删题、改提示词照旧走 PR，有没有改松由独立裁判判（[ADR 0371](0371-an-independent-judge-not-andy-decides-whether-a-pull-request-loosens-the-evals.md)，取代原来“删题和改已有题要 Andy 在 PR 里回 `/eval-ok`”）。后台只显示“有 PR 在等你”，不替他点。
-8. 第一批管控只有方案里的 6 个动作，由服务器自己执行，每次记进审计记录。重启服务和会花钱的那两个，每次要面容 ID；删数据、恢复备份、手动回滚、改生产配置不进后台。
+8. 后台只读，不放管控动作。原来定的 6 个动作按钮一直没人用得上：重启、上线、回滚由线程做，每次在 GitHub 上有记录。Andy 2026-12-28 选了不做。
 9. 后台本身不调模型、不花钱。题集、提示词调用点、工具、提案结果种类、记忆整理批次种类、任务的发起方式，全部从文件、表或代码里的列表现读，后台代码里不写名单；没有数据的项不显示，不放空框。
 
 10. 运行记录里的工具参数、结果和模型输出是加密存的。后台要的工具调用次数和结果、回答开始出字的时间，在运行时另记一行只有数字和名字的记录（工具名、成功还是失败、用时、首字时间），不记参数和内容；后台打开时只读这些行，不去解密运行记录。做法照 OpenTelemetry（一套通用的程序运行记录标准）给模型和工具调用定的字段约定（<https://opentelemetry.io/docs/specs/semconv/gen-ai/gen-ai-spans/>）：调用名、结果和耗时是默认记下、可以直接统计的字段，对话内容默认不记。
@@ -110,7 +109,7 @@ implementation: in_progress
 | 5 | 已做 | `apps/agent-service/test/production-release-start.unit.test.ts`「records the release directory once per change and nothing when the service runs outside a release」 | |
 | 6 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheAboutPageListsWhatChangedEachDayInPlainWords」 | |
 | 7 | 已做 | `apps/agent-service/test/developer-server-screens.unit.test.ts`「names the suites that went backwards, the questions newly wrong and how each wrong one fails」；`packages/gateway-contracts/test/developer-screens.contract.test.ts`「accepts every kind of block the screens are drawn from」 | |
-| 8 | 没做 | 没做：服务器只有只读的 `developer.screen.read`，6 个管控动作一个都没有；重启、上线、回滚现在由线程做。2026-12-28 已请 Andy 定还要不要做 | 2027-01-12 |
+| 8 | 已做 | 后台只有 `developer.screen.read` 这一个操作，由 `npm run check:operations` 登记和核对 | |
 | 9 | 已做 | “主动”“接应用办事”“后台的活”三页各数真实用量，由 [ADR 0386](0386-the-developer-pages-answer-one-decision-each.md) 重排：`apps/agent-service/test/developer-pages.unit.test.ts`「数的是看了几件、开口几次和原因：同一轮里的几件算一次，撤回说明也算」；`apps/agent-service/test/developer-pages.unit.test.ts`「只把当面问过的算成问过你，按规则放行的和没问的分开写；记忆改动不算办事」 | |
 | 10 | 已做 | `apps/agent-service/test/production-developer-control.unit.test.ts`「plots every chat run that answered, marks the deploys and leaves out inbox runs」；`apps/agent-service/test/developer-pages.unit.test.ts`「问模型之前就等了很久的一轮，写排队和准备，不说成都在准备」 | |
 | 11 | 已做 | `apps/agent-service/test/developer-cost-screens.unit.test.ts`「shows where one missed call first differs from the call before it and marks the changed characters」；`apps/agent-service/test/cache-misses.unit.test.ts`「the five rows add up to all missed input tokens, chat and compaction together」 | |

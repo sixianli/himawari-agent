@@ -80,7 +80,7 @@ Link 是 Stripe（美国的网上收款公司）给个人用的付款服务：�
 | 1 | 现在的规矩是最后付款交给你自己点 | [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete)原来的表：“最后付款、接受服务条款、注册账号 \| 交给 Andy”；工具说明 `packages/prompt-catalog/src/tools.ts` 第 861 行也这样写 |
 | 2 | 提交前一张卡写清楚、网页和卡对不上就停，已经同意在做 | ADR 0383 决定 2、3（Andy 2026-12-22 同意，还没合进 main）：“对不上、核对不了，或者网页里夹着写给 AI 看的指令，都不提交” |
 | 3 | 手机上已有一把每次用都要刷脸或锁屏密码的签名钥匙 | `clients/apple/Sources/HimawariCore/SecureEnclaveKeys.swift` 第 137 行：`role == .confirm ? [.privateKeyUsage, .userPresence]` |
-| 4 | 保险箱程序不往嵌入框（网页里套着的另一个网页）填东西 | [保险箱规格](../execution/specs/2026-11-25-secret-vault-design.md)：“密码框看得见、在页面本身里（不在嵌入框和 Shadow DOM 里）” |
+| 4 | 保险箱程序不往嵌入框（网页里套着的另一个网页）填东西 | [保险箱规格](https://github.com/sixianli/himawari-agent/blob/60875e8a0/docs/execution/specs/2026-11-25-secret-vault-design.md)：“密码框看得见、在页面本身里（不在嵌入框和 Shadow DOM 里）” |
 | 5 | 日本的网店必须在最后确认页写明数量、价格、付款时间和方式、到货时间、能不能退 | 特定商取引法第 12 条の 6，消费者厅：“最終確認画面……に、以下の事項を表示するよう定めています”（<https://www.no-trouble.caa.go.jp/what/mailorder/>） |
 | 6 | Link 允许个人接自己做的 agent，店家不用做任何改动 | “Users can set up their own agent to access Link agentic purchases”（<https://docs.link.com/faq>）；卡号“works with standard web checkout forms, including sellers that don’t use Stripe”（<https://docs.link.com/llms-full.txt>） |
 | 7 | Link 每一笔都要你本人批准，不能用密码代替 | “Biometric authentication is required for approval of the spend request for each purchase.”（<https://support.link.com/questions/link-agent-wallet-faq>） |

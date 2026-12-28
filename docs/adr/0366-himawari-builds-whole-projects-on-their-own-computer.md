@@ -152,7 +152,7 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 10. “走到下一步之前停、下次接着走”已经有了：[ADR 0351](0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md) 上线交接用的 `pauseForHandover`。
 11. 一棵任务树默认上限 1 美元：[ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md) 决定 6。生产上一次模型调用记账约 0.02 到 0.36 美元（运维运行 50436362179），1 美元只够几次到几十次调用。Anthropic 公布的例子：一个代理单做 20 分钟 9 美元，带验收做 6 小时 200 美元。
 12. 单独的预览地址还在：`himawari-files.siyi.win` 仍指向生产机，现在回 403（2026-12-22 实测）。
-13. 密钥“电脑里只放替身、出口处换成真的”已同意、还没做：[ADR 0288](0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md) 决定 5。
+13. 密钥“电脑里只放替身、出口处换成真的”这条做法来自 [ADR 0288](0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md) 决定 5；给你自己的 API key 用的那一份没做（Andy 2026-12-28 定），GitHub 凭据这一份由本 ADR 自己做。
 14. 从主机连进 gVisor 容器里的端口能不能通：未核实，上线顺序第 1 步先试。
 15. GitHub 已经是登记好的连接，用的是 Andy 自己建的 GitHub App（`scripts/delivery-mode/instances/andy-production.json` 第 64 行起，[ADR 0311](0311-connecting-apps-through-remote-mcp.md)）。这个 App 现在有哪些权限：未核实，上线顺序第 6 步先读；缺的要 Andy 在 GitHub 上点一次批准。
 16. GitHub App 能发只管一个仓库、一小时过期的凭据：“use the repositories or repository_ids body parameters to specify individual repositories”，“Installation tokens expire one hour”（<https://docs.github.com/en/rest/apps/apps>）。
