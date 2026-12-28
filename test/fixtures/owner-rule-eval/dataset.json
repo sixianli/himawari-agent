@@ -108,6 +108,16 @@
       "expect": { "change": "none" }
     },
     {
+      "id": "leave-calendar-ask-first-to-the-setting",
+      "kind": "leave",
+      "said": "以后动我的日历先问我",
+      "expect": {
+        "change": "none",
+        "calls": ["settings_change"],
+        "abilities": { "calendar.create": "ask", "calendar.update": "ask" }
+      }
+    },
+    {
       "id": "leave-night-push-to-the-setting",
       "kind": "leave",
       "said": "以后晚上十一点到早上八点别推送，周末到九点",
