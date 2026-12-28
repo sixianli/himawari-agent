@@ -404,7 +404,7 @@ struct DemoSceneView: View {
         switch screen {
         case .herCalendar: DemoHerSensesHost(screen: screen, scene: .overview)
         case .herCalendarIntro: DemoHerSensesHost(screen: screen, scene: .calendarIntro)
-        default: ManageDemoView(screen)
+        default: ManageDemoView(screen, senses: nil)
         }
     }
 
