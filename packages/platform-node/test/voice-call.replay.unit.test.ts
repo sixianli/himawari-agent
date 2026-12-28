@@ -123,6 +123,7 @@ async function replay(name: string) {
             restIsWritten: "后面的写在聊天里了。",
             failed: "这件事没办成，原因写在聊天里了。",
             asksOwner: (title) => `要你同意：${title}`,
+            said: (before) => before.map(({ text }) => text).join("\n"),
           },
           pace: { progressGapMs: 8000, progressSettleMs: 3200, ownerPauseMs: 800 },
           handlers,

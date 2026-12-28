@@ -270,6 +270,7 @@ enum DemoScene: String, CaseIterable {
     case voiceReconnecting = "voice-6-reconnecting"
     case voiceLockScreen = "voice-7-lock-screen"
     case voiceUsedUp = "voice-8-used-up"
+    case voicePhoneOnly = "voice-9-phone-only"
     case chatPassword = "next-24-chat-password"
     case chatPasswordHeld = "next-24-chat-password-held"
     case chatPasswordInside = "next-24-chat-password-inside"
@@ -686,6 +687,8 @@ struct DemoSceneView: View {
             DemoVoiceLockScreen(clock: DemoChatFixtures.now)
         case .voiceUsedUp:
             DemoVoiceChat(moment: .usedUp)
+        case .voicePhoneOnly:
+            DemoVoiceChat(moment: .phoneOnly)
         case .chatPassword:
             DemoPasswordChat()
         case .chatPasswordHeld:

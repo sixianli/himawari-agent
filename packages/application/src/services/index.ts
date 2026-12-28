@@ -132,6 +132,7 @@ export * from "./voice-credit.js";
 export * from "./voice-hearing.js";
 export * from "./voice-sight-decision.js";
 export * from "./voice-spoken-text.js";
+export * from "./voice-stand-in.js";
 export * from "./voice-turn-answer.js";
 export * from "./web-capability-service.js";
 export * from "./web-push-gate.js";

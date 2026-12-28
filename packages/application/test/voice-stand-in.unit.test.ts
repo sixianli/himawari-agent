@@ -1,0 +1,439 @@
+import {
+  type PhoneTalkMessage,
+  readStandInWords,
+  type VoiceBrainNews,
+  VoiceCall,
+  type VoiceClock,
+  type VoiceFrontGoneReason,
+  type VoiceFrontHandlers,
+  type VoicePhoneMessage,
+  type VoiceSaid,
+  type VoiceStandIn,
+  VoiceStandIns,
+} from "@himawari-agent/application";
+import { describe, expect, it } from "vitest";
+
+class HandClock implements VoiceClock {
+  at = 0;
+  readonly #due: { at: number; run: () => void }[] = [];
+
+  now(): number {
+    return this.at;
+  }
+
+  after(milliseconds: number, run: () => void): () => void {
+    const timer = { at: this.at + milliseconds, run };
+    this.#due.push(timer);
+    return () => {
+      const index = this.#due.indexOf(timer);
+      if (index >= 0) this.#due.splice(index, 1);
+    };
+  }
+
+  async pass(milliseconds: number): Promise<void> {
+    const end = this.at + milliseconds;
+    for (;;) {
+      const next = this.#due.filter(({ at }) => at <= end).toSorted((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      this.#due.splice(this.#due.indexOf(next), 1);
+      this.at = next.at;
+      next.run();
+      await this.settle();
+    }
+    this.at = end;
+    await this.settle();
+  }
+
+  async settle(): Promise<void> {
+    for (let turn = 0; turn < 40; turn += 1) await Promise.resolve();
+  }
+}
+
+interface Request {
+  readonly messages: readonly PhoneTalkMessage[];
+  readonly signal: AbortSignal;
+  writes(soFar: string): void;
+  ends(output: string): void;
+  fails(): void;
+}
+
+async function setup({
+  machine = true,
+  needsBrain = false,
+}: {
+  machine?: boolean;
+  needsBrain?: boolean;
+} = {}) {
+  const clock = new HandClock();
+  const phone: VoicePhoneMessage[] = [];
+  const toMachine: string[] = [];
+  const known: (readonly VoiceSaid[])[] = [];
+  const asked: { text: string; claimed: string | null }[] = [];
+  const exchanges: { owner: string; reply: string | null; cut: boolean | null }[] = [];
+  const replies: { text: string; cut: boolean }[] = [];
+  const requests: Request[] = [];
+  const failures: string[] = [];
+  const machineHeard: number[] = [];
+  let front: VoiceFrontHandlers | undefined;
+  let standIn: VoiceStandIn | undefined;
+  let news: (item: VoiceBrainNews) => void = () => undefined;
+  const standIns = new VoiceStandIns({
+    talk: {
+      next: ({ messages }, signal, writtenSoFar) =>
+        new Promise((resolve, reject) => {
+          requests.push({
+            messages,
+            signal,
+            writes: writtenSoFar,
+            ends: resolve,
+            fails: () => reject(new Error("TALK_BROKEN")),
+          });
+          signal.addEventListener("abort", () => reject(signal.reason));
+        }),
+    },
+    machines: machine
+      ? {
+          open: (_callId, handlers) => {
+            front = handlers;
+            return {
+              begin: (before) => void known.push(before),
+              hear: (sound) => void machineHeard.push(sound.reduce((sum, byte) => sum + byte, 0)),
+              alreadyAsked: (text) => void toMachine.push(`already:${text}`),
+              answer: ({ text }) => void toMachine.push(`answer:${text}`),
+              progress: (text) => void toMachine.push(`progress:${text}`),
+              asksOwner: (title) => void toMachine.push(`asks:${title}`),
+              close: () => void toMachine.push("closed"),
+            };
+          },
+        }
+      : "credit",
+    pace: { pauseMs: 900, quietBeforeSwapMs: 600, longestPerLetterMs: 400, playedReportMs: 5_000 },
+    words: {
+      restIsWritten: "……剩下的写在聊天里了。",
+      failed: "这件事没办成。",
+      asksOwner: (title) => `在等你同意：${title}。`,
+    },
+    clock,
+    onFailure: (_callId, error) => failures.push((error as Error).message),
+  });
+  const call = new VoiceCall({
+    id: "call",
+    pace: {
+      beatMs: 80,
+      micSlackMs: 240,
+      settleMs: 1_500,
+      noReplyMs: 3_000,
+      pauseBeforeFrontMs: 1_500,
+      stopReportMs: 1_000,
+      quietMs: 180_000,
+      phoneGoneMs: 30_000,
+      millisecondsPerLetter: 200,
+      paceLetters: 12,
+      lastWordsLetters: 4,
+      rememberedExchanges: 2,
+    },
+    clock,
+    phone: {
+      send: (message) => void phone.push(message),
+      play: () => undefined,
+      leave: () => undefined,
+    },
+    front: {
+      open: (callId, handlers) => {
+        standIn = standIns.open(callId, handlers);
+        return standIn;
+      },
+    },
+    brain: {
+      async ask({ owner, frontClaimed }) {
+        asked.push({ text: owner.text, claimed: frontClaimed });
+        return { messageId: `m${asked.length}` };
+      },
+      listen(listener) {
+        news = listener;
+        return () => undefined;
+      },
+    },
+    judge: { needsBrain: async () => needsBrain },
+    transcript: {
+      async keepExchange({ owner, reply }) {
+        exchanges.push({
+          owner: owner.text,
+          reply: reply?.text ?? null,
+          cut: reply?.cut ?? null,
+        });
+        return { ownerMessageId: "chat", replyMessageId: null };
+      },
+      async keepReply({ text, cut }) {
+        replies.push({ text, cut });
+        return { messageId: `reply${replies.length}` };
+      },
+      stoppedReading: async () => undefined,
+    },
+    onFailure: (stage) => failures.push(stage),
+  });
+  call.start();
+  await clock.settle();
+  let said = 0;
+  const speak = async (text: string) => {
+    const fromMs = clock.at;
+    await clock.pass(400);
+    call.micSound(new Uint8Array(400 * 32).fill(1));
+    call.phoneHeard({ fromMs: said, toMs: said + 400, text, final: false });
+    said += 400;
+    return fromMs;
+  };
+  const settleWords = () => {
+    const settle = phone.findLast((message) => message.type === "settle");
+    if (settle?.type === "settle") call.phoneSettled(settle.throughMs);
+  };
+  const latest = () => requests.at(-1) as Request;
+  const speaking = () => {
+    const message = phone.findLast(({ type }) => type === "speaking");
+    return message?.type === "speaking" ? message.reply : 0;
+  };
+  const playOut = async () => {
+    call.phonePlayed(speaking(), 1_000);
+    await clock.settle();
+  };
+  const machineUp = async () => {
+    front?.onConnected();
+    await clock.pass(600);
+    front?.onReady();
+    await clock.pass(600);
+  };
+  return {
+    call,
+    clock,
+    phone,
+    toMachine,
+    known,
+    asked,
+    exchanges,
+    replies,
+    requests,
+    failures,
+    machineHeard,
+    speak,
+    settleWords,
+    latest,
+    speaking,
+    playOut,
+    machineUp,
+    front: () => front as VoiceFrontHandlers,
+    standIn: () => standIn as VoiceStandIn,
+    tell: (item: VoiceBrainNews) => news(item),
+    of: <Type extends VoicePhoneMessage["type"]>(type: Type) =>
+      phone.filter(
+        (message): message is Extract<VoicePhoneMessage, { type: Type }> => message.type === type,
+      ),
+  };
+}
+
+describe("手机先陪着聊，显卡在后面开", () => {
+  it("一接上就能说，不等显卡", async () => {
+    const s = await setup();
+    expect(s.of("state").at(-1)).toEqual({
+      type: "state",
+      state: "live",
+      voice: "phone",
+      why: null,
+    });
+    await s.speak("你好呀");
+    await s.clock.pass(900);
+    s.latest().writes("【闲聊】你好");
+    s.latest().ends("【闲聊】你好，今天怎么样？");
+    await s.clock.settle();
+    expect(s.of("speaking").at(-1)).toMatchObject({ voice: "phone", readsMessageId: null });
+    expect(
+      s
+        .of("saying")
+        .map(({ text }) => text)
+        .join(""),
+    ).toBe("你好，今天怎么样？");
+    expect(s.of("said")).toHaveLength(1);
+    s.settleWords();
+    await s.playOut();
+    expect(s.exchanges).toEqual([{ owner: "你好呀", reply: "你好，今天怎么样？", cut: false }]);
+    expect(s.asked).toEqual([]);
+  });
+
+  it("要办的事不等话念完就交给主模型，只交一次", async () => {
+    const s = await setup({ needsBrain: true });
+    await s.speak("提醒我八点打电话");
+    await s.clock.pass(900);
+    s.latest().writes("【转交】");
+    await s.clock.settle();
+    s.settleWords();
+    await s.clock.settle();
+    expect(s.asked).toEqual([{ text: "提醒我八点打电话", claimed: null }]);
+    s.latest().ends("【转交】好，我看一下。");
+    await s.clock.settle();
+    await s.playOut();
+    await s.clock.pass(5_000);
+    expect(s.asked).toHaveLength(1);
+    expect(s.replies).toEqual([{ text: "好，我看一下。", cut: false }]);
+  });
+
+  it("快模型没标转交时，判断模型再补一道；快模型坏了也照样交出去", async () => {
+    const s = await setup({ needsBrain: true });
+    await s.speak("我对花生过敏");
+    await s.clock.pass(900);
+    s.latest().ends("【闲聊】那可得小心。");
+    await s.clock.settle();
+    s.settleWords();
+    await s.playOut();
+    expect(s.asked).toEqual([{ text: "我对花生过敏", claimed: "那可得小心。" }]);
+    await s.speak("明天几点的飞机");
+    await s.clock.pass(900);
+    s.latest().fails();
+    await s.clock.settle();
+    s.settleWords();
+    await s.clock.pass(3_000);
+    expect(s.asked.at(-1)).toEqual({ text: "明天几点的飞机", claimed: null });
+    expect(s.failures).toEqual(["TALK_BROKEN"]);
+  });
+
+  it("话还没说完就接着说，两截合成一句，不抢话", async () => {
+    const s = await setup();
+    await s.speak("我想");
+    await s.clock.pass(900);
+    const first = s.latest();
+    s.call.phoneHeard({ fromMs: 0, toMs: 1_300, text: "我想去大阪", final: false });
+    expect(first.signal.aborted).toBe(true);
+    await s.clock.pass(900);
+    expect(s.latest().messages.map(({ content }) => content)).toEqual(["我想去大阪"]);
+    expect(s.of("speaking")).toEqual([]);
+  });
+
+  it("你一开口它就停，记到哪算哪，没说完的不当成说过", async () => {
+    const s = await setup();
+    await s.speak("讲个笑话");
+    await s.clock.pass(900);
+    s.latest().ends("【闲聊】从前有一只猫，它每天都在等一条鱼。");
+    await s.clock.settle();
+    s.settleWords();
+    await s.speak("等下");
+    expect(s.of("stop")).toEqual([{ type: "stop", reply: s.speaking() }]);
+    s.call.phoneStopped(s.speaking(), 800);
+    await s.clock.settle();
+    expect(s.exchanges).toEqual([{ owner: "讲个笑话", reply: "从前有一", cut: true }]);
+    await s.clock.pass(900);
+    expect(s.latest().messages.at(1)?.content).toContain("说到一半被打断");
+  });
+
+  it("显卡好了，趁你们都停下来才换，前面的话一起交过去", async () => {
+    const s = await setup();
+    await s.speak("你好呀");
+    await s.clock.pass(900);
+    s.front().onConnected();
+    await s.clock.pass(2_000);
+    expect(s.known).toEqual([]);
+    s.latest().ends("【闲聊】你好。");
+    await s.clock.settle();
+    await s.clock.pass(1_000);
+    expect(s.known).toEqual([]);
+    await s.playOut();
+    await s.clock.pass(600);
+    expect(s.known).toEqual([
+      [
+        { role: "owner", text: "你好呀" },
+        { role: "himawari", text: "【闲聊】你好。" },
+      ],
+    ]);
+    s.front().onReady();
+    await s.clock.pass(600);
+    expect(s.of("state").at(-1)).toEqual({
+      type: "state",
+      state: "live",
+      voice: "machine",
+      why: null,
+    });
+    s.machineHeard.length = 0;
+    s.call.micSound(new Uint8Array(320).fill(1));
+    expect(s.machineHeard).toEqual([320]);
+    s.front().onEvent({ type: "hearing" });
+    s.front().onEvent({ type: "reply_started", reads: null });
+    expect(s.of("speaking").at(-1)).toMatchObject({ voice: "machine" });
+  });
+
+  it("换之前显卡只听到静音，也插不上话", async () => {
+    const s = await setup();
+    s.front().onConnected();
+    s.call.micSound(new Uint8Array(320).fill(1));
+    expect(s.machineHeard.every((sum) => sum === 0)).toBe(true);
+    s.front().onEvent({ type: "reply_started", reads: null });
+    expect(s.of("speaking")).toEqual([]);
+  });
+
+  it.each(["credit", "unreachable", "failed"] satisfies VoiceFrontGoneReason[])(
+    "显卡没来（%s）也不断，说明原因，接着用手机的声音聊",
+    async (why) => {
+      const s = await setup();
+      s.front().onGone(why);
+      expect(s.of("state").at(-1)).toEqual({ type: "state", state: "live", voice: "phone", why });
+      expect(s.of("ended")).toEqual([]);
+      await s.speak("还在吗");
+      await s.clock.pass(900);
+      s.latest().ends("【闲聊】在呢。");
+      await s.clock.settle();
+      expect(s.of("speaking")).toHaveLength(1);
+    },
+  );
+
+  it("聊到一半显卡掉了，退回手机的声音接着聊", async () => {
+    const s = await setup();
+    await s.machineUp();
+    s.front().onEvent({ type: "reply_started", reads: null });
+    s.front().onEvent({ type: "reply_text", text: "我在" });
+    s.front().onGone("failed");
+    expect(s.of("stop")).toHaveLength(1);
+    expect(s.of("state").at(-1)).toMatchObject({ voice: "phone", why: "failed" });
+    await s.speak("喂");
+    await s.clock.pass(900);
+    expect(s.requests).toHaveLength(1);
+    expect(s.of("ended")).toEqual([]);
+  });
+
+  it("主模型的结果由手机念，正在说话时排在后面", async () => {
+    const s = await setup({ machine: false });
+    await s.speak("你好");
+    await s.clock.pass(900);
+    s.tell({
+      type: "answered",
+      runId: "r",
+      messageId: "answer-1",
+      answer: { outcome: "done", text: "**八点**会提醒你。" },
+    });
+    expect(s.of("speaking")).toEqual([]);
+    s.latest().ends("【闲聊】你好。");
+    await s.clock.settle();
+    await s.playOut();
+    expect(s.of("speaking").at(-1)).toMatchObject({ readsMessageId: "answer-1", voice: "phone" });
+    expect(s.of("saying").at(-1)?.text).toContain("八点");
+    expect(s.of("saying").at(-1)?.text).not.toContain("*");
+  });
+
+  it("手机一直不报念完，也不会卡在“在说”", async () => {
+    const s = await setup({ machine: false });
+    await s.speak("你好");
+    await s.clock.pass(900);
+    s.latest().ends("【闲聊】你好。");
+    await s.clock.settle();
+    s.settleWords();
+    await s.clock.pass(2 * 400 + 5_000);
+    expect(s.exchanges).toHaveLength(1);
+  });
+});
+
+describe("快模型写的标记", () => {
+  it.each([
+    ["【转", false, ""],
+    ["【转交】", true, ""],
+    ["【转交】我看一下", true, "我看一下"],
+    ["【闲聊】你好", false, "你好"],
+    ["没写标记", false, "没写标记"],
+  ])("%s", (output, handsOver, words) => {
+    expect(readStandInWords(output)).toEqual({ handsOver, words });
+  });
+});

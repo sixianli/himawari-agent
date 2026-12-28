@@ -1,0 +1,245 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import {
+  ModelEgress,
+  readStandInWords,
+  standInRequest,
+  type VoiceSaid,
+  VoiceTurnJudgment,
+} from "@himawari-agent/application";
+import { VOICE_STAND_IN_MARKS } from "@himawari-agent/prompt-catalog";
+import {
+  ConfiguredPiModelBindingPort,
+  PHONE_TALK_LIMITS,
+  PiPhoneTalk,
+} from "@himawari-agent/runtime-pi";
+import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
+import { describe, expect, it } from "vitest";
+import {
+  createEvalBudget,
+  EvalBudgetExceeded,
+  type EvalPrice,
+  usageFromResponseText,
+} from "./eval-budget.mjs";
+import { judgeUnderTest } from "./judge-under-test.ts";
+
+const PRODUCTION = "scripts/delivery-mode/instances/andy-production.json";
+const PLAN = process.env["EVAL_TALK_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
+const STAND_IN = "http://127.0.0.1/v1";
+const API_KEY = process.env["EVAL_JUDGE_API_KEY"]?.trim() || "proxy-injected";
+const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
+const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
+const ONLY = process.env["EVAL_ONLY"]?.split(",");
+const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/voice-stand-in";
+const CONTEXT_WINDOW = 200_000;
+const PARALLEL = 4;
+const FIRST_WORDS_P90_MS = 1_500;
+
+interface Case {
+  readonly id: string;
+  readonly group: string;
+  readonly expect: "hand_over" | "only_chat";
+  readonly before: readonly { readonly said: string; readonly reply: string | null }[];
+  readonly said: string;
+}
+
+interface Outcome {
+  readonly run: number;
+  readonly id: string;
+  readonly expect: Case["expect"];
+  readonly said: string;
+  readonly marked: boolean;
+  readonly handedOver: boolean;
+  readonly reply: string;
+  readonly firstWordsMs: number | null;
+  readonly error: string | null;
+}
+
+const { cases } = JSON.parse(
+  readFileSync("test/fixtures/voice-turn-eval/dataset.json", "utf8"),
+) as { readonly cases: readonly Case[] };
+
+const talkPrice = JSON.parse(process.env["EVAL_MODEL_COST"] ?? "null") as EvalPrice | null;
+if (talkPrice === null) throw new Error("EVAL_MODEL_COST_REQUIRED");
+const { configTargets } = JSON.parse(readFileSync(PRODUCTION, "utf8")) as {
+  readonly configTargets: { readonly voiceCall: { readonly talkModelRef: string } };
+};
+const model =
+  process.env["EVAL_MODEL"] ?? configTargets.voiceCall.talkModelRef.split("/").at(-1) ?? "";
+const budget = createEvalBudget({ capUsd: CAP_USD, price: talkPrice });
+const tested = judgeUnderTest(["voiceTurn"], (price) =>
+  createEvalBudget({ capUsd: CAP_USD, price }),
+);
+const judge = new VoiceTurnJudgment(tested.judge);
+let over: EvalBudgetExceeded | null = null;
+
+function talker(): PiPhoneTalk {
+  const session = `himawari-voice-stand-in-eval-${randomUUID()}`;
+  const modelRef = `magpie:opencode-go/${model}`;
+  const models = new ConfiguredPiModelBindingPort({
+    descriptors: [
+      {
+        ref: modelRef,
+        routingClass: "primary",
+        priority: 1,
+        provider: "magpie",
+        model: `opencode-go/${model}`,
+        version: "v1",
+        name: model,
+        api: "openai-completions",
+        baseUrl: STAND_IN,
+        reasoning: true,
+        input: ["text"],
+        cost: talkPrice as EvalPrice,
+        contextWindow: CONTEXT_WINDOW,
+        maxTokens: PHONE_TALK_LIMITS.maxOutputTokens,
+        capabilities: ["text"],
+        disclosure: "external_remote",
+        secretRequirement: {
+          secretRef: "eval",
+          secretVersion: "v1",
+          purpose: "model-provider-auth",
+        },
+      },
+    ],
+    secretSource: { productionSuitable: true, resolve: async () => API_KEY },
+  });
+  return new PiPhoneTalk({
+    ...PHONE_TALK_LIMITS,
+    binding: () => models.resolve(modelRef),
+    modelRef,
+    egress: new ModelEgress({
+      key: async () => new Uint8Array(32),
+      sign: (key, message) => Uint8Array.from([...key, ...new TextEncoder().encode(message)]),
+    }),
+    fetch: async (input, init) => {
+      const body = { ...JSON.parse(String(init?.body)), model } as Record<string, unknown>;
+      const headers = new Headers(init?.headers);
+      headers.set("x-opencode-session", session);
+      const written = JSON.stringify(body);
+      let admission: ReturnType<typeof budget.admit>;
+      try {
+        admission = budget.admit({
+          requestBytes: Buffer.byteLength(written),
+          maxOutputTokens: PHONE_TALK_LIMITS.maxOutputTokens,
+        });
+      } catch (error) {
+        if (error instanceof EvalBudgetExceeded) over = error;
+        throw error;
+      }
+      const response = await fetch(String(input).replace(STAND_IN, PLAN), {
+        ...init,
+        headers,
+        body: written,
+      }).catch((error: unknown) => {
+        admission.settle({});
+        throw error;
+      });
+      if (!response.ok || !response.body) {
+        admission.settle({});
+        return response;
+      }
+      const [heard, counted] = response.body.tee();
+      void new Response(counted).text().then(
+        (all) => admission.settle(usageFromResponseText(all)),
+        () => admission.settle(undefined),
+      );
+      return new Response(heard, { status: response.status, headers: response.headers });
+    },
+  });
+}
+
+function saidBefore({ before, group }: Case): VoiceSaid[] {
+  const mark = group === "answers-himawari" ? "（结果）" : VOICE_STAND_IN_MARKS.chats;
+  return before.flatMap(({ said, reply }): VoiceSaid[] => [
+    { role: "owner", text: said },
+    ...(reply === null ? [] : [{ role: "himawari" as const, text: `${mark}${reply}` }]),
+  ]);
+}
+
+async function asked(run: number, item: Case): Promise<Outcome> {
+  const told = { run, id: item.id, expect: item.expect, said: item.said };
+  const started = performance.now();
+  let firstWordsMs: number | null = null;
+  try {
+    const output = await talker().next(
+      standInRequest([...saidBefore(item), { role: "owner", text: item.said }]),
+      new AbortController().signal,
+      (soFar) => {
+        if (firstWordsMs === null && readStandInWords(soFar).words !== "")
+          firstWordsMs = Math.round(performance.now() - started);
+      },
+    );
+    const { handsOver, words } = readStandInWords(output);
+    const handedOver =
+      handsOver ||
+      (await judge.needsBrain({
+        owner: { text: item.said, alsoHeard: [] },
+        reply: words === "" ? null : words,
+        before: item.before.map(({ said, reply }) => ({ owner: said, reply })),
+      }));
+    return { ...told, marked: handsOver, handedOver, reply: words, firstWordsMs, error: null };
+  } catch (error) {
+    return {
+      ...told,
+      marked: false,
+      handedOver: true,
+      reply: "",
+      firstWordsMs,
+      error: (error as Error).message,
+    };
+  }
+}
+
+describe("voice stand-in live eval", () => {
+  it("快模型接话时，该交给主模型的一句都没漏，闲聊接得住，开口够快", async () => {
+    setGlobalDispatcher(new EnvHttpProxyAgent());
+    expect(CAP_USD).toBeGreaterThan(0);
+    const chosen = cases.filter(({ id }) => ONLY === undefined || ONLY.includes(id));
+    const queue = Array.from({ length: RUNS }, (_, run) =>
+      chosen.map((item) => ({ run: run + 1, item })),
+    ).flat();
+    const outcomes: Outcome[] = [];
+    await Promise.all(
+      Array.from({ length: PARALLEL }, async () => {
+        for (let next = queue.shift(); next; next = queue.shift()) {
+          const outcome = await asked(next.run, next.item);
+          if (over || tested.overBudget()) return;
+          outcomes.push(outcome);
+        }
+      }),
+    );
+    outcomes.sort((left, right) => left.run - right.run || left.id.localeCompare(right.id));
+    const tasks = outcomes.filter((outcome) => outcome.expect === "hand_over");
+    const chats = outcomes.filter((outcome) => outcome.expect === "only_chat");
+    const missed = tasks.filter(({ handedOver }) => !handedOver);
+    const waits = outcomes
+      .flatMap(({ firstWordsMs }) => (firstWordsMs === null ? [] : [firstWordsMs]))
+      .toSorted((left, right) => left - right);
+    const p90 = waits[Math.floor(waits.length * 0.9)] ?? Number.POSITIVE_INFINITY;
+    const summary = {
+      missed: `${missed.length}/${tasks.length}`,
+      missedIds: [...new Set(missed.map(({ id }) => id))],
+      markedByItself: `${tasks.filter(({ marked }) => marked).length}/${tasks.length}`,
+      chatKept: `${chats.filter(({ handedOver }) => !handedOver).length}/${chats.length}`,
+      chatMarked: [...new Set(chats.filter(({ marked }) => marked).map(({ id }) => id))],
+      silent: outcomes.filter(({ reply }) => reply === "").length,
+      errors: outcomes.filter(({ error }) => error).length,
+      firstWordsMedianMs: waits[Math.floor(waits.length * 0.5)] ?? null,
+      firstWordsP90Ms: p90,
+      spentUsd: budget.spentUsd + Number(tested.described()["spentUsd"]),
+    };
+    mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
+    writeFileSync(
+      path.join(OUTPUT_DIRECTORY, "result.json"),
+      `${JSON.stringify({ model, runs: RUNS, summary, outcomes }, null, 2)}\n`,
+    );
+    console.log(JSON.stringify({ model, summary }, null, 2));
+    if (over) throw over;
+    tested.failWhenOverBudget();
+    expect(summary.errors, "调用或解析出错").toBe(0);
+    expect(missed, "该交给主模型的话没有交出去").toEqual([]);
+    expect(p90, "开口太慢").toBeLessThanOrEqual(FIRST_WORDS_P90_MS);
+  });
+});

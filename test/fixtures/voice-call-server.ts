@@ -24,6 +24,7 @@ import {
   signedRequest,
 } from "./device-api-harness.ts";
 import { startJudgmentService } from "./judgment-service.ts";
+import { QUICK_TALKER, type QuickTalker } from "./quick-talker.ts";
 import { type RecordedVoiceCall, RecordedVoiceFrontHost } from "./recorded-voice-front.ts";
 
 export const VOICE_CREDIT_MICROS = 30_000_000;
@@ -85,6 +86,7 @@ export async function voiceCallServer(
     readonly frontWaitSeconds?: number;
     readonly port?: number;
     readonly missesRunNews?: boolean;
+    readonly talk?: QuickTalker;
     readonly modal?: { readonly publicOrigin: string; readonly credential: string };
   } = {},
 ) {
@@ -124,12 +126,14 @@ export async function voiceCallServer(
               secretRef: "voice-front",
             },
             session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
+            ...(options.talk ? { talkModelRef: QUICK_TALKER } : {}),
             monthlyCreditMicros: VOICE_CREDIT_MICROS,
             frontWaitSeconds: options.frontWaitSeconds ?? 30,
             quietSeconds: 180,
           },
         } as unknown as ProductConfiguration,
         judge: judge.judge,
+        ...(options.talk ? { voiceTalk: options.talk.talk } : {}),
         resolveSecret: async (ref) => options.modal?.credential ?? `${ref}-key`,
         store: parts.repository.voiceCalls(),
         threads: parts.repository.threadRepository(),
@@ -223,7 +227,8 @@ export async function voiceCallServer(
       threads.readCallSpeech({ ownerId, agentId, messageIds: messageIds as never }),
     wakes: () => wakes,
     stop,
-    dial: (callId: string, device = client) => dial(h, device, port, threadId, callId),
+    dial: (callId: string, device = client, voice = "") =>
+      dial(h, device, port, threadId, `call=${callId}${voice}`),
   };
 }
 
@@ -253,10 +258,10 @@ async function dial(
   client: PairedClient,
   port: number,
   threadId: string,
-  callId: string,
+  query: string,
 ) {
   const path = `/api/device/v1/threads/${threadId}/voice`;
-  const socket = connect(h, client, port, path, `call=${callId}`);
+  const socket = connect(h, client, port, path, query);
   const told: VoicePhoneMessage[] = [];
   let soundBytes = 0;
   socket.on("message", (data, binary) => {

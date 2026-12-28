@@ -4324,6 +4324,11 @@
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
+  "voice.front-before": {
+    "sha256": "54e26c43ef36ae65e3459900270f9e35c4cba14b71e5436616fcc4c91af9a055",
+    "changedIn": "ADR 0423",
+    "reason": "显卡接上时把手机先陪聊的那几句一起交过去，免得它重新打招呼或把交代过的事再问一遍"
+  },
   "voice.front-hands-over": {
     "sha256": "037bba4cb867f87b7c945494df84a11d7fd6154efef84c1b7a227ec94456cdb1",
     "changedIn": "ADR 0365",
@@ -4343,6 +4348,11 @@
     "sha256": "63b975de31da843db873485a13b4a33f5b6c54f1f8619c4a1486d30775eb594a",
     "changedIn": "ADR 0401",
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
+  },
+  "voice.stand-in": {
+    "sha256": "84db6b09aadeff093bf687d7d38102497b7a73ab366cbabce200fa492f6f891f",
+    "changedIn": "ADR 0423",
+    "reason": "显卡没好之前由套餐里的快模型接话：只管听、说、寒暄和转交，要查要办的一律交给主模型，不许说已经办好"
   },
   "voice.turn-question": {
     "sha256": "c6f99060a85a8d85a7273e7645c1f430e47261277e3d395f2438ad8fe54d875f",

@@ -1,0 +1,139 @@
+import { randomUUID } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { type QuickTalker, startQuickTalker } from "../fixtures/quick-talker.ts";
+import {
+  closeVoiceCallServers,
+  VOICE_CREDIT_MICROS,
+  voiceCallServer,
+} from "../fixtures/voice-call-server.ts";
+
+const SPEAKS_ITSELF = "&voice=phone";
+const talkers: QuickTalker[] = [];
+
+afterEach(async () => {
+  await closeVoiceCallServers();
+  await Promise.all(talkers.splice(0).map((talker) => talker.close()));
+});
+
+async function talker(answer: Parameters<typeof startQuickTalker>[0]): Promise<QuickTalker> {
+  const started = await startQuickTalker(answer);
+  talkers.push(started);
+  return started;
+}
+
+type Server = Awaited<ReturnType<typeof voiceCallServer>>;
+type Phone = Awaited<ReturnType<Server["dial"]>>;
+
+function says(phone: Phone, from: number, text: string): void {
+  phone.tell({ type: "mic", at: from + 2_000 });
+  phone.tell({ type: "heard", from, to: from + 1_900, text, final: true });
+}
+
+async function hearsOut(phone: Phone, matches: (text: string) => boolean): Promise<string> {
+  const spoken = (reply: number) =>
+    phone.told
+      .flatMap((message) =>
+        message.type === "saying" && message.reply === reply ? [message.text] : [],
+      )
+      .join("");
+  const { reply } = await phone.hears("said", (message) => matches(spoken(message.reply)));
+  phone.tell({ type: "played", reply, playedMs: 1_000 });
+  return spoken(reply);
+}
+
+describe("一点就聊：手机先陪着说，显卡在后面开", () => {
+  it("[ADR-0423] answers before any graphics card is up, hands the errand over once, then lets the graphics card take over with what was said", async () => {
+    let open: () => void = () => undefined;
+    const starting = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const talk = await talker((said) =>
+      said.includes("提醒") ? "【转交】好，我看一下。" : "【闲聊】你好呀，听得见。",
+    );
+    const s = await voiceCallServer({
+      talk,
+      before: () => starting,
+      handOver: (said) => said.includes("提醒"),
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    expect(await phone.hears("state", ({ state }) => state === "live")).toEqual({
+      type: "state",
+      state: "live",
+      voice: "phone",
+      why: null,
+    });
+    says(phone, 0, "你好，听得见吗");
+    expect(await hearsOut(phone, (text) => text.includes("听得见"))).toBe("你好呀，听得见。");
+    says(phone, 3_000, "提醒我后天八点打电话");
+    await hearsOut(phone, (text) => text.includes("看一下"));
+    phone.tell({ type: "settled", through: 5_000 });
+    await phone.hears("kept", ({ reply }) => reply === 2);
+    expect(
+      (await s.messages()).filter(({ role }) => role === "owner").map(({ text }) => text),
+    ).toEqual(["你好，听得见吗", "提醒我后天八点打电话"]);
+    await s.answer("后天八点会提醒你。");
+    expect(await hearsOut(phone, (text) => text.includes("后天八点"))).toBe("后天八点会提醒你。");
+    expect(phone.soundBytes()).toBe(0);
+    expect(s.wakes()).toBe(1);
+
+    open();
+    await phone.hears("state", ({ voice }) => voice === "machine");
+    const [start] = s.host.toFront.filter(({ type }) => type === "session.start");
+    expect(String(start?.["scene_instructions"])).toContain("用户：提醒我后天八点打电话");
+    expect(String(start?.["scene_instructions"])).toContain("后天八点会提醒你。");
+    expect(talk.asked.at(1)?.map(({ role }) => role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(s.failures).toEqual([]);
+  }, 40_000);
+
+  it("[ADR-0423] keeps talking through the phone when no graphics card comes, and says why", async () => {
+    const talk = await talker(() => "【闲聊】在呢。");
+    const s = await voiceCallServer({
+      talk,
+      before: async () => {
+        throw new Error("no graphics card today");
+      },
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ voice, why }) => voice === "phone" && why === "failed");
+    says(phone, 0, "还在吗");
+    expect(await hearsOut(phone, (text) => text !== "")).toBe("在呢。");
+    expect(phone.told.some(({ type }) => type === "ended")).toBe(false);
+  }, 30_000);
+
+  it("[ADR-0423] starts no graphics card once the credit is used up, and still talks", async () => {
+    const talk = await talker(() => "【闲聊】在呢。");
+    const s = await voiceCallServer({ talk });
+    const first = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await first.hears("state", ({ voice }) => voice === "machine");
+    const started = s.host.tickets.length;
+    s.host.spent = { meteredMicros: VOICE_CREDIT_MICROS, billedMicros: 0 };
+    const measured = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await measured.hears("state", ({ why }) => why === "credit");
+    const used = s.host.tickets.length;
+    expect(used).toBeGreaterThanOrEqual(started);
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ why }) => why === "credit");
+    says(phone, 0, "还在吗");
+    expect(await hearsOut(phone, (text) => text !== "")).toBe("在呢。");
+    expect(s.host.tickets).toHaveLength(used);
+    expect(phone.told.some(({ type }) => type === "ended")).toBe(false);
+  }, 30_000);
+
+  it("[ADR-0423] hands everything over when the quick model is down, and an older App still waits for the graphics card", async () => {
+    const talk = await talker(() => null);
+    const s = await voiceCallServer({ talk, before: () => new Promise(() => undefined) });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    says(phone, 0, "明天早上有什么安排");
+    await phone.hears("kept");
+    expect(await s.messages()).toMatchObject([{ role: "owner", text: "明天早上有什么安排" }]);
+    expect(s.wakes()).toBe(1);
+    const older = await s.dial(randomUUID());
+    expect(await older.hears("state")).toEqual({ type: "state", state: "connecting" });
+  }, 40_000);
+});

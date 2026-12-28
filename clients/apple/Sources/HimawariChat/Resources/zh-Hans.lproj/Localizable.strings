@@ -354,6 +354,11 @@
 "voice.mute" = "静音";
 "voice.unmute" = "取消静音";
 "voice.end" = "结束";
+"voice.note.better" = "已换成更自然的声音";
+"voice.note.betterComing" = "更自然的声音在准备";
+"voice.note.phone" = "先用手机的声音";
+"voice.note.phoneNoTime" = "额度用完，先用手机的声音";
+"voice.status.opening" = "正在打开麦克风";
 "voice.status.connecting" = "正在接通，可以先说";
 "voice.status.listening" = "在听";
 "voice.status.speaking" = "在说，可以插话";

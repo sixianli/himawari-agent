@@ -92,7 +92,8 @@
     },
     "voiceCall": {
       "frontWaitSeconds": 180,
-      "quietSeconds": 180
+      "quietSeconds": 180,
+      "talkModelRef": "magpie:opencode-go/deepseek-v4.1-flash-fast"
     },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,

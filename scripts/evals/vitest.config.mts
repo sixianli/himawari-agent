@@ -32,6 +32,7 @@ export default defineConfig({
       "scripts/evals/after-compaction-live.eval.ts",
       "scripts/evals/voice-hearing-live.eval.ts",
       "scripts/evals/voice-turn-live.eval.ts",
+      "scripts/evals/voice-stand-in-live.eval.ts",
       "scripts/evals/live-view-live.eval.ts",
       "scripts/evals/short-reply-live.eval.ts",
       "scripts/evals/whole-projects-live.eval.ts",
