@@ -493,6 +493,7 @@ public struct SubthreadPage: View {
         }
         .alert(L.text("background.stopFailed"), isPresented: $stopFailed) {}
         .task(id: subthread?.updatedAt) { await loadOnline() }
+        .readsStepResults(of: (subthread?.runs ?? []).map { StepResultRun(runId: $0.runId, threadId: subthreadId) }, from: store)
     }
 
     private func loadOnline() async {
@@ -644,7 +645,7 @@ public struct SubthreadPage: View {
             Section {
                 runSteps(run)
             } header: {
-                heading(runs.count > 1 ? L.format("background.run", BackgroundWorkText.dayTime(run.startedAt)) : L.text("background.process"))
+                heading(StepTally(store.steps(ofRun: run.runId)).after(runs.count > 1 ? L.format("background.run", BackgroundWorkText.dayTime(run.startedAt)) : L.text("background.process")))
                     .task(id: run.updatedAt) { await store.loadExecution(run.runId, in: subthreadId) }
             }
         }

@@ -213,6 +213,41 @@ final class BackgroundWorkTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
     }
 
+    func testARoundSaysWhatEachStepDidAndHowItEndedWithoutOpeningAnyOfThem() {
+        let app = DemoApp.launch("next-8-step-results")
+        let rows = app.buttons.matching(identifier: "tasks.step")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10), "the round lists no steps")
+        let tally = String(format: SourceText.zh(module, "tasks.round.tallyFailed"), SourceText.zh(module, "tasks.round.steps"), 5, 1)
+        XCTAssertTrue(text(tally, in: app).exists, "the heading does not say how many steps there were and how many did not work")
+        for said in ["看看手机能办哪些事", "你在大阪梅田一带", "晚上 6 点 9°C，到 11 点降到 6°C，一直多云", String(format: SourceText.zh(module, "tasks.step.failedBecause"), "预报网站 6 秒没有回应")] {
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(text(said, in: app), in: app), "the list does not say \(said)")
+        }
+        let unwritten = rows.matching(NSPredicate(format: "label BEGINSWITH %@", "查大阪今晚有没有天气警报")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(unwritten, in: app), "the step without a written result is missing")
+        XCTAssertEqual(unwritten.label, "查大阪今晚有没有天气警报, \(SourceText.zh(module, "tasks.step.done"))", "a step without a written result says more than whether it was done")
+        for hidden in ["device_action", "web_read", "UPSTREAM_TIMEOUT", "{"] {
+            XCTAssertFalse(text(hidden, in: app).exists, "\(hidden) shows in the list of steps")
+        }
+    }
+
+    func testAStepShowsItsResultAndKeepsEverythingElseInTheFullRecord() {
+        let app = DemoApp.launch("next-8-step-results")
+        let failed = app.buttons.matching(identifier: "tasks.step").matching(NSPredicate(format: "label CONTAINS %@", "官方预报")).firstMatch
+        let record = app.buttons["tasks.step.record"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(failed, in: app), "the step that did not work is missing")
+        XCTAssertTrue(DemoApp.tap(failed, until: record), "the step does not open or offers no full record")
+        XCTAssertTrue(text(SourceText.zh(module, "tasks.step.why"), in: app).exists, "the step does not say why it did not work")
+        XCTAssertTrue(text("预报网站 6 秒没有回应", in: app).exists, "the reason is missing")
+        XCTAssertTrue(text(SourceText.zh(module, "tasks.step.failed"), in: app).exists, "the step does not say it did not work")
+        for hidden in ["web_read", "UPSTREAM_TIMEOUT", "weather.example.com"] {
+            XCTAssertFalse(text(hidden, in: app).exists, "\(hidden) shows before the full record is opened")
+        }
+        XCTAssertTrue(DemoApp.tap(record, until: text("web_read", in: app)), "the full record does not name the tool")
+        for kept in ["UPSTREAM_TIMEOUT", "6000", "weather.example.com"] {
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(text(kept, in: app), in: app), "\(kept) is missing from the full record")
+        }
+    }
+
     func testAStepShowsTheContentFirstAndTheRawDataAsATreeThatFolds() throws {
         let app = DemoApp.launch("next-8-step-json")
         XCTAssertTrue(text("今天的向日葵都朝着窗户开", in: app).waitForExistence(timeout: 10), "the step does not show what the page said")

@@ -255,6 +255,7 @@ enum M {
         case "memory-dream": text("整理记忆", ja: "記憶の整理", en: "Tidying memories")
         case "memory-cascade": text("改相关的记忆", ja: "関連する記憶の更新", en: "Updating related memories")
         case "acceptance": text("验收", ja: "仕上がりの確認", en: "Checking finished work")
+        case "step-results": text("写每一步的结果", ja: "手順ごとの結果を書く", en: "Writing what each step found")
         case "research": text("分头查资料", ja: "手分けした調べもの", en: "Researching in parallel")
         default: nil
         }

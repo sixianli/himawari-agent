@@ -213,6 +213,7 @@ enum DemoScene: String, CaseIterable {
     case stepJSON = "next-8-step-json"
     case stepWords = "next-8-step-words"
     case stepFailed = "next-8-step-failed"
+    case stepResults = "next-8-step-results"
     case onlineRound = "online-computer-round"
     case onlineComputer = "online-computer"
     case onlineBlocked = "online-computer-blocked"
@@ -590,6 +591,8 @@ struct DemoSceneView: View {
             DemoStepPage(.words)
         case .stepFailed:
             DemoStepPage(.failed)
+        case .stepResults:
+            DemoStepResults()
         case .chatJSON:
             chat(DemoChatFixtures.json())
         case .onlineFileCard:
