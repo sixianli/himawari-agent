@@ -74,6 +74,7 @@ async function setup({
   const requests: Request[] = [];
   const failures: string[] = [];
   const machineHeard: number[] = [];
+  const played: number[] = [];
   let front: VoiceFrontHandlers | undefined;
   let standIn: VoiceStandIn | undefined;
   let news: (item: VoiceBrainNews) => void = () => undefined;
@@ -135,7 +136,7 @@ async function setup({
     clock,
     phone: {
       send: (message) => void phone.push(message),
-      play: () => undefined,
+      play: (sound) => void played.push(sound.byteLength),
       leave: () => undefined,
     },
     front: {
@@ -214,6 +215,7 @@ async function setup({
     requests,
     failures,
     machineHeard,
+    played,
     speak,
     settleWords,
     latest,
@@ -397,6 +399,36 @@ describe("手机先陪着聊，显卡在后面开", () => {
     expect(s.of("speaking")).toEqual([]);
   });
 
+  it("换过来以后，你没开口它就不自己抢着说；念结果和接你的话照常", async () => {
+    const s = await setup();
+    await s.machineUp();
+    const sound = new Uint8Array(320).fill(1);
+    s.front().onEvent({ type: "reply_started", reads: null });
+    s.front().onEvent({ type: "reply_text", text: "听得见，" });
+    s.front().onSound(sound);
+    s.front().onEvent({ type: "handed_over", text: "前面交代过的事" });
+    expect(s.of("speaking")).toEqual([]);
+    expect(s.asked).toEqual([]);
+    s.front().onEvent({ type: "hearing" });
+    s.front().onEvent({ type: "reply_text", text: "你说吧。" });
+    s.front().onSound(sound);
+    s.front().onEvent({ type: "reply_done", text: "听得见，你说吧。", cut: true });
+    expect(s.of("saying")).toEqual([]);
+    expect(s.played).toEqual([]);
+    s.front().onEvent({ type: "reply_started", reads: null });
+    s.front().onSound(sound);
+    expect(s.of("speaking")).toHaveLength(1);
+    expect(s.played).toEqual([320]);
+
+    const reads = await setup();
+    await reads.machineUp();
+    reads.front().onEvent({
+      type: "reply_started",
+      reads: { kind: "answer", messageId: "m1" },
+    });
+    expect(reads.of("speaking").at(-1)).toMatchObject({ readsMessageId: "m1" });
+  });
+
   it.each(["credit", "unreachable", "failed"] satisfies VoiceFrontGoneReason[])(
     "显卡没来（%s）也不断，说明原因，接着用手机的声音聊",
     async (why) => {
@@ -415,6 +447,7 @@ describe("手机先陪着聊，显卡在后面开", () => {
   it("聊到一半显卡掉了，退回手机的声音接着聊", async () => {
     const s = await setup();
     await s.machineUp();
+    s.front().onEvent({ type: "hearing" });
     s.front().onEvent({ type: "reply_started", reads: null });
     s.front().onEvent({ type: "reply_text", text: "我在" });
     s.front().onGone("failed");

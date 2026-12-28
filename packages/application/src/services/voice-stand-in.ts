@@ -4,6 +4,7 @@ import type {
   VoiceBrainAnswer,
   VoiceClock,
   VoiceFront,
+  VoiceFrontEvent,
   VoiceFrontGoneReason,
   VoiceFrontHandlers,
   VoiceFrontPort,
@@ -99,6 +100,8 @@ export class VoiceStandIn implements VoiceFront {
   #front: VoiceFront | null = null;
   #machine: Machine = "none";
   #machineKnows = 0;
+  #machineMaySpeak = false;
+  #machineReplyDropped = false;
   #waiting = "";
   #thinking: Thinking | null = null;
   #reply: StandInReply | null = null;
@@ -128,11 +131,9 @@ export class VoiceStandIn implements VoiceFront {
         this.#restSoon();
       },
       onSound: (sound) => {
-        if (this.#machine === "talking") handlers.onSound(sound);
+        if (this.#machineMaySpeak && !this.#machineReplyDropped) handlers.onSound(sound);
       },
-      onEvent: (event) => {
-        if (this.#machine === "talking") handlers.onEvent(event);
-      },
+      onEvent: (event) => this.#fromMachine(event),
       onGone: (reason) => this.machineGone(reason),
     });
   }
@@ -142,6 +143,8 @@ export class VoiceStandIn implements VoiceFront {
     this.#front?.close();
     this.#front = null;
     this.#machine = "none";
+    this.#machineMaySpeak = false;
+    this.#machineReplyDropped = false;
     this.#waiting = "";
     this.#options.handlers.onEvent({ type: "voice", voice: "phone", why: reason });
   }
@@ -206,6 +209,23 @@ export class VoiceStandIn implements VoiceFront {
     this.#reply?.writing?.abort();
     this.#front?.close();
     this.#front = null;
+  }
+
+  #fromMachine(event: VoiceFrontEvent): void {
+    const { handlers } = this.#options;
+    const talking = this.#machine === "talking";
+    if (event.type === "hearing" || event.type === "heard") {
+      if (!talking) return;
+      this.#machineMaySpeak = true;
+      handlers.onEvent(event);
+      return;
+    }
+    if (event.type === "reply_started") {
+      if (talking && event.reads) this.#machineMaySpeak = true;
+      this.#machineReplyDropped = !this.#machineMaySpeak;
+    }
+    if (this.#machineMaySpeak && !this.#machineReplyDropped) handlers.onEvent(event);
+    if (event.type === "reply_done") this.#machineReplyDropped = false;
   }
 
   #read(waiting: ToRead): void {
