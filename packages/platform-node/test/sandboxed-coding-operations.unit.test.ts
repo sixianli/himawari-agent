@@ -296,6 +296,63 @@ describe("sandboxed shell result boundary", () => {
     ).rejects.toThrow("PI_COMMAND_TIMEOUT");
   });
 
+  it("命令按名字关掉自己开的程序时不会把自己也关掉，后面的步骤照常做完", async () => {
+    const { root, grant } = await setup();
+    const port = await createSandboxedCodingOperations({
+      grant: { ...grant, operations: ["read"] },
+      shell: "/bin/bash",
+      privateDirectory: root,
+      commandEnvironment: {},
+      commandPath: "/usr/bin:/bin",
+      maxCommandOutputBytes: 4096,
+    });
+    const server = path.join(root, "server");
+    let output = "";
+    const result = await port.executeCommand({
+      cwd: root,
+      command: [
+        `tail -f /dev/null --pid=$$ ${server} >/dev/null 2>&1 &`,
+        `until pgrep -f ${server} >/dev/null; do :; done`,
+        `echo "running=$(pgrep -fc ${server})"`,
+        `pkill -f ${server}`,
+        "wait",
+        `echo "left=$(pgrep -fc ${server})"`,
+        "env | grep -c HIMAWARI_SHELL_COMMAND",
+        "exit 3",
+      ].join("\n"),
+      onData(bytes: Uint8Array) {
+        output += Buffer.from(bytes).toString();
+      },
+    });
+    expect(result).toEqual({ exitCode: 3 });
+    expect(output).toBe("running=1\nleft=0\n0\n");
+  });
+
+  it("命令到时限时，它开的程序跟着一起停，不留在后面继续写", async () => {
+    const { root, grant } = await setup();
+    const port = await createSandboxedCodingOperations({
+      grant: { ...grant, operations: ["read"] },
+      shell: "/bin/bash",
+      privateDirectory: root,
+      commandEnvironment: {},
+      commandPath: "/usr/bin:/bin",
+      maxCommandOutputBytes: 4096,
+    });
+    const beats = path.join(root, "beats");
+    await expect(
+      port.executeCommand({
+        cwd: root,
+        command: `(while echo beat >>${beats}; do sleep 0.02; done) & until [ -s ${beats} ]; do :; done; wait`,
+        timeoutMs: 1000,
+        onData() {},
+      }),
+    ).rejects.toThrow("PI_COMMAND_TIMEOUT");
+    const stopped = await readFile(beats, "utf8");
+    expect(stopped).toContain("beat");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await readFile(beats, "utf8")).toBe(stopped);
+  });
+
   it("[I-COMPUTER-HOME] runs commands in the computer's own environment and keeps temporary files private", async () => {
     const { root, grant } = await setup();
     const read = async (commandEnvironment: Record<string, string>) => {

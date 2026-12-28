@@ -1144,7 +1144,7 @@ struct ChatRowActions {
     let captionBubble: ((_ spot: VoiceCaptions.Spot, _ herWidth: CGFloat, _ ownerWidth: CGFloat) -> AnyView)?
     let endSelect: () -> Void
 
-    struct Offers: Equatable {
+    struct Offers: Equatable, Sendable {
         let fileChanges: Bool
         let openFileChanges: Bool
         let openApprovals: Bool
@@ -1163,12 +1163,12 @@ struct ChatRowActions {
     }
 }
 
-struct ChatRowView: View, @MainActor Equatable {
-    let model: ChatRowModel
+struct ChatRowView: View, Equatable {
+    nonisolated let model: ChatRowModel
     let actions: ChatRowActions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static func == (lhs: ChatRowView, rhs: ChatRowView) -> Bool {
+    nonisolated static func == (lhs: ChatRowView, rhs: ChatRowView) -> Bool {
         lhs.model == rhs.model
     }
 
