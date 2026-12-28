@@ -4775,7 +4775,19 @@ export async function startTenantRuntime(
                         writer: memoryWriter,
                         evidence: memoryEvidence,
                         originOfMark: outsideOriginOfMark(productionToolActionRegistry()),
-                        onResult: ({ batchId, origins }) =>
+                        onResult: ({ batchId, origins, unplaced }) => {
+                          for (const { files, ...memory } of unplaced)
+                            writeServiceDiagnostic(errorOutput, {
+                              component: "agent-service",
+                              event: "memory-recheck.unplaced",
+                              ...memory,
+                              files: files
+                                .map(
+                                  ({ kind, original, characters, lines, minutesBefore }) =>
+                                    `${kind ?? "none"}/${original ? "original" : "card"}/${characters}/${lines}/${minutesBefore}`,
+                                )
+                                .join(" "),
+                            });
                           writeServiceDiagnostic(errorOutput, {
                             component: "agent-service",
                             event: "memory-recheck.completed",
@@ -4786,7 +4798,8 @@ export async function startTenantRuntime(
                                 count,
                               ]),
                             ),
-                          }),
+                          });
+                        },
                       },
                     }
                   : {}),
