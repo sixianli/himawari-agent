@@ -18,7 +18,7 @@ import type {
   RuntimeToolPort,
   RuntimeToolPreflightDecision,
 } from "@himawari-agent/application";
-import { PORT_ERROR_CODES, ApplicationPortError } from "@himawari-agent/application";
+import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
 import type { AgentId, RunId } from "@himawari-agent/domain";
 import type { FailureScheduler } from "../deterministic.js";
 import { NO_FAILURES } from "../deterministic.js";
@@ -35,7 +35,9 @@ export class InMemoryMemoryPort implements MemoryPort {
 
   async search(request: MemorySearchRequest): Promise<readonly MemoryCandidate[]> {
     const queryTerms = new Set(request.queryTerms.map((term) => term.trim().toLowerCase()));
+    const among = request.among ? new Set(request.among) : null;
     return [...this.records.values()]
+      .filter(({ id }) => among === null || among.has(id))
       .filter((record) => record.ownerId === request.ownerId && record.agentId === request.agentId)
       .map((record) => {
         const matches = record.searchTerms.filter((term) =>
@@ -43,7 +45,7 @@ export class InMemoryMemoryPort implements MemoryPort {
         ).length;
         return { record, matches };
       })
-      .filter(({ matches }) => matches > 0)
+      .filter(({ matches }) => matches > 0 || request.anySimilarity === true)
       .sort(
         (left, right) =>
           right.matches - left.matches || left.record.id.localeCompare(right.record.id),

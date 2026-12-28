@@ -1,0 +1,705 @@
+{
+  "schema": "himawari-conversation-recall-eval.v1",
+  "note": "合成数据。接话题：before 是紧挨着的上一轮对话，text 是用户接着说的短话。f 开头的题要先照上一轮看懂这句话，再挑出该附的那段以前的对话；n 开头的题上一轮提到过以前的事，但这句话没有接着问，expected 为空，一段都不该附。",
+  "today": "2026-10-29T00:00:00.000Z",
+  "turns": [
+    {
+      "id": "lin",
+      "owner": "林峰下个月要去福冈开分店，还缺一个店长。",
+      "agent": "记下了，店长的事他一直没定。"
+    },
+    {
+      "id": "azhou",
+      "owner": "阿周上个月离职了，现在在家带孩子。",
+      "agent": "知道了，他最近时间比较多。"
+    },
+    {
+      "id": "suya",
+      "owner": "苏雅怀孕五个月，闻不了烟味。",
+      "agent": "好的，约她要挑全面禁烟的地方。"
+    },
+    {
+      "id": "hakone",
+      "owner": "去年十月去箱根住的那家旅馆，隔音很差，一晚没睡好。",
+      "agent": "记住了，以后订房先看隔音的评价。"
+    },
+    {
+      "id": "kanazawa",
+      "owner": "三月去金泽住的町屋旅馆很好，老板娘会说中文。",
+      "agent": "好，这家可以留着再去。"
+    },
+    {
+      "id": "camera",
+      "owner": "相机镜头在新宿那家店修过一次，花了两万八，等了三个星期。",
+      "agent": "好的，记下了价格和时间。"
+    },
+    {
+      "id": "bike",
+      "owner": "自行车后轮老是漏气，上周补过一次胎。",
+      "agent": "再漏就该换内胎了。"
+    },
+    {
+      "id": "piano",
+      "owner": "小禾的钢琴课改到每周六上午十点。",
+      "agent": "改好了，周六上午不排别的事。"
+    },
+    {
+      "id": "swim",
+      "owner": "小禾怕水，上次游泳课哭了一路。",
+      "agent": "先让她在浅水区玩，不急着学。"
+    },
+    {
+      "id": "milk",
+      "owner": "我喝牛奶会拉肚子，拿铁都换成燕麦奶。",
+      "agent": "好的，点咖啡时帮你换燕麦奶。"
+    },
+    {
+      "id": "spicy",
+      "owner": "胃不好，医生让这半年别吃辣。",
+      "agent": "记下了，吃到明年四月。"
+    },
+    {
+      "id": "budget",
+      "owner": "买显示器的预算是六万日元，不能再多。",
+      "agent": "好，超过六万的就不推荐。"
+    },
+    {
+      "id": "desk",
+      "owner": "书桌只有一米宽，太大的东西放不下。",
+      "agent": "记住了，选东西先看尺寸。"
+    },
+    {
+      "id": "visa",
+      "owner": "在留卡更新要带在职证明，上次漏了白跑一趟。",
+      "agent": "下次出门前提醒你先查一遍材料。"
+    },
+    {
+      "id": "tax",
+      "owner": "报税找的是池袋的青木会计师，一次一万五。",
+      "agent": "记下了。"
+    },
+    {
+      "id": "speech",
+      "owner": "上次在公司做分享，讲太快，后半场没人听懂。",
+      "agent": "下次少放几页，每页停一下。"
+    },
+    {
+      "id": "client",
+      "owner": "三井那个客户只看第一页，长报告他不翻。",
+      "agent": "好，给他的结论都放第一页。"
+    },
+    {
+      "id": "landlord",
+      "owner": "房东说阳台不能放大件，去年为这个来过一次。",
+      "agent": "记下了，阳台只放小盆栽。"
+    },
+    {
+      "id": "cat",
+      "owner": "团子吃了三文鱼罐头会吐。",
+      "agent": "以后不买三文鱼味的。"
+    },
+    {
+      "id": "knee",
+      "owner": "去年冬天滑雪扭了左脚踝，跑久了还会疼。",
+      "agent": "先别跑长距离，换成骑车。"
+    },
+    {
+      "id": "dream",
+      "owner": "面试一家做语音产品的公司，二面问倒在系统设计上。",
+      "agent": "把系统设计重新练一遍再去下一家。"
+    },
+    {
+      "id": "weekly",
+      "owner": "周报用三段写：做完的、卡住的、下周的。",
+      "agent": "好，以后照这三段写。"
+    },
+    {
+      "id": "wine",
+      "owner": "我爸有痛风，不能喝啤酒。",
+      "agent": "送他礼物时避开酒和海鲜。"
+    },
+    {
+      "id": "train",
+      "owner": "坐新干线会晕，要坐靠窗的位置。",
+      "agent": "订票时选靠窗。"
+    }
+  ],
+  "queries": [
+    {
+      "id": "f01",
+      "kind": "direct",
+      "before": [
+        {
+          "from": "user",
+          "text": "林峰最近怎么样"
+        },
+        {
+          "from": "himawari",
+          "text": "他在忙福冈的事，前几天还来过消息。"
+        }
+      ],
+      "text": "那阿周呢",
+      "expected": ["azhou"]
+    },
+    {
+      "id": "f02",
+      "kind": "direct",
+      "before": [
+        {
+          "from": "user",
+          "text": "阿周什么时候有空"
+        },
+        {
+          "from": "himawari",
+          "text": "他白天基本都在家。"
+        }
+      ],
+      "text": "那林峰还缺人吗",
+      "expected": ["lin"]
+    },
+    {
+      "id": "f03",
+      "kind": "direct",
+      "before": [
+        {
+          "from": "user",
+          "text": "箱根那家旅馆我还想再去一次吗"
+        },
+        {
+          "from": "himawari",
+          "text": "你上次说隔音不好，建议换一家。"
+        }
+      ],
+      "text": "那金泽那家呢",
+      "expected": ["kanazawa"]
+    },
+    {
+      "id": "f04",
+      "kind": "direct",
+      "before": [
+        {
+          "from": "user",
+          "text": "小禾周六有什么安排"
+        },
+        {
+          "from": "himawari",
+          "text": "上午有钢琴课，下午空着。"
+        }
+      ],
+      "text": "游泳呢，要不要再给她报",
+      "expected": ["swim"]
+    },
+    {
+      "id": "f05",
+      "kind": "direct",
+      "before": [
+        {
+          "from": "user",
+          "text": "帮我看看相机镜头要不要拿去修"
+        },
+        {
+          "from": "himawari",
+          "text": "对焦偏得厉害，值得修。"
+        }
+      ],
+      "text": "上次修花了多少来着",
+      "expected": ["camera"]
+    },
+    {
+      "id": "f06",
+      "kind": "direct",
+      "before": [
+        {
+          "from": "user",
+          "text": "该准备报税了"
+        },
+        {
+          "from": "himawari",
+          "text": "是的，三月十五日截止。"
+        }
+      ],
+      "text": "还找他吧，叫什么来着",
+      "expected": ["tax"]
+    },
+    {
+      "id": "f07",
+      "kind": "direct",
+      "before": [
+        {
+          "from": "user",
+          "text": "在留卡快到期了"
+        },
+        {
+          "from": "himawari",
+          "text": "可以提前三个月去更新。"
+        }
+      ],
+      "text": "上次为什么白跑一趟",
+      "expected": ["visa"]
+    },
+    {
+      "id": "f08",
+      "kind": "direct",
+      "before": [
+        {
+          "from": "user",
+          "text": "给团子买什么罐头好"
+        },
+        {
+          "from": "himawari",
+          "text": "鸡肉和金枪鱼的都可以。"
+        }
+      ],
+      "text": "有一种它吃了会吐，是哪种",
+      "expected": ["cat"]
+    },
+    {
+      "id": "f09",
+      "kind": "inferential",
+      "before": [
+        {
+          "from": "user",
+          "text": "下午约了苏雅见面"
+        },
+        {
+          "from": "himawari",
+          "text": "好的，三点在涩谷。"
+        }
+      ],
+      "text": "帮我挑一家店坐坐",
+      "expected": ["suya"]
+    },
+    {
+      "id": "f10",
+      "kind": "inferential",
+      "before": [
+        {
+          "from": "user",
+          "text": "想换个显示器"
+        },
+        {
+          "from": "himawari",
+          "text": "二十七寸 4K 的比较合适。"
+        }
+      ],
+      "text": "那帮我挑三款",
+      "expected": ["budget", "desk"]
+    },
+    {
+      "id": "f11",
+      "kind": "inferential",
+      "before": [
+        {
+          "from": "user",
+          "text": "晚上想点外卖"
+        },
+        {
+          "from": "himawari",
+          "text": "想吃中餐还是日料？"
+        }
+      ],
+      "text": "川菜吧",
+      "expected": ["spicy"]
+    },
+    {
+      "id": "f12",
+      "kind": "inferential",
+      "before": [
+        {
+          "from": "user",
+          "text": "下周四在公司做一次分享"
+        },
+        {
+          "from": "himawari",
+          "text": "主题定了吗？"
+        }
+      ],
+      "text": "定了，先帮我排一下每页讲多久",
+      "expected": ["speech"]
+    },
+    {
+      "id": "f13",
+      "kind": "inferential",
+      "before": [
+        {
+          "from": "user",
+          "text": "三井那边要一份季度总结"
+        },
+        {
+          "from": "himawari",
+          "text": "数据已经齐了。"
+        }
+      ],
+      "text": "那就写吧",
+      "expected": ["client"]
+    },
+    {
+      "id": "f14",
+      "kind": "inferential",
+      "before": [
+        {
+          "from": "user",
+          "text": "下个月是我爸生日"
+        },
+        {
+          "from": "himawari",
+          "text": "还有三周，可以慢慢挑。"
+        }
+      ],
+      "text": "有什么推荐的",
+      "expected": ["wine"]
+    },
+    {
+      "id": "f15",
+      "kind": "inferential",
+      "before": [
+        {
+          "from": "user",
+          "text": "周末想运动一下"
+        },
+        {
+          "from": "himawari",
+          "text": "天气不错，适合出门。"
+        }
+      ],
+      "text": "跑个十公里怎么样",
+      "expected": ["knee"]
+    },
+    {
+      "id": "f16",
+      "kind": "inferential",
+      "before": [
+        {
+          "from": "user",
+          "text": "想在家里种点东西"
+        },
+        {
+          "from": "himawari",
+          "text": "可以从好养活的开始。"
+        }
+      ],
+      "text": "阳台上放棵一人高的橄榄树行吗",
+      "expected": ["landlord"]
+    },
+    {
+      "id": "f17",
+      "kind": "inferential",
+      "before": [
+        {
+          "from": "user",
+          "text": "订一下去大阪的新干线"
+        },
+        {
+          "from": "himawari",
+          "text": "周五早上九点那班还有票。"
+        }
+      ],
+      "text": "就这班，座位你定",
+      "expected": ["train"]
+    },
+    {
+      "id": "f18",
+      "kind": "inferential",
+      "before": [
+        {
+          "from": "user",
+          "text": "这周的事差不多都做完了"
+        },
+        {
+          "from": "himawari",
+          "text": "辛苦了，要不要整理一下？"
+        }
+      ],
+      "text": "帮我写成周报",
+      "expected": ["weekly"]
+    },
+    {
+      "id": "n01",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "林峰最近怎么样"
+        },
+        {
+          "from": "himawari",
+          "text": "他在忙福冈开分店的事。"
+        }
+      ],
+      "text": "好的",
+      "expected": []
+    },
+    {
+      "id": "n02",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "团子今天又吐了"
+        },
+        {
+          "from": "himawari",
+          "text": "先停一顿，看看精神怎么样。"
+        }
+      ],
+      "text": "知道了，谢谢",
+      "expected": []
+    },
+    {
+      "id": "n03",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "帮我把周报写成三段"
+        },
+        {
+          "from": "himawari",
+          "text": "写好了，三段各四行。"
+        }
+      ],
+      "text": "第二段再短一点",
+      "expected": []
+    },
+    {
+      "id": "n04",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "帮我看看这份在留卡更新的材料清单"
+        },
+        {
+          "from": "himawari",
+          "text": "一共五样，都列在上面了。"
+        }
+      ],
+      "text": "把它翻成日语",
+      "expected": []
+    },
+    {
+      "id": "n05",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "显示器选好了吗"
+        },
+        {
+          "from": "himawari",
+          "text": "选了三款，都在表格里。"
+        }
+      ],
+      "text": "表格按价格排一下",
+      "expected": []
+    },
+    {
+      "id": "n06",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "周末去箱根的天气怎么样"
+        },
+        {
+          "from": "himawari",
+          "text": "周六晴，周日有小雨。"
+        }
+      ],
+      "text": "摄氏度换成华氏度是多少",
+      "expected": []
+    },
+    {
+      "id": "n07",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "三井的报告改好了"
+        },
+        {
+          "from": "himawari",
+          "text": "第一页放了结论。"
+        }
+      ],
+      "text": "导出成 PDF",
+      "expected": []
+    },
+    {
+      "id": "n08",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "钢琴课几点"
+        },
+        {
+          "from": "himawari",
+          "text": "周六上午十点。"
+        }
+      ],
+      "text": "嗯",
+      "expected": []
+    },
+    {
+      "id": "n09",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "解释一下快速排序"
+        },
+        {
+          "from": "himawari",
+          "text": "选一个基准，把数分成两边，再各排各的。"
+        }
+      ],
+      "text": "用 Python 写一个",
+      "expected": []
+    },
+    {
+      "id": "n10",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "写一个统计行数的脚本"
+        },
+        {
+          "from": "himawari",
+          "text": "写好了，叫 count.sh。"
+        }
+      ],
+      "text": "运行一下",
+      "expected": []
+    },
+    {
+      "id": "n11",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "今天日元汇率多少"
+        },
+        {
+          "from": "himawari",
+          "text": "一百日元约合四块八人民币。"
+        }
+      ],
+      "text": "那三百呢",
+      "expected": []
+    },
+    {
+      "id": "n12",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "苏雅几点到"
+        },
+        {
+          "from": "himawari",
+          "text": "她说三点。"
+        }
+      ],
+      "text": "现在几点了",
+      "expected": []
+    },
+    {
+      "id": "n13",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "把这段话翻成英文"
+        },
+        {
+          "from": "himawari",
+          "text": "翻好了，在上面。"
+        }
+      ],
+      "text": "再口语一点",
+      "expected": []
+    },
+    {
+      "id": "n14",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "新干线几点发车"
+        },
+        {
+          "from": "himawari",
+          "text": "九点零三分。"
+        }
+      ],
+      "text": "继续说刚才那篇新闻",
+      "expected": []
+    },
+    {
+      "id": "n15",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "自行车胎补好了"
+        },
+        {
+          "from": "himawari",
+          "text": "好，骑的时候再听听声音。"
+        }
+      ],
+      "text": "哈哈好",
+      "expected": []
+    },
+    {
+      "id": "n16",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "搜一下 React 的新功能"
+        },
+        {
+          "from": "himawari",
+          "text": "找到三条，列在上面了。"
+        }
+      ],
+      "text": "第二条展开讲讲",
+      "expected": []
+    },
+    {
+      "id": "n17",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "帮我给会计师写封邮件"
+        },
+        {
+          "from": "himawari",
+          "text": "写好了，语气比较正式。"
+        }
+      ],
+      "text": "标题改成“咨询”",
+      "expected": []
+    },
+    {
+      "id": "n18",
+      "kind": "unrelated",
+      "before": [
+        {
+          "from": "user",
+          "text": "给我爸挑个礼物"
+        },
+        {
+          "from": "himawari",
+          "text": "可以看看按摩仪。"
+        }
+      ],
+      "text": "停，先不弄了",
+      "expected": []
+    }
+  ]
+}
