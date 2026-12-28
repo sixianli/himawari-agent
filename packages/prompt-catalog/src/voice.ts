@@ -44,6 +44,15 @@ export const VOICE_FRONT_NEVER_CLAIMS = fixedPrompt({
   text: "结果没有回来之前，只说正在办，不说已经办好、已经记下、已经发了。",
 });
 
+export const VOICE_FRONT_SOUL = templatePrompt({
+  id: "voice.front-soul",
+  purpose: "让语音前台说话的口气和主对话是同一个 Himawari：带上用户定的 Soul",
+  usedBy: ["apps/agent-service/src/production-voice.ts"],
+  layer: "system",
+  output: "free-text",
+  segments: [text("用户给你定的说话和判断的方式，和前面几条冲突时以前面为准："), slot("soul")],
+});
+
 export const VOICE_SIGHT_QUESTION = fixedPrompt({
   id: "voice.sight-question",
   purpose:

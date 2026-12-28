@@ -205,4 +205,5 @@ export {
   type SaidWords,
   saidInMessage,
 } from "./services/run-account.js";
+export { soulVersionIn, splitSoul } from "./services/soul-section.js";
 export { closestThinkingLevel } from "./services/thinking-levels.js";

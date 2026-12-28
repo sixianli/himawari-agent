@@ -805,6 +805,21 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func soulChanged(inUse: Bool = true) -> DemoChatState {
+        let start = todayAt(14, 48)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+        reply["soulNotices"] = [[
+            "version": 2,
+            "current": inUse,
+            "changes": [["before": "先给结论，再补必要的细节。简单的事几句话说完，不堆标题和列表。", "after": "只说结论。要细节时再展开。"]],
+        ]]
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), reply],
+            runs: [.done("run:0a", for: "m1")],
+            texts: ["text:m1": "以后跟我说话只说结论，我要细节再问你", "text:m2": "改好了，以后只说结论。"]
+        )
+    }
+
     public static let namableSkills = [
         NamedSkill(name: "expense-report", title: "做报销表", description: "把收据整理成报销表时用"),
         NamedSkill(name: "documents", title: "做文档", description: "做 Word、Excel、PDF，或读 PDF 时用"),

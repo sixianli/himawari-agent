@@ -87,6 +87,7 @@ export async function voiceCallServer(
     readonly port?: number;
     readonly missesRunNews?: boolean;
     readonly talk?: QuickTalker;
+    readonly soul?: () => string;
     readonly modal?: { readonly publicOrigin: string; readonly credential: string };
   } = {},
 ) {
@@ -151,6 +152,7 @@ export async function voiceCallServer(
         stillAllowed: parts.stillAllowed,
         onFailure: (stage, _callId, error) => failures.push(`${stage}: ${String(error)}`),
         ...(options.modal ? {} : { host }),
+        ...(options.soul ? { soul: async () => options.soul?.() } : {}),
       });
       closeCalls = async () => {
         await voice?.calls.close();

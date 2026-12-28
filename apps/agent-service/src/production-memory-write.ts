@@ -52,7 +52,14 @@ import {
   INBOX_EVENT_MESSAGE_PREFIX,
 } from "./context-external-content.js";
 import type { ProductionMemoryFileImport } from "./production-memory-file-import.js";
-import { quotesPartOfSentence, quotesWholeSentences } from "./standing-request.js";
+import {
+  findStandingWords,
+  OWNER_MESSAGES_CHECKED,
+  ownerAndAgentMessages,
+  recentMessages,
+  type StandingWords,
+  type StandingWordsProblem,
+} from "./standing-words.js";
 
 export const MEMORY_SAVE_CAPABILITY_REF = "memory.save";
 export const MEMORY_UPDATE_CAPABILITY_REF = "memory.update";
@@ -63,9 +70,7 @@ export const MEMORY_WRITE_POLICY_VERSION = "memory-write:v1";
 export const DEFAULT_MEMORY_WRITE_CHARACTERS = 300;
 export const DEFAULT_MEMORY_WRITES_PER_RUN = 50;
 const QUOTE_LIMIT = 500;
-const OWNER_MESSAGES_CHECKED = 6;
 const CONVERSATION_TURNS_SHOWN = 6;
-const MESSAGES_SCANNED = 200;
 const RULE_IMPORTANCE = 900;
 const TRACKED_RUNS = 256;
 const PEOPLE_LIMIT = 8;
@@ -112,6 +117,13 @@ export type MemoryWriteErrorCode =
   | "MEMORY_WRITE_CHANGED"
   | "MEMORY_WRITE_PAUSED"
   | "MEMORY_WRITE_UNAVAILABLE";
+
+const STANDING_WORDS_ERRORS: Readonly<Record<StandingWordsProblem, MemoryWriteErrorCode>> = {
+  quote_not_whole: "MEMORY_WRITE_RULE_QUOTE_NOT_WHOLE",
+  quote_not_owner: "MEMORY_WRITE_QUOTE_NOT_OWNER",
+  not_confirmed: "MEMORY_WRITE_RULE_NOT_CONFIRMED",
+  unanswered: "MEMORY_WRITE_RULE_CHECK_UNANSWERED",
+};
 
 export class MemoryWriteError extends Error {
   readonly code: MemoryWriteErrorCode;
@@ -343,12 +355,6 @@ export interface MemoryConversation {
   readonly turns: readonly MemoryEvidenceTurn[];
 }
 
-interface StandingWords {
-  readonly quote: string | null;
-  readonly ownerMessage: string | null;
-  readonly before: string | null;
-}
-
 export interface MemoryWriteResult {
   readonly number: number;
   readonly memoryId: MemoryId;
@@ -457,50 +463,8 @@ export class ProductionMemoryWriter {
     return undefined;
   }
 
-  async #recentMessages(threadId: string | null, until?: string) {
-    if (threadId === null) return [];
-    const { ownerId, agentId } = this.#scope();
-    const id = threadId as NonNullable<ProductMemoryRecord["sourceThreadId"]>;
-    const thread = await this.#options.threads.read(ownerId, agentId, id);
-    if (!thread) return [];
-    const last =
-      until === undefined
-        ? thread.messageWatermark
-        : await this.#sequenceAt(id, thread.messageWatermark, until);
-    const messages = await this.#options.threads.listMessages(
-      ownerId,
-      agentId,
-      id,
-      Math.max(0, last - MESSAGES_SCANNED),
-      MESSAGES_SCANNED,
-    );
-    return messages.filter(
-      ({ status, sequence }) => status === "committed" && (until === undefined || sequence <= last),
-    );
-  }
-
-  async #sequenceAt(
-    threadId: NonNullable<ProductMemoryRecord["sourceThreadId"]>,
-    watermark: number,
-    until: string,
-  ): Promise<number> {
-    const { ownerId, agentId } = this.#scope();
-    let before = 0;
-    let after = watermark + 1;
-    while (after - before > 1) {
-      const middle = Math.floor((before + after) / 2);
-      const [message] = await this.#options.threads.listMessages(
-        ownerId,
-        agentId,
-        threadId,
-        middle - 1,
-        1,
-      );
-      if (message && message.sequence < after && message.committedAt <= until)
-        before = message.sequence;
-      else after = middle;
-    }
-    return before;
+  #recentMessages(threadId: string | null, until?: string) {
+    return recentMessages(this.#options.threads, this.#scope(), threadId, until);
   }
 
   async conversationAt(threadId: string, until: string): Promise<MemoryConversation> {
@@ -529,12 +493,7 @@ export class ProductionMemoryWriter {
   }
 
   async #visibleMessages(threadId: string | null, until?: string) {
-    return (await this.#recentMessages(threadId, until)).filter(
-      ({ id, role, internal }) =>
-        internal !== true &&
-        !String(id).startsWith(INBOX_EVENT_MESSAGE_PREFIX) &&
-        (role === "owner" || role === "agent"),
-    );
+    return ownerAndAgentMessages(await this.#recentMessages(threadId, until));
   }
 
   async #ownerFiles(threadId: string | null): Promise<readonly OwnerFile[]> {
@@ -646,53 +605,18 @@ export class ProductionMemoryWriter {
     readonly external: boolean;
     readonly ownerChose: boolean;
   }): Promise<StandingWords> {
-    if (
-      (input.source !== "owner_said" && input.source !== "owner_agreed") ||
-      input.quote.length === 0
-    )
+    const { source, threadId, ...asked } = input;
+    if ((source !== "owner_said" && source !== "owner_agreed") || input.quote.length === 0)
       throw new MemoryWriteError("MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS");
-    const visible = await this.#visibleMessages(input.threadId);
-    const owners = visible.filter(({ role }) => role === "owner").slice(-OWNER_MESSAGES_CHECKED);
-    let partly = false;
-    for (const message of owners.reverse()) {
-      const said = await this.#readText(message.contentRef);
-      if (said === undefined) continue;
-      if (!quotesWholeSentences(said, input.quote)) {
-        partly ||= quotesPartOfSentence(said, input.quote);
-        continue;
-      }
-      const previous = visible[visible.indexOf(message) - 1];
-      const before = previous?.role === "agent" ? previous : undefined;
-      if (input.source === "owner_agreed" && !before) continue;
-      if (input.external && !input.ownerChose)
-        await this.#confirmStanding({
-          change: input.change,
-          ownerMessage: said,
-          quote: input.quote,
-          himawariBefore: before ? ((await this.#readText(before.contentRef)) ?? null) : null,
-          rule: input.rule,
-          existing: input.existing,
-        });
-      return {
-        quote: input.quote,
-        ownerMessage: String(message.contentRef),
-        before: before ? String(before.contentRef) : null,
-      };
-    }
-    if (input.ownerChose) return { quote: null, ownerMessage: null, before: null };
-    throw new MemoryWriteError(
-      partly ? "MEMORY_WRITE_RULE_QUOTE_NOT_WHOLE" : "MEMORY_WRITE_QUOTE_NOT_OWNER",
-    );
-  }
-
-  async #confirmStanding(question: StandingRequestQuestion): Promise<void> {
-    const answer = (await this.#options.standingRequest?.(question)) ?? "unanswered";
-    if (answer === "confirmed") return;
-    throw new MemoryWriteError(
-      answer === "not_confirmed"
-        ? "MEMORY_WRITE_RULE_NOT_CONFIRMED"
-        : "MEMORY_WRITE_RULE_CHECK_UNANSWERED",
-    );
+    const words = await findStandingWords({
+      ...asked,
+      messages: await this.#recentMessages(threadId),
+      readText: (ref) => this.#readText(ref),
+      standingRequest: this.#options.standingRequest,
+      agreed: source === "owner_agreed",
+    });
+    if (typeof words === "string") throw new MemoryWriteError(STANDING_WORDS_ERRORS[words]);
+    return words;
   }
 
   #checkedText(input: Pick<MemoryWriteInput, "text">, quote: string): string {
@@ -1009,6 +933,19 @@ export class ProductionMemoryWriter {
     )
       throw new MemoryWriteError("MEMORY_WRITE_NOT_FOUND");
     return record;
+  }
+
+  async ruleText(number: number): Promise<string | undefined> {
+    try {
+      const target = await this.#target(number);
+      return target.attributes?.category === "rule"
+        ? await this.#readText(target.contentRef)
+        : undefined;
+    } catch (error) {
+      if (error instanceof MemoryWriteError && error.code === "MEMORY_WRITE_NOT_FOUND")
+        return undefined;
+      throw error;
+    }
   }
 
   async update(input: MemoryWriteInput & { readonly number: number }): Promise<MemoryWriteResult> {

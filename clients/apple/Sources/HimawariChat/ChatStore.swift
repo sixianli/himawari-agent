@@ -28,7 +28,9 @@ public enum StepImage: Sendable, Equatable {
 public final class ChatStore {
     public internal(set) var threads: [ThreadSummary] = []
     public internal(set) var texts: [String: String] = [:]
-    public internal(set) var details: [String: ThreadDetail] = [:]
+    public internal(set) var details: [String: ThreadDetail] = [:] {
+        didSet { detailsChanges += 1 }
+    }
     public internal(set) var queued: [OutboxItem] = []
     public internal(set) var accepted: [OutgoingMessage] = []
     public internal(set) var preparing: [OutboxItem] = []
@@ -68,7 +70,9 @@ public final class ChatStore {
 
     @ObservationIgnored let api: DeviceAPI
     @ObservationIgnored private var stepImages = ImageMemory()
-    @ObservationIgnored private var indexes: [String: TranscriptIndex] = [:]
+    @ObservationIgnored private var detailsChanges = 0
+    @ObservationIgnored private var indexes: [String: (index: TranscriptIndex, checkedAt: Int)] = [:]
+    @ObservationIgnored private(set) var indexChecks = 0
     @ObservationIgnored private(set) var readings = RunReadings()
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private let cache: ThreadCache
@@ -279,10 +283,13 @@ public final class ChatStore {
 
     func transcriptIndex(in threadId: String) -> TranscriptIndex {
         guard let detail = details[threadId] else { return .empty }
-        if let held = indexes[threadId], held.covers(messages: detail.messages, runs: detail.runs) { return held }
-        let made = TranscriptIndex(messages: detail.messages, runs: detail.runs)
-        indexes[threadId] = made
-        return made
+        let held = indexes[threadId]
+        if let held, held.checkedAt == detailsChanges { return held.index }
+        indexChecks += 1
+        let index = held.map(\.index).flatMap { $0.covers(messages: detail.messages, runs: detail.runs) ? $0 : nil }
+            ?? TranscriptIndex(messages: detail.messages, runs: detail.runs)
+        indexes[threadId] = (index, detailsChanges)
+        return index
     }
 
     public func message(_ messageId: String, in threadId: String) -> ThreadMessage? {
@@ -383,7 +390,9 @@ public final class ChatStore {
     public var serverNow: Date { api.http.correctedNow }
 
     public func latestBrowserRun(in threadId: String) -> String? {
-        details[threadId]?.runs.last { !ProcessStep.inBrowser(executions[$0.runId] ?? []).isEmpty }?.runId
+        details[threadId]?.runs.last { run in
+            executions[run.runId].map { readings.showedAPage(run.runId, records: $0) } ?? false
+        }?.runId
     }
 
     public func pageToShow(in threadId: String, since: Date) -> ProcessStep? {

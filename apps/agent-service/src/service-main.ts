@@ -7,7 +7,6 @@ import type {
   CapabilityManifest,
   ModelInvocationAdmissionResolver,
   PayloadProtectorPort,
-  ProductMemoryRecord,
 } from "@himawari-agent/application";
 import {
   APPROVAL_WAIT_DEFAULT_MS,
@@ -27,6 +26,7 @@ import {
   MailAllowance,
   MemoryCheckupService,
   MODEL_REQUEST_TEXT_RETENTION_DAYS,
+  memoryCheckupCapacity,
   memoryEvidenceConfirmer,
   modelUsagePurpose,
   modelVisibleClassifications,
@@ -43,8 +43,6 @@ import {
   RunLogRetentionService,
   type RuntimeRequest,
   type RuntimeToolInvocation,
-  reviewCapacity,
-  reviewMemoryVisible,
   standingRequestConfirmer,
   ThreadCommandService,
   unreadablePushRule,
@@ -299,7 +297,6 @@ import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
 import {
   createProactivePushSource,
-  PREREVIEW_MAX_OUTPUT_TOKENS,
   PROACTIVE_MAX_OUTPUT_TOKENS,
   ProductionProactive,
   proactiveCostEstimator,
@@ -352,6 +349,8 @@ import {
   type SkillTrialServices,
 } from "./production-skill-composition.js";
 import { skillNoticesReader } from "./production-skill-notices.js";
+import { createProductionSoul } from "./production-soul-composition.js";
+import { soulNoticesReader } from "./production-soul-notices.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
@@ -1953,7 +1952,7 @@ export async function startTenantRuntime(
         ? new JudgmentMonitor((observed) => health?.observe(observed))
         : undefined;
       const judge = judgments
-        ? modelComposition.composition.judge?.(judgments, (kind, failure, askedAt) => {
+        ? modelComposition.composition.judge?.(judgments, (kind, failure, askedAt, sentAt) => {
             judgmentMonitor?.record(kind, failure, askedAt);
             if (failure)
               writeServiceDiagnostic(errorOutput, {
@@ -1961,6 +1960,7 @@ export async function startTenantRuntime(
                 event: "judgment.unanswered",
                 kind,
                 code: failure.message,
+                ...(sentAt === null ? {} : { sentAfterMs: Math.round(sentAt - askedAt) }),
               });
           })
         : undefined;
@@ -2319,6 +2319,32 @@ export async function startTenantRuntime(
         ids,
         intentLifetimeMs: configuration.deadlines.approvalWaitMs ?? APPROVAL_WAIT_DEFAULT_MS,
         allowances: ownerAllowances,
+      });
+      const soul = createProductionSoul({
+        configuration,
+        repository,
+        authorization: repository.authorizationStore(),
+        threads: repository.threadRepository(),
+        payloads,
+        protector: recallProtector,
+        clock: { now: () => clock.now() },
+        ownerScope,
+        registry: toolActions,
+        memory: memoryWriter,
+        ...(standingRequest ? { standingRequest } : {}),
+        threadOf: async (runId) =>
+          (
+            await requireValue(repository)
+              .runExecutionSource(configuration.ownerId, configuration.agentId)
+              .read(runId as never)
+          )?.threadId,
+        onFailure: (step, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "soul.failed",
+            step,
+            code: stableErrorCode(error),
+          }),
       });
       fileChangeAsker = productionFileChangeAsker({ ownerScope, registry: toolActions });
       vault = new VaultService({
@@ -3138,6 +3164,7 @@ export async function startTenantRuntime(
         }),
         skills: skills.tools,
         skillWriter: skills.writer,
+        soul,
         trials,
         trialTools: skillTrials.tools,
         vault: new ProductionVaultTools({
@@ -3581,6 +3608,7 @@ export async function startTenantRuntime(
               store: repository.memoryCheckup(),
               state: proactiveMemoryState,
               memory: durableMemory,
+              readText: (record) => readReviewText(record.contentRef),
               generationFor: async (memoryId) => {
                 return (
                   (await checkupJobs.listByMemory(memoryId)).at(-1)?.generationId ??
@@ -3596,7 +3624,7 @@ export async function startTenantRuntime(
               unusedDays: proactiveConfiguration.reviewMemoryUnusedDays,
               lowConfidenceThreshold: (category) => thresholdFor(MEMORY_AUTO_COMMIT_GATE, category),
               capacity: () =>
-                reviewCapacity(
+                memoryCheckupCapacity(
                   proactiveConfiguration.reviewBudgetSeconds,
                   proactiveConfiguration.reviewSecondsPerItem,
                 ),
@@ -3624,24 +3652,6 @@ export async function startTenantRuntime(
           reader: createGmailReader({ oauth }),
           sender: createGmailSender({ oauth }),
           readAccount: (accessToken) => readGmailAccount({ accessToken }),
-          ledger: repository.decisionLedger(),
-          readMemoryText: readReviewText,
-          readMemory: async (memoryId) => {
-            const record = await proactiveMemoryState.read(memoryId as ProductMemoryRecord["id"]);
-            if (
-              !record ||
-              record.ownerId !== configuration.ownerId ||
-              record.agentId !== configuration.agentId ||
-              record.status === "deleted_verified" ||
-              record.status === "deletion_pending"
-            )
-              return undefined;
-            if (!reviewMemoryVisible(record.dataClassification)) return { text: "", hidden: true };
-            const text = await readReviewText(record.contentRef);
-            return text === undefined
-              ? undefined
-              : { text, hidden: false, dataClassification: record.dataClassification };
-          },
           model: modelComposition.composition.proactiveModel(proactiveConfiguration.modelRef, {
             maxOutputTokens: PROACTIVE_MAX_OUTPUT_TOKENS,
             requestTimeoutMs: proactiveConfiguration.perCheckMs,
@@ -3650,40 +3660,6 @@ export async function startTenantRuntime(
             proactiveDescriptor.cost,
             PROACTIVE_MAX_OUTPUT_TOKENS,
           ),
-          readMemoryClassification: async (ref) => {
-            const payload = await reviewPayloads.get(ref).catch(() => undefined);
-            return payload ? storedClassification(payload.dataClassification) : undefined;
-          },
-          prereview: {
-            store: repository.reviewPrereview(),
-            model: modelComposition.composition.proactiveModel(proactiveConfiguration.modelRef, {
-              maxOutputTokens: PREREVIEW_MAX_OUTPUT_TOKENS,
-              requestTimeoutMs: proactiveConfiguration.reviewPrereview.requestTimeoutMs,
-              purpose: "review-prereview",
-            }),
-            digest: (text) => createHash("sha256").update(text, "utf8").digest("hex"),
-            estimateCostMicros: proactiveCostEstimator(
-              proactiveDescriptor.cost,
-              PREREVIEW_MAX_OUTPUT_TOKENS,
-            ),
-          },
-          onPrereview: (result) => {
-            if (
-              result.attempted > 0 ||
-              result.failures.length > 0 ||
-              result.skippedClassification > 0
-            )
-              writeServiceDiagnostic(errorOutput, {
-                component: "agent-service",
-                event: "proactive.prereviewed",
-                skippedClassification: result.skippedClassification,
-                attempted: result.attempted,
-                recorded: result.recorded,
-                failed: result.failures.length,
-                stoppedBy: result.stoppedBy,
-                ...(result.failures[0] ? { code: result.failures[0].slice(0, 120) } : {}),
-              });
-          },
           clock,
           ids,
           onDecision: (decision) =>
@@ -4993,6 +4969,16 @@ export async function startTenantRuntime(
             recoveryBoard: (threadId) => recovery.board(threadId),
             skillIndex: async (contextWindow, runId) =>
               skills.book.indexText(contextWindow, await trials?.skillIn(runId)),
+            soul: () =>
+              soul.book.current().catch((error: unknown) => {
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "soul.failed",
+                  step: "read",
+                  code: stableErrorCode(error),
+                });
+                return undefined;
+              }),
             runsInSubthread: async (runId) =>
               (await subthreads.conversation(runId))?.kind === "subthread",
           }),
@@ -5056,6 +5042,7 @@ export async function startTenantRuntime(
         tasks: subthreads,
         settings: settingsTools,
         skills: skills.writer,
+        soul: soul.writer,
         owed,
       });
       const actionControl = new ProductionActionControl({
@@ -5073,6 +5060,7 @@ export async function startTenantRuntime(
             ...(deviceActions ? { devices: deviceActions.service } : {}),
             settings: settingsTools,
             skills: skills.writer,
+            soul: soul.writer,
             ...(computer?.files
               ? {
                   files: new ProductionFileChangeUndo({
@@ -5133,6 +5121,8 @@ export async function startTenantRuntime(
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
+        soul,
+        soulNotices: soulNoticesReader(soul.book, soul.writer),
         ...(computer?.placeFile ? { computer } : {}),
         threadSignals,
         actionTryUndo,
@@ -5541,7 +5531,6 @@ export async function startTenantRuntime(
       recoverableOccurrences: recovery.retryableJobOccurrenceIds.length,
       expiredWorkLeases: recovery.expiredWorkLeaseOccurrenceIds.length,
       blockedOccurrences: recovery.blockedOccurrenceIds.length,
-      pendingDeliveries: recovery.pendingDeliveryRequestIds.length,
       modelPath: modelComposition === undefined ? "deterministic-descriptor-only" : "pi-production",
       memoryPath:
         memoryComposition === undefined

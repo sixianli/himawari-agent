@@ -67,6 +67,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case fileSpreadsheet = "file-spreadsheet"
     case fileText = "file-text"
     case fingerprint
+    case flower
     case folder
     case folderSymlink = "folder-symlink"
     case gitPullRequest = "git-pull-request"
@@ -209,6 +210,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .fileSpreadsheet: "tablecells"
         case .fileText: "doc.text"
         case .fingerprint: "touchid"
+        case .flower: "camera.macro"
         case .folder: "folder"
         case .folderSymlink: "folder.badge.person.crop"
         case .gitPullRequest: "arrow.triangle.pull"

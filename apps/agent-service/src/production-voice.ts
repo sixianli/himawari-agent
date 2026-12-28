@@ -39,6 +39,7 @@ import {
   VOICE_FRONT_HANDS_OVER,
   VOICE_FRONT_NAME,
   VOICE_FRONT_NEVER_CLAIMS,
+  VOICE_FRONT_SOUL,
 } from "@himawari-agent/prompt-catalog";
 import { redactForExternalText, sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
 import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
@@ -111,6 +112,7 @@ export interface ProductionVoiceOptions {
   readonly wake: () => void;
   readonly stillAllowed: ProductionVoiceCallsOptions["stillAllowed"];
   readonly onFailure: ProductionVoiceCallsOptions["onFailure"];
+  readonly soul?: () => Promise<string | undefined>;
   readonly host?: VoiceFrontHostPort;
 }
 
@@ -146,6 +148,23 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
   const talk = talkModelRef === undefined ? undefined : options.voiceTalk?.(talkModelRef);
   if (talkModelRef !== undefined && !talk) throw new Error("VOICE_CALL_TALK_REQUIRED");
   const lines = new VoiceFrontLines();
+  const front = [VOICE_FRONT_NAME, VOICE_FRONT_HANDS_OVER, VOICE_FRONT_NEVER_CLAIMS].map(
+    ({ text }) => text,
+  );
+  let guidelines: readonly string[] = front;
+  const carrySoul = async () => {
+    try {
+      const soul = await options.soul?.();
+      if (soul !== undefined)
+        guidelines = [
+          ...front,
+          renderPrompt(VOICE_FRONT_SOUL, { soul: soul.replace(/\n+/gu, " ") }),
+        ];
+    } catch (error) {
+      onFailure("front", "soul", error);
+    }
+  };
+  void carrySoul();
   const readText = async (contentRef: string) => {
     const payload = await payloads.get(contentRef);
     if (!payload) throw new Error("VOICE_CALL_ANSWER_MISSING");
@@ -177,9 +196,9 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         startupMs: voice.host.startupSeconds * 1000,
         session: {
           ...voice.session,
-          guidelines: [VOICE_FRONT_NAME, VOICE_FRONT_HANDS_OVER, VOICE_FRONT_NEVER_CLAIMS].map(
-            ({ text }) => text,
-          ),
+          get guidelines() {
+            return guidelines;
+          },
         },
         words: FRONT_WORDS,
         pace: FRONT_PACE,
@@ -204,6 +223,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         }
       : {}),
     conversation: ({ callId, threadId, sessionId, deviceId, authentication }) => {
+      void carrySoul();
       const thread = new ProductionVoiceThread({
         ownerId,
         agentId,

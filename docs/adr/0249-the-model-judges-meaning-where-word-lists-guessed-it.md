@@ -65,7 +65,7 @@ Andy 在 2026-11-12 定的 agent 开发基本原则是：理解用户的意思�
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[T5][I-129] sorts hand-added memories with the model, keeps passwords away from it and treats a broken answer as unsorted」；`apps/agent-service/test/production-memory-classification.unit.test.ts`「never puts model output into the failure code it logs」；`npm run check:prompt-catalog` | |
+| 1 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[T5][I-129] sorts imported memories with the model, keeps passwords away from it and treats a broken answer as unsorted」；`apps/agent-service/test/production-memory-classification.unit.test.ts`「never puts model output into the failure code it logs」；`npm run check:prompt-catalog` | |
 | 2 | 已做 | `packages/application/test/real-memory-eval-service.unit.test.ts`「asks the leak judge about every question before it enters the bank, and keeps one it clears」；`packages/application/test/real-memory-eval-service.unit.test.ts`「REVERSE: a time written in words the n-gram check cannot see is rejected when the leak judge says it leaks」；不再出现「chineseNumber、PART_OF_DAY、dateTokens」 | |
 | 3 | 已做 | `npm run check:prompt-catalog`；`npm run check:expensive-models`；`apps/agent-service/test/prompt-catalog.unit.test.ts`「registers every catalog entry in the manifest with its current digest and a reason」 | |
 

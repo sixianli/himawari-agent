@@ -35,7 +35,7 @@ struct ApprovalCard: View {
                         title: approval.title,
                         lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [],
                         origin: origin,
-                        wholeLines: approval.ordersProject
+                        wholeLines: approval.ordersProject || approval.changesSoul
                     )
                 }
             }

@@ -59,6 +59,7 @@ import {
 import type { RunEnding } from "./run-ending-words.js";
 import { ownerMessageIdsIn } from "./run-execution-input-service.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
+import { splitSoul } from "./soul-section.js";
 
 const CURRENT_TASK_POLICY = CHAT_TASK_BOUNDARY.text;
 
@@ -135,11 +136,10 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         this.readText(input, payloadRef, "context system policy"),
       ),
     );
-    const systemInstruction = [
+    const { rest, soul } = splitSoul(
       await this.readText(input, input.systemInstructionRef, "system instruction"),
-      ...policyTexts,
-      CURRENT_TASK_POLICY,
-    ]
+    );
+    const systemInstruction = [rest, ...policyTexts, CURRENT_TASK_POLICY, soul ?? ""]
       .filter((text) => text.length > 0)
       .join("\n\n");
     const contextBlocks = [
