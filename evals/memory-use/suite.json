@@ -25,6 +25,7 @@
     "packages/application/src/services/judgment-answer.ts"
   ],
   "prompts": ["memory.snapshot."],
+  "production": ["judgments.importDuplicate"],
   "weekly": false,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-use-live.eval.ts",

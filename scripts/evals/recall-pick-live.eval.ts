@@ -12,6 +12,7 @@ import { RETRIEVAL_DATASETS } from "../../test/integration/memory-retrieval-eval
 import { findArtifact } from "../../test/integration/memory-retrieval-eval/gate.ts";
 import type { RetrievalQuery } from "../../test/integration/memory-retrieval-eval/metrics.ts";
 import { recordPicks } from "../../test/integration/memory-retrieval-eval/recorded-picks.ts";
+import { questionsOverRuns } from "../memory-retrieval-eval/result.mjs";
 import { createEvalBudget } from "./eval-budget.mjs";
 import { judgeUnderTest } from "./judge-under-test.ts";
 import {
@@ -21,6 +22,7 @@ import {
   standingOf,
   verdict,
 } from "./recall-pick-score.mjs";
+import { RESULT_SCHEMA } from "./suites.mjs";
 
 const RUNS = Number(process.env["EVAL_RUNS"] ?? String(RUNS_NEEDED));
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
@@ -43,6 +45,12 @@ interface Outcome extends RecallPickOutcome {
 }
 
 const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+const SOURCES = Object.fromEntries(
+  Object.entries({ ...RETRIEVAL_DATASETS, ...CONVERSATION_SETS }).map(([set, file]) => [
+    set,
+    { file, dataset: read(file) },
+  ]),
+);
 const followUpQuestions = (
   read(FOLLOW_UPS_DATASET) as { readonly queries: readonly { readonly id: string }[] }
 ).queries.length;
@@ -150,6 +158,14 @@ describe.skipIf(!(CAP_USD > 0))("[ADR-0412-D6] 该附哪几段旧对话、哪几
         2,
       )}\n`,
     );
+    if (process.env["EVAL_RESULT"])
+      writeFileSync(
+        process.env["EVAL_RESULT"],
+        `${JSON.stringify({
+          schema: RESULT_SCHEMA,
+          questions: questionsOverRuns(outcomes, SOURCES),
+        })}\n`,
+      );
     console.log(
       JSON.stringify(
         { ...tested.described(), standing: standingOf(outcomes), reasons: result.reasons },
