@@ -153,11 +153,8 @@ async function fixture(
   return { ...f, services, store, approve, action, dispatch, db, executed };
 }
 
-it("authorizes configured coding tools from the configuration, not from a stored capability record", async () => {
+it("authorizes configured coding tools from the configuration and denies operations it does not declare", async () => {
   const f = await fixture();
-  f.db.exec("PRAGMA foreign_keys=OFF");
-  f.db.prepare("DELETE FROM capability_declarations WHERE id=?").run(f.capabilityRef);
-  f.db.exec("PRAGMA foreign_keys=ON");
   expect(await f.services.authorize(f.action("configured-only"))).toMatchObject({
     decision: "ASK",
   });

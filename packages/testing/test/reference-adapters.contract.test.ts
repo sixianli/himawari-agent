@@ -17,8 +17,6 @@ import {
   auditLedgerPortConformance,
   authorityLeasePortConformance,
   authorizationStorePortConformance,
-  capabilityPortConformance,
-  capabilityRegistryStorePortConformance,
   clockPortConformance,
   idGeneratorPortConformance,
   memoryPortConformance,
@@ -32,7 +30,6 @@ import {
   secretPortConformance,
   stateStorePortConformance,
   traceStorePortConformance,
-  workerRunPortConformance,
 } from "@himawari-agent/testing/conformance";
 import { describe, expect, it } from "vitest";
 
@@ -69,15 +66,6 @@ agentRuntimePortConformance({
 });
 runtimeToolPortConformance({
   create: (runtimeTools) => createReferenceAdapterSet({ runtimeTools }).runtimeTools,
-});
-workerRunPortConformance({
-  create: (workers) => createReferenceAdapterSet({ workers }).workers,
-});
-capabilityPortConformance({
-  create: (capability) => createReferenceAdapterSet({ capability }).capability,
-});
-capabilityRegistryStorePortConformance({
-  create: () => createReferenceAdapterSet().capabilityRegistry,
 });
 secretPortConformance({ create: () => createReferenceAdapterSet().secret });
 schedulerPortConformance({ create: () => createReferenceAdapterSet().scheduler });

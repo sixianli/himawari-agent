@@ -25,12 +25,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import {
-  createReferenceAdapterSet,
-  ManualClock,
-  ScriptedWorkerRunPort,
-  testModelEgress,
-} from "@himawari-agent/testing";
+import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FailureIsolation } from "../../apps/agent-service/src/production-failure-isolation.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
@@ -165,7 +160,6 @@ async function service(options: {
         throw new Error("ISOLATION_TOOL_UNEXPECTED");
       },
     },
-    workers: new ScriptedWorkerRunPort(),
     policy: async () => {
       policyCalls += 1;
       if (policyCalls <= options.policyFailures) throw duplicateSnapshotWrite();
@@ -175,7 +169,6 @@ async function service(options: {
         policyVersion: "isolation-policy",
         policies: [],
         capabilities: [],
-        capabilityHandleRefs: [],
         memoryLimit: 5,
       };
     },

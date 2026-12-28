@@ -39,7 +39,6 @@ import {
   type ToolRefusalConfiguration,
   type TraceStorePort,
   toolPlaceRecorder,
-  type WorkerRunPort,
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
 import { processStepWritesWholeFile } from "@himawari-agent/gateway-contracts";
@@ -227,10 +226,6 @@ export interface ProductionRunCompositionOptions {
       "freezeThreadPrompts" | "userComputers" | "inbox"
     >;
   };
-  readonly onHandleTools?: (
-    request: RuntimeRequest,
-    observation: { readonly generation: number | null; readonly handleTools: number },
-  ) => void;
   readonly repository: SqliteProductStateRepository;
   readonly authority: Pick<
     ProductionAuthorityLifecycle,
@@ -273,7 +268,6 @@ export interface ProductionRunCompositionOptions {
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
   ) => void;
-  readonly workers?: WorkerRunPort;
   readonly policy: (source: RunExecutionSource) => Promise<RunExecutionPolicy>;
   readonly searchText?: (source: RunExecutionSource) => string | undefined;
   readonly clock: ClockPort;
@@ -711,7 +705,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     continuations,
     projection,
     ...(promptBundles ? { promptBundles } : {}),
-    ...(options.onHandleTools ? { onHandleTools: options.onHandleTools } : {}),
     account: (runId) => accounts.read(runId),
     ...(options.endings ? { endings: options.endings } : {}),
     tools: timings.methods(
@@ -1207,7 +1200,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       failed: failedAnswer,
     },
     runtime: timings.runtime(titledRuntime, "runtime"),
-    ...(options.workers ? { workers: options.workers } : {}),
     trace,
     ...(options.nextRound ? { nextRound: options.nextRound } : {}),
     ...(background ? { background } : {}),

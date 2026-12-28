@@ -17,11 +17,10 @@ import type {
 } from "../ports/authorization.js";
 import { ACTION_KINDS, ACTION_RISK_LEVELS } from "../ports/authorization.js";
 import {
-  type CapabilityManifest,
-  type CapabilityRegistryLifecycle,
-  capabilityLifecycleHasActiveAuthority,
-} from "../ports/capabilities.js";
-import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
+  ApplicationPortError,
+  type DataClassification,
+  PORT_ERROR_CODES,
+} from "../ports/common.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import {
   approvalMatchesIntent,
@@ -238,10 +237,9 @@ export function assessActionIntentCompleteness(
 }
 
 export interface CapabilityAuthorizationFacts {
-  readonly lifecycle: CapabilityRegistryLifecycle;
-  readonly manifest: Pick<CapabilityManifest, "version" | "operations" | "health"> & {
-    readonly scopes: Pick<CapabilityManifest["scopes"], "dataClassifications">;
-  };
+  readonly version: string;
+  readonly operations: readonly string[];
+  readonly dataClassifications: readonly DataClassification[];
 }
 
 export interface CapabilityAuthorizationFactsPort {
@@ -276,13 +274,11 @@ export function capabilityDenial(
   intent: GovernedActionIntent,
 ): string | null {
   if (!facts) return "capability_not_registered";
-  if (!capabilityLifecycleHasActiveAuthority(facts.lifecycle)) return "capability_not_active";
-  if (facts.manifest.health.status !== "healthy") return "capability_not_healthy";
-  if (facts.manifest.version !== intent.capabilityVersion) return "capability_version_mismatch";
-  if (!facts.manifest.operations.includes(intent.operation)) return "operation_not_declared";
+  if (facts.version !== intent.capabilityVersion) return "capability_version_mismatch";
+  if (!facts.operations.includes(intent.operation)) return "operation_not_declared";
   if (
     !isModelVisible(intent.dataClassification) &&
-    !facts.manifest.scopes.dataClassifications.includes(intent.dataClassification)
+    !facts.dataClassifications.includes(intent.dataClassification)
   ) {
     return "data_scope_not_declared";
   }

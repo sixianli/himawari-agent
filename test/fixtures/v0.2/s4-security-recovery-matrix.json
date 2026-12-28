@@ -12,29 +12,15 @@
       ]
     },
     {
-      "id": "signature_failure",
+      "id": "stale_authority",
       "assertions": [
         {
-          "source": "test/integration/authorization-capability-governance.test.ts",
-          "selector": "rejects undeclared program network scope and untrusted manifest integrity"
-        }
-      ]
-    },
-    {
-      "id": "source_permission_expansion",
-      "assertions": [
+          "source": "test/integration/sqlite-run-dispatch-lease.test.ts",
+          "selector": "fails closed when the bound product authority is stale"
+        },
         {
-          "source": "test/integration/authorization-capability-governance.test.ts",
-          "selector": "requires explicit approval for scope expansion or new executable code and rejection preserves the active version"
-        }
-      ]
-    },
-    {
-      "id": "stale_handle",
-      "assertions": [
-        {
-          "source": "test/integration/sqlite-capability-invocations.test.ts",
-          "selector": "rejects stale authority before consuming a new Capability Handle"
+          "source": "test/integration/sqlite-run-dispatch-lease.test.ts",
+          "selector": "does not let a new authority or consumer operate an old execution lease"
         }
       ]
     },
@@ -66,10 +52,6 @@
         {
           "source": "test/integration/mail-send-tool.test.ts",
           "selector": "a restart after the hold window ended does not send again, and the entry says the result is unknown"
-        },
-        {
-          "source": "test/integration/mail-send-tool.test.ts",
-          "selector": "a restart after the hold window ended does not send again, and the entry says the result is unknown"
         }
       ]
     },
@@ -83,15 +65,6 @@
         {
           "source": "packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts",
           "selector": "uses product preflight as the final enforcement point"
-        }
-      ]
-    },
-    {
-      "id": "worker_registry_revalidation",
-      "assertions": [
-        {
-          "source": "test/integration/authorization-capability-governance.test.ts",
-          "selector": "makes the Worker revalidate active Grant, scope and current authority fence before invocation"
         }
       ]
     },
