@@ -1,6 +1,8 @@
 {
   "apps/agent-service/test/production-model-composition.unit.test.ts": 1,
   "clients/apple/Tests/HimawariChatTests/AttachmentSendTests.swift": 1,
+  "clients/apple/Tests/HimawariChatTests/AvatarTests.swift": 1,
+  "clients/apple/Tests/HimawariChatTests/BrowserLiveOrderTests.swift": 1,
   "clients/apple/Tests/HimawariChatTests/ComposerAnsweringTests.swift": 1,
   "clients/apple/Tests/HimawariChatTests/HistoryReadsTests.swift": 1,
   "clients/apple/Tests/HimawariChatTests/SentMessageStaysTests.swift": 1,

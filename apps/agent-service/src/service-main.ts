@@ -1950,7 +1950,7 @@ export async function startTenantRuntime(
         ? new JudgmentMonitor((observed) => health?.observe(observed))
         : undefined;
       const judge = judgments
-        ? modelComposition.composition.judge?.(judgments, (kind, failure, askedAt) => {
+        ? modelComposition.composition.judge?.(judgments, (kind, failure, askedAt, sentAt) => {
             judgmentMonitor?.record(kind, failure, askedAt);
             if (failure)
               writeServiceDiagnostic(errorOutput, {
@@ -1958,6 +1958,7 @@ export async function startTenantRuntime(
                 event: "judgment.unanswered",
                 kind,
                 code: failure.message,
+                ...(sentAt === null ? {} : { sentAfterMs: Math.round(sentAt - askedAt) }),
               });
           })
         : undefined;

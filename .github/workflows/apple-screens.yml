@@ -24,11 +24,6 @@ on:
         description: 可选，界面测试或端到端测试，逗号分隔，例如 e2e:HimawariUITests/EndToEndTests/testX 或 ui:HimawariUITests/类名/testX；填了就不截示例场景，改为跑这些测试并取回它们拍的截图，测试通过也保存
         required: false
         default: ""
-      real_models:
-        description: 勾上就让端到端后端用真的主模型和判断模型（OpenCode Go 套餐，几次调用、不到 0.01 美元），配合 tests 填 e2e:HimawariUITests/RealModelRounds/testAnEarlierConversationComesBackOnlyWhenItMatters；不勾就是写好的回答
-        type: boolean
-        required: false
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -41,35 +36,8 @@ env:
   GIT_HTTP_LOW_SPEED_LIMIT: 102400
   GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
-  embedding-model:
-    name: apple/screens-embedding-model
-    if: ${{ inputs.real_models }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: 取 main 存的本机向量模型
-        id: embedding-model
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: .ci-output/embedding-state
-          key: embedding-model-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/embedding-models/build-artifact.py') }}
-      - name: 缓存里没有时现做本机向量模型
-        if: ${{ steps.embedding-model.outputs.cache-hit != 'true' }}
-        run: bash scripts/memory-retrieval-eval/ensure-model.sh .ci-output/embedding-state
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: embedding-model
-          path: .ci-output/embedding-state
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
   screens:
     name: apple/screens
-    needs: embedding-model
-    if: ${{ !cancelled() && (needs.embedding-model.result == 'success' || !inputs.real_models) }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -124,18 +92,9 @@ jobs:
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: clients/apple/scripts/suite-machine.sh "$UDID" - "$RUNNER_TEMP/dd"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        if: ${{ inputs.real_models }}
-        with:
-          name: embedding-model
-          path: ${{ runner.temp }}/embedding-state
       - name: 跑指定的测试
         if: ${{ inputs.tests != '' }}
         env:
-          HIMAWARI_E2E_REAL_MODELS: ${{ inputs.real_models && format('{0}/embedding-state', runner.temp) || '' }}
-          EVAL_API_KEY: ${{ inputs.real_models && secrets.EVAL_OPENCODE_API_KEY || '' }}
-          EVAL_JUDGE_API_KEY: ${{ inputs.real_models && secrets.EVAL_OPENCODE_API_KEY || '' }}
-          EVAL_JUDGE_MODEL_COST: ${{ inputs.real_models && '{"input":0.021,"output":0,"cacheRead":0.021,"cacheWrite":0.021}' || '' }}
           TESTS: ${{ inputs.tests }}
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |

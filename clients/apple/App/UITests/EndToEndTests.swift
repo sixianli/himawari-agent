@@ -21,7 +21,7 @@ final class EndToEndTests: XCTestCase {
         origin = try await backend.serverOrigin()
         app = XCUIApplication.himawari(passkeyOrigin: origin)
         app.launch()
-        try await app.signInIfNeeded(backend: backend, origin: origin)
+        try await signInIfNeeded()
         SystemAlerts.allow(within: Self.systemAlertsSeen ? 1 : 5)
         Self.systemAlertsSeen = true
         app.discardUnsentMessage()
@@ -1331,5 +1331,33 @@ final class EndToEndTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(500))
         }
         return count
+    }
+
+    private func signInIfNeeded() async throws {
+        let server = app.buttons[AppStrings.text("signIn.server.title")].firstMatch
+        let ready = app.waitFor(90) { app.composer.exists || server.exists }
+        XCTAssertTrue(ready, "the app showed neither the chat nor the welcome page")
+        if app.composer.exists { return }
+        server.tap()
+        let address = app.textFields[AppStrings.text("signIn.server.title")].firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "the server sheet has no address field")
+        address.tap()
+        let typed = (address.value as? String) ?? ""
+        address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count + 8))
+        address.typeText(origin)
+        let sheet = app.navigationBars[AppStrings.text("signIn.server.title")].firstMatch
+        sheet.buttons[AppStrings.text("signIn.done")].firstMatch.tap()
+        let firstTime = app.buttons[AppStrings.text("signIn.firstTime")].firstMatch
+        XCTAssertTrue(app.waitFor(20) { !sheet.exists && firstTime.isHittable }, "the server sheet did not accept the test server")
+        firstTime.tap()
+        let field = app.textFields[AppStrings.text("signIn.code.title")].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the setup code page has no code field")
+        let code = try await backend.setupCode()
+        field.tap()
+        field.typeText(code)
+        let next = app.navigationBars[AppStrings.text("signIn.code.title")].buttons[AppStrings.text("signIn.code.continue")].firstMatch
+        XCTAssertTrue(app.waitFor(10) { next.isEnabled }, "continue stayed grey after typing the setup code")
+        next.tap()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "signing in with the setup code and a passkey did not reach the chat")
     }
 }
