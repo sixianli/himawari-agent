@@ -6,7 +6,7 @@ supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941
 superseded_by: ""
 date: "2026-11-26"
 covers: "apps/agent-service/src/production-memory-cascade.ts, apps/agent-service/src/production-memory-background.ts, packages/memory-engine/src/hybrid-memory-provider.ts, packages/memory-engine/src/relevance.ts, packages/memory-engine/src/time-scope.ts, packages/application/src/embedding-profiles.ts, packages/application/src/services/model-visibility.ts, packages/application/src/ports/memory-dates.ts, apps/agent-service/src/production-run-memory.ts, apps/agent-service/src/production-memory-candidates.ts, apps/agent-service/src/production-memory-classification.ts"
-verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
+verified_at: "d18df2a81e93774bf84e3b922665958aecacb83b"
 ---
 
 # ADR 0300：记忆现在怎样工作
@@ -76,9 +76,9 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 ### 怎样找记忆
 
 - 三路检索：向量、FTS5 全文、实体，用倒数排名融合（RRF）合并，再按重要度、把握分、新近度加成排序。中文用 `Intl.Segmenter` 分词，关键词这一路不用单个汉字。
-- 截断看相关分（相似度加上关键词和实体的加权），低于这份嵌入档案的门槛减去余量就不要。没有相关记忆就一条不带，过程区也不显示这一步。界面上“相关记忆”里的“相关”就是指达到这条截断线。
+- 主模型用 `memory_search` 查记忆时，低于这份嵌入档案的门槛减去余量的不要；清单里过了这条线的记忆，界面上算“相关记忆”。每轮自动带入不看这条线：清单里有的不再带，列不下的捞最靠前的 100 条交给判断模型挑（[ADR 0412](0412-the-model-decides-which-memories-matter-not-a-similarity-score.md)）。
 - 来源相同、正文几乎一样的记忆只留一条。
-- 每轮自动带入的相关记忆不按条数或篇幅截：检索先取 20 条候选，过了截断线的都带（[ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md) 第 6 条）。本机 jina 的聊天门槛 0.30 在这个条件下重测过（2026-11-25，评测集 `evals/memory-retrieval`）：主评测集命中 90%、精确率 81.8%、无关句带出 1 句，留出集命中 70%、无关句带出 0 句；降到 0.28 精确率掉 6 到 8 个点，0.25 主评测集无关句带出 4 句，所以维持 0.30。
+- 本机 jina 的聊天门槛 0.30 重测过（2026-11-25，评测集 `evals/memory-retrieval`）：主评测集命中 90%、精确率 81.8%、无关句带出 1 句，留出集命中 70%、无关句带出 0 句；降到 0.28 精确率掉 6 到 8 个点，0.25 主评测集无关句带出 4 句，所以维持 0.30。
 - 长查询按段搜：每份嵌入档案写一个 `queryChunkChars`（一次向量计算最多多少字，jina 和 Qwen3-0.6B 是 320，Qwen3-8B 是 1200，跟模型走，不跟机器快慢走）。查询超过它时，在 `packages/memory-engine/src/query-chunks.ts` 里按句子切成小段，每段各搜一遍，同一条记忆取各段最高分，最多搜 8 段，更长时从头到尾均匀抽样，不只取开头。没超过的短查询照旧只搜一次。起因是收件箱把整封长邮件当成一个查询，本机算了 127 秒（事故 I-261129-u50o）：本机实测一次计算 800 token 要 2.7 秒、3200 token 要 37 秒，耗时涨得比长度快，所以切成短段比算整段便宜得多。长日文邮件评测集 `evals/memory-retrieval/long-mail.json`（要找的那句话分别在开头、中间、结尾）：整段算命中 83.3%，分段搜命中 94.4%，代价是无关的长邮件会多带出记忆（共 18 条涨到 29 条；这些无关邮件整段算时就已经是 6 封全带出，门槛对日文商务套话校准不够，另行处理）。
 - 每轮自动找记忆和以前的对话时，只拿来的内容去找（用户的话，或外来事件自己的内容，不带固定说明和编号）；分段搜的每段向量两处共用，一轮算向量合计最多等 3 秒，到点用已经算好的几段（[ADR 0389](0389-each-round-turns-its-text-into-vectors-once-and-only-the-text-that-came-in.md)）。
 - 搜记忆的时间范围只用模型在工具里填的日期（`requestedTimeScope` 校验日期真实存在），不用正则从问题里猜。

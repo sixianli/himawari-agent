@@ -148,6 +148,7 @@ function setup(
         authorize: async () => {
           hookCalls.authorize += 1;
         },
+        holdInTrial: async () => undefined,
         markExternalContent: async () => {
           hookCalls.markExternalContent += 1;
         },

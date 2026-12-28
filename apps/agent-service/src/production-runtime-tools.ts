@@ -1315,6 +1315,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 if (stopped) throw new OwnerScopeStop(stopped);
                 if (!gate) reject();
               },
+              holdInTrial: async () => {
+                if (!(await this.#options.trials?.of(call.runId))) return;
+                const held = await gate?.();
+                if (!held) reject();
+                throw new OwnerScopeStop(held);
+              },
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, PERCEPTION_EXTERNAL_ORIGIN);
               },
