@@ -50,7 +50,7 @@ import {
 } from "./browser-payment.mjs";
 import { Flight, MOVING_SCALE, Picture } from "./browser-picture.mjs";
 import { BrowserPlace, webHost } from "./browser-place.mjs";
-import { chromium } from "./browser-playwright.mjs";
+import { chromium, ownSessionOf } from "./browser-playwright.mjs";
 import { openWayOut } from "./browser-proxy.mjs";
 import { agentsOf, DESKTOP, deskFor, isShape, Shapes, touched } from "./browser-shape.mjs";
 import { failureReason, REFUSED_LATELY, Sight, siteName } from "./browser-sight.mjs";
@@ -225,10 +225,8 @@ class Navigations {
   #begun = [];
   #tabs = new Map();
   #sentForms = new WeakSet();
-  #context;
 
   constructor(context) {
-    this.#context = context;
     context.on("request", (request) => {
       if (!request.isNavigationRequest()) return;
       const frame = frameOf(request);
@@ -310,18 +308,8 @@ class Navigations {
 
   watchTabs(page) {
     const asked = [];
-    const ready = this.#context
-      .newCDPSession(page)
-      .then((channel) => {
-        channel.on("Page.windowOpen", () => asked.push(Date.now()));
-        return channel.send("Page.enable");
-      })
-      .catch(() => undefined);
-    this.#tabs.set(page, { asked, ready });
-  }
-
-  tabsWatched(page) {
-    return this.#tabs.get(page)?.ready ?? Promise.resolve();
+    ownSessionOf(page).on("Page.windowOpen", () => asked.push(Date.now()));
+    this.#tabs.set(page, { asked });
   }
 
   tabAskedSince(page, at) {
@@ -1369,6 +1357,7 @@ class BrowserSession {
   #keepsSecrets;
   #secrets = new Set();
   #sight = new Sight({
+    eventsOf: ownSessionOf,
     currentPage: () => this.openPage(),
     driver: () => (this.#controller ? "owner" : this.#running ? "himawari" : null),
     shape: () => (this.#page && this.#shapes?.of(this.#page).mobile ? "phone" : "desk"),
@@ -2575,8 +2564,6 @@ class BrowserSession {
 
   async #acting(page, request, act) {
     const before = page.url();
-    if (!this.#popUps.open)
-      await within(this.#navigations.tabsWatched(page), request.actionTimeoutMs);
     const since = Date.now();
     try {
       const touching = act();
@@ -3320,7 +3307,7 @@ class LiveView {
     }
     if (!cdp || !this.#picture) return;
     const goesOn = message.type === "press" && message.phase !== "down";
-    if (!goesOn && !this.#session.sight.picture) {
+    if (!goesOn && this.#session.sight.showsAnotherPage) {
       trace("live.refused", { action: message.type, code: "BROWSER_PAGE_LEFT" });
       return;
     }

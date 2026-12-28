@@ -2,7 +2,10 @@ import { chromium } from "playwright-core";
 import { describe, expect, it } from "vitest";
 import { fingerOn } from "../../packages/runtime-sandbox/computer-image/browser-hand.mjs";
 import { Inbox } from "../../packages/runtime-sandbox/computer-image/browser-inbox.mjs";
-import { lettingTouchesPass } from "../../packages/runtime-sandbox/computer-image/browser-playwright.mjs";
+import {
+  lettingTouchesPass,
+  ownSessionOf,
+} from "../../packages/runtime-sandbox/computer-image/browser-playwright.mjs";
 
 const press = (finger, phase, far = false) => ({ message: { type: "press", phase }, finger, far });
 const never = () => new Promise(() => undefined);
@@ -184,5 +187,9 @@ describe("[I-261228-mjnl] the script Playwright puts into every page", () => {
     expect(() => lettingTouchesPass("nothing of the kind")).toThrow(
       "BROWSER_PLAYWRIGHT_LISTENERS_MOVED",
     );
+  });
+
+  it("says so when a new Playwright keeps its own line to the page somewhere else", () => {
+    expect(() => ownSessionOf({})).toThrow("BROWSER_PLAYWRIGHT_SESSION_MOVED");
   });
 });

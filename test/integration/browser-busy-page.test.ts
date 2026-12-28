@@ -38,6 +38,24 @@ knob.addEventListener("touchmove", (event) => {
 }, { passive: false });
 </script></body></html>`;
 
+const FRAMES = 12;
+const deepScript = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>deep</title>
+<style>body{margin:0}#knob{position:absolute;top:300px;left:0;width:80px;height:80px;background:#06f}</style></head>
+<body><div id="knob"></div><script>
+const name = "x".repeat(20000);
+const script = { [name]: (depth) => (depth > 0 ? script[name](depth - 1) : document.body.append(document.createElement("iframe"))) };
+const knob = document.getElementById("knob");
+knob.addEventListener("touchmove", (event) => {
+  event.preventDefault();
+  if (!document.querySelector("iframe")) for (let frame = 0; frame < ${FRAMES}; frame += 1) script[name](200);
+  const x = Math.round(event.touches[0].clientX);
+  knob.style.left = x + "px";
+  fetch("/at?x=" + x);
+}, { passive: false });
+</script></body></html>`;
+
+const pageOf: Record<string, string> = { slider, deep: deepScript };
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself", () => {
@@ -66,7 +84,7 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
           response.end("ok");
         } else {
           response.writeHead(200, { "content-type": "text/html" });
-          response.end(request.headers.host?.startsWith("slider") ? slider : page);
+          response.end(pageOf[request.headers.host?.split(".")[0] ?? ""] ?? page);
         }
       }),
     CALL_MS,
@@ -163,25 +181,33 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     CALL_MS,
   );
 
+  async function dragSlider(name: string) {
+    places = [];
+    const live = await takeOverBusyPage(name);
+    const at = (move: number) => 0.1 + move * 0.02;
+    live.send({ type: "press", phase: "down", x: at(0), y: 0.47 });
+    let lastMoveAt = 0;
+    for (let move = 1; move <= LAST_MOVE; move += 1) {
+      await pause(30);
+      live.send({ type: "press", phase: "move", x: at(move), y: 0.47 });
+      lastMoveAt = Date.now();
+    }
+    await expect.poll(() => places.at(-1)?.x, { timeout: 30_000 }).toBe(281);
+    const behind = (places.at(-1)?.at ?? 0) - lastMoveAt;
+    live.send({ type: "press", phase: "up", x: at(LAST_MOVE), y: 0.47 });
+    await live.close();
+    return behind;
+  }
+
   it(
     "keeps a slider under the finger on a page that is slower than the finger",
-    async () => {
-      places = [];
-      const live = await takeOverBusyPage("slider");
-      const at = (move: number) => 0.1 + move * 0.02;
-      live.send({ type: "press", phase: "down", x: at(0), y: 0.47 });
-      let lastMoveAt = 0;
-      for (let move = 1; move <= LAST_MOVE; move += 1) {
-        await pause(30);
-        live.send({ type: "press", phase: "move", x: at(move), y: 0.47 });
-        lastMoveAt = Date.now();
-      }
-      await expect.poll(() => places.at(-1)?.x, { timeout: 10_000 }).toBe(281);
-      const behind = (places.at(-1)?.at ?? 0) - lastMoveAt;
-      live.send({ type: "press", phase: "up", x: at(LAST_MOVE), y: 0.47 });
-      await live.close();
-      expect(behind).toBeLessThan(500);
-    },
+    async () => expect(await dragSlider("slider")).toBeLessThan(500),
+    CALL_MS,
+  );
+
+  it(
+    "is not held up by a page whose scripts would drown whoever listens to it",
+    async () => expect(await dragSlider("deep")).toBeLessThan(250),
     CALL_MS,
   );
 
