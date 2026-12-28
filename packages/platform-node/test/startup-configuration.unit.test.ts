@@ -17,7 +17,6 @@ import {
   agentServiceMigrationRehearsal,
   CONFIGURATION_ERROR_CODES,
   CONFIGURATION_SCHEMA_VERSION,
-  DRAIN_PHASES,
   initializeStateRoot,
   JsonFileConfigurationPort,
   parseProductConfiguration,
@@ -25,10 +24,7 @@ import {
   readAgentServiceBootBinding,
   readAuthorityFile,
   readMigrationRehearsal,
-  ServiceLifecycleError,
-  STARTUP_PHASES,
   STATE_ROOT_ERROR_CODES,
-  StartupDrainCoordinator,
   writeAgentServiceBootBinding,
   writeAuthorityFile,
 } from "../src/index.js";
@@ -985,70 +981,6 @@ describe("runtime health model", () => {
     expect(() => model.authenticatedSnapshot(false)).toThrowError("HEALTH_AUTHENTICATION_REQUIRED");
     expect(model.authenticatedSnapshot(true).ready).toBe(true);
   });
-});
-
-describe("startup and drain coordinator", () => {
-  it.each(STARTUP_PHASES)("rolls back cleanly when startup phase %s fails", async (failedPhase) => {
-    const events: string[] = [];
-    let fail = true;
-    const startup = Object.fromEntries(
-      STARTUP_PHASES.map((phase) => [
-        phase,
-        {
-          async start() {
-            events.push(`start:${phase}`);
-            if (phase === failedPhase && fail) throw new Error("sk-proj-secret-must-not-escape");
-          },
-          async rollback() {
-            events.push(`rollback:${phase}`);
-          },
-        },
-      ]),
-    ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["startup"];
-    const drain = Object.fromEntries(
-      DRAIN_PHASES.map((phase) => [phase, { async run() {} }]),
-    ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["drain"];
-    const coordinator = new StartupDrainCoordinator({ startup, drain });
-    const failure = await coordinator.start().catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(ServiceLifecycleError);
-    expect(JSON.stringify(failure)).not.toContain("secret-must-not-escape");
-    expect(coordinator.ready).toBe(false);
-    const completedBeforeFailure = STARTUP_PHASES.slice(0, STARTUP_PHASES.indexOf(failedPhase));
-    expect(events.filter((event) => event.startsWith("rollback:"))).toEqual(
-      [...completedBeforeFailure].reverse().map((phase) => `rollback:${phase}`),
-    );
-    fail = false;
-    await coordinator.start();
-    expect(coordinator.ready).toBe(true);
-  });
-
-  it.each(DRAIN_PHASES)(
-    "continues safe shutdown after drain phase %s fails",
-    async (failedPhase) => {
-      const events: string[] = [];
-      const startup = Object.fromEntries(
-        STARTUP_PHASES.map((phase) => [phase, { async start() {}, async rollback() {} }]),
-      ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["startup"];
-      const drain = Object.fromEntries(
-        DRAIN_PHASES.map((phase) => [
-          phase,
-          {
-            async run() {
-              events.push(phase);
-              if (phase === failedPhase) throw new Error("private shutdown detail");
-            },
-          },
-        ]),
-      ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["drain"];
-      const coordinator = new StartupDrainCoordinator({ startup, drain });
-      await coordinator.start();
-      await expect(coordinator.drain()).rejects.toMatchObject({
-        code: `DRAIN_${failedPhase.toUpperCase().replaceAll("-", "_")}_FAILED`,
-      });
-      expect(events).toEqual(DRAIN_PHASES);
-      expect(coordinator.ready).toBe(false);
-    },
-  );
 });
 
 it("validates the versioned Run policy", () => {

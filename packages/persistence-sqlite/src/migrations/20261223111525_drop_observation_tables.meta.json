@@ -1,0 +1,25 @@
+{
+  "alters": [
+    "observation_events",
+    "observation_events_no_delete",
+    "observation_events_no_update",
+    "observation_events_time",
+    "service_heartbeats"
+  ],
+  "removes": [
+    ":00:00.000Z",
+    "OBSERVATION_EVENT_IMMUTABLE",
+    "consolidation_failed",
+    "memory_capture_paused",
+    "memory_capture_resumed",
+    "object",
+    "proactive_disabled",
+    "proactive_enabled",
+    "proactive_records_cleared",
+    "source_connected",
+    "source_disconnected",
+    "source_needs_reconnect",
+    "state_snapshot"
+  ],
+  "retires": ["observation_events", "service_heartbeats"]
+}
